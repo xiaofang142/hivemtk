@@ -1,17 +1,26 @@
 package controller
 
 import (
+	"context"
 	"net/http"
 
+	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/service"
 	"hivemtk-user/internal/pkg/utils/response"
 
 	"github.com/gin-gonic/gin"
 )
 
-// PushController 蜘蛛推送 v2
+type pushOperations interface {
+	ValidatePlatforms(context.Context, []string) error
+	PushManual(context.Context, []string, []string) ([]*model.GeoPushRecord, error)
+	PushURLs(context.Context, []string) error
+	QuotaStatus(context.Context) map[string]any
+	GenerateAndSubmitSitemap(context.Context) (string, error)
+}
+
 type PushController struct {
-	svc *service.PushService
+	svc pushOperations
 }
 
 func NewPushController(svc *service.PushService) *PushController {
@@ -38,15 +47,26 @@ func (c *PushController) PushURLs(ctx *gin.Context) {
 			return
 		}
 	}
-	var err error
-	var records any
-	if len(req.Platforms) > 0 {
-		records, err = c.svc.PushManual(ctx.Request.Context(), req.URLs, req.Platforms)
-	} else {
-		err = c.svc.PushURLs(ctx.Request.Context(), req.URLs)
+	if len(req.Platforms) == 0 {
+		if err := c.svc.PushURLs(ctx.Request.Context(), req.URLs); err != nil {
+			respondGeoConfigError(ctx, err, "URL 推送")
+			return
+		}
+		response.Success(ctx, gin.H{"count": len(req.URLs), "records": nil}, "ok")
+		return
 	}
+	records, err := c.svc.PushManual(ctx.Request.Context(), req.URLs, req.Platforms)
 	if err != nil {
-		respondGeoConfigError(ctx, err, "URL 推送")
+		outcomes := make([]gin.H, 0, len(records))
+		for _, record := range records {
+			if record != nil {
+				outcomes = append(outcomes, gin.H{
+					"platform": record.Platform, "url": record.URL,
+					"success_count": record.SuccessCount, "fail_count": record.FailCount,
+				})
+			}
+		}
+		response.Error(ctx, http.StatusServiceUnavailable, "推送或记录保存未全部完成，请核对各平台结果", gin.H{"count": len(req.URLs), "records": outcomes})
 		return
 	}
 	response.Success(ctx, gin.H{"count": len(req.URLs), "records": records}, "ok")

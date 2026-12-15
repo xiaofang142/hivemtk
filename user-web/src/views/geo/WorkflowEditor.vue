@@ -11,6 +11,7 @@
             <el-button
               size="small"
               type="primary"
+              :disabled="busy"
               @click="onNewWorkflow"
             >
               新建
@@ -18,24 +19,22 @@
           </div>
         </template>
         <div class="space-y-2">
-          <div
+          <button
             v-for="w in workflows"
             :key="w.id || w.name"
             class="workflow-item"
-            role="button"
-            tabindex="0"
-            :class="{ active: currentWorkflow && (currentWorkflow.id === w.id || currentWorkflow.name === w.name) }"
+            type="button"
+            :disabled="busy"
+            :class="{ active: currentWorkflow?.id === w.id }"
             @click="selectWorkflow(w)"
-            @keydown.enter.prevent="selectWorkflow(w)"
-            @keydown.space.prevent="selectWorkflow(w)"
           >
-            <div class="font-medium">
+            <span class="font-medium">
               {{ w.name }}
-            </div>
-            <div class="text-xs text-gray-500">
+            </span>
+            <span class="text-xs text-gray-500">
               {{ w.description || `${(w.steps || []).length} 个步骤` }}
-            </div>
-          </div>
+            </span>
+          </button>
         </div>
       </el-card>
 
@@ -49,6 +48,7 @@
                 <el-input
                   v-if="currentWorkflow"
                   v-model="wfName"
+                  :disabled="busy"
                   placeholder="工作流名称"
                   size="small"
                   style="width:200px"
@@ -57,7 +57,8 @@
               <div class="flex items-center gap-2">
                 <el-button
                   size="small"
-                  :disabled="!currentWorkflow"
+                  :disabled="!currentWorkflow || busy"
+                  :loading="saving"
                   @click="onSaveWorkflow"
                 >
                   保存
@@ -66,7 +67,7 @@
                   size="small"
                   type="danger"
                   plain
-                  :disabled="!currentWorkflow?.id"
+                  :disabled="!currentWorkflow?.id || busy"
                   @click="onDeleteWorkflow"
                 >
                   删除
@@ -74,7 +75,7 @@
                 <el-button
                   size="small"
                   type="primary"
-                  :disabled="!currentWorkflow"
+                  :disabled="!currentWorkflow || busy"
                   :loading="running"
                   @click="onRunNow"
                 >
@@ -85,7 +86,10 @@
           </template>
 
         
-          <div class="steps-container">
+          <div
+            class="steps-container"
+            :inert="busy || !currentWorkflow"
+          >
             <div
               v-for="(step, idx) in steps"
               :key="idx"
@@ -207,7 +211,7 @@
                       <span class="text-xs text-gray-500">最低分数：</span>
                       <el-input-number
                         v-model="step.min_score"
-                        :min="0"
+                        :min="1"
                         :max="100"
                         size="small"
                         style="width:100px"
@@ -393,6 +397,18 @@
           <template #header>
             <span class="font-bold">执行监控</span>
           </template>
+          <div v-if="lastExecution">
+            <strong>本次执行 · {{ execStatusLabel(lastExecution.status) }}</strong>
+            <p v-if="lastExecution.error">
+              {{ lastExecution.error }}
+            </p>
+            <p
+              v-for="(step, index) in lastExecution.result"
+              :key="index"
+            >
+              {{ step.step_name || step.step_type }} · {{ execStatusLabel(step.status) }} {{ step.error || step.result }}
+            </p>
+          </div>
           <el-table
             v-loading="execLoading"
             :data="executions"
@@ -422,6 +438,12 @@
                 </el-tag>
               </template>
             </el-table-column>
+            <el-table-column
+              prop="error"
+              label="错误信息"
+              min-width="160"
+              show-overflow-tooltip
+            />
             <el-table-column
               prop="current_step"
               label="当前步骤"
@@ -466,7 +488,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listWorkflows, saveWorkflow, updateWorkflow, deleteWorkflow, runWorkflow, listWorkflowExecutions } from '@/api/geoEntity.js'
 import { isUserReportedError } from '@/utils/errorReporting'
@@ -494,6 +516,10 @@ const currentWorkflow = ref(null)
 const wfName = ref('')
 const steps = ref([])
 const running = ref(false)
+const saving = ref(false)
+const deleting = ref(false)
+const busy = computed(() => running.value || saving.value || deleting.value)
+const lastExecution = ref(null)
 
 const executions = ref([])
 const execLoading = ref(false)
@@ -505,16 +531,21 @@ const stepMeta = (type, key) => {
 };
 
 const selectWorkflow = (w) => {
+  if (busy.value) return
+  lastExecution.value = null
   currentWorkflow.value = w
   wfName.value = w.name || ''
   steps.value = Array.isArray(w.steps) ? JSON.parse(JSON.stringify(w.steps)) : []
+  for (const step of steps.value) {
+    if (step.type === 'content_score' && !(step.min_score > 0)) {
+      step.min_score = STEP_TYPES.content_score.default.min_score
+    }
+  }
   loadExecutions()
 }
 
 const onNewWorkflow = () => {
-  currentWorkflow.value = { name: '新工作流', description: '', steps: [] }
-  wfName.value = '新工作流'
-  steps.value = []
+  selectWorkflow({ name: '新工作流', steps: [] })
 }
 
 const addStep = (type) => {
@@ -529,34 +560,45 @@ const moveStep = (idx, dir) => {
   steps.value.splice(target, 0, item)
 }
 
-const onSaveWorkflow = async () => {
+const persistWorkflow = async () => {
+  const { id, enabled, schedule, conditions } = currentWorkflow.value
+  const name = wfName.value.trim()
+  if (!name) {
+    ElMessage.warning('请填写工作流名称')
+    return
+  }
   try {
-    const payload = {
-      name: wfName.value,
-      description: currentWorkflow.value?.description,
-      steps: steps.value
-    }
-    const id = currentWorkflow.value?.id
-    // 有 id 走 PUT，否则每次「保存」都 POST 一条新工作流，编辑两次列表里
-    // 就出现两条同名记录，Run Now 也不知道该跑哪一条。
+    const payload = { name, steps: JSON.parse(JSON.stringify(steps.value)), enabled, schedule, conditions }
     const result = id
       ? await updateWorkflow(id, payload)
       : await saveWorkflow(payload)
-    ElMessage.success('保存成功')
-    if (result?.id) {
-      currentWorkflow.value = { ...(currentWorkflow.value || {}), ...result }
-      wfName.value = result.name || wfName.value
+    if (typeof result?.id !== 'string' || !result.id.trim() || (id && result.id !== id)) {
+      ElMessage.error('保存结果未返回匹配的工作流 ID')
+      return
     }
-    await loadWorkflows()
-    await loadExecutions()
+    currentWorkflow.value = { ...currentWorkflow.value, ...result }
+    wfName.value = result.name || name
+    return result.id
   } catch (e) {
-    ElMessage.error('保存失败：' + (e?.message || e))
+    if (!isUserReportedError(e)) ElMessage.error('保存失败：' + (e?.message || e))
+  }
+}
+
+const onSaveWorkflow = async () => {
+  if (busy.value || !currentWorkflow.value) return
+  saving.value = true
+  try {
+    if (!await persistWorkflow()) return
+    ElMessage.success('保存成功')
+    await Promise.all([loadWorkflows(), loadExecutions()])
+  } finally {
+    saving.value = false
   }
 }
 
 const onDeleteWorkflow = async () => {
-  if (!currentWorkflow.value?.id) return
-  // 删除不可恢复：此前点了就删，没有任何确认步骤。
+  if (busy.value || !currentWorkflow.value?.id) return
+  deleting.value = true
   try {
     await ElMessageBox.confirm(
       `确认删除工作流「${currentWorkflow.value.name || currentWorkflow.value.id}」？删除后不可恢复。`,
@@ -564,46 +606,56 @@ const onDeleteWorkflow = async () => {
       { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
     )
   } catch {
+    deleting.value = false
     return
   }
   try {
     await deleteWorkflow(currentWorkflow.value.id)
     ElMessage.success('已删除')
-    currentWorkflow.value = null
-    steps.value = []
-    loadWorkflows()
+    clearWorkflow()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error(e?.message || '删除失败')
+  } finally {
+    deleting.value = false
   }
 }
 
+const clearWorkflow = () => {
+  currentWorkflow.value = null
+  steps.value = []
+  lastExecution.value = null
+  loadExecutions()
+  loadWorkflows()
+}
+
 const onRunNow = async () => {
-  if (!currentWorkflow.value) return
-  // 先把编辑中的步骤落盘再执行：否则改了步骤直接 Run Now 跑的还是旧定义，
-  // 用户看到的结果与编辑器不一致。新工作流也会在这一步拿到 id。
-  await onSaveWorkflow()
-  if (!currentWorkflow.value?.id) {
-    ElMessage.warning('工作流保存失败，无法执行')
-    return
-  }
+  if (busy.value || !currentWorkflow.value) return
   running.value = true
+  lastExecution.value = null
   try {
-    await runWorkflow(currentWorkflow.value.id, { steps: steps.value })
-    ElMessage.success('工作流已启动')
-    loadExecutions()
+    const id = await persistWorkflow()
+    if (!id) return
+    loadWorkflows()
+    const execution = await runWorkflow(id)
+    if (execution?.workflow_id !== id || !execution.id) {
+      ElMessage.warning('执行结果未确认，请查看执行记录')
+      return
+    }
+    lastExecution.value = execution
+    if (execution.status === 'success') ElMessage.success('工作流执行成功')
+    else if (execution.status === 'failed') ElMessage.error(`工作流执行失败：${execution.error || '请查看步骤结果'}`)
+    else ElMessage.warning(`工作流状态：${execStatusLabel(execution.status)}`)
   } catch (e) {
-    // 404 = 这条工作流在服务端已经不存在（别的会话删了 / 本地缓存了旧列表）。
-    // 只弹「执行失败」会让人以为是执行报错，这里顺手刷新列表并清空选中。
     const status = e?.response?.status
     if (status === 404) {
       ElMessage.warning('工作流不存在或已被删除，已刷新列表')
-      currentWorkflow.value = null
-      loadWorkflows()
+      clearWorkflow()
     } else if (!isUserReportedError(e)) {
       ElMessage.error('执行失败：' + (e?.message || e))
     }
   } finally {
     running.value = false
+    loadExecutions()
   }
 }
 
@@ -620,23 +672,34 @@ const execStatusType = (s) => {
   return 'info'
 }
 
+let workflowRequest = 0
 const loadWorkflows = async () => {
+  const request = ++workflowRequest
   try {
     const data = await listWorkflows()
+    if (request !== workflowRequest) return
     workflows.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
-    // 首次进入默认选中第一条：否则右侧永远「未选择」，执行记录还拿 undefined 去查。
     if (!currentWorkflow.value && workflows.value.length) selectWorkflow(workflows.value[0])
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch (e) {
+    if (request === workflowRequest && !isUserReportedError(e)) ElMessage.error('工作流列表加载失败')
+  }
 }
+let executionRequest = 0
 const loadExecutions = async () => {
+  const request = ++executionRequest
   const id = currentWorkflow.value?.id
-  if (!id) { executions.value = []; execLoading.value = false; return }
+  executions.value = []
+  if (!id) { execLoading.value = false; return }
   execLoading.value = true
   try {
     const data = await listWorkflowExecutions(id)
+    if (request !== executionRequest) return
     executions.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-  execLoading.value = false
+  } catch (e) {
+    if (request === executionRequest && !isUserReportedError(e)) ElMessage.error('执行记录加载失败')
+  } finally {
+    if (request === executionRequest) execLoading.value = false
+  }
 }
 
 onMounted(() => { loadWorkflows() })
@@ -644,13 +707,21 @@ onMounted(() => { loadWorkflows() })
 
 <style lang="scss" scoped>
 .workflow-item {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border: 1px solid transparent;
   padding: $spacing-md;
   border-radius: 6px;
   cursor: pointer;
   background: var(--el-fill-color-light);
   transition: background .15s;
 }
-.workflow-item:hover { background: var(--el-fill-color); }
+.workflow-item:disabled { cursor: wait; }
+.workflow-item:enabled:hover { background: var(--el-fill-color); }
 .workflow-item.active { background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-5); }
 .step-block {
   display: flex;

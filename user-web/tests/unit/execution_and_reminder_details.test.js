@@ -5,6 +5,7 @@ import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import Execution from '@/views/workflowOrchestrator/Execution.vue'
 import Today from '@/views/followups/Today.vue'
 import { markUserReported } from '@/utils/errorReporting'
+import i18n from '@/i18n'
 
 const executions = vi.hoisted(() => ({ getExecution: vi.fn(), getNodeExecutions: vi.fn(), stopExecution: vi.fn() }))
 const reminders = vi.hoisted(() => ({ today: vi.fn(), pending: vi.fn(), overdue: vi.fn(), cancel: vi.fn(), complete: vi.fn() }))
@@ -13,10 +14,14 @@ const owner = reactive({ userInfo: { id: 9 } })
 vi.mock('@/api/workflowOrchestrator.js', () => ({ workflowOrchestratorApi: executions }))
 vi.mock('@/api/followup.js', () => ({ followupApi: reminders }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => owner }))
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }))
 
 enableAutoUnmount(afterEach)
-afterEach(() => vi.restoreAllMocks())
+const originalLocale = i18n.global.locale.value
+afterEach(() => {
+  i18n.global.locale.value = originalLocale
+  vi.restoreAllMocks()
+})
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(ElMessage, 'info').mockImplementation(() => {})
@@ -94,15 +99,35 @@ it('三区读取业务日期、描述和到期时间，重复出现的提醒可�
   expect(reminders.pending).toHaveBeenCalledWith('9', 500)
 })
 
-it('更换登录人时先撤下旧提醒，服务不可用时不显示空列表', async () => {
+it.each([
+  ['zh', '跟进服务未装配', '暂无提醒'],
+  ['en', 'enable the follow-up service', 'No reminders']
+])('更换登录人时先撤下旧提醒，服务不可用时不显示空列表 (%s)', async (locale, message, emptyLabel) => {
+  i18n.global.locale.value = locale
   const page = await render(Today)
   expect(page.text()).toContain('回访')
   reminders.today.mockRejectedValueOnce({ status: 503 })
   owner.userInfo.id = 10
   await flushPromises()
-  expect(page.text()).toContain('跟进服务未装配')
+  expect(page.text()).toContain(message)
   expect(page.text()).not.toContain('回访')
-  expect(page.text()).not.toContain('没有待办提醒')
+  expect(page.text()).not.toContain(emptyLabel)
+})
+
+it('新登录人的待办先返回时，旧请求不能重新显示旧提醒', async () => {
+  const previous = Promise.withResolvers()
+  reminders.today.mockReturnValueOnce(previous.promise)
+  const page = await render(Today)
+  reminders.today.mockResolvedValueOnce({ list: [{ id: '18', title: '报价复核' }] })
+  reminders.pending.mockResolvedValueOnce({ list: [] })
+  reminders.overdue.mockResolvedValueOnce({ list: [] })
+  owner.userInfo.id = 10
+  await flushPromises()
+  expect(page.text()).toContain('报价复核')
+  previous.resolve({ list: [{ id: '18', title: '旧客户回访' }] })
+  await flushPromises()
+  expect(page.text()).toContain('报价复核')
+  expect(page.text()).not.toContain('回访')
 })
 
 it('原提醒的取消确认不能提交到切换后的登录人', async () => {

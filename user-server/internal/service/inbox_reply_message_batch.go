@@ -18,6 +18,7 @@ type replyMessageBatchClaim struct {
 	identity   repository.ReplyMessageBatchIdentity
 	batch      *model.ReplyMessageBatch
 	consumed   atomic.Bool
+	released   atomic.Bool
 }
 
 func (s *InboxIngressService) replyMessageBatchIdentity(ctx context.Context, event *model.MessageEvent) (repository.ReplyMessageBatchIdentity, AccountMessageDecision, error) {
@@ -54,6 +55,9 @@ func replyMessageEventEligible(event *model.MessageEvent) bool {
 		strings.TrimSpace(event.EventID) == "" || strings.TrimSpace(event.ConversationID) == "" ||
 		strings.TrimSpace(event.Content) == "" || isNonTextMessage(event) || isPlaceholderOnlyMessage(event) ||
 		inboundDirectionUnverified(event) {
+		return false
+	}
+	if event.Channel == model.ChannelWeCom && !weComApplicationReplyEligible(event) {
 		return false
 	}
 	if event.IsGroup && strings.TrimSpace(event.GroupID) == "" {
@@ -143,6 +147,9 @@ func (claim *replyMessageBatchClaim) release(ctx context.Context) error {
 	if claim == nil || claim.batch == nil || claim.repository == nil || claim.consumed.Load() {
 		return nil
 	}
+	if !claim.released.CompareAndSwap(false, true) {
+		return nil
+	}
 	return claim.repository.Release(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken)
 }
 
@@ -157,5 +164,6 @@ func (claim *replyMessageBatchClaim) consume(ctx context.Context) error {
 		return err
 	}
 	claim.consumed.Store(true)
+	claim.released.Store(true)
 	return nil
 }

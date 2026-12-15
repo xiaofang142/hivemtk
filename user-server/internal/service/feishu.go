@@ -1038,7 +1038,7 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 	}
 	cli := whatsapp.NewCloudClient(acc.PhoneNumberID, acc.AccessToken, core.WithHTTPClient(httpclient.Client))
 
-	var wamid string
+	var msgID string
 	if templateName != "" && tpl != nil {
 		lang := tpl.Language
 		if lang == "" {
@@ -1052,9 +1052,12 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 			}
 			components = append(components, core.TemplateComponent{Type: "body", Parameters: params})
 		}
-		wamid, err = cli.SendTemplate(ctx, toPhone, templateName, lang, components)
+		msgID, err = cli.SendTemplate(ctx, toPhone, templateName, lang, components)
 	} else {
-		wamid, err = cli.SendText(ctx, toPhone, content)
+		msgID, err = cli.SendText(ctx, toPhone, content)
+	}
+	if IsWhatsAppReceiptMissing(err) {
+		return "", err
 	}
 	if err != nil {
 		now := time.Now()
@@ -1068,10 +1071,6 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 	outType := "text"
 	if templateName != "" {
 		outType = "template"
-	}
-	msgID := wamid
-	if msgID == "" {
-		msgID = fmt.Sprintf("wa-out-%d", time.Now().UnixNano())
 	}
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
 		Platform:       "whatsapp",

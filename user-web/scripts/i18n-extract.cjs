@@ -73,13 +73,53 @@ function walk(dir, out = []) {
 // 若限定首字符 [A-Za-z_] 会把它们整类排除在提取之外 —— i18n:check 显示 0 缺失、
 // 运行时却吐裸键。故匹配除引号外的任意键名，
 // 并保留 \bt 前缀语义（http.get('/api/…')、.split('T') 这类误报靠它排除）。
-const T_REGEX = /(?:\$t|\bt\s*)\(\s*['"]([^'"]+)['"]/g;
-function extractKeysFromVue(file) {
+const T_REGEX = /(\$t|\bt)\s*\(\s*['"]([^'"]+)['"]/g;
+
+async function localCatalogs() {
+  const { crmFollowupMessages } = await import('../src/i18n/crmFollowupMessages.js');
+  const { crmCommerceMessages } = await import('../src/i18n/crmCommerceMessages.js');
+  const { crmResourceMessages } = await import('../src/i18n/crmResourceMessages.js');
+  const { crmSearchMessages } = await import('../src/i18n/crmSearchMessages.js');
+  const { crmCompanyMessages } = await import('../src/i18n/crmCompanyMessages.js');
+  const { crmCustomerFileMessages } = await import('../src/i18n/crmCustomerFileMessages.js');
+  const { crmDedupeMessages } = await import('../src/i18n/crmDedupeMessages.js');
+  const { accountGrantMessages } = await import('../src/views/businessAccountAuth/messages.js');
+  const catalogs = { crmResourceMessages, crmSearchMessages, crmCompanyMessages, crmCustomerFileMessages, crmDedupeMessages, accountGrantMessages };
+  for (const [translator, labels] of Object.entries({ followupText: crmFollowupMessages, commerceText: crmCommerceMessages })) {
+    const keys = index => Object.fromEntries(Object.entries(labels).filter(([, pair]) => pair[index]));
+    catalogs[translator] = { zh: keys(0), en: keys(1) };
+  }
+  return new Map(Object.entries(catalogs).map(([name, messages]) => [name, {
+    zh: flattenKeys(messages.zh), en: flattenKeys(messages.en),
+  }]));
+}
+
+function localTranslator(source) {
+  const alias = source.match(/import\s*\{\s*(followupText|commerceText)\s+as\s+t\s*\}/);
+  if (alias) return alias[1];
+  if (/\bconst\s+t\s*=\s*useResourceText\(/.test(source)) return 'crmResourceMessages';
+  if (/\bconst\s*\{\s*t\s*\}\s*=\s*useCRMSearchLocale\(/.test(source)) return 'crmSearchMessages';
+  return source.match(/\bconst\s*\{\s*t\s*(?:,[^}]*)?\}\s*=\s*useI18n\(\{\s*useScope:\s*['"]local['"],\s*messages:\s*(\w+)/)?.[1];
+}
+
+function extractKeysFromVue(file, catalogs, missingLocal, localKeys) {
   const txt = fs.readFileSync(file, 'utf8');
+  const name = localTranslator(txt);
+  const catalog = catalogs.get(name);
   const keys = new Set();
   let m;
   while ((m = T_REGEX.exec(txt)) !== null) {
-    if (m[1] && !m[1].includes('\n')) keys.add(m[1]);
+    const [, translator, key] = m;
+    if (key.includes('\n') || (key.endsWith('.') && !key.endsWith('...'))) continue;
+    if (translator === 't' && catalog && txt[m.index - 1] !== '.') {
+      const relative = path.relative(SRC_DIR, file);
+      (localKeys[relative] ??= new Set()).add(key);
+      for (const [locale, entries] of Object.entries(catalog)) {
+        if (!entries.has(key)) missingLocal.add(`${relative} ${name}.${locale}.${key}`);
+      }
+    } else {
+      keys.add(key);
+    }
   }
   return keys;
 }
@@ -104,6 +144,19 @@ function flattenKeys(obj, prefix = '', out = new Set()) {
 
 // ---- 主流程 ----
 async function main() {
+  const vueFiles = walk(SRC_DIR);
+  const usedKeys = new Set();
+  const catalogs = await localCatalogs();
+  const missingLocal = new Set();
+  const localKeys = {};
+  for (const file of vueFiles) {
+    for (const key of extractKeysFromVue(file, catalogs, missingLocal, localKeys)) usedKeys.add(key);
+  }
+  if (args.includes('--local-keys')) {
+    if (missingLocal.size) throw new Error(`缺少组件翻译 ${[...missingLocal].join(', ')}`);
+    process.stdout.write(JSON.stringify(localKeys, (_, value) => value instanceof Set ? [...value] : value));
+    return;
+  }
   _print('============================================================');
   _print('  i18n 翻译完整性提取 (OPT-FE-EXT-1)');
   _print('  基准 locale:', FLAGS.base);
@@ -111,20 +164,7 @@ async function main() {
   _print('============================================================\n');
 
   // 1) 扫描 .vue
-  const vueFiles = walk(SRC_DIR);
   _print(`[1/3] 扫描 ${vueFiles.length} 个 .vue 文件 ...`);
-  const usedKeys = new Set();
-  for (const f of vueFiles) {
-    const ks = extractKeysFromVue(f);
-    for (const k of ks) {
-      // 拼接前缀伪键：t('menu.' + menu.key) 这类动态拼接被正则抽成 'menu.'，
-      // 运行时真正取的是 'menu.<key>'，前缀本身永远查不到词条，
-      // 当作未使用跳过，免得每个语种恒报 1 条假缺失。
-      // 注意保留 '...' 结尾的真键（如 t('创建成功！正在后台自动配置 Bot...')）。
-      if (k.endsWith('.') && !k.endsWith('...')) continue;
-      usedKeys.add(k);
-    }
-  }
   _print(`      共提取到 ${usedKeys.size} 个被调用的 key\n`);
 
   // 2) 加载 locales
@@ -157,6 +197,7 @@ async function main() {
     usedCount: usedKeys.size,
     locales: {},
     missingInLocale: {},
+    missingLocal: [...missingLocal].sort(),
     unusedInCode: {},
   };
 
@@ -179,7 +220,8 @@ async function main() {
     }
   }
 
-  const totalMissing = Object.values(report.missingInLocale).reduce((s, a) => s + a.length, 0);
+  for (const missing of report.missingLocal) _print(`  缺少组件翻译 ${missing}`);
+  const totalMissing = Object.values(report.missingInLocale).reduce((s, a) => s + a.length, missingLocal.size);
   _print();
   _print('------------------------------------------------------------');
   _print(`  基准:           ${FLAGS.base}.json (${locales[FLAGS.base].size} keys)`);

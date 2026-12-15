@@ -236,7 +236,7 @@ func (c *GrowthController) DeleteReportSub(ctx *gin.Context) {
 // @Router    /api/report-subscriptions/send-now [post]
 // SendReportsNow POST /api/report-subscriptions/send-now（手动触发一次）
 func (c *GrowthController) SendReportsNow(ctx *gin.Context) {
-	sent, err := c.csPlus.SendScheduledReports(ctx.Request.Context())
+	sent, err := c.csPlus.SendReportsNow(ctx.Request.Context())
 	if HandleServiceError(ctx, err) {
 		return
 	}

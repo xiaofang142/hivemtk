@@ -31,10 +31,16 @@ import (
 
 // PushResult 单个 URL 推送结果
 type PushResult struct {
-	URL         string
-	Success     bool
-	RemainQuota int
-	Error       string
+	URL           string
+	Success       bool
+	Unconfirmed   bool
+	batchAccepted int
+	RemainQuota   int
+	Error         string
+}
+
+func pushStatusUnconfirmed(status int) bool {
+	return status < 400 || status >= 500 || status == http.StatusRequestTimeout
 }
 
 // Pusher 蜘蛛推送统一接口
@@ -92,7 +98,7 @@ func (q *QuotaManager) Remain(platform string) int {
 	if !ok || limit < 0 {
 		return -1
 	}
-	return limit - q.used[platform]
+	return max(0, limit-q.used[platform])
 }
 
 // Reset 配额重置（每日 00:05 调用）
@@ -104,7 +110,6 @@ func (q *QuotaManager) Reset() {
 	}
 }
 
-// SetLimit 覆盖平台每日上限（DB 同步用，<=0 视为无限额）
 func (q *QuotaManager) SetLimit(platform string, limit int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -177,7 +182,8 @@ func (p *BaiduPusher) Push(ctx context.Context, urls []string) ([]PushResult, er
 		resp, err := p.cli.Do(req)
 		if err != nil {
 			for j := i; j < end; j++ {
-				results[j].Error = err.Error()
+				results[j].Unconfirmed = true
+				results[j].Error = "baidu: 未获得平台回执"
 			}
 			continue
 		}
@@ -186,24 +192,28 @@ func (p *BaiduPusher) Push(ctx context.Context, urls []string) ([]PushResult, er
 
 		// 百度返回 {"success":N, "remain":M}；失败返回 {"error":410,"message":"..."}
 		var br struct {
-			Success int    `json:"success"`
+			Success *int   `json:"success"`
 			Remain  int    `json:"remain"`
 			Error   int    `json:"error"`
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal([]byte(respBody), &br)
+		parsed := json.Unmarshal([]byte(respBody), &br) == nil
 
-		if resp.StatusCode == 200 && br.Error == 0 {
-			// 配额按 success 数标记：前 N 个 URL 成功
-			n := br.Success
-			if n > end-i {
-				n = end - i
+		if resp.StatusCode == 200 && parsed && br.Error == 0 && br.Success != nil && *br.Success >= 0 && *br.Success <= end-i {
+			n := *br.Success
+			for j := i; j < end; j++ {
+				switch n {
+				case end - i:
+					results[j].Success = true
+				case 0:
+					results[j].Error = "baidu: 本批未受理"
+				default:
+					results[j].Unconfirmed = true
+					results[j].Error = fmt.Sprintf("baidu: 本批受理 %d/%d，单条结果待核实", n, end-i)
+				}
 			}
-			for j := i; j < i+n; j++ {
-				results[j].Success = true
-			}
-			for j := i + n; j < end; j++ {
-				results[j].Error = "baidu: 超出当日配额被拒收"
+			if n > 0 && n < end-i {
+				results[i].batchAccepted = n
 			}
 			if br.Remain > 0 && i == 0 && len(results) > 0 {
 				results[0].RemainQuota = br.Remain
@@ -215,6 +225,7 @@ func (p *BaiduPusher) Push(ctx context.Context, urls []string) ([]PushResult, er
 			}
 			for j := i; j < end; j++ {
 				results[j].Error = msg
+				results[j].Unconfirmed = pushStatusUnconfirmed(resp.StatusCode) && !(resp.StatusCode == 200 && parsed && br.Error != 0)
 			}
 		}
 	}
@@ -286,7 +297,8 @@ func (p *GooglePusher) Push(ctx context.Context, urls []string) ([]PushResult, e
 
 		resp, err := p.cli.Do(req)
 		if err != nil {
-			results[i].Error = err.Error()
+			results[i].Unconfirmed = true
+			results[i].Error = "google: 未获得平台回执"
 			continue
 		}
 		respBody := bodyToString(resp.Body)
@@ -294,6 +306,7 @@ func (p *GooglePusher) Push(ctx context.Context, urls []string) ([]PushResult, e
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			results[i].Success = true
 		} else {
+			results[i].Unconfirmed = pushStatusUnconfirmed(resp.StatusCode)
 			results[i].Error = truncateStr(fmt.Sprintf("google: HTTP %d %s", resp.StatusCode, respBody), 300)
 		}
 	}
@@ -459,7 +472,8 @@ func (p *IndexNowPusher) Push(ctx context.Context, urls []string) ([]PushResult,
 		resp, err := p.cli.Do(req)
 		if err != nil {
 			for j := i; j < end; j++ {
-				results[j].Error = err.Error()
+				results[j].Unconfirmed = true
+				results[j].Error = "indexnow: 未获得平台回执"
 			}
 			continue
 		}
@@ -470,6 +484,7 @@ func (p *IndexNowPusher) Push(ctx context.Context, urls []string) ([]PushResult,
 			}
 		} else {
 			for j := i; j < end; j++ {
+				results[j].Unconfirmed = pushStatusUnconfirmed(resp.StatusCode)
 				results[j].Error = fmt.Sprintf("indexnow: HTTP %d", resp.StatusCode)
 			}
 		}
@@ -701,7 +716,11 @@ func (s *PushService) PushURLs(ctx context.Context, urls []string) error {
 		var records []*model.GeoPushRecord
 		for _, r := range results {
 			rec := &model.GeoPushRecord{Platform: platform, URL: r.URL, BatchID: batchID}
-			if r.Success {
+			if r.Unconfirmed {
+				success += r.batchAccepted
+				rec.ErrorMsg = r.Error
+				errs = append(errs, fmt.Sprintf("%s: %s", platform, r.Error))
+			} else if r.Success {
 				success++
 				rec.SuccessCount = 1
 			} else {
@@ -777,7 +796,7 @@ func (s *PushService) PushManual(ctx context.Context, urls []string, platforms [
 	if len(unknown) > 0 {
 		return nil, fmt.Errorf("推送平台未启用: %s", strings.Join(unknown, "、"))
 	}
-	var records []*model.GeoPushRecord
+	var records, confirmed []*model.GeoPushRecord
 	s.rollQuotaDay(st)
 	batchID := uuid.New().String()
 	var errs []string
@@ -795,6 +814,12 @@ func (s *PushService) PushManual(ctx context.Context, urls []string, platforms [
 		success := 0
 		for _, r := range results {
 			rec := &model.GeoPushRecord{Platform: plat, URL: r.URL, BatchID: batchID, ErrorMsg: r.Error}
+			records = append(records, rec)
+			if r.Unconfirmed {
+				success += r.batchAccepted
+				errs = append(errs, fmt.Sprintf("%s 推送结果待核实", plat))
+				continue
+			}
 			if r.Success {
 				rec.SuccessCount = 1
 				success++
@@ -802,7 +827,7 @@ func (s *PushService) PushManual(ctx context.Context, urls []string, platforms [
 				rec.FailCount = 1
 				errs = append(errs, fmt.Sprintf("%s: %s", plat, r.Error))
 			}
-			records = append(records, rec)
+			confirmed = append(confirmed, rec)
 		}
 		st.quota.Consume(plat, success)
 		s.persistQuota(ctx, st, plat)
@@ -811,12 +836,12 @@ func (s *PushService) PushManual(ctx context.Context, urls []string, platforms [
 		return nil, fmt.Errorf("推送失败：%s", strings.Join(errs, "；"))
 	}
 	if err := s.records.BatchCreate(ctx, records); err != nil {
-		return records, fmt.Errorf("推送记录落库失败: %w", err)
+		return confirmed, fmt.Errorf("推送记录落库失败: %w", err)
 	}
 	if len(errs) > 0 {
-		return records, fmt.Errorf("部分推送失败：%s", strings.Join(errs, "；"))
+		return confirmed, fmt.Errorf("部分推送失败：%s", strings.Join(errs, "；"))
 	}
-	return records, nil
+	return confirmed, nil
 }
 
 // QuotaStatus 返回当前租户各引擎配额状态

@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -39,6 +40,24 @@ func leadDemandKeyFor(hub model.MessageHub, subject, project, direction string) 
 	raw := fmt.Sprintf("%s|%s|%s|%s", scope, s, p, d)
 	sum := sha256.Sum256([]byte(raw))
 	return "demand:" + hex.EncodeToString(sum[:12])
+}
+
+func leadDemandIDFor(hub model.MessageHub, subject string, firstEvidenceHubID uint) string {
+	scope := strings.TrimSpace(hub.Platform) + ":" + strings.TrimSpace(hub.AccountID)
+	if hub.IsGroup {
+		scope += ":g:" + strings.TrimSpace(hub.GroupID)
+	} else {
+		scope += ":c:" + strings.TrimSpace(hub.ConversationID)
+	}
+	if firstEvidenceHubID == 0 || strings.TrimSpace(subject) == "" || scope == "" {
+		return ""
+	}
+	encoded, err := json.Marshal([]any{hub.TenantID, scope, strings.TrimSpace(subject), firstEvidenceHubID})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(encoded)
+	return "demand:" + hex.EncodeToString(sum[:24])
 }
 
 type LeadEvidenceVersions struct {

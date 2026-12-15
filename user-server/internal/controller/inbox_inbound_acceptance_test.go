@@ -32,7 +32,7 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenancyidx"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/service"
 	ws "hivemtk-user/internal/websocket"
@@ -134,12 +134,12 @@ func newInboundAcceptanceFixture(t *testing.T, name string, accountCount int) *i
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.SystemUser{}, &model.RoleMenuPermission{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.BridgeAccount{}, &model.PlatformChannelAccount{},
+	database := inboundfixture.NewTestDB(t,
+		&model.SystemUser{}, &model.RoleMenuPermission{},
+		&model.InboxConversation{}, &model.BridgeAccount{},
 		&model.DelayedOutboundReply{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{}, &model.AgentStatus{},
-		&model.Customer{}, &model.MessageTrace{}, &model.ChannelEventAudit{}, &model.ChannelInteraction{}, &model.ChannelRouteRule{}, &model.FeedbackRecordORM{})
+		&model.Customer{}, &model.MessageTrace{}, &model.ChannelEventAudit{}, &model.ChannelInteraction{}, &model.ChannelRouteRule{})
 	var databaseName string
 	if err := database.Raw("SELECT current_database()").Scan(&databaseName).Error; err != nil {
 		t.Fatalf("读取隔离数据库名称失败：%v", err)

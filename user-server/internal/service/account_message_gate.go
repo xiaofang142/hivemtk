@@ -23,6 +23,8 @@ type AccountMessageScope struct {
 	Platform           string
 	AccountID          string
 	CanonicalAccountID uint
+	ConversationID     string
+	SenderID           string
 	IsGroup            bool
 }
 
@@ -60,7 +62,11 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 		(scope.CanonicalAccountID != 0 && scope.CanonicalAccountID != account.ID) {
 		return out, ErrChannelIdentityInvalid
 	}
-	out.Account = account
+	return accountMessageDecision(account, scope, module)
+}
+
+func accountMessageDecision(account *model.ChannelAccount, scope AccountMessageScope, module AccountMessageModule) (AccountMessageDecision, error) {
+	out := AccountMessageDecision{Account: account}
 	switch module {
 	case AccountMessageReply:
 		out.Threshold = account.PrivateReplyMessageThreshold
@@ -188,6 +194,8 @@ func webhookMessagePolicyScope(channel WebhookChannel, accountID string, p *Pars
 	scope := messagePolicyScope(string(channel), accountID, false, extra)
 	if hub != nil {
 		scope.IsGroup = hub.IsGroup
+		scope.ConversationID = hub.ConversationID
+		scope.SenderID = hub.SenderID
 		hubNamespace, _ := hub.Extra["account_namespace"].(string)
 		if hubNamespace != "" {
 			if scope.Namespace != "" && scope.Namespace != hubNamespace {
@@ -199,6 +207,12 @@ func webhookMessagePolicyScope(channel WebhookChannel, accountID string, p *Pars
 		if (hub.Platform != "" && hub.Platform != string(channel)) || (hub.AccountID != "" && hub.AccountID != accountID) {
 			scope.Namespace = ""
 		}
+	}
+	if scope.SenderID == "" && p != nil {
+		scope.SenderID = p.Sender
+	}
+	if scope.ConversationID == "" && p != nil {
+		scope.ConversationID = p.ChatID
 	}
 	return scope
 }

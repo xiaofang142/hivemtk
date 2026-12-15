@@ -195,7 +195,7 @@ func (l *PlatformAccountLinker) findChannelByCodeIgnoringEdition(ctx context.Con
 // channelTypeForPlatform 渠道类型的默认值（与预设清单同口径）。
 func channelTypeForPlatform(platform string) string {
 	switch platform {
-	case "feishu", "wecom", "wecomcs", "wecombot", "slack", "dingtalk":
+	case "feishu", "wecombot", "slack", "dingtalk":
 		return "group"
 	default:
 		return "dm"
@@ -255,7 +255,7 @@ func (l *PlatformAccountLinker) UnlinkOnDelete(ctx context.Context, tenantID uin
 // platformAccountType 平台账号默认会话形态：群聊渠道建群账号，其余按单聊。
 func platformAccountType(platform string) string {
 	switch platform {
-	case "feishu", "wecom", "wecomcs", "wecombot", "slack", "dingtalk", "telegram":
+	case "feishu", "wecombot", "slack", "dingtalk", "telegram":
 		return "group"
 	default:
 		return "dm"

@@ -628,7 +628,7 @@ func (r *customerRepository) ReassignSessionOneID(ctx context.Context, oldOneID,
 	}
 	return dbFromCtx(ctx).
 		Table("customer_sessions").
-		Where("one_id = ?", oldOneID).
+		Where("tenant_id = ? AND one_id = ?", tenant.WriteTenantID(ctx), oldOneID).
 		Update("one_id", newOneID).Error
 }
 
@@ -638,7 +638,7 @@ func (r *customerRepository) ReassignOneID(ctx context.Context, table, oldOneID,
 	}
 	return dbFromCtx(ctx).
 		Table(table).
-		Where("one_id = ?", oldOneID).
+		Where("tenant_id = ? AND one_id = ?", tenant.WriteTenantID(ctx), oldOneID).
 		Update("one_id", newOneID).Error
 }
 
@@ -650,23 +650,23 @@ func (r *customerRepository) ReassignDNCOneID(ctx context.Context, oldOneID, new
 
 	dupSubQuery := db.
 		Table("customer_do_not_contact").
-		Where("one_id = ?", oldOneID).
+		Where("tenant_id = ? AND one_id = ?", tenant.WriteTenantID(ctx), oldOneID).
 		Select("channel")
 	if err := db.
 		Table("customer_do_not_contact").
-		Where("one_id = ? AND channel IN (?)", newOneID, dupSubQuery).
+		Where("tenant_id = ? AND one_id = ? AND channel IN (?)", tenant.WriteTenantID(ctx), newOneID, dupSubQuery).
 		Delete(nil).Error; err != nil {
 		return fmt.Errorf("delete duplicate DNC rows: %w", err)
 	}
 
 	return db.
 		Table("customer_do_not_contact").
-		Where("one_id = ?", oldOneID).
+		Where("tenant_id = ? AND one_id = ?", tenant.WriteTenantID(ctx), oldOneID).
 		Update("one_id", newOneID).Error
 }
 
 func (r *customerRepository) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
-	return _db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbFromCtx(ctx).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		txCtx := context.WithValue(ctx, txContextKey{}, tx)
 		return fn(txCtx)
 	})

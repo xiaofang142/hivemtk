@@ -32,9 +32,7 @@
   "crm": {
     "contactsSubtitle": "Maintain customer contacts and their relationships",
     "suppliersSubtitle": "Maintain customer supplier details and relationships",
-    "serviceProvidersSubtitle": "Maintain customer service provider details and relationships",
-    "companiesSubtitle": "Maintain company profiles and link customers",
-    "profileSubtitle": "View customer details, AI suggestions with evidence, and search results across accounts and industries"
+    "serviceProvidersSubtitle": "Maintain customer service provider details and relationships"
   },
   "leads": {
     "scopedSubtitle": "View customer and lead data your account is authorized to access"
@@ -45,9 +43,6 @@
     "generationDescription": "Suggestions are currently generated from existing customer records without an AI model. No applicable actions are offered without verifiable evidence.",
     "existingRecordsSource": "Generated from existing customer records (no AI model)",
     "confirmDescription": "Confirming executes the suggested actions and updates records. Review the evidence and actions first."
-  },
-  "customerImport": {
-    "subtitle": "Upload CSV, check the data, confirm the import and review error reports"
   },
   "guide": {
     "support": "After completing these five steps, you can start your marketing activities. For help, contact your site administrator."

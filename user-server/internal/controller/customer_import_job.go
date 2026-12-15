@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
@@ -37,51 +37,11 @@ func (ctrl *CustomerImportJobController) RegisterRoutes(r *gin.RouterGroup) {
 	}
 }
 
-func (ctrl *CustomerImportJobController) tenantID(c *gin.Context) uint {
-	if id, ok := tenant.FromContext(c.Request.Context()); ok {
-		return id
-	}
-	return 1
-}
-
-func (ctrl *CustomerImportJobController) actor(c *gin.Context) (uint, string) {
-	var uid uint
-	if v, ok := c.Get("user_id"); ok {
-		switch n := v.(type) {
-		case uint:
-			uid = n
-		case int:
-			uid = uint(n)
-		case int64:
-			uid = uint(n)
-		case float64:
-			uid = uint(n)
-		}
-	}
-	username, _ := c.Get("username")
-	uname, _ := username.(string)
-	return uid, uname
-}
-
-func (ctrl *CustomerImportJobController) recordOp(c *gin.Context, action, resourceID, detail string) {
-	uid, uname := ctrl.actor(c)
-	_ = service.NewOperationLogService().Create(c.Request.Context(), &model.OperationLog{
-		TenantID:   ctrl.tenantID(c),
-		UserID:     uid,
-		Username:   uname,
-		Action:     action,
-		Module:     "customer_import",
-		Resource:   "customer_import_job",
-		ResourceID: resourceID,
-		Detail:     detail,
-		IP:         c.ClientIP(),
-		UserAgent:  c.Request.UserAgent(),
-	})
-}
-
 func (ctrl *CustomerImportJobController) importScope(c *gin.Context) (service.CustomerDataScope, uint) {
-	uid, _ := ctrl.actor(c)
-	return ctrl.svc.Scope(c.Request.Context(), uid), uid
+	uid := getUserIDFromContext(c)
+	scope := ctrl.svc.Scope(c.Request.Context(), uid)
+	scope.OperatorName = c.GetString("username")
+	return scope, uid
 }
 
 func (ctrl *CustomerImportJobController) importScopeError(c *gin.Context, err error) bool {
@@ -94,9 +54,13 @@ func (ctrl *CustomerImportJobController) importScopeError(c *gin.Context, err er
 
 func (ctrl *CustomerImportJobController) Template(c *gin.Context) {
 	entityType := c.DefaultQuery("entity_type", "customer")
+	if !customerImportOptions(c, entityType, c.Query("format"), "", "csv") {
+		customerImportError(c, service.ErrCustomerCSVOnly)
+		return
+	}
 	data, filename, err := ctrl.svc.TemplateCSV(entityType)
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, err.Error())
+		customerImportError(c, err)
 		return
 	}
 	c.Header("Content-Type", "text/csv; charset=utf-8")
@@ -105,9 +69,72 @@ func (ctrl *CustomerImportJobController) Template(c *gin.Context) {
 }
 
 func (ctrl *CustomerImportJobController) Precheck(c *gin.Context) {
+	if _, ok := channelTenantID(c); !ok {
+		return
+	}
+	scope, _ := ctrl.importScope(c)
+	precheckCustomerFile(c, ctrl.svc, scope, service.NewCRMBusinessDictionaryService())
+}
+
+func customerImportOptions(c *gin.Context, entity, format, filename, expected string) bool {
+	if (format != "" && !strings.EqualFold(format, expected)) || !service.CustomerTransferSupported(entity, expected, filename) {
+		return false
+	}
+	inputs := []map[string][]string{c.Request.URL.Query()}
+	if form := c.Request.MultipartForm; form != nil {
+		inputs = append(inputs, form.Value)
+	}
+	for _, params := range inputs {
+		for _, key := range []string{"entity_type", "entity_types", "type", "entity", "format"} {
+			values := params[key]
+			if len(values) > 1 || len(params[key+"[]"]) > 0 {
+				return false
+			}
+			if len(values) == 0 {
+				continue
+			}
+			if key == "format" {
+				if !strings.EqualFold(values[0], expected) {
+					return false
+				}
+			} else if !service.CustomerTransferSupported(values[0], expected, "") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func customerImportError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrCustomerCSVOnly):
+		response.Error(c, http.StatusBadRequest, "仅支持客户 CSV 文件，请将 Excel 工作簿另存为 UTF-8 CSV")
+	case errors.Is(err, service.ErrCustomerCSVInvalid):
+		response.Error(c, http.StatusBadRequest, "请检查 CSV 编码、表头、引号和内容，最多 10 MB、10000 行")
+	case errors.Is(err, service.ErrCustomerImportMapping):
+		response.Error(c, http.StatusBadRequest, "请检查去重策略及字段映射，表头与目标字段须一一对应")
+	case errors.Is(err, service.ErrImportJobChanged):
+		response.Error(c, http.StatusBadRequest, "导入任务状态已变化，请刷新任务列表并重新确认")
+	case errors.Is(err, service.ErrImportPrecheckInvalid):
+		response.Error(c, http.StatusBadRequest, "导入任务预检报告无效或没有有效行，请重新预检")
+	case errors.Is(err, service.ErrCustomerImportState):
+		response.Error(c, http.StatusConflict, "任务已执行、正在执行或缺少预检文件，请刷新任务列表")
+	case errors.Is(err, service.ErrImportJobForbidden):
+		response.Error(c, http.StatusForbidden, response.ErrPermissionDenied)
+	default:
+		response.ErrorFromDB(c, err, "导入客户失败，请检查文件和任务状态")
+	}
+}
+
+func precheckCustomerFile(c *gin.Context, jobs *service.CustomerImportJobService, scope service.CustomerDataScope, dictionaries *service.DictionaryService) {
 	file, err := c.FormFile("file")
 	if err != nil {
 		response.Error(c, http.StatusBadRequest, "缺少导入文件(file)")
+		return
+	}
+	if len(c.Request.MultipartForm.File) != 1 || len(c.Request.MultipartForm.File["file"]) != 1 || !customerImportOptions(c, "", "", file.Filename, "csv") {
+		service.RecordCRMAction(c.Request.Context(), scope, "customer_import_precheck", "customer_import_job", "", false, "不支持的文件类型")
+		customerImportError(c, service.ErrCustomerCSVOnly)
 		return
 	}
 	f, err := file.Open()
@@ -125,19 +152,25 @@ func (ctrl *CustomerImportJobController) Precheck(c *gin.Context) {
 	dedupStrategy := c.DefaultPostForm("dedup_strategy", "skip")
 	mappingJSON := c.DefaultPostForm("mapping_json", "{}")
 
-	_, actorID := ctrl.importScope(c)
-	report, err := ctrl.svc.PrecheckScoped(c.Request.Context(), actorID, file.Filename, f, entityType, dedupStrategy, mappingJSON)
+	report, err := jobs.PrecheckCustomerCSV(c.Request.Context(), scope, file.Filename, f, entityType, dedupStrategy, mappingJSON, dictionaries)
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, err.Error())
+		customerImportError(c, err)
 		return
 	}
-	ctrl.recordOp(c, "precheck", report.JobID, fmt.Sprintf("导入预检: %s, total=%d, invalid=%d, dup=%d", file.Filename, report.TotalRows, report.InvalidRows, report.DuplicateRows))
 	response.Success(c, report, "预检完成")
 }
 
 func (ctrl *CustomerImportJobController) Execute(c *gin.Context) {
+	tenantID, ok := channelTenantID(c)
+	if !ok {
+		return
+	}
+	if !customerImportOptions(c, "", "", "", "csv") {
+		customerImportError(c, service.ErrCustomerCSVOnly)
+		return
+	}
 	var confirmation service.ImportExecutionConfirmation
-	if err := c.ShouldBindJSON(&confirmation); err != nil || confirmation.ExpectedUpdatedAt.IsZero() || confirmation.Action == "" {
+	if err := c.ShouldBindJSON(&confirmation); err != nil || confirmation.ExpectedUpdatedAt.IsZero() || (confirmation.Action != "execute" && confirmation.Action != "retry") {
 		response.Error(c, http.StatusBadRequest, "请确认导入操作和任务版本")
 		return
 	}
@@ -148,14 +181,24 @@ func (ctrl *CustomerImportJobController) Execute(c *gin.Context) {
 		if ctrl.importScopeError(c, err) {
 			return
 		}
-		response.Error(c, http.StatusBadRequest, err.Error())
+		customerImportError(c, err)
 		return
 	}
-	ctrl.recordOp(c, confirmation.Action, jobID, fmt.Sprintf("导入执行: status=%s, success=%d, failed=%d, skipped=%d, updated=%d", report.Status, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows))
+	if err := service.NewOperationLogService().Create(c.Request.Context(), &model.OperationLog{
+		TenantID: tenantID, UserID: actorID, Username: scope.OperatorName,
+		Action: confirmation.Action, Module: "customer_import", Resource: "customer_import_job", ResourceID: jobID,
+		Detail: fmt.Sprintf("导入执行: status=%s, success=%d, failed=%d, skipped=%d, updated=%d", report.Status, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows),
+		IP:     c.ClientIP(), UserAgent: c.Request.UserAgent(),
+	}); err != nil {
+		logger.Ctx(c.Request.Context()).Warn().Err(err).Str("job_id", jobID).Msg("记录导入执行操作失败")
+	}
 	response.Success(c, report, "导入执行完成")
 }
 
 func (ctrl *CustomerImportJobController) Errors(c *gin.Context) {
+	if _, ok := channelTenantID(c); !ok {
+		return
+	}
 	jobID := c.Param("id")
 	scope, actorID := ctrl.importScope(c)
 	errs, err := ctrl.svc.ErrorReportScoped(c.Request.Context(), scope, actorID, jobID)
@@ -170,9 +213,13 @@ func (ctrl *CustomerImportJobController) Errors(c *gin.Context) {
 }
 
 func (ctrl *CustomerImportJobController) DownloadErrors(c *gin.Context) {
+	if _, ok := channelTenantID(c); !ok {
+		return
+	}
 	jobID := c.Param("id")
 	scope, actorID := ctrl.importScope(c)
 	data, filename, err := ctrl.svc.ErrorReportCSVScoped(c.Request.Context(), scope, actorID, jobID)
+	service.RecordCRMAction(c.Request.Context(), scope, "customer_import_report", "customer_import_job", jobID, err == nil, "csv")
 	if err != nil {
 		if ctrl.importScopeError(c, err) {
 			return
@@ -186,31 +233,52 @@ func (ctrl *CustomerImportJobController) DownloadErrors(c *gin.Context) {
 }
 
 func (ctrl *CustomerImportJobController) Create(c *gin.Context) {
-	var req model.CustomerImportJob
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if _, ok := channelTenantID(c); !ok {
+		return
+	}
+	var input struct {
+		EntityType    string   `json:"entity_type"`
+		EntityTypes   []string `json:"entity_types"`
+		Entity        string   `json:"entity"`
+		Type          string   `json:"type"`
+		Format        string   `json:"format"`
+		FileName      string   `json:"file_name"`
+		DedupStrategy string   `json:"dedup_strategy"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	if tid, ok := tenant.FromContext(c.Request.Context()); ok {
-		req.TenantID = tid
-	}
-	if uid, _ := ctrl.actor(c); uid > 0 {
-		req.CreatedBy = &uid
-	}
-	if err := ctrl.svc.Create(c.Request.Context(), &req); err != nil {
-		response.ErrorFromDB(c, err, "创建导入任务失败")
+	if !customerImportOptions(c, input.EntityType, input.Format, input.FileName, "csv") || len(input.EntityTypes) > 0 || !service.CustomerTransferSupported(input.Entity, "csv", "") || !service.CustomerTransferSupported(input.Type, "csv", "") {
+		customerImportError(c, service.ErrCustomerCSVOnly)
 		return
 	}
-	ctrl.recordOp(c, "create", req.JobID, "创建导入任务")
+	scope, uid := ctrl.importScope(c)
+	if uid == 0 {
+		customerImportError(c, service.ErrImportJobForbidden)
+		return
+	}
+	req := model.CustomerImportJob{EntityType: "customer", FileName: input.FileName, CreatedBy: &uid, DedupStrategy: input.DedupStrategy}
+	if err := ctrl.svc.Create(c.Request.Context(), &req); err != nil {
+		customerImportError(c, err)
+		return
+	}
+	service.RecordCRMAction(c.Request.Context(), scope, "customer_import_create", "customer_import_job", req.JobID, true, "创建客户导入任务")
 	response.Success(c, req, "创建成功")
 }
 
 func (ctrl *CustomerImportJobController) List(c *gin.Context) {
+	if _, ok := channelTenantID(c); !ok {
+		return
+	}
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	scope, actorID := ctrl.importScope(c)
 	items, total, err := ctrl.svc.ListScoped(c.Request.Context(), scope, actorID, page, pageSize)
 	if err != nil {
+		if ctrl.importScopeError(c, err) {
+			return
+		}
 		response.ErrorFromDB(c, err, "获取导入任务失败")
 		return
 	}
@@ -218,6 +286,9 @@ func (ctrl *CustomerImportJobController) List(c *gin.Context) {
 }
 
 func (ctrl *CustomerImportJobController) Get(c *gin.Context) {
+	if _, ok := channelTenantID(c); !ok {
+		return
+	}
 	scope, actorID := ctrl.importScope(c)
 	item, err := ctrl.svc.GetScoped(c.Request.Context(), scope, actorID, c.Param("id"))
 	if err != nil {

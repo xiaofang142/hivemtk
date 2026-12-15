@@ -6,50 +6,68 @@
           <span>{{ $t('云存储配置') }}</span>
           <el-button
             type="primary"
-            @click="handleCreate"
+            :disabled="busy || loadFailed"
+            @click="openDraft()"
           >
             {{ $t('新增配置') }}
           </el-button>
         </div>
       </template>
 
+      <el-alert
+        :title="t('obsStorage.storageScope')"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-if="loadFailed"
+        :title="$t('获取配置列表失败')"
+        type="error"
+        :closable="false"
+      >
+        <el-button @click="loadConfigList()">
+          {{ $t('重试') }}
+        </el-button>
+      </el-alert>
       <el-table
+        v-else
         v-loading="loading"
         :data="configList"
         border
       >
         <el-table-column
           prop="name"
-          label="配置名称"
+          :label="t('obsStorage.configName')"
           width="150"
         />
         <el-table-column
           prop="provider"
-          label="服务商"
+          :label="t('obsStorage.provider')"
           width="120"
         >
           <template #default="{ row }">
-            <el-tag :type="getProviderType(row.provider)">
-              {{ getProviderLabel(row.provider) }}
+            <el-tag :type="providers[row.provider]?.type || 'info'">
+              {{ providers[row.provider]?.label || row.provider }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column
-          label="存储位置"
+          :label="t('obsStorage.location')"
           min-width="240"
         >
           <template #default="{ row }">
             <span v-if="row.provider === 'local'">
-              {{ row.endpoint || './uploads' }}
+              {{ row.endpoint || t('obsStorage.serverDefault') }}
             </span>
             <span v-else>
-              {{ row.bucket || '-' }}<span v-if="row.endpoint"> @ {{ row.endpoint }}</span>
+              {{ row.bucket || '-' }}
             </span>
           </template>
         </el-table-column>
         <el-table-column
           prop="domain"
-          label="访问前缀"
+          :label="t('obsStorage.publicPrefix')"
           min-width="180"
         >
           <template #default="{ row }">
@@ -62,287 +80,250 @@
         </el-table-column>
         <el-table-column
           prop="is_default"
-          label="默认"
-          width="80"
+          :label="t('obsStorage.defaultConfig')"
+          width="120"
         >
           <template #default="{ row }">
             <el-tag
               v-if="row.is_default"
-              type="success"
+              :type="row.status === 'active' ? 'success' : 'warning'"
             >
-              是
+              {{ row.status === 'active' ? t('obsStorage.defaultConfig') : t('obsStorage.ineffective') }}
             </el-tag>
-            <span v-else>否</span>
+            <span v-else>-</span>
           </template>
         </el-table-column>
         <el-table-column
           prop="status"
-          label="状态"
+          :label="$t('状态')"
           width="100"
         >
           <template #default="{ row }">
-            <el-tag :type="getStatusTagType(row.status)">
-              {{ getStatusLabel(row.status) }}
+            <el-tag :type="statuses[row.status]?.type || 'info'">
+              {{ statuses[row.status]?.label || row.status || '-' }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column
-          label="操作"
-          width="220"
+          :label="$t('操作')"
+          width="300"
           fixed="right"
         >
           <template #default="{ row }">
             <el-button
               type="primary"
               link
+              :disabled="busy"
               @click="handleTest(row)"
             >
-              测试
+              {{ row.provider === 'local' ? t('obsStorage.testWrite') : t('obsStorage.checkFields') }}
             </el-button>
             <el-button
               type="primary"
               link
-              @click="handleEdit(row)"
+              :disabled="busy || !providers[row.provider]"
+              @click="openDraft(row)"
             >
-              编辑
+              {{ $t('编辑') }}
             </el-button>
             <el-button
-              v-if="!row.is_default"
+              v-if="canSetDefault(row)"
               type="success"
               link
+              :disabled="busy"
               @click="handleSetDefault(row)"
             >
-              设为默认
+              {{ t('obsStorage.setDefault') }}
             </el-button>
             <el-button
               type="danger"
               link
+              :disabled="busy || row.is_default !== false"
               @click="handleDelete(row)"
             >
-              删除
+              {{ $t('删除') }}
             </el-button>
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination
+        v-if="pagination.total > 0 && !loadFailed"
+        :current-page="pagination.page"
+        :page-size="pagination.limit"
+        :page-sizes="[10, 20, 50, 100]"
+        :total="pagination.total"
+        :disabled="busy"
+        layout="total, sizes, prev, pager, next"
+        @update:current-page="loadConfigList($event)"
+        @update:page-size="loadConfigList(1, $event)"
+      />
     </el-card>
 
-    
     <el-dialog
       v-model="dialogVisible"
-      :title="dialogTitle"
-      width="640px"
-      @close="handleDialogClose"
+      :title="editing ? t('obsStorage.editConfig') : $t('新增配置')"
+      width="min(640px, 95vw)"
+      destroy-on-close
+      :close-on-click-modal="false"
+      :show-close="!saving"
+      :close-on-press-escape="!saving"
+      @closed="discardDraft"
     >
       <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="dynamicRules"
+        :model="draft"
+        :disabled="saving"
         label-width="130px"
+        @submit.prevent="handleSubmit"
       >
         <el-form-item
-          label="配置名称"
+          :label="t('obsStorage.configName')"
           prop="name"
+          :error="errors.name"
         >
           <el-input
-            v-model="formData.name"
-            placeholder="请输入配置名称"
+            v-model="draft.name"
+            maxlength="100"
+            :placeholder="$t('请输入配置名称')"
           />
         </el-form-item>
 
         <el-form-item
-          label="服务商"
+          :label="t('obsStorage.provider')"
           prop="provider"
+          :error="errors.provider"
         >
           <el-select
-            v-model="formData.provider"
-            placeholder="请选择服务商"
+            v-model="draft.provider"
+            :disabled="editing"
+            :placeholder="$t('请选择服务商')"
             style="width:100%"
             @change="handleProviderChange"
           >
             <el-option
-              label="本地存储"
-              value="local"
-            />
-            <el-option
-              label="阿里云OSS"
-              value="aliyun"
-            />
-            <el-option
-              label="七牛云"
-              value="qiniu"
-            />
-            <el-option
-              label="腾讯云COS"
-              value="tencent"
-            />
-            <el-option
-              label="AWS S3"
-              value="aws"
+              v-for="(provider, code) in providers"
+              :key="code"
+              :label="provider.label"
+              :value="code"
             />
           </el-select>
+          <div class="form-tip">
+            {{ editing ? t('obsStorage.providerLocked') : t('obsStorage.firstDefault') }}
+          </div>
         </el-form-item>
 
-        
-        <template v-if="formData.provider !== 'local'">
+        <template v-if="isCloud">
+          <el-alert
+            :title="t('obsStorage.cloudScope')"
+            type="warning"
+            :closable="false"
+          />
           <el-form-item
             label="Access Key"
             prop="access_key"
+            :error="errors.access_key"
           >
             <el-input
-              v-model="formData.access_key"
-              placeholder="请输入 Access Key"
+              v-model="draft.access_key"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="editing ? t('obsStorage.keepKey') : $t('请输入 Access Key')"
             />
           </el-form-item>
 
           <el-form-item
             label="Secret Key"
             prop="secret_key"
+            :error="errors.secret_key"
           >
             <el-input
-              v-model="formData.secret_key"
-              type="text"
-              placeholder="请输入 Secret Key"
+              v-model="draft.secret_key"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="editing ? t('obsStorage.keepKey') : $t('请输入 Secret Key')"
             />
           </el-form-item>
 
           <el-form-item
-            label="存储桶"
+            :label="t('obsStorage.bucket')"
             prop="bucket"
+            :error="errors.bucket"
           >
             <el-input
-              v-model="formData.bucket"
-              placeholder="请输入存储桶名称"
+              v-model="draft.bucket"
+              maxlength="100"
+              :placeholder="$t('请输入存储桶名称')"
             />
           </el-form-item>
 
           <el-form-item
-            v-if="formData.provider === 'aws'"
-            label="存储区域"
+            v-if="draft.provider === 'qiniu'"
+            :label="t('obsStorage.region')"
             prop="region"
+            :error="errors.region"
           >
             <el-input
-              v-model="formData.region"
-              placeholder="如：ap-southeast-1"
+              v-model="draft.region"
+              placeholder="z0 / z1 / z2 / na0 / as0"
             />
+            <div class="form-tip">
+              {{ t('obsStorage.qiniuRegion') }}
+            </div>
           </el-form-item>
         </template>
 
-        
         <el-form-item
-          :label="endpointLabel"
+          v-if="draft.provider === 'local'"
+          :label="t('obsStorage.directory')"
           prop="endpoint"
+          :error="errors.endpoint"
         >
           <el-input
-            v-model="formData.endpoint"
-            :placeholder="endpointPlaceholder"
+            v-model="draft.endpoint"
+            maxlength="500"
+            :placeholder="t('obsStorage.serverDefault')"
           />
-          <div
-            v-if="formData.provider === 'local'"
-            class="form-tip"
-          >
-            本地存储目录，默认 ./uploads（相对程序运行目录）
-          </div>
-          <div
-            v-else-if="formData.provider === 'aliyun'"
-            class="form-tip"
-          >
-            https://xxx.oss-cn-hangzhou.aliyuncs.com
-          </div>
-          <div
-            v-else-if="formData.provider === 'qiniu'"
-            class="form-tip"
-          >
-            http://xxx.bkt.clouddn.com
-          </div>
-          <div
-            v-else-if="formData.provider === 'tencent'"
-            class="form-tip"
-          >
-            https://xxx.cos.ap-guangzhou.myqcloud.com
-          </div>
-          <div
-            v-else-if="formData.provider === 'aws'"
-            class="form-tip"
-          >
-            https://s3.ap-southeast-1.amazonaws.com
-          </div>
         </el-form-item>
 
-        
-        <el-form-item :label="domainLabel">
+        <el-form-item
+          v-if="draft.provider"
+          :label="isCloud ? t('obsStorage.publicDomain') : t('obsStorage.publicPrefix')"
+          prop="domain"
+          :error="errors.domain"
+        >
           <el-input
-            v-model="formData.domain"
-            :placeholder="domainPlaceholder"
+            v-model="draft.domain"
+            maxlength="500"
+            :placeholder="isCloud ? t('obsStorage.domainHint') : t('obsStorage.serverDefault')"
           />
           <div
-            v-if="formData.provider === 'local'"
+            v-if="draft.provider === 'qiniu'"
             class="form-tip"
           >
-            本地文件对外访问的 URL 前缀，默认 /files
+            {{ t('obsStorage.qiniuDomain') }}
           </div>
           <div
-            v-else
+            v-else-if="!isCloud"
             class="form-tip"
           >
-            可选：自定义 CDN 加速域名（留空则使用 endpoint 访问）
+            {{ t('obsStorage.localDefaults') }}
           </div>
-        </el-form-item>
-
-        <el-form-item label="路径前缀">
-          <el-input
-            v-model="formData.path_prefix"
-            placeholder="可选：统一添加的路径前缀"
-          />
-        </el-form-item>
-
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="单文件上限">
-              <el-input-number
-                v-model="formData.max_size"
-                :min="10240"
-                :step="10485760"
-              />
-              <div class="form-tip">
-                字节，默认 100MB
-              </div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="文件数量上限">
-              <el-input-number
-                v-model="formData.max_count"
-                :min="1"
-                :step="100"
-              />
-              <div class="form-tip">
-                默认 1000 个
-              </div>
-            </el-form-item>
-          </el-col>
-        </el-row>
-
-        <el-form-item label="状态">
-          <el-radio-group v-model="formData.status">
-            <el-radio label="active">
-              启用
-            </el-radio>
-            <el-radio label="inactive">
-              禁用
-            </el-radio>
-          </el-radio-group>
         </el-form-item>
       </el-form>
 
       <template #footer>
-        <el-button @click="dialogVisible = false">
-          取消
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
+          {{ $t('取消') }}
         </el-button>
         <el-button
           type="primary"
+          :loading="saving"
+          :disabled="!hasChanges"
           @click="handleSubmit"
         >
-          确定
+          {{ $t('确定') }}
         </el-button>
       </template>
     </el-dialog>
@@ -350,213 +331,231 @@
 </template>
 
 <script setup>
-import i18n from '@/i18n'
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getObsConfigList, createObsConfig, updateObsConfig, deleteObsConfig, testObsConnection, setDefaultObsConfig } from '@/api/obs'
+import { isUserReportedError } from '@/utils/errorReporting'
 
-const OBS_STATUS = { active: '正常', disabled: '禁用', inactive: '禁用', error: '错误' };
-const OBS_STATUS_TAG = { active: 'success', disabled: 'danger', inactive: 'danger', error: 'warning' }
-const getStatusLabel = (s) => OBS_STATUS[s] || s || '-'
-const getStatusTagType = (s) => OBS_STATUS_TAG[s] || ''
+const { t } = useI18n({ useScope: 'global' })
+
+const providers = computed(() => ({
+  local: { label: t('obsStorage.local'), type: 'info' },
+  aliyun: { label: t('obsStorage.aliyun'), type: 'primary' },
+  qiniu: { label: t('obsStorage.qiniu'), type: 'warning' },
+  tencent: { label: t('obsStorage.tencent'), type: 'success' },
+  aws: { label: 'AWS S3', type: 'info' }
+}))
+const statuses = computed(() => ({
+  active: { label: t('启用'), type: 'success' },
+  disabled: { label: t('禁用'), type: 'danger' },
+  inactive: { label: t('禁用'), type: 'danger' },
+  error: { label: t('错误'), type: 'warning' }
+}))
 
 const loading = ref(false)
+const loadFailed = ref(false)
+const saving = ref(false)
+const actionPending = ref(false)
+const busy = computed(() => loading.value || saving.value || actionPending.value)
 const configList = ref([])
+const pagination = reactive({ page: 1, limit: 10, total: 0 })
 const dialogVisible = ref(false)
-const formRef = ref(null)
-const currentId = ref(null)
+const original = ref(null)
+const editing = computed(() => original.value !== null)
+const submitted = ref(false)
+let listRequest = 0
 
-const formData = reactive({
-  name: '',
-  provider: '',
-  access_key: '',
-  secret_key: '',
-  bucket: '',
-  region: '',
-  endpoint: '',
-  domain: '',
-  path_prefix: '',
-  max_size: 104857600,
-  max_count: 1000,
-  status: 'active'
-});
+function configFields(row = {}) {
+  return {
+    name: row.name ?? '',
+    provider: row.provider ?? '',
+    endpoint: row.provider === 'local' ? row.endpoint ?? '' : '',
+    domain: row.domain ?? '',
+    bucket: row.provider === 'local' ? '' : row.bucket ?? '',
+    region: row.provider === 'qiniu' ? row.region ?? '' : ''
+  }
+}
 
-const dynamicRules = computed(() => {
-  const rules = {
-    name: [{ required: true, message: i18n.global.t('请输入配置名称'), trigger: 'blur' }],
-    provider: [{ required: true, message: i18n.global.t('请选择服务商'), trigger: 'change' }]
-  }
-  if (formData.provider !== 'local') {
-    rules.access_key = [{ required: true, message: i18n.global.t('请输入 Access Key'), trigger: 'blur' }]
-    rules.secret_key = [{ required: true, message: i18n.global.t('请输入 Secret Key'), trigger: 'blur' }]
-    rules.bucket = [{ required: true, message: i18n.global.t('请输入存储桶名称'), trigger: 'blur' }]
-  }
-  if (formData.provider === 'aws') {
-    rules.region = [{ required: true, message: i18n.global.t('请输入 AWS 存储区域'), trigger: 'blur' }]
-  }
-  return rules
-});
+function newDraft(row) {
+  return { ...configFields(row), access_key: '', secret_key: '' }
+}
 
-const dialogTitle = computed(() => (currentId.value ? '编辑配置' : '新增配置'))
+const draft = ref(newDraft())
+const isCloud = computed(() => Boolean(draft.value.provider) && draft.value.provider !== 'local')
 
-const endpointLabel = computed(() =>
-  formData.provider === 'local' ? '本地存储目录' : '节点域名 / Endpoint'
-)
-const domainLabel = computed(() =>
-  formData.provider === 'local' ? '公开访问前缀' : 'CDN 域名（可选）'
-)
-const endpointPlaceholder = computed(() => {
-  if (!formData.provider) return '请先选择服务商'
-  if (formData.provider === 'local') return './uploads'
-  const map = {
-    aliyun: 'https://xxx.oss-cn-hangzhou.aliyuncs.com',
-    qiniu: 'http://xxx.bkt.clouddn.com',
-    tencent: 'https://xxx.cos.ap-guangzhou.myqcloud.com',
-    aws: 'https://s3.ap-southeast-1.amazonaws.com'
+function openDraft(row) {
+  if (busy.value || loadFailed.value) return
+  original.value = row ?? null
+  draft.value = newDraft(row)
+  submitted.value = false
+  dialogVisible.value = true
+}
+
+function handleProviderChange(provider) {
+  if (editing.value) return
+  draft.value = newDraft({ name: draft.value.name, provider })
+  submitted.value = false
+}
+
+function discardDraft() {
+  if (dialogVisible.value) return
+  original.value = null
+  draft.value = newDraft()
+  submitted.value = false
+}
+
+const changes = computed(() => {
+  const { provider } = draft.value
+  const fields = ['name', 'domain']
+  if (provider === 'local') fields.push('endpoint')
+  if (isCloud.value) fields.push('bucket', 'access_key', 'secret_key')
+  if (provider === 'qiniu') fields.push('region')
+  const payload = editing.value ? {} : { provider }
+  for (const field of fields) {
+    const value = draft.value[field].trim()
+    const previous = original.value?.[field] ?? ''
+    if (value !== previous.trim()) payload[field] = value
   }
-  return map[formData.provider] || '请输入 Endpoint'
+  return payload
 })
-const domainPlaceholder = computed(() =>
-  formData.provider === 'local' ? '/files' : '留空则使用 endpoint 访问'
-)
+const hasChanges = computed(() => Object.keys(changes.value).length > 0)
 
-// 'default' 不在 el-tag 的合法 type 里（primary/success/info/warning/danger），会触发 Vue prop
-// 校验告警并回落到 default='primary'。本地存储与未识别厂商用中性的 'info'。
-const getProviderType = (provider) => {
-  const types = { qiniu: 'warning', aliyun: 'primary', tencent: 'success', aws: 'info', local: 'info' }
-  return types[provider] || 'info'
-}
-const getProviderLabel = (provider) => {
-  const labels = { local: '本地存储', aliyun: '阿里云OSS', qiniu: '七牛云', tencent: '腾讯云COS', aws: 'AWS S3' }
-  return labels[provider] || provider
-}
-
-const handleProviderChange = (provider) => {
-  formData.access_key = '';
-  formData.secret_key = ''
-  formData.bucket = ''
-  formData.region = ''
-  formData.endpoint = ''
-  formData.domain = ''
-
-  switch (provider) {
-    case 'local':
-      formData.endpoint = './uploads'
-      formData.domain = '/files'
-      break
-    case 'aliyun':
-      formData.endpoint = 'https://xxx.oss-cn-hangzhou.aliyuncs.com'
-      break
-    case 'qiniu':
-      formData.endpoint = 'http://xxx.bkt.clouddn.com'
-      break
-    case 'tencent':
-      formData.endpoint = 'https://xxx.cos.ap-guangzhou.myqcloud.com'
-      break
-    case 'aws':
-      formData.region = 'ap-southeast-1'
-      formData.endpoint = 'https://s3.ap-southeast-1.amazonaws.com'
-      break
-  }
-};
-
-const loadConfigList = async () => {
-  loading.value = true
+function validPublicDomain(domain) {
+  if (/[\s\\?#@]/.test(domain)) return false
   try {
-    const response = await getObsConfigList()
-    configList.value = (response && response.list) || []
-  } catch  {
-    ElMessage.error(i18n.global.t('获取配置列表失败'))
-  } finally {
-    loading.value = false
+    const url = new URL(domain.includes('://') ? domain : `https://${domain}`)
+    return url.protocol === 'https:' && !url.port && url.pathname === '/' &&
+      url.hostname === domain.replace(/^https:\/\//, '').replace(/\/$/, '').toLowerCase()
+  } catch {
+    return false
   }
 }
 
-const handleCreate = () => {
-  currentId.value = null
-  resetForm()
-  dialogVisible.value = true
+const errors = computed(() => {
+  const invalid = {}
+  if (!submitted.value) return invalid
+  const { provider, name, bucket, access_key, secret_key } = draft.value
+  const { endpoint, domain, region } = changes.value
+  if (!name.trim()) invalid.name = t('请输入配置名称')
+  if (!Object.hasOwn(providers.value, provider)) invalid.provider = t('请选择服务商')
+  if (isCloud.value && !editing.value) {
+    if (!access_key.trim()) invalid.access_key = t('请输入 Access Key')
+    if (!secret_key.trim()) invalid.secret_key = t('请输入 Secret Key')
+    if (!bucket.trim()) invalid.bucket = t('请输入存储桶名称')
+  }
+  if (endpoint && (endpoint.includes('://') || /^(?:\/\/|\\\\|\.\.?\/?$|\.\.\/)/.test(endpoint))) {
+    invalid.endpoint = t('obsStorage.invalidDirectory')
+  }
+  if (region && !['z0', 'z1', 'z2', 'na0', 'as0'].includes(region.toLowerCase())) invalid.region = t('obsStorage.invalidRegion')
+  if (isCloud.value && domain && !validPublicDomain(domain)) invalid.domain = t('obsStorage.invalidDomain')
+  if (editing.value) {
+    for (const [field, value] of Object.entries(changes.value)) {
+      if (!value) invalid[field] = t('obsStorage.cannotClear')
+    }
+  }
+  return invalid
+})
+
+async function loadConfigList(page = pagination.page, limit = pagination.limit) {
+  const request = ++listRequest
+  pagination.page = page
+  pagination.limit = limit
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const response = await getObsConfigList({ page, limit })
+    if (request !== listRequest) return
+    const { list, total } = response
+    if (!Array.isArray(list) || !Number.isSafeInteger(total) || total < 0 || list.some(row => !row?.id)) {
+      throw new Error(t('获取配置列表失败'))
+    }
+    const lastPage = Math.max(1, Math.ceil(total / limit))
+    if (page > lastPage) return loadConfigList(lastPage, limit)
+    pagination.total = total
+    configList.value = list.map(row => ({
+      id: row.id, status: row.status, is_default: row.is_default, ...configFields(row)
+    }))
+  } catch {
+    if (request !== listRequest) return
+    configList.value = []
+    pagination.total = 0
+    loadFailed.value = true
+  } finally {
+    if (request === listRequest) loading.value = false
+  }
 }
 
-const handleEdit = (row) => {
-  currentId.value = row.id
-  Object.assign(formData, row)
-  dialogVisible.value = true
-};
-
-const handleTest = async (row) => {
+async function handleTest(row) {
+  if (busy.value) return
+  const local = row.provider === 'local'
+  actionPending.value = true
   try {
     await testObsConnection(row.id)
-    ElMessage.success(i18n.global.t('连接测试成功'))
+    ElMessage.success(local ? t('obsStorage.writeSuccess') : t('obsStorage.checkSuccess'))
   } catch (error) {
-    ElMessage.error('连接测试失败：' + (error.message || '未知错误'))
+    if (!isUserReportedError(error)) ElMessage.error(local ? t('obsStorage.writeFailed') : t('obsStorage.checkFailed'))
+  } finally {
+    actionPending.value = false
   }
 }
 
-const handleSetDefault = async (row) => {
+const canSetDefault = row => row.is_default === false && row.status === 'active'
+
+async function handleSetDefault(row) {
+  if (busy.value || !canSetDefault(row)) return
+  actionPending.value = true
   try {
     await setDefaultObsConfig(row.id)
-    ElMessage.success(i18n.global.t('设置默认配置成功'))
-    loadConfigList()
-  } catch  {
-    ElMessage.error(i18n.global.t('设置默认配置失败'))
-  }
-}
-
-const handleDelete = async (row) => {
-  try {
-    await ElMessageBox.confirm('确定要删除该配置吗？', '提示', { type: 'warning' })
-    await deleteObsConfig(row.id)
-    ElMessage.success(i18n.global.t('删除成功'))
-    loadConfigList()
+    ElMessage.success(t('设置默认配置成功'))
+    await loadConfigList()
   } catch (error) {
-    if (error !== 'cancel') ElMessage.error(i18n.global.t('删除失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('设置默认配置失败'))
+  } finally {
+    actionPending.value = false
   }
 }
 
-const handleSubmit = () => {
-  formRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      if (currentId.value) {
-        await updateObsConfig(currentId.value, formData)
-        ElMessage.success(i18n.global.t('更新成功'))
-      } else {
-        await createObsConfig(formData)
-        ElMessage.success(i18n.global.t('创建成功'))
-      }
-      dialogVisible.value = false
-      loadConfigList()
-    } catch  {
-      ElMessage.error(currentId.value ? '更新失败' : '创建失败')
+async function handleDelete(row) {
+  if (busy.value || row.is_default !== false) return
+  actionPending.value = true
+  try {
+    await ElMessageBox.confirm(t('obsStorage.deleteConfig'), t('确认删除'), { type: 'warning' })
+    await deleteObsConfig(row.id)
+    ElMessage.success(t('删除成功'))
+    const page = pagination.page
+    await loadConfigList(configList.value.length === 1 && page > 1 ? page - 1 : page)
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('删除失败'))
+  } finally {
+    actionPending.value = false
+  }
+}
+
+async function handleSubmit() {
+  if (busy.value || !dialogVisible.value || !hasChanges.value) return
+  submitted.value = true
+  if (Object.keys(errors.value).length) return
+  saving.value = true
+  const page = editing.value ? pagination.page : 1
+  try {
+    if (editing.value) {
+      await updateObsConfig(original.value.id, changes.value)
+      ElMessage.success(t('更新成功'))
+    } else {
+      await createObsConfig(changes.value)
+      ElMessage.success(t('创建成功'))
     }
-  })
+    dialogVisible.value = false
+    await loadConfigList(page)
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('保存失败'))
+  } finally {
+    saving.value = false
+  }
 }
 
-const handleDialogClose = () => {
-  if (formRef.value) formRef.value.resetFields()
-}
-
-const resetForm = () => {
-  Object.assign(formData, {
-    name: '',
-    provider: '',
-    access_key: '',
-    secret_key: '',
-    bucket: '',
-    region: '',
-    endpoint: '',
-    domain: '',
-    path_prefix: '',
-    max_size: 104857600,
-    max_count: 1000,
-    status: 'active'
-  })
-}
-
-onMounted(() => {
-  loadConfigList()
-})
+onMounted(() => loadConfigList())
 </script>
 
 <style scoped>
@@ -568,10 +567,18 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
 }
+.el-alert {
+  margin-bottom: 16px;
+}
+.el-pagination {
+  margin-top: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .form-tip {
   margin-top: 5px;
   font-size: 12px;
-  color: #909399;
+  color: var(--el-text-color-regular);
   line-height: 1.5;
 }
 .muted {

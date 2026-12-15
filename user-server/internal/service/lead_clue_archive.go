@@ -128,7 +128,7 @@ func (s *LeadClueArchiveService) persistArchive(ctx context.Context, in LeadClue
 		Status:          "archived",
 		LeadRole:        clue.LeadRole,
 		IntentScore:     clue.IntentScore,
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}

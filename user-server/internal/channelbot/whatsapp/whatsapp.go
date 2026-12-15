@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -118,17 +119,18 @@ func waAPIError(op string, status int, respB []byte) *core.APIError {
 	return out
 }
 
+var ErrMissingReceipt = errors.New("whatsapp: provider returned no valid message id")
+
 func extractWAID(respB []byte) (string, error) {
 	var r struct {
 		Messages []struct {
 			ID string `json:"id"`
 		} `json:"messages"`
 	}
-	_ = json.Unmarshal(respB, &r)
-	if len(r.Messages) > 0 {
-		return r.Messages[0].ID, nil
+	if err := json.Unmarshal(respB, &r); err != nil || len(r.Messages) == 0 || strings.TrimSpace(r.Messages[0].ID) == "" {
+		return "", ErrMissingReceipt
 	}
-	return "", nil
+	return strings.TrimSpace(r.Messages[0].ID), nil
 }
 
 // VerifySubscribe 处理 Webhook 订阅的 GET 校验；校验通过返回 challenge

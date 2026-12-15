@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/repository"
 
@@ -160,7 +161,7 @@ func TestBridgeObservation_AckMeasuresActualUpdate(t *testing.T) {
 }
 
 func TestBridgeObservation_IngestPersistsAuthoritativeTurn(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.MessageTrace{})
+	database := inboundfixture.NewTestDB(t, &model.MessageTrace{})
 	svc := NewInboxIngressService()
 	svc.hubRepo = repository.NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), c01TenantA)

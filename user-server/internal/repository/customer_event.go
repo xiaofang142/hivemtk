@@ -4,6 +4,7 @@ import (
 	"context"
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"time"
 )
 
@@ -52,7 +53,7 @@ func (r *customerEventRepository) ReassignCustomerID(ctx context.Context, fromCu
 		return 0, nil
 	}
 	res := dbFromCtx(ctx).Model(&model.CustomerEvent{}).
-		Where("customer_id = ?", fromCustomerID).
+		Where("tenant_id = ? AND customer_id = ?", tenant.WriteTenantID(ctx), fromCustomerID).
 		Update("customer_id", toCustomerID)
 	return res.RowsAffected, res.Error
 }

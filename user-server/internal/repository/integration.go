@@ -7,6 +7,7 @@ import (
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -252,6 +253,11 @@ func NewExternalOrderRepository() *ExternalOrderRepository {
 }
 
 func (r *ExternalOrderRepository) Create(ctx context.Context, order *model.ExternalOrder) error {
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || tenant.IsSystemScope(ctx) || order.TenantID != 0 && order.TenantID != tenantID {
+		return errCommerceTenantRequired
+	}
+	order.TenantID = tenantID
 	return r.db.WithContext(ctx).Create(order).Error
 }
 
@@ -268,7 +274,11 @@ func (r *ExternalOrderRepository) GetByID(ctx context.Context, id uint) (*model.
 // 轻则撞唯一键丢单，重则插出同一单的第二行。
 func (r *ExternalOrderRepository) GetByOrderID(ctx context.Context, platform, orderID string) (*model.ExternalOrder, error) {
 	var order model.ExternalOrder
-	err := r.db.WithContext(ctx).Where("platform = ? AND order_id = ?", platform, orderID).First(&order).Error
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return nil, errCommerceTenantRequired
+	}
+	err := r.db.WithContext(ctx).Where("tenant_id = ? AND platform = ? AND order_id = ?", tenantID, platform, orderID).First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -311,9 +321,19 @@ func (r *ExternalOrderRepository) GetByPlatform(ctx context.Context, platform st
 	return orders, total, err
 }
 
-// Update 更新外部订单
 func (r *ExternalOrderRepository) Update(ctx context.Context, order *model.ExternalOrder) error {
-	return saveWholeRow(r.db.WithContext(ctx), order)
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || tenant.IsSystemScope(ctx) || order.TenantID != 0 && order.TenantID != tenantID {
+		return errCommerceTenantRequired
+	}
+	if order.ID == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	order.TenantID = tenantID
+	query := r.db.WithContext(ctx).Where("tenant_id = ? AND platform = ? AND order_id = ?", tenantID, order.Platform, order.OrderID).
+		Where("source_account_id = '' OR source_account_id = ?", order.SourceAccountID).
+		Where("COALESCE(user_id, '') = '' OR user_id = ?", order.UserID)
+	return saveWholeRow(query, order)
 }
 
 // Delete 删除外部订单
@@ -321,17 +341,17 @@ func (r *ExternalOrderRepository) Delete(ctx context.Context, id uint) error {
 	return r.db.WithContext(ctx).Delete(&model.ExternalOrder{}, id).Error
 }
 
-// GetByCustomer 按客户手机/姓名查询近期外部订单（客服 360 视图 / 答单上下文用）。
-// 订单是外部电商同步进来的只读镜像，此处只查询、不写。
 func (r *ExternalOrderRepository) GetByCustomer(ctx context.Context, phone, name string) ([]*model.ExternalOrder, error) {
 	var orders []*model.ExternalOrder
-	if phone == "" && name == "" {
+	phone = strings.TrimSpace(phone)
+	if phone == "" {
 		return orders, nil
 	}
-	q := r.db.WithContext(ctx).Model(&model.ExternalOrder{})
-	if phone != "" {
-		q = q.Where("user_phone = ?", phone)
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return nil, errCommerceTenantRequired
 	}
+	q := r.db.WithContext(ctx).Model(&model.ExternalOrder{}).Where("tenant_id = ? AND user_phone = ?", tenantID, phone)
 	if name != "" {
 		q = q.Where("user_name = ?", name)
 	}

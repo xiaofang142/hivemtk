@@ -30,7 +30,7 @@ type MergeImpactSnapshot struct {
 	MergeID            string             `json:"merge_id"`
 	RuleVersion        int                `json:"rule_version"`
 	Operator           Operator           `json:"operator"`
-	ConcurrencyVersion string             `json:"concurrency_version"` // 主对象合并前 updated_at
+	ConcurrencyVersion string             `json:"concurrency_version"`
 	Primary            MergeCustomerState `json:"primary"`
 	Secondary          MergeCustomerState `json:"secondary"`
 	FieldChanges       []MergeFieldChange `json:"field_changes"`
@@ -52,10 +52,11 @@ type MergeCustomerState struct {
 
 // MergeRelations 关联归属计数与身份连通组（用于撤销前的新写入/链式合并判定）。
 type MergeRelations struct {
-	Events       int64    `json:"events"`
-	Sessions     int64    `json:"sessions"`
-	DNC          int64    `json:"dnc"`
-	LinkedOneIDs []string `json:"linked_one_ids"`
+	CRM          *repository.CRMMergeRelations `json:"crm,omitempty"`
+	Events       int64                         `json:"events"`
+	Sessions     int64                         `json:"sessions"`
+	DNC          int64                         `json:"dnc"`
+	LinkedOneIDs []string                      `json:"linked_one_ids"`
 }
 
 // buildMergeImpactSnapshot 在合并前读取主/次对象与关联归属，生成快照。
@@ -72,37 +73,20 @@ func (s *CustomerDedupeService) buildMergeImpactSnapshot(ctx context.Context, pr
 	snap := &MergeImpactSnapshot{
 		SchemaVersion: mergeImpactSchemaVersion, Recoverable: true, MergeID: mergeID,
 		RuleVersion: version, Operator: OperatorFromContext(ctx),
-		Primary:   customerMergeState(primary),
-		Secondary: customerMergeState(secondary),
-		// 合并会 by design 更新主对象 updated_at；并发基线在合并事务内合并后回填
-		// （见 Merge 中的 refreshMergeSnapshotVersion），否则撤销会被误判为「新写入冲突」。
+		Primary:      customerMergeState(primary),
+		Secondary:    customerMergeState(secondary),
 		FieldChanges: plannedFieldChanges(primary, secondary),
 	}
-	eventRows, err := repository.NewCustomerEventRepository().GetByCustomerID(ctx, secondary.ID, 10000)
+	snap.Relations.Events, snap.Relations.Sessions, snap.Relations.DNC, err = repository.CountCRMMergeRelations(ctx, secondary.ID, secondary.UnifiedID)
 	if err != nil {
-		return nil, fmt.Errorf("快照读取事件失败: %w", err)
+		return nil, fmt.Errorf("快照读取客户关联失败: %w", err)
 	}
-	snap.Relations.Events = int64(len(eventRows))
-	sessionRepo := repository.NewCustomerSessionRepository()
-	if sessionRepo.Available() {
-		sessions, err := sessionRepo.GetByOneID(ctx, secondary.UnifiedID)
-		if err != nil {
-			return nil, fmt.Errorf("快照读取会话失败: %w", err)
-		}
-		snap.Relations.Sessions = int64(len(sessions))
-	}
-	dncRows, err := repository.NewCustomerDoNotContactRepository(nil).ListByOneID(ctx, secondary.UnifiedID)
-	if err != nil {
-		return nil, fmt.Errorf("快照读取退订标志失败: %w", err)
-	}
-	snap.Relations.DNC = int64(len(dncRows))
 	linked, err := s.consentLinkedOneIDs(ctx, secondary.UnifiedID)
 	if err != nil {
 		return nil, fmt.Errorf("快照读取许可身份关系失败: %w", err)
 	}
 	snap.Relations.LinkedOneIDs = linked
-	// 明确列出快照未覆盖的表，避免把部分快照冒充完整快照。
-	snap.Uncaptured = []string{"csat_surveys", "clues", "script_exposure_logs", "customer_channels"}
+	snap.Uncaptured = []string{"csat_surveys", "clues", "script_exposure_logs", "contacts", "suppliers", "service_providers", "followup_records", "follow_up_reminders", "opportunities"}
 	return snap, nil
 }
 
@@ -193,9 +177,9 @@ func (s *CustomerDedupeService) PreviewUndo(ctx context.Context, scope CustomerD
 	}
 	// 权限校验只针对可恢复的新快照：存量记录同样受范围约束，但无完整快照时
 	// 必须优先给出「不可自动恢复」的明确标记，而不是因历史对象已删除误报 403。
-	if s.permission != nil && snap.Recoverable {
-		cust, err := s.customers.GetByID(ctx, rec.PrimaryID)
-		if err != nil || cust == nil || !s.permission.CanAccess(scope, cust) {
+	if snap.Recoverable {
+		cust, err := s.scoped.GetByIDScoped(ctx, rec.PrimaryID)
+		if err != nil || !s.canMergeCustomer(ctx, scope, cust) {
 			return nil, nil, ErrCRMCustomerForbidden
 		}
 	}

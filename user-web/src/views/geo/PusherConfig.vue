@@ -3,7 +3,7 @@
     <el-card shadow="never">
       <template #header>
         <div class="card-header">
-          <span>🔑 蜘蛛推送配置（5 引擎）</span>
+          <span>🔑 {{ $t('menu.geoPusherConfig') }}</span>
           <el-button
             type="primary"
             @click="openDialog()"
@@ -19,7 +19,7 @@
         style="margin-bottom:12px"
       >
         <template #title>
-          凭据用 AES-256-GCM 加密后存 JSONB。百度：token + site；Google：多个 Service Account；IndexNow：host + key（无限额）
+          {{ t('geoPusher.configRequirements') }}
         </template>
       </el-alert>
 
@@ -48,11 +48,7 @@
           width="160"
         >
           <template #default="{ row }">
-            <el-progress
-              :percentage="row.daily_limit > 0 ? Math.min(100, Math.round((row.used_today / row.daily_limit) * 100)) : 0"
-              :status="row.daily_limit - row.used_today > 500 ? 'success' : row.daily_limit - row.used_today > 100 ? 'warning' : 'exception'"
-              :format="() => row.daily_limit > 0 ? `${row.used_today}/${row.daily_limit}` : '∞'"
-            />
+            {{ row.used_today }}/{{ row.daily_limit < 0 ? '∞' : row.daily_limit }}
           </template>
         </el-table-column>
         <el-table-column
@@ -113,14 +109,18 @@
       </div>
     </el-card>
 
-    <!-- Dialog -->
     <el-dialog
       v-model="dialogVisible"
       :title="isEdit ? '编辑平台' : '新增平台'"
       width="560px"
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
+      @closed="form.config_json_text = ''"
     >
       <el-form
         :model="form"
+        :disabled="saving"
         label-width="100px"
       >
         <el-form-item
@@ -144,42 +144,47 @@
               label="IndexNow (Bing/Yandex/Naver)"
               value="indexnow"
             />
-            <el-option
-              label="头条 (sitemap)"
-              value="toutiao"
-            />
-            <el-option
-              label="神马 (sitemap)"
-              value="shenma"
-            />
           </el-select>
         </el-form-item>
-        <el-form-item label="配置 JSON">
+        <el-form-item
+          label="配置 JSON"
+          :required="!isEdit"
+        >
+          <div v-if="editingPusher?.has_key">
+            {{ t('geoPusher.storedConfig') }} {{ editingPusher.key_names?.join(', ') }}
+          </div>
+          <div v-if="isEdit">
+            {{ t('geoPusher.replacementHint') }}
+          </div>
           <el-input
             v-model="form.config_json_text"
             type="textarea"
             :rows="5"
-            placeholder="{&quot;site&quot;:&quot;example.com&quot;,&quot;token&quot;:&quot;xxx&quot;}"
+            :placeholder="configExamples[form.platform]"
           />
         </el-form-item>
         <el-form-item label="日配额">
           <el-input-number
             v-model="form.daily_limit"
-            :min="0"
-            :max="100000"
+            :min="Math.min(-1, editingPusher?.daily_limit ?? -1)"
+            :max="Math.max(100000, editingPusher?.daily_limit ?? 0)"
           />
-          <span style="margin-left:8px;color:#999">0 = 无限额</span>
+          <span style="margin-left:8px">{{ t('geoPusher.quotaHint') }}</span>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.active" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
           type="primary"
+          :loading="saving"
           @click="save"
         >
           保存
@@ -190,26 +195,28 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { geoApi } from '@/api/geo'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fmtTime } from '@/utils/time'
 
+const { t } = useI18n({ useScope: 'global' })
+const configExamples = {
+  baidu: '{"site":"","token":""}',
+  google: '{"projects":[{"client_email":"","private_key":""}]}',
+  indexnow: '{"host":"","key":""}'
+}
 const list = ref([])
 const page = ref(1)
 const limit = ref(20)
 const total = ref(0)
 const dialogVisible = ref(false)
-const isEdit = ref(false)
-const form = ref({
-  id: '', platform: '', config_json_text: '', daily_limit: 0, active: true,
-})
-
-function resetForm() {
-  form.value = { id: '', platform: '', config_json_text: '', daily_limit: 0, active: true }
-  isEdit.value = false
-}
+const saving = ref(false)
+const editingPusher = ref(null)
+const isEdit = computed(() => !!editingPusher.value)
+const form = ref({})
 
 function platformTag(p) {
   const m = { baidu: 'warning', google: 'primary', indexnow: 'success', toutiao: 'info', shenma: 'info' }
@@ -221,38 +228,64 @@ async function load() {
     const res = await geoApi.listPushers({ page: page.value, limit: limit.value })
     list.value = res?.list || []
     total.value = res?.total || 0
-  } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('加载失败'))
+  }
 }
 
-function openDialog(row) {
-  if (row) {
-    form.value = {
-      id: row.id, platform: row.platform, daily_limit: row.daily_limit, active: row.active,
-      config_json_text: typeof row.config_json === 'string' ? row.config_json : JSON.stringify(row.config_json || {}),
-    }
-    isEdit.value = true
-  } else {
-    resetForm()
+function openDialog(row = null) {
+  editingPusher.value = row
+  form.value = {
+    platform: row?.platform ?? '',
+    daily_limit: row ? row.daily_limit : 0,
+    active: row ? row.active : true,
+    config_json_text: ''
   }
   dialogVisible.value = true
 }
 
-async function save() {
-  // platform 是后端 required 校验项，本地先拦一次：空表单直发只会拿到
-  // 「platform 必填」的报错并弹两次（拦截器 + 这里）
-  if (!String(form.value.platform || '').trim()) { ElMessage.warning('请选择平台'); return }
+function parseConfig(platform, text) {
+  let config
   try {
-    // 把 config_json_text 解析成对象再序列化
-    let cfgJson = form.value.config_json_text
-    try { cfgJson = JSON.parse(form.value.config_json_text) } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
-    const payload = {
-      platform: form.value.platform,
-      config_json: cfgJson,
-      daily_limit: form.value.daily_limit,
-      active: form.value.active,
-    }
-    if (isEdit.value) {
-      await geoApi.updatePusher(form.value.id, payload)
+    config = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config) || !Object.keys(config).length) return null
+  const present = value => typeof value === 'string' && value.trim() !== ''
+  if (platform === 'baidu' && !(present(config.site) && present(config.token))) return null
+  if (platform === 'indexnow' && !(present(config.host) && present(config.key))) return null
+  if (platform === 'google') {
+    if (!Array.isArray(config.projects) || !config.projects.length) return null
+    if (!config.projects.every(project => present(project?.client_email) && present(project?.private_key))) return null
+  }
+  return config
+}
+
+async function save() {
+  if (saving.value) return
+  const original = editingPusher.value
+  const { platform, daily_limit, active, config_json_text } = form.value
+  if (!original && !platform) return ElMessage.warning(t('请选择平台'))
+  const payload = original ? {} : { platform }
+  if (!original || daily_limit !== original.daily_limit) {
+    if (!Number.isSafeInteger(daily_limit) || daily_limit < -1) return ElMessage.warning(t('geoPusher.invalidLimit'))
+    payload.daily_limit = daily_limit
+  }
+  if (!original || active !== original.active) payload.active = active
+  if (!original || config_json_text.trim()) {
+    const config = parseConfig(platform, config_json_text)
+    if (!config) return ElMessage.warning(t('geoPusher.invalidConfig'))
+    payload.config_json = config
+  }
+  if (!Object.keys(payload).length) {
+    dialogVisible.value = false
+    return
+  }
+  saving.value = true
+  try {
+    if (original) {
+      await geoApi.updatePusher(original.id, payload)
     } else {
       await geoApi.createPusher(payload)
     }
@@ -261,6 +294,8 @@ async function save() {
     load()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error(e?.response?.data?.message || '保存失败')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -270,7 +305,9 @@ async function remove(row) {
     await geoApi.deletePusher(row.id)
     ElMessage.success('已删除')
     load()
-  } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('删除失败'))
+  }
 }
 
 onMounted(load)

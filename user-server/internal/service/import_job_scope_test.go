@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -16,19 +18,105 @@ import (
 
 const importScopeTenant = uint(6501)
 
+func TestImportScopePagination(t *testing.T) {
+	svc, ctx, _ := setupImportScopeFixture(t)
+	createdAt := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	for index := range 48 {
+		owner, tenantID := uint(7), importScopeTenant
+		if index >= 23 {
+			owner = 8
+		}
+		if index == 47 {
+			owner, tenantID = 7, importScopeTenant+1
+		}
+		job := &model.CustomerImportJob{JobID: fmt.Sprintf("job_%d", index), CreatedBy: &owner, CreatedAt: createdAt}
+		if err := svc.repo.Create(tenant.WithTenantID(ctx, tenantID), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, check := range []struct {
+		all                 bool
+		actor               uint
+		page, length, first int
+		total               int64
+	}{
+		{false, 7, 1, 20, 22, 23}, {false, 7, 2, 3, 2, 23}, {false, 7, 3, 0, 0, 23},
+		{false, 8, 2, 4, 26, 24}, {true, 7, 3, 7, 6, 47}, {false, 0, 1, 0, 0, 0},
+	} {
+		jobs, total, err := svc.ListScoped(ctx, CustomerDataScope{AllAccounts: check.all}, check.actor, check.page, 20)
+		if err != nil || total != check.total || len(jobs) != check.length {
+			t.Errorf("%+v: total=%d rows=%d err=%v", check, total, len(jobs), err)
+			continue
+		}
+		for offset, job := range jobs {
+			if job.TenantID != importScopeTenant || job.JobID != fmt.Sprintf("job_%d", check.first-offset) {
+				t.Errorf("%+v: offset=%d tenant=%d job=%s", check, offset, job.TenantID, job.JobID)
+			}
+		}
+	}
+}
+
+type importJobPreviousRead struct {
+	repository.CustomerImportJobRepository
+	snapshot model.CustomerImportJob
+}
+
+func (r importJobPreviousRead) GetByJobID(context.Context, string) (*model.CustomerImportJob, error) {
+	return &r.snapshot, nil
+}
+
+func TestImportJobConcurrentExecutionKeepsFirstResult(t *testing.T) {
+	svc, ctx, dir := setupImportScopeFixture(t)
+	jobID := importScopeCreateJob(t, svc, ctx, dir, "phone,name\n,invalid\n", 7)
+	snapshot, err := svc.Get(ctx, jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &CustomerImportJobService{repo: importJobPreviousRead{svc.repo, *snapshot}, readCSVFileFn: func(string) ([][]string, error) {
+		t.Fatal("重复执行已经处理的任务")
+		return nil, nil
+	}}
+	for _, status := range []string{"running", "completed", "failed"} {
+		if err := svc.UpdateStatus(ctx, jobID, status, 1, 0, 1, 0, 0, "first result"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := other.Execute(ctx, jobID); err == nil {
+			t.Fatal("旧预检状态不应覆盖后续结果")
+		}
+		if stored, err := svc.Get(ctx, jobID); err != nil || stored.Status != status || stored.ErrorReport != "first result" {
+			t.Fatalf("status=%s stored=%+v err=%v", status, stored, err)
+		}
+	}
+	failed, err := svc.Get(ctx, jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.repo = importJobPreviousRead{svc.repo, *failed}
+	if _, err := svc.Execute(ctx, jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Execute(ctx, jobID); err == nil {
+		t.Fatal("重试需要读取上一次执行的最新失败记录")
+	}
+}
+
 func setupImportScopeFixture(t *testing.T) (*CustomerImportJobService, context.Context, string) {
 	t.Helper()
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 
-	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{})
+	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{}, &model.SystemUser{}, &model.OperationLog{})
 	if db == nil {
 		t.Fatal("真实 PostgreSQL 测试库不可达：导入作业权限不能跳过")
 	}
 	dir := t.TempDir()
 	t.Setenv("IMPORT_JOB_DIR", dir)
 	ctx := tenant.WithTenantID(context.Background(), importScopeTenant)
+	admin := &model.SystemUser{TenantID: importScopeTenant, ID: 7, Username: "import-scope", Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll}
+	if err := db.WithContext(ctx).Create(admin).Error; err != nil {
+		t.Fatal(err)
+	}
 	svc := &CustomerImportJobService{
 		repo:       repository.NewCustomerImportJobRepository(),
 		custRepo:   repository.NewCustomerRepository(),
@@ -80,24 +168,18 @@ func TestImportScope_EmptyScopeRejects(t *testing.T) {
 }
 
 func TestImportScope_RowAccountBoundary(t *testing.T) {
-	svc, ctx, dir := setupImportScopeFixture(t)
-	path := filepath.Join(dir, "mixed.csv")
-	if err := os.WriteFile(path, []byte("name,phone,source_account_id\nAllowed,13000000001,acct-a\nForbidden,13000000002,acct-b\n"), 0600); err != nil {
-		t.Fatalf("写文件失败: %v", err)
-	}
-	jobID := "imp_mixed_scope"
-	if err := svc.repo.Create(ctx, &model.CustomerImportJob{
-		TenantID: importScopeTenant, JobID: jobID, Status: "prechecked", FilePath: path,
-		TotalRows: 2, DedupStrategy: "skip", MappingJSON: "{}", CreatedBy: ptrUintCRM(7),
-	}); err != nil {
-		t.Fatalf("准备作业失败: %v", err)
-	}
+	svc, ctx, _ := setupImportScopeFixture(t)
 	scope := CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}}
-	report, err := svc.ExecuteScoped(ctx, scope, 7, jobID)
+	contents := "name,phone,source_account_id\nAllowed,13000000001,acct-a\nForbidden,13000000002,acct-b\n"
+	preview, err := svc.PrecheckCustomerCSV(ctx, scope, "mixed.csv", strings.NewReader(contents), "customer", "skip", "{}", nil)
+	if err != nil || preview.ValidRows != 1 || preview.InvalidRows != 1 || preview.DeniedRows != 1 {
+		t.Fatalf("预检应拒绝越权行: %+v err=%v", preview, err)
+	}
+	report, err := svc.ExecuteScoped(ctx, scope, 7, preview.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: preview.UpdatedAt})
 	if err != nil {
 		t.Fatalf("执行应成功（越权行计失败），实际 err=%v", err)
 	}
-	if report.SuccessRows != 1 || report.FailedRows != 1 {
+	if report.SuccessRows != 1 || report.FailedRows != 1 || report.DeniedRows != 1 {
 		t.Fatalf("期望 1 成功 1 失败，实际 success=%d failed=%d errs=%+v", report.SuccessRows, report.FailedRows, report.Errors)
 	}
 }

@@ -21,7 +21,7 @@ func TestCustomerDedupe_KeepsNamesWithSortedIDs(t *testing.T) {
 	if err := database.WithContext(ctx).Create(&customers).Error; err != nil {
 		t.Fatal(err)
 	}
-	pairs, err := NewCustomerDedupeService().FindDuplicates(ctx, DedupeScanOptions{Scope: CustomerDataScope{AllAccounts: true}, NameThreshold: 100})
+	pairs, err := NewCustomerDedupeService().FindDuplicates(ctx, DedupeScanOptions{Scope: CustomerDataScope{AllAccounts: true, UserID: 7}, NameThreshold: 100})
 	if err != nil || len(pairs) != 1 {
 		t.Fatalf("候选数 %d，错误 %v", len(pairs), err)
 	}

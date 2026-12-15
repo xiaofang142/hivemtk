@@ -482,11 +482,10 @@ def wait_crm_customer_audits(audit_floor, expected_audits, query_all, timeout_se
         time.sleep(min(0.1, max(0, deadline - time.monotonic())))
 
 
-def capture_crm_audits(action, after_id, query_all, *, username=None, resource_id=None,
-                       detail_match=None, report=check):
-    """串行验收下精确捕获唯一一条本 run 审计；0 条或多条都 fail-closed，不参与删除。"""
-    clauses = ["id > %s", "action = %s", "module = 'crm'", "resource = 'customer'"]
-    params = [after_id, action]
+def capture_crm_audits(action, after_id, query_all, *, username=None, resource="customer", resource_id=None,
+                       detail_match=None, summary_match=None, report=check):
+    clauses = ["id > %s", "action = %s", "module = 'crm'", "resource = %s"]
+    params = [after_id, action, resource]
     if username is not None:
         clauses.append("username = %s")
         params.append(username)
@@ -500,7 +499,9 @@ def capture_crm_audits(action, after_id, query_all, *, username=None, resource_i
     )
     matches = []
     for row in candidates or []:
-        if row.get("module") != "crm" or row.get("resource") != "customer":
+        if row.get("module") != "crm" or row.get("resource") != resource or row.get("action") != action:
+            continue
+        if username is not None and row.get("username") != username:
             continue
         if resource_id is not None and str(row.get("resource_id") or "") != str(resource_id):
             continue
@@ -509,9 +510,14 @@ def capture_crm_audits(action, after_id, query_all, *, username=None, resource_i
             detail = detail if isinstance(detail, dict) else json.loads(detail or "{}")
         except (TypeError, ValueError):
             continue
-        if isinstance(detail, dict) and all(detail.get(key) == value
-                                            for key, value in (detail_match or {}).items()):
-            matches.append(row)
+        if not isinstance(detail, dict) or any(detail.get(key) != value for key, value in (detail_match or {}).items()):
+            continue
+        if summary_match:
+            tokens = str(detail.get("summary") or "").split()
+            if any([token for token in tokens if token.startswith(f"{key}=")] != [f"{key}={value}"]
+                   for key, value in summary_match.items()):
+                continue
+        matches.append(row)
     ok = len(matches) == 1
     report(f"C-AUDIT {action} 精确捕获唯一审计", ok,
            f"matches={len(matches)} after_id={after_id} resource_id={resource_id}")
@@ -615,6 +621,7 @@ class APIClient:
         实测整轮 ltc 输出里【预期】是 0 行，读者只能把下面 check 的实际值当预期读。
         """
         url = BASE + path
+        self.export_job_id = ""
         body = kw.pop("json", None)
         params = kw.pop("params", None)
         raw = kw.pop("raw", False)
@@ -632,6 +639,7 @@ class APIClient:
             check(f"{desc}", False, f"请求异常: {e}")
             return None, False
         try:
+            self.export_job_id = r.headers.get("X-Export-Job-ID", "")
             echo = json.dumps(_mask(r.json()), ensure_ascii=False)
         except ValueError:
             echo = r.text
@@ -1891,6 +1899,7 @@ def verify_crm_ai_profile(adm, customer_id):
 
 CRM_CSV_EXPORT_HEADER = (
     "id", "name", "phone", "email", "industry", "source_account_id", "owner_user_id", "tags",
+    "business_type", "requirement_category", "company_id", "source_channel",
 )
 
 
@@ -1898,7 +1907,7 @@ def crm_csv_export_errors(csv_text, json_rows, imported_id):
     """CSV/JSON 导出对账：固定表头、ID 集合、所有共有身份字段必须一致。"""
     errors = []
     try:
-        reader = csv.reader(io.StringIO(csv_text or ""))
+        reader = csv.reader(io.StringIO((csv_text or "").removeprefix("\ufeff")))
         header = next(reader)
         rows = list(reader)
     except (csv.Error, StopIteration):
@@ -1910,6 +1919,8 @@ def crm_csv_export_errors(csv_text, json_rows, imported_id):
         errors.append("CSV 存在列数不一致的行")
     csv_by_id = {row[0]: row for row in rows if len(row) == len(CRM_CSV_EXPORT_HEADER)}
     json_by_id = {str(row.get("id")): row for row in (json_rows or [])}
+    if len(csv_by_id) != len(rows) or len(json_by_id) != len(json_rows or []):
+        errors.append("CSV 或 JSON 存在重复客户或无效行")
     if sorted(csv_by_id) != sorted(json_by_id):
         errors.append(f"CSV/JSON ID 集合不一致: csv={len(csv_by_id)} json={len(json_by_id)}")
     imported = csv_by_id.get(str(imported_id))
@@ -1962,11 +1973,13 @@ def verify_crm_archive(client, customer_id, run, after_id, query_one, query_all)
           f"data={data}")
     if not ok or data.get("linked") is not True:
         return None
-    # notified 只表示 notifier 返回 nil；无路由时也是 true，不能当作送达证据。
-    check("C23.2 notified 字段存在（不视为真实送达证明）", "notified" in data, f"data={data}")
+    delivery = query_one("SELECT COUNT(*) AS n FROM lead_notify_deliveries WHERE clue_id=%s "
+                         "AND customer_id=%s AND status='no_route' AND success=false", (clue_id, customer_id))
+    check("C23.2 未通知且无路由原因已落库", data.get("notified") is False and (delivery or {}).get("n") == 1,
+          f"data={data} delivery={delivery}")
     audits = capture_crm_audits(
-        "clue_archive_link_customer", after_id, query_all, resource_id=customer_id,
-        detail_match={"clue_id": clue_id, "customer_id": customer_id},
+        "clue_archive_link_customer", after_id, query_all, username=ADMIN_USER, resource_id=customer_id,
+        detail_match={"clue_id": clue_id, "customer_id": customer_id, "success": True},
     )
     return audits[0] if audits else None
 
@@ -1978,12 +1991,19 @@ def _crm_deep(token):
     run = uuid.uuid4().hex[:8]
     tag = f"CRM-E2E-{run}"
     customer_ids, entity_ids, one_ids, audit_ids = [], [], [], []
+    import_job_id = ""
     expected_customer_audits = []
     audit_floor = 0
 
     def current_audit_id():
         row = q1("SELECT COALESCE(MAX(id), 0) AS id FROM operation_logs")
         return int((row or {}).get("id") or 0)
+
+    def remember_audit(action, resource, resource_id, after_id, summary=None):
+        matches = capture_crm_audits(action, after_id, qall, username=ADMIN_USER, resource=resource,
+                                     resource_id=str(resource_id), detail_match={"success": True},
+                                     summary_match=summary)
+        audit_ids.extend(row["id"] for row in matches)
 
     def remember_customer(customer_id):
         if customer_id and customer_id not in customer_ids:
@@ -1994,7 +2014,7 @@ def _crm_deep(token):
             "name": f"{tag}-{label}",
             "phone": phone,
             "email": f"{run}-{label}@example.invalid",
-            "industry": "e2e",
+            "industry": "logistics",
             "source_account_id": f"crm-e2e-{run}-{label.lower()}",
             "source_channel": "douyin",
             "tags": json.dumps(["crm-e2e", run], ensure_ascii=False),
@@ -2023,6 +2043,16 @@ def _crm_deep(token):
                       (one_ids, one_ids))
             for table, entity_id in entity_ids:
                 qexec(f"DELETE FROM {table} WHERE id=%s", (entity_id,))
+            related = []
+            if import_job_id:
+                related.append(("customer_import_jobs", "job_id=%s AND file_name='customers.json' AND created_by IN "
+                                "(SELECT id FROM system_users WHERE username=%s)", (import_job_id, ADMIN_USER)))
+            if customer_ids:
+                related.append(("customer_tag_assignments", "customer_id = ANY(%s)", (customer_ids,)))
+                related.append(("lead_notify_deliveries", "clue_id=%s AND customer_id = ANY(%s)",
+                                (f"crm-e2e-{run}", customer_ids)))
+            for table, condition, params in related:
+                qexec(f"DELETE FROM {table} WHERE {condition}", params)
             if customer_ids:
                 qexec("DELETE FROM customer_merges "
                       "WHERE primary_id = ANY(%s) OR secondary_id = ANY(%s)",
@@ -2031,6 +2061,9 @@ def _crm_deep(token):
             cleanup_crm_operation_logs(audit_floor, customer_ids, audit_ids, qexec)
 
             remaining = 0
+            for table, condition, params in related:
+                row = q1(f"SELECT COUNT(*) AS n FROM {table} WHERE {condition}", params)
+                remaining += int(row["n"])
             if customer_ids:
                 row = q1("SELECT COUNT(*) AS n FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 remaining += int((row or {}).get("n") or 0)
@@ -2104,7 +2137,7 @@ def _crm_deep(token):
 
         update_body = {
             "name": f"{tag}-A-updated", "phone": str(base), "email": f"{run}-a@example.invalid",
-            "industry": "e2e", "source_account_id": f"crm-e2e-{run}-a",
+            "industry": "logistics", "source_account_id": f"crm-e2e-{run}-a",
             "source_channel": "douyin", "tags": json.dumps(["crm-e2e", run]),
         }
         expected_customer_audits.append((primary_id, "update"))
@@ -2130,8 +2163,10 @@ def _crm_deep(token):
               and row["unified_id"] != primary_row["unified_id"],
               f"secondary={dict(row) if row else None}")
 
+        scan_floor = current_audit_id()
         j, ok = adm.req("POST", "/api/manage/crm/dedupe/scan", "C6 去重扫描", expect_code=0,
                         json={"max_customers": 5000, "name_threshold": 85, "same_account_only": False})
+        remember_audit("dedupe_scan", "customer", "", scan_floor)
         candidate_rows = ((j or {}).get("data") or {}).get("list") or []
         pair_keys = {_candidate_pair_key(row.get("left_id"), row.get("right_id")) for row in candidate_rows}
         check("C6.1 返回本 run 重复候选", ok and _candidate_pair_key(primary_id, secondary_id) in pair_keys,
@@ -2140,6 +2175,7 @@ def _crm_deep(token):
         j, ok = adm.req("POST", "/api/manage/crm/merge", "C7 合并客户", expect_code=0,
                         json={"primary_id": primary_id, "secondary_id": secondary_id,
                               "reason": "crm-e2e", "source": "api_verify_full"})
+        remember_audit("customer_merge", "customer", primary_id, scan_floor)
         secondary_row = q1("SELECT deleted_at FROM customers WHERE id=%s", (secondary_id,))
         merge_row = q1("SELECT merge_id, primary_id, secondary_id FROM customer_merges "
                        "WHERE primary_id=%s AND secondary_id=%s ORDER BY id DESC LIMIT 1",
@@ -2167,6 +2203,7 @@ def _crm_deep(token):
             entity_id = ((j or {}).get("data") or {}).get("id") if ok else None
             if entity_id:
                 entity_ids.append((table, entity_id))
+                remember_audit("crm_entity_create", table.removesuffix("s"), entity_id, audit_floor)
             row = q1(f"SELECT id, name FROM {table} WHERE id=%s", (entity_id,)) if entity_id else None
             check(f"C9.1 【DB】{label}行存在", row is not None and row["name"] == body["name"],
                   f"row={dict(row) if row else None}")
@@ -2181,22 +2218,21 @@ def _crm_deep(token):
             updated["name"] = f"{tag}-{label}-updated"
             adm.req("PUT", f"/api/manage/crm/{path}/{entity_id}", f"C11 修改{label}",
                     expect_code=0, json=updated)
+            remember_audit("crm_entity_update", table.removesuffix("s"), entity_id, audit_floor)
             row = q1(f"SELECT name FROM {table} WHERE id=%s", (entity_id,))
             check(f"C11.1 【DB】{label}修改落库", row and row["name"] == updated["name"],
                   f"row={dict(row) if row else None}")
 
         j, ok = adm.req("GET", f"/api/manage/crm/360/{primary_id}", "C12 客户360", expect_code=0)
         view = (j or {}).get("data") or {}
-        check("C12.1 360 含三类实体与合并历史", ok
-              and len(view.get("contacts") or []) >= 1
-              and len(view.get("suppliers") or []) >= 1
-              and len(view.get("service_providers") or []) >= 1
-              and len(view.get("merge_history") or []) >= 1,
-              f"keys={sorted(view) if isinstance(view, dict) else type(view).__name__}")
+        counts = {key: len(view.get(key) or []) for key in ("contacts", "suppliers", "service_providers", "merge_history")}
+        check("C12.1 360 含三类实体与合并历史", ok and all(counts.values()), f"counts={counts}")
 
+        search_floor = current_audit_id()
         j, ok = adm.req("GET", "/api/manage/crm/cross-industry", "C13 跨账号行业检索", expect_code=0,
-                        params={"keyword": tag, "industry": "e2e", "page": 1, "page_size": 20})
+                        params={"keyword": tag, "industry": "logistics", "page": 1, "page_size": 20})
         cross = (j or {}).get("data") or {}
+        remember_audit("search", "cross_industry", "", search_floor, {"page": 1, "size": 20, "total": cross.get("total")})
         check("C13.1 交叉检索含主客户", ok and any(
             row.get("id") == primary_id for row in (cross.get("items") or [])),
             f"total={cross.get('total')}")
@@ -2204,19 +2240,26 @@ def _crm_deep(token):
         import_phone = str(base + 2)
         import_body = {"file_name": f"crm-e2e-{run}.json", "rows": [{
             "name": f"{tag}-import", "phone": import_phone,
-            "email": f"{run}-import@example.invalid", "industry": "e2e",
+            "email": f"{run}-import@example.invalid", "industry": "logistics",
             "source_account_id": f"crm-e2e-{run}-import", "source_channel": "douyin",
             "tags": json.dumps(["crm-e2e", run]),
         }]}
         import_audit_floor = current_audit_id()
         j, ok = adm.req("POST", "/api/manage/crm/import", "C14 导入客户", expect_code=0, json=import_body)
         imported = (j or {}).get("data") or {}
+        import_job_id = imported.get("job_id") or ""
+        job = q1("SELECT j.status, j.success_rows FROM customer_import_jobs j JOIN system_users u "
+                 "ON u.id=j.created_by AND u.tenant_id=j.tenant_id WHERE j.job_id=%s AND j.file_name='customers.json' "
+                 "AND u.username=%s", (import_job_id, ADMIN_USER))
+        check("C14.2 导入批次已完成且成功一行", bool(re.fullmatch(r"imp_\d+", import_job_id) and job
+              and job["status"] == "completed" and job["success_rows"] == 1), f"job={job}")
         import_audits = capture_crm_audits(
             "customer_import", import_audit_floor, qall, username=ADMIN_USER,
-            detail_match={"created": 1, "total": 1},
+            resource="customer_import_job", resource_id=import_job_id, detail_match={"success": True},
+            summary_match={"created": 1, "total": 1, "failed": 0, "denied": 0},
         )
         audit_ids.extend(row["id"] for row in import_audits)
-        imported_row = q1("SELECT id FROM customers WHERE phone=%s", (import_phone,))
+        imported_row = q1("SELECT id FROM customers WHERE phone=%s AND name=%s", (import_phone, f"{tag}-import"))
         imported_id = imported_row["id"] if imported_row else None
         if imported_id:
             remember_customer(imported_id)
@@ -2225,13 +2268,17 @@ def _crm_deep(token):
 
         export_audit_floor = current_audit_id()
         j, ok = adm.req("GET", "/api/manage/crm/export", "C15 导出客户", expect_code=0,
-                        params={"keyword": tag, "industry": "e2e"})
+                        params={"keyword": tag, "industry": "logistics"})
         exported = (j or {}).get("data") or {}
+        json_job_id = adm.export_job_id
+        check("C15.2 JSON 批次与响应头一致且含两条可见客户", bool(re.fullmatch(r"exp_\d+", json_job_id)
+              and json_job_id == exported.get("job_id") and exported.get("total") == len(exported.get("rows") or []) == 2
+              and exported.get("sensitive_masked") is False), f"job={json_job_id} total={exported.get('total')}")
+        export_summary = {"total": 2, "masked": "false", "industry_filter": "true", "keyword_filter": "true"}
         export_audits = capture_crm_audits(
             "customer_export", export_audit_floor, qall, username=ADMIN_USER,
-            detail_match={"exported": len(exported.get("rows") or []),
-                          "total": exported.get("total"),
-                          "masked": exported.get("sensitive_masked")},
+            resource="customer_export_job", resource_id=json_job_id, detail_match={"success": True},
+            summary_match=dict(export_summary, format="json"),
         )
         audit_ids.extend(row["id"] for row in export_audits)
         check("C15.1 导出含导入客户", ok and any(
@@ -2239,13 +2286,14 @@ def _crm_deep(token):
             f"total={exported.get('total')}")
 
         csv_audit_floor = current_audit_id()
-        csv_params = {"keyword": tag, "industry": "e2e", "format": "csv"}
+        csv_params = {"keyword": tag, "industry": "logistics", "format": "csv"}
         verify_crm_export_csv(adm, csv_params, imported_id, exported.get("rows") or [])
+        check("C24.2 CSV 有独立导出批次", bool(re.fullmatch(r"exp_\d+", adm.export_job_id)
+              and adm.export_job_id != json_job_id), f"job={adm.export_job_id}")
         csv_audits = capture_crm_audits(
             "customer_export", csv_audit_floor, qall, username=ADMIN_USER,
-            detail_match={"exported": len(exported.get("rows") or []),
-                          "total": exported.get("total"),
-                          "masked": exported.get("sensitive_masked")},
+            resource="customer_export_job", resource_id=adm.export_job_id, detail_match={"success": True},
+            summary_match=dict(export_summary, format="csv"),
         )
         audit_ids.extend(row["id"] for row in csv_audits)
 
@@ -2263,6 +2311,7 @@ def _crm_deep(token):
             if entity_id:
                 adm.req("DELETE", f"/api/manage/crm/{path}/{entity_id}", f"C17 删除{label}",
                         expect_code=0)
+                remember_audit("crm_entity_delete", table.removesuffix("s"), entity_id, audit_floor)
                 row = q1(f"SELECT deleted_at FROM {table} WHERE id=%s", (entity_id,))
                 check(f"C17.1 【DB】{label}软删", row and row["deleted_at"] is not None,
                       f"row={dict(row) if row else None}")

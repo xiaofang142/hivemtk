@@ -26,6 +26,7 @@ type CustomerAccountRule struct {
 }
 
 type CustomerDataScope struct {
+	OperatorName       string   `json:"-"`
 	UserID             uint     `json:"user_id"`
 	AllAccounts        bool     `json:"all_accounts"`
 	RestrictedAccounts bool     `json:"restricted_accounts"`
@@ -91,17 +92,18 @@ func (s *CustomerPermissionService) Resolve(ctx context.Context, userID uint) (C
 		scope.AllAccounts = true
 		return scope, nil
 	}
-	bizIDs, _ := bizScope.AllowedSourceAccountIDs()
-	// business_account_authorizations.scope 是 read/write/manage；旧数据空 scope 按 write 兼容。
+	bizIDs := make([]string, 0, len(bizScope.Authorizations))
 	bizWrite := make(map[string]bool, len(bizScope.Authorizations))
 	for _, a := range bizScope.Authorizations {
 		ref := strings.TrimSpace(a.AccountID)
-		if ref == "" {
+		access := strings.ToLower(strings.TrimSpace(a.Scope))
+		if ref == "" || a.DeletedAt != nil || (access != "" && access != "read" && access != "write" && access != "manage") {
 			continue
 		}
-		if strings.ToLower(strings.TrimSpace(a.Scope)) != "read" {
-			bizWrite[ref] = true
+		if _, seen := bizWrite[ref]; !seen {
+			bizIDs = append(bizIDs, ref)
 		}
+		bizWrite[ref] = bizWrite[ref] || access != "read"
 	}
 	auths, err := s.authRepo.ListByUser(ctx, userID)
 	if err != nil {
@@ -163,7 +165,11 @@ func (s *CustomerPermissionService) Resolve(ctx context.Context, userID uint) (C
 		if !containsCRMString(refs[id], idRef) {
 			return
 		}
-		rules = append(rules, CustomerAccountRule{AccountID: idRef, SourceAccountIDs: refs[id], Industries: inds, Role: role})
+		rule := CustomerAccountRule{AccountID: idRef, SourceAccountIDs: refs[id], Industries: inds, Role: role}
+		if role == "owner_viewer" {
+			rule.Role, rule.OwnerUserID = "viewer", userID
+		}
+		rules = append(rules, rule)
 		seen[idRef] = true
 	}
 	for _, ref := range bizIDs {
@@ -181,7 +187,7 @@ func (s *CustomerPermissionService) Resolve(ctx context.Context, userID uint) (C
 	for _, auth := range auths {
 		inds, valid := parseVisibleIndustries(auth.VisibleIndustryScope)
 		role := strings.ToLower(strings.TrimSpace(auth.Role))
-		if !valid || (role != "owner" && role != "viewer") {
+		if _, _, validRole := channelGrantAccess(role); !valid || !validRole {
 			continue
 		}
 		addRule(auth.ChannelAccountID, inds, role)
@@ -307,7 +313,31 @@ func (s *CustomerPermissionService) EntityAccountFilter(scope CustomerDataScope,
 		filter.RestrictedAccounts = true
 		return filter
 	}
-	filter.AllowUnassigned = true
+	filter.AllowUnassigned = !customer.CRMProjected
+	if scope.AllAccounts {
+		return filter
+	}
+	if customer.CRMOrigins != "" && customer.CRMOrigins != "[]" {
+		filter.AllowUnassigned = false
+		origins, err := repository.CRMCustomerOrigins(tenant.WithTenantID(context.Background(), customer.TenantID), customer)
+		if err != nil {
+			return filter
+		}
+		seen := make(map[uint]bool)
+		for i := range origins {
+			if !s.CanAccess(scope, &origins[i]) {
+				continue
+			}
+			for _, ref := range crmSearchAccountRefs(scope, origins[i].SourceAccountID) {
+				id, err := strconv.ParseUint(ref, 10, strconv.IntSize)
+				if err == nil && id != 0 && strconv.FormatUint(id, 10) == ref && !seen[uint(id)] {
+					seen[uint(id)] = true
+					filter.AccountIDs = append(filter.AccountIDs, uint(id))
+				}
+			}
+		}
+		return filter
+	}
 	ids := append([]string(nil), scope.AccountIDs...)
 	for _, rule := range scope.AccountRules {
 		ids = append(ids, rule.AccountID)
@@ -333,6 +363,30 @@ func (s *CustomerPermissionService) GetByIDScoped(ctx context.Context, scope Cus
 	row, err := s.customers.GetByIDScoped(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	return s.visibleCustomerOrigin(ctx, scope, row)
+}
+
+func (s *CustomerPermissionService) visibleCustomerOrigin(ctx context.Context, scope CustomerDataScope, row *model.Customer) (*model.Customer, error) {
+	if row == nil || row.MergedIntoID != "" {
+		return nil, ErrCRMCustomerForbidden
+	}
+	if !scope.AllAccounts && row.CRMOrigins != "" && row.CRMOrigins != "[]" {
+		origins, err := repository.CRMCustomerOrigins(ctx, row)
+		if err != nil {
+			return nil, err
+		}
+		for i := range origins {
+			origin := &origins[i]
+			if !s.CanAccess(scope, origin) {
+				continue
+			}
+			origin.ID = row.ID
+			origin.CRMOrigins = row.CRMOrigins
+			origin.CRMProjected = true
+			return origin, nil
+		}
+		return nil, ErrCRMCustomerForbidden
 	}
 	if !s.CanAccess(scope, row) {
 		return nil, ErrCRMCustomerForbidden

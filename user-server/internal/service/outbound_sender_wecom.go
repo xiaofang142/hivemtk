@@ -7,7 +7,7 @@ type WeComOutboundSender struct{ svc *WebhookService }
 func (x *WeComOutboundSender) Channel() WebhookChannel { return ChannelWeCom }
 
 func (x *WeComOutboundSender) Send(ctx context.Context, req *OutboundRequest) *OutboundResult {
-	return &OutboundResult{Sent: x.svc.outboundWeCom(ctx, req.Channel, req.AccountID, req.Payload, req.Content, req.Hub, req.Cards, req.Fail)}
+	return x.svc.outboundWeCom(ctx, req)
 }
 
 func init() {

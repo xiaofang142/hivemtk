@@ -138,6 +138,15 @@ describe('账号级识别码管理：列表/重置/错误恢复/历史兼容', (
     expect(ElMessage.error).not.toHaveBeenCalled()
   })
 
+  it('微信客服重置前后均提醒管理员同步回调地址', async () => {
+    api.catalog.mockResolvedValue({ channels: [{ id: 20, code: 'wecomcs', name: '微信客服' }], accounts: [] })
+    await mountPage()
+    await resetButtons()[0].trigger('click')
+    await waitUntil(() => api.list.mock.calls.length === 2, '刷新微信客服账号识别码')
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(expect.stringContaining('回调地址'), expect.any(String), expect.any(Object))
+    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('新回调地址'))
+  })
+
   it('写入失败展示行内错误且无成功提示', async () => {
     api.rotateForAccount.mockRejectedValueOnce(new Error('rotate failed'))
     await mountPage()

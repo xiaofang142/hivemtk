@@ -19,6 +19,8 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
+var errLeadNotifyNoRoute = errors.New("无可用通知路由（账号/渠道/租户三级均未配置）")
+
 type LeadNotifyService struct {
 	routes     leadNotifyRouteStore
 	accounts   repository.ChannelAccountRepository
@@ -223,7 +225,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 		if auditErr != nil {
 			return fmt.Errorf("无可用通知路由；审计写入失败: %w", auditErr)
 		}
-		return errors.New("无可用通知路由（账号/渠道/租户三级均未配置）")
+		return errLeadNotifyNoRoute
 	}
 
 	succeeded := 0

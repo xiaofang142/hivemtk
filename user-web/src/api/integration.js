@@ -30,8 +30,8 @@ export function getExternalCustomers() {
 export function getExternalOrders() {
   return http.get('/api/integration/external-orders')
 }
-export function getExternalOrdersByCustomer(phone, name) {
-  return http.get('/api/integration/external-orders-by-customer', { params: { phone, name } })
+export function getExternalOrdersByCustomer(customerId, page = 1, pageSize = 50) {
+  return http.get('/api/integration/external-orders-by-customer', { customer_id: customerId, page, page_size: pageSize })
 }
 export function getExternalProducts() {
   return http.get('/api/integration/external-products')

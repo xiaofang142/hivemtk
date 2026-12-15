@@ -364,18 +364,12 @@ func TestN08_NestedMediaIDIsPickedUp(t *testing.T) {
 	}
 }
 
-// TestN08_DispatchWeCom_NestedMediaIDReachesHubRow 把「嵌套 MediaId 的取值」钉在**调用点**上：
-// 企微收进来的 media_id 会先落进 hub.media_url（wecom_integration.go 里 MediaURL: req.MediaID），
-// 长期 URL 才由异步转存回填 —— 所以 media_url 是这条取值链路上唯一可查的证据。
-// 只测 helper 不测调用点不够：调用点退回「只查顶层」时 helper 依旧正确，缺陷却原样复发。
-//
-// 走**明文回调**形态（不加密）的理由：这条链路上要可观测就得让 dispatch 拿到明文，
-// 而明文分支在 parseWeComPlain 取到 enc=="" 时就返回，不碰 wecomRepo；随后把 wecomRepo
-// 摘成 nil，媒体转存协程（persistWeComMediaAsync 的第一道门禁就是它）就不会起 ——
-// 单测不打企微外网，media_url 也就停在"刚收进来"的状态。
 func TestN08_DispatchWeCom_NestedMediaIDReachesHubRow(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc, _ := n08Seed(t, db, 90413009)
+	acc, aesKey := n08Seed(t, db, 90413009)
+	previousToken := wecomTokenFn
+	t.Cleanup(func() { wecomTokenFn = previousToken })
+	wecomTokenFn = func(context.Context, *WebhookService, uint) (string, error) { return "", context.Canceled }
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
@@ -384,13 +378,12 @@ func TestN08_DispatchWeCom_NestedMediaIDReachesHubRow(t *testing.T) {
 		`<CreateTime>1700000010</CreateTime><MsgType><![CDATA[image]]></MsgType>` +
 		`<Image><MediaId><![CDATA[media_nested_1]]></MediaId></Image>` +
 		`<MsgId>wecdn09_img_2</MsgId><AgentID>1000002</AgentID></xml>`)
+	body = n08EnvelopeXML(wecomOfficialEncrypt(t, aesKey, string(body), acc.CorpID))
 
 	p, err := svc.ParsePayload(context.Background(), ChannelWeCom, body)
 	if err != nil {
 		t.Fatalf("ParsePayload: %v", err)
 	}
-	svc.wecomRepo = nil
-
 	hub, err := svc.dispatchWeCom(context.Background(), fmt.Sprintf("%d", acc.ID), p, body, nil)
 	if err != nil {
 		t.Fatalf("dispatchWeCom: %v", err)
@@ -412,6 +405,6 @@ func TestN08_DispatchWeCom_NestedMediaIDReachesHubRow(t *testing.T) {
 		t.Errorf("图片消息的正文占位符不该依赖 MediaId，got %q", rows[0].Content)
 	}
 	if rows[0].SenderID != "ext_n08_user" {
-		t.Errorf("明文回调的 SenderID 仍要取 FromUserName，got %q", rows[0].SenderID)
+		t.Errorf("SenderID 应取 FromUserName，got %q", rows[0].SenderID)
 	}
 }

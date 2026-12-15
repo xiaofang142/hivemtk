@@ -78,6 +78,40 @@ func TestSyncMsgWindowError(t *testing.T) {
 	}
 }
 
+func TestWeComCSRejectsUnconfirmedResponses(t *testing.T) {
+	for _, response := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"bad gateway", 502, `{"errcode":0,"access_token":"sim","next_cursor":"skip","service_state":0,"msgid":"bad"}`},
+		{"missing status", 200, `{"access_token":"sim","next_cursor":"skip","service_state":0,"msgid":"bad"}`},
+		{"empty result", 200, `{"errcode":0}`},
+	} {
+		t.Run(response.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(response.status)
+				fmt.Fprint(w, response.body)
+			}))
+			defer server.Close()
+			client := NewClient(core.WithBaseURL(server.URL))
+			ctx := context.Background()
+			if _, err := client.GetToken(ctx, "corp", "sim"); err == nil {
+				t.Error("凭证未获确认")
+			}
+			if _, err := client.SyncMsg(ctx, "sim", SyncMsgReq{OpenKfID: "kf"}); err == nil {
+				t.Error("无效响应不能推进游标")
+			}
+			if _, err := client.ServiceState(ctx, "sim", "kf", "customer"); err == nil {
+				t.Error("会话状态未获确认")
+			}
+			if _, err := client.SendMsg(ctx, "sim", &SendMsgReq{Touser: "customer"}); err == nil {
+				t.Error("无效回执不能视为发送成功")
+			}
+		})
+	}
+}
+
 func TestToInboundSkipsNonCustomerAndMapsTypes(t *testing.T) {
 	if (&SyncMsg{Origin: 5, ExternalUserID: "u"}).ToInbound("a") != nil {
 		t.Fatal("origin=5（客服自己）不应入站")

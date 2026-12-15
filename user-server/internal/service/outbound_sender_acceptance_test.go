@@ -32,6 +32,7 @@ func senderTestDB(t *testing.T) *gorm.DB {
 		&model.AgentStatus{}, &model.Customer{}, &model.MessageTrace{},
 		&model.FeishuAccount{}, &model.FeishuMessage{}, &model.TelegramAccount{},
 		&model.WechatAccount{}, &model.WeComAccount{}, &model.QQAccount{},
+		&model.WeComMessage{}, &model.WechatMessage{},
 		&model.WhatsAppCloudAccount{}, &model.Channel{}, &model.ChannelAccount{},
 	)
 }
@@ -53,12 +54,12 @@ func senderReadCalls(calls *[]goldenCall, mu *sync.Mutex) []goldenCall {
 
 // ── T102 wecom ──────────────────────────────────────────────────────────
 
-func TestWecomSender_DelegatesToIntegration(t *testing.T) {
-	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")   // IS_TEST_MODE=1 时企微出站被哨兵跳过
-	t.Setenv("WECOM_DISABLE_OUTBOUND", "0") // 金样要钉真实委托形状
-	senderTestDB(t)
+func TestWecomSender_ApplicationMemberReceipt(t *testing.T) {
+	quietHoursOffForTest(t)
+	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
+	t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 	database := senderTestDB(t)
-	if err := database.Create(&model.WeComAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "corp-sec-golden", Status: 1}).Error; err != nil {
+	if err := database.Create(&model.WeComAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "old", AgentSecret: "app+key", AgentID: 1000042, Status: 1, WebhookEnabled: true, AIAgentEnabled: true}).Error; err != nil {
 		t.Fatalf("seed wecom: %v", err)
 	}
 	releaseReplyClaimForTest(t, "evt-sa-wecom")
@@ -66,36 +67,38 @@ func TestWecomSender_DelegatesToIntegration(t *testing.T) {
 	var mu sync.Mutex
 	calls := make([]goldenCall, 0, 2)
 	senderCapture(t, router, "qyapi.weixin.qq.com", &calls, map[string]func(*http.Request) (int, string){
-		"/cgi-bin/gettoken": func(*http.Request) (int, string) {
+		"/cgi-bin/gettoken": func(r *http.Request) (int, string) {
+			if r.URL.Query().Get("corpsecret") != "app+key" {
+				t.Error("未使用应用 Secret 获取令牌")
+			}
 			return 200, `{"errcode":0,"access_token":"tok","expires_in":7200}`
 		},
-		"/cgi-bin/externalcontact/message/send": func(*http.Request) (int, string) {
+		"/cgi-bin/message/send": func(*http.Request) (int, string) {
 			return 200, `{"errcode":0,"errmsg":"ok","msgid":"m1"}`
 		},
 	})
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
+	source := &model.MessageHub{TenantID: 1, Platform: "wecom", AccountID: "104", MsgID: "evt-sa-wecom", SenderID: "member42", ConversationID: "wecom-104-member42", Direction: "inbound", Extra: model.JSONMap{"wecom_member_id": "member42"}}
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWeCom, "104",
-		&ParsedPayload{EventID: "evt-sa-wecom", Sender: "wo-golden", Content: "在吗"},
-		" delegation 正文", nil, nil)
+		&ParsedPayload{EventID: source.MsgID, Sender: source.SenderID, ChatID: source.ConversationID, Content: "在吗"},
+		" delegation 正文", source, nil)
 	if !sent || sendErr != nil {
 		t.Fatalf("wecom 出站应成功: sent=%v err=%v", sent, sendErr)
 	}
 	got := senderReadCalls(&calls, &mu)
 	var sendBody map[string]any
 	for i := range got {
-		if strings.Contains(got[i].Path, "/cgi-bin/externalcontact/message/send") && got[i].Body != nil {
+		if got[i].Path == "/cgi-bin/message/send?access_token=tok" && got[i].Body != nil {
 			sendBody = got[i].Body
 		}
 	}
 	if sendBody == nil {
 		t.Fatalf("未捕获到 message/send 调用: %+v", got)
 	}
-	// 搬迁契约：委托 integration 的 (ExternalUserID, MsgType, Content) 与搬迁前一致
-	//（AccountID 经 healthSvc 选号 + wecom-out-<account> msgID 自证）。
-	if got2, _ := sendBody["external_userid"].([]any); len(got2) == 0 || got2[0] != "wo-golden" {
-		t.Errorf("external_userid 应为 [wo-golden]，got %v", sendBody["external_userid"])
+	if len(got) != 2 || sendBody["touser"] != source.SenderID || sendBody["agentid"] != float64(1000042) || sendBody["external_userid"] != nil {
+		t.Errorf("应用成员收件人或应用 ID 有误 %v", sendBody)
 	}
 	if sendBody["msgtype"] != "text" {
 		t.Errorf("msgtype 应为 text，got %v", sendBody["msgtype"])
@@ -103,15 +106,12 @@ func TestWecomSender_DelegatesToIntegration(t *testing.T) {
 	if txt, _ := sendBody["text"].(map[string]any); txt == nil || txt["content"] != " delegation 正文" {
 		t.Errorf("text.content 不符: %v", sendBody["text"])
 	}
-	var hub model.MessageHub
-	if err := database.Where("platform = ? AND direction = ?", "wecom", "outbound").First(&hub).Error; err != nil {
+	var rows []model.MessageHub
+	if err := database.Where("platform = ? AND direction = ?", "wecom", "outbound").Find(&rows).Error; err != nil {
 		t.Fatalf("应落 message_hub 出站行: %v", err)
 	}
-	if !strings.HasPrefix(hub.MsgID, "wecom-out-") {
-		t.Errorf("msgID 应为 wecom-out-*，got %s", hub.MsgID)
-	}
-	if hub.ReceiverID != "wo-golden" {
-		t.Errorf("出站行 ReceiverID 应为委托目标 wo-golden，got %s", hub.ReceiverID)
+	if len(rows) != 1 || rows[0].Status != "sent" || rows[0].PlatformMsgID != "m1" || rows[0].ReceiverID != source.SenderID || rows[0].ConversationID != source.ConversationID {
+		t.Errorf("必须只结算原会话的一条出站记录，实际 %v", rows)
 	}
 }
 

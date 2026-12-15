@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Deixe em branco para manter o valor atual",
+    "accepted": "O WhatsApp aceitou a mensagem de teste. A entrega ainda não foi confirmada."
+  },
   "crm": {
     "createCustomer": "Adicionar cliente"
   },
@@ -180,7 +184,8 @@
     "confirmTitle": "Rever destinatários",
     "confirmHint": "Reveja estes contactos atuais. A tarefa de envio só será criada após a confirmação.",
     "cancel": "Cancelar envio",
-    "confirm": "Confirmar tarefa de envio"
+    "confirm": "Confirmar tarefa de envio",
+    "missingNumber": "Alguns contatos não têm um número verificável. Remova-os antes de enviar."
   },
   "agentSaveRecovery": {
     "retry": "Tentar salvar novamente",
@@ -944,7 +949,6 @@
   "会话已创建，消息已发送": "Session created, message sent",
   "发送失败，请稍后重试": "Failed to send, try again later",
   "标签已添加": "Tag added.",
-  "标签已删除": "Tag deleted",
   "客户事件追踪": "Customer Event Tracking",
   "追踪客户在系统中的所有行为事件": "Track all customer behavioral events in the system",
   "创建事件": "Create Event",
@@ -1163,7 +1167,6 @@
   "解析成功": "Parsing Successful",
   "链接成功": "Linked Successfully",
   "审计追踪所有用户操作记录": "Audit trail all user action records",
-  "搜索操作内容": "Search action content",
   "模块": "Module",
   "营销": "Marketing",
   "操作类型": "Operation Type",
@@ -1367,9 +1370,7 @@
   "crmFeedback": {
     "objectRequired": "Insira um objeto JSON",
     "arrayRequired": "Insira um array JSON",
-    "unavailable": "Dados indisponíveis",
-    "scanScope": "Só é possível analisar clientes. Limpe a seleção de entidades.",
-    "exportScope": "Só é possível exportar todos os campos dos clientes em JSON ou CSV. Filtre por palavra-chave, setor ou responsável."
+    "unavailable": "Dados indisponíveis"
   },
   "日期范围": "Date range",
   "请选择分组方式": "Please select a grouping method",
@@ -1830,7 +1831,9 @@
   "执行": "Executar",
   "执行工作流": "Executar fluxo de trabalho",
   "拖拽创建连线": "Arraste para criar uma conexão",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Dica: arraste os pequenos pontos nas laterais de um nó para criar uma conexão; clique duas vezes na conexão para editar o rótulo.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Arraste o ponto à direita do nó até o nó de destino. Selecione a conexão para editar o rótulo ou excluí-la.",
+  "连线标签": "Rótulo da conexão",
+  "删除连线": "Excluir conexão",
   "搜索工作流 ID 或名称": "Buscar por ID ou nome do fluxo de trabalho",
   "新建工作流": "Novo fluxo de trabalho",
   "暂无工作流，点击右上角新建": "Ainda não há fluxos de trabalho — clique em Novo no canto superior direito",
@@ -2201,24 +2204,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "A página de respostas rápidas é a biblioteca de guiões do suporte: as frases que se escreve vezes sem conta (prazos de envio, política de devolução, preços) ficam guardadas como modelos e são enviadas com um clique. Agrupam-se por categoria (pré-venda, pós-venda, logística) e podem ser etiquetadas com os canais a que se aplicam.",
+          "summary": "Organize as respostas rápidas por categoria e pesquise pelo título ou pelo texto.",
           "step2": {
-            "title": "Filtrar por categoria e conteúdo do modelo",
-            "description": "Filtre por categoria em cima e procure no texto. O corpo aceita marcadores como nome do cliente, número de encomenda ou valor, substituídos no envio; um erro num marcador significa que o cliente recebe texto sem sentido, por isso envie um teste antes de publicar. Eliminar um modelo não afeta as mensagens já enviadas."
+            "title": "Editar uma resposta rápida",
+            "description": "Informe o título, a categoria e o texto. Você pode definir o canal e a ordem. Salvar atualiza apenas a biblioteca de respostas."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "A página de etiquetas de sessão trata «como se classifica uma conversa»: etiquetar permite depois filtrar, rever e contar por etiqueta. Marcar como «pedido», «reclamação» ou «renovação» deixa o responsável ver qual é a questão que mais se repete e que clientes perguntam sempre a mesma coisa.",
+          "summary": "Veja as etiquetas de conversa por grupo ou pesquise pelo nome.",
           "step2": {
-            "title": "Grupos, etiquetas e como se usam",
-            "description": "As etiquetas agrupam-se por finalidade; filtre por grupo em cima e pesquise pelo nome. Estas etiquetas são **de sessão**, não de cliente — a marcação faz-se na conversa no posto de suporte. A cor e o nome aparecem na lista de sessões, por isso convém uniformizar a nomenclatura, senão um mesmo conceito fragmenta-se em «pós-venda», «reclamação» e «problema de pós-venda»."
+            "title": "Revisar as configurações",
+            "description": "Confira o identificador e a descrição. Você pode editar o nome, o grupo, a cor e a ordem."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "A página de sugestões de IA mostra «o que a IA acha que se devia responder». Carregando uma sessão por identificador, a tabela lista cada resposta sugerida com a respetiva confiança e hora de geração; o agente pode «aceitar» (usar na conversa) e dar feedback, e os registos de aceitação e rejeição voltam ao ajuste do modelo.",
+          "summary": "Informe o ID da conversa para carregar as sugestões de resposta da IA.",
           "step2": {
-            "title": "Carregar sugestões e dar feedback",
-            "description": "As sugestões carregam-se por **conversa individual**, por isso é preciso um identificador de sessão — obtém-se abrindo uma conversa na gestão de sessões de clientes. «Aceitar» significa que a sugestão era utilizável; recusá-la indicando o motivo é o feedback mais valioso, porque é a única forma de o modelo saber que respostas não resultam na prática."
+            "title": "Conferir a conversa antes de aceitar",
+            "description": "Confira o ID da conversa carregada e o texto sugerido. Aceitar marca a sugestão como usada sem enviar uma mensagem ao cliente."
           }
         },
         "customerServiceCsat": {
@@ -2306,45 +2309,45 @@
           }
         },
         "whatsappAccount": {
-          "summary": "A página de contas de WhatsApp define «qual conta de WhatsApp escreve aos clientes». Cada conta tem nome, nota e credenciais; assim que é preenchida e activada, rascunhos, tarefas e difusões de WhatsApp saem por essa conta. Podem coexistir várias contas, uma por linha de negócio.",
+          "summary": "Esta lista somente para leitura mostra nomes, notas e estados registrados das contas do WhatsApp. O acesso por QR para contas pessoais foi desativado.",
           "step2": {
-            "title": "Credenciais e activação",
-            "description": "As credenciais vêm da API do WhatsApp Business: Business Phone Number ID e Access Token. Um valor errado manifesta-se como «falha de autenticação ao enviar» e não como «não envia», o que induz em erro. Desactivar a conta mantém o histórico mas trava os novos envios por ela. O campo de nota guarda a titularidade (que equipa, que site) e é o que distingue as contas quando há várias."
+            "title": "Configurar uma conta Cloud",
+            "description": "Administradores podem configurar contas comerciais no WhatsApp Cloud. Confira o remetente na página de envio em massa."
           }
         },
         "whatsappDrafts": {
-          "summary": "A pasta de rascunhos do WhatsApp guarda mensagens por enviar, com texto e destinatário preparados. O WhatsApp distingue mensagens de modelo (com variáveis, modelos aprovados de antemão) de mensagens de conversa: os modelos servem para marketing e avisos, e as mensagens de conversa só chegam a quem interagiu nas últimas 24 horas.",
+          "summary": "Os rascunhos guardam apenas o título e o texto. Administradores podem criar, editar e excluir rascunhos.",
           "step2": {
-            "title": "Rascunhos e tipo de mensagem",
-            "description": "Decida o tipo ao redigir: só um modelo aprovado chega a um cliente que não interagiu, e o texto livre de conversa só funciona dentro das 24 horas seguintes a uma mensagem recebida — violar isso leva ao bloqueio da conta. As variáveis do modelo são substituídas no envio, e um nome mal escrito não dá erro: a mensagem sai tal e qual, por isso pré-visualize com um valor real antes de enviar."
+            "title": "Pesquisar pelo título",
+            "description": "Digite parte do título para pesquisar. Limpe a busca para ver todos os rascunhos. Salvar um rascunho não envia mensagens."
           }
         },
         "whatsappJobs": {
-          "summary": "A página de tarefas de WhatsApp mostra «as mensagens que saíram por agenda»: cada linha é uma tarefa com o modelo, o número de destinatários, os enviados, o estado e a hora. Terminada a tarefa, vê-se quantas correram bem e quantas falharam, com as causas no detalhe.",
+          "summary": "Consulte as tarefas criadas a partir de rascunhos e seus resultados. A criação de tarefas nesta página está suspensa.",
           "step2": {
-            "title": "Progresso da tarefa e diagnóstico das falhas",
-            "description": "A diferença entre destinatários e enviados é o que não saiu ou falhou. Três causas habituais do lado do WhatsApp: o modelo não está aprovado, a janela de conversa de 24 horas expirou e o número não está na lista permitida — as duas primeiras leem-se no texto de erro da tarefa, a terceira na configuração da conta. Não relance uma tarefa em curso: deixe-a terminar."
+            "title": "Filtrar esta página",
+            "description": "Filtre a página atual por status. Abra os detalhes para ver o total, os sucessos e as falhas."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Esta página é o passo anterior de «escolher um lote de pessoas para uma difusão de WhatsApp»: filtre o conjunto de contactos por estado, origem ou etiqueta, marque os que quer e guarde-os como grupo a que as tarefas de difusão podem recorrer. Um grupo guardado recorda as suas condições de filtro e pode ser reutilizado tal e qual.",
+          "summary": "Selecione os contatos e clique em Avançar. A lista pode ser recuperada uma vez e expira em 5 minutos.",
           "step2": {
-            "title": "Filtrar e construir o grupo",
-            "description": "O filtro decide quem escolhe: estado, canal de origem e etiqueta combinam-se, e os segmentos de clientes existentes podem ser escolhidos directamente. Depois de marcar, dê um nome ao grupo e guarde-o — a tarefa de difusão referencia o **grupo**, não a condição de filtro viva, por isso mudar o filtro depois não altera o grupo. Escolher demasiado largo acciona os controlos de risco do WhatsApp, por isso vigie o volume e o ritmo."
+            "title": "Filtrar contatos",
+            "description": "Pesquise por status, origem ou palavra-chave. Confira os nomes e números na página de envio em massa."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "A página de envio em massa é onde se carrega mesmo no botão. O formulário à esquerda escolhe o modelo ou o conteúdo, o grupo de destino e mostra o número de destinatários; o painel à direita pré-visualiza exactamente o que o cliente vai ver. Confirmado isso, cria-se a tarefa.",
+          "summary": "Escolha um modelo ativo e os contatos. Os administradores também selecionam uma conta do WhatsApp Cloud.",
           "step2": {
-            "title": "O formulário e a pré-visualização",
-            "description": "Veja sempre a pré-visualização antes de enviar: o que ela desenha é o que o cliente recebe (variáveis substituídas, botões clicáveis, quebras de linha correctas). O grupo de destino decide a quem, o modelo decide a forma (um modelo com botões e texto simples são coisas muito diferentes). Depois de enviado não há volta, por isso teste primeiro com um grupo pequeno, confirme a taxa de entrega e só depois amplie."
+            "title": "Conferir mensagens",
+            "description": "A prévia usa dados de exemplo. Clique em Enviar agora e confira cada número e texto antes de confirmar."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "A matriz de difusão é a retrospectiva de «como correu esta volta»: os cartões dão total enviado, entregue e falhado, e abaixo os mesmos números cruzam-se por grupo e por modelo para se ver que combinação resulta melhor.",
+          "summary": "Escolha um modelo e adicione os contatos um por vez. Os administradores podem selecionar o remetente e confirmar o envio.",
           "step2": {
-            "title": "Ler a matriz e tirar conclusões",
-            "description": "O valor de uma matriz está na **comparação lado a lado**: que público serve que conteúdo, e se trocar de modelo para o mesmo público melhora. Uma taxa de entrega baixa com uma abertura razoável é um problema de conteúdo; uma taxa de entrega baixa logo de início é um problema de número ou de modelo — por isso veja primeiro o passo de envio e só depois o texto. Leve as conclusões daqui para a escolha de público e modelo da volta seguinte."
+            "title": "Verificar resultados",
+            "description": "Confira o histórico após a solicitação entrar na fila. Em caso de dúvida, consulte o WhatsApp antes de enviar de novo."
           }
         },
         "telegramAccount": {
@@ -2451,9 +2454,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "A página de push a aranhas cobre «como os motores de busca e de IA ficam a saber de imediato que o conteúdo mudou»: configura-se o endereço de push e a cota por plataforma (Baidu, Bing, Google e mais duas), e o sistema empurra a URL nova assim que um artigo é publicado ou actualizado, encurtando o tempo até à indexação.",
+          "summary": "Configure Baidu, Google ou IndexNow e consulte o estado e o consumo de hoje.",
           "step2": {
-            "description": "O endereço de push obtém-se na consola de webmaster de cada motor, e um valor errado falha em silêncio: o push sai, não aparece erro e o outro lado não recebe nada — por isso, depois de configurar, teste uma vez com «empurrar agora». Cota 0 significa sem limite, mas o motor continua a estrangular e ultrapassá-lo dá limitação de taxa. Se configurar várias plataformas para o mesmo sítio, vigie para não contar a cota duas vezes."
+            "description": "Uma cota diária de 0 bloqueia envios. Use -1 para remover o limite local. Insira um novo JSON apenas para substituir a configuração."
           }
         },
         "geoSiteConfig": {
@@ -2499,27 +2502,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "A página de publicação no sítio são os dois passos que colocam o conteúdo online: primeiro exportar o Markdown (com Schema e metadados), depois disparar a publicação para o sítio estático. Dá para pré-visualizar a estrutura de saída antes de publicar, e depois o acompanhamento de indexação mostra o efeito.",
+          "summary": "Exporte Markdown, solicite a implantação ou execute ambas as etapas em sequência.",
           "step2": {
-            "description": "A estrutura de pastas exportada passa a ser a estrutura final do sítio, e uma ligação que não encaixa dá 404 — veja o manifesto de exportação uma vez antes de publicar. A publicação é assíncrona: espere que termine em vez de carregar outra vez, senão um segundo disparo gera a mesma página em duplicado. Depois de publicar, confirme no acompanhamento de indexação que os motores foram buscar o conteúdo novo."
+            "description": "Confira o número de artigos exportados. Após a aceitação do pedido de implantação, acesse o site para verificar se as páginas estão no ar."
           }
         },
         "geoPushCenter": {
-          "summary": "O centro de push é a consola para «entregar uma ligação aos motores»: aqui estão a cota, as contagens de push e os resultados, e abaixo a lista de ligações pendentes por plataforma, que pode empurrar uma a uma ou em bloco. É aqui que se resolve tudo o que o push automático deixou passar.",
+          "summary": "Escolha plataformas cadastradas e confira a cota restante antes de enviar os links.",
           "step2": {
-            "description": "A cota é o limite diário dado pelo motor; esgotada, nada sai até ao dia seguinte. O push manual é um remédio para «o push automático falhou estes artigos», não um canal normal — empurrar à mão com frequência parece abuso e acaba por ser sinalizado. Leia os resultados um a um; a maioria das falhas é de cota ou de uma ligação errada."
+            "description": "Insira uma URL HTTP ou HTTPS por linha. Confira o resultado por plataforma e URL. Só é possível repetir individualmente os envios com falha confirmada."
           }
         },
         "geoPlatformPublish": {
-          "summary": "A página de publicação em plataformas publica artigos em plataformas de conteúdo: escolhe-se a plataforma, escolhem-se os artigos, confirma-se e publica-se. Em cima ficam as plataformas disponíveis e as publicações do dia. A lista de plataformas disponíveis decide onde pode publicar (Zhihu, WeChat oficial, Xiaohongshu e outras), e cada uma tem as suas regras de extensão e de formato.",
+          "summary": "Escolha um artigo e as plataformas de destino. Os números indicam os registros de publicação desta página e os artigos disponíveis.",
           "step2": {
-            "description": "Cada plataforma tem o seu limite de caracteres, as suas regras de título e os seus requisitos de etiquetas, por isso o mesmo artigo costuma precisar de umsmall ajuste antes de ir para outra: colar tal e qual deixa-o truncado ou julgado de qualidade fraca. O número de publicações é a cota diária da plataforma, e esgotada deixa de publicar, por isso gaste-a no que importa. Depois de publicar, veja a visibilidade por plataforma no acompanhamento de indexação."
+            "description": "Verifique o método de publicação de cada plataforma. No modo manual, copie o texto para o editor de destino e publique por lá. Confira cada resultado."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "A página de modelos de Workflow encadeia os passos de GEO num pipeline: extrai-se o conteúdo do passo anterior e passa-se ao seguinte para reforço de EEAT, verificação de factos ou reescrita. A pontuação mínima é o limiar de entrada de cada passo: abaixo dele, o pipeline pára aí.",
+          "summary": "Selecione ou crie um fluxo e organize as etapas na ordem de execução.",
           "step2": {
-            "description": "A extracção automática a partir do passo anterior assenta no mapeamento de campos entre passos: um mapeamento errado entrega ao passo seguinte conteúdo vazio ou restos de duas rondas atrás. A pontuação mínima é a comporta que trava conteúdo fraco: demasiado alta, os passos seguintes ficam sem material; demasiado baixa, lixo é trabalhado até ao fim. Depois de gravar o modelo, pode executá-lo em lote a partir do centro de push."
+            "description": "A pontuação mínima é definida na avaliação do conteúdo. Run Now salva o fluxo e só o executa se ele for salvo com sucesso."
           }
         },
         "geoKnowledgeBase": {
@@ -2535,9 +2538,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "A vista geral do funil cobre todo o caminho «do conteúdo ao tráfego»: da indexação pelos motores de busca e das citações pelos motores de IA até à conversão final, camada a camada. Em cima as leituras de cada camada, em baixo o gráfico do funil e a comparação por motor.",
+          "summary": "Compare os totais de palavras-chave iniciais, palavras-chave de cauda longa, artigos e artigos exportados.",
           "step2": {
-            "description": "O valor do gráfico é localizar a fuga: **pouca indexação** é uma questão de sítio ou de push, **muita indexação mas poucas citações** significa que a IA não considera o conteúdo digno de citação (densidade, estrutura, autoridade), e **muitas citações sem conversão** é uma questão da landing page. Encontre primeiro a camada com o declive mais íngreme, mude a página correspondente e volte em alguns dias para ver se essa camada subiu."
+            "description": "Atualize as estatísticas aqui. Os índices de indexação e citação por mecanismo usam o número de artigos exportados como denominador."
           }
         },
         "geoIndexTracking": {

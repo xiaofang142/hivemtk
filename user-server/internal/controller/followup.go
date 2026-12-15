@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,11 +17,23 @@ import (
 )
 
 type FollowUpController struct {
-	svc *service.FollowUpService
+	svc     *service.FollowUpService
+	records *FollowupRecordController
 }
 
 func NewFollowUpController(svc *service.FollowUpService) *FollowUpController {
-	return &FollowUpController{svc: svc}
+	ctrl := &FollowUpController{svc: svc}
+	if svc.Persistent() {
+		ctrl.records = NewFollowupRecordController(svc)
+	}
+	return ctrl
+}
+
+func (c *FollowUpController) visible(ctx *gin.Context, plans []*service.Reminder) ([]*service.Reminder, error) {
+	if c.records == nil || len(plans) == 0 {
+		return plans, nil
+	}
+	return c.records.svc.VisiblePlans(ctx.Request.Context(), c.records.followupScope(ctx), plans)
 }
 
 func requireOwner(ctx *gin.Context) (string, bool) {
@@ -61,6 +75,9 @@ func (c *FollowUpController) GetToday(ctx *gin.Context) {
 		date = parsed
 	}
 	list, err := c.svc.GetDailyCalendarWithError(ctx.Request.Context(), owner, date)
+	if err == nil {
+		list, err = c.visible(ctx, list)
+	}
 	if err != nil {
 		logger.Errorf("[followup] 读取今日跟进失败: %v", err)
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务暂不可用")
@@ -93,7 +110,13 @@ func (c *FollowUpController) GetPending(ctx *gin.Context) {
 		}
 		limit = n
 	}
-	list, err := c.svc.ListPendingWithError(ctx.Request.Context(), owner, limit)
+	list, err := c.svc.ListPendingWithError(ctx.Request.Context(), owner, 0)
+	if err == nil {
+		list, err = c.visible(ctx, list)
+	}
+	if len(list) > limit {
+		list = list[:limit]
+	}
 	if err != nil {
 		logger.Errorf("[followup] 读取待跟进失败: %v", err)
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务暂不可用")
@@ -115,6 +138,9 @@ func (c *FollowUpController) GetOverdue(ctx *gin.Context) {
 		return
 	}
 	list, err := c.svc.ListOverdueWithError(ctx.Request.Context(), owner)
+	if err == nil {
+		list, err = c.visible(ctx, list)
+	}
 	if err != nil {
 		logger.Errorf("[followup] 读取逾期跟进失败: %v", err)
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务暂不可用")
@@ -135,10 +161,12 @@ var followupResults = map[string]bool{
 
 func writeErr(ctx *gin.Context, err error, action string) {
 	switch {
+	case errors.Is(err, service.ErrFollowUpForbidden), errors.Is(err, service.ErrFollowupForbidden):
+		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
 	case strings.Contains(err.Error(), "不存在"):
-		response.Error(ctx, http.StatusNotFound, err.Error())
+		response.Error(ctx, http.StatusNotFound, "提醒不存在")
 	case strings.Contains(err.Error(), "已处理"):
-		response.Error(ctx, http.StatusConflict, err.Error())
+		response.Error(ctx, http.StatusConflict, "提醒已处理")
 	default:
 		response.Error(ctx, http.StatusInternalServerError, action+"失败")
 	}
@@ -161,7 +189,10 @@ func (c *FollowUpController) Complete(ctx *gin.Context) {
 		Result string `json:"result"`
 		Note   string `json:"note"`
 	}
-	_ = ctx.ShouldBindJSON(&body)
+	if err := ctx.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		return
+	}
 	result := body.Result
 	if result == "" {
 		result = string(service.FollowUpResultContacted)
@@ -176,7 +207,21 @@ func (c *FollowUpController) Complete(ctx *gin.Context) {
 		return
 	}
 	isAdmin := ctx.GetString("role") == "admin" || ctx.GetString("role") == "super_admin"
-	err := c.svc.CompleteWithResultFor(ctx.Request.Context(), id, operatorID, isAdmin, service.FollowUpResult(result), body.Note)
+	var err error
+	if c.records != nil {
+		if _, ok := channelTenantID(ctx); !ok {
+			return
+		}
+		scope := c.records.followupScope(ctx)
+		err = c.records.svc.CompleteScoped(ctx.Request.Context(), scope, id, service.FollowUpResult(result), body.Note)
+		service.RecordCRMAction(ctx.Request.Context(), scope, "complete", "followup_reminder", id, err == nil, "完成提醒并保存跟进记录")
+		if err != nil {
+			followupError(ctx, err)
+			return
+		}
+	} else {
+		err = c.svc.CompleteWithResultFor(ctx.Request.Context(), id, operatorID, isAdmin, service.FollowUpResult(result), body.Note)
+	}
 	if err != nil {
 		writeErr(ctx, err, "完成跟进")
 		return
@@ -203,7 +248,18 @@ func (c *FollowUpController) Cancel(ctx *gin.Context) {
 		return
 	}
 	isAdmin := ctx.GetString("role") == "admin" || ctx.GetString("role") == "super_admin"
-	if err := c.svc.CancelFor(ctx.Request.Context(), id, operatorID, isAdmin); err != nil {
+	if c.records != nil {
+		if _, ok := channelTenantID(ctx); !ok {
+			return
+		}
+		scope := c.records.followupScope(ctx)
+		err := c.records.svc.CancelScoped(ctx.Request.Context(), scope, id)
+		service.RecordCRMAction(ctx.Request.Context(), scope, "cancel", "followup_reminder", id, err == nil, "取消跟进计划")
+		if err != nil {
+			followupError(ctx, err)
+			return
+		}
+	} else if err := c.svc.CancelFor(ctx.Request.Context(), id, operatorID, isAdmin); err != nil {
 		writeErr(ctx, err, "取消跟进")
 		return
 	}

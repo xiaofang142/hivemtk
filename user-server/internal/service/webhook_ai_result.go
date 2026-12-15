@@ -118,6 +118,12 @@ func (s *WebhookService) deliverAIResult(
 				Msg("[Webhook] 群回复未通过 audience/隐私硬门——不发送")
 			return
 		}
+		if s.replyAuthorization != nil && req.hub != nil && result.AIReplied {
+			if err := s.replyAuthorization.ValidateReplyOutput(ctx, req.hub, result.Reply); err != nil {
+				recordDecision("reply_scope_blocked", tracing.StatusSkipped, false, err)
+				return
+			}
+		}
 
 		outCtx := HandleResultToContext(ctx, result)
 		if req.agent != nil && req.agent.AgentCode != "" {

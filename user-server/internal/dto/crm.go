@@ -1,18 +1,20 @@
 package dto
 
-// CRMCustomerSaveRequest 客户新增/编辑入参。
+import "encoding/json"
+
 type CRMCustomerSaveRequest struct {
-	Name            string `json:"name"`
-	Phone           string `json:"phone"`
-	Email           string `json:"email"`
-	Industry        string `json:"industry"`
-	SourceAccountID string `json:"source_account_id"`
-	SourceChannel   string `json:"source_channel"`
-	OwnerUserID     uint   `json:"owner_user_id"`
-	Tags            string `json:"tags"`
+	Name                string  `json:"name"`
+	Phone               *string `json:"phone"`
+	Email               *string `json:"email"`
+	Industry            *string `json:"industry"`
+	BusinessType        *string `json:"business_type"`
+	RequirementCategory *string `json:"requirement_category"`
+	SourceAccountID     *string `json:"source_account_id"`
+	SourceChannel       *string `json:"source_channel"`
+	OwnerUserID         *uint   `json:"owner_user_id"`
+	Tags                string  `json:"tags"`
 }
 
-// CRMEntitySaveRequest 联系人/供应商/服务商共用入参。
 type CRMEntitySaveRequest struct {
 	Name             string `json:"name" binding:"required"`
 	CustomerID       string `json:"customer_id" binding:"required"`
@@ -20,42 +22,52 @@ type CRMEntitySaveRequest struct {
 	ContactInfo      string `json:"contact_info"`
 	Role             string `json:"role"`
 	Remark           string `json:"remark"`
+	Tags             string `json:"tags"`
 	Source           string `json:"source"`
 	SourceRef        string `json:"source_ref"`
 }
 
-// CRMDedupeScanRequest 去重扫描入参。
 type CRMDedupeScanRequest struct {
-	MaxCustomers    int  `json:"max_customers"`
-	NameThreshold   int  `json:"name_threshold"`
-	SameAccountOnly bool `json:"same_account_only"`
+	MaxCustomers    int      `json:"max_customers"`
+	NameThreshold   int      `json:"name_threshold"`
+	SameAccountOnly bool     `json:"same_account_only"`
+	EntityTypes     []string `json:"entity_types" binding:"max=3"`
+	EntityType      string   `json:"entity_type"`
+	Cursor          string   `json:"cursor" binding:"max=512"`
 }
 
-// CRMMergeRequest 合并客户入参。
 type CRMMergeRequest struct {
-	PrimaryID    string `json:"primary_id" binding:"required"`
-	SecondaryID  string `json:"secondary_id" binding:"required"`
-	OperatorName string `json:"operator_name"`
-	Reason       string `json:"reason"`
-	Source       string `json:"source"`
+	PrimaryID       string   `json:"primary_id" binding:"required,max=36"`
+	SecondaryID     string   `json:"secondary_id" binding:"required,max=36"`
+	Reason          string   `json:"reason" binding:"max=1000"`
+	EntityType      string   `json:"entity_type"`
+	RightEntityType string   `json:"right_entity_type"`
+	EntityTypes     []string `json:"entity_types"`
 }
 
-// CRMImportRowDTO 一行客户导入数据。
 type CRMImportRowDTO struct {
-	Name            string `json:"name"`
-	Phone           string `json:"phone"`
-	Email           string `json:"email"`
-	Industry        string `json:"industry"`
-	SourceAccountID string `json:"source_account_id"`
-	SourceChannel   string `json:"source_channel"`
-	OwnerUserID     uint   `json:"owner_user_id"`
-	Tags            string `json:"tags"`
+	CompanyID           json.Number `json:"company_id"`
+	BusinessType        string      `json:"business_type"`
+	RequirementCategory string      `json:"requirement_category"`
+	Name                string      `json:"name"`
+	Phone               string      `json:"phone"`
+	Email               string      `json:"email"`
+	Industry            string      `json:"industry"`
+	SourceAccountID     string      `json:"source_account_id"`
+	SourceChannel       string      `json:"source_channel"`
+	OwnerUserID         uint        `json:"owner_user_id"`
+	Tags                string      `json:"tags"`
 }
 
-// CRMImportRequest 客户导入入参。
 type CRMImportRequest struct {
-	Rows     []CRMImportRowDTO `json:"rows" binding:"required"`
-	FileName string            `json:"file_name"`
+	EntityType    string            `json:"entity_type"`
+	EntityTypes   []string          `json:"entity_types"`
+	Entity        string            `json:"entity"`
+	Type          string            `json:"type"`
+	Format        string            `json:"format"`
+	DedupStrategy string            `json:"dedup_strategy"`
+	Rows          []CRMImportRowDTO `json:"rows" binding:"required"`
+	FileName      string            `json:"file_name"`
 }
 
 // CRMArchiveClueRequest US2 归档对接入参（T031）。

@@ -35,12 +35,39 @@
             @keyup.enter="reload"
           />
         </el-form-item>
-        <el-form-item label="行业">
+        <el-form-item :label="t('account')">
+          <ChannelAccountSelect
+            v-model="filters.source_account_id"
+            :placeholder="t('account')"
+            style="width: 180px"
+          />
+        </el-form-item>
+        <el-form-item
+          v-for="field in classificationFields"
+          :key="field"
+          :label="t(field)"
+        >
+          <CRMClassificationSelect
+            v-model="filters[field]"
+            :field="field"
+            :options="dictionaries[field]"
+            searchable-history
+            style="width: 180px"
+          />
+        </el-form-item>
+        <el-form-item :label="t('company')">
+          <CRMVisibleSelect
+            v-model="filters.company_id"
+            kind="company"
+            style="width: 180px"
+          />
+        </el-form-item>
+        <el-form-item :label="t('tag')">
           <el-input
-            v-model="filters.industry"
-            placeholder="行业"
+            v-model="filters.tag"
+            :placeholder="t('tag')"
             clearable
-            style="width: 160px"
+            @keyup.enter="reload"
           />
         </el-form-item>
         <el-form-item label="负责人">
@@ -99,10 +126,25 @@
           show-overflow-tooltip
         />
         <el-table-column
-          prop="industry"
-          label="行业"
-          min-width="110"
-        />
+          v-for="field in classificationFields"
+          :key="field"
+          :prop="field"
+          :label="t(field)"
+          min-width="140"
+        >
+          <template #default="{ row }">
+            {{ label(field, row[field]) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('tag')"
+          min-width="160"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ resourceTags(row.tags).join(' · ') }}
+          </template>
+        </el-table-column>
         <el-table-column
           label="来源账号"
           min-width="140"
@@ -202,8 +244,17 @@
         <el-form-item label="邮箱">
           <el-input v-model="form.email" />
         </el-form-item>
-        <el-form-item label="行业">
-          <el-input v-model="form.industry" />
+        <el-form-item
+          v-for="field in classificationFields"
+          :key="field"
+          :class="`crm-${field}`"
+          :label="t(field)"
+        >
+          <CRMClassificationSelect
+            v-model="form[field]"
+            :field="field"
+            :options="dictionaries[field]"
+          />
         </el-form-item>
         <el-form-item label="来源渠道">
           <ChannelSelect
@@ -215,7 +266,7 @@
         <el-form-item
           label="来源账号"
           :required="!!originalCustomer.source_account_id"
-          :error="missingAccount ? t('请输入账号') : ''"
+          :error="missingAccount ? $t('请输入账号') : ''"
         >
           <ChannelAccountSelect
             v-model="form.source_account_id"
@@ -232,14 +283,33 @@
           />
         </el-form-item>
         <el-form-item
-          label="标签"
-          :error="checkTags && !validTags ? t('crmFeedback.arrayRequired') : ''"
+          :label="t('manual')"
+          :error="checkTags && !manualTags ? $t('crmFeedback.arrayRequired') : ''"
         >
-          <el-input
-            v-model="form.tags"
-            placeholder="JSON 数组，如 [&quot;高意向&quot;]"
-            @blur="checkTags = true"
+          <el-select
+            :model-value="manualTags || []"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            :disabled="tagsLoading || tagsFailed"
+            :placeholder="t('tagHint')"
+            @update:model-value="form.tags = JSON.stringify($event)"
           />
+          <details v-if="!tagsLoading && !tagsFailed">
+            <summary>JSON</summary>
+            <el-input
+              v-model="form.tags"
+              placeholder="JSON [ &quot;…&quot; ]"
+              @blur="checkTags = true"
+            />
+          </details>
+        </el-form-item>
+        <el-form-item
+          v-if="otherTags.length"
+          :label="t('linked')"
+        >
+          {{ otherTags.join(' · ') }}
         </el-form-item>
       </el-form>
       <template #footer>
@@ -251,7 +321,7 @@
         </el-button>
         <el-button
           type="primary"
-          :loading="saving"
+          :loading="saving || tagsLoading"
           :disabled="missingAccount"
           @click="save"
         >
@@ -263,10 +333,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { crmApi } from '@/api/crm'
+import { getCustomerTags } from '@/api/customer360'
+import CRMClassificationSelect from './CRMClassificationSelect.vue'
+import CRMVisibleSelect from './CRMVisibleSelect.vue'
+import { classificationFields, customerQuery, emptyCustomerFilters, resourceTags, useCRMClassifications, useResourceText } from './resourceFields'
 import WorkflowNavigation from '@/components/WorkflowNavigation.vue'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
@@ -274,10 +348,10 @@ import EntitySelect from '@/components/EntitySelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { isUserReportedError } from '@/utils/errorReporting'
-import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
 const catalog = useChannelCatalogStore()
+const t = useResourceText()
+const { dictionaries, label } = useCRMClassifications(t)
 
 const workflowLinks = [
   { key: 'dedupe', path: '/crm/dedupe' },
@@ -296,33 +370,51 @@ const rows = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const filters = reactive({ keyword: '', industry: '', owner_user_id: '' })
+const filters = reactive({ keyword: '', ...emptyCustomerFilters() })
 const dialogVisible = ref(false)
 const editing = ref(false)
+const otherTags = ref([])
+const tagsLoading = ref(false)
+const tagsFailed = ref(false)
+let tagVersion = 0
+let listRequest = 0
 const originalCustomer = ref({})
-const missingAccount = computed(() => !!originalCustomer.value.source_account_id && !form.source_account_id)
-const form = reactive({
-  name: '', phone: '', email: '', industry: '', source_account_id: '',
-  source_channel: '', owner_user_id: 0, tags: '[]',
-})
+const form = reactive(customerFields())
+const missingAccount = computed(() => !!originalCustomer.value.source_account_id && !String(form.source_account_id || '').trim())
 const checkTags = ref(false)
-const validTags = computed(() => {
-  if (editing.value && form.tags === originalCustomer.value.tags) return true
+const manualTags = computed(() => {
   try {
-    const tags = JSON.parse(form.tags.trim() || '[]')
-    return Array.isArray(tags) && tags.every(tag => typeof tag === 'string')
+    const tags = Array.isArray(form.tags) ? form.tags : JSON.parse(form.tags.trim() || '[]')
+    return Array.isArray(tags) && tags.every(tag => typeof tag === 'string') ? resourceTags(tags) : null
   } catch {
-    return false
+    return null
   }
 })
-let listRequest = 0
 
-function emptyForm() {
-  Object.assign(form, {
-    name: '', phone: '', email: '', industry: '', source_account_id: '',
-    source_channel: '', owner_user_id: 0, tags: '[]',
-  })
+function customerFields(row = {}) {
+  return {
+    name: row.name || '', phone: row.phone || '', email: row.email || '',
+    industry: row.industry || '', source_account_id: row.source_account_id || '',
+    source_channel: row.source_channel || '', owner_user_id: Number(row.owner_user_id || 0),
+    business_type: row.business_type || '', requirement_category: row.requirement_category || '', tags: '[]',
+  }
 }
+
+function openForm(row) {
+  editing.value = !!row
+  originalCustomer.value = row || {}
+  Object.assign(form, customerFields(row))
+  tagVersion++
+  checkTags.value = false
+  tagsLoading.value = false
+  tagsFailed.value = false
+  otherTags.value = []
+  dialogVisible.value = true
+}
+
+watch(dialogVisible, visible => {
+  if (!visible) tagVersion++
+}, { flush: 'sync' })
 
 async function fetchList() {
   const request = ++listRequest
@@ -330,8 +422,7 @@ async function fetchList() {
   try {
     const res = await crmApi.listCustomers({
       keyword: filters.keyword.trim() || undefined,
-      industry: filters.industry.trim() || undefined,
-      owner_user_id: filters.owner_user_id || undefined,
+      ...customerQuery(filters),
       page: page.value,
       page_size: pageSize.value,
     })
@@ -342,7 +433,7 @@ async function fetchList() {
     if (request !== listRequest) return
     rows.value = []
     total.value = 0
-    if (!isUserReportedError(e)) ElMessage.error(e?.message || '加载客户失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || t('loadFailed'))
   } finally {
     if (request === listRequest) loading.value = false
   }
@@ -354,54 +445,71 @@ function reload() {
 }
 
 function reset() {
-  filters.keyword = ''
-  filters.industry = ''
-  filters.owner_user_id = ''
+  Object.assign(filters, emptyCustomerFilters(), { keyword: '' })
   reload()
 }
 
 function openCreate() {
-  checkTags.value = false
-  editing.value = false
-  originalCustomer.value = {}
-  emptyForm()
-  dialogVisible.value = true
+  if (!saving.value) openForm()
 }
 
-function openEdit(row) {
-  checkTags.value = false
-  editing.value = true
-  originalCustomer.value = row
-  Object.assign(form, {
-    name: row.name || '', phone: row.phone || '', email: row.email || '',
-    industry: row.industry || '', source_account_id: row.source_account_id || '',
-    source_channel: row.source_channel || '', owner_user_id: Number(row.owner_user_id || 0),
-    tags: Array.isArray(row.tags) ? JSON.stringify(row.tags) : row.tags || '[]',
-  })
-  dialogVisible.value = true
+async function openEdit(row) {
+  if (saving.value) return
+  openForm(row)
+  const version = tagVersion
+  tagsLoading.value = true
+  try {
+    const result = await getCustomerTags(row.id)
+    if (version !== tagVersion) return
+    if (!Array.isArray(result?.manual_tags) || !result.manual_tags.every(tag => typeof tag === 'string')) throw new Error(t('loadFailed'))
+    form.tags = JSON.stringify(resourceTags(result.manual_tags))
+    const manualNames = new Set(manualTags.value.map(tag => tag.toLowerCase()))
+    otherTags.value = resourceTags(result.tags).filter(tag => !manualNames.has(tag.toLowerCase()))
+  } catch (error) {
+    if (version !== tagVersion) return
+    tagsFailed.value = true
+    otherTags.value = resourceTags(row.tags)
+    if (!isUserReportedError(error)) ElMessage.error(t('loadFailed'))
+  } finally {
+    if (version === tagVersion) tagsLoading.value = false
+  }
 }
 
 async function save() {
-  if (saving.value || missingAccount.value) return
+  if (saving.value || tagsLoading.value || missingAccount.value) return
   checkTags.value = true
-  if (!validTags.value) return
+  if (!manualTags.value) return
   saving.value = true
   try {
     const payload = {
       ...form,
-      source_account_id: String(form.source_account_id ?? ''),
-      tags: form.tags.trim() || '[]',
+      source_account_id: String(form.source_account_id ?? '').trim(),
+      source_channel: String(form.source_channel ?? ''),
+      owner_user_id: Number(form.owner_user_id || 0),
+      tags: JSON.stringify(manualTags.value),
+    }
+    const originalTags = originalCustomer.value.tags
+    if (tagsFailed.value) delete payload.tags
+    else if (typeof originalTags === 'string' && originalTags.includes(',') && !originalTags.trim().startsWith('[') &&
+      JSON.stringify(resourceTags(originalTags)) === payload.tags) {
+      payload.tags = originalTags
+    }
+    const optionalFields = editing.value
+      ? ['phone', 'email', ...classificationFields, 'source_account_id', 'source_channel', 'owner_user_id']
+      : ['business_type', 'requirement_category']
+    for (const field of optionalFields) {
+      if (!payload[field] && !(field in originalCustomer.value)) delete payload[field]
     }
     if (editing.value) {
       await crmApi.updateCustomer(originalCustomer.value.id, payload)
     } else {
       await crmApi.createCustomer(payload)
     }
-    ElMessage.success('保存成功')
+    ElMessage.success(t('saved'))
     dialogVisible.value = false
     fetchList()
   } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || t('saveFailed'))
   } finally {
     saving.value = false
   }
@@ -409,23 +517,28 @@ async function save() {
 
 async function remove(row) {
   try {
-    await ElMessageBox.confirm(`确认删除客户「${row.name}」？`, '提示', { type: 'warning' })
+    await ElMessageBox.confirm(t('confirmDelete', { name: row.name }), t('remove'), { type: 'warning' })
     await crmApi.deleteCustomer(row.id)
-    ElMessage.success('已删除')
+    ElMessage.success(t('deleted'))
     fetchList()
   } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error(e?.message || '删除失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || t('deleteFailed'))
   }
 }
 
 function view360(row) {
   emit('view-360', row.id)
-  router.push({ name: 'CrmProfile360', params: { id: row.id } })
+  router.push({ name: 'CrmProfile360', params: { id: row.id }, query: { source_account_id: row.source_account_id || undefined } })
 }
 
 onMounted(async () => {
   catalog.ensure()
   await fetchList()
+})
+
+onUnmounted(() => {
+  tagVersion++
+  listRequest++
 })
 </script>
 

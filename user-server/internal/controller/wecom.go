@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/pagination"
@@ -9,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -96,6 +96,10 @@ func (c *WeComController) CreateAccount(ctx *gin.Context) {
 	}
 
 	account, err := c.wecomService.CreateAccount(ctx.Request.Context(), &req)
+	if errors.Is(err, service.ErrWeComConfiguration) {
+		response.Error(ctx, http.StatusBadRequest, "企业微信应用配置无效，请检查企业 ID、应用 ID 和凭据")
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
@@ -182,12 +186,18 @@ func (c *WeComController) UpdateAccount(ctx *gin.Context) {
 	}
 
 	account, err := c.wecomService.UpdateAccount(ctx.Request.Context(), uint(id), &req)
+	if errors.Is(err, service.ErrWeComConfiguration) {
+		response.Error(ctx, http.StatusBadRequest, "企业微信应用配置无效，已关联的应用不能更改企业 ID 或应用 ID")
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
 
-	response.Success(ctx, account, "更新成功")
+	maskWeComAccount(account)
+	channelAccountID, identifyCode := channelIdentityFor(ctx.Request.Context(), "wecom", tenantForLink(ctx), account.ID)
+	response.Success(ctx, wecomAccountWithIdentity(account, channelAccountID, identifyCode), "更新成功")
 }
 
 // @Summary      删除企业微信账号
@@ -368,10 +378,6 @@ func (c *WeComController) SendMessage(ctx *gin.Context) {
 	response.Success(ctx, gin.H{"msg_id": msgID}, "发送成功")
 }
 
-// @Summary 刷新 access_token（清空本地缓存，强制向企业微信重新换取）
-// @Tags      we-com
-// @Router    /api/wecom/accounts/{id}/refresh [post]
-// RefreshAccount 刷新 access_token（清空本地缓存，强制向企业微信重新换取）
 func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 
 	idStr := ctx.Param("id")
@@ -387,9 +393,7 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 		return
 	}
 
-	account.AccessToken = ""
-	account.TokenExpires = time.Time{}
-	if _, err := c.wecomService.GetAccessToken(ctx.Request.Context(), account); err != nil {
+	if err := c.wecomService.RefreshAccessToken(ctx.Request.Context(), account); err != nil {
 		respondWeComError(ctx, err, "刷新失败")
 		return
 	}
@@ -399,6 +403,7 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "刷新后回查账号失败，请稍后重试")
 		return
 	}
+	maskWeComAccount(account)
 	response.Success(ctx, account, "刷新成功")
 }
 

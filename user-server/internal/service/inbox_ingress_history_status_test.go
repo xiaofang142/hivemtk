@@ -7,12 +7,13 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 // 历史帧是平台已发生的事实，不能落成待发送队列：出站应为 delivered，
 // 入站应为 received；否则扩展开机回放历史会把客户消息/旧回复重新发出去。
 func TestPersistBridgeHistory_StatusReflectsObservedDelivery(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -183,7 +184,7 @@ func TestPersistBridgeHistory_SkipsDirectionConflict(t *testing.T) {
 // 这种 id 只能区分同方向的两句话，撞上本会话出站原文时必须按回显挡掉（生产实证：
 // 小红书 159891 `mh:a0e81a5b#1` 是 9 秒前出站 159888 的原文，被存成了客户消息）。
 func TestPersistBridgeHistory_SkipsOwnReplyEchoWithOccurrenceID(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 	conv := "conv-hist-echo-occurrence"

@@ -43,7 +43,7 @@ func TestCustomerImportJob_ListScopedFiltersCreatorBeforePagination(t *testing.T
 		{7, false, 1, 20, 45, 23}, {7, false, 2, 3, 5, 23}, {7, false, 3, 0, 0, 23},
 		{8, false, 2, 4, 6, 24}, {7, true, 1, 20, 46, 47}, {7, true, 3, 7, 6, 47}, {0, false, 1, 0, 0, 0},
 	} {
-		items, total, err := svc.ListScoped(ctx, CustomerDataScope{AllAccounts: check.admin}, check.actor, check.page, 20)
+		items, total, err := svc.ListScoped(ctx, CustomerDataScope{UserID: check.actor, AllAccounts: check.admin}, check.actor, check.page, 20)
 		if err != nil || total != check.total || len(items) != check.count {
 			t.Errorf("%+v: total=%d rows=%d err=%v", check, total, len(items), err)
 			continue
@@ -85,27 +85,36 @@ type importCustomerCounter struct {
 	writes  atomic.Int32
 }
 
-func (r *importCustomerCounter) GetByPhone(context.Context, string) (*model.Customer, error) {
-	r.lookups.Add(1)
-	return nil, nil
+type importMatchCounter struct {
+	repository.CustomerImportJobRepository
+	counter *importCustomerCounter
+}
+
+func (r *importMatchCounter) FindCustomerMatches(ctx context.Context, candidate *model.Customer, lock bool) ([]model.Customer, error) {
+	r.counter.lookups.Add(1)
+	return r.CustomerImportJobRepository.FindCustomerMatches(ctx, candidate, lock)
 }
 
 func (r *importCustomerCounter) Create(context.Context, *model.Customer) error {
-	return fmt.Errorf("synthetic failure %d", r.writes.Add(1))
+	if r.writes.Add(1) == 1 {
+		return context.DeadlineExceeded
+	}
+	return errors.New("synthetic failure 2")
 }
 
 func TestCustomerImportJob_ExecutionClaimHasSingleWinner(t *testing.T) {
 	svc, ctx, _ := setupImportScopeFixture(t)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	counter := &importCustomerCounter{}
+	counter := &importCustomerCounter{CustomerRepository: svc.custRepo}
 	svc.custRepo = counter
+	svc.repo = &importMatchCounter{CustomerImportJobRepository: svc.repo, counter: counter}
 	report, err := svc.PrecheckScoped(ctx, 7, "sample.csv", strings.NewReader("phone\n123\n"), "customer", "skip", "{}")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || report.ValidRows != 1 || counter.lookups.Load() != 1 || counter.writes.Load() != 0 {
+		t.Fatalf("预检应查询一次且不得写入客户: %+v err=%v lookups=%d writes=%d", report, err, counter.lookups.Load(), counter.writes.Load())
 	}
 	counter.lookups.Store(0)
-	scope := CustomerDataScope{AllAccounts: true}
+	scope := CustomerDataScope{UserID: 7, AllAccounts: true}
 	for round, action := range []string{"execute", "retry"} {
 		before, err := svc.Get(ctx, report.JobID)
 		if err != nil {
@@ -137,7 +146,8 @@ func TestCustomerImportJob_ExecutionClaimHasSingleWinner(t *testing.T) {
 			t.Errorf("%s: winners=%d conflicts=%d lookups=%d writes=%d", action, winners, conflicts, counter.lookups.Load(), counter.writes.Load())
 		}
 		after, err := svc.Get(ctx, report.JobID)
-		if err != nil || after.Status != "failed" || after.TotalRows != 1 || after.SuccessRows != 0 || after.FailedRows != 1 || !after.UpdatedAt.After(before.UpdatedAt) || !strings.Contains(after.ErrorReport, fmt.Sprintf("synthetic failure %d", wantCalls)) {
+		wantIssue := []string{"客户或关联数据写入超时，请重试", "客户或关联数据写入失败，请检查数据后重试"}[round]
+		if err != nil || after.Status != "failed" || after.TotalRows != 1 || after.SuccessRows != 0 || after.FailedRows != 1 || !after.UpdatedAt.After(before.UpdatedAt) || after.ErrorReport != cjMustJSON([]ImportPrecheckRowError{{Row: 2, Message: wantIssue}}) {
 			t.Fatalf("%s: job=%+v err=%v", action, after, err)
 		}
 		if _, err := svc.ExecuteScoped(ctx, scope, 7, report.JobID, confirmation); !errors.Is(err, ErrImportJobChanged) {
@@ -188,6 +198,9 @@ func TestCustomerImportJob_PrecheckRejectsInvalidHeadersAndMapping(t *testing.T)
 		{name: "两个别名映射到同一列", headers: "phone,a,b", mapping: `{"a":"name","b":" Name "}`},
 		{name: "引号未闭合", headers: `phone,"name`, mapping: "{}"},
 		{name: "数据行多列", headers: "phone\n123,456", mapping: "{}"},
+		{name: "数据行少列", headers: "phone,name\n123", mapping: "{}"},
+		{name: "别名重复", headers: "手机号,phone\n123,456", mapping: "{}"},
+		{name: "映射与别名冲突", headers: "手机号,mobile\n123,456", mapping: `{"mobile":"phone"}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -217,7 +230,8 @@ func TestCustomerImportJob_MappedCSV(t *testing.T) {
 	t.Setenv("IMPORT_JOB_DIR", t.TempDir())
 	svc := &CustomerImportJobService{repo: &fakeCustomerImportJobRepo{}, custRepo: &importCustomerCounter{}}
 	contents := "\uFEFF\r\n \"Mobile No\",\"客户,\"\"名\"\"\"\r\n123,小李\n"
-	report, err := svc.Precheck(context.Background(), "mapped.csv", strings.NewReader(contents), "customer", "skip", `{" Mobile No ":" Phone ","客户,\"名\"":"name"}`)
+	guard := &importRowGuard{scope: CustomerDataScope{UserID: 7, AllAccounts: true}, actorID: 7, permission: NewCustomerPermissionService()}
+	report, err := svc.Precheck(tenant.WithTenantID(context.Background(), importScopeTenant), "mapped.csv", strings.NewReader(contents), "customer", "skip", `{" Mobile No ":" Phone ","客户,\"名\"":"name"}`, guard)
 	if err != nil || report.ValidRows != 1 || report.Mapping["mobile_no"] != "phone" {
 		t.Fatalf("预检报告=%+v err=%v", report, err)
 	}
@@ -234,10 +248,10 @@ func TestCustomerImportJob_NoValidRowsCannotExecute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.ExecuteScoped(ctx, CustomerDataScope{AllAccounts: true}, 7, report.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: before.UpdatedAt}); err == nil {
+		if _, err := svc.ExecuteScoped(ctx, CustomerDataScope{UserID: 7, AllAccounts: true}, 7, report.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: before.UpdatedAt}); !errors.Is(err, ErrImportPrecheckInvalid) {
 			t.Error("无有效行不应执行")
 		}
-		if job, err := svc.Get(ctx, report.JobID); err != nil || job.Status != "prechecked" {
+		if job, err := svc.Get(ctx, report.JobID); err != nil || job.Status != "prechecked" || !job.UpdatedAt.Equal(before.UpdatedAt) || job.ErrorReport != before.ErrorReport {
 			t.Errorf("任务不应被抢占: job=%+v err=%v", job, err)
 		}
 	}
@@ -255,7 +269,8 @@ func TestCustomerImportJob_StoredColumnsCheckedBeforeRowProcessing(t *testing.T)
 		t.Run(test.name, func(t *testing.T) {
 			job := &model.CustomerImportJob{JobID: "imp_stored", Status: "prechecked", FilePath: "saved.csv", MappingJSON: test.mapping, TotalRows: 1}
 			counter := &importCustomerCounter{}
-			svc := &CustomerImportJobService{repo: &fakeCustomerImportJobRepo{job: job}, custRepo: counter, readCSVFileFn: func(string) ([][]string, error) {
+			repo := &importMatchCounter{CustomerImportJobRepository: &fakeCustomerImportJobRepo{job: job}, counter: counter}
+			svc := &CustomerImportJobService{repo: repo, custRepo: counter, readCSVFileFn: func(string) ([][]string, error) {
 				return test.rows, nil
 			}}
 			if _, err := svc.Execute(context.Background(), job.JobID); err == nil || counter.lookups.Load() != 0 || counter.writes.Load() != 0 || job.Status == "running" {

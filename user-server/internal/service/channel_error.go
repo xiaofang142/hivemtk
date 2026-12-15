@@ -54,6 +54,9 @@ func AsChannelError(err error) *ChannelError {
 	if err == nil {
 		return nil
 	}
+	if IsWhatsAppReceiptMissing(err) {
+		return &ChannelError{Channel: string(ChannelWhatsapp), Category: CategoryUnknown, Retryable: false, Raw: err.Error()}
+	}
 	var ce *ChannelError
 	if errors.As(err, &ce) {
 		return completeChannelError(ce)

@@ -33,11 +33,15 @@ func (r *WeComCSAccountRepository) Create(ctx context.Context, acc *model.WeComC
 }
 
 func (r *WeComCSAccountRepository) GetByID(ctx context.Context, id uint) (*model.WeComCSAccount, error) {
-	var acc model.WeComCSAccount
 	if r.db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
-	if err := r.db.WithContext(ctx).First(&acc, id).Error; err != nil {
+	tenantID, err := platformAccountTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var acc model.WeComCSAccount
+	if err := r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&acc).Error; err != nil {
 		return nil, err
 	}
 	return &acc, nil
@@ -47,18 +51,33 @@ func (r *WeComCSAccountRepository) ListActive(ctx context.Context) ([]*model.WeC
 	if r.db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
+	tenantID, err := platformAccountTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var accs []*model.WeComCSAccount
-	err := r.db.WithContext(ctx).Where("status = ?", 1).Order("id ASC").Find(&accs).Error
+	err = r.db.WithContext(ctx).Where("tenant_id = ? AND status = ?", tenantID, 1).Order("id ASC").Find(&accs).Error
 	return accs, err
 }
 
-// UpdateSyncCursor 只写游标列，避免整行回写覆盖并发修改的密钥。
 func (r *WeComCSAccountRepository) UpdateSyncCursor(ctx context.Context, id uint, cursor string) error {
 	if r.db == nil {
 		return gorm.ErrInvalidDB
 	}
-	return r.db.WithContext(ctx).Model(&model.WeComCSAccount{}).Where("id = ?", id).
-		Updates(map[string]any{"sync_cursor": cursor, "cursor_updated_at": gorm.Expr("now()")}).Error
+	tenantID, err := platformAccountTenant(ctx)
+	if err != nil {
+		return err
+	}
+	result := r.db.WithContext(ctx).Model(&model.WeComCSAccount{}).
+		Where("tenant_id = ? AND id = ? AND status = ?", tenantID, id, 1).
+		Updates(map[string]any{"sync_cursor": cursor, "cursor_updated_at": gorm.Expr("now()")})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *WeComCSAccountRepository) Update(ctx context.Context, acc *model.WeComCSAccount) error {

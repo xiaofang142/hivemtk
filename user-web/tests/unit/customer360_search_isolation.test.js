@@ -1,18 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
-import { settle } from './settle-helper'
-const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), events: vi.fn(), messages: vi.fn(), orders: vi.fn(), query: {} }))
+import { settle, settleBody } from './settle-helper'
+const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), events: vi.fn(), messages: vi.fn(), orders: vi.fn(), push: vi.fn(), query: {} }))
 vi.mock('@/api/customer360.js', () => ({ getCustomerList: api.list, getCustomerDetail: api.detail, getCustomerEvents: api.events, getCustomerMessages: api.messages, addCustomerTag: vi.fn(), removeCustomerTag: vi.fn() }))
 vi.mock('@/api/integration.js', () => ({ getExternalOrdersByCustomer: api.orders }))
 vi.mock('@/api/customerSession.js', () => ({ createSession: vi.fn(), sendMessage: vi.fn() }))
-vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: { list: vi.fn().mockResolvedValue({ list: [] }), create: vi.fn() } }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: api.query }), useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: {
+  list: vi.fn().mockResolvedValue({ list: [] }), create: vi.fn(),
+  options: vi.fn().mockResolvedValue({ accounts: ['17'], owners: [{ id: 7, name: '跟进人' }] }),
+} }))
+vi.mock('@/api/crm', () => ({ crmApi: { businessDictionary: vi.fn().mockResolvedValue({ list: [] }) } }))
+vi.mock('@/api/channelCatalog.js', () => ({ default: { catalog: async () => ({ channels: [], accounts: [] }) } }))
+vi.mock('@/api/channelAccount.js', () => ({ default: { listChannels: async () => [] } }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: api.query }), useRouter: () => ({ push: api.push }) }))
 
 import Customer from '@/views/customer360/List.vue'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
+import CRMClassificationSelect from '@/views/crm/CRMClassificationSelect.vue'
+import CRMVisibleSelect from '@/views/crm/CRMVisibleSelect.vue'
 import { createSession, sendMessage } from '@/api/customerSession.js'
 import { followupRecordApi } from '@/api/followupRecord.js'
 import i18n from '@/i18n'
@@ -91,11 +99,18 @@ describe('客户 360 服务端搜索分页和切换', () => {
     rejectOld(new Error('controlled old failure'))
     await settle(wrapper)
     expect(wrapper.text()).toContain('新搜索客户')
+    expect(wrapper.text()).not.toContain('controlled old failure')
     api.list.mockRejectedValueOnce(new Error('controlled current failure'))
     await searchInput().setValue('失败搜索')
     await settle(wrapper)
     expect(wrapper.findAll('.el-table__row')).toHaveLength(0)
     expect(wrapper.find('.el-pagination').exists()).toBe(false)
+    expect(wrapper.get('.left-panel [role="alert"]').text()).toContain('controlled current failure')
+    await wrapper.get('.left-panel [role="alert"] button').trigger('click')
+    await settle(wrapper)
+    expect(api.list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, keyword: '失败搜索' })
+    expect(wrapper.text()).toContain('数据库命中客户')
+    expect(wrapper.text()).not.toContain('controlled current failure')
   })
   it('零匹配显示空列表和零分页', async () => {
     await page()
@@ -112,6 +127,16 @@ describe('客户 360 服务端搜索分页和切换', () => {
     await page()
     expect(api.detail).toHaveBeenCalledWith('deep-link')
     expect(wrapper.get('.customer-header').text()).toContain('详情deep-link')
+  })
+  it('客户 360 返回 CRM 和查看原消息均沿用深链的授权账号', async () => {
+    api.query = { id: 'buyer#1', source_account_id: '17' }
+    api.detail.mockResolvedValueOnce({ basic_info: { user_id: 'buyer#1', source_account_id: '11' } })
+    await page()
+    wrapper.vm.activeTab = 'communications'
+    await settle(wrapper)
+    expect(api.messages).toHaveBeenCalledExactlyOnceWith('buyer#1', { limit: 50, source_account_id: '17' }, expect.any(AbortSignal))
+    await wrapper.get('.customer-crm-360').trigger('click')
+    expect(api.push).toHaveBeenCalledExactlyOnceWith({ name: 'CrmProfile360', params: { id: 'buyer#1' }, query: { source_account_id: '17' } })
   })
   it('旧客户详情迟到不能覆盖当前客户', async () => {
     await page()
@@ -134,6 +159,7 @@ describe('客户 360 服务端搜索分页和切换', () => {
     wrapper.vm.activeTab = 'orders'
     resolveOld({ list: [{ order_id: 'old-order' }] })
     await settle(wrapper)
+    expect(api.orders.mock.calls).toEqual([['1', 1, 50], ['2', 1, 50]])
     expect(wrapper.text()).toContain('current-order')
     expect(wrapper.text()).not.toContain('old-order')
   })
@@ -177,25 +203,38 @@ describe('客户 360 服务端搜索分页和切换', () => {
   it('旧跟进提交迟到不能关闭新客户草稿或重新加载新客户记录', async () => {
     const previous = Promise.withResolvers()
     followupRecordApi.create.mockReturnValueOnce(previous.promise)
+    const body = new DOMWrapper(document.body)
     await page()
     await wrapper.vm.selectCustomer({ id: '1' })
-    wrapper.vm.openFollowupRecordDialog()
-    wrapper.vm.followupRecordForm.content = '旧跟进'
-    const creating = wrapper.vm.submitFollowupRecord()
-    expect(followupRecordApi.create).toHaveBeenCalledWith(expect.objectContaining({ customer_id: '1' }))
+    wrapper.vm.activeTab = 'followup-records'
+    await settle(wrapper)
+    await wrapper.get('.followup-add').trigger('click')
+    await settleBody()
+    await body.get('.followup-content textarea').setValue('旧跟进')
+    await body.get('.followup-save').trigger('click')
+    expect(followupRecordApi.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customer_id: '1', source_account_id: '17', content: '旧跟进' }))
     await wrapper.vm.selectCustomer({ id: '2' })
-    wrapper.vm.openFollowupRecordDialog()
-    wrapper.vm.followupRecordForm.content = '新跟进'
+    await settle(wrapper)
+    await wrapper.get('.followup-add').trigger('click')
+    await settleBody()
+    await body.get('.followup-content textarea').setValue('新跟进')
     previous.resolve({})
-    await creating
-    expect(wrapper.vm.followupRecordDialogVisible).toBe(true)
+    await settleBody()
+    expect(body.get('.followup-form').isVisible()).toBe(true)
+    expect(body.get('.followup-content textarea').element.value).toBe('新跟进')
     expect(followupRecordApi.list).toHaveBeenCalledTimes(2)
+    expect(followupRecordApi.list.mock.calls).toEqual([
+      [{ customer_id: '1', page: 1, page_size: 50 }], [{ customer_id: '2', page: 1, page_size: 50 }],
+    ])
   })
   it('无匹配时撤回旧客户的联系和跟进入口', async () => {
     await page()
     await wrapper.get('.el-table__row').trigger('click')
     await settle(wrapper)
     expect(wrapper.text()).toContain('联系客户')
+    await wrapper.get('#tab-followup-records').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.followup-add').element.disabled).toBe(false)
     api.list.mockResolvedValueOnce(response([], 0))
     await searchInput().setValue('无匹配')
     await settle(wrapper)
@@ -203,6 +242,8 @@ describe('客户 360 服务端搜索分页和切换', () => {
     expect(wrapper.text()).toContain('请从左侧选择客户')
     expect(wrapper.text()).not.toContain('联系客户')
     expect(wrapper.text()).not.toContain('新增记录')
+    expect(wrapper.find('.followup-add').exists()).toBe(false)
+    expect(wrapper.find('.customer-crm-360').exists()).toBe(false)
   })
   it('翻页后迟到的原客户详情不能再触发订单加载', async () => {
     await page()
@@ -233,12 +274,17 @@ describe('客户 360 服务端搜索分页和切换', () => {
     const account = wrapper.getComponent(ChannelAccountSelect)
     source.vm.$emit('update:modelValue', 'qq')
     account.vm.$emit('update:modelValue', 17)
-    await wrapper.get('input[placeholder="行业"]').setValue('零售')
-    await wrapper.get('input[placeholder="公司ID"]').setValue('8')
+    const industry = wrapper.getComponent(CRMClassificationSelect)
+    const company = wrapper.getComponent(CRMVisibleSelect)
+    expect(industry.props('field')).toBe('industry')
+    expect(company.props('kind')).toBe('company')
+    industry.vm.$emit('update:modelValue', '零售')
+    company.vm.$emit('update:modelValue', '8')
     await settle(wrapper)
     await wrapper.get('.btn-next').trigger('click')
     await settle(wrapper)
-    expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, source_account_id: 17 }))
+    expect(account.props('modelValue')).toBe(17)
+    expect(api.list).toHaveBeenLastCalledWith({ page: 2, page_size: 20, keyword: '', source_channel: 'qq', source_account_id: '17', industry: '零售', company_id: '8' })
     api.list.mockClear()
     source.vm.$emit('update:modelValue', channel)
     await settle(wrapper)
@@ -253,7 +299,10 @@ describe('客户 360 服务端搜索分页和切换', () => {
     expect(wrapper.find('.customer-header').exists()).toBe(false)
     expect(wrapper.text()).toContain('请从左侧选择客户')
   })
-  it('按消息发送者和原始渠道展示沟通记录', async () => {
+  it('按消息发送者和原始渠道展示沟通记录', async ({ onTestFinished }) => {
+    const initialLocale = i18n.global.locale.value
+    i18n.global.locale.value = 'zh'
+    onTestFinished(() => { i18n.global.locale.value = initialLocale })
     api.messages.mockResolvedValueOnce({ message_history: [
       { sender_type: 'customer', platform: 'qq', content: '客户发言' },
       { sender_type: 'agent', platform: 'qq', content: '客服回复' }

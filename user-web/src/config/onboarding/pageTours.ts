@@ -423,26 +423,6 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         }
       ]
     },
-    '/bridge/token': {
-      route: '/bridge/token',
-      pageKey: 'bridgeToken',
-      steps: [
-        {
-          element: '.p-4 .el-card',
-          title: t('setup.onboarding.page.common.overview'),
-          description: t('setup.onboarding.page.bridgeToken.summary'),
-          side: 'bottom',
-          align: 'center'
-        },
-        {
-          element: '.p-4 .el-form',
-          title: t('setup.onboarding.page.bridgeToken.step2.title'),
-          description: t('setup.onboarding.page.bridgeToken.step2.description'),
-          side: 'bottom',
-          align: 'center'
-        }
-      ]
-    },
     '/channels/manage': {
       route: '/channels/manage',
       pageKey: 'channelManage',
@@ -458,6 +438,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         { element: '[data-testid="channels-tabs"]', title: t('navigationGuide.pages.channelAccount.entriesTitle'), description: t('navigationGuide.pages.channelAccount.entries'), side: 'bottom' },
         { element: '.channel-account-manage .card-header', title: t('navigationGuide.pages.channelAccount.bindTitle'), description: t('navigationGuide.pages.channelAccount.bind'), side: 'bottom' },
         { element: '.account-message-policy-guide', title: t('navigationGuide.pages.channelAccount.messagePolicyTitle'), description: t('navigationGuide.pages.channelAccount.messagePolicyHint'), side: 'bottom' },
+        { element: '.reply-group-grants-guide', title: t('replyAuthorization.groupGrants'), description: t('replyAuthorization.scopeHint'), side: 'bottom' },
         { element: '.channel-account-manage .el-table', title: t('navigationGuide.pages.channelAccount.demoTitle'), description: t('navigationGuide.pages.channelAccount.demo'), side: 'top' }
       ]
     },
@@ -1033,7 +1014,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
           align: 'center'
         },
         {
-          element: '.page .el-form',
+          element: '.page .provider-alert',
           title: t('setup.onboarding.page.whatsappAccount.step2.title'),
           description: t('setup.onboarding.page.whatsappAccount.step2.description'),
           side: 'bottom',
@@ -1126,14 +1107,14 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       pageKey: 'whatsappBulkMatrix',
       steps: [
         {
-          element: '.whatsapp-matrix .stats-row',
+          element: '.bulk-messaging .card-header',
           title: t('setup.onboarding.page.common.overview'),
           description: t('setup.onboarding.page.whatsappBulkMatrix.summary'),
           side: 'bottom',
           align: 'center'
         },
         {
-          element: '.whatsapp-matrix .el-table',
+          element: '.bulk-messaging .preview-card',
           title: t('setup.onboarding.page.whatsappBulkMatrix.step2.title'),
           description: t('setup.onboarding.page.whatsappBulkMatrix.step2.description'),
           side: 'top',

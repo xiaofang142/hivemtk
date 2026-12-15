@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -44,6 +45,17 @@ func (c *ChannelOperationsController) Catalog(ctx *gin.Context) {
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询渠道目录失败")
 		return
+	}
+	if !currentUserIsAdmin(ctx) {
+		for i := range rows.Accounts {
+			account := &rows.Accounts[i]
+			if service.IsWeComManagedChannel(account.ChannelCode) {
+				if account.Label == account.IdentifyCode {
+					account.Label = account.ChannelCode
+				}
+				account.IdentifyCode = ""
+			}
+		}
 	}
 	response.Success(ctx, rows, "ok")
 }
@@ -104,6 +116,7 @@ func (c *ChannelOperationsController) ManagedList(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "查询账号列表失败")
 		return
 	}
+	filterAccountDetailCodes(ctx, tid, rows)
 	response.SuccessWithList(ctx, rows, total)
 }
 
@@ -125,6 +138,9 @@ func (c *ChannelOperationsController) ManagedGet(ctx *gin.Context) {
 		}
 		response.ErrorFromDB(ctx, err, "查询账号详情失败")
 		return
+	}
+	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)[row.ChannelID] {
+		row.IdentifyCode = ""
 	}
 	response.Success(ctx, row, "ok")
 }
@@ -195,11 +211,12 @@ func authorizationUserID(ctx *gin.Context) (uint, bool) {
 
 func accountAuthorizationError(ctx *gin.Context, err error, fallback string) {
 	switch {
-	case errors.Is(err, service.ErrAccountAuthorizationInvalid),
-		errors.Is(err, service.ErrAccountAuthorizationTenantMismatch):
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+	case errors.Is(err, service.ErrAccountAuthorizationInvalid):
+		response.Error(ctx, http.StatusBadRequest, "账号授权参数错误")
+	case errors.Is(err, service.ErrAccountAuthorizationTenantMismatch):
+		response.Error(ctx, http.StatusBadRequest, "账号或员工不属于当前租户")
 	case errors.Is(err, service.ErrAccountAuthorizationStoreUnavailable):
-		response.Error(ctx, http.StatusServiceUnavailable, err.Error())
+		response.Error(ctx, http.StatusServiceUnavailable, "账号授权存储不可用")
 	default:
 		response.ErrorFromDB(ctx, err, fallback)
 	}
@@ -209,7 +226,8 @@ func accountAuthorizationError(ctx *gin.Context, err error, fallback string) {
 // @Tags channel-account
 // @Router /api/channel-accounts/authorization-options [get]
 func (c *ChannelOperationsController) AuthorizationAvailable(ctx *gin.Context) {
-	if _, ok := channelTenantID(ctx); !ok {
+	tid, ok := channelTenantID(ctx)
+	if !ok {
 		return
 	}
 	rows, err := c.authSvc.AvailableAccounts(ctx.Request.Context(), ctx.Query("keyword"))
@@ -217,6 +235,7 @@ func (c *ChannelOperationsController) AuthorizationAvailable(ctx *gin.Context) {
 		accountAuthorizationError(ctx, err, "查询可授权账号失败")
 		return
 	}
+	filterAccountOptionCodes(ctx, tid, rows)
 	response.Success(ctx, rows, "ok")
 }
 
@@ -264,11 +283,43 @@ func (c *ChannelOperationsController) AuthorizationSave(ctx *gin.Context) {
 		})
 	}
 	rows, err := c.authSvc.Save(ctx.Request.Context(), tid, userID, pairs)
+	recordGrantAction(ctx, "replace", "channel_account_authorization", strconv.FormatUint(uint64(userID), 10), err == nil, fmt.Sprintf("employee=%d grants=%d", userID, len(pairs)))
 	if err != nil {
 		accountAuthorizationError(ctx, err, "保存账号授权失败")
 		return
 	}
 	response.Success(ctx, rows, "保存成功")
+}
+
+func (c *ChannelOperationsController) AuthorizationSaveOne(ctx *gin.Context) {
+	tid, ok := channelTenantID(ctx)
+	if !ok {
+		return
+	}
+	userID, ok := authorizationUserID(ctx)
+	if !ok {
+		return
+	}
+	accountID, err := strconv.ParseUint(ctx.Param("account_id"), 10, 32)
+	var request struct {
+		ID            uint     `json:"id"`
+		Industries    []string `json:"industries" binding:"required"`
+		AllIndustries bool     `json:"all_industries"`
+		Role          string   `json:"role" binding:"required"`
+	}
+	if err != nil || accountID == 0 || ctx.ShouldBindJSON(&request) != nil {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		return
+	}
+	grant, err := c.authSvc.SaveOne(ctx.Request.Context(), tid, userID, request.ID, service.AccountAuthorizationPair{
+		AccountID: uint(accountID), Industries: request.Industries, AllIndustries: request.AllIndustries, Role: request.Role,
+	})
+	recordGrantAction(ctx, "upsert", "channel_account_authorization", fmt.Sprintf("%d/%d", userID, accountID), err == nil, fmt.Sprintf("employee=%d account=%d industries=%d", userID, accountID, len(request.Industries)))
+	if err != nil {
+		accountAuthorizationError(ctx, err, "保存账号授权失败")
+		return
+	}
+	response.Success(ctx, grant, "保存成功")
 }
 
 // @Summary 撤销某员工的单条账号授权
@@ -288,7 +339,9 @@ func (c *ChannelOperationsController) AuthorizationRevoke(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "无效的渠道账号 ID")
 		return
 	}
-	if err := c.authSvc.Revoke(ctx.Request.Context(), tid, userID, uint(accountID)); err != nil {
+	err = c.authSvc.Revoke(ctx.Request.Context(), tid, userID, uint(accountID))
+	recordGrantAction(ctx, "delete", "channel_account_authorization", fmt.Sprintf("%d/%d", userID, accountID), err == nil, fmt.Sprintf("employee=%d account=%d", userID, accountID))
+	if err != nil {
 		accountAuthorizationError(ctx, err, "撤销账号授权失败")
 		return
 	}

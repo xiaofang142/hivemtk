@@ -1,50 +1,81 @@
 package service
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-
-	"context"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
+
+	"github.com/google/uuid"
 )
 
+type queueKey struct {
+	tenantID uint
+	queueID  string
+}
+
+type cachedMessageQueue struct {
+	writeMu   sync.Mutex
+	messages  []model.QueuedMessage
+	index     map[string]int
+	status    model.QueueStatus
+	uncertain int
+}
+
+type messageQueueRepository interface {
+	CreateBatch(context.Context, *model.WhatsAppQueueStatus, []*model.WhatsAppMessageQueue) error
+	RecordOutcome(context.Context, *model.WhatsappGroupMessage, string) error
+	ListMessagesByQueueID(context.Context, string) ([]model.WhatsAppMessageQueue, error)
+	GetQueueStatusByQueueID(context.Context, string) (*model.WhatsAppQueueStatus, error)
+	ListQueueStatuses(context.Context, int, int) ([]model.WhatsAppQueueStatus, int64, error)
+}
+
 type MessageQueueService struct {
-	repo   *repository.MessageQueueRepository
-	queues map[string][]model.QueuedMessage
-	status map[string]model.QueueStatus
+	repo   messageQueueRepository
+	queues map[queueKey]*cachedMessageQueue
 	mu     sync.RWMutex
 }
 
 func NewMessageQueueService() *MessageQueueService {
 	return &MessageQueueService{
 		repo:   repository.NewMessageQueueRepository(),
-		queues: make(map[string][]model.QueuedMessage),
-		status: make(map[string]model.QueueStatus),
+		queues: make(map[queueKey]*cachedMessageQueue),
 	}
 }
 
 func (mq *MessageQueueService) AddBatch(ctx context.Context, messages []model.QueuedMessage) (string, error) {
-	queueID := generateQueueID()
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 || tenant.IsSystemScope(ctx) || len(messages) == 0 {
+		return "", fmt.Errorf("群发队列缺少租户或消息")
+	}
+	index := make(map[string]int, len(messages))
+	for position, message := range messages {
+		if _, duplicate := index[message.ID]; duplicate || message.ID == "" || message.Status != "" {
+			return "", fmt.Errorf("群发消息标识或状态无效")
+		}
+		index[message.ID] = position
+	}
+	queueID := "queue_" + uuid.NewString()
 
 	queueStatus := &model.WhatsAppQueueStatus{
-		QueueID: queueID,
-		Total:   len(messages),
-		Sent:    0,
-		Failed:  0,
-		Status:  "pending",
-	}
-	if err := mq.repo.CreateQueueStatus(ctx, queueStatus); err != nil {
-		return "", fmt.Errorf("持久化队列状态失败: %w", err)
+		TenantID: tenantID,
+		QueueID:  queueID,
+		Total:    len(messages),
+		Sent:     0,
+		Failed:   0,
+		Status:   "pending",
 	}
 
 	dbMessages := make([]*model.WhatsAppMessageQueue, 0, len(messages))
 	for _, msg := range messages {
 		dbMessages = append(dbMessages, &model.WhatsAppMessageQueue{
+			TenantID:  tenantID,
 			QueueID:   queueID,
 			MessageID: msg.ID,
 			Content:   msg.Content,
@@ -53,35 +84,34 @@ func (mq *MessageQueueService) AddBatch(ctx context.Context, messages []model.Qu
 			Recipient: msg.PhoneNumber,
 		})
 	}
-	if err := mq.repo.CreateMessages(ctx, dbMessages); err != nil {
-		_ = mq.repo.DeleteQueueStatusByQueueID(ctx, queueID)
+	if err := mq.repo.CreateBatch(ctx, queueStatus, dbMessages); err != nil {
 		return "", fmt.Errorf("持久化队列消息失败: %w", err)
 	}
 
 	mq.mu.Lock()
 	defer mq.mu.Unlock()
 
-	mq.queues[queueID] = messages
-	mq.status[queueID] = model.QueueStatus{
-		QueueID: queueID,
-		Total:   len(messages),
-		Sent:    0,
-		Failed:  0,
-		Status:  "pending",
-		Created: time.Now(),
-		Updated: time.Now(),
+	now := time.Now()
+	mq.queues[queueKey{tenantID, queueID}] = &cachedMessageQueue{
+		messages: slices.Clone(messages), index: index,
+		status: model.QueueStatus{QueueID: queueID, Total: len(messages), Status: "pending", Created: now, Updated: now},
 	}
 
 	return queueID, nil
 }
 
 func (mq *MessageQueueService) GetQueue(ctx context.Context, queueID string) []model.QueuedMessage {
-	mq.mu.RLock()
-	queue, exists := mq.queues[queueID]
-	mq.mu.RUnlock()
-	if exists {
-		return queue
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return nil
 	}
+	mq.mu.RLock()
+	if queue := mq.queues[queueKey{tenantID, queueID}]; queue != nil {
+		messages := slices.Clone(queue.messages)
+		mq.mu.RUnlock()
+		return messages
+	}
+	mq.mu.RUnlock()
 
 	dbMessages, err := mq.repo.ListMessagesByQueueID(ctx, queueID)
 	if err != nil {
@@ -104,43 +134,79 @@ func (mq *MessageQueueService) GetQueue(ctx context.Context, queueID string) []m
 	return messages
 }
 
-func (mq *MessageQueueService) UpdateStatus(ctx context.Context, queueID, messageID string, success bool) {
-	msgStatus := "sent"
-	if !success {
-		msgStatus = "failed"
+func (mq *MessageQueueService) UpdateStatus(ctx context.Context, queueID, messageID, outcome string) {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return
 	}
-
-	if err := mq.repo.UpdateMessageStatus(ctx, queueID, messageID, msgStatus); err != nil {
-		logger.Errorf("更新队列消息状态失败 queueID=%s messageID=%s: %v", queueID, messageID, err)
+	mq.mu.RLock()
+	queue := mq.queues[queueKey{tenantID, queueID}]
+	mq.mu.RUnlock()
+	if queue == nil {
+		return
 	}
-
-	if err := mq.repo.UpdateQueueStatusAtomic(ctx, queueID, success); err != nil {
-		logger.Errorf("更新队列聚合状态失败 queueID=%s: %v", queueID, err)
+	queue.writeMu.Lock()
+	defer queue.writeMu.Unlock()
+	position, exists := queue.index[messageID]
+	if !exists || queue.messages[position].Status != "" {
+		return
 	}
-
+	if outcome != "sent" && outcome != "failed" {
+		outcome = "uncertain"
+	}
+	terminal := "pending"
+	if queue.status.Sent+queue.status.Failed+queue.uncertain+1 == queue.status.Total {
+		terminal = "completed"
+		if queue.uncertain > 0 || outcome == "uncertain" {
+			terminal = "uncertain"
+		}
+	}
+	message := queue.messages[position]
+	record := &model.WhatsappGroupMessage{
+		ID: uuid.NewString(), TenantID: tenantID, QueueID: queueID, MessageID: messageID,
+		LeadID: message.LeadID, Phone: message.PhoneNumber, Content: message.Content,
+		TemplateID: message.TemplateID, Status: outcome, SentAt: time.Now(),
+	}
+	switch outcome {
+	case "failed":
+		record.ErrorMsg = "账号不可用或发送被拒绝"
+	case "uncertain":
+		record.ErrorMsg = "发送结果待核实，避免重复发送"
+	}
+	if err := mq.repo.RecordOutcome(ctx, record, terminal); err != nil {
+		logger.Errorf("更新队列状态失败 queueID=%s messageID=%s: %v", queueID, messageID, err)
+		outcome = "uncertain"
+		if terminal != "pending" {
+			terminal = "uncertain"
+		}
+	}
 	mq.mu.Lock()
-	if qs, ok := mq.status[queueID]; ok {
-		if success {
-			qs.Sent++
-		} else {
-			qs.Failed++
-		}
-		qs.Updated = time.Now()
-		if qs.Sent+qs.Failed >= qs.Total {
-			qs.Status = "completed"
-		}
-		mq.status[queueID] = qs
+	defer mq.mu.Unlock()
+	switch outcome {
+	case "sent":
+		queue.status.Sent++
+	case "failed":
+		queue.status.Failed++
+	default:
+		queue.uncertain++
 	}
-	mq.mu.Unlock()
+	queue.messages[position].Status = outcome
+	queue.status.Updated = time.Now()
+	queue.status.Status = terminal
 }
 
 func (mq *MessageQueueService) GetStatus(ctx context.Context, queueID string) model.QueueStatus {
-	mq.mu.RLock()
-	defer mq.mu.RUnlock()
-
-	if qs, ok := mq.status[queueID]; ok {
-		return qs
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return model.QueueStatus{}
 	}
+	mq.mu.RLock()
+	if queue := mq.queues[queueKey{tenantID, queueID}]; queue != nil {
+		status := queue.status
+		mq.mu.RUnlock()
+		return status
+	}
+	mq.mu.RUnlock()
 
 	dbStatus, err := mq.repo.GetQueueStatusByQueueID(ctx, queueID)
 	if err != nil || dbStatus == nil {
@@ -158,11 +224,10 @@ func (mq *MessageQueueService) GetStatus(ctx context.Context, queueID string) mo
 	}
 }
 
-func (mq *MessageQueueService) ListAllStatuses(ctx context.Context) []model.QueueStatus {
-	dbStatuses, err := mq.repo.ListAllQueueStatuses(ctx)
+func (mq *MessageQueueService) ListStatuses(ctx context.Context, page, limit int) ([]model.QueueStatus, int64, error) {
+	dbStatuses, total, err := mq.repo.ListQueueStatuses(ctx, page, limit)
 	if err != nil {
-		logger.Errorf("列出队列状态失败: %v", err)
-		return []model.QueueStatus{}
+		return nil, 0, err
 	}
 
 	result := make([]model.QueueStatus, 0, len(dbStatuses))
@@ -177,24 +242,5 @@ func (mq *MessageQueueService) ListAllStatuses(ctx context.Context) []model.Queu
 			Updated: s.UpdatedAt,
 		})
 	}
-	return result
-}
-
-func generateQueueID() string {
-	return fmt.Sprintf("queue_%d", time.Now().UnixNano())
-}
-
-func (mq *MessageQueueService) RecordGroupMessage(ctx context.Context, message model.QueuedMessage, status, errMsg string) {
-	record := &model.WhatsappGroupMessage{
-		ID:         uuid.New().String(),
-		Phone:      message.PhoneNumber,
-		Content:    message.Content,
-		TemplateID: message.TemplateID,
-		Status:     status,
-		ErrorMsg:   errMsg,
-		SentAt:     time.Now(),
-	}
-	if err := mq.repo.CreateGroupMessage(ctx, record); err != nil {
-		logger.Errorf("写入群发记录失败: %v", err)
-	}
+	return result, total, nil
 }

@@ -33,6 +33,8 @@ import (
 // 捕获到的合法回调若不比对当前时间可以永久重放（企微官方也要求时效校验）。
 const signatureWindow = 5 * time.Minute
 
+const weComPaddingBlockSize = 32
+
 // VerifySignature 校验回调签名：sha1(sort(token,timestamp,nonce,encrypt) 拼接)。
 // SHA-1 由企微智能机器人回调协议强制规定，非本项目自选；仅在受控封装内使用。
 func VerifySignature(token, signature, timestamp, nonce, encrypt string) bool {
@@ -109,7 +111,7 @@ func DecryptWithReceiveID(encodingAESKey, expectedReceiveID, ciphertext string) 
 	plain := make([]byte, len(data))
 	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, data)
 
-	plain, err = pkcs7Unpad(plain, aes.BlockSize)
+	plain, err = pkcs7Unpad(plain, weComPaddingBlockSize)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +148,7 @@ func Encrypt(encodingAESKey, receiveID string, msg []byte) (string, error) {
 	}
 	buf.Write(msg)
 	buf.WriteString(receiveID)
-	plain := pkcs7Pad(buf.Bytes(), aes.BlockSize)
+	plain := pkcs7Pad(buf.Bytes(), weComPaddingBlockSize)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err

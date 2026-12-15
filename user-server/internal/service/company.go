@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -10,53 +11,22 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
+var ErrInvalidCompany = errors.New("公司或客户关系参数无效")
+
 type CompanyService struct {
 	repo       repository.CompanyRepository
 	permission *CustomerPermissionService
+	dictionary crmBusinessDictReader
 }
 
-func NewCompanyService(repo repository.CompanyRepository) *CompanyService {
-	return &CompanyService{repo: repo, permission: NewCustomerPermissionService()}
-}
-
-func NewCompanyServiceDefault() *CompanyService {
-	return NewCompanyService(repository.NewCompanyRepository())
-}
-
-func (s *CompanyService) Create(ctx context.Context, c *model.Company) error {
-	return s.CreateScoped(ctx, CustomerDataScope{AllAccounts: true}, c)
-}
-
-func (s *CompanyService) CreateScoped(ctx context.Context, scope CustomerDataScope, c *model.Company) error {
-	if c == nil || strings.TrimSpace(c.Name) == "" {
-		return errors.New("公司名称不能为空")
-	}
-	tid := tenant.WriteTenantID(ctx)
-	if tid == 0 {
-		if t, ok := tenant.FromContext(ctx); ok {
-			tid = t
-		}
-	}
-	if tid > 0 {
-		if c.TenantID != 0 && c.TenantID != tid {
-			return ErrCRMCustomerForbidden
-		}
-		c.TenantID = tid
-	}
-	if !scope.AllAccounts {
-		if c.Industry != "" && len(scope.Industries) > 0 && !containsCRMString(scope.Industries, c.Industry) {
-			return ErrCRMCustomerForbidden
-		}
-		if c.OwnerUserID != nil {
-			if scope.OnlyOwned && *c.OwnerUserID != scope.UserID {
-				return ErrCRMCustomerForbidden
-			}
-			if scope.OwnerUserID > 0 && *c.OwnerUserID != scope.OwnerUserID {
-				return ErrCRMCustomerForbidden
-			}
-		}
-	}
-	return s.repo.Create(ctx, c)
+type CompanyListFilter struct {
+	Keyword         string
+	Industry        string
+	Tag             string
+	CustomerID      string
+	SourceAccountID string
+	Page            int
+	PageSize        int
 }
 
 type CompanyUpdate struct {
@@ -65,183 +35,271 @@ type CompanyUpdate struct {
 	Industry    *string `json:"industry"`
 	Region      *string `json:"region"`
 	Size        *string `json:"size"`
+	Tags        *string `json:"tags"`
 	Metadata    string  `json:"metadata"`
 	OwnerUserID *uint   `json:"owner_user_id"`
-	Source      string  `json:"source"`
-	SourceRef   string  `json:"source_ref"`
 }
 
-func (s *CompanyService) GetByID(ctx context.Context, id int64) (*model.Company, error) {
-	return s.repo.GetByID(ctx, id)
+func NewCompanyService(repo repository.CompanyRepository) *CompanyService {
+	return &CompanyService{repo: repo, permission: NewCustomerPermissionService(), dictionary: NewCRMBusinessDictionaryService()}
+}
+
+func NewCompanyServiceDefault() *CompanyService {
+	return NewCompanyService(repository.NewCompanyRepository())
+}
+
+func (s *CompanyService) Scope(ctx context.Context, userID uint) CustomerDataScope {
+	scope, err := s.permission.Resolve(ctx, userID)
+	if err != nil {
+		return CustomerDataScope{UserID: userID, RestrictedAccounts: true}
+	}
+	return scope
+}
+
+func (s *CompanyService) companyFilter(scope CustomerDataScope, sourceAccountID string) repository.CompanyFilter {
+	filter := repository.CompanyFilter{}
+	if !scope.AllAccounts || sourceAccountID != "" {
+		customers := repository.CustomerScopeFilter{ExcludeMerged: true, OwnerUserID: scope.OwnerUserID}
+		if sourceAccountID != "" {
+			customers.SourceAccountIDs = crmSearchAccountRefs(scope, sourceAccountID)
+		}
+		if !scope.AllAccounts && (s.permission == nil || len(scope.AccountIDs) == 0 && len(scope.AccountRules) == 0) {
+			customers.DenyAll = true
+		} else {
+			customers = s.permission.ToFilter(scope, customers)
+		}
+		filter.Customers = &customers
+		filter.OwnerUserID = customers.OwnerUserID
+	}
+	return filter
 }
 
 func (s *CompanyService) List(ctx context.Context, keyword string, page, pageSize int) ([]*model.Company, int64, error) {
 	return s.repo.List(ctx, keyword, page, pageSize)
 }
 
-func (s *CompanyService) Delete(ctx context.Context, id int64) error {
-	return s.repo.Delete(ctx, id)
-}
-
-func (s *CompanyService) UpsertRelation(ctx context.Context, rel *model.CustomerCompanyRelation) error {
-	if rel == nil || rel.CustomerID == "" || rel.CompanyID == 0 {
-		return errors.New("客户公司关系参数无效")
-	}
-	if rel.RelationType == "" {
-		rel.RelationType = "primary"
-	}
-	return s.repo.UpsertRelation(ctx, rel)
-}
-
-func (s *CompanyService) ListRelationsByCustomer(ctx context.Context, customerID string) ([]*model.CustomerCompanyRelation, error) {
-	if strings.TrimSpace(customerID) == "" {
-		return nil, errors.New("customer_id 不能为空")
-	}
-	return s.repo.ListRelationsByCustomer(ctx, customerID)
-}
-
-func (s *CompanyService) ListRelationsByCompany(ctx context.Context, companyID int64) ([]*model.CustomerCompanyRelation, error) {
-	if companyID <= 0 {
-		return nil, errors.New("company_id 无效")
-	}
-	return s.repo.ListRelationsByCompany(ctx, companyID)
-}
-
-func (s *CompanyService) companyFilter(scope CustomerDataScope) (*repository.CustomerScopeFilter, error) {
-	if scope.AllAccounts {
-		return nil, nil
-	}
-	if s.permission == nil {
-		return nil, ErrCRMCustomerForbidden
-	}
-	filter := s.permission.ToFilter(scope, repository.CustomerScopeFilter{OwnerUserID: scope.OwnerUserID})
-	return &filter, nil
-}
-
 func (s *CompanyService) ListScoped(ctx context.Context, scope CustomerDataScope, keyword string, page, pageSize int) ([]*model.Company, int64, error) {
-	filter, err := s.companyFilter(scope)
+	return s.ListFiltered(ctx, scope, CompanyListFilter{Keyword: keyword, Page: page, PageSize: pageSize})
+}
+
+func (s *CompanyService) ListFiltered(ctx context.Context, scope CustomerDataScope, input CompanyListFilter) ([]*model.Company, int64, error) {
+	filter := s.companyFilter(scope, strings.TrimSpace(input.SourceAccountID))
+	filter.Keyword = strings.TrimSpace(input.Keyword)
+	filter.Tag = strings.TrimSpace(input.Tag)
+	filter.CustomerID = strings.TrimSpace(input.CustomerID)
+	filter.Page, filter.PageSize = input.Page, input.PageSize
+	industries, err := CRMIndustryFilterValues(ctx, s.dictionary, input.Industry)
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.repo.ListScoped(ctx, filter, keyword, page, pageSize)
+	filter.Industries = industries
+	return s.repo.ListFiltered(ctx, filter)
 }
 
-func (s *CompanyService) GetByIDScoped(ctx context.Context, scope CustomerDataScope, id int64) (*model.Company, error) {
-	filter, err := s.companyFilter(scope)
-	if err != nil {
-		return nil, err
-	}
-	if filter != nil {
-		visible, err := s.repo.IsVisible(ctx, *filter, id)
-		if err != nil {
-			return nil, err
-		}
-		if !visible {
-			return nil, ErrCRMCustomerForbidden
-		}
-	}
+func (s *CompanyService) GetByID(ctx context.Context, id int64) (*model.Company, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
-func (s *CompanyService) customerScoped(ctx context.Context, scope CustomerDataScope, customerID string) error {
-	if scope.AllAccounts {
-		return nil
+func (s *CompanyService) GetByIDScoped(ctx context.Context, scope CustomerDataScope, id int64) (*model.Company, error) {
+	if id <= 0 {
+		return nil, ErrInvalidCompany
 	}
-	if s.permission == nil {
+	if scope.AllAccounts {
+		return s.repo.GetByID(ctx, id)
+	}
+	filter := s.companyFilter(scope, "")
+	filter.ID, filter.PageSize = id, 1
+	companies, _, err := s.repo.ListFiltered(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(companies) == 0 {
+		return nil, ErrCRMCustomerForbidden
+	}
+	return companies[0], nil
+}
+
+func (s *CompanyService) normalizeCompany(ctx context.Context, scope CustomerDataScope, company, previous *model.Company) error {
+	if company == nil || strings.TrimSpace(company.Name) == "" {
+		return ErrInvalidCompany
+	}
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 || company.TenantID != 0 && company.TenantID != tid {
 		return ErrCRMCustomerForbidden
 	}
-	_, err := s.permission.GetByIDScoped(ctx, scope, customerID)
-	return err
-}
-
-func (s *CompanyService) UpsertRelationScoped(ctx context.Context, scope CustomerDataScope, rel *model.CustomerCompanyRelation) error {
-	if rel == nil || rel.CustomerID == "" || rel.CompanyID == 0 {
-		return errors.New("客户公司关系参数无效")
-	}
-	if rel.RelationType == "" {
-		rel.RelationType = "primary"
-	}
-	if err := s.customerScoped(ctx, scope, rel.CustomerID); err != nil {
-		return err
-	}
-	if _, err := s.GetByIDScoped(ctx, scope, rel.CompanyID); err != nil {
-		return err
-	}
-	return s.repo.UpsertRelation(ctx, rel)
-}
-
-func (s *CompanyService) ListRelationsByCustomerScoped(ctx context.Context, scope CustomerDataScope, customerID string) ([]*model.CustomerCompanyRelation, error) {
-	if err := s.customerScoped(ctx, scope, customerID); err != nil {
-		return nil, err
-	}
-	filter, err := s.companyFilter(scope)
-	if err != nil {
-		return nil, err
-	}
-	return s.repo.ListRelationsByCustomerScoped(ctx, filter, customerID)
-}
-
-func (s *CompanyService) ListRelationsByCompanyScoped(ctx context.Context, scope CustomerDataScope, companyID int64) ([]*model.CustomerCompanyRelation, error) {
-	if _, err := s.GetByIDScoped(ctx, scope, companyID); err != nil {
-		return nil, err
-	}
-	rels, err := s.repo.ListRelationsByCompany(ctx, companyID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*model.CustomerCompanyRelation, 0, len(rels))
-	for _, rel := range rels {
-		if scope.AllAccounts || s.customerScoped(ctx, scope, rel.CustomerID) == nil {
-			out = append(out, rel)
+	company.TenantID = tid
+	company.Name = strings.TrimSpace(company.Name)
+	company.DeletedAt = nil
+	if previous == nil {
+		previous = &model.Company{}
+		if scope.UserID > 0 {
+			company.CreatedBy = &scope.UserID
+			if company.OwnerUserID == nil || *company.OwnerUserID == 0 {
+				company.OwnerUserID = &scope.UserID
+			}
 		}
 	}
-	return out, nil
+	if scope.UserID > 0 {
+		company.UpdatedBy = &scope.UserID
+	}
+	if company.Metadata == "" {
+		company.Metadata = "{}"
+	}
+	if !json.Valid([]byte(company.Metadata)) {
+		return ErrInvalidCompany
+	}
+	industry, err := NormalizeCRMClassification(ctx, s.dictionary, CRMDictIndustry, company.Industry, previous.Industry)
+	if err != nil {
+		return err
+	}
+	company.Industry = industry
+	company.Tags = model.NormalizeCRMTags(company.Tags)
+	if !scope.AllAccounts {
+		if company.OwnerUserID != nil && *company.OwnerUserID != scope.UserID && (previous.OwnerUserID == nil || *company.OwnerUserID != *previous.OwnerUserID) {
+			return ErrCRMCustomerForbidden
+		}
+		if len(scope.Industries) > 0 && company.Industry != "" && !containsCRMString(scope.Industries, company.Industry) {
+			return ErrCRMCustomerForbidden
+		}
+	}
+	return nil
 }
 
-func (s *CompanyService) Scope(ctx context.Context, userID uint) CustomerDataScope {
-	if s.permission == nil {
-		s.permission = NewCustomerPermissionService()
+func (s *CompanyService) Create(ctx context.Context, company *model.Company) error {
+	return s.CreateScoped(ctx, CustomerDataScope{AllAccounts: true}, company)
+}
+
+func (s *CompanyService) CreateScoped(ctx context.Context, scope CustomerDataScope, company *model.Company) error {
+	return s.CreateLinked(ctx, scope, company, "", "")
+}
+
+func (s *CompanyService) CreateLinked(ctx context.Context, scope CustomerDataScope, company *model.Company, customerID, source string) error {
+	customerID = strings.TrimSpace(customerID)
+	if err := s.normalizeCompany(ctx, scope, company, nil); err != nil {
+		return err
 	}
-	scope, _ := s.permission.Resolve(ctx, userID)
-	return scope
+	if customerID == "" {
+		if !scope.AllAccounts {
+			return ErrCRMCustomerForbidden
+		}
+		return s.repo.Create(ctx, company)
+	}
+	return s.repo.WithCompanyCustomer(ctx, customerID, func(txCtx context.Context, customer *model.Customer) error {
+		accountID, err := s.writableSource(txCtx, scope, customer, source)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.Create(txCtx, company); err != nil {
+			return err
+		}
+		return s.repo.UpsertRelation(txCtx, &model.CustomerCompanyRelation{CustomerID: customerID, CompanyID: company.ID, SourceAccountID: accountID})
+	})
 }
 
 func (s *CompanyService) UpdateScoped(ctx context.Context, scope CustomerDataScope, id int64, update CompanyUpdate) (*model.Company, error) {
 	if id <= 0 || strings.TrimSpace(update.Name) == "" {
-		return nil, errors.New("公司编号和名称不能为空")
+		return nil, ErrInvalidCompany
 	}
-	if _, err := s.GetByIDScoped(ctx, scope, id); err != nil {
+	var updated *model.Company
+	err := s.repo.WithCompanyForUpdate(ctx, id, func(txCtx context.Context, previous *model.Company) error {
+		if err := s.checkCompanyWrite(txCtx, scope, previous, false); err != nil {
+			return err
+		}
+		changes, err := s.companyChanges(txCtx, scope, previous, update)
+		if err != nil {
+			return err
+		}
+		updated, err = s.repo.Update(txCtx, id, changes)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	changes := map[string]any{"name": update.Name}
-	for column, value := range map[string]*string{
-		"domain": update.Domain, "industry": update.Industry, "region": update.Region, "size": update.Size,
-	} {
+	return updated, nil
+}
+
+func (s *CompanyService) companyChanges(ctx context.Context, scope CustomerDataScope, previous *model.Company, update CompanyUpdate) (map[string]any, error) {
+	company := *previous
+	company.Name = update.Name
+	if update.Industry != nil {
+		company.Industry = *update.Industry
+	}
+	if update.Tags != nil {
+		company.Tags = *update.Tags
+	}
+	if update.Metadata != "" {
+		company.Metadata = update.Metadata
+	}
+	if update.OwnerUserID != nil {
+		company.OwnerUserID = update.OwnerUserID
+	}
+	if err := s.normalizeCompany(ctx, scope, &company, previous); err != nil {
+		return nil, err
+	}
+	changes := map[string]any{"name": company.Name}
+	for column, value := range map[string]*string{"domain": update.Domain, "region": update.Region, "size": update.Size} {
 		if value != nil {
 			changes[column] = *value
 		}
 	}
+	if update.Industry != nil {
+		changes["industry"] = company.Industry
+	}
+	if update.Tags != nil {
+		changes["tags"] = company.Tags
+	}
 	if update.Metadata != "" {
-		changes["metadata"] = update.Metadata
-	}
-	if update.Source != "" {
-		changes["source"] = update.Source
-	}
-	if update.SourceRef != "" {
-		changes["source_ref"] = update.SourceRef
+		changes["metadata"] = company.Metadata
 	}
 	if update.OwnerUserID != nil {
-		changes["owner_user_id"] = *update.OwnerUserID
+		changes["owner_user_id"] = *company.OwnerUserID
 	}
 	if scope.UserID > 0 {
 		changes["updated_by"] = scope.UserID
 	}
-	return s.repo.Update(ctx, id, changes)
+	return changes, nil
+}
+
+func (s *CompanyService) checkCompanyWrite(ctx context.Context, scope CustomerDataScope, company *model.Company, requireAllSources bool) error {
+	if scope.AllAccounts {
+		return nil
+	}
+	filter := s.companyFilter(scope, "")
+	if filter.Customers.DenyAll || filter.OwnerUserID > 0 && (company.OwnerUserID == nil || *company.OwnerUserID != filter.OwnerUserID) {
+		return ErrCRMCustomerForbidden
+	}
+	sources, err := s.repo.ListCompanySources(ctx, company.ID)
+	if err != nil {
+		return err
+	}
+	allowed := false
+	for _, source := range sources {
+		if source.CustomerID == "" || !s.permission.AllowsWrite(scope, source.SourceAccountID, source.Industry, source.OwnerUserID) {
+			if requireAllSources {
+				return ErrCRMCustomerForbidden
+			}
+			continue
+		}
+		allowed = true
+	}
+	if !allowed {
+		return ErrCRMCustomerForbidden
+	}
+	return nil
+}
+
+func (s *CompanyService) Delete(ctx context.Context, id int64) error {
+	return s.repo.Delete(ctx, id)
 }
 
 func (s *CompanyService) DeleteScoped(ctx context.Context, scope CustomerDataScope, id int64) error {
-	if _, err := s.GetByIDScoped(ctx, scope, id); err != nil {
-		return err
+	if id <= 0 {
+		return ErrInvalidCompany
 	}
-	return s.Delete(ctx, id)
+	return s.repo.WithCompanyForUpdate(ctx, id, func(txCtx context.Context, company *model.Company) error {
+		if err := s.checkCompanyWrite(txCtx, scope, company, true); err != nil {
+			return err
+		}
+		return s.Delete(txCtx, id)
+	})
 }

@@ -1,0 +1,6 @@
+{
+  "exported": "Articles with an export record",
+  "exportRate": "Article → Export",
+  "indexedRatio": "Indexed / Exported articles",
+  "citedRatio": "Citations / Exported articles"
+}

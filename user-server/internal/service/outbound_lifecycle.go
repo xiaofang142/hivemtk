@@ -211,6 +211,9 @@ func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRe
 	extra["canonical_outbound"] = true
 	extra["source_message_id"] = req.Source.MsgID
 	extra["source_direction"] = req.Source.Direction
+	if req.Source.ID != 0 {
+		extra["source_hub_id"] = req.Source.ID
+	}
 	if req.QuietHoursDeferred {
 		extra["quiet_hours_hold"] = true
 	} else {
@@ -395,6 +398,9 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 	}
 	extra := model.JSONMap{
 		"retryable": status == OutboundStatusPending,
+	}
+	if row.Platform == model.ChannelWeComCS {
+		extra[repository.WeComCSReplyReservation] = row.Extra[repository.WeComCSReplyReservation]
 	}
 	if status == OutboundStatusSendFailed || status == OutboundStatusUnknown {
 		extra["delivery_state"] = status

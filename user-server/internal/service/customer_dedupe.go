@@ -2,41 +2,61 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
-	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/dbstate"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
 type DuplicateCandidate struct {
-	LeftID      string `json:"left_id"`
-	RightID     string `json:"right_id"`
-	LeftName    string `json:"left_name"`
-	RightName   string `json:"right_name"`
-	Score       int    `json:"score"`
-	Rule        string `json:"rule"`
-	Action      string `json:"action"`
-	Reason      string `json:"reason"`
-	EntityType  string `json:"entity_type,omitempty"`
-	Field       string `json:"field,omitempty"`
-	Unsupported string `json:"unsupported,omitempty"`
+	LeftID          string   `json:"left_id"`
+	RightID         string   `json:"right_id"`
+	LeftName        string   `json:"left_name"`
+	RightName       string   `json:"right_name"`
+	LeftAccountID   string   `json:"left_account_id"`
+	RightAccountID  string   `json:"right_account_id"`
+	LeftCustomerID  string   `json:"left_customer_id,omitempty"`
+	RightCustomerID string   `json:"right_customer_id,omitempty"`
+	LeftRole        string   `json:"left_role,omitempty"`
+	RightRole       string   `json:"right_role,omitempty"`
+	Score           int      `json:"score"`
+	Rule            string   `json:"rule"`
+	Action          string   `json:"action"`
+	Reason          string   `json:"reason"`
+	EntityType      string   `json:"entity_type,omitempty"`
+	RightEntityType string   `json:"right_entity_type,omitempty"`
+	Field           string   `json:"field,omitempty"`
+	Conflicts       []string `json:"conflicts"`
+	CanMerge        bool     `json:"can_merge"`
+	Unsupported     string   `json:"unsupported,omitempty"`
 }
 
 const (
 	DedupeEntityContact         = "Contact"
 	DedupeEntitySupplier        = "Supplier"
 	DedupeEntityServiceProvider = "ServiceProvider"
+	defaultDedupeMaxCustomers   = 5000
+	defaultDedupeNameThreshold  = 85
+	dedupePageSize              = 500
+	dedupeCandidateLimit        = 1000
 )
 
-var supportedDedupeEntities = map[string]bool{
-	DedupeEntityContact: true, DedupeEntitySupplier: true, DedupeEntityServiceProvider: true,
-}
+var (
+	ErrUnsupportedDedupeEntity = errors.New("不支持该查重类型")
+	ErrDedupeScanChanged       = errors.New("查重范围已变化，请重新扫描")
+	ErrDedupeInvalidRequest    = errors.New("查重参数错误")
+	dedupeEntityTypes          = []string{DedupeEntityContact, DedupeEntitySupplier, DedupeEntityServiceProvider}
+)
 
 type DedupeEntityScanOptions struct {
 	Scope         CustomerDataScope
@@ -44,22 +64,30 @@ type DedupeEntityScanOptions struct {
 	NameThreshold int
 }
 
-type dedupeEntityRecord struct {
-	ID         string
-	Name       string
-	Kind       string
-	CustomerID string
-	AccountID  *uint
-	Role       string
-	Identity   map[string]string
-	HitField   string
-}
-
 type DedupeScanOptions struct {
 	MaxCustomers    int
 	NameThreshold   int
 	SameAccountOnly bool
 	Scope           CustomerDataScope
+	EntityTypes     []string
+	Cursor          string
+}
+
+type DedupeScanResult struct {
+	List         []DuplicateCandidate `json:"list"`
+	Total        int                  `json:"total"`
+	Scanned      int                  `json:"scanned"`
+	VisibleTotal int64                `json:"visible_total"`
+	HasMore      bool                 `json:"has_more"`
+	NextCursor   string               `json:"next_cursor,omitempty"`
+}
+
+type dedupeCursor struct {
+	Customers int
+	Earlier   int
+	Later     int
+	Partial   bool
+	Digest    string
 }
 
 type CustomerDedupeService struct {
@@ -68,7 +96,6 @@ type CustomerDedupeService struct {
 	permission  *CustomerPermissionService
 	ruleSvc     *OneIDMergeRuleService
 	mergeRepo   repository.CustomerMergeRepository
-	auditRepo   repository.OperationLogRepository
 	contacts    repository.ContactRepository
 	suppliers   repository.SupplierRepository
 	providers   repository.ServiceProviderRepository
@@ -83,7 +110,6 @@ func NewCustomerDedupeService() *CustomerDedupeService {
 		permission:  NewCustomerPermissionService(),
 		ruleSvc:     NewOneIDMergeRuleService(),
 		mergeRepo:   repository.NewCustomerMergeRepository(),
-		auditRepo:   repository.NewOperationLogRepository(),
 		contacts:    repository.NewContactRepository(),
 		suppliers:   repository.NewSupplierRepository(),
 		providers:   repository.NewServiceProviderRepository(),
@@ -91,287 +117,226 @@ func NewCustomerDedupeService() *CustomerDedupeService {
 	}
 }
 
-const (
-	defaultDedupeMaxCustomers  = 5000
-	defaultDedupeNameThreshold = 85
-	dedupePageSize             = 200
-)
-
 func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeScanOptions) ([]DuplicateCandidate, error) {
-	maxCustomers := opts.MaxCustomers
-	if maxCustomers <= 0 {
-		maxCustomers = defaultDedupeMaxCustomers
-	}
-	nameThreshold := opts.NameThreshold
-	if nameThreshold <= 0 {
-		nameThreshold = defaultDedupeNameThreshold
-	}
-	if nameThreshold > 100 {
-		nameThreshold = 100
-	}
-	if !opts.Scope.AllAccounts && opts.Scope.UserID == 0 && (s.permission != nil || s.scoped != nil) {
-		return nil, ErrCRMCustomerForbidden
-	}
-
-	all := make([]*model.Customer, 0, dedupePageSize*2)
-	for page := 1; len(all) < maxCustomers; page++ {
-		var batch []*model.Customer
-		var err error
-		if !opts.Scope.AllAccounts && s.permission != nil && s.scoped != nil {
-			filter := s.permission.ToFilter(opts.Scope, repository.CustomerScopeFilter{})
-			filter.Page = page
-			filter.PageSize = dedupePageSize
-			batch, _, err = s.scoped.ListScoped(ctx, filter)
-		} else {
-			batch, _, err = s.customers.List(ctx, page, dedupePageSize, "")
-		}
-		if err != nil {
-			return nil, fmt.Errorf("扫描客户失败 page=%d: %w", page, err)
-		}
-		if len(batch) == 0 {
-			break
-		}
-		all = append(all, batch...)
-		if len(batch) < dedupePageSize {
-			break
-		}
-	}
-	if len(all) > maxCustomers {
-		all = all[:maxCustomers]
-	}
-
-	rules, err := s.ruleSvc.GetRules(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("读取 OneID 合并规则失败: %w", err)
-	}
-	identities := make([]map[string]string, len(all))
-	for i, c := range all {
-		identities[i] = customerIdentityMap(c)
-	}
-
-	seen := make(map[string]bool)
-	candidates := make([]DuplicateCandidate, 0)
-	addPair := func(a, b *model.Customer, score int, rule, action, reason string) {
-		if a == nil || b == nil || a.ID == b.ID || a.ID == "" || b.ID == "" {
-			return
-		}
-		if a.ID > b.ID {
-			a, b = b, a
-		}
-		key := a.ID + "|" + b.ID
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		candidates = append(candidates, DuplicateCandidate{
-			LeftID: a.ID, RightID: b.ID, LeftName: a.Name, RightName: b.Name,
-			Score: score, Rule: rule, Action: action, Reason: reason,
-		})
-	}
-
-	for i := 0; i < len(all); i++ {
-		for j := i + 1; j < len(all); j++ {
-			a, b := all[i], all[j]
-			if opts.SameAccountOnly && a.SourceAccountID != "" && b.SourceAccountID != "" &&
-				a.SourceAccountID != b.SourceAccountID {
-				continue
-			}
-			if hit, ruleName, action, score := matchDedupeRules(rules, identities[i], identities[j]); hit {
-				addPair(a, b, score, ruleName, action, "命中既有 OneID 合并规则")
-				continue
-			}
-			if ns := NameSimilarityScore(a.Name, b.Name); ns >= nameThreshold {
-				addPair(a, b, ns, "名称相似度", "review",
-					fmt.Sprintf("名称相似度 %d ≥ 阈值 %d，需人工复核", ns, nameThreshold))
-			}
-		}
-	}
-
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].Score != candidates[j].Score {
-			return candidates[i].Score > candidates[j].Score
-		}
-		return candidates[i].LeftID < candidates[j].LeftID
-	})
-	return candidates, nil
-}
-
-func (s *CustomerDedupeService) FindEntitiesDuplicates(ctx context.Context, opts DedupeEntityScanOptions) ([]DuplicateCandidate, error) {
-	if !opts.Scope.AllAccounts && opts.Scope.UserID == 0 && s.permission != nil {
-		return nil, ErrCRMCustomerForbidden
-	}
-	kinds := opts.EntityTypes
-	if len(kinds) == 0 {
-		kinds = []string{DedupeEntityContact, DedupeEntitySupplier, DedupeEntityServiceProvider}
-	}
-	candidates := make([]DuplicateCandidate, 0)
-	seenUnsupported := make(map[string]bool)
-	for _, kind := range kinds {
-		if !supportedDedupeEntities[kind] {
-			if !seenUnsupported[kind] {
-				seenUnsupported[kind] = true
-				candidates = append(candidates, DuplicateCandidate{
-					Action: "unsupported", Unsupported: kind, EntityType: kind,
-					Reason: "当前去重规则未适配该实体类型，需人工复核，不计入自动去重",
-				})
-			}
-			continue
-		}
-	}
-
-	visible, err := s.visibleDedupeCustomers(ctx, opts.Scope)
+	result, err := s.Scan(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
+	return result.List, nil
+}
+
+func (s *CustomerDedupeService) FindEntitiesDuplicates(ctx context.Context, opts DedupeEntityScanOptions) ([]DuplicateCandidate, error) {
+	if len(opts.EntityTypes) == 0 {
+		opts.EntityTypes = dedupeEntityTypes
+	}
+	for _, kind := range opts.EntityTypes {
+		if !slices.Contains(dedupeEntityTypes, kind) {
+			return []DuplicateCandidate{{Action: "unsupported", EntityType: kind, Unsupported: kind, Reason: ErrUnsupportedDedupeEntity.Error()}}, nil
+		}
+	}
+	return s.FindDuplicates(ctx, DedupeScanOptions{Scope: opts.Scope, EntityTypes: opts.EntityTypes, NameThreshold: opts.NameThreshold})
+}
+
+func (s *CustomerDedupeService) Scan(ctx context.Context, opts DedupeScanOptions) (*DedupeScanResult, error) {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) || opts.Scope.UserID == 0 || s.permission == nil {
+		return nil, ErrCRMCustomerForbidden
+	}
+	if opts.MaxCustomers < 0 || opts.MaxCustomers > 50000 || opts.NameThreshold < 0 || opts.NameThreshold > 100 {
+		return nil, ErrDedupeInvalidRequest
+	}
+	if opts.MaxCustomers == 0 {
+		opts.MaxCustomers = defaultDedupeMaxCustomers
+	}
+	if opts.NameThreshold == 0 {
+		opts.NameThreshold = defaultDedupeNameThreshold
+	}
+	for _, kind := range opts.EntityTypes {
+		if !slices.Contains(dedupeEntityTypes, kind) {
+			return nil, ErrUnsupportedDedupeEntity
+		}
+	}
+	var cursor dedupeCursor
+	if opts.Cursor != "" {
+		encoded, err := base64.RawURLEncoding.DecodeString(opts.Cursor)
+		if err != nil || json.Unmarshal(encoded, &cursor) != nil || cursor.Customers < 0 || cursor.Later < 0 || cursor.Earlier < 0 || cursor.Digest == "" || cursor.Customers > int(^uint(0)>>1)-opts.MaxCustomers {
+			return nil, ErrDedupeInvalidRequest
+		}
+	}
 	rules, err := s.ruleSvc.GetRules(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("读取 OneID 合并规则失败: %w", err)
+		return nil, err
 	}
-	threshold := opts.NameThreshold
-	if threshold <= 0 {
-		threshold = defaultDedupeNameThreshold
+	result := &DedupeScanResult{List: []DuplicateCandidate{}}
+	input := sha256.New()
+	encoder := json.NewEncoder(input)
+	if err := encoder.Encode([]any{tenantID, opts.Scope.UserID, opts.EntityTypes, opts.SameAccountOnly, opts.NameThreshold, rules.Version}); err != nil {
+		return nil, err
 	}
-
-	records := make([]dedupeEntityRecord, 0)
-	for _, kind := range kinds {
-		if !supportedDedupeEntities[kind] {
-			continue
+	digest := func() string { return base64.RawURLEncoding.EncodeToString(input.Sum(nil)) }
+	resultLimit := cursor.Customers + opts.MaxCustomers
+	var records []dedupeRecord
+	for page := 1; result.Scanned < resultLimit; page++ {
+		batch, total, err := s.permission.ListScoped(ctx, opts.Scope, repository.CustomerScopeFilter{Page: page, PageSize: dedupePageSize, ExcludeMerged: true})
+		if err != nil {
+			return nil, err
 		}
-		for _, cust := range visible {
-			rows, err := s.entityRowsForCustomer(ctx, kind, cust.ID, s.permission.EntityAccountFilter(opts.Scope, cust))
-			if err != nil {
+		if (page > 1 && total != result.VisibleTotal) || (opts.Cursor != "" && int64(cursor.Customers) >= total) {
+			return nil, ErrDedupeScanChanged
+		}
+		if page == 1 {
+			if err := encoder.Encode(total); err != nil {
 				return nil, err
 			}
-			records = append(records, rows...)
 		}
-	}
-
-	seen := make(map[string]bool)
-	for i := 0; i < len(records); i++ {
-		for j := i + 1; j < len(records); j++ {
-			a, b := records[i], records[j]
-			left, right := a, b
-			if entityRank(right.Kind) < entityRank(left.Kind) ||
-				(right.Kind == left.Kind && entityIDNumber(right.ID) < entityIDNumber(left.ID)) {
-				left, right = right, left
-			}
-			hit, ruleName, action, score := matchDedupeRules(rules, a.Identity, b.Identity)
-			field := ""
-			if hit {
-				field = entityHitField(rules, a.Identity, b.Identity)
-			}
-			ns := NameSimilarityScore(a.Name, b.Name)
-			if !hit && ns < threshold {
-				continue
-			}
-			if !hit {
-				score, ruleName, action, field = ns, "名称相似度", "review", "name"
-			}
-			key := left.Kind + "|" + left.ID + "|" + right.Kind + "|" + right.ID
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			if a.Kind != b.Kind {
-				action = "review"
-				ruleName = "跨实体角色冲突"
-				field = firstSharedIdentityField(a.Identity, b.Identity)
-			}
-			reason := "命中既有 OneID 合并规则"
-			if a.Kind != b.Kind {
-				reason = fmt.Sprintf("%s 与 %s 业务角色不同，手机号等标识相同不代表可合并，需人工确认", a.Kind, b.Kind)
-			} else if !hit {
-				reason = fmt.Sprintf("名称相似度 %d ≥ 阈值 %d，需人工复核", ns, threshold)
-			}
-			candidates = append(candidates, DuplicateCandidate{
-				LeftID: left.ID, RightID: right.ID, LeftName: left.Name, RightName: right.Name,
-				Score: score, Rule: ruleName, Action: action, Reason: reason,
-				EntityType: left.Kind, Field: field,
-			})
-		}
-	}
-
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].Score != candidates[j].Score {
-			return candidates[i].Score > candidates[j].Score
-		}
-		return candidates[i].LeftID < candidates[j].LeftID
-	})
-	return candidates, nil
-}
-
-func (s *CustomerDedupeService) visibleDedupeCustomers(ctx context.Context, scope CustomerDataScope) ([]*model.Customer, error) {
-	all := make([]*model.Customer, 0, dedupePageSize)
-	for page := 1; page <= 100; page++ {
-		filter := repository.CustomerScopeFilter{Page: page, PageSize: dedupePageSize}
-		batch, _, err := s.permission.ListScoped(ctx, scope, filter)
+		result.VisibleTotal = total
+		batch = batch[:min(len(batch), resultLimit-result.Scanned)]
+		batchRecords, err := s.dedupeRecords(ctx, opts, batch)
 		if err != nil {
-			return nil, fmt.Errorf("扫描实体可见客户失败 page=%d: %w", page, err)
+			return nil, err
 		}
-		all = append(all, batch...)
-		if len(batch) < dedupePageSize {
+		for _, customer := range batch {
+			resuming := result.Scanned == cursor.Customers && cursor.Digest != ""
+			if resuming && !cursor.Partial && cursor.Digest != digest() {
+				return nil, ErrDedupeScanChanged
+			}
+			current := batchRecords[customer.ID]
+			if err := encoder.Encode([]any{customer.ID, customer.UpdatedAt, current}); err != nil {
+				return nil, err
+			}
+			if resuming && cursor.Partial && (cursor.Digest != digest() || cursor.Later >= len(current) || cursor.Earlier >= len(records)+cursor.Later) {
+				return nil, ErrDedupeScanChanged
+			}
+			if result.Scanned < cursor.Customers {
+				records = append(records, current...)
+				result.Scanned++
+				continue
+			}
+			for later, record := range current {
+				if later >= cursor.Later {
+					for earlier := cursor.Earlier; earlier < len(records); earlier++ {
+						if earlier%512 == 0 && ctx.Err() != nil {
+							return nil, ctx.Err()
+						}
+						pair, matched := dedupeMatch(records[earlier], record, rules, opts)
+						if !matched {
+							continue
+						}
+						if len(result.List) == dedupeCandidateLimit {
+							return result.finish(dedupeCursor{Customers: result.Scanned, Earlier: earlier, Later: later, Partial: true, Digest: digest()})
+						}
+						result.List = append(result.List, pair)
+					}
+					cursor.Earlier = 0
+				}
+				records = append(records, record)
+			}
+			cursor.Later = 0
+			result.Scanned++
+		}
+		if int64(result.Scanned) == total {
 			break
 		}
-	}
-	return all, nil
-}
-
-func (s *CustomerDedupeService) entityRowsForCustomer(ctx context.Context, kind, customerID string, filter repository.CRMEntityAccountFilter) ([]dedupeEntityRecord, error) {
-	out := make([]dedupeEntityRecord, 0)
-	for page := 1; page <= 100; page++ {
-		switch kind {
-		case DedupeEntityContact:
-			rows, _, err := s.contacts.ListByCustomer(ctx, customerID, page, 100, filter)
-			if err != nil {
-				return nil, fmt.Errorf("读取联系人去重候选失败: %w", err)
-			}
-			for _, row := range rows {
-				out = append(out, dedupeEntityRecord{
-					ID: fmt.Sprint(row.ID), Name: row.Name, Kind: kind, CustomerID: row.CustomerID,
-					AccountID: row.ChannelAccountID, Role: row.Role, Identity: entityIdentityMap(row.ContactInfo),
-				})
-			}
-			if len(rows) < 100 {
-				return out, nil
-			}
-		case DedupeEntitySupplier:
-			rows, _, err := s.suppliers.ListByCustomer(ctx, customerID, page, 100, filter)
-			if err != nil {
-				return nil, fmt.Errorf("读取供应商去重候选失败: %w", err)
-			}
-			for _, row := range rows {
-				out = append(out, dedupeEntityRecord{
-					ID: fmt.Sprint(row.ID), Name: row.Name, Kind: kind, CustomerID: row.CustomerID,
-					AccountID: row.ChannelAccountID, Role: row.Role, Identity: entityIdentityMap(row.ContactInfo),
-				})
-			}
-			if len(rows) < 100 {
-				return out, nil
-			}
-		case DedupeEntityServiceProvider:
-			rows, _, err := s.providers.ListByCustomer(ctx, customerID, page, 100, filter)
-			if err != nil {
-				return nil, fmt.Errorf("读取服务商去重候选失败: %w", err)
-			}
-			for _, row := range rows {
-				out = append(out, dedupeEntityRecord{
-					ID: fmt.Sprint(row.ID), Name: row.Name, Kind: kind, CustomerID: row.CustomerID,
-					AccountID: row.ChannelAccountID, Role: row.Role, Identity: entityIdentityMap(row.ContactInfo),
-				})
-			}
-			if len(rows) < 100 {
-				return out, nil
-			}
+		if len(batch) == 0 {
+			return nil, ErrDedupeScanChanged
 		}
 	}
-	return out, nil
+	if int64(result.Scanned) < result.VisibleTotal {
+		return result.finish(dedupeCursor{Customers: result.Scanned, Digest: digest()})
+	}
+	return result.finish(dedupeCursor{})
+}
+
+func (result *DedupeScanResult) finish(cursor dedupeCursor) (*DedupeScanResult, error) {
+	result.HasMore = cursor.Digest != ""
+	if result.HasMore {
+		raw, err := json.Marshal(cursor)
+		if err != nil {
+			return nil, err
+		}
+		result.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
+	}
+	result.Total = len(result.List)
+	sort.SliceStable(result.List, func(i, j int) bool {
+		if result.List[i].Score != result.List[j].Score {
+			return result.List[i].Score > result.List[j].Score
+		}
+		return result.List[i].LeftID < result.List[j].LeftID
+	})
+	return result, nil
+}
+
+type dedupeRecord struct {
+	ID, Name, AccountID, Kind, Role, CustomerID string
+	Identity                                    map[string]string
+	Writable                                    bool
+	normalized                                  []rune
+}
+
+func (s *CustomerDedupeService) dedupeRecords(ctx context.Context, opts DedupeScanOptions, customers []*model.Customer) (map[string][]dedupeRecord, error) {
+	byParent := make(map[string][]dedupeRecord, len(customers))
+	parents := make(map[string]*model.Customer, len(customers))
+	filters := make(map[string]repository.CRMEntityAccountFilter, len(customers))
+	ids := make([]string, 0, len(customers))
+	for _, customer := range customers {
+		if len(opts.EntityTypes) == 0 {
+			identity := customerIdentityMap(customer)
+			for field, value := range identity {
+				if value == "" {
+					delete(identity, field)
+				}
+			}
+			byParent[customer.ID] = []dedupeRecord{{ID: customer.ID, Name: customer.Name, AccountID: customer.SourceAccountID,
+				Identity: identity, normalized: normalizeDedupeName(customer.Name), Writable: s.canMergeCustomer(ctx, opts.Scope, customer)}}
+			continue
+		}
+		parents[customer.ID] = customer
+		filters[customer.ID] = s.permission.EntityAccountFilter(opts.Scope, customer)
+		ids = append(ids, customer.ID)
+	}
+	for _, kind := range dedupeEntityTypes {
+		if !slices.Contains(opts.EntityTypes, kind) || len(ids) == 0 {
+			continue
+		}
+		rows, err := repository.ListCRMDedupeEntities(ctx, ids, kind)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			customer := parents[row.CustomerID]
+			if customer == nil {
+				continue
+			}
+			accountID := customer.SourceAccountID
+			if row.ChannelAccountID != nil {
+				accountID = fmt.Sprint(*row.ChannelAccountID)
+			}
+			filter := filters[row.CustomerID]
+			if filter.RestrictedAccounts && ((row.ChannelAccountID == nil && !filter.AllowUnassigned) || (row.ChannelAccountID != nil && !slices.Contains(filter.AccountIDs, *row.ChannelAccountID))) {
+				continue
+			}
+			byParent[row.CustomerID] = append(byParent[row.CustomerID], dedupeRecord{Kind: kind, CustomerID: row.CustomerID,
+				ID: fmt.Sprint(row.ID), Name: row.Name, AccountID: accountID, Role: row.Role,
+				Identity: entityIdentityMap(row.ContactInfo), normalized: normalizeDedupeName(row.Name)})
+		}
+	}
+	return byParent, nil
+}
+
+func dedupeAccount(scope CustomerDataScope, ref string) string {
+	for _, rule := range scope.AccountRules {
+		if slices.Contains(rule.SourceAccountIDs, ref) {
+			return rule.AccountID
+		}
+	}
+	return ref
 }
 
 func entityIdentityMap(contactInfo string) map[string]string {
-	out := make(map[string]string)
+	identities := make(map[string]string)
 	var raw map[string]any
-	if err := json.Unmarshal([]byte(contactInfo), &raw); err != nil {
-		return out
+	if json.Unmarshal([]byte(contactInfo), &raw) != nil {
+		return identities
 	}
 	for key, value := range raw {
 		text, ok := value.(string)
@@ -380,258 +345,151 @@ func entityIdentityMap(contactInfo string) map[string]string {
 		}
 		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "phone", "mobile", "手机号", "电话":
-			out["phone"] = text
+			identities["phone"] = text
 		case "email", "邮箱":
-			out["email"] = text
+			identities["email"] = text
 		case "unionid", "union_id":
-			out["unionid"] = text
+			identities["unionid"] = text
 		case "openid", "open_id":
-			out["openid"] = text
+			identities["openid"] = text
 		case "wechat_open_id", "wechatopenid":
-			out["wechat_open_id"] = text
+			identities["wechat_open_id"] = text
 		case "douyin_open_id", "douyin_id":
-			out["douyin_open_id"] = text
+			identities["douyin_open_id"], identities["douyin_id"] = text, text
 		case "xiaohongshu_id":
-			out["xiaohongshu_id"] = text
+			identities["xiaohongshu_id"] = text
 		case "external_id", "externalid":
-			out["external_id"] = text
+			identities["external_id"] = text
 		}
 	}
-	return out
+	return identities
 }
 
-func entityRank(kind string) int {
-	switch kind {
-	case DedupeEntityContact:
-		return 1
-	case DedupeEntitySupplier:
-		return 2
-	case DedupeEntityServiceProvider:
-		return 3
+func dedupeMatch(left, right dedupeRecord, rules *MergeRuleSet, opts DedupeScanOptions) (DuplicateCandidate, bool) {
+	if opts.SameAccountOnly && (left.AccountID == "" || dedupeAccount(opts.Scope, left.AccountID) != dedupeAccount(opts.Scope, right.AccountID)) {
+		return DuplicateCandidate{}, false
 	}
-	return 9
-}
-
-func entityIDNumber(id string) int64 {
-	var n int64
-	for _, r := range id {
-		if r < '0' || r > '9' {
-			return 0
+	if left.Kind == right.Kind && left.ID == right.ID {
+		return DuplicateCandidate{}, false
+	}
+	if dedupeAfter(left, right) {
+		left, right = right, left
+	}
+	field, rule, score := dedupeIdentityMatch(rules, left.Identity, right.Identity)
+	reason := "命中 OneID 规则，需人工确认"
+	if score == 0 {
+		score = normalizedSimilarity(left.normalized, right.normalized, opts.NameThreshold)
+		if score < opts.NameThreshold {
+			return DuplicateCandidate{}, false
 		}
-		n = n*10 + int64(r-'0')
+		field, rule = "name", "名称相似度"
+		reason = fmt.Sprintf("名称相似度 %d ≥ 阈值 %d，需人工复核", score, opts.NameThreshold)
 	}
-	return n
+	conflicts := []string{}
+	for _, key := range []string{"phone", "email", "unionid", "douyin_open_id", "xiaohongshu_id", "external_id"} {
+		if left.Identity[key] != "" && right.Identity[key] != "" && left.Identity[key] != right.Identity[key] {
+			conflicts = append(conflicts, key)
+		}
+	}
+	if left.Kind != right.Kind || left.Role != right.Role {
+		conflicts = append(conflicts, "role")
+		reason += "，业务角色不同，保留双方档案"
+	}
+	return DuplicateCandidate{LeftID: left.ID, LeftName: left.Name, LeftRole: left.Role, LeftAccountID: left.AccountID, LeftCustomerID: left.CustomerID,
+		RightID: right.ID, RightName: right.Name, RightRole: right.Role, RightAccountID: right.AccountID, RightCustomerID: right.CustomerID,
+		EntityType: left.Kind, RightEntityType: right.Kind, Field: field, Rule: rule, Score: score, Action: "review", Reason: reason,
+		Conflicts: conflicts, CanMerge: left.Kind == "" && right.Kind == "" && left.Writable && right.Writable}, true
 }
 
-func entityHitField(set *MergeRuleSet, a, b map[string]string) string {
-	if set == nil {
-		return ""
+func dedupeAfter(left, right dedupeRecord) bool {
+	if left.Kind != right.Kind {
+		return slices.Index(dedupeEntityTypes, left.Kind) > slices.Index(dedupeEntityTypes, right.Kind)
 	}
-	for _, group := range [][]MergeRule{set.BuiltIn, set.Custom} {
-		for _, rule := range group {
+	if left.Kind != "" {
+		first, _ := strconv.ParseInt(left.ID, 10, 64)
+		second, _ := strconv.ParseInt(right.ID, 10, 64)
+		return first > second
+	}
+	return left.ID > right.ID
+}
+
+func dedupeIdentityMatch(set *MergeRuleSet, left, right map[string]string) (string, string, int) {
+	if len(left) == 0 || len(right) == 0 {
+		return "", "", 0
+	}
+	for _, rules := range [][]MergeRule{set.BuiltIn, set.Custom} {
+		for _, rule := range rules {
 			if !rule.Enabled {
 				continue
 			}
-			fields := rule.Fields
-			if len(fields) == 0 && rule.Field != "" {
-				fields = []string{rule.Field}
-			}
-			op := rule.Op
-			if op == "" {
-				op = "eq"
-			}
-			for _, field := range fields {
-				va, oka := a[field]
-				vb, okb := b[field]
-				if oka && okb && ruleScore(va, vb, op) >= 100 {
-					return field
+			if hit, score := evaluateRule(left, right, rule); hit {
+				if len(rule.Fields) == 0 {
+					return rule.Field, rule.Name, score
+				}
+				if rule.Op == "" {
+					rule.Op = "eq"
+				}
+				for _, field := range rule.Fields {
+					if ruleScore(left[field], right[field], rule.Op) == score {
+						return field, rule.Name, score
+					}
 				}
 			}
 		}
 	}
-	return ""
-}
-
-func firstSharedIdentityField(a, b map[string]string) string {
-	for _, field := range []string{"phone", "email", "unionid", "openid", "wechat_open_id", "douyin_open_id", "xiaohongshu_id", "external_id"} {
-		if a[field] != "" && a[field] == b[field] {
-			return field
-		}
-	}
-	return ""
-}
-
-func matchDedupeRules(set *MergeRuleSet, a, b map[string]string) (bool, string, string, int) {
-	if set == nil {
-		return false, "", "", 0
-	}
-	best := 0
-	bestName, bestAction := "", ""
-	for _, group := range [][]MergeRule{set.BuiltIn, set.Custom} {
-		for _, r := range group {
-			if !r.Enabled {
-				continue
-			}
-			if hit, score := evaluateRule(a, b, r); hit && score > best {
-				best, bestName, bestAction = score, r.Name, ruleAction(r)
-			}
-		}
-	}
-	return best > 0, bestName, bestAction, best
-}
-
-func (s *CustomerDedupeService) Merge(ctx context.Context, scope CustomerDataScope, primaryID, secondaryID, operatorName, reason, source string) (*model.Customer, error) {
-	if primaryID == "" || secondaryID == "" || primaryID == secondaryID {
-		return nil, errors.New("primary_id / secondary_id 必须不同且非空")
-	}
-	primary, err := s.customers.GetByID(ctx, primaryID)
-	if err != nil || primary == nil {
-		return nil, fmt.Errorf("主客户不存在: %w", err)
-	}
-	secondary, err := s.customers.GetByID(ctx, secondaryID)
-	if err != nil || secondary == nil {
-		return nil, fmt.Errorf("次要客户不存在: %w", err)
-	}
-	if s.permission != nil {
-		if !s.permission.CanAccess(scope, primary) || !s.permission.CanAccess(scope, secondary) {
-			return nil, ErrCRMCustomerForbidden
-		}
-	}
-
-	mergeID := fmt.Sprintf("cm_%d", time.Now().UnixNano())
-	snap, err := s.buildMergeImpactSnapshot(ctx, primary, secondary, mergeID)
-	if err != nil {
-		return nil, fmt.Errorf("生成合并影响快照失败: %w", err)
-	}
-	audit := &model.CustomerMerge{
-		MergeID:        mergeID,
-		OneID:          primary.UnifiedID,
-		PrimaryID:      primaryID,
-		SecondaryID:    secondaryID,
-		Source:         source,
-		Action:         "manual",
-		OriginalValues: "",
-		RuleName:       fmt.Sprintf("rule_v%d", snap.RuleVersion),
-		Reason:         reason,
-		OperatorName:   operatorName,
-		OperatorID:     snap.Operator.UserID,
-	}
-
-	if err := s.customers.WithTransaction(ctx, func(txCtx context.Context) error {
-		svc := NewCustomerService()
-		if err := svc.MergeCustomers(txCtx, primaryID, secondaryID); err != nil {
-			return err
-		}
-		merged, err := s.customers.GetByID(txCtx, primaryID)
-		if err != nil || merged == nil {
-			return fmt.Errorf("回填并发版本失败: %w", err)
-		}
-		snap.ConcurrencyVersion = merged.UpdatedAt.UTC().Format(time.RFC3339Nano)
-		original, err := json.Marshal(snap)
-		if err != nil {
-			return fmt.Errorf("序列化合并影响快照失败: %w", err)
-		}
-		audit.OriginalValues = string(original)
-		return s.mergeRepo.Create(txCtx, audit)
-	}); err != nil {
-		return nil, fmt.Errorf("合并客户失败: %w", err)
-	}
-
-	s.writeAudit(ctx, primaryID, secondaryID, operatorName, reason)
-	return primary, nil
-}
-
-func (s *CustomerDedupeService) ListMergeAudit(ctx context.Context, scope CustomerDataScope, customerID string) ([]*model.CustomerMerge, error) {
-	if s.permission != nil {
-		cust, err := s.scoped.GetByIDScoped(ctx, customerID)
-		if err != nil || cust == nil || !s.permission.CanAccess(scope, cust) {
-			return nil, ErrCRMCustomerForbidden
-		}
-	}
-	return s.mergeRepo.ListByCustomer(ctx, customerID, 100)
-}
-
-func (s *CustomerDedupeService) writeAudit(ctx context.Context, primaryID, secondaryID, operatorName, reason string) {
-	if s.auditRepo == nil {
-		return
-	}
-	detail, _ := json.Marshal(map[string]any{
-		"primary_id": primaryID, "secondary_id": secondaryID, "reason": reason,
-	})
-	_ = s.auditRepo.Create(ctx, &model.OperationLog{
-		UserID:     0,
-		Username:   operatorName,
-		Action:     "customer_merge",
-		Module:     "crm",
-		Resource:   "customer",
-		ResourceID: primaryID,
-		Detail:     string(detail),
-	})
+	return "", "", 0
 }
 
 func NameSimilarityScore(a, b string) int {
-	na, nb := normalizeCustomerName(a), normalizeCustomerName(b)
-	if na == "" || nb == "" {
-		return 0
-	}
-	if na == nb {
-		return 100
-	}
-	dist := levenshtein([]rune(na), []rune(nb))
-	maxLen := len([]rune(na))
-	if len([]rune(nb)) > maxLen {
-		maxLen = len([]rune(nb))
-	}
-	if maxLen == 0 {
-		return 0
-	}
-	score := (maxLen - dist) * 100 / maxLen
-	if score < 0 {
-		return 0
-	}
-	return score
+	return normalizedSimilarity(normalizeDedupeName(a), normalizeDedupeName(b), 0)
 }
 
-func normalizeCustomerName(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
-		if r == ' ' || r == '-' || r == '_' || r == '.' || r == ',' || r == '(' || r == ')' {
-			continue
+func normalizeDedupeName(name string) []rune {
+	return []rune(strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '-', '_', '.', ',', '(', ')':
+			return -1
 		}
-		b.WriteRune(r)
-	}
-	return b.String()
+		return r
+	}, strings.ToLower(strings.TrimSpace(name))))
 }
 
-func levenshtein(a, b []rune) int {
-	if len(a) == 0 {
-		return len(b)
+func normalizedSimilarity(left, right []rune, threshold int) int {
+	if len(left) == 0 || len(right) == 0 {
+		return 0
 	}
-	if len(b) == 0 {
-		return len(a)
+	length := max(len(left), len(right))
+	maxDistance := length * (100 - threshold) / 100
+	if length-min(len(left), len(right)) > maxDistance {
+		return 0
 	}
-	prev := make([]int, len(b)+1)
-	cur := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
+	for len(left) > 0 && len(right) > 0 && left[0] == right[0] {
+		left, right = left[1:], right[1:]
 	}
-	for i := 1; i <= len(a); i++ {
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
+	if maxDistance == 0 && (len(left) != 0 || len(right) != 0) {
+		return 0
+	}
+	for len(left) > 0 && len(right) > 0 && left[len(left)-1] == right[len(right)-1] {
+		left, right = left[:len(left)-1], right[:len(right)-1]
+	}
+	previous := make([]int, len(right)+1)
+	for j := range previous {
+		previous[j] = j
+	}
+	for i, a := range left {
+		diagonal, lowest := previous[0], i+1
+		previous[0] = lowest
+		for j, b := range right {
+			cost := 0
+			if a != b {
+				cost = 1
 			}
-			v := prev[j] + 1
-			if cur[j-1]+1 < v {
-				v = cur[j-1] + 1
-			}
-			if prev[j-1]+cost < v {
-				v = prev[j-1] + cost
-			}
-			cur[j] = v
+			diagonal, previous[j+1] = previous[j+1], min(min(previous[j]+1, previous[j+1]+1), diagonal+cost)
+			lowest = min(lowest, previous[j+1])
 		}
-		prev, cur = cur, prev
+		if lowest > maxDistance {
+			return 0
+		}
 	}
-	return prev[len(b)]
+	return (length - previous[len(right)]) * 100 / length
 }

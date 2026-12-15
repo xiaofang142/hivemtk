@@ -26,4 +26,10 @@ func setupCustomerProfileAgentRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 		admin.PUT("/:id", ctl.Update)
 		admin.DELETE("/:id", ctl.Delete)
 	}
+	suggestions := controller.NewProfileTagSuggestionController(service.NewProfileTagSuggestionServiceWithDependencies(
+		repository.NewProfileTagEvidenceRepositoryWithDB(gormDB), service.NewBusinessScopeService(),
+	))
+	reviews := auth.Group("/agent-quality/accounts/:account_id/tag-suggestions", middleware.AdminAuthMiddleware())
+	reviews.GET("", suggestions.List)
+	reviews.POST("/:id/decision", suggestions.Decide)
 }

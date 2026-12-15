@@ -10,7 +10,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -186,6 +185,7 @@ type ChannelAccountService interface {
 
 type channelAccountService struct {
 	repo     repository.ChannelAccountRepository
+	channels ChannelMasterService
 	identify ChannelIdentifyService
 	agents   accountBindingStore
 }
@@ -201,7 +201,35 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	return &channelAccountService{repo: repo, identify: NewChannelIdentifyService(), agents: agents}
+	return &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents}
+}
+
+func validateAccountChannelChange(ctx context.Context, channels ChannelMasterService, tenantID, previousID, nextID uint, accountType *string) error {
+	if previousID == nextID && (accountType == nil || *accountType == "dm") {
+		return nil
+	}
+	if channels == nil {
+		return repository.ErrChannelStoreUnavailable
+	}
+	check := func(id uint) error {
+		channel, err := channels.Get(ctx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if IsWeComManagedChannel(channel.Code) {
+			return errWeComManagedIdentity
+		}
+		return nil
+	}
+	if previousID != 0 {
+		if err := check(previousID); err != nil {
+			return err
+		}
+	}
+	if nextID != 0 && nextID != previousID {
+		return check(nextID)
+	}
+	return nil
 }
 
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
@@ -313,6 +341,9 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	if err := validateChannelAccountSave(in); err != nil {
 		return nil, err
 	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, 0, in.ChannelID, nil); err != nil {
+		return nil, err
+	}
 	status := 1
 	if in.Status != nil {
 		status = *in.Status
@@ -416,6 +447,13 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 		return ErrChannelAccountNotFound
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
+	var accountType *string
+	if typ != "" {
+		accountType = &typ
+	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, in.ChannelID, accountType); err != nil {
+		return err
+	}
 	updates := map[string]any{
 		"channel_id":         in.ChannelID,
 		"name":               strings.TrimSpace(in.Name),
@@ -464,26 +502,24 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 }
 
 func (s *channelAccountService) Delete(ctx context.Context, tenantID, id uint) error {
-	if tenantID == 0 || id == 0 {
-		return ErrChannelAccountInvalid
+	account, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, account.ChannelID, 0, nil); err != nil {
+		return err
 	}
 	return s.repo.Delete(ctx, tenantID, id)
 }
 
-// AccountAuthorizationPair 一条账号授权配对：账号 + 可见行业 + 角色。
-// 配对不可拆成全局行业集合，否则不同账号的行业会被拼成超集后交叉放行。
 type AccountAuthorizationPair struct {
-	AccountID   uint     `json:"account_id"`
-	Industries  []string `json:"industries,omitempty"`
-	Role        string   `json:"role,omitempty"`
-	OwnerUserID uint     `json:"owner_user_id,omitempty"`
+	AccountID     uint     `json:"account_id"`
+	Industries    []string `json:"industries,omitempty"`
+	AllIndustries bool     `json:"all_industries,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	OwnerUserID   uint     `json:"owner_user_id,omitempty"`
 }
 
-// AccountAuthorizationService 账号授权管理（LEAD-01）。
-//
-// 复用 092 channel_account_authorizations 表与 CustomerPermissionService 的读取口径；
-// 不新建第二套授权表，不改 RBAC。选择项由各账号仓储提供，保存/回读/撤销经本服务收口。
-// 用户/账号必须属于当前租户；空授权拒绝；每次读取即时反映撤销。
 type authorizationAccountReader interface {
 	Available() bool
 	GetByID(ctx context.Context, tenantID, id uint) (*model.ChannelAccount, error)
@@ -498,6 +534,7 @@ type AccountAuthorizationService struct {
 	accounts authorizationAccountReader
 	users    authorizationUserReader
 	store    accountAuthorizationStore
+	dicts    crmBusinessDictReader
 }
 
 type accountAuthorizationStore interface {
@@ -506,96 +543,21 @@ type accountAuthorizationStore interface {
 	Revoke(ctx context.Context, tenantID, userID, accountID uint) error
 }
 
-// accountAuthorizationStoreImpl 生产实现：复用 092 表与泛型仓储，不新增表/迁移。
-type accountAuthorizationStoreImpl struct {
-	rows repository.BaseRepository[model.ChannelAccountAuthorization]
-}
-
-func newAccountAuthorizationStore() accountAuthorizationStore {
-	gdb := dbstate.Get()
-	if gdb == nil {
-		return nil
-	}
-	return &accountAuthorizationStoreImpl{rows: *repository.NewBaseRepository[model.ChannelAccountAuthorization](gdb)}
-}
-
-func (s *accountAuthorizationStoreImpl) ListByUser(ctx context.Context, userID uint) ([]model.ChannelAccountAuthorization, error) {
-	if s == nil {
-		return nil, ErrAccountAuthorizationStoreUnavailable
-	}
-	found, err := s.rows.FindByField(ctx, "user_id", userID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]model.ChannelAccountAuthorization, 0, len(found))
-	for _, row := range found {
-		out = append(out, *row)
-	}
-	return out, nil
-}
-
-func (s *accountAuthorizationStoreImpl) Replace(ctx context.Context, tenantID, userID uint, rows []model.ChannelAccountAuthorization) error {
-	if s == nil {
-		return ErrAccountAuthorizationStoreUnavailable
-	}
-	existing, err := s.ListByUser(ctx, userID)
-	if err != nil {
-		return err
-	}
-	for _, row := range existing {
-		if row.TenantID == tenantID && row.UserID == userID {
-			if err := s.rows.Delete(ctx, row.ID); err != nil {
-				return err
-			}
-		}
-	}
-	for i := range rows {
-		if err := s.rows.Create(ctx, &rows[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *accountAuthorizationStoreImpl) Revoke(ctx context.Context, tenantID, userID, accountID uint) error {
-	if s == nil {
-		return ErrAccountAuthorizationStoreUnavailable
-	}
-	existing, err := s.ListByUser(ctx, userID)
-	if err != nil {
-		return err
-	}
-	for _, row := range existing {
-		if row.TenantID == tenantID && row.UserID == userID && row.ChannelAccountID == accountID {
-			if err := s.rows.Delete(ctx, row.ID); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// NewAccountAuthorizationService 生产构造：仓储均取当前 DB 装配。
 func NewAccountAuthorizationService() *AccountAuthorizationService {
-	return NewAccountAuthorizationServiceWithDeps(
-		repository.NewChannelAccountRepository(),
-		repository.NewSystemUserRepository(),
-		newAccountAuthorizationStore(),
-	)
+	return &AccountAuthorizationService{
+		accounts: repository.NewChannelAccountRepository(), users: repository.NewSystemUserRepository(),
+		store: repository.NewChannelAccountGrantStore(), dicts: NewCRMBusinessDictionaryService(),
+	}
 }
 
-// NewAccountAuthorizationServiceWithDeps 测试/装配显式注入。
 func NewAccountAuthorizationServiceWithDeps(accounts authorizationAccountReader, users authorizationUserReader, store accountAuthorizationStore) *AccountAuthorizationService {
-	return &AccountAuthorizationService{accounts: accounts, users: users, store: store}
+	return &AccountAuthorizationService{accounts: accounts, users: users, store: store, dicts: NewSeedOnlyDictionaryService()}
 }
 
 func (s *AccountAuthorizationService) currentTenant(ctx context.Context) (uint, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
-		if tenant.IsMultiTenant() {
-			return 0, ErrAccountAuthorizationTenantMismatch
-		}
-		tid = tenant.DefaultTenantID
+		return 0, ErrAccountAuthorizationTenantMismatch
 	}
 	return tid, nil
 }
@@ -620,8 +582,37 @@ func (s *AccountAuthorizationService) AvailableAccounts(ctx context.Context, key
 	return out, nil
 }
 
-// Save 保存当前租户用户对一组账号的授权（覆盖式，保留逐条配对）。
 func (s *AccountAuthorizationService) Save(ctx context.Context, tenantID, userID uint, pairs []AccountAuthorizationPair) ([]model.ChannelAccountAuthorization, error) {
+	rows, err := s.buildGrants(ctx, tenantID, userID, pairs)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.Replace(ctx, tenantID, userID, rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (s *AccountAuthorizationService) SaveOne(ctx context.Context, tenantID, userID, id uint, pair AccountAuthorizationPair) (*model.ChannelAccountAuthorization, error) {
+	if pair.AllIndustries != (len(pair.Industries) == 0) || strings.TrimSpace(pair.Role) == "" {
+		return nil, ErrAccountAuthorizationInvalid
+	}
+	rows, err := s.buildGrants(ctx, tenantID, userID, []AccountAuthorizationPair{pair})
+	if err != nil {
+		return nil, err
+	}
+	store, ok := s.store.(repository.ChannelAccountGrantStore)
+	if !ok {
+		return nil, ErrAccountAuthorizationStoreUnavailable
+	}
+	rows[0].ID = id
+	if err := store.SaveOne(ctx, &rows[0]); err != nil {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+func (s *AccountAuthorizationService) buildGrants(ctx context.Context, tenantID, userID uint, pairs []AccountAuthorizationPair) ([]model.ChannelAccountAuthorization, error) {
 	if s == nil || s.store == nil || s.accounts == nil || s.users == nil {
 		return nil, ErrAccountAuthorizationStoreUnavailable
 	}
@@ -647,14 +638,25 @@ func (s *AccountAuthorizationService) Save(ctx context.Context, tenantID, userID
 		if role == "" {
 			role = "viewer"
 		}
-		if role != "viewer" && role != "owner" {
+		if _, _, valid := channelGrantAccess(role); !valid {
 			return nil, ErrAccountAuthorizationInvalid
 		}
 		acc, err := s.accounts.GetByID(ctx, tenantID, p.AccountID)
 		if err != nil || acc == nil || acc.TenantID != tenantID {
 			return nil, ErrAccountAuthorizationTenantMismatch
 		}
-		inds, err := encodeAuthorizationIndustries(p.Industries)
+		codes := make([]string, 0, len(p.Industries))
+		for _, value := range p.Industries {
+			item, err := crmClassificationItem(ctx, s.dicts, CRMDictIndustry, strings.TrimSpace(value))
+			if err != nil && !errors.Is(err, ErrCRMClassification) {
+				return nil, err
+			}
+			if err != nil || strings.TrimSpace(value) == "" || item.Code == "" || !item.Enabled {
+				return nil, ErrAccountAuthorizationInvalid
+			}
+			codes = append(codes, item.Code)
+		}
+		inds, err := encodeAuthorizationIndustries(codes)
 		if err != nil {
 			return nil, ErrAccountAuthorizationInvalid
 		}
@@ -663,13 +665,9 @@ func (s *AccountAuthorizationService) Save(ctx context.Context, tenantID, userID
 			VisibleIndustryScope: inds, Role: role,
 		})
 	}
-	if err := s.store.Replace(ctx, tenantID, userID, rows); err != nil {
-		return nil, err
-	}
 	return rows, nil
 }
 
-// List 回读当前租户用户已保存的配对（不做集合合并）。
 func (s *AccountAuthorizationService) List(ctx context.Context, tenantID, userID uint) ([]model.ChannelAccountAuthorization, error) {
 	if s == nil || s.store == nil {
 		return nil, ErrAccountAuthorizationStoreUnavailable
@@ -694,7 +692,6 @@ func (s *AccountAuthorizationService) List(ctx context.Context, tenantID, userID
 	return out, nil
 }
 
-// Revoke 撤销某账号授权；权限解析每次重新读表，撤销立即生效。
 func (s *AccountAuthorizationService) Revoke(ctx context.Context, tenantID, userID, accountID uint) error {
 	if s == nil || s.store == nil {
 		return ErrAccountAuthorizationStoreUnavailable

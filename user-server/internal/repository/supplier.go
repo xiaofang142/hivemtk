@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// SupplierRepository 供应商数据访问（T019/T027）。
 type SupplierRepository interface {
 	Create(ctx context.Context, row *model.Supplier) error
 	GetByID(ctx context.Context, id int64) (*model.Supplier, error)
@@ -37,7 +36,7 @@ func (r *supplierRepository) Create(ctx context.Context, row *model.Supplier) er
 
 func (r *supplierRepository) GetByID(ctx context.Context, id int64) (*model.Supplier, error) {
 	var row model.Supplier
-	err := r.db(ctx).Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).First(&row).Error
+	err := r.db(ctx).Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", id, tenant.WriteTenantID(ctx)).First(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -67,13 +66,9 @@ func (r *supplierRepository) Update(ctx context.Context, row *model.Supplier) er
 	if row == nil || row.ID == 0 {
 		return errors.New("invalid supplier")
 	}
-	return r.db(ctx).Model(&model.Supplier{}).
-		Where("id = ? AND tenant_id = ?", row.ID, tenant.WriteTenantID(ctx)).
-		Updates(row).Error
+	return updateCRMEntity(ctx, &model.Supplier{}, row.ID, row)
 }
 
 func (r *supplierRepository) Delete(ctx context.Context, id int64) error {
-	return r.db(ctx).Model(&model.Supplier{}).
-		Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).
-		Update("deleted_at", gorm.Expr("now()")).Error
+	return deleteCRMEntity(ctx, &model.Supplier{}, id)
 }

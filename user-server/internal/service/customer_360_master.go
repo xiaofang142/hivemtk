@@ -3,54 +3,54 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
-// CRM360View 客户 360 视图（US1）：在既有 Customer360Service 的会话/消息/线索/
-// 订单/公司关系之上，叠加补缺实体与合并审计。
 type CRM360View struct {
-	CustomerID       string                   `json:"customer_id"`
-	Profile          *Customer360DTO          `json:"profile"`
-	Contacts         []*model.Contact         `json:"contacts"`
-	Suppliers        []*model.Supplier        `json:"suppliers"`
-	ServiceProviders []*model.ServiceProvider `json:"service_providers"`
-	MergeHistory     []*model.CustomerMerge   `json:"merge_history"`
-	// SubStates 按子列表给出分页/总数/截断与依赖可用性；依赖失败不再静默吞掉。
-	SubStates map[string]CRM360SubState `json:"sub_states"`
-	// Source 是带账号作用域的来源引用及缺失/越权状态（CRM-20）。
-	Source *CRM360SourceState `json:"source,omitempty"`
+	CustomerID       string                    `json:"customer_id"`
+	Profile          *Customer360DTO           `json:"profile"`
+	Companies        []CRMIndustryCrossItem    `json:"companies"`
+	Contacts         []*model.Contact          `json:"contacts"`
+	Suppliers        []*model.Supplier         `json:"suppliers"`
+	ServiceProviders []*model.ServiceProvider  `json:"service_providers"`
+	MergeHistory     []*model.CustomerMerge    `json:"merge_history"`
+	SubStates        map[string]CRM360SubState `json:"sub_states"`
+	Source           *CRM360SourceState        `json:"source,omitempty"`
+	Sources          []*CRM360SourceState      `json:"sources"`
 }
 
-// CRM360SubState 一个 360 子查询的可核验分页与可用性状态。
 type CRM360SubState struct {
 	Page      int    `json:"page"`
 	PageSize  int    `json:"page_size"`
 	Total     int64  `json:"total"`
-	Truncated bool   `json:"truncated"` // 当前页之外的记录数 > 0
-	Available bool   `json:"available"` // 依赖读取成功
+	Truncated bool   `json:"truncated"`
+	Available bool   `json:"available"`
+	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
 }
 
-// CRM360ViewOptions 360 子列表分页参数（变参传入，旧调用方无需改动）。
 type CRM360ViewOptions struct {
-	Page     int
-	PageSize int
+	Page            int
+	PageSize        int
+	SourceAccountID string
+	Section         string
 }
 
-// CRM360SourceState 来源契约：账号 + 实际消息/会话，且区分可用/缺失/越权。
 type CRM360SourceState struct {
 	AccountID      string `json:"account_id"`
 	Channel        string `json:"channel,omitempty"`
 	ConversationID string `json:"conversation_id,omitempty"`
 	MessageID      string `json:"message_id,omitempty"`
-	Status         string `json:"status"` // available | missing | out_of_scope
+	Status         string `json:"status"`
 }
 
-// crm360SubState 把一次子查询的 (page,pageSize,total,err) 归一为对外状态。
-// 独立成纯函数便于验证「全量与当前页分开」「依赖失败标不可用」。
 func crm360SubState(page, pageSize int, total int64, err error) CRM360SubState {
 	if page < 1 {
 		page = 1
@@ -58,84 +58,61 @@ func crm360SubState(page, pageSize int, total int64, err error) CRM360SubState {
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 50
 	}
-	st := CRM360SubState{Page: page, PageSize: pageSize, Total: total, Available: err == nil}
-	if err != nil {
-		st.Error = err.Error()
+	state := CRM360SubState{Page: page, PageSize: pageSize, Available: err == nil}
+	switch {
+	case errors.Is(err, ErrCRMCustomerForbidden):
+		state.Status, state.Error = "out_of_scope", "无访问权限"
+	case err != nil:
+		state.Status, state.Error = "failed", "加载失败"
+	case total == 0:
+		state.Status = "missing"
+	default:
+		state.Status, state.Total, state.Truncated = "available", total, total > int64(page*pageSize)
 	}
-	st.Truncated = total > int64(page*pageSize)
-	return st
+	return state
 }
 
-// crm360SourceState 客户来源只在该账号在权限范围内时才回查；
-// 无消息标识或账号越权都有明确状态，不伪装成"有来源"。
-func crm360SourceState(scope CustomerDataScope, c *model.Customer, canAccess func(CustomerDataScope, *model.Customer) bool) *CRM360SourceState {
-	if c == nil {
+func crm360SourceState(scope CustomerDataScope, customer *model.Customer, canAccess func(CustomerDataScope, *model.Customer) bool) *CRM360SourceState {
+	if customer == nil {
 		return nil
 	}
-	st := &CRM360SourceState{
-		AccountID: c.SourceAccountID, Channel: c.SourceChannel,
-		ConversationID: c.SourceConversationID, MessageID: c.SourceMessageID,
+	state := &CRM360SourceState{
+		AccountID: customer.SourceAccountID, Channel: customer.SourceChannel, Status: "missing",
+		ConversationID: customer.SourceConversationID, MessageID: customer.SourceMessageID,
 	}
-	ref := CRMSourceRef{AccountID: c.SourceAccountID, MessageID: c.SourceMessageID}
-	if canAccess != nil && !canAccess(scope, c) {
-		st.Status = "out_of_scope"
-		return st
+	if canAccess != nil && !canAccess(scope, customer) {
+		state.Status = "out_of_scope"
+	} else if (CRMSourceRef{AccountID: state.AccountID, MessageID: state.MessageID}).Valid() {
+		state.Status = "available"
 	}
-	if ref.Valid() {
-		st.Status = "available"
-	} else {
-		st.Status = "missing"
-	}
-	return st
+	return state
 }
 
-// CRMIndustryCrossItem 跨账号行业交叉检索的一行（与 controller/cross_account_search.go
-// 的出参口径一致：手机号/邮箱默认脱敏）。
-type CRMIndustryCrossItem struct {
-	EntityType      string `json:"entity_type,omitempty"`
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Phone           string `json:"phone,omitempty"`
-	Email           string `json:"email,omitempty"`
-	Industry        string `json:"industry,omitempty"`
-	SourceAccountID string `json:"source_account_id,omitempty"`
-	OwnerUserID     string `json:"owner_user_id,omitempty"`
-	CustomerID      string `json:"customer_id,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-}
+type CRMIndustryCrossItem = repository.CRMCrossSearchItem
+type CRMIndustryCrossRow = repository.CRMIndustryAccountCount
 
-// CRMIndustryCrossRow 行业 × 账号交叉统计。
-type CRMIndustryCrossRow struct {
-	Industry        string `json:"industry"`
-	SourceAccountID string `json:"source_account_id"`
-	Count           int64  `json:"count"`
-}
-
-// CRMIndustryCrossResult 跨账号行业交叉检索结果。Total 为全量计数，
-// Items 只含当前页；PerType 逐类型标注全量/当前页与可用性。
 type CRMIndustryCrossResult struct {
-	Items       []CRMIndustryCrossItem  `json:"items"`
-	Total       int64                   `json:"total"`
-	CrossTab    []CRMIndustryCrossRow   `json:"cross_tab"`
-	Scope       CrossAccountSearchScope `json:"scope"`
-	EntityTypes []string                `json:"entity_types"`
-	Page        int                     `json:"page"`
-	PageSize    int                     `json:"page_size"`
-	PerType     []CRMCrossEntityStat    `json:"per_type"`
+	Items                []CRMIndustryCrossItem  `json:"items"`
+	Total                int64                   `json:"total"`
+	CrossTab             []CRMIndustryCrossRow   `json:"cross_tab"`
+	Scope                CrossAccountSearchScope `json:"scope"`
+	AuthorizedAccountIDs []string                `json:"authorized_account_ids,omitempty"`
+	EntityTypes          []string                `json:"entity_types"`
+	Page                 int                     `json:"page"`
+	PageSize             int                     `json:"page_size"`
+	PerType              []CRMCrossEntityStat    `json:"per_type"`
 }
 
 type CRMCrossEntityStat struct {
-	EntityType string `json:"entity_type"`
-	Total      int64  `json:"total"`
-	Items      int    `json:"items"`
-	Available  bool   `json:"available"`
-	Error      string `json:"error,omitempty"`
+	EntityType string                `json:"entity_type"`
+	Total      int64                 `json:"total"`
+	Items      int                   `json:"items"`
+	Available  bool                  `json:"available"`
+	Status     string                `json:"status"`
+	Error      string                `json:"error,omitempty"`
+	CrossTab   []CRMIndustryCrossRow `json:"cross_tab"`
 }
 
-// CRM360Service 360 视图 + 跨账号行业交叉检索（FR-006）。
-//
-// 勘察结论：Customer360Service / CrossAccountSearchService 已存在。本服务是薄编排层，
-// 复用二者的既有语义（含脱敏与 scope 出参），并叠加 T023 数据权限与 T018 行业字段。
 type CRM360Service struct {
 	profile    *Customer360Service
 	permission *CustomerPermissionService
@@ -148,7 +125,6 @@ type CRM360Service struct {
 
 func NewCRM360Service() *CRM360Service {
 	return &CRM360Service{
-		profile:    nil, // 延迟构造：既有 Customer360Service 需要显式 clueRepo 装配
 		permission: NewCustomerPermissionService(),
 		contacts:   repository.NewContactRepository(),
 		suppliers:  repository.NewSupplierRepository(),
@@ -158,77 +134,190 @@ func NewCRM360Service() *CRM360Service {
 	}
 }
 
-// SetCrossSearchRepository 由 Router/测试注入跨实体检索仓储（setter 注入，无内联闭包）。
 func (s *CRM360Service) SetCrossSearchRepository(repo repository.CRMCrossSearchRepository) {
 	if repo != nil {
 		s.cross = repo
 	}
 }
 
-// SetProfileService 由 Router 装配点注入既有 360 服务（setter 注入，无内联闭包）。
 func (s *CRM360Service) SetProfileService(svc *Customer360Service) {
 	if svc != nil {
 		s.profile = svc
 	}
 }
 
-// View 返回 360 视图，越权客户直接拒绝（fail-closed）。
-// 子列表失败不再让整个视图失败：记为 available=false + error，调用方据实展示"不可用"。
+func crmSearchAccountRefs(scope CustomerDataScope, account string) []string {
+	if account == "" {
+		return nil
+	}
+	for _, rule := range scope.AccountRules {
+		if scope.RestrictedAccounts && !scope.AllAccounts && !containsCRMString(scope.AccountIDs, rule.AccountID) {
+			continue
+		}
+		if (rule.AccountID == account || containsCRMString(rule.SourceAccountIDs, account)) && len(rule.SourceAccountIDs) > 0 {
+			return rule.SourceAccountIDs
+		}
+	}
+	return []string{account}
+}
+
+func crm360VisiblePage[T any](rows []T, total int64, err error) ([]T, int64, error) {
+	if err != nil {
+		return nil, 0, err
+	}
+	return rows, total, nil
+}
+
 func (s *CRM360Service) View(ctx context.Context, scope CustomerDataScope, customerID string, opts ...CRM360ViewOptions) (*CRM360View, error) {
 	if s.permission == nil {
 		return nil, errors.New("CRM 数据权限服务未装配")
 	}
-	cust, err := s.permission.GetByIDScoped(ctx, scope, customerID)
+	if _, ok := tenant.FromContext(ctx); !ok || tenant.IsSystemScope(ctx) {
+		return nil, ErrCRMCustomerForbidden
+	}
+	scope.RestrictedAccounts = !scope.AllAccounts
+	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
+		return nil, ErrCRMCustomerForbidden
+	}
+	options := CRM360ViewOptions{}
+	if len(opts) > 0 {
+		options = opts[0]
+	}
+	page := crm360SubState(options.Page, options.PageSize, 0, nil)
+	sourceFilter, err := s.permission.customerListFilter(ctx, scope, nil, map[string]string{"source_account_id": options.SourceAccountID}, page.Page, page.PageSize)
 	if err != nil {
 		return nil, err
 	}
-	page, pageSize := 1, 50
-	if len(opts) > 0 {
-		if opts[0].Page > 0 {
-			page = opts[0].Page
+	accountRefs := sourceFilter.SourceAccountIDs
+	customer, err := s.permission.GetByIDScoped(ctx, scope, customerID)
+	if err != nil {
+		return nil, err
+	}
+	origins, err := repository.CRMCustomerOrigins(ctx, customer)
+	if err != nil {
+		return nil, err
+	}
+	view := &CRM360View{CustomerID: customer.ID, SubStates: map[string]CRM360SubState{}}
+	filter := repository.CRMEntityAccountFilter{RestrictedAccounts: true, AllowUnassigned: len(origins) == 1}
+	if len(accountRefs) == 0 && (scope.AllAccounts || len(origins) == 1) {
+		filter = s.permission.EntityAccountFilter(scope, customer)
+	}
+	for i := range origins {
+		origin := &origins[i]
+		if !s.permission.CanAccess(scope, origin) || len(accountRefs) > 0 && !containsCRMString(accountRefs, origin.SourceAccountID) {
+			continue
 		}
-		if opts[0].PageSize > 0 {
-			pageSize = opts[0].PageSize
+		if view.Source == nil {
+			view.Source = crm360SourceState(scope, origin, s.permission.CanAccess)
+			if len(accountRefs) > 0 {
+				origin.ID = customer.ID
+				customer = origin
+			}
+		}
+		if origin.SourceAccountID != "" || origin.SourceChannel != "" {
+			view.Sources = append(view.Sources, crm360SourceState(scope, origin, s.permission.CanAccess))
+		}
+		if filter.RestrictedAccounts && (len(origins) > 1 || len(accountRefs) > 0) {
+			refs := accountRefs
+			if len(refs) == 0 {
+				refs = crmSearchAccountRefs(scope, origin.SourceAccountID)
+			}
+			for _, ref := range refs {
+				if id, parseErr := strconv.ParseUint(ref, 10, strconv.IntSize); parseErr == nil && id > 0 && strconv.FormatUint(id, 10) == ref {
+					filter.AccountIDs = append(filter.AccountIDs, uint(id))
+				}
+			}
 		}
 	}
-	view := &CRM360View{CustomerID: cust.ID, SubStates: map[string]CRM360SubState{}}
-	view.Source = crm360SourceState(scope, cust, s.permission.CanAccess)
-	if s.profile != nil {
-		view.Profile, err = s.profile.GetCustomer360ByCustomerID(ctx, customerID)
-		if err != nil {
-			view.SubStates["profile"] = crm360SubState(1, 1, 0, err)
-		} else {
-			view.SubStates["profile"] = crm360SubState(1, 1, 1, nil)
-		}
+	if view.Source == nil {
+		return nil, ErrCRMCustomerForbidden
 	}
-	filter := s.permission.EntityAccountFilter(scope, cust)
-
+	view.SubStates["sources"] = crm360SubState(1, max(1, len(view.Sources)), int64(len(view.Sources)), nil)
+	include := func(section string) bool { return options.Section == "" || options.Section == section }
+	if include("profile") {
+		if s.profile != nil {
+			view.Profile, err = s.profile.GetCustomer360ByCustomerIDScoped(ctx, scope, customer.ID)
+		}
+		if errors.Is(err, ErrCRMCustomerForbidden) {
+			return nil, err
+		}
+		if view.Profile == nil || err != nil || len(accountRefs) > 0 && (view.Profile.BasicInfo == nil || view.Profile.BasicInfo.SourceAccountID != customer.SourceAccountID) {
+			view.Profile = &Customer360DTO{BasicInfo: (&Customer360Service{}).buildBasicInfoFromCustomer(customer, nil)}
+		}
+		if basic := view.Profile.BasicInfo; basic != nil && !scope.AllAccounts {
+			basic.UserPhone, basic.UserEmail = maskPhone(basic.UserPhone), maskEmail(basic.UserEmail)
+		}
+		view.Profile.CompanyRelations = nil
+		view.SubStates["profile"] = crm360SubState(1, 1, 1, err)
+	}
 	var total int64
-	view.Contacts, total, err = s.contacts.ListByCustomer(ctx, customerID, page, pageSize, filter)
-	view.SubStates["contacts"] = crm360SubState(page, pageSize, total, err)
-	view.Suppliers, total, err = s.suppliers.ListByCustomer(ctx, customerID, page, pageSize, filter)
-	view.SubStates["suppliers"] = crm360SubState(page, pageSize, total, err)
-	view.ServiceProviders, total, err = s.providers.ListByCustomer(ctx, customerID, page, pageSize, filter)
-	view.SubStates["service_providers"] = crm360SubState(page, pageSize, total, err)
-	merges, mErr := s.merges.ListByCustomer(ctx, customerID, pageSize)
-	if mErr == nil {
-		view.MergeHistory = merges
+	if include("companies") && s.cross != nil {
+		base := s.permission.ToFilter(scope, sourceFilter)
+		view.Companies, total, err = crm360VisiblePage(s.cross.ListScoped(ctx, repository.CRMCrossSearchFilter{EntityType: "company", CustomerID: customer.ID, CustomerScopeFilter: base}))
+		view.SubStates["companies"] = crm360SubState(page.Page, page.PageSize, total, err)
+		if view.Profile != nil && err == nil {
+			for _, company := range view.Companies {
+				if company.CompanyID != nil {
+					view.Profile.CompanyRelations = append(view.Profile.CompanyRelations, &CustomerCompanyRelationDTO{
+						ID: company.RelationID, CustomerID: company.CustomerID, CompanyID: *company.CompanyID,
+						CompanyName: company.Name, Industry: company.Industry, RelationType: company.RelationType,
+						Source: company.Source, SourceRef: company.SourceRef, IsPrimary: company.IsPrimary,
+					})
+				}
+			}
+		}
 	}
-	view.SubStates["merge_history"] = crm360SubState(1, pageSize, int64(len(merges)), mErr)
+	if include("contacts") {
+		view.Contacts, total, err = crm360VisiblePage(s.contacts.ListByCustomer(ctx, customer.ID, page.Page, page.PageSize, filter))
+		view.SubStates["contacts"] = crm360SubState(page.Page, page.PageSize, total, err)
+	}
+	if include("suppliers") {
+		view.Suppliers, total, err = crm360VisiblePage(s.suppliers.ListByCustomer(ctx, customer.ID, page.Page, page.PageSize, filter))
+		view.SubStates["suppliers"] = crm360SubState(page.Page, page.PageSize, total, err)
+	}
+	if include("service_providers") {
+		view.ServiceProviders, total, err = crm360VisiblePage(s.providers.ListByCustomer(ctx, customer.ID, page.Page, page.PageSize, filter))
+		view.SubStates["service_providers"] = crm360SubState(page.Page, page.PageSize, total, err)
+	}
+	if include("merge_history") {
+		if len(origins) != len(view.Sources) && len(origins) > 1 {
+			err = ErrCRMCustomerForbidden
+		} else {
+			audit := CustomerDedupeService{permission: s.permission, scoped: s.permission.customers, mergeRepo: s.merges}
+			view.MergeHistory, err = audit.ListMergeAudit(ctx, scope, customer.ID)
+			if err != nil {
+				view.MergeHistory = nil
+			}
+			for _, merge := range view.MergeHistory {
+				merge.OriginalValues, merge.OneID, merge.Reason = "", "", ""
+			}
+		}
+		view.SubStates["merge_history"] = crm360SubState(1, 100, int64(len(view.MergeHistory)), err)
+	}
 	return view, nil
 }
 
-// CrossIndustrySearch 兼容旧入口：只检索客户。
+type CRMIndustrySearchOptions struct {
+	Dictionary          *DictionaryService
+	SourceAccountID     string
+	BusinessType        string
+	RequirementCategory string
+	Tag                 string
+	OwnerUserID         uint
+	CompanyID           int64
+	MaskContacts        bool
+}
+
 func (s *CRM360Service) CrossIndustrySearch(ctx context.Context, tid uint, scope CustomerDataScope, keyword, industry string, page, pageSize int) (*CRMIndustryCrossResult, error) {
 	return s.CrossIndustrySearchWithEntities(ctx, tid, scope, keyword, industry, []string{"customer"}, page, pageSize)
 }
 
-// CrossIndustrySearchWithEntities 跨账号检索客户/公司/联系人/供应商/服务商。
-// 全量统计与当前页严格分开：Total/PerType.Total/CrossTab 来自全部受权记录，
-// Items 只含当前页；不支持的实体类型显式标注，不静默退化为客户全量。
-func (s *CRM360Service) CrossIndustrySearchWithEntities(ctx context.Context, tid uint, scope CustomerDataScope, keyword, industry string, entityTypes []string, page, pageSize int) (*CRMIndustryCrossResult, error) {
+func (s *CRM360Service) CrossIndustrySearchWithEntities(ctx context.Context, tid uint, scope CustomerDataScope, keyword, industry string, entityTypes []string, page, pageSize int, opts ...CRMIndustrySearchOptions) (*CRMIndustryCrossResult, error) {
 	if s.permission == nil {
 		return nil, errors.New("CRM 数据权限服务未装配")
+	}
+	if current, ok := tenant.FromContext(ctx); !ok || current != tid || tenant.IsSystemScope(ctx) {
+		return nil, ErrCRMCustomerForbidden
 	}
 	if page < 1 {
 		page = 1
@@ -239,136 +328,103 @@ func (s *CRM360Service) CrossIndustrySearchWithEntities(ctx context.Context, tid
 	if len(entityTypes) == 0 {
 		entityTypes = []string{"customer"}
 	}
-	scopeInfo := CrossAccountSearchScope{
-		AllAccounts:            scope.AllAccounts || !scope.RestrictedAccounts,
-		Restricted:             scope.RestrictedAccounts,
-		AuthorizedAccountCount: len(scope.AccountIDs),
+	options := CRMIndustrySearchOptions{}
+	if len(opts) > 0 {
+		options = opts[0]
 	}
-	result := &CRMIndustryCrossResult{
-		Items: make([]CRMIndustryCrossItem, 0, len(entityTypes)*pageSize),
-		Scope: scopeInfo, EntityTypes: append([]string(nil), entityTypes...),
-		Page: page, PageSize: pageSize,
-		CrossTab: make([]CRMIndustryCrossRow, 0), PerType: make([]CRMCrossEntityStat, 0, len(entityTypes)),
+	var dictionary crmBusinessDictReader
+	if options.Dictionary != nil {
+		dictionary = options.Dictionary
 	}
-	crossTab := make(map[string]int64)
-
-	// 未装配跨实体仓储时退回旧客户检索路径，保持既有装配/测试可用。
-	if s.cross == nil {
-		return s.crossIndustrySearchFallback(ctx, scope, keyword, industry, page, pageSize, scopeInfo, result, crossTab)
-	}
-
-	for _, et := range entityTypes {
-		base := s.permission.ToFilter(scope, repository.CustomerScopeFilter{ExcludeMerged: true})
-		base.Keyword = ""
-		if industry != "" {
-			base.Industries = []string{industry}
-		}
-		f := repository.CRMCrossSearchFilter{EntityType: et, CustomerScopeFilter: base}
-		f.Keyword = keyword
-		f.Page, f.PageSize = page, pageSize
-		rows, total, err := s.cross.ListScoped(ctx, f)
-		stat := CRMCrossEntityStat{EntityType: et, Total: total, Available: err == nil}
-		if err != nil {
-			stat.Error = err.Error()
-			result.PerType = append(result.PerType, stat)
-			continue
-		}
-		result.Total += total
-		for _, row := range rows {
-			item := CRMIndustryCrossItem{
-				EntityType: et, ID: row.ID, Name: row.Name, Industry: row.Industry,
-				SourceAccountID: row.SourceAccountID, OwnerUserID: row.OwnerUserID,
-				CustomerID: row.CustomerID, SourceRef: row.SourceRef,
-			}
-			if !scopeInfo.AllAccounts {
-				item.Phone = maskPhone(row.Phone)
-				item.Email = maskEmail(row.Email)
-			} else {
-				item.Phone = row.Phone
-				item.Email = row.Email
-			}
-			result.Items = append(result.Items, item)
-		}
-		stat.Items = len(rows)
-		result.PerType = append(result.PerType, stat)
-
-		// CrossTab 用全量聚合，不能从当前页累加（第 51 条后仍需正确统计）。
-		counts, cErr := s.cross.CountIndustryAccount(ctx, f)
-		if cErr != nil {
-			for i := range result.PerType {
-				if result.PerType[i].EntityType == et {
-					result.PerType[i].Error += " 交叉统计失败: " + cErr.Error()
-					result.PerType[i].Available = false
-				}
-			}
-			continue
-		}
-		for _, c := range counts {
-			crossTab[c.Industry+"\x00"+c.SourceAccountID] += c.Count
-		}
-	}
-	for key, count := range crossTab {
-		parts := splitCrossTabKey(key)
-		result.CrossTab = append(result.CrossTab, CRMIndustryCrossRow{
-			Industry: parts[0], SourceAccountID: parts[1], Count: count,
-		})
-	}
-	return result, nil
-}
-
-func (s *CRM360Service) crossIndustrySearchFallback(ctx context.Context, scope CustomerDataScope, keyword, industry string, page, pageSize int, scopeInfo CrossAccountSearchScope, result *CRMIndustryCrossResult, crossTab map[string]int64) (*CRMIndustryCrossResult, error) {
-	filter := repository.CustomerScopeFilter{
-		Keyword: keyword, Page: page, PageSize: pageSize, ExcludeMerged: true,
-	}
-	if industry != "" {
-		filter.Industries = []string{industry}
-	}
-	rows, total, err := s.permission.ListScoped(ctx, scope, filter)
+	scope.RestrictedAccounts = !scope.AllAccounts
+	base, err := s.permission.customerListFilter(ctx, scope, dictionary, map[string]string{
+		"keyword": keyword, "industry": industry, "tag": options.Tag,
+		"source_account_id": options.SourceAccountID,
+		"business_type":     options.BusinessType, "requirement_category": options.RequirementCategory,
+	}, page, pageSize)
 	if err != nil {
 		return nil, err
 	}
-	result.Total = total
-	result.PerType = append(result.PerType, CRMCrossEntityStat{EntityType: "customer", Total: total, Items: len(rows), Available: true})
-	for _, c := range rows {
-		item := CRMIndustryCrossItem{
-			EntityType: "customer", ID: c.ID, Name: c.Name, Industry: c.Industry,
-			SourceAccountID: c.SourceAccountID,
+	base.CompanyID, base.OwnerUserID, base.PageSize = options.CompanyID, options.OwnerUserID, pageSize
+	parent := base
+	parent.SourceAccountIDs = nil
+	parentScope := s.permission.ToFilter(scope, parent)
+	base = s.permission.ToFilter(scope, base)
+	result := &CRMIndustryCrossResult{
+		Items: []CRMIndustryCrossItem{}, CrossTab: []CRMIndustryCrossRow{}, Page: page, PageSize: pageSize,
+		Scope:                CrossAccountSearchScope{AllAccounts: scope.AllAccounts, Restricted: !scope.AllAccounts, AuthorizedAccountCount: len(scope.AccountIDs)},
+		AuthorizedAccountIDs: scope.AccountIDs,
+	}
+	cross := s.cross
+	if cross == nil {
+		cross = repository.NewCRMCrossSearchRepository()
+	}
+	byAccount := make(map[[2]string]int64)
+	for _, entityType := range entityTypes {
+		if containsCRMString(result.EntityTypes, entityType) {
+			continue
 		}
-		if !scopeInfo.AllAccounts {
-			item.Phone = maskPhone(c.Phone)
-			item.Email = maskEmail(c.Email)
+		result.EntityTypes = append(result.EntityTypes, entityType)
+		filter := repository.CRMCrossSearchFilter{EntityType: entityType, CustomerScopeFilter: base}
+		switch entityType {
+		case "contact", "supplier", "service_provider":
+			filter.CustomerScopeFilter = parentScope
+			filter.ResourceAccountIDs = base.SourceAccountIDs
+		}
+		stat := CRMCrossEntityStat{EntityType: entityType}
+		var rows []repository.CRMCrossSearchItem
+		var err error
+		if base.DenyAll || !scope.AllAccounts && len(scope.AccountIDs) == 0 {
+			err = ErrCRMCustomerForbidden
 		} else {
-			item.Phone = c.Phone
-			item.Email = c.Email
+			rows, stat.Total, err = cross.ListScoped(ctx, filter)
+			if err == nil {
+				stat.CrossTab, err = cross.CountIndustryAccount(ctx, filter)
+			}
 		}
-		if c.OwnerUserID != nil {
-			item.OwnerUserID = crmUintToString(*c.OwnerUserID)
+		state := crm360SubState(page, pageSize, stat.Total, err)
+		stat.Status, stat.Available, stat.Error, stat.Total = state.Status, state.Available, state.Error, state.Total
+		if err == nil {
+			stat.Items = len(rows)
+			result.Total += stat.Total
+			for _, row := range rows {
+				row.EntityType = entityType
+				if !scope.AllAccounts || options.MaskContacts {
+					row.Phone, row.Email = maskPhone(row.Phone), maskEmail(row.Email)
+				}
+				result.Items = append(result.Items, row)
+			}
+			for _, count := range stat.CrossTab {
+				byAccount[[2]string{count.Industry, count.SourceAccountID}] += count.Count
+			}
+		} else {
+			stat.CrossTab = nil
 		}
-		result.Items = append(result.Items, item)
-		key := c.Industry + "\x00" + c.SourceAccountID
-		crossTab[key]++
+		result.PerType = append(result.PerType, stat)
 	}
-	for key, count := range crossTab {
-		parts := splitCrossTabKey(key)
-		result.CrossTab = append(result.CrossTab, CRMIndustryCrossRow{
-			Industry: parts[0], SourceAccountID: parts[1], Count: count,
-		})
+	for pair, count := range byAccount {
+		result.CrossTab = append(result.CrossTab, CRMIndustryCrossRow{Industry: pair[0], SourceAccountID: pair[1], Count: count})
 	}
+	sort.Slice(result.CrossTab, func(i, j int) bool {
+		a, b := result.CrossTab[i], result.CrossTab[j]
+		if a.Industry != b.Industry {
+			return a.Industry < b.Industry
+		}
+		return a.SourceAccountID < b.SourceAccountID
+	})
 	return result, nil
 }
 
-func crmUintToString(v uint) string {
-	if v == 0 {
-		return ""
-	}
-	return strconv.FormatUint(uint64(v), 10)
-}
-
-func splitCrossTabKey(key string) [2]string {
-	for i := 0; i < len(key); i++ {
-		if key[i] == 0 {
-			return [2]string{key[:i], key[i+1:]}
+func (result *CRMIndustryCrossResult) AuditSearch(ctx context.Context, scope CustomerDataScope, options CRMIndustrySearchOptions) {
+	success := true
+	var types []string
+	for _, stat := range result.PerType {
+		success = success && stat.Available
+		switch stat.EntityType {
+		case "customer", "company", "contact", "supplier", "service_provider":
+			types = append(types, stat.EntityType)
 		}
 	}
-	return [2]string{key, ""}
+	summary := fmt.Sprintf("types=%s account_filter=%t business_filter=%t page=%d size=%d total=%d", strings.Join(types, ","), options.SourceAccountID != "", options.BusinessType != "" || options.RequirementCategory != "", result.Page, result.PageSize, result.Total)
+	RecordCRMAction(ctx, scope, "search", "cross_industry", "", success, summary)
 }

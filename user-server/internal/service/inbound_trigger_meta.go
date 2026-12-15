@@ -10,6 +10,7 @@ type TriggerInboundMeta struct {
 	GroupID               string
 	GroupName             string
 	AccountNamespace      string
+	WeComMemberID         string
 	processingLockClaimed bool
 
 	SessionWebhook          string
@@ -27,6 +28,12 @@ type TriggerInboundMeta struct {
 	ConversationKey string
 	ReplyToEventID  string
 	ReplyToSeq      int64
+
+	ReplyAuthorization *ReplyAuthorizationDecision
+}
+
+func WithWeComMemberID(memberID string) TriggerInboundOption {
+	return func(m *TriggerInboundMeta) { m.WeComMemberID = memberID }
 }
 
 func WithSenderName(name string) TriggerInboundOption {
@@ -39,6 +46,10 @@ func WithGroup(groupID, groupName string) TriggerInboundOption {
 		m.GroupID = groupID
 		m.GroupName = groupName
 	}
+}
+
+func WithReplyAuthorization(decision *ReplyAuthorizationDecision) TriggerInboundOption {
+	return func(m *TriggerInboundMeta) { m.ReplyAuthorization = decision }
 }
 
 func WithSessionWebhook(url string, expiredAt int64) TriggerInboundOption {

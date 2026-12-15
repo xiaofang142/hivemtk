@@ -4,283 +4,357 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
-
-	"strconv"
-	"strings"
 )
+
+var ErrFollowupForbidden = ErrCRMCustomerForbidden
+var ErrFollowupInvalid = errors.New("跟进参数无效")
 
 type FollowupRecordService struct {
 	repo       repository.FollowupRecordRepository
 	permission *CustomerPermissionService
 	companies  repository.CompanyRepository
 	contacts   repository.ContactRepository
-	opps       repository.OpportunityRepository
 	reminders  repository.FollowUpReminderStore
+	runtime    *FollowUpService
 }
 
-func NewFollowupRecordService() *FollowupRecordService {
-	return &FollowupRecordService{
-		repo:       repository.NewFollowupRecordRepository(),
-		permission: NewCustomerPermissionService(),
-		companies:  repository.NewCompanyRepository(),
-		contacts:   repository.NewContactRepository(),
-		opps:       repository.NewOpportunityRepository(),
-		reminders:  repository.NewFollowUpReminderRepository(),
+func NewFollowupRecordService(runtimes ...*FollowUpService) *FollowupRecordService {
+	s := &FollowupRecordService{repo: repository.NewFollowupRecordRepository(), permission: NewCustomerPermissionService(), companies: repository.NewCompanyRepository(), contacts: repository.NewContactRepository(), reminders: repository.NewFollowUpReminderRepository()}
+	if len(runtimes) > 0 && runtimes[0].Persistent() {
+		s.runtime = runtimes[0]
+		s.reminders = s.runtime.store
 	}
+	return s
 }
 
-func (s *FollowupRecordService) ensureRepos() {
-	if s.companies == nil {
-		s.companies = repository.NewCompanyRepository()
-	}
-	if s.contacts == nil {
-		s.contacts = repository.NewContactRepository()
-	}
-	if s.opps == nil {
-		s.opps = repository.NewOpportunityRepository()
-	}
-	if s.reminders == nil {
-		s.reminders = repository.NewFollowUpReminderRepository()
-	}
-	if s.permission == nil {
-		s.permission = NewCustomerPermissionService()
-	}
-}
-
-func (s *FollowupRecordService) Create(ctx context.Context, rec *model.FollowupRecord) error {
-	if rec.RecordID == "" {
-		rec.RecordID = fmt.Sprintf("fr_%d", time.Now().UnixNano())
-	}
-	return s.repo.Create(ctx, rec)
-}
-
-func (s *FollowupRecordService) Update(ctx context.Context, rec *model.FollowupRecord) error {
-	return s.repo.Update(ctx, rec)
-}
-
-func (s *FollowupRecordService) Get(ctx context.Context, recordID string) (*model.FollowupRecord, error) {
-	return s.repo.GetByRecordID(ctx, recordID)
-}
-
-func (s *FollowupRecordService) List(ctx context.Context, customerID, reminderID string, ownerID uint, page, pageSize int) ([]model.FollowupRecord, int64, error) {
-	return s.repo.List(ctx, customerID, reminderID, ownerID, page, pageSize)
-}
-
-// ErrFollowupForbidden 当前员工无权访问该跟进记录。
-var ErrFollowupForbidden = ErrCRMCustomerForbidden
-
-// Scope 从可信登录用户解析 CRM 数据范围。
 func (s *FollowupRecordService) Scope(ctx context.Context, userID uint) CustomerDataScope {
-	if s.permission == nil {
-		s.permission = NewCustomerPermissionService()
+	scope, err := s.permission.Resolve(ctx, userID)
+	if err != nil {
+		return CustomerDataScope{UserID: userID, RestrictedAccounts: true}
 	}
-	scope, _ := s.permission.Resolve(ctx, userID)
 	return scope
 }
 
-// customerAllowed 校验当前员工可访问跟进记录关联的客户。
-func (s *FollowupRecordService) customerAllowed(ctx context.Context, scope CustomerDataScope, customerID string) bool {
-	if scope.AllAccounts {
-		return true
-	}
-	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
-		return false
-	}
-	if s.permission == nil {
-		return false
-	}
-	_, err := s.permission.GetByIDScoped(ctx, scope, customerID)
-	return err == nil
+type followupOrigins struct {
+	all     []model.Customer
+	visible []model.Customer
 }
 
-// ListScoped 按员工数据范围列出跟进记录；owner/customer 筛选只能收窄结果。
+func validFollowupScope(ctx context.Context, scope CustomerDataScope) bool {
+	_, bound := tenant.FromContext(ctx)
+	return bound && !tenant.IsSystemScope(ctx) && scope.UserID != 0 && (scope.AllAccounts || scope.RestrictedAccounts || len(scope.AccountRules) > 0)
+}
+
+func (s *FollowupRecordService) origins(ctx context.Context, scope CustomerDataScope, id string, write bool) (followupOrigins, error) {
+	var result followupOrigins
+	if !validFollowupScope(ctx, scope) || id == "" {
+		return result, ErrFollowupForbidden
+	}
+	customer, err := repository.FollowupCustomer(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	if customer == nil || customer.MergedIntoID != "" {
+		return result, ErrFollowupForbidden
+	}
+	result.all, err = repository.CRMCustomerOrigins(ctx, customer)
+	if err != nil {
+		return result, err
+	}
+	for _, origin := range result.all {
+		if !s.permission.CanAccess(scope, &origin) {
+			continue
+		}
+		var owner uint
+		if origin.OwnerUserID != nil {
+			owner = *origin.OwnerUserID
+		}
+		if write && !s.permission.AllowsWrite(scope, origin.SourceAccountID, origin.Industry, owner) {
+			continue
+		}
+		result.visible = append(result.visible, origin)
+	}
+	return result, nil
+}
+
+func (origins followupOrigins) match(account string) (*model.Customer, bool) {
+	if account == "" && len(origins.all) != 1 {
+		return nil, false
+	}
+	for _, origin := range origins.visible {
+		if account == "" || account == origin.SourceAccountID {
+			return &origin, true
+		}
+	}
+	return nil, false
+}
+
+func (origins followupOrigins) accounts() []string {
+	accounts := []string{}
+	for _, origin := range origins.visible {
+		if origin.SourceAccountID == "" && len(origins.all) > 1 {
+			continue
+		}
+		if !containsCRMString(accounts, origin.SourceAccountID) {
+			accounts = append(accounts, origin.SourceAccountID)
+		}
+	}
+	return accounts
+}
+
+func followupOwnerAllowed(scope CustomerDataScope, owner uint) bool {
+	return (!scope.OnlyOwned || scope.UserID == owner) && (scope.OwnerUserID == 0 || scope.OwnerUserID == owner)
+}
+
+func normalizeOpportunity(record *model.FollowupRecord) error {
+	record.OpportunityRef = strings.TrimSpace(record.OpportunityRef)
+	if record.OpportunityID != nil {
+		legacy := strconv.FormatInt(*record.OpportunityID, 10)
+		if *record.OpportunityID <= 0 || record.OpportunityRef != "" && legacy != record.OpportunityRef {
+			return ErrFollowupInvalid
+		}
+		record.OpportunityRef = legacy
+	} else if id, err := strconv.ParseInt(record.OpportunityRef, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == record.OpportunityRef {
+		record.OpportunityID = &id
+	}
+	return nil
+}
+
+func projectFollowup(record *model.FollowupRecord, origins followupOrigins) bool {
+	origin, visible := origins.match(record.SourceAccountID)
+	if !visible {
+		return false
+	}
+	record.SourceAccountID = origin.SourceAccountID
+	if record.OpportunityRef == "" && record.OpportunityID != nil {
+		record.OpportunityRef = strconv.FormatInt(*record.OpportunityID, 10)
+	}
+	return true
+}
+
 func (s *FollowupRecordService) ListScoped(ctx context.Context, scope CustomerDataScope, customerID, reminderID string, ownerID uint, page, pageSize int) ([]model.FollowupRecord, int64, error) {
-	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 && !scope.AllAccounts {
+	if !validFollowupScope(ctx, scope) {
+		return nil, 0, ErrFollowupForbidden
+	}
+	if ownerID == 0 {
+		ownerID = scope.OwnerUserID
+		if scope.OnlyOwned {
+			ownerID = scope.UserID
+		}
+	}
+	if !followupOwnerAllowed(scope, ownerID) || !scope.AllAccounts && scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
 		return []model.FollowupRecord{}, 0, nil
 	}
-	if scope.OnlyOwned && ownerID == 0 {
-		ownerID = scope.UserID
-	} else if scope.OwnerUserID > 0 && ownerID == 0 {
-		ownerID = scope.OwnerUserID
-	}
-	// 仓库单页上限为 repository.FollowupRecordMaxPageSize，这里按页显式取全量候选，
-	// 再按客户数据范围过滤。旧实现请求 pageSize=10000 会被仓库静默截成 20 条，
-	// 导致可见记录丢失且 total 偏小。
-	all := make([]model.FollowupRecord, 0, repository.FollowupRecordMaxPageSize)
-	var scanTotal int64
-	for p := 1; ; p++ {
-		batch, total, err := s.repo.List(ctx, customerID, reminderID, ownerID, p, repository.FollowupRecordMaxPageSize)
-		if err != nil {
-			return nil, 0, err
-		}
-		if p == 1 {
-			scanTotal = total
-		}
-		all = append(all, batch...)
-		if len(batch) < repository.FollowupRecordMaxPageSize || int64(len(all)) >= scanTotal {
-			break
-		}
-	}
-	allowed := make([]model.FollowupRecord, 0, len(all))
-	for _, rec := range all {
-		if !s.customerAllowed(ctx, scope, rec.CustomerID) {
-			continue
-		}
-		if scope.OnlyOwned && rec.OwnerID != scope.UserID {
-			continue
-		}
-		if scope.OwnerUserID > 0 && rec.OwnerID != scope.OwnerUserID {
-			continue
-		}
-		allowed = append(allowed, rec)
-	}
-	total := int64(len(allowed))
 	if page <= 0 {
 		page = 1
 	}
 	if pageSize <= 0 {
 		pageSize = repository.FollowupRecordDefaultPageSize
 	}
-	if pageSize > repository.FollowupRecordMaxPageSize {
-		pageSize = repository.FollowupRecordMaxPageSize
+	pageSize = min(pageSize, repository.FollowupRecordMaxPageSize)
+	if customerID != "" {
+		origins, err := s.origins(ctx, scope, customerID, false)
+		if err != nil {
+			return nil, 0, err
+		}
+		accounts := origins.accounts()
+		if len(accounts) == 0 {
+			return []model.FollowupRecord{}, 0, nil
+		}
+		if len(origins.all) == 1 {
+			accounts = append(accounts, "")
+		}
+		rows, total, err := s.repo.ListAccounts(ctx, customerID, reminderID, ownerID, accounts, page, pageSize)
+		for i := range rows {
+			projectFollowup(&rows[i], origins)
+		}
+		return rows, total, err
 	}
-	start := (page - 1) * pageSize
-	if start >= len(allowed) {
-		return []model.FollowupRecord{}, total, nil
+	var visible int64
+	result := []model.FollowupRecord{}
+	cache := make(map[string]followupOrigins)
+	for batch := 1; ; batch++ {
+		rows, total, err := s.repo.List(ctx, "", reminderID, ownerID, batch, repository.FollowupRecordMaxPageSize)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, record := range rows {
+			origins, exists := cache[record.CustomerID]
+			if !exists {
+				origins, err = s.origins(ctx, scope, record.CustomerID, false)
+				if err != nil && !errors.Is(err, ErrFollowupForbidden) {
+					return nil, 0, err
+				}
+				cache[record.CustomerID] = origins
+			}
+			if !projectFollowup(&record, origins) {
+				continue
+			}
+			if visible/int64(pageSize) == int64(page-1) {
+				result = append(result, record)
+			}
+			visible++
+		}
+		if len(rows) < repository.FollowupRecordMaxPageSize || int64(batch)*repository.FollowupRecordMaxPageSize >= total {
+			break
+		}
 	}
-	end := start + pageSize
-	if end > len(allowed) {
-		end = len(allowed)
-	}
-	return allowed[start:end], total, nil
+	return result, visible, nil
 }
 
-// GetScoped 按数据范围读取跟进记录。
 func (s *FollowupRecordService) GetScoped(ctx context.Context, scope CustomerDataScope, recordID string) (*model.FollowupRecord, error) {
-	rec, err := s.repo.GetByRecordID(ctx, recordID)
+	if !validFollowupScope(ctx, scope) {
+		return nil, ErrFollowupForbidden
+	}
+	record, err := s.repo.GetByRecordID(ctx, recordID)
 	if err != nil {
 		return nil, err
 	}
-	if !s.customerAllowed(ctx, scope, rec.CustomerID) {
-		return nil, ErrFollowupForbidden
-	}
-	if scope.OnlyOwned && rec.OwnerID != scope.UserID {
-		return nil, ErrFollowupForbidden
-	}
-	return rec, nil
-}
-
-// CreateScoped 创建时按最终关联客户与负责人校验权限。
-func (s *FollowupRecordService) CreateScoped(ctx context.Context, scope CustomerDataScope, rec *model.FollowupRecord) error {
-	if rec == nil {
-		return errors.New("跟进记录不能为空")
-	}
-	s.ensureRepos()
-	if rec.CustomerID != "" && !s.customerAllowed(ctx, scope, rec.CustomerID) {
-		return ErrFollowupForbidden
-	}
-	if rec.CustomerID == "" {
-		if scope.OnlyOwned && rec.OwnerID != scope.UserID {
-			return ErrFollowupForbidden
-		}
-		if scope.OwnerUserID > 0 && rec.OwnerID != scope.OwnerUserID {
-			return ErrFollowupForbidden
-		}
-	}
-	if err := s.validateFollowupAssociations(ctx, scope, rec); err != nil {
-		return err
-	}
-	if scope.OnlyOwned && rec.OwnerID != scope.UserID && rec.CustomerID != "" {
-		return ErrFollowupForbidden
-	}
-	if scope.OwnerUserID > 0 && rec.OwnerID != scope.OwnerUserID && rec.CustomerID != "" {
-		return ErrFollowupForbidden
-	}
-	return s.Create(ctx, rec)
-}
-
-// UpdateScoped 更新时按旧记录与最终写入状态双重校验，拒绝改挂越权客户/负责人。
-func (s *FollowupRecordService) UpdateScoped(ctx context.Context, scope CustomerDataScope, rec *model.FollowupRecord) error {
-	s.ensureRepos()
-	old, err := s.GetScoped(ctx, scope, rec.RecordID)
+	origins, err := s.origins(ctx, scope, record.CustomerID, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if rec.CustomerID != "" && !s.customerAllowed(ctx, scope, rec.CustomerID) {
-		return ErrFollowupForbidden
+	if !followupOwnerAllowed(scope, record.OwnerID) || !projectFollowup(record, origins) {
+		return nil, ErrFollowupForbidden
 	}
-	if rec.CustomerID == "" {
-		if scope.OnlyOwned && rec.OwnerID != scope.UserID && old.OwnerID != scope.UserID {
-			return ErrFollowupForbidden
-		}
-		if scope.OwnerUserID > 0 && rec.OwnerID != scope.OwnerUserID && old.OwnerID != scope.OwnerUserID {
-			return ErrFollowupForbidden
-		}
-	}
-	if scope.OnlyOwned && rec.CustomerID != "" && (rec.OwnerID != scope.UserID || old.OwnerID != scope.UserID) {
-		return ErrFollowupForbidden
-	}
-	if scope.OwnerUserID > 0 && rec.CustomerID != "" && rec.OwnerID != scope.OwnerUserID {
-		return ErrFollowupForbidden
-	}
-	if err := s.validateFollowupAssociations(ctx, scope, rec); err != nil {
-		return err
-	}
-	return s.Update(ctx, rec)
+	return record, nil
 }
 
-// validateFollowupAssociations 校验 company/contact/opportunity/reminder 关联对象的租户、权限与相互关系。
-func (s *FollowupRecordService) validateFollowupAssociations(ctx context.Context, scope CustomerDataScope, rec *model.FollowupRecord) error {
-	s.ensureRepos()
-	tid, _ := tenant.FromContext(ctx)
-	if tid == 0 {
-		tid = tenant.WriteTenantID(ctx)
+func (s *FollowupRecordService) CreateScoped(ctx context.Context, scope CustomerDataScope, record *model.FollowupRecord) error {
+	if record == nil || strings.TrimSpace(record.Content) == "" {
+		return ErrFollowupInvalid
 	}
-	if rec.CompanyID != nil && *rec.CompanyID > 0 {
-		comp, err := s.companies.GetByID(ctx, *rec.CompanyID)
-		if err != nil || comp == nil || comp.TenantID != tid {
-			return ErrFollowupForbidden
+	record.ID, record.RecordID, record.CreatedBy, record.UpdatedBy = 0, fmt.Sprintf("fr_%d", time.Now().UnixNano()), &scope.UserID, nil
+	record.CreatedAt, record.UpdatedAt, record.DeletedAt = time.Time{}, time.Time{}, nil
+	record.ReminderID = strings.TrimSpace(record.ReminderID)
+	var completed *Reminder
+	err := repository.NewCustomerRepository().WithTransaction(ctx, func(tx context.Context) error {
+		if err := s.validateRecord(tx, scope, record); err != nil {
+			return err
 		}
-		if !scope.AllAccounts {
-			if len(scope.Industries) > 0 && comp.Industry != "" && !containsCRMString(scope.Industries, comp.Industry) {
+		if record.ReminderID != "" {
+			plan, err := s.authorizedPlan(tx, scope, record.ReminderID)
+			if err != nil {
+				return err
+			}
+			if plan.CustomerID != record.CustomerID || plan.SourceAccountID != record.SourceAccountID || plan.OwnerID != fmt.Sprint(record.OwnerID) {
 				return ErrFollowupForbidden
 			}
-			if scope.OnlyOwned && (comp.OwnerUserID == nil || *comp.OwnerUserID != scope.UserID) {
-				return ErrFollowupForbidden
+			completed = rowToReminder(plan)
+			now := time.Now()
+			plan.Status, plan.CompletedAt = "done", &now
+			plan.Description += "\n[完成结果] " + record.Result + " | " + record.Content
+			if err := s.reminders.Update(tx, plan); err != nil {
+				return err
 			}
-			if scope.OwnerUserID > 0 && (comp.OwnerUserID == nil || *comp.OwnerUserID != scope.OwnerUserID) {
-				return ErrFollowupForbidden
+		}
+		if err := s.repo.Create(tx, record); err != nil {
+			return err
+		}
+		if record.NextFollowupAt != nil {
+			if _, err := s.createPlan(tx, record); err != nil {
+				return err
 			}
 		}
+		if s.runtime != nil {
+			result := FollowUpResult(record.Result)
+			if _, ok := FollowUpResultInfo[result]; !ok {
+				result = FollowUpResultContacted
+			}
+			channel := []rune(record.Channel)
+			return repository.CreateFollowupEvent(tx, &model.SalesEvent{
+				EventType: model.SalesEventTypeFollowUp, CustomerID: record.CustomerID, OwnerID: fmt.Sprint(record.OwnerID),
+				OpportunityID: record.OpportunityRef, Channel: string(channel[:min(len(channel), 30)]), Result: string(result), OccurredAt: record.CreatedAt,
+			})
+		}
+		return nil
+	})
+	if err == nil && completed != nil {
+		s.runtime.touchJourney(ctx, completed, FollowUpResult(record.Result), record.Content)
 	}
-	if rec.ContactID != nil && *rec.ContactID > 0 {
-		contact, err := s.contacts.GetByID(ctx, *rec.ContactID)
-		if err != nil || contact == nil || contact.TenantID != tid {
-			return ErrFollowupForbidden
-		}
-		if rec.CustomerID != "" && contact.CustomerID != rec.CustomerID {
-			return ErrFollowupForbidden
-		}
+	return err
+}
+
+func (s *FollowupRecordService) UpdateScoped(ctx context.Context, scope CustomerDataScope, record *model.FollowupRecord) error {
+	if record == nil || record.RecordID == "" {
+		return ErrFollowupInvalid
 	}
-	if rec.OpportunityID != nil && *rec.OpportunityID > 0 {
-		opp, err := s.opps.GetByID(ctx, strconv.FormatInt(*rec.OpportunityID, 10))
-		if err != nil || opp == nil || opp.TenantID != tid {
+	return repository.NewCustomerRepository().WithTransaction(ctx, func(tx context.Context) error {
+		old, err := s.GetScoped(tx, scope, record.RecordID)
+		if err != nil {
+			return err
+		}
+		if record.CustomerID != "" && record.CustomerID != old.CustomerID || record.SourceAccountID != "" && record.SourceAccountID != old.SourceAccountID || record.ReminderID != "" && record.ReminderID != old.ReminderID || record.OwnerID != 0 && record.OwnerID != old.OwnerID {
 			return ErrFollowupForbidden
 		}
-		if rec.CustomerID != "" && opp.CustomerID != "" && opp.CustomerID != rec.CustomerID {
-			return ErrFollowupForbidden
+		record.ID, record.TenantID, record.CreatedBy, record.CreatedAt, record.UpdatedBy = old.ID, old.TenantID, old.CreatedBy, old.CreatedAt, &scope.UserID
+		record.CustomerID, record.SourceAccountID, record.ReminderID, record.OwnerID = old.CustomerID, old.SourceAccountID, old.ReminderID, old.OwnerID
+		if record.Content == "" {
+			record.Content = old.Content
 		}
-	}
-	if strings.TrimSpace(rec.ReminderID) != "" {
-		rem, err := s.reminders.GetByID(ctx, rec.ReminderID)
-		if err != nil || rem == nil || rem.TenantID != tid {
-			return ErrFollowupForbidden
+		if record.FollowupType == "" {
+			record.FollowupType = old.FollowupType
 		}
-	}
-	return nil
+		if record.EvidenceJSON == "" {
+			record.EvidenceJSON = old.EvidenceJSON
+		}
+		if record.CompanyID == nil {
+			record.CompanyID = old.CompanyID
+		}
+		if record.ContactID == nil {
+			record.ContactID = old.ContactID
+		}
+		if record.OpportunityID == nil && record.OpportunityRef == "" {
+			record.OpportunityID, record.OpportunityRef = old.OpportunityID, old.OpportunityRef
+		}
+		if record.NextFollowupAt == nil {
+			record.NextFollowupAt = old.NextFollowupAt
+		}
+		if record.Source == "" {
+			record.Source = old.Source
+		}
+		if record.SourceRef == "" {
+			record.SourceRef = old.SourceRef
+		}
+		if record.Channel == "" {
+			record.Channel = old.Channel
+		}
+		if record.Result == "" {
+			record.Result = old.Result
+		}
+		if record.NextAction == "" {
+			record.NextAction = old.NextAction
+		}
+		if err := s.validateRecord(tx, scope, record); err != nil {
+			return err
+		}
+		if record.NextFollowupAt != nil && (old.NextFollowupAt == nil || !record.NextFollowupAt.Equal(*old.NextFollowupAt) || record.NextAction != old.NextAction) {
+			plans, err := repository.FollowupPlans(tx, old.CustomerID, old.RecordID)
+			if err != nil {
+				return err
+			}
+			if len(plans) == 0 {
+				if _, err := s.createPlan(tx, record); err != nil {
+					return err
+				}
+			} else {
+				plan, err := s.authorizedPlan(tx, scope, plans[0].ID)
+				if err != nil {
+					return err
+				}
+				plan.DueAt, plan.Description = *record.NextFollowupAt, record.NextAction
+				if err := s.reminders.Update(tx, plan); err != nil {
+					return err
+				}
+			}
+		}
+		return s.repo.Update(tx, record)
+	})
 }

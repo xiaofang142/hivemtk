@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Leave blank to keep the current value",
+    "accepted": "WhatsApp accepted the test message. Delivery is unconfirmed."
+  },
   "crm": {
     "createCustomer": "Add customer"
   },
@@ -180,7 +184,8 @@
     "confirmTitle": "Review recipients",
     "confirmHint": "Review these current contacts. A sending job is created only after confirmation.",
     "cancel": "Cancel sending",
-    "confirm": "Confirm sending job"
+    "confirm": "Confirm sending job",
+    "missingNumber": "Some leads have no verifiable number. Remove them before sending."
   },
   "agentSaveRecovery": {
     "retry": "Retry save",
@@ -944,7 +949,6 @@
   "会话已创建，消息已发送": "Session created, message sent",
   "发送失败，请稍后重试": "Failed to send, try again later",
   "标签已添加": "Tag added.",
-  "标签已删除": "Tag deleted",
   "客户事件追踪": "Customer Event Tracking",
   "追踪客户在系统中的所有行为事件": "Track all customer behavioral events in the system",
   "创建事件": "Create Event",
@@ -1163,7 +1167,6 @@
   "解析成功": "Parsing Successful",
   "链接成功": "Linked Successfully",
   "审计追踪所有用户操作记录": "Audit trail all user action records",
-  "搜索操作内容": "Search action content",
   "模块": "Module",
   "营销": "Marketing",
   "操作类型": "Operation Type",
@@ -1367,9 +1370,7 @@
   "crmFeedback": {
     "objectRequired": "Enter a JSON object",
     "arrayRequired": "Enter a JSON array",
-    "unavailable": "Data unavailable",
-    "scanScope": "Only customers can be scanned. Clear the entity selection.",
-    "exportScope": "Only full customer records in JSON or CSV are supported. Filter by keyword, industry or owner."
+    "unavailable": "Data unavailable"
   },
   "日期范围": "Date range",
   "请选择分组方式": "Please select a grouping method",
@@ -1830,7 +1831,9 @@
   "执行": "Run",
   "执行工作流": "Run workflow",
   "拖拽创建连线": "Drag to create a connection",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tip: drag the small dots on either side of a node to create a connection; double-click a connection to edit its label.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Drag from the dot on the right of a node to the target node. Select a connection to edit its label or delete it.",
+  "连线标签": "Connection label",
+  "删除连线": "Delete connection",
   "搜索工作流 ID 或名称": "Search workflow ID or name",
   "新建工作流": "New workflow",
   "暂无工作流，点击右上角新建": "No workflows yet — click New in the top right",
@@ -2201,24 +2204,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "The quick reply page is the support team's script library: the sentences you type over and over (shipping times, return policy, price quotes) are stored as templates and sent with one click. Templates are grouped by category — pre-sales, after-sales, logistics — and can be tagged with the channels they apply to.",
+          "summary": "Organize quick replies by category. Search by title or message text.",
           "step2": {
-            "title": "Categories and template content",
-            "description": "Filter by category on top and search template content. The body can contain placeholders such as customer name, order number or amount, which are substituted when sending; a typo in a variable means the customer sees nonsense, so test-send a new template once before publishing it. Deleting a template does not affect messages already sent in past conversations."
+            "title": "Edit a quick reply",
+            "description": "Enter a title, category and message. You can set the channel and sort order. Saving only updates the reply library."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "The session tag page maintains \"how a conversation is classified\": tagging a session lets you later filter, review and count by tag. Marking them as \"enquiry\", \"complaint\" or \"renewal\" lets a team lead see which question keeps coming up and which customers ask about the same thing repeatedly.",
+          "summary": "Browse conversation tags by group or search by name.",
           "step2": {
-            "title": "Groups, tags and how they are used",
-            "description": "Tags live in groups, one group per purpose; filter by group on top and search by tag name. These tags are for **sessions**, not for customers — the tagging action happens on the conversation in the agent workbench. Colours and names show up on the session list, so keep the naming consistent, otherwise the same concept ends up split into \"after-sales\", \"complaint\" and \"after-sales issue\"."
+            "title": "Review tag settings",
+            "description": "Check the identifier and description. You can edit the name, group, color and sort order."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "The AI suggestion page shows \"what the AI thinks this conversation should be answered with\". Load a session by ID and the table lists each suggested reply with its confidence and generation time; an agent can accept one (to use it in the conversation) and give feedback, and those accept/reject records flow back into model tuning.",
+          "summary": "Enter a conversation ID to load AI reply suggestions for that conversation.",
           "step2": {
-            "title": "Loading suggestions and giving feedback",
-            "description": "Suggestions are loaded per **single conversation**, so you need a session ID first — open a conversation in the customer session page to get one. \"Accept\" means the suggestion was usable; rejecting it with a reason is the most valuable feedback you can give, because that is how the model learns which replies do not work in real situations."
+            "title": "Check the conversation before accepting",
+            "description": "Check the loaded conversation ID and suggested text. Accepting marks the suggestion as used without sending a message."
           }
         },
         "customerServiceCsat": {
@@ -2306,45 +2309,45 @@
           }
         },
         "whatsappAccount": {
-          "summary": "The WhatsApp account page configures \"which WhatsApp account sends to customers\". Each account has a name, a note and its credentials; once filled in and enabled, WhatsApp drafts, jobs and broadcasts all go out through that account. Several accounts can coexist, one per business line.",
+          "summary": "This read-only list shows WhatsApp account names, notes and recorded statuses. Personal QR login has been retired.",
           "step2": {
-            "title": "Credentials and enabling",
-            "description": "The credentials come from the WhatsApp Business API: Business Phone Number ID and Access Token. A wrong value shows up as \"authentication failed when sending\" rather than \"cannot send\", which is easy to misread. Disabling an account keeps its message history but stops new messages from going out through it. The note field marks ownership (which team, which site) — with several accounts it is what tells them apart."
+            "title": "Configure a Cloud account",
+            "description": "Administrators can open WhatsApp Cloud to configure business accounts. Check the sender separately on the bulk messaging page."
           }
         },
         "whatsappDrafts": {
-          "summary": "The WhatsApp draft box holds messages that have not gone out, with content and recipient written in advance. WhatsApp distinguishes template messages (with variables, pre-approved templates) from conversation messages: templates suit marketing and notifications, conversation messages can only reach contacts who interacted in the last 24 hours.",
+          "summary": "Drafts store a title and message text. Administrators can create, edit and delete drafts.",
           "step2": {
-            "title": "Drafts and message type",
-            "description": "Decide the type while drafting: only an approved template can reach a customer who has not interacted, and free-form conversation messages only work within 24 hours of an incoming message — breaking that rule gets the account banned. Template variables are substituted at send time, and a mistyped variable name does not error, it just goes out as written, so preview once with a real value before sending."
+            "title": "Search by title",
+            "description": "Enter part of a title to search. Clear the search to see all drafts. Saving a draft sends no messages."
           }
         },
         "whatsappJobs": {
-          "summary": "The WhatsApp job page covers \"the messages sent on a schedule\": each row is a job with its template, target count, sent count, status and time. When a job finishes you can see how many succeeded and how many failed, with the reasons in the detail.",
+          "summary": "Review existing draft jobs and their results. Job creation is paused on this page.",
           "step2": {
-            "title": "Job progress and failure triage",
-            "description": "The gap between target and sent is what has not gone out or has failed. Three usual WhatsApp causes: the template was not approved, the 24-hour conversation window expired, and the number is not on the allow list — the first two show up in the job's error text, the third in the account configuration. Do not re-trigger a running job; let it finish."
+            "title": "Filter this page",
+            "description": "Filter the current page by status. Open a job to see the total, success and failure counts."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Select the leads for this round, then choose Next: bulk messaging to carry them to the sending page. The selection is valid for this navigation only; refreshing or reopening requires a new selection.",
+          "summary": "Select leads and choose Next. The list can be retrieved once and expires after 5 minutes.",
           "step2": {
-            "title": "Filtering and building a group",
-            "description": "Review the selected names and numbers before continuing. The sending page resolves the current contacts and preselects them. Unavailable leads require a new selection; navigation never sends a message."
+            "title": "Filter leads",
+            "description": "Search by status, source or keyword. Check the names and numbers again on the bulk messaging page."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "Choose a template, sending account and contacts. Leads carried from the selection page are preselected with their current names and numbers. Reset clears this round's selection.",
+          "summary": "Select an active template and contacts. Administrators also select a WhatsApp Cloud sender.",
           "step2": {
-            "title": "The form and the preview",
-            "description": "The message preview uses sample variables to show the template format. Review the current recipients after clicking Send; confirmation creates the job, while cancel sends nothing. Creating a job does not establish third-party delivery."
+            "title": "Review messages",
+            "description": "The preview uses sample data. Choose Send now, check each number and message, then confirm."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "The broadcast matrix is the retrospective on \"how did this round actually perform\": the cards give total sent, delivered and failed, and below, the same figures are crossed by group and template so you can see which combination works best.",
+          "summary": "Choose a template and add individual contacts. Administrators can select a sender and confirm submission.",
           "step2": {
-            "title": "Reading the matrix and using it",
-            "description": "The point of a matrix is the **side-by-side comparison**: which audience suits which content. A low delivery rate with a reasonable open rate is a content problem; a low delivery rate outright is a number or template problem, so check the sending step before the copy. Take the conclusions here into the next round's audience and template choices."
+            "title": "Verify results",
+            "description": "Check sending history after the request is queued. If the outcome is unclear, check WhatsApp before sending again."
           }
         },
         "telegramAccount": {
@@ -2451,9 +2454,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "The crawler push page covers \"how search engines and AI engines learn about new content the moment it changes\": configure the push endpoint and quota for each platform (Baidu, Bing, Google and two more), and the system pushes the new URL to them as soon as an article is published or updated, shortening the time to index.",
+          "summary": "Configure Baidu, Google or IndexNow and check which platforms are enabled and how much they have used today.",
           "step2": {
-            "description": "The push endpoint comes from each engine's webmaster console, and a wrong one fails silently — the push goes out, no error appears, and the other side never receives it, so verify with \"push now\" once after configuring. A quota of 0 means unlimited, but the engine still throttles you, and pushing past the limit gets you rate limited. When you configure several platforms for one site, be careful not to double-count the quota."
+            "description": "A daily quota of 0 blocks submissions. Set -1 for no local limit. Enter new JSON only to replace the platform configuration."
           }
         },
         "geoSiteConfig": {
@@ -2499,27 +2502,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "The publish-to-site page is the two steps that get content live: first export the Markdown (with schema and metadata), then trigger the deployment to the static site. You can preview the output structure before publishing, and afterwards the indexing tracker shows the effect.",
+          "summary": "Export Markdown, request deployment or run both steps in order.",
           "step2": {
-            "description": "The exported directory structure becomes the final site structure, and a link that does not line up gives a 404, so look at the export manifest once before deploying. Deployment is asynchronous — wait for it instead of clicking again, because a second trigger produces duplicate pages. After publishing, check the indexing tracker to confirm the engines crawled the new content."
+            "description": "Check the number of articles exported. Once the deployment request is accepted, visit the site to verify the pages are live."
           }
         },
         "geoPushCenter": {
-          "summary": "The push centre is the console for \"hand a URL to the engines\": quota, push counts and results are here, and below is the list of pending links per platform that you can push one at a time or in bulk. It is where you go for anything the automatic push missed.",
+          "summary": "Choose registered platforms and check the remaining quota before submitting links.",
           "step2": {
-            "description": "The quota is the engine's daily allowance; once you are out, pushes stop until the next day. Manual pushing is a remedy for \"the automatic push missed a few articles\", not a regular channel — pushing by hand at high frequency looks like abuse and gets you flagged. Read the results one by one; failures are usually quota or a bad URL."
+            "description": "Enter one HTTP or HTTPS URL per line. Check each URL by platform. You can retry individual items only after a confirmed failure."
           }
         },
         "geoPlatformPublish": {
-          "summary": "The platform publish page posts articles to content platforms: pick the platform, pick the articles, confirm and publish. Available platforms and today's publish count are on top. The available list decides where you can post (Zhihu, WeChat, Xiaohongshu and others), and each platform has its own length and format rules.",
+          "summary": "Select an article and its target platforms. The counts show publication records on this page and available articles.",
           "step2": {
-            "description": "Every platform has its own length limit, title rules and hashtag requirements, so the same article usually needs a small edit per platform — copy-pasting as is gets truncated or judged low quality. The publish count is the platform's daily allowance, and running out means you cannot post, so spend the quota on content that matters. After publishing, watch visibility per platform in the indexing tracker."
+            "description": "Check how each platform accepts content. For manual platforms, copy the text into the destination editor to publish it. Review each result separately."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "The workflow template page chains the GEO steps into a pipeline: extract content from the previous step, feed it to the next one for EEAT enrichment, fact checking or rewriting. The minimum score is the entry threshold for each step — below it, the pipeline stops there.",
+          "summary": "Select or create a workflow and arrange the steps in execution order.",
           "step2": {
-            "description": "Automatic extraction from the previous step relies on the field mapping between steps; map it wrong and the next step gets empty content or leftovers from two rounds ago. The minimum score is the gate that stops weak content flowing onward: set too high and later steps often have nothing to work on, set too low and junk gets processed all the way through. Once saved, the template can be run in bulk from the push centre."
+            "description": "Set a minimum score in the content scoring step. Run Now saves the current workflow and runs it only if the save succeeds."
           }
         },
         "geoKnowledgeBase": {
@@ -2535,9 +2538,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "The funnel overview is the full path from content to traffic: search engine indexing, AI engine citations, and finally conversion, layer by layer. The readings are on top, the funnel chart and the per-engine comparison below.",
+          "summary": "Compare counts of seed keywords, long-tail keywords, articles and articles with an export record.",
           "step2": {
-            "description": "The funnel chart exists to locate the leak: few indexings is a site or push problem, plenty of indexings but few citations means AI does not consider the content worth citing (density, structure, authority), and plenty of citations without conversion is a landing-page problem. Find the steepest slope first, change the matching page, and come back in a few days to see whether that layer lifted."
+            "description": "Refresh to load the latest figures. Each engine’s indexing and citation ratios use the number of exported articles as the denominator."
           }
         },
         "geoIndexTracking": {

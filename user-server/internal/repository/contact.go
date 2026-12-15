@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// ContactRepository 联系人数据访问（T019/T027）。
 type ContactRepository interface {
 	Create(ctx context.Context, row *model.Contact) error
 	GetByID(ctx context.Context, id int64) (*model.Contact, error)
@@ -37,7 +36,7 @@ func (r *contactRepository) Create(ctx context.Context, row *model.Contact) erro
 
 func (r *contactRepository) GetByID(ctx context.Context, id int64) (*model.Contact, error) {
 	var row model.Contact
-	err := r.db(ctx).Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).First(&row).Error
+	err := r.db(ctx).Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", id, tenant.WriteTenantID(ctx)).First(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -67,20 +66,9 @@ func (r *contactRepository) Update(ctx context.Context, row *model.Contact) erro
 	if row == nil || row.ID == 0 {
 		return errors.New("invalid contact")
 	}
-	return r.db(ctx).Model(&model.Contact{}).
-		Where("id = ? AND tenant_id = ?", row.ID, tenant.WriteTenantID(ctx)).
-		Updates(row).Error
+	return updateCRMEntity(ctx, &model.Contact{}, row.ID, row)
 }
 
 func (r *contactRepository) Delete(ctx context.Context, id int64) error {
-	res := r.db(ctx).Model(&model.Contact{}).
-		Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).
-		Update("deleted_at", gorm.Expr("now()"))
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return deleteCRMEntity(ctx, &model.Contact{}, id)
 }

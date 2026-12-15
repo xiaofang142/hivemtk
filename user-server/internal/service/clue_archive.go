@@ -31,6 +31,9 @@ type ArchiveClueInput struct {
 	IntentScore     int64                `json:"intent_score,omitempty"`
 	MatchedKeywords []string             `json:"matched_keywords,omitempty"`
 	SkipNotify      bool                 `json:"skip_notify,omitempty"`
+	DemandID        string               `json:"demand_id,omitempty"`
+	PolicyVersion   uint                 `json:"policy_version,omitempty"`
+	Qualification   string               `json:"qualification,omitempty"`
 }
 
 type ArchiveClueResult struct {
@@ -84,10 +87,18 @@ func (s *ClueArchiveService) Notifier() CustomerOwnerNotifier {
 	return s.notifier
 }
 
-func (s *ClueArchiveService) ArchiveClueAndLinkCustomer(ctx context.Context, in ArchiveClueInput) (*ArchiveClueResult, error) {
-	return s.commitArchive(ctx, func(txCtx context.Context) (*clueArchiveLink, error) {
-		return s.linkCustomer(txCtx, in)
+func (s *ClueArchiveService) ArchiveClueAndLinkCustomer(ctx context.Context, scope CustomerDataScope, in ArchiveClueInput) (*ArchiveClueResult, error) {
+	if scope.UserID == 0 {
+		return nil, ErrCRMCustomerForbidden
+	}
+	ctx = WithOperator(ctx, Operator{UserID: scope.UserID, Username: scope.OperatorName})
+	result, err := s.commitArchive(ctx, func(txCtx context.Context) (*clueArchiveLink, error) {
+		return s.linkCustomer(txCtx, in, &scope)
 	})
+	if result != nil && result.Linked && errors.Is(err, errLeadNotifyNoRoute) {
+		return result, nil
+	}
+	return result, err
 }
 
 func (s *ClueArchiveService) commitArchive(
@@ -142,7 +153,7 @@ func (s *ClueArchiveService) commitArchive(
 	return result, nil
 }
 
-func (s *ClueArchiveService) linkCustomer(ctx context.Context, in ArchiveClueInput) (*clueArchiveLink, error) {
+func (s *ClueArchiveService) linkCustomer(ctx context.Context, in ArchiveClueInput, scope *CustomerDataScope) (*clueArchiveLink, error) {
 	in.CustomerID = strings.TrimSpace(in.CustomerID)
 	in.Identifiers = NormalizeIdentifiers(in.Identifiers)
 	customer, created, err := s.resolveArchiveCustomer(ctx, in)
@@ -150,6 +161,16 @@ func (s *ClueArchiveService) linkCustomer(ctx context.Context, in ArchiveClueInp
 		return nil, err
 	}
 
+	permission := &CustomerPermissionService{}
+	if scope != nil && !created {
+		visible, err := permission.visibleCustomerOrigin(ctx, *scope, customer)
+		if err != nil {
+			return nil, err
+		}
+		if visible.CRMProjected || !permission.AllowsWrite(*scope, customer.SourceAccountID, customer.Industry, custOwnerID(0, customer)) {
+			return nil, ErrCRMCustomerForbidden
+		}
+	}
 	changed := false
 	if customer.Name == "" && in.Name != "" {
 		customer.Name = in.Name
@@ -170,6 +191,14 @@ func (s *ClueArchiveService) linkCustomer(ctx context.Context, in ArchiveClueInp
 	if customer.OwnerUserID == nil && in.OwnerUserID > 0 {
 		customer.OwnerUserID = &in.OwnerUserID
 		changed = true
+	}
+	if scope != nil {
+		if !permission.AllowsWrite(*scope, customer.SourceAccountID, customer.Industry, custOwnerID(0, customer)) ||
+			(in.SourceAccountID != "" && in.SourceAccountID != customer.SourceAccountID) {
+			return nil, ErrCRMCustomerForbidden
+		}
+		in.OwnerUserID = custOwnerID(0, customer)
+		in.SourceAccountID, in.SourceChannel = customer.SourceAccountID, customer.SourceChannel
 	}
 	if created {
 		if err := s.customers.Create(ctx, customer); err != nil {
@@ -282,17 +311,17 @@ func (s *ClueArchiveService) writeAudit(ctx context.Context, in ArchiveClueInput
 	if s.auditRepo == nil {
 		return nil
 	}
+	actor := OperatorFromContext(ctx)
 	detail, err := json.Marshal(map[string]any{
 		"clue_id": in.ClueID, "customer_id": in.CustomerID,
-		"owner_user_id": in.OwnerUserID, "summary": in.Summary,
-		"evidence": in.EvidenceJSON,
+		"owner_user_id": in.OwnerUserID, "summary": "clue_linked", "success": true,
 	})
 	if err != nil {
 		return err
 	}
 	return s.auditRepo.Create(ctx, &model.OperationLog{
 		TenantID: tenant.WriteTenantID(ctx),
-		UserID:   in.OwnerUserID, Action: "clue_archive_link_customer",
+		UserID:   actor.UserID, Username: actor.Username, Action: "clue_archive_link_customer",
 		Module: "crm", Resource: "customer", ResourceID: in.CustomerID,
 		Detail: string(detail),
 	})

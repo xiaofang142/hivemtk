@@ -1,5 +1,12 @@
 import { http } from '@/utils/request'
 
+const suggestionsUrl = accountId => `/api/agent-quality/accounts/${encodeURIComponent(accountId)}/tag-suggestions`
+
+export const listTagSuggestions = (accountId, params) => http.get(suggestionsUrl(accountId), params)
+
+export const decideTagSuggestion = (accountId, suggestionId, decision) =>
+  http.post(`${suggestionsUrl(accountId)}/${encodeURIComponent(suggestionId)}/decision`, decision)
+
 export const getCustomerBasic = (id, signal) =>
   http.get(`/api/customer-360/basic?user_id=${id}`, undefined, { signal });
 
@@ -10,7 +17,7 @@ export const getCustomerSessions = (id, params, signal) =>
   http.get(`/api/customer-360/sessions`, { user_id: id, ...params }, { signal })
 
 export const getCustomerTags = (id, signal) =>
-  http.get(`/api/customer-360/tags?user_id=${id}`, undefined, { signal })
+  http.get(`/api/customer-360/tags?user_id=${encodeURIComponent(id)}`, undefined, { signal })
 
 export const getCustomerMessages = (id, params, signal) =>
   http.get(`/api/customer-360/messages`, { user_id: id, ...params }, { signal })
@@ -18,6 +25,9 @@ export const getCustomerMessages = (id, params, signal) =>
 
 export const getCustomerOrders = (id, params, signal) =>
   http.get(`/api/customer-360/orders`, { user_id: id, ...params }, { signal })
+
+export const getCustomerOpportunities = (customerId, page, pageSize, unmatched = false) =>
+  http.get('/api/customer-360/opportunities', { customer_id: customerId, page, page_size: pageSize, unmatched })
 
 export const loadCustomer360 = async (id, { signal } = {}) => {
   const results = await Promise.allSettled([
@@ -38,7 +48,9 @@ export const loadCustomer360 = async (id, { signal } = {}) => {
     sessions: sessions.status === 'fulfilled' ? sessions.value : [],
     tags: Array.isArray(tags) ? tags : [],
     profileTags,
+    profileTagEvidence: Array.isArray(tagData?.profile_tag_evidence) ? tagData.profile_tag_evidence : [],
     manualTags,
+    importTags: Array.isArray(tagData?.import_tags) ? tagData.import_tags : [],
     orders: orders.status === 'fulfilled' ? orders.value : [],
     errors: results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message)
   }
@@ -71,7 +83,9 @@ export const getCustomerDetail = async (id) => {
     basic_info: basic?.basic_info || basic?.basic_info === null ? (basic?.basic_info ?? basic) : basic,
     tags: Array.isArray(tags) ? tags : [],
     profile_tags: profileTags,
+    profile_tag_evidence: Array.isArray(tagData?.profile_tag_evidence) ? tagData.profile_tag_evidence : [],
     manual_tags: manualTags,
+    import_tags: Array.isArray(tagData?.import_tags) ? tagData.import_tags : [],
     message_history: []
   }
 }
@@ -79,5 +93,5 @@ export const getCustomerDetail = async (id) => {
 export const addCustomerTag = (id, tag) =>
   http.post(`/api/customer/${encodeURIComponent(id)}/tags`, { tag })
 
-export const removeCustomerTag = (id, tag) =>
-  http.delete(`/api/customer/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`)
+export const removeCustomerTag = (id, tag, source) =>
+  http.delete(`/api/customer/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}${source ? `?source=${encodeURIComponent(source)}` : ''}`)

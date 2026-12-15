@@ -42,13 +42,13 @@ func newFAWecomCSServer() (*httptest.Server, *faWecomCSServer) {
 			switch req.Cursor {
 			case "":
 				out = `{"errcode":0,"next_cursor":"c1","has_more":1,"msg_list":[` +
-					`{"msgid":"m1","origin":3,"msgtype":"text","text":{"content":"a"},"external_userid":"u1"},` +
-					`{"msgid":"m2","origin":3,"msgtype":"text","text":{"content":"b"},"external_userid":"u1"}` +
+					`{"msgid":"m1","open_kfid":"kf1","send_time":1700000000,"origin":3,"msgtype":"text","text":{"content":"a"},"external_userid":"u1"},` +
+					`{"msgid":"m2","open_kfid":"kf1","send_time":1700000001,"origin":3,"msgtype":"text","text":{"content":"b"},"external_userid":"u1"}` +
 					`]}`
 			case "c1":
 				out = `{"errcode":0,"next_cursor":"c2","has_more":0,"msg_list":[` +
-					`{"msgid":"m3","origin":3,"msgtype":"text","text":{"content":"c"},"external_userid":"u1"},` +
-					`{"msgid":"m4","origin":3,"msgtype":"text","text":{"content":"d"},"external_userid":"u1"}` +
+					`{"msgid":"m3","open_kfid":"kf1","send_time":1700000002,"origin":3,"msgtype":"text","text":{"content":"c"},"external_userid":"u1"},` +
+					`{"msgid":"m4","open_kfid":"kf1","send_time":1700000003,"origin":3,"msgtype":"text","text":{"content":"d"},"external_userid":"u1"}` +
 					`]}`
 			default:
 				out = `{"errcode":0,"next_cursor":"","has_more":0,"msg_list":[]}`

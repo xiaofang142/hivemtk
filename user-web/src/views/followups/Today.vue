@@ -1,324 +1,189 @@
 <template>
   <div class="followup-today">
     <div class="page-head">
-      <div class="head-left">
+      <div>
         <h2 class="page-title">
-          今日跟进
+          {{ t('today') }}
         </h2>
-        <span class="page-sub">逾期、今日日历与全部待办，完成或取消即推进旅程</span>
+        <span class="head-note">{{ t('todayTip') }}</span>
       </div>
-      <div class="head-right">
-        <el-button
-          :loading="loading"
-          :disabled="submitting"
-          size="small"
-          @click="reload"
-        >
-          <el-icon><Refresh /></el-icon>
-          <span>刷新</span>
-        </el-button>
-      </div>
+      <el-button
+        :loading="loading"
+        :disabled="submitting"
+        :icon="Refresh"
+        @click="reload"
+      >
+        {{ t(statusError ? 'retry' : 'refresh') }}
+      </el-button>
     </div>
-
     <el-alert
       v-if="statusError"
       :title="statusError"
       :type="statusErrorType"
       show-icon
       :closable="false"
-      class="head-alert"
     />
-
     <div
       v-else
-      ref="zones"
       class="zone-grid"
     >
       <el-card
+        v-for="zone in zones"
+        :key="zone.key"
         v-loading="loading"
         shadow="never"
         class="zone-card"
       >
         <template #header>
           <div class="zone-head">
-            <el-icon class="zone-icon danger">
-              <WarningFilled />
+            <el-icon :class="{ danger: zone.key === 'overdue' }">
+              <component :is="zone.icon" />
             </el-icon>
-            <span class="zone-title">已逾期</span>
+            <strong>{{ t(zone.key) }}</strong>
+            <span
+              v-if="zone.key === 'calendar'"
+              class="zone-date"
+            >{{ todayDate }}</span>
+            <span v-if="zone.key === 'pending' && pending.length >= pendingLimit">{{ t('pendingCap') }}</span>
             <el-tag
               size="small"
-              type="danger"
               effect="plain"
             >
-              {{ overdueList.length }}
+              {{ zone.items.length }}
             </el-tag>
           </div>
         </template>
         <div
-          v-if="overdueList.length === 0 && !loading"
+          v-if="!zone.items.length && !loading"
           class="zone-empty"
         >
-          没有逾期提醒
+          {{ t('noPlans') }}
         </div>
         <ul
           v-else
           class="fu-list"
         >
           <li
-            v-for="r in overdueList"
-            :key="r.id"
+            v-for="plan in zone.items"
+            :id="`fu-${zone.key}-${plan.id}`"
+            :key="plan.id"
             class="fu-item"
-            :class="{ 'fu-active': r.id === routeId }"
+            :class="{ 'fu-active': plan.id === routeId }"
           >
             <div class="fu-line">
               <el-tag
                 size="small"
-                :type="priorityType(r.priority)"
+                :type="priorityTypes[plan.priority] || 'info'"
               >
-                {{ priorityLabel(r.priority) }}
+                {{ t(priorities[plan.priority] || 'normal') }}
               </el-tag>
-              <el-tag
-                size="small"
-                effect="plain"
-                type="info"
-              >
-                {{ r.type }}
-              </el-tag>
-              <span class="fu-title">{{ r.title || '（无标题）' }}</span>
+              <span class="fu-title">{{ plan.title || plan.type }}</span>
             </div>
-            <div class="fu-meta">
-              <span class="fu-due overdue">应于 {{ fmtTime(r.due_at) }}</span>
-              <span
-                v-if="r.description"
-                class="fu-desc"
-              >{{ r.description }}</span>
-            </div>
-            <div class="fu-actions">
-              <el-button
-                size="small"
-                type="primary"
-                @click="openComplete(r)"
-              >
-                完成
-              </el-button>
-              <el-button
-                size="small"
-                @click="doCancel(r)"
-              >
-                取消
-              </el-button>
-            </div>
-          </li>
-        </ul>
-      </el-card>
-
-      <el-card
-        v-loading="loading"
-        shadow="never"
-        class="zone-card"
-      >
-        <template #header>
-          <div class="zone-head">
-            <el-icon class="zone-icon">
-              <Calendar />
-            </el-icon>
-            <span class="zone-title">今日日历</span>
-            <span class="zone-date">{{ todayDate }}</span>
-            <el-tag
-              size="small"
-              effect="plain"
+            <p
+              v-if="plan.description && plan.description !== plan.title"
+              class="fu-desc"
             >
-              {{ todayList.length }}
-            </el-tag>
-          </div>
-        </template>
-        <div
-          v-if="todayList.length === 0 && !loading"
-          class="zone-empty"
-        >
-          今天没有排程的跟进
-        </div>
-        <ul
-          v-else
-          class="fu-list"
-        >
-          <li
-            v-for="r in todayList"
-            :key="r.id"
-            class="fu-item"
-            :class="{ 'fu-active': r.id === routeId }"
-          >
-            <div class="fu-line">
-              <el-tag
-                size="small"
-                :type="priorityType(r.priority)"
-              >
-                {{ priorityLabel(r.priority) }}
-              </el-tag>
-              <el-tag
-                size="small"
-                effect="plain"
-                type="info"
-              >
-                {{ r.type }}
-              </el-tag>
-              <span class="fu-title">{{ r.title || '（无标题）' }}</span>
-            </div>
-            <div class="fu-meta">
-              <span class="fu-due">应于 {{ fmtTime(r.due_at) }}</span>
-              <span
-                v-if="r.description"
-                class="fu-desc"
-              >{{ r.description }}</span>
-            </div>
-            <div class="fu-actions">
-              <el-button
-                size="small"
-                type="primary"
-                @click="openComplete(r)"
-              >
-                完成
-              </el-button>
-              <el-button
-                size="small"
-                @click="doCancel(r)"
-              >
-                取消
-              </el-button>
-            </div>
-          </li>
-        </ul>
-      </el-card>
-
-      <el-card
-        v-loading="loading"
-        shadow="never"
-        class="zone-card"
-      >
-        <template #header>
-          <div class="zone-head">
-            <el-icon class="zone-icon">
-              <List />
-            </el-icon>
-            <span class="zone-title">{{ pendingList.length === pendingLimit ? `前 ${pendingLimit} 条待办` : '全部待办' }}</span>
-            <el-tag
-              size="small"
-              effect="plain"
+              {{ plan.description }}
+            </p>
+            <p
+              class="fu-due"
+              :class="{ danger: plan.due_at && new Date(plan.due_at).getTime() < Date.now() }"
             >
-              {{ pendingList.length }}
-            </el-tag>
-          </div>
-        </template>
-        <div
-          v-if="pendingList.length === 0 && !loading"
-          class="zone-empty"
-        >
-          没有待办提醒
-        </div>
-        <ul
-          v-else
-          class="fu-list"
-        >
-          <li
-            v-for="r in pendingList"
-            :key="r.id"
-            class="fu-item"
-            :class="{ 'fu-active': r.id === routeId }"
-          >
-            <div class="fu-line">
-              <el-tag
-                size="small"
-                :type="priorityType(r.priority)"
-              >
-                {{ priorityLabel(r.priority) }}
-              </el-tag>
-              <el-tag
-                size="small"
-                effect="plain"
-                type="info"
-              >
-                {{ r.type }}
-              </el-tag>
-              <span class="fu-title">{{ r.title || '（无标题）' }}</span>
-            </div>
-            <div class="fu-meta">
-              <span
-                class="fu-due"
-                :class="{ overdue: isOverdue(r) }"
-              >应于 {{ fmtTime(r.due_at) }}</span>
-              <span
-                v-if="r.description"
-                class="fu-desc"
-              >{{ r.description }}</span>
-            </div>
+              {{ t('due') }} · {{ formatDueDate(plan.due_at) }}
+            </p>
+            <p v-if="plan.source_account_id">
+              {{ t('account') }} · {{ plan.source_account_id }}
+            </p>
             <div class="fu-actions">
               <el-button
-                size="small"
+                v-if="plan.customer_id"
+                class="followup-customer"
+                link
                 type="primary"
-                @click="openComplete(r)"
+                @click="goCustomer(plan)"
               >
-                完成
+                {{ t('back') }}
               </el-button>
               <el-button
                 size="small"
-                @click="doCancel(r)"
+                type="primary"
+                :disabled="submitting"
+                @click="openAction(plan, 'complete')"
               >
-                取消
+                {{ t('complete') }}
+              </el-button>
+              <el-button
+                size="small"
+                :disabled="submitting"
+                @click="openAction(plan, 'reschedule')"
+              >
+                {{ t('reschedule') }}
+              </el-button>
+              <el-button
+                size="small"
+                :disabled="submitting"
+                @click="cancelPlan(plan)"
+              >
+                {{ t('cancel') }}
               </el-button>
             </div>
           </li>
         </ul>
       </el-card>
     </div>
-
     <el-dialog
-      v-model="completeVisible"
+      v-model="dialog"
+      :show-close="!submitting"
       :close-on-click-modal="!submitting"
       :close-on-press-escape="!submitting"
-      :show-close="!submitting"
-      title="完成跟进"
-      width="460px"
+      :title="t(action)"
+      width="min(460px, 95vw)"
       append-to-body
     >
-      <el-form
-        :disabled="submitting"
-        label-width="80px"
-      >
-        <el-form-item label="结果">
-          <el-select
-            v-model="completeForm.result"
-            class="fu-select"
-          >
-            <el-option
-              v-for="opt in resultOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
+      <el-form label-position="top">
+        <template v-if="action === 'complete'">
+          <el-form-item :label="t('result')">
+            <el-select v-model="form.result">
+              <el-option
+                v-for="result in results"
+                :key="result"
+                :label="t(result)"
+                :value="result"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('content')">
+            <el-input
+              v-model="form.note"
+              type="textarea"
+              :rows="3"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input
-            v-model="completeForm.note"
-            type="textarea"
-            :rows="3"
-            placeholder="本次沟通结论（可空）"
+          </el-form-item>
+        </template>
+        <el-form-item
+          v-else
+          :label="t('due')"
+          required
+        >
+          <el-date-picker
+            v-model="form.due"
+            type="datetime"
           />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button
           :disabled="submitting"
-          @click="completeVisible = false"
+          @click="dialog = false"
         >
-          取消
+          {{ t('cancel') }}
         </el-button>
         <el-button
           type="primary"
           :loading="submitting"
-          @click="doComplete"
+          @click="submit"
         >
-          确认完成
+          {{ t('save') }}
         </el-button>
       </template>
     </el-dialog>
@@ -327,205 +192,176 @@
 
 <script setup>
 import { ref, computed, onBeforeUnmount, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, WarningFilled, Calendar, List } from '@element-plus/icons-vue'
 import { followupApi } from '@/api/followup.js'
 import { useUserStore } from '@/stores/user'
 import { isUserReportedError } from '@/utils/errorReporting'
+import { followupText as t } from './messages.js'
 
 const route = useRoute()
+const router = useRouter()
 const userStore = useUserStore()
-const zones = ref(null)
+const currentOwner = computed(() => String(userStore.userInfo?.id ?? '').trim())
 const pendingLimit = 500
 let requestVersion = 0
-
 const loading = ref(false)
 const submitting = ref(false)
 const statusError = ref('')
-const statusErrorType = ref('info')
-
-const overdueList = ref([])
-const todayList = ref([])
-const pendingList = ref([])
-
-const completeVisible = ref(false)
-const completeForm = ref({ result: 'contacted', note: '' })
-const activeReminder = ref(null)
-
-const routeId = computed(() => route.params.id || '')
+const statusErrorType = ref('error')
+const overdue = ref([])
+const today = ref([])
+const pending = ref([])
 const todayDate = ref('')
+const zones = computed(() => [
+  { key: 'overdue', icon: WarningFilled, items: overdue.value },
+  { key: 'calendar', icon: Calendar, items: today.value },
+  { key: 'pending', icon: List, items: pending.value }
+])
+const dialog = ref(false)
+const action = ref('complete')
+const form = ref({})
+const routeId = computed(() => route.params.id || '')
+const results = ['contacted', 'interested', 'quoted', 'converted', 'rejected', 'lost', 'no_response']
+const priorities = ['low', 'normal', 'high', 'urgent']
+const priorityTypes = ['info', 'info', 'warning', 'danger']
 
-const resultOptions = [
-  { value: 'contacted', label: '已联系' },
-  { value: 'interested', label: '有意向' },
-  { value: 'quoted', label: '已报价' },
-  { value: 'converted', label: '已转化' },
-  { value: 'rejected', label: '已拒绝' },
-  { value: 'lost', label: '已流失' },
-  { value: 'no_response', label: '未回复' }
-]
-
-const priorityLabel = (p) => ({ 0: '低', 1: '普通', 2: '高', 3: '紧急' }[p] || '普通')
-const priorityType = (p) => ({ 0: 'info', 1: 'info', 2: 'warning', 3: 'danger' }[p] || 'info')
-
-const fmtTime = (s) => {
-  if (!s) return '—'
-  const d = new Date(s)
-  if (Number.isNaN(d.getTime())) return String(s)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mi = String(d.getMinutes()).padStart(2, '0')
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${mm}-${dd} ${hh}:${mi}`
+function formatDueDate(value) {
+  const date = new Date(value)
+  if (!value || Number.isNaN(date.getTime()) || date.getFullYear() <= 1) return '—'
+  const pad = number => String(number).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-const isOverdue = (r) => !!r.due_at && new Date(r.due_at).getTime() < Date.now()
-
-const describeError = (err) => {
-  const status = err?.status ?? err?.response?.status
-  const msg = err?.message || ''
-  if (status === 503) return { text: '跟进服务未装配（草稿/旅程运行时未启用），非“没有跟进”', type: 'warning' }
-  if (status === 400) return { text: `参数错误：${msg || '请检查筛选条件'}`, type: 'error' }
-  if (status === 409) return { text: msg || '提醒已处理', type: 'warning' }
-  if (status === 404) return { text: msg || '提醒不存在', type: 'warning' }
-  return { text: msg || '加载失败', type: 'error' }
+function describeError(error, fallback) {
+  const status = error?.status ?? error?.response?.status
+  if (status === 503) return { type: 'warning', text: t('notConfigured') }
+  if (status === 400) return { type: 'error', text: [t('invalidRequest'), error.message].filter(Boolean).join(' · ') }
+  if (status === 404 || status === 409) return { type: 'warning', text: error.message || t('missing'), refresh: true }
+  return { type: 'error', text: error?.message || t(fallback) }
 }
 
-const currentOwnerId = () => String(userStore.userInfo?.id ?? '').trim()
+function goCustomer(plan) {
+  const query = { id: plan.customer_id, tab: 'followup-records', reminder_id: plan.id }
+  if (plan.source_account_id) query.source_account_id = plan.source_account_id
+  router.push({ path: '/customer360/list', query })
+}
 
-const locateRouteId = async (version) => {
+async function locateRouteId(version) {
   if (!routeId.value) return
   await nextTick()
   if (version !== requestVersion) return
-  const el = zones.value?.querySelector('.fu-active')
-  if (el) {
-    el.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-    return
-  }
-  ElMessage.info(pendingList.value.length === pendingLimit ? '当前列表未找到该提醒，待办最多展示 500 条' : '该提醒不存在、已处理或不在你的待办中')
+  const zone = zones.value.find(section => section.items.some(plan => plan.id === routeId.value))
+  if (!zone) { ElMessage.info(t(pending.value.length >= pendingLimit ? 'missingAtCap' : 'missing')); return }
+  document.getElementById(`fu-${zone.key}-${routeId.value}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
 }
 
-const reload = async () => {
+function readList(response) {
+  const list = (response?.data ?? response)?.list
+  if (!Array.isArray(list)) throw new Error(t('unavailable'))
+  return list
+}
+
+async function reload() {
   const version = ++requestVersion
-  const ownerId = currentOwnerId()
+  const owner = currentOwner.value
   submitting.value = false
-  completeVisible.value = false
-  activeReminder.value = null
-  todayList.value = []
-  pendingList.value = []
-  overdueList.value = []
+  dialog.value = false
+  form.value = {}
+  today.value = []
+  pending.value = []
+  overdue.value = []
   todayDate.value = ''
-  if (!ownerId) {
+  if (!owner) {
     loading.value = false
-    statusError.value = '未识别当前登录用户，无法按 owner 隔离跟进数据'
     statusErrorType.value = 'error'
+    statusError.value = t('noOwner')
     return
   }
   loading.value = true
   statusError.value = ''
   try {
-    const [today, pending, overdue] = await Promise.all([
-      followupApi.today(ownerId),
-      followupApi.pending(ownerId, pendingLimit),
-      followupApi.overdue(ownerId)
-    ])
+    const [calendar, tasks, late] = await Promise.all([followupApi.today(owner), followupApi.pending(owner, pendingLimit), followupApi.overdue(owner)])
     if (version !== requestVersion) return
-    if (![today, pending, overdue].every(result => Array.isArray(result?.list))) throw new Error('跟进列表格式异常')
-    todayDate.value = today.date
-    todayList.value = today.list
-    pendingList.value = pending.list
-    overdueList.value = overdue.list
+    today.value = readList(calendar)
+    todayDate.value = (calendar.data ?? calendar).date || ''
+    pending.value = readList(tasks)
+    overdue.value = readList(late)
     await locateRouteId(version)
-  } catch (err) {
+  } catch (error) {
     if (version !== requestVersion) return
-    const e = describeError(err)
-    statusError.value = e.text
-    statusErrorType.value = e.type
+    const { type, text } = describeError(error, 'unavailable')
+    statusError.value = text
+    statusErrorType.value = type
   } finally {
     if (version === requestVersion) loading.value = false
   }
 }
 
-const openComplete = (r) => {
+function openAction(plan, kind) {
   if (loading.value || submitting.value) return
-  activeReminder.value = r
-  completeForm.value = { result: 'contacted', note: '' }
-  completeVisible.value = true
+  action.value = kind
+  form.value = { id: plan.id, result: 'contacted', note: '', due: new Date(plan.due_at) }
+  dialog.value = true
 }
 
-const handleActionFailure = async (err) => {
-  const status = err?.status ?? err?.response?.status
-  if (!isUserReportedError(err)) ElMessage.error(describeError(err).text)
-  if (status === 404 || status === 409) await reload()
-}
-
-const doComplete = async () => {
-  if (!activeReminder.value || !completeVisible.value || submitting.value) return
+async function savePlan(kind, entry) {
+  if (loading.value || submitting.value || !entry.id) return
   const version = requestVersion
   submitting.value = true
   try {
-    await followupApi.complete(activeReminder.value.id, completeForm.value.result, completeForm.value.note)
+    if (kind === 'cancel') {
+      await ElMessageBox.confirm(t('confirm'), t('cancelPlan'), { type: 'warning' })
+      if (version !== requestVersion) return
+      await followupApi.cancel(entry.id)
+    } else if (kind === 'complete') {
+      await followupApi.complete(entry.id, entry.result, entry.note)
+    } else {
+      await followupApi.reschedule(entry.id, entry.due.toISOString())
+    }
     if (version !== requestVersion) return
-    ElMessage.success('已完成，旅程与销售事件已推进')
-    completeVisible.value = false
+    ElMessage.success(t({ complete: 'completed', reschedule: 'changed', cancel: 'cancelled' }[kind]))
+    dialog.value = false
     await reload()
-  } catch (err) {
-    if (version === requestVersion) await handleActionFailure(err)
+  } catch (error) {
+    if (version !== requestVersion || error === 'cancel' || error === 'close') return
+    const { type, text, refresh } = describeError(error, 'saveFailed')
+    if (!isUserReportedError(error)) ElMessage[type](text)
+    if (refresh) await reload()
   } finally {
     if (version === requestVersion) submitting.value = false
   }
 }
 
-const doCancel = async (r) => {
-  if (loading.value || submitting.value) return
-  const version = requestVersion
-  submitting.value = true
-  try {
-    await ElMessageBox.confirm(`确认取消「${r.title || r.id}」？取消后不可恢复。`, '取消跟进', {
-      type: 'warning',
-      confirmButtonText: '确认取消',
-      cancelButtonText: '再想想'
-    })
-    if (version !== requestVersion) return
-    await followupApi.cancel(r.id)
-    if (version !== requestVersion) return
-    ElMessage.success('已取消')
-    await reload()
-  } catch (err) {
-    if (version === requestVersion && err !== 'cancel' && err !== 'close') await handleActionFailure(err)
-  } finally {
-    if (version === requestVersion) submitting.value = false
-  }
+function submit() {
+  if (!dialog.value) return
+  if (action.value === 'reschedule' && !form.value.due) { ElMessage.warning(t('required')); return }
+  return savePlan(action.value, form.value)
 }
 
-watch([currentOwnerId, routeId], reload, { immediate: true })
+function cancelPlan(plan) {
+  return savePlan('cancel', plan)
+}
+
+watch([currentOwner, routeId], reload, { immediate: true })
 onBeforeUnmount(() => { requestVersion++ })
 </script>
 
 <style scoped>
 .followup-today { padding: 4px 0 24px; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-.page-title { margin: 0; font-size: 18px; font-weight: 600; color: var(--el-text-color-primary); }
-.page-sub { display: block; margin-top: 4px; font-size: 12px; color: var(--el-text-color-secondary); }
-.head-alert { margin-bottom: 12px; }
+.page-title { margin: 0; font-size: 18px; font-weight: 600; }
+.head-note, .fu-item p, .zone-empty { font-size: 13px; color: var(--el-text-color-secondary); }
 .zone-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .zone-card { border-radius: 10px; }
-.zone-head { display: flex; align-items: center; gap: 8px; }
-.zone-title { font-weight: 600; }
-.zone-date { font-size: 12px; color: var(--el-text-color-secondary); }
-.zone-icon { color: var(--el-color-primary); }
-.zone-icon.danger { color: var(--el-color-danger); }
-.zone-empty { padding: 24px 0; text-align: center; font-size: 13px; color: var(--el-text-color-secondary); }
+.zone-head, .fu-line, .fu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.zone-empty { padding: 24px 0; text-align: center; }
 .fu-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.fu-item { padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; transition: border-color .15s, background .15s; }
+.fu-item { padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; overflow-wrap: anywhere; }
 .fu-item.fu-active { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.fu-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fu-title { font-size: 14px; font-weight: 500; color: var(--el-text-color-primary); }
-.fu-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--el-text-color-secondary); flex-wrap: wrap; }
-.fu-due.overdue { color: var(--el-color-danger); font-weight: 600; }
-.fu-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
-.fu-actions { display: flex; gap: 8px; margin-top: 8px; }
-.fu-select { width: 100%; }
+.fu-title { font-size: 14px; font-weight: 500; }
+.zone-head .danger, .fu-item .danger { color: var(--el-color-danger); }
+.fu-actions .el-button { margin: 0; }
 @media (max-width: 1100px) { .zone-grid { grid-template-columns: 1fr; } }
 </style>

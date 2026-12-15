@@ -40,8 +40,32 @@ func (r *WeComAccountRepository) Create(ctx context.Context, account *model.WeCo
 // GetByID 根据 ID 获取账号
 func (r *WeComAccountRepository) GetByID(ctx context.Context, id uint) (*model.WeComAccount, error) {
 	var account model.WeComAccount
-	err := r.db.WithContext(ctx).First(&account, id).Error
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || id == 0 {
+		return nil, ErrPlatformAccountIdentity
+	}
+	err := r.db.WithContext(ctx).Where("tenant_id = ?", tenantID).First(&account, id).Error
 	return &account, err
+}
+
+func (r *WeComAccountRepository) UpdateApplication(ctx context.Context, account *model.WeComAccount, resetToken bool) error {
+	if account == nil || account.ID == 0 || account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) {
+		return ErrPlatformAccountIdentity
+	}
+	fields := []string{"corp_id", "corp_secret", "agent_id", "agent_secret", "callback_token", "encoding_aes_key", "webhook_enabled", "ai_agent_enabled", "webhook_path", "status", "updated_at"}
+	if resetToken {
+		fields = append(fields, "access_token", "token_expires")
+	}
+	return _db.EnsureAffected(r.db.WithContext(ctx).Model(account).Where("tenant_id = ?", account.TenantID).Select(fields).Updates(account))
+}
+
+func (r *WeComAccountRepository) StoreApplicationToken(ctx context.Context, account *model.WeComAccount, token string, expires time.Time) error {
+	if account == nil || account.ID == 0 || account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) {
+		return ErrPlatformAccountIdentity
+	}
+	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.WeComAccount{}).
+		Where("tenant_id = ? AND id = ? AND corp_id = ? AND agent_id = ? AND corp_secret = ? AND COALESCE(agent_secret, '') = ?", account.TenantID, account.ID, account.CorpID, account.AgentID, account.CorpSecret, account.AgentSecret).
+		Updates(map[string]any{"access_token": token, "token_expires": expires}))
 }
 
 func (r *WeComAccountRepository) GetByMerchant(ctx context.Context) ([]*model.WeComAccount, error) {
@@ -67,7 +91,7 @@ func (r *WeComAccountRepository) Update(ctx context.Context, account *model.WeCo
 // UpdateToken 更新访问令牌。0 行 ⇒ ErrRecordNotFound（给已删账号刷令牌不该静默成功，
 // 否则同步循环拿着失效 token 每 5 分钟失败一次却查不到原因）。
 func (r *WeComAccountRepository) UpdateToken(ctx context.Context, id uint, token string, expires time.Time) error {
-	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.WeComAccount{}).Where("id = ?", id).
+	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.WeComAccount{}).Where("tenant_id = ? AND id = ?", tenant.WriteTenantID(ctx), id).
 		Updates(map[string]any{
 			"access_token":  token,
 			"token_expires": expires,
@@ -76,7 +100,7 @@ func (r *WeComAccountRepository) UpdateToken(ctx context.Context, id uint, token
 
 // Delete 删除账号。0 行 ⇒ ErrRecordNotFound。
 func (r *WeComAccountRepository) Delete(ctx context.Context, id uint) error {
-	return _db.EnsureAffected(r.db.WithContext(ctx).Delete(&model.WeComAccount{}, id))
+	return _db.EnsureAffected(r.db.WithContext(ctx).Where("tenant_id = ?", tenant.WriteTenantID(ctx)).Delete(&model.WeComAccount{}, id))
 }
 
 // UpdateSyncTime 更新同步时间。0 行 ⇒ ErrRecordNotFound（同 UpdateToken）。
@@ -297,7 +321,7 @@ func (r *WeComAccountRepository) FindByRiskLevels(ctx context.Context, riskLevel
 		return nil, nil
 	}
 	var accounts []model.WeComAccount
-	err := r.db.WithContext(ctx).Where("risk_level IN ?", riskLevels).Find(&accounts).Error
+	err := r.db.WithContext(ctx).Where("tenant_id = ? AND risk_level IN ?", tenant.WriteTenantID(ctx), riskLevels).Find(&accounts).Error
 	return accounts, err
 }
 
@@ -310,7 +334,7 @@ func (r *WeComAccountRepository) FindHealthyAccounts(ctx context.Context, riskLe
 	if len(riskLevels) == 0 {
 		return nil, nil
 	}
-	q := r.db.WithContext(ctx).Model(&model.WeComAccount{}).Where("risk_level IN ?", riskLevels)
+	q := r.db.WithContext(ctx).Model(&model.WeComAccount{}).Where("tenant_id = ? AND status = ? AND risk_level IN ?", tenant.WriteTenantID(ctx), 1, riskLevels)
 	if len(excludeLoginStates) > 0 {
 		q = q.Where("login_state NOT IN ?", excludeLoginStates)
 	}
@@ -329,7 +353,7 @@ func (r *WeComAccountRepository) FindActiveAccounts(ctx context.Context) ([]mode
 	}
 	var accounts []model.WeComAccount
 	err := r.db.WithContext(ctx).Model(&model.WeComAccount{}).
-		Where("status = ? AND login_state != ?", 1, "banned").
+		Where("tenant_id = ? AND status = ? AND login_state != ?", tenant.WriteTenantID(ctx), 1, "banned").
 		Order("id ASC").
 		Find(&accounts).Error
 	return accounts, err
@@ -374,7 +398,7 @@ func (r *WeComAccountHealthRepository) GetLatestByAccountID(ctx context.Context,
 	}
 	var rec model.WeComAccountHealth
 	err := r.db.WithContext(ctx).
-		Where("account_id = ?", accountID).
+		Where("tenant_id = ? AND account_id = ?", tenant.WriteTenantID(ctx), accountID).
 		Order("reported_at DESC, id DESC").
 		First(&rec).Error
 	if err != nil {
@@ -395,7 +419,7 @@ func (r *WeComAccountHealthRepository) ListByAccountIDPaged(ctx context.Context,
 		pageSize = 20
 	}
 	var total int64
-	q := r.db.WithContext(ctx).Model(&model.WeComAccountHealth{}).Where("account_id = ?", accountID)
+	q := r.db.WithContext(ctx).Model(&model.WeComAccountHealth{}).Where("tenant_id = ? AND account_id = ?", tenant.WriteTenantID(ctx), accountID)
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -417,13 +441,10 @@ func (r *WeComAccountRepository) UpdateFields(ctx context.Context, id uint, fiel
 		return nil
 	}
 	return r.db.WithContext(ctx).Model(&model.WeComAccount{}).
-		Where("id = ?", id).
+		Where("tenant_id = ? AND id = ?", tenant.WriteTenantID(ctx), id).
 		Updates(fields).Error
 }
 
-// UpdateAllFields 批量更新所有账号的指定字段（无 WHERE 条件）
-// 服务于 WeComAccountHealthService.ResetDailyQuota（每日凌晨重置所有账号配额）
-// 返回受影响行数
 func (r *WeComAccountRepository) UpdateAllFields(ctx context.Context, fields map[string]any) (int64, error) {
 	if r == nil || r.db == nil {
 		return 0, fmt.Errorf("wecom account repo is nil")
@@ -432,7 +453,7 @@ func (r *WeComAccountRepository) UpdateAllFields(ctx context.Context, fields map
 		return 0, nil
 	}
 	res := r.db.WithContext(ctx).Model(&model.WeComAccount{}).
-		Where("1 = 1").
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Updates(fields)
 	if res.Error != nil {
 		return 0, res.Error
@@ -447,6 +468,6 @@ func (r *WeComAccountRepository) ListAllOrderByIDDesc(ctx context.Context) ([]mo
 		return nil, nil
 	}
 	var accounts []model.WeComAccount
-	err := r.db.WithContext(ctx).Order("id DESC").Find(&accounts).Error
+	err := r.db.WithContext(ctx).Where("tenant_id = ?", tenant.WriteTenantID(ctx)).Order("id DESC").Find(&accounts).Error
 	return accounts, err
 }

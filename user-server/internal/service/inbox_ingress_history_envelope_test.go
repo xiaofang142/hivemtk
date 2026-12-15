@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestPersistBridgeHistory_PreservesNaturalOrderEnvelope(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	occurredAt := time.Now().Add(-2 * time.Hour).Truncate(time.Millisecond)
 	ev := &model.MessageEvent{
@@ -46,7 +46,7 @@ func TestPersistBridgeHistory_PreservesNaturalOrderEnvelope(t *testing.T) {
 }
 
 func TestPersistBridgeHistory_PreservesNormalizedOccurrenceTime(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	timestamp := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	ev := &model.MessageEvent{
@@ -71,7 +71,7 @@ func TestPersistBridgeHistory_PreservesNormalizedOccurrenceTime(t *testing.T) {
 }
 
 func TestPersistBridgeHistory_DoesNotInventOccurrenceTime(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ev := &model.MessageEvent{
 		Channel: model.ChannelXHS, SenderID: "history-no-time-peer", SenderType: "customer",

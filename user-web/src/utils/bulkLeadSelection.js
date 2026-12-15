@@ -36,6 +36,13 @@ export function getLeadPhone(lead) {
     .find(value => /^\+?\d[\d\s()-]*$/.test(value)) || ''
 }
 
+export function confirmedLeadPhone(lead) {
+  const account = String(lead.account ?? lead.Account ?? '').trim()
+  const group = lead.is_group || lead.IsGroup || (lead.conversation_type ?? lead.ConversationType) === 'group'
+  const archived = lead.archived_at != null || lead.ArchivedAt != null || (lead.status ?? lead.Status) === 'archived'
+  return !group && !archived && /^\+?[1-9][0-9]{6,14}$/.test(account) ? account : ''
+}
+
 export async function fetchBulkLeads(list, selectedIds = []) {
   const leads = new Map()
   for (let page = 1; page <= 100; page++) {

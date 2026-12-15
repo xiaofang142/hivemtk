@@ -26,9 +26,11 @@
       <div class="filter-bar">
         <el-input
           v-model="searchKeyword"
-          :placeholder="$t('搜索操作内容')"
+          :placeholder="auditText.objectID"
           clearable
           style="width: 200px"
+          @keyup.enter="searchLogs"
+          @clear="searchLogs"
         />
         <el-select
           v-model="filterModule"
@@ -36,6 +38,10 @@
           clearable
           style="width: 150px"
         >
+          <el-option
+            label="CRM"
+            value="crm"
+          />
           <el-option
             :label="$t('用户')"
             value="user"
@@ -80,21 +86,13 @@
             value="logout"
           />
         </el-select>
-        <el-select
+        <el-input
           v-model="filterUser"
           :placeholder="$t('操作人')"
           clearable
           style="width: 150px"
-        >
-          <el-option
-            label="admin"
-            value="admin"
-          />
-          <el-option
-            label="manager"
-            value="manager"
-          />
-        </el-select>
+          @keyup.enter="searchLogs"
+        />
         <el-date-picker
           v-model="dateRange"
           type="daterange"
@@ -103,11 +101,17 @@
           end-placeholder="结束"
           value-format="YYYY-MM-DD"
         />
+        <el-button
+          type="primary"
+          @click="searchLogs"
+        >
+          {{ auditText.search }}
+        </el-button>
       </div>
 
       <el-table
         v-loading="loading"
-        :data="filteredLogs"
+        :data="logs"
         stripe
       >
         <el-table-column
@@ -275,49 +279,61 @@ const pagination = ref({ page: 1, size: 20, total: 0 })
 const detailVisible = ref(false)
 const currentLog = ref(null)
 
-const filteredLogs = computed(() => {
-  let result = logs.value
-  if (searchKeyword.value) result = result.filter(l => l.description?.includes(searchKeyword.value))
-  if (filterModule.value) result = result.filter(l => l.module === filterModule.value)
-  if (filterAction.value) result = result.filter(l => l.action === filterAction.value)
-  if (filterUser.value) result = result.filter(l => l.username === filterUser.value)
-  return result
-})
+const auditText = computed(() => String(i18n.global.locale.value).startsWith('en')
+  ? { objectID: 'Object or batch ID', search: 'Search' }
+  : { objectID: '对象或批次编号', search: '查询' })
+
+function logFilters(exporting = false) {
+  const params = {}
+  if (searchKeyword.value.trim()) params.resource_id = searchKeyword.value.trim()
+  if (filterUser.value.trim()) params.user = filterUser.value.trim()
+  if (filterModule.value) params.module = filterModule.value
+  if (filterAction.value) params.action = filterAction.value
+  if (dateRange.value?.length === 2) {
+    params[exporting ? 'start_date' : 'start_time'] = dateRange.value[0]
+    params[exporting ? 'end_date' : 'end_time'] = dateRange.value[1]
+  }
+  return params
+}
 
 const getActionType = (action) => {
   const map = { create: 'success', update: 'primary', delete: 'danger', login: 'warning', logout: 'info' }
-  return map[action]}
+  return map[action]
+}
 const getActionText = (action) => {
   const map = { create: '创建', update: '更新', delete: '删除', login: '登录', logout: '登出' }
   return map[action] || action
 }
 
+let requestSequence = 0
 const loadLogs = async () => {
+  const request = ++requestSequence
   loading.value = true
   try {
-    const res = await getOperationLogs({ page: pagination.value.page, size: pagination.value.size })
-    logs.value = res?.list || [];
+    const res = await getOperationLogs({ ...logFilters(), page: pagination.value.page, page_size: pagination.value.size })
+    if (request !== requestSequence) return
+    logs.value = res?.list || []
     pagination.value.total = res?.total || 0
   } catch (e) {
+    if (request !== requestSequence) return
     if (!isUserReportedError(e)) ElMessage.error('加载操作日志失败')
     logs.value = []
+    pagination.value.total = 0
   } finally {
-    loading.value = false
+    if (request === requestSequence) loading.value = false
   }
+}
+
+function searchLogs() {
+  pagination.value.page = 1
+  return loadLogs()
 }
 
 const refreshData = () => loadLogs()
 
 const exportLogs = async () => {
   try {
-    const params= {}
-    if (filterModule.value) params.module = filterModule.value
-    if (filterAction.value) params.action = filterAction.value
-    if (dateRange.value && dateRange.value.length === 2) {
-      params.start_date = dateRange.value[0]
-      params.end_date = dateRange.value[1]
-    }
-    const blob = await exportOperationLogs(params)
+    const blob = await exportOperationLogs(logFilters(true))
     const url = window.URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url

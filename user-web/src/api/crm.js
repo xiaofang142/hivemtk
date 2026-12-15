@@ -3,6 +3,9 @@ import { http } from '@/utils/request'
 const base = '/api/manage/crm'
 
 export const crmApi = {
+  businessDictionary(parent) {
+    return http.get(`${base}/dictionaries/${encodeURIComponent(parent)}`)
+  },
   listCustomers(params = {}) {
     return http.get(`${base}/customers`, params)
   },
@@ -30,12 +33,22 @@ export const crmApi = {
   importRows(data) {
     return http.post(`${base}/import`, data)
   },
-  exportRows(params = {}) {
+  exportRows(params = {}, onBatch) {
     const config = params.format === 'csv' ? { responseType: 'blob' } : {}
+    if (params.format === 'csv' && onBatch) {
+      config.transformResponse = (file, headers) => {
+        const jobId = headers['x-export-job-id']
+        const total = Number(headers['x-total-count'])
+        if (/^exp_\d+$/.test(jobId) && Number.isSafeInteger(total) && total >= 0) {
+          onBatch({ job_id: jobId, total, sensitive_masked: headers['x-sensitive-masked'] === 'true' })
+        }
+        return file
+      }
+    }
     return http.get(`${base}/export`, params, config)
   },
-  view360(id) {
-    return http.get(`${base}/360/${encodeURIComponent(id)}`)
+  view360(id, params = {}) {
+    return http.get(`${base}/360/${encodeURIComponent(id)}`, params)
   },
   crossIndustry(params = {}) {
     return http.get(`${base}/cross-industry`, params)

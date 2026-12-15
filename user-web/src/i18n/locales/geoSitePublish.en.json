@@ -1,0 +1,14 @@
+{
+  "exportStep": "Export Markdown",
+  "deployStep": "Trigger deployment",
+  "exportOnly": "Export only",
+  "deployOnly": "Deploy only",
+  "exportAndDeploy": "Export and trigger deployment",
+  "exported": "Articles exported: {count}",
+  "noExports": "0 articles exported. Check whether the articles are published in Content Creation.",
+  "exportUnknown": "Export count unconfirmed",
+  "accepted": "Deployment request accepted",
+  "deployUnknown": "Deployment request unconfirmed",
+  "unconfirmed": "Site availability, crawler submission and health checks are unconfirmed. Check deployment progress with your hosting provider.",
+  "requestFailed": "Request failed. Check the site status."
+}

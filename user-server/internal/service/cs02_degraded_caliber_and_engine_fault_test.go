@@ -26,7 +26,6 @@ import (
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
-	"hivemtk-user/internal/pkg/testutil"
 
 	"gorm.io/gorm"
 )
@@ -50,13 +49,7 @@ func cs02SetupEmptyEngine(t *testing.T, rag *fakeRAGSearcher) (*WebhookService, 
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
-	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
-		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
-		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.AIAgent{},
-	)
+	database := newDouyinReplyTestDB(t)
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs02-empty"); accountID != c01AccountA1 {
 		t.Fatalf("CS02 canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
 	}

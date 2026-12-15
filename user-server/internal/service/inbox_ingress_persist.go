@@ -30,6 +30,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if s.hubRepo == nil {
 		return nil
 	}
+	ctx = qualityReceiptTenantContext(ctx)
 	accountID := ""
 	if event.Extra != nil {
 		if v, ok := event.Extra["account_id"].(string); ok {
@@ -258,7 +259,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 
 	ingestStarted := time.Now()
 	_, err := s.withIngestLock(ctx, event.ConversationID, func() error {
-		backfill := false
+		backfill := hubIsBridgeHistoryRow(hub) || hub.Extra["history_only"] == true || hub.Extra["backfill"] == true || hub.Extra["is_backfill"] == true
 		if s.hubRepo != nil && event.ConversationID != "" {
 			if anchor, aerr := s.hubRepo.GetLastByConversationInScope(ctx, event.Channel, accountID, event.ConversationID); aerr == nil && anchor != nil {
 				if sentAt.Before(anchor.SentAt) {
@@ -274,9 +275,10 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			}
 		}
 		s.markTrustedLeadAnalysis(ctx, event, hub, trustedLive && !backfill, notice, now)
+		hubRepo := s.hubRepo.WithInboundReceipts(s.buildQualityReceipts, backfill)
 
 		if s.inboxSvc != nil && hub.Direction == "inbound" {
-			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, s.hubRepo); uerr != nil {
+			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, hubRepo); uerr != nil {
 				return s.hubRepo.ResolveMessageCreateError(ctx, hub, uerr)
 			}
 			persisted = hub.ID != 0
@@ -328,7 +330,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			})
 			return nil
 		}
-		if cerr := s.hubRepo.Create(ctx, hub); cerr != nil {
+		if cerr := hubRepo.Create(ctx, hub); cerr != nil {
 			return s.hubRepo.ResolveMessageCreateError(ctx, hub, cerr)
 		}
 		persisted = true
@@ -542,6 +544,7 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 	if s.hubRepo == nil {
 		return "", nil
 	}
+	ctx = qualityReceiptTenantContext(ctx)
 	accountID := ""
 	if event.Extra != nil {
 		if v, ok := event.Extra["account_id"].(string); ok {
@@ -626,7 +629,7 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 			delete(hub.Extra, key)
 		}
 	}
-	persisted, err := s.hubRepo.CreateWithStatus(ctx, hub)
+	persisted, err := s.hubRepo.WithInboundReceipts(s.buildQualityReceipts, true).CreateWithStatus(ctx, hub)
 	if err != nil {
 		if err := s.hubRepo.ResolveMessageCreateError(ctx, hub, err); err != nil {
 			return "", err
@@ -643,4 +646,14 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 		return hub.MsgID, nil
 	}
 	return "", nil
+}
+
+func qualityReceiptTenantContext(ctx context.Context) context.Context {
+	if ctx == nil || tenant.IsMultiTenant() || tenant.IsSystemScope(ctx) {
+		return ctx
+	}
+	if _, ok := tenant.FromContext(ctx); !ok {
+		return tenant.ContextWithDefault(ctx)
+	}
+	return ctx
 }

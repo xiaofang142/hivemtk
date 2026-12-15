@@ -27,7 +27,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -118,11 +118,11 @@ func setupDingTalkFullchain(t *testing.T) *dtFullchainEnv {
 	t.Cleanup(service.DisableAIQuietHoursForTest(true)) // 024 B1 收口勘误：setup helper 内 defer 会提前复位，挂到测试级 cleanup // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 
-	database := testutil.NewTestDB(t,
+	database := inboundfixture.NewTestDB(t,
 		&model.DingTalkAppAccount{},
-		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
+		&model.DelayedOutboundReply{},
 	)
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })

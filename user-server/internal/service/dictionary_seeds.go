@@ -173,6 +173,8 @@ func init() {
 			dict("electronics", "电子", 7),
 			// legacy_retail 为历史迁移码：保留在册但停用，新写入拒绝。
 			{Code: "legacy_retail", Name: "零售(旧)", SortOrder: 8, Enabled: false},
+			dict("logistics", "物流", 9),
+			dict("home", "家居", 10),
 		}, nil)
 
 	registerDictionarySeed(CRMDictBusinessType,

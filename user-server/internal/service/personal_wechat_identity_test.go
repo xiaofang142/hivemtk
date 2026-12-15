@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -13,6 +14,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func (s *Customer360Service) customerSourceMessages(ctx context.Context, customer *model.Customer) ([]model.MessageHub, error) {
+	origin, err := s.verifiedMessageOrigin(ctx, customer)
+	if err != nil || origin == nil {
+		return nil, err
+	}
+	return s.hubRepo.ListRecentCustomerMessages(ctx, origin, 100)
+}
 
 func personalWechatInbound(accountID string) model.MessageHub {
 	return model.MessageHub{
@@ -93,7 +102,7 @@ func TestPersonalWechatReplayAndHistoryStayWithinSourceAccount(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, customer.ID, leadCustomer.ID)
 		linked, err := archive.linkCustomer(ctx, ArchiveClueInput{SourceAccountID: message.AccountID,
-			SourceChannel: message.Platform, Identifiers: identity.Identifiers{PersonalWXOpenID: message.SenderID}})
+			SourceChannel: message.Platform, Identifiers: identity.Identifiers{PersonalWXOpenID: message.SenderID}}, nil)
 		require.NoError(t, err)
 		require.Equal(t, customer.ID, linked.customer.ID)
 	}

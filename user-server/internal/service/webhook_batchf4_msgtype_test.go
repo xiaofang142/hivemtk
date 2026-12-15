@@ -690,7 +690,7 @@ func TestN17_WeComVoiceReachesHubInsteadOfBeingRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		enc := wecomOfficialEncrypt(t, aesKey, tc.plain, acc.CorpID)
-		raw := n08EnvelopeXML(enc)
+		raw := []byte(fmt.Sprintf(`<xml><ToUserName>%s</ToUserName><Encrypt>%s</Encrypt><AgentID>%d</AgentID></xml>`, acc.CorpID, enc, acc.AgentID))
 		p, err := svc.ParsePayload(context.Background(), ChannelWeCom, raw)
 		if err != nil {
 			t.Fatalf("ParsePayload: %v", err)

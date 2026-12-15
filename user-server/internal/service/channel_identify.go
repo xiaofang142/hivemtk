@@ -16,41 +16,42 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// ChannelIdentifyCodeGraceEnv 重置在途窗口长度（秒）。仅覆盖"重置瞬间仍在飞行"的
-// 旧码请求，不是与旧 Bridge token 的兼容期——旧 token 自 T058 起 0% 被接受。
 const ChannelIdentifyCodeGraceEnv = "CHANNEL_IDENTIFY_GRACE_SECONDS"
 
 const defaultIdentifyGraceSeconds = 60
 
-// ErrIdentifyAccountRequired 账号级识别码必须给出消歧账号 ID，拒绝取首条。
 var ErrIdentifyAccountRequired = errors.New("识别码定位需要明确的账号 ID")
+var ErrWeComRotationForbidden = errors.New("仅管理员可重置企业微信应用或微信客服识别码")
 
-// ChannelIdentifyService 识别码服务。
-//
-// 识别码是每个渠道账号一枚的唯一凭证，权威列是 channel_accounts.identify_code。
+func MemberIdentifyCodeChannels(ctx context.Context, tenantID uint) map[uint]bool {
+	channels, err := repository.NewChannelRepository().List(ctx, repository.ChannelListOptions{TenantID: tenantID, IncludeGlobal: true})
+	if err != nil {
+		return nil
+	}
+	visible := make(map[uint]bool, len(channels))
+	for _, channel := range channels {
+		visible[channel.ID] = !IsWeComManagedChannel(channel.Code)
+	}
+	return visible
+}
+
 type ChannelIdentifyService interface {
-	// List 账号级列表：每个有识别码的账号一行。
 	List(ctx context.Context, tenantID uint) ([]dto.ChannelIdentifyCodeView, error)
-	// CreateOrRotateForAccount 账号级唯一写入口：只写账号行（含在途窗口），不写渠道表。
+	RotateForUser(ctx context.Context, tenantID, channelID, accountID uint, isAdmin bool) (*dto.ChannelIdentifyCodeView, error)
 	CreateOrRotateForAccount(ctx context.Context, tenantID, channelID, accountID uint) (*dto.ChannelIdentifyCodeView, error)
 }
 
-// channelIdentifyService 只依赖账号仓储：识别码是账号级属性（identify_code 列），
-// 不存在渠道级码这个对象。
 type channelIdentifyService struct {
 	accountRepo repository.ChannelAccountRepository
+	channels    ChannelMasterService
 }
 
-// NewChannelIdentifyService 创建识别码服务。
 func NewChannelIdentifyService() ChannelIdentifyService {
-	return &channelIdentifyService{
-		accountRepo: repository.NewChannelAccountRepository(),
-	}
+	return NewChannelIdentifyServiceWithRepos(repository.NewChannelAccountRepository())
 }
 
-// NewChannelIdentifyServiceWithRepos 用显式依赖构造（装配点/测试用）。
 func NewChannelIdentifyServiceWithRepos(accounts repository.ChannelAccountRepository) ChannelIdentifyService {
-	return &channelIdentifyService{accountRepo: accounts}
+	return &channelIdentifyService{accountRepo: accounts, channels: NewChannelMasterService()}
 }
 
 func generateIdentifyCode() (string, error) {
@@ -61,7 +62,6 @@ func generateIdentifyCode() (string, error) {
 	return "cid_" + base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// identifyGraceWindow 读取在途窗口（秒），非法值回退默认 60s；<=0 表示关闭窗口。
 func identifyGraceWindow() time.Duration {
 	raw := os.Getenv(ChannelIdentifyCodeGraceEnv)
 	if raw == "" {
@@ -74,8 +74,6 @@ func identifyGraceWindow() time.Duration {
 	return time.Duration(n) * time.Second
 }
 
-// List 账号级识别码列表：权威的账号行在前，无账号归属的历史渠道码附后（只读兼容）。
-// 按 code 去重：存量渠道码与账号码同值时只展示账号一行。
 func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto.ChannelIdentifyCodeView, error) {
 	if tenantID == 0 {
 		return nil, ErrChannelAccountInvalid
@@ -105,10 +103,24 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 	return out, nil
 }
 
-// ErrChannelIdentifyNotFound 渠道尚未生成识别码（Controller 映射 404）。
 var ErrChannelIdentifyNotFound = fmt.Errorf("渠道识别码不存在")
 
-// CreateOrRotateForAccount 账号级唯一写入口：校验账号属于该渠道后只改账号行。
+func (s *channelIdentifyService) RotateForUser(ctx context.Context, tenantID, channelID, accountID uint, isAdmin bool) (*dto.ChannelIdentifyCodeView, error) {
+	if !isAdmin {
+		channel, err := s.channels.Get(ctx, tenantID, channelID)
+		if errors.Is(err, ErrChannelNotFound) {
+			return nil, ErrIdentifyAccountRequired
+		}
+		if err != nil {
+			return nil, err
+		}
+		if IsWeComManagedChannel(channel.Code) {
+			return nil, ErrWeComRotationForbidden
+		}
+	}
+	return s.CreateOrRotateForAccount(ctx, tenantID, channelID, accountID)
+}
+
 func (s *channelIdentifyService) CreateOrRotateForAccount(ctx context.Context, tenantID, channelID, accountID uint) (*dto.ChannelIdentifyCodeView, error) {
 	if accountID == 0 || s.accountRepo == nil || !s.accountRepo.Available() {
 		return nil, ErrIdentifyAccountRequired
@@ -118,12 +130,11 @@ func (s *channelIdentifyService) CreateOrRotateForAccount(ctx context.Context, t
 		return nil, err
 	}
 	if acc == nil || acc.ChannelID != channelID {
-		return nil, ErrIdentifyAccountRequired // 错账号/跨渠道：拒绝，不取首条
+		return nil, ErrIdentifyAccountRequired
 	}
 	return s.rotateAccount(ctx, tenantID, channelID, acc)
 }
 
-// rotateAccount 生成新码并原子写回账号行（identify_code + prev_code + prev_valid_until）。
 func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, channelID uint, acc *model.ChannelAccount) (*dto.ChannelIdentifyCodeView, error) {
 	if tenantID == 0 || channelID == 0 || acc == nil || acc.ID == 0 {
 		return nil, ErrIdentifyAccountRequired

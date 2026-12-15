@@ -668,7 +668,7 @@ func (s *IntegrationService) syncTaobaoOrders(ctx context.Context, account *mode
 		"end_created":   {time.Now().Format("2006-01-02 15:04:05")},
 		"page":          {"1"},
 		"page_size":     {"100"},
-		"fields":        {"tid,type,status,payment,receiver_name,receiver_phone,created,orders"},
+		"fields":        {"tid,type,status,payment,buyer_open_uid,receiver_name,receiver_phone,created,orders"},
 	}
 
 	resp, err := client.httpClient.Get(apiURL + "?" + params.Encode())
@@ -693,6 +693,7 @@ func (s *IntegrationService) syncTaobaoOrders(ctx context.Context, account *mode
 			Trades struct {
 				Trade []struct {
 					TID           string  `json:"tid"`
+					BuyerOpenUID  string  `json:"buyer_open_uid"`
 					Type          string  `json:"type"`
 					Status        string  `json:"status"`
 					Payment       float64 `json:"payment"`
@@ -769,10 +770,13 @@ func (s *IntegrationService) syncTaobaoOrders(ctx context.Context, account *mode
 			logger.Errorf("[Integration] 订单读取失败, 本轮跳过(下轮重同步) tid=%s: %v", t.TID, lookErr)
 			continue
 		}
+		order.SourceAccountID = sourceAccountFromConfig(account)
+		order.UserID = strings.TrimSpace(t.BuyerOpenUID)
+		if err := preserveOrderBuyer(order, existing); err != nil {
+			return count, errors.Join(err, s.syncLogRepo.UpdateStatus(ctx, syncLog.ID, 2, count, err.Error()))
+		}
 		if existing != nil {
 			order.ID = existing.ID
-			// 账单线索由 webhook 的回款腿写，同步这一路不认识它：不抄回来就等于每次拉取
-			// 把"这单挂在哪张应收上"抹一次。
 			order.BillID = existing.BillID
 			if e := s.orderRepo.Update(ctx, order); e != nil {
 				logger.Errorf("[Integration] 订单更新失败: %v", e)
@@ -857,6 +861,7 @@ func (s *IntegrationService) syncJDOrders(ctx context.Context, account *model.In
 		OrderSearchResponse struct {
 			Orders []struct {
 				OrderID           string  `json:"order_id"`
+				BuyerID           string  `json:"buyer_id"`
 				OrderStatus       string  `json:"order_status"`
 				OrderTotal        float64 `json:"order_total_price"`
 				OrderPayment      float64 `json:"order_payment"`
@@ -930,9 +935,14 @@ func (s *IntegrationService) syncJDOrders(ctx context.Context, account *model.In
 			logger.Errorf("[Integration] 订单读取失败, 本轮跳过(下轮重同步) orderId=%s: %v", o.OrderID, lookErr)
 			continue
 		}
+		order.SourceAccountID = sourceAccountFromConfig(account)
+		order.UserID = strings.TrimSpace(o.BuyerID)
+		if err := preserveOrderBuyer(order, existing); err != nil {
+			return count, errors.Join(err, s.syncLogRepo.UpdateStatus(ctx, syncLog.ID, 2, count, err.Error()))
+		}
 		if existing != nil {
 			order.ID = existing.ID
-			order.BillID = existing.BillID // 理由同上：同步腿不认识账单线索，不许抹
+			order.BillID = existing.BillID
 			if e := s.orderRepo.Update(ctx, order); e != nil {
 				logger.Errorf("[Integration] 订单更新失败: %v", e)
 				continue
@@ -1268,6 +1278,17 @@ func (s *IntegrationService) UpsertOrderFromWebhook(ctx context.Context, platfor
 		o.Status = status
 	}
 	if raw != nil {
+		buyer := &model.ExternalOrder{}
+		buyer.SourceAccountID, _ = raw["source_account_id"].(string)
+		if buyer.SourceAccountID == "" {
+			buyer.SourceAccountID, _ = raw["account_id"].(string)
+		}
+		buyer.UserID, _ = raw["user_id"].(string)
+		buyer.SourceAccountID, buyer.UserID = strings.TrimSpace(buyer.SourceAccountID), strings.TrimSpace(buyer.UserID)
+		if err := preserveOrderBuyer(buyer, existing); err != nil {
+			return nil, err
+		}
+		o.SourceAccountID, o.UserID = buyer.SourceAccountID, buyer.UserID
 		if v, ok := raw["order_no"].(string); ok && v != "" {
 			o.OrderNo = v
 		}
@@ -1352,6 +1373,9 @@ func (s *IntegrationService) saveOrderMirror(ctx context.Context, o *model.Exter
 	}
 	back, gerr := s.orderRepo.GetByOrderID(ctx, o.Platform, o.OrderID)
 	if gerr != nil || back == nil {
+		return err
+	}
+	if err := preserveOrderBuyer(o, back); err != nil {
 		return err
 	}
 	o.ID = back.ID

@@ -34,8 +34,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function activityTime(product) {
-  api.getRagProducts.mockResolvedValue({ items: [{ name: '时间验收产品', is_active: true, ...product }] })
+async function mountOverview() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: { render: () => null } }]
@@ -43,6 +42,11 @@ async function activityTime(product) {
   await router.push('/')
   wrapper = mount(RagOverview, { global: { plugins: [createPinia(), router, ElementPlus, i18n] } })
   await settle(wrapper)
+}
+
+async function activityTime(product) {
+  api.getRagProducts.mockResolvedValue({ items: [{ name: '时间验收产品', is_active: true, ...product }] })
+  await mountOverview()
   const row = wrapper.get('.recent-activity .el-table__body tbody tr')
   expect(row.text()).toContain('时间验收产品')
   return row.get('td:first-child .cell').text()
@@ -52,7 +56,32 @@ const localizedTime = value => new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium', timeStyle: 'short'
 }).format(new Date(value))
 
-describe('RAG 概览活动时间', () => {
+describe('RAG 概览产品统计', () => {
+  it('使用服务端启用产品总数，仅展示有依据的产品信息', async () => {
+    api.getRagProducts.mockResolvedValue({ list: [{ name: '售后问答', is_active: true }], total: 37 })
+    await mountOverview()
+
+    expect(wrapper.get('.stat-number').text()).toBe('37')
+    expect(wrapper.get('.stat-label').text()).toContain('已启用')
+    expect(wrapper.get('.recent-activity').text()).toContain('售后问答')
+    expect(wrapper.text()).not.toMatch(/已启用账号|最近活动|system|成功|失败/)
+    expect(wrapper.findAll('.action-card')).toHaveLength(3)
+    expect(api.getAccountConfig).not.toHaveBeenCalled()
+    expect(api.listKBs).not.toHaveBeenCalled()
+  })
+
+  it('加载失败不显示零个产品，重试成功后才显示真实零值', async () => {
+    api.getRagProducts.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ list: [], total: 0 })
+    await mountOverview()
+    expect(wrapper.text()).toContain('加载失败')
+    expect(wrapper.find('.stat-number').exists()).toBe(false)
+    await wrapper.get('.el-alert button').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.stat-number').text()).toBe('0')
+  })
+})
+
+describe('RAG 概览产品时间', () => {
   it.each([
     ['RFC3339 零时间', '0001-01-01T00:00:00Z'],
     ['数据库零时间', '0001-01-01 08:05:43'],

@@ -4,17 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/model"
 )
-
-// CRM-19：行业/业务类型/客户需求分类字典的读取与校验接缝。
-//
-// 字典条目走既有 DictionaryService（DB 优先，DB 无该域则回落种子），
-// 不新建平行字典表。语义与 CRMBusinessDictionary 契约一致：
-//   - 命中明确 Enabled=false 的码：新写入/导入预检拒绝；
-//   - 字典里没有的历史自由文本：兼容保留，不静默丢弃；
-//   - 域没有配置任何项：跳过校验（未配置字典的站点行为与既有自由输入一致）。
 
 const (
 	CRMDictIndustry            = "crm_industry"
@@ -22,13 +15,70 @@ const (
 	CRMDictRequirementCategory = "crm_requirement_category"
 )
 
-// crmBusinessDictReader 只依赖 DictionaryService.GetDictionary，便于测试替身注入。
 type crmBusinessDictReader interface {
 	GetDictionary(ctx context.Context, parent string) ([]model.Dictionary, []model.DictionaryTransition, error)
 }
 
-// CRMDisabledDictCodes 取一个 CRM 字典域里被明确停用的码集合。
-// 读取失败时返回错误，调用方须显式处理，不能把读失败当成「没有停用项」放行。
+var ErrCRMClassification = errors.New("业务分类已停用或存在歧义")
+
+func crmClassificationItem(ctx context.Context, reader crmBusinessDictReader, parent, value string) (model.Dictionary, error) {
+	if reader == nil {
+		reader = NewSeedOnlyDictionaryService()
+	}
+	items, _, err := reader.GetDictionary(ctx, parent)
+	if err != nil {
+		return model.Dictionary{}, err
+	}
+	var match model.Dictionary
+	for _, item := range items {
+		if item.Code == "" || (!strings.EqualFold(value, item.Code) && !strings.EqualFold(value, strings.TrimSpace(item.Name))) {
+			continue
+		}
+		if match.Code != "" && match.Code != item.Code {
+			return model.Dictionary{}, ErrCRMClassification
+		}
+		match = item
+	}
+	return match, nil
+}
+
+func NormalizeCRMClassification(ctx context.Context, reader crmBusinessDictReader, parent, value, previous string) (string, error) {
+	if value == previous {
+		return previous, nil
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	item, err := crmClassificationItem(ctx, reader, parent, value)
+	if err != nil || item.Code == "" {
+		return value, err
+	}
+	if !item.Enabled {
+		return "", ErrCRMClassification
+	}
+	return item.Code, nil
+}
+
+func CRMIndustryFilterValues(ctx context.Context, reader crmBusinessDictReader, value string) ([]string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	item, err := crmClassificationItem(ctx, reader, CRMDictIndustry, value)
+	if err != nil {
+		return nil, err
+	}
+	if item.Code == "" {
+		return []string{value}, nil
+	}
+	values := []string{item.Code}
+	if item.Name != "" && item.Name != item.Code {
+		values = append(values, item.Name)
+	}
+	return values, nil
+}
+
 func CRMDisabledDictCodes(ctx context.Context, reader crmBusinessDictReader, parent string) (map[string]bool, error) {
 	if reader == nil {
 		return nil, errors.New("业务字典服务未装配")
@@ -46,21 +96,23 @@ func CRMDisabledDictCodes(ctx context.Context, reader crmBusinessDictReader, par
 		seen[it.Code] = true
 		if !it.Enabled {
 			disabled[it.Code] = true
+			if it.Name != "" {
+				disabled[it.Name] = true
+			}
 		}
 	}
 	return disabled, nil
 }
 
-// CRMValidateDictValue 校验单个字段值：只有明确停用的码才拒绝。
-// 未知值（历史自由文本）保留，避免把存量数据一次性判为非法。
 func CRMValidateDictValue(field, code string, disabled map[string]bool) error {
-	if disabled[code] {
-		return fmt.Errorf("%s 使用了已停用的字典值 %q", field, code)
+	for key, blocked := range disabled {
+		if blocked && strings.EqualFold(key, strings.TrimSpace(code)) {
+			return fmt.Errorf("%s 使用了已停用的字典值 %q", field, code)
+		}
 	}
 	return nil
 }
 
-// CRMValidateRowDicts 校验导入行中走字典的三个受控字段。
 func CRMValidateRowDicts(row CustomerImportRow, industryDisabled, businessTypeDisabled, requirementDisabled map[string]bool) error {
 	if err := CRMValidateDictValue("行业", row.Industry, industryDisabled); err != nil {
 		return err

@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 // 回归测试：跨天回扫时，patrol 抓取的 AI 回复气泡 msg_id（contentHash）与服务端
 // ContentHashMsgID 逐字节一致 → GetByMsgID 命中 → 跳过入库 + 不触发 AI。
 func TestInboxIngress_PlatformEchoAcrossDays(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -71,7 +71,7 @@ func TestInboxIngress_PlatformEchoAcrossDays(t *testing.T) {
 // 对照：真实客户消息（内容不匹配任何 outbound）必须按 inbound 落库且触发 AI，
 // 证明修复没有"过度跳过"——只跳过真正命中平台出站回显的内容。
 func TestInboxIngress_GenuineCustomerNotSkipped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -115,7 +115,7 @@ func TestInboxIngress_GenuineCustomerNotSkipped(t *testing.T) {
 // 视为新消息（满足"消息不重复 = 用户发的"原则）。这是 contentHash 架构的预期行为：
 // 修改后的文本 = 新消息。
 func TestInboxIngress_PlatformEchoTextModified(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

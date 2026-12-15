@@ -3,154 +3,161 @@
     <div class="page-head">
       <div>
         <h2 class="page-title">
-          客户导入导出
+          {{ t('title') }}
         </h2>
-        <span class="page-sub">导入逐行按账号/行业/负责人权限过滤；导出按角色脱敏并写审计</span>
+        <span class="page-sub">{{ t('subtitle') }}</span>
       </div>
+      <el-button @click="showGuide">
+        {{ t('guide') }}
+      </el-button>
     </div>
-
     <el-row :gutter="16">
-      <el-col :span="12">
-        <el-card shadow="never">
+      <el-col
+        :xs="24"
+        :md="9"
+      >
+        <el-card
+          shadow="never"
+          class="import-guide"
+        >
           <template #header>
-            <span>导入客户</span>
+            {{ t('importTitle') }}
           </template>
           <el-alert
-            title="复用导入向导：上传 CSV/真实 xlsx → 预检（映射、非法行、重复、越权原因）→ 后台作业执行 → 下载完整失败报告"
+            :title="t('csvGuide')"
             type="info"
             :closable="false"
             show-icon
           />
+          <p class="page-sub">
+            {{ t('mappingGuide') }}
+          </p>
           <el-button
             type="primary"
-            style="margin-top: 12px"
-            @click="goImportWizard"
+            @click="router.push('/customerImportJob/list')"
           >
-            前往导入向导
+            {{ t('wizard') }}
           </el-button>
-          <div
-            class="muted"
-            style="margin-top: 8px"
-          >
-            支持 CSV（BOM/引号/换行）与真正的 xlsx；字段映射含行业/负责人/来源/公司，越权行在预检中逐行说明原因。
-          </div>
         </el-card>
       </el-col>
-      <el-col :span="12">
+      <el-col
+        :xs="24"
+        :md="15"
+      >
         <el-card shadow="never">
           <template #header>
-            <span>导出客户</span>
+            {{ t('exportTitle') }}
           </template>
           <el-form
-            inline
+            class="export-filters"
+            label-position="top"
             :disabled="exporting"
-            label-width="70px"
             @submit.prevent
           >
-            <el-form-item label="关键词">
+            <el-form-item :label="t('keyword')">
               <el-input
-                v-model="exportFilters.keyword"
-                style="width: 160px"
-              />
-            </el-form-item>
-            <el-form-item label="行业">
-              <el-input
-                v-model="exportFilters.industry"
-                style="width: 140px"
-              />
-            </el-form-item>
-            <el-form-item label="来源账号">
-              <ChannelAccountSelect
-                v-model="exportFilters.source_account_id"
-                style="width: 180px"
-              />
-            </el-form-item>
-            <el-form-item label="负责人">
-              <EntitySelect
-                v-model="exportFilters.owner_user_id"
-                entity="user"
-                placeholder="全部负责人"
-                style="width: 180px"
-              />
-            </el-form-item>
-            <el-form-item label="实体">
-              <el-select
-                v-model="exportFilters.entity_type"
-                style="width: 150px"
-              >
-                <el-option
-                  label="客户"
-                  value="customer"
-                />
-                <el-option
-                  label="联系人"
-                  value="contact"
-                />
-                <el-option
-                  label="公司"
-                  value="company"
-                />
-                <el-option
-                  label="供应商"
-                  value="supplier"
-                />
-                <el-option
-                  label="服务商"
-                  value="service_provider"
-                />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="字段">
-              <el-select
-                v-model="exportFilters.fields"
-                multiple
-                collapse-tags
+                v-model="filters.keyword"
                 clearable
-                style="width: 200px"
+              />
+            </el-form-item>
+            <el-form-item :label="t('source_account_id')">
+              <ChannelAccountSelect
+                v-model="filters.source_account_id"
+                :placeholder="t('source_account_id')"
+              />
+            </el-form-item>
+            <el-form-item
+              v-for="field in classificationFields"
+              :key="field"
+              :label="t(field)"
+            >
+              <CRMClassificationSelect
+                v-model="filters[field]"
+                :field="field"
+                :options="dictionaries[field]"
+                searchable-history
+              />
+            </el-form-item>
+            <el-form-item :label="t('owner_user_id')">
+              <EntitySelect
+                v-model="filters.owner_user_id"
+                entity="user"
+                :placeholder="t('owner_user_id')"
+              />
+            </el-form-item>
+            <el-form-item :label="t('company_id')">
+              <CRMVisibleSelect
+                v-model="filters.company_id"
+                kind="company"
+              />
+            </el-form-item>
+            <el-form-item :label="t('tags')">
+              <el-input
+                v-model="filters.tag"
+                clearable
+              />
+            </el-form-item>
+            <el-form-item
+              class="export-columns"
+              :label="t('fields')"
+            >
+              <el-select
+                v-model="filters.fields"
+                multiple
+                clearable
+                :placeholder="t('allFields')"
               >
                 <el-option
-                  v-for="f in exportFieldOptions"
-                  :key="f"
-                  :label="f"
-                  :value="f"
+                  v-for="field in customerExportFields"
+                  :key="field"
+                  :label="t(field)"
+                  :value="field"
                 />
               </el-select>
+              <span class="page-sub">{{ t('columnsGuide') }}</span>
             </el-form-item>
           </el-form>
           <el-alert
-            :type="supportedFilters ? 'info' : 'warning'"
-            :title="t('crmFeedback.exportScope')"
+            v-if="!supportedFilters"
+            type="warning"
+            :title="t('exportFailed')"
             :closable="false"
-            class="export-scope"
           />
-          <el-button
-            :loading="exporting"
-            :disabled="!supportedFilters"
-            @click="doExport('json')"
-          >
-            导出 JSON
-          </el-button>
-          <el-button
-            :loading="exporting"
-            :disabled="!supportedFilters"
-            @click="doExport('csv')"
-          >
-            导出 CSV
-          </el-button>
-          <el-button disabled>
-            导出 Excel
-          </el-button>
+          <div class="export-actions">
+            <el-button
+              type="primary"
+              :loading="exporting"
+              :disabled="!supportedFilters"
+              @click="doExport('csv')"
+            >
+              {{ t('exportCSV') }}
+            </el-button>
+            <el-button
+              :disabled="exporting || !supportedFilters"
+              @click="doExport('json')"
+            >
+              {{ t('exportJSON') }}
+            </el-button>
+            <el-button
+              :disabled="exporting"
+              @click="reset"
+            >
+              {{ t('clear') }}
+            </el-button>
+          </div>
           <div
-            v-if="exportResult"
+            v-if="result"
             class="result"
+            role="status"
           >
-            <el-tag>导出 {{ exportResult.total }} 条</el-tag>
+            <el-tag>{{ t('count', { count: result.total }) }}</el-tag>
             <el-tag
-              v-if="exportResult.sensitive_masked"
+              v-if="result.sensitive_masked"
               type="warning"
             >
-              敏感字段已脱敏
+              {{ t('masked') }}
             </el-tag>
+            <span v-if="result.job_id">{{ t('batch') }} {{ result.job_id }}</span>
           </div>
         </el-card>
       </el-col>
@@ -163,68 +170,75 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { driver } from 'driver.js'
 import { crmApi } from '@/api/crm'
+import { crmCustomerFileMessages } from '@/i18n/crmCustomerFileMessages'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
 import { isUserReportedError } from '@/utils/errorReporting'
+import CRMClassificationSelect from './CRMClassificationSelect.vue'
+import CRMVisibleSelect from './CRMVisibleSelect.vue'
+import { classificationFields, emptyCustomerFilters, useCRMClassifications } from './resourceFields'
+import { customerExportFields, customerExportParams, saveCustomerFile } from './customerFiles'
 
-const { t } = useI18n()
+const { t } = useI18n({ useScope: 'local', messages: crmCustomerFileMessages, fallbackLocale: 'en' })
 const router = useRouter()
-
-function goImportWizard() {
-  router.push('/customerImportJob/list')
-}
-
+const { dictionaries } = useCRMClassifications(t)
 const exporting = ref(false)
-const exportResult = ref(null)
-const exportFilters = reactive({
-  keyword: '', industry: '', source_account_id: '', owner_user_id: 0,
-  entity_type: 'customer', fields: [],
+const result = ref(null)
+const filters = reactive({ ...emptyCustomerFilters(), keyword: '', fields: [] })
+const supportedFilters = computed(() => {
+  try {
+    customerExportParams(filters, 'csv')
+    return true
+  } catch {
+    return false
+  }
 })
-const exportFieldOptions = [
-  'id', 'name', 'phone', 'email', 'industry', 'source_account_id', 'owner_user_id', 'tags',
-]
-
-const supportedFilters = computed(() => exportFilters.entity_type === 'customer' && !exportFilters.source_account_id && !exportFilters.fields.length)
+let guide
 let exportVersion = 0
 
-watch(exportFilters, () => {
+watch(filters, () => {
   exportVersion++
-  exportResult.value = null
+  result.value = null
 }, { flush: 'sync' })
 
-onBeforeUnmount(() => { exportVersion++ })
+function showGuide() {
+  guide?.destroy()
+  guide = driver({ showProgress: true, steps: [
+    { element: '.import-guide', popover: { title: t('importTitle'), description: t('csvGuide') } },
+    { element: '.export-filters', popover: { title: t('exportTitle'), description: t('subtitle') } },
+    { element: '.export-columns', popover: { title: t('fields'), description: t('columnsGuide') } },
+  ] })
+  guide.drive()
+}
+
+onBeforeUnmount(() => {
+  exportVersion++
+  guide?.destroy()
+})
+
+function reset() {
+  Object.assign(filters, emptyCustomerFilters(), { keyword: '', fields: [] })
+}
 
 async function doExport(format) {
   if (exporting.value || !supportedFilters.value) return
   const version = exportVersion
   exporting.value = true
-  exportResult.value = null
+  result.value = null
   try {
-    const params = {
-      keyword: exportFilters.keyword.trim() || undefined,
-      industry: exportFilters.industry.trim() || undefined,
-      owner_user_id: exportFilters.owner_user_id || undefined,
-    }
-    if (format === 'csv') params.format = format
-    const result = await crmApi.exportRows(params)
+    let batch = null
+    const response = await crmApi.exportRows(customerExportParams(filters, format), metadata => { batch = metadata })
     if (version !== exportVersion) return
-    if (format === 'csv' ? !(result instanceof Blob && result.size && /^text\/csv(?:;|$)/i.test(result.type)) : !Array.isArray(result?.rows)) {
-      throw new Error(t('http.unexpectedResponse'))
+    if (format === 'json') {
+      batch = { job_id: response.job_id, sensitive_masked: response.sensitive_masked, total: response.total }
     }
-    const blob = format === 'csv' ? result : new Blob([JSON.stringify(result)], { type: 'application/json;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    try {
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `crm-customers.${format}`
-      link.click()
-      if (format === 'json') exportResult.value = { total: result.total, sensitive_masked: result.sensitive_masked }
-    } finally {
-      URL.revokeObjectURL(url)
-    }
-  } catch (e) {
-    if (version === exportVersion && !isUserReportedError(e)) ElMessage.error(e?.message || '导出失败')
+    saveCustomerFile(response, format, batch?.job_id ? `customers-${batch.job_id}` : 'crm-customers')
+    result.value = batch
+    ElMessage.success(t('downloaded'))
+  } catch (error) {
+    if (version === exportVersion && !isUserReportedError(error)) ElMessage.error(t('exportFailed'))
   } finally {
     exporting.value = false
   }
@@ -233,9 +247,13 @@ async function doExport(format) {
 
 <style scoped>
 .crm-page { padding: 16px; }
-.page-head { margin-bottom: 12px; }
-.page-title { font-size: 18px; margin: 0 0 4px; }
-.page-sub { font-size: 12px; color: #909399; }
-.result { margin-top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
-.export-scope { margin-bottom: 12px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.page-title { font-size: 20px; margin: 0 0 4px; }
+.page-sub { font-size: 13px; line-height: 1.6; color: var(--el-text-color-secondary); }
+.import-guide { margin-bottom: 16px; }
+.export-filters { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+.export-columns { grid-column: 1 / -1; }
+.export-actions, .result { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.export-actions .el-button { margin-left: 0; }
+.result { margin-top: 12px; }
 </style>

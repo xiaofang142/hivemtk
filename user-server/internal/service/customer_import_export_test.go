@@ -13,11 +13,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
-
-	"gorm.io/gorm"
 )
 
-// 构造一个最小但结构完整的 xlsx（OOXML），不依赖第三方库。
 func buildTestXLSX(t *testing.T, rows [][]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -39,7 +36,6 @@ func buildTestXLSX(t *testing.T, rows [][]string) []byte {
 	var ss strings.Builder
 	ss.WriteString(`<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0" uniqueCount="0">`)
 	cellRef := func(r, c int) string {
-		// 只需 A..Z
 		return string(rune('A'+c)) + crmItoa(r+1)
 	}
 	var sheet strings.Builder
@@ -48,7 +44,6 @@ func buildTestXLSX(t *testing.T, rows [][]string) []byte {
 		sheet.WriteString(`<row r="` + crmItoa(ri+1) + `">`)
 		for ci, cell := range row {
 			ref := cellRef(ri, ci)
-			// 全部用 inlineStr，避免 sharedStrings 索引维护；解析器必须支持 inlineStr。
 			sheet.WriteString(`<c r="` + ref + `" t="inlineStr"><is><t>` + xmlEscape(cell) + `</t></is></c>`)
 		}
 		sheet.WriteString(`</row>`)
@@ -84,7 +79,6 @@ func xmlEscape(s string) string {
 	return s
 }
 
-// CSV：BOM + 引号包裹的逗号 + 字段内换行，必须按标准 CSV 解析成一行。
 func TestParseCustomerFile_CSVQuotesNewlinesBOM(t *testing.T) {
 	data := "\xEF\xBB\xBFname,phone,industry,source_account_id\n\"张,三\n贸易\",13800138000,制造,acct-a\n"
 	rows, format, err := ParseCustomerFile(strings.NewReader(data), "customers.csv")
@@ -99,7 +93,6 @@ func TestParseCustomerFile_CSVQuotesNewlinesBOM(t *testing.T) {
 	}
 }
 
-// 真正的 xlsx（中文表头 + inlineStr）必须被解析；不能靠改扩展名或加 BOM 冒充。
 func TestParseCustomerFile_RealXLSXChinese(t *testing.T) {
 	data := buildTestXLSX(t, [][]string{
 		{"客户名称", "手机号", "行业", "负责人", "来源账号", "来源渠道", "公司ID"},
@@ -117,7 +110,6 @@ func TestParseCustomerFile_RealXLSXChinese(t *testing.T) {
 	}
 }
 
-// 坏格式必须显式失败；改扩展名的 CSV 仍按 CSV 报告，不能声称是 Excel 支持。
 func TestParseCustomerFile_BadFormatAndRenamedCSV(t *testing.T) {
 	if _, _, err := ParseCustomerFile(bytes.NewReader([]byte("PK\x03\x04broken")), "bad.xlsx"); err == nil {
 		t.Fatal("损坏的 xlsx 应返回错误，实际成功")
@@ -131,7 +123,6 @@ func TestParseCustomerFile_BadFormatAndRenamedCSV(t *testing.T) {
 	}
 }
 
-// 体积与行数上限必须生效，阻止超大文件拖垮请求。
 func TestParseCustomerFile_SizeAndRowLimits(t *testing.T) {
 	big := strings.Repeat("x", customerImportMaxBytes+1)
 	if _, _, err := ParseCustomerFile(strings.NewReader(big), "big.csv"); err == nil || !strings.Contains(err.Error(), "体积") {
@@ -147,7 +138,6 @@ func TestParseCustomerFile_SizeAndRowLimits(t *testing.T) {
 	}
 }
 
-// 字段映射白名单：中文别名映射到受控字段，未知字段不能注入。
 func TestNormalizeImportFieldMapping_Whitelist(t *testing.T) {
 	mapping := NormalizeImportFieldMapping(map[string]string{
 		"客户名称": "name", "行业": "industry", "负责人": "owner_user_id",
@@ -167,7 +157,6 @@ func TestNormalizeImportFieldMapping_Whitelist(t *testing.T) {
 	}
 }
 
-// 预检逐行显示越权原因与重复原因，且计数与原因一一对应。
 func TestPrecheckRows_DeniedAndDuplicateReasons(t *testing.T) {
 	scope := CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}, Industries: []string{"制造"}}
 	rows := []CustomerImportRow{
@@ -177,7 +166,6 @@ func TestPrecheckRows_DeniedAndDuplicateReasons(t *testing.T) {
 		{Name: "D", Phone: "13000000001", Industry: "制造", SourceAccountID: "acct-a"},
 	}
 	report := PrecheckRows(scope, rows)
-	// skip 策略下重复行仍算可导入行，只是提示重复原因
 	if report.DeniedRows != 2 || report.DuplicateRows != 1 || report.ValidRows != 2 {
 		t.Fatalf("预检计数不符: %+v", report)
 	}
@@ -193,9 +181,9 @@ func TestPrecheckRows_DeniedAndDuplicateReasons(t *testing.T) {
 	}
 }
 
-// 真实 PG：复用导入作业向导的预检报告，并叠加越权原因后保持同一 jobID。
 func TestPrecheckWithScope_ReusesJobReport(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{})
+	t.Setenv("IMPORT_JOB_DIR", t.TempDir())
+	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{}, &model.OperationLog{})
 	if db == nil {
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}
@@ -230,10 +218,8 @@ func TestPrecheckWithScope_ReusesJobReport(t *testing.T) {
 	if job.TenantID != 6601 {
 		t.Fatalf("作业租户错误: %d", job.TenantID)
 	}
-	_ = gorm.ErrRecordNotFound // 保持 import 稳定
 }
 
-// CRM-11：字段白名单拒绝恶意注入，空字段返回默认全量。
 func TestNormalizeExportFields_Whitelist(t *testing.T) {
 	got, err := NormalizeExportFields("customer", []string{"name", "phone", "DROP TABLE customers", "id", "name"})
 	if err != nil {
@@ -250,7 +236,6 @@ func TestNormalizeExportFields_Whitelist(t *testing.T) {
 	}
 }
 
-// CRM-11：真 xlsx 输出含工作表 XML 与 inlineStr，不能是 BOM CSV 或改扩展名。
 func TestExportRowsXLSX_RealOOXML(t *testing.T) {
 	rows := []CustomerExportRow{{ID: "1", Name: "张三", Phone: "13800138000", Email: "a@b.com", Industry: "制造"}}
 	fields := []string{"id", "name", "phone"}
@@ -287,7 +272,6 @@ func TestExportRowsXLSX_RealOOXML(t *testing.T) {
 	}
 }
 
-// CRM-12：导出作业保存快照；撤权/他员工/过期/跨租户下载均拒绝。
 func TestExportJobDownload_ScopeChanges(t *testing.T) {
 	store := NewExportJobStore()
 	scope := CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}, Industries: []string{"制造"}}
@@ -320,7 +304,6 @@ func TestExportJobDownload_ScopeChanges(t *testing.T) {
 	}
 }
 
-// CRM-12：过期清理只删文件内容、保留作业状态与审计快照。
 func TestExportJobStore_CleanupExpired(t *testing.T) {
 	store := NewExportJobStore()
 	store.Save(&ExportJobSnapshot{JobID: "a", ExpiresAt: time.Now().Add(-time.Hour), Status: "completed", FileContent: []byte("x")})
@@ -336,7 +319,6 @@ func TestExportJobStore_CleanupExpired(t *testing.T) {
 	}
 }
 
-// CRM-10：重复派发已运行/完成作业幂等，不重建更新。
 func TestDispatchImport_Idempotent(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{})
 	if db == nil {
@@ -371,9 +353,8 @@ func TestDispatchImport_Idempotent(t *testing.T) {
 	}
 }
 
-// CRM-10：按批恢复计数可对账；第二批不重复写第一批行。
 func TestRunImportBatch_ResumeCounts(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{})
+	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{}, &model.Dictionary{}, &model.DictionaryTransition{}, &model.OperationLog{})
 	if db == nil {
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}
@@ -397,7 +378,7 @@ func TestRunImportBatch_ResumeCounts(t *testing.T) {
 		{Name: "C", Phone: "13000000023", Industry: "制造", SourceAccountID: "acct-a"},
 		{Name: "D", Phone: "13000000024", Industry: "制造", SourceAccountID: "acct-a"},
 	}
-	scope := CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}, Industries: []string{"制造"}}
+	scope := CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}, Industries: []string{"manufacturing"}}
 	p, err := svc.RunImportBatch(ctx, scope, 7, jobID, rows, 2, nil)
 	if err != nil {
 		t.Fatalf("第二批执行失败: %v", err)
@@ -406,14 +387,16 @@ func TestRunImportBatch_ResumeCounts(t *testing.T) {
 		t.Fatalf("恢复计数应对账: %+v", p)
 	}
 	var count int64
-	if err := db.WithContext(ctx).Model(&model.Customer{}).Where("phone IN ?", []string{"13000000021", "13000000022", "13000000023", "13000000024"}).Count(&count).Error; err != nil || count != 2 {
+	if err := db.WithContext(ctx).Model(&model.Customer{}).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("游标前的行不得重复执行，实际 count=%d err=%v", count, err)
+	}
+	if err := db.WithContext(ctx).Model(&model.Customer{}).Where("phone IN ? AND industry = ?", []string{"13000000023", "13000000024"}, "manufacturing").Count(&count).Error; err != nil || count != 2 {
 		t.Fatalf("只应新增后两行，实际 count=%d err=%v", count, err)
 	}
 }
 
-// CRM-10：每批前重新解析权限，撤权（空授权）时停止后续处理并标记失败。
 func TestRunImportBatch_RevokedStops(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{})
+	db := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerImportJob{}, &model.OperationLog{})
 	if db == nil {
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}

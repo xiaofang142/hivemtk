@@ -78,6 +78,7 @@ type InboxIngressResult struct {
 
 type InboxIngressService struct {
 	hubRepo                *repository.MessageHubRepository
+	buildQualityReceipts   repository.AgentQualityReceiptBuilder
 	replyMessageBatches    repository.ReplyMessageBatchRepository
 	feedbackRepo           *repository.FeedbackRecordRepository
 	cache                  cache.Cache
@@ -86,6 +87,7 @@ type InboxIngressService struct {
 	inboxSvc               *InboxService
 	leadMiningSvc          *Service
 	autoReplySvc           *AutoReplyService
+	replyAuthorization     ReplyAuthorizationService
 	leadDiscoverySvc       *LeadDiscoveryService
 	bridgeLeadProcessor    BridgeLeadProcessor
 	outboundAuthorizer     BridgeCapabilityAuthorizer
@@ -144,16 +146,18 @@ func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIng
 		authorizer = authorizers[0]
 	}
 	return &InboxIngressService{
-		outboundAuthorizer:  authorizer,
-		hubRepo:             hubRepo,
-		replyMessageBatches: replyMessageBatches,
-		auditRepo:           auditRepo,
-		interactionRepo:     interactionRepo,
-		routeEngine:         routeEngine,
-		feedbackRepo:        feedbackRepo,
-		pendingOutbound:     pendingOutbound,
-		cache:               cache.GetGlobalCache(),
-		triggerCh:           make(chan string, 1024),
+		buildQualityReceipts: buildAgentQualityReceipts,
+		outboundAuthorizer:   authorizer,
+		hubRepo:              hubRepo,
+		replyMessageBatches:  replyMessageBatches,
+		auditRepo:            auditRepo,
+		interactionRepo:      interactionRepo,
+		routeEngine:          routeEngine,
+		feedbackRepo:         feedbackRepo,
+		pendingOutbound:      pendingOutbound,
+		replyAuthorization:   NewReplyAuthorizationServiceDefault(),
+		cache:                cache.GetGlobalCache(),
+		triggerCh:            make(chan string, 1024),
 	}
 }
 
@@ -530,8 +534,9 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 		event.Extra["event_id_untrusted"] = true
 		event.EventID = uuid.NewString()
 	}
-	if event.SessionID == "" {
-
+	if event.Channel == model.ChannelWeCom && !event.IsGroup {
+		event.SessionID = inboxAISessionID(event.Channel, resolveAccountID(event), event.SenderID)
+	} else if event.SessionID == "" {
 		event.SessionID = event.Channel + ":" + event.SenderID
 	}
 	if event.Channel == "" {
@@ -562,7 +567,7 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 			event.ConversationID = event.Channel + ":" + accountID
 		}
 	}
-	if event.MsgType == "" || event.MsgType == model.MsgTypeText {
+	if event.Channel != model.ChannelWeComCS && event.Channel != model.ChannelWeCom && (event.MsgType == "" || event.MsgType == model.MsgTypeText) {
 		if normalized := PlaceholderMsgType(event.Content); normalized != "" {
 			event.MsgType = normalized
 			if event.Extra == nil {
@@ -719,6 +724,12 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		}
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
+	if event.Channel == model.ChannelWeCom && !weComApplicationReplyEligible(event) {
+		result.Accepted = true
+		result.Reason = "wecom_member_text_required"
+		s.recordAITriggerDecision(ctx, event, "skipped", result.Reason)
+		return result, nil
+	}
 	s.registerReplyMessage(ctx, event, 0)
 	result.Accepted = true
 
@@ -872,6 +883,14 @@ func (s *InboxIngressService) triggerAIWithAttempt(ctx context.Context, event *m
 }
 
 func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model.MessageEvent, attemptID string) aiTriggerOutcome {
+	if event.Channel == model.ChannelWeCom {
+		if !weComApplicationReplyEligible(event) {
+			return aiTriggerPolicyDenied
+		}
+		if locked, _ := s.IsSessionHumanLocked(ctx, inboxAISessionID(event.Channel, resolveAccountID(event), event.SenderID), event.Content); locked {
+			return aiTriggerNotStarted
+		}
+	}
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
@@ -915,6 +934,36 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 			Msg("[Inbox] gateway group message without mention/opt-in — skip AI trigger")
 		s.recordAITriggerDecision(ctx, event, "skipped", "gateway_group_requires_mention")
 		return aiTriggerNotStarted
+	}
+	var replyDecision *ReplyAuthorizationDecision
+	if s.replyAuthorization != nil {
+		scope := messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)
+		scope.ConversationID, scope.SenderID = event.ConversationID, event.SenderID
+		decision, authErr := s.replyAuthorization.AuthorizeGroupScope(
+			ctx,
+			scope,
+			event.GroupID,
+			event.Content,
+		)
+		if authErr != nil || decision == nil || decision.Enforced && !decision.Allowed {
+			reason := "group_not_authorized"
+			if decision != nil && decision.Reason != "" {
+				reason = decision.Reason
+			}
+			logger.Ctx(ctx).Info().
+				Str("channel", event.Channel).
+				Str("account_id", accountID).
+				Str("group_id", event.GroupID).
+				Str("reason", reason).
+				Msg("[Inbox] reply authorization denied — skip AI trigger")
+			s.recordAITriggerDecision(ctx, event, "skipped", reason)
+			return aiTriggerPolicyDenied
+		}
+		replyDecision = decision
+		if event.Extra == nil {
+			event.Extra = model.JSONMap{}
+		}
+		writeReplyAuthorizationMetadata(event.Extra, decision)
 	}
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {
 		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID}
@@ -963,6 +1012,9 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 	if event.IsGroup {
 		opts = append(opts, WithGroup(event.GroupID, groupNameOf(event)))
 	}
+	if replyDecision != nil {
+		opts = append(opts, WithReplyAuthorization(replyDecision))
+	}
 	originalAt := event.Timestamp
 	if !event.OccurredAt.IsZero() {
 		originalAt = event.OccurredAt
@@ -976,6 +1028,9 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
+		if member, ok := event.Extra["wecom_member_id"].(string); ok && event.Channel == model.ChannelWeCom {
+			opts = append(opts, WithWeComMemberID(member))
+		}
 		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {
 			opts = append(opts, WithAccountNamespace(v))
 		}
@@ -1246,6 +1301,12 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		return
 	}
 
+	if last.Platform == model.ChannelWeCom {
+		sessionID = inboxAISessionID(last.Platform, last.AccountID, last.SenderID)
+		if locked, _ := s.IsSessionHumanLocked(ctx, sessionID, last.Content); locked {
+			return
+		}
+	}
 	if last.Platform == string(ChannelTelegram) && last.IsGroup &&
 		!tgVerifiedSpeechWorthReply(last.MsgType, last.Content) {
 		logger.Ctx(ctx).Info().
@@ -1271,6 +1332,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	extra := model.JSONMap{"account_id": last.AccountID, "account_namespace": last.Extra["account_namespace"]}
+	copyWeComApplicationIdentity(extra, last)
 	ev := &model.MessageEvent{
 		EventID:        last.MsgID,
 		Channel:        last.Platform,

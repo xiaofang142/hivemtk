@@ -76,7 +76,9 @@ describe('客户导入预检', () => {
   it.each([
     ['未知目标', 'phone,姓名', '{"姓名":"nickname"}'],
     ['来源不存在', 'phone,name', '{"姓名":"name"}'],
-    ['遗漏自定义列', 'phone,姓名', '{}'],
+    ['遗漏自定义列', 'phone,客户昵称', '{}'],
+    ['中文别名与模板列目标冲突', 'phone,姓名,name', '{}'],
+    ['内置列改名', 'phone,name', '{"name":"tags"}'],
     ['空列名', 'phone,', '{}'],
     ['重复表头', 'phone," PHONE "', '{}'],
     ['空格归一后表头重复', 'phone,Source Channel,source_channel', '{}'],
@@ -122,9 +124,53 @@ describe('客户导入预检', () => {
   })
 
   it.each([
+    ['空文件', '', 'local.csv'], ['工作簿', 'phone\n123', 'local.xlsx'], ['伪装成 CSV 的工作簿', 'PK\x03\x04\n123', 'local.csv'],
+    ['包含二进制数据', 'phone\n123\0', 'local.csv'], ['解码异常', 'phone\n\uFFFD', 'local.csv'],
+  ])('%s不能沿用先前的预检或上传', async (_, contents, name) => {
+    await openPage([storedJob(precheck)])
+    await wrapper.vm.doPrecheck()
+    expect(wrapper.get(wizardAction).element.disabled).toBe(false)
+    wrapper.vm.onFileChange({ raw: csv(contents, name) })
+    await wrapper.vm.doPrecheck()
+    await wrapper.vm.doExecute(precheck.job_id)
+    expect(wrapper.find(wizardAction).exists()).toBe(false)
+    expect(http.upload).toHaveBeenCalledOnce()
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('10 MiB'))
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
+  it('展示中文表头与自定义字段的解析结果，确认后按实际写入、跳过及无权行统计', async () => {
+    const report = {
+      ...precheck, denied_rows: 1, mapping: { 客户编号: 'phone' },
+      resolved_mapping: { 姓名: 'name', 客户编号: 'phone', 行业: 'industry', 来源账号: 'source_account_id', 负责人: 'owner_user_id', 业务类型: 'business_type', 需求分类: 'requirement_category' },
+      errors: [{ row: 4, field: 'source_account_id', message: '无权导入该账号' }],
+    }
+    await openPage([storedJob(report)])
+    wrapper.vm.onFileChange({ raw: csv('姓名,客户编号,行业,来源账号,负责人,业务类型,需求分类\n甲,123,电商,A,7,直销,索样\n乙,123,电商,A,7,直销,索样\n丙,456,电商,B,7,直销,索样') })
+    await wrapper.get('textarea').setValue(JSON.stringify(report.mapping))
+    http.upload.mockResolvedValueOnce(report)
+    await wrapper.vm.doPrecheck()
+    expect(http.upload).toHaveBeenCalledExactlyOnceWith(`${base}/precheck`, expect.any(FormData))
+    expect(JSON.parse(http.upload.mock.calls[0][1].get('mapping_json'))).toEqual(report.mapping)
+    expect(wrapper.get('.el-alert').text()).toMatch(/有效 2.*无效 1.*无权写入 1/)
+    expect(wrapper.get('.el-collapse').text()).toContain('姓名 → name')
+    expect(wrapper.get('.el-collapse').text()).toContain('客户编号 → phone')
+    expect(wrapper.text()).toContain('无权导入该账号')
+    http.post.mockResolvedValueOnce({ ...outcome, success_rows: 1, denied_rows: 1, duplicate_rows: 1 })
+    await wrapper.get(wizardAction).trigger('click')
+    await settle(wrapper)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${base}/${report.job_id}/execute`, runRequest)
+    expect(wrapper.get('.el-alert').text()).toMatch(/新增 1.*跳过 1.*失败 1.*无权写入 1/)
+    expect(wrapper.find(wizardAction).exists()).toBe(false)
+  })
+
+  it.each([
     { status: 'pending' }, { status: 'completed' }, { status: null }, { job_id: ' ' },
     { file_name: 'other.csv' }, { dedup_strategy: 'update' }, { entity_type: 'order' },
     { valid_rows: 3 }, { duplicate_rows: 5 }, { mapping: {} }, { mapping: { 号码: 'phone' } },
+    { denied_rows: 2 }, { denied_rows: -1 }, { resolved_mapping: { 手机号: 'email' } },
+    { resolved_mapping: { 手机号: 'phone', 来源账号: 'source_account_id' } }, { resolved_mapping: null },
+    { total_rows: 10001, valid_rows: 10000 },
   ])('预检报告与上传不符时不提供执行入口 %j', async mismatch => {
     await openPage()
     wrapper.vm.onFileChange({ raw: csv('手机号\n123') })
@@ -235,6 +281,19 @@ describe('当前预检执行确认', () => {
     await wrapper.vm.doExecute(precheck.job_id)
     expect(http.post).not.toHaveBeenCalled()
     expect(wrapper.find(wizardAction).exists()).toBe(false)
+  })
+
+  it.each([{ denied_rows: 0 }, { resolved_mapping: { email: 'email' } }])('确认后预检权限或解析列变化时禁止执行 %j', async change => {
+    const report = { ...precheck, denied_rows: 1, resolved_mapping: { phone: 'phone' } }
+    await openPage([storedJob(report)])
+    http.upload.mockResolvedValueOnce(report)
+    await wrapper.vm.doPrecheck()
+    http.get.mockResolvedValueOnce(storedJob({ ...report, ...change }))
+    await wrapper.vm.doExecute(report.job_id)
+    expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('已变化'))
+    expect(wrapper.find(wizardAction).exists()).toBe(false)
+    expect(http.post).not.toHaveBeenCalled()
   })
 
   it('连续点击只显示一个当前任务确认框，明确确认后才核实并提交一次', async () => {
@@ -449,7 +508,8 @@ describe('客户导入执行与历史记录', () => {
     expect(wrapper.find(historyAction).exists()).toBe(false)
   })
 
-  it.each([null, { ...outcome, job_id: 'imp_999' }, { ...outcome, success_rows: 4 }, { ...outcome, status: 'failed' }])('回执无法核实时两处均禁止重发 %j', async result => {
+  it.each([null, { ...outcome, job_id: 'imp_999' }, { ...outcome, success_rows: 4 }, { ...outcome, status: 'failed' },
+    { ...outcome, denied_rows: 1 }, { ...outcome, success_rows: 1, denied_rows: 2 }])('回执无法核实时两处均禁止重发 %j', async result => {
     await openPage([storedJob(precheck)])
     await wrapper.vm.doPrecheck()
     http.post.mockResolvedValueOnce(result)

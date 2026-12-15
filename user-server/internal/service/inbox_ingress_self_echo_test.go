@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestHandleIngress_SelfEcho_BridgeRelay_Blocked(t *testing.T) {
@@ -67,7 +68,7 @@ func TestHandleIngress_SelfEcho_BridgeRelay_Blocked(t *testing.T) {
 }
 
 func TestHandleIngress_SelfEcho_RealCustomer_NotBlocked(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

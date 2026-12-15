@@ -118,8 +118,9 @@ type WebhookService struct {
 	salesEngine       *SalesEngine
 	smartOrchestrator *SmartCSOrchestrator
 
-	agentBindingSvc *ChannelAgentBindingService
-	messageGate     *AccountMessageGate
+	agentBindingSvc    *ChannelAgentBindingService
+	messageGate        *AccountMessageGate
+	replyAuthorization ReplyAuthorizationService
 
 	mu        sync.Mutex
 	rlMu      sync.Mutex
@@ -219,6 +220,7 @@ func NewWebhookService() *WebhookService {
 		wecombotRepo:            repository.NewWeCombBotAccountRepository(),
 		customRepo:              repository.NewCustomAccountRepository(),
 		messageHubRepo:          messageHubRepo,
+		replyAuthorization:      NewReplyAuthorizationServiceDefault(),
 		inboxConvRepo:           inboxConvRepo,
 		delayedRepo:             repository.NewDelayedOutboundRepositoryDefault(),
 		bridgeAccountTenantRepo: bridgeAccountTenantRepo,
@@ -259,8 +261,18 @@ func NewWebhookService() *WebhookService {
 func (s *WebhookService) SetIngressSvc(ingress *InboxIngressService) {
 	if ingress != nil {
 		s.ingressSvc = ingress
+		ingress.replyAuthorization = s.replyAuthorization
 		if s.leadDiscoverySvc != nil {
 			ingress.SetLeadDiscoveryGate(s.leadDiscoverySvc)
+		}
+	}
+}
+
+func (s *WebhookService) SetReplyAuthorizationService(service ReplyAuthorizationService) {
+	if s != nil && service != nil {
+		s.replyAuthorization = service
+		if s.ingressSvc != nil {
+			s.ingressSvc.replyAuthorization = service
 		}
 	}
 }
@@ -679,14 +691,27 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, Reason: "account binding: " + err.Error()}, nil
 	}
 
-	// 平台验签已移除（新项目自用部署，无历史对接方；账号归属由渠道识别码证明）。
-	// 保留 req.Headers/Query 的读取能力，供 ParsePayload 与渠道适配器取平台字段。
-	//
-	// 若将来对外提供服务，凭据校验应加在这里，而不是散回各渠道实现：
-
 	payload, err := s.ParsePayload(ctx, req.Channel, req.Body)
 	if err != nil {
 		return &ReceiveResult{Accepted: false, Reason: "parse error: " + err.Error()}, nil
+	}
+	if req.Channel == ChannelWeCom {
+		payload, err = s.verifiedWeComPayload(ctx, req)
+		if err != nil {
+			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecom callback"}, nil
+		}
+	}
+	if req.Channel == ChannelWeComCS {
+		account := s.wecomCSAccount(ctx, req.AccountID)
+		if account == nil || !VerifyWeComCS(account.Token, req.Body, req.Query) {
+			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecomcs callback"}, nil
+		}
+		ciphertext := ParseWeComCSEnvelope(req.Body).Encrypt
+		notice, err := decryptWeComCSNotice(account, ciphertext)
+		if err != nil {
+			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecomcs callback"}, nil
+		}
+		payload = &ParsedPayload{EventID: s.generateEventID(ctx, req.Channel, req.AccountID, []byte(ciphertext)), EventType: notice.Event}
 	}
 	if payload.EventID == "" {
 		// 优先官方文档明示的重复投递判定键（update_id / event_id / MsgId / wamid 集合），
@@ -706,7 +731,12 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, RateLimit: true, Reason: "rate limited"}, nil
 	}
 
+	requestTenantID := tenant.WriteTenantID(ctx)
+	if requestTenantID == 0 {
+		return &ReceiveResult{Accepted: false, Reason: "missing webhook tenant"}, nil
+	}
 	evt := &model.WebhookEvent{
+		TenantID:  requestTenantID,
 		Platform:  string(req.Channel),
 		EventID:   payload.EventID,
 		EventType: payload.EventType,
@@ -731,10 +761,6 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, Reason: "persist error: " + err.Error()}, nil
 	}
 
-	jobTenantID := evt.TenantID
-	if jobTenantID == 0 {
-		jobTenantID = tenant.WriteTenantID(ctx)
-	}
 	job := &webhookJob{
 		event:    evt,
 		raw:      req.Body,
@@ -743,7 +769,7 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		channel:  req.Channel,
 		account:  req.AccountID,
 		payload:  payload,
-		tenantID: jobTenantID,
+		tenantID: requestTenantID,
 	}
 
 	if s.queue == nil {
@@ -981,7 +1007,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 		}
 		triggerAI = false // /start 网关验证已消费 / 门控群未验证成员发言
 	}
-	if triggerAI && channel != ChannelQQ {
+	if triggerAI && channel != ChannelQQ && channel != ChannelWeCom {
 		// Telegram 群消息：先把 @mention/商机 元信息塞进 ctx → 让 sendOutbound 能 @mention 原发言人
 		aiCtx := ctx
 		if channel == ChannelTelegram && hubMsg.IsGroup && tgExtra != nil {

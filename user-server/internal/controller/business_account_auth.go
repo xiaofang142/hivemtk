@@ -8,7 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 )
@@ -30,60 +29,53 @@ func (ctrl *BusinessAccountAuthController) RegisterRoutes(r *gin.RouterGroup) {
 	}
 }
 
-func (ctrl *BusinessAccountAuthController) tenantID(c *gin.Context) uint {
-	if id, ok := tenant.FromContext(c.Request.Context()); ok {
-		return id
-	}
-	return 1
-}
-
-func (ctrl *BusinessAccountAuthController) actor(c *gin.Context) (uint, string) {
-	var uid uint
-	if v, ok := c.Get("user_id"); ok {
-		switch n := v.(type) {
-		case uint:
-			uid = n
-		case int:
-			uid = uint(n)
-		case int64:
-			uid = uint(n)
-		case float64:
-			uid = uint(n)
-		}
-	}
-	uname, _ := c.Get("username")
-	username, _ := uname.(string)
-	return uid, username
-}
-
-func (ctrl *BusinessAccountAuthController) recordOp(c *gin.Context, action, resourceID, detail string) {
-	uid, uname := ctrl.actor(c)
-	_ = service.NewOperationLogService().Create(c.Request.Context(), &model.OperationLog{
-		TenantID: ctrl.tenantID(c), UserID: uid, Username: uname,
-		Action: action, Module: "crm_business_account_auth", Resource: "business_account_authorization",
-		ResourceID: resourceID, Detail: detail, IP: c.ClientIP(), UserAgent: c.Request.UserAgent(),
-	})
+func recordGrantAction(c *gin.Context, action, resource, resourceID string, success bool, summary string) {
+	scope := service.CustomerDataScope{UserID: getUserIDFromContext(c), OperatorName: c.GetString("username"), AllAccounts: true}
+	service.RecordCRMAction(c.Request.Context(), scope, action, resource, resourceID, success, summary)
 }
 
 func (ctrl *BusinessAccountAuthController) Upsert(c *gin.Context) {
-	var req model.BusinessAccountAuthorization
+	var req struct {
+		ID        int64  `json:"id"`
+		UserID    uint   `json:"user_id" binding:"required"`
+		Channel   string `json:"channel" binding:"required"`
+		AccountID string `json:"account_id" binding:"required"`
+		Scope     string `json:"scope" binding:"required"`
+	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	if tid, ok := tenant.FromContext(c.Request.Context()); ok {
-		req.TenantID = tid
-	}
-	if err := ctrl.svc.Upsert(c.Request.Context(), &req); err != nil {
-		response.ErrorFromDB(c, err, "保存授权失败")
+	grant := model.BusinessAccountAuthorization{ID: req.ID, UserID: req.UserID, Channel: req.Channel, AccountID: req.AccountID, Scope: req.Scope}
+	ctx := service.WithOperator(c.Request.Context(), service.Operator{UserID: getUserIDFromContext(c), Username: c.GetString("username")})
+	err := ctrl.svc.Upsert(ctx, &grant)
+	recordGrantAction(c, "upsert", "business_account_authorization", strconv.FormatInt(grant.ID, 10), err == nil, fmt.Sprintf("employee=%d", req.UserID))
+	if err != nil {
+		accountAuthorizationError(c, err, "保存授权失败")
 		return
 	}
-	ctrl.recordOp(c, "upsert", fmt.Sprintf("%d", req.ID), fmt.Sprintf("user=%d channel=%s account=%s scope=%s", req.UserID, req.Channel, req.AccountID, req.Scope))
-	response.Success(c, req, "保存成功")
+	response.Success(c, grant, "保存成功")
 }
 
 func (ctrl *BusinessAccountAuthController) List(c *gin.Context) {
-	userID, _ := strconv.ParseUint(c.Query("user_id"), 10, 64)
+	var userID uint64
+	if raw, provided := c.GetQuery("user_id"); provided {
+		id, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil || id == 0 {
+			response.Error(c, http.StatusBadRequest, response.ErrInvalidIDFormat)
+			return
+		}
+		userID = id
+	}
+	if c.Query("include_channel") == "true" {
+		matrix, err := ctrl.svc.ListGrants(c.Request.Context(), uint(userID))
+		if err != nil {
+			accountAuthorizationError(c, err, "获取授权列表失败")
+			return
+		}
+		response.Success(c, matrix, "ok")
+		return
+	}
 	var (
 		items []model.BusinessAccountAuthorization
 		err   error
@@ -102,14 +94,15 @@ func (ctrl *BusinessAccountAuthController) List(c *gin.Context) {
 
 func (ctrl *BusinessAccountAuthController) Delete(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		response.Error(c, http.StatusBadRequest, "id 无效")
 		return
 	}
-	if err := ctrl.svc.Delete(c.Request.Context(), id); err != nil {
+	err = ctrl.svc.Delete(c.Request.Context(), id)
+	recordGrantAction(c, "delete", "business_account_authorization", strconv.FormatInt(id, 10), err == nil, "撤销业务账号授权")
+	if err != nil {
 		response.ErrorFromDB(c, err, "删除授权失败")
 		return
 	}
-	ctrl.recordOp(c, "delete", fmt.Sprintf("%d", id), "删除业务账号授权")
 	response.Success(c, gin.H{"id": id}, "删除成功")
 }

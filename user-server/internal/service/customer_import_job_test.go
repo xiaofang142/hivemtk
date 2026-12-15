@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,9 @@ func (f *fakeCustomerImportJobRepo) ListByCreator(ctx context.Context, creatorID
 		return nil, 0, nil
 	}
 	return f.List(ctx, page, pageSize)
+}
+func (f *fakeCustomerImportJobRepo) FindCustomerMatches(context.Context, *model.Customer, bool) ([]model.Customer, error) {
+	return nil, nil
 }
 func (f *fakeCustomerImportJobRepo) UpdateStatus(_ context.Context, _, status string, total, success, failed, skipped, updated int, errReport string) error {
 	f.updateStatusCalls++
@@ -112,15 +116,18 @@ func TestValidateCustomerRow(t *testing.T) {
 	}
 }
 
-func TestCustomerDedupKey(t *testing.T) {
-	if got := customerDedupKey(map[string]string{"phone": "138"}); got != "phone:138" {
-		t.Fatalf("got %q", got)
+func TestCustomerImportMatchesPhoneAndCaseInsensitiveEmailIndependently(t *testing.T) {
+	keys := customerIdentityKeys(&model.Customer{Phone: "138", Email: "A@B.COM"})
+	phone := customerIdentityKeys(&model.Customer{Phone: "138"})
+	email := customerIdentityKeys(&model.Customer{Email: "a@b.com"})
+	if len(keys) != 2 || len(phone) != 1 || len(email) != 1 || !slices.Contains(keys, phone[0]) || !slices.Contains(keys, email[0]) {
+		t.Fatalf("combined=%q phone=%q email=%q", keys, phone, email)
 	}
-	if got := customerDedupKey(map[string]string{"email": "A@B.COM"}); got != "email:a@b.com" {
-		t.Fatalf("got %q", got)
+	if got := customerIdentityKeys(&model.Customer{}); len(got) != 0 {
+		t.Fatalf("empty record matched %q", got)
 	}
-	if got := customerDedupKey(map[string]string{}); got != "" {
-		t.Fatalf("got %q", got)
+	if other := customerIdentityKeys(&model.Customer{WechatOpenID: "138"}); len(other) != 1 || slices.Contains(keys, other[0]) {
+		t.Fatalf("platform identity must be distinct from phone: %q", other)
 	}
 }
 

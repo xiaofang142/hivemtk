@@ -1,0 +1,6 @@
+{
+  "creationUnavailable": "New jobs are paused. The server selects recipients from the lead list and rotates sending accounts, ignoring specified numbers. You can still review past jobs.",
+  "pageStatus": "Status on this page",
+  "total": "Total",
+  "deleteRecord": "Deleting the record will not stop delivery. Delete this job record?"
+}

@@ -200,6 +200,10 @@ func allModels() []any {
 		&model.CustomerProfileRule{},
 		&model.CustomerProfileRun{},
 		&model.CustomerProfileTask{},
+		&model.AgentQualityPolicy{},
+		&model.AgentQualityReceipt{},
+		&model.ReplyGroupGrant{},
+		&model.ReplyDispatchDecision{},
 		&model.LeadMiningHit{},
 		&model.ConversationContext{},
 		// 028 Agent Context/Session：统一上下文与 LLM 续接账本。
@@ -778,6 +782,9 @@ func AutoMigrate() *gorm.DB {
 	// `WHERE tenant_id = 1` 直接报 "operator does not exist"，而 AutoMigrate
 	// 因 DEFAULT 无法转换而中断整表迁移。
 	normalizeTenantIDColumns(DB)
+	if err := normalizeWeComCSColumns(DB); err != nil {
+		panic(fmt.Errorf("微信客服账号列迁移失败: %w", err))
+	}
 
 	// JSON 文本列的历史空串归一化（同样必须在 AutoMigrate 之前）。
 	//

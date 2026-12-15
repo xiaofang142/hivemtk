@@ -2,6 +2,8 @@
   "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"],
   "bundleFallback": "zh",
   "bundles": [
+    { "namespace": "wecomApplication", "locales": ["en", "zh"] },
+    { "namespace": "wecomcs", "locales": ["en", "zh"] },
     { "namespace": "leadWorkbench", "locales": ["en", "zh"] },
     { "namespace": "leadNotifyRoutes", "locales": ["en", "zh"] },
     { "namespace": "leadEvidence", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
@@ -11,6 +13,7 @@
     { "namespace": "emailEditor", "locales": ["en", "zh"] },
     { "namespace": "dingAppAudit", "locales": ["en", "zh"] },
     { "namespace": "agentStatusPage", "locales": ["en", "zh"] },
+    { "namespace": "agentModelStatus", "locales": ["en", "zh"] },
     { "namespace": "sessionPage", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "serviceTools", "locales": ["en", "zh"] },
     { "namespace": "dialogueMemoryPage", "locales": ["en", "zh"] },
@@ -25,6 +28,14 @@
     { "namespace": "navigationGuide", "locales": ["en", "zh"] },
     { "namespace": "inboxT10", "locales": ["en", "zh"] },
     { "namespace": "notificationCounts", "locales": ["en", "zh"] },
-    { "namespace": "observabilityFunnel", "locales": ["en", "zh"] }
+    { "namespace": "observabilityFunnel", "locales": ["en", "zh"] },
+    { "namespace": "geoFunnel", "locales": ["en", "zh"] },
+    { "namespace": "geoSitePublish", "locales": ["en", "zh"] },
+    { "namespace": "geoPusher", "locales": ["en", "zh"] },
+    { "namespace": "obsStorage", "locales": ["en", "zh"] },
+    { "namespace": "whatsappJobHistory", "locales": ["en", "zh"] },
+    { "namespace": "whatsappDelivery", "locales": ["en", "zh"] },
+    { "namespace": "replyAuthorization", "locales": ["en", "zh"] },
+    { "namespace": "profileTagSuggestions", "locales": ["en", "zh"] }
   ]
 }

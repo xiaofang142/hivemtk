@@ -526,7 +526,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	}
 	senderName := sanitizeInboundCustomerName(msg.SenderName)
 	platform := strings.ToLower(strings.TrimSpace(msg.Platform))
-	now := time.Now()
+	now := inboundTouchTime(msg)
 	groupContext := inboundGroupContext(msg)
 	cust := &model.Customer{
 		Name:                 senderName,
@@ -565,7 +565,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		if msg.TenantID > 0 {
 			ctx = tenant.WithTenantID(ctx, msg.TenantID)
 		}
-		existing, err = s.customerRepo.GetByUnifiedID(ctx, cust.UnifiedID)
+		existing, err = findInboundCustomer(ctx, s.customerRepo, cust.UnifiedID)
 	}
 	if err != nil {
 		logger.Warnf("[Inbox] 入站客户身份解析失败 platform=%s: %v", platform, err)
@@ -576,31 +576,20 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		return
 	}
 	if existing != nil {
-		if existing.Name == "" && senderName != "" {
-			existing.Name = senderName
+		if cust.UnifiedID == "" {
+			cust.UnifiedID = existing.UnifiedID
 		}
-		if existing.SourceChannel == "" {
-			existing.SourceChannel = platform
-		}
-		if existing.SourceAccountID == "" {
-			existing.SourceAccountID = msg.AccountID
-		}
-		if existing.SourceConversationID == "" && msg.ConversationID != "" {
-			existing.SourceConversationID = msg.ConversationID
-		}
-		if groupContext != nil {
-			existing.CustomAttributes = mergeCustomerCustomAttributes(existing.CustomAttributes, groupContext)
-		}
-		existing.LastTouchAt = &now
-		if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
+		if _, uerr := recordInboundOrigin(ctx, s.customerRepo, existing, cust, msg); uerr != nil {
 			logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", existing.UnifiedID, uerr)
 		}
 		return
 	}
 	applyLeadMiningIdentity(cust, platform, msg.SenderID)
 	if err := s.customerRepo.Create(ctx, cust); err != nil {
-		if existing, gerr := s.customerRepo.GetByUnifiedID(ctx, cust.UnifiedID); gerr == nil && existing != nil {
-			return
+		if existing, gerr := findInboundCustomer(ctx, s.customerRepo, cust.UnifiedID); gerr == nil && existing != nil {
+			if _, err = recordInboundOrigin(ctx, s.customerRepo, existing, cust, msg); err == nil {
+				return
+			}
 		}
 		logger.Warnf("[Inbox] 入站客户建档失败 unified_id=%s: %v", cust.UnifiedID, err)
 		return

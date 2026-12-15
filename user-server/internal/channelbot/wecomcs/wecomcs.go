@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -65,9 +66,23 @@ func NewClient(opts ...core.ClientOption) *Client {
 	return &Client{BaseClient: core.NewBaseClient(options...), tokens: map[string]cachedToken{}}
 }
 
+type responseStatus struct {
+	ErrCode *int   `json:"errcode"`
+	ErrMsg  string `json:"errmsg"`
+}
+
+func (r *responseStatus) validate(operation string, status int, decodeErr error) error {
+	if status != http.StatusOK || decodeErr != nil || r.ErrCode == nil {
+		return fmt.Errorf("wecomcs %s: invalid response (status=%d)", operation, status)
+	}
+	if *r.ErrCode != 0 {
+		return &Error{RetCode: *r.ErrCode, ErrMsg: r.ErrMsg, Op: operation}
+	}
+	return nil
+}
+
 type tokenResp struct {
-	ErrCode     int    `json:"errcode"`
-	ErrMsg      string `json:"errmsg"`
+	responseStatus
 	AccessToken string `json:"access_token"`
 	ExpiresIn   int    `json:"expires_in"`
 }
@@ -90,11 +105,8 @@ func (c *Client) GetToken(ctx context.Context, corpID, secret string) (string, e
 		return "", err
 	}
 	var r tokenResp
-	if err := json.Unmarshal(body, &r); err != nil {
-		return "", fmt.Errorf("wecomcs gettoken decode: %w (status=%d)", err, status)
-	}
-	if r.ErrCode != 0 {
-		return "", &Error{RetCode: r.ErrCode, ErrMsg: r.ErrMsg, Op: "gettoken"}
+	if err := r.validate("gettoken", status, json.Unmarshal(body, &r)); err != nil {
+		return "", err
 	}
 	if r.AccessToken == "" {
 		return "", fmt.Errorf("wecomcs gettoken: empty access_token (status=%d)", status)
@@ -162,17 +174,44 @@ func (c *Client) SyncMsg(ctx context.Context, accessToken string, req SyncMsgReq
 	if err != nil {
 		return nil, err
 	}
-	var r SyncMsgResp
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("wecomcs sync_msg decode: %w (status=%d)", err, status)
+	var page struct {
+		responseStatus
+		NextCursor string    `json:"next_cursor"`
+		HasMore    *int      `json:"has_more"`
+		MsgList    []SyncMsg `json:"msg_list"`
 	}
-	if r.ErrCode != 0 {
-		return nil, &Error{RetCode: r.ErrCode, ErrMsg: r.ErrMsg, Op: "sync_msg"}
+	if err := page.validate("sync_msg", status, json.Unmarshal(raw, &page)); err != nil {
+		return nil, err
 	}
-	return &r, nil
+	if page.HasMore == nil || (*page.HasMore != 0 && *page.HasMore != 1) || page.MsgList == nil {
+		return nil, fmt.Errorf("wecomcs sync_msg: incomplete page")
+	}
+	return &SyncMsgResp{ErrMsg: page.ErrMsg, NextCursor: page.NextCursor, HasMore: *page.HasMore, MsgList: page.MsgList}, nil
 }
 
-// SendMsgReq 发送客服消息请求。
+func (c *Client) ServiceState(ctx context.Context, accessToken, openKfID, externalUserID string) (int, error) {
+	body, err := json.Marshal(map[string]string{"open_kfid": openKfID, "external_userid": externalUserID})
+	if err != nil {
+		return 0, err
+	}
+	raw, status, err := c.DoJSONBytes(ctx, "POST",
+		c.BaseURL+"/cgi-bin/kf/service_state/get?access_token="+url.QueryEscape(accessToken), body, nil)
+	if err != nil {
+		return 0, err
+	}
+	var response struct {
+		responseStatus
+		ServiceState *int `json:"service_state"`
+	}
+	if err := response.validate("service_state/get", status, json.Unmarshal(raw, &response)); err != nil {
+		return 0, err
+	}
+	if response.ServiceState == nil {
+		return 0, fmt.Errorf("wecomcs service_state/get: missing service_state")
+	}
+	return *response.ServiceState, nil
+}
+
 type SendMsgReq struct {
 	Touser   string    `json:"touser"`
 	OpenKfID string    `json:"open_kfid"`
@@ -206,15 +245,14 @@ func (c *Client) SendMsg(ctx context.Context, accessToken string, req *SendMsgRe
 		return "", err
 	}
 	var r struct {
-		ErrCode int    `json:"errcode"`
-		ErrMsg  string `json:"errmsg"`
-		MsgID   string `json:"msgid"`
+		responseStatus
+		MsgID string `json:"msgid"`
 	}
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return "", fmt.Errorf("wecomcs send_msg decode: %w (status=%d)", err, status)
+	if err := r.validate("send_msg", status, json.Unmarshal(raw, &r)); err != nil {
+		return "", err
 	}
-	if r.ErrCode != 0 {
-		return "", &Error{RetCode: r.ErrCode, ErrMsg: r.ErrMsg, Op: "send_msg"}
+	if strings.TrimSpace(r.MsgID) == "" {
+		return "", fmt.Errorf("wecomcs send_msg: missing msgid")
 	}
 	return r.MsgID, nil
 }

@@ -7,14 +7,26 @@
           <el-button
             type="primary"
             :loading="saving"
-            @click="submitForm"
+            :disabled="!configLoaded"
+            @click="saveConfig"
           >
             {{ $t('保存配置') }}
           </el-button>
         </div>
       </template>
 
+      <el-alert
+        v-if="!loading && !configLoaded"
+        type="error"
+        :title="$t('加载失败')"
+        :closable="false"
+      >
+        <el-button @click="fetchConfig">
+          {{ $t('重试') }}
+        </el-button>
+      </el-alert>
       <el-form
+        :disabled="!configLoaded || saving"
         :model="configForm"
         label-width="140px"
       >
@@ -116,15 +128,6 @@
         <el-form-item label="用户注册">
           <el-switch v-model="configForm.enable_register" />
         </el-form-item>
-        <el-form-item label="邮件营销">
-          <el-switch v-model="configForm.enable_email_marketing" />
-        </el-form-item>
-        <el-form-item label="RAG 智能体">
-          <el-switch v-model="configForm.enable_rag" />
-        </el-form-item>
-        <el-form-item label="维护模式">
-          <el-switch v-model="configForm.maintenance_mode" />
-        </el-form-item>
 
         <el-divider content-position="left">
           限制
@@ -153,11 +156,11 @@ import { CopyDocument } from '@element-plus/icons-vue'
 import { SystemApi } from '@/api/system'
 import { TenantApi } from '@/api/tenant'
 
-const configForm = ref({
+const editableSettings = {
   site_name: '',
   website_url: '',
   logo_url: '',
-  theme_color: '#4F46E5',
+  theme_color: '#409EFF',
   seo_keywords: '',
   seo_description: '',
   service_phone: '',
@@ -165,18 +168,14 @@ const configForm = ref({
   icp_record: '',
   police_record: '',
   enable_register: true,
-  enable_email_marketing: true,
-  enable_rag: true,
-  maintenance_mode: false,
-  max_users: 100,
   max_upload_size_mb: 50
-});
+}
+const configForm = ref({ ...editableSettings })
 
 const loading = ref(false)
 const saving = ref(false)
+const configLoaded = ref(false)
 
-// 租户代码：登录页「租户代码」要填的那串短码。只在 SaaS 多租户形态下展示——
-// 私域独立部署登录页没有这个输入框，显示短码只会让人去找一个不存在的概念。
 const tenantMode = ref(false)
 const tenantInfo = reactive({
   tenant_id: '',
@@ -196,7 +195,7 @@ const fetchTenantInfo = async () => {
     tenantInfo.name = data.name || ''
     tenantInfo.status = data.status ?? ''
   } catch {
-    // 单租户部署可能没有租户行，属预期，忽略
+    return
   }
 }
 
@@ -213,26 +212,29 @@ const copyTenantCode = async () => {
 
 const fetchConfig = async () => {
   loading.value = true
+  configLoaded.value = false
   try {
-    const response = await SystemApi.getConfig();
-    if (response && typeof response === 'object') {
-      configForm.value = { ...configForm.value, ...response }
-    }
-  } catch (error) {
-    console.error('加载配置失败:', error)
-    ElMessage.warning(i18n.global.t('配置加载失败,使用默认配置'))
+    const response = await SystemApi.getConfig()
+    const fields = Object.keys(editableSettings)
+    if (!response || Array.isArray(response) || !Number.isSafeInteger(response.max_upload_size_mb)) return
+    if (fields.some(field => typeof response[field] !== typeof editableSettings[field])) return
+    configForm.value = Object.fromEntries(fields.map(field => [field, response[field]]))
+    configLoaded.value = true
+  } catch {
+    configLoaded.value = false
   } finally {
     loading.value = false
   }
-};
+}
 
 const saveConfig = async () => {
+  if (!configLoaded.value || saving.value) return
   saving.value = true
   try {
-    const res = await SystemApi.saveConfig(configForm.value)
+    const res = await SystemApi.saveConfig({ ...configForm.value })
     if (res !== undefined && res !== null) {
       ElMessage.success(i18n.global.t('保存成功'))
-      fetchConfig()
+      await fetchConfig()
     } else {
       ElMessage.error(i18n.global.t('保存失败'))
     }
@@ -241,10 +243,6 @@ const saveConfig = async () => {
   } finally {
     saving.value = false
   }
-};
-
-const submitForm = async () => {
-  await saveConfig()
 }
 
 onMounted(() => {
@@ -269,7 +267,6 @@ onMounted(() => {
   font-size: 13px;
 }
 
-/* 租户代码：等宽字体，短码是一串要照抄的字符，等宽才好核对 */
 .tenant-code {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   font-size: 14px;

@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
 import { settle, settleBody } from './settle-helper'
 import i18n from '@/i18n'
@@ -16,15 +17,23 @@ const requests = vi.hoisted(() => ({
 vi.mock('@/api/clue', () => ({ clueApi: requests }))
 vi.mock('@/api/crossAccountSearch', () => ({ crossAccountSearchApi: requests }))
 vi.mock('@/api/community', () => ({ communityApi: requests }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+vi.mock('@/api/crm', () => ({ crmApi: { businessDictionary: async () => ({ list: [] }) } }))
 vi.mock('@/stores/channelCatalog', () => ({
-  useChannelCatalogStore: () => ({ ensure: vi.fn(), channelLabel: value => value, accountLabel: value => value })
+  useChannelCatalogStore: () => ({ ensure: vi.fn(), channelLabel: value => value, accountLabel: value => value, accountOptions: () => [] })
 }))
 
 let wrapper
+let previousLocale
+beforeEach(() => {
+  previousLocale = i18n.global.locale.value
+  i18n.global.locale.value = 'zh'
+})
+
 async function openPage(component) {
   const stubs = component === Community ? { ElForm, ElFormItem } : {}
-  wrapper = mount(component, { attachTo: document.body, global: { plugins: [ElementPlus, i18n], stubs } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'CrossAccountSearchList', path: '/', component }] })
+  await router.push('/')
+  wrapper = mount(component, { attachTo: document.body, global: { plugins: [router, ElementPlus, i18n], stubs } })
   await settle(wrapper)
 }
 
@@ -34,6 +43,7 @@ function result(name) {
 
 afterEach(() => {
   wrapper?.unmount()
+  i18n.global.locale.value = previousLocale
   document.body.replaceChildren()
   vi.resetAllMocks()
 })
@@ -59,15 +69,20 @@ describe('筛选结果归属', () => {
     requests.searchCustomers.mockImplementation(({ keyword }) => keyword
       ? new Promise(resolve => { resolveSearch = resolve }) : Promise.resolve({ ...result('全部客户'), scope: { authorized_account_count: 2 } }))
     await openPage(CrossAccountSearch)
-    await wrapper.get('input[placeholder="姓名/手机/邮箱"]').setValue('旧名称')
-    await wrapper.get('input[placeholder="行业（可选）"]').setValue(' 物流 ')
-    await wrapper.get('.el-form .el-button--primary').trigger('click')
+    expect(wrapper.text()).toContain('已授权 2 个业务账号')
+    await wrapper.get('.crm-search-filters .el-input input').setValue('旧名称')
+    expect(wrapper.text()).not.toMatch(/全部客户|已授权 2 个业务账号/)
+    wrapper.findAllComponents({ name: 'ElSelect' })[2].vm.$emit('update:modelValue', ' 物流 ')
+    await wrapper.get('.crm-search-filters .el-button--primary').trigger('click')
+    await settle(wrapper)
     expect(requests.searchCustomers).toHaveBeenLastCalledWith({ keyword: '旧名称', industry: '物流', page: 1, page_size: 20 })
-    await wrapper.get('.el-form button:not(.el-button--primary)').trigger('click')
+    await wrapper.get('.crm-search-filters .el-button--primary + .el-button').trigger('click')
+    await settle(wrapper)
     resolveSearch({ ...result('过时客户'), scope: { all_accounts: true } })
     await settle(wrapper)
     expect(wrapper.text()).toContain('全部客户')
     expect(wrapper.text()).toContain('已授权 2 个业务账号')
+    expect(wrapper.text()).not.toMatch(/过时客户|全部授权账号/)
   })
 
   it('跨账号检索失败后不显示上次的授权声明或客户', async () => {
@@ -75,7 +90,7 @@ describe('筛选结果归属', () => {
     await openPage(CrossAccountSearch)
     await wrapper.get('.el-form .el-button--primary').trigger('click')
     await settle(wrapper)
-    expect(wrapper.text()).toContain('检索出错')
+    expect(wrapper.text()).toContain('加载失败')
     expect(wrapper.text()).not.toContain('查询前客户')
     expect(wrapper.text()).not.toContain('全部授权账号')
   })

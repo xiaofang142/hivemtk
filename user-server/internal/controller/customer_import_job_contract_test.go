@@ -105,8 +105,25 @@ func TestCustomerImportJob_ExecuteConfirmation(t *testing.T) {
 	if job := loadJob(); !retried.UpdatedAt.After(failed.UpdatedAt) || !job.UpdatedAt.Equal(retried.UpdatedAt) || job.FailedRows != 1 || job.ErrorReport != retried.ErrorReport {
 		t.Fatalf("重复重试覆盖了最新结果: %+v", job)
 	}
-	var actions []string
-	if err := database.WithContext(ctx).Model(&model.OperationLog{}).Where("resource_id = ?", checked.JobID).Order("id").Pluck("action", &actions).Error; err != nil || strings.Join(actions, ",") != "execute,retry" {
-		t.Fatalf("actions=%v err=%v", actions, err)
+	var logs []model.OperationLog
+	if err := database.WithContext(ctx).Where("resource_id = ?", checked.JobID).Order("id").Find(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	var actions, batches []string
+	for _, entry := range logs {
+		if entry.UserID != admin.ID || entry.TenantID != admin.TenantID || entry.Resource != "customer_import_job" {
+			t.Fatalf("审计主体或批次错误: %+v", entry)
+		}
+		switch entry.Module {
+		case "customer_import":
+			actions = append(actions, entry.Action)
+		case "crm":
+			batches = append(batches, entry.Action)
+		default:
+			t.Fatalf("非预期审计记录: %+v", entry)
+		}
+	}
+	if strings.Join(actions, ",") != "execute,retry" || strings.Join(batches, ",") != "customer_import_precheck,customer_import,customer_import" {
+		t.Fatalf("确认动作=%v 批次审计=%v", actions, batches)
 	}
 }

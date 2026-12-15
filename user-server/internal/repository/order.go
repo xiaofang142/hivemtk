@@ -137,9 +137,12 @@ func (r *orderRepo) ListByAccountIDs(ctx context.Context, accountIDs []string) (
 		return nil, nil
 	}
 	var orders []*model.Order
-	err := r.db.WithContext(ctx).
+	if tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
+		return nil, errCommerceTenantRequired
+	}
+	err := r.scopeQuery(ctx).
 		Where("account_id IN ?", unique).
-		Order("create_time DESC").
+		Order("create_time DESC, id DESC").
 		Find(&orders).Error
 	if err != nil {
 		return nil, err
@@ -147,15 +150,15 @@ func (r *orderRepo) ListByAccountIDs(ctx context.Context, accountIDs []string) (
 	return orders, nil
 }
 
-// CountByUnifiedID 统计某 OneID 下关联的订单数（跨 tenant_sessions join）。
 func (r *orderRepo) CountByUnifiedID(ctx context.Context, unifiedID string) int64 {
-	if unifiedID == "" {
+	tenantID, bound := tenant.FromContext(ctx)
+	if unifiedID == "" || !bound || tenant.IsSystemScope(ctx) {
 		return 0
 	}
+	buyers := telegramBuyers(r.db.WithContext(ctx), tenantID, nil).Select("account_id, user_id").Where("one_id = ?", unifiedID)
 	var n int64
-	err := r.db.WithContext(ctx).Table("order AS o").
-		Joins("JOIN customer_sessions AS cs ON o.account_id = cs.account_id").
-		Where("cs.one_id = ? AND o.deleted_at IS NULL", unifiedID).
+	err := r.db.WithContext(ctx).Model(&model.Order{}).
+		Where("tenant_id = ? AND tg_id > 0 AND (account_id, CAST(tg_id AS text)) IN (?)", tenantID, buyers).
 		Count(&n).Error
 	if err != nil {
 		return 0

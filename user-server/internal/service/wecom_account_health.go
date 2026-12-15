@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -181,7 +182,7 @@ func (s *WeComAccountHealthService) ReportHealth(ctx context.Context, req *Repor
 
 	now := time.Now()
 	rec := &model.WeComAccountHealth{
-
+		TenantID:       tenant.WriteTenantID(ctx),
 		AccountID:      req.AccountID,
 		Platform:       platform,
 		HealthScore:    score,
@@ -399,11 +400,11 @@ func (s *WeComAccountHealthService) GetHealthSummary(ctx context.Context) (*Acco
 	}
 	scoreSum := 0
 	for _, a := range accounts {
-		switch a.LoginState {
-		case WeComLoginOnline:
-			summary.OnlineCount++
-		case WeComLoginBanned:
+		switch {
+		case a.LoginState == WeComLoginBanned || a.RiskLevel == WeComRiskBanned:
 			summary.BannedCount++
+		case a.LoginState == WeComLoginOnline:
+			summary.OnlineCount++
 		default:
 			summary.OfflineCount++
 		}
@@ -412,8 +413,6 @@ func (s *WeComAccountHealthService) GetHealthSummary(ctx context.Context) (*Acco
 			summary.WarningCount++
 		case WeComRiskCritical:
 			summary.CriticalCount++
-		case WeComRiskBanned:
-			summary.BannedCount++
 		}
 		summary.TotalQuota += a.DailyMsgQuota
 		summary.TotalUsed += a.DailyMsgUsed

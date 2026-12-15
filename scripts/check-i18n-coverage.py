@@ -189,11 +189,24 @@ def backend_menu_keys() -> set[str]:
     return {f"menu.{k}" for k in keys}
 
 
+def validated_component_keys() -> dict[str, set[str]]:
+    try:
+        result = subprocess.run(
+            ["node", str(REPO_ROOT / WEB_ROOT / "scripts/i18n-extract.cjs"), "--local-keys"],
+            capture_output=True, text=True, check=True,
+        )
+        return {file: set(keys) for file, keys in json.loads(result.stdout).items()}
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+        detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else str(error)
+        fail(f"组件翻译校验失败: {detail}")
+
+
 def collect_t_call_keys() -> set[str]:
     base = REPO_ROOT / WEB_SRC
     if not base.is_dir():
         fail(f"前端源码目录不存在: {base}")
     out: set[str] = set()
+    component_keys = validated_component_keys()
     for p in base.rglob("*"):
         if p.suffix not in (".js", ".vue", ".ts"):
             continue
@@ -203,8 +216,11 @@ def collect_t_call_keys() -> set[str]:
             t = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        local_keys = component_keys.get(p.relative_to(base).as_posix(), set())
         for m in T_CALL.finditer(t):
             key = m.group(1) if m.group(1) is not None else m.group(2)
+            if m.group().startswith("t(") and key in local_keys:
+                continue
             # 伪键：`t('menu.' + key)` 这类拼接式调用会被正则截出前缀（'menu.'）。
             # 它不是一条真键（真键不以 '.' 结尾），拼接键由 prefix 展开单独处理。
             # **但 '...' 结尾是真键**（如 t('正在为您转接人工客服，请稍候...')）——

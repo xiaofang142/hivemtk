@@ -1,0 +1,8 @@
+{
+  "configRequirements": "百度需要 site 和 token。Google 的 projects 数组中每项需要 client_email 和 private_key。IndexNow 需要 host 和 key。",
+  "storedConfig": "已保存配置",
+  "replacementHint": "留空保留原配置。填写完整 JSON 将替换整份配置。",
+  "invalidConfig": "请填写完整的 JSON 对象，并检查平台必填字段。",
+  "quotaHint": "0 表示不可推送，-1 表示无限额。",
+  "invalidLimit": "日配额须为 -1 或非负整数。"
+}

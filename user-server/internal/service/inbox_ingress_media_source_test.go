@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestInboxIngress_OfficialMediaPersistsBeforeDownload(t *testing.T) {
@@ -26,7 +26,7 @@ func TestInboxIngress_OfficialMediaPersistsBeforeDownload(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.channel, func(t *testing.T) {
-			db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+			db := inboundfixture.NewTestDBOrSkip(t)
 			svc := NewInboxIngressService()
 			trigger := &fakeAITrigger{}
 			svc.SetAITrigger(trigger)
@@ -55,7 +55,7 @@ func TestInboxIngress_OfficialMediaPersistsBeforeDownload(t *testing.T) {
 }
 
 func TestInboxIngress_BridgeMediaPlaceholderRemainsFiltered(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	trigger := &fakeAITrigger{}
 	svc.SetAITrigger(trigger)

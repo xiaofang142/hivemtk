@@ -2,8 +2,6 @@ package model
 
 import "time"
 
-// Contact 客户联系人（US1 统一主数据补缺实体，T019 新建）。
-// 来源字段不在此重复建模：channel_account_id / source / source_ref 即来源口径。
 type Contact struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
@@ -14,6 +12,7 @@ type Contact struct {
 	ContactInfo      string `gorm:"type:jsonb;default:'{}'" json:"contact_info"`
 	Role             string `gorm:"type:varchar(64);default:''" json:"role,omitempty"`
 	Remark           string `gorm:"type:text;default:''" json:"remark,omitempty"`
+	Tags             string `gorm:"type:text;not null;default:'[]'" json:"tags"`
 
 	Source    string `gorm:"type:varchar(64);not null;default:''" json:"source"`
 	SourceRef string `gorm:"type:varchar(255);not null;default:''" json:"source_ref"`

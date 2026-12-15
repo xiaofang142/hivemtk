@@ -344,7 +344,7 @@ func TestClueArchive_NotifiedReflectsNotifierResult(t *testing.T) {
 				customers: &archiveCustomerRepoStub{customer: &model.Customer{ID: "customer-archive"}},
 				notifier:  notifier,
 			}
-			result, err := svc.ArchiveClueAndLinkCustomer(context.Background(), ArchiveClueInput{
+			result, err := svc.ArchiveClueAndLinkCustomer(context.Background(), CustomerDataScope{UserID: 7, AllAccounts: true}, ArchiveClueInput{
 				ClueID: "clue-archive", CustomerID: "customer-archive",
 			})
 			if err != nil {
