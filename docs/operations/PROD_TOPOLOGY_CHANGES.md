@@ -9,7 +9,8 @@
 - 北京时间 20:22:57 API 发布 `9288c880a`（策略修复 + `v3.150.0` 回复收据积压清理），20:27:52 API 发布 `c2f6d793f`（`v3.151.0` 收口剩余 pending 收据 + CRM Task 3 来源修复 + CRM Task 8/9 报告/员工助手 + T5/T8 收口）。最终线上二进制 sha256 `833f707c26e5a3a3…`，容器启动 `2026-12-15T12:27:52.713370993Z`，回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-202653`，schema 身份仍为 `f587c2eebcb56fc6…`。两次发布均通过 `go vet`、交叉编译、双端 sha256、容器内/公网健康检查、默认口令探针与 state JSON 校验；`make test-go` 仍因本机未设置 `POSTGRES_TEST_PASSWORD` 仅在 DB 环境门禁失败，记录为未验。
 - 修复问题：`channel_auto_reply_policy.go` 将 `ctx.sagex=true` 误当 `sagex_notification`，导致 813 条无顶层 sagex 的桥接入站在发布后约 28 小时未触发 AI 回复。修复后默认只拒绝顶层 `sagex`，`ctx.sagex` 仅作来源上下文；策略拒绝事件不再登记 reply 收据；`v3.150.0`/`v3.151.0` 将修复前 pending 收据明确标记 `skipped`（不自动回补历史积压）。发布后 `v3.150.0`/`v3.151.0` 均 `completed`，`reply_message_receipts` 中 `id>55466` pending=0；49 条 personal_wx 群无收据确认为来源账号 10 在 19:59:37 被停用（status=0）按设计跳过。
 - 链 D：管理端前端从 `f72c1c038` 更新为 `c2f6d793f-1797337567929`，保留 `.user.ini`，同步 713 条 precache，新增 `Reviews-BcMy_vF3.js`、`Reviews-icZabt7g.css`；公网 `version.json` 与资产均已核对。
-- 线上只读：`v3.149.0`、`v3.150.0`、`v3.151.0` 均 completed；CRM 来源修复/报告/助手接口与质量复核页面已上线；真实流量等待非顶层 SageX 的 xiaohongshu/douyin 新入站验证 consumed 与 AI 回复出站。
+- 线上只读：`v3.149.0`、`v3.150.0`、`v3.151.0` 均 completed；CRM 来源修复/报告/助手接口与质量复核页面已上线（`#/message-journey/reviews` 线上快照显示 101 条复核记录）；`model_dispatch_outcomes` 已有 2 条真实 lead verdict 记录；XCRM 主要页面（`/crm/list`、`/crm/companies`、`/crm/contacts`、`/crm/suppliers`、`/crm/service-providers`、`/crm/dedupe`、`/crm/import-export`）登录态只读回归通过；真实流量等待非顶层 SageX 的 xiaohongshu/douyin 新入站验证 consumed 与 AI 回复出站。
+- 企业微信线上配置：应用 4 接收消息服务器 URL 经 ego-browser 更新为 `https://workapi.xapptool.cn/api/webhook/wecom/4?identify_code=cid_8pWPgW-irHuVZ5SZU4oUS7N3`（页面“保存成功”），服务端 GET 握手 HTTP 200；`POST /api/wecom/accounts/4/refresh` 返回 200、`login_state=online`、令牌有效期至 `2026-12-15T21:32:50+08:00`；截至 20:38 `platform=wecom` 的 `webhook_events`/`message_hub` 仍为 0，等待真实成员消息。
 
 ## 2026-12-15 · T4/T6/T7/T8 质量与调度能力上线（链 A）
 
