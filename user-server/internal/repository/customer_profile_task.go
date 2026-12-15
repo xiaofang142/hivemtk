@@ -67,6 +67,9 @@ func (r *CustomerProfileTaskRepository) Accept(ctx context.Context, hubID uint, 
 		TenantID:      tenantID,
 		HubID:         hubID,
 		SessionKey:    sessionKey,
+		SubjectKey:    sessionKey,
+		Partition:     "fresh",
+		ReceivedAt:    &now,
 		Status:        model.CustomerProfileTaskPending,
 		NextAttemptAt: now,
 	}
@@ -76,78 +79,82 @@ func (r *CustomerProfileTaskRepository) Accept(ctx context.Context, hubID uint, 
 	}).Create(task).Error
 }
 
-func (r *CustomerProfileTaskRepository) ClaimHub(ctx context.Context, hubID uint, now time.Time, lease time.Duration) (*model.CustomerProfileTask, error) {
+func (r *CustomerProfileTaskRepository) AcceptProfileHub(ctx context.Context, hub *model.MessageHub, sessionKey, subjectKey, partition string, policyVersion uint, now time.Time) error {
 	if err := r.ready(); err != nil {
-		return nil, err
+		return err
 	}
 	tenantID, err := customerProfileTaskTenantID(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if hubID == 0 || lease <= 0 {
-		return nil, errors.New("customer profile task claim requires hub and lease")
+	if hub == nil || hub.ID == 0 || hub.TenantID != tenantID || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(subjectKey) == "" {
+		return errors.New("customer profile task requires hub, session and subject")
+	}
+	if partition == "" {
+		partition = "fresh"
 	}
 	if now.IsZero() {
 		now = time.Now()
 	}
-	var claimed *model.CustomerProfileTask
-	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var task model.CustomerProfileTask
-		result := runnableCustomerProfileTasks(tx, tenantID, now).
-			Where("hub_id = ?", hubID).
-			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			First(&task)
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return nil
+	receivedAt := hub.CreatedAt
+	if receivedAt.IsZero() {
+		receivedAt = now
+	}
+	groupID := ""
+	if hub.IsGroup {
+		groupID = strings.TrimSpace(hub.GroupID)
+		if groupID == "" {
+			groupID = strings.TrimSpace(hub.ConversationID)
 		}
-		if result.Error != nil {
-			return result.Error
+	}
+	task := &model.CustomerProfileTask{
+		TenantID: tenantID, HubID: hub.ID, SessionKey: sessionKey, SubjectKey: subjectKey,
+		Platform: hub.Platform, AccountRef: strings.TrimSpace(hub.AccountID), IsGroup: hub.IsGroup,
+		GroupID: groupID, ConversationID: strings.TrimSpace(hub.ConversationID), SenderID: strings.TrimSpace(hub.SenderID),
+		Partition: partition, PolicyVersion: policyVersion, ReceivedAt: &receivedAt,
+		Status: model.CustomerProfileTaskPending, NextAttemptAt: now,
+	}
+	return r.database.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "hub_id"}},
+		DoNothing: true,
+	}).Create(task).Error
+}
+
+func (r *CustomerProfileTaskRepository) ClaimHub(ctx context.Context, hubID uint, now time.Time, lease time.Duration) (*model.CustomerProfileTask, error) {
+	batchRepo := NewProfileBatchRepositoryWithDB(r.database)
+	claim, err := batchRepo.ClaimBatchHub(ctx, hubID, now, lease, model.ProfileBatchLimits{})
+	if err != nil || claim == nil {
+		return nil, err
+	}
+	for index := range claim.Tasks {
+		if claim.Tasks[index].HubID == hubID {
+			task := claim.Tasks[index]
+			return &task, nil
 		}
-		if err := claimCustomerProfileTask(tx, tenantID, &task, now, lease); err != nil {
-			return err
-		}
-		claimed = &task
-		return nil
-	})
-	return claimed, err
+	}
+	return nil, nil
 }
 
 func (r *CustomerProfileTaskRepository) ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]model.CustomerProfileTask, error) {
-	if err := r.ready(); err != nil {
-		return nil, err
-	}
-	tenantID, err := customerProfileTaskTenantID(ctx)
-	if err != nil {
-		return nil, err
+	if r == nil || r.database == nil {
+		return nil, ErrCustomerProfileTaskStoreUnavailable
 	}
 	if lease <= 0 {
 		return nil, errors.New("customer profile task claim requires lease")
 	}
-	if now.IsZero() {
-		now = time.Now()
-	}
 	if limit <= 0 || limit > 100 {
 		limit = 100
 	}
+	batchRepo := NewProfileBatchRepositoryWithDB(r.database)
+	claims, err := batchRepo.ClaimBatchDue(ctx, now, lease, model.ProfileBatchLimits{}, limit)
+	if err != nil {
+		return nil, err
+	}
 	claimed := make([]model.CustomerProfileTask, 0, limit)
-	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var due []model.CustomerProfileTask
-		if err := runnableCustomerProfileTasks(tx, tenantID, now).
-			Order("next_attempt_at ASC, hub_id ASC").
-			Limit(limit).
-			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Find(&due).Error; err != nil {
-			return err
-		}
-		for i := range due {
-			if err := claimCustomerProfileTask(tx, tenantID, &due[i], now, lease); err != nil {
-				return err
-			}
-			claimed = append(claimed, due[i])
-		}
-		return nil
-	})
-	return claimed, err
+	for _, claim := range claims {
+		claimed = append(claimed, claim.Tasks...)
+	}
+	return claimed, nil
 }
 
 func (r *CustomerProfileTaskRepository) Complete(ctx context.Context, task *model.CustomerProfileTask, now time.Time) error {
@@ -164,19 +171,69 @@ func (r *CustomerProfileTaskRepository) Complete(ctx context.Context, task *mode
 	if now.IsZero() {
 		now = time.Now()
 	}
-	result := r.database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
-		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ? AND (block_deadline IS NULL OR block_deadline > ?)",
-			tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now, now).
-		Updates(map[string]any{
-			"status":         model.CustomerProfileTaskCompleted,
-			"completed_at":   now,
-			"last_error":     "",
-			"claim_token":    "",
-			"lease_until":    nil,
-			"failure_reason": "",
-			"block_deadline": nil,
-		})
-	return ensureCustomerProfileTaskClaim(result)
+	return r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.CustomerProfileTask{}).
+			Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ? AND (block_deadline IS NULL OR block_deadline > ?)", tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now, now).
+			Updates(map[string]any{
+				"status":         model.CustomerProfileTaskCompleted,
+				"completed_at":   now,
+				"last_error":     "",
+				"claim_token":    "",
+				"lease_until":    nil,
+				"failure_reason": "",
+				"block_deadline": nil,
+				"updated_at":     now,
+			})
+		if err := ensureCustomerProfileTaskClaim(result); err != nil {
+			return err
+		}
+		task.Status = model.CustomerProfileTaskCompleted
+		task.CompletedAt = &now
+		if task.BatchID == nil || *task.BatchID == 0 {
+			return nil
+		}
+		var batch model.ProfileBatch
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ?", tenantID, *task.BatchID).First(&batch).Error; err != nil {
+			return err
+		}
+		if batch.Status != model.ProfileBatchStatusProcessing || batch.ClaimToken != task.ClaimToken {
+			return nil
+		}
+		var remaining int64
+		if err := tx.Model(&model.CustomerProfileTask{}).
+			Where("tenant_id = ? AND batch_id = ? AND status IN ?", tenantID, batch.ID, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry, model.CustomerProfileTaskProcessing}).
+			Count(&remaining).Error; err != nil {
+			return err
+		}
+		if remaining > 0 {
+			return nil
+		}
+		if err := tx.Model(&model.ProfileBatch{}).
+			Where("tenant_id = ? AND id = ?", tenantID, batch.ID).
+			Updates(map[string]any{
+				"status": model.ProfileBatchStatusCompleted, "claim_token": "",
+				"lease_until": nil, "completed_at": now, "updated_at": now,
+			}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.ProfileBatchMember{}).
+			Where("tenant_id = ? AND batch_id = ? AND hub_id = ? AND state = ?", tenantID, batch.ID, task.HubID, model.ProfileBatchMemberPending).
+			Updates(map[string]any{"state": model.ProfileBatchMemberCommitted, "result_code": "completed", "effect_status": "none", "updated_at": now}).Error; err != nil {
+			return err
+		}
+		maxHub := batch.FirstHubID
+		var tasks []model.CustomerProfileTask
+		if err := tx.Where("tenant_id = ? AND batch_id = ?", tenantID, batch.ID).Find(&tasks).Error; err != nil {
+			return err
+		}
+		for _, row := range tasks {
+			if row.HubID > maxHub {
+				maxHub = row.HubID
+			}
+		}
+		return settleProfileSubjectProgress(tx, tenantID, &batch, maxHub, now)
+	})
 }
 
 func (r *CustomerProfileTaskRepository) RecordModelSelectionAndRenewClaim(ctx context.Context, task *model.CustomerProfileTask, now time.Time, lease time.Duration) error {

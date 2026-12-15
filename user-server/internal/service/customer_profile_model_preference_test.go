@@ -15,7 +15,7 @@ import (
 func newProfileTaskFixture(t *testing.T, group bool, judge customerProfileJudge) *profileProcessingFixture {
 	t.Helper()
 	withTenantMode(t, tenant.ModeOn)
-	testutil.NewTestDB(t, &model.CustomerProfileTask{})
+	testutil.NewTestDB(t, &model.CustomerProfileTask{}, &model.ProfileSubjectProgress{}, &model.ProfileBatch{}, &model.ProfileBatchMember{})
 	fixture := newProfileProcessingFixture(t, group, judge)
 	fixture.service.queue = make(chan *model.MessageHub, 1)
 	fixture.service.taskRepo = repository.NewCustomerProfileTaskRepository()

@@ -38,6 +38,7 @@ type ProfileTagEvidenceRepository interface {
 	ValidateStoredEvidence(context.Context, []*model.ProfileTagEvidence) (map[uint]bool, error)
 	DecideSuggestion(context.Context, uint, uint, string, string, string, string, uint, time.Time) (*model.ProfileTagSuggestion, error)
 	ListMessagesForEvidence(context.Context, *model.MessageHub) ([]model.MessageHub, error)
+	ListMessagesForBatchEvidence(context.Context, *model.MessageHub, int) ([]model.MessageHub, error)
 	ValidateMessageEvidence(context.Context, *model.MessageHub, []uint) ([]model.MessageHub, error)
 	PersistResult(context.Context, *model.Customer, []*model.CustomerTagAssignment, []*model.ProfileTagEvidence, []*model.ProfileTagSuggestion, *model.ProfileTagReceipt, time.Time) error
 }
@@ -470,6 +471,52 @@ func (r *profileTagEvidenceRepository) ListMessagesForEvidence(ctx context.Conte
 		return nil, err
 	}
 	messages = append(messages, storedTrigger)
+	sort.SliceStable(messages, func(left, right int) bool {
+		leftTime, rightTime := profileNaturalTime(&messages[left]), profileNaturalTime(&messages[right])
+		if !leftTime.Equal(rightTime) {
+			return leftTime.Before(rightTime)
+		}
+		leftSequence, rightSequence := profileClientSequence(&messages[left]), profileClientSequence(&messages[right])
+		if leftSequence != rightSequence {
+			return leftSequence < rightSequence
+		}
+		return messages[left].ID < messages[right].ID
+	})
+	return messages, nil
+}
+
+func (r *profileTagEvidenceRepository) ListMessagesForBatchEvidence(ctx context.Context, trigger *model.MessageHub, limit int) ([]model.MessageHub, error) {
+	db, tenantID, err := r.scoped(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if trigger == nil || trigger.ID == 0 || trigger.SenderID == "" {
+		return nil, errors.New("画像证据批量读取缺少稳定身份")
+	}
+	if trigger.IsGroup && strings.TrimSpace(trigger.GroupID) == "" {
+		return nil, errors.New("群画像证据缺少稳定群 ID")
+	}
+	if !trigger.IsGroup && strings.TrimSpace(trigger.ConversationID) == "" {
+		return nil, errors.New("私聊画像证据缺少稳定会话 ID")
+	}
+	if limit <= 0 || limit > 400 {
+		limit = customerProfileEvidenceHistoryLimit
+	}
+	var storedTrigger model.MessageHub
+	if err := profileEvidenceSourceQuery(db, tenantID, trigger).Where("id = ?", trigger.ID).Take(&storedTrigger).Error; err != nil {
+		return nil, errors.New("画像触发消息不在稳定证据范围")
+	}
+	listDB, listTenantID, err := r.scoped(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var messages []model.MessageHub
+	err = profileEvidenceSourceQuery(listDB, listTenantID, trigger).
+		Order("COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at) DESC, COALESCE(client_seq, 0) DESC, id DESC").
+		Limit(limit).Find(&messages).Error
+	if err != nil {
+		return nil, err
+	}
 	sort.SliceStable(messages, func(left, right int) bool {
 		leftTime, rightTime := profileNaturalTime(&messages[left]), profileNaturalTime(&messages[right])
 		if !leftTime.Equal(rightTime) {

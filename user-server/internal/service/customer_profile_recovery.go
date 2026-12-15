@@ -93,10 +93,15 @@ func (s *CustomerProfileService) recoverProfileMessages(ctx context.Context, now
 	if s == nil || s.taskRepo == nil {
 		return fmt.Errorf("customer profile task repository unavailable")
 	}
-	finished := make(chan struct{}, customerProfileRecoveryWorkers)
+	if now.IsZero() {
+		now = time.Now()
+	}
+	batchRepo := s.profileBatchRepository()
+	finished := make(chan struct{}, profileBatchTotalSlots*2)
 	active := 0
+	claimedTasks := 0
 	var claimErr error
-	for limit > 0 && ctx.Err() == nil {
+	for ctx.Err() == nil {
 		if s.workFailures == nil {
 			if current := time.Now(); current.After(now) {
 				now = current
@@ -104,28 +109,52 @@ func (s *CustomerProfileService) recoverProfileMessages(ctx context.Context, now
 		} else if current := s.currentProfileTime(); current.After(now) {
 			now = current
 		}
-		available := min(limit, customerProfileRecoveryWorkers-active)
-		tasks, err := s.taskRepo.ClaimDue(ctx, now, customerProfileTaskClaimLease, available)
+		if active >= profileBatchTotalSlots {
+			<-finished
+			active--
+			continue
+		}
+		budget := profileBatchTotalSlots - active
+		if limit > 0 {
+			remaining := limit - claimedTasks
+			if remaining <= 0 {
+				if active == 0 {
+					break
+				}
+				<-finished
+				active--
+				continue
+			}
+			if remaining < budget {
+				budget = remaining
+			}
+		}
+		claims, err := batchRepo.ClaimBatchDue(ctx, now, customerProfileTaskClaimLease, profileBatchLimits(), budget)
 		if err != nil {
 			claimErr = err
 			break
 		}
-		for i := range tasks {
+		if len(claims) == 0 {
+			if active == 0 {
+				break
+			}
+			<-finished
+			active--
+			continue
+		}
+		for _, claim := range claims {
 			active++
-			utils.SafeGo(ctx, "customer-profile.recover-task", func(ctx context.Context) {
+			claimedTasks += len(claim.Tasks)
+			claimed := claim
+			utils.SafeGo(ctx, "customer-profile.recover-batch", func(ctx context.Context) {
 				defer func() { finished <- struct{}{} }()
-				s.processCustomerProfileTask(ctx, &tasks[i])
+				s.processProfileBatch(ctx, claimed)
 			})
 		}
-		limit -= len(tasks)
-		if active == 0 {
-			break
-		}
+	}
+	for active > 0 {
 		<-finished
 		active--
-	}
-	for range active {
-		<-finished
 	}
 	if claimErr != nil {
 		return claimErr

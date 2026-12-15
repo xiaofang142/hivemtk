@@ -87,6 +87,10 @@ func TestCustomerProfileRecovery_ClaimsOnlyAvailableSlots(t *testing.T) {
 	fixture.requireProfileTaskState(t, follower, model.CustomerProfileTaskPending, 0)
 	judge.release <- struct{}{}
 	awaitJudgements(1)
+	queuedTask, taskErr := fixture.service.taskRepo.GetByHub(fixture.ctx, queued)
+	if taskErr != nil || queuedTask == nil || queuedTask.Status != model.CustomerProfileTaskProcessing || queuedTask.ClaimToken == "" || queuedTask.LeaseUntil == nil {
+		t.Fatalf("释放槽位后应领取下一个主体任务，实际 %+v，错误 %v", queuedTask, taskErr)
+	}
 	fixture.requireProfileTaskState(t, follower, model.CustomerProfileTaskPending, 0)
 	cancel()
 	select {

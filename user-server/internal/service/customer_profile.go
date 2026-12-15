@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"runtime/debug"
 	"sort"
@@ -210,6 +209,7 @@ type customerProfileJudgeRequest struct {
 	SystemPrompt string
 	Transcript   string
 	Retry        bool
+	RequestID    string
 }
 
 type customerProfileJudge interface {
@@ -232,9 +232,10 @@ func (req customerProfileJudgeRequest) dispatchRequest() llm.DispatchRequest {
 			{Role: "system", Content: req.SystemPrompt},
 			{Role: "user", Content: req.Transcript},
 		},
-		MaxTokens:   1024,
-		Temperature: 0.3,
-		AgentID:     strconv.FormatUint(uint64(req.AgentID), 10),
+		MaxTokens:             1024,
+		Temperature:           0.3,
+		AgentID:               strconv.FormatUint(uint64(req.AgentID), 10),
+		RequestIdempotencyKey: req.RequestID,
 	}
 }
 
@@ -268,25 +269,27 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 }
 
 type CustomerProfileService struct {
-	queue          chan *model.MessageHub
-	workers        int
-	taskRepo       *repository.CustomerProfileTaskRepository
-	gate           *AccountMessageGate
-	hubRepo        *repository.MessageHubRepository
-	runRepo        repository.CustomerProfileRunRepository
-	custRepo       repository.CustomerRepository
-	agentRepo      *repository.AIAgentRepository
-	ruleRepo       repository.CustomerProfileRuleRepository
-	assignmentRepo repository.CustomerTagAssignmentRepository
-	evidenceRepo   repository.ProfileTagEvidenceRepository
-	history        *MessageHistoryReader
-	judge          customerProfileJudge
-	evidenceJudge  profileTagEvidenceJudge
-	outcomeService *ModelDispatchOutcomeService
-	workFailures   *agentWorkFailureService
-	locks          sync.Map
-	cancel         context.CancelFunc
-	wg             sync.WaitGroup
+	queue                    chan *model.MessageHub
+	workers                  int
+	taskRepo                 *repository.CustomerProfileTaskRepository
+	gate                     *AccountMessageGate
+	hubRepo                  *repository.MessageHubRepository
+	runRepo                  repository.CustomerProfileRunRepository
+	custRepo                 repository.CustomerRepository
+	agentRepo                *repository.AIAgentRepository
+	ruleRepo                 repository.CustomerProfileRuleRepository
+	assignmentRepo           repository.CustomerTagAssignmentRepository
+	evidenceRepo             repository.ProfileTagEvidenceRepository
+	history                  *MessageHistoryReader
+	judge                    customerProfileJudge
+	evidenceJudge            profileTagEvidenceJudge
+	outcomeService           *ModelDispatchOutcomeService
+	workFailures             *agentWorkFailureService
+	batchRepo                *repository.ProfileBatchRepository
+	beforeProfileBatchCommit func(context.Context) error
+	locks                    sync.Map
+	cancel                   context.CancelFunc
+	wg                       sync.WaitGroup
 }
 
 var customerProfileSingleton atomic.Pointer[CustomerProfileService]
@@ -316,6 +319,7 @@ func NewCustomerProfileService() *CustomerProfileService {
 		evidenceJudge:  &dispatcherProfileTagEvidenceJudge{},
 		outcomeService: NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepository()),
 		workFailures:   newAgentWorkFailureService(),
+		batchRepo:      repository.NewProfileBatchRepository(),
 		cancel:         cancel,
 	}
 	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {
@@ -364,7 +368,22 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 		return
 	}
 	if s.taskRepo != nil {
-		if err := s.taskRepo.Accept(tenantContext, hub.ID, customerProfileSessionKey(hub), time.Now()); err != nil {
+		partition := "fresh"
+		policyVersion := uint(0)
+		if s.evidenceRepo != nil {
+			receipt, receiptErr := s.evidenceRepo.GetReceipt(tenantContext, hub.ID)
+			if receiptErr != nil {
+				logger.Warnf("[customer-profile] 读取画像收据失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, receiptErr)
+				return
+			}
+			if receipt != nil {
+				if receipt.Partition != "" {
+					partition = receipt.Partition
+				}
+				policyVersion = receipt.PolicyVersion
+			}
+		}
+		if err := s.taskRepo.AcceptProfileHub(tenantContext, hub, customerProfileSessionKey(hub), customerProfileSubjectKey(hub), partition, policyVersion, time.Now()); err != nil {
 			logger.Warnf("[customer-profile] 持久化受理任务失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, err)
 			return
 		}
@@ -401,15 +420,15 @@ func (s *CustomerProfileService) handleQueued(ctx context.Context, queued *model
 		return
 	}
 	tenantContext := tenant.OnlyTenant(ctx, queued.TenantID)
-	task, err := s.taskRepo.ClaimHub(tenantContext, queued.ID, time.Now(), customerProfileTaskClaimLease)
+	claim, err := s.profileBatchRepository().ClaimBatchHub(tenantContext, queued.ID, time.Now(), customerProfileTaskClaimLease, profileBatchLimits())
 	if err != nil {
 		logger.Warnf("[customer-profile] 领取持久任务失败 id=%d tenant=%d: %v", queued.ID, queued.TenantID, err)
 		return
 	}
-	if task == nil {
+	if claim == nil {
 		return
 	}
-	s.processCustomerProfileTask(tenantContext, task)
+	s.processProfileBatch(tenantContext, claim)
 }
 
 func (s *CustomerProfileService) currentProfileTime() time.Time {
@@ -436,6 +455,10 @@ func profileHistoryWindow(hub *model.MessageHub, conversationID string) reposito
 }
 
 func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub *model.MessageHub, task *model.CustomerProfileTask) (bool, time.Time, error) {
+	return s.processProfileHub(ctx, hub, task, true)
+}
+
+func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *model.MessageHub, task *model.CustomerProfileTask, useRunCursor bool) (bool, time.Time, error) {
 	if s == nil || !customerProfileMessageEligible(hub) {
 		return true, time.Time{}, nil
 	}
@@ -476,12 +499,6 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	if conversationID == "" {
 		conversationID = "sender:" + hub.SenderID
 	}
-	unlock, ok := s.conversationLock(fmt.Sprintf("%d:%s", decision.Account.ID, conversationID))
-	if !ok {
-		return false, time.Now().Add(customerProfileLockRetryDelay), nil
-	}
-	defer unlock()
-
 	agent, err := s.agentRepo.GetByID(ctx, decision.AgentID)
 	if err != nil {
 		return false, time.Time{}, err
@@ -506,18 +523,32 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 		return complete, retryAt, policyErr
 	}
 
-	run, err := s.runRepo.GetByConversation(ctx, decision.Account.ID, conversationID)
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	if task == nil && run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
-		return false, run.LastRunAt.Add(customerProfileRetryBackoff), nil
-	}
 	afterID := uint(0)
-	if run != nil {
-		afterID = run.LastMessageID
-		if hub.ID <= afterID {
-			return true, time.Time{}, nil
+	cursorOnFailure := uint(0)
+	var existingRun *model.CustomerProfileRun
+	if useRunCursor {
+		run, runErr := s.runRepo.GetByConversation(ctx, decision.Account.ID, conversationID)
+		if runErr != nil {
+			return false, time.Time{}, runErr
+		}
+		if run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
+			return false, run.LastRunAt.Add(customerProfileRetryBackoff), nil
+		}
+		if run != nil {
+			afterID = run.LastMessageID
+			cursorOnFailure = afterID
+			if hub.ID <= afterID {
+				return true, time.Time{}, nil
+			}
+		}
+	} else {
+		run, runErr := s.runRepo.GetByConversation(ctx, decision.Account.ID, conversationID)
+		if runErr != nil {
+			return false, time.Time{}, runErr
+		}
+		existingRun = run
+		if run != nil {
+			cursorOnFailure = run.LastMessageID
 		}
 	}
 	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
@@ -570,7 +601,7 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	}
 	if err != nil {
 		if !errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) {
-			s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+			s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, cursorOnFailure, int(count), err)
 		}
 		return false, time.Time{}, err
 	}
@@ -579,7 +610,7 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	}
 	if err := s.persistTags(ctx, customer, tags); err != nil {
 		if !errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) {
-			s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+			s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, cursorOnFailure, int(count), err)
 		}
 		return false, time.Time{}, err
 	}
@@ -593,7 +624,7 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	if judgement != nil {
 		summary = strings.TrimSpace(judgement.Summary)
 	}
-	if err := s.runRepo.Upsert(ctx, &model.CustomerProfileRun{
+	runRecord := &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
 		ConversationID:   conversationID,
 		Platform:         hub.Platform,
@@ -606,7 +637,12 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 		Tags:             string(tagsJSON),
 		Summary:          summary,
 		LastRunAt:        &now,
-	}); err != nil {
+	}
+	if !useRunCursor && existingRun != nil && existingRun.LastMessageID > hub.ID {
+		runRecord.LastMessageID = existingRun.LastMessageID
+		runRecord.MessageCount = existingRun.MessageCount
+	}
+	if err := s.runRepo.Upsert(ctx, runRecord); err != nil {
 		return false, time.Time{}, err
 	}
 	return true, time.Time{}, nil
