@@ -227,9 +227,8 @@ import { companyApi } from '@/api/company'
 import { useI18n } from 'vue-i18n'
 import EntityLabel from '@/components/EntityLabel.vue'
 import { isUserReportedError } from '@/utils/errorReporting'
-import { crmFeedback } from './feedback'
 
-const { t } = useI18n({ useScope: 'local', messages: crmFeedback })
+const { t } = useI18n()
 
 const loading = ref(false)
 const saving = ref(false)

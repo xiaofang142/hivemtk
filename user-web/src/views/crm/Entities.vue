@@ -191,9 +191,8 @@ import { useRoute } from 'vue-router'
 import { crmApi } from '@/api/crm'
 import { useI18n } from 'vue-i18n'
 import { isUserReportedError } from '@/utils/errorReporting'
-import { crmFeedback } from './feedback'
 
-const { t } = useI18n({ useScope: 'local', messages: crmFeedback })
+const { t } = useI18n()
 
 const route = useRoute()
 const type = computed(() => (route.meta.entityType || 'contact'))

@@ -167,9 +167,8 @@ import { crmApi } from '@/api/crm'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
 import { isUserReportedError } from '@/utils/errorReporting'
-import { crmFeedback } from './feedback'
 
-const { t } = useI18n({ useScope: 'local', messages: crmFeedback })
+const { t } = useI18n()
 const router = useRouter()
 
 function goImportWizard() {
