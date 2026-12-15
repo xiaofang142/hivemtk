@@ -69,7 +69,7 @@ func (c *OperationLogController) GetList(ctx *gin.Context) {
 		pageSize = cursorLimit
 	}
 
-	filters := make(map[string]any)
+	filters := operationLogObjectFilters(ctx)
 	if username := strings.TrimSpace(ctx.Query("user")); username != "" {
 		filters["username"] = username
 	}
@@ -229,7 +229,7 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 	}
 
 	// 文档化过滤器必须真的生效（此前只写在注释里，导出总是全量）。
-	filters := make(map[string]any)
+	filters := operationLogObjectFilters(ctx)
 	if module := strings.TrimSpace(ctx.Query("module")); module != "" {
 		filters["module"] = module
 	}
@@ -259,7 +259,7 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
-	_ = writer.Write([]string{"ID", "Module", "Action", "Username", "IP", "CreatedAt"})
+	_ = writer.Write([]string{"ID", "Module", "Action", "Username", "IP", "CreatedAt", "Resource", "ResourceID", "Detail"})
 	for _, log := range logs {
 		_ = writer.Write([]string{
 			fmt.Sprintf("%d", log.ID),
@@ -268,6 +268,7 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 			csvSafeCell(log.Username),
 			csvSafeCell(log.IP),
 			log.CreatedAt.Format("2006-01-02 15:04:05"),
+			csvSafeCell(log.Resource), csvSafeCell(log.ResourceID), csvSafeCell(log.Detail),
 		})
 	}
 	writer.Flush()
@@ -276,6 +277,16 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 	ctx.Header("Content-Type", "text/csv; charset=utf-8")
 	ctx.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	ctx.Data(http.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
+}
+
+func operationLogObjectFilters(ctx *gin.Context) map[string]any {
+	return map[string]any{
+		"resource":    strings.TrimSpace(ctx.Query("resource")),
+		"resource_id": strings.TrimSpace(ctx.Query("resource_id")),
+		"user_id":     strings.TrimSpace(ctx.Query("user_id")),
+		"username":    strings.TrimSpace(ctx.Query("user")),
+		"action":      strings.TrimSpace(ctx.Query("action")),
+	}
 }
 
 // @Summary 清理指定日期之前的操作日志

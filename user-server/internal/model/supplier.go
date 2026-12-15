@@ -2,7 +2,6 @@ package model
 
 import "time"
 
-// Supplier 供应商主数据（US1 统一主数据补缺实体，T019 新建）。
 type Supplier struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
@@ -13,6 +12,7 @@ type Supplier struct {
 	ContactInfo      string `gorm:"type:jsonb;default:'{}'" json:"contact_info"`
 	Role             string `gorm:"type:varchar(64);default:''" json:"role,omitempty"`
 	Remark           string `gorm:"type:text;default:''" json:"remark,omitempty"`
+	Tags             string `gorm:"type:text;not null;default:'[]'" json:"tags"`
 
 	Source    string `gorm:"type:varchar(64);not null;default:''" json:"source"`
 	SourceRef string `gorm:"type:varchar(255);not null;default:''" json:"source_ref"`

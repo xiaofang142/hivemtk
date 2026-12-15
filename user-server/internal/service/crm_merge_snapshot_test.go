@@ -145,7 +145,7 @@ func TestMergeSnapshot_RollbackOnSnapshotFailure(t *testing.T) {
 		t.Fatalf("快照失败后审计必须回滚: count=%d err=%v", count, err)
 	}
 	var secondary model.Customer
-	if err := database.Unscoped().Where("id = ?", s.ID).First(&secondary).Error; err != nil || !secondary.DeletedAt.Valid {
+	if err := database.Unscoped().Where("id = ?", s.ID).First(&secondary).Error; err != nil || secondary.DeletedAt.Valid {
 		t.Fatalf("合并必须随快照一起回滚，次客户不应被软删: err=%v deleted=%v", err, secondary.DeletedAt)
 	}
 }

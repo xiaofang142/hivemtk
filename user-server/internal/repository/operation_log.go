@@ -51,7 +51,7 @@ func (r *operationLogRepo) Create(ctx context.Context, log *model.OperationLog) 
 
 func (r *operationLogRepo) GetByID(ctx context.Context, id uint) (*model.OperationLog, error) {
 	var log model.OperationLog
-	err := r.db.WithContext(ctx).First(&log, id).Error
+	err := r.db.WithContext(ctx).Where("tenant_id = ?", tenant.WriteTenantID(ctx)).First(&log, id).Error
 	if err == nil {
 		decryptOperationLog(&log)
 	}
@@ -86,6 +86,18 @@ func applyOperationLogFilters(ctx context.Context, query *gorm.DB, filters map[s
 	if module := str("module"); module != "" {
 		query = query.Where("module = ?", module)
 	}
+	if resource := str("resource"); resource != "" {
+		query = query.Where("resource = ?", resource)
+	}
+	if resourceID := str("resource_id"); resourceID != "" {
+		query = query.Where("resource_id = ?", resourceID)
+	}
+	if start, ok := filters["start_time"].(time.Time); ok {
+		query = query.Where("created_at >= ?", start)
+	}
+	if end, ok := filters["end_time"].(time.Time); ok {
+		query = query.Where("created_at <= ?", end)
+	}
 	startTime := str("start_time")
 	if startTime == "" {
 		startTime = str("start")
@@ -98,7 +110,7 @@ func applyOperationLogFilters(ctx context.Context, query *gorm.DB, filters map[s
 		endTime = str("end")
 	}
 	if endTime != "" {
-		query = query.Where("created_at <= ?", endTime+" 23:59:59")
+		query = query.Where("created_at < CAST(? AS date) + interval '1 day'", endTime)
 	}
 	return query
 }
@@ -173,7 +185,7 @@ func (r *operationLogRepo) GetByUserID(ctx context.Context, userID uint, page, p
 	var logs []*model.OperationLog
 	var total int64
 
-	query := r.db.WithContext(ctx).Model(&model.OperationLog{}).Where("user_id = ?", userID)
+	query := r.db.WithContext(ctx).Model(&model.OperationLog{}).Where("tenant_id = ? AND user_id = ?", tenant.WriteTenantID(ctx), userID)
 
 	err := query.Count(&total).Error
 	if err != nil {

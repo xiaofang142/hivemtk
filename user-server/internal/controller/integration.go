@@ -322,20 +322,8 @@ func (c *IntegrationController) GetExternalOrders(ctx *gin.Context) {
 // @Summary      按客户获取平台外部订单
 // @Tags      integration
 // @Router    /api/integration/external-orders-by-customer [get]
-// GetExternalOrdersByCustomer 按客户手机/姓名查询近期外部订单（客服 360 视图）
 func (c *IntegrationController) GetExternalOrdersByCustomer(ctx *gin.Context) {
-	phone := ctx.Query("phone")
-	name := ctx.Query("name")
-	if phone == "" && name == "" {
-		response.Error(ctx, http.StatusBadRequest, "phone 与 name 至少提供一个")
-		return
-	}
-	orders, err := c.integrationService.GetExternalOrdersByCustomer(ctx.Request.Context(), phone, name)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
-		return
-	}
-	response.Success(ctx, gin.H{"list": orders, "count": len(orders)}, "获取成功")
+	replyCustomerOrders(ctx, service.NewCustomerPermissionService(), ctx.Query("customer_id"))
 }
 
 // @Summary      已接收并处理

@@ -75,10 +75,11 @@ type Customer struct {
 	FirstTouchAt         *time.Time `gorm:"index" json:"first_touch_at,omitempty"`
 	LastTouchAt          *time.Time `gorm:"index" json:"last_touch_at,omitempty"`
 
-	// T018（US1 统一主数据）：仅补行业 / 负责人 / 合并字段。
-	// 来源字段（source_account_id/source_channel/source_conversation_id/source_message_id）
-	// 已由迁移 080 与本文件上方字段建模，禁止重复添加。
-	Industry string `gorm:"type:varchar(50);index" json:"industry,omitempty"`
+	Industry            string `gorm:"type:varchar(50);index" json:"industry,omitempty"`
+	BusinessType        string `gorm:"type:varchar(100);index" json:"business_type,omitempty"`
+	RequirementCategory string `gorm:"type:varchar(100);index" json:"requirement_category,omitempty"`
+	CRMOrigins          string `gorm:"type:jsonb;not null;default:'[]'" json:"-"`
+	CRMProjected        bool   `gorm:"-" json:"-"`
 	// OwnerUserID 是数据权限（可见负责人范围）的过滤维度，与可见账号范围叠加。
 	OwnerUserID *uint `gorm:"index" json:"owner_user_id,omitempty"`
 	// MergedIntoID 非空表示本客户已合并进该主档（身份归一可追溯）。

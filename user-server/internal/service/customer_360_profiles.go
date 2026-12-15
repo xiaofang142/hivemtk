@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -179,27 +178,7 @@ func (s *Customer360Service) batchResolveSessions(ctx context.Context, customers
 }
 
 func parseCustomerTags(raw string) []string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return []string{}
-	}
-	var tags []string
-	if err := json.Unmarshal([]byte(raw), &tags); err == nil {
-		out := make([]string, 0, len(tags))
-		for _, t := range tags {
-			if t = strings.TrimSpace(t); t != "" {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	out := []string{}
-	for _, t := range strings.Split(raw, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
+	return model.ParseCRMTags(raw)
 }
 
 func fallbackCustomerName(c *model.Customer) string {

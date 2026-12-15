@@ -13,26 +13,35 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 补缺实体种类（与 Controller 的 kind 入参一致）。
 const (
 	CRMEntityContact         = 1
 	CRMEntitySupplier        = 2
 	CRMEntityServiceProvider = 3
 )
 
-// CRMCustomerSave 客户新增/编辑入参（Service 层，Controller DTO 在此收敛）。
+var ErrCRMResourceInput = errors.New("客户或关联档案参数无效")
+
 type CRMCustomerSave struct {
-	Name            string `json:"name"`
-	Phone           string `json:"phone"`
-	Email           string `json:"email"`
-	Industry        string `json:"industry"`
-	SourceAccountID string `json:"source_account_id"`
-	SourceChannel   string `json:"source_channel"`
-	OwnerUserID     uint   `json:"owner_user_id"`
-	Tags            string `json:"tags"`
+	Name                   string `json:"name"`
+	Phone                  string `json:"phone"`
+	Email                  string `json:"email"`
+	Industry               string `json:"industry"`
+	BusinessType           string `json:"business_type"`
+	RequirementCategory    string `json:"requirement_category"`
+	SourceAccountID        string `json:"source_account_id"`
+	SourceChannel          string `json:"source_channel"`
+	OwnerUserID            uint   `json:"owner_user_id"`
+	Tags                   string `json:"tags"`
+	PhoneSet               bool   `json:"-"`
+	EmailSet               bool   `json:"-"`
+	IndustrySet            bool   `json:"-"`
+	BusinessTypeSet        bool   `json:"-"`
+	RequirementCategorySet bool   `json:"-"`
+	SourceAccountSet       bool   `json:"-"`
+	SourceChannelSet       bool   `json:"-"`
+	OwnerSet               bool   `json:"-"`
 }
 
-// CRMEntitySave 联系人/供应商/服务商共用入参。
 type CRMEntitySave struct {
 	Name             string `json:"name"`
 	CustomerID       string `json:"customer_id"`
@@ -40,19 +49,19 @@ type CRMEntitySave struct {
 	ContactInfo      string `json:"contact_info"`
 	Role             string `json:"role"`
 	Remark           string `json:"remark"`
+	Tags             string `json:"tags"`
 	Source           string `json:"source"`
 	SourceRef        string `json:"source_ref"`
 }
 
-// CRMCustomerService 客户主数据 CRUD + 补缺实体写入（五层中的 Service 层）。
-// 所有写操作先经数据权限校验，避免通过编辑接口绕过账号/行业隔离。
 type CRMCustomerService struct {
 	permission *CustomerPermissionService
 	customers  repository.CustomerRepository
 	contacts   repository.ContactRepository
 	suppliers  repository.SupplierRepository
 	providers  repository.ServiceProviderRepository
-	auditRepo  repository.OperationLogRepository
+	dicts      crmBusinessDictReader
+	audit      func(context.Context, CustomerDataScope, string, string, string, bool, string)
 	accounts   repository.ChannelAccountRepository
 }
 
@@ -63,115 +72,149 @@ func NewCRMCustomerService() *CRMCustomerService {
 		contacts:   repository.NewContactRepository(),
 		suppliers:  repository.NewSupplierRepository(),
 		providers:  repository.NewServiceProviderRepository(),
-		auditRepo:  repository.NewOperationLogRepository(),
+		dicts:      NewCRMBusinessDictionaryService(),
+		audit:      RecordCRMAction,
 		accounts:   repository.NewChannelAccountRepository(),
 	}
 }
 
-// List 按权限 + 查询条件读取客户列表（Controller 不接触 repository 层）。
 func (s *CRMCustomerService) List(ctx context.Context, scope CustomerDataScope, keyword, industry string, ownerUserID uint, page, pageSize int) ([]*model.Customer, int64, error) {
-	filter := repository.CustomerScopeFilter{
-		Keyword: keyword, ExcludeMerged: true, Page: page, PageSize: pageSize,
-	}
-	if industry != "" {
-		filter.Industries = []string{industry}
-	}
+	filters := map[string]string{"industry": industry, "keyword": keyword}
 	if ownerUserID > 0 {
-		filter.OwnerUserID = ownerUserID
+		filters["owner_user_id"] = strconv.FormatUint(uint64(ownerUserID), 10)
 	}
-	return s.permission.ListScoped(ctx, scope, filter)
+	return s.ListFiltered(ctx, scope, filters, page, pageSize)
 }
 
-// Create 新建客户。权限按最终写入值校验，避免空值绕过账号/行业/负责人边界。
 func (s *CRMCustomerService) Create(ctx context.Context, scope CustomerDataScope, in CRMCustomerSave) (*model.Customer, error) {
-	if !s.permission.AllowsWrite(scope, in.SourceAccountID, in.Industry, in.OwnerUserID) {
-		return nil, ErrCRMCustomerForbidden
-	}
-	cust := &model.Customer{
-		Name: in.Name, Phone: in.Phone, Email: in.Email, Industry: in.Industry,
-		SourceAccountID: in.SourceAccountID, SourceChannel: in.SourceChannel,
-		Tags: firstNonEmptyCRMValue(in.Tags, "[]"), ChurnRisk: "low",
-	}
-	if in.OwnerUserID > 0 {
-		cust.OwnerUserID = &in.OwnerUserID
-	}
-	if err := s.customers.Create(ctx, cust); err != nil {
-		return nil, err
-	}
-	s.writeAudit(ctx, "customer_create", cust.ID, scope.UserID, "")
-	return cust, nil
+	return s.saveCustomer(ctx, scope, "", in, true)
 }
 
-// Update 编辑客户（先做权限校验，再改字段）。
-// 校验使用归一后的最终写入值：显式清空账号/行业/负责人也必须过权限闸。
 func (s *CRMCustomerService) Update(ctx context.Context, scope CustomerDataScope, id string, in CRMCustomerSave) (*model.Customer, error) {
-	cust, err := s.permission.GetByIDScoped(ctx, scope, id)
-	if err != nil {
-		return nil, err
+	return s.saveCustomer(ctx, scope, id, in, false)
+}
+
+func (s *CRMCustomerService) saveCustomer(ctx context.Context, scope CustomerDataScope, id string, in CRMCustomerSave, create bool) (customer *model.Customer, err error) {
+	action := "customer_update"
+	if create {
+		action = "customer_create"
 	}
-	final := s.finalCustomerState(cust, in)
-	if !s.permission.AllowsWrite(scope, final.SourceAccountID, final.Industry, final.OwnerUserID) {
+	defer func() { s.recordWrite(ctx, scope, action, "customer", id, err) }()
+	if tenant.WriteTenantID(ctx) == 0 || tenant.IsSystemScope(ctx) || (!create && id == "") {
 		return nil, ErrCRMCustomerForbidden
 	}
-	cust.Name = final.Name
-	cust.Phone = final.Phone
-	cust.Email = final.Email
-	cust.Industry = final.Industry
-	cust.SourceAccountID = final.SourceAccountID
-	cust.SourceChannel = final.SourceChannel
-	if final.OwnerUserID > 0 {
-		cust.OwnerUserID = &final.OwnerUserID
-	} else {
-		cust.OwnerUserID = nil
-	}
-	cust.Tags = final.Tags
-	if err := s.customers.Update(ctx, cust); err != nil {
+	err = s.customers.WithTransaction(ctx, func(tx context.Context) error {
+		customer = &model.Customer{TenantID: tenant.WriteTenantID(tx), Tags: "[]", ChurnRisk: "low"}
+		if !create {
+			stored, readErr := s.writableMaster(tx, scope, id)
+			if readErr != nil {
+				return readErr
+			}
+			customer = stored
+		}
+		if err := s.applyCustomerFields(tx, scope, customer, in); err != nil {
+			return err
+		}
+		write := s.customers.Update
+		if create {
+			write = s.customers.Create
+		}
+		if err := write(tx, customer); err != nil {
+			return err
+		}
+		id = customer.ID
+		if in.Tags != "" && (!create || model.NormalizeCRMTags(in.Tags) != "[]") {
+			return SyncCRMManualTags(tx, customer, in.Tags)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	s.writeAudit(ctx, "customer_update", cust.ID, scope.UserID, "")
-	return cust, nil
+	return customer, nil
 }
 
-// finalCustomerState 归一客户最终写入状态，供权限校验与落库共用同一份值。
-// 输入字段的零值区分「未提交」（沿用旧值）与「明确清空」（按空串落库）。
-func (s *CRMCustomerService) finalCustomerState(cust *model.Customer, in CRMCustomerSave) CRMCustomerSave {
-	out := in
-	if in.Name == "" {
-		out.Name = cust.Name
+func (s *CRMCustomerService) applyCustomerFields(ctx context.Context, scope CustomerDataScope, customer *model.Customer, in CRMCustomerSave) error {
+	for _, field := range []struct {
+		parent string
+		value  string
+		set    bool
+		target *string
+	}{
+		{CRMDictIndustry, in.Industry, in.IndustrySet, &customer.Industry},
+		{CRMDictBusinessType, in.BusinessType, in.BusinessTypeSet, &customer.BusinessType},
+		{CRMDictRequirementCategory, in.RequirementCategory, in.RequirementCategorySet, &customer.RequirementCategory},
+	} {
+		if field.value == "" && !field.set {
+			continue
+		}
+		value, err := NormalizeCRMClassification(ctx, s.dicts, field.parent, field.value, *field.target)
+		if err != nil {
+			return err
+		}
+		*field.target = value
 	}
-	if in.Phone == "" {
-		out.Phone = cust.Phone
+	if in.SourceAccountSet || in.SourceAccountID != "" {
+		customer.SourceAccountID = strings.TrimSpace(in.SourceAccountID)
 	}
-	if in.Email == "" {
-		out.Email = cust.Email
+	if in.SourceChannelSet || in.SourceChannel != "" {
+		customer.SourceChannel = strings.TrimSpace(in.SourceChannel)
 	}
-	if in.Industry == "" {
-		out.Industry = cust.Industry
+	if in.OwnerSet || in.OwnerUserID > 0 {
+		customer.OwnerUserID = nil
+		if in.OwnerUserID > 0 {
+			customer.OwnerUserID = &in.OwnerUserID
+		}
 	}
-	if in.SourceAccountID == "" {
-		out.SourceAccountID = cust.SourceAccountID
+	if !s.canWriteCustomer(scope, customer) {
+		return ErrCRMCustomerForbidden
 	}
-	if in.SourceChannel == "" {
-		out.SourceChannel = cust.SourceChannel
+	if in.Name != "" {
+		customer.Name = strings.TrimSpace(in.Name)
 	}
-	if in.Tags == "" {
-		out.Tags = cust.Tags
+	if in.PhoneSet || in.Phone != "" {
+		customer.Phone = strings.TrimSpace(in.Phone)
 	}
-	out.OwnerUserID = custOwnerID(in.OwnerUserID, cust)
-	return out
-}
-
-// Delete 删除客户（同样先做权限校验）。
-func (s *CRMCustomerService) Delete(ctx context.Context, scope CustomerDataScope, id string) error {
-	cust, err := s.permission.GetByIDScoped(ctx, scope, id)
-	if err != nil {
-		return err
+	if in.EmailSet || in.Email != "" {
+		customer.Email = strings.TrimSpace(in.Email)
 	}
-	if err := s.customers.Delete(ctx, cust.ID); err != nil {
-		return err
+	if customer.Name == "" && customer.Phone == "" && customer.Email == "" && customer.ID == "" {
+		return ErrCRMResourceInput
 	}
-	s.writeAudit(ctx, "customer_delete", cust.ID, scope.UserID, "")
 	return nil
+}
+
+func (s *CRMCustomerService) canWriteCustomer(scope CustomerDataScope, customer *model.Customer) bool {
+	return customer != nil && customer.MergedIntoID == "" && s.permission.AllowsWrite(scope, customer.SourceAccountID, customer.Industry, custOwnerID(0, customer))
+}
+
+func (s *CRMCustomerService) writableMaster(ctx context.Context, scope CustomerDataScope, id string) (*model.Customer, error) {
+	stored, err := repository.LockCRMCustomer(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	customer, err := s.permission.visibleCustomerOrigin(ctx, scope, stored)
+	if err != nil {
+		return nil, err
+	}
+	if !s.canWriteCustomer(scope, customer) || customer.CRMProjected || customer.ID != id {
+		return nil, ErrCRMCustomerForbidden
+	}
+	return customer, nil
+}
+
+func (s *CRMCustomerService) Delete(ctx context.Context, scope CustomerDataScope, id string) (err error) {
+	defer func() { s.recordWrite(ctx, scope, "customer_delete", "customer", id, err) }()
+	if tenant.WriteTenantID(ctx) == 0 || tenant.IsSystemScope(ctx) || id == "" {
+		return ErrCRMCustomerForbidden
+	}
+	return s.customers.WithTransaction(ctx, func(tx context.Context) error {
+		customer, err := s.writableMaster(tx, scope, id)
+		if err != nil {
+			return err
+		}
+		return s.customers.Delete(tx, customer.ID)
+	})
 }
 
 func custOwnerID(input uint, c *model.Customer) uint {
@@ -184,13 +227,17 @@ func custOwnerID(input uint, c *model.Customer) uint {
 	return 0
 }
 
-// validateEntityAccount 校验实体新增/改挂的渠道账号：必须真实存在、属于当前租户且在操作者范围内。
-// 账号以稳定数字 ID 校验，仍须满足目标客户的行业/负责人条件。
 func (s *CRMCustomerService) validateEntityAccount(ctx context.Context, scope CustomerDataScope, customer *model.Customer, accountID *uint) error {
-	if accountID == nil {
-		return nil // 未挂账号的旧实体继承已验证的客户范围。
+	if !s.canWriteCustomer(scope, customer) || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
+		return ErrCRMCustomerForbidden
 	}
-	if customer == nil || *accountID == 0 {
+	if accountID == nil {
+		if customer.CRMProjected {
+			return ErrCRMCustomerForbidden
+		}
+		return nil
+	}
+	if *accountID == 0 {
 		return ErrCRMCustomerForbidden
 	}
 	if s.accounts == nil || !s.accounts.Available() {
@@ -204,27 +251,46 @@ func (s *CRMCustomerService) validateEntityAccount(ctx context.Context, scope Cu
 	if err != nil || acc == nil || acc.TenantID != tid {
 		return ErrCRMCustomerForbidden
 	}
-	candidate := *customer
-	candidate.SourceAccountID = strconv.FormatUint(uint64(*accountID), 10)
-	if s.permission.CanAccess(scope, &candidate) {
+	account := strconv.FormatUint(uint64(*accountID), 10)
+	if s.permission.AllowsWrite(scope, account, customer.Industry, custOwnerID(0, customer)) {
 		return nil
 	}
 	return ErrCRMCustomerForbidden
 }
 
-// CreateContact 新建联系人（客户必须在权限范围内）。
-func (s *CRMCustomerService) CreateContact(ctx context.Context, scope CustomerDataScope, in CRMEntitySave) (*model.Contact, error) {
-	if in.Name == "" {
-		return nil, errors.New("联系人名称不能为空")
+func (s *CRMCustomerService) validateNewEntity(ctx context.Context, scope CustomerDataScope, in *CRMEntitySave) error {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || in.CustomerID == "" || !validCRMContactInfo(in.ContactInfo) {
+		return ErrCRMResourceInput
 	}
 	cust, err := s.permission.GetByIDScoped(ctx, scope, in.CustomerID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := s.validateEntityAccount(ctx, scope, cust, in.ChannelAccountID); err != nil {
+	if in.ChannelAccountID == nil {
+		if id, err := strconv.ParseUint(cust.SourceAccountID, 10, strconv.IntSize); err == nil && id > 0 {
+			accountID := uint(id)
+			in.ChannelAccountID = &accountID
+		} else if !scope.AllAccounts {
+			return ErrCRMCustomerForbidden
+		}
+	}
+	in.Tags = model.NormalizeCRMTags(in.Tags)
+	return s.validateEntityAccount(ctx, scope, cust, in.ChannelAccountID)
+}
+
+func validCRMContactInfo(value string) bool {
+	return value == "" || (strings.HasPrefix(strings.TrimSpace(value), "{") && json.Valid([]byte(value)))
+}
+
+func (s *CRMCustomerService) CreateContact(ctx context.Context, scope CustomerDataScope, in CRMEntitySave) (created *model.Contact, err error) {
+	var id int64
+	defer func() { s.recordEntityWrite(ctx, scope, "crm_entity_create", CRMEntityContact, id, err) }()
+	if err := s.validateNewEntity(ctx, scope, &in); err != nil {
 		return nil, err
 	}
 	row := &model.Contact{
+		Tags: in.Tags, CreatedBy: &scope.UserID, UpdatedBy: &scope.UserID,
 		Name: in.Name, CustomerID: in.CustomerID, ChannelAccountID: in.ChannelAccountID,
 		ContactInfo: firstNonEmptyCRMValue(in.ContactInfo, "{}"), Role: in.Role, Remark: in.Remark,
 		Source: in.Source, SourceRef: in.SourceRef,
@@ -232,22 +298,18 @@ func (s *CRMCustomerService) CreateContact(ctx context.Context, scope CustomerDa
 	if err := s.contacts.Create(ctx, row); err != nil {
 		return nil, err
 	}
+	id = row.ID
 	return row, nil
 }
 
-// CreateSupplier 新建供应商。
-func (s *CRMCustomerService) CreateSupplier(ctx context.Context, scope CustomerDataScope, in CRMEntitySave) (*model.Supplier, error) {
-	if in.Name == "" {
-		return nil, errors.New("供应商名称不能为空")
-	}
-	cust, err := s.permission.GetByIDScoped(ctx, scope, in.CustomerID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.validateEntityAccount(ctx, scope, cust, in.ChannelAccountID); err != nil {
+func (s *CRMCustomerService) CreateSupplier(ctx context.Context, scope CustomerDataScope, in CRMEntitySave) (created *model.Supplier, err error) {
+	var id int64
+	defer func() { s.recordEntityWrite(ctx, scope, "crm_entity_create", CRMEntitySupplier, id, err) }()
+	if err := s.validateNewEntity(ctx, scope, &in); err != nil {
 		return nil, err
 	}
 	row := &model.Supplier{
+		Tags: in.Tags, CreatedBy: &scope.UserID, UpdatedBy: &scope.UserID,
 		Name: in.Name, CustomerID: in.CustomerID, ChannelAccountID: in.ChannelAccountID,
 		ContactInfo: firstNonEmptyCRMValue(in.ContactInfo, "{}"), Role: in.Role, Remark: in.Remark,
 		Source: in.Source, SourceRef: in.SourceRef,
@@ -255,22 +317,18 @@ func (s *CRMCustomerService) CreateSupplier(ctx context.Context, scope CustomerD
 	if err := s.suppliers.Create(ctx, row); err != nil {
 		return nil, err
 	}
+	id = row.ID
 	return row, nil
 }
 
-// CreateServiceProvider 新建服务商。
-func (s *CRMCustomerService) CreateServiceProvider(ctx context.Context, scope CustomerDataScope, in CRMEntitySave) (*model.ServiceProvider, error) {
-	if in.Name == "" {
-		return nil, errors.New("服务商名称不能为空")
-	}
-	cust, err := s.permission.GetByIDScoped(ctx, scope, in.CustomerID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.validateEntityAccount(ctx, scope, cust, in.ChannelAccountID); err != nil {
+func (s *CRMCustomerService) CreateServiceProvider(ctx context.Context, scope CustomerDataScope, in CRMEntitySave) (created *model.ServiceProvider, err error) {
+	var id int64
+	defer func() { s.recordEntityWrite(ctx, scope, "crm_entity_create", CRMEntityServiceProvider, id, err) }()
+	if err := s.validateNewEntity(ctx, scope, &in); err != nil {
 		return nil, err
 	}
 	row := &model.ServiceProvider{
+		Tags: in.Tags, CreatedBy: &scope.UserID, UpdatedBy: &scope.UserID,
 		Name: in.Name, CustomerID: in.CustomerID, ChannelAccountID: in.ChannelAccountID,
 		ContactInfo: firstNonEmptyCRMValue(in.ContactInfo, "{}"), Role: in.Role, Remark: in.Remark,
 		Source: in.Source, SourceRef: in.SourceRef,
@@ -278,16 +336,40 @@ func (s *CRMCustomerService) CreateServiceProvider(ctx context.Context, scope Cu
 	if err := s.providers.Create(ctx, row); err != nil {
 		return nil, err
 	}
+	id = row.ID
 	return row, nil
 }
 
-// ListEntities 按客户 + 权限读取补缺实体（联系人/供应商/服务商）。
 func (s *CRMCustomerService) ListEntities(ctx context.Context, scope CustomerDataScope, kind int, customerID string, page, pageSize int) (any, int64, error) {
+	return s.ListEntitiesFiltered(ctx, scope, kind, customerID, page, pageSize, "", "", "")
+}
+
+func (s *CRMCustomerService) ListEntitiesFiltered(ctx context.Context, scope CustomerDataScope, kind int, customerID string, page, pageSize int, keyword, tag, account string) (any, int64, error) {
+	if customerID == "" || tenant.WriteTenantID(ctx) == 0 || tenant.IsSystemScope(ctx) {
+		return nil, 0, ErrCRMResourceInput
+	}
 	customer, err := s.permission.GetByIDScoped(ctx, scope, customerID)
 	if err != nil {
 		return nil, 0, err
 	}
 	filter := s.permission.EntityAccountFilter(scope, customer)
+	filter.Keyword, filter.Tag = keyword, tag
+	if account != "" {
+		id, err := strconv.ParseUint(account, 10, strconv.IntSize)
+		if err != nil || id == 0 {
+			return nil, 0, ErrCRMResourceInput
+		}
+		enabled := !filter.RestrictedAccounts
+		for _, allowed := range filter.AccountIDs {
+			if allowed == uint(id) {
+				enabled = true
+			}
+		}
+		filter.RestrictedAccounts, filter.AllowUnassigned, filter.AccountIDs = true, false, nil
+		if enabled {
+			filter.AccountIDs = []uint{uint(id)}
+		}
+	}
 	switch kind {
 	case CRMEntityContact:
 		return s.contacts.ListByCustomer(ctx, customerID, page, pageSize, filter)
@@ -300,8 +382,12 @@ func (s *CRMCustomerService) ListEntities(ctx context.Context, scope CustomerDat
 	}
 }
 
-// UpdateEntity 编辑补缺实体；同时校验旧客户与新客户的数据权限，避免越权改挂。
-func (s *CRMCustomerService) UpdateEntity(ctx context.Context, scope CustomerDataScope, kind int, id int64, in CRMEntitySave) (any, error) {
+func (s *CRMCustomerService) UpdateEntity(ctx context.Context, scope CustomerDataScope, kind int, id int64, in CRMEntitySave) (updated any, err error) {
+	defer func() { s.recordEntityWrite(ctx, scope, "crm_entity_update", kind, id, err) }()
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || id <= 0 || !validCRMContactInfo(in.ContactInfo) {
+		return nil, ErrCRMResourceInput
+	}
 	var oldCustomerID string
 	var oldAccountID *uint
 	var contact *model.Contact
@@ -363,6 +449,7 @@ func (s *CRMCustomerService) UpdateEntity(ctx context.Context, scope CustomerDat
 	switch kind {
 	case CRMEntityContact:
 		row := contact
+		row.Tags, row.UpdatedBy = model.NormalizeCRMTags(firstNonEmptyCRMValue(in.Tags, row.Tags)), &scope.UserID
 		row.Name = in.Name
 		row.CustomerID = newCustomerID
 		if in.ChannelAccountID != nil {
@@ -376,10 +463,10 @@ func (s *CRMCustomerService) UpdateEntity(ctx context.Context, scope CustomerDat
 		if err := s.contacts.Update(ctx, row); err != nil {
 			return nil, err
 		}
-		s.writeAudit(ctx, "crm_entity_update", newCustomerID, scope.UserID, fmt.Sprintf("contact:%d", id))
 		return row, nil
 	case CRMEntitySupplier:
 		row := supplier
+		row.Tags, row.UpdatedBy = model.NormalizeCRMTags(firstNonEmptyCRMValue(in.Tags, row.Tags)), &scope.UserID
 		row.Name = in.Name
 		row.CustomerID = newCustomerID
 		if in.ChannelAccountID != nil {
@@ -393,10 +480,10 @@ func (s *CRMCustomerService) UpdateEntity(ctx context.Context, scope CustomerDat
 		if err := s.suppliers.Update(ctx, row); err != nil {
 			return nil, err
 		}
-		s.writeAudit(ctx, "crm_entity_update", newCustomerID, scope.UserID, fmt.Sprintf("supplier:%d", id))
 		return row, nil
 	default:
 		row := provider
+		row.Tags, row.UpdatedBy = model.NormalizeCRMTags(firstNonEmptyCRMValue(in.Tags, row.Tags)), &scope.UserID
 		row.Name = in.Name
 		row.CustomerID = newCustomerID
 		if in.ChannelAccountID != nil {
@@ -410,14 +497,13 @@ func (s *CRMCustomerService) UpdateEntity(ctx context.Context, scope CustomerDat
 		if err := s.providers.Update(ctx, row); err != nil {
 			return nil, err
 		}
-		s.writeAudit(ctx, "crm_entity_update", newCustomerID, scope.UserID, fmt.Sprintf("service_provider:%d", id))
 		return row, nil
 	}
 }
 
-// DeleteEntity 删除补缺实体；先按实体所属客户校验权限，再写操作审计。
-func (s *CRMCustomerService) DeleteEntity(ctx context.Context, scope CustomerDataScope, kind int, id int64) error {
-	var customerID, kindName string
+func (s *CRMCustomerService) DeleteEntity(ctx context.Context, scope CustomerDataScope, kind int, id int64) (err error) {
+	defer func() { s.recordEntityWrite(ctx, scope, "crm_entity_delete", kind, id, err) }()
+	var customerID string
 	var accountID *uint
 	switch kind {
 	case CRMEntityContact:
@@ -428,7 +514,7 @@ func (s *CRMCustomerService) DeleteEntity(ctx context.Context, scope CustomerDat
 		if row == nil {
 			return errors.New("实体不存在")
 		}
-		customerID, kindName = row.CustomerID, "contact"
+		customerID = row.CustomerID
 		accountID = row.ChannelAccountID
 	case CRMEntitySupplier:
 		row, err := s.suppliers.GetByID(ctx, id)
@@ -438,7 +524,7 @@ func (s *CRMCustomerService) DeleteEntity(ctx context.Context, scope CustomerDat
 		if row == nil {
 			return errors.New("实体不存在")
 		}
-		customerID, kindName = row.CustomerID, "supplier"
+		customerID = row.CustomerID
 		accountID = row.ChannelAccountID
 	case CRMEntityServiceProvider:
 		row, err := s.providers.GetByID(ctx, id)
@@ -448,7 +534,7 @@ func (s *CRMCustomerService) DeleteEntity(ctx context.Context, scope CustomerDat
 		if row == nil {
 			return errors.New("实体不存在")
 		}
-		customerID, kindName = row.CustomerID, "service_provider"
+		customerID = row.CustomerID
 		accountID = row.ChannelAccountID
 	default:
 		return errors.New("未知实体类型")
@@ -468,25 +554,23 @@ func (s *CRMCustomerService) DeleteEntity(ctx context.Context, scope CustomerDat
 	default:
 		err = s.providers.Delete(ctx, id)
 	}
-	if err != nil {
-		return err
-	}
-	s.writeAudit(ctx, "crm_entity_delete", customerID, scope.UserID, fmt.Sprintf("%s:%d", kindName, id))
-	return nil
+	return err
 }
 
-func (s *CRMCustomerService) writeAudit(ctx context.Context, action, customerID string, userID uint, detail string) {
-	if s.auditRepo == nil {
-		return
-	}
-	_ = s.auditRepo.Create(ctx, &model.OperationLog{
-		UserID: userID, Action: action, Module: "crm",
-		Resource: "customer", ResourceID: customerID, Detail: detail,
-	})
+func (s *CRMCustomerService) recordEntityWrite(ctx context.Context, scope CustomerDataScope, action string, kind int, id int64, err error) {
+	resource := map[int]string{CRMEntityContact: "contact", CRMEntitySupplier: "supplier", CRMEntityServiceProvider: "service_provider"}[kind]
+	s.recordWrite(ctx, scope, action, resource, strconv.FormatInt(id, 10), err)
 }
 
-// AllowsWrite 写权限：账号范围 + 行业范围 + 负责人范围。
-// 空授权必须拒绝；owner 限定下 0 值不能绕过归属检查（最终写入值由调用方归一后传入）。
+func (s *CRMCustomerService) recordWrite(ctx context.Context, scope CustomerDataScope, action, resource, id string, err error) {
+	if s.audit != nil {
+		if err != nil {
+			id = ""
+		}
+		s.audit(ctx, scope, action, resource, id, err == nil, fmt.Sprintf("%s / %s", resource, action))
+	}
+}
+
 func (s *CustomerPermissionService) AllowsWrite(scope CustomerDataScope, accountID, industry string, ownerID uint) bool {
 	candidate := &model.Customer{SourceAccountID: accountID, Industry: industry}
 	if ownerID > 0 {
@@ -498,7 +582,6 @@ func (s *CustomerPermissionService) AllowsWrite(scope CustomerDataScope, account
 	if scope.AllAccounts {
 		return true
 	}
-	// 业务账号授权 scope=read 只进 WriteAccountIDs 之外的规则，不能写。
 	bizWrite := containsCRMString(scope.WriteAccountIDs, accountID)
 	ruleMatched := false
 	ruleWrite := false
@@ -527,14 +610,12 @@ func (s *CustomerPermissionService) AllowsWrite(scope CustomerDataScope, account
 			ruleWrite = true
 		}
 	}
-	// 有显式授权对（业务/Phase2）时，必须至少有一条写授权；没有配对的旧 scope 保持兼容。
 	if ruleMatched || len(scope.WriteAccountIDs) > 0 {
 		return bizWrite || ruleWrite
 	}
 	return true
 }
 
-// DescribeScope 供 Controller 输出当前用户的权限范围（便于前端收敛选项）。
 func (s *CustomerPermissionService) DescribeScope(scope CustomerDataScope) string {
 	raw, _ := json.Marshal(map[string]any{
 		"all_accounts": scope.AllAccounts, "restricted": scope.RestrictedAccounts,

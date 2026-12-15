@@ -88,50 +88,32 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n])
 }
 
-// ReplaceUserTags 覆盖式更新用户标签，返回最终标签列表。
-//
-// 先校验再删旧数据：原实现「先全删再插入」，插入失败（例如标签超长触发
-// varchar(50) 约束）时用户的标签已被清空，等于把一次参数错误放大成数据丢失。
 func (s *UserTagService) ReplaceUserTags(ctx context.Context, userID string, tags []string) ([]string, error) {
-	normalized, err := NormalizeUserTags(tags)
+	change, err := manualCRMTagChange(tags, true)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.tagRepo.DeleteTagsByUser(ctx, userID); err != nil {
-		return nil, err
-	}
-	if err := s.tagRepo.AddTags(ctx, userID, normalized); err != nil {
-		return nil, err
-	}
-	return s.tagRepo.GetTagsByUser(ctx, userID)
+	view, err := s.customerTags().applyCRMTagChange(ctx, userID, change)
+	return view.ManualTags, err
 }
 
-// AddUserTag 添加单个用户标签，返回最终标签列表
 func (s *UserTagService) AddUserTag(ctx context.Context, userID, tag string) ([]string, error) {
-	if err := s.tagRepo.AddTag(ctx, userID, tag); err != nil {
-		return nil, err
+	change, err := manualCRMTagChange([]string{tag}, false)
+	if err != nil || len(change.add) == 0 {
+		return nil, ErrUserTagInvalid
 	}
-	return s.tagRepo.GetTagsByUser(ctx, userID)
+	view, err := s.customerTags().applyCRMTagChange(ctx, userID, change)
+	return view.ManualTags, err
 }
 
-// RemoveUserTag 移除单个用户标签，返回最终标签列表
 func (s *UserTagService) RemoveUserTag(ctx context.Context, userID, tag string) ([]string, error) {
-	if err := s.tagRepo.RemoveTag(ctx, userID, tag); err != nil {
-		return nil, err
-	}
-	return s.tagRepo.GetTagsByUser(ctx, userID)
+	view, err := s.customerTags().applyCRMTagChange(ctx, userID, crmTagChange{source: crmManualTag, remove: []string{tag}})
+	return view.ManualTags, err
 }
 
-// GetUserTags 获取用户标签列表
 func (s *UserTagService) GetUserTags(ctx context.Context, userID string) ([]string, error) {
-	tags, err := s.tagRepo.GetTagsByUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if tags == nil {
-		tags = []string{}
-	}
-	return tags, nil
+	view, err := s.customerTags().customerTagsByScope(ctx, nil, userID)
+	return view.ManualTags, err
 }
 
 // UserProfileService 客户档案门面服务

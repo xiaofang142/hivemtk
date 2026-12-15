@@ -32,6 +32,7 @@ type customer360SessionReader interface {
 
 type customer360PermissionReader interface {
 	Resolve(context.Context, uint) (CustomerDataScope, error)
+	customerListFilter(context.Context, CustomerDataScope, crmBusinessDictReader, map[string]string, int, int) (repository.CustomerScopeFilter, error)
 	ListScoped(context.Context, CustomerDataScope, repository.CustomerScopeFilter) ([]*model.Customer, int64, error)
 }
 
@@ -47,6 +48,7 @@ type Customer360Service struct {
 	eventRepo    repository.CustomerEventRepository
 	companyRepo  repository.CompanyRepository
 	permission   customer360PermissionReader
+	crmDicts     crmBusinessDictReader
 
 	tagRepo     repository.CustomerTagAssignmentRepository
 	userTagRepo repository.UserTagRepository
@@ -72,6 +74,7 @@ func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...re
 		eventRepo:    repository.NewCustomerEventRepository(),
 		companyRepo:  cr,
 		permission:   NewCustomerPermissionService(),
+		crmDicts:     NewCRMBusinessDictionaryService(),
 		tagRepo:      repository.NewCustomerTagAssignmentRepository(),
 		userTagRepo:  repository.NewUserTagRepository(),
 		insightRepo:  repository.NewCustomerProfileInsightRepository(),
@@ -110,6 +113,9 @@ type CustomerBasicInfo struct {
 	SourcePlatform       string `json:"source_platform"`
 	CompanyID            *int64 `json:"company_id,omitempty"`
 	Industry             string `json:"industry,omitempty"`
+	BusinessType         string `json:"business_type,omitempty"`
+	RequirementCategory  string `json:"requirement_category,omitempty"`
+	OwnerUserID          *uint  `json:"owner_user_id,omitempty"`
 	SourceAccountID      string `json:"source_account_id,omitempty"`
 	SourceChannel        string `json:"source_channel,omitempty"`
 	SourceConversationID string `json:"source_conversation_id,omitempty"`
@@ -157,14 +163,27 @@ type SessionHistoryItem struct {
 }
 
 type MessageHistoryItem struct {
-	SessionID    string  `json:"session_id"`
-	Platform     string  `json:"platform,omitempty"`
-	Content      string  `json:"content"`
-	SenderType   string  `json:"sender_type"`
-	SenderName   string  `json:"sender_name"`
-	ContentType  string  `json:"content_type"`
-	CreatedAt    string  `json:"created_at"`
-	AIConfidence float64 `json:"ai_confidence,omitempty"`
+	ID              string  `json:"id"`
+	SessionID       string  `json:"session_id"`
+	Platform        string  `json:"platform,omitempty"`
+	AccountID       string  `json:"account_id,omitempty"`
+	ConversationID  string  `json:"conversation_id,omitempty"`
+	MessageID       string  `json:"message_id,omitempty"`
+	IsOrigin        bool    `json:"is_origin"`
+	IsGroup         bool    `json:"is_group"`
+	GroupID         string  `json:"group_id,omitempty"`
+	Direction       string  `json:"direction"`
+	Content         string  `json:"content"`
+	SenderType      string  `json:"sender_type"`
+	SenderID        string  `json:"sender_id,omitempty"`
+	SenderName      string  `json:"sender_name"`
+	ReplyToEventID  string  `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq      int64   `json:"reply_to_seq,omitempty"`
+	QuoteAuthorID   string  `json:"quote_author_id,omitempty"`
+	QuoteAuthorName string  `json:"quote_author_name,omitempty"`
+	ContentType     string  `json:"content_type"`
+	CreatedAt       string  `json:"created_at"`
+	AIConfidence    float64 `json:"ai_confidence,omitempty"`
 }
 
 type ClueInfo struct {
@@ -189,11 +208,16 @@ type OrderInfo struct {
 }
 
 type OrderItem struct {
-	OrderID     string  `json:"order_id"`
-	Amount      float64 `json:"amount"`
-	Status      string  `json:"status"`
-	CreatedAt   string  `json:"created_at"`
-	ProductName string  `json:"product_name"`
+	OrderID         string     `json:"order_id"`
+	Amount          float64    `json:"amount"`
+	Status          string     `json:"status"`
+	CreatedAt       string     `json:"created_at"`
+	ProductName     string     `json:"product_name"`
+	Platform        string     `json:"platform"`
+	SourceAccountID string     `json:"source_account_id"`
+	MatchBasis      string     `json:"match_basis"`
+	TotalAmount     int64      `json:"total_amount,omitempty"`
+	PayTime         *time.Time `json:"pay_time,omitempty"`
 }
 
 type InteractionStats struct {
@@ -212,6 +236,7 @@ type InteractionStats struct {
 }
 
 type UserProfile struct {
+	hasTagAssignments bool
 	Tags              []string `json:"tags"`
 	Interests         []string `json:"interests"`
 	PurchasePower     string   `json:"purchase_power"`
@@ -227,10 +252,11 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 		return nil, err
 	}
 	if customer != nil {
-		if err := s.assertCustomerRecordVisible(ctx, customer, scope.UserID); err != nil {
+		visible, err := s.visibleCustomerRecord(ctx, customer, scope.UserID)
+		if err != nil {
 			return nil, err
 		}
-		return s.buildCustomerRecordView(ctx, customer, true)
+		return s.buildCustomerRecordView(ctx, visible, true)
 	}
 	dto := &Customer360DTO{}
 
@@ -246,6 +272,7 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 	if err := assertSessionsVisible(userSessions, scope); err != nil {
 		return nil, err
 	}
+	userSessions = visibleMessageSessions(userSessions, scope)
 
 	dto.BasicInfo = s.buildBasicInfo(ctx, userSessions)
 
@@ -275,9 +302,16 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 	cust := s.resolveCustomerForSessions(ctx, userSessions)
 	customerID := ""
 	if cust != nil {
+		if scope.UserID != 0 && (cust.CRMOrigins != "" && cust.CRMOrigins != "[]" || sessionScopeRestricted(scope)) {
+			visible, err := s.visibleCustomerRecord(ctx, cust, scope.UserID)
+			if err != nil {
+				return nil, err
+			}
+			return s.buildCustomerRecordView(ctx, visible, true)
+		}
 		customerID = cust.ID
 		s.applyCustomerSourceToBasicInfo(dto.BasicInfo, cust)
-		dto.CompanyRelations = s.buildCompanyRelations(ctx, cust.ID)
+		dto.CompanyRelations = s.buildCompanyRelations(ctx, cust)
 	} else {
 		dto.CompanyRelations = []*CustomerCompanyRelationDTO{}
 	}
@@ -327,120 +361,8 @@ func (s *Customer360Service) CustomerTagsByKey(ctx context.Context, idKey string
 }
 
 func (s *Customer360Service) CustomerTagSourcesByKey(ctx context.Context, idKey string) ([]string, []string, []string, error) {
-	key := strings.TrimSpace(idKey)
-	if key == "" {
-		return []string{}, []string{}, []string{}, nil
-	}
-	if ctx == nil || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
-		return nil, nil, nil, errCustomer360TenantRequired
-	}
-	var sessions []*model.CustomerSession
-	if s.sessionRepo != nil {
-		var err error
-		sessions, err = s.sessionRepo.GetByUserID(ctx, key)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	customers := make([]*model.Customer, 0, 1)
-	if s.customerRepo != nil {
-		customer, err := s.customerRepo.GetByID(ctx, key)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if customer == nil {
-			customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-		}
-		if customer == nil {
-			customer = s.findCustomerByUnifiedSuffix(ctx, key)
-		}
-		if customer == nil {
-			customer = s.resolveCustomerForSessions(ctx, sessions)
-		}
-		if customer != nil {
-			customers = append(customers, customer)
-		}
-	}
-	customerIDs := make([]string, 0, len(customers))
-	manualKeys := []string{key}
-	for _, customer := range customers {
-		customerIDs = append(customerIDs, customer.ID)
-		manualKeys = append(manualKeys, customer.ID)
-	}
-	for _, session := range sessions {
-		if session.UserID != "" {
-			manualKeys = append(manualKeys, session.UserID)
-		}
-	}
-	profileTags := make([]string, 0, 8)
-	manualTags := make([]string, 0, 8)
-	seenProfile := make(map[string]struct{}, 8)
-	seenManual := make(map[string]struct{}, 8)
-	for _, customerID := range customerIDs {
-		if s.tagRepo == nil {
-			break
-		}
-		items, lerr := s.tagRepo.ListByCustomerID(ctx, customerID)
-		if lerr != nil {
-			return nil, nil, nil, lerr
-		}
-		for _, item := range items {
-			tag := strings.TrimSpace(item.Tag)
-			if tag == "" || tag == "inbound" || item.Source == "user" {
-				continue
-			}
-			if _, ok := seenProfile[tag]; ok {
-				continue
-			}
-			seenProfile[tag] = struct{}{}
-			profileTags = append(profileTags, tag)
-		}
-	}
-	if s.userTagRepo != nil {
-		seenKeys := make(map[string]struct{}, len(manualKeys))
-		for _, manualKey := range manualKeys {
-			if _, exists := seenKeys[manualKey]; exists || manualKey == "" {
-				continue
-			}
-			seenKeys[manualKey] = struct{}{}
-			tags, err := s.userTagRepo.GetTagsByUser(ctx, manualKey)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			for _, tag := range tags {
-				tag = strings.TrimSpace(tag)
-				if tag == "" || tag == "inbound" {
-					continue
-				}
-				if _, exists := seenManual[tag]; exists {
-					continue
-				}
-				seenManual[tag] = struct{}{}
-				manualTags = append(manualTags, tag)
-			}
-		}
-	}
-	return mergeTags(profileTags, manualTags), profileTags, manualTags, nil
-}
-
-func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {
-	suffix := strings.TrimSpace(identifier)
-	if suffix == "" {
-		return nil
-	}
-	cust, err := s.customerRepo.GetByUnifiedID(ctx, "qq:"+suffix)
-	if err == nil && cust != nil {
-		return cust
-	}
-	for _, platform := range []string{"personal_wx", "wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
-		if found, ferr := s.customerRepo.GetByUnifiedID(ctx, platform+":"+suffix); ferr == nil && found != nil {
-			return found
-		}
-	}
-	return nil
+	view, err := s.customerTagsByScope(ctx, nil, idKey)
+	return view.Tags, view.ProfileTags, view.ManualTags, err
 }
 
 func (s *Customer360Service) customerRecordByKey(ctx context.Context, key string) (*model.Customer, error) {
@@ -458,17 +380,19 @@ func (s *Customer360Service) customerRecordByKey(ctx context.Context, key string
 }
 
 func (s *Customer360Service) assertCustomerRecordVisible(ctx context.Context, customer *model.Customer, userID uint) error {
+	_, err := s.visibleCustomerRecord(ctx, customer, userID)
+	return err
+}
+
+func (s *Customer360Service) visibleCustomerRecord(ctx context.Context, customer *model.Customer, userID uint) (*model.Customer, error) {
 	if userID == 0 {
-		return ErrCRMCustomerForbidden
+		return nil, ErrCRMCustomerForbidden
 	}
 	scope, err := s.customerPermissions().Resolve(ctx, userID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !(&CustomerPermissionService{}).CanAccess(scope, customer) {
-		return ErrCRMCustomerForbidden
-	}
-	return nil
+	return (&CustomerPermissionService{}).visibleCustomerOrigin(ctx, scope, customer)
 }
 
 func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
@@ -516,21 +440,51 @@ func (s *Customer360Service) getCustomer360ByCustomerID(ctx context.Context, sco
 		return nil, ErrCustomerNotFound
 	}
 
-	if scope != nil && !(&CustomerPermissionService{}).CanAccess(*scope, cust) {
-		return nil, ErrCRMCustomerForbidden
+	if scope != nil {
+		cust, err = (&CustomerPermissionService{}).visibleCustomerOrigin(ctx, *scope, cust)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return s.buildCustomerRecordView(ctx, cust, scope != nil)
 }
 
+func customerSessionIdentity(ctx context.Context, customer *model.Customer) (*model.Customer, error) {
+	if customer == nil || !customer.CRMProjected {
+		return customer, nil
+	}
+	origins, err := repository.CRMCustomerOrigins(ctx, customer)
+	if err != nil {
+		return nil, err
+	}
+	bound := *customer
+	bound.UnifiedID = origins[0].UnifiedID
+	return &bound, nil
+}
+
+func customerProfileKey(customer *model.Customer) string {
+	if customer == nil || customer.CRMProjected {
+		return ""
+	}
+	return customer.ID
+}
+
 func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *model.Customer, includeChannelHistory bool) (*Customer360DTO, error) {
 	dto := &Customer360DTO{}
-	sessions, err := s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
+	identity, err := customerSessionIdentity(ctx, cust)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := s.sessionRepo.GetByOneID(ctx, identity.UnifiedID)
 	if err != nil {
 		return nil, err
 	}
 
+	if includeChannelHistory {
+		sessions = customerSourceSessions(identity, sessions)
+	}
 	dto.BasicInfo = s.buildBasicInfoFromCustomer(cust, sessions)
-	dto.CompanyRelations = s.buildCompanyRelations(ctx, cust.ID)
+	dto.CompanyRelations = s.buildCompanyRelations(ctx, cust)
 
 	identityKeys := make([]string, 0, 4)
 	accountIDs := make([]string, 0, len(sessions))
@@ -546,10 +500,11 @@ func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *
 		identityKeys = append(identityKeys, cust.Email)
 	}
 	if len(accountIDs) > 0 || len(identityKeys) > 0 {
-		dto.ClueInfo, _ = s.assembleClueInfo(ctx, append(accountIDs, identityKeys...))
-		if len(accountIDs) > 0 {
-			dto.OrderInfo, _ = s.assembleOrderInfo(ctx, accountIDs)
-		}
+		dto.ClueInfo, _ = s.assembleClueInfo(ctx, append(accountIDs, identityKeys...), identity)
+	}
+	dto.OrderInfo, err = s.assembleOrderInfo(ctx, customerOrderSessions(identity, sessions))
+	if err != nil {
+		logger.Warnf("[customer-360] order summary unavailable: %v", err)
 	}
 
 	dto.SessionStats = s.buildSessionStats(ctx, sessions)
@@ -567,7 +522,7 @@ func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *
 	}
 	dto.InteractionStats = s.buildInteractionStats(ctx, sessions)
 
-	dto.UserProfile = s.buildUserProfile(ctx, sessions, dto.InteractionStats, dto.OrderInfo, cust.ID)
+	dto.UserProfile = s.buildUserProfile(ctx, sessions, dto.InteractionStats, dto.OrderInfo, customerProfileKey(cust))
 	mergeCustomerRecordTags(dto.UserProfile, cust)
 
 	return dto, nil
@@ -581,6 +536,9 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		UserEmail:            cust.Email,
 		CompanyID:            cust.CompanyID,
 		Industry:             cust.Industry,
+		BusinessType:         cust.BusinessType,
+		RequirementCategory:  cust.RequirementCategory,
+		OwnerUserID:          cust.OwnerUserID,
 		SourceAccountID:      cust.SourceAccountID,
 		SourceChannel:        cust.SourceChannel,
 		SourceConversationID: cust.SourceConversationID,
@@ -662,7 +620,8 @@ func (s *Customer360Service) applyCustomerSourceToBasicInfo(info *CustomerBasicI
 	}
 }
 
-func (s *Customer360Service) buildCompanyRelations(ctx context.Context, customerID string) []*CustomerCompanyRelationDTO {
+func (s *Customer360Service) buildCompanyRelations(ctx context.Context, customer *model.Customer) []*CustomerCompanyRelationDTO {
+	customerID := customer.ID
 	if s.companyRepo == nil || strings.TrimSpace(customerID) == "" {
 		return nil
 	}
@@ -676,6 +635,9 @@ func (s *Customer360Service) buildCompanyRelations(ctx context.Context, customer
 	}
 	out := make([]*CustomerCompanyRelationDTO, 0, len(rels))
 	for _, rel := range rels {
+		if customer.CRMProjected && (rel.SourceAccountID == "" || rel.SourceAccountID != customer.SourceAccountID) {
+			continue
+		}
 		item := &CustomerCompanyRelationDTO{
 			ID:           rel.ID,
 			CustomerID:   rel.CustomerID,
@@ -797,19 +759,15 @@ func (s *Customer360Service) buildSessionHistory(ctx context.Context, sessions [
 }
 
 func (s *Customer360Service) buildMessageHistory(ctx context.Context, sessions []*model.CustomerSession, customer *model.Customer) ([]*MessageHistoryItem, error) {
-	sessionIDs := make([]string, 0, len(sessions))
-	for _, session := range sessions {
-		if session.SessionID != "" {
-			sessionIDs = append(sessionIDs, session.SessionID)
-		}
+	origin, err := s.verifiedMessageOrigin(ctx, customer)
+	if err != nil {
+		return nil, err
 	}
-	var messageMap map[string][]*model.SessionMessage
-	var sessionErr error
-	if len(sessionIDs) > 0 {
-		messageMap, sessionErr = s.messageRepo.ListBySessionIDsBatch(ctx, sessionIDs, 100)
+	page, err := s.readCustomerMessagePage(ctx, sessions, origin, "", CustomerMessageQuery{Limit: 50})
+	if err != nil {
+		return nil, err
 	}
-	sourceMessages, sourceErr := s.customerSourceMessages(ctx, customer)
-	return customerMessageHistory(sessions, messageMap, sourceMessages), errors.Join(sessionErr, sourceErr)
+	return page.MessageHistory, nil
 }
 
 func (s *Customer360Service) buildClueInfo(ctx context.Context, userID string, userSessions []*model.CustomerSession) (*ClueInfo, error) {
@@ -828,7 +786,7 @@ func (s *Customer360Service) buildClueInfo(ctx context.Context, userID string, u
 		return nil, nil
 	}
 
-	return s.assembleClueInfo(ctx, []string{accountID, userPhone, userEmail})
+	return s.assembleClueInfo(ctx, []string{accountID, userPhone, userEmail}, nil)
 }
 
 func clueLevelOf(c *model.Clue) string {
@@ -843,12 +801,25 @@ func clueLevelOf(c *model.Clue) string {
 	}
 }
 
-func (s *Customer360Service) assembleClueInfo(ctx context.Context, keys []string) (*ClueInfo, error) {
+func customerClueMatches(customer *model.Customer, clue *model.Clue) bool {
+	if customer == nil {
+		return true
+	}
+	if clue.OneID != "" && clue.OneID != customer.UnifiedID || clue.SourceAccountID != "" && clue.SourceAccountID != customer.SourceAccountID {
+		return false
+	}
+	return !customer.CRMProjected || clue.SourceAccountID != "" && clue.OneID != ""
+}
+
+func (s *Customer360Service) assembleClueInfo(ctx context.Context, keys []string, customer *model.Customer) (*ClueInfo, error) {
 	clues, err := s.clueRepo.ListByAccounts(ctx, keys)
 	if err != nil {
 		return nil, err
 	}
 
+	for len(clues) > 0 && !customerClueMatches(customer, clues[0]) {
+		clues = clues[1:]
+	}
 	if len(clues) == 0 {
 		return nil, nil
 	}
@@ -872,71 +843,21 @@ func (s *Customer360Service) assembleClueInfo(ctx context.Context, keys []string
 }
 
 func (s *Customer360Service) buildOrderInfo(ctx context.Context, userID string, userSessions []*model.CustomerSession) (*OrderInfo, error) {
-
-	var accountID string
+	var matched []*model.CustomerSession
 	for _, session := range userSessions {
-		if session.UserID == userID {
-			accountID = session.AccountID
-			break
+		if session != nil && session.UserID == userID && userID != "" {
+			matched = append(matched, session)
 		}
 	}
-
-	if accountID == "" {
-		return &OrderInfo{
-			Orders: make([]*OrderItem, 0),
-		}, nil
-	}
-
-	return s.assembleOrderInfo(ctx, []string{accountID})
+	return s.assembleOrderInfo(ctx, matched)
 }
 
-func (s *Customer360Service) assembleOrderInfo(ctx context.Context, accountIDs []string) (*OrderInfo, error) {
-	userOrders, err := s.orderRepo.ListByAccountIDs(ctx, accountIDs)
+func (s *Customer360Service) assembleOrderInfo(ctx context.Context, sessions []*model.CustomerSession) (*OrderInfo, error) {
+	byAccount, err := s.sessionOrderMap(ctx, sessions)
 	if err != nil {
-
-		logger.Warnf("[customer-360] assembleOrderInfo: ListByAccountIDs failed (accounts=%v): %v", accountIDs, err)
-		return &OrderInfo{
-			Orders: make([]*OrderItem, 0),
-		}, nil
+		return nil, err
 	}
-
-	if len(userOrders) == 0 {
-		return &OrderInfo{
-			Orders: make([]*OrderItem, 0),
-		}, nil
-	}
-
-	var totalAmount float64
-	lastOrder := userOrders[0]
-	orderItems := make([]*OrderItem, 0, len(userOrders))
-
-	for _, order := range userOrders {
-		amount, _ := strconv.ParseFloat(order.Price, 64)
-		totalAmount += amount
-
-		orderItems = append(orderItems, &OrderItem{
-			OrderID:     order.ID,
-			Amount:      amount,
-			Status:      orderStatusToString(order.Status),
-			CreatedAt:   time.Unix(order.CreateTime, 0).Format("2006-01-02 15:04:05"),
-			ProductName: "平台商品",
-		})
-	}
-
-	orderInfo := &OrderInfo{
-		TotalOrders: int64(len(userOrders)),
-		TotalAmount: totalAmount,
-		Orders:      orderItems,
-	}
-
-	if lastOrder != nil {
-		orderInfo.LastOrderID = lastOrder.ID
-		orderInfo.LastOrderAt = time.Unix(lastOrder.CreateTime, 0).Format("2006-01-02 15:04:05")
-		amount, _ := strconv.ParseFloat(lastOrder.Price, 64)
-		orderInfo.LastOrderAmount = amount
-	}
-
-	return orderInfo, nil
+	return verifiedPlatformOrders(sessions, byAccount), nil
 }
 
 func orderStatusToString(status _type.OrderStatusType) string {
@@ -1077,7 +998,9 @@ func (s *Customer360Service) enrichUserProfile(ctx context.Context, profile *Use
 		if assignments, err := s.tagRepo.ListByCustomerID(ctx, customerID); err != nil {
 			logger.Warnf("[customer-360] enrichUserProfile: ListTags failed (customer=%s): %v", customerID, err)
 		} else {
-			sort.Slice(assignments, func(i, j int) bool {
+			profile.hasTagAssignments = len(assignments) != 0
+			assignments = crmProfileAssignments(assignments)
+			sort.SliceStable(assignments, func(i, j int) bool {
 				if assignments[i].Confidence != assignments[j].Confidence {
 					return assignments[i].Confidence > assignments[j].Confidence
 				}
@@ -1157,6 +1080,25 @@ func preferredTimeLabel(hist map[int]int64) string {
 	return fmt.Sprintf("%02d:00-%02d:00", peakHour, (peakHour+2)%24)
 }
 
+func (s *Customer360Service) GetCustomerEventsScoped(ctx context.Context, customerID string, limit int, actor SessionScope) ([]*model.CustomerEvent, error) {
+	customer, err := s.customerRecordByKey(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if customer != nil {
+		visible, err := s.visibleCustomerRecord(ctx, customer, actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if visible.CRMProjected {
+			return []*model.CustomerEvent{}, nil
+		}
+	} else if err := s.EnsureCustomerVisibleByKey(ctx, customerID, actor); err != nil {
+		return nil, err
+	}
+	return s.GetCustomerEvents(ctx, customerID, limit)
+}
+
 func (s *Customer360Service) GetCustomerEvents(ctx context.Context, customerID string, limit int) ([]*model.CustomerEvent, error) {
 	if customerID == "" {
 		return nil, ErrCustomerNotFound
@@ -1189,46 +1131,6 @@ func (s *Customer360Service) GetCustomerEvents(ctx context.Context, customerID s
 		return nil, ErrCustomerNotFound
 	}
 	return events, nil
-}
-
-func (s *Customer360Service) GetCustomerOrders(ctx context.Context, customerID string, limit int) ([]*OrderItem, error) {
-	var sessions []*model.CustomerSession
-	cust, err := s.customerRepo.GetByID(ctx, customerID)
-	switch {
-	case err == nil && cust != nil:
-		sessions, err = s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
-		if err != nil {
-			return nil, err
-		}
-	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, err
-	default:
-		sessions, err = s.sessionRepo.GetByUserID(ctx, customerID)
-		if err != nil {
-			return nil, err
-		}
-		if len(sessions) == 0 {
-			return nil, ErrCustomerNotFound
-		}
-	}
-	accountIDs := make([]string, 0, len(sessions))
-	for _, sess := range sessions {
-		if sess.AccountID != "" {
-			accountIDs = append(accountIDs, sess.AccountID)
-		}
-	}
-	orderInfo, err := s.assembleOrderInfo(ctx, accountIDs)
-	if err != nil {
-		return nil, err
-	}
-	items := orderInfo.Orders
-	if items == nil {
-		items = make([]*OrderItem, 0)
-	}
-	if limit > 0 && len(items) > limit {
-		items = items[:limit]
-	}
-	return items, nil
 }
 
 func (s *Customer360Service) GetCustomerList(ctx context.Context, page, pageSize int, filters map[string]string, scope SessionScope) (map[string]*Customer360DTO, int64, error) {
@@ -1301,11 +1203,16 @@ func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pa
 	} else if pageSize > 100 {
 		pageSize = 100
 	}
-	keyword := strings.TrimSpace(filters["keyword"])
-	if !customerFiltersNeedPostFilter(filters) {
-		customers, total, err := permission.ListScoped(ctx, scope, repository.CustomerScopeFilter{
-			Page: page, PageSize: pageSize, Keyword: keyword, ExcludeMerged: true,
-		})
+	filter, err := permission.customerListFilter(ctx, scope, s.crmDicts, filters, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	profileFilters := map[string]string{
+		"platform": filters["platform"], "activity_level": filters["activity_level"],
+		"purchase_power": filters["purchase_power"], "source_channel": filters["source_channel"],
+	}
+	if !customerFiltersNeedPostFilter(profileFilters) {
+		customers, total, err := permission.ListScoped(ctx, scope, filter)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1315,9 +1222,8 @@ func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pa
 	matched := make(map[string]*Customer360DTO)
 	const batchSize = 100
 	for candidatePage := 1; ; candidatePage++ {
-		customers, total, err := permission.ListScoped(ctx, scope, repository.CustomerScopeFilter{
-			Page: candidatePage, PageSize: batchSize, Keyword: keyword, ExcludeMerged: true,
-		})
+		filter.Page, filter.PageSize = candidatePage, batchSize
+		customers, total, err := permission.ListScoped(ctx, scope, filter)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1326,7 +1232,7 @@ func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pa
 			return nil, 0, err
 		}
 		for customerID, dto := range candidates {
-			if matchesCustomerFilters(dto, filters) {
+			if matchesCustomerFilters(dto, profileFilters) {
 				matched[customerID] = dto
 			}
 		}
@@ -1344,9 +1250,15 @@ func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, cus
 		return result, nil
 	}
 	oneIDs := make([]string, 0, len(customers))
+	identities := make(map[string]*model.Customer, len(customers))
 	for _, customer := range customers {
-		if customer.UnifiedID != "" {
-			oneIDs = append(oneIDs, customer.UnifiedID)
+		identity, err := customerSessionIdentity(ctx, customer)
+		if err != nil {
+			return nil, err
+		}
+		identities[customer.ID] = identity
+		if identity.UnifiedID != "" {
+			oneIDs = append(oneIDs, identity.UnifiedID)
 		}
 	}
 	sessionsByOneID, err := s.sessionRepo.ListByOneIDsBatch(ctx, oneIDs)
@@ -1356,7 +1268,11 @@ func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, cus
 	sessionIDs := make([]string, 0)
 	accountIDs := make([]string, 0)
 	identityKeys := make([]string, 0)
-	for _, sessions := range sessionsByOneID {
+	visibleSessions := make(map[string][]*model.CustomerSession, len(customers))
+	for _, customer := range customers {
+		identity := identities[customer.ID]
+		sessions := customerSourceSessions(identity, sessionsByOneID[identity.UnifiedID])
+		visibleSessions[customer.ID] = sessions
 		for _, session := range sessions {
 			if session.SessionID != "" {
 				sessionIDs = append(sessionIDs, session.SessionID)
@@ -1380,18 +1296,16 @@ func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, cus
 		}
 	}
 	clueMap := s.indexCluesByAccount(ctx, append(accountIDs, identityKeys...))
-	orderMap := make(map[string][]*model.Order)
-	if len(accountIDs) > 0 {
-		orders, err := s.orderRepo.ListByAccountIDs(ctx, accountIDs)
-		if err != nil {
-			logger.Warnf("[customer-360] assembleCustomerRecordList: list orders failed: %v", err)
-		}
-		for _, order := range orders {
-			orderMap[order.AccountID] = append(orderMap[order.AccountID], order)
-		}
+	var orderSessions []*model.CustomerSession
+	for _, sessions := range visibleSessions {
+		orderSessions = append(orderSessions, sessions...)
+	}
+	orderMap, err := s.sessionOrderMap(ctx, orderSessions)
+	if err != nil {
+		logger.Warnf("[customer-360] assembleCustomerRecordList: list orders failed: %v", err)
 	}
 	for _, customer := range customers {
-		result[customer.ID] = s.assembleCustomer360DTO(ctx, sessionsByOneID[customer.UnifiedID], messageMap, clueMap, orderMap, customer)
+		result[customer.ID] = s.assembleCustomer360DTO(ctx, visibleSessions[customer.ID], messageMap, clueMap, orderMap, customer)
 	}
 	return result, nil
 }
@@ -1455,14 +1369,9 @@ func (s *Customer360Service) assembleCustomerList(ctx context.Context, sessions 
 	}
 	clueMap := s.indexCluesByAccount(ctx, allAccounts)
 
-	orders, orderListErr := s.orderRepo.ListByAccountIDs(ctx, accountIDs)
+	orderMap, orderListErr := s.sessionOrderMap(ctx, sessions)
 	if orderListErr != nil {
-
-		logger.Warnf("[customer-360] GetCustomerList: ListByAccountIDs failed: %v", orderListErr)
-	}
-	orderMap := make(map[string][]*model.Order, len(accountIDs))
-	for _, o := range orders {
-		orderMap[o.AccountID] = append(orderMap[o.AccountID], o)
+		logger.Warnf("[customer-360] GetCustomerList: list orders failed: %v", orderListErr)
 	}
 
 	result := make(map[string]*Customer360DTO, len(userSessionsMap))
@@ -1628,9 +1537,13 @@ func (s *Customer360Service) assembleCustomer360DTO(
 		dto.SessionStats = &SessionStatistics{}
 	}
 	dto.SessionHistory = s.buildSessionHistory(ctx, userSessions)
-	dto.MessageHistory = customerMessageHistory(userSessions, messageMap, nil)
-	dto.ClueInfo = s.buildClueInfoFromMap(userSessions, clueMap)
-	dto.OrderInfo = s.buildOrderInfoFromMap(userSessions, orderMap)
+	identity, err := customerSessionIdentity(ctx, cust)
+	if err != nil {
+		return nil
+	}
+	dto.MessageHistory = customerMessageHistory(customerSourceSessions(identity, userSessions), messageMap)
+	dto.ClueInfo = s.buildClueInfoFromMap(userSessions, clueMap, identity)
+	dto.OrderInfo = s.buildOrderInfoFromMap(customerOrderSessions(identity, userSessions), orderMap)
 	dto.InteractionStats = s.buildInteractionStats(ctx, userSessions)
 
 	if cust == nil {
@@ -1638,9 +1551,9 @@ func (s *Customer360Service) assembleCustomer360DTO(
 	}
 	customerID := ""
 	if cust != nil {
-		customerID = cust.ID
+		customerID = customerProfileKey(cust)
 		s.applyCustomerSourceToBasicInfo(dto.BasicInfo, cust)
-		dto.CompanyRelations = s.buildCompanyRelations(ctx, cust.ID)
+		dto.CompanyRelations = s.buildCompanyRelations(ctx, cust)
 	} else {
 		dto.CompanyRelations = []*CustomerCompanyRelationDTO{}
 	}
@@ -1653,19 +1566,24 @@ func mergeCustomerRecordTags(profile *UserProfile, customer *model.Customer) {
 	if profile == nil || customer == nil {
 		return
 	}
-	seen := make(map[string]bool, len(profile.Tags))
-	for _, tag := range profile.Tags {
-		seen[tag] = true
+	if !profile.hasTagAssignments && len(profile.Tags) == 0 {
+		profile.Tags = parseCustomerTags(customer.Tags)
 	}
-	for _, tag := range parseCustomerTags(customer.Tags) {
-		if !seen[tag] {
-			profile.Tags = append(profile.Tags, tag)
-			seen[tag] = true
+	if !customer.CRMProjected {
+		return
+	}
+	allowed := model.ParseCRMTags(customer.Tags)
+	visible := make([]string, 0, len(profile.Tags))
+	for _, tag := range profile.Tags {
+		if containsCRMString(allowed, tag) {
+			visible = append(visible, tag)
 		}
 	}
+	profile.Tags = visible
+	profile.Interests = []string{}
 }
 
-func (s *Customer360Service) buildClueInfoFromMap(userSessions []*model.CustomerSession, clueMap map[string][]*model.Clue) *ClueInfo {
+func (s *Customer360Service) buildClueInfoFromMap(userSessions []*model.CustomerSession, clueMap map[string][]*model.Clue, customer *model.Customer) *ClueInfo {
 	if len(userSessions) == 0 {
 		return nil
 	}
@@ -1674,6 +1592,9 @@ func (s *Customer360Service) buildClueInfoFromMap(userSessions []*model.Customer
 	var latest *model.Clue
 	for _, k := range keys {
 		for _, c := range clueMap[k] {
+			if !customerClueMatches(customer, c) {
+				continue
+			}
 			if latest == nil || c.CreateTime > latest.CreateTime {
 				latest = c
 			}
@@ -1698,43 +1619,7 @@ func (s *Customer360Service) buildClueInfoFromMap(userSessions []*model.Customer
 }
 
 func (s *Customer360Service) buildOrderInfoFromMap(userSessions []*model.CustomerSession, orderMap map[string][]*model.Order) *OrderInfo {
-	if len(userSessions) == 0 {
-		return &OrderInfo{Orders: make([]*OrderItem, 0)}
-	}
-	accountID := userSessions[0].AccountID
-	if accountID == "" {
-		return &OrderInfo{Orders: make([]*OrderItem, 0)}
-	}
-	userOrders := orderMap[accountID]
-	if len(userOrders) == 0 {
-		return &OrderInfo{Orders: make([]*OrderItem, 0)}
-	}
-	var totalAmount float64
-	lastOrder := userOrders[0]
-	orderItems := make([]*OrderItem, 0, len(userOrders))
-	for _, order := range userOrders {
-		amount, _ := strconv.ParseFloat(order.Price, 64)
-		totalAmount += amount
-		orderItems = append(orderItems, &OrderItem{
-			OrderID:     order.ID,
-			Amount:      amount,
-			Status:      orderStatusToString(order.Status),
-			CreatedAt:   time.Unix(order.CreateTime, 0).Format("2006-01-02 15:04:05"),
-			ProductName: "平台商品",
-		})
-	}
-	orderInfo := &OrderInfo{
-		TotalOrders: int64(len(userOrders)),
-		TotalAmount: totalAmount,
-		Orders:      orderItems,
-	}
-	if lastOrder != nil {
-		orderInfo.LastOrderID = lastOrder.ID
-		orderInfo.LastOrderAt = time.Unix(lastOrder.CreateTime, 0).Format("2006-01-02 15:04:05")
-		amount, _ := strconv.ParseFloat(lastOrder.Price, 64)
-		orderInfo.LastOrderAmount = amount
-	}
-	return orderInfo
+	return verifiedPlatformOrders(userSessions, orderMap)
 }
 
 type Customer360ServiceForTest struct {

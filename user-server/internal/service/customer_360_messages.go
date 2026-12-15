@@ -2,17 +2,58 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
 )
 
-func (s *Customer360Service) customerSourceMessages(ctx context.Context, customer *model.Customer) ([]model.MessageHub, error) {
+var ErrCustomerMessageQuery = errors.New("消息来源或翻页位置无效")
+
+type CustomerMessageQuery struct {
+	SourceKey       string
+	SourceAccountID string
+	Cursor          string
+	LocateOrigin    bool
+	Limit           int
+}
+
+type CustomerMessageSource struct {
+	SourceKey            string `json:"source_key"`
+	SourceAccountID      string `json:"source_account_id"`
+	SourceChannel        string `json:"source_channel"`
+	SourceConversationID string `json:"source_conversation_id"`
+	SourceMessageID      string `json:"source_message_id"`
+	UnifiedID            string `json:"unified_id"`
+	FirstTouchAt         string `json:"first_touch_at,omitempty"`
+	LastTouchAt          string `json:"last_touch_at,omitempty"`
+	Verified             bool   `json:"verified"`
+}
+
+type CustomerMessagePage struct {
+	Sources        []CustomerMessageSource `json:"sources"`
+	SourceKey      string                  `json:"source_key"`
+	MessageHistory []*MessageHistoryItem   `json:"message_history"`
+	NextCursor     string                  `json:"next_cursor"`
+	Total          int64                   `json:"total"`
+}
+
+type customerMessageCursor struct {
+	SourceKey string
+	Position  repository.CustomerMessagePosition
+}
+
+func (s *Customer360Service) verifiedMessageOrigin(ctx context.Context, customer *model.Customer) (*model.MessageHub, error) {
 	if customer == nil || s.hubRepo == nil || strings.TrimSpace(customer.SourceChannel) == "" ||
 		strings.TrimSpace(customer.SourceAccountID) == "" || strings.TrimSpace(customer.SourceConversationID) == "" ||
 		strings.TrimSpace(customer.SourceMessageID) == "" || strings.TrimSpace(customer.UnifiedID) == "" {
@@ -32,64 +73,336 @@ func (s *Customer360Service) customerSourceMessages(ctx context.Context, custome
 	if err != nil {
 		return nil, err
 	}
-	if inboxHubIsSelf(origin, inboxHubSenderType(origin)) || leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, origin.SenderID) != customer.UnifiedID {
+	sender := strings.TrimSpace(origin.SenderID)
+	if sender == "" || inboxHubIsSelf(origin, inboxHubSenderType(origin)) ||
+		leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, sender) != customer.UnifiedID ||
+		(origin.IsGroup && (strings.TrimSpace(origin.GroupID) == "" || sender == origin.GroupID || sender == origin.ConversationID || sender == strings.TrimSpace(origin.SenderName))) {
 		return nil, nil
 	}
-	return s.hubRepo.ListRecentCustomerMessages(ctx, origin, 100)
+	return origin, nil
 }
 
-type customerMessageEcho struct {
-	platform, direction, correlationID, content string
+func customerMessageSource(customer *model.Customer) CustomerMessageSource {
+	identity, _ := json.Marshal([]string{customer.ID, customer.UnifiedID, customer.SourceChannel, customer.SourceAccountID, customer.SourceConversationID, customer.SourceMessageID})
+	key := sha256.Sum256(identity)
+	source := CustomerMessageSource{
+		SourceKey: base64.RawURLEncoding.EncodeToString(key[:]), UnifiedID: customer.UnifiedID,
+		SourceChannel: customer.SourceChannel, SourceAccountID: customer.SourceAccountID,
+		SourceMessageID: customer.SourceMessageID, SourceConversationID: customer.SourceConversationID,
+	}
+	if customer.FirstTouchAt != nil {
+		source.FirstTouchAt = customer.FirstTouchAt.Format(time.DateTime)
+	}
+	if customer.LastTouchAt != nil {
+		source.LastTouchAt = customer.LastTouchAt.Format(time.DateTime)
+	}
+	return source
 }
 
-func customerMessageHistory(sessions []*model.CustomerSession, messageMap map[string][]*model.SessionMessage, sourceMessages []model.MessageHub) []*MessageHistoryItem {
-	history := make([]*MessageHistoryItem, 0, len(sourceMessages))
-	echoes := make(map[customerMessageEcho]int)
+func visibleMessageSessions(sessions []*model.CustomerSession, scope SessionScope) []*model.CustomerSession {
+	visible := make([]*model.CustomerSession, 0, len(sessions))
+	for _, session := range sessions {
+		if session != nil && sessionVisible(session, scope) {
+			visible = append(visible, session)
+		}
+	}
+	return visible
+}
+
+func customerSourceSessions(customer *model.Customer, sessions []*model.CustomerSession) []*model.CustomerSession {
+	if customer == nil {
+		return sessions
+	}
+	merged := customer.CRMProjected || customer.CRMOrigins != "" && customer.CRMOrigins != "[]"
+	filtered := make([]*model.CustomerSession, 0, len(sessions))
+	for _, session := range sessions {
+		if session == nil || customer.UnifiedID == "" || session.OneID != "" && session.OneID != customer.UnifiedID ||
+			session.TenantID != 0 && session.TenantID != customer.TenantID ||
+			customer.SourceChannel != "" && string(session.Platform) != customer.SourceChannel ||
+			merged && (customer.SourceAccountID == "" || customer.SourceChannel == "" || session.UserID == "") ||
+			customer.SourceAccountID != "" && session.AccountID != customer.SourceAccountID && (session.AccountID != "" || merged) {
+			continue
+		}
+		filtered = append(filtered, session)
+	}
+	return filtered
+}
+
+func (s *Customer360Service) GetCustomerMessages(ctx context.Context, id string, actor SessionScope, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	if actor.UserID == 0 {
+		return nil, ErrCRMCustomerForbidden
+	}
+	customer, err := s.customerRecordByKey(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if customer != nil {
+		scope, err := s.customerPermissions().Resolve(ctx, actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		return s.customerOriginMessages(ctx, customer, scope, query)
+	}
+	sessions, err := s.sessionRepo.GetByUserID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(sessions) == 0 {
+		return nil, ErrCustomerNotFound
+	}
+	if err = assertSessionsVisible(sessions, actor); err != nil {
+		return nil, err
+	}
+	sessions = visibleMessageSessions(sessions, actor)
+	if record := s.resolveCustomerForSessions(ctx, sessions); record != nil {
+		scope, err := s.customerPermissions().Resolve(ctx, actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		return s.customerOriginMessages(ctx, record, scope, query)
+	}
+	if query.SourceKey != "" || query.SourceAccountID != "" || query.LocateOrigin {
+		return nil, ErrCRMCustomerForbidden
+	}
+	return s.readCustomerMessagePage(ctx, sessions, nil, "", query)
+}
+
+func (s *Customer360Service) GetCustomerCommunications(ctx context.Context, id string, scope CustomerDataScope, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	customer, err := s.customerRecordByKey(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if customer == nil {
+		return nil, ErrCustomerNotFound
+	}
+	return s.customerOriginMessages(ctx, customer, scope, query)
+}
+
+func (s *Customer360Service) customerOriginMessages(ctx context.Context, customer *model.Customer, scope CustomerDataScope, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	if scope.UserID == 0 || tenant.IsSystemScope(ctx) || customer.MergedIntoID != "" {
+		return nil, ErrCRMCustomerForbidden
+	}
+	origins, err := repository.CRMCustomerOrigins(ctx, customer)
+	if err != nil {
+		return nil, err
+	}
+	sources := make([]CustomerMessageSource, 0, len(origins))
+	permission := &CustomerPermissionService{}
+	accountRefs := crmSearchAccountRefs(scope, query.SourceAccountID)
+	var selected *model.Customer
+	var anchor *model.MessageHub
+	var key string
+	for i := range origins {
+		origin := &origins[i]
+		if !permission.CanAccess(scope, origin) {
+			continue
+		}
+		source := customerMessageSource(origin)
+		message, err := s.verifiedMessageOrigin(ctx, origin)
+		if err != nil {
+			return nil, err
+		}
+		source.Verified = message != nil
+		sources = append(sources, source)
+		if query.SourceKey != "" && source.SourceKey != query.SourceKey || len(accountRefs) != 0 && !containsCRMString(accountRefs, origin.SourceAccountID) {
+			continue
+		}
+		if selected != nil {
+			if query.SourceKey == "" && query.SourceAccountID != "" {
+				return nil, ErrCustomerMessageQuery
+			}
+			continue
+		}
+		selected, anchor, key = origin, message, source.SourceKey
+	}
+	if selected == nil {
+		return nil, ErrCRMCustomerForbidden
+	}
+	sessions, err := s.sourceMessageSessions(ctx, origins[0].UnifiedID, selected, anchor, len(origins) > 1)
+	if err != nil {
+		return nil, err
+	}
+	page, err := s.readCustomerMessagePage(ctx, sessions, anchor, key, query)
+	if err != nil {
+		return nil, err
+	}
+	page.Sources = sources
+	return page, nil
+}
+
+func (s *Customer360Service) sourceMessageSessions(ctx context.Context, primaryID string, source *model.Customer, anchor *model.MessageHub, merged bool) ([]*model.CustomerSession, error) {
+	if source.UnifiedID == "" || anchor != nil && anchor.IsGroup || merged && anchor == nil {
+		return nil, nil
+	}
+	identities := []string{source.UnifiedID}
+	if primaryID != "" && primaryID != source.UnifiedID {
+		identities = append(identities, primaryID)
+	}
+	byIdentity, err := s.sessionRepo.ListByOneIDsBatch(ctx, identities)
+	if err != nil {
+		return nil, err
+	}
+	bound := *source
+	bound.CRMProjected = merged
+	var sessions []*model.CustomerSession
+	for _, id := range identities {
+		bound.UnifiedID = id
+		sessions = append(sessions, customerSourceSessions(&bound, byIdentity[id])...)
+	}
+	return sessions, nil
+}
+
+func customerMessageBoundary(query CustomerMessageQuery, sourceKey string, origin *model.MessageHub) (*repository.CustomerMessagePosition, error) {
+	if query.LocateOrigin {
+		if origin == nil || query.Cursor != "" {
+			return nil, ErrCustomerMessageQuery
+		}
+		position := &repository.CustomerMessagePosition{OccurredAt: origin.SentAt, Channel: true, RowID: origin.ID}
+		if origin.OccurredAt != nil {
+			position.OccurredAt = *origin.OccurredAt
+		} else if position.OccurredAt.IsZero() {
+			position.OccurredAt = origin.CreatedAt
+		}
+		if origin.ClientSeq != nil {
+			position.Sequence = *origin.ClientSeq
+		}
+		return position, nil
+	}
+	if query.Cursor == "" {
+		return nil, nil
+	}
+	if len(query.Cursor) > 512 {
+		return nil, ErrCustomerMessageQuery
+	}
+	var cursor customerMessageCursor
+	raw, err := base64.RawURLEncoding.DecodeString(query.Cursor)
+	if err != nil || json.Unmarshal(raw, &cursor) != nil || sourceKey != cursor.SourceKey || cursor.Position.OccurredAt.IsZero() || cursor.Position.RowID == 0 {
+		return nil, ErrCustomerMessageQuery
+	}
+	return &cursor.Position, nil
+}
+
+func (s *Customer360Service) readCustomerMessagePage(ctx context.Context, sessions []*model.CustomerSession, origin *model.MessageHub, key string, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	boundary, err := customerMessageBoundary(query, key, origin)
+	if err != nil {
+		return nil, err
+	}
+	limit := query.Limit
+	if limit < 1 {
+		limit = 50
+	} else if limit > 200 {
+		limit = 200
+	}
+	page := &CustomerMessagePage{MessageHistory: []*MessageHistoryItem{}, Sources: []CustomerMessageSource{}, SourceKey: key}
+	window := repository.CustomerMessageWindow{Origin: origin, Before: boundary, Inclusive: query.LocateOrigin, Limit: limit + 1}
+	bySession := make(map[string]*model.CustomerSession, len(sessions))
+	for _, session := range sessions {
+		if session.SessionID == "" || origin != nil && (origin.IsGroup || session.UserID != "" && session.UserID != origin.SenderID) {
+			continue
+		}
+		bySession[session.SessionID] = session
+		window.SessionIDs = append(window.SessionIDs, session.SessionID)
+	}
+	if origin == nil && len(window.SessionIDs) == 0 {
+		return page, nil
+	}
+	rows, total, err := s.messageRepo.CustomerMessagePage(ctx, window)
+	if err != nil {
+		return nil, err
+	}
+	page.Total = total
+	if len(rows) > limit {
+		rows = rows[:limit]
+		encoded, err := json.Marshal(customerMessageCursor{SourceKey: key, Position: rows[limit-1].CustomerMessagePosition})
+		if err != nil {
+			return nil, err
+		}
+		page.NextCursor = base64.RawURLEncoding.EncodeToString(encoded)
+	}
+	if origin != nil {
+		if err = s.resolveCustomerQuoteAuthors(ctx, origin, rows); err != nil {
+			return nil, err
+		}
+	}
+	for _, row := range rows {
+		item := &MessageHistoryItem{
+			ID: fmt.Sprintf("session:%d", row.RowID), SessionID: row.SessionID, Direction: row.Direction,
+			SenderType: row.SenderType, SenderID: row.SenderID, SenderName: row.SenderName,
+			Content: row.Content, ContentType: row.ContentType, CreatedAt: row.OccurredAt.Format(time.DateTime), AIConfidence: row.AIConfidence,
+			ReplyToEventID: row.ReplyToEventID, ReplyToSeq: row.ReplyToSeq, QuoteAuthorID: row.QuoteAuthorID, QuoteAuthorName: row.QuoteAuthorName,
+		}
+		if row.Channel {
+			item.ID, item.IsOrigin = fmt.Sprintf("hub:%d", row.RowID), row.RowID == origin.ID
+			item.Platform, item.AccountID, item.ConversationID = origin.Platform, origin.AccountID, origin.ConversationID
+			item.MessageID, item.IsGroup, item.GroupID = row.MessageID, origin.IsGroup, origin.GroupID
+			if row.Direction == "outbound" && sessionMessageDirection(item.SenderType) == "inbound" {
+				item.SenderType = "agent"
+			}
+		} else if session := bySession[row.SessionID]; session != nil {
+			item.Platform, item.AccountID = string(session.Platform), session.AccountID
+		}
+		page.MessageHistory = append(page.MessageHistory, item)
+	}
+	return page, nil
+}
+
+func (s *Customer360Service) resolveCustomerQuoteAuthors(ctx context.Context, origin *model.MessageHub, rows []repository.CustomerMessageRow) error {
+	var events []string
+	var sequences []int64
+	for _, row := range rows {
+		if row.ReplyToEventID != "" {
+			events = append(events, row.ReplyToEventID)
+		} else if row.ReplyToSeq > 0 {
+			sequences = append(sequences, row.ReplyToSeq)
+		}
+	}
+	authors, err := s.hubRepo.CustomerQuoteAuthors(ctx, origin, events, sequences)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.ReplyToEventID == "" && row.ReplyToSeq <= 0 {
+			continue
+		}
+		var match *model.MessageHub
+		for j := range authors {
+			author := &authors[j]
+			if row.ReplyToEventID != "" {
+				if author.MsgID != row.ReplyToEventID {
+					continue
+				}
+			} else if author.ClientSeq == nil || *author.ClientSeq != row.ReplyToSeq || author.InstallationID != row.InstallationID {
+				continue
+			}
+			if match != nil {
+				match = nil
+				break
+			}
+			match = author
+		}
+		if match != nil {
+			row.QuoteAuthorID, row.QuoteAuthorName = match.SenderID, match.SenderName
+		}
+	}
+	return nil
+}
+
+func customerMessageHistory(sessions []*model.CustomerSession, messageMap map[string][]*model.SessionMessage) []*MessageHistoryItem {
+	history := make([]*MessageHistoryItem, 0)
 	for _, session := range sessions {
 		for _, message := range messageMap[session.SessionID] {
-			platform := string(session.Platform)
-			if id := strings.TrimSpace(message.CorrelationID); id != "" && len(sourceMessages) > 0 &&
-				(session.AccountID == "" || session.AccountID == sourceMessages[0].AccountID) {
-				echoes[customerMessageEcho{platform, sessionMessageDirection(message.SenderType), id, message.Content}]++
+			if message.IsInternal {
+				continue
 			}
 			history = append(history, &MessageHistoryItem{
-				SessionID: message.SessionID, Platform: platform, Content: message.Content,
+				ID: fmt.Sprintf("session:%d", message.ID), SessionID: message.SessionID, Platform: string(session.Platform), AccountID: session.AccountID,
+				Content: message.Content, Direction: sessionMessageDirection(message.SenderType), SenderID: message.SenderID,
 				SenderType: message.SenderType, SenderName: message.SenderName, ContentType: string(message.ContentType),
-				CreatedAt: message.CreatedAt.Format("2006-01-02 15:04:05"), AIConfidence: message.AIConfidence,
+				CreatedAt: message.CreatedAt.Format(time.DateTime), AIConfidence: message.AIConfidence,
 			})
 		}
 	}
-	for i := range sourceMessages {
-		message := &sourceMessages[i]
-		senderType := inboxHubSenderType(message)
-		if inboxHubIsSelf(message, senderType) {
-			if message.IsGroup {
-				continue
-			}
-			if sessionMessageDirection(senderType) == "inbound" {
-				senderType = "agent"
-			}
-		} else {
-			senderType = "customer"
-		}
-		echo := customerMessageEcho{message.Platform, sessionMessageDirection(senderType), hubCorrelationID(message.Extra), message.Content}
-		if echoes[echo] > 0 {
-			echoes[echo]--
-			continue
-		}
-		sentAt := message.SentAt
-		if message.OccurredAt != nil {
-			sentAt = *message.OccurredAt
-		} else if sentAt.IsZero() {
-			sentAt = message.CreatedAt
-		}
-		history = append(history, &MessageHistoryItem{
-			Platform: message.Platform, Content: message.Content, SenderType: senderType, SenderName: message.SenderName,
-			ContentType: message.MsgType, CreatedAt: sentAt.Format("2006-01-02 15:04:05"),
-		})
-	}
-	if len(sourceMessages) > 0 {
-		sort.SliceStable(history, func(i, j int) bool { return history[i].CreatedAt > history[j].CreatedAt })
-	}
+	sort.SliceStable(history, func(i, j int) bool { return history[i].CreatedAt > history[j].CreatedAt })
 	return history
 }

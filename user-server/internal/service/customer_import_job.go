@@ -1,52 +1,47 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
-
-	"gorm.io/gorm"
 )
 
 type CustomerImportJobService struct {
-	repo           repository.CustomerImportJobRepository
-	custRepo       repository.CustomerRepository
-	companyRepo    repository.CompanyRepository
-	assignmentRepo repository.CustomerTagAssignmentRepository
-	readCSVFileFn  func(path string) ([][]string, error) // nil 用生产实现；测试注入故障出口
-	permission     *CustomerPermissionService
+	repo          repository.CustomerImportJobRepository
+	custRepo      repository.CustomerRepository
+	companyRepo   repository.CompanyRepository
+	readCSVFileFn func(path string) ([][]string, error)
+	permission    *CustomerPermissionService
 }
 
-// importRowGuard 单次导入执行/预检的请求级授权上下文（F-S082-02）。
-//
-// 这些值原先挂在 CustomerImportJobService 上，而控制器只构造一个 service 供全进程
-// 复用（router 装配时 New 一次）：两个并发 execute 会互相覆盖 scope/actor，
-// 一个请求的 defer 还能把另一个请求的逐行校验清空，等于跨请求授权旁路。
-// 现在按调用构造、只经参数传递，service 本身在构造完成后不可变。
 type importRowGuard struct {
-	scope       CustomerDataScope
-	permission  *CustomerPermissionService
-	companyRepo repository.CompanyRepository
-	actorID     uint
+	scope        CustomerDataScope
+	permission   *CustomerPermissionService
+	companyRepo  repository.CompanyRepository
+	actorID      uint
+	dictionaries crmBusinessDictReader
 }
 
-// checkRow 逐行校验“最终写入值”是否在当前员工范围内。
 func (g *importRowGuard) checkRow(ctx context.Context, rec map[string]string) error {
-	ownerID, _ := cjParseUint(rec["owner_user_id"])
-	if g.permission != nil && !g.permission.AllowsWrite(g.scope, rec["source_account_id"], rec["industry"], ownerID) {
+	ownerID, err := cjParseUint(rec["owner_user_id"])
+	if err != nil || g.permission == nil || !g.permission.AllowsWrite(g.scope, rec["source_account_id"], rec["industry"], ownerID) {
 		return ErrImportJobForbidden
 	}
 	if g.scope.OnlyOwned && ownerID != g.scope.UserID {
@@ -61,24 +56,9 @@ func (g *importRowGuard) checkRow(ctx context.Context, rec map[string]string) er
 		if companyRepo == nil {
 			companyRepo = repository.NewCompanyRepository()
 		}
-		comp, err := companyRepo.GetByID(ctx, id)
-		if err != nil || comp == nil {
+		comp, err := NewCompanyService(companyRepo).GetByIDScoped(ctx, g.scope, id)
+		if err != nil || comp == nil || comp.DeletedAt != nil || comp.TenantID != tenant.WriteTenantID(ctx) {
 			return ErrImportJobForbidden
-		}
-		tid := tenant.WriteTenantID(ctx)
-		if tid > 0 && comp.TenantID != tid {
-			return ErrImportJobForbidden
-		}
-		if !g.scope.AllAccounts {
-			if len(g.scope.Industries) > 0 && comp.Industry != "" && !containsCRMString(g.scope.Industries, comp.Industry) {
-				return ErrImportJobForbidden
-			}
-			if g.scope.OnlyOwned && (comp.OwnerUserID == nil || *comp.OwnerUserID != g.scope.UserID) {
-				return ErrImportJobForbidden
-			}
-			if g.scope.OwnerUserID > 0 && (comp.OwnerUserID == nil || *comp.OwnerUserID != g.scope.OwnerUserID) {
-				return ErrImportJobForbidden
-			}
 		}
 	}
 	return nil
@@ -86,11 +66,10 @@ func (g *importRowGuard) checkRow(ctx context.Context, rec map[string]string) er
 
 func NewCustomerImportJobService() *CustomerImportJobService {
 	return &CustomerImportJobService{
-		repo:           repository.NewCustomerImportJobRepository(),
-		custRepo:       repository.NewCustomerRepository(),
-		companyRepo:    repository.NewCompanyRepository(),
-		assignmentRepo: repository.NewCustomerTagAssignmentRepository(),
-		permission:     NewCustomerPermissionService(),
+		repo:        repository.NewCustomerImportJobRepository(),
+		custRepo:    repository.NewCustomerRepository(),
+		companyRepo: repository.NewCompanyRepository(),
+		permission:  NewCustomerPermissionService(),
 	}
 }
 
@@ -120,6 +99,7 @@ type ImportPrecheckReport struct {
 	TotalRows     int                      `json:"total_rows"`
 	ValidRows     int                      `json:"valid_rows"`
 	InvalidRows   int                      `json:"invalid_rows"`
+	DeniedRows    int                      `json:"denied_rows"`
 	DuplicateRows int                      `json:"duplicate_rows"`
 	DedupStrategy string                   `json:"dedup_strategy"`
 	Mapping       map[string]string        `json:"mapping"`
@@ -135,6 +115,8 @@ type ImportExecuteReport struct {
 	FailedRows    int                      `json:"failed_rows"`
 	SkippedRows   int                      `json:"skipped_rows"`
 	UpdatedRows   int                      `json:"updated_rows"`
+	DeniedRows    int                      `json:"denied_rows"`
+	DuplicateRows int                      `json:"duplicate_rows"`
 	DedupStrategy string                   `json:"dedup_strategy"`
 	Errors        []ImportPrecheckRowError `json:"errors,omitempty"`
 	CompletedAt   time.Time                `json:"completed_at"`
@@ -154,9 +136,19 @@ var customerImportColumns = []ImportTemplateColumn{
 	{Field: "source_channel", Label: "来源渠道", Required: false},
 	{Field: "source_account_id", Label: "来源账号ID", Required: false},
 	{Field: "company_id", Label: "公司ID", Required: false},
+	{Field: "industry", Label: "行业"},
+	{Field: "owner_user_id", Label: "负责人ID"},
+	{Field: "business_type", Label: "业务类型"},
+	{Field: "requirement_category", Label: "需求分类"},
 }
 
 func (s *CustomerImportJobService) Create(ctx context.Context, j *model.CustomerImportJob) error {
+	if !CustomerTransferSupported(j.EntityType, "csv", j.FileName) {
+		return ErrCustomerCSVOnly
+	}
+	if j.DedupStrategy != "" && normalizeDedupStrategy(j.DedupStrategy) != strings.ToLower(strings.TrimSpace(j.DedupStrategy)) {
+		return ErrCustomerImportMapping
+	}
 	if j.JobID == "" {
 		j.JobID = fmt.Sprintf("imp_%d", time.Now().UnixNano())
 	}
@@ -195,6 +187,7 @@ func (s *CustomerImportJobService) Template(entityType string) (*ImportTemplate,
 				"whatsapp_phone": "", "telegram_chat_id": "", "tags": "跨境,重点客户",
 				"profile_tags":   "价格敏感,关注售后",
 				"source_channel": "wechat", "source_account_id": "acc_001", "company_id": "",
+				"industry": "ecommerce", "owner_user_id": "", "business_type": "direct_sales", "requirement_category": "quote",
 			},
 		}, nil
 	default:
@@ -212,7 +205,7 @@ func (s *CustomerImportJobService) TemplateCSV(entityType string) ([]byte, strin
 		headers = append(headers, c.Field)
 	}
 	var b strings.Builder
-	b.WriteString("\xEF\xBB\xBF") // UTF-8 BOM for Excel
+	b.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&b)
 	_ = w.Write(headers)
 	sample := make([]string, 0, len(headers))
@@ -248,16 +241,13 @@ func (s *CustomerImportJobService) Precheck(ctx context.Context, fileName string
 	return s.precheck(ctx, guard, fileName, reader, entityType, dedupStrategy, mappingJSON)
 }
 
-// precheck 预检实现。创建者/授权信息经 guard 按调用传入（guard 为 nil 表示
-// 未登录/系统调用），不写到 receiver 上：作业的 CreatedBy 决定后续 jobOwnedBy
-// 归属，必须与本次请求绑定。
 func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRowGuard, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
-	entityType = strings.ToLower(strings.TrimSpace(entityType))
-	if entityType == "" {
-		entityType = "customer"
+	if fileName == "" || !CustomerTransferSupported(entityType, "csv", fileName) {
+		return nil, ErrCustomerCSVOnly
 	}
-	if entityType != "customer" {
-		return nil, fmt.Errorf("暂不支持的导入实体类型: %s", entityType)
+	entityType = "customer"
+	if dedupStrategy != "" && normalizeDedupStrategy(dedupStrategy) != strings.ToLower(strings.TrimSpace(dedupStrategy)) {
+		return nil, ErrCustomerImportMapping
 	}
 	dedupStrategy = normalizeDedupStrategy(dedupStrategy)
 	mapping, err := parseMapping(mappingJSON)
@@ -269,77 +259,55 @@ func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRo
 	if err != nil {
 		return nil, fmt.Errorf("解析CSV失败: %w", err)
 	}
-	if len(rows) < 1 {
-		return nil, errors.New("CSV文件为空或缺少表头")
+	if len(rows) < 2 {
+		return nil, ErrCustomerCSVInvalid
 	}
-	headers := normalizeHeaders(rows[0])
-	headerIndex := make(map[string]int, len(headers))
-	for i, h := range headers {
-		headerIndex[h] = i
-	}
-
-	jobID := fmt.Sprintf("imp_%d", time.Now().UnixNano())
-	filePath, err := s.saveImportFile(jobID, fileName, rows)
+	columns, err := customerImportHeaders(rows[0], mapping)
 	if err != nil {
 		return nil, err
 	}
-
+	jobID := fmt.Sprintf("imp_%d", time.Now().UnixNano())
+	batch := newCustomerImportBatch(s, guard, dedupStrategy, jobID)
 	report := &ImportPrecheckReport{
 		JobID:         jobID,
 		EntityType:    entityType,
 		FileName:      fileName,
 		DedupStrategy: dedupStrategy,
-		Mapping:       mapping,
+		Mapping:       columns,
 		GeneratedAt:   time.Now(),
 	}
 
-	seenKeys := map[string]int{}
 	for i, row := range rows[1:] {
-		rowNum := i + 2 // 1-based, header is row 1
 		if isEmptyRow(row) {
 			continue
 		}
 		report.TotalRows++
-		rec := mapRow(headers, headerIndex, mapping, row)
-		rowErrs := validateCustomerRow(rec)
-		if len(rowErrs) > 0 {
-			report.InvalidRows++
-			for _, msg := range rowErrs {
-				report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: msg})
-			}
-			continue
-		}
-		dedupKey := customerDedupKey(rec)
-		if dedupKey != "" {
-			if prev, ok := seenKeys[dedupKey]; ok {
-				report.DuplicateRows++
-				report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: fmt.Sprintf("与第%d行重复(%s)", prev, dedupKey)})
-				if dedupStrategy == "error" {
-					report.InvalidRows++
-				} else {
-					report.ValidRows++
-				}
-				continue
-			}
-			seenKeys[dedupKey] = rowNum
-		}
-		exists, err := s.customerExists(ctx, rec)
+		outcome, err := batch.process(ctx, customerImportRecord(rows[0], columns, row), i+2, false)
 		if err != nil {
-			report.InvalidRows++
-			report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "重复检查失败: " + err.Error()})
-			continue
+			return nil, err
 		}
-		if exists {
+		if outcome.duplicate {
 			report.DuplicateRows++
-			report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "与系统已有客户重复"})
-			if dedupStrategy == "error" {
-				report.InvalidRows++
-				continue
-			}
 		}
-		report.ValidRows++
+		if outcome.denied {
+			report.DeniedRows++
+		}
+		if outcome.failed {
+			report.InvalidRows++
+		} else {
+			report.ValidRows++
+		}
+		if outcome.issue.Message != "" {
+			report.Errors = append(report.Errors, outcome.issue)
+		}
 	}
-
+	if report.TotalRows == 0 {
+		return nil, ErrCustomerCSVInvalid
+	}
+	filePath, err := s.saveImportFile(jobID, fileName, rows)
+	if err != nil {
+		return nil, err
+	}
 	precheckJSON, _ := json.Marshal(report)
 	job := &model.CustomerImportJob{
 		TenantID:       tenant.WriteTenantID(ctx),
@@ -352,7 +320,7 @@ func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRo
 		SuccessRows:    0,
 		FailedRows:     report.InvalidRows,
 		DedupStrategy:  dedupStrategy,
-		MappingJSON:    cjMustJSON(mapping),
+		MappingJSON:    cjMustJSON(columns),
 		PrecheckReport: string(precheckJSON),
 		ErrorReport:    cjMustJSON(report.Errors),
 	}
@@ -360,6 +328,7 @@ func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRo
 		job.CreatedBy = &guard.actorID
 	}
 	if err := s.repo.Create(ctx, job); err != nil {
+		_ = os.Remove(filePath)
 		return nil, err
 	}
 	return report, nil
@@ -374,20 +343,20 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 	if err != nil {
 		return nil, err
 	}
-	if job.Status == "running" {
-		return nil, errors.New("导入任务正在执行中")
+	if job.Status == "running" || job.Status == "completed" || job.FilePath == "" {
+		return nil, ErrCustomerImportState
 	}
-	if job.Status == "completed" {
-		return nil, errors.New("导入任务已完成，请勿重复执行")
+	if !CustomerTransferSupported(job.EntityType, "csv", job.FileName) {
+		return nil, ErrCustomerCSVOnly
 	}
-	if job.FilePath == "" {
-		return nil, errors.New("导入任务缺少文件路径，请重新预检")
+	mapping, err := parseMapping(job.MappingJSON)
+	if err != nil {
+		return nil, err
 	}
 
 	job.Status = "running"
 	job.ErrorReport = "[]"
 	if err := s.repo.Update(ctx, job); err != nil {
-		// 权威状态写失败即中止：否则作业停在旧状态，用户既拿不到结果也因旧状态无法重试。
 		return nil, fmt.Errorf("标记导入任务执行中失败: %w", err)
 	}
 
@@ -397,7 +366,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 	}
 	rows, err := readCSV(job.FilePath)
 	if err != nil {
-		if statusErr := s.repo.UpdateStatus(ctx, jobID, "failed", job.TotalRows, 0, job.TotalRows, 0, 0, cjMustJSON([]ImportPrecheckRowError{{Row: 0, Message: "读取导入文件失败: " + err.Error()}})); statusErr != nil {
+		if statusErr := s.repo.UpdateStatus(ctx, jobID, "failed", job.TotalRows, 0, job.TotalRows, 0, 0, cjMustJSON([]ImportPrecheckRowError{{Row: 0, Message: "读取客户 CSV 失败，请重新预检"}})); statusErr != nil {
 			logger.Errorf("[ImportJob] job=%s 读取失败后标记 failed 失败: %v（原始错误: %v）", jobID, statusErr, err)
 		}
 		return nil, fmt.Errorf("读取导入文件失败: %w", err)
@@ -408,14 +377,12 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 		}
 		return nil, errors.New("CSV文件为空")
 	}
-	headers := normalizeHeaders(rows[0])
-	headerIndex := make(map[string]int, len(headers))
-	for i, h := range headers {
-		headerIndex[h] = i
+	columns, err := customerImportHeaders(rows[0], mapping)
+	if err != nil {
+		return nil, errors.Join(err, s.repo.UpdateStatus(ctx, jobID, "failed", job.TotalRows, 0, job.TotalRows, 0, 0, cjMustJSON([]ImportPrecheckRowError{{Row: 1, Message: "字段映射无效，请重新预检"}})))
 	}
-	mapping, _ := parseMapping(job.MappingJSON)
 	strategy := normalizeDedupStrategy(job.DedupStrategy)
-
+	batch := newCustomerImportBatch(s, guard, strategy, jobID)
 	report := &ImportExecuteReport{
 		JobID: jobID, Status: "running", DedupStrategy: strategy,
 	}
@@ -426,86 +393,34 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 			continue
 		}
 		report.TotalRows++
-		rec := mapRow(headers, headerIndex, mapping, row)
-		rowErrs := validateCustomerRow(rec)
-		if len(rowErrs) > 0 {
+		outcome := batch.write(ctx, customerImportRecord(rows[0], columns, row), rowNum)
+		if outcome.duplicate {
+			report.DuplicateRows++
+		}
+		if outcome.denied {
+			report.DeniedRows++
+		}
+		switch {
+		case outcome.failed:
 			report.FailedRows++
-			for _, msg := range rowErrs {
-				report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: msg})
-			}
-			continue
-		}
-		if guard != nil {
-			if err := guard.checkRow(ctx, rec); err != nil {
-				report.FailedRows++
-				report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权导入该客户的账号/行业/负责人"})
-				continue
-			}
-		}
-		existing, err := s.findExistingCustomer(ctx, rec)
-		if err != nil {
-			report.FailedRows++
-			report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "重复检查失败: " + err.Error()})
-			continue
-		}
-		if existing != nil {
-			switch strategy {
-			case "skip":
-				report.SkippedRows++
-				report.SuccessRows++
-				continue
-			case "error":
-				report.FailedRows++
-				report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "与系统已有客户重复"})
-				continue
-			case "update":
-				original := *existing
-				// 先验证旧对象在当前员工范围内，再应用新值并验证最终状态。
-				if guard != nil && guard.permission != nil && !guard.permission.CanAccess(guard.scope, existing) {
-					report.FailedRows++
-					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权更新该客户"})
-					continue
-				}
-				applyCustomerRecord(existing, rec)
-				ownerID := uint(0)
-				if existing.OwnerUserID != nil {
-					ownerID = *existing.OwnerUserID
-				}
-				if guard != nil && guard.permission != nil && !guard.permission.AllowsWrite(guard.scope, existing.SourceAccountID, existing.Industry, ownerID) {
-					*existing = original
-					report.FailedRows++
-					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权导入该客户的账号/行业/负责人"})
-					continue
-				}
-				if err := s.custRepo.Update(ctx, existing); err != nil {
-					report.FailedRows++
-					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "更新客户失败: " + err.Error()})
-					continue
-				}
-				s.syncImportTagAssignments(ctx, existing, rec)
+			report.Errors = append(report.Errors, outcome.issue)
+		case outcome.skipped:
+			report.SkippedRows++
+		default:
+			report.SuccessRows++
+			if outcome.duplicate {
 				report.UpdatedRows++
-				report.SuccessRows++
-				continue
 			}
 		}
-		customer := buildCustomerFromRecord(rec, tenant.WriteTenantID(ctx))
-		if err := s.custRepo.Create(ctx, customer); err != nil {
-			report.FailedRows++
-			report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "创建客户失败: " + err.Error()})
-			continue
-		}
-		s.syncImportTagAssignments(ctx, customer, rec)
-		report.SuccessRows++
 	}
 
 	report.Status = "completed"
-	if report.FailedRows > 0 && report.SuccessRows == 0 {
+	if report.FailedRows > 0 && report.SuccessRows+report.SkippedRows == 0 {
 		report.Status = "failed"
 	}
 	report.CompletedAt = time.Now()
 	errJSON := cjMustJSON(report.Errors)
 	if err := s.repo.UpdateStatus(ctx, jobID, report.Status, report.TotalRows, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows, errJSON); err != nil {
-		// 终态写失败不能伪装成成功：report 仍回给调用方参考，但错误必须显式返回。
 		logger.Errorf("[ImportJob] job=%s 写入执行结果失败: %v", jobID, err)
 		return report, fmt.Errorf("写入导入结果失败: %w", err)
 	}
@@ -522,7 +437,6 @@ func (s *CustomerImportJobService) ErrorReport(ctx context.Context, jobID string
 	}
 	var errs []ImportPrecheckRowError
 	if err := json.Unmarshal([]byte(job.ErrorReport), &errs); err != nil {
-		// 兼容旧纯文本
 		return []ImportPrecheckRowError{{Row: 0, Message: job.ErrorReport}}, nil
 	}
 	return errs, nil
@@ -553,7 +467,7 @@ func (s *CustomerImportJobService) saveImportFile(jobID, fileName string, rows [
 	if dir == "" {
 		dir = filepath.Join(".", "data", "customer_imports")
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	base := filepath.Base(fileName)
@@ -561,7 +475,7 @@ func (s *CustomerImportJobService) saveImportFile(jobID, fileName string, rows [
 		base = "import.csv"
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%s_%s", jobID, base))
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
 	}
@@ -569,6 +483,9 @@ func (s *CustomerImportJobService) saveImportFile(jobID, fileName string, rows [
 		if err := f.Close(); err != nil {
 			returnErr = errors.Join(returnErr, fmt.Errorf("关闭导入文件失败: %w", err))
 			savedPath = ""
+		}
+		if returnErr != nil {
+			_ = os.Remove(path)
 		}
 	}()
 	w := csv.NewWriter(f)
@@ -585,19 +502,22 @@ func (s *CustomerImportJobService) saveImportFile(jobID, fileName string, rows [
 }
 
 func readCSV(r io.Reader) ([][]string, error) {
-	data, err := io.ReadAll(io.LimitReader(r, 10<<20)) // 10MB MVP limit
+	content, err := io.ReadAll(io.LimitReader(r, customerImportMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	// strip UTF-8 BOM
-	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
-		data = data[3:]
+	if len(content) > customerImportMaxBytes {
+		return nil, ErrCustomerCSVInvalid
 	}
-	cr := csv.NewReader(strings.NewReader(string(data)))
-	cr.FieldsPerRecord = -1
-	cr.LazyQuotes = true
-	cr.TrimLeadingSpace = true
-	return cr.ReadAll()
+	content = bytes.TrimPrefix(content, []byte("\xEF\xBB\xBF"))
+	if bytes.HasPrefix(content, []byte("PK\x03\x04")) || bytes.IndexByte(content, 0) >= 0 || !utf8.Valid(content) {
+		return nil, ErrCustomerCSVOnly
+	}
+	rows, err := parseCSVRows(content)
+	if err != nil || len(rows) > customerImportMaxRows+1 {
+		return nil, ErrCustomerCSVInvalid
+	}
+	return rows, nil
 }
 
 func readCSVFile(path string) (rows [][]string, returnErr error) {
@@ -632,54 +552,26 @@ func parseMapping(mappingJSON string) (map[string]string, error) {
 		return mapping, nil
 	}
 	if err := json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
-		return nil, fmt.Errorf("mapping_json 格式错误: %w", err)
+		return nil, ErrCustomerImportMapping
 	}
-	out := make(map[string]string, len(mapping))
-	for k, v := range mapping {
-		k = strings.ToLower(strings.TrimSpace(k))
-		v = strings.ToLower(strings.TrimSpace(v))
-		if k != "" && v != "" {
-			out[k] = v
-		}
+	out := NormalizeImportFieldMapping(mapping)
+	if mapping == nil || len(out) != len(mapping) {
+		return nil, ErrCustomerImportMapping
 	}
 	return out, nil
 }
 
-func mapRow(headers []string, headerIndex map[string]int, mapping map[string]string, row []string) map[string]string {
+func mapRow(headers []string, _ map[string]int, mapping map[string]string, row []string) map[string]string {
 	rec := map[string]string{}
-	get := func(name string) string {
-		idx, ok := headerIndex[name]
-		if !ok || idx >= len(row) {
-			return ""
+	for index, header := range headers {
+		if index >= len(row) {
+			break
 		}
-		return strings.TrimSpace(row[idx])
-	}
-	for _, col := range customerImportColumns {
-		field := col.Field
-		// mapping: source header -> target field
-		src := field
-		for k, v := range mapping {
-			if v == field {
-				src = k
-				break
-			}
-		}
-		val := get(src)
-		if val == "" {
-			val = get(field)
-		}
-		rec[field] = val
-	}
-	// also include any mapped extra fields directly present
-	for src, target := range mapping {
-		if _, ok := rec[target]; ok && rec[target] != "" {
-			continue
-		}
-		if v := get(src); v != "" {
-			rec[target] = v
+		field := firstNonEmptyCRMValue(mapping[header], header)
+		if crmImportAllowedFields[field] {
+			rec[field] = strings.TrimSpace(row[index])
 		}
 	}
-	_ = headerIndex
 	return rec
 }
 
@@ -693,94 +585,36 @@ func isEmptyRow(row []string) bool {
 }
 
 func validateCustomerRow(rec map[string]string) []string {
+	return validateCustomerFields(rec, false)
+}
+
+func validateCustomerFields(rec map[string]string, allowNameOnly bool) []string {
 	var errs []string
 	hasID := rec["phone"] != "" || rec["email"] != "" || rec["wechat_open_id"] != "" || rec["douyin_open_id"] != "" || rec["xiaohongshu_id"] != "" || rec["whatsapp_phone"] != "" || rec["telegram_chat_id"] != ""
-	if !hasID {
+	if !hasID && !(allowNameOnly && rec["name"] != "") {
 		errs = append(errs, "至少需要一个身份标识(phone/email/wechat_open_id/douyin_open_id/xiaohongshu_id/whatsapp_phone/telegram_chat_id)")
 	}
-	if rec["email"] != "" && !strings.Contains(rec["email"], "@") {
-		errs = append(errs, "邮箱格式不合法")
+	if email := rec["email"]; email != "" {
+		if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
+			errs = append(errs, "邮箱格式不合法")
+		}
+	}
+	if value := rec["owner_user_id"]; value != "" {
+		if owner, err := cjParseUint(value); err != nil || owner == 0 {
+			errs = append(errs, "owner_user_id 必须是正整数")
+		}
 	}
 	if rec["company_id"] != "" {
-		if _, err := cjParseInt64(rec["company_id"]); err != nil {
-			errs = append(errs, "company_id 必须是整数")
+		if id, err := cjParseInt64(rec["company_id"]); err != nil || id <= 0 {
+			errs = append(errs, "company_id 必须是正整数")
 		}
 	}
 	if rec["telegram_chat_id"] != "" {
-		if _, err := cjParseInt64(rec["telegram_chat_id"]); err != nil {
-			errs = append(errs, "telegram_chat_id 必须是整数")
+		if id, err := cjParseInt64(rec["telegram_chat_id"]); err != nil || id == 0 {
+			errs = append(errs, "telegram_chat_id 必须是非零整数")
 		}
 	}
 	return errs
-}
-
-func customerDedupKey(rec map[string]string) string {
-	switch {
-	case rec["phone"] != "":
-		return "phone:" + rec["phone"]
-	case rec["email"] != "":
-		return "email:" + strings.ToLower(rec["email"])
-	case rec["wechat_open_id"] != "":
-		return "wechat:" + rec["wechat_open_id"]
-	case rec["douyin_open_id"] != "":
-		return "douyin:" + rec["douyin_open_id"]
-	case rec["xiaohongshu_id"] != "":
-		return "xhs:" + rec["xiaohongshu_id"]
-	case rec["whatsapp_phone"] != "":
-		return "wa:" + rec["whatsapp_phone"]
-	case rec["telegram_chat_id"] != "":
-		return "tg:" + rec["telegram_chat_id"]
-	default:
-		return ""
-	}
-}
-
-func (s *CustomerImportJobService) customerExists(ctx context.Context, rec map[string]string) (bool, error) {
-	existing, err := s.findExistingCustomer(ctx, rec)
-	if err != nil {
-		return false, err
-	}
-	return existing != nil, nil
-}
-
-func (s *CustomerImportJobService) findExistingCustomer(ctx context.Context, rec map[string]string) (*model.Customer, error) {
-	// 优先用强标识精确查
-	if rec["phone"] != "" {
-		if c, err := s.custRepo.GetByPhone(ctx, rec["phone"]); err == nil && c != nil {
-			return c, nil
-		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-	}
-	if rec["email"] != "" {
-		if c, err := s.custRepo.GetByEmail(ctx, rec["email"]); err == nil && c != nil {
-			return c, nil
-		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-	}
-	if rec["wechat_open_id"] != "" {
-		if c, err := s.custRepo.GetByWechatOpenID(ctx, rec["wechat_open_id"]); err == nil && c != nil {
-			return c, nil
-		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-	}
-	if rec["douyin_open_id"] != "" {
-		if c, err := s.custRepo.GetByDouyinOpenID(ctx, rec["douyin_open_id"]); err == nil && c != nil {
-			return c, nil
-		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-	}
-	if rec["xiaohongshu_id"] != "" {
-		if c, err := s.custRepo.GetByXiaohongshuID(ctx, rec["xiaohongshu_id"]); err == nil && c != nil {
-			return c, nil
-		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-	}
-	return nil, nil
 }
 
 func buildCustomerFromRecord(rec map[string]string, tenantID uint) *model.Customer {
@@ -795,6 +629,7 @@ func applyCustomerRecord(c *model.Customer, rec map[string]string) {
 	}
 	if v := rec["phone"]; v != "" {
 		c.Phone = v
+		c.PhoneHash = identity.PhoneHash(v)
 	}
 	if v := rec["email"]; v != "" {
 		c.Email = v
@@ -816,16 +651,14 @@ func applyCustomerRecord(c *model.Customer, rec map[string]string) {
 			c.TelegramChatID = n
 		}
 	}
-	if v := rec["tags"]; v != "" {
-		c.Tags = v
+	c.Industry = firstNonEmptyCRMValue(rec["industry"], c.Industry)
+	c.BusinessType = firstNonEmptyCRMValue(rec["business_type"], c.BusinessType)
+	c.RequirementCategory = firstNonEmptyCRMValue(rec["requirement_category"], c.RequirementCategory)
+	if owner, err := cjParseUint(rec["owner_user_id"]); err == nil && owner != 0 {
+		c.OwnerUserID = &owner
 	}
-	if v := rec["profile_tags"]; v != "" {
-		if c.Tags == "" {
-			c.Tags = v
-		} else {
-			c.Tags = c.Tags + "," + v
-		}
-	}
+	tags := append(model.ParseCRMTags(c.Tags), customerImportTags(rec)...)
+	c.Tags = cjMustJSON(model.UniqueCRMTags(tags))
 	if v := rec["source_channel"]; v != "" {
 		c.SourceChannel = v
 	}
@@ -837,53 +670,14 @@ func applyCustomerRecord(c *model.Customer, rec map[string]string) {
 			c.CompanyID = &n
 		}
 	}
-	if c.FirstTouchAt == nil {
-		now := time.Now()
-		c.FirstTouchAt = &now
-	}
-	now := time.Now()
-	c.LastTouchAt = &now
 }
 
-func (s *CustomerImportJobService) syncImportTagAssignments(ctx context.Context, customer *model.Customer, rec map[string]string) {
-	if s.assignmentRepo == nil || customer == nil || customer.ID == "" {
-		return
-	}
-	seen := make(map[string]struct{})
-	for _, raw := range []string{rec["tags"], rec["profile_tags"]} {
-		for _, part := range strings.Split(raw, ",") {
-			tag := strings.TrimSpace(part)
-			if tag == "" {
-				continue
-			}
-			key := strings.ToLower(tag)
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			assignment := &model.CustomerTagAssignment{
-				TenantID:   tenant.WriteTenantID(ctx),
-				CustomerID: customer.ID,
-				Tag:        tag,
-				Category:   "import",
-				Source:     "import",
-				Confidence: 1,
-			}
-			if err := s.assignmentRepo.Upsert(ctx, assignment); err != nil {
-				logger.Warnf("[ImportJob] customer=%s 写入标签归属失败 tag=%s: %v", customer.ID, tag, err)
-			}
-		}
-	}
+func customerImportTags(rec map[string]string) []string {
+	return model.UniqueCRMTags(append(model.ParseCRMTags(rec["tags"]), model.ParseCRMTags(rec["profile_tags"])...))
 }
 
 func cjParseInt64(s string) (int64, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0, errors.New("empty")
-	}
-	var n int64
-	_, err := fmt.Sscanf(s, "%d", &n)
-	return n, err
+	return strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 }
 
 func cjMustJSON(v any) string {
@@ -894,12 +688,10 @@ func cjMustJSON(v any) string {
 	return string(b)
 }
 
-// ErrImportJobForbidden 当前员工无权访问该导入作业。
 var ErrImportJobForbidden = errors.New("无权访问该导入作业")
 
-// jobOwnedBy 校验作业归属：管理员可访问本租户全部作业，其他员工仅限自己创建的作业。
 func (s *CustomerImportJobService) jobOwnedBy(scope CustomerDataScope, j *model.CustomerImportJob, actorID uint) bool {
-	if j == nil {
+	if j == nil || actorID == 0 || scope.UserID != actorID {
 		return false
 	}
 	if scope.AllAccounts {
@@ -908,8 +700,10 @@ func (s *CustomerImportJobService) jobOwnedBy(scope CustomerDataScope, j *model.
 	return actorID > 0 && j.CreatedBy != nil && *j.CreatedBy == actorID
 }
 
-// GetScoped 按员工范围读取作业。
 func (s *CustomerImportJobService) GetScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) (*model.CustomerImportJob, error) {
+	if tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 || actorID == 0 || actorID != scope.UserID {
+		return nil, ErrImportJobForbidden
+	}
 	j, err := s.repo.GetByJobID(ctx, jobID)
 	if err != nil {
 		return nil, err
@@ -920,37 +714,16 @@ func (s *CustomerImportJobService) GetScoped(ctx context.Context, scope Customer
 	return j, nil
 }
 
-// ListScoped 按员工范围列出作业：管理员全部，其他员工仅自己创建。
 func (s *CustomerImportJobService) ListScoped(ctx context.Context, scope CustomerDataScope, actorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
-	all, _, err := s.repo.List(ctx, 1, 10000)
-	if err != nil {
-		return nil, 0, err
+	if tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 || actorID == 0 || actorID != scope.UserID {
+		return nil, 0, ErrImportJobForbidden
 	}
-	allowed := make([]model.CustomerImportJob, 0, len(all))
-	for _, j := range all {
-		if s.jobOwnedBy(scope, &j, actorID) {
-			allowed = append(allowed, j)
-		}
+	if scope.AllAccounts {
+		return s.repo.List(ctx, page, pageSize)
 	}
-	total := int64(len(allowed))
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
-	}
-	start := (page - 1) * pageSize
-	if start >= len(allowed) {
-		return []model.CustomerImportJob{}, total, nil
-	}
-	end := start + pageSize
-	if end > len(allowed) {
-		end = len(allowed)
-	}
-	return allowed[start:end], total, nil
+	return s.repo.ListByCreator(ctx, actorID, page, pageSize)
 }
 
-// ErrorReportScoped 按员工范围读取错误报告。
 func (s *CustomerImportJobService) ErrorReportScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) ([]ImportPrecheckRowError, error) {
 	if _, err := s.GetScoped(ctx, scope, actorID, jobID); err != nil {
 		return nil, err
@@ -958,7 +731,6 @@ func (s *CustomerImportJobService) ErrorReportScoped(ctx context.Context, scope 
 	return s.ErrorReport(ctx, jobID)
 }
 
-// ErrorReportCSVScoped 按员工范围下载错误报告。
 func (s *CustomerImportJobService) ErrorReportCSVScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) ([]byte, string, error) {
 	if _, err := s.GetScoped(ctx, scope, actorID, jobID); err != nil {
 		return nil, "", err
@@ -966,13 +738,18 @@ func (s *CustomerImportJobService) ErrorReportCSVScoped(ctx context.Context, sco
 	return s.ErrorReportCSV(ctx, jobID)
 }
 
-// ExecuteScoped 按员工范围执行作业：先校验作业归属，再逐行校验最终写入值权限；
-// 被拒行记为失败而不落库，权限在每行执行前重新读取（当前 scope 由调用方按最新状态构造）。
-func (s *CustomerImportJobService) ExecuteScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) (*ImportExecuteReport, error) {
+func (s *CustomerImportJobService) ExecuteScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) (report *ImportExecuteReport, executionErr error) {
+	defer func() {
+		summary := "客户 CSV 执行失败"
+		if report != nil {
+			summary = fmt.Sprintf("csv total=%d written=%d updated=%d skipped=%d failed=%d denied=%d strategy=%s", report.TotalRows, report.SuccessRows, report.UpdatedRows, report.SkippedRows, report.FailedRows, report.DeniedRows, report.DedupStrategy)
+		}
+		RecordCRMAction(ctx, scope, "customer_import", "customer_import_job", jobID, executionErr == nil && report != nil && report.FailedRows == 0, summary)
+	}()
 	if _, err := s.GetScoped(ctx, scope, actorID, jobID); err != nil {
 		return nil, err
 	}
-	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
+	if !scope.AllAccounts && scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
 		return nil, ErrImportJobForbidden
 	}
 	guard := &importRowGuard{scope: scope, permission: s.permission, companyRepo: s.companyRepo, actorID: actorID}
@@ -991,18 +768,10 @@ func cjParseUint(v string) (uint, error) {
 	return uint(n), err
 }
 
-// PrecheckScoped 按员工范围预检：记录作业创建者以便后续归属校验。
 func (s *CustomerImportJobService) PrecheckScoped(ctx context.Context, actorID uint, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
-	guard := &importRowGuard{actorID: actorID, permission: s.permission, companyRepo: s.companyRepo}
-	if guard.permission == nil {
-		guard.permission = NewCustomerPermissionService()
-	}
-	return s.Precheck(ctx, fileName, reader, entityType, dedupStrategy, mappingJSON, guard)
+	return s.PrecheckCustomerCSV(ctx, s.Scope(ctx, actorID), fileName, reader, entityType, dedupStrategy, mappingJSON, nil)
 }
 
-// Scope 从可信登录用户解析 CRM 数据范围。
-// 不懒初始化 s.permission：控制器共享同一实例，请求期写字段就是数据竞争；
-// 缺省时构造一个局部实例（Resolve 只读依赖，构造不影响 service 状态）。
 func (s *CustomerImportJobService) Scope(ctx context.Context, userID uint) CustomerDataScope {
 	perm := s.permission
 	if perm == nil {

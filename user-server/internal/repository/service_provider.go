@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// ServiceProviderRepository 服务商数据访问（T019/T027）。
 type ServiceProviderRepository interface {
 	Create(ctx context.Context, row *model.ServiceProvider) error
 	GetByID(ctx context.Context, id int64) (*model.ServiceProvider, error)
@@ -37,7 +36,7 @@ func (r *serviceProviderRepository) Create(ctx context.Context, row *model.Servi
 
 func (r *serviceProviderRepository) GetByID(ctx context.Context, id int64) (*model.ServiceProvider, error) {
 	var row model.ServiceProvider
-	err := r.db(ctx).Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).First(&row).Error
+	err := r.db(ctx).Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", id, tenant.WriteTenantID(ctx)).First(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -67,13 +66,9 @@ func (r *serviceProviderRepository) Update(ctx context.Context, row *model.Servi
 	if row == nil || row.ID == 0 {
 		return errors.New("invalid service provider")
 	}
-	return r.db(ctx).Model(&model.ServiceProvider{}).
-		Where("id = ? AND tenant_id = ?", row.ID, tenant.WriteTenantID(ctx)).
-		Updates(row).Error
+	return updateCRMEntity(ctx, &model.ServiceProvider{}, row.ID, row)
 }
 
 func (r *serviceProviderRepository) Delete(ctx context.Context, id int64) error {
-	return r.db(ctx).Model(&model.ServiceProvider{}).
-		Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).
-		Update("deleted_at", gorm.Expr("now()")).Error
+	return deleteCRMEntity(ctx, &model.ServiceProvider{}, id)
 }

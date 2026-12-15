@@ -290,7 +290,6 @@ func (s *CustomerService) ListKeyset(ctx context.Context, cursor string, limit i
 	return s.repo.ListKeyset(ctx, cursor, limit, "")
 }
 
-// AddTags 给客户添加标签
 func (s *CustomerService) AddTags(ctx context.Context, customerID string, tags []string) error {
 	if len(tags) == 0 {
 		return nil
@@ -304,31 +303,14 @@ func (s *CustomerService) AddTags(ctx context.Context, customerID string, tags [
 		return ErrCustomerNotFound
 	}
 
-	existingTags := GetCustomerTags(customer)
-
-	tagSet := make(map[string]bool)
-	for _, tag := range existingTags {
-		tagSet[tag] = true
-	}
-	for _, tag := range tags {
-		if tag != "" {
-			tagSet[tag] = true
-		}
-	}
-
-	newTags := make([]string, 0, len(tagSet))
-	for tag := range tagSet {
-		newTags = append(newTags, tag)
-	}
-
-	if err := SetCustomerTags(customer, newTags); err != nil {
+	change, err := manualCRMTagChange(tags, false)
+	if err != nil {
 		return err
 	}
-
-	return s.repo.Update(ctx, customer)
+	_, err = change.save(ctx, customer)
+	return err
 }
 
-// RemoveTags 从客户移除标签
 func (s *CustomerService) RemoveTags(ctx context.Context, customerID string, tags []string) error {
 	if len(tags) == 0 {
 		return nil
@@ -342,40 +324,10 @@ func (s *CustomerService) RemoveTags(ctx context.Context, customerID string, tag
 		return ErrCustomerNotFound
 	}
 
-	existingTags := GetCustomerTags(customer)
-
-	removeSet := make(map[string]bool)
-	for _, tag := range tags {
-		if tag != "" {
-			removeSet[tag] = true
-		}
-	}
-
-	newTags := make([]string, 0)
-	for _, tag := range existingTags {
-		if !removeSet[tag] {
-			newTags = append(newTags, tag)
-		}
-	}
-
-	if err := SetCustomerTags(customer, newTags); err != nil {
-		return err
-	}
-
-	return s.repo.Update(ctx, customer)
+	_, err = (crmTagChange{source: crmManualTag, remove: tags}).save(ctx, customer)
+	return err
 }
 
-// MergeCustomers 合并两个客户档案（EC-22 客户合并继承）。
-//
-// 合并只做"身份关联"与字段补全，绝不扩大许可：
-//   - contact_consent_events / contact_preferences 原事实行保持不变（只追加
-//     contact_consent_identity_links 连通边），撤回/暂停历史原样保留；
-//   - 合并后 CheckSendConsent 通过 LinkedOneIDs 遍历连通组，按最严格结果判定，
-//     任一原身份的 revoke/pause 都阻断发送；
-//   - 事务内任一步失败整体回滚，避免只关联不迁移或半合并。
-//
-// 合法必要服务（support/transactional）与营销（marketing）目的按 purpose 独立评估，
-// 营销撤回不会自动删除事务通知事实，也不会借"服务"夹带促销。
 func (s *CustomerService) MergeCustomers(ctx context.Context, primaryID, secondaryID string) error {
 	if primaryID == secondaryID {
 		return errors.New("不能合并同一个客户")
@@ -394,53 +346,7 @@ func (s *CustomerService) MergeCustomers(ctx context.Context, primaryID, seconda
 		if secondary == nil {
 			return errors.New("次要客户不存在")
 		}
-		if err := mergeCustomerFields(primary, secondary); err != nil {
-			return err
-		}
-		if err := s.repo.LinkConsentIdentities(txCtx, primary.UnifiedID, secondary.UnifiedID); err != nil {
-			return fmt.Errorf("关联客户同意身份失败: %w", err)
-		}
-
-		if err := s.repo.Update(txCtx, primary); err != nil {
-			return fmt.Errorf("更新主客户失败: %w", err)
-		}
-
-		if secondary.UnifiedID != "" && secondary.UnifiedID != primary.UnifiedID {
-
-			if err := s.repo.ReassignSessionOneID(txCtx, secondary.UnifiedID, primary.UnifiedID); err != nil {
-				return fmt.Errorf("迁移会话失败: %w", err)
-			}
-
-			if err := s.repo.ReassignDNCOneID(txCtx, secondary.UnifiedID, primary.UnifiedID); err != nil {
-				return fmt.Errorf("迁移 DNC 失败: %w", err)
-			}
-
-			if err := s.repo.ReassignOneID(txCtx, "customer_channels", secondary.UnifiedID, primary.UnifiedID); err != nil {
-				return fmt.Errorf("迁移客户渠道失败: %w", err)
-			}
-
-			if err := s.repo.ReassignOneID(txCtx, "csat_surveys", secondary.UnifiedID, primary.UnifiedID); err != nil {
-				return fmt.Errorf("迁移 CSAT 失败: %w", err)
-			}
-
-			if err := s.repo.ReassignOneID(txCtx, "clues", secondary.UnifiedID, primary.UnifiedID); err != nil {
-				return fmt.Errorf("迁移线索失败: %w", err)
-			}
-
-			if err := s.repo.ReassignOneID(txCtx, "script_exposure_logs", secondary.UnifiedID, primary.UnifiedID); err != nil {
-				return fmt.Errorf("迁移话术曝光日志失败: %w", err)
-			}
-		}
-
-		if err := s.migrateCustomerEvents(txCtx, secondaryID, primaryID); err != nil {
-			return fmt.Errorf("迁移事件失败: %w", err)
-		}
-
-		if err := s.repo.Delete(txCtx, secondaryID); err != nil {
-			return fmt.Errorf("删除次要客户失败: %w", err)
-		}
-
-		return nil
+		return s.mergeLockedCustomers(txCtx, primary, secondary, nil)
 	})
 	if err != nil {
 		return err
@@ -470,28 +376,15 @@ func mergeCustomerFields(primary, secondary *model.Customer) error {
 	if secondary.XiaohongshuID != "" && primary.XiaohongshuID == "" {
 		primary.XiaohongshuID = secondary.XiaohongshuID
 	}
-	tagSet := make(map[string]bool)
-	for _, tag := range append(GetCustomerTags(primary), GetCustomerTags(secondary)...) {
-		tagSet[tag] = true
-	}
-	mergedTags := make([]string, 0, len(tagSet))
-	for tag := range tagSet {
-		mergedTags = append(mergedTags, tag)
-	}
-	return SetCustomerTags(primary, mergedTags)
+	tags := append(model.ParseCRMTags(primary.Tags), model.ParseCRMTags(secondary.Tags)...)
+	return SetCustomerTags(primary, model.UniqueCRMTags(tags))
 }
 
 func (s *CustomerService) writeMergeAuditLog(ctx context.Context, primary, secondary *model.Customer) {
 	op := OperatorFromContext(ctx)
 	detail, _ := json.Marshal(map[string]any{
-		"primary_id":            primary.ID,
-		"secondary_id":          secondary.ID,
-		"secondary_unified_id":  secondary.UnifiedID,
-		"secondary_phone":       secondary.Phone,
-		"secondary_email":       secondary.Email,
-		"secondary_wechat":      secondary.WechatOpenID,
-		"secondary_douyin":      secondary.DouyinOpenID,
-		"secondary_xiaohongshu": secondary.XiaohongshuID,
+		"primary_id":   primary.ID,
+		"secondary_id": secondary.ID,
 	})
 	log := &model.OperationLog{
 		UserID:     op.UserID,
@@ -539,7 +432,7 @@ func SerializeTags(tags []string) (string, error) {
 
 // GetCustomerTags 获取客户标签数组
 func GetCustomerTags(c *model.Customer) []string {
-	return model.GetCustomerTags(c)
+	return model.ParseCRMTags(c.Tags)
 }
 
 // SetCustomerTags 设置客户标签数组

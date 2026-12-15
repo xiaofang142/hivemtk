@@ -90,6 +90,7 @@ func TestCustomerListServiceIntegration(t *testing.T) {
 
 func setupCustomer360TestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
+		&model.CustomerChannel{},
 		&model.CustomerSession{},
 		&model.SessionMessage{},
 		&model.Clue{},
@@ -109,11 +110,6 @@ func setupCustomer360Service(t *testing.T, db *gorm.DB) *Customer360Service {
 	}
 }
 
-// TestCustomer360Service_GetByCustomerID_ClueOrderByIdentity 回归：by-ID 路径线索/订单不再恒空。
-// 历史缺陷：GetCustomer360ByCustomerID 把 cust.UnifiedID（盐化哈希，如 "phone:<64hex>"）
-// 传给 buildClueInfo/buildOrderInfo，要求 session.UserID == unified_id 匹配——
-// 盐化哈希恒不等于平台会话 user_id，导致 360 页签线索/订单永远空白。
-// 修复后按客户档案 phone/email + 会话 account 聚合，无需该匹配成立。
 func TestCustomer360Service_GetByCustomerID_ClueOrderByIdentity(t *testing.T) {
 	db := setupCustomer360TestDB(t)
 	service := setupCustomer360Service(t, db)
@@ -123,11 +119,13 @@ func TestCustomer360Service_GetByCustomerID_ClueOrderByIdentity(t *testing.T) {
 	defer dbUtil.SetTestDB(prev)
 
 	cust := &model.Customer{
-		ID:        "cust-360-001",
-		Name:      "张三",
-		Phone:     "13800138000",
-		Email:     "z@example.com",
-		UnifiedID: "phone:" + string(make([]byte, 0)) + "abc123def456abc123def456abc123def456abc123def456abc123def45612",
+		ID:              "cust-360-001",
+		Name:            "张三",
+		Phone:           "13800138000",
+		Email:           "z@example.com",
+		UnifiedID:       "phone:abc123def456abc123def456abc123def456abc123def456abc123def45612",
+		SourceChannel:   "telegram",
+		SourceAccountID: "account-360",
 	}
 	if err := db.Create(cust).Error; err != nil {
 		t.Fatalf("seed customer 失败: %v", err)
@@ -135,10 +133,10 @@ func TestCustomer360Service_GetByCustomerID_ClueOrderByIdentity(t *testing.T) {
 
 	sess := &model.CustomerSession{
 		SessionID: "sess-360-001",
-		UserID:    "tg-user-777",
+		UserID:    "777",
 		OneID:     cust.UnifiedID,
 		AccountID: "account-360",
-		Platform:  model.PlatformDouyin,
+		Platform:  "telegram",
 		Status:    model.SessionStatusResolved,
 	}
 	if err := db.Create(sess).Error; err != nil {
@@ -149,12 +147,12 @@ func TestCustomer360Service_GetByCustomerID_ClueOrderByIdentity(t *testing.T) {
 	if err := db.Create(clue).Error; err != nil {
 		t.Fatalf("seed clue 失败: %v", err)
 	}
-	order := &model.Order{AccountID: "account-360", Price: "99.90", Status: _type.OrderStatusSuccess}
+	order := &model.Order{AccountID: "account-360", TgID: 777, Price: "99.90", Status: _type.OrderStatusSuccess}
 	if err := db.Create(order).Error; err != nil {
 		t.Fatalf("seed order 失败: %v", err)
 	}
 
-	dto, err := service.GetCustomer360ByCustomerID(context.Background(), cust.ID)
+	dto, err := service.GetCustomer360ByCustomerID(tenant.WithTenantID(context.Background(), 1), cust.ID)
 	if err != nil {
 		t.Fatalf("GetCustomer360ByCustomerID 失败: %v", err)
 	}
@@ -309,14 +307,15 @@ func TestCustomer360Service_buildClueInfo(t *testing.T) {
 	}
 }
 
-// TestCustomer360Service_buildOrderInfo 测试构建订单信息
 func TestCustomer360Service_buildOrderInfo(t *testing.T) {
 	db := setupCustomer360TestDB(t)
 	service := setupCustomer360Service(t, db)
 
 	session := &model.CustomerSession{
 		SessionID: "session-123",
-		UserID:    "user-123",
+		UserID:    "12345",
+		OneID:     "telegram:12345",
+		Platform:  "telegram",
 		AccountID: "account-123",
 	}
 	db.Create(session)
@@ -360,7 +359,7 @@ func TestCustomer360Service_buildOrderInfo(t *testing.T) {
 		{
 			name: "get order info success",
 
-			userID:     "user-123",
+			userID:     "12345",
 			wantErr:    false,
 			wantTotal:  2,
 			wantAmount: 300.50,
@@ -385,8 +384,9 @@ func TestCustomer360Service_buildOrderInfo(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			userSessions, _ := service.sessionRepo.GetByUserID(context.Background(), tt.userID)
-			result, err := service.buildOrderInfo(context.Background(), tt.userID, userSessions)
+			ctx := tenant.WithTenantID(context.Background(), 1)
+			userSessions, _ := service.sessionRepo.GetByUserID(ctx, tt.userID)
+			result, err := service.buildOrderInfo(ctx, tt.userID, userSessions)
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("buildOrderInfo() error = %v, wantErr %v", err, tt.wantErr)

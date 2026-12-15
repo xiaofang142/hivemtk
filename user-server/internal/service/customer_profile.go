@@ -579,15 +579,24 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 		SourceConversationID: hub.ConversationID,
 		SourceMessageID:      hub.MsgID,
 	}
+	if hub.Direction == "inbound" {
+		recordCustomerTouch(customer, inboundTouchTime(hub))
+	}
 	if isWebVisitorPlatform(hub.Platform) {
 		if tid == 0 || (hub.TenantID != 0 && hub.TenantID != tid) {
 			return nil, ErrChannelTenantUnresolved
 		}
-		resolved, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, customer, hub.SenderID, canonicalAccountID)
+		resolved, created, err := resolveWebVisitorCustomer(ctx, s.custRepo, customer, hub.SenderID, canonicalAccountID)
+		if err == nil && !created {
+			return recordInboundOrigin(ctx, s.custRepo, resolved, customer, hub)
+		}
 		return resolved, err
 	}
-	if existing, err := s.custRepo.GetByUnifiedID(ctx, unifiedID); err != nil || existing != nil {
-		return existing, err
+	if existing, err := findInboundCustomer(ctx, s.custRepo, unifiedID); err != nil || existing != nil {
+		if err != nil {
+			return nil, err
+		}
+		return recordInboundOrigin(ctx, s.custRepo, existing, customer, hub)
 	}
 	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
 	if err := s.custRepo.Create(ctx, customer); err != nil {
@@ -934,8 +943,10 @@ func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid
 		logger.Warnf("[customer-profile] 读取群成员失败 group=%s: %v", groupID, err)
 		return
 	}
-	logger.Infof("[customer-profile] 群语境标签分发 group=%s name=%s tags=%v members=%d",
-		groupID, groupName, groupTags, len(memberIDs))
+	profileTags := make([]customerProfileTag, 0, len(groupTags))
+	for _, tag := range groupTags {
+		profileTags = append(profileTags, customerProfileTag{Tag: tag, Category: "group", Confidence: 0.6})
+	}
 	for _, senderID := range memberIDs {
 		unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, senderID)
 		if strings.TrimSpace(unifiedID) == "" {
@@ -945,22 +956,8 @@ func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid
 		if gerr != nil || member == nil || member.ID == ownerCustomerID {
 			continue
 		}
-		for _, tag := range groupTags {
-			if uerr := s.assignmentRepo.Upsert(ctx, &model.CustomerTagAssignment{
-				TenantID:   member.TenantID,
-				CustomerID: member.ID,
-				Tag:        tag,
-				Category:   "group",
-				Source:     customerProfileSource,
-				Confidence: 0.6,
-			}); uerr != nil {
-				logger.Warnf("[customer-profile] 群语境标签写入失败 customer=%s tag=%s: %v", member.ID, tag, uerr)
-			}
-		}
-		if writer, ok := s.custRepo.(repository.CustomerTagWriter); ok {
-			if _, werr := writer.ApplyTagChange(ctx, member.ID, groupTags, nil); werr != nil {
-				logger.Warnf("[customer-profile] 群语境标签合并失败 customer=%s: %v", member.ID, werr)
-			}
+		if err := s.persistTags(ctx, member, profileTags); err != nil {
+			logger.Warnf("[customer-profile] 群语境标签合并失败 customer=%s: %v", member.ID, err)
 		}
 	}
 }
@@ -969,42 +966,6 @@ func (s *CustomerProfileService) persistTags(ctx context.Context, customer *mode
 	if customer == nil || len(tags) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(tags))
-	for _, t := range tags {
-		names = append(names, t.Tag)
-		if s.assignmentRepo == nil {
-			continue
-		}
-		if err := s.assignmentRepo.Upsert(ctx, &model.CustomerTagAssignment{
-			TenantID:   customer.TenantID,
-			CustomerID: customer.ID,
-			Tag:        t.Tag,
-			Category:   t.Category,
-			Source:     customerProfileSource,
-			Confidence: t.Confidence,
-		}); err != nil {
-			return err
-		}
-	}
-	if writer, ok := s.custRepo.(repository.CustomerTagWriter); ok {
-		_, err := writer.ApplyTagChange(ctx, customer.ID, names, nil)
-		return err
-	}
-	customer.Tags = mergeCustomerTagsJSON(customer.Tags, names)
-	return s.custRepo.Update(ctx, customer)
-}
-
-func mergeCustomerTagsJSON(raw string, add []string) string {
-	var existing []string
-	if strings.TrimSpace(raw) != "" {
-		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
-			existing = strings.Split(raw, ",")
-		}
-	}
-	merged := mergeTags(existing, add)
-	data, err := json.Marshal(merged)
-	if err != nil {
-		return raw
-	}
-	return string(data)
+	_, err := (crmTagChange{source: customerProfileSource, add: tags}).save(ctx, customer)
+	return err
 }

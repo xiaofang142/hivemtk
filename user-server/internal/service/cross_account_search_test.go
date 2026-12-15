@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -22,20 +23,31 @@ type fakeCrossAccountSearchRepo struct {
 	gotPageSize int
 }
 
-func (f *fakeCrossAccountSearchRepo) SearchCustomers(_ context.Context, tid uint, keyword, industry string, allowedAccountIDs []string, allAccounts bool, page, pageSize int) ([]repository.CrossAccountSearchRow, int64, error) {
+func (f *fakeCrossAccountSearchRepo) SearchCustomersByScope(_ context.Context, tid uint, filter repository.CustomerScopeFilter) ([]repository.CrossAccountSearchRow, int64, error) {
 	f.gotTID = tid
-	f.gotKeyword = keyword
-	f.gotIndustry = industry
-	f.gotIDs = append([]string(nil), allowedAccountIDs...)
-	f.gotAll = allAccounts
-	f.gotPage = page
-	f.gotPageSize = pageSize
+	f.gotKeyword = filter.Keyword
+	if len(filter.Industries) > 0 {
+		f.gotIndustry = filter.Industries[0]
+	}
+	f.gotIDs = append([]string(nil), filter.SourceAccountIDs...)
+	f.gotAll = !filter.RestrictedAccounts
+	f.gotPage = filter.Page
+	f.gotPageSize = filter.PageSize
 	if f.err != nil {
 		return nil, 0, f.err
 	}
 	out := make([]repository.CrossAccountSearchRow, len(f.rows))
 	copy(out, f.rows)
 	return out, f.total, nil
+}
+
+func newCrossAccountSearchForTest(repo *fakeCrossAccountSearchRepo, business *BusinessScopeService) *CrossAccountSearchService {
+	accounts := &crmPermissionAccountStub{
+		accounts: []model.ChannelAccount{{ID: 11, TenantID: 10}, {ID: 12, TenantID: 10}},
+		refs:     map[uint][]string{11: {"11", "wx-1"}, 12: {"12", "dy-1"}},
+	}
+	permission := &CustomerPermissionService{authRepo: &authConfigStoreStub{}, accountRepo: accounts, scopeSvc: business}
+	return &CrossAccountSearchService{repo: repo, perm: permission, dicts: NewSeedOnlyDictionaryService()}
 }
 
 func TestCrossAccountSearchService_SearchCustomers_AdminAllAccounts(t *testing.T) {
@@ -47,9 +59,9 @@ func TestCrossAccountSearchService_SearchCustomers_AdminAllAccounts(t *testing.T
 		fakeBusinessScopeAuthReader{},
 		fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 1, Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll}},
 	)
-	svc := NewCrossAccountSearchServiceWithRepo(repo, scopeSvc)
+	svc := newCrossAccountSearchForTest(repo, scopeSvc)
 
-	rows, total, scope, err := svc.SearchCustomers(context.Background(), 10, 1, "alice", "", 1, 20)
+	rows, total, scope, err := svc.SearchCustomers(tenant.WithTenantID(context.Background(), 10), 10, 1, "alice", "", 1, 20)
 	if err != nil {
 		t.Fatalf("SearchCustomers: %v", err)
 	}
@@ -79,9 +91,9 @@ func TestCrossAccountSearchService_SearchCustomers_RestrictedNoAuthReturnsEmpty(
 		fakeBusinessScopeAuthReader{},
 		fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 8, Role: "staff", DataScope: model.DataScopeSelf}},
 	)
-	svc := NewCrossAccountSearchServiceWithRepo(repo, scopeSvc)
+	svc := newCrossAccountSearchForTest(repo, scopeSvc)
 
-	rows, total, scope, err := svc.SearchCustomers(context.Background(), 10, 8, "secret", "", 1, 20)
+	rows, total, scope, err := svc.SearchCustomers(tenant.WithTenantID(context.Background(), 10), 10, 8, "secret", "", 1, 20)
 	if err != nil {
 		t.Fatalf("SearchCustomers: %v", err)
 	}
@@ -105,9 +117,9 @@ func TestCrossAccountSearchService_SearchCustomers_RestrictedAuthorizedFilters(t
 		fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{{Channel: "wechat", AccountID: "wx-1"}, {Channel: "douyin", AccountID: "dy-1"}}},
 		fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 7, Role: "staff", DataScope: model.DataScopeSelf}},
 	)
-	svc := NewCrossAccountSearchServiceWithRepo(repo, scopeSvc)
+	svc := newCrossAccountSearchForTest(repo, scopeSvc)
 
-	rows, total, scope, err := svc.SearchCustomers(context.Background(), 10, 7, "bob", "cross-border", 2, 50)
+	rows, total, scope, err := svc.SearchCustomers(tenant.WithTenantID(context.Background(), 10), 10, 7, "bob", "cross-border", 2, 50)
 	if err != nil {
 		t.Fatalf("SearchCustomers: %v", err)
 	}
@@ -120,8 +132,8 @@ func TestCrossAccountSearchService_SearchCustomers_RestrictedAuthorizedFilters(t
 	if repo.gotAll {
 		t.Fatalf("restricted user should not query all accounts")
 	}
-	if len(repo.gotIDs) != 2 {
-		t.Fatalf("expected 2 authorized IDs, got %v", repo.gotIDs)
+	if len(repo.gotIDs) != 4 || !containsCRMString(repo.gotIDs, "wx-1") || !containsCRMString(repo.gotIDs, "dy-1") || !containsCRMString(repo.gotIDs, "11") || !containsCRMString(repo.gotIDs, "12") {
+		t.Fatalf("两个授权账号应同时允许其数字主键与已验证的来源码，实际 %v", repo.gotIDs)
 	}
 	if repo.gotKeyword != "bob" || repo.gotIndustry != "cross-border" || repo.gotPage != 2 || repo.gotPageSize != 50 || repo.gotTID != 10 {
 		t.Fatalf("unexpected repo args: tid=%d keyword=%q industry=%q page=%d size=%d", repo.gotTID, repo.gotKeyword, repo.gotIndustry, repo.gotPage, repo.gotPageSize)
@@ -135,9 +147,9 @@ func TestCrossAccountSearchService_SearchCustomers_ResolveError(t *testing.T) {
 		fakeBusinessScopeAuthReader{},
 		fakeBusinessScopeUserReader{err: wantErr},
 	)
-	svc := NewCrossAccountSearchServiceWithRepo(repo, scopeSvc)
+	svc := newCrossAccountSearchForTest(repo, scopeSvc)
 
-	_, _, _, err := svc.SearchCustomers(context.Background(), 10, 9, "", "", 1, 20)
+	_, _, _, err := svc.SearchCustomers(tenant.WithTenantID(context.Background(), 10), 10, 9, "", "", 1, 20)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected resolve error, got %v", err)
 	}
@@ -150,9 +162,9 @@ func TestCrossAccountSearchService_SearchCustomers_RepoError(t *testing.T) {
 		fakeBusinessScopeAuthReader{},
 		fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 1, Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll}},
 	)
-	svc := NewCrossAccountSearchServiceWithRepo(repo, scopeSvc)
+	svc := newCrossAccountSearchForTest(repo, scopeSvc)
 
-	_, _, _, err := svc.SearchCustomers(context.Background(), 10, 1, "", "", 1, 20)
+	_, _, _, err := svc.SearchCustomers(tenant.WithTenantID(context.Background(), 10), 10, 1, "", "", 1, 20)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected repo error, got %v", err)
 	}

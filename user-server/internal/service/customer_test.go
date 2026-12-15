@@ -18,6 +18,7 @@ func setupCustomerServiceTestDB(t *testing.T) *gorm.DB {
 		&model.Customer{},
 		&model.CustomerEvent{},
 		&model.CustomerTag{},
+		&model.CustomerTagAssignment{},
 		&model.CustomerSession{},
 		&model.CustomerChannel{},
 		&model.CustomerDoNotContact{},

@@ -123,9 +123,6 @@ func setupMarketingFlowRoutes(auth *gin.RouterGroup) {
 	// 静态列表无参，URL 已全改指真实落点（死链 4/5 已修）。
 	auth.GET("/sales-workbench/quick-actions",
 		controller.NewSalesWorkbenchController(app.SalesWorkbenchServiceForHTTP()).GetQuickActions)
-	// A11 跟进提醒读写口：服务借草稿竖运行时（app.JourneyFollowUpForHTTP），
-	// 进程内内存态 —— 未装配为 nil ⇒ 控制器 503，与 sales-workbench 同口径。
-	// 前端落点 /followups/today（新首段，免与 dashboard→orderDraft 单模块映射冲突）。
 	_, followupSvc := app.JourneyFollowUpForHTTP()
 	followupCtrl := controller.NewFollowUpController(followupSvc)
 	auth.GET("/followups/today", followupCtrl.GetToday)
@@ -133,8 +130,7 @@ func setupMarketingFlowRoutes(auth *gin.RouterGroup) {
 	auth.GET("/followups/overdue", followupCtrl.GetOverdue)
 	auth.POST("/followups/:id/complete", followupCtrl.Complete)
 	auth.POST("/followups/:id/cancel", followupCtrl.Cancel)
-	// PR-4: 完整跟进记录（FollowUpReminder 保留提醒语义）
-	controller.NewFollowupRecordController().RegisterRoutes(auth)
+	controller.NewFollowupRecordController(followupSvc).RegisterRoutes(auth)
 	wvCtrl := controller.NewWebVitalsController()
 	auth.POST("/monitor/web-vitals", wvCtrl.Report)
 	// 任务三：商户电脑设备信标（SaaS 形态下心跳 client_machine 的数据源，登录态口）

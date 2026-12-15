@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -35,22 +36,24 @@ const (
 )
 
 type Reminder struct {
-	ID          string           `json:"id"`
-	TenantID    uint             `json:"tenant_id"`
-	CustomerID  string           `json:"customer_id"`
-	OneID       string           `json:"one_id"`
-	OwnerID     string           `json:"owner_id"`
-	Type        ReminderType     `json:"type"`
-	Priority    ReminderPriority `json:"priority"`
-	Title       string           `json:"title"`
-	Description string           `json:"description"`
-	DueAt       time.Time        `json:"due_at"`
-	CreatedAt   time.Time        `json:"created_at"`
-	CompletedAt *time.Time       `json:"completed_at,omitempty"`
-	Status      string           `json:"status"`
-	SOPName     string           `json:"sop_name,omitempty"`
-	AutoHandle  bool             `json:"auto_handle"`
-	Channel     string           `json:"channel,omitempty"`
+	ID              string           `json:"id"`
+	TenantID        uint             `json:"tenant_id"`
+	CustomerID      string           `json:"customer_id"`
+	SourceAccountID string           `json:"source_account_id"`
+	PlanRecordID    string           `json:"plan_record_id"`
+	OneID           string           `json:"one_id"`
+	OwnerID         string           `json:"owner_id"`
+	Type            ReminderType     `json:"type"`
+	Priority        ReminderPriority `json:"priority"`
+	Title           string           `json:"title"`
+	Description     string           `json:"description"`
+	DueAt           time.Time        `json:"due_at"`
+	CreatedAt       time.Time        `json:"created_at"`
+	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
+	Status          string           `json:"status"`
+	SOPName         string           `json:"sop_name,omitempty"`
+	AutoHandle      bool             `json:"auto_handle"`
+	Channel         string           `json:"channel,omitempty"`
 }
 
 type FollowUpService struct {
@@ -85,20 +88,21 @@ func (s *FollowUpService) Schedule(ctx context.Context, customerID, ownerID stri
 		opts = &ScheduleOptions{}
 	}
 	r := &Reminder{
-		ID:          generateReminderID(),
-		CustomerID:  customerID,
-		OneID:       opts.OneID,
-		OwnerID:     ownerID,
-		Type:        rType,
-		Priority:    opts.Priority,
-		Title:       opts.Title,
-		Description: opts.Description,
-		DueAt:       time.Now().Add(dueIn),
-		CreatedAt:   time.Now(),
-		Status:      "pending",
-		SOPName:     opts.SOPName,
-		AutoHandle:  opts.AutoHandle,
-		Channel:     opts.Channel,
+		ID:              generateReminderID(),
+		CustomerID:      customerID,
+		SourceAccountID: opts.SourceAccountID,
+		OneID:           opts.OneID,
+		OwnerID:         ownerID,
+		Type:            rType,
+		Priority:        opts.Priority,
+		Title:           opts.Title,
+		Description:     opts.Description,
+		DueAt:           time.Now().Add(dueIn),
+		CreatedAt:       time.Now(),
+		Status:          "pending",
+		SOPName:         opts.SOPName,
+		AutoHandle:      opts.AutoHandle,
+		Channel:         opts.Channel,
 	}
 	if r.Title == "" {
 		r.Title = string(rType)
@@ -122,21 +126,21 @@ func (s *FollowUpService) Schedule(ctx context.Context, customerID, ownerID stri
 }
 
 type ScheduleOptions struct {
-	OneID       string
-	Priority    ReminderPriority
-	Title       string
-	Description string
-	Note        string
-	SOPName     string
-	AutoHandle  bool
-	Channel     string
+	SourceAccountID string
+	OneID           string
+	Priority        ReminderPriority
+	Title           string
+	Description     string
+	Note            string
+	SOPName         string
+	AutoHandle      bool
+	Channel         string
 }
 
 var reminderCounter int64
 
 func generateReminderID() string {
-	reminderCounter++
-	return fmt.Sprintf("rem_%d_%d", time.Now().UnixNano(), reminderCounter)
+	return fmt.Sprintf("rem_%d_%d", time.Now().UnixNano(), atomic.AddInt64(&reminderCounter, 1))
 }
 
 func (s *FollowUpService) Complete(ctx context.Context, reminderID string) error {
@@ -186,7 +190,8 @@ func (s *FollowUpService) fetchReminder(ctx context.Context, reminderID string) 
 	if id, ok := tenant.FromContext(ctx); ok && id > 0 && r.TenantID != id {
 		return nil, fmt.Errorf("提醒 %s 不存在", reminderID)
 	}
-	return r, nil
+	copy := *r
+	return &copy, nil
 }
 
 func (s *FollowUpService) persistReminder(ctx context.Context, r *Reminder) error {
@@ -195,6 +200,9 @@ func (s *FollowUpService) persistReminder(ctx context.Context, r *Reminder) erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if current := s.reminders[r.ID]; current == nil || current.Status != "pending" {
+		return repository.ErrReminderProcessed
+	}
 	s.reminders[r.ID] = r
 	return nil
 }
@@ -210,6 +218,9 @@ func authorizeReminderOperator(r *Reminder, operatorID string, isAdmin bool) err
 }
 
 var ErrFollowUpForbidden = errors.New("无权操作该提醒")
+var ErrFollowupProcessed = repository.ErrReminderProcessed
+
+func (s *FollowUpService) Persistent() bool { return s != nil && s.store != nil }
 
 func (s *FollowUpService) CompleteWithResult(ctx context.Context, reminderID string, result FollowUpResult, note string) error {
 	return s.completeWithResult(ctx, reminderID, "", false, result, note)
@@ -243,31 +254,31 @@ func (s *FollowUpService) completeWithResult(ctx context.Context, reminderID, op
 	if err := s.persistReminder(ctx, r); err != nil {
 		return fmt.Errorf("提醒完成状态持久化失败：%w", err)
 	}
-	customerID := r.CustomerID
-	ownerID := r.OwnerID
-
-	if s.journey != nil {
-		s.journey.Touch(ctx, customerID, "followup")
-		if info, ok := FollowUpResultInfo[result]; ok {
-			_, _ = s.journey.Transition(ctx, customerID, info.TargetStage, "followup", ownerID,
-				"跟进完成自动推进: "+string(result)+" | "+note, map[string]any{
-					"reminder_id": reminderID,
-					"result":      string(result),
-					"note":        note,
-				})
-		}
-	}
+	s.touchJourney(ctx, r, result, note)
 
 	if s.stats != nil {
 		s.stats.RecordFollowUp(ctx, FollowUpEvent{
-			CustomerID: customerID,
-			OwnerID:    ownerID,
+			CustomerID: r.CustomerID,
+			OwnerID:    r.OwnerID,
 			Result:     string(result),
 			OccurredAt: now,
 		})
 	}
 
 	return nil
+}
+
+func (s *FollowUpService) touchJourney(ctx context.Context, reminder *Reminder, result FollowUpResult, note string) {
+	if s == nil || s.journey == nil {
+		return
+	}
+	s.journey.Touch(ctx, reminder.CustomerID, "followup")
+	if info, ok := FollowUpResultInfo[result]; ok {
+		_, _ = s.journey.Transition(ctx, reminder.CustomerID, info.TargetStage, "followup", reminder.OwnerID,
+			"跟进完成自动推进: "+string(result)+" | "+note, map[string]any{
+				"reminder_id": reminder.ID, "result": string(result), "note": note,
+			})
+	}
 }
 
 func (s *FollowUpService) Cancel(ctx context.Context, reminderID string) error {
@@ -399,7 +410,7 @@ func (s *FollowUpService) GetDailyCalendar(ctx context.Context, ownerID string, 
 
 func (s *FollowUpService) GetDailyCalendarWithError(ctx context.Context, ownerID string, date time.Time) ([]*Reminder, error) {
 	dayStart := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
-	dayEnd := dayStart.Add(24 * time.Hour)
+	dayEnd := dayStart.AddDate(0, 0, 1)
 	if s.store != nil {
 		rows, err := s.store.ListRange(ctx, ownerID, dayStart, dayEnd)
 		if err != nil {
@@ -425,7 +436,7 @@ func (s *FollowUpService) GetDailyCalendarWithError(ctx context.Context, ownerID
 		if ownerID != "" && r.OwnerID != ownerID {
 			continue
 		}
-		if !r.DueAt.Before(dayStart) && !r.DueAt.After(dayEnd) {
+		if !r.DueAt.Before(dayStart) && r.DueAt.Before(dayEnd) {
 			cal = append(cal, r)
 		}
 	}
@@ -484,6 +495,7 @@ func (s *FollowUpService) GetWeeklyCalendar(ctx context.Context, ownerID string,
 func reminderToRow(r *Reminder) *model.FollowUpReminder {
 	return &model.FollowUpReminder{
 		TenantID: r.TenantID, ID: r.ID, CustomerID: r.CustomerID, OneID: r.OneID,
+		SourceAccountID: r.SourceAccountID, PlanRecordID: r.PlanRecordID,
 		OwnerID: r.OwnerID, Type: string(r.Type), Priority: int(r.Priority),
 		Title: r.Title, Description: r.Description, DueAt: r.DueAt,
 		CreatedAt: r.CreatedAt, CompletedAt: r.CompletedAt, Status: r.Status,
@@ -494,6 +506,7 @@ func reminderToRow(r *Reminder) *model.FollowUpReminder {
 func rowToReminder(row *model.FollowUpReminder) *Reminder {
 	return &Reminder{
 		TenantID: row.TenantID, ID: row.ID, CustomerID: row.CustomerID, OneID: row.OneID,
+		SourceAccountID: row.SourceAccountID, PlanRecordID: row.PlanRecordID,
 		OwnerID: row.OwnerID, Type: ReminderType(row.Type), Priority: ReminderPriority(row.Priority),
 		Title: row.Title, Description: row.Description, DueAt: row.DueAt,
 		CreatedAt: row.CreatedAt, CompletedAt: row.CompletedAt, Status: row.Status,

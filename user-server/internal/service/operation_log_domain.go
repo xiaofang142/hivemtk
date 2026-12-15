@@ -28,6 +28,7 @@ type OperationLogView struct {
 	Module       string    `json:"module"`
 	Resource     string    `json:"resource"`
 	ResourceID   string    `json:"resource_id"`
+	Detail       string    `json:"detail,omitempty"`
 	IP           string    `json:"ip"`
 	CreatedAt    time.Time `json:"created_at"`
 	Rollbackable bool      `json:"rollbackable"`
@@ -46,6 +47,7 @@ func toOperationLogView(log *model.OperationLog) *OperationLogView {
 		Module:       log.Module,
 		Resource:     log.Resource,
 		ResourceID:   log.ResourceID,
+		Detail:       crmOperationDetail(log),
 		IP:           log.IP,
 		CreatedAt:    log.CreatedAt,
 		Rollbackable: log.OldValue != "",
@@ -119,7 +121,12 @@ func (s *OperationLogService) GetByUserID(ctx context.Context, userID uint, page
 	}
 	out := make([]*OperationLogView, 0, len(logs))
 	for _, l := range logs {
-		out = append(out, toOperationLogView(l))
+		view := toOperationLogView(l)
+		if view.Module == "crm" {
+			view.ResourceID = ""
+			view.Detail = ""
+		}
+		out = append(out, view)
 	}
 	return out, total, nil
 }

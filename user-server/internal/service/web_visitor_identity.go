@@ -75,16 +75,30 @@ func resolveWebVisitorCustomer(ctx context.Context, customers repository.Custome
 		accounts = append(accounts, source)
 	}
 	lookup := func(key string) (*model.Customer, error) {
-		customer, err := customers.GetByUnifiedID(ctx, key)
+		customer, err := findInboundCustomer(ctx, customers, key)
 		if err != nil || customer == nil {
 			return nil, err
 		}
-		owner := strings.TrimSpace(customer.SourceAccountID)
-		if customer.TenantID != tenantID || (owner != "" && owner != account && owner != source) ||
-			(customer.SourceChannel != "" && !isWebVisitorPlatform(customer.SourceChannel)) {
+		origins, err := repository.CRMCustomerOrigins(ctx, customer)
+		if err != nil {
 			return nil, ErrChannelIdentityInvalid
 		}
-		return customer, nil
+		for _, origin := range origins {
+			if origin.UnifiedID != key {
+				continue
+			}
+			owner := strings.TrimSpace(origin.SourceAccountID)
+			if (owner != "" && owner != account && owner != source) || (origin.SourceChannel != "" && !isWebVisitorPlatform(origin.SourceChannel)) {
+				continue
+			}
+			candidate.UnifiedID = key
+			candidate.SourceAccountID = owner
+			if owner == "" {
+				candidate.SourceAccountID = account
+			}
+			return customer, nil
+		}
+		return nil, ErrChannelIdentityInvalid
 	}
 	for _, ref := range accounts {
 		for _, key := range []string{webVisitorUnifiedID(ref, visitorID), "lm:web_embed:" + ref + ":" + visitorID, "lm:web:" + ref + ":" + visitorID} {

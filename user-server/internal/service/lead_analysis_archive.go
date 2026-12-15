@@ -111,7 +111,13 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 		}
 		candidate := &model.Customer{TenantID: hub.TenantID, Name: strings.TrimSpace(hub.SenderName), SourceChannel: hub.Platform,
 			SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
-		customer, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, candidate, hub.SenderID, identity.CanonicalAccountID)
+		if hub.Direction == "inbound" {
+			recordCustomerTouch(candidate, inboundTouchTime(hub))
+		}
+		customer, created, err := resolveWebVisitorCustomer(ctx, s.custRepo, candidate, hub.SenderID, identity.CanonicalAccountID)
+		if err == nil && !created {
+			return recordInboundOrigin(ctx, s.custRepo, customer, candidate, hub)
+		}
 		return customer, err
 	}
 	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
@@ -120,20 +126,24 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 	if unifiedID == "" {
 		return nil, repository.ErrLeadAnalysisIdentity
 	}
-	customer, err := s.custRepo.GetByUnifiedID(ctx, unifiedID)
+	customer, err := findInboundCustomer(ctx, s.custRepo, unifiedID)
 	if err != nil {
 		return nil, err
 	}
-	if customer != nil {
-		return customer, nil
-	}
 	tid, _ := tenant.FromContext(ctx)
-	customer = &model.Customer{TenantID: tid, Name: name, UnifiedID: unifiedID, SourceChannel: hub.Platform,
+	candidate := &model.Customer{TenantID: tid, Name: name, UnifiedID: unifiedID, SourceChannel: hub.Platform,
 		SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
+	if customer != nil {
+		return recordInboundOrigin(ctx, s.custRepo, customer, candidate, hub)
+	}
+	customer = candidate
+	if hub.Direction == "inbound" {
+		recordCustomerTouch(customer, inboundTouchTime(hub))
+	}
 	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
 	if err := s.custRepo.Create(ctx, customer); err != nil {
-		if existing, gerr := s.custRepo.GetByUnifiedID(ctx, unifiedID); gerr == nil && existing != nil {
-			return existing, nil
+		if existing, gerr := findInboundCustomer(ctx, s.custRepo, unifiedID); gerr == nil && existing != nil {
+			return recordInboundOrigin(ctx, s.custRepo, existing, candidate, hub)
 		}
 		return nil, err
 	}

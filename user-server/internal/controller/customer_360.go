@@ -127,10 +127,7 @@ func (c *Customer360Controller) GetCustomerList(ctx *gin.Context) {
 		}
 	}
 
-	filters := make(map[string]string)
-	if keyword := strings.TrimSpace(ctx.Query("keyword")); keyword != "" {
-		filters["keyword"] = keyword
-	}
+	filters := crmCustomerFilters(ctx)
 	if platform := ctx.Query("platform"); platform != "" {
 		filters["platform"] = platform
 	}
@@ -143,19 +140,10 @@ func (c *Customer360Controller) GetCustomerList(ctx *gin.Context) {
 	if sourceChannel := strings.TrimSpace(ctx.Query("source_channel")); sourceChannel != "" {
 		filters["source_channel"] = sourceChannel
 	}
-	if sourceAccountID := strings.TrimSpace(ctx.Query("source_account_id")); sourceAccountID != "" {
-		filters["source_account_id"] = sourceAccountID
-	}
-	if companyID := strings.TrimSpace(ctx.Query("company_id")); companyID != "" {
-		filters["company_id"] = companyID
-	}
-	if industry := strings.TrimSpace(ctx.Query("industry")); industry != "" {
-		filters["industry"] = industry
-	}
 
 	result, total, err := c.customer360Service.GetCustomerListScoped(ctx.Request.Context(), page, pageSize, filters, getUserIDFromContext(ctx))
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
+		replyCRMResourceError(ctx, err, "操作失败，请稍后重试")
 		return
 	}
 
@@ -251,13 +239,7 @@ func (c *Customer360Controller) GetCustomerEvents(ctx *gin.Context) {
 		limit = v
 	}
 
-	// 行级隔离（2026-11-15 审计 H-1）：事件流水按任意键寻址，先判客户可见性。
-	if err := c.customer360Service.EnsureCustomerVisibleByKey(ctx.Request.Context(), customerID, customerScopeFromCtx(ctx)); err != nil {
-		replyCustomer360Error(ctx, err, "获取客户行为事件失败")
-		return
-	}
-
-	events, err := c.customer360Service.GetCustomerEvents(ctx.Request.Context(), customerID, limit)
+	events, err := c.customer360Service.GetCustomerEventsScoped(ctx.Request.Context(), customerID, limit, customerScopeFromCtx(ctx))
 	if err != nil {
 		replyCustomer360Error(ctx, err, "获取客户行为事件失败")
 		return
@@ -272,75 +254,25 @@ func (c *Customer360Controller) GetCustomerEvents(ctx *gin.Context) {
 // @Summary      获取客户订单列表
 // @Tags      customer360
 // @Router    /api/customer-360/orders [get]
-// GetCustomerOrders 获取客户订单（前端 GET /api/customer-360/orders?user_id=&limit=）
 func (c *Customer360Controller) GetCustomerOrders(ctx *gin.Context) {
-	customerID := ctx.Query("user_id")
-	if customerID == "" {
-		response.Error(ctx, http.StatusBadRequest, "缺少 user_id 参数")
-		return
-	}
-	limit := 20
-	if v, err := strconv.Atoi(ctx.Query("limit")); err == nil && v > 0 {
-		limit = v
-	}
-
-	// 行级隔离（2026-11-15 审计 H-1）：订单按任意键寻址，先判客户可见性。
-	if err := c.customer360Service.EnsureCustomerVisibleByKey(ctx.Request.Context(), customerID, customerScopeFromCtx(ctx)); err != nil {
-		replyCustomer360Error(ctx, err, "获取客户订单失败")
-		return
-	}
-
-	items, err := c.customer360Service.GetCustomerOrders(ctx.Request.Context(), customerID, limit)
-	if err != nil {
-		replyCustomer360Error(ctx, err, "获取客户订单失败")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"orders": items,
-		"total":  len(items),
-	}, "获取成功")
+	replyCustomerOrders(ctx, c.permission, ctx.Query("user_id"))
 }
 
 // @Summary      获取客户消息记录
 // @Tags      customer360
 // @Router    /api/customer-360/messages [get]
-// GetCustomerMessages 获取客户消息记录
-//
-// limit 必须真正生效：前端 customer360/List.vue 的「沟通记录」tab 传 limit=50，
-// 而本 handler 早前忽略该参数（恒返回 DTO 全量 message_history）——客户消息一多
-// 就是几百条一次性渲染，且与同页 /events、/orders 的 limit 语义不一致。
-// 截断口径与 /events 保持一致：非法值回默认 50，上限 200。
 func (c *Customer360Controller) GetCustomerMessages(ctx *gin.Context) {
-	userID := ctx.Query("user_id")
+	userID := strings.TrimSpace(ctx.Query("user_id"))
 	if userID == "" {
 		response.Error(ctx, http.StatusBadRequest, "缺少 user_id 参数")
 		return
 	}
-	limit := 50
-	if v, err := strconv.Atoi(ctx.Query("limit")); err == nil && v > 0 {
-		limit = v
-	}
-	if limit > 200 {
-		limit = 200
-	}
-
-	dto, err := c.customer360Service.GetCustomer360(ctx.Request.Context(), userID, customerScopeFromCtx(ctx))
-	if err != nil {
-		replyCustomer360Error(ctx, err, "获取客户 360 视图失败")
+	query, ok := customerMessageQuery(ctx)
+	if !ok {
 		return
 	}
-
-	history := dto.MessageHistory
-	total := len(history)
-	if total > limit {
-		history = history[:limit]
-	}
-
-	response.Success(ctx, gin.H{
-		"message_history": history,
-		"total":           total,
-	}, "获取成功")
+	page, err := c.customer360Service.GetCustomerMessages(ctx.Request.Context(), userID, customerScopeFromCtx(ctx), query)
+	replyCustomerMessages(ctx, page, err)
 }
 
 // @Summary      整体替换客户标签集
@@ -354,7 +286,6 @@ func (c *Customer360Controller) UpdateCustomerTags(ctx *gin.Context) {
 		return
 	}
 
-	// Tags 用指针接：缺字段（请求体残缺）→ 400；"tags": [] → 合法，表示清空全部标签。
 	var req struct {
 		Tags *[]string `json:"tags"`
 	}
@@ -364,26 +295,7 @@ func (c *Customer360Controller) UpdateCustomerTags(ctx *gin.Context) {
 		return
 	}
 
-	// 行级隔离（2026-11-15 审计 H-1）：整体替换标签会清掉别人名下客户的标签集，先判可见性。
-	if err := c.customer360Service.EnsureCustomerVisibleByKey(ctx.Request.Context(), userID, customerScopeFromCtx(ctx)); err != nil {
-		replyCustomer360Error(ctx, err, "保存标签失败")
-		return
-	}
-
-	finalTags, err := c.userTagSvc.ReplaceUserTags(ctx.Request.Context(), userID, *req.Tags)
-	if err != nil {
-		if errors.Is(err, service.ErrUserTagInvalid) {
-			response.Error(ctx, http.StatusBadRequest, strings.TrimPrefix(err.Error(), service.ErrUserTagInvalid.Error()+"："))
-			return
-		}
-		response.ErrorFromDB(ctx, err, "保存标签失败")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"user_id": userID,
-		"tags":    finalTags,
-	}, "更新成功")
+	c.changeCustomerTags(ctx, userID, "replace", *req.Tags, "更新成功")
 }
 
 // @Summary      获取客户标签列表
@@ -397,41 +309,16 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 		return
 	}
 
-	// 行级隔离（2026-11-15 审计 H-1）：标签按任意键寻址，先判客户可见性。
-	if err := c.customer360Service.EnsureCustomerVisibleByKey(ctx.Request.Context(), userID, customerScopeFromCtx(ctx)); err != nil {
+	scope, ok := c.customerTagScope(ctx)
+	if !ok {
+		return
+	}
+	view, err := c.customer360Service.CustomerTagsScoped(ctx.Request.Context(), scope, userID)
+	if err != nil {
 		replyCustomer360Error(ctx, err, "获取标签失败")
 		return
 	}
-
-	tags, profileTags, manualTags, err := c.customer360Service.CustomerTagSourcesByKey(ctx.Request.Context(), userID)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "获取标签失败")
-		return
-	}
-	if len(tags) == 0 {
-		legacyTags, legacyErr := c.userTagSvc.GetUserTags(ctx.Request.Context(), userID)
-		if legacyErr == nil {
-			tags = legacyTags
-			profileTags = []string{}
-			manualTags = legacyTags
-		}
-	}
-	if tags == nil {
-		tags = []string{}
-	}
-	if manualTags == nil {
-		manualTags = []string{}
-	}
-	if profileTags == nil {
-		profileTags = []string{}
-	}
-
-	response.Success(ctx, gin.H{
-		"user_id":      userID,
-		"tags":         tags,
-		"profile_tags": profileTags,
-		"manual_tags":  manualTags,
-	}, "获取成功")
+	response.Success(ctx, customerTagResponse{UserID: userID, CRMCustomerTags: view}, "获取成功")
 }
 
 // @Summary      按客户 ID 获取 360° 视图（路径参数版）
@@ -479,23 +366,7 @@ func (c *Customer360Controller) AddCustomerTag(ctx *gin.Context) {
 		return
 	}
 
-	// 行级隔离（2026-11-15 审计 H-1）：:id 在此是 sessions.user_id 语义（非 customers.id，
-	// 不能登记进 dataScopeRoutes），按键解析会话集判可见性。
-	if err := c.customer360Service.EnsureCustomerVisibleByKey(ctx.Request.Context(), userID, customerScopeFromCtx(ctx)); err != nil {
-		replyCustomer360Error(ctx, err, "添加标签失败，请稍后重试")
-		return
-	}
-
-	tags, err := c.userTagSvc.AddUserTag(ctx.Request.Context(), userID, req.Tag)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "添加标签失败，请稍后重试")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"user_id": userID,
-		"tags":    tags,
-	}, "添加成功")
+	c.changeCustomerTags(ctx, userID, "add", []string{req.Tag}, "添加成功")
 }
 
 // @Summary 移除客户标签（兼容前端 DELETE /api/customer/:id/tags/:tag）
@@ -515,22 +386,7 @@ func (c *Customer360Controller) RemoveCustomerTag(ctx *gin.Context) {
 		return
 	}
 
-	// 行级隔离（2026-11-15 审计 H-1）：:id 在此是 sessions.user_id 语义，按键解析会话集判可见性。
-	if err := c.customer360Service.EnsureCustomerVisibleByKey(ctx.Request.Context(), userID, customerScopeFromCtx(ctx)); err != nil {
-		replyCustomer360Error(ctx, err, "移除标签失败，请稍后重试")
-		return
-	}
-
-	tags, err := c.userTagSvc.RemoveUserTag(ctx.Request.Context(), userID, tagName)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "移除标签失败，请稍后重试")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"user_id": userID,
-		"tags":    tags,
-	}, "移除成功")
+	c.changeCustomerTags(ctx, userID, "remove", []string{tagName}, "移除成功")
 }
 
 // GetCustomerDetail 获取客户详情（兼容前端 GET /api/customer/:id）
@@ -647,7 +503,6 @@ func (c *Customer360Controller) GetCustomerBehaviors(ctx *gin.Context) {
 // @Summary      获取客户沟通记录（消息史）
 // @Tags      customer360
 // @Router    /api/customer/{id}/communications [get]
-// GetCustomerCommunications 获取客户沟通记录（兼容前端 GET /api/customer/:id/communications）
 func (c *Customer360Controller) GetCustomerCommunications(ctx *gin.Context) {
 	customerID := ctx.Param("id")
 	if customerID == "" {
@@ -655,16 +510,22 @@ func (c *Customer360Controller) GetCustomerCommunications(ctx *gin.Context) {
 		return
 	}
 
-	dto, err := c.customerRecordView(ctx, customerID)
-	if err != nil {
-		replyCustomer360Error(ctx, err, "获取客户沟通记录失败")
+	query, ok := customerMessageQuery(ctx)
+	if !ok {
 		return
 	}
-
-	response.Success(ctx, gin.H{
-		"message_history": dto.MessageHistory,
-		"total":           len(dto.MessageHistory),
-	}, "获取成功")
+	uid := getUserIDFromContext(ctx)
+	if uid == 0 || c.permission == nil {
+		replyCustomerMessages(ctx, nil, service.ErrCRMCustomerForbidden)
+		return
+	}
+	scope, err := c.permission.Resolve(ctx.Request.Context(), uid)
+	if err != nil {
+		replyCustomerMessages(ctx, nil, err)
+		return
+	}
+	page, err := c.customer360Service.GetCustomerCommunications(ctx.Request.Context(), customerID, scope, query)
+	replyCustomerMessages(ctx, page, err)
 }
 
 // @Summary      获取自动标签规则列表

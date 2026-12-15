@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
 	"strings"
@@ -62,7 +61,7 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 	currentTags := GetCustomerTags(customer)
 	oldTagSet := make(map[string]bool, len(currentTags))
 	for _, tag := range currentTags {
-		oldTagSet[tag] = true
+		oldTagSet[strings.ToLower(tag)] = true
 	}
 
 	eventRepo := repository.NewCustomerEventRepository()
@@ -77,7 +76,8 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 
 	removedTags := make([]string, 0)
 	for _, tag := range autoTags {
-		if !oldTagSet[tag.Name] || tag.Rule == "" {
+		key := strings.ToLower(strings.TrimSpace(tag.Name))
+		if !oldTagSet[key] || tag.Rule == "" {
 			continue
 		}
 		var parsed map[string]any
@@ -92,7 +92,7 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 		if !ok {
 			continue
 		}
-		addedAt, hasAt := addedAtByTag[tag.Name]
+		addedAt, hasAt := addedAtByTag[key]
 		if s.shouldRemoveTag(rcMap, events, addedAt, hasAt && hasAddedAt, now) {
 			removedTags = append(removedTags, tag.Name)
 		}
@@ -100,7 +100,7 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 
 	customerData := s.buildCustomerDataSnapshot(ctx, customer, events)
 
-	matchedTags := make([]string, 0, len(autoTags))
+	matchedTags := make([]customerProfileTag, 0, len(autoTags))
 	for _, tag := range autoTags {
 		ruleStr := tag.Rule
 		if ruleStr == "" {
@@ -108,50 +108,16 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 		}
 
 		if s.evaluateRuleWithEvents(ctx, customerData, ruleStr) {
-			matchedTags = append(matchedTags, tag.Name)
+			matchedTags = append(matchedTags, customerProfileTag{Tag: tag.Name, Category: string(tag.Category)})
 		}
 	}
 
-	// F-S076-01：只把增删增量交给仓储在行锁内合并写入，不再整行 Save。
-	// 并发事件各自读到同一份快照时，后写不再覆盖先写；读后被删除的客户也不会复活。
-	finalTags, err := s.applyTagChanges(ctx, customerID, matchedTags, removedTags)
-	if err != nil {
-		return err
+	if len(matchedTags) == 0 && len(removedTags) == 0 {
+		return nil
 	}
-	finalTagSet := make(map[string]bool, len(finalTags))
-	for _, tag := range finalTags {
-		finalTagSet[tag] = true
-	}
-
-	// 以落库后的最终标签为准：并发打标新增的标签同样要补 assignment；
-	// 移除只针对确实已不在客户标签里的项，避免删掉并发重新写入的标签关联。
-	s.recordNewAssignments(ctx, customerID, oldTagSet, finalTagSet, autoTags)
-	for _, removedTag := range removedTags {
-		if finalTagSet[removedTag] {
-			continue
-		}
-		_ = s.assignRepo.DeleteByCustomerAndTag(ctx, customerID, removedTag)
-	}
-
-	return nil
-}
-
-// customerTagWriter 是 custRepo 的原子标签写入窄切片（*repository.customerRepository 实现）。
-// 不并入 repository.CustomerRepository：该接口已有大量测试桩实现，扩接口会连锁改桩。
-type customerTagWriter interface {
-	ApplyTagChange(ctx context.Context, customerID string, add, remove []string) ([]string, error)
-}
-
-// applyTagChanges 只写 customers.tags 列，不再整行回写。
-//
-// 仓储未实现 customerTagWriter 时返回错误而不是退回整行 Update：整行回写正是
-// F-S076-01 的数据丢失/复活路径，宁可失败也不静默退化。
-func (s *AutoTagger) applyTagChanges(ctx context.Context, customerID string, add, remove []string) ([]string, error) {
-	writer, ok := s.custRepo.(customerTagWriter)
-	if !ok {
-		return nil, fmt.Errorf("自动标签：客户仓储未提供原子标签写入能力（ApplyTagChange）")
-	}
-	return writer.ApplyTagChange(ctx, customerID, add, remove)
+	change := crmTagChange{source: string(model.TagSourceAuto), add: matchedTags, remove: removedTags}
+	_, err = change.save(ctx, customer)
+	return err
 }
 
 func (s *AutoTagger) loadAssignmentTimes(ctx context.Context, customerID string) (map[string]time.Time, bool) {
@@ -161,7 +127,9 @@ func (s *AutoTagger) loadAssignmentTimes(ctx context.Context, customerID string)
 	}
 	times := make(map[string]time.Time, len(assignments))
 	for _, a := range assignments {
-		times[a.Tag] = a.CreatedAt
+		if _, ok := repository.CRMTagSources(a)[string(model.TagSourceAuto)]; ok {
+			times[strings.ToLower(strings.TrimSpace(a.Tag))] = a.CreatedAt
+		}
 	}
 	return times, true
 }
@@ -204,29 +172,6 @@ func parseRuleDays(v any) int {
 		return int(n)
 	default:
 		return 0
-	}
-}
-
-func (s *AutoTagger) recordNewAssignments(ctx context.Context, customerID string, oldTagSet, tagSet map[string]bool, autoTags []*model.CustomerTag) {
-	categoryByTag := make(map[string]string, len(autoTags))
-	for _, tag := range autoTags {
-		categoryByTag[tag.Name] = string(tag.Category)
-	}
-
-	for tagName := range tagSet {
-		if oldTagSet[tagName] {
-			continue
-		}
-		existing, err := s.assignRepo.GetByCustomerAndTag(ctx, customerID, tagName)
-		if err == nil && existing != nil {
-			continue
-		}
-		_ = s.assignRepo.Create(ctx, &model.CustomerTagAssignment{
-			CustomerID: customerID,
-			Tag:        tagName,
-			Category:   categoryByTag[tagName],
-			Source:     string(model.TagSourceAuto),
-		})
 	}
 }
 

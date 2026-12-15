@@ -1,8 +1,7 @@
 package controller
 
 import (
-	"bytes"
-	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -66,6 +65,7 @@ func (c *CRMController) SetClueNotifier(n service.CustomerOwnerNotifier) {
 func (c *CRMController) scope(ctx *gin.Context) service.CustomerDataScope {
 	uid := getUserIDFromContext(ctx)
 	scope, _ := c.permission.Resolve(ctx.Request.Context(), uid)
+	scope.OperatorName = ctx.GetString("username")
 	return scope
 }
 
@@ -76,11 +76,9 @@ func (c *CRMController) ListCustomers(ctx *gin.Context) {
 	}
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "20"))
-	ownerID, _ := strconv.ParseUint(ctx.Query("owner_user_id"), 10, 32)
-	rows, total, err := c.customers.List(ctx.Request.Context(), c.scope(ctx),
-		ctx.Query("keyword"), ctx.Query("industry"), uint(ownerID), page, pageSize)
+	rows, total, err := c.customers.ListFiltered(ctx.Request.Context(), c.scope(ctx), crmCustomerFilters(ctx), page, pageSize)
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "查询客户失败")
+		replyCRMResourceError(ctx, err, "查询客户失败")
 		return
 	}
 	response.SuccessWithList(ctx, rows, total)
@@ -109,13 +107,9 @@ func (c *CRMController) CreateCustomer(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	row, err := c.customers.Create(ctx.Request.Context(), c.scope(ctx), service.CRMCustomerSave{
-		Name: in.Name, Phone: in.Phone, Email: in.Email, Industry: in.Industry,
-		SourceAccountID: in.SourceAccountID, SourceChannel: in.SourceChannel,
-		OwnerUserID: in.OwnerUserID, Tags: in.Tags,
-	})
+	row, err := c.customers.Create(ctx.Request.Context(), c.scope(ctx), crmCustomerInput(in))
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "创建客户失败")
+		replyCRMResourceError(ctx, err, "创建客户失败")
 		return
 	}
 	response.Success(ctx, row, "创建成功")
@@ -131,13 +125,9 @@ func (c *CRMController) UpdateCustomer(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	row, err := c.customers.Update(ctx.Request.Context(), c.scope(ctx), ctx.Param("id"), service.CRMCustomerSave{
-		Name: in.Name, Phone: in.Phone, Email: in.Email, Industry: in.Industry,
-		SourceAccountID: in.SourceAccountID, SourceChannel: in.SourceChannel,
-		OwnerUserID: in.OwnerUserID, Tags: in.Tags,
-	})
+	row, err := c.customers.Update(ctx.Request.Context(), c.scope(ctx), ctx.Param("id"), crmCustomerInput(in))
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "更新客户失败")
+		replyCRMResourceError(ctx, err, "更新客户失败")
 		return
 	}
 	response.Success(ctx, row, "更新成功")
@@ -161,16 +151,35 @@ func (c *CRMController) DedupeScan(ctx *gin.Context) {
 		return
 	}
 	var in dto.CRMDedupeScanRequest
-	_ = ctx.ShouldBindJSON(&in)
-	rows, err := c.dedupe.FindDuplicates(ctx.Request.Context(), service.DedupeScanOptions{
-		MaxCustomers: in.MaxCustomers, NameThreshold: in.NameThreshold, SameAccountOnly: in.SameAccountOnly,
-		Scope: c.scope(ctx),
-	})
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "去重扫描失败")
+	if err := ctx.ShouldBindJSON(&in); err != nil {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
 		return
 	}
-	response.SuccessWithList(ctx, rows, int64(len(rows)))
+	if in.EntityType != "" {
+		in.EntityTypes = append(in.EntityTypes, in.EntityType)
+	}
+	scope := c.scope(ctx)
+	result, err := c.dedupe.Scan(ctx.Request.Context(), service.DedupeScanOptions{
+		MaxCustomers: in.MaxCustomers, NameThreshold: in.NameThreshold, SameAccountOnly: in.SameAccountOnly,
+		Scope: scope, EntityTypes: in.EntityTypes, Cursor: in.Cursor,
+	})
+	service.RecordCRMAction(ctx.Request.Context(), scope, "dedupe_scan", "customer", "", err == nil, "review")
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrUnsupportedDedupeEntity):
+			response.Error(ctx, http.StatusBadRequest, "不支持该查重类型")
+		case errors.Is(err, service.ErrDedupeInvalidRequest):
+			response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		case errors.Is(err, service.ErrDedupeScanChanged):
+			response.Error(ctx, http.StatusConflict, "查重范围已变化，请重新扫描")
+		case errors.Is(err, service.ErrCRMCustomerForbidden):
+			response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
+		default:
+			response.ErrorFromDB(ctx, err, "去重扫描失败")
+		}
+		return
+	}
+	response.Success(ctx, result, "ok")
 }
 
 // Merge POST /api/manage/crm/merge
@@ -183,12 +192,21 @@ func (c *CRMController) Merge(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	operator := in.OperatorName
-	if operator == "" {
-		username, _ := ctx.Get("username")
-		operator, _ = username.(string)
+	scope := c.scope(ctx)
+	if in.EntityType != "" || in.RightEntityType != "" || len(in.EntityTypes) > 0 {
+		service.RecordCRMAction(ctx.Request.Context(), scope, "customer_merge", "customer", "", false, "preview_only")
+		response.Error(ctx, http.StatusBadRequest, "关联档案仅支持预览，不能合并客户")
+		return
 	}
-	row, err := c.dedupe.Merge(ctx.Request.Context(), c.scope(ctx), in.PrimaryID, in.SecondaryID, operator, in.Reason, in.Source)
+	row, err := c.dedupe.Merge(ctx.Request.Context(), scope, in.PrimaryID, in.SecondaryID, scope.OperatorName, in.Reason, "crm/manual")
+	if errors.Is(err, service.ErrCRMCustomerForbidden) {
+		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
+		return
+	}
+	if errors.Is(err, service.ErrDedupeInvalidRequest) {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "合并客户失败")
 		return
@@ -207,14 +225,20 @@ func (c *CRMController) MergeAudit(ctx *gin.Context) {
 		return
 	}
 	rows, err := c.dedupe.ListMergeAudit(ctx.Request.Context(), c.scope(ctx), id)
+	if errors.Is(err, service.ErrCRMCustomerForbidden) {
+		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询合并审计失败")
 		return
 	}
+	for _, row := range rows {
+		row.OriginalValues, row.Reason, row.OneID = "", "", ""
+	}
 	response.SuccessWithList(ctx, rows, int64(len(rows)))
 }
 
-// Import POST /api/manage/crm/import
 func (c *CRMController) Import(ctx *gin.Context) {
 	if _, ok := channelTenantID(ctx); !ok {
 		return
@@ -224,48 +248,34 @@ func (c *CRMController) Import(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
+	scope := c.scope(ctx)
+	if !customerImportOptions(ctx, in.EntityType, in.Format, in.FileName, "json") || len(in.EntityTypes) > 0 || !service.CustomerTransferSupported(in.Type, "json", "") || !service.CustomerTransferSupported(in.Entity, "json", "") {
+		service.RecordCRMAction(ctx.Request.Context(), scope, "customer_import", "customer_import_job", "", false, "不支持的导入类型")
+		response.Error(ctx, http.StatusBadRequest, "仅支持客户 JSON 数据，文件请通过 CSV 导入向导上传")
+		return
+	}
 	rows := make([]service.CustomerImportRow, 0, len(in.Rows))
 	for _, r := range in.Rows {
 		rows = append(rows, service.CustomerImportRow{
 			Name: r.Name, Phone: r.Phone, Email: r.Email, Industry: r.Industry,
 			SourceAccountID: r.SourceAccountID, SourceChannel: r.SourceChannel,
 			OwnerUserID: r.OwnerUserID, Tags: r.Tags,
+			BusinessType: r.BusinessType, RequirementCategory: r.RequirementCategory, CompanyID: r.CompanyID.String(),
 		})
 	}
-	username, _ := ctx.Get("username")
-	operator, _ := username.(string)
-	result, err := c.imports.Import(ctx.Request.Context(), c.scope(ctx), rows, operator)
+	result, err := c.imports.ImportCustomerRows(ctx.Request.Context(), scope, rows, in.DedupStrategy, c.dicts)
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "导入客户失败")
+		customerImportError(ctx, err)
 		return
 	}
 	response.Success(ctx, result, "导入完成")
 }
 
-// ImportPrecheck POST /api/manage/crm/import/precheck
-// CRM-09/19：复用既有导入作业的预检/报告（jobID 回查），叠加数据权限与业务字典校验。
 func (c *CRMController) ImportPrecheck(ctx *gin.Context) {
 	if _, ok := channelTenantID(ctx); !ok {
 		return
 	}
-	file, err := ctx.FormFile("file")
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "缺少导入文件(file)")
-		return
-	}
-	f, err := file.Open()
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "打开导入文件失败")
-		return
-	}
-	defer func() { _ = f.Close() }()
-	uid := getUserIDFromContext(ctx)
-	report, err := service.PrecheckWithScope(ctx.Request.Context(), c.imports, nil, uid, file.Filename, f, c.scope(ctx), c.dicts)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
-		return
-	}
-	response.Success(ctx, report, "预检完成")
+	precheckCustomerFile(ctx, service.NewCustomerImportJobService(), c.scope(ctx), c.dicts)
 }
 
 // BusinessDictionary GET /api/manage/crm/dictionaries/:domain
@@ -289,33 +299,32 @@ func (c *CRMController) BusinessDictionary(ctx *gin.Context) {
 	response.SuccessWithList(ctx, items, int64(len(items)))
 }
 
-// Export GET /api/manage/crm/export
 func (c *CRMController) Export(ctx *gin.Context) {
 	if _, ok := channelTenantID(ctx); !ok {
 		return
 	}
-	ownerID, _ := strconv.ParseUint(ctx.Query("owner_user_id"), 10, 32)
-	username, _ := ctx.Get("username")
-	operator, _ := username.(string)
-	result, err := c.imports.ExportByQuery(ctx.Request.Context(), c.scope(ctx),
-		ctx.Query("keyword"), ctx.Query("industry"), uint(ownerID), operator)
+	job, err := c.imports.ExportCustomerFile(ctx.Request.Context(), c.scope(ctx), ctx.Request.URL.Query(), c.dicts)
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "导出客户失败")
+		switch {
+		case errors.Is(err, service.ErrCustomerExportInvalid):
+			response.Error(ctx, http.StatusBadRequest, "仅支持客户 CSV 或 JSON，请检查筛选条件及所选字段")
+		case errors.Is(err, service.ErrExportJobForbidden):
+			response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
+		default:
+			response.ErrorFromDB(ctx, err, "导出客户失败")
+		}
 		return
 	}
-	if ctx.Query("format") != "csv" {
-		response.Success(ctx, result, "ok")
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("X-Export-Job-ID", job.JobID)
+	ctx.Header("X-Total-Count", strconv.Itoa(job.Exported))
+	ctx.Header("X-Sensitive-Masked", strconv.FormatBool(job.Masked))
+	if job.Format == "json" {
+		response.Success(ctx, json.RawMessage(job.FileContent), "ok")
 		return
 	}
-	var buf bytes.Buffer
-	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"id", "name", "phone", "email", "industry", "source_account_id", "owner_user_id", "tags"})
-	for _, row := range result.Rows {
-		_ = w.Write([]string{row.ID, row.Name, row.Phone, row.Email, row.Industry,
-			row.SourceAccountID, row.OwnerUserID, row.Tags})
-	}
-	w.Flush()
-	ctx.Data(http.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
+	ctx.Header("Content-Disposition", "attachment; filename=customers-"+job.JobID+".csv")
+	ctx.Data(http.StatusOK, "text/csv; charset=utf-8", job.FileContent)
 }
 
 // View360 GET /api/manage/crm/360/:id
@@ -325,7 +334,25 @@ func (c *CRMController) View360(ctx *gin.Context) {
 	}
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "50"))
-	view, err := c.crm360.View(ctx.Request.Context(), c.scope(ctx), ctx.Param("id"), service.CRM360ViewOptions{Page: page, PageSize: pageSize})
+	section := ctx.Query("section")
+	switch section {
+	case "", "profile", "companies", "contacts", "suppliers", "service_providers", "merge_history":
+	default:
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		return
+	}
+	scope, err := c.permission.Resolve(ctx.Request.Context(), getUserIDFromContext(ctx))
+	if err != nil {
+		response.ErrorFromDB(ctx, err, "查询客户权限失败")
+		return
+	}
+	view, err := c.crm360.View(ctx.Request.Context(), scope, ctx.Param("id"), service.CRM360ViewOptions{
+		Page: page, PageSize: pageSize, SourceAccountID: ctx.Query("source_account_id"), Section: section,
+	})
+	if errors.Is(err, service.ErrCRMCustomerForbidden) {
+		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询 360 视图失败")
 		return
@@ -347,12 +374,34 @@ func (c *CRMController) CrossIndustrySearch(ctx *gin.Context) {
 			entityTypes = append(entityTypes, et)
 		}
 	}
-	result, err := c.crm360.CrossIndustrySearchWithEntities(ctx.Request.Context(), tid, c.scope(ctx),
-		ctx.Query("keyword"), ctx.Query("industry"), entityTypes, page, pageSize)
+	scope, err := c.permission.Resolve(ctx.Request.Context(), getUserIDFromContext(ctx))
+	scope.OperatorName = ctx.GetString("username")
 	if err != nil {
+		service.RecordCRMAction(ctx.Request.Context(), scope, "search", "cross_industry", "", false, "scope_unavailable")
+		response.ErrorFromDB(ctx, err, "查询客户权限失败")
+		return
+	}
+	ownerID, ownerErr := strconv.ParseUint(ctx.DefaultQuery("owner_user_id", "0"), 10, 32)
+	companyID, companyErr := strconv.ParseInt(ctx.DefaultQuery("company_id", "0"), 10, 64)
+	if ownerErr != nil || companyErr != nil || companyID < 0 || len(entityTypes) > 10 {
+		service.RecordCRMAction(ctx.Request.Context(), scope, "search", "cross_industry", "", false, "invalid_filters")
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		return
+	}
+	options := service.CRMIndustrySearchOptions{
+		Dictionary:      c.dicts,
+		SourceAccountID: ctx.Query("source_account_id"), BusinessType: ctx.Query("business_type"),
+		RequirementCategory: ctx.Query("requirement_category"), Tag: ctx.Query("tag"),
+		CompanyID: companyID, OwnerUserID: uint(ownerID), MaskContacts: ctx.Query("mask_contacts") == "true",
+	}
+	result, err := c.crm360.CrossIndustrySearchWithEntities(ctx.Request.Context(), tid, scope,
+		ctx.Query("keyword"), ctx.Query("industry"), entityTypes, page, pageSize, options)
+	if err != nil {
+		service.RecordCRMAction(ctx.Request.Context(), scope, "search", "cross_industry", "", false, "search_failed")
 		response.ErrorFromDB(ctx, err, "跨账号检索失败")
 		return
 	}
+	result.AuditSearch(ctx.Request.Context(), scope, options)
 	response.Success(ctx, result, "ok")
 }
 
@@ -411,7 +460,7 @@ func (c *CRMController) saveEntity(ctx *gin.Context, kind int) {
 	}
 	payload := service.CRMEntitySave{
 		Name: in.Name, CustomerID: in.CustomerID, ChannelAccountID: in.ChannelAccountID,
-		ContactInfo: in.ContactInfo, Role: in.Role, Remark: in.Remark,
+		ContactInfo: in.ContactInfo, Role: in.Role, Remark: in.Remark, Tags: in.Tags,
 		Source: in.Source, SourceRef: in.SourceRef,
 	}
 	var row any
@@ -425,7 +474,7 @@ func (c *CRMController) saveEntity(ctx *gin.Context, kind int) {
 		row, err = c.customers.CreateServiceProvider(ctx.Request.Context(), c.scope(ctx), payload)
 	}
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "保存失败")
+		replyCRMResourceError(ctx, err, "保存失败")
 		return
 	}
 	response.Success(ctx, row, "保存成功")
@@ -447,9 +496,10 @@ func (c *CRMController) listEntities(ctx *gin.Context, kind int) {
 	customerID := ctx.Query("customer_id")
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "20"))
-	rows, total, err := c.customers.ListEntities(ctx.Request.Context(), c.scope(ctx), kind, customerID, page, pageSize)
+	rows, total, err := c.customers.ListEntitiesFiltered(ctx.Request.Context(), c.scope(ctx), kind, customerID, page, pageSize,
+		ctx.Query("keyword"), ctx.Query("tag"), ctx.Query("channel_account_id"))
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "读取失败")
+		replyCRMResourceError(ctx, err, "读取失败")
 		return
 	}
 	response.SuccessWithList(ctx, rows, total)
@@ -480,12 +530,12 @@ func (c *CRMController) updateEntity(ctx *gin.Context, kind int) {
 	}
 	payload := service.CRMEntitySave{
 		Name: in.Name, CustomerID: in.CustomerID, ChannelAccountID: in.ChannelAccountID,
-		ContactInfo: in.ContactInfo, Role: in.Role, Remark: in.Remark,
+		ContactInfo: in.ContactInfo, Role: in.Role, Remark: in.Remark, Tags: in.Tags,
 		Source: in.Source, SourceRef: in.SourceRef,
 	}
 	row, err := c.customers.UpdateEntity(ctx.Request.Context(), c.scope(ctx), kind, id, payload)
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "更新失败")
+		replyCRMResourceError(ctx, err, "更新失败")
 		return
 	}
 	response.Success(ctx, row, "更新成功")
@@ -510,7 +560,7 @@ func (c *CRMController) deleteEntity(ctx *gin.Context, kind int) {
 		return
 	}
 	if err := c.customers.DeleteEntity(ctx.Request.Context(), c.scope(ctx), kind, id); err != nil {
-		response.ErrorFromDB(ctx, err, "删除失败")
+		replyCRMResourceError(ctx, err, "删除失败")
 		return
 	}
 	response.Success(ctx, nil, "删除成功")
@@ -527,7 +577,7 @@ func (c *CRMController) ArchiveClue(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	result, err := c.archive.ArchiveClueAndLinkCustomer(ctx.Request.Context(), service.ArchiveClueInput{
+	result, err := c.archive.ArchiveClueAndLinkCustomer(ctx.Request.Context(), c.scope(ctx), service.ArchiveClueInput{
 		ClueID: in.ClueID, CustomerID: in.CustomerID,
 		Identifiers: identity.Identifiers{
 			Phone: in.Phone, Email: in.Email, WechatOpenID: in.WechatOpenID,
@@ -538,7 +588,7 @@ func (c *CRMController) ArchiveClue(ctx *gin.Context) {
 		Summary: in.Summary, EvidenceJSON: in.EvidenceJSON,
 	})
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "归档关联客户失败")
+		replyCRMResourceError(ctx, err, "归档关联客户失败")
 		return
 	}
 	response.Success(ctx, result, "归档关联完成")

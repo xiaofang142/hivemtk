@@ -149,13 +149,20 @@ func TestCustomerProfileMergeTagsJSON(t *testing.T) {
 		want string
 	}{
 		{name: "empty", raw: "", add: []string{"价格敏感"}, want: `["价格敏感"]`},
-		{name: "json dedupe", raw: `["价格敏感","老客户"]`, add: []string{"价格敏感", "关注售后"}, want: `["价格敏感","关注售后","老客户"]`},
+		{name: "json dedupe", raw: `["价格敏感","老客户"]`, add: []string{"价格敏感", "关注售后"}, want: `["价格敏感","老客户","关注售后"]`},
 		{name: "legacy csv", raw: "A, B", add: []string{"C"}, want: `["A","B","C"]`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := mergeCustomerTagsJSON(c.raw, c.add); got != c.want {
-				t.Errorf("mergeCustomerTagsJSON(%q,%v)=%q want %q", c.raw, c.add, got, c.want)
+			set := collectCRMTags(&model.Customer{Tags: c.raw}, nil, nil)
+			change := crmTagChange{source: customerProfileSource}
+			for _, tag := range c.add {
+				change.add = append(change.add, customerProfileTag{Tag: tag})
+			}
+			change.apply(&set)
+			view := set.view()
+			if got, err := SerializeTags(view.Tags); err != nil || got != c.want || len(view.ProfileTags) != len(c.add) {
+				t.Errorf("merged=%q want=%q profile=%q err=%v", got, c.want, view.ProfileTags, err)
 			}
 		})
 	}

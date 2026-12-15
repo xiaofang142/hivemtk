@@ -108,9 +108,10 @@ type ExternalOrder struct {
 	// priority:1 显式写：复合键哪一列打头决定的是"按平台捞列表"能不能用上这把索引。
 	Platform string `gorm:"type:varchar(50);uniqueIndex:uq_external_orders_platform_order_id,priority:1;index" json:"platform"`
 	// OrderID 上**不再带** unique（见上面那段），只保留 not null 与复合键的第二列。
-	OrderID string `gorm:"type:varchar(100);uniqueIndex:uq_external_orders_platform_order_id,priority:2;not null" json:"order_id"`
-	OrderNo string `gorm:"type:varchar(100);index" json:"order_no"`
-	UserID  string `gorm:"type:varchar(100);index" json:"user_id"`
+	OrderID         string `gorm:"type:varchar(100);uniqueIndex:uq_external_orders_platform_order_id,priority:2;not null" json:"order_id"`
+	OrderNo         string `gorm:"type:varchar(100);index" json:"order_no"`
+	UserID          string `gorm:"type:varchar(100);index" json:"user_id"`
+	SourceAccountID string `gorm:"type:varchar(128);not null;default:'';index" json:"source_account_id"`
 
 	// BillID 这张订单替哪张应收付的钱（抄回调载荷里的 bill_id，可空 = 与账单无关）。
 	//

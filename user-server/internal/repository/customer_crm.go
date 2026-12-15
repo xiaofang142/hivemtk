@@ -27,12 +27,16 @@ type CustomerScopeFilter struct {
 	Industries         []string
 	AccountRules       []CustomerAccountScopeRule
 	// DenyAll 表示权限交集已明确为空；零值 false 保持“行业不受限”的既有语义。
-	DenyAll       bool
-	OwnerUserID   uint
-	Keyword       string
-	ExcludeMerged bool
-	Page          int
-	PageSize      int
+	DenyAll             bool
+	OwnerUserID         uint
+	Keyword             string
+	Tag                 string
+	BusinessType        string
+	RequirementCategory string
+	CompanyID           int64
+	ExcludeMerged       bool
+	Page                int
+	PageSize            int
 }
 
 // CRMCustomerRepository 仅承载 US1 新增的按数据权限范围读取客户的能力。
@@ -86,6 +90,18 @@ func applyCustomerScope(q *gorm.DB, f CustomerScopeFilter) *gorm.DB {
 	if f.OwnerUserID > 0 {
 		q = q.Where("owner_user_id = ?", f.OwnerUserID)
 	}
+	if f.BusinessType != "" {
+		q = q.Where("business_type = ?", f.BusinessType)
+	}
+	if f.RequirementCategory != "" {
+		q = q.Where("requirement_category = ?", f.RequirementCategory)
+	}
+	if f.Tag != "" {
+		q = q.Where(`EXISTS (SELECT 1 FROM regexp_split_to_table(trim(both '[]' from customers.tags), ',') AS label WHERE trim(both '"' from btrim(label)) = ?)`, f.Tag)
+	}
+	if f.CompanyID > 0 {
+		q = q.Where(`customers.company_id = ? OR EXISTS (SELECT 1 FROM customer_company_relations r WHERE r.tenant_id = customers.tenant_id AND r.customer_id = customers.id AND r.deleted_at IS NULL AND r.company_id = ? AND (r.source_account_id = customers.source_account_id OR (coalesce(r.source_account_id,'') = '' AND customers.crm_origins = '[]'::jsonb)))`, f.CompanyID, f.CompanyID)
+	}
 	if f.Keyword != "" {
 		like := "%" + f.Keyword + "%"
 		q = q.Where("name ILIKE ? OR phone ILIKE ? OR email ILIKE ?", like, like, like)
@@ -104,14 +120,16 @@ func (r *crmCustomerRepository) ListScoped(ctx context.Context, f CustomerScopeF
 	if pageSize <= 0 || pageSize > 500 {
 		pageSize = 20
 	}
-	q := r.db(ctx).Model(&model.Customer{}).Where("tenant_id = ?", tenant.WriteTenantID(ctx))
-	q = applyCustomerScope(q, f)
+	q := scopedCustomerRows(ctx, f)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var rows []*model.Customer
 	err := q.Order("created_at DESC").Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error
+	for _, row := range rows {
+		row.CRMProjected = row.CRMOrigins != "" && row.CRMOrigins != "[]" && (f.RestrictedAccounts || len(f.AccountRules) > 0 || len(f.SourceAccountIDs) > 0 || f.OwnerUserID > 0 || len(f.Industries) > 0)
+	}
 	return rows, total, err
 }
 

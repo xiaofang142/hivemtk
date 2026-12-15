@@ -530,7 +530,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	if unifiedID == "" {
 		return
 	}
-	now := time.Now()
+	now := inboundTouchTime(msg)
 	groupContext := inboundGroupContext(msg)
 	cust := &model.Customer{
 		UnifiedID:            unifiedID,
@@ -566,39 +566,24 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		if msg.TenantID > 0 {
 			ctx = tenant.WithTenantID(ctx, msg.TenantID)
 		}
-		existing, err = s.customerRepo.GetByUnifiedID(ctx, unifiedID)
+		existing, err = findInboundCustomer(ctx, s.customerRepo, unifiedID)
 	}
 	if err != nil {
 		logger.Warnf("[Inbox] 入站客户身份解析失败 unified_id=%s: %v", unifiedID, err)
 		return
 	}
 	if existing != nil {
-		if existing.Name == "" && senderName != "" {
-			existing.Name = senderName
-		}
-		if existing.SourceChannel == "" {
-			existing.SourceChannel = platform
-		}
-		if existing.SourceAccountID == "" {
-			existing.SourceAccountID = msg.AccountID
-		}
-		if existing.SourceConversationID == "" && msg.ConversationID != "" {
-			existing.SourceConversationID = msg.ConversationID
-		}
-		if groupContext != nil {
-			existing.CustomAttributes = mergeCustomerCustomAttributes(existing.CustomAttributes, groupContext)
-		}
-		existing.LastTouchAt = &now
-		if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
+		if _, uerr := recordInboundOrigin(ctx, s.customerRepo, existing, cust, msg); uerr != nil {
 			logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", unifiedID, uerr)
 		}
 		return
 	}
 	applyLeadMiningIdentity(cust, platform, msg.SenderID)
 	if err := s.customerRepo.Create(ctx, cust); err != nil {
-		// 并发同一发送者：唯一键冲突时回读一次，不把已存在的档案当失败。
-		if existing, gerr := s.customerRepo.GetByUnifiedID(ctx, unifiedID); gerr == nil && existing != nil {
-			return
+		if existing, gerr := findInboundCustomer(ctx, s.customerRepo, unifiedID); gerr == nil && existing != nil {
+			if _, err = recordInboundOrigin(ctx, s.customerRepo, existing, cust, msg); err == nil {
+				return
+			}
 		}
 		logger.Warnf("[Inbox] 入站客户建档失败 unified_id=%s: %v", unifiedID, err)
 		return
