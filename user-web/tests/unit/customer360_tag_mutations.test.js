@@ -27,6 +27,11 @@ beforeEach(() => {
 })
 
 describe('客户标签增量写入', () => {
+  it('撤销指定来源筛选参数不进入标签路径', async () => {
+    await removeCustomerTag('customer-a', 'VIP & A', 'profile')
+    expect(http.delete).toHaveBeenCalledWith('/api/customer/customer-a/tags/VIP%20%26%20A?source=profile')
+  })
+
   it('并发移除不同标签时两个删除都持久化', async () => {
     await Promise.all([
       removeCustomerTag('customer-a', '待跟进'),

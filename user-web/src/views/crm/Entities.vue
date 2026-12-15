@@ -7,27 +7,56 @@
         </h2>
         <span class="page-sub">{{ typeMeta.subtitle }}</span>
       </div>
-      <el-button
-        type="primary"
-        :disabled="!customerId"
-        @click="openCreate"
-      >
-        新增
-      </el-button>
+      <div class="page-actions">
+        <el-button @click="showGuide">
+          {{ text('guide') }}
+        </el-button>
+        <el-button
+          class="resource-create"
+          type="primary"
+          :disabled="!customer"
+          @click="openCreate"
+        >
+          {{ text('add') }}
+        </el-button>
+      </div>
     </div>
 
     <el-card shadow="never">
       <el-form
+        class="resource-filters"
         inline
-        label-width="70px"
+        label-width="110px"
         @submit.prevent
       >
-        <el-form-item label="客户ID">
-          <el-input
+        <el-form-item :label="text('customer')">
+          <CRMVisibleSelect
             v-model="customerId"
-            placeholder="先输入客户ID再管理其关联实体"
+            kind="customer"
+            style="width: 250px"
+          />
+        </el-form-item>
+        <el-form-item :label="text('account')">
+          <ChannelAccountSelect
+            v-model="filters.channel_account_id"
+            :placeholder="text('account')"
+            style="width: 180px"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-input
+            v-model="filters.keyword"
+            :placeholder="text('searchContent')"
+            style="width: 270px"
             clearable
-            style="width: 320px"
+            @keyup.enter="reload"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-input
+            v-model="filters.tag"
+            :placeholder="text('tag')"
+            clearable
             @keyup.enter="reload"
           />
         </el-form-item>
@@ -37,17 +66,53 @@
             :loading="loading"
             @click="reload"
           >
-            查询
+            {{ text('search') }}
+          </el-button>
+          <el-button @click="reset">
+            {{ text('reset') }}
           </el-button>
         </el-form-item>
       </el-form>
+      <div
+        v-if="customer"
+        class="resource-links"
+      >
+        <el-button
+          type="primary"
+          link
+          @click="viewCustomer"
+        >
+          {{ customer.name || text('viewCustomer') }} (#{{ customer.id }})
+        </el-button>
+        <span>{{ text('inherited') }} · {{ customer.industry || text('unassigned') }}</span>
+        <span>{{ text('visibleCompanies') }} · {{ companies.length ? '' : '—' }}</span>
+        <el-button
+          v-for="company in companies"
+          :key="company.id"
+          :data-testid="`crm-related-company-${company.id}`"
+          link
+          type="primary"
+          @click="router.push({ path: '/crm/companies', query: { company_id: String(company.id) } })"
+        >
+          {{ company.name }} (#{{ company.id }})
+        </el-button>
+        <el-button
+          v-if="type !== 'contact'"
+          link
+          type="primary"
+          @click="viewContacts(filters.channel_account_id)"
+        >
+          {{ text('contact') }}
+        </el-button>
+      </div>
 
       <el-table
         v-loading="loading"
+        class="resource-records"
         :data="rows"
         border
         stripe
-        empty-text="暂无数据"
+        :empty-text="customerId ? text('noMatches') : text('selectCustomer')"
       >
         <el-table-column
           prop="id"
@@ -56,51 +121,77 @@
         />
         <el-table-column
           prop="name"
-          label="名称"
+          :label="text('name')"
           min-width="150"
           show-overflow-tooltip
         />
         <el-table-column
           prop="role"
-          label="角色"
+          :label="text('role')"
           min-width="120"
         />
         <el-table-column
           prop="contact_info"
-          label="联系方式"
+          :label="text('contactInfo')"
           min-width="180"
           show-overflow-tooltip
         />
         <el-table-column
           prop="remark"
-          label="备注"
+          :label="contentLabel"
           min-width="160"
           show-overflow-tooltip
         />
         <el-table-column
           prop="source"
-          label="来源"
+          :label="text('source')"
           min-width="110"
         />
         <el-table-column
-          label="操作"
-          width="160"
+          :label="text('account')"
+          min-width="150"
+        >
+          <template #default="{ row }">
+            {{ row.channel_account_id ? `${catalog.accountLabel(row.channel_account_id) || ''} (#${row.channel_account_id})` : text('oldAccount') }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="text('tag')"
+          min-width="130"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ resourceTags(row.tags).join(' · ') }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="text('manage')"
+          :width="type === 'contact' ? 160 : 230"
           fixed="right"
         >
           <template #default="{ row }">
+            <el-button
+              v-if="type !== 'contact'"
+              :data-testid="`crm-row-contacts-${row.id}`"
+              link
+              type="primary"
+              @click="viewContacts(row.channel_account_id)"
+            >
+              {{ text('contact') }}
+            </el-button>
             <el-button
               link
               type="primary"
               @click="openEdit(row)"
             >
-              编辑
+              {{ text('edit') }}
             </el-button>
             <el-button
               link
               type="danger"
               @click="remove(row)"
             >
-              删除
+              {{ text('remove') }}
             </el-button>
           </template>
         </el-table-column>
@@ -119,45 +210,86 @@
 
     <el-dialog
       v-model="dialogVisible"
-      :title="editing ? '编辑' : '新增'"
+      :title="`${editing ? text('edit') : text('add')} · ${typeMeta.title}`"
       width="560px"
     >
       <el-form
         :model="form"
-        label-width="90px"
+        label-width="130px"
       >
-        <el-form-item label="名称">
-          <el-input v-model="form.name" />
-        </el-form-item>
-        <el-form-item label="角色">
-          <el-input v-model="form.role" />
-        </el-form-item>
-        <el-form-item label="联系方式">
-          <el-input
-            v-model="form.contact_info"
-            placeholder="JSON 对象，如 {&quot;phone&quot;:&quot;138...&quot;}"
+        <el-form-item
+          :label="text('customer')"
+          required
+        >
+          <CRMVisibleSelect
+            v-model="form.customer_id"
+            kind="customer"
           />
         </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" />
+        <el-form-item
+          :label="text('account')"
+          required
+        >
+          <ChannelAccountSelect
+            v-model="form.channel_account_id"
+            :placeholder="text('account')"
+          />
         </el-form-item>
-        <el-form-item label="来源">
+        <el-form-item
+          :label="text('name')"
+          required
+        >
+          <el-input
+            v-model="form.name"
+            :maxlength="type === 'contact' ? 100 : 200"
+          />
+        </el-form-item>
+        <el-form-item :label="text('role')">
+          <el-input
+            v-model="form.role"
+            maxlength="64"
+          />
+        </el-form-item>
+        <el-form-item :label="text('contactInfo')">
+          <el-input
+            v-model="form.contact_info"
+            placeholder="{&quot;phone&quot;:&quot;138...&quot;}"
+          />
+        </el-form-item>
+        <el-form-item :label="contentLabel">
+          <el-input
+            v-model="form.remark"
+            type="textarea"
+            :placeholder="contentLabel"
+          />
+        </el-form-item>
+        <el-form-item :label="text('tag')">
+          <el-select
+            v-model="form.tags"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            :placeholder="text('tagHint')"
+          />
+        </el-form-item>
+        <el-form-item :label="text('source')">
           <el-input v-model="form.source" />
         </el-form-item>
-        <el-form-item label="来源标识">
+        <el-form-item :label="text('reference')">
           <el-input v-model="form.source_ref" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">
-          取消
+          {{ text('cancel') }}
         </el-button>
         <el-button
           type="primary"
           :loading="saving"
           @click="save"
         >
-          保存
+          {{ text('save') }}
         </el-button>
       </template>
     </el-dialog>
@@ -165,21 +297,50 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { driver } from 'driver.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { crmApi } from '@/api/crm'
+import { companyApi } from '@/api/company'
+import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
+import CRMVisibleSelect from './CRMVisibleSelect.vue'
+import { resourceTags, useResourceText } from './resourceFields'
 import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
+const { t } = useI18n({ useScope: 'global' })
+const text = useResourceText()
+const router = useRouter()
+const catalog = useChannelCatalogStore()
 
 const route = useRoute()
 const type = computed(() => (route.meta.entityType || 'contact'))
 const typeMeta = computed(() => ({
-  contact: { title: '联系人', subtitle: t('businessCopy.crm.contactsSubtitle'), list: crmApi.listContacts, create: crmApi.createContact, update: crmApi.updateContact, del: crmApi.deleteContact },
-  supplier: { title: '供应商', subtitle: t('businessCopy.crm.suppliersSubtitle'), list: crmApi.listSuppliers, create: crmApi.createSupplier, update: crmApi.updateSupplier, del: crmApi.deleteSupplier },
-  serviceProvider: { title: '服务商', subtitle: t('businessCopy.crm.serviceProvidersSubtitle'), list: crmApi.listServiceProviders, create: crmApi.createServiceProvider, update: crmApi.updateServiceProvider, del: crmApi.deleteServiceProvider },
+  contact: { title: text('contact'), subtitle: t('businessCopy.crm.contactsSubtitle'), list: crmApi.listContacts, create: crmApi.createContact, update: crmApi.updateContact, del: crmApi.deleteContact },
+  supplier: { title: text('supplier'), subtitle: t('businessCopy.crm.suppliersSubtitle'), list: crmApi.listSuppliers, create: crmApi.createSupplier, update: crmApi.updateSupplier, del: crmApi.deleteSupplier },
+  serviceProvider: { title: text('serviceProvider'), subtitle: t('businessCopy.crm.serviceProvidersSubtitle'), list: crmApi.listServiceProviders, create: crmApi.createServiceProvider, update: crmApi.updateServiceProvider, del: crmApi.deleteServiceProvider },
 }[type.value]))
+const contentLabel = computed(() => text(type.value === 'supplier' ? 'supplierContent' : type.value === 'serviceProvider' ? 'serviceContent' : 'note'))
+let guide
+
+function showGuide() {
+  guide?.destroy()
+  guide = driver({
+    showProgress: true,
+    steps: [
+      { element: '.resource-filters', popover: { title: text('search'), description: text('guideFilters') } },
+      { element: '.resource-create', popover: { title: text('add'), description: text('guideCreate') } },
+      { element: '.resource-records', popover: { title: typeMeta.value.title, description: text('guideLinks') } },
+    ],
+  })
+  guide.drive()
+}
+
+onUnmounted(() => {
+  listRequest++
+  guide?.destroy()
+})
 
 const loading = ref(false)
 const saving = ref(false)
@@ -188,36 +349,62 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const customerId = ref(String(route.query.customer_id || ''))
+const customer = ref(null)
+const companies = ref([])
+const filters = reactive({ channel_account_id: route.query.channel_account_id || '', keyword: '', tag: '' })
+let listRequest = 0
 const dialogVisible = ref(false)
 const editing = ref(false)
 const currentId = ref(0)
-const form = reactive({ name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '' })
+const form = reactive({ name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '', customer_id: '', channel_account_id: '', tags: [] })
 
 function emptyForm() {
-  Object.assign(form, { name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '' })
+  Object.assign(form, {
+    name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '', tags: [], customer_id: customerId.value,
+    channel_account_id: filters.channel_account_id || Number(customer.value?.source_account_id) || '',
+  })
 }
 
 async function fetchList() {
+  const request = ++listRequest
+  rows.value = []
+  total.value = 0
   if (!customerId.value) {
-    rows.value = []
-    total.value = 0
+    loading.value = false
     return
   }
   loading.value = true
   try {
-    const res = await typeMeta.value.list(customerId.value, { page: page.value, page_size: pageSize.value })
+    const res = await typeMeta.value.list(customerId.value, {
+      page: page.value, page_size: pageSize.value, tag: filters.tag.trim() || undefined,
+      keyword: filters.keyword.trim() || undefined, channel_account_id: filters.channel_account_id || undefined,
+    })
+    if (request !== listRequest) return
     rows.value = Array.isArray(res?.list) ? res.list : []
     total.value = Number(res?.total || 0)
   } catch (e) {
-    ElMessage.error(e?.message || '加载失败')
+    if (request === listRequest) ElMessage.error(e?.message || text('loadFailed'))
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
 function reload() {
   page.value = 1
   fetchList()
+}
+
+function reset() {
+  Object.assign(filters, { channel_account_id: '', keyword: '', tag: '' })
+  reload()
+}
+
+function viewCustomer() {
+  router.push({ name: 'CrmProfile360', params: { id: customerId.value } })
+}
+
+function viewContacts(accountId) {
+  router.push({ path: '/crm/contacts', query: { customer_id: customerId.value, channel_account_id: accountId ? String(accountId) : undefined } })
 }
 
 function openCreate() {
@@ -231,6 +418,7 @@ function openEdit(row) {
   editing.value = true
   currentId.value = row.id
   Object.assign(form, {
+    customer_id: row.customer_id, channel_account_id: row.channel_account_id || '', tags: resourceTags(row.tags),
     name: row.name || '', role: row.role || '', contact_info: row.contact_info || '{}',
     remark: row.remark || '', source: row.source || '', source_ref: row.source_ref || '',
   })
@@ -238,19 +426,32 @@ function openEdit(row) {
 }
 
 async function save() {
+  if (saving.value) return
+  const accountId = Number(form.channel_account_id)
+  if (!form.name.trim() || !form.customer_id || !Number.isSafeInteger(accountId) || accountId < 1) {
+    ElMessage.warning(text('missing'))
+    return
+  }
+  try {
+    const details = JSON.parse(form.contact_info || '{}')
+    if (!details || Array.isArray(details) || typeof details !== 'object') throw new Error()
+  } catch {
+    ElMessage.warning(text('invalidContact'))
+    return
+  }
   saving.value = true
   try {
-    const payload = { ...form, customer_id: customerId.value }
+    const payload = { ...form, contact_info: form.contact_info || '{}', channel_account_id: accountId, tags: JSON.stringify(resourceTags(form.tags)) }
     if (editing.value) {
       await typeMeta.value.update(currentId.value, payload)
     } else {
       await typeMeta.value.create(payload)
     }
-    ElMessage.success('保存成功')
+    ElMessage.success(text('saved'))
     dialogVisible.value = false
     fetchList()
   } catch (e) {
-    ElMessage.error(e?.message || '保存失败')
+    ElMessage.error(e?.message || text('saveFailed'))
   } finally {
     saving.value = false
   }
@@ -258,21 +459,53 @@ async function save() {
 
 async function remove(row) {
   try {
-    await ElMessageBox.confirm('确认删除？', '操作确认', { type: 'warning' })
-    await typeMeta.value.del(row.id)
-    ElMessage.success('删除成功')
+    const removeEntity = typeMeta.value.del
+    await ElMessageBox.confirm(text('confirmDelete', { name: row.name }), text('remove'), { type: 'warning' })
+    await removeEntity(row.id)
+    ElMessage.success(text('deleted'))
+    if (page.value > 1 && rows.value.length === 1) page.value--
     fetchList()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || '删除失败')
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e?.message || text('deleteFailed'))
   }
 }
 
-onMounted(fetchList)
+watch(() => route.query, query => {
+  const sameCustomer = customerId.value === String(query.customer_id || '')
+  customerId.value = String(query.customer_id || '')
+  filters.channel_account_id = query.channel_account_id || ''
+  if (sameCustomer) reload()
+})
+watch([customerId, type], async ([id], previous, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  dialogVisible.value = false
+  customer.value = null
+  companies.value = []
+  reload()
+  if (!id) return
+  try {
+    const selected = await crmApi.getCustomer(id)
+    if (stale) return
+    customer.value = selected
+    const relations = await companyApi.listCustomerRelations(id)
+    if (stale) return
+    const linked = new Map()
+    for (const relation of relations?.list || []) {
+      if (relation.company_id && relation.company_name) linked.set(relation.company_id, { id: relation.company_id, name: relation.company_name })
+    }
+    companies.value = [...linked.values()]
+  } catch {
+    if (!stale) ElMessage.error(text('loadFailed'))
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>
 .crm-entities-page { padding: 16px; }
+.resource-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .page-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.page-actions { display: flex; align-items: center; flex-shrink: 0; }
 .page-title { margin: 0; font-size: 18px; }
 .page-sub { color: #909399; font-size: 12px; }
 .pagination { margin-top: 12px; justify-content: flex-end; }

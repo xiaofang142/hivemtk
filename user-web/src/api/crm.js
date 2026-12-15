@@ -2,8 +2,10 @@ import { http } from '@/utils/request'
 
 const base = '/api/manage/crm'
 
-// US1 客户统一主数据接口（后端 T028/T029）。
 export const crmApi = {
+  businessDictionary(parent) {
+    return http.get(`${base}/dictionaries/${encodeURIComponent(parent)}`)
+  },
   listCustomers(params = {}) {
     return http.get(`${base}/customers`, params)
   },
@@ -31,14 +33,22 @@ export const crmApi = {
   importRows(data) {
     return http.post(`${base}/import`, data)
   },
-  exportRows(params = {}) {
-    // CSV 导出返回 text/csv 文件流；若不声明 responseType，通用拦截器会把
-    // 非 JSON 响应当作网关异常 reject 并弹错误 toast（实际后端 200 正常）。
+  exportRows(params = {}, onBatch) {
     const config = params.format === 'csv' ? { responseType: 'blob' } : {}
+    if (params.format === 'csv' && onBatch) {
+      config.transformResponse = (file, headers) => {
+        const jobId = headers['x-export-job-id']
+        const total = Number(headers['x-total-count'])
+        if (/^exp_\d+$/.test(jobId) && Number.isSafeInteger(total) && total >= 0) {
+          onBatch({ job_id: jobId, total, sensitive_masked: headers['x-sensitive-masked'] === 'true' })
+        }
+        return file
+      }
+    }
     return http.get(`${base}/export`, params, config)
   },
-  view360(id) {
-    return http.get(`${base}/360/${id}`)
+  view360(id, params = {}) {
+    return http.get(`${base}/360/${encodeURIComponent(id)}`, params)
   },
   crossIndustry(params = {}) {
     return http.get(`${base}/cross-industry`, params)

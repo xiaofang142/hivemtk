@@ -2,7 +2,6 @@ import { http } from '@/utils/request'
 
 const base = '/api/companies'
 
-// 公司主数据：一客户可关联多家公司，列表与关系都由既有 CompanyController 提供。
 export const companyApi = {
   listCompanies(params = {}) {
     return http.get(base, params)
@@ -23,10 +22,13 @@ export const companyApi = {
     return http.get(`${base}/${companyId}/relations`)
   },
   listCustomerRelations(customerId) {
-    return http.get(`/api/customers/${customerId}/company-relations`)
+    return http.get(`/api/customers/${encodeURIComponent(customerId)}/company-relations`)
   },
   upsertCustomerRelation(customerId, data) {
-    return http.post(`/api/customers/${customerId}/company-relations`, data)
+    return http.post(`/api/customers/${encodeURIComponent(customerId)}/company-relations`, data)
+  },
+  deleteCustomerRelation(customerId, relationId) {
+    return http.delete(`/api/customers/${encodeURIComponent(customerId)}/company-relations/${relationId}`)
   }
 }
 

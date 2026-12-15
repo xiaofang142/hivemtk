@@ -109,4 +109,51 @@ describe('客户去重扫描反馈', () => {
     expect(wrapper.get('.el-table').find('.el-table__empty-text').exists()).toBe(false)
     expect(api.merge).not.toHaveBeenCalled()
   })
+
+  it('未完成的扫描可以继续，跨批配对允许明确选右侧主档', async () => {
+    api.scanDedupe.mockResolvedValueOnce({ list: [], scanned: 5000, visible_total: 5001, has_more: true, next_cursor: 'next-batch' })
+    api.scanDedupe.mockResolvedValueOnce({ list: [{
+      left_id: 'a', left_name: '杨', left_account_id: '11', right_id: 'b', right_name: 'Chris', right_account_id: '22',
+      action: 'review', rule: 'OneID', score: 100, field: 'phone', conflicts: ['email'], can_merge: true
+    }], scanned: 5001, visible_total: 5001, has_more: false })
+    api.merge.mockResolvedValue({ id: 'b' })
+    api.mergeAudit.mockResolvedValue({ list: [] })
+    await mountPage()
+    await wrapper.get('.page-head button').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.text()).toContain('5000 / 5001')
+    expect(candidateFeedback()).not.toBe('未发现重复候选')
+    await wrapper.get('[data-test="continue-scan"]').trigger('click')
+    await settle(wrapper)
+    expect(api.scanDedupe).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next-batch' }))
+    expect(wrapper.get('.el-table__row').text()).toContain('邮箱')
+    await wrapper.get('[data-test="review-pair"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-test="confirm-merge"]').element.disabled).toBe(true)
+    await wrapper.get('[data-test="keep-right"] input').setValue(true)
+    await settle(wrapper)
+    expect(wrapper.get('.el-dialog').text()).toContain('Chris')
+    await wrapper.get('[data-test="confirm-merge"]').trigger('click')
+    await settle(wrapper)
+    expect(api.merge).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ primary_id: 'b', secondary_id: 'a' }))
+    expect(api.mergeAudit).toHaveBeenCalledWith('b')
+  })
+
+  it('档案候选展示双方角色且不能触发客户合并', async () => {
+    api.scanDedupe.mockResolvedValueOnce({ list: [{
+      left_id: '1', right_id: '1', left_name: 'Mia', right_name: 'Mia', field: 'phone',
+      entity_type: 'Contact', right_entity_type: 'Supplier', action: 'auto', can_merge: true
+    }] })
+    await mountPage()
+    await wrapper.get('.page-head button').trigger('click')
+    await settle(wrapper)
+    const row = wrapper.get('.el-table__row')
+    expect(row.text()).toContain('联系人')
+    expect(row.text()).toContain('供应商')
+    expect(row.get('[data-test="review-pair"]').element.disabled).toBe(true)
+    await row.get('[data-test="exclude-pair"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.find('.el-table__row').exists()).toBe(false)
+    expect(api.merge).not.toHaveBeenCalled()
+  })
 })

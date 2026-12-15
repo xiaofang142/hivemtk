@@ -7,9 +7,10 @@ import i18n from '@/i18n'
 import { settle, settleBody } from './settle-helper'
 
 const api = vi.hoisted(() => ({
-  listCustomers: vi.fn(), createCustomer: vi.fn(), updateCustomer: vi.fn()
+  listCustomers: vi.fn(), createCustomer: vi.fn(), updateCustomer: vi.fn(), businessDictionary: vi.fn()
 }))
 vi.mock('@/api/crm', () => ({ crmApi: api }))
+vi.mock('@/api/customer360', () => ({ getCustomerTags: async () => ({ manual_tags: [] }) }))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({ ensure: vi.fn(), accountLabel: () => '', channelLabel: () => '' })
 }))
@@ -22,6 +23,7 @@ beforeEach(() => {
   previousLocale = i18n.global.locale.value
   i18n.global.locale.value = 'zh'
   api.listCustomers.mockResolvedValue({ list: [], total: 0 })
+  api.businessDictionary.mockResolvedValue({ list: [] })
   api.createCustomer.mockResolvedValue({ id: 'new-customer' })
   api.updateCustomer.mockResolvedValue({})
 })
@@ -43,7 +45,7 @@ async function mountPage() {
     attachTo: document.body,
     global: {
       plugins: [router, ElementPlus, i18n],
-      stubs: { WorkflowNavigation: true, ChannelSelect: true, ChannelAccountSelect: true, EntitySelect: true, EntityLabel: true, teleport: true }
+      stubs: { WorkflowNavigation: true, ChannelSelect: true, ChannelAccountSelect: true, EntitySelect: true, EntityLabel: true }
     }
   })
   await settle(wrapper)

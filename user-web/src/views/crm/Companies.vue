@@ -3,50 +3,126 @@
     <div class="page-head">
       <div>
         <h2 class="page-title">
-          公司主数据
+          {{ t('title') }}
         </h2>
-        <span class="page-sub">{{ t('businessCopy.crm.companiesSubtitle') }}</span>
+        <span class="page-sub">{{ t('subtitle') }}</span>
       </div>
-      <el-button
-        type="primary"
-        @click="openCreate"
-      >
-        新增公司
-      </el-button>
+      <div>
+        <el-button
+          text
+          @click="showGuide"
+        >
+          {{ t('guide') }}
+        </el-button>
+        <el-button
+          class="company-create"
+          type="primary"
+          @click="openEditor()"
+        >
+          {{ t('add') }}
+        </el-button>
+      </div>
     </div>
-
     <el-card shadow="never">
       <el-form
+        class="company-filters"
         inline
-        label-width="70px"
-        @submit.prevent
+        @submit.prevent="reload"
       >
-        <el-form-item label="关键词">
+        <el-form-item :label="t('keyword')">
           <el-input
-            v-model="keyword"
-            placeholder="公司名称"
+            v-model.trim="filters.keyword"
+            :placeholder="t('keywordHint')"
             clearable
-            style="width: 240px"
-            @keyup.enter="reload"
+          />
+        </el-form-item>
+        <el-form-item :label="t('industry')">
+          <el-select
+            v-model="filters.industry"
+            clearable
+            filterable
+            :disabled="dictionaryFailed"
+          >
+            <el-option
+              v-for="entry in industries"
+              :key="entry.code"
+              :value="entry.code"
+              :label="industryName(entry.code)"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          :label="t('tags')"
+          class="company-tag-filter"
+        >
+          <el-input
+            v-model.trim="filters.tag"
+            :placeholder="t('tagHint')"
+            clearable
           />
         </el-form-item>
         <el-form-item>
           <el-button
+            class="company-search"
+            native-type="submit"
             type="primary"
             :loading="loading"
-            @click="reload"
           >
-            查询
+            {{ t('search') }}
+          </el-button>
+          <el-button @click="reset">
+            {{ t('reset') }}
           </el-button>
         </el-form-item>
       </el-form>
-
+      <el-alert
+        v-if="dictionaryFailed"
+        :title="t('dictFailed')"
+        type="warning"
+        :closable="false"
+      >
+        <el-button
+          link
+          @click="loadIndustries"
+        >
+          {{ t('retry') }}
+        </el-button>
+      </el-alert>
+      <div class="company-reverse">
+        <CRMVisibleSelect
+          v-model="customerID"
+          kind="customer"
+          :placeholder="t('selectCustomer')"
+        />
+        <el-button
+          :disabled="!customerID"
+          @click="openCustomerLinks"
+        >
+          {{ t('companies') }}
+        </el-button>
+      </div>
+      <el-alert
+        v-if="failed"
+        type="error"
+        :title="t('loadFailed')"
+        :closable="false"
+      >
+        <el-button
+          link
+          @click="fetchList"
+        >
+          {{ t('retry') }}
+        </el-button>
+      </el-alert>
       <el-table
+        v-else
         v-loading="loading"
+        class="company-rows"
         :data="rows"
         border
         stripe
-        empty-text="暂无公司"
+        row-key="id"
+        :empty-text="t('noCompanies')"
       >
         <el-table-column
           prop="id"
@@ -55,53 +131,71 @@
         />
         <el-table-column
           prop="name"
-          label="公司名称"
+          :label="t('name')"
           min-width="180"
           show-overflow-tooltip
         />
         <el-table-column
           prop="region"
-          label="地区"
-          min-width="120"
+          :label="t('region')"
+          min-width="110"
         />
         <el-table-column
-          prop="industry"
-          label="行业"
-          min-width="120"
-        />
+          :label="t('industry')"
+          min-width="130"
+        >
+          <template #default="{ row }">
+            {{ industryName(row.industry) }}
+          </template>
+        </el-table-column>
         <el-table-column
-          label="操作"
-          width="220"
+          :label="t('tags')"
+          min-width="160"
+        >
+          <template #default="{ row }">
+            <el-tag
+              v-for="tag in resourceTags(row.tags)"
+              :key="tag"
+              size="small"
+            >
+              {{ tag }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('actions')"
+          width="240"
           fixed="right"
         >
           <template #default="{ row }">
             <el-button
+              class="company-relations"
               link
               type="primary"
-              @click="openRelations(row)"
+              @click="relations.open(row)"
             >
-              关联客户
+              {{ t('contacts') }}
             </el-button>
             <el-button
+              class="company-edit"
               link
               type="primary"
-              @click="openEdit(row)"
+              @click="openEditor(row)"
             >
-              编辑
+              {{ t('edit') }}
             </el-button>
             <el-button
               link
               type="danger"
               @click="remove(row)"
             >
-              删除
+              {{ t('remove') }}
             </el-button>
           </template>
         </el-table-column>
       </el-table>
-
       <el-pagination
-        v-if="total > pageSize"
+        v-if="total > 0"
         v-model:current-page="page"
         :page-size="pageSize"
         :total="total"
@@ -110,132 +204,208 @@
         @current-change="fetchList"
       />
     </el-card>
-
     <el-dialog
       v-model="dialogVisible"
-      :title="editing ? '编辑公司' : '新增公司'"
-      width="560px"
+      class="company-editor"
+      :title="t(currentID ? 'editCompany' : 'add')"
+      width="min(560px, 94vw)"
+      destroy-on-close
     >
       <el-form
         :model="form"
-        label-width="90px"
+        label-width="auto"
+        @submit.prevent="save"
       >
-        <el-form-item label="公司名称">
-          <el-input v-model="form.name" />
-        </el-form-item>
-        <el-form-item label="地区">
-          <el-input v-model="form.region" />
-        </el-form-item>
-        <el-form-item label="行业">
-          <el-input v-model="form.industry" />
-        </el-form-item>
-        <el-form-item label="官网">
-          <el-input v-model="form.website" />
-        </el-form-item>
-        <el-form-item label="备注">
+        <el-form-item
+          :label="t('name')"
+          required
+        >
           <el-input
-            v-model="form.remark"
+            v-model.trim="form.name"
+            maxlength="200"
+          />
+        </el-form-item>
+        <el-form-item :label="t('region')">
+          <el-input
+            v-model.trim="form.region"
+            maxlength="64"
+          />
+        </el-form-item>
+        <el-form-item :label="t('industry')">
+          <el-select
+            v-model="form.industry"
+            class="company-industry-editor"
+            popper-class="company-industry-options"
+            clearable
+            filterable
+            :disabled="dictionaryFailed"
+          >
+            <el-option
+              v-if="historicalIndustry"
+              :value="historicalIndustry"
+              :label="`${historicalIndustry} (${t('history')})`"
+              disabled
+            />
+            <el-option
+              v-for="entry in industries"
+              :key="entry.code"
+              :value="entry.code"
+              :label="industryName(entry.code)"
+              :disabled="!entry.enabled"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('tags')">
+          <el-select
+            v-model="form.tags"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            clearable
+            :placeholder="t('editTags')"
+          >
+            <el-option
+              v-for="tag in availableTags"
+              :key="tag"
+              :value="tag"
+              :label="tag"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('website')">
+          <el-input
+            v-model.trim="form.domain"
+            maxlength="200"
+          />
+        </el-form-item>
+        <el-form-item :label="t('note')">
+          <el-input
+            v-model="remark"
             type="textarea"
           />
+        </el-form-item>
+        <el-form-item
+          v-if="!currentID"
+          :label="t('customer')"
+        >
+          <CRMVisibleSelect
+            v-model="initialCustomer"
+            kind="customer"
+          />
+          <small>{{ t('createGuide') }}</small>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">
-          取消
+          {{ t('cancel') }}
         </el-button>
         <el-button
+          class="company-save"
           type="primary"
           :loading="saving"
           @click="save"
         >
-          保存
+          {{ t('save') }}
         </el-button>
       </template>
     </el-dialog>
-
-    <el-dialog
-      v-model="relationsVisible"
-      :title="`公司 ${currentName} 的关联客户`"
-      width="560px"
-    >
-      <el-table
-        :data="relations"
-        border
-        empty-text="暂无关联"
-      >
-        <el-table-column
-          label="客户"
-          min-width="200"
-        >
-          <template #default="{ row }">
-            <EntityLabel
-              entity="customer"
-              :value="row.customer_id"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="relation_type"
-          label="关系类型"
-          min-width="120"
-        />
-      </el-table>
-      <div class="relation-add">
-        <el-input
-          v-model="relationCustomerId"
-          placeholder="输入客户ID新增关联"
-          style="width: 260px"
-        />
-        <el-button
-          type="primary"
-          @click="addRelation"
-        >
-          关联
-        </el-button>
-      </div>
-    </el-dialog>
+    <CompanyRelations
+      ref="relations"
+      @changed="fetchList"
+    />
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { companyApi } from '@/api/company'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import EntityLabel from '@/components/EntityLabel.vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { driver } from 'driver.js'
+import { crmCompanyMessages } from '@/i18n/crmCompanyMessages'
+import { companyApi } from '@/api/company'
+import { crmApi } from '@/api/crm'
+import CRMVisibleSelect from './CRMVisibleSelect.vue'
+import CompanyRelations from './CompanyRelations.vue'
+import { resourceTags } from './resourceFields'
 
-const { t } = useI18n()
-
+const { t } = useI18n({ useScope: 'local', messages: crmCompanyMessages })
+const route = useRoute()
+const relations = ref(null)
+const customerID = ref(String(route.query.customer_id || ''))
 const loading = ref(false)
+const failed = ref(false)
 const saving = ref(false)
 const rows = ref([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
-const keyword = ref('')
+const pageSize = 20
+const filters = reactive({ keyword: '', industry: '', tag: '' })
+const industries = ref([])
+const dictionaryFailed = ref(false)
 const dialogVisible = ref(false)
-const editing = ref(false)
-const currentId = ref(0)
-const form = reactive({ name: '', region: '', industry: '', website: '', remark: '' })
-const relationsVisible = ref(false)
-const relations = ref([])
-const currentName = ref('')
-const relationCustomerId = ref('')
+const currentID = ref(0)
+const initialCustomer = ref('')
+const remark = ref('')
+const form = reactive({ name: '', domain: '', region: '', industry: '', tags: [] })
+const historicalIndustry = computed(() => industries.value.some(entry => entry.code === form.industry) ? '' : form.industry)
+const availableTags = computed(() => resourceTags(rows.value.flatMap(company => resourceTags(company.tags))))
+let metadata = {}
+let request = 0
+let guide
 
-function emptyForm() {
-  Object.assign(form, { name: '', region: '', industry: '', website: '', remark: '' })
+function showGuide() {
+  guide?.destroy()
+  guide = driver({
+    showProgress: true,
+    steps: [
+      { element: '.company-filters', popover: { title: t('search'), description: t('guideFilters') } },
+      { element: '.company-rows', popover: { title: t('contacts'), description: t('guideRows') } },
+      { element: '.company-reverse', popover: { title: t('companies'), description: t('guideReverse') } },
+      { element: '.company-create', popover: { title: t('add'), description: t('guideCreate') } },
+    ],
+  })
+  guide.drive()
+}
+
+async function loadIndustries() {
+  try {
+    const result = await crmApi.businessDictionary('crm_industry')
+    industries.value = result.list || []
+    dictionaryFailed.value = false
+  } catch {
+    dictionaryFailed.value = true
+  }
+}
+
+function industryName(code) {
+  const entry = industries.value.find(item => item.code === code)
+  if (!entry) return code || '—'
+  return entry.enabled ? entry.name : `${entry.name} (${t('retired')})`
 }
 
 async function fetchList() {
+  const version = ++request
   loading.value = true
+  failed.value = false
   try {
-    const res = await companyApi.listCompanies({ keyword: keyword.value || undefined, page: page.value, page_size: pageSize.value })
-    rows.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
-    total.value = Number(res?.total || rows.value.length)
-  } catch (e) {
-    ElMessage.error(e?.message || '加载公司失败')
+    const result = await companyApi.listCompanies({ ...filters, page: page.value, page_size: pageSize })
+    if (version !== request) return
+    rows.value = result.list || []
+    total.value = Number(result.total ?? rows.value.length)
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
+    if (!rows.value.length && page.value > lastPage) {
+      page.value = lastPage
+      return fetchList()
+    }
+  } catch {
+    if (version !== request) return
+    failed.value = true
+    rows.value = []
+    total.value = 0
   } finally {
-    loading.value = false
+    if (version === request) loading.value = false
   }
 }
 
@@ -244,36 +414,43 @@ function reload() {
   fetchList()
 }
 
-function openCreate() {
-  editing.value = false
-  currentId.value = 0
-  emptyForm()
-  dialogVisible.value = true
+function reset() {
+  Object.assign(filters, { keyword: '', industry: '', tag: '' })
+  reload()
 }
 
-function openEdit(row) {
-  editing.value = true
-  currentId.value = row.id
+function openEditor(row = {}) {
+  currentID.value = row.id || 0
+  initialCustomer.value = ''
   Object.assign(form, {
     name: row.name || '', region: row.region || '', industry: row.industry || '',
-    website: row.website || '', remark: row.remark || '',
+    domain: row.domain || '', tags: resourceTags(row.tags),
   })
+  metadata = row.metadata ? JSON.parse(row.metadata) || {} : {}
+  remark.value = metadata.remark || ''
   dialogVisible.value = true
 }
 
 async function save() {
+  if (saving.value) return
+  if (!form.name.trim()) return ElMessage.warning(t('companyGuide'))
   saving.value = true
   try {
-    if (editing.value) {
-      await companyApi.updateCompany(currentId.value, form)
-    } else {
-      await companyApi.createCompany(form)
+    const payload = {
+      ...form, industry: form.industry || '', tags: JSON.stringify(resourceTags(form.tags)),
+      metadata: JSON.stringify({ ...metadata, remark: remark.value }),
     }
-    ElMessage.success('保存成功')
+    if (currentID.value) {
+      await companyApi.updateCompany(currentID.value, payload)
+    } else {
+      await companyApi.createCompany({ ...payload, customer_id: initialCustomer.value || undefined })
+    }
     dialogVisible.value = false
-    fetchList()
-  } catch (e) {
-    ElMessage.error(e?.message || '保存失败')
+    ElMessage.success(t('saved'))
+    if (currentID.value) fetchList()
+    else reload()
+  } catch (error) {
+    ElMessage.error(error?.message || t('saveFailed'))
   } finally {
     saving.value = false
   }
@@ -281,51 +458,43 @@ async function save() {
 
 async function remove(row) {
   try {
-    await ElMessageBox.confirm('确认删除该公司？', '操作确认', { type: 'warning' })
+    await ElMessageBox.confirm(t('confirmRemove'), t('confirm'), { type: 'warning' })
     await companyApi.deleteCompany(row.id)
-    ElMessage.success('删除成功')
+    ElMessage.success(t('removed'))
     fetchList()
-  } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || '删除失败')
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.message || t('removeFailed'))
   }
 }
 
-async function openRelations(row) {
-  currentId.value = row.id
-  currentName.value = row.name || ''
-  relationCustomerId.value = ''
-  try {
-    const res = await companyApi.listCompanyRelations(row.id)
-    relations.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
-    relationsVisible.value = true
-  } catch (e) {
-    ElMessage.error(e?.message || '加载关联失败')
-  }
+function openCustomerLinks() {
+  relations.value.open({ id: customerID.value }, 'customer')
 }
 
-async function addRelation() {
-  if (!relationCustomerId.value) {
-    ElMessage.warning('请输入客户ID')
-    return
-  }
-  try {
-    await companyApi.upsertCustomerRelation(relationCustomerId.value, { company_id: currentId.value })
-    ElMessage.success('关联成功')
-    const res = await companyApi.listCompanyRelations(currentId.value)
-    relations.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
-  } catch (e) {
-    ElMessage.error(e?.message || '关联失败')
-  }
-}
+onMounted(async () => {
+  loadIndustries()
+  fetchList()
+  const companyID = Number(route.query.company_id || route.query.id)
+  if (Number.isSafeInteger(companyID) && companyID > 0) {
+    try {
+      relations.value.open(await companyApi.getCompany(companyID))
+    } catch (error) {
+      ElMessage.error(error?.message || t('loadFailed'))
+    }
+  } else if (customerID.value) openCustomerLinks()
+})
 
-onMounted(fetchList)
+onUnmounted(() => guide?.destroy())
 </script>
 
 <style scoped>
 .crm-companies-page { padding: 16px; }
-.page-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.page-head, .company-reverse { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 16px; gap: 12px; }
+.page-head { justify-content: space-between; }
 .page-title { margin: 0; font-size: 18px; }
-.page-sub { color: #909399; font-size: 12px; }
-.pagination { margin-top: 12px; justify-content: flex-end; }
-.relation-add { display: flex; gap: 8px; margin-top: 12px; }
+.page-sub, small { color: var(--el-text-color-secondary); font-size: 12px; }
+.company-filters .el-select, .company-filters .el-input { width: 185px; }
+.company-reverse .el-select { width: min(320px, 100%); }
+.el-tag { margin: 2px 4px 2px 0; }
+.pagination { margin-top: 12px; justify-content: flex-end; overflow-x: auto; }
 </style>

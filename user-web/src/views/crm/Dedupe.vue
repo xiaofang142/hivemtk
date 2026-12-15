@@ -3,34 +3,34 @@
     <div class="page-head">
       <div>
         <h2 class="page-title">
-          客户去重与合并
+          {{ label('title') }}
         </h2>
-        <span class="page-sub">手机号 / 邮箱 / 外部 ID 走既有 OneID 规则，名称相似度仅作人工复核候选</span>
+        <span class="page-sub">{{ label('guide') }}</span>
       </div>
       <el-button
         type="primary"
         :loading="scanning"
-        @click="scan"
+        :disabled="merging"
+        @click="scan(false)"
       >
-        扫描重复
+        {{ label('scan') }}
       </el-button>
     </div>
-
     <el-card shadow="never">
       <el-form
         inline
-        label-width="90px"
+        :disabled="scanning || merging"
         @submit.prevent
       >
-        <el-form-item label="最多扫描">
+        <el-form-item :label="label('limit')">
           <el-input-number
             v-model="options.max_customers"
-            :min="100"
+            :min="1"
             :max="50000"
             :step="1000"
           />
         </el-form-item>
-        <el-form-item label="名称阈值">
+        <el-form-item :label="label('threshold')">
           <el-input-number
             v-model="options.name_threshold"
             :min="50"
@@ -39,202 +39,287 @@
         </el-form-item>
         <el-form-item>
           <el-checkbox v-model="options.same_account_only">
-            仅同账号内比对
+            {{ label('same') }}
           </el-checkbox>
         </el-form-item>
-        <el-form-item label="实体范围">
+        <el-form-item :label="label('scope')">
           <el-select
             v-model="options.entity_types"
             multiple
             collapse-tags
-            placeholder="联系人/供应商/服务商（默认仅客户）"
-            style="min-width:300px"
+            clearable
+            :placeholder="label('customer')"
+            class="scope-select"
           >
             <el-option
-              v-for="item in entityOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
+              v-for="kind in entityOptions"
+              :key="kind"
+              :label="label(kind)"
+              :value="kind"
             />
           </el-select>
         </el-form-item>
       </el-form>
-
+      <el-alert
+        v-if="options.entity_types.length"
+        :title="label('preview')"
+        type="info"
+        :closable="false"
+      />
+      <div
+        v-if="coverage"
+        class="scan-progress"
+        aria-live="polite"
+      >
+        <strong>{{ label('scanRange') }} {{ coverage.scanned }} / {{ coverage.visible_total }}</strong>
+        <el-text :type="coverage.has_more ? 'warning' : 'success'">
+          {{ label(coverage.has_more ? 'partial' : 'covered') }}
+        </el-text>
+        <el-button
+          v-if="coverage.has_more"
+          data-test="continue-scan"
+          :disabled="!coverage.next_cursor || scanning || merging"
+          @click="scan(true)"
+        >
+          {{ label('resume') }}
+        </el-button>
+      </div>
+      <el-button
+        v-if="excluded.size"
+        link
+        type="primary"
+        @click="excluded.clear()"
+      >
+        {{ label('restore') }} ({{ excluded.size }})
+      </el-button>
       <el-table
         v-loading="scanning"
-        :data="rows"
+        :data="visibleRows"
         border
         stripe
-        :empty-text="t(`dedupeFeedback.${scanStatus}`)"
+        :empty-text="emptyText"
+        :row-key="pairKey"
       >
         <el-table-column
-          prop="left_id"
-          label="客户A"
-          min-width="140"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          prop="left_name"
-          label="名称A"
-          min-width="120"
-        />
-        <el-table-column
-          prop="right_id"
-          label="客户B"
-          min-width="140"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          prop="right_name"
-          label="名称B"
-          min-width="120"
-        />
-        <el-table-column
-          label="实体类型"
-          min-width="100"
+          v-for="side in sides"
+          :key="side"
+          :label="label(side)"
+          min-width="215"
         >
           <template #default="{ row }">
-            {{ row.entity_type || '客户' }}
+            <strong>{{ row[`${side}_name`] || '—' }}</strong>
+            <div class="identifier">
+              {{ row[`${side}_id`] }}
+            </div>
+            <div>{{ label('account') }} · {{ row[`${side}_account_id`] || label('unassigned') }}</div>
+            <template v-if="row.entity_type">
+              <el-tag size="small">
+                {{ label(side === 'left' ? row.entity_type : row.right_entity_type || row.entity_type) }}
+              </el-tag>
+              {{ row[`${side}_role`] }}
+              <div
+                v-if="row[`${side}_customer_id`]"
+                class="identifier"
+              >
+                {{ label('customer') }} · {{ row[`${side}_customer_id`] }}
+              </div>
+            </template>
           </template>
         </el-table-column>
         <el-table-column
-          prop="field"
-          label="命中字段"
-          min-width="100"
-        />
+          :label="label('basis')"
+          min-width="190"
+        >
+          <template #default="{ row }">
+            <div>{{ row.field === 'name' ? label('name') : row.rule }} · {{ row.score }}</div>
+            <el-text
+              v-if="row.field"
+              type="primary"
+            >
+              {{ label('matches') }} · {{ fieldLabel(row.field) }}
+            </el-text>
+            <div
+              v-if="row.reason && locale === 'zh'"
+              class="page-sub"
+            >
+              {{ row.reason }}
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column
-          prop="rule"
-          label="命中规则"
-          min-width="130"
-        />
+          :label="label('conflicts')"
+          min-width="120"
+        >
+          <template #default="{ row }">
+            <el-text
+              v-if="row.conflicts?.length"
+              type="warning"
+            >
+              {{ row.conflicts.map(fieldLabel).join(' / ') }}
+            </el-text>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
         <el-table-column
-          prop="score"
-          label="得分"
-          width="80"
-        />
-        <el-table-column
-          prop="action"
-          label="动作"
-          width="90"
-        />
-        <el-table-column
-          prop="reason"
-          label="依据"
-          min-width="180"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          label="操作"
-          width="110"
+          :label="label('actions')"
+          width="175"
           fixed="right"
         >
           <template #default="{ row }">
             <el-button
               link
               type="primary"
-              :disabled="row.action === 'review' || !!row.entity_type"
+              data-test="review-pair"
+              :disabled="!canReview(row)"
               @click="openMerge(row)"
             >
-              合并
+              {{ label(canReview(row) ? 'review' : 'readOnly') }}
             </el-button>
-            <span
-              v-if="row.action === 'unsupported'"
-              class="page-sub"
-            >规则未适配，需人工复核</span>
+            <el-button
+              link
+              data-test="exclude-pair"
+              @click="excluded.add(pairKey(row))"
+            >
+              {{ label('exclude') }}
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination
+        v-if="activeRows.length > pageSize"
+        v-model:current-page="page"
+        :total="activeRows.length"
+        :page-size="pageSize"
+        layout="total, prev, pager, next"
+      />
     </el-card>
-
     <el-card
       shadow="never"
-      style="margin-top: 16px"
+      class="audit"
     >
       <template #header>
-        <span>合并审计</span>
+        {{ label('audit') }}
       </template>
-      <el-input
-        v-model="auditCustomerId"
-        placeholder="输入客户 ID 查看合并留痕"
-        style="width: 320px"
-      />
-      <el-button
-        style="margin-left: 8px"
-        @click="loadAudit"
+      <el-form
+        inline
+        @submit.prevent="loadAudit"
       >
-        查询
-      </el-button>
+        <el-form-item>
+          <el-input
+            v-model.trim="auditCustomerId"
+            :placeholder="label('placeholder')"
+            class="audit-id"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-button
+            native-type="submit"
+            :loading="auditing"
+            :disabled="!auditCustomerId"
+          >
+            {{ label('query') }}
+          </el-button>
+        </el-form-item>
+      </el-form>
       <el-table
         :data="auditRows"
         border
         stripe
-        style="margin-top: 12px"
-        empty-text="暂无合并记录"
+        :empty-text="label('noAudit')"
       >
         <el-table-column
           prop="merge_id"
-          label="合并ID"
-          min-width="160"
+          :label="label('mergeId')"
+          min-width="170"
         />
         <el-table-column
           prop="primary_id"
-          label="主档"
+          :label="label('primary')"
           min-width="140"
         />
         <el-table-column
           prop="secondary_id"
-          label="被合并"
+          :label="label('secondary')"
           min-width="140"
         />
         <el-table-column
           prop="rule_name"
-          label="规则"
-          min-width="120"
+          :label="label('rule')"
+          min-width="100"
         />
         <el-table-column
           prop="operator_name"
-          label="操作人"
+          :label="label('operator')"
           min-width="110"
         />
         <el-table-column
           prop="created_at"
-          label="时间"
+          :label="label('time')"
           min-width="170"
         />
       </el-table>
     </el-card>
-
     <el-dialog
       v-model="mergeVisible"
-      title="确认合并"
-      width="480px"
+      :title="label('choose')"
+      width="min(540px, 95vw)"
+      :close-on-click-modal="false"
+      :show-close="!merging"
+      :close-on-press-escape="!merging"
     >
-      <p>主档：<b>{{ mergeForm.primary_id }}</b></p>
-      <p>被合并：<b>{{ mergeForm.secondary_id }}</b></p>
-      <el-form label-width="70px">
-        <el-form-item label="原因">
-          <el-input
-            v-model="mergeForm.reason"
-            type="textarea"
-          />
-        </el-form-item>
-        <el-form-item label="来源">
-          <el-input
-            v-model="mergeForm.source"
-            placeholder="crm/manual"
-          />
-        </el-form-item>
-      </el-form>
+      <template v-if="selected">
+        <p>{{ label('note') }}</p>
+        <el-alert
+          v-if="selected.conflicts?.length"
+          type="warning"
+          :closable="false"
+          :title="`${label('conflicts')} · ${selected.conflicts.map(fieldLabel).join(' / ')}`"
+        />
+        <el-radio-group
+          v-model="primaryID"
+          :disabled="merging"
+          :aria-label="label('choose')"
+          class="primary-choice"
+        >
+          <el-radio
+            v-for="side in sides"
+            :key="side"
+            :value="selected[`${side}_id`]"
+            :data-test="`keep-${side}`"
+            border
+          >
+            <strong>{{ selected[`${side}_name`] || '—' }}</strong> · {{ label('account') }} {{ selected[`${side}_account_id`] || label('unassigned') }}
+            <div class="identifier">
+              {{ selected[`${side}_id`] }}
+            </div>
+          </el-radio>
+        </el-radio-group>
+        <el-form label-position="top">
+          <el-form-item :label="label('reason')">
+            <el-input
+              v-model="reason"
+              :disabled="merging"
+              type="textarea"
+              :maxlength="1000"
+            />
+          </el-form-item>
+        </el-form>
+      </template>
       <template #footer>
-        <el-button @click="mergeVisible = false">
-          取消
+        <el-button
+          :disabled="merging"
+          @click="mergeVisible = false"
+        >
+          {{ label('cancel') }}
         </el-button>
         <el-button
           type="primary"
+          data-test="confirm-merge"
           :loading="merging"
+          :disabled="!primaryID"
           @click="confirmMerge"
         >
-          确认合并
+          {{ label('confirm') }}
         </el-button>
       </template>
     </el-dialog>
@@ -242,81 +327,135 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import { crmDedupeMessages } from '@/i18n/crmDedupeMessages'
 
-const { t } = useI18n({ useScope: 'local', messages: crmDedupeMessages })
+const { t, locale } = useI18n({ useScope: 'local', messages: crmDedupeMessages, missingWarn: false, fallbackWarn: false })
+const label = key => t(`dedupe.${key}`)
+const fieldLabel = field => Object.hasOwn(crmDedupeMessages.zh.dedupe, field) ? label(field) : field
+const sides = ['left', 'right']
+const entityOptions = ['Contact', 'Supplier', 'ServiceProvider']
+const options = reactive({ max_customers: 5000, name_threshold: 85, same_account_only: true, entity_types: [] })
 const scanning = ref(false)
 const scanStatus = ref('initial')
-const merging = ref(false)
+const coverage = ref(null)
 const rows = ref([])
+const excluded = reactive(new Set())
+const pairKey = row => JSON.stringify([row.entity_type, row.left_id, row.right_entity_type, row.right_id])
+const page = ref(1)
+const pageSize = 30
+const activeRows = computed(() => rows.value.filter(row => !excluded.has(pairKey(row))))
+const visibleRows = computed(() => activeRows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const emptyText = computed(() => {
+  if (scanStatus.value === 'completed' && coverage.value?.has_more) return label('partial')
+  if (excluded.size && !activeRows.value.length) return label('excluded')
+  return t(`dedupeFeedback.${scanStatus.value}`)
+})
+const selected = ref(null)
+const primaryID = ref('')
+const reason = ref('')
+const merging = ref(false)
+const mergeVisible = ref(false)
 const auditRows = ref([])
 const auditCustomerId = ref('')
-const mergeVisible = ref(false)
-const entityOptions = [
-  { value: 'Contact', label: '联系人' },
-  { value: 'Supplier', label: '供应商' },
-  { value: 'ServiceProvider', label: '服务商' },
-]
-const options = reactive({ max_customers: 5000, name_threshold: 85, same_account_only: true, entity_types: [] })
-const mergeForm = reactive({ primary_id: '', secondary_id: '', reason: '', source: 'crm/manual' })
+const auditing = ref(false)
 
-async function scan() {
+function resetScan() {
+  coverage.value = null
+  page.value = 1
+  rows.value = []
+  excluded.clear()
+  scanStatus.value = 'initial'
+  selected.value = null
+  mergeVisible.value = false
+}
+watch(options, resetScan)
+watch(auditCustomerId, () => { auditRows.value = [] })
+
+async function scan(resume) {
+  if (scanning.value || (resume && !coverage.value?.next_cursor)) return
+  if (!resume) resetScan()
   scanning.value = true
   scanStatus.value = 'scanning'
   try {
-    const res = await crmApi.scanDedupe({ ...options })
-    rows.value = Array.isArray(res?.list) ? res.list : []
+    const request = { ...options, entity_types: [...options.entity_types] }
+    if (resume) request.cursor = coverage.value.next_cursor
+    const result = await crmApi.scanDedupe(request)
+    if (!Array.isArray(result?.list)) throw new Error(t('dedupeFeedback.failed'))
+    rows.value.push(...result.list)
+    coverage.value = Number.isInteger(result.scanned) ? result : null
     scanStatus.value = 'completed'
-  } catch (e) {
+  } catch (error) {
+    resetScan()
     scanStatus.value = 'failed'
-    ElMessage.error(e?.message || '扫描失败')
+    ElMessage.error(error?.message || t('dedupeFeedback.failed'))
   } finally {
     scanning.value = false
   }
 }
 
+function canReview(row) {
+  return row?.can_merge === true && !row.entity_type && !row.right_entity_type && !options.entity_types.length &&
+    row.left_id && row.right_id && row.left_id !== row.right_id && !scanning.value && !merging.value
+}
+
 function openMerge(row) {
-  mergeForm.primary_id = row.left_id
-  mergeForm.secondary_id = row.right_id
-  mergeForm.reason = `命中规则：${row.rule}（${row.score}）`
+  if (!canReview(row)) return
+  selected.value = row
+  primaryID.value = ''
+  reason.value = `${row.rule} (${row.score})`
   mergeVisible.value = true
 }
 
 async function confirmMerge() {
+  const pair = selected.value
+  if (!canReview(pair) || ![pair.left_id, pair.right_id].includes(primaryID.value)) return
+  const primary = primaryID.value
+  const secondary = primary === pair.left_id ? pair.right_id : pair.left_id
   merging.value = true
   try {
-    await crmApi.merge({ ...mergeForm })
-    ElMessage.success('合并成功')
+    const result = await crmApi.merge({ primary_id: primary, secondary_id: secondary, reason: reason.value.trim() })
+    if (result?.id !== primary) throw new Error(label('failed'))
+    ElMessage.success(label('success'))
     mergeVisible.value = false
-    auditCustomerId.value = mergeForm.primary_id
-    await Promise.all([loadAudit(), scan()])
-  } catch (e) {
-    ElMessage.error(e?.message || '合并失败')
+    auditCustomerId.value = primary
+    await Promise.all([loadAudit(), scan(false)])
+  } catch (error) {
+    ElMessage.error(error?.message || label('failed'))
   } finally {
     merging.value = false
   }
 }
 
 async function loadAudit() {
-  if (!auditCustomerId.value) return
+  const id = auditCustomerId.value
+  if (!id || auditing.value) return
+  auditing.value = true
+  auditRows.value = []
   try {
-    const res = await crmApi.mergeAudit(auditCustomerId.value.trim())
-    auditRows.value = Array.isArray(res?.list) ? res.list : []
-  } catch (e) {
-    ElMessage.error(e?.message || '查询审计失败')
+    const result = await crmApi.mergeAudit(id)
+    if (id === auditCustomerId.value && Array.isArray(result?.list)) auditRows.value = result.list
+  } catch (error) {
+    ElMessage.error(error?.message || label('auditFailed'))
+  } finally {
+    auditing.value = false
   }
 }
-
-onMounted(() => {})
 </script>
 
 <style scoped>
 .crm-page { padding: 16px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.page-head, .scan-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.page-head { justify-content: space-between; }
 .page-title { font-size: 18px; margin: 0 0 4px; }
-.page-sub { font-size: 12px; color: #909399; }
+.page-sub, .identifier { color: var(--el-text-color-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.scan-progress, .audit, .el-pagination { margin-top: 16px; }
+.scope-select { width: 230px; }
+.audit-id { width: min(320px, 72vw); }
+.primary-choice { display: grid; gap: 10px; margin: 16px 0; }
+.primary-choice .el-radio { margin: 0; height: auto; padding: 12px; white-space: normal; }
+.primary-choice :deep(.el-radio__label) { line-height: 1.6; overflow-wrap: anywhere; }
 </style>

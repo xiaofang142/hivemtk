@@ -91,6 +91,39 @@ async function mountCustomerList() {
 }
 
 describe('客户360画像标签', () => {
+  it('局部可见主档仅展示授权标签，不提供来源修改按钮', async () => {
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId },
+      tags: ['当前账号可见'], manual_tags: [], profile_tags: [], import_tags: []
+    })
+    await mountCustomerList()
+    await openTagTab()
+    expect(displayedTags()).toEqual(['当前账号可见'])
+    expect(wrapper.find('#pane-tags [data-source]').exists()).toBe(false)
+    expect(wrapper.find('#pane-tags .el-tag__close').exists()).toBe(false)
+  })
+
+  it('三种来源只展示一次，撤销画像后保留人工和独立导入标签', async () => {
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId },
+      tags: ['VIP', '仓,配'],
+      manual_tags: ['VIP'],
+      profile_tags: ['VIP'],
+      import_tags: ['VIP', '仓,配']
+    })
+    api.removeTag.mockResolvedValueOnce({ tags: ['VIP'], manual_tags: ['VIP'], profile_tags: [], import_tags: ['VIP', '仓,配'] })
+    await mountCustomerList()
+    await openTagTab()
+    expect(displayedTags()).toEqual(['VIP', '仓,配'])
+    await wrapper.get('#pane-tags [data-source="profile"]').trigger('click')
+    await settle(wrapper)
+    expect(api.removeTag).toHaveBeenCalledWith(profileCustomerId, 'VIP', 'profile')
+    expect(displayedTags()).toEqual(['VIP', '仓,配'])
+    expect(wrapper.find('#pane-tags [data-source="profile"]').exists()).toBe(false)
+    expect(wrapper.findAll('#pane-tags [data-source="import"]')).toHaveLength(2)
+    expect(wrapper.findAll('#pane-tags .el-tag__close')).toHaveLength(1)
+  })
+
   it('客户主键深链展示画像标签，即使用户标签接口返回空集合', async () => {
     await mountCustomerList()
 
