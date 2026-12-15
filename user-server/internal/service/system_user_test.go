@@ -37,6 +37,7 @@ func testPwd(key string) string {
 func setupSystemUserServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
+		&model.PasswordHistory{},
 	)
 	db.SetTestDB(database)
 	return database
