@@ -231,31 +231,6 @@ func (r *ProfileBatchRepository) ClaimBatchDue(ctx context.Context, now time.Tim
 			return err
 		}
 		claimedTasks := 0
-		var dueBatches []model.ProfileBatch
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("tenant_id = ? AND ((status = ? AND next_attempt_at <= ?) OR (status = ? AND lease_until IS NOT NULL AND lease_until <= ?))",
-				tenantID, model.ProfileBatchStatusRetry, now, model.ProfileBatchStatusProcessing, now).
-			Order("COALESCE(next_attempt_at, lease_until) ASC, id ASC").
-			Find(&dueBatches).Error; err != nil {
-			return err
-		}
-		for index := range dueBatches {
-			if maxTasks > 0 && claimedTasks >= maxTasks {
-				break
-			}
-			claim, err := claimExistingProfileBatchTx(tx, tenantID, dueBatches[index].ID, now, lease, limits, 0)
-			if err != nil {
-				return err
-			}
-			if claim == nil {
-				continue
-			}
-			claims = append(claims, claim)
-			claimedTasks += len(claim.Tasks)
-		}
-		if maxTasks > 0 && claimedTasks >= maxTasks {
-			return nil
-		}
 		var pendingRows []model.CustomerProfileTask
 		if err := tx.Select("subject_key, session_key, hub_id, is_group").
 			Where("tenant_id = ? AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ?",
@@ -284,6 +259,31 @@ func (r *ProfileBatchRepository) ClaimBatchDue(ctx context.Context, now time.Tim
 				break
 			}
 			claim, err := claimNewProfileBatchTx(tx, tenantID, candidateKey, now, lease, limits, 0)
+			if err != nil {
+				return err
+			}
+			if claim == nil {
+				continue
+			}
+			claims = append(claims, claim)
+			claimedTasks += len(claim.Tasks)
+		}
+		if maxTasks > 0 && claimedTasks >= maxTasks {
+			return nil
+		}
+		var dueBatches []model.ProfileBatch
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("tenant_id = ? AND ((status = ? AND next_attempt_at <= ?) OR (status = ? AND lease_until IS NOT NULL AND lease_until <= ?))",
+				tenantID, model.ProfileBatchStatusRetry, now, model.ProfileBatchStatusProcessing, now).
+			Order("COALESCE(next_attempt_at, lease_until) ASC, id ASC").
+			Find(&dueBatches).Error; err != nil {
+			return err
+		}
+		for index := range dueBatches {
+			if maxTasks > 0 && claimedTasks >= maxTasks {
+				break
+			}
+			claim, err := claimExistingProfileBatchTx(tx, tenantID, dueBatches[index].ID, now, lease, limits, 0)
 			if err != nil {
 				return err
 			}
