@@ -117,6 +117,7 @@ declare module 'vue' {
     PageHeader: typeof import('./../components/PageHeader.vue')['default']
     PageState: typeof import('./../components/PageState.vue')['default']
     Plus: typeof import('@element-plus/icons-vue')['Plus']
+    ProfileTagSuggestions: typeof import('./../components/ProfileTagSuggestions.vue')['default']
     Refresh: typeof import('@element-plus/icons-vue')['Refresh']
     RefreshLeft: typeof import('@element-plus/icons-vue')['RefreshLeft']
     ReplyGroupGrants: typeof import('./../components/ReplyGroupGrants.vue')['default']

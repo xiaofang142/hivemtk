@@ -37,9 +37,9 @@ func TestReplyDispatch_OnlyCustomerServiceIndividualReceiptsCount(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	_, confirmed, _, err := NewMessageJourneyRepository(database).ReplySummary(ctx, time.Now().Add(-time.Hour))
-	if err != nil || confirmed != 0 {
-		t.Fatalf("17 条内部通知与 1 个批量确认不能算客服逐条确认，实际 %d，错误 %v", confirmed, err)
+	counts, err := NewMessageJourneyRepository(database).ReplySummary(ctx, time.Now().Add(-time.Hour))
+	if err != nil || counts.Confirmed != 0 {
+		t.Fatalf("17 条内部通知与 1 个批量确认不能算客服逐条确认，实际 %d，错误 %v", counts.Confirmed, err)
 	}
 }
 

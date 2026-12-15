@@ -36,6 +36,8 @@ const (
 	customerProfileTotalRunes   = 12000
 )
 
+var errCustomerProfileInvalidTags = errors.New("画像模型未返回合法标签或明确空数组")
+
 type customerProfileTag struct {
 	Tag        string  `json:"tag"`
 	Category   string  `json:"category"`
@@ -48,6 +50,7 @@ type customerProfileJudgement struct {
 	RequestedModel      string               `json:"-"`
 	Model               string               `json:"-"`
 	ModelFallbackReason string               `json:"-"`
+	ValidEmptyTags      bool                 `json:"-"`
 }
 
 func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
@@ -55,6 +58,7 @@ func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
 	if strings.HasPrefix(trimmed, "[") {
 		j.Summary = ""
 		j.Tags = profileTagsFromRaw(json.RawMessage(trimmed))
+		j.ValidEmptyTags = strings.TrimSpace(trimmed) == "[]"
 		return nil
 	}
 	var raw struct {
@@ -71,6 +75,10 @@ func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
 		tagRaw = raw.TagCN
 	}
 	j.Tags = profileTagsFromRaw(tagRaw)
+	var emptyTags []json.RawMessage
+	if strings.HasPrefix(strings.TrimSpace(string(tagRaw)), "[") && json.Unmarshal(tagRaw, &emptyTags) == nil && len(emptyTags) == 0 {
+		j.ValidEmptyTags = true
+	}
 	return nil
 }
 
@@ -270,8 +278,10 @@ type CustomerProfileService struct {
 	agentRepo      *repository.AIAgentRepository
 	ruleRepo       repository.CustomerProfileRuleRepository
 	assignmentRepo repository.CustomerTagAssignmentRepository
+	evidenceRepo   repository.ProfileTagEvidenceRepository
 	history        *MessageHistoryReader
 	judge          customerProfileJudge
+	evidenceJudge  profileTagEvidenceJudge
 	locks          sync.Map
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
@@ -298,8 +308,10 @@ func NewCustomerProfileService() *CustomerProfileService {
 		agentRepo:      repository.NewAIAgentRepository(),
 		ruleRepo:       repository.NewCustomerProfileRuleRepository(),
 		assignmentRepo: repository.NewCustomerTagAssignmentRepository(),
+		evidenceRepo:   repository.NewProfileTagEvidenceRepository(),
 		history:        NewMessageHistoryReader(repository.NewMessageHubRepository(), repository.NewSessionMessageRepository()),
 		judge:          &dispatcherCustomerProfileJudge{},
+		evidenceJudge:  &dispatcherProfileTagEvidenceJudge{},
 		cancel:         cancel,
 	}
 	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {
@@ -336,8 +348,16 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 	if s == nil || !customerProfileMessageEligible(hub) || hub.ID == 0 || hub.TenantID == 0 {
 		return
 	}
+	tenantContext := tenant.OnlyTenant(context.Background(), hub.TenantID)
+	mode, shouldQueue, err := s.recordEnforcedProfileReceipt(tenantContext, hub)
+	if err != nil {
+		logger.Warnf("[customer-profile] 登记画像策略收据失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, err)
+		return
+	}
+	if mode == "paused" || !shouldQueue {
+		return
+	}
 	if s.taskRepo != nil {
-		tenantContext := tenant.OnlyTenant(context.Background(), hub.TenantID)
 		if err := s.taskRepo.Accept(tenantContext, hub.ID, customerProfileSessionKey(hub), time.Now()); err != nil {
 			logger.Warnf("[customer-profile] 持久化受理任务失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, err)
 			return
@@ -411,7 +431,23 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	if err != nil {
 		return false, time.Time{}, err
 	}
-	if !decision.Enabled || decision.Account == nil {
+	if decision.Account == nil || !decision.Enabled {
+		if s.evidenceRepo != nil {
+			receipt, receiptErr := s.evidenceRepo.GetReceipt(ctx, hub.ID)
+			if receiptErr != nil {
+				return false, time.Time{}, receiptErr
+			}
+			if receipt != nil && receipt.Mode == "paused" {
+				return s.completeProfileEvidence(ctx, receipt, "paused", "blocked", time.Time{})
+			}
+			if receipt != nil && receipt.Mode == "enforce" {
+				resultCode := "account_unavailable"
+				if decision.Account != nil {
+					resultCode = "account_disabled"
+				}
+				return s.completeProfileEvidence(ctx, receipt, resultCode, "review", time.Time{})
+			}
+		}
 		return true, time.Time{}, nil
 	}
 	conversationID := hub.ConversationID
@@ -429,6 +465,30 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 		return false, time.Now().Add(customerProfileLockRetryDelay), nil
 	}
 	defer unlock()
+
+	agent, err := s.agentRepo.GetByID(ctx, decision.AgentID)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	if agent == nil || !strings.EqualFold(agent.AgentType, string(model.AgentTypeCustomerProfile)) || agent.Status != 1 {
+		if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, hub, agent, nil, task); handled || policyErr != nil {
+			return complete, retryAt, policyErr
+		}
+		return true, time.Time{}, nil
+	}
+	rule, err := s.ruleRepo.GetByScope(ctx, "agent", agent.ID)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	if rule != nil && !rule.Enabled {
+		if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, hub, agent, rule, task); handled || policyErr != nil {
+			return complete, retryAt, policyErr
+		}
+		return true, time.Time{}, nil
+	}
+	if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, hub, agent, rule, task); handled || policyErr != nil {
+		return complete, retryAt, policyErr
+	}
 
 	run, err := s.runRepo.GetByConversation(ctx, decision.Account.ID, conversationID)
 	if err != nil {
@@ -454,21 +514,6 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	logger.Infof("[customer-profile] 画像触发 count=%d account=%d conversation=%s is_group=%t",
 		count, decision.Account.ID, conversationID, hub.IsGroup)
 	if count == 0 {
-		return true, time.Time{}, nil
-	}
-
-	agent, err := s.agentRepo.GetByID(ctx, decision.AgentID)
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	if agent == nil || !strings.EqualFold(agent.AgentType, string(model.AgentTypeCustomerProfile)) || agent.Status != 1 {
-		return true, time.Time{}, nil
-	}
-	rule, err := s.ruleRepo.GetByScope(ctx, "agent", agent.ID)
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	if rule != nil && !rule.Enabled {
 		return true, time.Time{}, nil
 	}
 
@@ -509,7 +554,6 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
 		return false, time.Time{}, err
 	}
-	s.persistGroupMemberTags(ctx, tid, hub, customer.ID)
 	now := time.Now()
 	tagsJSON, _ := json.Marshal(tags)
 	summary := ""
@@ -732,8 +776,11 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		judgement.RequestedModel = judgeRequest.Model
 	}
 	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
+	if judgement.ValidEmptyTags && len(judgement.Tags) == 0 {
+		return judgement, nil, nil
+	}
 	if len(tags) == 0 {
-		retryPrompt := systemPrompt + "\n上一次没有产出任何标签（或错误地回复了对话）。禁止输出 reply/response，必须输出至少一个基于对话原话的具体标签，不得为空。"
+		retryPrompt := systemPrompt + "\n上一次输出未提供可用标签。禁止输出 reply/response；仅在原话明确支持时输出标签，没有充分依据时允许返回空数组。"
 		retryRequest := judgeRequest
 		retryRequest.SystemPrompt = retryPrompt
 		retryRequest.Retry = true
@@ -757,9 +804,11 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 			tags = sanitizeProfileTags(retried.Tags, customer, hub)
 		}
 	}
-	if len(tags) == 0 {
-		logger.Infof("[customer-profile] 本轮未产出可入库标签 customer=%s conversation=%s", customer.ID, hub.ConversationID)
+	if judgement.ValidEmptyTags && len(judgement.Tags) == 0 {
 		return judgement, nil, nil
+	}
+	if len(tags) == 0 {
+		return judgement, nil, errCustomerProfileInvalidTags
 	}
 	judgement.Tags = tags
 	return judgement, tags, nil
@@ -822,7 +871,7 @@ func buildProfileSystemPrompt(agent *model.AIAgent, rule *model.CustomerProfileR
 	b.WriteString("判定要求：\n")
 	b.WriteString("1. 只依据对话原话与可观察行为，不臆测收入、健康、宗教、政治倾向等敏感属性。\n")
 	b.WriteString("2. 标签必须是 2-20 字的短词，具体、可复用；禁止「客户」「用户」「活跃」「普通」「未知」这类泛词或垃圾词。\n")
-	b.WriteString("3. 必须输出至少一个标签；对话很短时也要从关注点、情绪、提问方式、购买阶段等角度给出具体标签。\n")
+	b.WriteString("3. 只有原话有明确依据时才输出标签；没有直接证据时返回空标签数组，不得臆测。\n")
 	b.WriteString("4. category 只能是 demographic、behavioral、transactional、psychographic 之一，confidence 为 0-1。\n")
 	b.WriteString("5. 只输出 JSON，不要 markdown。格式：{\"tags\":[{\"tag\":\"关注价格\",\"category\":\"behavioral\",\"confidence\":0.8}],\"summary\":\"一句话概括\"}\n")
 	return b.String()

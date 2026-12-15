@@ -334,6 +334,26 @@
             >
               + {{ tagText('add') }}
             </el-button>
+            <div
+              v-if="current.profileTagEvidence.length"
+              class="tag-evidence-list"
+            >
+              <div
+                v-for="item in current.profileTagEvidence"
+                :key="`${item.tag}:${item.source}`"
+                class="tag-evidence-item"
+              >
+                <strong>{{ item.tag }}</strong>
+                <el-tag
+                  size="small"
+                  :type="item.evidence_status === 'verified' ? 'success' : 'info'"
+                >
+                  {{ item.evidence_status === 'verified' ? $t('profileTagSuggestions.verifiedEvidence', { ids: formatEvidenceIds(item.evidence_hub_ids) }) : item.evidence_status === 'manual' ? $t('profileTagSuggestions.manualTag') : item.evidence_status === 'source_unavailable' ? $t('profileTagSuggestions.sourceUnavailable') : $t('profileTagSuggestions.legacyEvidenceMissing') }}
+                </el-tag>
+                <span v-if="item.evidence_at">{{ $t('profileTagSuggestions.processedAt', { time: fmtTime(item.evidence_at) }) }}</span>
+                <span v-if="item.policy_version">{{ $t('profileTagSuggestions.policyVersion', { version: item.policy_version }) }}</span>
+              </div>
+            </div>
           </el-card>
         </el-tab-pane>
 
@@ -630,6 +650,7 @@ const toCustomerModel = (raw, fallbackId) => {
     profileTags,
     manualTags,
     importTags,
+    profileTagEvidence: Array.isArray(raw?.profile_tag_evidence) ? raw.profile_tag_evidence : [],
     tags: [...new Set([...profileTags, ...manualTags, ...importTags, ...(Array.isArray(raw?.tags) ? raw.tags : [])])]
   }
 };
@@ -719,6 +740,8 @@ const submitContact = async () => {
 
 const isCurrentCustomerSelection = (customerId, selectionVersion) =>
   selectionVersion === customerSelectionVersion && current.value?.id === customerId
+
+const formatEvidenceIds = ids => Array.isArray(ids) ? ids.map(id => `#${id}`).join(', ') : ''
 
 const pendingTagMutations = new Map()
 
@@ -818,6 +841,8 @@ onMounted(async () => {
       h2 { margin: 0 0 5px 0; }
       .tags { display: flex; gap: 5px; flex-wrap: wrap; }
     }
+    .tag-evidence-list { display: grid; gap: 8px; margin-top: 16px; }
+    .tag-evidence-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--el-text-color-secondary); font-size: 12px; }
     .header-actions { display: flex; flex-wrap: wrap; gap: 10px; }
   }
   .basic-info { margin-bottom: 20px; }

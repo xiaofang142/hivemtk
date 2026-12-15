@@ -318,7 +318,38 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 		replyCustomer360Error(ctx, err, "获取标签失败")
 		return
 	}
-	response.Success(ctx, customerTagResponse{UserID: userID, CRMCustomerTags: view}, "获取成功")
+
+	tags, profileTags, manualTags := view.Tags, view.ProfileTags, view.ManualTags
+	if len(tags) == 0 {
+		legacyTags, legacyErr := c.userTagSvc.GetUserTags(ctx.Request.Context(), userID)
+		if legacyErr == nil {
+			tags = legacyTags
+			profileTags = []string{}
+			manualTags = legacyTags
+		}
+	}
+	if tags == nil {
+		tags = []string{}
+	}
+	if manualTags == nil {
+		manualTags = []string{}
+	}
+	if profileTags == nil {
+		profileTags = []string{}
+	}
+	profileTagEvidence, err := c.customer360Service.CustomerTagEvidenceByKey(ctx.Request.Context(), userID)
+	if err != nil {
+		response.ErrorFromDB(ctx, err, "获取标签证据失败")
+		return
+	}
+
+	response.Success(ctx, gin.H{
+		"user_id":              userID,
+		"tags":                 tags,
+		"profile_tags":         profileTags,
+		"manual_tags":          manualTags,
+		"profile_tag_evidence": profileTagEvidence,
+	}, "获取成功")
 }
 
 // @Summary      按客户 ID 获取 360° 视图（路径参数版）

@@ -197,8 +197,8 @@ func TestCustomerProfileJudgeFallback(t *testing.T) {
 	if judge.calls != 2 {
 		t.Fatalf("judge calls=%d want 2", judge.calls)
 	}
-	if !strings.Contains(judge.prompts[1], "必须输出至少一个") {
-		t.Errorf("retry prompt missing mandatory instruction: %q", judge.prompts[1])
+	if strings.Contains(judge.prompts[1], "必须输出至少一个") || !strings.Contains(judge.prompts[1], "空数组") {
+		t.Errorf("修正无效标签时仍应允许空结果: %q", judge.prompts[1])
 	}
 	if len(tags) == 0 {
 		t.Fatal("重试成功后应产出标签")

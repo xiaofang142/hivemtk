@@ -50,11 +50,12 @@ type Customer360Service struct {
 	permission   customer360PermissionReader
 	crmDicts     crmBusinessDictReader
 
-	tagRepo     repository.CustomerTagAssignmentRepository
-	userTagRepo repository.UserTagRepository
-	insightRepo repository.CustomerProfileInsightRepository
-	rfmRepo     repository.CustomerRFMRepository
-	aiTagger    *AITagger
+	tagRepo      repository.CustomerTagAssignmentRepository
+	userTagRepo  repository.UserTagRepository
+	insightRepo  repository.CustomerProfileInsightRepository
+	evidenceRepo repository.ProfileTagEvidenceRepository
+	rfmRepo      repository.CustomerRFMRepository
+	aiTagger     *AITagger
 }
 
 func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...repository.CompanyRepository) *Customer360Service {
@@ -78,6 +79,7 @@ func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...re
 		tagRepo:      repository.NewCustomerTagAssignmentRepository(),
 		userTagRepo:  repository.NewUserTagRepository(),
 		insightRepo:  repository.NewCustomerProfileInsightRepository(),
+		evidenceRepo: repository.NewProfileTagEvidenceRepository(),
 		rfmRepo:      repository.NewCustomerRFMRepository(),
 		aiTagger:     NewAITagger(),
 	}
@@ -363,6 +365,112 @@ func (s *Customer360Service) CustomerTagsByKey(ctx context.Context, idKey string
 func (s *Customer360Service) CustomerTagSourcesByKey(ctx context.Context, idKey string) ([]string, []string, []string, error) {
 	view, err := s.customerTagsByScope(ctx, nil, idKey)
 	return view.Tags, view.ProfileTags, view.ManualTags, err
+}
+
+type CustomerTagEvidenceView struct {
+	Tag            string    `json:"tag"`
+	Category       string    `json:"category"`
+	Source         string    `json:"source"`
+	EvidenceHubIDs []uint    `json:"evidence_hub_ids"`
+	EvidenceAt     time.Time `json:"evidence_at,omitempty"`
+	PolicyVersion  uint      `json:"policy_version,omitempty"`
+	EvidenceStatus string    `json:"evidence_status"`
+}
+
+func (s *Customer360Service) CustomerTagEvidenceByKey(ctx context.Context, idKey string) ([]CustomerTagEvidenceView, error) {
+	key := strings.TrimSpace(idKey)
+	if key == "" || s == nil || s.tagRepo == nil || s.evidenceRepo == nil {
+		return []CustomerTagEvidenceView{}, nil
+	}
+	if ctx == nil || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
+		return nil, errCustomer360TenantRequired
+	}
+	customer, err := s.customerRepo.GetByID(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if customer == nil {
+		customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if customer == nil {
+		customer = s.findCustomerByUnifiedSuffix(ctx, key)
+	}
+	if customer == nil {
+		return []CustomerTagEvidenceView{}, nil
+	}
+	assignments, err := s.tagRepo.ListByCustomerID(ctx, customer.ID)
+	if err != nil {
+		return nil, err
+	}
+	evidence, err := s.evidenceRepo.ListEvidenceByCustomer(ctx, customer.ID, 500)
+	if err != nil {
+		return nil, err
+	}
+	validEvidence, err := s.evidenceRepo.ValidateStoredEvidence(ctx, evidence)
+	if err != nil {
+		return nil, err
+	}
+	evidenceByTag := make(map[string][]*model.ProfileTagEvidence)
+	for _, source := range evidence {
+		evidenceByTag[source.Tag] = append(evidenceByTag[source.Tag], source)
+	}
+	result := make([]CustomerTagEvidenceView, 0, len(assignments))
+	for _, assignment := range assignments {
+		if assignment == nil || strings.TrimSpace(assignment.Tag) == "" {
+			continue
+		}
+		view := CustomerTagEvidenceView{Tag: assignment.Tag, Category: assignment.Category, Source: assignment.Source, EvidenceHubIDs: []uint{}, EvidenceStatus: "legacy_evidence_missing"}
+		if assignment.Source == "user" {
+			view.EvidenceStatus = "manual"
+			result = append(result, view)
+			continue
+		}
+		sourceUnavailable := false
+		for _, source := range evidenceByTag[assignment.Tag] {
+			if source.AssignmentID != "" && source.AssignmentID != assignment.ID {
+				continue
+			}
+			if !validEvidence[source.ID] {
+				sourceUnavailable = true
+				continue
+			}
+			view.EvidenceHubIDs = append(view.EvidenceHubIDs, source.EvidenceHubID)
+			if source.ProcessedAt.After(view.EvidenceAt) {
+				view.EvidenceAt = source.ProcessedAt
+			}
+			if source.PolicyVersion > view.PolicyVersion {
+				view.PolicyVersion = source.PolicyVersion
+			}
+		}
+		if sourceUnavailable {
+			view.EvidenceStatus = "source_unavailable"
+		} else if len(view.EvidenceHubIDs) > 0 {
+			sort.Slice(view.EvidenceHubIDs, func(left, right int) bool { return view.EvidenceHubIDs[left] < view.EvidenceHubIDs[right] })
+			view.EvidenceStatus = "verified"
+		}
+		result = append(result, view)
+	}
+	return result, nil
+}
+
+func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {
+	suffix := strings.TrimSpace(identifier)
+	if suffix == "" {
+		return nil
+	}
+	cust, err := s.customerRepo.GetByUnifiedID(ctx, "qq:"+suffix)
+	if err == nil && cust != nil {
+		return cust
+	}
+	for _, platform := range []string{"personal_wx", "wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
+		if found, ferr := s.customerRepo.GetByUnifiedID(ctx, platform+":"+suffix); ferr == nil && found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 func (s *Customer360Service) customerRecordByKey(ctx context.Context, key string) (*model.Customer, error) {

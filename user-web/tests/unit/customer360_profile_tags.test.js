@@ -156,6 +156,30 @@ describe('客户360画像标签', () => {
     expect(tags[1].find('.el-tag__close').exists()).toBe(true)
   })
 
+  it('画像标签明细展示本人证据、处理时间、策略版本和历史缺证状态', async () => {
+    api.detail.mockResolvedValue({
+      basic_info: { user_id: profileCustomerId, user_name: '证据客户' },
+      tags: ['人工标签'],
+      profile_tags: ['游泳意向', '历史画像'],
+      manual_tags: ['人工标签'],
+      profile_tag_evidence: [
+        { tag: '游泳意向', source: 'ai_profile', evidence_hub_ids: [103], evidence_at: '2026-12-15T10:00:00Z', policy_version: 3, evidence_status: 'verified' },
+        { tag: '历史画像', source: 'ai_profile', evidence_hub_ids: [], evidence_status: 'legacy_evidence_missing' },
+        { tag: '人工标签', source: 'user', evidence_hub_ids: [], evidence_status: 'manual' }
+      ]
+    })
+    await mountCustomerList()
+    await openTagTab()
+
+    const evidence = wrapper.get('.tag-evidence-list').text()
+    expect(evidence).toContain('游泳意向')
+    expect(evidence).toContain('#103')
+    expect(evidence).toContain('3')
+    expect(evidence).toContain('历史画像')
+    expect(evidence).toContain(i18n.global.t('profileTagSuggestions.legacyEvidenceMissing'))
+    expect(evidence).toContain('人工标签')
+  })
+
   it('移除与画像重名的人工标签后仍展示画像标签', async () => {
     api.detail.mockResolvedValue({
       basic_info: { user_id: '97bf216e-f7a9-4680-8fda-50396e54e843', user_name: 'wuli金宝' },

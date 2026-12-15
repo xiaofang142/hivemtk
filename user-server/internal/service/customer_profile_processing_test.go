@@ -40,12 +40,24 @@ func TestCustomerProfileJudge_RetryErrorIsNotAnEmptyResult(t *testing.T) {
 	}
 }
 
-func TestCustomerProfileJudge_TwoEmptyResultsAreNotModelErrors(t *testing.T) {
-	judge := &stubCustomerProfileJudge{}
+func TestCustomerProfileJudge_ValidEmptyResultCompletesWithoutRetry(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{{Tags: []customerProfileTag{}, ValidEmptyTags: true}}}
 	service := &CustomerProfileService{judge: judge}
 	_, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "你好")
-	if err != nil || len(tags) != 0 || judge.calls != 2 {
-		t.Fatalf("两次成功但无标签时应正常返回空结果，实际错误 %v，标签 %v，调用 %d 次", err, tags, judge.calls)
+	if err != nil || len(tags) != 0 || judge.calls != 1 {
+		t.Fatalf("合法空数组不应重试，实际错误 %v，标签 %v，调用 %d 次", err, tags, judge.calls)
+	}
+}
+
+func TestCustomerProfileJudge_EmptyWithoutExplicitArrayIsInvalid(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
+		{Tags: []customerProfileTag{{Tag: "客户"}}},
+		{Tags: []customerProfileTag{}},
+	}}
+	service := &CustomerProfileService{judge: judge}
+	_, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "你好")
+	if err == nil || len(tags) != 0 || judge.calls != 2 {
+		t.Fatalf("未明确返回空数组的无标签结果应进入错误状态，错误 %v，标签 %v，调用 %d 次", err, tags, judge.calls)
 	}
 }
 
