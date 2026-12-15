@@ -30,19 +30,24 @@ type LeadAnalysisReceipt struct {
 func (LeadAnalysisReceipt) TableName() string { return "lead_analysis_receipts" }
 
 type LeadAnalysisCycle struct {
-	CycleID      string      `gorm:"primaryKey;type:varchar(32)" json:"cycle_id"`
-	TenantID     uint        `gorm:"not null;index:idx_lead_cycle_due,priority:1" json:"tenant_id"`
-	ScopeID      string      `gorm:"type:varchar(64);not null;index" json:"scope_id"`
-	Status       string      `gorm:"type:varchar(32);not null;index:idx_lead_cycle_due,priority:2" json:"status"`
-	LeaseToken   string      `gorm:"type:varchar(32);not null" json:"lease_token"`
-	LeaseUntil   time.Time   `gorm:"not null" json:"lease_until"`
-	DueAt        time.Time   `gorm:"not null;index:idx_lead_cycle_due,priority:3" json:"due_at"`
-	MessageIDs   JSONStrings `gorm:"type:jsonb;not null;default:'[]'" json:"message_ids"`
-	PolicyJSON   string      `gorm:"type:jsonb;not null;default:'{}'" json:"policy_json"`
-	SnapshotJSON string      `gorm:"type:jsonb;not null;default:'{}'" json:"snapshot_json"`
-	ResultJSON   string      `gorm:"type:jsonb;not null;default:'{}'" json:"result_json"`
-	CreatedAt    time.Time   `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt    time.Time   `gorm:"autoUpdateTime" json:"updated_at"`
+	CycleID        string      `gorm:"primaryKey;type:varchar(32)" json:"cycle_id"`
+	TenantID       uint        `gorm:"not null;index:idx_lead_cycle_due,priority:1" json:"tenant_id"`
+	ScopeID        string      `gorm:"type:varchar(64);not null;index" json:"scope_id"`
+	Status         string      `gorm:"type:varchar(32);not null;index:idx_lead_cycle_due,priority:2" json:"status"`
+	LeaseToken     string      `gorm:"type:varchar(32);not null" json:"lease_token"`
+	LeaseUntil     time.Time   `gorm:"not null" json:"lease_until"`
+	DueAt          time.Time   `gorm:"not null;index:idx_lead_cycle_due,priority:3" json:"due_at"`
+	MessageIDs     JSONStrings `gorm:"type:jsonb;not null;default:'[]'" json:"message_ids"`
+	PolicyJSON     string      `gorm:"type:jsonb;not null;default:'{}'" json:"policy_json"`
+	SnapshotJSON   string      `gorm:"type:jsonb;not null;default:'{}'" json:"snapshot_json"`
+	ResultJSON     string      `gorm:"type:jsonb;not null;default:'{}'" json:"result_json"`
+	Generation     int         `gorm:"not null;default:1" json:"generation"`
+	FirstFailureAt *time.Time  `json:"first_failure_at,omitempty"`
+	BlockDeadline  *time.Time  `json:"block_deadline,omitempty"`
+	FailureReason  string      `gorm:"type:varchar(64);not null;default:''" json:"failure_reason"`
+	IsolatedAt     *time.Time  `json:"isolated_at,omitempty"`
+	CreatedAt      time.Time   `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt      time.Time   `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
 func (LeadAnalysisCycle) TableName() string { return "lead_analysis_cycles" }

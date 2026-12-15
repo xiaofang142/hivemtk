@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,41 +131,118 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if err := s.cycleRepo.Register(ctx, identity, int64(hub.ID)); err != nil {
 		return err
 	}
-	cycle, err := s.cycleRepo.Claim(ctx, identity, decision.Threshold, leadCycleLease, string(encodedPolicy))
+	claimNow := time.Now()
+	if s.workFailures != nil {
+		claimNow = s.workFailures.now()
+	}
+	cycle, err := s.cycleRepo.ClaimAt(ctx, identity, decision.Threshold, leadCycleLease, string(encodedPolicy), claimNow)
 	if err != nil || cycle == nil {
 		return err
 	}
 	completed := false
 	abandonReason := ""
+	directReviewClass := ""
+	directReviewReason := ""
 	defer func() {
 		if completed {
 			return
 		}
 		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if abandonReason != "" {
-			if abandonErr := s.cycleRepo.Abandon(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, abandonReason); abandonErr != nil {
-				resultErr = errors.Join(resultErr, abandonErr)
+		if s.workFailures == nil {
+			if abandonReason != "" {
+				if abandonErr := s.cycleRepo.Abandon(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, abandonReason); abandonErr != nil {
+					resultErr = errors.Join(resultErr, abandonErr)
+				}
+				return
+			}
+			retryAfter := leadCycleRetryDelay
+			if errors.Is(resultErr, errLeadAnalysisEditionPending) {
+				retryAfter = leadCycleEditionRetryDelay
+			} else if errors.Is(resultErr, errLeadAnalysisUpstreamRetryable) {
+				retryAfter = leadCycleUpstreamRetryDelay
+			}
+			if releaseErr := s.cycleRepo.Release(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, retryAfter); releaseErr != nil {
+				resultErr = errors.Join(resultErr, releaseErr)
 			}
 			return
 		}
-		retryAfter := leadCycleRetryDelay
-		if errors.Is(resultErr, errLeadAnalysisEditionPending) {
-			retryAfter = leadCycleEditionRetryDelay
-		} else if errors.Is(resultErr, errLeadAnalysisUpstreamRetryable) {
-			retryAfter = leadCycleUpstreamRetryDelay
+		if resultErr == nil || errors.Is(resultErr, repository.ErrLeadAnalysisLeaseLost) {
+			return
 		}
-		if releaseErr := s.cycleRepo.Release(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, retryAfter); releaseErr != nil {
+		now := s.workFailures.now()
+		if isAgentWorkLockContention(resultErr) {
+			if releaseErr := s.cycleRepo.ReleaseFailureAt(settleCtx, identity, cycle.CycleID, cycle.LeaseToken,
+				agentWorkLockRetryDelay, nil, nil, model.AgentFailureClassLockContention, now); releaseErr != nil && !errors.Is(releaseErr, repository.ErrLeadAnalysisLeaseLost) {
+				resultErr = errors.Join(resultErr, releaseErr)
+			}
+			return
+		}
+		event := repository.AgentWorkFailureEvent{TenantID: tid, WorkType: model.AgentWorkTypeLeadAnalysisCycle,
+			WorkID: cycle.CycleID, MemberID: "", Stage: model.AgentWorkStageAnalyse,
+			InputDigest: leadAnalysisCycleDigest(cycle), StructureVersion: leadAnalysisStructureVersion,
+			SettlementID: cycle.CycleID + ":" + strconv.Itoa(cycle.Generation),
+			BlockBudget:  agentWorkBlockBudget, Now: now, Reason: resultErr.Error()}
+		if directReviewReason != "" {
+			event.FailureClass = directReviewClass
+			event.ReasonCode = directReviewReason
+		} else if isLeadAnalysisParseFailure(resultErr) {
+			event.FailureClass = model.AgentFailureClassParse
+			event.ReasonCode = "invalid_structure"
+		} else if class, reason, ok := leadAnalysisDirectReviewClass(resultErr); ok {
+			event.FailureClass = class
+			event.ReasonCode = reason
+		} else {
+			event.FailureClass = classifyAgentToolFailure(resultErr)
+			event.ReasonCode = event.FailureClass
+		}
+		hint := extractAgentWorkRetryAfter(resultErr)
+		plan, planErr := s.workFailures.planFailure(settleCtx, event, hint)
+		if planErr != nil {
+			resultErr = errors.Join(resultErr, planErr)
+			return
+		}
+		if plan.Isolate {
+			reasonCode := plan.ReasonCode
+			if reasonCode == "" {
+				reasonCode = event.ReasonCode
+			}
+			if _, isolateErr := s.cycleRepo.IsolateCycleByID(settleCtx, tid, cycle.CycleID, cycle.LeaseToken, "",
+				reasonCode, model.AgentWorkStageAnalyse, "{}", &event, now); isolateErr != nil {
+				resultErr = errors.Join(resultErr, isolateErr)
+			}
+			return
+		}
+		retryAfter := plan.NextAttemptAt.Sub(now)
+		if retryAfter < 0 {
+			retryAfter = 0
+		}
+		firstFailureAt := plan.FirstFailureAt
+		blockDeadline := plan.BlockDeadline
+		if releaseErr := s.cycleRepo.ReleaseFailureAt(settleCtx, identity, cycle.CycleID, cycle.LeaseToken,
+			retryAfter, &firstFailureAt, &blockDeadline, event.FailureClass, now); releaseErr != nil {
 			resultErr = errors.Join(resultErr, releaseErr)
+			return
+		}
+		if _, recordErr := s.workFailures.recordFailure(settleCtx, event, plan); recordErr != nil {
+			resultErr = errors.Join(resultErr, recordErr)
 		}
 	}()
 	policy = leadCyclePolicy{}
 	if err := json.Unmarshal([]byte(cycle.PolicyJSON), &policy); err != nil {
-		abandonReason = "frozen policy unreadable"
+		if s.workFailures != nil {
+			directReviewClass, directReviewReason = model.AgentFailureClassPolicyConflict, "policy_conflict"
+		} else {
+			abandonReason = "frozen policy unreadable"
+		}
 		return err
 	}
 	if policy.AgentID != decision.AgentID || policy.Config == nil || policy.Rule == nil {
-		abandonReason = "frozen policy no longer matches account binding"
+		if s.workFailures != nil {
+			directReviewClass, directReviewReason = model.AgentFailureClassPolicyConflict, "policy_conflict"
+		} else {
+			abandonReason = "frozen policy no longer matches account binding"
+		}
 		return fmt.Errorf("frozen lead analysis policy no longer matches account binding")
 	}
 	var snapshot model.LeadAnalysisSnapshot
@@ -190,7 +268,13 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 			case <-leaseCtx.Done():
 				return
 			case <-ticker.C:
-				if err := s.cycleRepo.Renew(leaseCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleLease); err != nil {
+				if s.workFailures != nil {
+					if err := s.cycleRepo.RenewUntilAt(leaseCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleLease, cycle.BlockDeadline, s.workFailures.now()); err != nil {
+						heartbeatErr <- err
+						cancel()
+						return
+					}
+				} else if err := s.cycleRepo.Renew(leaseCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleLease); err != nil {
 					heartbeatErr <- err
 					cancel()
 					return
@@ -199,11 +283,35 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		}
 	})
 	defer func() { cancel(); <-done }()
+	if s.workFailures != nil && cycle.BlockDeadline != nil && !s.workFailures.now().Before(*cycle.BlockDeadline) {
+		if _, isolateErr := s.cycleRepo.IsolateCycleByID(ctx, tid, cycle.CycleID, cycle.LeaseToken, "",
+			"block_budget_exceeded", model.AgentWorkStageAnalyse, "{}", nil, s.workFailures.now()); isolateErr != nil {
+			return isolateErr
+		}
+		completed = true
+		return nil
+	}
+	judgeCtx := runCtx
+	var judgeCancel context.CancelFunc
+	if s.workFailures != nil {
+		timeout := leadAnalysisInferenceTimeout
+		if cycle.BlockDeadline != nil {
+			remaining := cycle.BlockDeadline.Sub(s.workFailures.now())
+			if remaining < timeout {
+				timeout = remaining
+			}
+		}
+		if timeout <= 0 {
+			timeout = time.Nanosecond
+		}
+		judgeCtx, judgeCancel = context.WithTimeout(runCtx, timeout)
+		defer judgeCancel()
+	}
 	var judgement *LeadJudgement
 	if s.twoLayer {
-		judgement, err = s.judgeLeadAnalysisContextTwoLayer(runCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
+		judgement, err = s.judgeLeadAnalysisContextTwoLayer(judgeCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
 	} else {
-		judgement, err = s.judgeLeadAnalysisContext(runCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
+		judgement, err = s.judgeLeadAnalysisContext(judgeCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
 	}
 	if err != nil {
 		return err
@@ -260,10 +368,17 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if err != nil {
 		return err
 	}
-	if err := s.cycleRepo.Complete(runCtx, identity, cycle.CycleID, cycle.LeaseToken, record, string(encodedResult)); err != nil {
+	completeNow := time.Now()
+	if s.workFailures != nil {
+		completeNow = s.workFailures.now()
+	}
+	if err := s.cycleRepo.CompleteAt(runCtx, identity, cycle.CycleID, cycle.LeaseToken, record, string(encodedResult), completeNow); err != nil {
 		return err
 	}
 	completed = true
+	if s.workFailures != nil {
+		_ = s.workFailures.resolveFailure(ctx, model.AgentWorkTypeLeadAnalysisCycle, cycle.CycleID, "", model.AgentWorkStageAnalyse)
+	}
 	return s.applyLeadCycleResult(ctx, identity, cycle.CycleID, result)
 }
 
@@ -308,12 +423,12 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 		return nil
 	}
 	if !leadSideEffectsEligible(result.Judgement) || leadCycleSubject(result) == nil {
-		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "subject_review", func(context.Context) error { return nil }); err != nil {
+		if err := s.applyLeadCycleEffect(ctx, identity, cycleID, "subject_review", func(context.Context) error { return nil }); err != nil {
 			return err
 		}
 		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"subject_review"})
 	}
-	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive", func(effectCtx context.Context) error {
+	if err := s.applyLeadCycleEffect(ctx, identity, cycleID, model.AgentWorkStageArchive, func(effectCtx context.Context) error {
 		return s.archiveLeadCycle(effectCtx, identity, result)
 	}); err != nil {
 		return err
@@ -321,10 +436,60 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 	if classifyLeadStatus(result.Judgement) == "" {
 		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive"})
 	}
-	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "opportunity", func(effectCtx context.Context) error {
+	if err := s.applyLeadCycleEffect(ctx, identity, cycleID, model.AgentWorkStageOpportunity, func(effectCtx context.Context) error {
 		return s.convertLeadCycleOpportunity(effectCtx, identity, result)
 	}); err != nil {
 		return err
 	}
 	return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive", "opportunity"})
+}
+
+func (s *Service) applyLeadCycleEffect(ctx context.Context, identity repository.LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error {
+	err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, name, fn)
+	if err == nil {
+		if s.workFailures != nil {
+			_ = s.workFailures.resolveFailure(ctx, model.AgentWorkTypeLeadAnalysisCycle, cycleID, "", name)
+		}
+		return nil
+	}
+	if s.workFailures != nil && !errors.Is(err, repository.ErrLeadAnalysisLeaseLost) {
+		s.recordLeadEffectFailure(ctx, cycleID, name, err)
+	}
+	return err
+}
+
+func (s *Service) recordLeadEffectFailure(ctx context.Context, cycleID, stage string, cause error) {
+	if s == nil || s.workFailures == nil || cause == nil {
+		return
+	}
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
+		return
+	}
+	now := s.workFailures.now()
+	event := repository.AgentWorkFailureEvent{TenantID: tid, WorkType: model.AgentWorkTypeLeadAnalysisCycle,
+		WorkID: cycleID, MemberID: "", Stage: stage, StructureVersion: leadAnalysisStructureVersion,
+		BlockBudget: agentWorkBlockBudget, Now: now, Reason: cause.Error()}
+	if class, reason, direct := leadAnalysisDirectReviewClass(cause); direct {
+		event.FailureClass, event.ReasonCode = class, reason
+	} else if errors.Is(cause, repository.ErrLeadAnalysisIdentity) {
+		event.FailureClass, event.ReasonCode = model.AgentFailureClassIdentityConflict, "identity_conflict"
+	} else {
+		event.FailureClass = model.AgentFailureClassEffectFailed
+		event.ReasonCode = model.AgentFailureClassEffectFailed
+	}
+	hint := extractAgentWorkRetryAfter(cause)
+	plan, planErr := s.workFailures.planFailure(ctx, event, hint)
+	if planErr != nil || plan.SkipRecord {
+		return
+	}
+	if plan.Isolate {
+		reasonCode := plan.ReasonCode
+		if reasonCode == "" {
+			reasonCode = event.ReasonCode
+		}
+		_, _ = s.cycleRepo.IsolateCycleByID(ctx, tid, cycleID, "", "", reasonCode, stage, "{}", &event, now)
+		return
+	}
+	_, _ = s.workFailures.recordFailure(ctx, event, plan)
 }
