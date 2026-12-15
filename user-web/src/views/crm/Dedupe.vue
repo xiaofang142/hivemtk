@@ -75,7 +75,7 @@
         :data="rows"
         border
         stripe
-        :empty-text="t(`dedupeFeedback.${scanStatus}`)"
+        :empty-text="dedupeText(`dedupeFeedback.${scanStatus}`)"
       >
         <el-table-column
           prop="left_id"
@@ -272,10 +272,9 @@ import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import { crmDedupeMessages } from '@/i18n/crmDedupeMessages'
 import { isUserReportedError } from '@/utils/errorReporting'
-import { crmFeedback } from './feedback'
 
-const messages = Object.fromEntries(Object.entries(crmDedupeMessages).map(([locale, feedback]) => [locale, { ...feedback, ...crmFeedback[locale] }]))
-const { t } = useI18n({ useScope: 'local', messages })
+const { t } = useI18n()
+const { t: dedupeText } = useI18n({ useScope: 'local', messages: crmDedupeMessages })
 const scanning = ref(false)
 const scanStatus = ref('initial')
 const merging = ref(false)
