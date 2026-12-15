@@ -4,12 +4,16 @@
       class="filter-bar"
       shadow="never"
     >
-      <el-form inline>
+      <el-form
+        inline
+        @submit.prevent="searchBundles"
+      >
         <el-form-item label="关键词">
           <el-input
             v-model="filter.keyword"
             placeholder="搜索标题 / Asset ID"
             clearable
+            @clear="searchBundles"
           />
         </el-form-item>
         <el-form-item label="状态">
@@ -59,7 +63,7 @@
         <el-form-item>
           <el-button
             type="primary"
-            @click="fetchList"
+            @click="searchBundles"
           >
             查询
           </el-button>
@@ -287,12 +291,12 @@
     </el-table>
 
     <el-pagination
-      v-model:current-page="filter.page"
       v-model:page-size="filter.size"
+      :current-page="filter.page"
       :total="total"
       layout="total, prev, pager, next, jumper"
       class="pager"
-      @current-change="fetchList"
+      @current-change="changePage"
     />
   </div>
 </template>
@@ -335,7 +339,9 @@ const formatDate = (d) => {
   }
 }
 
+let listRequest = 0
 const fetchList = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
     const resp = await listBundles({
@@ -345,14 +351,29 @@ const fetchList = async () => {
       page: filter.page,
       size: filter.size
     })
-    const data = resp?.data || resp || {}
-    list.value = data.list || []
-    total.value = data.total || 0
+    if (request !== listRequest) return
+    const result = resp?.data ?? resp
+    list.value = result?.list || []
+    total.value = result?.total || 0
   } catch (e) {
+    if (request !== listRequest) return
+    list.value = []
+    total.value = 0
     ElMessage.error('查询失败: ' + (e?.message || e))
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
+}
+
+const searchBundles = () => {
+  filter.page = 1
+  return fetchList()
+}
+
+const changePage = page => {
+  if (page === filter.page) return
+  filter.page = page
+  return fetchList()
 }
 
 const fetchEnabled = async () => {
@@ -362,7 +383,10 @@ const fetchEnabled = async () => {
     const list = data.list || []
     enabledList.value = list
     hotEnabledIds.value = new Set(list.map(b => b.id))
-  } catch  { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch {
+    enabledList.value = []
+    hotEnabledIds.value = new Set()
+  }
 }
 
 const handleEnable = async (row) => {

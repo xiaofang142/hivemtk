@@ -199,15 +199,22 @@ const typeColor = (t) =>
     industry_sop: 'danger'
   }[t] || '')
 
+let listRequest = 0
 const fetchList = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
-    const resp = await listAssets(filter.value)
-    const data = resp?.data || resp || {}
-    list.value = data.list || data || []
-    total.value = data.total || 0
+    const resp = await listAssets({ ...filter.value })
+    if (request !== listRequest) return
+    const result = resp?.data ?? resp
+    list.value = Array.isArray(result) ? result : result?.list || []
+    total.value = result?.total || 0
+  } catch {
+    if (request !== listRequest) return
+    list.value = []
+    total.value = 0
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
