@@ -406,7 +406,7 @@ func (s *WebhookService) wecomAccessToken(ctx context.Context, accountID uint) (
 
 func (s *WebhookService) weComCallbackAccount(ctx context.Context, accountID string) (*model.WeComAccount, error) {
 	id, err := strconv.ParseUint(accountID, 10, 64)
-	if err != nil || id == 0 || strconv.FormatUint(id, 10) != accountID || s.wecomRepo == nil {
+	if err != nil || id == 0 || strconv.FormatUint(id, 10) != accountID || !s.connected() || s.wecomRepo == nil {
 		return nil, ErrWeComAccountNotFound
 	}
 	account, err := s.wecomRepo.GetByID(ctx, uint(id))

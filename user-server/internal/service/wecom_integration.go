@@ -186,7 +186,6 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 		AccountID:      fmt.Sprintf("%d", req.AccountID),
 		MsgID:          correlationID,
 		Extra:          model.JSONMap{"correlation_id": correlationID},
-		Status:         OutboundStatusPending,
 		Direction:      "outbound",
 		MsgType:        req.MsgType,
 		SenderID:       fmt.Sprintf("%d", req.AccountID),

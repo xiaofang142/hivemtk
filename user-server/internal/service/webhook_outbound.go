@@ -1417,7 +1417,7 @@ func quietHoursHeld(row *model.MessageHub) bool {
 }
 
 func pendingOutboundCanSend(row *model.MessageHub) bool {
-	if row.Platform == model.ChannelWeComCS && row.Extra[repository.WeComCSReplyReservation] != nil {
+	if row.Platform == string(ChannelWeComCS) && row.Extra[repository.WeComCSReplyReservation] != nil {
 		return false
 	}
 	if row.ClaimedAt != nil || row.PushAttempts != 0 || row.PlatformMsgID != "" || row.RecalledAt != nil || row.Extra["delivery_kind"] == "audit" || strings.HasPrefix(row.PushError, "reconciled_unknown:") {
