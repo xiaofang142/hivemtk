@@ -43,6 +43,7 @@
           </template>
           <el-form
             inline
+            :disabled="exporting"
             label-width="70px"
             @submit.prevent
           >
@@ -104,6 +105,7 @@
                 v-model="exportFilters.fields"
                 multiple
                 collapse-tags
+                clearable
                 style="width: 200px"
               >
                 <el-option
@@ -115,22 +117,27 @@
               </el-select>
             </el-form-item>
           </el-form>
+          <el-alert
+            :type="supportedFilters ? 'info' : 'warning'"
+            :title="t('crmFeedback.exportScope')"
+            :closable="false"
+            class="export-scope"
+          />
           <el-button
             :loading="exporting"
+            :disabled="!supportedFilters"
             @click="doExport('json')"
           >
             导出 JSON
           </el-button>
           <el-button
             :loading="exporting"
+            :disabled="!supportedFilters"
             @click="doExport('csv')"
           >
             导出 CSV
           </el-button>
-          <el-button
-            :loading="exporting"
-            @click="doExport('xlsx')"
-          >
+          <el-button disabled>
             导出 Excel
           </el-button>
           <div
@@ -152,13 +159,17 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
+import { isUserReportedError } from '@/utils/errorReporting'
+import { crmFeedback } from './feedback'
 
+const { t } = useI18n({ useScope: 'local', messages: crmFeedback })
 const router = useRouter()
 
 function goImportWizard() {
@@ -175,42 +186,46 @@ const exportFieldOptions = [
   'id', 'name', 'phone', 'email', 'industry', 'source_account_id', 'owner_user_id', 'tags',
 ]
 
-function exportParams(format) {
-  const params = {
-    keyword: exportFilters.keyword || undefined,
-    industry: exportFilters.industry || undefined,
-    source_account_id: exportFilters.source_account_id || undefined,
-    owner_user_id: exportFilters.owner_user_id || undefined,
-    entity_type: exportFilters.entity_type || 'customer',
-    fields: exportFilters.fields?.length ? exportFilters.fields.join(',') : undefined,
-  }
-  if (format) params.format = format
-  return params
-}
+const supportedFilters = computed(() => exportFilters.entity_type === 'customer' && !exportFilters.source_account_id && !exportFilters.fields.length)
+let exportVersion = 0
+
+watch(exportFilters, () => {
+  exportVersion++
+  exportResult.value = null
+}, { flush: 'sync' })
+
+onBeforeUnmount(() => { exportVersion++ })
 
 async function doExport(format) {
+  if (exporting.value || !supportedFilters.value) return
+  const version = exportVersion
   exporting.value = true
+  exportResult.value = null
   try {
-    if (format === 'csv' || format === 'xlsx') {
-      const res = await crmApi.exportRows(exportParams(format))
-      const blob = (typeof Blob !== 'undefined' && res instanceof Blob)
-        ? res
-        : new Blob([typeof res === 'string' ? res : String(res?.data || '')], {
-          type: format === 'xlsx'
-            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            : 'text/csv;charset=utf-8',
-        })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = format === 'xlsx' ? 'crm-customers.xlsx' : 'crm-customers.csv'
-      a.click()
+    const params = {
+      keyword: exportFilters.keyword.trim() || undefined,
+      industry: exportFilters.industry.trim() || undefined,
+      owner_user_id: exportFilters.owner_user_id || undefined,
+    }
+    if (format === 'csv') params.format = format
+    const result = await crmApi.exportRows(params)
+    if (version !== exportVersion) return
+    if (format === 'csv' ? !(result instanceof Blob && result.size && /^text\/csv(?:;|$)/i.test(result.type)) : !Array.isArray(result?.rows)) {
+      throw new Error(t('http.unexpectedResponse'))
+    }
+    const blob = format === 'csv' ? result : new Blob([JSON.stringify(result)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `crm-customers.${format}`
+      link.click()
+      if (format === 'json') exportResult.value = { total: result.total, sensitive_masked: result.sensitive_masked }
+    } finally {
       URL.revokeObjectURL(url)
-    } else {
-      exportResult.value = await crmApi.exportRows(exportParams())
     }
   } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
+    if (version === exportVersion && !isUserReportedError(e)) ElMessage.error(e?.message || '导出失败')
   } finally {
     exporting.value = false
   }
@@ -223,5 +238,5 @@ async function doExport(format) {
 .page-title { font-size: 18px; margin: 0 0 4px; }
 .page-sub { font-size: 12px; color: #909399; }
 .result { margin-top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
-.errors { font-size: 12px; color: #f56c6c; max-height: 140px; overflow: auto; }
+.export-scope { margin-bottom: 12px; }
 </style>

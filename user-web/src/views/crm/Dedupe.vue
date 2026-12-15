@@ -10,6 +10,7 @@
       <el-button
         type="primary"
         :loading="scanning"
+        :disabled="!canScan"
         @click="scan"
       >
         扫描重复
@@ -27,6 +28,7 @@
             v-model="options.max_customers"
             :min="100"
             :max="50000"
+            :precision="0"
             :step="1000"
           />
         </el-form-item>
@@ -35,6 +37,7 @@
             v-model="options.name_threshold"
             :min="50"
             :max="100"
+            :precision="0"
           />
         </el-form-item>
         <el-form-item>
@@ -47,6 +50,7 @@
             v-model="options.entity_types"
             multiple
             collapse-tags
+            clearable
             placeholder="联系人/供应商/服务商（默认仅客户）"
             style="min-width:300px"
           >
@@ -59,6 +63,12 @@
           </el-select>
         </el-form-item>
       </el-form>
+      <el-alert
+        v-if="options.entity_types.length"
+        type="warning"
+        :closable="false"
+        :title="t('crmFeedback.scanScope')"
+      />
 
       <el-table
         v-loading="scanning"
@@ -132,7 +142,7 @@
             <el-button
               link
               type="primary"
-              :disabled="row.action === 'review' || !!row.entity_type"
+              :disabled="!canMerge(row)"
               @click="openMerge(row)"
             >
               合并
@@ -157,9 +167,13 @@
         v-model="auditCustomerId"
         placeholder="输入客户 ID 查看合并留痕"
         style="width: 320px"
+        clearable
+        @keyup.enter="loadAudit"
       />
       <el-button
         style="margin-left: 8px"
+        :disabled="!auditCustomerId.trim()"
+        :loading="auditLoading"
         @click="loadAudit"
       >
         查询
@@ -208,10 +222,17 @@
       v-model="mergeVisible"
       title="确认合并"
       width="480px"
+      :show-close="!merging"
+      :close-on-click-modal="!merging"
+      :close-on-press-escape="!merging"
     >
       <p>主档：<b>{{ mergeForm.primary_id }}</b></p>
       <p>被合并：<b>{{ mergeForm.secondary_id }}</b></p>
-      <el-form label-width="70px">
+      <el-form
+        :disabled="merging"
+        label-width="70px"
+        @submit.prevent
+      >
         <el-form-item label="原因">
           <el-input
             v-model="mergeForm.reason"
@@ -226,7 +247,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="mergeVisible = false">
+        <el-button
+          :disabled="merging"
+          @click="mergeVisible = false"
+        >
           取消
         </el-button>
         <el-button
@@ -242,19 +266,23 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import { crmDedupeMessages } from '@/i18n/crmDedupeMessages'
+import { isUserReportedError } from '@/utils/errorReporting'
+import { crmFeedback } from './feedback'
 
-const { t } = useI18n({ useScope: 'local', messages: crmDedupeMessages })
+const messages = Object.fromEntries(Object.entries(crmDedupeMessages).map(([locale, feedback]) => [locale, { ...feedback, ...crmFeedback[locale] }]))
+const { t } = useI18n({ useScope: 'local', messages })
 const scanning = ref(false)
 const scanStatus = ref('initial')
 const merging = ref(false)
 const rows = ref([])
 const auditRows = ref([])
 const auditCustomerId = ref('')
+const auditLoading = ref(false)
 const mergeVisible = ref(false)
 const entityOptions = [
   { value: 'Contact', label: '联系人' },
@@ -263,23 +291,51 @@ const entityOptions = [
 ]
 const options = reactive({ max_customers: 5000, name_threshold: 85, same_account_only: true, entity_types: [] })
 const mergeForm = reactive({ primary_id: '', secondary_id: '', reason: '', source: 'crm/manual' })
+const canScan = computed(() => !options.entity_types.length && Number.isInteger(options.max_customers) && Number.isInteger(options.name_threshold))
+let scanRequest = 0
+let auditRequest = 0
+
+watch(options, () => {
+  scanRequest++
+  rows.value = []
+  scanStatus.value = 'initial'
+  scanning.value = false
+  mergeVisible.value = false
+}, { flush: 'sync' })
+
+watch(auditCustomerId, () => {
+  auditRequest++
+  auditLoading.value = false
+  auditRows.value = []
+}, { flush: 'sync' })
 
 async function scan() {
+  if (scanning.value || !canScan.value) return
+  const request = ++scanRequest
+  rows.value = []
   scanning.value = true
   scanStatus.value = 'scanning'
   try {
     const res = await crmApi.scanDedupe({ ...options })
+    if (request !== scanRequest) return
     rows.value = Array.isArray(res?.list) ? res.list : []
     scanStatus.value = 'completed'
   } catch (e) {
+    if (request !== scanRequest) return
     scanStatus.value = 'failed'
-    ElMessage.error(e?.message || '扫描失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '扫描失败')
   } finally {
-    scanning.value = false
+    if (request === scanRequest) scanning.value = false
   }
 }
 
+function canMerge(row) {
+  return row.action === 'auto' && !row.entity_type && !!row.left_id && !!row.right_id && row.left_id !== row.right_id
+}
+
 function openMerge(row) {
+  if (!canMerge(row)) return
+  mergeForm.source = 'crm/manual'
   mergeForm.primary_id = row.left_id
   mergeForm.secondary_id = row.right_id
   mergeForm.reason = `命中规则：${row.rule}（${row.score}）`
@@ -287,6 +343,7 @@ function openMerge(row) {
 }
 
 async function confirmMerge() {
+  if (merging.value || !mergeVisible.value) return
   merging.value = true
   try {
     await crmApi.merge({ ...mergeForm })
@@ -295,23 +352,28 @@ async function confirmMerge() {
     auditCustomerId.value = mergeForm.primary_id
     await Promise.all([loadAudit(), scan()])
   } catch (e) {
-    ElMessage.error(e?.message || '合并失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '合并失败')
   } finally {
     merging.value = false
   }
 }
 
 async function loadAudit() {
-  if (!auditCustomerId.value) return
+  const id = auditCustomerId.value.trim()
+  if (!id) return
+  const request = ++auditRequest
+  auditRows.value = []
+  auditLoading.value = true
   try {
-    const res = await crmApi.mergeAudit(auditCustomerId.value.trim())
+    const res = await crmApi.mergeAudit(id)
+    if (request !== auditRequest) return
     auditRows.value = Array.isArray(res?.list) ? res.list : []
   } catch (e) {
-    ElMessage.error(e?.message || '查询审计失败')
+    if (request === auditRequest && !isUserReportedError(e)) ElMessage.error(e?.message || '查询审计失败')
+  } finally {
+    if (request === auditRequest) auditLoading.value = false
   }
 }
-
-onMounted(() => {})
 </script>
 
 <style scoped>
