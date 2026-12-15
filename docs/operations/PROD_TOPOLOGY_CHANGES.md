@@ -4,6 +4,12 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-15 · 回复批次租约丢失修复与历史 stale 批次收口（链 A）
+
+- 北京时间 21:31:59 API 发布 `5fd2dd3d5`，线上二进制 sha256 `bfdc4522d971be2f…`，容器启动 `2026-12-15T13:31:59.838859113Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-213109`，schema 身份仍为 `f587c2eebcb56fc6…`。发布通过 `go vet`、交叉编译、双端 sha256、容器内/公网健康检查、默认口令探针与 state JSON 校验；`make test-go` 仍仅因 DB 环境门禁缺 `POSTGRES_TEST_PASSWORD` 标未验。
+- 修复问题 SV-2026-12-15-02：`triggerSmartOrchestrator` 在异步生成启动后立即同步释放回复批次租约，`Consume` 又以 `lease_until > clock_timestamp()` 为硬条件，慢生成 outbound 持久化后必现 `ReplyMessageBatchLeaseLost`，投递被 abort、收据 frozen、batch 卡 running。已删除过早 Release，Consume/Release 改以租约 token + running 状态 + active_batch_id 做 fencing；新增 `v3.152.0` 迁移将过期 running 批次置 `expired`、冻结收据转 `review` 并清空 active_batch_id。
+- 发布后只读：`v3.152.0` completed；batches running=0 / expired=14 / completed=12460；receipts consumed=18202 / review=14 / skipped=44205 / pending=0 / frozen=0；scopes 无残留 active_batch_id。单测 `TestReplyMessageBatch_ConsumesWhenLeaseExpiredButTokenStillOwnsBatch`、`TestReplyMessageBatch_ReleasesExpiredLeaseWithMatchingToken` 与 `TestReplyMessageBatch` 全组通过。
+
 ## 2026-12-15 · 回复收据积压修复、CRM Task 3/8/9 与质量复核页面发布（链 A + 链 D）
 
 - 北京时间 20:22:57 API 发布 `9288c880a`（策略修复 + `v3.150.0` 回复收据积压清理），20:27:52 API 发布 `c2f6d793f`（`v3.151.0` 收口剩余 pending 收据 + CRM Task 3 来源修复 + CRM Task 8/9 报告/员工助手 + T5/T8 收口）。最终线上二进制 sha256 `833f707c26e5a3a3…`，容器启动 `2026-12-15T12:27:52.713370993Z`，回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-202653`，schema 身份仍为 `f587c2eebcb56fc6…`。两次发布均通过 `go vet`、交叉编译、双端 sha256、容器内/公网健康检查、默认口令探针与 state JSON 校验；`make test-go` 仍因本机未设置 `POSTGRES_TEST_PASSWORD` 仅在 DB 环境门禁失败，记录为未验。
