@@ -37,7 +37,7 @@ func (m *SupersedeQuietHoursDelayedMigration) Up(ctx context.Context) error {
 	return m.db.WithContext(tenant.WithSystemScope(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(`
 UPDATE reach_delayed_outbound
-SET status = 'superseded', last_error = 'server quiet hours removed', updated_at = NOW()
+SET status = 'superseded', last_error = 'server quiet hours removed'
 WHERE kind = 'quiet_hours' AND status = 'pending'
 `).Error; err != nil {
 			return err
