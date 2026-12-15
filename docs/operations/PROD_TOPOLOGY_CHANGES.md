@@ -9,6 +9,7 @@
 - 北京时间 21:31:59 API 发布 `5fd2dd3d5`，线上二进制 sha256 `bfdc4522d971be2f…`，容器启动 `2026-12-15T13:31:59.838859113Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-213109`，schema 身份仍为 `f587c2eebcb56fc6…`。发布通过 `go vet`、交叉编译、双端 sha256、容器内/公网健康检查、默认口令探针与 state JSON 校验；`make test-go` 仍仅因 DB 环境门禁缺 `POSTGRES_TEST_PASSWORD` 标未验。
 - 修复问题 SV-2026-12-15-02：`triggerSmartOrchestrator` 在异步生成启动后立即同步释放回复批次租约，`Consume` 又以 `lease_until > clock_timestamp()` 为硬条件，慢生成 outbound 持久化后必现 `ReplyMessageBatchLeaseLost`，投递被 abort、收据 frozen、batch 卡 running。已删除过早 Release，Consume/Release 改以租约 token + running 状态 + active_batch_id 做 fencing；新增 `v3.152.0` 迁移将过期 running 批次置 `expired`、冻结收据转 `review` 并清空 active_batch_id。
 - 发布后只读：`v3.152.0` completed；batches running=0 / expired=14 / completed=12460；receipts consumed=18202 / review=14 / skipped=44205 / pending=0 / frozen=0；scopes 无残留 active_batch_id。单测 `TestReplyMessageBatch_ConsumesWhenLeaseExpiredButTokenStillOwnsBatch`、`TestReplyMessageBatch_ReleasesExpiredLeaseWithMatchingToken` 与 `TestReplyMessageBatch` 全组通过。
+- 真实流量验收：21:35:51 xiaohongshu 群聊 hub 81559 入站，21:36:18 outbound 81566 enqueue 后 batch `044517c0…` completed、receipt consumed，trace `ai_result=ok` 无 lease lost。21:37:56 追加发布 `97190d650`（二进制 sha256 `5015cbb969a474c4…`，回滚点 `user-server.bak-20261215-213707`），补齐派发前失败时的条件释放。
 
 ## 2026-12-15 · 回复收据积压修复、CRM Task 3/8/9 与质量复核页面发布（链 A + 链 D）
 
