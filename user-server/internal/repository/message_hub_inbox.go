@@ -14,9 +14,9 @@ import (
 )
 
 type MessageHubRepository struct {
-	db *gorm.DB
-	// A locked delivery page must roll back on any failed maintenance write.
-	deliveryPage bool
+	db                 *gorm.DB
+	deliveryPage       bool
+	afterInboundCreate func(context.Context, *gorm.DB, *model.MessageHub) error
 }
 
 func NewMessageHubRepository() *MessageHubRepository {
@@ -59,17 +59,28 @@ func (r *MessageHubRepository) CreateWithStatus(ctx context.Context, hub *model.
 		return false, nil
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
-			return err
-		}
-		if hub != nil && hub.Direction == "inbound" {
-			if err := setMessageCreationTime(tx, &hub.CreatedAt); err != nil {
-				return err
-			}
-		}
-		return tx.Create(hub).Error
+		return r.createHubTx(ctx, tx, hub)
 	})
 	return err == nil, err
+}
+
+func (r *MessageHubRepository) createHubTx(ctx context.Context, tx *gorm.DB, hub *model.MessageHub) error {
+	if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
+		return err
+	}
+	inbound := hub != nil && hub.Direction == "inbound"
+	if inbound {
+		if err := setMessageCreationTime(tx, &hub.CreatedAt); err != nil {
+			return err
+		}
+	}
+	if err := tx.Create(hub).Error; err != nil {
+		return err
+	}
+	if inbound && r.afterInboundCreate != nil {
+		return r.afterInboundCreate(ctx, tx, hub)
+	}
+	return nil
 }
 
 func (r *MessageHubRepository) GetByID(ctx context.Context, id uint) (*model.MessageHub, error) {

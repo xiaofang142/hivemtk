@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 // 本文件收 §8.3-17：桥接上报把「内容哈希」当消息身份，于是同一会话里客户把同一句话
@@ -130,7 +131,7 @@ func TestIngress_NonOccurrenceHashLikeIDSuffixStillContentDeduped(t *testing.T) 
 // TestPersistBridgeHistory_OccurrenceSuffixPersistsSecondRow §8.3-17 的落库半边：
 // 钩子2.5 的内容哈希嗅探不得吞掉带发生次数后缀的第二条。
 func TestPersistBridgeHistory_OccurrenceSuffixPersistsSecondRow(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -160,7 +161,7 @@ func TestPersistBridgeHistory_OccurrenceSuffixPersistsSecondRow(t *testing.T) {
 // TestPersistBridgeHistory_OccurrenceSuffixStillExactIdempotent 同一枚刀的反向半边：
 // 同一条 `mh:<hash>#1` 帧重发两次，只许有一行 —— 豁免的是内容嗅探，不是 msg_id 精确判等。
 func TestPersistBridgeHistory_OccurrenceSuffixStillExactIdempotent(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -187,7 +188,7 @@ func TestPersistBridgeHistory_OccurrenceSuffixStillExactIdempotent(t *testing.T)
 // TestPersistBridgeHistory_ForeignIDStillCaughtByContentHash 锁豁免面：升级期/虚拟列表重渲染
 // 换出「与内容哈希完全不同」的 id 时，钩子2.5 仍是那层兜底，必须继续命中。
 func TestPersistBridgeHistory_ForeignIDStillCaughtByContentHash(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

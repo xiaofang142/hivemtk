@@ -60,7 +60,11 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 		(scope.CanonicalAccountID != 0 && scope.CanonicalAccountID != account.ID) {
 		return out, ErrChannelIdentityInvalid
 	}
-	out.Account = account
+	return accountMessageDecision(account, scope, module)
+}
+
+func accountMessageDecision(account *model.ChannelAccount, scope AccountMessageScope, module AccountMessageModule) (AccountMessageDecision, error) {
+	out := AccountMessageDecision{Account: account}
 	switch module {
 	case AccountMessageReply:
 		out.Threshold = account.PrivateReplyMessageThreshold

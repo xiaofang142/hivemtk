@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
@@ -76,7 +77,7 @@ func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
 }
 
 func TestPersistBridgeHistory_NewHistoryMessage_NotSkipped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

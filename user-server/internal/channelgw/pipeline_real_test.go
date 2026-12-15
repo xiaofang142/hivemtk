@@ -9,14 +9,14 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
 func newRealPipeline(t *testing.T) (IngressPipeline, *cache.MemoryCache) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.MessageHub{})
+	database := inboundfixture.NewTestDB(t)
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
 	c := cache.NewMemoryCacheWithLimit(1024)

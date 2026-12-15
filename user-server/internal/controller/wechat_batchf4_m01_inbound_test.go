@@ -9,7 +9,7 @@ import (
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
 
 	"gorm.io/gorm"
@@ -30,7 +30,7 @@ import (
 // 用例因此不会向 api.weixin.qq.com 发出任何真实请求。
 func f4WxSetup(t *testing.T) (*WechatController, uint, *gorm.DB) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.WechatAccount{}, &model.MessageHub{},
+	database := inboundfixture.NewTestDB(t, &model.WechatAccount{},
 		&model.InboxConversation{})
 	db.SetTestDB(database)
 	accID := uint(time.Now().UnixNano() % 1_000_000_000)

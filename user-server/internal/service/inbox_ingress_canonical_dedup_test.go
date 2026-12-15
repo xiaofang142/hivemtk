@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestHandleIngress_CanonicalContentHash_AlreadyExists_Skipped(t *testing.T) {
@@ -61,7 +62,7 @@ func TestHandleIngress_CanonicalContentHash_AlreadyExists_Skipped(t *testing.T) 
 }
 
 func TestHandleIngress_CrossConv_SameInboundContent_NotSkipped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -113,7 +114,7 @@ func TestHandleIngress_CrossConv_SameInboundContent_NotSkipped(t *testing.T) {
 }
 
 func TestHandleIngress_CrossConv_SameAlgo2MsgID_NotSkipped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -165,7 +166,7 @@ func TestHandleIngress_CrossConv_SameAlgo2MsgID_NotSkipped(t *testing.T) {
 }
 
 func TestHandleIngress_NewContent_NotSkipped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -255,7 +256,7 @@ func TestPersistBridgeHistory_NormalizedDedup_DOMWhitespaceVariance_Skipped(t *t
 }
 
 func TestPersistBridgeHistory_NewContent_Persisted(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

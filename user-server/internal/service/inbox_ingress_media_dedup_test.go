@@ -9,11 +9,11 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestIngress_TwoDistinctImagesWithinWindowBothPersisted(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDB(t)
 	svc := NewInboxIngressService()
 	memory := cache.NewMemoryCache()
 	t.Cleanup(func() { memory.Close() })

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -20,7 +20,7 @@ func TestHistoryToEvent_PersistedOccurrenceMatchesSource(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+			db := inboundfixture.NewTestDBOrSkip(t)
 			svc := service.NewInboxIngressService()
 			event := HistoryToEvent(&IngestMessage{
 				Channel: model.ChannelXHS, AccountID: "13", ConversationID: "converted-history-" + tc.name,

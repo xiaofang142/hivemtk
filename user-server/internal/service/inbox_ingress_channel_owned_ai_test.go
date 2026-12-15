@@ -7,11 +7,11 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	mc := cache.NewMemoryCache()
 	defer mc.Close()
 

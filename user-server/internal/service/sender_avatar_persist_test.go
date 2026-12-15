@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/repository"
 )
 
@@ -16,7 +17,7 @@ import (
 //  ③ inbox_conversations.sender_avatar 随 last message upsert：「新值优先、空值保旧」。
 
 func TestPersistBridgeHistory_SenderAvatarPersisted(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -53,7 +54,7 @@ func TestPersistBridgeHistory_SenderAvatarPersisted(t *testing.T) {
 }
 
 func TestPersistBridgeHistory_SenderAvatarClamped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -83,7 +84,7 @@ func TestPersistBridgeHistory_SenderAvatarClamped(t *testing.T) {
 }
 
 func TestPersistBridgeHistory_SenderAvatarEmptyStaysEmpty(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

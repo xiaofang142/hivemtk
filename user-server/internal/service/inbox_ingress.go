@@ -78,6 +78,7 @@ type InboxIngressResult struct {
 
 type InboxIngressService struct {
 	hubRepo                *repository.MessageHubRepository
+	buildQualityReceipts   repository.AgentQualityReceiptBuilder
 	replyMessageBatches    repository.ReplyMessageBatchRepository
 	feedbackRepo           *repository.FeedbackRecordRepository
 	cache                  cache.Cache
@@ -144,16 +145,17 @@ func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIng
 		authorizer = authorizers[0]
 	}
 	return &InboxIngressService{
-		outboundAuthorizer:  authorizer,
-		hubRepo:             hubRepo,
-		replyMessageBatches: replyMessageBatches,
-		auditRepo:           auditRepo,
-		interactionRepo:     interactionRepo,
-		routeEngine:         routeEngine,
-		feedbackRepo:        feedbackRepo,
-		pendingOutbound:     pendingOutbound,
-		cache:               cache.GetGlobalCache(),
-		triggerCh:           make(chan string, 1024),
+		buildQualityReceipts: buildAgentQualityReceipts,
+		outboundAuthorizer:   authorizer,
+		hubRepo:              hubRepo,
+		replyMessageBatches:  replyMessageBatches,
+		auditRepo:            auditRepo,
+		interactionRepo:      interactionRepo,
+		routeEngine:          routeEngine,
+		feedbackRepo:         feedbackRepo,
+		pendingOutbound:      pendingOutbound,
+		cache:                cache.GetGlobalCache(),
+		triggerCh:            make(chan string, 1024),
 	}
 }
 

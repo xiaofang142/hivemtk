@@ -54,15 +54,7 @@ func (r *MessageHubRepository) createWithInboxClientSeqRetry(
 	for attempt := 0; attempt < 3; attempt++ {
 		input.LastMessageID = 0
 		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
-				return err
-			}
-			if hub.Direction == "inbound" {
-				if err := setMessageCreationTime(tx, &hub.CreatedAt); err != nil {
-					return err
-				}
-			}
-			if err := tx.Create(hub).Error; err != nil {
+			if err := r.createHubTx(ctx, tx, hub); err != nil {
 				return err
 			}
 			input.LastMessageID = hub.ID

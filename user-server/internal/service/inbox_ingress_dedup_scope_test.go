@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 
 	"gorm.io/gorm"
 )
@@ -167,7 +168,7 @@ func r23SeedOutbound(t *testing.T, db *gorm.DB, platform, account, conv, content
 // TestPersistBridgeHistory_ContentDedupExpiresAfterWindow §6-2：hub 层内容命中必须有时间界。
 // 历史里发过的原话再说一遍，不能被一句「内容一样」静默吞掉。
 func TestPersistBridgeHistory_ContentDedupExpiresAfterWindow(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -225,7 +226,7 @@ func TestPersistBridgeHistory_ContentDedupStillHooksFreshEcho(t *testing.T) {
 // TestPersistBridgeHistory_ContentDedupScopedToConversation §6-1 的 hub 层半边：
 // B 会话里客户说的话，不该被 A 会话的一条同文本出站行吞掉。
 func TestPersistBridgeHistory_ContentDedupScopedToConversation(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -252,7 +253,7 @@ func TestPersistBridgeHistory_ContentDedupScopedToConversation(t *testing.T) {
 // TestHandleIngress_DupDecisionPersistsWithAISuppressed §8.3-18：「接受但不再执行」要有痕迹。
 // IsDup 拦截的消息必须入库（排障时查得到客户说过什么），但 AI 仍要抑制（同一句不得回两遍）。
 func TestHandleIngress_DupDecisionPersistsWithAISuppressed(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
@@ -290,7 +291,7 @@ func TestHandleIngress_DupDecisionPersistsWithAISuppressed(t *testing.T) {
 // TestHandleIngressBatch_DupDecisionPersistsWithAISuppressed §8.3-18 的批次半边：
 // 批次路径有自己的一份 Blocked 分支，同一条规则必须两边都成立（漏一边＝批里的重复无痕）。
 func TestHandleIngressBatch_DupDecisionPersistsWithAISuppressed(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 
