@@ -168,7 +168,11 @@ func (r *channelRepo) List(ctx context.Context, opts ChannelListOptions) ([]mode
 	}
 	q := r.db.WithContext(ctx).Model(&model.Channel{})
 	if opts.IncludeGlobal {
-		q = q.Where("tenant_id = ? OR tenant_id = ?", opts.TenantID, ChannelGlobalTenantID)
+		boundID, bound := tenant.FromContext(ctx)
+		if opts.TenantID == 0 || (bound && boundID != opts.TenantID) || (!bound && tenant.IsMultiTenant() && !tenant.IsSystemScope(ctx)) {
+			return nil, errors.New("渠道列表租户上下文缺失或不匹配")
+		}
+		q = q.WithContext(tenant.WithSystemScope(ctx)).Where("tenant_id IN ?", []uint{opts.TenantID, ChannelGlobalTenantID})
 	} else {
 		q = q.Where("tenant_id = ?", opts.TenantID)
 	}

@@ -5,7 +5,6 @@ import { getNavigationPath } from '@/utils/menuNavigation'
 
 export const listEditorContext = Symbol('listEditorContext')
 
-// A list registers its refresh operation; an editor reports a committed change, not an attempted save.
 export function useListEditorRefresh(owner, refresh) {
   const context = inject(listEditorContext, null)
   if (context) onScopeDispose(context.register(owner, refresh))
@@ -28,13 +27,8 @@ export function useListEditor(owner) {
     const ownerPath = getNavigationPath({ path: owner })
     const currentPath = getNavigationPath(route)
     const resolved = permission.getMenuReturnPath(owner, currentPath)
-    if (ownerPath && ownerPath !== currentPath) {
-      if (resolved === ownerPath) return resolved
-      if (permission.hasGrantedMenuPath(ownerPath)) return ownerPath
-      if (permission.menusLoaded) return ownerPath
-      return resolved
-    }
-    return resolved
+    if (!ownerPath || ownerPath === currentPath || resolved === ownerPath) return resolved
+    return permission.canAccessPath(ownerPath) ? ownerPath : resolved
   })
   const isEmbedded = computed(() => !!context && route?.meta?.listEditor === owner && permission.hasGrantedMenuPath(owner))
 
