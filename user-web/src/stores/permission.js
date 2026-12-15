@@ -54,8 +54,8 @@ export const usePermissionStore = defineStore('permission', () => {
   const navigationPaths = computed(() => getNavigationPaths(navigationMenus.value))
   const getNavigationTrail = (route) => findNavigationTrail(navigationMenus.value, route)
   const getMenuReturnPath = (preferredPath, currentPath) => {
-    if (preferredPath !== currentPath && hasGrantedMenuPath(preferredPath)) return preferredPath
-    if (preferredPath && preferredPath !== currentPath) return preferredPath
+    if (preferredPath && preferredPath !== currentPath && hasGrantedMenuPath(preferredPath)) return preferredPath
+    if (preferredPath && preferredPath !== currentPath && menuPaths.value.includes(preferredPath)) return preferredPath
     for (const menu of navigationMenus.value) {
       const landing = getMenuLanding(menu, currentPath)
       if (landing) return landing
