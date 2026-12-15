@@ -67,14 +67,9 @@ func (s *channelMasterService) List(ctx context.Context, tenantID uint, q dto.Ch
 		return nil, ErrChannelAccountInvalid
 	}
 	rows, err := s.repo.List(ctx, repository.ChannelListOptions{
-		TenantID: tenantID,
-		// 管理面渠道目录必须同时看到跨租户预设模板（tenant_id=0），否则
-		// “渠道管理”页永远 0 行、已停用渠道也无法从页面恢复（深审计 D-07）。
+		TenantID:      tenantID,
 		IncludeGlobal: true,
 		Keyword:       q.Keyword,
-		Enabled:       q.Enabled,
-		Limit:         q.Limit,
-		Offset:        q.Offset,
 	})
 	if err != nil {
 		return nil, err
@@ -85,25 +80,23 @@ func (s *channelMasterService) List(ctx context.Context, tenantID uint, q dto.Ch
 			continue
 		}
 		opt := toChannelOption(&rows[i])
-		// 全局模板行的 enabled 是模板开关，管理面要展示的是本租户启停；
-		// 预设码的租户状态在 system_config_kv（与 /channels/catalog 同源）。
-		if rows[i].TenantID == repository.ChannelGlobalTenantID && s.presetRepo != nil && s.presetRepo.Available() {
-			if v, gerr := s.presetRepo.Get(ctx, tenantID, rows[i].Code); gerr == nil && strings.TrimSpace(v) != "" {
-				opt.Enabled = opt.Enabled && (v == "1" || strings.EqualFold(v, "true"))
+		if opt.Enabled && usesTenantPresetState(&rows[i]) && s.presetRepo != nil && s.presetRepo.Available() {
+			value, err := s.presetRepo.Get(ctx, tenantID, opt.Code)
+			if err != nil {
+				return nil, err
 			}
+			opt.Enabled, _ = ParseEnabledValue(value)
+		}
+		if q.Enabled != nil && opt.Enabled != *q.Enabled {
+			continue
 		}
 		out = append(out, opt)
 	}
-	// Enabled 过滤在仓储层只过滤了模板行；租户 KV 的状态要在合并后二次过滤，
-	// 保证 /api/channels?enabled=true 与下拉语义一致。
-	if q.Enabled != nil {
-		filtered := out[:0]
-		for _, opt := range out {
-			if opt.Enabled == *q.Enabled {
-				filtered = append(filtered, opt)
-			}
-		}
-		out = filtered
+	if q.Offset > 0 {
+		out = out[min(q.Offset, len(out)):]
+	}
+	if q.Limit > 0 && q.Limit < len(out) {
+		out = out[:q.Limit]
 	}
 	return out, nil
 }

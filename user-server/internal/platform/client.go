@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/config"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"io"
 	"io/fs"
@@ -689,6 +690,20 @@ func (c *Client) ReportHeartbeat(req *ReportHeartbeatReq) error {
 	}
 	if perr := envelopeRefusal(raw); perr != nil {
 		return fmt.Errorf("上报心跳被拒: code=%d, msg=%s", perr.Resp.Code, perr.Resp.Msg)
+	}
+	if req.MerchantKey != "" {
+		var reply struct {
+			Code     *int `json:"code"`
+			Merchant struct {
+				VersionType string `json:"version_type"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(raw, &reply) == nil && reply.Code != nil && (*reply.Code == 0 || *reply.Code == http.StatusOK) {
+			switch reply.Merchant.VersionType {
+			case edition.TypeCustom, edition.TypeOpensource:
+				edition.SetCurrent(reply.Merchant.VersionType)
+			}
+		}
 	}
 	logger.Info("上报心跳成功")
 	return nil
