@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"net/http"
 
 	"hivemtk-user/internal/dto"
@@ -16,7 +17,7 @@ func (ChannelEditionController) Get(ctx *gin.Context) {
 	if _, ok := channelTenantID(ctx); !ok {
 		return
 	}
-	version, source := edition.Effective(nil)
+	version, source := edition.Effective(context.Background())
 	response.Success(ctx, dto.ChannelEditionStatus{
 		Effective:          version,
 		Source:             source,
