@@ -10,7 +10,7 @@
       <el-button
         type="primary"
         :loading="scanning"
-        :disabled="merging"
+        :disabled="!canScan || merging"
         @click="scan(false)"
       >
         {{ label('scan') }}
@@ -19,7 +19,7 @@
     <el-card shadow="never">
       <el-form
         inline
-        :disabled="scanning || merging"
+        :disabled="merging"
         @submit.prevent
       >
         <el-form-item :label="label('limit')">
@@ -27,6 +27,7 @@
             v-model="options.max_customers"
             :min="1"
             :max="50000"
+            :precision="0"
             :step="1000"
           />
         </el-form-item>
@@ -35,6 +36,7 @@
             v-model="options.name_threshold"
             :min="50"
             :max="100"
+            :precision="0"
           />
         </el-form-item>
         <el-form-item>
@@ -78,7 +80,7 @@
         <el-button
           v-if="coverage.has_more"
           data-test="continue-scan"
-          :disabled="!coverage.next_cursor || scanning || merging"
+          :disabled="!coverage.next_cursor || !canScan || scanning || merging"
           @click="scan(true)"
         >
           {{ label('resume') }}
@@ -209,6 +211,7 @@
             v-model.trim="auditCustomerId"
             :placeholder="label('placeholder')"
             class="audit-id"
+            clearable
           />
         </el-form-item>
         <el-form-item>
@@ -294,7 +297,10 @@
             </div>
           </el-radio>
         </el-radio-group>
-        <el-form label-position="top">
+        <el-form
+          label-position="top"
+          @submit.prevent
+        >
           <el-form-item :label="label('reason')">
             <el-input
               v-model="reason"
@@ -327,11 +333,12 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import { crmDedupeMessages } from '@/i18n/crmDedupeMessages'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const { t, locale } = useI18n({ useScope: 'local', messages: crmDedupeMessages, missingWarn: false, fallbackWarn: false })
 const label = key => t(`dedupe.${key}`)
@@ -339,6 +346,9 @@ const fieldLabel = field => Object.hasOwn(crmDedupeMessages.zh.dedupe, field) ? 
 const sides = ['left', 'right']
 const entityOptions = ['Contact', 'Supplier', 'ServiceProvider']
 const options = reactive({ max_customers: 5000, name_threshold: 85, same_account_only: true, entity_types: [] })
+const canScan = computed(() => Number.isInteger(options.max_customers) && options.max_customers >= 1 && options.max_customers <= 50000 &&
+  Number.isInteger(options.name_threshold) && options.name_threshold >= 50 && options.name_threshold <= 100 &&
+  Array.isArray(options.entity_types) && options.entity_types.every(kind => entityOptions.includes(kind)))
 const scanning = ref(false)
 const scanStatus = ref('initial')
 const coverage = ref(null)
@@ -362,8 +372,12 @@ const mergeVisible = ref(false)
 const auditRows = ref([])
 const auditCustomerId = ref('')
 const auditing = ref(false)
+let scanRequest = 0
+let auditRequest = 0
 
 function resetScan() {
+  scanRequest++
+  scanning.value = false
   coverage.value = null
   page.value = 1
   rows.value = []
@@ -372,28 +386,43 @@ function resetScan() {
   selected.value = null
   mergeVisible.value = false
 }
-watch(options, resetScan)
-watch(auditCustomerId, () => { auditRows.value = [] })
+watch(options, resetScan, { flush: 'sync' })
+watch(() => activeRows.value.length, count => {
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(count / pageSize)))
+})
+watch(auditCustomerId, () => {
+  auditRequest++
+  auditing.value = false
+  auditRows.value = []
+}, { flush: 'sync' })
+onBeforeUnmount(() => {
+  scanRequest++
+  auditRequest++
+  mergeVisible.value = false
+})
 
 async function scan(resume) {
-  if (scanning.value || (resume && !coverage.value?.next_cursor)) return
+  if (scanning.value || !canScan.value || (resume && !coverage.value?.next_cursor)) return
   if (!resume) resetScan()
+  const request = ++scanRequest
   scanning.value = true
   scanStatus.value = 'scanning'
   try {
-    const request = { ...options, entity_types: [...options.entity_types] }
-    if (resume) request.cursor = coverage.value.next_cursor
-    const result = await crmApi.scanDedupe(request)
+    const params = { ...options, entity_types: [...options.entity_types] }
+    if (resume) params.cursor = coverage.value.next_cursor
+    const result = await crmApi.scanDedupe(params)
+    if (request !== scanRequest) return
     if (!Array.isArray(result?.list)) throw new Error(t('dedupeFeedback.failed'))
-    rows.value.push(...result.list)
+    rows.value = rows.value.concat(result.list)
     coverage.value = Number.isInteger(result.scanned) ? result : null
     scanStatus.value = 'completed'
   } catch (error) {
+    if (request !== scanRequest) return
     resetScan()
     scanStatus.value = 'failed'
-    ElMessage.error(error?.message || t('dedupeFeedback.failed'))
+    if (!isUserReportedError(error)) ElMessage.error(error?.message || t('dedupeFeedback.failed'))
   } finally {
-    scanning.value = false
+    if (request === scanRequest) scanning.value = false
   }
 }
 
@@ -412,36 +441,39 @@ function openMerge(row) {
 
 async function confirmMerge() {
   const pair = selected.value
-  if (!canReview(pair) || ![pair.left_id, pair.right_id].includes(primaryID.value)) return
+  if (!mergeVisible.value || !canReview(pair) || ![pair.left_id, pair.right_id].includes(primaryID.value)) return
   const primary = primaryID.value
   const secondary = primary === pair.left_id ? pair.right_id : pair.left_id
   merging.value = true
   try {
     const result = await crmApi.merge({ primary_id: primary, secondary_id: secondary, reason: reason.value.trim() })
+    if (!mergeVisible.value) return
     if (result?.id !== primary) throw new Error(label('failed'))
     ElMessage.success(label('success'))
     mergeVisible.value = false
     auditCustomerId.value = primary
     await Promise.all([loadAudit(), scan(false)])
   } catch (error) {
-    ElMessage.error(error?.message || label('failed'))
+    if (mergeVisible.value && !isUserReportedError(error)) ElMessage.error(error?.message || label('failed'))
   } finally {
     merging.value = false
   }
 }
 
 async function loadAudit() {
-  const id = auditCustomerId.value
-  if (!id || auditing.value) return
-  auditing.value = true
+  const id = auditCustomerId.value.trim()
+  if (!id) return
+  const request = ++auditRequest
   auditRows.value = []
+  auditing.value = true
   try {
-    const result = await crmApi.mergeAudit(id)
-    if (id === auditCustomerId.value && Array.isArray(result?.list)) auditRows.value = result.list
+    const res = await crmApi.mergeAudit(id)
+    if (request !== auditRequest) return
+    auditRows.value = Array.isArray(res?.list) ? res.list : []
   } catch (error) {
-    ElMessage.error(error?.message || label('auditFailed'))
+    if (request === auditRequest && !isUserReportedError(error)) ElMessage.error(error?.message || label('auditFailed'))
   } finally {
-    auditing.value = false
+    if (request === auditRequest) auditing.value = false
   }
 }
 </script>

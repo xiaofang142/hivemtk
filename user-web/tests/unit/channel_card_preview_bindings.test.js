@@ -4,9 +4,31 @@ import ElementPlus from 'element-plus'
 import { createI18n } from 'vue-i18n'
 import DouyinCardPreview from '@/components/DouyinCardPreview.vue'
 import KuaishouCardPreview from '@/components/KuaishouCardPreview.vue'
+import TikTokCardPreview from '@/components/TikTokCardPreview.vue'
 import XiaohongshuCardPreview from '@/components/XiaohongshuCardPreview.vue'
 import zh from '@/i18n/locales/zh.json'
 import { settle } from './settle-helper'
+
+it('TikTok 预览跟随表单描述和图片更新，清空后不再展示旧内容', async () => {
+  const wrapper = mount(TikTokCardPreview, {
+    props: { cardData: { title: '标题', description: '<b>描述</b>', image_url: '/first.png' } },
+    global: { plugins: [ElementPlus] },
+  })
+  try {
+    expect(wrapper.get('p').text()).toBe('<b>描述</b>')
+    expect(wrapper.find('b').exists()).toBe(false)
+    expect(wrapper.get('img').attributes('src')).toBe('/first.png')
+    await wrapper.setProps({ cardData: { description: '修改后', image_url: '/second.png' } })
+    expect(wrapper.get('p').text()).toBe('修改后')
+    expect(wrapper.get('img').attributes('src')).toBe('/second.png')
+    await wrapper.setProps({ cardData: { description: '', image_url: '' } })
+    expect(wrapper.get('p').text()).toBe('这里是内容预览...')
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.emitted('view')).toBeUndefined()
+  } finally {
+    wrapper.unmount()
+  }
+})
 
 describe.each([
   ['抖音', DouyinCardPreview, ['view']],

@@ -37,11 +37,15 @@ func CustomerTransferSupported(entity, format, filename string) bool {
 }
 
 func (s *CustomerImportJobService) PrecheckCustomerCSV(ctx context.Context, scope CustomerDataScope, fileName string, reader io.Reader, entity, strategy, mapping string, dicts crmBusinessDictReader) (*ImportPrecheckReport, error) {
+	return s.precheckCustomerCSV(ctx, scope, fileName, reader, entity, strategy, mapping, dicts, false)
+}
+
+func (s *CustomerImportJobService) precheckCustomerCSV(ctx context.Context, scope CustomerDataScope, fileName string, reader io.Reader, entity, strategy, mapping string, dicts crmBusinessDictReader, allowHeaderOnly bool) (*ImportPrecheckReport, error) {
 	if scope.UserID == 0 || tenant.WriteTenantID(ctx) == 0 || tenant.IsSystemScope(ctx) {
 		return nil, ErrImportJobForbidden
 	}
 	guard := &importRowGuard{scope: scope, actorID: scope.UserID, permission: s.permission, companyRepo: s.companyRepo, dictionaries: dicts}
-	report, err := s.Precheck(ctx, fileName, reader, entity, strategy, mapping, guard)
+	report, err := s.precheck(ctx, guard, fileName, reader, entity, strategy, mapping, allowHeaderOnly)
 	if err != nil {
 		RecordCRMAction(ctx, scope, "customer_import_precheck", "customer_import_job", "", false, "csv")
 		return nil, err
@@ -51,39 +55,39 @@ func (s *CustomerImportJobService) PrecheckCustomerCSV(ctx context.Context, scop
 	return report, nil
 }
 
-func customerImportHeaders(headers []string, mapping map[string]string) (map[string]string, error) {
+func customerImportAliases() map[string]string {
 	aliases := map[string]string{"姓名": "name", "客户名": "name", "电话": "phone", "负责人": "owner_user_id", "来源账号": "source_account_id", "标签": "tags", "画像标签": "profile_tags", "公司": "company_id", "company": "company_id"}
 	for _, column := range customerImportColumns {
-		aliases[strings.ToLower(column.Label)] = column.Field
+		aliases[normalizeImportHeader(column.Label)] = column.Field
 	}
-	columns := map[string]string{}
-	seen := map[string]bool{}
-	for _, name := range normalizeHeaders(headers) {
-		field := firstNonEmptyCRMValue(mapping[name], aliases[name], name)
-		if !crmImportAllowedFields[field] {
-			continue
-		}
-		if seen[field] {
-			return nil, ErrCustomerImportMapping
-		}
-		columns[name], seen[field] = field, true
+	return aliases
+}
+
+func customerImportHeaders(headers []string, mapping map[string]string) (map[string]string, error) {
+	fields, err := importFields([][]string{headers}, mapping)
+	if err != nil {
+		return nil, err
 	}
-	for key := range mapping {
-		if columns[key] == "" {
-			return nil, ErrCustomerImportMapping
-		}
+	return resolvedImportMapping(headers, fields), nil
+}
+
+func resolvedImportMapping(headers, fields []string) map[string]string {
+	columns := make(map[string]string, len(fields))
+	for index, header := range headers {
+		columns[normalizeImportHeader(header)] = fields[index]
 	}
-	if len(columns) == 0 {
-		return nil, ErrCustomerCSVInvalid
-	}
-	return columns, nil
+	return columns
 }
 
 func customerImportRecord(headers []string, columns map[string]string, row []string) map[string]string {
 	if len(row) != len(headers) {
 		return nil
 	}
-	return mapRow(normalizeHeaders(headers), nil, columns, row)
+	fields := make([]string, len(headers))
+	for index, header := range headers {
+		fields[index] = columns[normalizeImportHeader(header)]
+	}
+	return mapRow(fields, row)
 }
 
 type importDictionaryCache struct {
@@ -174,7 +178,7 @@ func (batch *customerImportBatch) process(ctx context.Context, record map[string
 		}
 	}
 	identity := buildCustomerFromRecord(record, tenant.WriteTenantID(ctx))
-	matches, err := repository.FindCustomerImportMatches(ctx, identity, write)
+	matches, err := batch.jobs.repo.FindCustomerMatches(ctx, identity, write)
 	if err != nil {
 		return customerRowOutcome{}, err
 	}
@@ -297,6 +301,9 @@ func (batch *customerImportBatch) write(ctx context.Context, record map[string]s
 	if err != nil {
 		outcome.failed = true
 		outcome.issue = ImportPrecheckRowError{Row: row, Message: "客户或关联数据写入失败，请检查数据后重试"}
+		if errors.Is(err, context.DeadlineExceeded) {
+			outcome.issue.Message = "客户或关联数据写入超时，请重试"
+		}
 	}
 	return outcome
 }

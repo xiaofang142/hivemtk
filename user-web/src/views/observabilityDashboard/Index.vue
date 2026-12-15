@@ -421,6 +421,7 @@ function renderRouteCharts() {
   if (intentDistribution.value.length) {
     intentChart = safeInit(intentChartEl.value)
     intentChart?.setOption({
+      tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' } },
       grid: { left: 40, right: 16, top: 24, bottom: 28 },
       xAxis: { type: 'category', data: intentDistribution.value.map((r) => r.intent_type) },
       yAxis: { type: 'value', minInterval: 1 },
@@ -430,6 +431,7 @@ function renderRouteCharts() {
   if (chainHitRate.value.length) {
     chainChart = safeInit(chainChartEl.value)
     chainChart?.setOption({
+      tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' } },
       grid: { left: 40, right: 16, top: 24, bottom: 28 },
       legend: { data: ['命中', '跳过'], top: 0 },
       xAxis: { type: 'category', data: chainHitRate.value.map((r) => r.chain_name) },
@@ -443,6 +445,7 @@ function renderRouteCharts() {
   if (toolSuccessRate.value.length) {
     toolChart = safeInit(toolChartEl.value)
     toolChart?.setOption({
+      tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' } },
       grid: { left: 40, right: 16, top: 24, bottom: 28 },
       xAxis: { type: 'category', data: toolSuccessRate.value.map((r) => r.tool_name) },
       yAxis: { type: 'value', min: 0, max: 100 },

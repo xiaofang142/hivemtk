@@ -12,10 +12,10 @@
         />
         <div class="filter-row">
           <ChannelSelect
-            v-model="filters.source_channel"
+            :model-value="filters.source_channel"
             :placeholder="filterText('sourceChannel')"
             size="small"
-            @change="filters.source_account_id = ''"
+            @update:model-value="changeSourceChannel"
           />
           <ChannelAccountSelect
             v-model="filters.source_account_id"
@@ -80,6 +80,21 @@
           empty-text="暂无客户"
           @row-click="selectCustomer"
         >
+          <template
+            v-if="listError"
+            #empty
+          >
+            <div role="alert">
+              {{ listError }}
+              <el-button
+                link
+                type="primary"
+                @click="loadCustomers"
+              >
+                {{ $t('重试') }}
+              </el-button>
+            </div>
+          </template>
           <el-table-column
             prop="name"
             label="姓名"
@@ -137,6 +152,12 @@
           </div>
           <div class="header-actions">
             <el-button
+              class="customer-crm-360"
+              @click="openCrmProfile"
+            >
+              CRM · {{ $t('menu.customer360') }}
+            </el-button>
+            <el-button
               type="primary"
               @click="contactCustomer"
             >
@@ -165,7 +186,7 @@
             {{ catalog.channelLabel(current.sourceChannel || current.source) || '-' }}
           </el-descriptions-item>
           <el-descriptions-item label="来源账号">
-            {{ current.sourceAccountId || '-' }}
+            {{ selectedAccount || '-' }}
           </el-descriptions-item>
           <el-descriptions-item label="来源会话">
             {{ current.sourceConversationId || '-' }}
@@ -233,8 +254,14 @@
           name="behavior"
         >
           <el-card>
+            <el-alert
+              v-if="eventsError"
+              :title="eventsError"
+              type="error"
+              :closable="false"
+            />
             <el-empty
-              v-if="!behaviors.length"
+              v-else-if="!behaviors.length"
               description="暂无行为记录"
               :image-size="80"
             />
@@ -394,7 +421,7 @@
             v-if="activeTab === 'followup-records'"
             :key="current.id"
             :customer-id="String(current.id)"
-            :source-account-id="String((route.query?.id === current.id && route.query.source_account_id) || current.sourceAccountId || '')"
+            :source-account-id="selectedAccount"
             :reminder-id="route.query?.id === current.id ? String(route.query.reminder_id || '') : ''"
           />
         </el-tab-pane>
@@ -448,7 +475,7 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerList, getCustomerDetail, addCustomerTag, removeCustomerTag, getCustomerEvents } from '@/api/customer360.js'
 import { tagText } from './customerTagText'
@@ -471,15 +498,19 @@ import {
   getCustomerStatusTagType as getCustomerStatusTagTypeFromConst,
 } from '@/constants/customerTag';
 import { getEnabledLabel, getEnabledTagType } from '@/constants/enabled';
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { fmtTime } from '@/utils/time'
 const route = useRoute()
+const router = useRouter()
 const catalog = useChannelCatalogStore()
 
 const getCustomerStatusLabel = (s) => getCustomerStatusLabelFromConst(s) || getEnabledLabel(s);
 const getCustomerStatusTagType = (s) => getCustomerStatusTagTypeFromConst(s) || getEnabledTagType(s)
 
 const loading = ref(false)
+const listError = ref('')
+const eventsError = ref('')
 const searchKeyword = ref('')
 const filterText = useResourceText()
 const { dictionaries: filterDictionaries } = useCRMClassifications(filterText)
@@ -491,12 +522,20 @@ function resetCustomerFilters() {
 const customers = ref([])
 const total = ref(0)
 const current = ref(null)
+const selectedAccount = computed(() => String(
+  (route.query?.id === current.value?.id && route.query?.source_account_id) || filters.value.source_account_id || current.value?.sourceAccountId || ''
+))
+function openCrmProfile() {
+  if (!current.value) return
+  router.push({ name: 'CrmProfile360', params: { id: current.value.id }, query: { source_account_id: selectedAccount.value || undefined } })
+}
 const activeTab = ref('basic')
 const behaviors = ref([])
 const companyRelations = ref([])
 if (route.query?.tab === 'followup-records') activeTab.value = 'followup-records'
 const contactVisible = ref(false)
 const contactForm = ref({ content: '' })
+const submittingContact = ref(false)
 const currentPage = ref(1)
 const selectingId = ref(null)
 const pageSize = ref(20)
@@ -504,9 +543,16 @@ const pageSize = ref(20)
 let listRequestVersion = 0
 let customerSelectionVersion = 0
 
+const changeSourceChannel = (channel) => {
+  if (channel === filters.value.source_channel) return
+  filters.value = { ...filters.value, source_channel: channel, source_account_id: '' }
+}
+
 const loadCustomers = async () => {
   const requestVersion = ++listRequestVersion
+  resetCustomerSelection()
   loading.value = true
+  listError.value = ''
   customers.value = []
   total.value = 0
   try {
@@ -532,13 +578,15 @@ const loadCustomers = async () => {
         })
       : toList(res);
     total.value = Number(res?.total) || 0
-  } catch {
+  } catch (failure) {
     if (requestVersion !== listRequestVersion) return
+    listError.value = failure?.message || filterText('loadFailed')
     customers.value = []
     total.value = 0
   } finally {
     if (requestVersion === listRequestVersion) loading.value = false
   }
+  return requestVersion
 }
 
 watch(searchKeyword, () => {
@@ -586,12 +634,21 @@ const toCustomerModel = (raw, fallbackId) => {
   }
 };
 
-const selectCustomer = async (row) => {
-  const selectionVersion = ++customerSelectionVersion
-  selectingId.value = row.id
+const resetCustomerSelection = (customerId = null) => {
+  customerSelectionVersion += 1
+  selectingId.value = customerId
   current.value = null
   behaviors.value = []
+  eventsError.value = ''
   companyRelations.value = []
+  contactVisible.value = false
+  contactForm.value = { content: '' }
+  submittingContact.value = false
+}
+
+const selectCustomer = async (row) => {
+  resetCustomerSelection(row.id)
+  const selectionVersion = customerSelectionVersion
   try {
     const [raw, eventsRes] = await Promise.allSettled([
       getCustomerDetail(row.id),
@@ -600,12 +657,10 @@ const selectCustomer = async (row) => {
     if (selectionVersion !== customerSelectionVersion || selectingId.value !== row.id) return
     const detail = eventsRes.status === 'fulfilled' ? eventsRes.value : null
     if (raw.status !== 'fulfilled' || !raw.value) {
-      current.value = null
-      behaviors.value = []
-      companyRelations.value = []
-      ElMessage.error('加载客户详情失败，请稍后重试')
+      if (!isUserReportedError(raw.reason)) ElMessage.error(raw.reason?.message || filterText('loadFailed'))
       return
     }
+    if (eventsRes.status === 'rejected') eventsError.value = eventsRes.reason?.message || filterText('loadFailed')
     current.value = toCustomerModel(raw.value, row.id)
     companyRelations.value = Array.isArray(raw.value?.company_relations) ? raw.value.company_relations : []
     const events = toList(detail?.events)
@@ -615,40 +670,50 @@ const selectCustomer = async (row) => {
       action: ev.event_type || '-',
       detail: [ev.event_source, ev.event_data].filter(Boolean).join(' · ')
     }))
-  } catch (e) {
-    console.error('加载客户详情失败:', e)
+  } catch (failure) {
+    if (selectionVersion !== customerSelectionVersion) return
+    resetCustomerSelection()
+    if (!isUserReportedError(failure)) ElMessage.error(failure?.message || filterText('loadFailed'))
   }
 }
 
 const contactCustomer = () => {
-  contactForm.value.content = ''
+  contactForm.value = { content: '' }
+  submittingContact.value = false
   contactVisible.value = true
 }
 
-const submittingContact = ref(false)
 const submitContact = async () => {
-  if (!contactForm.value.content.trim()) {
+  const customer = current.value
+  if (!customer?.id || !contactVisible.value || submittingContact.value) return
+  const selectionVersion = customerSelectionVersion
+  const draft = contactForm.value
+  const content = draft.content
+  const ownsDraft = () => isCurrentCustomerSelection(customer.id, selectionVersion) && contactForm.value === draft
+  if (!content.trim()) {
     ElMessage.warning(i18n.global.t('请输入消息内容'))
     return
   }
-  if (submittingContact.value) return
   submittingContact.value = true
   try {
     const res = await createSession({
       platform: 'web',
       account_id: 'default',
-      user_id: String(current.value.id),
-      user_name: current.value.name || '',
-      user_phone: current.value.phone || ''
+      user_id: String(customer.id),
+      user_name: customer.name || '',
+      user_phone: customer.phone || ''
     })
-    const sessionId = res?.id;
-    await sendMessage({ sessionId, content: contactForm.value.content, sender_type: 'agent' })
+    if (!ownsDraft() || !contactVisible.value) return
+    const sessionId = res?.id
+    if (!sessionId) throw new Error('Missing session ID')
+    await sendMessage({ sessionId, content, sender_type: 'agent' })
+    if (!ownsDraft() || !contactVisible.value || draft.content !== content) return
     ElMessage.success(i18n.global.t('会话已创建，消息已发送'))
     contactVisible.value = false
-  } catch {
-    ElMessage.error(i18n.global.t('发送失败，请稍后重试'))
+  } catch (error) {
+    if (ownsDraft() && contactVisible.value && !error?.__reported && !isUserReportedError(error)) ElMessage.error(i18n.global.t('发送失败，请稍后重试'))
   } finally {
-    submittingContact.value = false
+    if (ownsDraft()) submittingContact.value = false
   }
 }
 
@@ -712,7 +777,8 @@ const removeTag = async (tag, source) => {
 
 onMounted(async () => {
   catalog.ensure()
-  await loadCustomers()
+  const initialRequest = await loadCustomers()
+  if (initialRequest !== listRequestVersion) return
   const id = route.query?.id
   if (typeof id === 'string' && id) await selectCustomer({ id })
 })
@@ -752,7 +818,7 @@ onMounted(async () => {
       h2 { margin: 0 0 5px 0; }
       .tags { display: flex; gap: 5px; flex-wrap: wrap; }
     }
-    .header-actions { display: flex; gap: 10px; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 10px; }
   }
   .basic-info { margin-bottom: 20px; }
 }

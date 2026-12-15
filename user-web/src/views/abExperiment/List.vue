@@ -42,6 +42,7 @@
       <el-form
         :inline="true"
         class="filter-form"
+        @submit.prevent="handleSearch"
       >
         <el-form-item :label="t('ab.status')">
           <el-select
@@ -102,7 +103,7 @@
     <el-card>
       <el-table
         v-loading="loading"
-        :data="filteredExperiments"
+        :data="visibleExperiments"
         stripe
       >
         <el-table-column
@@ -169,6 +170,7 @@
               {{ t('ab.detail') }}
             </el-button>
             <el-button
+              v-if="row.status === 'draft'"
               size="small"
               type="primary"
               @click="showEditDialog(row)"
@@ -192,6 +194,7 @@
               {{ t('ab.resume') }}
             </el-button>
             <el-button
+              v-if="row.status === 'draft'"
               size="small"
               type="danger"
               @click="handleDelete(row)"
@@ -201,6 +204,13 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination
+        v-if="filteredExperiments.length > pageSize"
+        v-model:current-page="page"
+        :total="filteredExperiments.length"
+        :page-size="pageSize"
+        layout="total, prev, pager, next"
+      />
     </el-card>
 
     
@@ -209,8 +219,15 @@
       :title="editingId ? t('ab.edit') : t('ab.create')"
       width="720px"
     >
+      <el-alert
+        v-if="missingVariants"
+        type="warning"
+        :closable="false"
+        title="未能读取原有变体。为避免覆盖原配置，本次仅可查看。"
+      />
       <el-form
         :model="createForm"
+        :disabled="missingVariants || submitting"
         label-width="120px"
       >
         <el-form-item
@@ -303,7 +320,10 @@
                 :placeholder="t('ab.variantName')"
                 style="width: 140px"
               />
-              <el-checkbox v-model="v.is_control">
+              <el-checkbox
+                v-model="v.is_control"
+                disabled
+              >
                 {{ t('ab.isControl') }}
               </el-checkbox>
               <el-input-number
@@ -315,6 +335,7 @@
               <el-button
                 type="danger"
                 text
+                :disabled="createForm.variants.length <= 2"
                 @click="removeVariant(idx)"
               >
                 {{ t('ab.removeVariant') }}
@@ -333,6 +354,7 @@
         <el-button
           type="primary"
           :loading="submitting"
+          :disabled="missingVariants"
           @click="submitForm"
         >
           {{ t('common.confirm') }}
@@ -493,7 +515,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onActivated } from 'vue'
+import { ref, reactive, computed, onMounted, onActivated, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -527,8 +549,15 @@ const submitting = ref(false)
 const detailData = ref(null)
 const results = ref([])
 const resultsLoading = ref(false)
+const page = ref(1)
+const pageSize = 20
+const missingVariants = ref(false)
+let listVersion = 0
+let editorVersion = 0
+let resultsVersion = 0
+let analysisVersion = 0
 
-const stats = reactive({ running: 0, completed: 0, winner: 0, totalUsers: 0 })
+const stats = reactive({ running: '—', completed: '—', winner: '—', totalUsers: '—' })
 
 const advLoading = ref('')
 const advResult = ref(null)
@@ -551,33 +580,53 @@ const createForm = reactive({
 const filteredExperiments = computed(() => {
   return experiments.value.filter((e) => {
     if (statusFilter.value && e.status !== statusFilter.value) return false
-    if (searchKeyword.value && !(e.name || '').toLowerCase().includes(searchKeyword.value.toLowerCase())) return false
+    if (searchKeyword.value && !(e.name || '').toLowerCase().includes(searchKeyword.value.trim().toLowerCase())) return false
     return true
   })
 })
 
+const visibleExperiments = computed(() => filteredExperiments.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+
+watch([statusFilter, searchKeyword], handleSearch)
+
 function computeStats() {
   stats.running = experiments.value.filter((e) => e.status === 'running').length
   stats.completed = experiments.value.filter((e) => e.status === 'completed').length
-  stats.winner = 0
-  stats.totalUsers = 0
+  stats.winner = experiments.value.length ? '—' : 0
+  stats.totalUsers = experiments.value.length ? '—' : 0
 }
 
 async function refreshData() {
+  const version = ++listVersion
   loading.value = true
   try {
-    const res = await getExperiments({ page: 1, page_size: 100 })
-    experiments.value = res.list || res.data || []
+    const byId = new Map()
+    let requestedPage = 1
+    while (true) {
+      const res = await getExperiments({ page: requestedPage, page_size: 100 })
+      if (version !== listVersion) return
+      const rows = res?.list ?? res?.data ?? []
+      const previousSize = byId.size
+      for (const row of rows) byId.set(row.id, row)
+      if (byId.size >= Number(res?.total ?? rows.length)) break
+      if (previousSize === byId.size) throw new Error('实验列表不完整，请刷新重试')
+      requestedPage += 1
+    }
+    experiments.value = [...byId.values()]
+    page.value = Math.min(page.value, Math.max(1, Math.ceil(filteredExperiments.value.length / pageSize)))
     computeStats()
   } catch (e) {
-    ElMessage.error('加载失败：' + (e && e.message ? e.message : ''))
+    if (version === listVersion) ElMessage.error('加载失败：' + (e && e.message ? e.message : ''))
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
-function handleSearch() {}
+function handleSearch() {
+  page.value = 1
+}
 function handleReset() {
+  page.value = 1
   statusFilter.value = ''
   searchKeyword.value = ''
 }
@@ -586,11 +635,6 @@ function statusTagType(status) {
   if (status === 'running') return 'success'
   if (status === 'paused') return 'warning'
   if (status === 'completed') return 'info'
-  // el-tag 的 type 合法值只有 primary/success/info/warning/danger（element-plus
-  // tag/src/tag.mjs:11-22），空串不在其中：传 '' 会打
-  // "Invalid prop: validation failed for prop type" 并回落到 default(primary)，
-  // 显示成蓝色（实测 draft 行每行一条告警，本页累计 20+ 条）。
-  // draft 等中性状态统一用 'info'，与本文件 completed 分支及仓库其它映射表一致。
   return 'info'
 }
 function statusLabel(status) {
@@ -601,24 +645,24 @@ function statusLabel(status) {
   return status || '-'
 }
 
-function fmtDate(d) {
-  if (!d) return '-'
-  const dt = new Date(d)
-  if (isNaN(dt.getTime())) return '-'
-  const y = dt.getFullYear()
-  const m = String(dt.getMonth() + 1).padStart(2, '0')
-  const day = String(dt.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+const businessDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+function fmtDate(value) {
+  if (!value) return '-'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '-' : businessDate.format(date)
 }
 
 function addVariant() {
   createForm.variants.push({ name: '', is_control: false, weight: 50 })
 }
 function removeVariant(idx) {
-  if (createForm.variants.length > 1) createForm.variants.splice(idx, 1)
+  if (createForm.variants.length <= 2) return
+  createForm.variants.splice(idx, 1)
+  createForm.variants[0].is_control = true
 }
 
 function resetForm() {
+  missingVariants.value = false
   createForm.name = ''
   createForm.source_type = ''
   createForm.source_id = ''
@@ -633,40 +677,53 @@ function resetForm() {
 }
 
 function showCreateDialog() {
+  editorVersion += 1
   editingId.value = null
   resetForm()
   createDialogVisible.value = true
 }
 
 async function showEditDialog(row) {
-  editingId.value = row.id
-  resetForm()
+  if (row.status !== 'draft') return
+  const version = ++editorVersion
   try {
     const detail = await getExperimentDetail(row.id)
+    if (version !== editorVersion) return
+    if (detail?.id !== row.id || detail.status !== 'draft') throw new Error('实验状态已变化，请刷新列表')
+    resetForm()
+    editingId.value = row.id
     createForm.name = detail.name || ''
     createForm.source_type = detail.source_type || ''
     createForm.source_id = detail.source_id || ''
     createForm.description = detail.description || ''
-    createForm.traffic_split = detail.traffic_split || 50
+    createForm.traffic_split = detail.traffic_split ?? 50
     createForm.start_date = detail.start_date ? fmtDate(detail.start_date) : null
     createForm.end_date = detail.end_date ? fmtDate(detail.end_date) : null
+    missingVariants.value = !Array.isArray(detail.variants) || !detail.variants.length
+    createForm.variants = missingVariants.value ? [] : detail.variants.map(variant => ({
+      name: variant.name,
+      weight: variant.weight,
+      is_control: variant.is_control,
+      config: typeof variant.config === 'string' ? JSON.parse(variant.config || 'null') : variant.config
+    }))
+    createDialogVisible.value = true
   } catch (e) {
-    ElMessage.error('加载详情失败：' + (e && e.message ? e.message : ''))
+    if (version === editorVersion) ElMessage.error('加载详情失败：' + (e && e.message ? e.message : ''))
   }
-  createDialogVisible.value = true
 }
 
 function buildPayload() {
   return {
-    name: createForm.name,
+    name: createForm.name.trim(),
     source_type: createForm.source_type,
-    source_id: createForm.source_id,
+    source_id: createForm.source_id.trim(),
     description: createForm.description,
     traffic_split: createForm.traffic_split || 0,
     start_date: createForm.start_date || null,
     end_date: createForm.end_date || null,
     variants: createForm.variants.map((v) => ({
-      name: v.name,
+      name: v.name.trim(),
+      config: v.config,
       is_control: !!v.is_control,
       weight: v.weight || 0,
     })),
@@ -674,20 +731,36 @@ function buildPayload() {
 }
 
 async function submitForm() {
-  if (!createForm.name) return ElMessage.warning(t('ab.experimentNamePlaceholder'))
+  if (missingVariants.value || submitting.value) return
+  if (!createForm.name.trim()) return ElMessage.warning(t('ab.experimentNamePlaceholder'))
   if (!createForm.source_type) return ElMessage.warning(t('ab.sourceTypePlaceholder'))
-  if (!createForm.source_id) return ElMessage.warning(t('ab.sourceIdPlaceholder'))
+  if (!createForm.source_id.trim()) return ElMessage.warning(t('ab.sourceIdPlaceholder'))
+  if (createForm.start_date && createForm.end_date && createForm.start_date > createForm.end_date) {
+    return ElMessage.warning('结束日期不能早于开始日期')
+  }
+  const names = createForm.variants.map(variant => variant.name?.trim())
+  if (names.length < 2 || names.some(name => !name) || new Set(names).size !== names.length) {
+    return ElMessage.warning('请填写至少两个名称不同的变体')
+  }
+  if (createForm.variants.some(variant => !Number.isInteger(variant.weight) || variant.weight <= 0)) {
+    return ElMessage.warning('变体权重必须为正整数')
+  }
+  const version = editorVersion
   submitting.value = true
   try {
     const payload = buildPayload()
-    if (editingId.value) {
-      await updateExperiment(editingId.value, payload)
-      ElMessage.success(t('common.updateSuccess'))
+    const id = editingId.value
+    const saved = id ? await updateExperiment(id, payload) : await createExperiment(payload)
+    const dateMismatch = ['start_date', 'end_date'].some(field => {
+      const actual = saved?.[field] ? fmtDate(saved[field]) : null
+      return actual !== payload[field]
+    })
+    if (dateMismatch) {
+      ElMessage.warning('实验已保存，日期与提交内容不符，请核对列表中的日期')
     } else {
-      await createExperiment(payload)
-      ElMessage.success(t('common.createSuccess'))
+      ElMessage.success(t(id ? 'common.updateSuccess' : 'common.createSuccess'))
     }
-    createDialogVisible.value = false
+    if (version === editorVersion) createDialogVisible.value = false
     await refreshData()
   } catch (e) {
     ElMessage.error('保存失败：' + (e && e.message ? e.message : ''))
@@ -736,6 +809,9 @@ async function handleDelete(row) {
 }
 
 async function showDetail(row) {
+  editorVersion += 1
+  analysisVersion += 1
+  const version = ++resultsVersion
   detailData.value = row
   detailDialogVisible.value = true
   resultsLoading.value = true
@@ -745,14 +821,17 @@ async function showDetail(row) {
   advLoading.value = ''
   try {
     const res = await getExperimentResults(row.id)
-    results.value = Array.isArray(res) ? res : (res.list || [])
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ } finally {
-    resultsLoading.value = false
+    if (version === resultsVersion) results.value = Array.isArray(res) ? res : (res?.list || [])
+  } catch (error) {
+    if (version === resultsVersion) ElMessage.error(error.message || t('ab.advFailed'))
+  } finally {
+    if (version === resultsVersion) resultsLoading.value = false
   }
 }
 
 async function loadAdv(kind) {
   if (!detailData.value) return
+  const version = ++analysisVersion
   advLoading.value = kind
   advError.value = ''
   advResult.value = null
@@ -764,11 +843,11 @@ async function loadAdv(kind) {
     else if (kind === 'seq') res = await sequentialTest(id)
     else if (kind === 'cuped') res = await getExperimentWithCUPED(id)
     else if (kind === 'diag') res = await getExperimentDiagnostics(id)
-    advResult.value = res || {}
+    if (version === analysisVersion) advResult.value = res || {}
   } catch (e) {
-    advError.value = e && e.message ? e.message : String(e)
+    if (version === analysisVersion) advError.value = e && e.message ? e.message : String(e)
   } finally {
-    advLoading.value = ''
+    if (version === analysisVersion) advLoading.value = ''
   }
 }
 
@@ -777,7 +856,7 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  refreshData()
+  if (!loading.value) refreshData()
 })
 </script>
 

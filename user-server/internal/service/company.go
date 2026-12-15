@@ -29,6 +29,17 @@ type CompanyListFilter struct {
 	PageSize        int
 }
 
+type CompanyUpdate struct {
+	Name        string  `json:"name"`
+	Domain      *string `json:"domain"`
+	Industry    *string `json:"industry"`
+	Region      *string `json:"region"`
+	Size        *string `json:"size"`
+	Tags        *string `json:"tags"`
+	Metadata    string  `json:"metadata"`
+	OwnerUserID *uint   `json:"owner_user_id"`
+}
+
 func NewCompanyService(repo repository.CompanyRepository) *CompanyService {
 	return &CompanyService{repo: repo, permission: NewCustomerPermissionService(), dictionary: NewCRMBusinessDictionaryService()}
 }
@@ -48,7 +59,7 @@ func (s *CompanyService) Scope(ctx context.Context, userID uint) CustomerDataSco
 func (s *CompanyService) companyFilter(scope CustomerDataScope, sourceAccountID string) repository.CompanyFilter {
 	filter := repository.CompanyFilter{}
 	if !scope.AllAccounts || sourceAccountID != "" {
-		customers := repository.CustomerScopeFilter{ExcludeMerged: true}
+		customers := repository.CustomerScopeFilter{ExcludeMerged: true, OwnerUserID: scope.OwnerUserID}
 		if sourceAccountID != "" {
 			customers.SourceAccountIDs = crmSearchAccountRefs(scope, sourceAccountID)
 		}
@@ -119,23 +130,7 @@ func (s *CompanyService) normalizeCompany(ctx context.Context, scope CustomerDat
 	company.TenantID = tid
 	company.Name = strings.TrimSpace(company.Name)
 	company.DeletedAt = nil
-	if previous != nil {
-		if company.OwnerUserID == nil {
-			company.OwnerUserID = previous.OwnerUserID
-		}
-		if company.Tags == "" {
-			company.Tags = previous.Tags
-		}
-		if company.Metadata == "" {
-			company.Metadata = previous.Metadata
-		}
-		if company.Size == "" {
-			company.Size = previous.Size
-		}
-		company.CreatedBy = previous.CreatedBy
-		company.CreatedAt = previous.CreatedAt
-		company.Source, company.SourceRef = previous.Source, previous.SourceRef
-	} else {
+	if previous == nil {
 		previous = &model.Company{}
 		if scope.UserID > 0 {
 			company.CreatedBy = &scope.UserID
@@ -201,23 +196,68 @@ func (s *CompanyService) CreateLinked(ctx context.Context, scope CustomerDataSco
 	})
 }
 
-func (s *CompanyService) Update(ctx context.Context, company *model.Company) error {
-	return s.UpdateScoped(ctx, CustomerDataScope{AllAccounts: true}, company)
-}
-
-func (s *CompanyService) UpdateScoped(ctx context.Context, scope CustomerDataScope, company *model.Company) error {
-	if company == nil || company.ID <= 0 {
-		return ErrInvalidCompany
+func (s *CompanyService) UpdateScoped(ctx context.Context, scope CustomerDataScope, id int64, update CompanyUpdate) (*model.Company, error) {
+	if id <= 0 || strings.TrimSpace(update.Name) == "" {
+		return nil, ErrInvalidCompany
 	}
-	return s.repo.WithCompanyForUpdate(ctx, company.ID, func(txCtx context.Context, previous *model.Company) error {
+	var updated *model.Company
+	err := s.repo.WithCompanyForUpdate(ctx, id, func(txCtx context.Context, previous *model.Company) error {
 		if err := s.checkCompanyWrite(txCtx, scope, previous, false); err != nil {
 			return err
 		}
-		if err := s.normalizeCompany(txCtx, scope, company, previous); err != nil {
+		changes, err := s.companyChanges(txCtx, scope, previous, update)
+		if err != nil {
 			return err
 		}
-		return s.repo.Update(txCtx, company)
+		updated, err = s.repo.Update(txCtx, id, changes)
+		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func (s *CompanyService) companyChanges(ctx context.Context, scope CustomerDataScope, previous *model.Company, update CompanyUpdate) (map[string]any, error) {
+	company := *previous
+	company.Name = update.Name
+	if update.Industry != nil {
+		company.Industry = *update.Industry
+	}
+	if update.Tags != nil {
+		company.Tags = *update.Tags
+	}
+	if update.Metadata != "" {
+		company.Metadata = update.Metadata
+	}
+	if update.OwnerUserID != nil {
+		company.OwnerUserID = update.OwnerUserID
+	}
+	if err := s.normalizeCompany(ctx, scope, &company, previous); err != nil {
+		return nil, err
+	}
+	changes := map[string]any{"name": company.Name}
+	for column, value := range map[string]*string{"domain": update.Domain, "region": update.Region, "size": update.Size} {
+		if value != nil {
+			changes[column] = *value
+		}
+	}
+	if update.Industry != nil {
+		changes["industry"] = company.Industry
+	}
+	if update.Tags != nil {
+		changes["tags"] = company.Tags
+	}
+	if update.Metadata != "" {
+		changes["metadata"] = company.Metadata
+	}
+	if update.OwnerUserID != nil {
+		changes["owner_user_id"] = *company.OwnerUserID
+	}
+	if scope.UserID > 0 {
+		changes["updated_by"] = scope.UserID
+	}
+	return changes, nil
 }
 
 func (s *CompanyService) checkCompanyWrite(ctx context.Context, scope CustomerDataScope, company *model.Company, requireAllSources bool) error {

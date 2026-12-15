@@ -17,7 +17,7 @@
       <el-button
         type="primary"
         :loading="aiLoading"
-        :disabled="!view"
+        :disabled="!view || !customerId.trim()"
         @click="analyze"
       >
         {{ t('generate') }}
@@ -33,12 +33,15 @@
             v-model="customerId"
             :placeholder="t('customerId')"
             clearable
+            style="width: min(320px, 70vw)"
+            @keydown.enter.prevent="selectCustomer"
           />
         </el-form-item>
         <el-form-item>
           <el-button
             type="primary"
             native-type="submit"
+            :disabled="!customerId.trim()"
             :loading="loading"
           >
             {{ t('load') }}
@@ -90,7 +93,7 @@
             {{ view.customer_id }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('name')">
-            {{ basic.user_name || '—' }}
+            {{ sectionError('profile') ? t(sectionError('profile')) : basic.user_name || '—' }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('industry')">
             {{ basic.industry || '—' }}
@@ -389,12 +392,13 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { parseQuery, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import { getCustomerEvents } from '@/api/customer360'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { isUserReportedError } from '@/utils/errorReporting'
 import CRMIndustrySearch from './CRMIndustrySearch.vue'
 import CRMRecordDetail from './CRMRecordDetail.vue'
 import CRMSourceHistory from './CRMSourceHistory.vue'
@@ -430,13 +434,14 @@ function sectionError(key) {
   return ''
 }
 
-const basic = computed(() => sectionError('profile') === 'denied' ? {} : view.value?.profile?.basic_info || {})
+const basic = computed(() => sectionError('profile') ? {} : view.value?.profile?.basic_info || {})
 const tags = computed(() => sectionError('profile') ? [] : [...new Set([...crmTags(basic.value.tags), ...crmTags(view.value?.profile?.user_profile?.tags)])])
 const sources = computed(() => (view.value?.sources || [view.value?.source]).filter(source => source && source.status !== 'out_of_scope'))
 const account = computed(() => String(route.query.profile_account ?? route.query.source_account_id ?? ''))
 
 function selectCustomer() {
   const id = customerId.value.trim()
+  if (!id || loading.value) return
   if (id === route.params.id) loadView()
   else router.push({ name: 'CrmProfile360', params: { id }, query: route.query })
 }
@@ -455,22 +460,32 @@ function clearView() {
   loading.value = false
 }
 
+function profileAccessRevoked(response) {
+  return response?.sub_states?.profile?.status === 'out_of_scope' || response?.sub_states?.sources?.status === 'out_of_scope'
+}
+
 async function loadView() {
-  clearView()
   if (route.name !== 'CrmProfile360') return
-  const current = generation
-  const id = String(route.params.id || route.query.id || '')
-  customerId.value = id
+  const id = String(route.params.id || route.query.id || '').trim()
+  if (customerId.value === id) clearView()
+  else customerId.value = id
   if (!id) return
+  const current = generation
   loading.value = true
   try {
     const response = await crmApi.view360(id, { page: 1, page_size: 50, source_account_id: account.value || undefined })
     if (generation !== current) return
     if (response?.customer_id !== id || !response.sub_states) throw new Error()
+    if (profileAccessRevoked(response)) {
+      error.value = 'denied'
+      return
+    }
     view.value = response
     if (route.hash === '#crm-sources') await showSource()
   } catch (failure) {
-    if (generation === current) error.value = crmFailure(failure)
+    if (generation !== current) return
+    error.value = crmFailure(failure)
+    if (failure?.message && !isUserReportedError(failure)) ElMessage.error(failure.message)
   } finally {
     if (generation === current) loading.value = false
   }
@@ -486,10 +501,15 @@ async function loadSection(key, page) {
   try {
     const response = await crmApi.view360(id, { section: key, page, page_size: pageSize, source_account_id: account.value || undefined })
     if (generation !== current) return
+    if (profileAccessRevoked(response)) {
+      clearView()
+      error.value = 'denied'
+      return
+    }
     if (response?.customer_id !== id || !response.sub_states?.[key]) throw new Error()
     const state = response.sub_states[key]
     view.value.sub_states[key] = state
-    view.value[key] = state.available ? response[key] || [] : []
+    view.value[key] = state.available && !sectionError(key) ? response[key] || [] : []
   } catch (failure) {
     if (generation !== current) return
     const status = crmFailure(failure)
@@ -553,27 +573,30 @@ function returnToSearch() {
 }
 
 async function analyze() {
-  if (!view.value) return
+  if (!view.value || aiLoading.value) return
   const current = generation
   aiLoading.value = true
+  suggestions.value = []
   try {
     const response = await crmApi.aiAnalyze({ customer_id: view.value.customer_id })
-    if (generation === current) suggestions.value = response?.suggestions || []
+    if (generation === current) suggestions.value = Array.isArray(response?.suggestions) ? response.suggestions : []
   } catch (failure) {
     if (generation !== current) return
     if (crmFailure(failure) === 'denied') {
       clearView()
       error.value = 'denied'
-    } else ElMessage.error(t('aiFailure'))
+    } else if (!isUserReportedError(failure)) ElMessage.error(failure?.message || t('aiFailure'))
   } finally {
     if (generation === current) aiLoading.value = false
   }
 }
 
+watch(customerId, clearView, { flush: 'sync' })
 watch([() => route.params.id, () => route.query.id, account], loadView, { immediate: true })
 watch(() => route.hash, hash => {
   if (hash === '#crm-sources' && view.value) showSource()
 })
+onBeforeUnmount(clearView)
 </script>
 
 <style scoped>

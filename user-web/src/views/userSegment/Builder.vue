@@ -5,7 +5,7 @@
         <el-card>
           <template #header>
             <div class="card-header">
-              <span>规则组合（拖拽构建）</span>
+              <span>规则组合（用按钮添加条件或分组）</span>
               <el-button-group>
                 <el-button @click="addNode('and')">
                   + AND 节点
@@ -29,13 +29,13 @@
               @remove="removeNode(i)"
             />
           </div>
-          <div class="sql-preview">
-            <h4>SQL 预览</h4>
-            <pre>{{ sqlPreview }}</pre>
-            <el-statistic
-              :value="sqlCount"
-              title="将命中客户数"
-            />
+          <div class="rule-preview">
+            <h4>规则预览</h4>
+            <p>仅展示填写完整的条件，不执行查询。</p>
+            <pre v-if="rulePreview">{{ rulePreview }}</pre>
+            <p v-else>
+              暂无完整条件，请填写字段和值。
+            </p>
           </div>
         </el-card>
       </el-col>
@@ -123,12 +123,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, h as _h } from 'vue';
+import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { http } from '@/utils/request'
-// RuleNode 此前只在模板里用、从未 import 也从未定义（git HEAD 同样如此），
-// 导致 Vue 每次渲染都报 Failed to resolve component: RuleNode，且整棵规则树 UI 根本不显示。
-// 数据结构由本文件的 addNode / compileNode 唯一定义，组件按该契约实现。
 import RuleNode from './RuleNode.vue'
 
 const rules = ref([
@@ -148,8 +145,7 @@ const trigger = reactive({
   sink: ['reach']
 })
 
-const sqlPreview = computed(() => buildSQL(rules.value))
-const sqlCount = ref(0)
+const rulePreview = computed(() => previewRules(rules.value, 'AND'))
 
 function addNode(type) {
   if (type === 'and' || type === 'or') {
@@ -163,23 +159,31 @@ function removeNode(idx) {
   rules.value.splice(idx, 1)
 }
 
-function buildSQL(nodes) {
-  const parts = nodes.map(compileNode).filter(Boolean);
-  return `SELECT id, name FROM customers WHERE ${parts.join(' AND ')}`
+function previewRules(nodes, operator) {
+  return nodes.map(previewRule).filter(Boolean).join(` ${operator} `)
 }
 
-function compileNode(node) {
-  if (node.type === 'and') return `(${node.children?.map(compileNode).join(' AND ') || '1=1'})`
-  if (node.type === 'or') return `(${node.children?.map(compileNode).join(' OR ') || '1=1'})`
-  if (node.type === 'condition') {
-    if (!node.field) return null
-    return `${node.field} ${node.op} '${node.value}'`
+function previewRule(node) {
+  if (node.type === 'and' || node.type === 'or') {
+    const group = previewRules(node.children ?? [], node.type.toUpperCase())
+    return group ? `(${group})` : ''
   }
-  return null
+  if (node.type !== 'condition') return ''
+  const field = node.field?.trim()
+  const value = String(node.value ?? '')
+  if (!field || !node.op || !value.trim()) return ''
+  if (node.op === 'in') {
+    const entries = value.split(/[,，]/).map(entry => entry.trim()).filter(Boolean)
+    return entries.length ? `${field} IN (${entries.map(quotePreviewValue).join(', ')})` : ''
+  }
+  return `${field} ${node.op} ${quotePreviewValue(value)}`
+}
+
+function quotePreviewValue(value) {
+  return `'${value.replaceAll("'", "''")}'`
 }
 
 async function save() {
-  // 后端 SegmentSaveRequest.Trigger 是 string；trigger 对象序列化为 JSON 字符串存放
   await http.post('/api/user-segments', {
     name: `分群 ${new Date().toISOString()}`,
     rules: rules.value,
@@ -193,6 +197,6 @@ async function save() {
 .segment-builder { padding: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .rule-tree { min-height: 240px; }
-.sql-preview { margin-top: 16px; padding: 12px; background: #F8FAFC; border-radius: 6px; }
-.sql-preview pre { font-size: 12px; color: #334155; white-space: pre-wrap; }
+.rule-preview { margin-top: 16px; padding: 12px; background: #F8FAFC; border-radius: 6px; }
+.rule-preview pre { font-size: 12px; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

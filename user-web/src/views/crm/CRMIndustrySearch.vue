@@ -297,7 +297,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { stringifyQuery, useRoute, useRouter } from 'vue-router'
 import { crmApi } from '@/api/crm'
 import { crossAccountSearchApi } from '@/api/crossAccountSearch'
@@ -373,12 +373,18 @@ async function loadAccounts(open) {
   }
 }
 
-async function load(params) {
-  const current = ++sequence
+function clearSearch() {
+  sequence++
   selected.value = null
   result.value = null
   allowed.value = null
   error.value = ''
+  loading.value = false
+}
+
+async function load(params) {
+  clearSearch()
+  const current = sequence
   loading.value = true
   applied.value = params
   try {
@@ -410,12 +416,8 @@ function restore() {
   if (route.name !== (props.standalone ? 'CrossAccountSearchList' : 'CrmProfile360')) return
   Object.assign(filters, readFilters(route.query))
   if (!props.standalone && !route.query.entity_types) {
-    sequence++
-    selected.value = null
-    result.value = null
+    clearSearch()
     applied.value = {}
-    error.value = ''
-    loading.value = false
     return
   }
   const size = Number(route.query.page_size)
@@ -459,7 +461,9 @@ function openSource(row) {
   router.push({ name: 'CrmProfile360', params: { id }, query, hash: '#crm-sources' })
 }
 
+watch(filters, clearSearch, { flush: 'sync' })
 watch(() => route.query, restore)
+onBeforeUnmount(clearSearch)
 onMounted(() => {
   catalog.ensure()
   restore()

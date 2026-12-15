@@ -25,7 +25,7 @@ vi.mock('vue-router', () => ({
 
 import Today from '@/views/followups/Today.vue'
 
-const EMPTY = { code: 0, data: { list: [] } }
+const EMPTY = { list: [] }
 const originalLocale = i18n.global.locale.value
 let page
 

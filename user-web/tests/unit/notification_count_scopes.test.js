@@ -131,6 +131,30 @@ describe('通知中心统计口径', () => {
     expect(notificationApi.unreadCount.mock.calls).toEqual([[], [], []])
   })
 
+  it('第二页改为未读筛选时从第一页开始，读完最后一条后清空筛选结果', async () => {
+    await openNotifications()
+    await wrapper.find('.btn-next').trigger('click')
+    await settle(wrapper)
+    notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[0]], 1))
+    await selectReadStatus(0)
+    expect(notificationApi.list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, is_read: 0 })
+    notificationApi.list.mockResolvedValueOnce(listResponse([], 0))
+    notificationApi.unreadCount.mockResolvedValueOnce({ count: 0 })
+    await viewNotification('未读信息通知')
+    expect(wrapper.find('.el-table__body-wrapper').text()).not.toContain('未读信息通知')
+    expect(statValues()).toEqual(['0', '0', '0', '0'])
+  })
+
+  it('未读筛选下全部已读不保留已读行', async () => {
+    await openNotifications()
+    notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[0]], 1))
+    await selectReadStatus(0)
+    await allReadButton().trigger('click')
+    await settle(wrapper)
+    expect(statValues()).toEqual(['0', '0', '0', '0'])
+    expect(wrapper.find('.el-table__body-wrapper').text()).not.toContain('未读信息通知')
+  })
+
   it('未读统计失败显示不可用，单条读取后仍不以本页统计冒充全局', async () => {
     notificationApi.unreadCount.mockRejectedValueOnce(new Error('模拟未读统计失败'))
     await openNotifications()

@@ -97,14 +97,16 @@ func TestXCRM06ReadOnlyCompanyLinksCannotBeChanged(t *testing.T) {
 	if !errors.Is(err, ErrCRMCustomerForbidden) {
 		t.Fatalf("只读授权不能更改主公司，实际错误%v", err)
 	}
-	company := &model.Company{ID: 63001, Name: "手工修改", Industry: "A"}
-	if err := fixture.svc.UpdateScoped(fixture.ctx, reader, company); !errors.Is(err, ErrCRMCustomerForbidden) {
+	const companyID = 63001
+	industry := "A"
+	update := CompanyUpdate{Name: "手工修改", Industry: &industry}
+	if _, err := fixture.svc.UpdateScoped(fixture.ctx, reader, companyID, update); !errors.Is(err, ErrCRMCustomerForbidden) {
 		t.Fatalf("只读客户不能作为修改公司的依据，实际错误%v", err)
 	}
-	if err := fixture.svc.UpdateScoped(fixture.ctx, companyScopeA(), company); err != nil {
+	if _, err := fixture.svc.UpdateScoped(fixture.ctx, companyScopeA(), companyID, update); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.svc.DeleteScoped(fixture.ctx, reader, company.ID); !errors.Is(err, ErrCRMCustomerForbidden) {
+	if err := fixture.svc.DeleteScoped(fixture.ctx, reader, companyID); !errors.Is(err, ErrCRMCustomerForbidden) {
 		t.Fatalf("只读授权不能删除公司，实际错误%v", err)
 	}
 }
@@ -112,13 +114,17 @@ func TestXCRM06ReadOnlyCompanyLinksCannotBeChanged(t *testing.T) {
 func TestXCRM06CompanyTagsAndIndustry(t *testing.T) {
 	fixture := setupCompanyScopeFixture(t)
 	admin := CustomerDataScope{UserID: 7, AllAccounts: true}
-	created := &model.Company{Name: "北岸", Industry: "电商", Tags: "VIP，海外仓, vip"}
+	created := &model.Company{Name: "北岸", Industry: "电商", Tags: "VIP，海外仓, vip", Size: "50-100"}
 	if err := fixture.svc.CreateScoped(fixture.ctx, admin, created); err != nil || created.Industry != "ecommerce" || created.Tags != `["VIP","海外仓"]` {
 		t.Fatalf("行业别名与标签应归一，实际公司%+v、错误%v", created, err)
 	}
-	created.Industry = "零售(旧)"
-	if err := fixture.svc.UpdateScoped(fixture.ctx, admin, created); !errors.Is(err, ErrCRMClassification) {
+	disabledIndustry := "零售(旧)"
+	if _, err := fixture.svc.UpdateScoped(fixture.ctx, admin, created.ID, CompanyUpdate{Name: created.Name, Industry: &disabledIndustry}); !errors.Is(err, ErrCRMClassification) {
 		t.Fatalf("停用行业不能新选，实际错误%v", err)
+	}
+	updated, err := fixture.svc.UpdateScoped(fixture.ctx, admin, created.ID, CompanyUpdate{Name: "北岸新店"})
+	if err != nil || updated == nil || updated.Name != "北岸新店" || updated.Tags != created.Tags || updated.Industry != created.Industry || updated.Size != created.Size {
+		t.Fatalf("仅改名应保留标签、行业和规模，实际公司%+v、错误%v", updated, err)
 	}
 	filter := CompanyListFilter{Industry: "电商", Tag: "vip"}
 	rows, count, err := fixture.svc.ListFiltered(fixture.ctx, admin, filter)
@@ -129,10 +135,10 @@ func TestXCRM06CompanyTagsAndIndustry(t *testing.T) {
 	if _, count, err := fixture.svc.ListFiltered(fixture.ctx, admin, filter); err != nil || count != 0 {
 		t.Fatalf("部分标签不应命中，实际总数%d、错误%v", count, err)
 	}
-	rows[0].Tags = "[]"
-	rows[0].Industry = ""
-	if err := fixture.svc.UpdateScoped(fixture.ctx, admin, rows[0]); err != nil {
-		t.Fatal(err)
+	emptyTags, empty := "[]", ""
+	updated, err = fixture.svc.UpdateScoped(fixture.ctx, admin, rows[0].ID, CompanyUpdate{Name: rows[0].Name, Tags: &emptyTags, Industry: &empty, Size: &empty})
+	if err != nil || updated == nil || updated.Tags != "[]" || updated.Industry != "" || updated.Size != "" {
+		t.Fatalf("显式清空应移除标签、行业和规模，实际公司%+v、错误%v", updated, err)
 	}
 	filter.Tag = "VIP"
 	filter.Industry = ""

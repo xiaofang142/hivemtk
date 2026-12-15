@@ -16,7 +16,7 @@
         </el-button>
         <el-button
           type="primary"
-          @click="generateVisible = true"
+          @click="openGenerate"
         >
           生成草稿
         </el-button>
@@ -458,6 +458,7 @@
         </el-button>
         <el-button
           :type="reviewAction === 'confirm' ? 'success' : 'danger'"
+          :disabled="reviewAction === 'confirm' && !evidenceCount(reviewTarget)"
           :loading="reviewing"
           @click="submitReview"
         >
@@ -472,6 +473,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiInsightDraftApi } from '@/api/aiInsightDraft'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -495,6 +497,8 @@ const reviewVisible = ref(false)
 const reviewAction = ref('confirm')
 const reviewTarget = ref(null)
 const reviewNote = ref('')
+let listVersion = 0
+let detailVersion = 0
 
 function fmtTime(v) {
   if (!v) return '-'
@@ -541,20 +545,32 @@ function canReview(row) {
 }
 
 async function load() {
+  const version = ++listVersion
+  detailVersion += 1
   loading.value = true
   try {
     const res = await aiInsightDraftApi.list({
       page: page.value,
       page_size: pageSize.value,
-      entity_type: filters.entity_type || undefined,
-      entity_id: filters.entity_id || undefined,
+      entity_type: filters.entity_type.trim() || undefined,
+      entity_id: filters.entity_id.trim() || undefined,
       status: filters.status || undefined,
     })
+    if (version !== listVersion) return
     rows.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res?.items) ? res.items : [])
     total.value = Number(res?.total || 0)
+  } catch (error) {
+    if (version === listVersion && !isUserReportedError(error)) ElMessage.error('加载洞察草稿失败')
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
+}
+
+function openGenerate() {
+  if (generating.value) return
+  detailVersion += 1
+  Object.assign(generateForm, { entity_type: 'customer', entity_id: '', insight_type: 'profile', title: '' })
+  generateVisible.value = true
 }
 
 async function doGenerate() {
@@ -565,7 +581,7 @@ async function doGenerate() {
   generating.value = true
   try {
     await aiInsightDraftApi.generate({
-      entity_type: generateForm.entity_type || 'customer',
+      entity_type: generateForm.entity_type.trim() || 'customer',
       entity_id: generateForm.entity_id.trim(),
       insight_type: generateForm.insight_type || 'profile',
       title: generateForm.title.trim(),
@@ -573,18 +589,30 @@ async function doGenerate() {
     ElMessage.success('生成成功')
     generateVisible.value = false
     await load()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error('生成草稿失败')
   } finally {
     generating.value = false
   }
 }
 
 async function openDetail(row) {
-  const res = await aiInsightDraftApi.get(row.draft_id)
-  current.value = res?.draft_id ? res : (res?.data?.draft_id ? res.data : res)
-  detailVisible.value = true
+  const version = ++detailVersion
+  try {
+    const res = await aiInsightDraftApi.get(row.draft_id)
+    if (version !== detailVersion) return
+    const detail = res?.draft_id ? res : res?.data
+    if (detail?.draft_id !== row.draft_id) return ElMessage.error('草稿详情与所选记录不符')
+    current.value = detail
+    detailVisible.value = true
+  } catch (error) {
+    if (version === detailVersion && !isUserReportedError(error)) ElMessage.error('读取草稿详情失败')
+  }
 }
 
 function openReview(row, action) {
+  if (reviewing.value || !canReview(row)) return
+  detailVersion += 1
   reviewTarget.value = row
   reviewAction.value = action
   reviewNote.value = ''
@@ -592,7 +620,8 @@ function openReview(row, action) {
 }
 
 async function submitReview() {
-  if (!reviewTarget.value) return
+  if (reviewing.value || !canReview(reviewTarget.value)) return
+  if (reviewAction.value === 'confirm' && !evidenceCount(reviewTarget.value)) return
   reviewing.value = true
   try {
     const payload = { review_note: reviewNote.value }
@@ -606,6 +635,8 @@ async function submitReview() {
     }
     reviewVisible.value = false
     await load()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error('审核草稿失败')
   } finally {
     reviewing.value = false
   }

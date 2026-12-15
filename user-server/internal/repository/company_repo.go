@@ -37,7 +37,7 @@ var ErrCompanyRelationSource = errors.New("公司关系来源不匹配")
 
 type CompanyRepository interface {
 	Create(ctx context.Context, company *model.Company) error
-	Update(ctx context.Context, company *model.Company) error
+	Update(ctx context.Context, id int64, changes map[string]any) (*model.Company, error)
 	GetByID(ctx context.Context, id int64) (*model.Company, error)
 	List(ctx context.Context, keyword string, page, pageSize int) ([]*model.Company, int64, error)
 	ListFiltered(ctx context.Context, filter CompanyFilter) ([]*model.Company, int64, error)
@@ -72,21 +72,22 @@ func (r *companyRepository) Create(ctx context.Context, company *model.Company) 
 	return r.db(ctx).Create(company).Error
 }
 
-func (r *companyRepository) Update(ctx context.Context, company *model.Company) error {
-	if company == nil || company.ID == 0 {
-		return errors.New("invalid company")
-	}
+func (r *companyRepository) Update(ctx context.Context, id int64, changes map[string]any) (*model.Company, error) {
 	tid := tenant.WriteTenantID(ctx)
-	if tid == 0 || (company.TenantID != 0 && company.TenantID != tid) {
-		return gorm.ErrRecordNotFound
+	if tid == 0 || id <= 0 {
+		return nil, gorm.ErrRecordNotFound
 	}
-	result := r.db(ctx).Model(&model.Company{}).
-		Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", company.ID, tid).
-		Select("name", "domain", "industry", "region", "tags", "size", "metadata", "owner_user_id", "updated_by", "updated_at").Updates(company)
-	if result.Error == nil && result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+	var updated model.Company
+	result := r.db(ctx).Model(&updated).Clauses(clause.Returning{}).
+		Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", id, tid).
+		Select("name", "domain", "industry", "region", "tags", "size", "metadata", "owner_user_id", "updated_by", "updated_at").Updates(changes)
+	if result.Error != nil {
+		return nil, result.Error
 	}
-	return result.Error
+	if result.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &updated, nil
 }
 
 func (r *companyRepository) GetByID(ctx context.Context, id int64) (*model.Company, error) {

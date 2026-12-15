@@ -446,11 +446,12 @@
         <el-button
           type="primary"
           :loading="saving"
+          :disabled="!canSave"
           @click="save"
         >
           保存
         </el-button>
-        <el-button @click="$router.back()">
+        <el-button @click="goBack">
           取消
         </el-button>
       </el-form-item>
@@ -474,12 +475,13 @@ const { returnPath, close: goBack, markChanged } = useListEditor('/browser-autom
 const isEdit = computed(() => !!route.params.id)
 const saving = ref(false)
 const taskLoadError = ref('')
+const loadedTaskId = ref(null)
+const canSave = computed(() => !saving.value && (!isEdit.value || loadedTaskId.value === route.params.id))
 const readyTasks = ref([])
 const platforms = ref([])
 
 
 const TIMEZONES = ['Asia/Shanghai', 'Asia/Tokyo', 'Europe/London', 'America/New_York', 'UTC']
-// 服务端执行入口只认这几个状态可以跑；cron 触发器到点走的是同一个入口。
 const RUNNABLE_STATUS = ['ready', 'paused', 'done', 'failed']
 
 const actions = [
@@ -507,22 +509,18 @@ const emptyStep = () => ({
 })
 
 const form = ref({
-  name: '', description: '', url: '', platform: 'xiaohongshu', task_type: 'one_shot',
+  name: '', description: '', url: '', platform: 'xiaohongshu',
+  task_type: !isEdit.value && route.query?.task_type === 'cron' ? 'cron' : 'one_shot',
   brain_mode: false, brain_goal: '', steps: [],
   loop_count: 1, delay_ms: 1000, timeout_sec: 120,
   retry_on_fail: false, retry_delay_sec: 300, max_retry_times: 3,
   require_confirm: false, confirm_wait_sec: 600,
   depends_on_task_id: null, depends_on_mode: 'all_done',
-  // 触发器不是任务的列：单独一份状态，保存时按它和已有触发器的差异决定新建还是更新
   cron_expr: '', cron_tz: '',
 })
 
 const triggers = ref([])
-// 进页面时那条依赖长什么样：保存只发差异，不发「表单里恰好有这个字段」。
-// 不存这一份快照就没法区分「用户把前置任务从 A 换成 B」和「用户根本没碰这一项」，
-// 而不区分就会让每次保存都顺带写一次依赖接口（包括把工作流依赖清掉的意外写法）。
 const loadedDep = ref({ id: null, mode: 'all_done' })
-// 已存的前置不在「已发布任务」候选里时的真实身份（名称+状态），见 ensureDepOption
 const depOption = ref(null)
 const depOptions = computed(() => {
   if (!depOption.value) return readyTasks.value
@@ -538,7 +536,6 @@ const cronRunnable = computed(() => RUNNABLE_STATUS.includes(form.value.status))
 const addStep = () => form.value.steps.push(emptyStep())
 const removeStep = (i) => form.value.steps.splice(i, 1)
 
-// 平台预设模板：按平台生成读链路编排（L3 Locators 知识落在模板，平台差异收敛于此）
 function applyPreset() {
   const pid = form.value.platform
   const presets = {
@@ -562,7 +559,6 @@ function applyPreset() {
   ElMessage.success(`已套用 ${platformLabel(currentPlatform.value)} 读链路预设`)
 }
 
-// 切平台时若已套过预设则提示重新套用（不做静默覆盖，用户编排可能手动改过）
 function onPlatformChange(pid) {
   const p = platforms.value.find((x) => x.identifier === pid)
   if (p && !p.can_post_comment && form.value.steps.some((s) => s.action === 'post_comment')) {
@@ -573,9 +569,6 @@ function onPlatformChange(pid) {
 const unpack = (res) => res?.data ?? res
 const asList = (data) => (Array.isArray(data) ? data : data?.list || [])
 
-// 候选项只列「就绪」的任务（执行入口只认这一档），但已存的前置未必还在这档里：
-// 它可能已经跑成 done/failed 或被退回 draft。此时下拉只剩一个裸 id，
-// 用户看不出这条工作流挂在谁身上，也就无从判断这次到底该不该改。
 const depLabel = (t) => (t.status && t.status !== 'ready' ? `#${t.id} ${t.name}（${t.status}，非就绪）` : `#${t.id} ${t.name}`)
 
 async function ensureDepOption() {
@@ -585,43 +578,44 @@ async function ensureDepOption() {
     const t = unpack(await getBrowserTask(id))
     depOption.value = t ? { id: t.id, name: t.name, status: t.status } : { id, name: '前置任务读不到', status: '' }
   } catch {
-    // 读不到本身就是一条要显出来的信息：默默不显示，等于替用户把这条依赖藏了
     depOption.value = { id, name: '已删除或无权限', status: '' }
   }
 }
 
 async function loadTask() {
   if (!isEdit.value) return
+  const id = route.params.id
   let t
   try {
-    t = unpack(await getBrowserTask(route.params.id))
+    t = unpack(await getBrowserTask(id))
   } catch (e) {
-    // 读不到却照旧往下走 = 摊开一张空白表单让用户当成「这条任务就长这样」去编辑，
-    // 最后一次保存打回那个不存在的 id。把原因写在页面上，比拦掉这一页有用。
     taskLoadError.value = String(e?.message || e)
     return
   }
-  if (t) {
-    form.value = { ...form.value, ...t, steps: Array.isArray(t.steps) ? t.steps.map((s) => ({ ...emptyStep(), ...s })) : [] }
-    loadedDep.value = { id: t.depends_on_task_id ?? null, mode: t.depends_on_mode || 'all_done' }
+  if (!t || String(t.id) !== id) {
+    taskLoadError.value = '服务端没有返回这条任务'
+    return
   }
-  // 表达式来自触发器接口而不是任务列：编辑 cron 任务时界面必须显示"它现在到底按什么跑"，
-  // 空着显示再让用户重打一遍，等于把已有的排程藏起来。
+  form.value = { ...form.value, ...t, steps: Array.isArray(t.steps) ? t.steps.map((s) => ({ ...emptyStep(), ...s })) : [] }
+  loadedDep.value = { id: t.depends_on_task_id ?? null, mode: t.depends_on_mode || 'all_done' }
   try {
     const cRes = await listBrowserCron()
     triggers.value = asList(unpack(cRes))
-    const cur = triggers.value.find((c) => c.task_id === Number(route.params.id))
+    const cur = triggers.value.find((c) => c.task_id === Number(id))
     if (cur) {
       form.value.cron_expr = cur.cron_expr
       form.value.cron_tz = cur.time_zone || ''
     }
   } catch {
-    // 触发器读不到不拦编辑：任务本体照旧可存，保存时再按「无触发器」走新建
+    triggers.value = []
+    if (t.task_type === 'cron') {
+      taskLoadError.value = '定时配置读取失败，请刷新重试'
+      return
+    }
   }
+  loadedTaskId.value = id
 }
 
-// 保存任务后把触发器对齐到表单：有则改、无则建、留空/类型改走都不发。
-// 服务端按 task_id 建了唯一索引，所以「已有还发新建」不是多余一次写入，而是每次保存都 409。
 async function reconcileTrigger(taskId) {
   if (form.value.task_type !== 'cron') return null
   const expr = (form.value.cron_expr || '').trim()
@@ -637,16 +631,8 @@ async function reconcileTrigger(taskId) {
   return null
 }
 
-// 依赖只有 PUT /tasks/:id/dependency 这一扇门：UpdateBrowserTaskReq 里没有这两列，
-// PUT 请求体带上 depends_on_task_id 服务端根本不读（controller 的 mutator 逐字段拷，
-// 没拷的就是丢弃），于是「编辑工作流依赖」这个动作在保存成功后其实什么都没发生——
-// 界面显示换好了，下一次执行仍按旧前置判。归属/自环/检环也都只写在那一扇门里，
-// 所以这里调它，而不是给 PUT 补一份会漏校验的写侧。
 async function reconcileDependency(taskId) {
   if (!isEdit.value) return
-  // 类型不是 workflow 时，界面上根本没有这一项（v-if 把它藏了）——留在服务端的依赖就成了
-  // 「看不见的闸」：下一次执行照旧按前置拒掉，而用户在页面上找不到任何依赖的痕迹。
-  // 与类型改走 cron 时服务端回收触发器同判据：显示上没有，就得真的没有。
   const next = form.value.task_type === 'workflow' ? (form.value.depends_on_task_id ?? null) : null
   const mode = form.value.depends_on_mode || 'all_done'
   if (next === loadedDep.value.id && (next == null || mode === loadedDep.value.mode)) return
@@ -658,8 +644,7 @@ async function reconcileDependency(taskId) {
 }
 
 async function save() {
-  // 必填项在前端先拦：旧实现直接打后端，用户看到的是一句英文键名的
-  // 「参数不合法：name 为必填项；url 为必填项」，且一次保存弹两条。
+  if (!canSave.value) return
   if (!String(form.value.name || '').trim()) {
     ElMessage.warning(i18n.global.t('browserAutomationPage.nameRequired'))
     return
@@ -668,8 +653,6 @@ async function save() {
     ElMessage.warning(i18n.global.t('browserAutomationPage.urlRequired'))
     return
   }
-  // F-1 收口：提示不拦保存 = 允许配出必失败的任务。M3 之前，不支持的平台
-  // 直接拒绝保存（与 onPlatformChange 的警告同判据：can_post_comment）。
   const plat = platforms.value.find((x) => x.identifier === form.value.platform)
   if (plat && !plat.can_post_comment && form.value.steps.some((s) => s.action === 'post_comment')) {
     ElMessage.error(`${platformLabel(plat)} ${i18n.global.t('browserAutomationPage.postCommentUnsupportedSave')}`)
@@ -685,14 +668,10 @@ async function save() {
     if (isEdit.value) {
       await updateBrowserTask(route.params.id, payload)
     } else {
-      // 触发器要挂在服务端给出的那个 id 上，不是本地猜的
       const created = unpack(await createBrowserTask(payload))
       taskId = created?.id
     }
-    // 触发器或依赖失败时，主记录也已经提交，需要更新列表。
     markChanged()
-    // 任务已经存下来了；触发器这一步失败必须说清楚是哪一半没成，
-    // 否则用户以为「定时配好了」，而它到点不会跑。
     try {
       await reconcileTrigger(taskId)
     } catch (e) {
@@ -700,8 +679,6 @@ async function save() {
       goBack()
       return
     }
-    // 依赖必须排在任务本体之后：那一扇门是「读整行—改两列—回写整行」，
-    // 先写依赖再把这次刚存的名字/步骤盖回去，等于两次保存互相吃字段。
     try {
       await reconcileDependency(taskId)
     } catch (e) {
@@ -720,19 +697,18 @@ async function save() {
 
 onMounted(async () => {
   await loadTask()
-  // workflow 依赖选择列表：这一句裸 await 挂过一次「读不到已发布任务」，
-  // 后面的平台注册表就再也不会被读到——一处旁支失败拖垮整页。各自兜住。
   try {
     readyTasks.value = asList(unpack(await listBrowserTasks({ status: 'ready', limit: 100 })))
   } catch {
     readyTasks.value = []
   }
   await ensureDepOption()
-  // 平台注册表（L3 实时读取）
   try {
     const pres = await listPlatforms()
     platforms.value = pres?.data ?? pres ?? []
-  } catch { /* 平台接口失败不阻塞编辑器，下拉走空态 */ }
+  } catch {
+    platforms.value = []
+  }
 })
 </script>
 

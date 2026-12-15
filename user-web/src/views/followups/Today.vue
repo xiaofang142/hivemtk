@@ -9,6 +9,7 @@
       </div>
       <el-button
         :loading="loading"
+        :disabled="submitting"
         :icon="Refresh"
         @click="reload"
       >
@@ -18,7 +19,7 @@
     <el-alert
       v-if="statusError"
       :title="statusError"
-      type="error"
+      :type="statusErrorType"
       show-icon
       :closable="false"
     />
@@ -39,7 +40,11 @@
               <component :is="zone.icon" />
             </el-icon>
             <strong>{{ t(zone.key) }}</strong>
-            <span v-if="zone.key === 'calendar'">{{ todayDate }}</span>
+            <span
+              v-if="zone.key === 'calendar'"
+              class="zone-date"
+            >{{ todayDate }}</span>
+            <span v-if="zone.key === 'pending' && pending.length >= pendingLimit">{{ t('pendingCap') }}</span>
             <el-tag
               size="small"
               effect="plain"
@@ -74,11 +79,17 @@
               </el-tag>
               <span class="fu-title">{{ plan.title || plan.type }}</span>
             </div>
-            <p v-if="plan.description && plan.description !== plan.title">
+            <p
+              v-if="plan.description && plan.description !== plan.title"
+              class="fu-desc"
+            >
               {{ plan.description }}
             </p>
-            <p :class="{ danger: new Date(plan.due_at).getTime() < Date.now() }">
-              {{ t('due') }} · {{ fmtTime(plan.due_at) }}
+            <p
+              class="fu-due"
+              :class="{ danger: plan.due_at && new Date(plan.due_at).getTime() < Date.now() }"
+            >
+              {{ t('due') }} · {{ formatDueDate(plan.due_at) }}
             </p>
             <p v-if="plan.source_account_id">
               {{ t('account') }} · {{ plan.source_account_id }}
@@ -96,18 +107,21 @@
               <el-button
                 size="small"
                 type="primary"
+                :disabled="submitting"
                 @click="openAction(plan, 'complete')"
               >
                 {{ t('complete') }}
               </el-button>
               <el-button
                 size="small"
+                :disabled="submitting"
                 @click="openAction(plan, 'reschedule')"
               >
                 {{ t('reschedule') }}
               </el-button>
               <el-button
                 size="small"
+                :disabled="submitting"
                 @click="cancelPlan(plan)"
               >
                 {{ t('cancel') }}
@@ -119,6 +133,9 @@
     </div>
     <el-dialog
       v-model="dialog"
+      :show-close="!submitting"
+      :close-on-click-modal="!submitting"
+      :close-on-press-escape="!submitting"
       :title="t(action)"
       width="min(460px, 95vw)"
       append-to-body
@@ -155,7 +172,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialog = false">
+        <el-button
+          :disabled="submitting"
+          @click="dialog = false"
+        >
           {{ t('cancel') }}
         </el-button>
         <el-button
@@ -171,21 +191,25 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, WarningFilled, Calendar, List } from '@element-plus/icons-vue'
 import { followupApi } from '@/api/followup.js'
 import { useUserStore } from '@/stores/user'
-import { fmtTime } from '@/utils/time'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { followupText as t } from './messages.js'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const currentOwner = computed(() => String(userStore.userInfo?.id ?? '').trim())
+const pendingLimit = 500
+let requestVersion = 0
 const loading = ref(false)
 const submitting = ref(false)
 const statusError = ref('')
+const statusErrorType = ref('error')
 const overdue = ref([])
 const today = ref([])
 const pending = ref([])
@@ -203,17 +227,33 @@ const results = ['contacted', 'interested', 'quoted', 'converted', 'rejected', '
 const priorities = ['low', 'normal', 'high', 'urgent']
 const priorityTypes = ['info', 'info', 'warning', 'danger']
 
+function formatDueDate(value) {
+  const date = new Date(value)
+  if (!value || Number.isNaN(date.getTime()) || date.getFullYear() <= 1) return '—'
+  const pad = number => String(number).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function describeError(error, fallback) {
+  const status = error?.status ?? error?.response?.status
+  if (status === 503) return { type: 'warning', text: t('notConfigured') }
+  if (status === 400) return { type: 'error', text: [t('invalidRequest'), error.message].filter(Boolean).join(' · ') }
+  if (status === 404 || status === 409) return { type: 'warning', text: error.message || t('missing'), refresh: true }
+  return { type: 'error', text: error?.message || t(fallback) }
+}
+
 function goCustomer(plan) {
   const query = { id: plan.customer_id, tab: 'followup-records', reminder_id: plan.id }
   if (plan.source_account_id) query.source_account_id = plan.source_account_id
   router.push({ path: '/customer360/list', query })
 }
 
-async function locateRouteId() {
+async function locateRouteId(version) {
   if (!routeId.value) return
   await nextTick()
+  if (version !== requestVersion) return
   const zone = zones.value.find(section => section.items.some(plan => plan.id === routeId.value))
-  if (!zone) { ElMessage.info(t('missing')); return }
+  if (!zone) { ElMessage.info(t(pending.value.length >= pendingLimit ? 'missingAtCap' : 'missing')); return }
   document.getElementById(`fu-${zone.key}-${routeId.value}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
 }
 
@@ -224,66 +264,88 @@ function readList(response) {
 }
 
 async function reload() {
-  const owner = String(userStore.userInfo?.id ?? '')
+  const version = ++requestVersion
+  const owner = currentOwner.value
+  submitting.value = false
+  dialog.value = false
+  form.value = {}
+  today.value = []
+  pending.value = []
+  overdue.value = []
+  todayDate.value = ''
   if (!owner) {
+    loading.value = false
+    statusErrorType.value = 'error'
     statusError.value = t('noOwner')
     return
   }
   loading.value = true
   statusError.value = ''
   try {
-    const [calendar, tasks, late] = await Promise.all([followupApi.today(owner), followupApi.pending(owner, 500), followupApi.overdue(owner)])
+    const [calendar, tasks, late] = await Promise.all([followupApi.today(owner), followupApi.pending(owner, pendingLimit), followupApi.overdue(owner)])
+    if (version !== requestVersion) return
     today.value = readList(calendar)
     todayDate.value = (calendar.data ?? calendar).date || ''
     pending.value = readList(tasks)
     overdue.value = readList(late)
-    await locateRouteId()
-  } catch {
-    statusError.value = t('unavailable')
+    await locateRouteId(version)
+  } catch (error) {
+    if (version !== requestVersion) return
+    const { type, text } = describeError(error, 'unavailable')
+    statusError.value = text
+    statusErrorType.value = type
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
 function openAction(plan, kind) {
+  if (loading.value || submitting.value) return
   action.value = kind
   form.value = { id: plan.id, result: 'contacted', note: '', due: new Date(plan.due_at) }
   dialog.value = true
 }
 
-async function submit() {
-  if (submitting.value) return
-  const entry = form.value
-  if (action.value === 'reschedule' && !entry.due) { ElMessage.warning(t('required')); return }
+async function savePlan(kind, entry) {
+  if (loading.value || submitting.value || !entry.id) return
+  const version = requestVersion
   submitting.value = true
   try {
-    if (action.value === 'complete') await followupApi.complete(entry.id, entry.result, entry.note)
-    else await followupApi.reschedule(entry.id, entry.due.toISOString())
-    ElMessage.success(t(action.value === 'complete' ? 'completed' : 'changed'))
+    if (kind === 'cancel') {
+      await ElMessageBox.confirm(t('confirm'), t('cancelPlan'), { type: 'warning' })
+      if (version !== requestVersion) return
+      await followupApi.cancel(entry.id)
+    } else if (kind === 'complete') {
+      await followupApi.complete(entry.id, entry.result, entry.note)
+    } else {
+      await followupApi.reschedule(entry.id, entry.due.toISOString())
+    }
+    if (version !== requestVersion) return
+    ElMessage.success(t({ complete: 'completed', reschedule: 'changed', cancel: 'cancelled' }[kind]))
     dialog.value = false
     await reload()
   } catch (error) {
-    ElMessage.error(error?.message || t('saveFailed'))
+    if (version !== requestVersion || error === 'cancel' || error === 'close') return
+    const { type, text, refresh } = describeError(error, 'saveFailed')
+    if (!isUserReportedError(error)) ElMessage[type](text)
+    if (refresh) await reload()
   } finally {
-    submitting.value = false
+    if (version === requestVersion) submitting.value = false
   }
 }
 
-async function cancelPlan(plan) {
-  try {
-    await ElMessageBox.confirm(t('confirm'), t('cancelPlan'), { type: 'warning' })
-  } catch { return }
-  try {
-    await followupApi.cancel(plan.id)
-    ElMessage.success(t('cancelled'))
-    await reload()
-  } catch (error) {
-    ElMessage.error(error?.message || t('saveFailed'))
-  }
+function submit() {
+  if (!dialog.value) return
+  if (action.value === 'reschedule' && !form.value.due) { ElMessage.warning(t('required')); return }
+  return savePlan(action.value, form.value)
 }
 
-watch(routeId, locateRouteId)
-onMounted(reload)
+function cancelPlan(plan) {
+  return savePlan('cancel', plan)
+}
+
+watch([currentOwner, routeId], reload, { immediate: true })
+onBeforeUnmount(() => { requestVersion++ })
 </script>
 
 <style scoped>

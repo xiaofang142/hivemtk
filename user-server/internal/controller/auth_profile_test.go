@@ -52,6 +52,9 @@ func (r *profileRepo) GetByEmail(context.Context, string) (*model.SystemUser, er
 func (r *profileRepo) List(context.Context, int, int) ([]*model.SystemUser, int64, error) {
 	return nil, 0, nil
 }
+func (r *profileRepo) ListFiltered(context.Context, string, string, int, int) ([]*model.SystemUser, int64, error) {
+	return nil, 0, nil
+}
 func (r *profileRepo) SearchUsers(context.Context, string, int, int) ([]*model.SystemUser, int64, error) {
 	return nil, 0, nil
 }

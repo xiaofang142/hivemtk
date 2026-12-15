@@ -11,12 +11,13 @@
               range-separator="至"
               start-placeholder="开始日期"
               end-placeholder="结束日期"
-              @change="handleDateChange"
+              value-format="YYYY-MM-DD"
+              @change="fetchStats"
             />
             <el-select
               v-model="groupBy"
               :placeholder="$t('分组方式')"
-              @change="handleGroupByChange"
+              @change="fetchStats"
             >
               <el-option
                 :label="$t('按天')"
@@ -33,7 +34,7 @@
             </el-select>
             <el-button
               type="primary"
-              @click="refreshData"
+              @click="fetchStats"
             >
               {{ $t('刷新') }}
             </el-button>
@@ -41,7 +42,13 @@
         </div>
       </template>
 
-      
+      <el-alert
+        v-if="statsLoadFailed"
+        type="error"
+        show-icon
+        :closable="false"
+        :title="$t('获取统计数据失败')"
+      />
       <div class="stats-overview">
         <el-row :gutter="20">
           <el-col :span="6">
@@ -180,28 +187,28 @@
 </template>
 
 <script setup>
-import i18n from '@/i18n'
-
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
-import * as _echarts from 'echarts'
-import { safeInit } from '@/utils/echarts'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { getXianyuCardOverallStats } from '@/api/xianyuCard'
 
 const router = useRouter()
 const loading = ref(false)
+const statsLoadFailed = ref(false)
+let latestRequest = 0
 
-const dateRange = ref([]);
+const shanghaiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+const localDate = new Intl.DateTimeFormat('sv-SE')
+const defaultRange = () => {
+  const today = shanghaiDate.format(new Date())
+  const start = new Date(`${today}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() - 30)
+  return [start.toISOString().slice(0, 10), today]
+}
+const dateRange = ref(defaultRange())
 const groupBy = ref('day')
 
-const overallStats = reactive({
-  total_cards: 0,
-  active_cards: 0,
-  total_views: 0,
-  total_clicks: 0,
-  total_shares: 0
-});
+const overallStats = ref({})
 
 const chartData = reactive({
   views: [],
@@ -288,51 +295,40 @@ const initCharts = () => {
   clicksChartInstance.setOption(clicksOption)
 };
 
+const showStats = (result) => {
+  overallStats.value = result?.overall || {}
+  chartData.dates = (result?.chart?.dates || []).map(date => date.slice(0, 10))
+  chartData.views = result?.chart?.views || []
+  chartData.clicks = result?.chart?.clicks || []
+  cardRanking.value = result?.ranking || []
+  initCharts()
+}
+
 const fetchStats = async () => {
+  const request = ++latestRequest
   loading.value = true
+  if (dateRange.value?.length !== 2) dateRange.value = defaultRange()
+  const [start, end] = dateRange.value.map(date => date instanceof Date ? localDate.format(date) : date)
   try {
-    const params = {
-      start_date: dateRange.value?.[0] || '',
-      end_date: dateRange.value?.[1] || '',
+    const result = await getXianyuCardOverallStats({
+      start_date: start,
+      end_date: end,
       group_by: groupBy.value
-    }
-    
-    const res = await getXianyuCardOverallStats(params)
-    const data = res;
-
-    Object.assign(overallStats, data.overall || {});
-
-    chartData.dates = data.chart?.dates || [];
-    chartData.views = data.chart?.views || []
-    chartData.clicks = data.chart?.clicks || []
-
-    cardRanking.value = data.ranking || [];
-
-    if (viewsChartInstance && clicksChartInstance) {
-      initCharts()
-    }
-  } catch (error) {
-    ElMessage.error(i18n.global.t('获取统计数据失败'))
-    console.error(error)
+    })
+    if (request !== latestRequest) return
+    statsLoadFailed.value = !result
+    showStats(result)
+  } catch {
+    if (request !== latestRequest) return
+    statsLoadFailed.value = true
+    showStats(null)
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 };
 
 const viewCardDetails = (card) => {
   router.push(`/xianyu-card-stats/${card.id}`)
-};
-
-const handleDateChange = () => {
-  fetchStats()
-};
-
-const handleGroupByChange = () => {
-  fetchStats()
-};
-
-const refreshData = () => {
-  fetchStats()
 };
 
 const handleResize = () => {
@@ -345,28 +341,14 @@ const handleResize = () => {
 };
 
 onMounted(() => {
-  const endDate = new Date();
-  const startDate = new Date()
-  startDate.setDate(startDate.getDate() - 30)
-  dateRange.value = [startDate.toISOString().split('T')[0], endDate.toISOString().split('T')[0]]
-  
   fetchStats()
-  
-  setTimeout(() => {
-    initCharts()
-  }, 100);
-  
   window.addEventListener('resize', handleResize);
 })
 
 onUnmounted(() => {
-  if (viewsChartInstance) {
-    viewsChartInstance.dispose()
-  }
-  if (clicksChartInstance) {
-    clicksChartInstance.dispose()
-  }
-  
+  latestRequest++
+  safeDispose(viewsChartInstance)
+  safeDispose(clicksChartInstance)
   window.removeEventListener('resize', handleResize);
 })
 </script>

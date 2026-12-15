@@ -16,8 +16,8 @@ export const customerImportJobApi = {
   precheck(formData) {
     return http.upload(`${base}/precheck`, formData)
   },
-  execute(id) {
-    return http.post(`${base}/${seg(id)}/execute`)
+  execute(id, confirmation) {
+    return http.post(`${base}/${seg(id)}/execute`, confirmation)
   },
   errors(id) {
     return http.get(`${base}/${seg(id)}/errors`)

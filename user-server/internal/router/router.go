@@ -120,7 +120,7 @@ func corsMiddleware(c *gin.Context) {
 	// 各渠道签名头、X-Knowledge-Token）一律不加：那些没有浏览器调用方，加进允许头只是把
 	// 凭证的可达面平白摊给任意被放行的源。
 	c.Header("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Requested-With,X-Trace-Id,Last-Event-ID,Cache-Control,X-Channel-Identify-Code,X-Chat-App-Key,X-Chat-Channel-Id,X-Chat-Visitor-Id,X-Chat-Visitor-Token")
-	c.Header("Access-Control-Expose-Headers", "Last-Event-ID,X-Trace-Id")
+	c.Header("Access-Control-Expose-Headers", "Last-Event-ID,X-Trace-Id,X-Export-Job-ID,X-Total-Count,X-Sensitive-Masked")
 	if c.Request.Method == http.MethodOptions {
 		c.AbortWithStatus(http.StatusNoContent)
 		return

@@ -42,6 +42,7 @@
     <el-table
       v-loading="loading"
       :data="buckets"
+      :empty-text="failed ? '遥测加载失败，请刷新重试' : undefined"
       border
     >
       <el-table-column
@@ -89,7 +90,7 @@
     </el-table>
 
     <p
-      v-if="!loading && buckets.length === 0"
+      v-if="!loading && !failed && buckets.length === 0"
       class="hint"
     >
       窗口内暂无样本。样本由在线 runner 自动上报（run/install/upgrade/sync 四类，
@@ -107,6 +108,8 @@ const buckets = ref([])
 const total = ref(0)
 const truncated = ref(false)
 const loading = ref(false)
+const failed = ref(false)
+let latestRequest = 0
 
 const KIND_LABELS = {
   run: '执行',
@@ -120,14 +123,22 @@ function kindLabel (k) {
 }
 
 async function load () {
+  const request = ++latestRequest
   loading.value = true
+  failed.value = false
+  buckets.value = []
+  total.value = 0
+  truncated.value = false
   try {
     const res = await getEgoTelemetrySummary(hours.value)
+    if (request !== latestRequest) return
     buckets.value = res?.buckets || []
     total.value = res?.total || 0
     truncated.value = !!res?.truncated
+  } catch {
+    if (request === latestRequest) failed.value = true
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 

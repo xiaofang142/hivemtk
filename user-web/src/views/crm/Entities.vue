@@ -31,7 +31,7 @@
       >
         <el-form-item :label="text('customer')">
           <CRMVisibleSelect
-            v-model="customerId"
+            v-model.trim="customerId"
             kind="customer"
             style="width: 250px"
           />
@@ -212,10 +212,16 @@
       v-model="dialogVisible"
       :title="`${editing ? text('edit') : text('add')} · ${typeMeta.title}`"
       width="560px"
+      destroy-on-close
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
     >
       <el-form
         :model="form"
+        :disabled="saving"
         label-width="130px"
+        @submit.prevent
       >
         <el-form-item
           :label="text('customer')"
@@ -238,10 +244,12 @@
         <el-form-item
           :label="text('name')"
           required
+          :error="checkName && !form.name.trim() ? t('请输入名称') : ''"
         >
           <el-input
             v-model="form.name"
             :maxlength="type === 'contact' ? 100 : 200"
+            @blur="checkName = true"
           />
         </el-form-item>
         <el-form-item :label="text('role')">
@@ -250,10 +258,14 @@
             maxlength="64"
           />
         </el-form-item>
-        <el-form-item :label="text('contactInfo')">
+        <el-form-item
+          :label="text('contactInfo')"
+          :error="checkContact && !validContact ? t('crmFeedback.objectRequired') : ''"
+        >
           <el-input
             v-model="form.contact_info"
-            placeholder="{&quot;phone&quot;:&quot;138...&quot;}"
+            placeholder="JSON {&quot;phone&quot;:&quot;138...&quot;}"
+            @blur="checkContact = true"
           />
         </el-form-item>
         <el-form-item :label="contentLabel">
@@ -281,7 +293,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
           {{ text('cancel') }}
         </el-button>
         <el-button
@@ -308,6 +323,7 @@ import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import CRMVisibleSelect from './CRMVisibleSelect.vue'
 import { resourceTags, useResourceText } from './resourceFields'
 import { useI18n } from 'vue-i18n'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const { t } = useI18n({ useScope: 'global' })
 const text = useResourceText()
@@ -339,6 +355,7 @@ function showGuide() {
 
 onUnmounted(() => {
   listRequest++
+  customerVersion++
   guide?.destroy()
 })
 
@@ -348,34 +365,39 @@ const rows = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const customerId = ref(String(route.query.customer_id || ''))
+const customerId = ref(String(route.query.customer_id || '').trim())
 const customer = ref(null)
 const companies = ref([])
 const filters = reactive({ channel_account_id: route.query.channel_account_id || '', keyword: '', tag: '' })
 let listRequest = 0
+let customerVersion = 0
 const dialogVisible = ref(false)
 const editing = ref(false)
 const currentId = ref(0)
+const checkName = ref(false)
+const checkContact = ref(false)
 const form = reactive({ name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '', customer_id: '', channel_account_id: '', tags: [] })
-
-function emptyForm() {
-  Object.assign(form, {
-    name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '', tags: [], customer_id: customerId.value,
-    channel_account_id: filters.channel_account_id || Number(customer.value?.source_account_id) || '',
-  })
-}
+const validContact = computed(() => {
+  try {
+    const contact = JSON.parse(form.contact_info.trim() || '{}')
+    return !!contact && typeof contact === 'object' && !Array.isArray(contact)
+  } catch {
+    return false
+  }
+})
 
 async function fetchList() {
+  const id = customerId.value.trim()
   const request = ++listRequest
   rows.value = []
   total.value = 0
-  if (!customerId.value) {
+  if (!id) {
     loading.value = false
     return
   }
   loading.value = true
   try {
-    const res = await typeMeta.value.list(customerId.value, {
+    const res = await typeMeta.value.list(id, {
       page: page.value, page_size: pageSize.value, tag: filters.tag.trim() || undefined,
       keyword: filters.keyword.trim() || undefined, channel_account_id: filters.channel_account_id || undefined,
     })
@@ -383,7 +405,7 @@ async function fetchList() {
     rows.value = Array.isArray(res?.list) ? res.list : []
     total.value = Number(res?.total || 0)
   } catch (e) {
-    if (request === listRequest) ElMessage.error(e?.message || text('loadFailed'))
+    if (request === listRequest && !isUserReportedError(e)) ElMessage.error(e?.message || text('loadFailed'))
   } finally {
     if (request === listRequest) loading.value = false
   }
@@ -400,7 +422,7 @@ function reset() {
 }
 
 function viewCustomer() {
-  router.push({ name: 'CrmProfile360', params: { id: customerId.value } })
+  router.push({ name: 'CrmProfile360', params: { id: customerId.value }, query: { source_account_id: customer.value?.source_account_id || undefined } })
 }
 
 function viewContacts(accountId) {
@@ -408,97 +430,117 @@ function viewContacts(accountId) {
 }
 
 function openCreate() {
+  if (!customer.value || saving.value) return
+  checkName.value = false
+  checkContact.value = false
   editing.value = false
   currentId.value = 0
-  emptyForm()
+  Object.assign(form, {
+    name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '', tags: [],
+    customer_id: customerId.value, channel_account_id: filters.channel_account_id || Number(customer.value.source_account_id) || '',
+  })
   dialogVisible.value = true
 }
 
 function openEdit(row) {
+  if (saving.value) return
+  checkName.value = false
+  checkContact.value = false
   editing.value = true
   currentId.value = row.id
   Object.assign(form, {
-    customer_id: row.customer_id, channel_account_id: row.channel_account_id || '', tags: resourceTags(row.tags),
-    name: row.name || '', role: row.role || '', contact_info: row.contact_info || '{}',
+    customer_id: row.customer_id || customerId.value, channel_account_id: row.channel_account_id || '', tags: resourceTags(row.tags),
+    name: row.name || '', role: row.role || '',
+    contact_info: typeof row.contact_info === 'string' ? row.contact_info || '{}' : JSON.stringify(row.contact_info ?? {}),
     remark: row.remark || '', source: row.source || '', source_ref: row.source_ref || '',
   })
   dialogVisible.value = true
 }
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || !customerId.value.trim()) return
+  checkName.value = true
+  checkContact.value = true
+  const targetCustomer = String(form.customer_id || '').trim()
   const accountId = Number(form.channel_account_id)
-  if (!form.name.trim() || !form.customer_id || !Number.isSafeInteger(accountId) || accountId < 1) {
+  if (!form.name.trim() || !targetCustomer || !Number.isSafeInteger(accountId) || accountId < 1) {
     ElMessage.warning(text('missing'))
     return
   }
-  try {
-    const details = JSON.parse(form.contact_info || '{}')
-    if (!details || Array.isArray(details) || typeof details !== 'object') throw new Error()
-  } catch {
+  if (!validContact.value) {
     ElMessage.warning(text('invalidContact'))
     return
   }
+  const version = customerVersion
   saving.value = true
   try {
-    const payload = { ...form, contact_info: form.contact_info || '{}', channel_account_id: accountId, tags: JSON.stringify(resourceTags(form.tags)) }
+    const payload = {
+      ...form, name: form.name.trim(), contact_info: form.contact_info.trim() || '{}',
+      customer_id: targetCustomer, channel_account_id: accountId, tags: JSON.stringify(resourceTags(form.tags)),
+    }
     if (editing.value) {
       await typeMeta.value.update(currentId.value, payload)
     } else {
       await typeMeta.value.create(payload)
     }
+    if (version !== customerVersion) return
     ElMessage.success(text('saved'))
     dialogVisible.value = false
     fetchList()
   } catch (e) {
-    ElMessage.error(e?.message || text('saveFailed'))
+    if (version === customerVersion && !isUserReportedError(e)) ElMessage.error(e?.message || text('saveFailed'))
   } finally {
-    saving.value = false
+    if (version === customerVersion) saving.value = false
   }
 }
 
 async function remove(row) {
+  const version = customerVersion
   try {
     const removeEntity = typeMeta.value.del
     await ElMessageBox.confirm(text('confirmDelete', { name: row.name }), text('remove'), { type: 'warning' })
+    if (version !== customerVersion) return
     await removeEntity(row.id)
+    if (version !== customerVersion) return
     ElMessage.success(text('deleted'))
     if (page.value > 1 && rows.value.length === 1) page.value--
     fetchList()
   } catch (e) {
-    if (e !== 'cancel' && e !== 'close') ElMessage.error(e?.message || text('deleteFailed'))
+    if (version === customerVersion && !isUserReportedError(e)) ElMessage.error(e?.message || text('deleteFailed'))
   }
 }
 
 watch(() => route.query, query => {
-  const sameCustomer = customerId.value === String(query.customer_id || '')
-  customerId.value = String(query.customer_id || '')
+  const id = String(query.customer_id || '').trim()
   filters.channel_account_id = query.channel_account_id || ''
-  if (sameCustomer) reload()
+  if (customerId.value === id) reload()
+  else customerId.value = id
 })
-watch([customerId, type], async ([id], previous, onCleanup) => {
-  let stale = false
-  onCleanup(() => { stale = true })
+watch([customerId, type], async ([customerKey]) => {
+  const id = customerKey.trim()
+  const version = ++customerVersion
   dialogVisible.value = false
+  saving.value = false
   customer.value = null
   companies.value = []
   reload()
   if (!id) return
   try {
     const selected = await crmApi.getCustomer(id)
-    if (stale) return
+    if (version !== customerVersion) return
+    if (String(selected?.id || '') !== id) throw new Error(text('loadFailed'))
     customer.value = selected
     const relations = await companyApi.listCustomerRelations(id)
-    if (stale) return
+    if (version !== customerVersion) return
     const linked = new Map()
     for (const relation of relations?.list || []) {
       if (relation.company_id && relation.company_name) linked.set(relation.company_id, { id: relation.company_id, name: relation.company_name })
     }
     companies.value = [...linked.values()]
-  } catch {
-    if (!stale) ElMessage.error(text('loadFailed'))
+  } catch (error) {
+    if (version === customerVersion && !isUserReportedError(error)) ElMessage.error(text('loadFailed'))
   }
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 </script>
 
 <style scoped>

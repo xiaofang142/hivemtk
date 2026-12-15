@@ -117,16 +117,23 @@
               <span class="page-sub">{{ t('columnsGuide') }}</span>
             </el-form-item>
           </el-form>
+          <el-alert
+            v-if="!supportedFilters"
+            type="warning"
+            :title="t('exportFailed')"
+            :closable="false"
+          />
           <div class="export-actions">
             <el-button
               type="primary"
               :loading="exporting"
+              :disabled="!supportedFilters"
               @click="doExport('csv')"
             >
               {{ t('exportCSV') }}
             </el-button>
             <el-button
-              :disabled="exporting"
+              :disabled="exporting || !supportedFilters"
               @click="doExport('json')"
             >
               {{ t('exportJSON') }}
@@ -150,7 +157,7 @@
             >
               {{ t('masked') }}
             </el-tag>
-            <span>{{ t('batch') }} {{ result.job_id }}</span>
+            <span v-if="result.job_id">{{ t('batch') }} {{ result.job_id }}</span>
           </div>
         </el-card>
       </el-col>
@@ -159,15 +166,16 @@
 </template>
 
 <script setup>
-import { onUnmounted, reactive, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { driver } from 'driver.js'
 import { crmApi } from '@/api/crm'
 import { crmCustomerFileMessages } from '@/i18n/crmCustomerFileMessages'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
+import { isUserReportedError } from '@/utils/errorReporting'
 import CRMClassificationSelect from './CRMClassificationSelect.vue'
 import CRMVisibleSelect from './CRMVisibleSelect.vue'
 import { classificationFields, emptyCustomerFilters, useCRMClassifications } from './resourceFields'
@@ -179,7 +187,21 @@ const { dictionaries } = useCRMClassifications(t)
 const exporting = ref(false)
 const result = ref(null)
 const filters = reactive({ ...emptyCustomerFilters(), keyword: '', fields: [] })
+const supportedFilters = computed(() => {
+  try {
+    customerExportParams(filters, 'csv')
+    return true
+  } catch {
+    return false
+  }
+})
 let guide
+let exportVersion = 0
+
+watch(filters, () => {
+  exportVersion++
+  result.value = null
+}, { flush: 'sync' })
 
 function showGuide() {
   guide?.destroy()
@@ -191,28 +213,32 @@ function showGuide() {
   guide.drive()
 }
 
-onUnmounted(() => guide?.destroy())
+onBeforeUnmount(() => {
+  exportVersion++
+  guide?.destroy()
+})
 
 function reset() {
   Object.assign(filters, emptyCustomerFilters(), { keyword: '', fields: [] })
-  result.value = null
 }
 
 async function doExport(format) {
-  if (exporting.value) return
+  if (exporting.value || !supportedFilters.value) return
+  const version = exportVersion
   exporting.value = true
   result.value = null
   try {
     let batch = null
     const response = await crmApi.exportRows(customerExportParams(filters, format), metadata => { batch = metadata })
+    if (version !== exportVersion) return
     if (format === 'json') {
       batch = { job_id: response.job_id, sensitive_masked: response.sensitive_masked, total: response.total }
     }
     saveCustomerFile(response, format, batch?.job_id ? `customers-${batch.job_id}` : 'crm-customers')
     result.value = batch
     ElMessage.success(t('downloaded'))
-  } catch {
-    ElMessage.error(t('exportFailed'))
+  } catch (error) {
+    if (version === exportVersion && !isUserReportedError(error)) ElMessage.error(t('exportFailed'))
   } finally {
     exporting.value = false
   }

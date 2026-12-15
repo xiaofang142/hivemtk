@@ -1,77 +1,97 @@
 package controller
 
 import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/timeutil"
 	"hivemtk-user/internal/pkg/utils/response"
 	cardsvc "hivemtk-user/internal/service/cards"
-	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-// XianyuCardStatsController 闲鱼卡片统计控制器
-//
-// 修复：严格遵循五层架构 Controller → Service → Repository → Model，
-// 移除原先方法内 new repository.XianyuCardStatsRepository 的越层调用，
-// 通过 cardsvc.XianyuCardStatsService 的 GetCardStatsRaw /
-// GetOverallStatsRaw 方法访问原始统计数据（保留 views/clicks/shares 完整字段）。
 type XianyuCardStatsController struct {
 	service cardsvc.XianyuCardStatsService
 }
 
-// NewXianyuCardStatsController 创建闲鱼卡片统计控制器实例
 func NewXianyuCardStatsController(service cardsvc.XianyuCardStatsService) *XianyuCardStatsController {
 	return &XianyuCardStatsController{
 		service: service,
 	}
 }
 
+func xianyuStatsFilter(ctx *gin.Context) (dto.XianyuCardOverallStatsRequest, bool) {
+	filter := dto.XianyuCardOverallStatsRequest{GroupBy: ctx.DefaultQuery("group_by", "day")}
+	if filter.GroupBy != "day" && filter.GroupBy != "week" && filter.GroupBy != "month" {
+		return filter, false
+	}
+	end := timeutil.StartOfBusinessDay(time.Now())
+	var err error
+	if value := ctx.Query("end_date"); value != "" {
+		end, err = cardsvc.ParseXianyuStatsDate(value)
+		if err != nil || end.Year() > 9999 {
+			return filter, false
+		}
+	}
+	start := end.AddDate(0, 0, -7)
+	if value := ctx.Query("start_date"); value != "" {
+		start, err = cardsvc.ParseXianyuStatsDate(value)
+		if err != nil {
+			return filter, false
+		}
+	}
+	if start.Year() < 1 || start.After(end) {
+		return filter, false
+	}
+	filter.StartDate = timeutil.BusinessDate(start)
+	filter.EndDate = timeutil.BusinessDate(end)
+	return filter, true
+}
+
+func xianyuStatsChart(daily []dto.StatsByDate, groupBy string) (gin.H, error) {
+	trend, err := cardsvc.XianyuStatsTrend(daily, groupBy)
+	if err != nil {
+		return nil, err
+	}
+	dates := make([]string, len(trend))
+	views := make([]int, len(trend))
+	clicks := make([]int, len(trend))
+	shares := make([]int, len(trend))
+	for index, period := range trend {
+		dates[index] = period.Date
+		views[index] = period.Views
+		clicks[index] = period.Clicks
+		shares[index] = period.Shares
+	}
+	return gin.H{"dates": dates, "views": views, "clicks": clicks, "shares": shares}, nil
+}
+
 // @Summary      获取闲鱼卡片统计数据
 // @Tags      xianyu-card-stats
 // @Router    /api/xianyu-card/stats/{id} [get]
-// GetCardStats 获取卡片统计数据
 func (c *XianyuCardStatsController) GetCardStats(ctx *gin.Context) {
-	cardIDStr := ctx.Param("id")
-	// 默认窗口按业务日（CST）给：日期串最终会和 CST 时区写入的 created_at 比较。
-	queryNow := time.Now()
-	startDate := ctx.DefaultQuery("start_date", timeutil.BusinessDate(queryNow.AddDate(0, 0, -7)))
-	endDate := ctx.DefaultQuery("end_date", timeutil.BusinessDate(queryNow))
-	_ = ctx.DefaultQuery("group_by", "day")
-
-	cardID, err := strconv.ParseUint(cardIDStr, 10, 64)
+	cardID, err := strconv.ParseUint(ctx.Param("id"), 10, strconv.IntSize)
 	if err != nil {
-		response.Error(ctx, 400, "卡片ID格式错误", err.Error())
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidIDFormat)
+		return
+	}
+	filter, valid := xianyuStatsFilter(ctx)
+	if !valid {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
 		return
 	}
 
-	raw, err := c.service.GetCardStatsRaw(ctx.Request.Context(), uint(cardID), startDate, endDate)
+	raw, err := c.service.GetCardStatsRaw(ctx.Request.Context(), uint(cardID), filter.StartDate, filter.EndDate)
 	if err != nil {
-		dates := []string{}
-		views := []int{}
-		clicks := []int{}
-		shares := []int{}
-		data := gin.H{
-			"stats": gin.H{
-				"total_views":  0,
-				"total_clicks": 0,
-				"total_shares": 0,
-				"click_rate":   0,
-			},
-			"chart": gin.H{
-				"dates":  dates,
-				"views":  views,
-				"clicks": clicks,
-				"shares": shares,
-			},
-			"details": gin.H{
-				"list":      []gin.H{},
-				"total":     0,
-				"page":      1,
-				"page_size": 10,
-			},
-		}
-		response.Success(ctx, data, "获取成功")
+		response.Error(ctx, http.StatusInternalServerError, response.ErrGetFailed)
+		return
+	}
+	chart, err := xianyuStatsChart(raw.StatsByDate, filter.GroupBy)
+	if err != nil {
+		response.Error(ctx, http.StatusInternalServerError, response.ErrGetFailed)
 		return
 	}
 
@@ -81,17 +101,6 @@ func (c *XianyuCardStatsController) GetCardStats(ctx *gin.Context) {
 	clickRate := 0.0
 	if totalViews > 0 {
 		clickRate = float64(totalClicks) / float64(totalViews)
-	}
-
-	dates := make([]string, len(raw.StatsByDate))
-	views := make([]int, len(raw.StatsByDate))
-	clicks := make([]int, len(raw.StatsByDate))
-	shares := make([]int, len(raw.StatsByDate))
-	for i, d := range raw.StatsByDate {
-		dates[i] = d.Date
-		views[i] = d.Views
-		clicks[i] = d.Clicks
-		shares[i] = d.Shares
 	}
 
 	pageStr := ctx.DefaultQuery("page", "1")
@@ -104,14 +113,11 @@ func (c *XianyuCardStatsController) GetCardStats(ctx *gin.Context) {
 	if pageSize <= 0 {
 		pageSize = 10
 	}
-	start := (page - 1) * pageSize
-	end := start + pageSize
-	if start > len(raw.StatsByDate) {
-		start = len(raw.StatsByDate)
+	start := len(raw.StatsByDate)
+	if page-1 <= start/pageSize {
+		start = (page - 1) * pageSize
 	}
-	if end > len(raw.StatsByDate) {
-		end = len(raw.StatsByDate)
-	}
+	end := start + min(pageSize, len(raw.StatsByDate)-start)
 	details := make([]gin.H, 0, end-start)
 	for _, d := range raw.StatsByDate[start:end] {
 		cr := 0.0
@@ -128,83 +134,53 @@ func (c *XianyuCardStatsController) GetCardStats(ctx *gin.Context) {
 		})
 	}
 
-	data := gin.H{
+	response.Success(ctx, gin.H{
 		"stats": gin.H{
 			"total_views":  totalViews,
 			"total_clicks": totalClicks,
 			"total_shares": totalShares,
 			"click_rate":   clickRate,
 		},
-		"chart": gin.H{
-			"dates":  dates,
-			"views":  views,
-			"clicks": clicks,
-			"shares": shares,
-		},
+		"chart": chart,
 		"details": gin.H{
 			"list":      details,
 			"total":     len(raw.StatsByDate),
 			"page":      page,
 			"page_size": pageSize,
 		},
-	}
-
-	response.Success(ctx, data, "获取成功")
+	}, response.ErrGetSuccess)
 }
 
 // @Summary      获取闲鱼卡片整体统计
 // @Tags      xianyu-card-stats
 // @Router    /api/xianyu-card/overall-stats [get]
-// GetOverallStats 获取整体统计数据
 func (c *XianyuCardStatsController) GetOverallStats(ctx *gin.Context) {
-	queryNow := time.Now()
-	startDate := ctx.DefaultQuery("start_date", timeutil.BusinessDate(queryNow.AddDate(0, 0, -7)))
-	endDate := ctx.DefaultQuery("end_date", timeutil.BusinessDate(queryNow))
-	_ = ctx.DefaultQuery("group_by", "day")
-
-	raw2, err := c.service.GetOverallStatsRaw(ctx.Request.Context(), startDate, endDate)
+	filter, valid := xianyuStatsFilter(ctx)
+	if !valid {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+		return
+	}
+	stats, err := c.service.GetOverallStatsRaw(ctx.Request.Context(), filter.StartDate, filter.EndDate)
 	if err != nil {
-		data := gin.H{
-			"overall": gin.H{
-				"total_cards":  0,
-				"active_cards": 0,
-				"total_views":  0,
-				"total_clicks": 0,
-				"total_shares": 0,
-			},
-			"chart": gin.H{
-				"dates":  []string{},
-				"views":  []int{},
-				"clicks": []int{},
-				"shares": []int{},
-			},
-			"ranking": []gin.H{},
-		}
-		response.Success(ctx, data, "获取成功")
+		response.Error(ctx, http.StatusInternalServerError, response.ErrGetFailed)
+		return
+	}
+	chart, err := xianyuStatsChart(stats.StatsByDate, filter.GroupBy)
+	if err != nil {
+		response.Error(ctx, http.StatusInternalServerError, response.ErrGetFailed)
 		return
 	}
 
 	overall := gin.H{
-		"total_cards":  int(raw2.TotalCards),
-		"active_cards": int(raw2.ActiveCards),
-		"total_views":  raw2.TotalViewCount,
-		"total_clicks": raw2.TotalClickCount,
-		"total_shares": raw2.TotalShareCount,
+		"total_cards":  int(stats.TotalCards),
+		"active_cards": int(stats.ActiveCards),
+		"total_views":  stats.TotalViewCount,
+		"total_clicks": stats.TotalClickCount,
+		"total_shares": stats.TotalShareCount,
 	}
 
-	dates := make([]string, len(raw2.StatsByDate))
-	views := make([]int, len(raw2.StatsByDate))
-	clicks := make([]int, len(raw2.StatsByDate))
-	shares := make([]int, len(raw2.StatsByDate))
-	for i, d := range raw2.StatsByDate {
-		dates[i] = d.Date
-		views[i] = d.Views
-		clicks[i] = d.Clicks
-		shares[i] = d.Shares
-	}
-
-	ranking := make([]gin.H, len(raw2.TopCards))
-	for i, p := range raw2.TopCards {
+	ranking := make([]gin.H, len(stats.TopCards))
+	for i, p := range stats.TopCards {
 		ranking[i] = gin.H{
 			"id":          p.ID,
 			"title":       p.Title,
@@ -214,16 +190,9 @@ func (c *XianyuCardStatsController) GetOverallStats(ctx *gin.Context) {
 		}
 	}
 
-	data := gin.H{
+	response.Success(ctx, gin.H{
 		"overall": overall,
-		"chart": gin.H{
-			"dates":  dates,
-			"views":  views,
-			"clicks": clicks,
-			"shares": shares,
-		},
+		"chart":   chart,
 		"ranking": ranking,
-	}
-
-	response.Success(ctx, data, "获取成功")
+	}, response.ErrGetSuccess)
 }

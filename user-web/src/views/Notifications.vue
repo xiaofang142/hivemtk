@@ -102,7 +102,7 @@
               :placeholder="$t('类型')"
               clearable
               style="width: 140px"
-              @change="loadList"
+              @change="applyFilter"
             >
               <el-option
                 :label="$t('全部')"
@@ -146,7 +146,7 @@
               :placeholder="$t('notifications.level')"
               clearable
               style="width: 120px"
-              @change="loadList"
+              @change="applyFilter"
             >
               <el-option
                 :label="$t('全部')"
@@ -174,7 +174,7 @@
               :placeholder="$t('状态')"
               clearable
               style="width: 120px"
-              @change="loadList"
+              @change="applyFilter"
             >
               <el-option
                 :label="$t('全部')"
@@ -194,8 +194,8 @@
               :placeholder="$t('搜索标题/内容')"
               clearable
               style="width: 220px"
-              @keyup.enter="loadList"
-              @clear="loadList"
+              @keyup.enter="applyFilter"
+              @clear="applyFilter"
             />
           </el-space>
         </div>
@@ -292,14 +292,14 @@
       </el-table>
 
       <el-pagination
-        v-if="total > pageSize"
+        v-if="total > 10"
         :current-page="page"
         :page-size="pageSize"
         :page-sizes="[10, 20, 50]"
         :total="total"
         layout="total, sizes, prev, pager, next, jumper"
         style="margin-top: 16px; text-align: right"
-        @size-change="(s) => { pageSize = s; loadList() }"
+        @size-change="(s) => { pageSize = s; applyFilter() }"
         @current-change="(p) => { page = p; loadList() }"
       />
     </el-card>
@@ -461,6 +461,11 @@ const loadUnreadCount = async (requestVersion) => {
   }
 }
 
+const applyFilter = () => {
+  page.value = 1
+  return loadList()
+}
+
 const loadList = async () => {
   const requestVersion = ++listRequestVersion
   const countVersion = ++unreadRequestVersion
@@ -474,7 +479,7 @@ const loadList = async () => {
     };
     if (filter.type) params.type = filter.type
     if (filter.level) params.level = filter.level
-    if (filter.is_read !== '') params.is_read = filter.is_read
+    if (filter.is_read === 0 || filter.is_read === 1) params.is_read = filter.is_read
     if (filter.keyword) params.keyword = filter.keyword
 
     const res = await notificationApi.list(params)
@@ -519,6 +524,11 @@ const onView = async (row) => {
     })
     if (current.value?.id === row.id) current.value.is_read = true
     if (readAllVersionAtRequest !== allReadVersion) return
+    if (filter.is_read === 0) {
+      if (page.value > 1 && list.value.length === 1 && list.value[0].id === row.id) page.value -= 1
+      await loadList()
+      return
+    }
     const requiresFreshCount = countVersionAtRequest !== unreadRequestVersion || loading.value || pendingUnreadRequestVersion === unreadRequestVersion
     const requestVersion = ++unreadRequestVersion
     if (requiresFreshCount) {
@@ -545,6 +555,13 @@ const onMarkAllRead = async () => {
       notification.is_read = true
       readNotificationIds.add(notification.id)
     })
+    if (filter.is_read === 0) {
+      listRequestVersion += 1
+      loading.value = false
+      list.value = []
+      total.value = 0
+      page.value = 1
+    }
     computeStats()
     stats.value.unread = 0
     ElMessage.success(i18n.global.t('已全部标记为已读'))

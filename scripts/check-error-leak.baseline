@@ -340,7 +340,6 @@ internal/controller/workflow_orchestrator.go	1	"response.ErrorWithCode(ctx,utils
 internal/controller/xianyu_card.go	1	"response.Error(ctx,http.StatusBadRequest,err.Error())"
 internal/controller/xianyu_card.go	3	"response.Error(ctx,http.StatusBadRequest,response.ErrInvalidIDFormat,err.Error())"
 internal/controller/xianyu_card.go	4	"response.Error(ctx,http.StatusBadRequest,response.ErrInvalidParams,err.Error())"
-internal/controller/xianyu_card_stats.go	1	"response.Error(ctx,400,\"卡片ID格式错误\",err.Error())"
 internal/controller/xiaohongshu_card.go	1	"response.Error(ctx,http.StatusBadRequest,err.Error())"
 internal/controller/xiaohongshu_card.go	3	"response.Error(ctx,http.StatusBadRequest,response.ErrInvalidParams,err.Error())"
 internal/controller/xiaohongshu_card_stats.go	1	"response.Error(ctx,400,\"无效的卡片ID\",err.Error())"

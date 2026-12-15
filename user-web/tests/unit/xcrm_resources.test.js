@@ -87,12 +87,58 @@ it('标签加载失败时更新分类不覆盖任何已有标签', async () => {
   expect(api.updateCustomer.mock.lastCall[1]).not.toHaveProperty('tags')
 })
 
+it('晚到的人工标签不能替换新客户的标签，清空已填分类和标签时保留未提供的字段', async () => {
+  const previous = Promise.withResolvers()
+  api.getCustomerTags.mockReturnValueOnce(previous.promise)
+  await renderPage(Customers)
+  const oldEdit = wrapper.vm.openEdit({ id: 'customer-a', name: '客户甲' })
+  await wrapper.vm.save()
+  expect(api.updateCustomer).not.toHaveBeenCalled()
+  await wrapper.vm.openEdit({ id: 'customer-b', name: '客户乙', business_type: 'active', phone: '88' })
+  previous.resolve({ manual_tags: ['旧客户标签'], tags: ['旧客户标签'] })
+  await oldEdit
+  await settle(wrapper)
+  expect(wrapper.get('.el-dialog').text()).toContain('手工')
+  expect(wrapper.get('.el-dialog').text()).toContain('画像')
+  expect(wrapper.get('.el-dialog').text()).not.toContain('旧客户标签')
+  Object.assign(wrapper.vm.form, { phone: '', business_type: '' })
+  await wrapper.get('.el-dialog summary').trigger('click')
+  await wrapper.get('.el-dialog input[placeholder^="JSON"]').setValue('')
+  await wrapper.vm.save()
+  expect(api.updateCustomer).toHaveBeenCalledExactlyOnceWith('customer-b', { name: '客户乙', phone: '', business_type: '', tags: '[]' })
+})
+
 it('按客户与原账号保存服务内容和独立标签', async () => {
   await renderPage(Resources, { customer_id: 'customer-a' })
   wrapper.vm.openCreate()
   Object.assign(wrapper.vm.form, { name: '港口服务', channel_account_id: '17', remark: '海外仓', tags: ['优选', '优选'] })
   await wrapper.vm.save()
   expect(api.createServiceProvider).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 'customer-a', channel_account_id: 17, remark: '海外仓', tags: '["优选"]' }))
+})
+
+it('无有效来源时阻止保存，切换客户后旧的保存响应不关闭新档案', async () => {
+  const previous = Promise.withResolvers()
+  api.createServiceProvider.mockReturnValueOnce(previous.promise)
+  await renderPage(Resources, { customer_id: 'customer-a', channel_account_id: '23' })
+  wrapper.vm.openCreate()
+  expect(wrapper.vm.form.channel_account_id).toBe('23')
+  Object.assign(wrapper.vm.form, { name: '甲档案', channel_account_id: '0' })
+  await wrapper.vm.save()
+  expect(api.createServiceProvider).not.toHaveBeenCalled()
+  wrapper.vm.form.channel_account_id = '23'
+  const oldSave = wrapper.vm.save()
+  expect(api.createServiceProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customer_id: 'customer-a', channel_account_id: 23 }))
+  api.getCustomer.mockResolvedValueOnce({ id: 'customer-b', name: '乙客户', source_account_id: '46' })
+  wrapper.vm.customerId = 'customer-b'
+  await settle(wrapper)
+  wrapper.vm.openCreate()
+  wrapper.vm.form.name = '乙档案'
+  previous.resolve({ id: 11 })
+  await oldSave
+  await settle(wrapper)
+  expect(wrapper.get('.el-dialog input[maxlength="200"]').element.value).toBe('乙档案')
+  expect(wrapper.vm.form.customer_id).toBe('customer-b')
+  expect(api.listServiceProviders).toHaveBeenCalledTimes(2)
 })
 
 it('资源行可按原账号追到联系人，关联公司使用可见关系返回的编号', async () => {

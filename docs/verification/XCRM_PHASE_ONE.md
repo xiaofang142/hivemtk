@@ -43,9 +43,20 @@
 
 ## 接口及页面组件证据
 
-- [生产迁移及 HTTP 验收](../../user-server/internal/router/xcrm_http_acceptance_test.go) 在隔离库执行生产迁移，核对八个字段及订单来源索引，再由临时管理员通过真实路由执行 [CRM 接口验收](../../scripts/api_verify_full.py)。报告为 `93/93 PASS`，其中 C16 跳过外部 AI 请求。AI 与 RAG 不在一期验收范围。
+- 合入主干前，[生产迁移及 HTTP 验收](../../user-server/internal/router/xcrm_http_acceptance_test.go) 在隔离库执行生产迁移，核对八个字段及订单来源索引，再由临时管理员通过真实路由执行 [CRM 接口验收](../../scripts/api_verify_full.py)。报告为 `93/93 PASS`，其中 C16 跳过外部 AI 请求。AI 与 RAG 不在一期验收范围。
 - C14 核对批次完成及落库，C15 与 C24 核对 JSON、CSV 内容一致且批次不同。C23 返回 `linked=true`、`notified=false`，投递审计有无路由原因。C99 清理结果为 `remaining=0 audits_ready=True`。[验收脚本测试](../../scripts/test_api_verify_full_crm.py) 通过 53 项。
-- [管理端测试](../../user-web/tests/unit) 通过 226 个文件、2,193 个用例。对应文件为 `xcrm*.test.js`、`crm_source_history.test.js`、`crm_dedupe_feedback.test.js` 和 `customer360_commerce.test.js`，覆盖筛选恢复、翻页、错误与撤权时清除旧内容、导入导出及操作日志。
+- 合入主干前，[管理端测试](../../user-web/tests/unit) 通过 226 个文件、2,193 个用例。对应文件为 `xcrm*.test.js`、`crm_source_history.test.js`、`crm_dedupe_feedback.test.js` 和 `customer360_commerce.test.js`，覆盖筛选恢复、翻页、错误与撤权时清除旧内容、导入导出及操作日志。
+
+## 合入主干后的复验
+
+本轮将主干 `7f3c83e8a` 合入任务分支。以下记录针对合并后的候选版本。
+
+- 跨账号检索翻到第 51 条后，修改关键词曾保留上一轮的客户及行业统计。筛选变化现在会同步清空明细、统计和授权说明，并使在途请求失效。`analytics_search_results`、`crm_customer_actions`、`xcrm_search` 三个测试文件的 32 项用例通过。
+- 首轮全量前端测试中，三个文件出现超时，另有一项编辑器返回路径断言在单进程下仍能复现。此前仅判断菜单已加载，只有操作权限的员工关闭编辑器时会进入无权查看的列表。增加列表访问校验后，相关十个文件单进程复验 94 项通过。
+- 管理端目录树 `59d6c0bee697e1170f777775b4973c2bdf9f5b3d` 使用 Vitest 4.1.12、两个工作进程执行完整回归，278 个文件、2,783 项用例全部通过，用时 766.36 秒。
+- 后端目录树 `14df96967e1f4c1fca49563da393a122d09d25fb` 的服务、控制器和仓储定向测试共通过 122 项，包含上表 87 项及两组联合验收。双向合并后只返回获授权侧的资料，海外仓命中数随授权变化为 0、1、0。`go build -p 1 ./...`、`make lint` 和 `make vet` 通过。`make test-go` 在测试库预检后因其他工作树占用编译资源中止，未计入全量通过。
+- `TestXCRMProductionSchemaAndHTTP` 用时 17.95 秒，核对 16 个字段和订单来源索引。旧商机编号 `4294967297`、32 字符提醒编号均保留，新 64 字符提醒编号可写入和回读。跨域 CSV 回执检查通过。HTTP 报告为 `93/93 PASS`，C99 确认 `remaining=0 audits_ready=True`，C16 跳过一期范围外的外部 AI 请求。
+- 导入作业的批次文案改用全局翻译，组件专用文案保留本地翻译。九种语言的词条检查通过，`npm run lint:check` 无错误或警告。`make audit` 退出码为 0，缺少本地覆盖率文件且本地 8204 端口未启动，覆盖率和该端口的探针均未执行。
 
 ## 复验方法
 
@@ -55,4 +66,12 @@
 GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestXCRM' -count=1 -v
 GOMAXPROCS=2 go test -p 1 -tags integration ./internal/router -run '^TestXCRMProductionSchemaAndHTTP$' -count=1 -v
 python3 -m unittest discover -s scripts -p 'test_api_verify_full_crm.py'
+```
+
+在 `user-web/` 执行管理端复验。
+
+```bash
+npm run test -- --maxWorkers=2
+npm run lint:check
+npm run build
 ```

@@ -44,8 +44,16 @@ func TestXCRM14ImportMatchesPrecheckAndOwnedHistory(t *testing.T) {
 	if err != nil || preview.TotalRows != 5 || preview.ValidRows != 2 || preview.DuplicateRows != 1 || preview.DeniedRows != 1 || preview.InvalidRows != 3 {
 		t.Fatalf("5 行中应有 2 行可处理、1 行重复、3 行无效（含 1 行越权），实际 %+v %v", preview, err)
 	}
-	result, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID)
-	if err != nil || result.SuccessRows != 1 || result.SkippedRows != 1 || result.FailedRows != 3 || len(result.Errors) != 3 {
+	job, err := jobs.GetScoped(ctx, scope, 7, preview.JobID)
+	if err != nil || job.UpdatedAt.IsZero() || job.Status != "prechecked" {
+		t.Fatalf("预检版本缺失 %+v %v", job, err)
+	}
+	confirmation := ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: job.UpdatedAt}
+	if _, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID); !errors.Is(err, ErrImportJobChanged) {
+		t.Fatalf("未确认不能执行预检作业 %v", err)
+	}
+	result, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, confirmation)
+	if err != nil || result.SuccessRows != 1 || result.SkippedRows != 1 || result.FailedRows != 3 || result.DeniedRows != preview.DeniedRows || result.DuplicateRows != preview.DuplicateRows || len(result.Errors) != 3 {
 		t.Fatalf("执行统计和预检不一致 %+v %v", result, err)
 	}
 	var logs []model.OperationLog
@@ -82,7 +90,7 @@ func TestXCRM14ImportMatchesPrecheckAndOwnedHistory(t *testing.T) {
 	if len(report) != 4 || report[1][0] != "4" || report[2][0] != "5" || report[3][0] != "6" || bytes.Contains(content, []byte("1300000")) {
 		t.Fatalf("下载的错误报告行号或脱敏不符 %s", content)
 	}
-	if _, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID); err == nil {
+	if _, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, confirmation); !errors.Is(err, ErrImportJobChanged) {
 		t.Fatal("已完成的作业不能重复执行")
 	}
 }
@@ -106,10 +114,11 @@ func TestXCRM14ImportUpdateRelationTimeAndRevocation(t *testing.T) {
 		t.Fatalf("预检应提示更新一人 %+v %v", preview, err)
 	}
 	revoked := CustomerDataScope{UserID: 7, RestrictedAccounts: true}
-	if _, err := jobs.ExecuteScoped(ctx, revoked, 7, preview.JobID); !errors.Is(err, ErrImportJobForbidden) {
+	confirmation := ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: preview.UpdatedAt}
+	if _, err := jobs.ExecuteScoped(ctx, revoked, 7, preview.JobID, confirmation); !errors.Is(err, ErrImportJobForbidden) {
 		t.Fatalf("撤权后应拒绝执行 %v", err)
 	}
-	result, err := jobs.ExecuteScoped(ctx, admin, 7, preview.JobID)
+	result, err := jobs.ExecuteScoped(ctx, admin, 7, preview.JobID, confirmation)
 	if err != nil || result.UpdatedRows != 1 {
 		t.Fatalf("应更新一人 %+v %v", result, err)
 	}
@@ -128,8 +137,8 @@ func TestXCRM14ImportUpdateRelationTimeAndRevocation(t *testing.T) {
 	if err := database.Model(&old).Update("source_account_id", "B").Error; err != nil {
 		t.Fatal(err)
 	}
-	result, err = jobs.ExecuteScoped(ctx, scope, 7, preview.JobID)
-	if err != nil || result.FailedRows != 1 || result.UpdatedRows != 0 {
+	result, err = jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: preview.UpdatedAt})
+	if err != nil || result.FailedRows != 1 || result.DeniedRows != 1 || result.UpdatedRows != 0 {
 		t.Fatalf("不能将只读客户转到可写账号 %+v %v", result, err)
 	}
 }
@@ -202,7 +211,11 @@ func TestXCRM14LegacyJSONNameAndEmptyRow(t *testing.T) {
 	if err := database.Where("name = ?", row.Name).First(&customer).Error; err != nil || customer.OwnerUserID == nil || *customer.OwnerUserID != scope.UserID {
 		t.Fatalf("仅本人范围的新客户未绑定当前负责人 %+v %v", customer, err)
 	}
-	preview, err := NewCustomerImportJobService().PrecheckCustomerCSV(ctx, scope, "no-id.csv", strings.NewReader("name,source_account_id,industry\n仅有姓名,A,电商\n"), "customer", "skip", "", nil)
+	jobs := NewCustomerImportJobService()
+	if _, err := jobs.PrecheckCustomerCSV(ctx, scope, "no-id.csv", strings.NewReader("name,source_account_id,industry\n仅有姓名,A,电商\n"), "customer", "skip", "", nil); !errors.Is(err, ErrCustomerCSVInvalid) {
+		t.Fatalf("CSV 缺少身份列须拒绝 %v", err)
+	}
+	preview, err := jobs.PrecheckCustomerCSV(ctx, scope, "blank-id.csv", strings.NewReader("name,source_account_id,industry,phone\n仅有姓名,A,电商,\n"), "customer", "skip", "", nil)
 	if err != nil || preview.InvalidRows != 1 || preview.ValidRows != 0 {
 		t.Fatalf("CSV 必须有身份标识 %+v %v", preview, err)
 	}
@@ -241,8 +254,15 @@ func TestXCRM14JSONHistoryAndMergedCustomerGuard(t *testing.T) {
 	if err != nil || preview.DeniedRows != 1 || preview.ValidRows != 0 {
 		t.Fatalf("CSV 预检未拒绝合并主档 %+v %v", preview, err)
 	}
-	report, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID)
-	if err != nil || report.DeniedRows != 1 || report.UpdatedRows != 0 {
+	if _, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: preview.UpdatedAt}); !errors.Is(err, ErrImportPrecheckInvalid) {
+		t.Fatalf("全部越权的预检不得执行 %v", err)
+	}
+	mixed, err := jobs.PrecheckCustomerCSV(ctx, scope, "mixed.csv", strings.NewReader("phone,name,source_account_id,industry\n"+master.Phone+",不应写入,A,ecommerce\n13000000025,应写入,A,ecommerce\n"), "customer", "update", "", nil)
+	if err != nil || mixed.DeniedRows != 1 || mixed.ValidRows != 1 {
+		t.Fatalf("混合批次应拒绝合并主档 %+v %v", mixed, err)
+	}
+	report, err := jobs.ExecuteScoped(ctx, scope, 7, mixed.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: mixed.UpdatedAt})
+	if err != nil || report.DeniedRows != 1 || report.UpdatedRows != 0 || report.SuccessRows != 1 || report.FailedRows != 1 {
 		t.Fatalf("CSV 执行未拒绝合并主档 %+v %v", report, err)
 	}
 	var stored model.Customer
@@ -267,7 +287,7 @@ func TestXCRM14DictRecheckRollbackAndRetry(t *testing.T) {
 	}
 	contents := fmt.Sprintf("mobile,industry,source_account_id,tags,company_id\n13000000029,电商,A,客户,%d\n", company.ID)
 	preview, err := jobs.PrecheckCustomerCSV(ctx, scope, "mapped.csv", strings.NewReader(contents), "customer", "error", `{"mobile":"phone"}`, nil)
-	if err != nil || preview.ValidRows != 1 {
+	if err != nil || preview.ValidRows != 1 || len(preview.Mapping) != 1 || preview.Mapping["mobile"] != "phone" || len(preview.ResolvedMapping) != 5 || preview.ResolvedMapping["company_id"] != "company_id" {
 		t.Fatalf("预检失败 %+v %v", preview, err)
 	}
 	dictionary := model.Dictionary{ParentCode: CRMDictIndustry, Code: "ecommerce", Name: "电商", Enabled: true}
@@ -277,7 +297,7 @@ func TestXCRM14DictRecheckRollbackAndRetry(t *testing.T) {
 	if err := database.Model(&dictionary).Update("enabled", false).Error; err != nil {
 		t.Fatal(err)
 	}
-	report, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID)
+	report, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: preview.UpdatedAt})
 	if err != nil || report.FailedRows != 1 || len(report.Errors) != 1 || report.Errors[0].Field != "industry" {
 		t.Fatalf("预检后字典停用应阻止写入 %+v %v", report, err)
 	}
@@ -286,7 +306,18 @@ func TestXCRM14DictRecheckRollbackAndRetry(t *testing.T) {
 	}
 	companies := jobs.companyRepo
 	jobs.companyRepo = rejectedImportCompanyRelation{companies}
-	report, err = jobs.ExecuteScoped(ctx, scope, 7, preview.JobID)
+	failed, err := jobs.GetScoped(ctx, scope, 7, preview.JobID)
+	if err != nil || failed.Status != "failed" || !failed.UpdatedAt.After(preview.UpdatedAt) {
+		t.Fatalf("首次失败应推进作业版本 %+v %v", failed, err)
+	}
+	retry := ImportExecutionConfirmation{Action: "retry", ExpectedUpdatedAt: failed.UpdatedAt}
+	if _, err := jobs.ExecuteScoped(ctx, CustomerDataScope{UserID: 7, RestrictedAccounts: true}, 7, preview.JobID, retry); !errors.Is(err, ErrImportJobForbidden) {
+		t.Fatalf("撤权后不得认领失败作业 %v", err)
+	}
+	if stored, err := jobs.GetScoped(ctx, scope, 7, preview.JobID); err != nil || stored.Status != "failed" || !stored.UpdatedAt.Equal(failed.UpdatedAt) || stored.ErrorReport != failed.ErrorReport {
+		t.Fatalf("撤权重试改变了失败回执 %+v %v", stored, err)
+	}
+	report, err = jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, retry)
 	if err != nil || report.FailedRows != 1 || report.SuccessRows != 0 {
 		t.Fatalf("关系写入失败必须整行回滚 %+v %v", report, err)
 	}
@@ -294,7 +325,14 @@ func TestXCRM14DictRecheckRollbackAndRetry(t *testing.T) {
 		t.Fatalf("关系写入失败后残留客户 %+v %v", row, err)
 	}
 	jobs.companyRepo = companies
-	report, err = jobs.ExecuteScoped(ctx, scope, 7, preview.JobID)
+	rolledBack, err := jobs.GetScoped(ctx, scope, 7, preview.JobID)
+	if err != nil || rolledBack.Status != "failed" || !rolledBack.UpdatedAt.After(failed.UpdatedAt) {
+		t.Fatalf("回滚后应保存新失败版本 %+v %v", rolledBack, err)
+	}
+	if _, err := jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, retry); !errors.Is(err, ErrImportJobChanged) {
+		t.Fatalf("重试必须使用最新版本 %v", err)
+	}
+	report, err = jobs.ExecuteScoped(ctx, scope, 7, preview.JobID, ImportExecutionConfirmation{Action: "retry", ExpectedUpdatedAt: rolledBack.UpdatedAt})
 	if err != nil || report.SuccessRows != 1 || report.UpdatedRows != 0 {
 		t.Fatalf("失败批次重试应写入一行 %+v %v", report, err)
 	}
@@ -302,7 +340,17 @@ func TestXCRM14DictRecheckRollbackAndRetry(t *testing.T) {
 	if err != nil || duplicate.InvalidRows != 1 || duplicate.DuplicateRows != 1 {
 		t.Fatalf("重复策略预检错误 %+v %v", duplicate, err)
 	}
-	report, err = jobs.ExecuteScoped(ctx, scope, 7, duplicate.JobID)
+	if _, err := jobs.ExecuteScoped(ctx, scope, 7, duplicate.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: duplicate.UpdatedAt}); !errors.Is(err, ErrImportPrecheckInvalid) {
+		t.Fatalf("全部重复且策略为 error 时不得认领作业 %v", err)
+	}
+	lateDuplicate, err := jobs.PrecheckCustomerCSV(ctx, scope, "late.csv", strings.NewReader("phone\n13000000030\n"), "customer", "error", "", nil)
+	if err != nil || lateDuplicate.ValidRows != 1 || lateDuplicate.DuplicateRows != 0 {
+		t.Fatalf("预检时不应重复 %+v %v", lateDuplicate, err)
+	}
+	if err := database.Create(&model.Customer{TenantID: 7814, Phone: "13000000030"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	report, err = jobs.ExecuteScoped(ctx, scope, 7, lateDuplicate.JobID, ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: lateDuplicate.UpdatedAt})
 	if err != nil || report.FailedRows != 1 || report.DuplicateRows != 1 || report.SuccessRows != 0 {
 		t.Fatalf("重复策略执行错误 %+v %v", report, err)
 	}

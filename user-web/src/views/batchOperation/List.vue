@@ -46,9 +46,6 @@
         :data="histories"
         stripe
       >
-        <!-- 后端 BatchOperationHistory 的 JSON 字段是 operation_type/data_type/
-             total_count/success_count/failed_count/created_at（蛇形命名）。
-             旧代码绑定 tool/target/totalCount…，列全部渲染成空白。 -->
         <el-table-column
           prop="operation_type"
           label="工具"
@@ -137,15 +134,20 @@
         </el-form-item>
         <el-form-item label="数据来源">
           <el-radio-group v-model="form.source">
-            <el-radio label="all">
-              全部
-            </el-radio>
-            <el-radio label="filter">
-              筛选
-            </el-radio>
-            <el-radio label="import">
+            <el-radio
+              v-if="currentTool?.name === 'import'"
+              value="import"
+            >
               导入
             </el-radio>
+            <template v-else>
+              <el-radio value="all">
+                全部
+              </el-radio>
+              <el-radio value="filter">
+                筛选
+              </el-radio>
+            </template>
           </el-radio-group>
         </el-form-item>
         <el-form-item
@@ -353,8 +355,6 @@
             <el-descriptions-item label="任务ID">
               {{ taskDetail.id }}
             </el-descriptions-item>
-            <!-- 后端字段是 operation_type / data_type / created_at / finished_at /
-                 total_count / success_count / failed_count（蛇形），旧绑定全空。 -->
             <el-descriptions-item label="工具名称">
               {{ taskDetail.operation_type }}
             </el-descriptions-item>
@@ -452,9 +452,6 @@ import i18n from '@/i18n'
 
 import { ref, onMounted, markRaw } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-// 图标必须显式导入：模板里 <component :is="'Upload'" /> 是动态字符串,
-// unplugin-vue-components 的 ElementPlusResolver 只认字面标签,解析不到就渲染成空
-// （2026-11-16 UI 全量回归实测四张工具卡图标全空）。
 import { Upload, Download, Delete, Edit as EditIcon, Check, Close } from '@element-plus/icons-vue'
 import { getBatchTools, runBatch, getBatchHistories, cancelBatch, previewBatch, getBatchDetail } from '@/api/batchOperation.js'
 import { toList } from '@/utils/list.js'
@@ -495,9 +492,6 @@ const TOOL_PRESENTATION = {
 }
 
 const loadTools = async () => {
-  // 后端 /api/batch/tools 返回的是 {list:[{name,label,description}], total}，
-  // 不是裸数组。旧实现 `tools.value = res || [...]` 把对象塞进 v-for，
-  // 卡片区整块渲染不出来（页面只剩操作历史），兜底数组也永远用不上。
   const res = await getBatchTools()
   const list = Array.isArray(res) ? res : (res?.list || [])
   const mapped = list.map((t) => ({
@@ -564,7 +558,6 @@ const preview = async () => {
   }
 }
 
-// 导出走文件流：把 Blob 落成一次浏览器下载，而不是把 CSV 文本当 JSON 解析
 const saveBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

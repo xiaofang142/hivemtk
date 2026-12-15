@@ -132,23 +132,25 @@ func (ctrl *CompanyController) Update(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "id 无效")
 		return
 	}
-	var req model.Company
+	var req service.CompanyUpdate
 	scope := ctrl.scope(c)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		service.RecordCRMAction(c.Request.Context(), scope, "update", "company", strconv.FormatInt(id, 10), false, "更新公司")
 		response.Error(c, http.StatusBadRequest, response.ErrInvalidParams)
 		return
 	}
-	req.ID = id
-	includesTags := req.Tags != ""
-	err = ctrl.svc.UpdateScoped(c.Request.Context(), scope, &req)
+	updated, err := ctrl.svc.UpdateScoped(c.Request.Context(), scope, id, req)
+	tagCount := 0
+	if req.Tags != nil {
+		tagCount = len(model.ParseCRMTags(*req.Tags))
+	}
 	service.RecordCRMAction(c.Request.Context(), scope, "update", "company", strconv.FormatInt(id, 10), err == nil,
-		fmt.Sprintf("更新公司，提交标签=%t，标签数=%d", includesTags, len(model.ParseCRMTags(req.Tags))))
+		fmt.Sprintf("更新公司，提交标签=%t，标签数=%d", req.Tags != nil, tagCount))
 	if err != nil {
 		ctrl.companyError(c, err, "更新公司失败")
 		return
 	}
-	response.Success(c, req, "更新成功")
+	response.Success(c, updated, "更新成功")
 }
 
 func (ctrl *CompanyController) Delete(c *gin.Context) {

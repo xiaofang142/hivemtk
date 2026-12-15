@@ -123,6 +123,7 @@
       <el-table
         v-loading="loading"
         :data="platformRows"
+        :empty-text="listFailed ? '渠道加载失败，请重新查询' : undefined"
         size="small"
         border
         stripe
@@ -211,6 +212,8 @@ const { t } = useI18n()
 const catalog = useChannelCatalogStore()
 const permission = usePermissionStore()
 const loading = ref(false)
+const listFailed = ref(false)
+let latestRequest = 0
 const togglingId = ref(null)
 const rows = ref([])
 const platformRows = computed(() => rows.value.filter(row => !isLegacyConnectionService(row.code)))
@@ -242,8 +245,6 @@ const editionSourceKeys = new Map([
 ])
 const editionSourceLabel = computed(() => t(editionSourceKeys.get(edition.value.source) || 'channels.editionSource.default'))
 
-// applyEdition 兼容两种响应形态：三态（effective/local/heartbeat）与旧版
-// 单值（version_type/source）。灰度期网关可能仍返回旧结构，不能直接崩。
 function applyEdition(payload) {
   const p = payload || {}
   const effective = p.effective || p.version_type || 'opensource'
@@ -280,7 +281,6 @@ async function saveEdition() {
   }
 }
 
-// resetEdition 清除本地设置，版本类型回落平台心跳/环境变量。
 async function resetEdition() {
   savingEdition.value = true
   try {
@@ -296,14 +296,19 @@ async function resetEdition() {
 }
 
 async function loadList() {
+  const request = ++latestRequest
   loading.value = true
+  listFailed.value = false
   try {
     const res = await channelAccountApi.listChannels({ keyword: filter.keyword })
-    rows.value = res?.list || res || []
-  } catch (e) {
-    ElMessage.error('加载渠道失败：' + (e.message || '未知错误'))
+    if (request !== latestRequest) return
+    rows.value = Array.isArray(res?.list) ? res.list : Array.isArray(res) ? res : []
+  } catch {
+    if (request !== latestRequest) return
+    rows.value = []
+    listFailed.value = true
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 

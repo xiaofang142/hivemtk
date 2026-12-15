@@ -143,7 +143,7 @@
           >
             <el-input
               v-model="form.phone"
-              placeholder="手机号或固定电话"
+              placeholder="中国大陆手机号，可加 +86 前缀"
             />
           </el-form-item>
           <el-form-item label="统一社会信用代码">

@@ -189,6 +189,41 @@ describe('按客户精确查询记忆', () => {
 })
 
 describe('对话记忆的会话归属和内容', () => {
+  it('两个账号的渠道用户同号，详情和上下文仅使用选中的客服会话键', async () => {
+    const selected = memory('sess_chat_account-b_1042', { customer_id: '1042', summary: '乙账号摘要' })
+    const sibling = memory('sess_chat_account-a_1042', { id: 1, customer_id: '1042', summary: '甲账号摘要' })
+    list.mockResolvedValueOnce(page([sibling, selected]))
+    short.mockResolvedValueOnce([{ role: 'user', content: '乙账号消息', timestamp: sentAt }])
+    long.mockResolvedValueOnce(selected)
+    context.mockResolvedValueOnce({ context: '乙账号摘要\n乙账号消息' })
+    await openPage()
+    await query('1042')
+    await openRow(2, true)
+    const session = { session_id: selected.session_id }
+    expect(short).toHaveBeenCalledExactlyOnceWith(session)
+    expect(long).toHaveBeenCalledExactlyOnceWith(session)
+    expect(context).toHaveBeenCalledExactlyOnceWith(session)
+    expect(dialog().get('.msg-content').text()).toBe('乙账号消息')
+    expect(dialog().text()).toContain('乙账号摘要')
+    expect(dialog().text()).not.toContain('甲账号摘要')
+    expect(dialog().get('textarea').element.value).toBe('乙账号摘要\n乙账号消息')
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
+  it('列表行已失效时，只读返回的空长期记忆不能授权展示短期消息、构建或写入', async () => {
+    await openPage()
+    await query()
+    long.mockResolvedValueOnce(memory(first, { id: 0, customer_id: '', customer_name: '', message_count: 0 }))
+    short.mockResolvedValueOnce([{ role: 'user', content: '未核对的消息', timestamp: sentAt }])
+    await openRow(1, true)
+    expect(dialog().text()).toContain('加载长期记忆失败')
+    expect(dialog().text()).not.toContain('未核对的消息')
+    expect(dialog().get('.context-bar button').element.disabled).toBe(true)
+    expect(dialog().find('input[type="radio"]:enabled').exists()).toBe(false)
+    expect(context).not.toHaveBeenCalled()
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
   it('列表构建按钮直接展示所选会话的上下文，长短期请求只带 session_id', async () => {
     await openPage()
     await query()

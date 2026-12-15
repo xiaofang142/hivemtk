@@ -135,8 +135,46 @@ describe('客户去重扫描反馈', () => {
     expect(wrapper.get('.el-dialog').text()).toContain('Chris')
     await wrapper.get('[data-test="confirm-merge"]').trigger('click')
     await settle(wrapper)
-    expect(api.merge).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ primary_id: 'b', secondary_id: 'a' }))
+    expect(api.merge).toHaveBeenCalledExactlyOnceWith({ primary_id: 'b', secondary_id: 'a', reason: 'OneID (100)' })
     expect(api.mergeAudit).toHaveBeenCalledWith('b')
+    expect(api.scanDedupe).toHaveBeenLastCalledWith({ max_customers: 5000, name_threshold: 85, same_account_only: true, entity_types: [] })
+  })
+
+  it.each([
+    { entity_type: 'Contact' }, { entity_type: 'Supplier' }, { entity_type: 'ServiceProvider' },
+    { right_entity_type: 'ServiceProvider' }, { can_merge: false }, { right_id: 'A' },
+  ])('即使规则命中，非客户、无权限或相同编号的候选也不能合并 %j', async restriction => {
+    api.scanDedupe.mockResolvedValueOnce({ list: [{ left_id: 'A', right_id: 'B', action: 'auto', can_merge: true, ...restriction }] })
+    await mountPage()
+    await wrapper.get('.page-head button').trigger('click')
+    await settle(wrapper)
+    const review = wrapper.get('[data-test="review-pair"]')
+    expect(review.element.disabled).toBe(true)
+    await review.trigger('click')
+    expect(wrapper.find('[data-test="confirm-merge"]').exists()).toBe(false)
+    expect(api.merge).not.toHaveBeenCalled()
+  })
+
+  it('分页排除末页最后一项后自动回到可见页，恢复排除后可以再次翻页', async () => {
+    const list = Array.from({ length: 31 }, (_, index) => ({ left_id: `left-${index}`, right_id: `right-${index}` }))
+    api.scanDedupe.mockResolvedValueOnce({ list })
+    await mountPage()
+    await wrapper.get('.page-head button').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.findAll('[data-test="exclude-pair"]')).toHaveLength(30)
+    await wrapper.get('.btn-next').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.el-table__row').text()).toContain('left-30')
+    await wrapper.get('[data-test="exclude-pair"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.el-table__row').text()).toContain('left-0')
+    expect(wrapper.find('.btn-next').exists()).toBe(false)
+    await wrapper.get('.el-card__body > .el-button.is-link').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('.btn-next').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.el-table__row').text()).toContain('left-30')
+    expect(api.scanDedupe).toHaveBeenCalledOnce()
   })
 
   it('档案候选展示双方角色且不能触发客户合并', async () => {

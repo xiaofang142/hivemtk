@@ -15,10 +15,6 @@ type TikTokCardController struct {
 	svc cardsvc.TikTokCardService
 }
 
-// NewTikTokCardController 创建 TikTok 卡片控制器
-//
-// 五层架构合规：service 由 router 层注入（service.NewTikTokCardServiceWithDB），
-// controller 不直接 import repository / db 包。
 func NewTikTokCardController(svc cardsvc.TikTokCardService) *TikTokCardController {
 	return &TikTokCardController{svc: svc}
 }
@@ -146,16 +142,6 @@ func (ctrl *TikTokCardController) Delete(c *gin.Context) {
 // @Tags      tik-tok-card
 // @Router    /api/tiktok-card/generate-short-link [post]
 func (ctrl *TikTokCardController) GenerateShortLink(c *gin.Context) {
-	// 入参名以**前端实际发的**为准：`user-web/src/api/tiktokCard.js` 传的是
-	// `{ card_id: cardId }`（snake_case，与本仓其它卡片 DTO 一致）。
-	// 这里原来绑的是 `json:"cardId"`（camelCase），于是前端这一条**永远 400**：
-	// 绑定找不到 card_id，binding:"required" 直接把请求毙在门口。
-	// 兄弟路由（douyin/xiaohongshu/xianyu/kuaishou）把 id 放路径上，不吃这个 body，
-	// 所以只有 tiktok 这一条踩到了。
-	// cardId 保留为兼容别名：第三方脚本可能已经按 camelCase 接过。
-	// 注意：card_id 上**不挂** binding:"required" —— 那个标签会在绑定阶段就把
-	// "只传 cardId" 的请求毙掉（找不到 card_id ⇒ 400 ⇒ 兼容分支永远走不到）。
-	// 必填校验挪到绑定之后手工做，两种键名都能进到这里。
 	var req struct {
 		CardID    uint `json:"card_id"`
 		CardIDAlt uint `json:"cardId"`
@@ -184,16 +170,24 @@ func (ctrl *TikTokCardController) GenerateShortLink(c *gin.Context) {
 	}, "生成成功")
 }
 
+func tikTokStatsRequest(c *gin.Context) dto.TikTokCardStatsRequest {
+	return dto.TikTokCardStatsRequest{
+		StartDate: c.DefaultQuery("startDate", c.Query("start_date")),
+		EndDate:   c.DefaultQuery("endDate", c.Query("end_date")),
+		GroupBy:   c.DefaultQuery("groupBy", c.Query("group_by")),
+	}
+}
+
 // @Summary      查询 TikTok 卡片整体统计
 // @Tags      tik-tok-card
 // @Router    /api/tiktok-card/stats/overall [get]
 func (ctrl *TikTokCardController) StatsOverall(c *gin.Context) {
-	data, err := ctrl.svc.StatsOverall(c.Request.Context())
+	stats, err := ctrl.svc.StatsOverall(c.Request.Context(), tikTokStatsRequest(c))
 	if err != nil {
 		response.ErrorFromDB(c, err, "获取统计失败，请稍后重试")
 		return
 	}
-	response.Success(c, data, "获取成功")
+	response.Success(c, stats, "获取成功")
 }
 
 // @Summary      查询指定 TikTok 卡片统计
@@ -201,14 +195,14 @@ func (ctrl *TikTokCardController) StatsOverall(c *gin.Context) {
 // @Router    /api/tiktok-card/{id}/stats [get]
 func (ctrl *TikTokCardController) Stats(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
+	if err != nil || id == 0 {
 		response.Error(c, http.StatusBadRequest, "无效的卡片ID")
 		return
 	}
 
-	data, err := ctrl.svc.Stats(c.Request.Context(), uint(id))
+	stats, err := ctrl.svc.Stats(c.Request.Context(), uint(id), tikTokStatsRequest(c))
 	if HandleDBError(c, err, "获取TikTok卡片统计") {
 		return
 	}
-	response.Success(c, data, "获取成功")
+	response.Success(c, stats, "获取成功")
 }

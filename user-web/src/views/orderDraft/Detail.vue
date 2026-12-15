@@ -48,7 +48,7 @@
           >
             <el-button
               type="success"
-              :disabled="!me"
+              :disabled="!canAct || dirty"
               :loading="acting === 'confirm'"
               @click="doConfirm"
             >
@@ -57,7 +57,7 @@
             <el-button
               type="danger"
               plain
-              :disabled="!me"
+              :disabled="!canAct"
               :loading="acting === 'cancel'"
               @click="doCancel"
             >
@@ -174,7 +174,7 @@
               <span>确认前修改（改价 / 改量 / 改产品名 / 加备注）</span>
               <el-button
                 type="primary"
-                :disabled="!me || !dirty"
+                :disabled="!canAct || !dirty || !!editError"
                 :loading="acting === 'edit'"
                 @click="doEdit"
               >
@@ -184,6 +184,7 @@
           </template>
 
           <el-form
+            :disabled="!canAct"
             label-width="96px"
             @submit.prevent
           >
@@ -219,6 +220,13 @@
               />
             </el-form-item>
           </el-form>
+          <p
+            v-if="dirty"
+            class="hint"
+            role="status"
+          >
+            {{ editError || '请先保存修改，再确认成单。' }}
+          </p>
           <p class="hint">
             {{ t('businessCopy.orderDraft.editHint') }}
           </p>
@@ -229,21 +237,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderDraftApi } from '@/api/orderDraft'
 import EntityLabel from '@/components/EntityLabel.vue'
 import { useUserStore } from '@/stores/user'
 import { useI18n } from 'vue-i18n'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const { t } = useI18n()
-
-// 草稿详情 + 确认/取消/改价三个人工动作。深链 /dashboard/drafts/:id 就是
-// 工作台聚合待办生成的那个 URL（sales_workbench.go），本页存在之前它是死链。
-//
-// 终态（已确认/已取消/已过期）是只读的：动作按钮整个消失而不是置灰 ——
-// 置灰按钮会被读成「我权限不够」，而真原因是这条已经不需要人再处理了。
 
 const STATUS_TAGS = { pending: 'warning', confirmed: 'success', cancelled: 'info', expired: 'danger' }
 const STATUS_LABELS = { pending: '待确认', confirmed: '已确认', cancelled: '已取消', expired: '已过期' }
@@ -254,16 +257,22 @@ const userStore = useUserStore()
 const me = computed(() => String(userStore.userInfo?.id ?? ''))
 
 const loading = ref(false)
-const acting = ref('') // '' | 'confirm' | 'cancel' | 'edit'
-const loadError = ref(0) // 0 无 / 404 不存在 / 503 底座未装配 / 其他 读取失败
+const acting = ref('')
+const loadError = ref(0)
 const loadErrorMsg = ref('')
 const draft = ref(null)
 const form = reactive({ product_name: '', quantity: 1, unit_price: 0, note: '' })
 
 const draftId = computed(() => String(route.params.id || ''))
+let requestVersion = 0
+const canAct = computed(() => Boolean(me.value && !loading.value && !acting.value && draft.value?.status === 'pending' && draft.value.id === draftId.value))
+const editError = computed(() => {
+  if (!form.product_name.trim()) return '产品名不能为空'
+  if (!Number.isSafeInteger(form.quantity) || form.quantity < 1 || form.quantity > 999999) return '数量需为 1 到 999999 的整数'
+  if (!Number.isFinite(form.unit_price) || form.unit_price < 0) return '请填写非负单价'
+  return ''
+})
 
-// 「稍后重试」对 503 是假话：档位是装配期事实，不重启永远不会自己变好。
-// 深链正是工作台待办的落点，用户从这里看到的第一句必须是能行动的那句。
 const errorTitle = computed(() => {
   if (loadError.value === 404) return '这条草稿不存在（或已被清扫）'
   if (loadError.value === 503) return t('businessCopy.orderDraft.unavailableTitle')
@@ -275,13 +284,11 @@ const errorDescription = computed(() => {
   return `${loadErrorMsg.value || '后端回了非 404 的错误'}；不要当成草稿没了。`
 })
 
-// dirty 只比较动过的字段：后端对「没给」什么都不做，把原值也发过去
-// 等于让「保存」按钮在无改动时也能点出一次无意义的写。
 const dirty = computed(() => {
   const d = draft.value
   if (!d) return false
   return (
-    form.product_name !== (d.product_name || '') ||
+    form.product_name.trim() !== (d.product_name || '').trim() ||
     form.quantity !== d.quantity ||
     form.unit_price !== d.unit_price ||
     form.note !== (d.note || '')
@@ -325,32 +332,37 @@ function terminalHint(d) {
 }
 
 async function load() {
-  if (!draftId.value) {
+  const version = ++requestVersion
+  const id = draftId.value
+  acting.value = ''
+  draft.value = null
+  if (!id) {
+    loading.value = false
     loadError.value = 404
     return
   }
   loading.value = true
   loadError.value = 0
   loadErrorMsg.value = ''
-  draft.value = null
   try {
-    // 底座没装配时这条深链读到的永远是 503，而工作台待办恰恰会生成这条深链。
-    // 先问档位（/stats 不随旗子消失）：关着就不发那条注定失败的请求，
-    // 页面直接把「要改旗子并重启」说出口，而不是留一行 503 和一句"稍后重试"。
     const gate = await orderDraftApi.stats().catch(() => null)
+    if (version !== requestVersion) return
     if (gate && gate.assembled === false) {
       loadError.value = 503
       return
     }
-    const d = await orderDraftApi.get(draftId.value)
+    const d = await orderDraftApi.get(id)
+    if (version !== requestVersion) return
+    if (d?.id !== id) throw new Error('草稿编号不匹配')
     draft.value = d
     fillForm(d)
   } catch (err) {
+    if (version !== requestVersion) return
     draft.value = null
-    loadError.value = err?.status || 500
+    loadError.value = err?.status || err?.response?.status || 500
     loadErrorMsg.value = err?.message || ''
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -358,19 +370,35 @@ function goBack() {
   router.push('/dashboard/drafts')
 }
 
-async function doConfirm() {
+async function runAction(action, submit) {
+  if (!canAct.value) return
+  const version = requestVersion
+  const id = draftId.value
+  const isCurrent = () => requestVersion === version && draftId.value === id
+  acting.value = action
   try {
+    await submit(id, isCurrent)
+  } catch (err) {
+    if (!isCurrent() || err === 'cancel' || err === 'close') return
+    if (!isUserReportedError(err)) ElMessage.error(err?.message || '草稿操作失败')
+    const status = err?.status ?? err?.response?.status
+    if (status === 404 || status === 409) await load()
+  } finally {
+    if (isCurrent()) acting.value = ''
+  }
+}
+
+function doConfirm() {
+  if (dirty.value) return
+  return runAction('confirm', async (id, isCurrent) => {
     await ElMessageBox.confirm(
       `确认把「${draft.value.product_name}」×${draft.value.quantity} 转成正式订单？确认后草稿不可再改。`,
       '确认成单',
       { confirmButtonText: '确认成单', cancelButtonText: '再想想', type: 'warning' }
     )
-  } catch {
-    return
-  }
-  acting.value = 'confirm'
-  try {
-    const result = await orderDraftApi.confirm(draftId.value)
+    if (!isCurrent() || dirty.value) return
+    const result = await orderDraftApi.confirm(id)
+    if (!isCurrent()) return
     if (result?.order_provisional) {
       ElMessage.warning(
         t('businessCopy.orderDraft.provisionalOrderWarning', { orderId: result.order_id || '—' })
@@ -379,18 +407,12 @@ async function doConfirm() {
       ElMessage.success(`已确认成单${result?.order_id ? `：订单 ${result.order_id}` : ''}`)
     }
     await load()
-  } catch (err) {
-    // 404/409：这条已被人处理或已过期 —— 回读一次让页面落到真实终态。
-    if (err?.status === 404 || err?.status === 409) await load()
-  } finally {
-    acting.value = ''
-  }
+  })
 }
 
-async function doCancel() {
-  let reason
-  try {
-    ({ value: reason } = await ElMessageBox.prompt(
+function doCancel() {
+  return runAction('cancel', async (id, isCurrent) => {
+    const { value: reason } = await ElMessageBox.prompt(
       `取消「${draft.value.product_name}」这张草稿，必须给理由`,
       '取消草稿',
       {
@@ -400,47 +422,37 @@ async function doCancel() {
         confirmButtonText: '取消草稿',
         cancelButtonText: '返回'
       }
-    ))
-  } catch {
-    return
-  }
-  acting.value = 'cancel'
-  try {
-    await orderDraftApi.cancel(draftId.value, reason.trim())
+    )
+    if (!isCurrent() || !reason?.trim()) return
+    await orderDraftApi.cancel(id, reason.trim())
+    if (!isCurrent()) return
     ElMessage.success('已取消')
     await load()
-  } catch (err) {
-    if (err?.status === 404 || err?.status === 409) await load()
-  } finally {
-    acting.value = ''
-  }
+  })
 }
 
-async function doEdit() {
+function doEdit() {
   const d = draft.value
-  if (!d) return
+  if (!d || !dirty.value || editError.value) return
   const updates = {}
-  if (form.product_name !== (d.product_name || '')) updates.product_name = form.product_name.trim()
+  if (form.product_name.trim() !== (d.product_name || '').trim()) updates.product_name = form.product_name.trim()
   if (form.quantity !== d.quantity) updates.quantity = form.quantity
   if (form.unit_price !== d.unit_price) updates.unit_price = form.unit_price
   if (form.note !== (d.note || '')) updates.note = form.note
   if (!Object.keys(updates).length) return
 
-  acting.value = 'edit'
-  try {
-    const fresh = await orderDraftApi.edit(draftId.value, updates)
+  return runAction('edit', async (id, isCurrent) => {
+    const fresh = await orderDraftApi.edit(id, updates)
+    if (!isCurrent()) return
+    if (fresh?.id !== id) throw new Error('草稿编号不匹配')
     draft.value = fresh
     fillForm(fresh)
     ElMessage.success('已保存（总额已按新值重算）')
-  } catch (err) {
-    // 400（校验）由拦截器原样弹后端文案；409（同客户同产品 pending 撞车 / 已过态）回读落态。
-    if (err?.status === 404 || err?.status === 409) await load()
-  } finally {
-    acting.value = ''
-  }
+  })
 }
 
-onMounted(load)
+watch([draftId, me], load, { immediate: true })
+onBeforeUnmount(() => { requestVersion++ })
 </script>
 
 <style scoped>

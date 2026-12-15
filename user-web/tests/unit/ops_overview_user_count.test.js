@@ -42,6 +42,21 @@ async function userCard() {
 }
 
 describe('运维总览用户计数', () => {
+  it('异常列表仍在加载时独立显示租户人数、消息速率和告警', async () => {
+    let finishAnomalies
+    api.getRecentOperations.mockReturnValue(new Promise(resolve => { finishAnomalies = resolve }))
+    api.listSystemUsers.mockResolvedValue({ total: 12 })
+    api.getOpsStats.mockResolvedValue({ inbound_rate_per_min: 2.123, outbound_rate_per_min: 1 })
+    api.get.mockResolvedValue({ count: 4 })
+    await userCard()
+    const values = () => wrapper.findAll('.status-value').map(value => value.text())
+    expect(values()).toEqual(['仅平台运营可见', '12', '3.12', '4'])
+    finishAnomalies({ node_abnormal: [{ age_min: 3 }] })
+    await settle(wrapper)
+    expect(wrapper.text()).toContain('节点异常')
+    expect(values()).toEqual(['仅平台运营可见', '12', '3.12', '4'])
+  })
+
   it.each([0, 12])('按当前租户列表 total 展示用户总数 %s', async total => {
     api.listSystemUsers.mockResolvedValue({ total, list: [] })
     const card = await userCard()

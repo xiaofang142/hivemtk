@@ -172,7 +172,7 @@
               class="company-relations"
               link
               type="primary"
-              @click="relations.open(row)"
+              @click="openCompanyLinks(row)"
             >
               {{ t('contacts') }}
             </el-button>
@@ -210,19 +210,25 @@
       :title="t(currentID ? 'editCompany' : 'add')"
       width="min(560px, 94vw)"
       destroy-on-close
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
     >
       <el-form
         :model="form"
+        :disabled="saving"
         label-width="auto"
         @submit.prevent="save"
       >
         <el-form-item
           :label="t('name')"
           required
+          :error="checkName && !form.name.trim() ? $t('请输入名称') : ''"
         >
           <el-input
             v-model.trim="form.name"
             maxlength="200"
+            @blur="checkName = true"
           />
         </el-form-item>
         <el-form-item :label="t('region')">
@@ -273,7 +279,10 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('website')">
+        <el-form-item
+          :label="t('website')"
+          class="company-domain"
+        >
           <el-input
             v-model.trim="form.domain"
             maxlength="200"
@@ -282,6 +291,8 @@
         <el-form-item :label="t('note')">
           <el-input
             v-model="remark"
+            :disabled="!companyMetadata"
+            :placeholder="companyMetadata ? '' : $t('crmFeedback.unavailable')"
             type="textarea"
           />
         </el-form-item>
@@ -297,7 +308,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
           {{ t('cancel') }}
         </el-button>
         <el-button
@@ -318,7 +332,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -329,11 +343,12 @@ import { crmApi } from '@/api/crm'
 import CRMVisibleSelect from './CRMVisibleSelect.vue'
 import CompanyRelations from './CompanyRelations.vue'
 import { resourceTags } from './resourceFields'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const { t } = useI18n({ useScope: 'local', messages: crmCompanyMessages })
 const route = useRoute()
 const relations = ref(null)
-const customerID = ref(String(route.query.customer_id || ''))
+const customerID = ref('')
 const loading = ref(false)
 const failed = ref(false)
 const saving = ref(false)
@@ -345,14 +360,17 @@ const filters = reactive({ keyword: '', industry: '', tag: '' })
 const industries = ref([])
 const dictionaryFailed = ref(false)
 const dialogVisible = ref(false)
-const currentID = ref(0)
+const originalCompany = ref({})
+const currentID = computed(() => originalCompany.value.id || 0)
+const checkName = ref(false)
 const initialCustomer = ref('')
 const remark = ref('')
+const companyMetadata = computed(() => readMetadata(originalCompany.value.metadata))
 const form = reactive({ name: '', domain: '', region: '', industry: '', tags: [] })
 const historicalIndustry = computed(() => industries.value.some(entry => entry.code === form.industry) ? '' : form.industry)
 const availableTags = computed(() => resourceTags(rows.value.flatMap(company => resourceTags(company.tags))))
-let metadata = {}
-let request = 0
+let listRequest = 0
+let relationRequest = 0
 let guide
 
 function showGuide() {
@@ -385,27 +403,40 @@ function industryName(code) {
   return entry.enabled ? entry.name : `${entry.name} (${t('retired')})`
 }
 
+function readMetadata(metadata) {
+  try {
+    const parsed = typeof metadata === 'string' ? JSON.parse(metadata || '{}') : metadata ?? {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    if (parsed.remark != null && typeof parsed.remark !== 'string') return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
 async function fetchList() {
-  const version = ++request
+  const request = ++listRequest
+  relationRequest++
   loading.value = true
   failed.value = false
   try {
     const result = await companyApi.listCompanies({ ...filters, page: page.value, page_size: pageSize })
-    if (version !== request) return
-    rows.value = result.list || []
-    total.value = Number(result.total ?? rows.value.length)
+    if (request !== listRequest) return
+    rows.value = Array.isArray(result?.list) ? result.list : (Array.isArray(result) ? result : [])
+    total.value = Number(result?.total ?? rows.value.length)
     const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
     if (!rows.value.length && page.value > lastPage) {
       page.value = lastPage
       return fetchList()
     }
-  } catch {
-    if (version !== request) return
+  } catch (error) {
+    if (request !== listRequest) return
     failed.value = true
     rows.value = []
     total.value = 0
+    if (!isUserReportedError(error)) ElMessage.error(error?.message || t('loadFailed'))
   } finally {
-    if (version === request) loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -420,27 +451,36 @@ function reset() {
 }
 
 function openEditor(row = {}) {
-  currentID.value = row.id || 0
+  if (saving.value) return
+  relationRequest++
+  checkName.value = false
+  originalCompany.value = row
   initialCustomer.value = ''
+  remark.value = companyMetadata.value?.remark || ''
   Object.assign(form, {
     name: row.name || '', region: row.region || '', industry: row.industry || '',
     domain: row.domain || '', tags: resourceTags(row.tags),
   })
-  metadata = row.metadata ? JSON.parse(row.metadata) || {} : {}
-  remark.value = metadata.remark || ''
   dialogVisible.value = true
 }
 
 async function save() {
   if (saving.value) return
+  checkName.value = true
   if (!form.name.trim()) return ElMessage.warning(t('companyGuide'))
   saving.value = true
   try {
     const payload = {
-      ...form, industry: form.industry || '', tags: JSON.stringify(resourceTags(form.tags)),
-      metadata: JSON.stringify({ ...metadata, remark: remark.value }),
+      ...form, name: form.name.trim(), industry: form.industry || '', tags: JSON.stringify(resourceTags(form.tags)),
+    }
+    if (companyMetadata.value && remark.value !== (companyMetadata.value.remark || '')) {
+      payload.metadata = JSON.stringify({ ...companyMetadata.value, remark: remark.value })
     }
     if (currentID.value) {
+      for (const field of ['domain', 'industry', 'region']) {
+        if (!payload[field] && !(field in originalCompany.value)) delete payload[field]
+      }
+      if (payload.tags === '[]' && !('tags' in originalCompany.value)) delete payload.tags
       await companyApi.updateCompany(currentID.value, payload)
     } else {
       await companyApi.createCompany({ ...payload, customer_id: initialCustomer.value || undefined })
@@ -450,41 +490,62 @@ async function save() {
     if (currentID.value) fetchList()
     else reload()
   } catch (error) {
-    ElMessage.error(error?.message || t('saveFailed'))
+    if (!isUserReportedError(error)) ElMessage.error(error?.message || t('saveFailed'))
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
+  relationRequest++
   try {
     await ElMessageBox.confirm(t('confirmRemove'), t('confirm'), { type: 'warning' })
     await companyApi.deleteCompany(row.id)
     ElMessage.success(t('removed'))
     fetchList()
   } catch (error) {
-    if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.message || t('removeFailed'))
+    if (!isUserReportedError(error)) ElMessage.error(error?.message || t('removeFailed'))
   }
 }
 
+function openCompanyLinks(row) {
+  relationRequest++
+  relations.value.open(row)
+}
+
 function openCustomerLinks() {
+  relationRequest++
   relations.value.open({ id: customerID.value }, 'customer')
 }
 
-onMounted(async () => {
-  loadIndustries()
-  fetchList()
+async function openRouteLinks() {
+  const request = ++relationRequest
+  customerID.value = String(route.query.customer_id || '').trim()
   const companyID = Number(route.query.company_id || route.query.id)
   if (Number.isSafeInteger(companyID) && companyID > 0) {
     try {
-      relations.value.open(await companyApi.getCompany(companyID))
+      const company = await companyApi.getCompany(companyID)
+      if (request !== relationRequest) return
+      if (Number(company?.id) !== companyID) throw new Error(t('loadFailed'))
+      openCompanyLinks(company)
     } catch (error) {
-      ElMessage.error(error?.message || t('loadFailed'))
+      if (request === relationRequest && !isUserReportedError(error)) ElMessage.error(error?.message || t('loadFailed'))
     }
   } else if (customerID.value) openCustomerLinks()
+}
+
+watch(() => route.query, openRouteLinks)
+onMounted(() => {
+  loadIndustries()
+  fetchList()
+  openRouteLinks()
 })
 
-onUnmounted(() => guide?.destroy())
+onUnmounted(() => {
+  listRequest++
+  relationRequest++
+  guide?.destroy()
+})
 </script>
 
 <style scoped>

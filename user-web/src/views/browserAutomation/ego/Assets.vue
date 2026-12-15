@@ -14,7 +14,7 @@
 
     <el-empty
       v-if="!loading && !list.length"
-      description="暂无已上架资产（管理员在「资产发布台」发布后这里可见）"
+      :description="failed ? '资产加载失败，请刷新重试' : '暂无已上架资产（管理员在「资产发布台」发布后这里可见）'"
     />
 
     <el-row
@@ -156,13 +156,13 @@ import { listEgoAssets, startEgoExecution } from '@/api/egolite'
 import ParamsForm from './ParamsForm.vue'
 
 const loading = ref(false)
+const failed = ref(false)
 const list = ref([])
 const runVisible = ref(false)
 const running = ref(false)
 const current = ref(null)
 const runForm = ref({ paramsText: '', params: {}, spaceName: '', timeoutSec: 900 })
 
-// 有参数契约就走表单（ParamsForm），没契约保持原来的 JSON 文本域
 const hasSchema = computed(() => {
   const s = current.value?.params_schema
   if (!s) return false
@@ -197,9 +197,13 @@ const writesOf = (asset) => {
 
 const load = async () => {
   loading.value = true
+  failed.value = false
   try {
     const data = await listEgoAssets()
     list.value = data?.list || []
+  } catch {
+    list.value = []
+    failed.value = true
   } finally {
     loading.value = false
   }
@@ -222,7 +226,6 @@ const doRun = async () => {
       timeout_sec: runForm.value.timeoutSec
     }
     if (hasSchema.value) {
-      // 表单模式：空对象也照发——空参数与"没参数"对 required 判定是两件事，交给服务端判
       payload.params = { ...runForm.value.params }
     } else if (String(runForm.value.paramsText || '').trim()) {
       payload.params = JSON.parse(runForm.value.paramsText)

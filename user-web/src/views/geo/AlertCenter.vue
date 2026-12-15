@@ -62,7 +62,7 @@
             placeholder="告警类型"
             clearable
             style="width:180px"
-            @change="load"
+            @change="reloadFromFirstPage"
           >
             <el-option
               label="负面监控"
@@ -82,7 +82,7 @@
             placeholder="级别"
             clearable
             style="width:140px"
-            @change="load"
+            @change="reloadFromFirstPage"
           >
             <el-option
               label="Info"
@@ -270,6 +270,11 @@ const load = async () => {
   }
 }
 
+const reloadFromFirstPage = () => {
+  page.value = 1
+  return load()
+}
+
 const ack = async (row) => {
   try {
     await ackGeoAlert(row.id)
@@ -284,7 +289,6 @@ const ack = async (row) => {
 const ackAllVisible = async () => {
   const targets = alerts.value.filter((a) => !a.notified)
   if (!targets.length) return
-  // 取消/关闭确认框时 ElMessageBox 会 reject，必须吞掉，否则控制台留 unhandled rejection
   try {
     await ElMessageBox.confirm(`确认本页 ${targets.length} 条告警？`, '批量确认')
   } catch {
@@ -301,7 +305,6 @@ const ackAllVisible = async () => {
 }
 
 const remove = async (row) => {
-  // 同上：取消确认框不是错误，直接返回
   try {
     await ElMessageBox.confirm('确定删除该告警？', '删除')
   } catch {

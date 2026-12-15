@@ -42,7 +42,7 @@
         <div class="toolbar-right">
           <el-button
             type="primary"
-            @click="showCreate = true"
+            @click="openCreateDialog"
           >
             {{ $t('knowledge.crawlerSource.create') }}
           </el-button>
@@ -177,7 +177,6 @@
       </el-table>
     </el-card>
 
-    <!-- 新建源 -->
     <el-dialog
       v-model="showCreate"
       :title="$t('knowledge.crawlerSource.create')"
@@ -255,7 +254,6 @@
       </template>
     </el-dialog>
 
-    <!-- 批次抽屉 -->
     <el-drawer
       v-model="batchDrawer"
       :title="$t('knowledge.crawlerSource.batchHistory') + (currentSource ? ' #' + currentSource.id : '')"
@@ -333,7 +331,6 @@ const loading = ref(false)
 const creating = ref(false)
 const sources = ref([])
 const kbList = ref([])
-// 表格里显示知识库名称，而不是裸 ID（kb_id=12 这种读不出是哪一份库）
 const kbName = (id) => {
   if (id === null || id === undefined || id === '') return '-'
   const kb = kbList.value.find((k) => String(k.id) === String(id))
@@ -341,7 +338,7 @@ const kbName = (id) => {
 }
 const filter = reactive({ kb_id: '', status: '' })
 const showCreate = ref(false)
-const form = reactive({
+const createSourceDefaults = () => ({
   kb_id: '',
   source_type: 'url',
   start_url: '',
@@ -351,7 +348,12 @@ const form = reactive({
   qa_split_enabled: true
 })
 
-// 批次抽屉
+const form = reactive(createSourceDefaults())
+const openCreateDialog = () => {
+  Object.assign(form, createSourceDefaults())
+  showCreate.value = true
+}
+
 const batchDrawer = ref(false)
 const batchLoading = ref(false)
 const batches = ref([])
@@ -360,10 +362,8 @@ const currentSource = ref(null)
 const loadKBs = async () => {
   try {
     const res = await listKBs({ page: 1, page_size: 100 })
-    // request.js 拦截器已解包为 data.data，分页键是 list（对齐 Connectors.vue）
     kbList.value = res?.list || res?.items || res?.data?.list || []
   } catch (e) {
-    // 知识库下拉为空时页面仍可用（列表里的 kb_id 会退化成裸 ID），但不该静默失败
     if (!isUserReportedError(e)) ElMessage.error(i18n.global.t('knowledge.crawlerSource.loadFailed') + ': ' + (e.message || ''))
     kbList.value = []
   }
@@ -427,7 +427,6 @@ const handlePause = async (row) => {
   try {
     await kbCrawlerApi.pauseSource(row.id)
   } catch (e) {
-    // 拦截器已弹过服务端文案，这里只兜住未处理的 rejection，避免控制台报错
     if (!isUserReportedError(e)) ElMessage.error(i18n.global.t('knowledge.crawlerSource.pause') + ': ' + (e.message || ''))
     return
   }
@@ -461,7 +460,6 @@ const openBatches = async (row) => {
     const res = await kbCrawlerApi.listBatches({ source_id: row.id, page: 1, page_size: 50 })
     batches.value = res?.items || res || []
   } catch (e) {
-    // 抽屉已经打开，失败时给一条明确提示，别留一张永远加载中的空表
     if (!isUserReportedError(e)) ElMessage.error(i18n.global.t('knowledge.crawlerSource.loadFailed') + ': ' + (e.message || ''))
     batches.value = []
   } finally {

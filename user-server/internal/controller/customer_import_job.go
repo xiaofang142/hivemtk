@@ -113,6 +113,10 @@ func customerImportError(c *gin.Context, err error) {
 		response.Error(c, http.StatusBadRequest, "请检查 CSV 编码、表头、引号和内容，最多 10 MB、10000 行")
 	case errors.Is(err, service.ErrCustomerImportMapping):
 		response.Error(c, http.StatusBadRequest, "请检查去重策略及字段映射，表头与目标字段须一一对应")
+	case errors.Is(err, service.ErrImportJobChanged):
+		response.Error(c, http.StatusBadRequest, "导入任务状态已变化，请刷新任务列表并重新确认")
+	case errors.Is(err, service.ErrImportPrecheckInvalid):
+		response.Error(c, http.StatusBadRequest, "导入任务预检报告无效或没有有效行，请重新预检")
 	case errors.Is(err, service.ErrCustomerImportState):
 		response.Error(c, http.StatusConflict, "任务已执行、正在执行或缺少预检文件，请刷新任务列表")
 	case errors.Is(err, service.ErrImportJobForbidden):
@@ -157,22 +161,36 @@ func precheckCustomerFile(c *gin.Context, jobs *service.CustomerImportJobService
 }
 
 func (ctrl *CustomerImportJobController) Execute(c *gin.Context) {
-	if _, ok := channelTenantID(c); !ok {
+	tenantID, ok := channelTenantID(c)
+	if !ok {
 		return
 	}
 	if !customerImportOptions(c, "", "", "", "csv") {
 		customerImportError(c, service.ErrCustomerCSVOnly)
 		return
 	}
+	var confirmation service.ImportExecutionConfirmation
+	if err := c.ShouldBindJSON(&confirmation); err != nil || confirmation.ExpectedUpdatedAt.IsZero() || (confirmation.Action != "execute" && confirmation.Action != "retry") {
+		response.Error(c, http.StatusBadRequest, "请确认导入操作和任务版本")
+		return
+	}
 	jobID := c.Param("id")
 	scope, actorID := ctrl.importScope(c)
-	report, err := ctrl.svc.ExecuteScoped(c.Request.Context(), scope, actorID, jobID)
+	report, err := ctrl.svc.ExecuteScoped(c.Request.Context(), scope, actorID, jobID, confirmation)
 	if err != nil {
 		if ctrl.importScopeError(c, err) {
 			return
 		}
 		customerImportError(c, err)
 		return
+	}
+	if err := service.NewOperationLogService().Create(c.Request.Context(), &model.OperationLog{
+		TenantID: tenantID, UserID: actorID, Username: scope.OperatorName,
+		Action: confirmation.Action, Module: "customer_import", Resource: "customer_import_job", ResourceID: jobID,
+		Detail: fmt.Sprintf("导入执行: status=%s, success=%d, failed=%d, skipped=%d, updated=%d", report.Status, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows),
+		IP:     c.ClientIP(), UserAgent: c.Request.UserAgent(),
+	}); err != nil {
+		logger.Ctx(c.Request.Context()).Warn().Err(err).Str("job_id", jobID).Msg("记录导入执行操作失败")
 	}
 	response.Success(c, report, "导入执行完成")
 }
