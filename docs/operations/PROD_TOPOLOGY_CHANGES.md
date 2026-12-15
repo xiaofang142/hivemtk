@@ -1687,6 +1687,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **1 小时监测（21:46→22:46，13 次采样）**：线索判定周期失败 **合计 0**（合并前 37%）；AI 回复前缀泄漏 13 次全 0；标签 19061→20160（+1099）；画像完成 39-43 次/小时、失败 0-1 波动；版本设置表稳定 2 行。
 - **待办**：ReAct `tool_unavailable` 每次 30-48 例仍在，已补工具入口守卫日志（`0896b047f`），需观察日志定位是 `RawFallback`、`SenderID 为空` 还是 task 上下文无效。
 
+### 2026-12-16 04:14/04:32 元素级点验缺陷修复两次发布（链 A）
+
+- **背景**：2026-12-16 元素级深度点验轮（r3-E，280 行全覆盖，3 Worker 并行）确认 5 项代码缺陷；前端修复经链 D（user-web dist，buildId `f4a498ec3-1797363718475`），服务端修复经链 A 两次发布。
+- **第一次链 A**：代码 `b224c4fdc`（user-server 部分：asset_market 数字 id 本地主键反查 + OneID CustomerView/OneIDCustomer DTO 补 rfm_score/churn_risk 及两条组装路径）。image `sha256:d4937054…`，容器启动 `2026-12-15T20:14:20Z`，回滚点 `user-server.bak-20261216-041354`。
+- **第二次链 A**：代码 `bbdb52e24`（asset_market 两级反查补平台 ListAssets 分页反查 ResolveNumericAssetID——数字 id 是平台侧序号、租户 18 本地库无对应行，本地反查不够；customer_domain.go ListCustomers 内联组装补填 RFMScore/ChurnRisk——首轮漏点）。image `sha256:3884546e0cf0e014be0449293e8e406a180410971d572c694a602c816efb1763`，容器启动 `2026-12-15T20:32:16.988332204Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-043140`，schema 指纹 `f587c2ee…`（未变）。
+- **验证**：两次均通过 deploy-api.sh 默认门（dry-run、go vet、健康检查、公网 /api/health、默认口令探针 GREEN）；发布后回归 r4（regression/r4-returned.json：EB01 气泡时间/EC03 重置密码校验/EC04 Pipeline toast PASS）+ r5（regression/r5-returned.json：EA01 detail/179 返回 HiveBridge 1.3.27、EC02 oneid list 含 rfm_score/churn_risk 且页面渲染 0/low PASS）。
+- 关联文档：`docs/verification/ui-contract-audit/2026-12-16-element-route-audit.md`。
+
 ### 2026-12-15 11:44 74路由审计分支合入后的 user-server 发布（链 A）
 
 - **链 A（user-server）**：代码 `ee9e899e5`（11 个 user-server 提交，来自 `fix/online-profile-audit` 审计分支合入 master 的服务端变更；本轮 web 修复另经链 D 发布）。线上二进制 sha256 `831188a23a2ab21e…`；容器启动 `2026-12-15T03:44:42Z`（UTC）；回滚点二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-114135`、schema sha256 `f587c2eebcb56fc6…`（未变，自动回滚只允许 schema 精确匹配）；台账 `/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json`。
