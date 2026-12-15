@@ -279,7 +279,7 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 	var receipts []model.ReplyMessageReceipt
 	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
 		Where("tenant_id = ? AND state = ? AND batch_id = ? AND created_at <= ?", tenantID, "pending", "", now.Add(-olderThan)).
-		Order("created_at ASC, hub_id ASC").Limit(limit).Find(&receipts).Error; err != nil {
+		Order("created_at DESC, hub_id DESC").Limit(limit).Find(&receipts).Error; err != nil {
 		return 0, err
 	}
 	enqueued := 0
