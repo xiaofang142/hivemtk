@@ -173,10 +173,16 @@ func (r *MessageHubRepository) RecordReplyDispatch(ctx context.Context, outbound
 			decision.GrantID = grantID
 			decision.GrantVersion = grantVersion
 		}
-		if key := replyMetadataString(outbound.Extra, "reply_authorization_clarification_key"); key != "" {
+		if key := replyMetadataString(outbound.Extra, "reply_authorization_clarification_key"); key != "" && replyMetadataTrue(outbound.Extra, "reply_authorization_clarification") {
 			decision.ClarificationKey = &key
 		}
-		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "outbound_hub_id"}}, DoNothing: true}).Create(&decision).Error
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "outbound_hub_id"}}, DoNothing: true}).Create(&decision).Error; err != nil {
+			return err
+		}
+		if key := replyMetadataString(outbound.Extra, "reply_authorization_clarification_key"); key != "" && !replyMetadataTrue(outbound.Extra, "reply_authorization_clarification") {
+			return tx.Model(&model.ReplyDispatchDecision{}).Where("tenant_id = ? AND clarification_key = ? AND outbound_hub_id <> ?", tid, key, outbound.ID).Update("clarification_key", nil).Error
+		}
+		return nil
 	})
 }
 
@@ -297,7 +303,7 @@ func (r *ReplyAuthorizationRepository) AuthorizeDispatchHandoff(ctx context.Cont
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tid, outbound.ID).First(&current).Error; err != nil {
 			return err
 		}
-		if current.Platform != outbound.Platform || current.AccountID != outbound.AccountID || current.GroupID != outbound.GroupID || current.IsGroup != outbound.IsGroup || !replyMetadataTrue(current.Extra, "reply_authorization_checked") {
+		if current.Platform != outbound.Platform || current.AccountID != outbound.AccountID || current.ConversationID != outbound.ConversationID || current.GroupID != outbound.GroupID || current.IsGroup != outbound.IsGroup || current.Direction != "outbound" || !replyMetadataTrue(current.Extra, "reply_authorization_checked") {
 			return ErrReplyAuthorizationUnavailable
 		}
 		source, accountID, agentID, policyVersion, grantID, grantVersion, err := validateReplyDispatchScope(tx, tid, &current)
@@ -330,7 +336,20 @@ func (r *ReplyAuthorizationRepository) SettleDispatch(ctx context.Context, outbo
 	if outboundHubID == 0 || (status != "failed" && status != "unknown" && status != "accepted" && status != "sent") {
 		return ErrReplyAuthorizationUnavailable
 	}
-	return query.Model(&model.ReplyDispatchDecision{}).Where("tenant_id = ? AND outbound_hub_id = ? AND decision = 'handed_off' AND delivery_status <> 'unknown'", tid, outboundHubID).Update("delivery_status", status).Error
+	result := query.Model(&model.ReplyDispatchDecision{}).Where("tenant_id = ? AND outbound_hub_id = ? AND decision = 'handed_off' AND delivery_status <> 'unknown'", tid, outboundHubID).Update("delivery_status", status)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var exists int64
+		if err := query.Model(&model.ReplyDispatchDecision{}).Where("tenant_id = ? AND outbound_hub_id = ? AND delivery_status = 'unknown'", tid, outboundHubID).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return ErrReplyAuthorizationUnavailable
+		}
+	}
+	return nil
 }
 
 func (r *ReplyAuthorizationRepository) ConfirmDispatch(ctx context.Context, outboundHubID, tenantID uint, confirmedAt time.Time) error {

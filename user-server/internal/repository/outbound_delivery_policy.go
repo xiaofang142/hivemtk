@@ -111,9 +111,9 @@ func outboundReplyAuthorizationPredicate(table string) string {
 		"AND reply_account.status = 1 AND reply_account.auto_reply_agent_id IS NOT NULL " +
 		"AND reply_channel.enabled AND reply_channel.code = reply_scope.platform " +
 		"AND CASE WHEN reply_scope.is_group THEN reply_account.group_reply_enabled ELSE reply_account.private_reply_enabled END " +
-		"AND ((NOT reply_scope.is_group AND COALESCE(" + extra + "->>'reply_authorization_checked', 'false') <> 'true' AND NOT EXISTS (SELECT 1 FROM agent_quality_policies AS active_policy " +
+		"AND ((COALESCE(" + extra + "->>'reply_authorization_checked', 'false') <> 'true' AND NOT EXISTS (SELECT 1 FROM agent_quality_policies AS active_policy " +
 		"WHERE active_policy.tenant_id = reply_scope.tenant_id AND active_policy.account_id = reply_scope.canonical_account_id " +
-		"AND active_policy.module = 'reply' AND active_policy.mode <> 'observe' AND active_policy.is_current)) OR EXISTS (" +
+		"AND active_policy.module = 'reply' AND active_policy.mode IN ('paused', 'enforce') AND active_policy.is_current)) OR EXISTS (" +
 		"SELECT 1 FROM agent_quality_policies AS policy WHERE policy.tenant_id = reply_scope.tenant_id " +
 		"AND policy.platform = reply_scope.platform AND policy.account_id = reply_scope.canonical_account_id " +
 		"AND policy.agent_id = reply_account.auto_reply_agent_id AND policy.module = 'reply' AND policy.mode = 'enforce' AND policy.is_current " +

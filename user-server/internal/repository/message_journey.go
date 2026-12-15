@@ -153,14 +153,15 @@ func (r *messageJourneyRepo) ReplySummary(ctx context.Context, since time.Time) 
 		Count(&row.Skipped).Error; err != nil {
 		return JourneyReplyCounts{}, err
 	}
-	averageQuery, err := r.scoped(ctx)
-	if err != nil {
-		return JourneyReplyCounts{}, err
+	averageTenantID := tenant.DefaultTenantID
+	if tenantID, ok := tenant.FromContext(ctx); ok && tenantID != 0 {
+		averageTenantID = tenantID
 	}
+	averageQuery := r.db.WithContext(ctx)
 	err = averageQuery.Table("message_hub AS outbound").
 		Select("COALESCE(AVG(EXTRACT(EPOCH FROM GREATEST(outbound.sent_at - outbound.created_at, interval '0')) * 1000), 0)::bigint").
 		Joins("JOIN reply_dispatch_decisions AS dispatch ON dispatch.tenant_id = outbound.tenant_id AND dispatch.outbound_hub_id = outbound.id").
-		Where("outbound.created_at >= ? AND outbound.direction = 'outbound' AND outbound.is_ai_reply AND outbound.status = 'delivered' AND dispatch.decision = 'confirmed' AND dispatch.delivery_status = 'confirmed'", since).
+		Where("outbound.tenant_id = ? AND dispatch.tenant_id = ? AND outbound.created_at >= ? AND outbound.direction = 'outbound' AND outbound.is_ai_reply AND outbound.status = 'delivered' AND dispatch.decision = 'confirmed' AND dispatch.delivery_status = 'confirmed'", averageTenantID, averageTenantID, since).
 		Scan(&row.AvgMs).Error
 	return row, err
 }

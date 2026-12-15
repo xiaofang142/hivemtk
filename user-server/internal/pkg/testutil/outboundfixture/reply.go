@@ -15,7 +15,11 @@ import (
 func Migrate(t testing.TB, database *gorm.DB) {
 	t.Helper()
 	schema := database.WithContext(tenant.WithSystemScope(context.Background()))
-	if err := schema.AutoMigrate(&model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}); err != nil {
+	if err := schema.AutoMigrate(
+		&model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.Channel{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{},
+		&model.ReplyGroupGrant{}, &model.MessageTrace{},
+	); err != nil {
 		t.Fatal(err)
 	}
 }

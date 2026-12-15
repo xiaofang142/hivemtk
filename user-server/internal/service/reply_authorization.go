@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,23 +83,20 @@ func (s *replyAuthorizationService) AuthorizeGroupScope(ctx context.Context, sco
 	}
 	decision := &ReplyAuthorizationDecision{Allowed: true}
 	if policy == nil {
-		if scope.IsGroup {
-			return &ReplyAuthorizationDecision{Enforced: true, Reason: "group_not_authorized"}, nil
-		}
 		return decision, nil
 	}
 	decision = &ReplyAuthorizationDecision{
 		Enforced: true, Allowed: false, TenantID: tenantID, AccountID: accountDecision.Account.ID,
 		Platform: scope.Platform, GroupID: groupID, AgentID: accountDecision.AgentID, PolicyVersion: policy.Version,
 	}
-	if policy.Mode == "observe" && !scope.IsGroup {
-		decision.Enforced = false
-		decision.Allowed = true
-		decision.Reason = "private_reply_observed"
-		return decision, nil
-	}
 	if policy.TenantID != tenantID || policy.AccountID != accountDecision.Account.ID || policy.Platform != scope.Platform || policy.Module != "reply" || policy.AgentID != accountDecision.AgentID {
 		decision.Reason = "reply_binding_changed"
+		return decision, nil
+	}
+	if policy.Mode == "observe" {
+		decision.Enforced = false
+		decision.Allowed = true
+		decision.Reason = "reply_observed"
 		return decision, nil
 	}
 	if policy.Mode != "enforce" {
@@ -125,13 +123,13 @@ func (s *replyAuthorizationService) AuthorizeGroupScope(ctx context.Context, sco
 	decision.GrantID, decision.GrantVersion = grant.ID, grant.Version
 	allowed, reason, clarify, topic := evaluateReplyRequest(content, grant)
 	decision.Allowed, decision.Reason, decision.NeedsClarification = allowed, reason, clarify
-	if clarify {
+	if topic != "" {
 		decision.ClarificationKey = clarificationKey(tenantID, accountDecision.Account.ID, scope, groupID, topic)
 		pending, err := s.repo.ClarificationPending(ctx, decision.ClarificationKey)
 		if err != nil {
 			return nil, err
 		}
-		if pending && utf8RuneCount(strings.TrimSpace(content)) <= 5 {
+		if pending && clarify && utf8RuneCount(strings.TrimSpace(content)) <= 5 {
 			decision.Allowed = false
 			decision.NeedsClarification = false
 			decision.Reason = "clarification_already_sent"
@@ -193,14 +191,18 @@ func (s *replyAuthorizationService) currentOutboundPolicy(ctx context.Context, r
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || s == nil || s.repo == nil || row == nil || row.TenantID != 0 && row.TenantID != tid || row.TenantID == 0 && row.Direction != "inbound" {
 		return nil, nil, nil, repository.ErrReplyAuthorizationUnavailable
 	}
+	namespace := strings.TrimSpace(stringValue(row.Extra["account_namespace"]))
+	if namespace == "" {
+		namespace = AccountNamespaceChannel
+	}
 	decision, err := s.gate.Decide(ctx, AccountMessageScope{
-		Namespace: stringValue(row.Extra["account_namespace"]), Platform: row.Platform, AccountID: row.AccountID, IsGroup: row.IsGroup,
+		Namespace: namespace, Platform: row.Platform, AccountID: row.AccountID, IsGroup: row.IsGroup,
 	}, AccountMessageReply)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	account := decision.Account
-	if account == nil || !decision.Enabled {
+	if account == nil {
 		return nil, nil, nil, ErrReplyAuthorizationDenied
 	}
 	policy, err := s.repo.CurrentPolicy(ctx, account.ID)
@@ -208,12 +210,9 @@ func (s *replyAuthorizationService) currentOutboundPolicy(ctx context.Context, r
 		return policy, nil, account, err
 	}
 	if policy.Mode == "observe" {
-		if row.IsGroup {
-			return policy, nil, account, ErrReplyAuthorizationDenied
-		}
 		return policy, nil, account, nil
 	}
-	if policy.Mode != "enforce" || policy.TenantID != tid || policy.AccountID != account.ID || policy.Platform != row.Platform || policy.AgentID == 0 || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != policy.AgentID {
+	if policy.Mode != "enforce" || !decision.Enabled || policy.TenantID != tid || policy.AccountID != account.ID || policy.Platform != row.Platform || policy.AgentID == 0 || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != policy.AgentID {
 		return policy, nil, account, ErrReplyAuthorizationDenied
 	}
 	if !row.IsGroup {
@@ -236,10 +235,22 @@ func (s *replyAuthorizationService) RecheckOutbound(ctx context.Context, row *mo
 	checked := replyMetadataBool(row.Extra, "reply_authorization_checked")
 	policy, grant, account, err := s.currentOutboundPolicy(ctx, row)
 	if err != nil {
-		return err
+		if checked || errors.Is(err, ErrReplyAuthorizationDenied) {
+			return err
+		}
+		if accountID, parseErr := strconv.ParseUint(strings.TrimSpace(row.AccountID), 10, 64); parseErr == nil {
+			legacyPolicy, policyErr := s.repo.CurrentPolicy(ctx, uint(accountID))
+			if policyErr != nil {
+				return policyErr
+			}
+			if legacyPolicy != nil && legacyPolicy.Mode != "observe" {
+				return ErrReplyAuthorizationDenied
+			}
+		}
+		return nil
 	}
 	if policy == nil || policy.Mode == "observe" {
-		if checked || row.IsGroup {
+		if checked {
 			return ErrReplyAuthorizationDenied
 		}
 		return nil
@@ -421,8 +432,10 @@ func writeReplyAuthorizationMetadata(extra model.JSONMap, decision *ReplyAuthori
 	}
 	if decision.NeedsClarification {
 		extra["reply_authorization_clarification"] = true
-		extra["reply_authorization_clarification_key"] = decision.ClarificationKey
 		extra["reply_authorization_clarification_text"] = replyAuthorizationClarificationText
+	}
+	if decision.ClarificationKey != "" {
+		extra["reply_authorization_clarification_key"] = decision.ClarificationKey
 	}
 }
 

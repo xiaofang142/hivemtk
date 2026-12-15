@@ -11,21 +11,8 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-type syntheticReplyPolicy struct {
-	TenantID  uint
-	AccountID uint
-	Platform  string
-	Module    string
-	AgentID   uint
-	Mode      string
-	Version   uint
-	IsCurrent bool
-}
-
-func (syntheticReplyPolicy) TableName() string { return "agent_quality_policies" }
-
 func TestReplyDispatch_OnlyCustomerServiceIndividualReceiptsCount(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyDispatchDecision{}, &model.AgentQualityPolicy{}, &model.MessageTrace{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
 	for i := range 18 {
 		kind := "internal_notification"
@@ -44,10 +31,9 @@ func TestReplyDispatch_OnlyCustomerServiceIndividualReceiptsCount(t *testing.T) 
 }
 
 func TestReplyDispatch_UnboundLegacyReplyCannotOccupyFirstPage(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &syntheticReplyPolicy{})
-	database = database.Debug()
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
-	policy := syntheticReplyPolicy{TenantID: 7519, Platform: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true}
+	policy := model.AgentQualityPolicy{TenantID: 7519, Platform: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +54,9 @@ func TestReplyDispatch_UnboundLegacyReplyCannotOccupyFirstPage(t *testing.T) {
 }
 
 func TestReplyDispatch_EnforcedPolicyRechecksGroupGrantAndAllowsDirectReply(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &syntheticReplyPolicy{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
-	policy := syntheticReplyPolicy{TenantID: 7519, Platform: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true}
+	policy := model.AgentQualityPolicy{TenantID: 7519, Platform: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +96,18 @@ func TestReplyDispatch_EnforcedPolicyRechecksGroupGrantAndAllowsDirectReply(t *t
 	}
 	authorized := seedGroupReply("authorized", "authorized-group", activeGrant)
 	revoked := seedGroupReply("revoked", "revoked-group", revokedGrant)
-	direct := seedDeliveryBarrierPair(t, ctx, database, 7519, "synthetic", "1", "conversation-direct", "direct", time.Minute, nil, "pending", "", "")
+	direct := seedDeliveryBarrierPair(t, ctx, database, 7519, "synthetic", "1", "conversation-direct", "direct-direct", time.Minute, nil, "pending", "", "")
+	directMetadata := model.JSONMap{}
+	for key, value := range direct.Extra {
+		directMetadata[key] = value
+	}
+	directMetadata["reply_authorization_checked"] = true
+	directMetadata["reply_authorization_account_id"] = uint(1)
+	directMetadata["reply_authorization_agent_id"] = uint(8)
+	directMetadata["reply_authorization_policy_version"] = uint(4)
+	if err := database.WithContext(ctx).Model(&direct).Updates(map[string]any{"extra": directMetadata}).Error; err != nil {
+		t.Fatal(err)
+	}
 	rows, err := NewMessageHubRepositoryWithDB(database).ClaimPendingOutbound(ctx, "synthetic", "1", 10, time.Minute)
 	if err != nil {
 		t.Fatal(err)

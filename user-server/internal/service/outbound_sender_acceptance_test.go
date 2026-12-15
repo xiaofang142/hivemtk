@@ -34,6 +34,7 @@ func senderTestDB(t *testing.T) *gorm.DB {
 		&model.WechatAccount{}, &model.WeComAccount{}, &model.QQAccount{},
 		&model.WeComMessage{}, &model.WechatMessage{},
 		&model.WhatsAppCloudAccount{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{},
 	)
 }
 

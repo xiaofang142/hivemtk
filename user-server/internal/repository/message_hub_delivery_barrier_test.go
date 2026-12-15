@@ -18,11 +18,46 @@ import (
 func newDeliveryBarrierTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{},
-		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
+		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{})
+}
+
+func ensureSyntheticReplyAccount(t *testing.T, databaseContext context.Context, database *gorm.DB, tenantID uint, platform string) {
+	t.Helper()
+	var channel model.Channel
+	if err := database.WithContext(databaseContext).Where("code = ?", platform).FirstOrCreate(&channel, model.Channel{Code: platform, Name: platform, Type: "dm", Enabled: true}).Error; err != nil {
+		t.Fatalf("准备合成渠道失败：%v", err)
+	}
+	if channel.TenantID != 0 {
+		if err := database.WithContext(databaseContext).Exec("UPDATE channels SET tenant_id = 0 WHERE id = ?", channel.ID).Error; err != nil {
+			t.Fatalf("准备共享合成渠道失败：%v", err)
+		}
+	}
+	var account model.ChannelAccount
+	agentID := uint(8)
+	result := database.WithContext(databaseContext).Where("id = ?", 1).Limit(1).Find(&account)
+	if result.Error != nil {
+		t.Fatalf("准备合成渠道账号失败：%v", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		account = model.ChannelAccount{
+			TenantID: tenantID, ID: 1, ChannelID: channel.ID, Name: "synthetic", Status: 1,
+			AutoReplyAgentID: &agentID, GroupReplyEnabled: true, PrivateReplyEnabled: true,
+			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
+		}
+		if err := database.WithContext(databaseContext).Create(&account).Error; err != nil {
+			t.Fatalf("准备合成渠道账号失败：%v", err)
+		}
+	} else if account.TenantID != tenantID || account.ChannelID != channel.ID || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != agentID || !account.GroupReplyEnabled || !account.PrivateReplyEnabled {
+		if err := database.WithContext(databaseContext).Exec("UPDATE channel_accounts SET tenant_id = ?, channel_id = ?, status = 1, auto_reply_agent_id = ?, group_reply_enabled = true, private_reply_enabled = true WHERE id = 1", tenantID, channel.ID, agentID).Error; err != nil {
+			t.Fatalf("更新合成渠道账号失败：%v", err)
+		}
+	}
 }
 
 func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, database *gorm.DB, tenantID uint, platform, accountID, conversationID, identity string, sourceAge time.Duration, sourceExtra model.JSONMap, outboundStatus string, delayedStatus string, delayedNamespace string) model.MessageHub {
 	t.Helper()
+	ensureSyntheticReplyAccount(t, databaseContext, database, tenantID, platform)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	turnID := tracing.BusinessTurnID(tenantID, platform, accountID, conversationID, "source-"+identity)
 	source := model.MessageHub{
@@ -346,6 +381,7 @@ func TestOutboundDeliveryBarrier_RequiresConsumedBatchInMatchingNamespace(t *tes
 	const conversationID = "synthetic-conversation"
 	const scopeID = "synthetic-scope"
 	const batchID = "synthetic-batch"
+	ensureSyntheticReplyAccount(t, ctx, database, 6107, platform)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	turnID := tracing.BusinessTurnID(6107, platform, accountID, conversationID, "synthetic-batch-source")
 	source := model.MessageHub{

@@ -10,23 +10,10 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-type syntheticReplyPolicy struct {
-	TenantID  uint
-	AccountID uint
-	Platform  string
-	Module    string
-	AgentID   uint
-	Mode      string
-	Version   uint
-	IsCurrent bool
-}
-
-func (syntheticReplyPolicy) TableName() string { return "agent_quality_policies" }
-
 func TestReplyAuthorization_GatewayMentionWithoutGrantSkipsBusinessData(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyGroupGrant{}, &syntheticReplyPolicy{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
-	policy := syntheticReplyPolicy{TenantID: 7519, AccountID: 1, Platform: "douyin", Module: "reply", AgentID: 8, Mode: "enforce", Version: 4, IsCurrent: true}
+	policy := model.AgentQualityPolicy{TenantID: 7519, AccountID: 1, Platform: "douyin", Module: "reply", AgentID: 8, Mode: "enforce", Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}

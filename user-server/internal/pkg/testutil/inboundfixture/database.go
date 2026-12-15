@@ -24,6 +24,7 @@ func Models(models ...any) []any {
 		&model.MessageHub{}, &model.FeedbackRecordORM{},
 		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 		&model.AgentQualityPolicy{}, &model.AgentQualityReceipt{},
+		&model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{},
 	}
 	return append(ingress, models...)
 }
