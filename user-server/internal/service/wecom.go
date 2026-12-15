@@ -70,6 +70,15 @@ func wecomAPIError(op string, errcode int, errmsg string) error {
 }
 
 func (s *WeComService) GetAccessToken(ctx context.Context, account *model.WeComAccount) (string, error) {
+	return s.applicationToken(ctx, account, false)
+}
+
+func (s *WeComService) RefreshAccessToken(ctx context.Context, account *model.WeComAccount) error {
+	_, err := s.applicationToken(ctx, account, true)
+	return err
+}
+
+func (s *WeComService) applicationToken(ctx context.Context, account *model.WeComAccount, forceRefresh bool) (string, error) {
 	if account == nil {
 		return "", errors.New("账户不能为空")
 	}
@@ -90,7 +99,7 @@ func (s *WeComService) GetAccessToken(ctx context.Context, account *model.WeComA
 		return "", ErrWeComConfiguration
 	}
 	account = current
-	if account.AccessToken != "" && time.Now().Before(account.TokenExpires) {
+	if !forceRefresh && account.AccessToken != "" && time.Now().Before(account.TokenExpires) {
 		return account.AccessToken, nil
 	}
 

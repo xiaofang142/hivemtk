@@ -4,17 +4,33 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
+
+type weComTokenExchange struct {
+	requests int
+}
+
+func (exchange *weComTokenExchange) RoundTrip(request *http.Request) (*http.Response, error) {
+	exchange.requests++
+	if request.URL.Host != "qyapi.weixin.qq.com" || request.URL.Path != "/cgi-bin/gettoken" || request.URL.Query().Get("corpsecret") != "sim-private" {
+		return nil, fmt.Errorf("意外的企业微信令牌请求")
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"errcode":0,"access_token":"sim-access-renewed","expires_in":7200}`))}, nil
+}
 
 func TestWeComApplicationManagement(t *testing.T) {
 	database := testutil.NewTestDB(t,
@@ -82,6 +98,18 @@ func TestWeComApplicationManagement(t *testing.T) {
 	if err := database.First(&saved, account.ID).Error; err != nil || saved.AgentSecret != "sim-private" || saved.CallbackToken != "sim-callback" || saved.EncodingAESKey != key || saved.AccessToken != "sim-access" {
 		t.Fatal("原样提交掩码不应改变凭据或清空令牌")
 	}
+	if err := database.Model(&saved).Update("token_expires", time.Now().Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	exchange := &weComTokenExchange{}
+	previousClient := httpclient.Client
+	httpclient.Client = &http.Client{Transport: exchange}
+	t.Cleanup(func() { httpclient.Client = previousClient })
+	call(8, "POST", applicationPath+"/refresh", "", 404)
+	refreshed := call(7, "POST", applicationPath+"/refresh", "", 200)
+	if exchange.requests != 1 || database.First(&saved, account.ID).Error != nil || saved.AccessToken != "sim-access-renewed" || !strings.Contains(refreshed, `"access_token":"****ewed"`) {
+		t.Fatal("管理员刷新应跳过有效缓存，持久化新令牌并返回掩码")
+	}
 	policy := fmt.Sprintf(`{"channel_id":%d,"name":"团队助手","private_reply_message_threshold":1}`, linked.ChannelID)
 	call(7, "POST", "/channel-accounts", policy, 400)
 	call(7, "DELETE", policyPath, "", 400)
@@ -90,6 +118,7 @@ func TestWeComApplicationManagement(t *testing.T) {
 	role = "member"
 	call(7, "GET", applications, "", 403)
 	call(7, "GET", applicationPath, "", 403)
+	call(7, "POST", applicationPath+"/refresh", "", 403)
 	call(7, "POST", rotatePath, "", 403)
 	for _, path := range []string{"/identify-codes", "/channel-accounts/managed", "/channels/catalog", "/wecom/health/accounts", "/wecom/health/accounts/risks", "/wecom/health/accounts/select", "/wecom/health/accounts/summary"} {
 		result := call(7, "GET", path, "", 200)

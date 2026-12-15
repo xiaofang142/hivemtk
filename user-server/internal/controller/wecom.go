@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -379,10 +378,6 @@ func (c *WeComController) SendMessage(ctx *gin.Context) {
 	response.Success(ctx, gin.H{"msg_id": msgID}, "发送成功")
 }
 
-// @Summary 刷新 access_token（清空本地缓存，强制向企业微信重新换取）
-// @Tags      we-com
-// @Router    /api/wecom/accounts/{id}/refresh [post]
-// RefreshAccount 刷新 access_token（清空本地缓存，强制向企业微信重新换取）
 func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 
 	idStr := ctx.Param("id")
@@ -398,9 +393,7 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 		return
 	}
 
-	account.AccessToken = ""
-	account.TokenExpires = time.Time{}
-	if _, err := c.wecomService.GetAccessToken(ctx.Request.Context(), account); err != nil {
+	if err := c.wecomService.RefreshAccessToken(ctx.Request.Context(), account); err != nil {
 		respondWeComError(ctx, err, "刷新失败")
 		return
 	}
@@ -410,6 +403,7 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "刷新后回查账号失败，请稍后重试")
 		return
 	}
+	maskWeComAccount(account)
 	response.Success(ctx, account, "刷新成功")
 }
 
