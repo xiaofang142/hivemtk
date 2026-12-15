@@ -20,6 +20,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const ReplyBatchPendingTimeout = 2 * time.Minute
+
+const replyBatchPendingTimeout = ReplyBatchPendingTimeout
+
 var (
 	ErrReplyMessageBatchIdentity  = errors.New("reply message batch identity is invalid")
 	ErrReplyMessageBatchBusy      = errors.New("reply message batch has an active lease")
@@ -201,8 +205,19 @@ func (r *replyMessageBatchRepo) Claim(ctx context.Context, identity ReplyMessage
 			Order("created_at ASC, hub_id ASC").Limit(threshold).Pluck("hub_id", &ids).Error; err != nil {
 			return err
 		}
-		if len(ids) < threshold {
+		if len(ids) == 0 {
 			return nil
+		}
+		if len(ids) < threshold {
+			var oldest time.Time
+			if err := tx.Model(&model.ReplyMessageReceipt{}).
+				Where("tenant_id = ? AND scope_id = ? AND state = ?", scope.TenantID, scope.ScopeID, "pending").
+				Select("MIN(created_at)").Scan(&oldest).Error; err != nil {
+				return err
+			}
+			if oldest.IsZero() || now.Sub(oldest) < replyBatchPendingTimeout {
+				return nil
+			}
 		}
 		batch := model.ReplyMessageBatch{
 			BatchID: strings.ReplaceAll(uuid.NewString(), "-", ""), TenantID: scope.TenantID, ScopeID: scope.ScopeID,

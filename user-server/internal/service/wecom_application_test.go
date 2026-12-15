@@ -277,3 +277,32 @@ func TestWeComApplicationSettlementSurvivesCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestWeComApplicationReplyEligible_SupportsMemberAndGroup(t *testing.T) {
+	private := &model.MessageEvent{
+		Channel: model.ChannelWeCom, SenderID: "member", ConversationID: "wecom-4-member",
+		MsgType: model.MsgTypeText, Extra: model.JSONMap{
+			"account_id": "4", "account_namespace": AccountNamespacePlatform, "wecom_member_id": "member", "wecom_msg_type": "text",
+		},
+	}
+	if !weComApplicationReplyEligible(private) {
+		t.Fatal("合法企业微信私聊文本应可触发自动回复")
+	}
+	group := &model.MessageEvent{
+		Channel: model.ChannelWeCom, SenderID: "member", ConversationID: "wecom-group-4-chat-1", IsGroup: true, GroupID: "chat-1",
+		MsgType: model.MsgTypeText, Extra: model.JSONMap{
+			"account_id": "4", "account_namespace": AccountNamespacePlatform, "wecom_member_id": "member", "wecom_msg_type": "text",
+		},
+	}
+	if !weComApplicationReplyEligible(group) {
+		t.Fatal("合法企业微信群聊文本应可触发自动回复")
+	}
+	group.ConversationID = "wecom-4-member"
+	if weComApplicationReplyEligible(group) {
+		t.Fatal("群聊会话标识不匹配不得触发")
+	}
+	if !isWeComExternalRecipient(&model.MessageHub{Extra: model.JSONMap{"wecom_external_contact": true}}, "any") ||
+		!isWeComExternalRecipient(nil, "wm-external") || isWeComExternalRecipient(nil, "XiaoHuangPei") {
+		t.Fatal("外部联系人识别异常")
+	}
+}

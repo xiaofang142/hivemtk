@@ -471,8 +471,16 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	if channel == model.ChannelWeCom && (meta.IsGroup || meta.AccountNamespace != AccountNamespacePlatform || !validWeComMember(meta.WeComMemberID) || meta.WeComMemberID != customerID || conversationID != "wecom-"+accountID+"-"+customerID) {
-		return
+	if channel == model.ChannelWeCom {
+		valid := meta.AccountNamespace == AccountNamespacePlatform && validWeComMember(meta.WeComMemberID) && meta.WeComMemberID == customerID
+		if meta.IsGroup {
+			valid = valid && strings.TrimSpace(meta.GroupID) != "" && conversationID == "wecom-group-"+accountID+"-"+meta.GroupID
+		} else {
+			valid = valid && meta.GroupID == "" && conversationID == "wecom-"+accountID+"-"+customerID
+		}
+		if !valid {
+			return
+		}
 	}
 	if channel == model.ChannelWeComCS || channel == model.ChannelWeCom {
 		if meta.MessageID == "" {

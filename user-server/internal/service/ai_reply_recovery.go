@@ -45,6 +45,10 @@ type AIReplyRecoveryRecorder interface {
 	Enqueue(ctx context.Context, task *model.AIReplyRecovery) error
 }
 
+type staleReplyReceiptEnqueuer interface {
+	EnqueueStaleReplyReceipts(ctx context.Context, now time.Time, olderThan time.Duration, limit int) (int, error)
+}
+
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
 	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
@@ -133,6 +137,13 @@ func (w *AIReplyRecoveryWorker) RunTenant(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	now := time.Now()
+	if enqueuer, ok := w.store.(staleReplyReceiptEnqueuer); ok {
+		if queued, enqueueErr := enqueuer.EnqueueStaleReplyReceipts(ctx, now, repository.ReplyBatchPendingTimeout, aiReplyRecoveryBatchSize); enqueueErr != nil {
+			logger.Ctx(ctx).Warn().Err(enqueueErr).Msg("[AIReplyRecovery] 超时 pending 回复收据扫描失败")
+		} else if queued > 0 {
+			logger.Ctx(ctx).Info().Int("queued", queued).Msg("[AIReplyRecovery] 已登记超时 pending 回复收据补偿")
+		}
+	}
 	reclaimed, exhausted, err := w.store.ReclaimExpired(ctx, now)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Msg("[AIReplyRecovery] 过期认领回收失败")
@@ -212,7 +223,7 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	case aiTriggerPolicyDenied:
 		return w.store.MarkDelivered(ctx, row, now)
 	case aiTriggerThresholdPending:
-		return w.store.MarkDelivered(ctx, row, now)
+		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "reply_message_threshold_pending")
 	case aiTriggerStarted:
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation accepted; reply pending verification")
 	default:

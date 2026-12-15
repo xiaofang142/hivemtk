@@ -409,7 +409,7 @@
           {{ editingManagedChannel ? t(editingManagedChannel.keyPrefix + 'policyHint') : messagePolicyHint }}
         </p>
         <el-form-item
-          v-if="!editingManagedChannel"
+          v-if="supportsGroupPolicy"
           :label="$t('channels.groupReplyEnabled')"
         >
           <el-switch
@@ -418,7 +418,7 @@
           />
         </el-form-item>
         <el-form-item
-          v-if="!editingManagedChannel && form.group_reply_enabled"
+          v-if="supportsGroupPolicy && form.group_reply_enabled"
           :label="$t('channels.groupReplyThreshold')"
         >
           <el-input-number
@@ -761,6 +761,7 @@ function managedChannel(row) {
 }
 
 const editingManagedChannel = computed(() => managedChannel({ id: editingId.value, channel_id: form.channel_id }))
+const supportsGroupPolicy = computed(() => !editingManagedChannel.value || editingManagedChannel.value.keyPrefix === 'wecomApplication.')
 
 function selectAccountChannel(channelID) {
   if (editingManagedChannel.value) return
@@ -870,7 +871,7 @@ function fillAccountForm(row) {
     customer_profile_agent_id: row.customer_profile_agent_id || null,
     ownerUserIDs: (row.owner_user_ids || []).map(String), dataScope: row.data_scope || ''
   })
-  if (editingManagedChannel.value) {
+  if (editingManagedChannel.value && !supportsGroupPolicy.value) {
     form.group_reply_enabled = false
     form.group_lead_enabled = false
     form.group_profile_enabled = false

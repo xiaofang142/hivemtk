@@ -313,7 +313,16 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 func weComApplicationReplyEligible(event *model.MessageEvent) bool {
 	member, _ := event.Extra["wecom_member_id"].(string)
 	account, _ := event.Extra["account_id"].(string)
-	return !event.IsGroup && event.GroupID == "" && event.MsgType == model.MsgTypeText && event.Extra["wecom_msg_type"] == "text" && event.Extra["account_namespace"] == AccountNamespacePlatform && validWeComMember(member) && member == event.SenderID && account != "" && event.ConversationID == "wecom-"+account+"-"+member
+	base := event.MsgType == model.MsgTypeText && event.Extra["wecom_msg_type"] == "text" &&
+		event.Extra["account_namespace"] == AccountNamespacePlatform && validWeComMember(member) && member == event.SenderID && account != ""
+	if !base {
+		return false
+	}
+	if event.IsGroup || event.GroupID != "" {
+		groupID := strings.TrimSpace(event.GroupID)
+		return event.IsGroup && groupID != "" && event.ConversationID == "wecom-group-"+account+"-"+groupID
+	}
+	return event.ConversationID == "wecom-"+account+"-"+member
 }
 
 func copyWeComApplicationIdentity(extra model.JSONMap, last *model.MessageHub) {

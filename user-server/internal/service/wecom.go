@@ -537,12 +537,27 @@ func (s *WeComService) SendAppMessage(ctx context.Context, account *model.WeComA
 	return s.sendWeComMessage(ctx, account, req, "message/send", msgData)
 }
 
+func (s *WeComService) SendAppChatMessage(ctx context.Context, account *model.WeComAccount, chatID, content string) (string, error) {
+	chatID = strings.TrimSpace(chatID)
+	if chatID == "" || strings.TrimSpace(content) == "" {
+		return "", errors.New("chatid 与消息正文不能为空")
+	}
+	msgData := map[string]any{"chatid": chatID}
+	return s.sendWeComMessagePayload(ctx, account, &WeComSendMessageRequest{MsgType: "text", Content: content}, "appchat/send", msgData, false)
+}
+
 func (s *WeComService) sendWeComMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any) (string, error) {
+	return s.sendWeComMessagePayload(ctx, account, req, endpoint, msgData, true)
+}
+
+func (s *WeComService) sendWeComMessagePayload(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any, includeAgent bool) (string, error) {
 	if account == nil || account.AgentID <= 0 || account.Status != 1 || account.LoginState == WeComLoginBanned || account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) || weComOutboundDisabled() || account.AgentSecret == "" && account.CorpSecret == "" {
 		return "", ErrWeComConfiguration
 	}
 	msgData["msgtype"] = req.MsgType
-	msgData["agentid"] = account.AgentID
+	if includeAgent {
+		msgData["agentid"] = account.AgentID
+	}
 	if err := fillWeComMsgBody(msgData, req); err != nil {
 		return "", err
 	}

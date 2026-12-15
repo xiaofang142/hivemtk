@@ -239,3 +239,38 @@ func TestAIReplyRecovery_MarkDeliveredRequiresClaimToken(t *testing.T) {
 		t.Fatalf("交付后必须为 delivered：%+v", row)
 	}
 }
+
+func TestAIReplyRecovery_EnqueueStaleReplyReceipts(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.AIReplyRecovery{})
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member", IsGroup: false}
+	hubRepo := NewMessageHubRepositoryWithDB(database)
+	hub := &model.MessageHub{
+		ID: 601, TenantID: 7, Platform: identity.Platform, AccountID: identity.AccountID,
+		MsgID: "stale-receipt", Direction: "inbound", MsgType: "text", Content: "报价",
+		ConversationID: identity.ConversationID, Extra: model.JSONMap{"account_namespace": identity.Namespace},
+	}
+	if err := hubRepo.Create(ctx, hub); err != nil {
+		t.Fatal(err)
+	}
+	batches := NewReplyMessageBatchRepositoryWithDB(database)
+	if err := batches.Register(ctx, identity, 601); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Model(&model.ReplyMessageReceipt{}).Where("hub_id = ?", 601).
+		UpdateColumn("created_at", time.Now().Add(-4*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	store := NewAIReplyRecoveryRepository(database)
+	queued, err := store.EnqueueStaleReplyReceipts(ctx, time.Now(), ReplyBatchPendingTimeout, 10)
+	if err != nil || queued != 1 {
+		t.Fatalf("应登记 1 条超时收据补偿，实际 %d err=%v", queued, err)
+	}
+	var rows []model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("tenant_id = ?", 7).Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ConversationID != identity.ConversationID || rows[0].Reason != "reply_message_threshold_wait" || rows[0].Status != model.AIReplyRecoveryPending {
+		t.Fatalf("补偿任务内容异常: %+v", rows)
+	}
+}

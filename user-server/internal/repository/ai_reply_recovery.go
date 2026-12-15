@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -252,4 +253,58 @@ func (r *AIReplyRecoveryRepository) ScheduleRetry(ctx context.Context, row *mode
 			"lease_until":     nil,
 		})
 	return _db.EnsureAffected(res)
+}
+
+type staleReplyReceiptRow struct {
+	Platform       string
+	AccountID      string
+	ConversationID string
+	MsgID          string
+}
+
+func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Context, now time.Time, olderThan time.Duration, limit int) (int, error) {
+	if err := r.ready(); err != nil {
+		return 0, err
+	}
+	if olderThan <= 0 || limit <= 0 {
+		return 0, nil
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	var rows []staleReplyReceiptRow
+	cutoff := now.Add(-olderThan)
+	err = r.database.WithContext(ctx).Raw(`
+		SELECT s.platform, s.account_id, h.conversation_id, h.msg_id
+		FROM reply_message_receipts r
+		JOIN reply_message_scopes s ON s.tenant_id = r.tenant_id AND s.scope_id = r.scope_id
+		JOIN message_hub h ON h.tenant_id = r.tenant_id AND h.id = r.hub_id
+		WHERE r.tenant_id = ? AND r.state = 'pending' AND r.batch_id = '' AND r.created_at <= ?
+		ORDER BY r.created_at ASC, r.hub_id ASC
+		LIMIT ?`, tenantID, cutoff, limit).Scan(&rows).Error
+	if err != nil {
+		return 0, err
+	}
+	enqueued := 0
+	for _, row := range rows {
+		if strings.TrimSpace(row.ConversationID) == "" || strings.TrimSpace(row.Platform) == "" || strings.TrimSpace(row.AccountID) == "" {
+			continue
+		}
+		if err := r.Enqueue(ctx, &model.AIReplyRecovery{
+			Platform:       row.Platform,
+			AccountID:      row.AccountID,
+			ConversationID: row.ConversationID,
+			OriginKey:      row.MsgID,
+			Reason:         "reply_message_threshold_wait",
+			NextAttemptAt:  now,
+		}); err != nil {
+			return enqueued, err
+		}
+		enqueued++
+	}
+	return enqueued, nil
 }

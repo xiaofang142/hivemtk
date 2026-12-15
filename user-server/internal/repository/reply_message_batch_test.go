@@ -232,3 +232,23 @@ func TestReplyMessageBatch_ReleasesExpiredLeaseWithMatchingToken(t *testing.T) {
 		t.Fatalf("reclaim after expiry: batch=%+v err=%v", next, err)
 	}
 }
+
+func TestReplyMessageBatch_ClaimsStalePendingReceiptBelowThreshold(t *testing.T) {
+	database, ctx, identity, repo := replyBatchFixture(t)
+	hubRepo := NewMessageHubRepositoryWithDB(database)
+	createReplyBatchMessage(t, ctx, hubRepo, 501, identity)
+	if err := repo.Register(ctx, identity, 501); err != nil {
+		t.Fatal(err)
+	}
+	if batch, err := repo.Claim(ctx, identity, 2, time.Minute); err != nil || batch != nil {
+		t.Fatalf("未超时单条收据不应成批，batch=%+v err=%v", batch, err)
+	}
+	if err := database.Model(&model.ReplyMessageReceipt{}).Where("hub_id = ?", 501).
+		UpdateColumn("created_at", time.Now().Add(-3*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	batch, err := repo.Claim(ctx, identity, 2, time.Minute)
+	if err != nil || batch == nil || len(batch.MessageIDs) != 1 || batch.MessageIDs[0] != "501" {
+		t.Fatalf("超时单条收据应自动成批，batch=%+v err=%v", batch, err)
+	}
+}
