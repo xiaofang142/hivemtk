@@ -231,6 +231,25 @@ func (r *ProfileBatchRepository) ClaimBatchDue(ctx context.Context, now time.Tim
 			return err
 		}
 		claimedTasks := 0
+		newTaskLimit := maxTasks
+		if maxTasks > 1 {
+			var dueBatchCount int64
+			if err := tx.Model(&model.ProfileBatch{}).
+				Where("tenant_id = ? AND ((status = ? AND next_attempt_at <= ?) OR (status = ? AND lease_until IS NOT NULL AND lease_until <= ?))",
+					tenantID, model.ProfileBatchStatusRetry, now, model.ProfileBatchStatusProcessing, now).
+				Count(&dueBatchCount).Error; err != nil {
+				return err
+			}
+			if dueBatchCount > 0 {
+				newTaskLimit = maxTasks / 2
+				if halfSlots := limits.Total / 2; halfSlots > 0 && newTaskLimit > halfSlots {
+					newTaskLimit = halfSlots
+				}
+				if newTaskLimit < 1 {
+					newTaskLimit = 1
+				}
+			}
+		}
 		var pendingRows []model.CustomerProfileTask
 		if err := tx.Select("subject_key, session_key, hub_id, is_group").
 			Where("tenant_id = ? AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ?",
@@ -255,7 +274,7 @@ func (r *ProfileBatchRepository) ClaimBatchDue(ctx context.Context, now time.Tim
 			candidateKeys = append(candidateKeys, key)
 		}
 		for _, candidateKey := range candidateKeys {
-			if maxTasks > 0 && claimedTasks >= maxTasks {
+			if maxTasks > 0 && claimedTasks >= newTaskLimit {
 				break
 			}
 			claim, err := claimNewProfileBatchTx(tx, tenantID, candidateKey, now, lease, limits, 0)

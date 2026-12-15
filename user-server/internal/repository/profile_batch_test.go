@@ -614,3 +614,66 @@ func TestProfileBatchRepositoryLateOlderGroupPreservesNewerAndManualFacts(t *tes
 		t.Fatalf("customer tags projection must merge manual and profile tags, got %v", tags)
 	}
 }
+
+func TestProfileBatchRepositoryReservesClaimsForDueRetryBatches(t *testing.T) {
+	database := profileBatchTestDatabase(t)
+	ctx := profileBatchTestContext(43)
+	now := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+	received := now.Add(-3 * time.Minute)
+	for index := range 25 {
+		subject := fmt.Sprintf("pending-subject-%d", index)
+		profileBatchTestTask(t, database, ctx, model.CustomerProfileTask{
+			TenantID: 43, HubID: uint(1000 + index), SubjectKey: subject, SessionKey: subject,
+			Platform: "qq", AccountRef: "41", Partition: "fresh", Status: model.CustomerProfileTaskPending,
+			NextAttemptAt: received, ReceivedAt: &received, CreatedAt: received,
+		})
+	}
+	retryDue := now.Add(-time.Minute)
+	for index := range 4 {
+		subject := fmt.Sprintf("retry-subject-%d", index)
+		task := profileBatchTestTask(t, database, ctx, model.CustomerProfileTask{
+			TenantID: 43, HubID: uint(2000 + index), SubjectKey: subject, SessionKey: subject,
+			Platform: "qq", AccountRef: "41", Partition: "fresh", Status: model.CustomerProfileTaskRetry,
+			NextAttemptAt: retryDue, ReceivedAt: &received, CreatedAt: received,
+		})
+		batch := model.ProfileBatch{
+			TenantID: 43, Status: model.ProfileBatchStatusRetry, SubjectKey: subject,
+			Platform: "qq", AccountRef: "41", ConversationID: "thread-" + subject, SenderID: "sender",
+			Partition: "fresh", PolicyVersion: 1, FirstHubID: task.HubID, NextAttemptAt: retryDue,
+			CreatedAt: received, UpdatedAt: received,
+		}
+		if err := database.WithContext(ctx).Create(&batch).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
+			Where("tenant_id = ? AND id = ?", 43, task.ID).Updates(map[string]any{"batch_id": batch.ID}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.WithContext(ctx).Create(&model.ProfileBatchMember{
+			TenantID: 43, BatchID: batch.ID, HubID: task.HubID, Position: 1,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewProfileBatchRepositoryWithDB(database)
+	limits := model.ProfileBatchLimits{Total: 8, PerGroup: 2}
+	claims, err := repo.ClaimBatchDue(ctx, now, 10*time.Minute, limits, 20)
+	if err != nil {
+		t.Fatalf("claim due: %v", err)
+	}
+	if len(claims) != 8 {
+		t.Fatalf("expected 4 new + 4 retry claims, got %d", len(claims))
+	}
+	retried := 0
+	for _, claim := range claims {
+		if claim.Batch.Status != model.ProfileBatchStatusProcessing {
+			t.Fatalf("claimed batch must be processing: %+v", claim.Batch)
+		}
+		if claim.Batch.SubjectKey[:6] == "retry-" {
+			retried++
+		}
+	}
+	if retried != 4 || len(claims)-retried != 4 {
+		t.Fatalf("due retry batches must be reserved half of slots, retried=%d total=%d", retried, len(claims))
+	}
+}
