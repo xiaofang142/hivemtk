@@ -113,3 +113,27 @@ func (r *FollowUpReminderRepository) ListRange(ctx context.Context, ownerID stri
 		Order("due_at ASC").Find(&rows).Error
 	return rows, err
 }
+
+func (r *FollowUpReminderRepository) GetByActionKey(ctx context.Context, actionKey string) (*model.FollowUpReminder, error) {
+	if actionKey == "" {
+		return nil, nil
+	}
+	var row model.FollowUpReminder
+	err := r.scoped(ctx).Where("action_key = ?", actionKey).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (r *FollowUpReminderRepository) ListByCustomerIDs(ctx context.Context, customerIDs []string) ([]*model.FollowUpReminder, error) {
+	if len(customerIDs) == 0 {
+		return []*model.FollowUpReminder{}, nil
+	}
+	rows := []*model.FollowUpReminder{}
+	err := r.scoped(ctx).Where("customer_id IN ?", customerIDs).Order("due_at ASC, id ASC").Find(&rows).Error
+	return rows, err
+}

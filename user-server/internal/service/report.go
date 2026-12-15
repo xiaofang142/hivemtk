@@ -6,6 +6,8 @@
 package service
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/csv"
 	"errors"
@@ -342,16 +344,30 @@ func (s *ReportService) ErrorReport(ctx context.Context, from, to time.Time, err
 // ============================================================
 // CRM-26：按账号/行业/阶段受权导出的画像报告（仅新增部分，不改 LLMUsage 聚合）
 // ============================================================
-//
-// 与 11/12 的分工：那是客户/实体主数据导出，这里是 CRM-13 结构化画像/分层/商机/跟进结论 +
-// 可回查证据的报告。文件格式复用 CSV/真 xlsx、服务端脱敏、受限下载的同一口径；
-// 无引用结论只写 degraded，不伪装成已证实画像。
 
 // ProfileReportSource 一行报告的受权来源：客户主档 + 阶段 + CRM-13 分析结果。
 type ProfileReportSource struct {
 	Customer *model.Customer
 	Stage    string
 	Result   *CustomerAIResult
+	Tasks    []ProfileReportTask
+}
+
+type ProfileReportTask struct {
+	CustomerID       string     `json:"customer_id"`
+	SourceAccountID  string     `json:"source_account_id"`
+	Industry         string     `json:"industry"`
+	Stage            string     `json:"stage"`
+	TaskID           string     `json:"task_id"`
+	ReminderID       string     `json:"reminder_id,omitempty"`
+	FollowupRecordID string     `json:"followup_record_id,omitempty"`
+	OwnerID          string     `json:"owner_id"`
+	Title            string     `json:"title"`
+	Status           string     `json:"status"`
+	Result           string     `json:"result,omitempty"`
+	Content          string     `json:"content,omitempty"`
+	DueAt            *time.Time `json:"due_at,omitempty"`
+	CompletedAt      *time.Time `json:"completed_at,omitempty"`
 }
 
 // ProfileReportInput 生成输入：筛选维度必须都来自调用方当前权限解析后的结果。
@@ -386,7 +402,10 @@ type ProfileReport struct {
 	GeneratedAt time.Time            `json:"generated_at"`
 	Filters     ProfileReportFilters `json:"filters"`
 	Count       int                  `json:"count"`
+	EntryCount  int                  `json:"entry_count"`
+	TaskCount   int                  `json:"task_count"`
 	Entries     []ProfileReportEntry `json:"entries"`
+	Tasks       []ProfileReportTask  `json:"tasks"`
 }
 
 type ProfileReportFilters struct {
@@ -395,12 +414,11 @@ type ProfileReportFilters struct {
 	Stages     []string `json:"stages,omitempty"`
 }
 
-// BuildProfileReport 按三维度筛选（AND）并逐行保留证据/版本/降级状态。
 func BuildProfileReport(in ProfileReportInput) (*ProfileReport, error) {
 	report := &ProfileReport{
 		Version: in.Version, GeneratedAt: in.GeneratedAt,
 		Filters: ProfileReportFilters{Accounts: in.Accounts, Industries: in.Industries, Stages: in.Stages},
-		Entries: []ProfileReportEntry{},
+		Entries: []ProfileReportEntry{}, Tasks: []ProfileReportTask{},
 	}
 	if report.Version == "" {
 		report.Version = "v1"
@@ -409,7 +427,7 @@ func BuildProfileReport(in ProfileReportInput) (*ProfileReport, error) {
 		report.GeneratedAt = time.Now()
 	}
 	for _, src := range in.Sources {
-		if src.Customer == nil || src.Result == nil {
+		if src.Customer == nil {
 			continue
 		}
 		c := src.Customer
@@ -422,17 +440,25 @@ func BuildProfileReport(in ProfileReportInput) (*ProfileReport, error) {
 		if len(in.Stages) > 0 && !containsCRMString(in.Stages, src.Stage) {
 			continue
 		}
-		for _, sug := range src.Result.Suggestions {
-			degraded := strings.HasSuffix(sug.Kind, "_degraded") || sug.DegradeReason != "" || len(sug.Evidence) == 0
-			report.Entries = append(report.Entries, ProfileReportEntry{
-				CustomerID: c.ID, SourceAccountID: c.SourceAccountID, Industry: c.Industry, Stage: src.Stage,
-				Content: sug.Content, Confidence: sug.Confidence, ConfidenceSource: sug.ConfidenceSource,
-				RuleScore: sug.RuleScore, PromptVersion: sug.PromptVersion, Evidence: sug.Evidence,
-				Degraded: degraded, DegradeReason: sug.DegradeReason,
-			})
+		if src.Result != nil {
+			for _, sug := range src.Result.Suggestions {
+				degraded := strings.HasSuffix(sug.Kind, "_degraded") || sug.DegradeReason != "" || len(sug.Evidence) == 0
+				report.Entries = append(report.Entries, ProfileReportEntry{
+					CustomerID: c.ID, SourceAccountID: c.SourceAccountID, Industry: c.Industry, Stage: src.Stage,
+					Content: sug.Content, Confidence: sug.Confidence, ConfidenceSource: sug.ConfidenceSource,
+					RuleScore: sug.RuleScore, PromptVersion: sug.PromptVersion, Evidence: sug.Evidence,
+					Degraded: degraded, DegradeReason: sug.DegradeReason,
+				})
+			}
+		}
+		for _, task := range src.Tasks {
+			task.CustomerID, task.SourceAccountID, task.Industry, task.Stage = c.ID, c.SourceAccountID, c.Industry, src.Stage
+			report.Tasks = append(report.Tasks, task)
 		}
 	}
-	report.Count = len(report.Entries)
+	report.EntryCount = len(report.Entries)
+	report.TaskCount = len(report.Tasks)
+	report.Count = report.EntryCount + report.TaskCount
 	return report, nil
 }
 
@@ -441,6 +467,7 @@ func BuildProfileReport(in ProfileReportInput) (*ProfileReport, error) {
 type ProfileReportStore struct {
 	mu        sync.Mutex
 	snapshots map[string]*ProfileReportSnapshot
+	nowFn     func() time.Time
 }
 
 type ProfileReportSaveInput struct {
@@ -449,6 +476,7 @@ type ProfileReportSaveInput struct {
 	OperatorID uint
 	Scope      CustomerDataScope
 	ExpiresAt  time.Time
+	Format     string
 }
 
 // ProfileReportSnapshot 保存筛选/操作者/权限范围/版本/脱敏策略，下载时重验当前权限。
@@ -473,22 +501,45 @@ func NewProfileReportStore() *ProfileReportStore {
 	return &ProfileReportStore{snapshots: map[string]*ProfileReportSnapshot{}}
 }
 
+func (s *ProfileReportStore) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
 func (s *ProfileReportStore) Save(_ context.Context, in ProfileReportSaveInput) (*ProfileReportSnapshot, error) {
 	if in.Report == nil {
 		return nil, errors.New("报告内容为空")
 	}
+	format := strings.ToLower(strings.TrimSpace(in.Format))
+	if format == "" {
+		format = "csv"
+	}
+	if format != "csv" && format != "xlsx" {
+		return nil, errors.New("仅支持 CSV 或 XLSX 格式")
+	}
 	masked := !in.Scope.AllAccounts
-	content, err := ProfileReportCSV(in.Report, masked)
+	var content []byte
+	var err error
+	if format == "xlsx" {
+		content, err = ProfileReportXLSX(in.Report, masked)
+	} else {
+		content, err = ProfileReportCSV(in.Report, masked)
+	}
 	if err != nil {
 		return nil, err
 	}
 	key := fmt.Sprintf("%d|%d|%s", in.TenantID, in.OperatorID, in.Report.Version)
+	if format == "xlsx" {
+		key += "|xlsx"
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap := &ProfileReportSnapshot{
 		Key: key, TenantID: in.TenantID, OperatorID: in.OperatorID, Scope: in.Scope,
 		Version: in.Report.Version, ExpiresAt: in.ExpiresAt, Content: content,
-		Format: "csv", Masked: masked,
+		Format: format, Masked: masked,
 	}
 	s.snapshots[key] = snap
 	return snap, nil
@@ -507,15 +558,33 @@ type ProfileReportDownloadInput struct {
 	TenantID        uint
 	ActorID         uint
 	CurrentAccounts []string
+	CurrentScope    *CustomerDataScope
 }
 
-// Download 重验：跨租户/非创建者/范围收窄/过期一律拒绝。
+func profileReportIndustryAllowed(scope CustomerDataScope, industry string) bool {
+	if industry == "" {
+		return true
+	}
+	if len(scope.Industries) > 0 && !containsCRMString(scope.Industries, industry) {
+		return false
+	}
+	if scope.AllAccounts || len(scope.AccountRules) == 0 {
+		return true
+	}
+	for _, rule := range scope.AccountRules {
+		if len(rule.Industries) == 0 || containsCRMString(rule.Industries, industry) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *ProfileReportStore) Download(_ context.Context, in ProfileReportDownloadInput) ([]byte, error) {
 	snap := in.Snapshot
-	if snap == nil || snap.TenantID != in.TenantID || snap.OperatorID != in.ActorID {
+	if snap == nil || snap.TenantID != in.TenantID || snap.OperatorID != in.ActorID || in.TenantID == 0 || in.ActorID == 0 {
 		return nil, ErrProfileReportForbidden
 	}
-	if !time.Now().Before(snap.ExpiresAt) || len(snap.Content) == 0 {
+	if !s.now().Before(snap.ExpiresAt) || len(snap.Content) == 0 {
 		return nil, ErrProfileReportExpired
 	}
 	if !snap.Scope.AllAccounts {
@@ -524,8 +593,81 @@ func (s *ProfileReportStore) Download(_ context.Context, in ProfileReportDownloa
 				return nil, ErrProfileReportForbidden
 			}
 		}
+		for _, industry := range snap.Scope.Industries {
+			if in.CurrentScope != nil && !profileReportIndustryAllowed(*in.CurrentScope, industry) {
+				return nil, ErrProfileReportForbidden
+			}
+		}
+	}
+	if in.CurrentScope != nil {
+		current := in.CurrentScope
+		if snap.Scope.AllAccounts && !current.AllAccounts {
+			return nil, ErrProfileReportForbidden
+		}
+		if !current.AllAccounts {
+			for _, acc := range snap.Scope.AccountIDs {
+				if !containsCRMString(current.AccountIDs, acc) {
+					return nil, ErrProfileReportForbidden
+				}
+			}
+		}
+		for _, industry := range snap.Scope.Industries {
+			if !profileReportIndustryAllowed(*current, industry) {
+				return nil, ErrProfileReportForbidden
+			}
+		}
 	}
 	return snap.Content, nil
+}
+
+func profileReportCSVRows(report *ProfileReport, masked bool) [][]string {
+	rows := make([][]string, 0, len(report.Entries)+len(report.Tasks))
+	generated := report.GeneratedAt.UTC().Format(time.RFC3339)
+	for _, e := range report.Entries {
+		content := e.Content
+		if masked {
+			content = crmAuditDefaultMask(content)
+		}
+		refs := make([]string, 0, len(e.Evidence))
+		for _, ev := range e.Evidence {
+			refs = append(refs, fmt.Sprintf("%s:%s@%s", ev.Source, ev.Ref, ev.OccurredAt))
+		}
+		rows = append(rows, []string{
+			"suggestion", e.CustomerID, e.SourceAccountID, e.Industry, e.Stage, content,
+			fmt.Sprintf("%.4f", e.Confidence), e.ConfidenceSource, fmt.Sprintf("%.4f", e.RuleScore),
+			strings.Join(refs, "|"), strconv.FormatBool(e.Degraded), report.Version, generated,
+			"", "", "", "", "", "",
+		})
+	}
+	for _, t := range report.Tasks {
+		title, result := t.Title, t.Result
+		if masked {
+			title, result = crmAuditDefaultMask(title), crmAuditDefaultMask(result)
+		}
+		evidence := "followup_reminder:" + t.TaskID
+		if t.FollowupRecordID != "" {
+			evidence += "|followup_record:" + t.FollowupRecordID
+		}
+		dueAt, completedAt := "", ""
+		if t.DueAt != nil {
+			dueAt = t.DueAt.UTC().Format(time.RFC3339)
+		}
+		if t.CompletedAt != nil {
+			completedAt = t.CompletedAt.UTC().Format(time.RFC3339)
+		}
+		rows = append(rows, []string{
+			"task", t.CustomerID, t.SourceAccountID, t.Industry, t.Stage, title,
+			"", "", "", evidence, "false", report.Version, generated,
+			t.TaskID, t.OwnerID, t.Status, result, dueAt, completedAt,
+		})
+	}
+	return rows
+}
+
+var profileReportHeaders = []string{
+	"row_type", "customer_id", "source_account_id", "industry", "stage", "content",
+	"confidence", "confidence_source", "rule_score", "evidence", "degraded", "version",
+	"generated_at", "task_id", "task_owner_id", "task_status", "task_result", "due_at", "completed_at",
 }
 
 // ProfileReportCSV 复用 11/12 的 CSV 格式：BOM + 表头，含证据列，服务端脱敏。
@@ -536,22 +678,9 @@ func ProfileReportCSV(report *ProfileReport, masked bool) ([]byte, error) {
 	var sb strings.Builder
 	sb.WriteString("\xEF\xBB\xBF")
 	cw := csv.NewWriter(&sb)
-	_ = cw.Write([]string{"customer_id", "source_account_id", "industry", "stage", "content", "confidence", "confidence_source", "rule_score", "evidence", "degraded", "version", "generated_at"})
-	for _, e := range report.Entries {
-		content := e.Content
-		if masked {
-			content = crmAuditDefaultMask(content)
-		}
-		refs := make([]string, 0, len(e.Evidence))
-		for _, ev := range e.Evidence {
-			refs = append(refs, fmt.Sprintf("%s:%s@%s", ev.Source, ev.Ref, ev.OccurredAt))
-		}
-		_ = cw.Write([]string{
-			e.CustomerID, e.SourceAccountID, e.Industry, e.Stage, content,
-			fmt.Sprintf("%.4f", e.Confidence), e.ConfidenceSource, fmt.Sprintf("%.4f", e.RuleScore),
-			strings.Join(refs, "|"), strconv.FormatBool(e.Degraded), report.Version,
-			report.GeneratedAt.UTC().Format(time.RFC3339),
-		})
+	_ = cw.Write(profileReportHeaders)
+	for _, row := range profileReportCSVRows(report, masked) {
+		_ = cw.Write(row)
 	}
 	cw.Flush()
 	if err := cw.Error(); err != nil {
@@ -560,25 +689,61 @@ func ProfileReportCSV(report *ProfileReport, masked bool) ([]byte, error) {
 	return []byte(sb.String()), nil
 }
 
+func profileReportXLSXColumn(index int) string {
+	name := ""
+	for index >= 0 {
+		name = string(rune('A'+index%26)) + name
+		index = index/26 - 1
+	}
+	return name
+}
+
 // ProfileReportXLSX 复用 11/12 的真 xlsx（OOXML）实现，列含证据与降级标记。
 func ProfileReportXLSX(report *ProfileReport, masked bool) ([]byte, error) {
 	if report == nil {
 		return nil, errors.New("报告为空")
 	}
-	rows := make([]CustomerExportRow, 0, len(report.Entries))
-	for _, e := range report.Entries {
-		content := e.Content
-		if masked {
-			content = crmAuditDefaultMask(content)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	write := func(name, content string) error {
+		w, err := zw.Create(name)
+		if err != nil {
+			return err
 		}
-		refs := make([]string, 0, len(e.Evidence))
-		for _, ev := range e.Evidence {
-			refs = append(refs, ev.Source+":"+ev.Ref)
-		}
-		rows = append(rows, CustomerExportRow{
-			ID: e.CustomerID, Name: content, Industry: e.Industry,
-			SourceAccountID: e.SourceAccountID, Tags: strings.Join(refs, "|"),
-		})
+		_, err = w.Write([]byte(content))
+		return err
 	}
-	return ExportRowsXLSX(rows, []string{"id", "name", "industry", "source_account_id", "tags"}, false)
+	files := map[string]string{
+		"[Content_Types].xml":        `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+		"_rels/.rels":                `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+		"xl/workbook.xml":            `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="profile_report" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+	}
+	for name, content := range files {
+		if err := write(name, content); err != nil {
+			return nil, err
+		}
+	}
+	var sheet strings.Builder
+	sheet.WriteString(`<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`)
+	writeRow := func(r int, values []string) {
+		sheet.WriteString(`<row r="` + strconv.Itoa(r) + `">`)
+		for i, v := range values {
+			ref := profileReportXLSXColumn(i) + strconv.Itoa(r)
+			sheet.WriteString(`<c r="` + ref + `" t="inlineStr"><is><t>` + xmlEscapeCRM(v) + `</t></is></c>`)
+		}
+		sheet.WriteString(`</row>`)
+	}
+	writeRow(1, profileReportHeaders)
+	for i, row := range profileReportCSVRows(report, masked) {
+		writeRow(i+2, row)
+	}
+	sheet.WriteString(`</sheetData></worksheet>`)
+	if err := write("xl/worksheets/sheet1.xml", sheet.String()); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, fmt.Errorf("生成 xlsx 失败: %w", err)
+	}
+	return buf.Bytes(), nil
 }

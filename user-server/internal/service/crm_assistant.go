@@ -240,27 +240,42 @@ func (s *CRMAssistantService) Ask(ctx context.Context, scope CRMAssistantScope, 
 		}
 	}
 
+	recordAnswer := func() {
+		if auditor, ok := s.audit.(interface {
+			RecordAnswer(context.Context, CRMAssistantScope, *CRMAssistantAnswer)
+		}); ok {
+			auditor.RecordAnswer(ctx, scope, answer)
+		}
+	}
 	if s.model == nil {
 		answer.Status = "model_unavailable"
+		recordAnswer()
+		return answer, nil
+	}
+	if len(answer.Evidence) == 0 && len(calls) > 0 {
+		answer.Status = "degraded_no_evidence"
+		recordAnswer()
 		return answer, nil
 	}
 	text, refs, err := s.model.Answer(ctx, question, answer.Evidence)
 	if err != nil {
 		answer.Status = "model_unavailable"
+		recordAnswer()
 		return answer, nil
 	}
-	// 引用必须逐条命中实际证据；伪造/越权引用一律不计入，全部失效则不给结论。
 	valid := make([]string, 0, len(refs))
 	for _, ref := range refs {
 		if seen[ref] {
 			valid = append(valid, ref)
 		}
 	}
-	if len(valid) == 0 || len(answer.Evidence) == 0 {
+	if len(valid) == 0 || len(answer.Evidence) == 0 || strings.TrimSpace(text) == "" {
 		answer.Status = "degraded_no_evidence"
+		recordAnswer()
 		return answer, nil
 	}
 	answer.Text = text
+	recordAnswer()
 	return answer, nil
 }
 
