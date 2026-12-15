@@ -13,26 +13,31 @@ import (
 
 func TestDispatcherAgentModel_HTTPSelection(t *testing.T) {
 	cases := []struct {
-		name          string
-		model         string
-		override      bool
-		disabled      bool
-		privateTenant uint
-		missingTenant bool
-		failPreferred bool
-		wantModel     string
-		wantPath      string
-		wantReason    string
-		wantCalls     int
+		name            string
+		model           string
+		override        bool
+		disabled        bool
+		privateTenant   uint
+		missingTenant   bool
+		failPreferred   bool
+		secondPreferred bool
+		overrideModel   string
+		wantModel       string
+		wantPath        string
+		wantReason      string
+		wantSelection   string
+		wantCalls       int
 	}{
 		{name: "explicit_compatible_provider", model: "Qwen2.5-3B-Instruct", wantModel: "Qwen2.5-3B-Instruct", wantPath: "/qwen/v1/chat/completions", wantCalls: 1},
 		{name: "empty_keeps_route", wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantCalls: 1},
 		{name: "whitespace_keeps_route", model: " \n", wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantCalls: 1},
-		{name: "global_override_is_atomic", model: "Qwen2.5-3B-Instruct", override: true, wantModel: "override-model", wantPath: "/override/v1/chat/completions", wantReason: "global_override", wantCalls: 1},
-		{name: "unregistered_model_falls_back", model: "unavailable-model", wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantCalls: 1},
-		{name: "disabled_model_falls_back", model: "Qwen2.5-3B-Instruct", disabled: true, wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantCalls: 1},
-		{name: "failed_model_falls_back", model: "Qwen2.5-3B-Instruct", failPreferred: true, wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantCalls: 2},
-		{name: "other_tenant_model_is_invisible", model: "Qwen2.5-3B-Instruct", privateTenant: 8, wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantCalls: 1},
+		{name: "global_override_is_atomic", model: "Qwen2.5-3B-Instruct", override: true, wantModel: "override-model", wantPath: "/override/v1/chat/completions", wantReason: "global_override", wantSelection: "global_override", wantCalls: 1},
+		{name: "global_override_same_model_is_still_overridden", model: "Qwen2.5-3B-Instruct", override: true, overrideModel: "Qwen2.5-3B-Instruct", wantModel: "Qwen2.5-3B-Instruct", wantPath: "/override/v1/chat/completions", wantReason: "global_override", wantSelection: "global_override", wantCalls: 1},
+		{name: "unregistered_model_falls_back", model: "unavailable-model", wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantSelection: "unregistered", wantCalls: 1},
+		{name: "disabled_model_falls_back", model: "Qwen2.5-3B-Instruct", disabled: true, wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantSelection: "disabled", wantCalls: 1},
+		{name: "failed_model_falls_back", model: "Qwen2.5-3B-Instruct", failPreferred: true, wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantSelection: "call_failed", wantCalls: 2},
+		{name: "same_model_retry_is_a_successful_requested_model", model: "Qwen2.5-3B-Instruct", failPreferred: true, secondPreferred: true, wantModel: "Qwen2.5-3B-Instruct", wantPath: "/qwen-retry/v1/chat/completions", wantCalls: 2},
+		{name: "other_tenant_model_is_invisible", model: "Qwen2.5-3B-Instruct", privateTenant: 8, wantModel: "route-model", wantPath: "/remote/v1/chat/completions", wantReason: "requested_model_unavailable", wantSelection: "unselectable", wantCalls: 1},
 		{name: "missing_tenant_rejects_before_http", model: "Qwen2.5-3B-Instruct", missingTenant: true},
 	}
 	for _, tc := range cases {
@@ -74,8 +79,12 @@ func TestDispatcherAgentModel_HTTPSelection(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			if tc.override {
+				overrideModel := tc.overrideModel
+				if overrideModel == "" {
+					overrideModel = "override-model"
+				}
 				raw, err := json.Marshal(GlobalLLMOverride{
-					Enabled: true, BaseURL: server.URL + "/override/v1", APIKey: "override-key", Model: "override-model",
+					Enabled: true, BaseURL: server.URL + "/override/v1", APIKey: "override-key", Model: overrideModel,
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -92,6 +101,12 @@ func TestDispatcherAgentModel_HTTPSelection(t *testing.T) {
 				Name: "qwen", Model: "Qwen2.5-3B-Instruct", BaseURL: server.URL + "/qwen/v1", APIKey: "qwen-key",
 				Enabled: !tc.disabled, QualityScore: 0.9, AllowPrivateBaseURL: true, TenantID: tc.privateTenant,
 			})
+			if tc.secondPreferred {
+				dispatcher.AddProvider(ProviderConfig{
+					Name: "qwen-retry", Model: "Qwen2.5-3B-Instruct", BaseURL: server.URL + "/qwen-retry/v1", APIKey: "qwen-key",
+					Enabled: true, QualityScore: 0.9, AllowPrivateBaseURL: true,
+				})
+			}
 			dispatcher.SetRoute(ScenarioRoute{Scenario: ScenarioSOPReply, Provider: "remote"})
 			rawRequest, err := json.Marshal(map[string]any{
 				"scenario": ScenarioSOPReply, "model": tc.model, "prompt": "USER-MARKER", "system_prompt": "SYSTEM-MARKER",
@@ -139,14 +154,15 @@ func TestDispatcherAgentModel_HTTPSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			var observed struct {
-				RequestedModel      string `json:"requested_model"`
-				ModelFallbackReason string `json:"model_fallback_reason"`
-				IsFallback          bool   `json:"is_fallback"`
+				RequestedModel       string `json:"requested_model"`
+				ModelFallbackReason  string `json:"model_fallback_reason"`
+				ModelSelectionReason string `json:"model_selection_reason"`
+				IsFallback           bool   `json:"is_fallback"`
 			}
 			if err := json.Unmarshal(encodedResult, &observed); err != nil {
 				t.Fatal(err)
 			}
-			if observed.ModelFallbackReason != tc.wantReason || observed.IsFallback != (tc.wantReason != "") {
+			if observed.ModelSelectionReason != tc.wantSelection || observed.ModelFallbackReason != tc.wantReason || observed.IsFallback != (tc.wantReason != "") {
 				t.Fatalf("回退必须可观测：%s，期望原因 %q", encodedResult, tc.wantReason)
 			}
 			if tc.model == "Qwen2.5-3B-Instruct" && observed.RequestedModel != tc.model {

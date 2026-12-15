@@ -94,7 +94,22 @@
           show-overflow-tooltip
         >
           <template #default="{ row }">
-            {{ boundAccountLabel(row.id) }}
+            <template v-if="matchingAccounts(row.id).length && isAdmin">
+              <el-button
+                v-for="account in matchingAccounts(row.id)"
+                :key="account.id"
+                link
+                type="primary"
+                :aria-label="`${t('agentModelStatus.inspect')} · ${account.name}`"
+                :data-model-account="account.id"
+                @click="inspectAccount(account, row)"
+              >
+                {{ account.name }}
+              </el-button>
+            </template>
+            <template v-else>
+              {{ boundAccountLabel(row.id) }}
+            </template>
           </template>
         </el-table-column>
         <el-table-column
@@ -133,6 +148,60 @@
           </template>
         </el-table-column>
       </el-table>
+    </el-card>
+
+    <el-card
+      v-if="isAdmin && selectedAccount"
+      class="model-diagnostics"
+      shadow="never"
+    >
+      <template #header>
+        {{ t('agentModelStatus.title', { account: selectedAccount.name }) }}
+      </template>
+      <div
+        v-if="statusLoading"
+        class="diagnostics-muted"
+      >
+        {{ t('agentModelStatus.loading') }}
+      </div>
+      <el-alert
+        v-else-if="statusError"
+        type="error"
+        :title="t('agentModelStatus.loadError')"
+        :description="statusError"
+        :closable="false"
+      />
+      <template v-else-if="modelStatus">
+        <div class="diagnostics-grid">
+          <span>{{ t('agentModelStatus.requested') }}：{{ modelStatus.requested_model || '—' }}</span>
+          <span>{{ t('agentModelStatus.reason') }}：{{ statusLabel(modelStatus.reason) }}</span>
+          <span>{{ t('agentModelStatus.registered') }} {{ modelStatus.registered }}</span>
+          <span>{{ t('agentModelStatus.enabled') }} {{ modelStatus.enabled }}</span>
+          <span>{{ t('agentModelStatus.loaded') }} {{ modelStatus.loaded }}</span>
+          <span>{{ t('agentModelStatus.matching') }} {{ modelStatus.matching }}</span>
+          <span>{{ t('agentModelStatus.instance') }}：{{ modelStatus.instance_id || '—' }}</span>
+          <span>{{ t('agentModelStatus.version') }}：{{ modelStatus.load_version || '—' }}</span>
+          <span>{{ t('agentModelStatus.lastFailure') }}：{{ failureLabel(modelStatus.last_failure) }}</span>
+        </div>
+        <div class="diagnostics-metrics">
+          <span>{{ t('agentModelStatus.specifiedRate') }} {{ formatRate(modelStatus.rate_pct) }}</span>
+          <span>{{ t('agentModelStatus.numerator') }} / {{ t('agentModelStatus.denominator') }}：{{ modelStatus.numerator }} / {{ modelStatus.denominator }}</span>
+          <span>{{ t('agentModelStatus.targetRate') }} {{ modelStatus.target_numerator }} / {{ modelStatus.target_denominator }}</span>
+          <span>{{ t('agentModelStatus.unspecified') }} {{ modelStatus.unspecified }}</span>
+          <span>{{ t('agentModelStatus.pending') }}：{{ modelStatus.pending }}</span>
+          <span>{{ t('agentModelStatus.overridden') }}：{{ modelStatus.overridden }}</span>
+          <span>{{ t('agentModelStatus.noResponse') }}：{{ modelStatus.no_response }}</span>
+          <span>{{ t('agentModelStatus.fallback') }}：{{ modelStatus.fallback }}</span>
+          <span>{{ t('agentModelStatus.attempts') }}：{{ modelStatus.attempts }}</span>
+          <span>{{ t('agentModelStatus.effective') }} {{ modelStatus.effective }}</span>
+        </div>
+        <div
+          v-if="!modelStatus.load_consistent"
+          class="diagnostics-warning"
+        >
+          {{ t('agentModelStatus.inconsistent') }}
+        </div>
+      </template>
     </el-card>
 
     <el-dialog
@@ -264,12 +333,24 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { getActivePinia } from 'pinia'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { channelAccountApi } from '@/api/channelAccount'
+import { agentModelStatusApi } from '@/api/agentModelStatus'
 import { LlmRoutingApi } from '@/api/llmRouting'
+import { useUserStore } from '@/stores/user'
+import i18n from '@/i18n'
 
 let listRequest = 0
 const boundAccounts = ref(null)
+const selectedAccount = ref(null)
+const modelStatus = ref(null)
+const statusError = ref('')
+const statusLoading = ref(false)
+let statusRequest = 0
+const userStore = getActivePinia() ? useUserStore() : null
+const isAdmin = computed(() => Boolean(userStore?.isAdmin))
+const t = (...args) => i18n.global.t(...args)
 const loading = ref(false)
 const saving = ref(false)
 const rows = ref([])
@@ -312,6 +393,39 @@ function boundAccountLabel(agentID) {
     .filter((a) => Number(a.customer_profile_agent_id) === Number(agentID))
     .map((a) => a.name)
   return names.length ? names.join('、') : '未绑定'
+}
+
+function matchingAccounts(agentID) {
+  if (!boundAccounts.value) return []
+  return boundAccounts.value.filter((account) => Number(account.customer_profile_agent_id) === Number(agentID))
+}
+
+function statusLabel(reason) {
+  return reason ? t(`agentModelStatus.${reason}`) : '—'
+}
+
+function failureLabel(reason) {
+  return reason ? t(`agentModelStatus.${reason}`) : '—'
+}
+
+function formatRate(rate) {
+  return rate === null || rate === undefined ? '—' : `${rate}%`
+}
+
+async function inspectAccount(account, agent) {
+  const request = ++statusRequest
+  selectedAccount.value = account
+  modelStatus.value = null
+  statusError.value = ''
+  statusLoading.value = true
+  try {
+    const nextStatus = await agentModelStatusApi.get(account.id, { module: 'profile', agent_id: agent.id })
+    if (request === statusRequest) modelStatus.value = nextStatus
+  } catch (error) {
+    if (request === statusRequest) statusError.value = error?.message || t('agentModelStatus.loadError')
+  } finally {
+    if (request === statusRequest) statusLoading.value = false
+  }
 }
 
 async function loadBoundAccounts() {
@@ -448,7 +562,10 @@ onMounted(() => {
   loadModelOptions()
 })
 
-onBeforeUnmount(() => { listRequest++ })
+onBeforeUnmount(() => {
+  listRequest++
+  statusRequest++
+})
 </script>
 
 <style scoped>
@@ -458,4 +575,9 @@ onBeforeUnmount(() => { listRequest++ })
 .page-sub { color: #909399; font-size: 12px; }
 .muted { color: #909399; font-size: 12px; }
 .hint { color: #909399; font-size: 12px; margin-left: 8px; }
+.model-diagnostics { margin-top: 12px; }
+.diagnostics-grid, .diagnostics-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; }
+.diagnostics-metrics { margin-top: 12px; }
+.diagnostics-muted { color: #909399; }
+.diagnostics-warning { margin-top: 12px; color: #b88230; }
 </style>

@@ -49,12 +49,13 @@ type DispatchRequest struct {
 	AgentID string `json:"agent_id,omitempty"`
 	UserID  string `json:"user_id,omitempty"`
 
-	ExecutionScenarioID   string `json:"execution_scenario_id,omitempty"`
-	LLMSessionRef         string `json:"llm_session_ref,omitempty"`
-	RequestIdempotencyKey string `json:"request_idempotency_key,omitempty"`
-	PromptPrefixHash      string `json:"prompt_prefix_hash,omitempty"`
-	StrictOutput          bool   `json:"strict_output,omitempty"`
-	DisableThinking       bool   `json:"-"`
+	ExecutionScenarioID   string              `json:"execution_scenario_id,omitempty"`
+	LLMSessionRef         string              `json:"llm_session_ref,omitempty"`
+	RequestIdempotencyKey string              `json:"request_idempotency_key,omitempty"`
+	PromptPrefixHash      string              `json:"prompt_prefix_hash,omitempty"`
+	StrictOutput          bool                `json:"strict_output,omitempty"`
+	DisableThinking       bool                `json:"-"`
+	Trace                 *ModelDispatchTrace `json:"-"`
 }
 
 type FanOutConfig struct {
@@ -64,26 +65,27 @@ type FanOutConfig struct {
 }
 
 type DispatchResult struct {
-	Provider            string     `json:"provider"`
-	Model               string     `json:"model"`
-	RequestedModel      string     `json:"requested_model,omitempty"`
-	ModelFallbackReason string     `json:"model_fallback_reason,omitempty"`
-	Content             string     `json:"content"`
-	TotalTokens         int        `json:"total_tokens"`
-	Cost                float64    `json:"cost"`
-	LatencyMs           int        `json:"latency_ms"`
-	FromCache           bool       `json:"from_cache"`
-	Logprobs            []float64  `json:"logprobs,omitempty"`
-	TopTokenEntropy     float64    `json:"top_token_entropy,omitempty"`
-	FinishReason        string     `json:"finish_reason,omitempty"`
-	ToolCalls           []ToolCall `json:"tool_calls,omitempty"`
-	Usage               TokenUsage `json:"usage,omitempty"`
-	BaseURL             string     `json:"base_url,omitempty"`
-	IsFallback          bool       `json:"is_fallback,omitempty"`
-	TokenSource         string     `json:"token_source,omitempty"`
-	Estimator           string     `json:"estimator,omitempty"`
-	PromptCost          float64    `json:"prompt_cost,omitempty"`
-	CompletionCost      float64    `json:"completion_cost,omitempty"`
+	Provider             string     `json:"provider"`
+	Model                string     `json:"model"`
+	RequestedModel       string     `json:"requested_model,omitempty"`
+	ModelFallbackReason  string     `json:"model_fallback_reason,omitempty"`
+	ModelSelectionReason string     `json:"model_selection_reason,omitempty"`
+	Content              string     `json:"content"`
+	TotalTokens          int        `json:"total_tokens"`
+	Cost                 float64    `json:"cost"`
+	LatencyMs            int        `json:"latency_ms"`
+	FromCache            bool       `json:"from_cache"`
+	Logprobs             []float64  `json:"logprobs,omitempty"`
+	TopTokenEntropy      float64    `json:"top_token_entropy,omitempty"`
+	FinishReason         string     `json:"finish_reason,omitempty"`
+	ToolCalls            []ToolCall `json:"tool_calls,omitempty"`
+	Usage                TokenUsage `json:"usage,omitempty"`
+	BaseURL              string     `json:"base_url,omitempty"`
+	IsFallback           bool       `json:"is_fallback,omitempty"`
+	TokenSource          string     `json:"token_source,omitempty"`
+	Estimator            string     `json:"estimator,omitempty"`
+	PromptCost           float64    `json:"prompt_cost,omitempty"`
+	CompletionCost       float64    `json:"completion_cost,omitempty"`
 }
 
 type TokenUsage struct {
@@ -442,25 +444,31 @@ func (d *Dispatcher) DispatchStructured(ctx context.Context, req DispatchRequest
 	ensureJSONWordForJSONMode(&req)
 	result, err := d.Dispatch(ctx, req)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 
 	jsonStr := extractJSONForSchema(result.Content, schema)
 	if jsonStr == "" {
+		req.Trace.markInvalidResponse()
 		retryReq := req
 		retryReq.CacheKey = ""
 		retryReq.Messages = appendJSONRetryMessage(req.Messages, req.Prompt)
-		if r2, err2 := d.Dispatch(ctx, retryReq); err2 == nil {
-			if s2 := extractJSONForSchema(r2.Content, schema); s2 != "" {
-				result, jsonStr = r2, s2
-			}
+		retryResult, retryErr := d.Dispatch(ctx, retryReq)
+		if retryResult != nil {
+			result = retryResult
 		}
+		if retryErr != nil {
+			return result, retryErr
+		}
+		jsonStr = extractJSONForSchema(result.Content, schema)
 	}
 	if jsonStr == "" {
-		return result, fmt.Errorf("no JSON content in response: %s", textutil.Truncate(result.Content, 200))
+		req.Trace.markInvalidResponse()
+		return result, fmt.Errorf("%w: no JSON content in response: %s", ErrLLMOutputInvalid, textutil.Truncate(result.Content, 200))
 	}
 	if err := json.Unmarshal([]byte(jsonStr), schema); err != nil {
-		return result, fmt.Errorf("parse JSON: %w", err)
+		req.Trace.markInvalidResponse()
+		return result, fmt.Errorf("%w: parse JSON: %w", ErrLLMOutputInvalid, err)
 	}
 	result.Content = jsonStr
 	return result, nil
