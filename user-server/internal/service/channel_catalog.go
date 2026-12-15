@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"hivemtk-user/internal/dto"
@@ -94,8 +95,9 @@ func (s *channelCatalogService) SetChannelEnabledForTenant(ctx context.Context, 
 	if ch == nil {
 		return ErrChannelNotFound
 	}
-	if isPresetChannelCode(ch.Code) {
-		return s.channelSvc.SetPresetEnabledForTenant(ctx, tenantID, ch.Code, enabled)
+	err = s.channelSvc.SetPresetEnabledForTenant(ctx, tenantID, ch.Code, enabled)
+	if !errors.Is(err, ErrPresetChannelNotFound) {
+		return err
 	}
 	return s.masterSvc.Update(ctx, tenantID, channelID, &dto.ChannelSave{
 		Name: ch.Name, Code: ch.Code, Type: ch.Type, Enabled: &enabled, Remark: ch.Remark,

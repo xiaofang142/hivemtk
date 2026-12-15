@@ -27,13 +27,8 @@ export function useListEditor(owner) {
     const ownerPath = getNavigationPath({ path: owner })
     const currentPath = getNavigationPath(route)
     const resolved = permission.getMenuReturnPath(owner, currentPath)
-    if (ownerPath && ownerPath !== currentPath) {
-      if (resolved === ownerPath) return resolved
-      if (permission.hasGrantedMenuPath(ownerPath)) return ownerPath
-      if (permission.menusLoaded && permission.canAccessPath(ownerPath)) return ownerPath
-      return resolved
-    }
-    return resolved
+    if (!ownerPath || ownerPath === currentPath || resolved === ownerPath) return resolved
+    return permission.canAccessPath(ownerPath) ? ownerPath : resolved
   })
   const isEmbedded = computed(() => !!context && route?.meta?.listEditor === owner && permission.hasGrantedMenuPath(owner))
 

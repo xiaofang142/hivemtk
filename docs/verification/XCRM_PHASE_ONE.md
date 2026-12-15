@@ -58,6 +58,14 @@
 - `TestXCRMProductionSchemaAndHTTP` 用时 17.95 秒，核对 16 个字段和订单来源索引。旧商机编号 `4294967297`、32 字符提醒编号均保留，新 64 字符提醒编号可写入和回读。跨域 CSV 回执检查通过。HTTP 报告为 `93/93 PASS`，C99 确认 `remaining=0 audits_ready=True`，C16 跳过一期范围外的外部 AI 请求。
 - 导入作业的批次文案改用全局翻译，组件专用文案保留本地翻译。九种语言的词条检查通过，`npm run lint:check` 无错误或警告。`make audit` 退出码为 0，缺少本地覆盖率文件且本地 8204 端口未启动，覆盖率和该端口的探针均未执行。
 
+### 与主干 `18273f504` 合并后的复验
+
+- 将清单范围限定在 §3.41 的一期部分后，任务文件、上表和实际代码路径一一对应，共 25 项。后续 AI 和 RAG 的 26 至 30 号单列。
+- 主干取消了用户端商户版本写入。合并时恢复账号授权路由依赖的管理员中间件，保留按员工和账号更新授权的 PUT 路由。编辑器关闭时沿用主干的列表访问校验。九种语言分别核对渠道和 CRM 词条。
+- 后端目录树 `e2db7dda3a52ff3c9170e486d495ef2dd26a3aa0` 通过 128 项定向用例，含全部 87 项分项测试、两组联合验收及公共渠道、版本权限回归。`go build -p 1 ./...`、`make vet`、`make lint` 均通过，lint 报告 `0 issues.`。分层检查扫描 1,962 个文件，违规为零。
+- `TestXCRMProductionSchemaAndHTTP` 用时 32.52 秒。16 个字段、订单索引、旧跟进记录兼容和跨域 CSV 回执均通过。HTTP 报告 `93/93 PASS`，清理结果 `remaining=0 audits_ready=True`。测试进程使用测试专用签名配置，隔离库缺少可选的 `zhparser` 扩展，全文检索使用 `simple`。C16 未发起外部 AI 请求。
+- 管理端目录树 `d0058ca76cfb36a3dfe0f60ad393d0c868ce0d6c` 的 278 个文件、2,749 个用例全部通过。主干将 `channel_edition_control.test.js` 中 36 个旧版控制用例改为两项角色验收，其他测试文件与上轮一致。ESLint 无错误或警告。`make audit` 通过，本地覆盖率和 8204 探针仍无结果。
+
 ## 复验方法
 
 按[测试规范](../standards/TESTING-STANDARDS.md)配置独立测试库。HTTP 用例使用本机 `8217` 端口的测试 PostgreSQL。以下 Go 命令在 `user-server/` 串行执行，Python 命令在仓库根目录执行。

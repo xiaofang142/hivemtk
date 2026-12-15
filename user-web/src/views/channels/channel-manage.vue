@@ -2,87 +2,6 @@
   <div class="channel-manage">
     <el-card
       shadow="never"
-      class="edition-control"
-      data-testid="channel-edition-control"
-    >
-      <template #header>
-        <div class="card-header">
-          <span>{{ $t('channels.editionTitle') }}</span>
-          <el-tag
-            :type="editionTagType"
-            size="small"
-            data-testid="edition-source"
-          >
-            {{ editionLabel }} · {{ editionSourceLabel }}
-          </el-tag>
-        </div>
-      </template>
-
-      <p class="edition-hint">
-        {{ $t('channels.editionHint') }}
-      </p>
-
-      <div class="edition-row">
-        <el-radio-group
-          v-model="editionDraft"
-          :disabled="!canEditEdition || savingEdition"
-          data-testid="channel-edition-radio"
-        >
-          <el-radio-button value="opensource">
-            {{ $t('channels.editionOpensource') }}
-          </el-radio-button>
-          <el-radio-button value="custom">
-            {{ $t('channels.editionCustom') }}
-          </el-radio-button>
-        </el-radio-group>
-        <el-button
-          type="primary"
-          :loading="savingEdition"
-          :disabled="!canEditEdition || editionDraft === edition.effective"
-          data-testid="channel-edition-save"
-          @click="saveEdition"
-        >
-          {{ $t('channels.editionSave') }}
-        </el-button>
-        <el-button
-          v-if="hasLocalEdition"
-          :disabled="!canEditEdition || savingEdition"
-          data-testid="channel-edition-reset"
-          @click="resetEdition"
-        >
-          {{ $t('channels.editionReset') }}
-        </el-button>
-        <span
-          class="edition-source"
-          data-testid="edition-current"
-        >
-          {{ $t('channels.editionCurrentSource') }}{{ editionSourceLabel }}
-        </span>
-        <span
-          v-if="hasLocalEdition"
-          class="edition-platform"
-          data-testid="edition-platform"
-        >
-          {{ $t('channels.editionPlatformDefault') }}：{{ heartbeatLabel }}{{ heartbeatConfirmed ? '' : ' (' + $t('channels.editionHeartbeatUnconfirmed') + ')' }}
-        </span>
-      </div>
-
-      <el-alert
-        v-if="edition.effective === 'opensource'"
-        type="info"
-        :closable="false"
-        :title="$t('channels.editionOpensourceHint')"
-      />
-      <el-alert
-        v-if="!canEditEdition"
-        type="warning"
-        :closable="false"
-        :title="$t('channels.editionAdminOnly')"
-      />
-    </el-card>
-
-    <el-card
-      shadow="never"
       data-testid="channel-catalog"
     >
       <template #header>
@@ -201,16 +120,11 @@
 <script setup>
 import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useI18n } from 'vue-i18n'
 import channelAccountApi from '@/api/channelAccount.js'
-import channelCatalogApi from '@/api/channelCatalog.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
-import { usePermissionStore } from '@/stores/permission'
 import { isLegacyConnectionService } from '@/constants/channel'
 
-const { t } = useI18n()
 const catalog = useChannelCatalogStore()
-const permission = usePermissionStore()
 const loading = ref(false)
 const listFailed = ref(false)
 let latestRequest = 0
@@ -219,81 +133,6 @@ const rows = ref([])
 const platformRows = computed(() => rows.value.filter(row => !isLegacyConnectionService(row.code)))
 const serviceBindings = computed(() => rows.value.filter(row => isLegacyConnectionService(row.code)))
 const filter = reactive({ keyword: '' })
-
-const edition = ref({
-  effective: 'opensource',
-  source: 'default',
-  local: '',
-  has_local: false,
-  heartbeat: 'opensource',
-  heartbeat_confirmed: false
-})
-const editionDraft = ref('opensource')
-const savingEdition = ref(false)
-const canEditEdition = computed(() => permission.isAdmin)
-const hasLocalEdition = computed(() => !!edition.value.has_local)
-const heartbeatConfirmed = computed(() => !!edition.value.heartbeat_confirmed)
-const editionLabel = computed(() => edition.value.effective === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
-const heartbeatLabel = computed(() => edition.value.heartbeat === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
-const editionTagType = computed(() => edition.value.effective === 'custom' ? 'success' : 'info')
-const editionSourceKeys = new Map([
-  ['local', 'channels.editionSource.local'],
-  ['tenant', 'channels.editionSource.tenant'],
-  ['env', 'channels.editionSource.env'],
-  ['heartbeat', 'channels.editionSource.heartbeat'],
-  ['default', 'channels.editionSource.default']
-])
-const editionSourceLabel = computed(() => t(editionSourceKeys.get(edition.value.source) || 'channels.editionSource.default'))
-
-function applyEdition(payload) {
-  const p = payload || {}
-  const effective = p.effective || p.version_type || 'opensource'
-  edition.value = {
-    effective,
-    source: p.source || 'default',
-    local: p.local || '',
-    has_local: !!p.has_local,
-    heartbeat: p.heartbeat || effective,
-    heartbeat_confirmed: !!p.heartbeat_confirmed
-  }
-  editionDraft.value = effective
-}
-
-async function loadEdition() {
-  try {
-    applyEdition(await channelCatalogApi.getEdition())
-  } catch (e) {
-    ElMessage.error(t('channels.editionLoadFailed') + (e.message || ''))
-  }
-}
-
-async function saveEdition() {
-  savingEdition.value = true
-  try {
-    applyEdition(await channelCatalogApi.setEdition(editionDraft.value))
-    ElMessage.success(t('channels.editionSaved'))
-    await catalog.ensure(true)
-    await loadList()
-  } catch (e) {
-    ElMessage.error(t('channels.editionSaveFailed') + (e.message || ''))
-  } finally {
-    savingEdition.value = false
-  }
-}
-
-async function resetEdition() {
-  savingEdition.value = true
-  try {
-    applyEdition(await channelCatalogApi.resetEdition())
-    ElMessage.success(t('channels.editionResetDone'))
-    await catalog.ensure(true)
-    await loadList()
-  } catch (e) {
-    ElMessage.error(t('channels.editionResetFailed') + (e.message || ''))
-  } finally {
-    savingEdition.value = false
-  }
-}
 
 async function loadList() {
   const request = ++latestRequest
@@ -332,17 +171,12 @@ async function toggleEnabled(row, enabled) {
 
 onMounted(async () => {
   await catalog.ensure()
-  await Promise.all([loadEdition(), loadList()])
+  await loadList()
 })
 </script>
 
 <style scoped>
 .card-header { display: flex; justify-content: space-between; align-items: center; }
-.edition-control { margin-bottom: 16px; }
-.edition-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.edition-source { color: var(--el-text-color-secondary); font-size: 13px; }
-.edition-hint { margin: 12px 0; color: var(--el-text-color-secondary); line-height: 1.6; }
-.edition-control :deep(.el-alert) { margin-top: 8px; }
 .service-bindings { margin-top: 24px; }
 .service-bindings h2 { margin: 0 0 8px; font-size: 16px; }
 .service-bindings p { color: var(--el-text-color-secondary); line-height: 1.6; }

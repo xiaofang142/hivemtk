@@ -1,12 +1,8 @@
 package app
 
-import (
-	"hivemtk-user/internal/pkg/edition"
-	"hivemtk-user/internal/service"
-)
+import "hivemtk-user/internal/pkg/edition"
 
 func InitEditionRuntime() {
-	svc := service.NewTenantEditionService()
-	service.SetGlobalTenantEdition(svc)
-	edition.SetTenantResolver(svc.Resolve)
+	edition.SetTenantResolver(nil)
+	edition.SetLocalSettingResolver(nil)
 }
