@@ -52,12 +52,21 @@ type LeadJudgement struct {
 	ReactOutcome       *LeadReactOutcome   `json:"react_outcome,omitempty"`
 	EvidenceScores     *LeadEvidenceScores `json:"evidence_scores,omitempty"`
 
-	IntentType         string               `json:"intent_type,omitempty"`
-	Urgency            string               `json:"urgency,omitempty"`
-	MissingInfo        []string             `json:"missing_info,omitempty"`
-	EvidenceMsgIDs     model.JSONStrings    `json:"evidence_msg_ids,omitempty"`
-	ScoreRubricVersion string               `json:"score_rubric_version,omitempty"`
-	RecallEvidence     []LeadRecallEvidence `json:"recall_evidence,omitempty"`
+	IntentType             string               `json:"intent_type,omitempty"`
+	Urgency                string               `json:"urgency,omitempty"`
+	MissingInfo            []string             `json:"missing_info,omitempty"`
+	EvidenceMsgIDs         model.JSONStrings    `json:"evidence_msg_ids,omitempty"`
+	ScoreRubricVersion     string               `json:"score_rubric_version,omitempty"`
+	Qualification          string               `json:"qualification,omitempty"`
+	EffectStatus           string               `json:"effect_status,omitempty"`
+	EffectiveMinScore      int                  `json:"effective_min_score,omitempty"`
+	PolicyVersion          uint                 `json:"policy_version,omitempty"`
+	EarliestEvidenceHubID  uint                 `json:"earliest_evidence_hub_id,omitempty"`
+	QualificationReason    string               `json:"qualification_reason,omitempty"`
+	QualificationPartition string               `json:"qualification_partition,omitempty"`
+	AgentID                uint                 `json:"agent_id,omitempty"`
+	ExpiresAt              *time.Time           `json:"expires_at,omitempty"`
+	RecallEvidence         []LeadRecallEvidence `json:"recall_evidence,omitempty"`
 }
 
 func (j *LeadJudgement) UnmarshalJSON(data []byte) error {
@@ -102,6 +111,9 @@ type Service struct {
 	wg              sync.WaitGroup
 
 	configResolver        *LeadMiningConfigResolver
+	qualificationRepo     repository.LeadQualificationRepository
+	demandEvidenceRepo    repository.LeadDemandEvidenceRepository
+	noticeEventRepo       repository.LeadNoticeEventRepository
 	contextViewProviderMu sync.RWMutex
 	contextViewProvider   LeadContextViewProvider
 	sharedContextReader   LeadSharedContextReader
@@ -160,21 +172,24 @@ func leadMiningChannelCapable(platform string) bool {
 func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		queue:            make(chan *model.MessageHub, leadMiningQueueSize),
-		workers:          leadMiningWorkers,
-		judge:            &leadReactDispatcherJudge{},
-		custRepo:         repository.NewCustomerRepository(),
-		clueRepo:         clueRepo,
-		cfgRepo:          repository.NewLeadMiningConfigRepository(),
-		hubRepo:          repository.NewMessageHubRepository(),
-		cycleRepo:        repository.NewLeadAnalysisCycleRepository(),
-		messageGate:      NewAccountMessageGate(),
-		ruleService:      NewLeadRuleService(),
-		lastJudge:        make(map[string]time.Time),
-		configResolver:   NewLeadMiningConfigResolver(),
-		twoLayer:         leadTwoLayerPipelineEnabled(),
-		summaryGenerator: &dispatcherLeadSummaryGenerator{},
-		cancel:           cancel,
+		queue:              make(chan *model.MessageHub, leadMiningQueueSize),
+		workers:            leadMiningWorkers,
+		judge:              &leadReactDispatcherJudge{},
+		custRepo:           repository.NewCustomerRepository(),
+		clueRepo:           clueRepo,
+		cfgRepo:            repository.NewLeadMiningConfigRepository(),
+		hubRepo:            repository.NewMessageHubRepository(),
+		cycleRepo:          repository.NewLeadAnalysisCycleRepository(),
+		messageGate:        NewAccountMessageGate(),
+		ruleService:        NewLeadRuleService(),
+		lastJudge:          make(map[string]time.Time),
+		configResolver:     NewLeadMiningConfigResolver(),
+		qualificationRepo:  repository.NewLeadQualificationRepository(),
+		demandEvidenceRepo: repository.NewLeadDemandEvidenceRepository(),
+		noticeEventRepo:    repository.NewLeadNoticeEventRepository(),
+		twoLayer:           leadTwoLayerPipelineEnabled(),
+		summaryGenerator:   &dispatcherLeadSummaryGenerator{},
+		cancel:             cancel,
 	}
 	s.sharedContextReader = repository.NewConversationContextRepository()
 	singleton = s

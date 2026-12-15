@@ -26,19 +26,21 @@ const (
 var errLeadAnalysisEditionPending = errors.New("lead analysis edition type pending confirmation")
 
 type leadCyclePolicy struct {
-	AgentID      uint                      `json:"agent_id"`
-	Threshold    int                       `json:"threshold"`
-	WindowRounds int                       `json:"window_rounds,omitempty"`
-	Config       *model.LeadMiningConfig   `json:"config"`
-	Rule         *model.LeadMiningRule     `json:"rule"`
-	Agent        *LeadMiningConfigSnapshot `json:"agent"`
+	AgentID      uint                             `json:"agent_id"`
+	Threshold    int                              `json:"threshold"`
+	WindowRounds int                              `json:"window_rounds,omitempty"`
+	Config       *model.LeadMiningConfig          `json:"config"`
+	Rule         *model.LeadMiningRule            `json:"rule"`
+	Agent        *LeadMiningConfigSnapshot        `json:"agent"`
+	Quality      *leadQualificationPolicySnapshot `json:"quality,omitempty"`
 }
 
 type leadCycleResult struct {
-	Judgement *LeadJudgement          `json:"judgement"`
-	Context   *LeadJudgeContext       `json:"context"`
-	Hub       model.MessageHub        `json:"hub"`
-	Config    *model.LeadMiningConfig `json:"config"`
+	Judgement     *LeadJudgement            `json:"judgement"`
+	Context       *LeadJudgeContext         `json:"context"`
+	Hub           model.MessageHub          `json:"hub"`
+	Config        *model.LeadMiningConfig   `json:"config"`
+	Qualification leadQualificationDecision `json:"qualification,omitempty"`
 }
 
 func withLeadAccountDecision(ctx context.Context, hub *model.MessageHub, decision AccountMessageDecision) context.Context {
@@ -114,6 +116,13 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		return nil
 	}
 	policy.Config = leadMiningConfigFromSnapshot(policy.Agent)
+	policy.Quality, err = s.resolveLeadQualificationPolicy(ctx, tid, decision.Account.ID, decision.AgentID, hub.Platform)
+	if err != nil {
+		return err
+	}
+	if policy.Quality != nil && policy.Quality.Mode == "paused" {
+		return nil
+	}
 	encodedPolicy, err := json.Marshal(policy)
 	if err != nil {
 		return err
@@ -220,7 +229,23 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if !latest.Enabled || latest.AgentID != policy.AgentID || latest.Account == nil || latest.Account.ID != identity.CanonicalAccountID {
 		return fmt.Errorf("lead account policy changed before completion")
 	}
-	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config}
+	if policy.Quality != nil && policy.Quality.Mode == "enforce" {
+		currentQuality, qualityErr := s.resolveLeadQualificationPolicy(runCtx, tid, identity.CanonicalAccountID, policy.AgentID, hub.Platform)
+		if qualityErr != nil || currentQuality == nil || currentQuality.Version != policy.Quality.Version || currentQuality.Mode != "enforce" {
+			return fmt.Errorf("lead quality policy changed before completion")
+		}
+	}
+	quality := leadQualificationDecision{}
+	if policy.Quality != nil {
+		var decisionErr error
+		quality, decisionErr = decideLeadQualification(leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config}, policy.Quality, currentMinScore(policy.Config), time.Now())
+		if decisionErr != nil {
+			return decisionErr
+		}
+		applyLeadQualificationDecision(judgement, quality, policy.Quality)
+		judgement.AgentID = policy.AgentID
+	}
+	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config, Qualification: quality}
 	if err := validateLeadCycleResult(runCtx, identity, cycle.CycleID, result); err != nil {
 		return err
 	}
@@ -265,7 +290,11 @@ func leadCycleJudgementRecord(tid uint, hub *model.MessageHub, judgement *LeadJu
 		LeadRole: normalizeLeadRole(judgement.LeadRole), IntentScore: judgement.IntentScore, Reason: judgement.Reason,
 		ClueType: judgement.ClueType, Summary: judgement.Summary, ContextMessageIDs: jctx.Evidence.RealMessageIDs(),
 		SourceHitIDs: leadMiningSourceHitIDs(jctx), EvidenceComplete: jctx.EvidenceComplete(), Degraded: judgement.Degraded,
-		ScoreRubricVersion: judgement.ScoreRubricVersion}, nil
+		ScoreRubricVersion: judgement.ScoreRubricVersion, Qualification: judgement.Qualification,
+		EffectStatus: judgement.EffectStatus, EffectiveMinScore: judgement.EffectiveMinScore,
+		PolicyVersion: judgement.PolicyVersion, EarliestEvidenceHubID: judgement.EarliestEvidenceHubID,
+		QualificationReason: judgement.QualificationReason, QualificationPartition: judgement.QualificationPartition,
+		ExpiresAt: judgement.ExpiresAt, AgentID: judgement.AgentID}, nil
 }
 
 func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.LeadAnalysisIdentity, cycleID string, result leadCycleResult) error {
@@ -273,6 +302,9 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 		return err
 	}
 	if !result.Judgement.IsLead {
+		return nil
+	}
+	if result.Judgement.Qualification != "" && result.Judgement.Qualification != "qualified" && result.Judgement.Qualification != "legacy" {
 		return nil
 	}
 	if !leadSideEffectsEligible(result.Judgement) || leadCycleSubject(result) == nil {

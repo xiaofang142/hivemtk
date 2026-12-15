@@ -16,5 +16,6 @@ func leadMiningConfigFromSnapshot(snapshot *LeadMiningConfigSnapshot) *model.Lea
 	config.Scope = snapshot.RuleScope
 	config.Keywords = append(model.JSONStrings(nil), snapshot.Keywords...)
 	config.Model = snapshot.Model
+	config.MinIntentScore = snapshot.MinIntentScore
 	return config
 }
