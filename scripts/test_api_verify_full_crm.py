@@ -253,7 +253,9 @@ class CRMSafetyTests(unittest.TestCase):
         self.assertNotIn("capture_audit_ids(", source)
         self.assertIn('capture_crm_audits(\n            "customer_import"', source)
         self.assertEqual(source.count('capture_crm_audits(\n            "customer_export"'), 2)
-        self.assertIn('detail_match={"created": 1, "total": 1}', source)
+        self.assertIn('resource="customer_import_job", resource_id=import_job_id', source)
+        self.assertIn('summary_match={"created": 1, "total": 1, "failed": 0, "denied": 0}', source)
+        self.assertEqual(source.count('resource="customer_export_job", resource_id='), 2)
 
     def test_crm_deep_exercises_csv_export_and_safe_archive_contracts(self):
         source = inspect.getsource(MOD._crm_deep)
@@ -576,11 +578,12 @@ class CRMHTTPContractTests(unittest.TestCase):
         self.assertEqual(body, Response.text)
 
     def test_crm_csv_export_requires_exact_header_and_matches_json_rows(self):
-        header = "id,name,phone,email,industry,source_account_id,owner_user_id,tags"
-        csv_text = header + '\ncustomer-1,Name,19000000001,a@example.invalid,e2e,acct,,"[""crm-e2e""]"\n'
+        header = "\ufeffid,name,phone,email,industry,source_account_id,owner_user_id,tags,business_type,requirement_category,company_id,source_channel"
+        csv_text = header + '\ncustomer-1,Name,19000000001,a@example.invalid,e2e,acct,,"[""crm-e2e""]",sales,sample,1,douyin\n'
         json_rows = [{
             "id": "customer-1", "name": "Name", "phone": "19000000001",
             "email": "a@example.invalid", "industry": "e2e", "source_account_id": "acct",
+            "business_type": "sales", "requirement_category": "sample", "company_id": "1", "source_channel": "douyin",
         }]
         self.assertEqual(MOD.crm_csv_export_errors(csv_text, json_rows, "customer-1"), [])
 
@@ -590,12 +593,12 @@ class CRMHTTPContractTests(unittest.TestCase):
         missing = csv_text.replace("customer-1", "customer-2", 1)
         self.assertTrue(any("导入客户" in item for item in
                             MOD.crm_csv_export_errors(missing, json_rows, "customer-1")))
-        mismatch = csv_text + "customer-3,Other,19000000002,b@example.invalid,e2e,other,,\n"
+        mismatch = csv_text + "customer-3,Other,19000000002,b@example.invalid,e2e,other,,,,,,\n"
         self.assertTrue(any("ID 集合" in item for item in
                             MOD.crm_csv_export_errors(mismatch, json_rows, "customer-1")))
 
     def test_csv_export_compares_identity_fields_for_every_row(self):
-        header = "id,name,phone,email,industry,source_account_id,owner_user_id,tags"
+        header = "id,name,phone,email,industry,source_account_id,owner_user_id,tags,business_type,requirement_category,company_id,source_channel"
         json_rows = [
             {"id": "customer-1", "name": "Imported", "phone": "19000000001",
              "email": "imported@example.invalid", "industry": "e2e",
@@ -605,8 +608,8 @@ class CRMHTTPContractTests(unittest.TestCase):
              "source_account_id": "acct-2", "owner_user_id": "", "tags": "[]"},
         ]
         csv_text = header + (
-            '\ncustomer-1,Imported,19000000001,imported@example.invalid,e2e,acct-1,,"[]"'
-            '\ncustomer-2,Existing,19000009999,existing@example.invalid,e2e,acct-2,,"[]"\n'
+            '\ncustomer-1,Imported,19000000001,imported@example.invalid,e2e,acct-1,,"[]",,,,'
+            '\ncustomer-2,Existing,19000009999,existing@example.invalid,e2e,acct-2,,"[]",,,,\n'
         )
         errors = MOD.crm_csv_export_errors(csv_text, json_rows, "customer-1")
         self.assertTrue(any("customer-2" in item and "phone" in item for item in errors), errors)
@@ -618,8 +621,8 @@ class CRMHTTPContractTests(unittest.TestCase):
 
             def req(self, *args, **kwargs):
                 self.calls.append((args, kwargs))
-                return ("id,name,phone,email,industry,source_account_id,owner_user_id,tags\n"
-                        "customer-1,Name,19000000001,a@example.invalid,e2e,acct,,\n", True)
+                return ("id,name,phone,email,industry,source_account_id,owner_user_id,tags,business_type,requirement_category,company_id,source_channel\n"
+                        "customer-1,Name,19000000001,a@example.invalid,e2e,acct,,,,,,\n", True)
 
         client = Client()
         params = {"keyword": "CRM-E2E-run", "industry": "e2e", "format": "csv"}
@@ -641,19 +644,20 @@ class CRMHTTPContractTests(unittest.TestCase):
             def req(self, *args, **kwargs):
                 self.calls.append((args, kwargs))
                 return ({"code": 0, "data": {
-                    "customer_id": "customer-1", "linked": True, "notified": True,
+                    "customer_id": "customer-1", "linked": True, "notified": False,
                 }}, True)
 
         client = Client()
-        query_one = mock.Mock(return_value={"n": 0})
+        query_one = mock.Mock(side_effect=[{"n": 0}, {"n": 1}])
         query_all = mock.Mock(return_value=[{
             "id": 44, "action": "clue_archive_link_customer", "module": "crm",
-            "resource": "customer", "resource_id": "customer-1", "username": "",
-            "detail": json.dumps({"clue_id": "crm-e2e-run", "customer_id": "customer-1"}),
+            "resource": "customer", "resource_id": "customer-1", "username": MOD.ADMIN_USER,
+            "detail": json.dumps({"clue_id": "crm-e2e-run", "customer_id": "customer-1", "success": True}),
         }])
         with contextlib.redirect_stdout(io.StringIO()):
             audit = MOD.verify_crm_archive(client, "customer-1", "run", 40, query_one, query_all)
         self.assertEqual(audit["id"], 44)
+        self.assertIn(MOD.ADMIN_USER, query_all.call_args.args[1])
         args, kwargs = client.calls[0]
         self.assertEqual(args[:2], ("POST", "/api/manage/crm/clue/archive"))
         payload = kwargs["json"]
@@ -688,27 +692,31 @@ class CRMHTTPContractTests(unittest.TestCase):
         self.assertTrue(any("审计" in name and not ok for name, ok, _ in MOD.REPORT))
 
     def test_audit_capture_filters_detail_and_requires_exactly_one_match(self):
-        row = {"id": 12, "action": "customer_import", "module": "crm", "resource": "customer",
-               "username": "e2e_admin", "detail": json.dumps({"created": 1, "total": 1})}
-        query_all = mock.Mock(return_value=[row, dict(row, id=13, detail='{"created":2}')])
+        row = {"id": 12, "action": "customer_import", "module": "crm", "resource": "customer_import_job",
+               "resource_id": "imp_123", "username": "e2e_admin",
+               "detail": json.dumps({"success": True, "summary": "json created=1 total=1"})}
+        query_all = mock.Mock(return_value=[row, dict(row, id=13, resource_id="imp_125"),
+                                            dict(row, id=16, detail='{"success":true,"summary":"created=10 total=1"}')])
         reporter = mock.Mock(return_value=True)
         rows = MOD.capture_crm_audits(
             "customer_import", 10, query_all, username="e2e_admin",
-            detail_match={"created": 1, "total": 1}, report=reporter,
+            resource="customer_import_job", resource_id="imp_123", detail_match={"success": True},
+            summary_match={"created": 1, "total": 1}, report=reporter,
         )
         self.assertEqual([item["id"] for item in rows], [12])
         self.assertTrue(reporter.call_args.args[1])
         sql, params = query_all.call_args.args
         self.assertIn("module = 'crm'", sql)
-        self.assertIn("resource = 'customer'", sql)
+        self.assertIn("resource = %s", sql)
         self.assertIn("username = %s", sql)
-        self.assertEqual(params, (10, "customer_import", "e2e_admin"))
+        self.assertEqual(params, (10, "customer_import", "customer_import_job", "e2e_admin", "imp_123"))
 
         for candidates in ([], [row, dict(row, id=14)]):
             reporter = mock.Mock(return_value=True)
             rows = MOD.capture_crm_audits(
                 "customer_import", 10, mock.Mock(return_value=candidates),
-                username="e2e_admin", detail_match={"created": 1}, report=reporter,
+                username="e2e_admin", resource="customer_import_job", resource_id="imp_123",
+                summary_match={"created": 1}, report=reporter,
             )
             self.assertEqual(rows, [])
             self.assertFalse(reporter.call_args.args[1])
