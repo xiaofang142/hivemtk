@@ -270,10 +270,21 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 			Msg("[Webhook] smartOrchestrator 未注入 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 webhookCtrl.SetSmartOrchestrator(orchestrator) 是否先于 bridgeIngressSvc.SetAITrigger(webhookSvc) 执行。")
 		return false
 	}
-	ctx, _, policyErr = s.ensureReplyMessageBatch(ctx, hubMsg)
+	var batch *replyMessageBatchClaim
+	ctx, batch, policyErr = s.ensureReplyMessageBatch(ctx, hubMsg)
 	if policyErr != nil {
 		logger.Ctx(ctx).Warn().Err(policyErr).Str("channel", string(channel)).Str("account_id", accountID).Msg("客服入站消息无法绑定回复批次")
 		return false
+	}
+	dispatched := false
+	if batch != nil {
+		defer func() {
+			if !dispatched {
+				if err := batch.release(tenant.BackgroundWithTenant(ctx)); err != nil {
+					logger.Ctx(ctx).Warn().Err(err).Str("channel", string(channel)).Str("account_id", accountID).Msg("release reply message batch after pre-dispatch failure")
+				}
+			}
+		}()
 	}
 	logger.Ctx(ctx).Info().
 		Str("channel", string(channel)).
@@ -315,6 +326,7 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 		ctx = OutboundCorrelationToContext(ctx, newOutboundCorrelation(channel, accountID, convIDOrEmpty(hubMsg), p.EventID))
 	}
 	generationContext := context.WithoutCancel(ctx)
+	dispatched = true
 	dispatchAIGenerationInOrder(generationContext, hubMsg, func() {
 		s.runAIGeneration(generationContext, channel, accountID, p, hubMsg, in, agentCtx)
 	})
