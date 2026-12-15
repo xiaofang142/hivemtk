@@ -242,7 +242,7 @@ func (r *replyMessageBatchRepo) Release(ctx context.Context, identity ReplyMessa
 		return ErrReplyMessageBatchLeaseLost
 	}
 	result := r.db.WithContext(ctx).Model(&model.ReplyMessageBatch{}).
-		Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND lease_token = ? AND status = ? AND lease_until > clock_timestamp()",
+		Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND lease_token = ? AND status = ?",
 			scope.TenantID, scope.ScopeID, batchID, leaseToken, "running").
 		Update("lease_until", gorm.Expr("clock_timestamp()"))
 	if result.Error != nil {
@@ -274,7 +274,7 @@ func (r *replyMessageBatchRepo) Consume(ctx context.Context, identity ReplyMessa
 			return ErrReplyMessageBatchLeaseLost
 		}
 		var batch model.ReplyMessageBatch
-		if err := tx.Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND lease_token = ? AND status = ? AND lease_until > clock_timestamp()",
+		if err := tx.Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND lease_token = ? AND status = ?",
 			scope.TenantID, scope.ScopeID, batchID, leaseToken, "running").
 			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&batch).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -291,7 +291,7 @@ func (r *replyMessageBatchRepo) Consume(ctx context.Context, identity ReplyMessa
 		if result.RowsAffected != int64(len(batch.MessageIDs)) {
 			return fmt.Errorf("reply message batch frozen receipt count changed")
 		}
-		completion := tx.Model(&batch).Where("tenant_id = ? AND scope_id = ? AND lease_until > clock_timestamp()", scope.TenantID, scope.ScopeID).
+		completion := tx.Model(&batch).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
 			Updates(map[string]any{
 				"status": "completed", "lease_token": "", "lease_until": gorm.Expr("statement_timestamp()"),
 				"consumed_at": gorm.Expr("floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint"),

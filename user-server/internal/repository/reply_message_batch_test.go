@@ -172,3 +172,63 @@ func TestReplyMessageBatch_ExpiredHistoricLeasePreservesReceiptsAndAdvances(t *t
 		t.Fatal(err)
 	}
 }
+
+func TestReplyMessageBatch_ConsumesWhenLeaseExpiredButTokenStillOwnsBatch(t *testing.T) {
+	database, ctx, identity, batches := replyBatchFixture(t)
+	messages := NewMessageHubRepositoryWithDB(database)
+	createReplyBatchMessage(t, ctx, messages, 501, identity)
+	if err := batches.Register(ctx, identity, 501); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := batches.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || batch == nil {
+		t.Fatalf("claim: batch=%+v err=%v", batch, err)
+	}
+	if err := database.WithContext(ctx).Model(&model.ReplyMessageBatch{}).
+		Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", tenant.WriteTenantID(ctx), batch.ScopeID, batch.BatchID).
+		Update("lease_until", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := batches.Consume(ctx, identity, batch.BatchID, batch.LeaseToken); err != nil {
+		t.Fatalf("slow generation consume failed after lease expiry: %v", err)
+	}
+	var completed model.ReplyMessageBatch
+	if err := database.WithContext(ctx).Where("batch_id = ?", batch.BatchID).Take(&completed).Error; err != nil {
+		t.Fatal(err)
+	}
+	if completed.Status != "completed" || completed.LeaseToken != "" || completed.ConsumedAt == 0 {
+		t.Fatalf("unexpected completed batch: %+v", completed)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := database.WithContext(ctx).Where("hub_id = ?", 501).Take(&receipt).Error; err != nil {
+		t.Fatal(err)
+	}
+	if receipt.State != "consumed" || receipt.BatchID != batch.BatchID {
+		t.Fatalf("unexpected receipt: %+v", receipt)
+	}
+}
+
+func TestReplyMessageBatch_ReleasesExpiredLeaseWithMatchingToken(t *testing.T) {
+	database, ctx, identity, batches := replyBatchFixture(t)
+	messages := NewMessageHubRepositoryWithDB(database)
+	createReplyBatchMessage(t, ctx, messages, 601, identity)
+	if err := batches.Register(ctx, identity, 601); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := batches.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || batch == nil {
+		t.Fatalf("claim: batch=%+v err=%v", batch, err)
+	}
+	if err := database.WithContext(ctx).Model(&model.ReplyMessageBatch{}).
+		Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", tenant.WriteTenantID(ctx), batch.ScopeID, batch.BatchID).
+		Update("lease_until", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := batches.Release(ctx, identity, batch.BatchID, batch.LeaseToken); err != nil {
+		t.Fatalf("release after lease expiry: %v", err)
+	}
+	next, err := batches.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || next == nil || next.BatchID != batch.BatchID || next.LeaseToken == batch.LeaseToken {
+		t.Fatalf("reclaim after expiry: batch=%+v err=%v", next, err)
+	}
+}

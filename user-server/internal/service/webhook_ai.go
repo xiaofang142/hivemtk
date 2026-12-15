@@ -270,14 +270,10 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 			Msg("[Webhook] smartOrchestrator 未注入 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 webhookCtrl.SetSmartOrchestrator(orchestrator) 是否先于 bridgeIngressSvc.SetAITrigger(webhookSvc) 执行。")
 		return false
 	}
-	var batch *replyMessageBatchClaim
-	ctx, batch, policyErr = s.ensureReplyMessageBatch(ctx, hubMsg)
+	ctx, _, policyErr = s.ensureReplyMessageBatch(ctx, hubMsg)
 	if policyErr != nil {
 		logger.Ctx(ctx).Warn().Err(policyErr).Str("channel", string(channel)).Str("account_id", accountID).Msg("客服入站消息无法绑定回复批次")
 		return false
-	}
-	if batch != nil {
-		defer batch.release(tenant.BackgroundWithTenant(ctx))
 	}
 	logger.Ctx(ctx).Info().
 		Str("channel", string(channel)).
