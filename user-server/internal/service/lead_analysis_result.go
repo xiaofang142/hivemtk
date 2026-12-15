@@ -40,16 +40,36 @@ func validateLeadCycleResult(ctx context.Context, identity repository.LeadAnalys
 		return repository.ErrLeadAnalysisIdentity
 	}
 	found := false
+	rowsByID := make(map[uint]model.MessageHub, len(jctx.Evidence.Messages))
 	for _, row := range jctx.Evidence.Messages {
 		if validateLeadAnalysisRow(row, tid, identity, false) != nil {
 			return repository.ErrLeadAnalysisIdentity
 		}
+		rowsByID[row.ID] = row
 		if row.ID == result.Hub.ID {
 			found = leadCycleSameMessage(row, result.Hub)
 		}
 	}
 	if !found {
 		return fmt.Errorf("%w: frozen result message has no matching evidence", repository.ErrLeadAnalysisIdentity)
+	}
+	if identity.SubjectStream || len(result.Members) > 0 {
+		if identity.Module != "lead" || result.Hub.SenderID != identity.SenderID {
+			return repository.ErrLeadAnalysisIdentity
+		}
+		if err := validateLeadSubjectResultMembers(result.FrozenMessageIDs, result.Members); err != nil {
+			return err
+		}
+		for _, raw := range result.FrozenMessageIDs {
+			parsed, err := strconv.ParseUint(raw, 10, 64)
+			if err != nil || parsed == 0 {
+				return repository.ErrLeadAnalysisIdentity
+			}
+			row, exists := rowsByID[uint(parsed)]
+			if !exists || row.SenderID != identity.SenderID {
+				return repository.ErrLeadAnalysisIdentity
+			}
+		}
 	}
 	return nil
 }

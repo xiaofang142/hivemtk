@@ -63,6 +63,13 @@ func (s *Service) recoverLeadLoop(ctx context.Context) {
 		} else if err == nil {
 			err = lerr
 		}
+		if due, derr := s.cycleRepo.RecoveryDue(system, 128); derr == nil {
+			for _, hub := range due {
+				s.enqueueFresh(&model.MessageHub{ID: hub.ID, TenantID: hub.TenantID})
+			}
+		} else if err == nil {
+			err = derr
+		}
 		if ceiling == 0 {
 			ceiling, err = s.cycleRepo.RecoveryCeiling(system)
 		}
