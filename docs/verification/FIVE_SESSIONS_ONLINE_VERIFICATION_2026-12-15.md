@@ -1,12 +1,12 @@
 # 五会话线上验收与真实流量监测（2026-12-15）
 
-被测版本：`27fce7a9c`（API `27fce7a9c`，链 A 最终发布于 2026-12-15 23:35:29；前端线上版本 `c2f6d793f-1797337567929`）。
+被测版本：`005921832`（API `005921832`，链 A 最终发布于 2026-12-15 23:50:58；前端线上版本 `d61ab5f42-1797349502431`，链 D 23:45 同步）。
 环境：生产 `https://workapi.xapptool.cn`、`https://work.xapptool.cn`、`https://manage.xapptool.cn`、生产 PostgreSQL `user_db`。
 
 ## 1. 部署与迁移
 
-- API/健康：`GET /api/health` HTTP 200 `code=0 status=ok`；容器 `mtk-user-server` running，最终启动 `2026-12-15T12:27:52.713370993Z`，线上二进制 sha256 `833f707c26e5a3a3…`（见 `PROD_TOPOLOGY_CHANGES.md`）。
-- 迁移记录：`v3.144.0`、`v3.146.0`、`v3.147.0`、`v3.148.0`、`v3.149.0`、`v3.150.0`、`v3.151.0`、`v3.152.0`、`v3.153.0` 均 `completed`；新增表存在；启动日志 `[migration] 同步迁移完成`。`reply_message_receipts` pending=0；`v3.152.0` 将历史过期 running 批次置 `expired`、冻结收据转 `review`。
+- API/健康：`GET /api/health` HTTP 200 `code=0 status=ok`；容器 `mtk-user-server` running，最终启动 `2026-12-15T15:50:58.680946949Z`，线上二进制 sha256 `6a8bea678c86383b…`（见 `PROD_TOPOLOGY_CHANGES.md`；曾于 23:45:48 发布 `d61ab5f42`，23:50:58 发布 `005921832`）。
+- 迁移记录：`v3.144.0`、`v3.146.0`、`v3.147.0`、`v3.148.0`、`v3.149.0`、`v3.150.0`、`v3.151.0`、`v3.152.0`、`v3.153.0`、`v3.154.0` 均 `completed`；新增表存在；启动日志 `[migration] 同步迁移完成`。`reply_message_receipts` pending=0；`v3.152.0` 将历史过期 running 批次置 `expired`、冻结收据转 `review`。
 - 未登录受保护路由均 401（路由已注册且受保护）：`/api/agent-quality/accounts/4/policy?module=lead`、`/api/agent-quality/reviews`、`/api/agent-quality/accounts/4/model-status`、`/api/agent-quality/accounts/4/tag-suggestions?limit=5`、`/api/channel-accounts/10/reply-group-grants`。
 
 ## 2. 五会话成果线上核验（ego-browser 逐页显式 goto + 语义快照）
@@ -48,3 +48,11 @@
 - 客户画像：personal_wx run 30716、QQ run 30711 `completed`；小红书/抖音/企业微信新 run 受 provider 429/401 进入 retry，画像调度已改为 pending 新任务优先、私聊优先，待槽位释放和供应商恢复继续。
 - 回复批次：`v3.152.0` 后无永久 running 批次；真实小红书 hub 81559 链路 outbound enqueue 后 batch completed、receipt consumed、`ai_result=ok`。
 - 企业微信出站：`v3.153.0` 加宽 `platform_msg_id` 至 255 后，82999 已 `sent`；83454 为免打扰窗策略延后。
+
+## 5. SV-04 后续补验（2026-12-15 23:55-2026-12-16 00:05）
+
+- 前端与解决并发提交：`120c7862b`/`d61ab5f42` 经 API 23:45:48 与链 D 发布，线上 `version.json` buildId `d61ab5f42-1797349502431`。
+- LLM 路由：`005921832` + `v3.154.0` 已为全部场景追加 `minekuai-deepseek-v4-1-flash` 兜底，日志确认 fallback 成功。
+- 画像智能体：新会话接入后 xiaohongshu run 30965、douyin run 30966、wecom run 30983（成员 `XiaoHuangPeiSv05`，hub 83898/83910）均 `completed`；任务 30298/30299/30359 completed。
+- 企业微信新会话 83898 线索收据已登记（scope `87282818…`，pending，等待同会话第 2 条收据/队列处理）；既有 `wecom-4-XiaoHuangPei` 会话线索收据全部 consumed、cycle completed、judgement 12344/13111 已成立，故 WeCom 线索闭环证据保持有效。
+- 五渠道出站：xiaohongshu/douyin/personal_wx/qq 的 AI 回复为 `is_ai_reply=true` pending（桥接端未在线，属既有桥接下发边界）；WeCom 82999 `sent` 已下发个人，83454 `quiet_hours_hold=true` 延迟至 `2026-12-16 07:00:00+08`。

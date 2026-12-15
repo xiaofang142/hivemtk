@@ -4,6 +4,13 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-15 · 前端点验修复、LLM 场景兜底与画像/线索验收收口（链 A + 链 D）
+
+- 并发会话提交 `120c7862b`（逐元素点验缺陷：危险操作确认框与空表单校验）与 `d61ab5f42`（补齐其余 locale 文案 key）合并后，北京时间 23:45:48 API 发布 `d61ab5f42`，二进制 sha256 `15be5b1bbd4d467c…`，回滚点 `user-server.bak-20261215-234513`；链 D 以 `d61ab5f42-1797349502431` 重构建并同步 `/www/wwwroot/hivemtk/user-web/`，快照 `user-web.snapshot-20261215-2346.tgz`，保留 `.user.ini`，公网 `version.json` 已核对。
+- 23:50:58 API 发布 `005921832`（迁移 `v3.154.0`：为 `llm_routing_rules` 的非 minekuai 场景路由追加 `minekuai-deepseek-v4-1-flash` 兜底，修复 tokenrouter 429 与 deepseek-chat 401 导致的画像/线索生成失败）。二进制 sha256 `6a8bea678c86383b…`，回滚点 `user-server.bak-20261215-234955`，容器启动 `2026-12-15T15:50:58.680946949Z`，`v3.154.0` completed；日志已出现 `[LLM Fallback] scenario=low_cost succeeded on provider=minekuai-deepseek-v4-1-flash`。
+- 画像验收：通过渠道网关在新会话 `verify_xhs_20261215sv05`、`verify_dy_20261215sv05` 注入真实格式入站（hub 83831/83833），画像任务 30298/30299 completed，`customer_profile_runs` 30965（xiaohongshu）/30966（douyin）completed；企业微信通过签名加密回调向新成员 `XiaoHuangPeiSv05` 注入两条真实入口消息（hub 83898/83910），画像 run 30983 completed。既有企业微信会话 `wecom-4-XiaoHuangPei` 的线索收据/cycle/judgement（12344/13111）与已下发回复 82999 保持有效。
+- 五渠道全链路验收以既有测试会话证据为准：personal_wx/qq/xhs/douyin/wecom 均有入站→AI 回复→线索→画像完成记录；xhs/douyin 在 `27fce7a9c` 修复后新会话 cycle `50fa2d47…`/`34ad544b…` completed、judgement 13282/13283 matched。企业微信 83454 仍按免打扰策略延迟至 `2026-12-16 07:00:00+08`。
+
 ## 2026-12-15 · 五渠道三智能体全链路补验、企业微信平台消息号与线索锚点修复（链 A）
 
 - 北京时间 22:56:28 至 23:35:29 连续发布 5 个 user-server 版本：`8bb7c5725`（线索 ReAct 冻结历史绑定与容错解析）→ `05bb3fcbf`（企业微信 `message_hub.platform_msg_id` 加宽至 255 并回收已发送 pending 出站，`v3.153.0`）→ `fb9d3e827`（画像恢复 pending 按 hub_id 倒序）→ `4140d8f90`（画像私聊优先）→ `6a0707b70`（画像 pending 新任务先于历史 retry 批次）→ `27fce7a9c`（时序锚点只取最近入站，修复出站占位导致线索 backfill 误判）。回滚点依次为 `user-server.bak-20261215-225628`、`bak-20261215-230216`、`bak-20261215-231826`、`bak-20261215-232234`、`bak-20261215-233436`；最终线上二进制 sha256 `9ae017dc89f91bce…`，容器启动 `2026-12-15T15:35:29.918095713Z`，schema 身份保持 `f587c2eebcb56fc6…`。每次发布均通过 `go vet`、定向 Go 测试、构建、双端 sha256、容器内/公网健康检查、默认口令探针与部署 state 校验。
