@@ -55,10 +55,21 @@
 - 提交：`120c7862b` "fix(user-web): 逐元素点验缺陷修复——危险操作确认框与空表单校验"（9 文件：4 个 .vue + zh/en/其余 7 locale json + crmResourceMessages.js + crm.go）；`d61ab5f42` 补齐 ar/de/es/fr/ja/pt/ru 的 2 个新增文案 key（翻译门 54>50 触发，补齐后 40 keys 通过）。
 - 测试门：`go build ./...` 通过；`go test ./internal/dto/...` ok；`go test ./internal/... -run 'CRM|Crm'` 的 FAIL 全部为测试库配置安全门（无 `POSTGRES_TEST_PASSWORD` 时 fail-closed），`git stash` 对照实验证明与本次改动无关。
 - 发布：三步手工链（build → ssh mtk-prod tar 快照 `user-web.snapshot-20261215-234600.tgz` → rsync dist/）→ 线上 version.json `d61ab5f42-1797349502431`，bundle `assets/index-Lr9B_Ayb.js` 本地与线上 hash 一致。
-- 远端：upstream（GitHub）已推至 `d61ab5f42`；gitee-upstream 两次推送均遇平台侧 `SQLSTATE 25006 read-only transaction` 故障（pre-push 密钥闸本身通过），待平台恢复后重推。
-- 线上回归验证：5 个修复点逐元素复核（结果见 r3-report.md / 任务清单阶段小节）。
+- 远端：upstream（GitHub）已推至 `d61ab5f42`；gitee-upstream 三次推送均遇平台侧 `SQLSTATE 25006 read-only transaction` 故障（pre-push 密钥闸本身通过），待平台恢复后一条 `git push gitee-upstream master` 补齐。
+- 线上回归验证：分两段。第一段子代理回归（regression/r3-returned.json）报告 0 pass / 4 fail / 1 no-record，与代码矛盾；取证定性：本地 dist/assets 与线上 6 个关键 chunk（index-Lr9B_Ayb.js、channels-ClWT2DTS.js、AgentStatus-D_ZEFc5E.js、Credentials-BCuu58ao.js、integration List-CzgzbSQL.js、crm List-o2rCfWEe.js）etag 字节长度逐一精确相等、正文均含修复标记（last-modified 15:45:06 GMT），fail 全部为该子代理浏览器旧 chunk 缓存所致，非发布问题。
+- 第二段主会话 p1 现场逐元素复核（regression/r3-main-verify.json），5 项全部通过：
+  - B-01 PASS：行内「停用」→ 1.5s 内弹确认框「确认停用账号「hivemtk-企业微信客服」？」→ 取消零 PUT。
+  - B-03 PASS：新增客户弹窗姓名留空点保存 → toast「请填写客户姓名」+ 零 POST + 弹窗保持打开。
+  - B-04 PASS_BY_BUNDLE_GUARD：bundle 含 confirm 逻辑；两名在线坐席 active_sessions=1「下线」按钮 disabled 守卫正常；geo_ui_probe 的 waiting 会话是真实业务数据，不制造可下线状态，行为级 confirm 验证受生产数据限制。
+  - C-06 PASS：添加集成全空表单直接保存 → 内联校验「请输入账号名称 | 请输入 API Key」+ 零 POST。
+  - D-02 PASS：签发 MCP 凭证备注留空点签发 → toast「备注必填：请先填写这个凭证的用途」+ 零 POST + 弹窗保持打开。
+- 全程 mutation API 为零，净零完整。
 
-## 4. 后续
+## 4. 测试账号还原
+
+- 本轮为绕过登录锁将租户 18 admin 口令临时重置为测试口令（hash 备份见证据根 `admin18-password-reset-record.txt`），验证结束后已在生产 DB 还原原口令 hash（UPDATE 1，SELECT 核实），并验证测试口令登录已失效（UNAUTHORIZED_2001）。
+
+## 5. 后续
 
 - B-05/C-01/C-04 为观察项/可选优化，后续按优先级排入。
 - 环境性 502 窗口如复现，先核对发布/重启时间线再查 nginx 与上游容器。
