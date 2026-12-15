@@ -979,6 +979,15 @@ function refreshAccounts() {
 async function onToggleStatus(row) {
   const next = row.status === 1 ? 0 : 1
   try {
+    await ElMessageBox.confirm(
+      `确认${next === 1 ? '启用' : '停用'}账号「${row.name || row.id}」？`,
+      '提示',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
     await channelCatalogApi.setAccountStatus(row.id, next)
     ElMessage.success(next === 1 ? '已启用' : '已停用')
     await refreshAccounts()

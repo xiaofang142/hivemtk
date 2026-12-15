@@ -410,7 +410,7 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import {
   listAllAgents,
@@ -565,8 +565,17 @@ const handleGoOnline = row => saveAgent(
   () => goOnline(row.agent_id), i18n.global.t('已上线'), i18n.global.t('上线失败')
 )
 
-const handleGoOffline = row => {
+const handleGoOffline = async row => {
   if (row.active_sessions !== 0) return
+  try {
+    await ElMessageBox.confirm(
+      i18n.global.t('确认将坐席「{name}」下线？下线后将不再接入新会话', { name: row.agent_name || row.agent_id }),
+      i18n.global.t('提示'),
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
   return saveAgent(() => goOffline(row.agent_id), i18n.global.t('已下线'), i18n.global.t('下线失败'))
 }
 

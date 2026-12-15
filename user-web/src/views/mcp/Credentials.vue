@@ -195,6 +195,10 @@ const openCreate = () => {
 }
 
 const doCreate = async () => {
+  if (!createName.value.trim()) {
+    ElMessage.warning('备注必填：请先填写这个凭证的用途')
+    return
+  }
   creating.value = true
   try {
     const res = await mcpCredentialApi.create({ name: createName.value })

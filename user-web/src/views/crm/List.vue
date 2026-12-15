@@ -477,6 +477,10 @@ async function openEdit(row) {
 
 async function save() {
   if (saving.value || tagsLoading.value || missingAccount.value) return
+  if (!String(form.name || '').trim()) {
+    ElMessage.warning(t('nameRequired'))
+    return
+  }
   checkTags.value = true
   if (!manualTags.value) return
   saving.value = true

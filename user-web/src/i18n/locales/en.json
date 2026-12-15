@@ -1087,6 +1087,8 @@
   "请输入账号名称": "Please enter an account name",
   "请输入 App ID": "Please enter App ID",
   "请输入 App Secret": "Please enter App Secret",
+  "请输入 API Key": "Please enter the API Key",
+  "确认将坐席「{name}」下线？下线后将不再接入新会话": "Take agent \"{name}\" offline? New conversations will no longer be routed to this agent",
   "这是一条来自 hivemtk 的测试消息，飞书账号：": "This is a test message from hivemtk, Flybook account:",
   "测试消息已发送": "Test Message Sent",
   "Token 刷新成功": "Token successfully refreshed",

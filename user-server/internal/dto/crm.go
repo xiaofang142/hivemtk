@@ -3,7 +3,7 @@ package dto
 import "encoding/json"
 
 type CRMCustomerSaveRequest struct {
-	Name                string  `json:"name"`
+	Name                string  `json:"name" binding:"required"`
 	Phone               *string `json:"phone"`
 	Email               *string `json:"email"`
 	Industry            *string `json:"industry"`

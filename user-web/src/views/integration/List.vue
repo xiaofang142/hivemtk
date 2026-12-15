@@ -468,6 +468,14 @@ const validateConfig = (rule, value, callback) => {
 
 const formRules = {
   platform: [{ required: true, message: i18n.global.t('请选择对接平台'), trigger: 'change' }],
+  account_name: [
+    { required: true, message: i18n.global.t('请输入账号名称'), trigger: 'blur' },
+    { whitespace: true, message: i18n.global.t('请输入账号名称'), trigger: 'blur' }
+  ],
+  api_key: [
+    { required: true, message: i18n.global.t('请输入 API Key'), trigger: 'blur' },
+    { whitespace: true, message: i18n.global.t('请输入 API Key'), trigger: 'blur' }
+  ],
   config: [{ validator: validateConfig, trigger: 'blur' }]
 }
 
