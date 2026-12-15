@@ -60,7 +60,9 @@ func policyJSON(t *testing.T, value any) map[string]any {
 
 func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 	repo := &policyAccountRepository{}
-	svc := &channelAccountService{repo: repo}
+	channels := newMemChannelRepo()
+	channels.byID[3] = &model.Channel{ID: 3, TenantID: 7, Code: "custom"}
+	svc := &channelAccountService{repo: repo, channels: NewChannelMasterServiceWithRepo(channels)}
 	option, err := svc.Create(context.Background(), 7, &dto.ChannelAccountSave{ChannelID: 3, Name: "account"})
 	require.NoError(t, err)
 	detail, err := svc.GetDetail(context.Background(), 7, option.ID)
@@ -79,7 +81,7 @@ func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 }
 
 func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T) {
-	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 3}}
 	svc := &channelAccountService{repo: repo, agents: policyLeadAgentStore{}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	var input dto.ChannelAccountSave

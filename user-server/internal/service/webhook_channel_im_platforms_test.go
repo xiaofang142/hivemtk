@@ -108,7 +108,7 @@ func TestWeComCSPullerMapsMessages(t *testing.T) {
 			fmt.Fprint(w, `{"errcode":0,"access_token":"tok","expires_in":7200}`)
 		case "/cgi-bin/kf/sync_msg":
 			fmt.Fprint(w, `{"errcode":0,"next_cursor":"c2","has_more":0,"msg_list":[
-				{"msgid":"m1","external_userid":"u1","send_time":1700000000,"origin":3,"msgtype":"text","text":{"content":"你好"}},
+				{"msgid":"m1","open_kfid":"kf","external_userid":"u1","send_time":1700000000,"origin":3,"msgtype":"text","text":{"content":"你好"}},
 				{"msgid":"m2","external_userid":"u1","send_time":1700000001,"origin":5,"msgtype":"text","text":{"content":"客服自己"}}]}`)
 		default:
 			http.NotFound(w, r)

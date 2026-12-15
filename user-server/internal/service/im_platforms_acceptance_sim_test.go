@@ -25,6 +25,7 @@ import (
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tracing"
 
 	"github.com/gorilla/websocket"
 )
@@ -37,7 +38,7 @@ func acceptanceDB(t *testing.T) *WebhookService {
 	// 这里补注册（表结构与生产一致，都是 AutoMigrate 出来的）。
 	if err := db.AutoMigrate(
 		&model.WeComCSAccount{}, &model.OneBotAccount{}, &model.SlackAccount{},
-		&model.ChannelEventAudit{},
+		&model.ChannelEventAudit{}, &model.ChannelRouteRule{}, &model.FeedbackRecordORM{},
 	); err != nil {
 		t.Fatalf("迁移验收表: %v", err)
 	}
@@ -80,6 +81,12 @@ func TestWeComCSAcceptanceSim(t *testing.T) {
 		switch r.URL.Path {
 		case "/cgi-bin/gettoken":
 			fmt.Fprint(w, `{"errcode":0,"access_token":"tok-cs","expires_in":7200}`)
+		case "/cgi-bin/kf/service_state/get":
+			var target map[string]string
+			if json.NewDecoder(r.Body).Decode(&target) != nil || target["external_userid"] != "ext-user-1" || target["open_kfid"] != "kf-sim" || r.URL.Query().Get("access_token") != "tok-cs" {
+				t.Error("查询会话未使用回复对应的客服号和客户")
+			}
+			fmt.Fprint(w, `{"errcode":0,"service_state":1}`)
 		case "/cgi-bin/kf/send_msg":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -98,14 +105,15 @@ func TestWeComCSAcceptanceSim(t *testing.T) {
 
 	acc := &model.WeComCSAccount{
 		AccountName: "cs-sim", CorpID: "corp-sim", Secret: "sec" + "-sim",
-		OpenKfID: "kf-sim", Token: "cb-t" + "oken", Status: 1,
+		OpenKfID: "kf-sim", Token: "cb-t" + "oken", Status: 1, AIAgentEnabled: true,
 	}
 	if err := dbutil.GetDB().Create(acc).Error; err != nil {
 		t.Fatalf("种账号: %v", err)
 	}
 
-	releaseReplyClaimForTest(t, "evt-cs-sim")
-	p, hub := replyFor(model.ChannelWeComCS, "evt-cs-sim", "conv-cs", "ext-user-1")
+	p, _ := replyFor(model.ChannelWeComCS, "evt-cs-sim", "ext-user-1", "ext-user-1")
+	hub := seedInboundHub(t, dbutil.GetDB(), model.ChannelWeComCS, fmt.Sprint(acc.ID), p.Sender, p.EventID)
+	releaseReplyClaimForTest(t, tracing.BusinessTurnID(hub.TenantID, hub.Platform, hub.AccountID, hub.ConversationID, p.EventID))
 	sentOK, err := svc.sendOutbound(outboundTestContext(), ChannelWeComCS, fmt.Sprint(acc.ID), p, "客服答复", hub, nil)
 	if !sentOK || err != nil {
 		t.Fatalf("sendOutbound = %v, %v", sentOK, err)

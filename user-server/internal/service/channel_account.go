@@ -185,6 +185,7 @@ type ChannelAccountService interface {
 
 type channelAccountService struct {
 	repo     repository.ChannelAccountRepository
+	channels ChannelMasterService
 	identify ChannelIdentifyService
 	agents   accountBindingStore
 }
@@ -200,7 +201,35 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	return &channelAccountService{repo: repo, identify: NewChannelIdentifyService(), agents: agents}
+	return &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents}
+}
+
+func validateAccountChannelChange(ctx context.Context, channels ChannelMasterService, tenantID, previousID, nextID uint, accountType *string) error {
+	if previousID == nextID && (accountType == nil || *accountType == "dm") {
+		return nil
+	}
+	if channels == nil {
+		return repository.ErrChannelStoreUnavailable
+	}
+	check := func(id uint) error {
+		channel, err := channels.Get(ctx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if IsWeComManagedChannel(channel.Code) {
+			return errWeComManagedIdentity
+		}
+		return nil
+	}
+	if previousID != 0 {
+		if err := check(previousID); err != nil {
+			return err
+		}
+	}
+	if nextID != 0 && nextID != previousID {
+		return check(nextID)
+	}
+	return nil
 }
 
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
@@ -312,6 +341,9 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	if err := validateChannelAccountSave(in); err != nil {
 		return nil, err
 	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, 0, in.ChannelID, nil); err != nil {
+		return nil, err
+	}
 	status := 1
 	if in.Status != nil {
 		status = *in.Status
@@ -415,6 +447,13 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 		return ErrChannelAccountNotFound
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
+	var accountType *string
+	if typ != "" {
+		accountType = &typ
+	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, in.ChannelID, accountType); err != nil {
+		return err
+	}
 	updates := map[string]any{
 		"channel_id":         in.ChannelID,
 		"name":               strings.TrimSpace(in.Name),
@@ -463,8 +502,12 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 }
 
 func (s *channelAccountService) Delete(ctx context.Context, tenantID, id uint) error {
-	if tenantID == 0 || id == 0 {
-		return ErrChannelAccountInvalid
+	account, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, account.ChannelID, 0, nil); err != nil {
+		return err
 	}
 	return s.repo.Delete(ctx, tenantID, id)
 }

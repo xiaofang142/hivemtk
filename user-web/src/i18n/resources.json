@@ -2,6 +2,8 @@
   "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"],
   "bundleFallback": "zh",
   "bundles": [
+    { "namespace": "wecomApplication", "locales": ["en", "zh"] },
+    { "namespace": "wecomcs", "locales": ["en", "zh"] },
     { "namespace": "leadWorkbench", "locales": ["en", "zh"] },
     { "namespace": "leadNotifyRoutes", "locales": ["en", "zh"] },
     { "namespace": "leadEvidence", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },

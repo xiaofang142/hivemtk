@@ -396,6 +396,9 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 	extra := model.JSONMap{
 		"retryable": status == OutboundStatusPending,
 	}
+	if row.Platform == model.ChannelWeComCS {
+		extra[repository.WeComCSReplyReservation] = row.Extra[repository.WeComCSReplyReservation]
+	}
 	if status == OutboundStatusSendFailed || status == OutboundStatusUnknown {
 		extra["delivery_state"] = status
 	}

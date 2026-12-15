@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
@@ -126,9 +128,19 @@ func (s *channelMasterService) Get(ctx context.Context, tenantID, id uint) (*dto
 	return &opt, nil
 }
 
+var errWeComManagedIdentity = fmt.Errorf("%w：请在对应的企业微信应用或微信客服配置中添加或停用账号，保留原私聊渠道及关联", ErrChannelAccountInvalid)
+
+func IsWeComManagedChannel(code string) bool {
+	code = strings.ToLower(strings.TrimSpace(code))
+	return code == model.ChannelWeCom || code == model.ChannelWeComCS
+}
+
 func (s *channelMasterService) Create(ctx context.Context, tenantID uint, in *dto.ChannelSave) (*dto.ChannelOption, error) {
 	if in == nil || tenantID == 0 || in.Name == "" || in.Code == "" {
 		return nil, ErrChannelAccountInvalid
+	}
+	if IsWeComManagedChannel(in.Code) {
+		return nil, errWeComManagedIdentity
 	}
 	// 版本类型控制：开源版下禁止创建国内渠道（fail-closed）。
 	if edition.IsDomesticChannel(in.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
@@ -161,6 +173,9 @@ func (s *channelMasterService) Update(ctx context.Context, tenantID, id uint, in
 	if ch == nil {
 		return ErrChannelNotFound
 	}
+	if IsWeComManagedChannel(ch.Code) || IsWeComManagedChannel(in.Code) {
+		return errWeComManagedIdentity
+	}
 	// 版本类型控制：开源版下禁止把渠道改为国内渠道或操作国内渠道。
 	if edition.IsDomesticChannel(in.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return ErrChannelCodeDisabled
@@ -179,8 +194,12 @@ func (s *channelMasterService) Update(ctx context.Context, tenantID, id uint, in
 }
 
 func (s *channelMasterService) Delete(ctx context.Context, tenantID, id uint) error {
-	if tenantID == 0 || id == 0 {
-		return ErrChannelAccountInvalid
+	channel, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if IsWeComManagedChannel(channel.Code) {
+		return errWeComManagedIdentity
 	}
 	// 先删渠道，再级联清掉该渠道下的账号行：账号识别码就存在账号行上，
 	// 漏删账号会让已删渠道的旧码继续通过凭证闸门（fail-open）。

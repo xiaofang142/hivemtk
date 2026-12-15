@@ -46,6 +46,17 @@ func (c *ChannelOperationsController) Catalog(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "查询渠道目录失败")
 		return
 	}
+	if !currentUserIsAdmin(ctx) {
+		for i := range rows.Accounts {
+			account := &rows.Accounts[i]
+			if service.IsWeComManagedChannel(account.ChannelCode) {
+				if account.Label == account.IdentifyCode {
+					account.Label = account.ChannelCode
+				}
+				account.IdentifyCode = ""
+			}
+		}
+	}
 	response.Success(ctx, rows, "ok")
 }
 
@@ -105,6 +116,7 @@ func (c *ChannelOperationsController) ManagedList(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "查询账号列表失败")
 		return
 	}
+	filterAccountDetailCodes(ctx, tid, rows)
 	response.SuccessWithList(ctx, rows, total)
 }
 
@@ -126,6 +138,9 @@ func (c *ChannelOperationsController) ManagedGet(ctx *gin.Context) {
 		}
 		response.ErrorFromDB(ctx, err, "查询账号详情失败")
 		return
+	}
+	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)[row.ChannelID] {
+		row.IdentifyCode = ""
 	}
 	response.Success(ctx, row, "ok")
 }
@@ -211,7 +226,8 @@ func accountAuthorizationError(ctx *gin.Context, err error, fallback string) {
 // @Tags channel-account
 // @Router /api/channel-accounts/authorization-options [get]
 func (c *ChannelOperationsController) AuthorizationAvailable(ctx *gin.Context) {
-	if _, ok := channelTenantID(ctx); !ok {
+	tid, ok := channelTenantID(ctx)
+	if !ok {
 		return
 	}
 	rows, err := c.authSvc.AvailableAccounts(ctx.Request.Context(), ctx.Query("keyword"))
@@ -219,6 +235,7 @@ func (c *ChannelOperationsController) AuthorizationAvailable(ctx *gin.Context) {
 		accountAuthorizationError(ctx, err, "查询可授权账号失败")
 		return
 	}
+	filterAccountOptionCodes(ctx, tid, rows)
 	response.Success(ctx, rows, "ok")
 }
 

@@ -2,16 +2,6 @@ package model
 
 import "time"
 
-// 025-im-platforms 新平台账号表（specs/025-im-platforms）。
-//
-// 每个平台独立账号表，不塞进 integration_accounts：验签密钥、渠道侧 ID 与
-// 拉取游标都是平台专属字段，混表会让「取密钥的那一行」和「归属租户的那一行」
-// 出现两个真值来源（024 审计 D-03 的同类风险）。
-
-// WeComCSAccount 企业微信客服账号（微信客服 open_kfid + 回调 Token/AESKey）。
-//
-// 与 WeComAccount（企微自建应用）是两套协议：客服回调按 cursor 增量拉取，
-// 游标必须落库，否则拉取 worker 重启后会从空游标重拉或丢消息。
 type WeComCSAccount struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
@@ -21,11 +11,11 @@ type WeComCSAccount struct {
 	AccountName    string     `gorm:"type:varchar(100);not null" json:"account_name"`
 	CorpID         string     `gorm:"type:varchar(100);not null" json:"corp_id"`
 	Secret         string     `gorm:"type:varchar(200);not null" json:"-"`
-	OpenKfID       string     `gorm:"type:varchar(100);not null;index" json:"open_kfid"`
+	OpenKfID       string     `gorm:"column:open_kfid;type:varchar(100);not null;index" json:"open_kfid"`
 	Token          string     `gorm:"type:varchar(200)" json:"-"`
 	AESKey         string     `gorm:"type:varchar(200)" json:"-"`
 	SyncCursor     string     `gorm:"type:varchar(512)" json:"sync_cursor"`
-	CursorUpdated  *time.Time `json:"cursor_updated_at"`
+	CursorUpdated  *time.Time `gorm:"column:cursor_updated_at" json:"cursor_updated_at"`
 	AIAgentEnabled bool       `gorm:"default:false" json:"ai_agent_enabled"`
 	Status         int        `gorm:"default:1" json:"status"`
 	CreatedAt      time.Time  `gorm:"autoCreateTime" json:"created_at"`

@@ -120,7 +120,7 @@ func (c *ChannelController) Create(ctx *gin.Context) {
 	}
 	row, err := c.svc.Create(ctx.Request.Context(), tid, &in)
 	if err != nil {
-		response.ErrorFromDB(ctx, err, "创建渠道失败")
+		channelAccountSaveError(ctx, err, "创建渠道失败")
 		return
 	}
 	response.Success(ctx, row, "创建成功")
@@ -145,7 +145,7 @@ func (c *ChannelController) Update(ctx *gin.Context) {
 			response.Error(ctx, http.StatusNotFound, "渠道不存在")
 			return
 		}
-		response.ErrorFromDB(ctx, err, "更新渠道失败")
+		channelAccountSaveError(ctx, err, "更新渠道失败")
 		return
 	}
 	response.Success(ctx, nil, "更新成功")
@@ -161,7 +161,7 @@ func (c *ChannelController) Delete(ctx *gin.Context) {
 		return
 	}
 	if err := c.svc.Delete(ctx.Request.Context(), tid, id); err != nil {
-		response.ErrorFromDB(ctx, err, "删除渠道失败")
+		channelAccountSaveError(ctx, err, "删除渠道失败")
 		return
 	}
 	response.Success(ctx, nil, "删除成功")

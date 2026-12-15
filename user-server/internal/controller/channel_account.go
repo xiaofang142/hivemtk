@@ -62,6 +62,30 @@ func (c *ChannelAccountController) List(ctx *gin.Context) {
 	c.Options(ctx)
 }
 
+func filterAccountOptionCodes(ctx *gin.Context, tenantID uint, rows []dto.ChannelAccountOption) {
+	if currentUserIsAdmin(ctx) || len(rows) == 0 {
+		return
+	}
+	visible := service.MemberIdentifyCodeChannels(ctx.Request.Context(), tenantID)
+	for i := range rows {
+		if !visible[rows[i].ChannelID] {
+			rows[i].IdentifyCode = ""
+		}
+	}
+}
+
+func filterAccountDetailCodes(ctx *gin.Context, tenantID uint, rows []dto.ChannelAccountDetail) {
+	if currentUserIsAdmin(ctx) || len(rows) == 0 {
+		return
+	}
+	visible := service.MemberIdentifyCodeChannels(ctx.Request.Context(), tenantID)
+	for i := range rows {
+		if !visible[rows[i].ChannelID] {
+			rows[i].IdentifyCode = ""
+		}
+	}
+}
+
 // @Summary 渠道账号下拉（统一选择入口）
 // @Tags channel-account
 // @Router /api/channel-accounts/options [get]
@@ -91,6 +115,7 @@ func (c *ChannelAccountController) Options(ctx *gin.Context) {
 	} else if serr != nil {
 		rows = []dto.ChannelAccountOption{}
 	}
+	filterAccountOptionCodes(ctx, tid, rows)
 	response.SuccessWithList(ctx, rows, int64(len(rows)))
 }
 
@@ -116,6 +141,9 @@ func (c *ChannelAccountController) Get(ctx *gin.Context) {
 	if scope, serr := service.NewCustomerPermissionService().Resolve(ctx.Request.Context(), getUserIDFromContext(ctx)); serr != nil || (!scope.AllAccounts && !containsChannelAccountID(scope.AccountIDs, uint(id))) {
 		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
 		return
+	}
+	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)[row.ChannelID] {
+		row.IdentifyCode = ""
 	}
 	response.Success(ctx, row, "ok")
 }
@@ -171,7 +199,7 @@ func (c *ChannelAccountController) Delete(ctx *gin.Context) {
 		return
 	}
 	if err := c.svc.Delete(ctx.Request.Context(), tid, uint(id)); err != nil {
-		response.ErrorFromDB(ctx, err, "删除渠道账号失败")
+		channelAccountSaveError(ctx, err, "删除渠道账号失败")
 		return
 	}
 	response.Success(ctx, nil, "删除成功")

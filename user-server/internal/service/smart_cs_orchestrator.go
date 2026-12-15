@@ -844,6 +844,16 @@ func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *Incom
 		return session, nil
 	}
 
+	if in.Platform == model.ChannelWeCom {
+		if in.AccountID == "" || !validWeComMember(in.SenderID) {
+			return nil, ErrWeComConfiguration
+		}
+		id, err := o.sessionRepo.UpsertByOneID(ctx, string(in.Platform), in.AccountID, in.SenderID, in.SenderID, in.SenderName, in.Content, nil, o.checkDNCBlocked(ctx, in.SenderID))
+		if err != nil {
+			return nil, err
+		}
+		return o.sessionRepo.GetBySessionIDPlatformAccountUser(ctx, id, in.Platform, in.AccountID, in.SenderID)
+	}
 	if in.SessionID != "" {
 		if existing, err := o.sessionRepo.GetByIDString(ctx, in.SessionID); err == nil && existing != nil {
 			return existing, nil

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/pkg/httpclient"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 
@@ -44,6 +45,8 @@ func setupChannelFullDB(t *testing.T) *gorm.DB {
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.PlatformChannelAccount{},
+		&model.FeedbackRecordORM{}, &model.ChannelRouteRule{}, &model.DelayedOutboundReply{},
+		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 	)
 }
 
@@ -856,6 +859,51 @@ func TestE2E_SendOutbound_WhatsApp_RealPath(t *testing.T) {
 }
 
 func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
+	t.Run("WeCom", func(t *testing.T) {
+		t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+		t.Setenv("WECOM_DISABLE_OUTBOUND", "1")
+		db := setupChannelFullDB(t)
+		testutil.ResetSchema(t, db, &model.AIAgent{})
+		ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+		account, key := n08Seed(t, db, 41)
+		accountID := fmt.Sprint(account.ID)
+		seedPlatformReplyPolicy(t, db, account.TenantID, model.ChannelWeCom, accountID, true, false)
+		if err := db.WithContext(ctx).Model(&model.ChannelAccount{}).Where("tenant_id = ?", account.TenantID).Update("private_reply_message_threshold", 1).Error; err != nil {
+			t.Fatal(err)
+		}
+		svc := NewWebhookService()
+		defer svc.Stop(ctx)
+		svc.SetAgentBindingService(ctx, NewChannelAgentBindingService())
+		svc.SetSalesEngine(ctx, &SalesEngine{polisher: NewHumanizePolisher()})
+		svc.ingressSvc.SetAITrigger(svc)
+		if svc.shouldTriggerAIForUnifiedIngress(ctx, ChannelWeCom, accountID, AccountNamespacePlatform) {
+			t.Fatal("应用 AI 关闭时不应放行成员私聊回复")
+		}
+		plain := fmt.Sprintf(`{"ToUserName":"%s","AgentID":%d,"FromUserName":"user1","CreateTime":%d,"MsgType":"text","Content":"hi","MsgId":"m_w_1"}`, account.CorpID, account.AgentID, time.Now().Unix())
+		encrypted := wecomOfficialEncrypt(t, key, plain, account.CorpID)
+		body := n08EnvelopeXML(encrypted)
+		payload, err := svc.verifiedWeComPayload(ctx, &ReceiveRequest{Channel: ChannelWeCom, AccountID: accountID, Body: body, Query: n08Query(account.CallbackToken, encrypted)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := &model.WebhookEvent{TenantID: account.TenantID, Platform: model.ChannelWeCom, AccountID: accountID, EventID: payload.EventID, EventType: payload.EventType, RawData: string(body)}
+		if err := db.WithContext(ctx).Create(event).Error; err != nil {
+			t.Fatal(err)
+		}
+		svc.handleJob(ctx, &webhookJob{event: event, raw: body, channel: ChannelWeCom, account: accountID, payload: payload})
+		var stored model.WebhookEvent
+		if err := db.WithContext(ctx).First(&stored, event.ID).Error; err != nil || !stored.Processed {
+			t.Fatalf("关闭应用 AI 后仍须完成回调处理，错误 %v", err)
+		}
+		var messages []model.MessageHub
+		if err := db.WithContext(ctx).Where("platform = ? AND account_id = ?", model.ChannelWeCom, accountID).Find(&messages).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(messages) != 1 || messages[0].Direction != "inbound" || messages[0].SenderID != "user1" || messages[0].MsgID != "m_w_1" || messages[0].Content != "hi" {
+			t.Fatalf("关闭应用 AI 后只应保留一条成员入站消息，实际 %+v", messages)
+		}
+	})
+
 	cases := []struct {
 		name    string
 		channel WebhookChannel
@@ -863,27 +911,6 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 		body    []byte
 		verify  func(t *testing.T, db *gorm.DB, accountID string)
 	}{
-		{
-			name:    "WeCom",
-			channel: ChannelWeCom,
-			setup: func(db *gorm.DB) string {
-				acc := &model.WeComAccount{
-					CorpID: "wx", CorpSecret: "s", AgentID: 1,
-					CallbackToken: "T", EncodingAESKey: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFG",
-					WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
-				}
-				db.Create(acc)
-				return fmt.Sprintf("%d", acc.ID)
-			},
-			body: []byte(`{"ToUserName":"wx","FromUserName":"user1","CreateTime":1700000000,"MsgType":"text","Content":"hi","MsgId":"m_w_1"}`),
-			verify: func(t *testing.T, db *gorm.DB, accountID string) {
-				var c int64
-				db.Model(&model.MessageHub{}).Where("platform = ?", "wecom").Count(&c)
-				if c == 0 {
-					t.Error("expected wecom message_hub row")
-				}
-			},
-		},
 		{
 			name:    "WhatsApp",
 			channel: ChannelWhatsapp,

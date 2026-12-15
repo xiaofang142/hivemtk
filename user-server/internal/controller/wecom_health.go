@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/pagination"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -17,6 +18,14 @@ import (
 type WeComHealthController struct {
 	svc   *service.WeComAccountHealthService
 	integ *service.WeComIntegrationService
+}
+
+func maskWeComHealthAccount(account *model.WeComAccount) {
+	if account == nil {
+		return
+	}
+	maskWeComAccount(account)
+	account.WebhookPath = ""
 }
 
 // NewWeComHealthController 创建企微健康度控制器
@@ -108,6 +117,9 @@ func (c *WeComHealthController) GetRiskAccounts(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
+	for i := range list {
+		maskWeComHealthAccount(&list[i])
+	}
 	response.Success(ctx, list, "查询成功")
 }
 
@@ -126,6 +138,7 @@ func (c *WeComHealthController) SelectHealthyAccount(ctx *gin.Context) {
 		response.Success(ctx, nil, "无可用账号，请先在系统中配置企业微信账号")
 		return
 	}
+	maskWeComHealthAccount(acc)
 	response.Success(ctx, acc, "查询成功")
 }
 
@@ -138,6 +151,9 @@ func (c *WeComHealthController) GetHealthSummary(ctx *gin.Context) {
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
+	}
+	for i := range summary.RiskAccounts {
+		maskWeComHealthAccount(&summary.RiskAccounts[i])
 	}
 	response.Success(ctx, summary, "查询成功")
 }
@@ -231,6 +247,13 @@ func (c *WeComHealthController) ListAccountsWithHealth(ctx *gin.Context) {
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
+	}
+	admin := currentUserIsAdmin(ctx)
+	for i := range list {
+		maskWeComHealthAccount(list[i].Account)
+		if !admin {
+			list[i].IdentifyCode = ""
+		}
 	}
 	response.Success(ctx, list, "查询成功")
 }

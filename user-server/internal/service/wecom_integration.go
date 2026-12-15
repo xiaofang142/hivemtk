@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -147,7 +145,7 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 	if s.repo == nil {
 		return nil, fmt.Errorf("db is nil")
 	}
-	if req.AccountID == 0 || req.ExternalUserID == "" {
+	if req == nil || req.AccountID == 0 || req.ExternalUserID == "" {
 		return nil, fmt.Errorf("account_id, external_user_id are required")
 	}
 	if req.MsgType == "" {
@@ -171,14 +169,23 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 		return nil, ErrWeComQuotaExceeded
 	}
 
+	if req.IsAIReply || weComOutboundDisabled() || acc.AgentID <= 0 || acc.CorpID == "" || acc.AgentSecret == "" && acc.CorpSecret == "" {
+		return nil, ErrWeComConfiguration
+	}
+	reserved, err := s.repo.ConsumeQuotaAtomic(ctx, acc.ID, 1)
+	if err != nil {
+		return nil, err
+	}
+	if !reserved {
+		return nil, ErrWeComQuotaExceeded
+	}
 	convID := fmt.Sprintf("wecom-%d-%s", req.AccountID, req.ExternalUserID)
-
-	now := time.Now()
+	correlationID := "wecom-out-" + uuid.NewString()
 	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-
 		Platform:       "wecom",
 		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          fmt.Sprintf("wecom-out-%s", uuid.NewString()),
+		MsgID:          correlationID,
+		Extra:          model.JSONMap{"correlation_id": correlationID},
 		Direction:      "outbound",
 		MsgType:        req.MsgType,
 		SenderID:       fmt.Sprintf("%d", req.AccountID),
@@ -186,43 +193,30 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 		Content:        req.Content,
 		MediaURL:       req.MediaID,
 		ConversationID: convID,
-		IsAIReply:      req.IsAIReply,
-		AIAgent:        req.AIAgent,
-		SentAt:         &now,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("hub push: %w", err)
+		settlementCtx, cancel := weComSettlementContext(ctx)
+		defer cancel()
+		return nil, errors.Join(fmt.Errorf("hub push: %w", err), s.repo.ReleaseApplicationQuota(settlementCtx, acc.ID))
 	}
-
-	if _, err := s.inbox.UpsertFromHubMessage(ctx, hubMsg); err != nil {
-		return hubMsg, fmt.Errorf("inbox upsert: %w", err)
+	msgID, sendErr := s.wecom.SendMessage(ctx, acc, &WeComSendMessageRequest{
+		ToUser: req.ExternalUserID, MsgType: req.MsgType, Content: req.Content, MediaID: req.MediaID,
+	})
+	result := &OutboundResult{Sent: sendErr == nil, PlatformMsgID: msgID, Unknown: errors.Is(sendErr, errWeComReceiptUnknown)}
+	settlementCtx, cancel := weComSettlementContext(ctx)
+	defer cancel()
+	if sendErr != nil && !result.Unknown {
+		sendErr = errors.Join(sendErr, s.repo.ReleaseApplicationQuota(settlementCtx, acc.ID))
 	}
-
-	disableOutbound := os.Getenv("WECOM_DISABLE_OUTBOUND") == "1" ||
-		(os.Getenv("IS_TEST_MODE") == "1" && os.Getenv("WECOM_ALLOW_OUTBOUND") != "1")
-	if !disableOutbound {
-		if wa, err := s.repo.GetByID(ctx, req.AccountID); err == nil && wa != nil && wa.CorpID != "" && wa.CorpSecret != "" {
-			if msgID, serr := s.wecom.SendMessage(ctx, wa, &WeComSendMessageRequest{
-				ToUser:  req.ExternalUserID,
-				MsgType: req.MsgType,
-				Content: req.Content,
-				MediaID: req.MediaID,
-			}); serr != nil {
-				return hubMsg, fmt.Errorf("%w: wecom outbound api: %w", ErrWeComUpstreamSend, serr)
-			} else if msgID != "" {
-				if err := s.hub.UpdatePlatformMsgID(ctx, hubMsg.ID, msgID); err != nil {
-					logger.Warnf("[WeCom] 回填 platform_msg_id 到 hub 行失败 hub_id=%d msgid=%s: %v", hubMsg.ID, msgID, err)
-				}
-				if err := s.hub.UpdateExtra(ctx, hubMsg.ID, map[string]any{"msgid": msgID}); err != nil {
-					logger.Warnf("[WeCom] 回填 msgid 到 hub 行失败 hub_id=%d msgid=%s: %v", hubMsg.ID, msgID, err)
-				}
-			}
-		}
+	settled, err := newOutboundLifecycle(s.hubRepo).Settle(settlementCtx, hubMsg, result, sendErr)
+	if sendErr != nil {
+		return settled, errors.Join(ErrWeComUpstreamSend, sendErr, err)
 	}
-
-	_ = s.healthSvc.ConsumeQuota(ctx, req.AccountID, 1)
-
-	return hubMsg, nil
+	if err != nil {
+		return hubMsg, err
+	}
+	_, err = s.inbox.UpsertFromHubMessage(settlementCtx, settled)
+	return settled, err
 }
 
 func (s *WeComIntegrationService) UpdateAccountStatus(ctx context.Context, accountID uint, loginState, risk string) error {

@@ -2,35 +2,76 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
-func (s *WebhookService) outboundWeCom(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, fail func(error)) (sent bool) {
+func validWeComMember(member string) bool {
+	return member != "" && strings.TrimSpace(member) == member && !strings.EqualFold(member, "@all") && !strings.ContainsAny(member, "|\r\n\x00")
+}
 
-	if s.integration == nil {
-		fail(preSendFailure(channel, CategoryBadRequest, "企微出站客户端未接线（integration 为 nil），本进程无法投递"))
-		return
+func weComOutboundDisabled() bool {
+	return os.Getenv("WECOM_DISABLE_OUTBOUND") == "1" || os.Getenv("IS_TEST_MODE") == "1" && os.Getenv("WECOM_ALLOW_OUTBOUND") != "1"
+}
+
+func weComSettlementContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
+func (s *WebhookService) outboundWeCom(ctx context.Context, req *OutboundRequest) *OutboundResult {
+	fail := func(err error) *OutboundResult {
+		req.Fail(err)
+		return &OutboundResult{Unknown: errors.Is(err, errWeComReceiptUnknown)}
 	}
-	accID, err := strconv.ParseUint(accountID, 10, 64)
-	if err != nil || accID == 0 {
-		fail(preSendFailure(channel, CategoryBadRequest,
-			fmt.Sprintf("企微出站账号 id 非法(account_id=%q)，无法定位发送账号", accountID)))
-		return
+	accountID, err := strconv.ParseUint(req.AccountID, 10, 64)
+	if err != nil || accountID == 0 || s.integration == nil || s.integration.wecom == nil || weComOutboundDisabled() {
+		return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信应用未配置或已禁止下发"))
 	}
-	if _, err := s.integration.SendMessage(ctx, &WeComSendRequest{
-		AccountID:      uint(accID),
-		ExternalUserID: p.Sender,
-		MsgType:        "text",
-		Content:        content,
-		IsAIReply:      true,
-		AIAgent:        "sales_engine",
-	}); err != nil {
-		fail(err)
-	} else {
-		sent = true
+	row := req.Hub
+	if row == nil || row.ID == 0 || row.Platform != model.ChannelWeCom || row.AccountID != req.AccountID || row.TenantID == 0 || row.TenantID != tenant.WriteTenantID(ctx) || row.IsGroup || row.Direction != "outbound" || row.Status != OutboundStatusPending || row.Content != req.Content || strings.TrimSpace(req.Content) == "" || len(req.Content) > 2048 {
+		return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信需要匹配的私聊待发记录和 2048 字节以内的正文"))
 	}
-	return
+	member, _ := row.Extra["wecom_member_id"].(string)
+	if !validWeComMember(member) || member != row.ReceiverID || row.ConversationID != "wecom-"+req.AccountID+"-"+member {
+		return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信应用回复只能发送给原会话成员"))
+	}
+	account, err := s.integration.repo.GetByID(ctx, uint(accountID))
+	if err != nil || account == nil || account.TenantID != row.TenantID || account.Status != 1 || account.LoginState == WeComLoginBanned || account.AgentID <= 0 || account.CorpID == "" || account.AgentSecret == "" && account.CorpSecret == "" {
+		return fail(preSendFailure(ChannelWeCom, CategoryAuth, "企业微信应用不可用或凭据不完整"))
+	}
+	if row.IsAIReply && (!account.WebhookEnabled || !account.AIAgentEnabled) {
+		return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信应用已关闭回调或自动回复"))
+	}
+	if row.IsAIReply && s.ingressSvc != nil {
+		if locked, _ := s.ingressSvc.IsSessionHumanLocked(ctx, inboxAISessionID(row.Platform, row.AccountID, member)); locked {
+			return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信成员会话已由人工接管"))
+		}
+	}
+	reserved, err := s.integration.repo.ConsumeQuotaAtomic(ctx, account.ID, 1)
+	if err != nil {
+		return fail(err)
+	}
+	if !reserved {
+		return fail(preSendFailure(ChannelWeCom, CategoryQuotaExhausted, "企业微信账号配额不足或已停用"))
+	}
+	msgID, err := s.integration.wecom.SendAppMessage(ctx, account, &WeComSendMessageRequest{ToUser: member, MsgType: "text", Content: req.Content})
+	if err != nil {
+		if errors.Is(err, errWeComReceiptUnknown) {
+			req.Fail(unknownDeliveryFailure(ChannelWeCom, err.Error()))
+			return &OutboundResult{Unknown: true}
+		}
+		settlementCtx, cancel := weComSettlementContext(ctx)
+		defer cancel()
+		if releaseErr := s.integration.repo.ReleaseApplicationQuota(settlementCtx, account.ID); releaseErr != nil {
+			return fail(errors.Join(err, releaseErr))
+		}
+		return fail(err)
+	}
+	return sentOutboundResult("text", msgID)
 }

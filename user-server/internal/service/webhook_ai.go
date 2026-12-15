@@ -49,15 +49,15 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 		return false
 	}
 	switch channel {
+	case ChannelWeComCS:
+		account := s.wecomCSAccount(ctx, accountID)
+		return account != nil && account.Status == 1 && account.AIAgentEnabled
 	case ChannelWeCom:
 		if s.wecomRepo == nil {
 			return false
 		}
 		acc, err := s.wecomRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
-		}
-		return acc.AIAgentEnabled
+		return err == nil && acc != nil && acc.Status == 1 && acc.LoginState != WeComLoginBanned && acc.WebhookEnabled && acc.AIAgentEnabled
 	case ChannelFeishu:
 		if s.feishuRepo == nil {
 			return false
@@ -120,7 +120,7 @@ func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, c
 
 func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 	switch ch {
-	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
+	case ChannelWeCom, ChannelWeComCS, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
 		ChannelPersonalWX, ChannelDouyin, ChannelXiaohongshu:
 		return true
 	default:
@@ -360,6 +360,18 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
+	if channel == model.ChannelWeCom && (meta.IsGroup || meta.AccountNamespace != AccountNamespacePlatform || !validWeComMember(meta.WeComMemberID) || meta.WeComMemberID != customerID || conversationID != "wecom-"+accountID+"-"+customerID) {
+		return
+	}
+	if channel == model.ChannelWeComCS || channel == model.ChannelWeCom {
+		if meta.MessageID == "" {
+			meta.MessageID = eventID
+		}
+		eventID = tracing.BusinessTurnID(tenant.WriteTenantID(ctx), channel, accountID, conversationID, eventID)
+		if eventID == "" {
+			return
+		}
+	}
 	if eventID != "" && s.isDuplicate(ctx, eventID) {
 		logger.Ctx(ctx).Debug().Str("event_id", eventID).Msg("[Webhook] TriggerInboundAI duplicate, skip")
 		return
@@ -446,6 +458,9 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 		direction = "inbound"
 	}
 	extra := model.JSONMap{"sender_name": meta.SenderName}
+	if channel == model.ChannelWeCom && meta.WeComMemberID != "" {
+		extra["wecom_member_id"] = meta.WeComMemberID
+	}
 	if meta.AccountNamespace != "" {
 		extra["account_namespace"] = meta.AccountNamespace
 	}

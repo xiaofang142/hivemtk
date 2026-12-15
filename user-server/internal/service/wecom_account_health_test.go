@@ -1039,8 +1039,8 @@ func TestWeComIntegration_Idempotent(t *testing.T) {
 	}
 }
 
-// 77. 集成 - SendMessage
-func TestWeComIntegration_SendMessage(t *testing.T) {
+func TestWeComIntegration_SendDisabled(t *testing.T) {
+	t.Setenv("WECOM_DISABLE_OUTBOUND", "1")
 	_, db := newWeComHealthService(t)
 	db.Create(mkWeComAccount(1))
 	integ := NewWeComIntegrationService()
@@ -1049,29 +1049,27 @@ func TestWeComIntegration_SendMessage(t *testing.T) {
 		ExternalUserID: "ext-001",
 		MsgType:        "text", Content: "hi",
 	})
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	if hubMsg.Direction != "outbound" {
-		t.Errorf("expected outbound, got %s", hubMsg.Direction)
+	var count int64
+	var account model.WeComAccount
+	if err == nil || hubMsg != nil || db.Model(&model.MessageHub{}).Count(&count).Error != nil || count != 0 || db.First(&account, 1).Error != nil || account.DailyMsgUsed != 0 {
+		t.Fatalf("禁发时不应写出站或扣费，记录 %d，额度 %d，错误 %v", count, account.DailyMsgUsed, err)
 	}
 }
 
-// 78. 集成 - Send AI 标记
-func TestWeComIntegration_SendAI(t *testing.T) {
+func TestWeComIntegration_SendExternalAIRejected(t *testing.T) {
+	t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
+	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
+	newGoldenRouter(t)
 	_, db := newWeComHealthService(t)
 	db.Create(mkWeComAccount(1))
 	integ := NewWeComIntegrationService()
-	hubMsg, _ := integ.SendMessage(context.Background(), &WeComSendRequest{
+	hubMsg, err := integ.SendMessage(context.Background(), &WeComSendRequest{
 		AccountID:      1,
 		ExternalUserID: "ext-001",
 		MsgType:        "text", Content: "AI reply", IsAIReply: true, AIAgent: "sop-001",
 	})
-	if !hubMsg.IsAIReply {
-		t.Error("expected is_ai_reply=true")
-	}
-	if hubMsg.AIAgent != "sop-001" {
-		t.Errorf("expected sop-001, got %s", hubMsg.AIAgent)
+	if err == nil || hubMsg != nil {
+		t.Error("外部联系人入口不能承接应用自动回复")
 	}
 }
 
@@ -1413,21 +1411,18 @@ func TestComputeHealthScore_MultipleBounds(t *testing.T) {
 	}
 }
 
-// 103. 集成 SendMessage 媒体ID
-func TestWeComIntegration_SendMedia(t *testing.T) {
+func TestWeComIntegration_SendMediaDisabled(t *testing.T) {
+	t.Setenv("WECOM_DISABLE_OUTBOUND", "1")
 	_, db := newWeComHealthService(t)
 	db.Create(mkWeComAccount(1))
 	integ := NewWeComIntegrationService()
-	hubMsg, _ := integ.SendMessage(context.Background(), &WeComSendRequest{
+	hubMsg, err := integ.SendMessage(context.Background(), &WeComSendRequest{
 		AccountID:      1,
 		ExternalUserID: "ext-001",
 		MsgType:        "image", MediaID: "media-001",
 	})
-	if hubMsg.MsgType != "image" {
-		t.Errorf("expected image, got %s", hubMsg.MsgType)
-	}
-	if hubMsg.MediaURL != "media-001" {
-		t.Errorf("expected media-001, got %s", hubMsg.MediaURL)
+	if err == nil || hubMsg != nil {
+		t.Error("禁发时媒体消息不能报告成功")
 	}
 }
 

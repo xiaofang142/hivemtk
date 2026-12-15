@@ -23,8 +23,8 @@ func (f *channelMasterFakeChannelRepo) Available() bool { return true }
 func (f *channelMasterFakeChannelRepo) Create(_ context.Context, _ *model.Channel) error {
 	return nil
 }
-func (f *channelMasterFakeChannelRepo) GetByID(_ context.Context, _, _ uint) (*model.Channel, error) {
-	return nil, nil
+func (f *channelMasterFakeChannelRepo) GetByID(_ context.Context, tenantID, id uint) (*model.Channel, error) {
+	return &model.Channel{ID: id, TenantID: tenantID, Code: "custom"}, nil
 }
 func (f *channelMasterFakeChannelRepo) GetByCode(_ context.Context, _ string) (*model.Channel, error) {
 	return nil, nil

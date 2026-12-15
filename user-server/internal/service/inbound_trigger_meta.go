@@ -10,6 +10,7 @@ type TriggerInboundMeta struct {
 	GroupID               string
 	GroupName             string
 	AccountNamespace      string
+	WeComMemberID         string
 	processingLockClaimed bool
 
 	SessionWebhook          string
@@ -27,6 +28,10 @@ type TriggerInboundMeta struct {
 	ConversationKey string
 	ReplyToEventID  string
 	ReplyToSeq      int64
+}
+
+func WithWeComMemberID(memberID string) TriggerInboundOption {
+	return func(m *TriggerInboundMeta) { m.WeComMemberID = memberID }
 }
 
 func WithSenderName(name string) TriggerInboundOption {

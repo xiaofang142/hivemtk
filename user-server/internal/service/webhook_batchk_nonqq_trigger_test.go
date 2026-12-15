@@ -99,10 +99,9 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			channel:   ChannelWeCom,
 			platform:  "wecom",
 			eventType: "message",
-			// 明文外壳：parseWeComPlain 取不到 encrypt 字段时按明文直接使用。
 			body: func(tag string) []byte {
-				return []byte(`{"ToUserName":"gh-` + tag + `","FromUserName":"wm-user-` + tag +
-					`","CreateTime":1700000000,"MsgType":"text","Content":"企微正文",` +
+				return []byte(`{"ToUserName":"corp-` + tag + `","FromUserName":"wm-user-` + tag +
+					`","CreateTime":` + fmt.Sprint(time.Now().Unix()) + `,"AgentID":1,"MsgType":"text","Content":"企微正文",` +
 					`"MsgId":"m-k-` + tag + `"}`)
 			},
 		},
@@ -175,6 +174,17 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			}
 
 			raw := c.body(tag)
+			if c.channel == ChannelWeCom {
+				t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+				if err := db.WithContext(ctx).Model(&model.ChannelAccount{}).Where("tenant_id = ?", tenant.DefaultTenantID).Update("private_reply_message_threshold", 1).Error; err != nil {
+					t.Fatal(err)
+				}
+				var account model.WeComAccount
+				if err := db.First(&account, "id = ?", accountID).Error; err != nil {
+					t.Fatal(err)
+				}
+				raw = []byte(`{"Encrypt":"` + wecomOfficialEncrypt(t, account.EncodingAESKey, string(raw), account.CorpID) + `"}`)
+			}
 			payload, err := ws.ParsePayload(ctx, c.channel, raw)
 			if err != nil {
 				t.Fatalf("%s ParsePayload: %v", c.channel, err)
@@ -220,7 +230,12 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 				t.Fatalf("%s 那一臂没产出 hub 行（triggerAI 的前置 hubMsg != nil 不成立）——下面的 1 次断言无效", c.platform)
 			}
 
-			// 第 2 格：第二归属人必须是 0 —— 这条消息的 AI 回复只能由 handleJob 出一次。
+			if c.channel == ChannelWeCom {
+				if tr.called != 1 || salesEntry() != base {
+					t.Fatalf("企业微信只允许入箱触发一次，入箱 %d 次，回调 %d 次", tr.called, salesEntry()-base)
+				}
+				return
+			}
 			if tr.called != 0 {
 				t.Fatalf("%s 入站同时被中台触发过 AI（%d 次，channel=%q event_id=%q）⇒ 同一条消息两份回复；"+
 					"归属只在 handleJob，中台那一臂必须由 WithChannelOwnedAITrigger 让位",

@@ -2,24 +2,29 @@ package service
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/httpclient"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
-	"time"
-
-	"context"
 )
 
 var wecomTokenLocks sync.Map
+var ErrWeComConfiguration = errors.New("企业微信应用配置无效")
+var errWeComReceiptUnknown = errors.New("企业微信应用消息未取得明确回执")
 
 func wecomTokenLock(accountID uint) *sync.Mutex {
 	v, _ := wecomTokenLocks.LoadOrStore(accountID, &sync.Mutex{})
@@ -47,7 +52,7 @@ func NewWeComService() *WeComService {
 
 // WeComTokenResponse 获取访问令牌响应
 type WeComTokenResponse struct {
-	ErrCode     int    `json:"errcode"`
+	ErrCode     *int   `json:"errcode"`
 	ErrMsg      string `json:"errmsg"`
 	AccessToken string `json:"access_token"`
 	ExpiresIn   int    `json:"expires_in"`
@@ -65,48 +70,74 @@ func wecomAPIError(op string, errcode int, errmsg string) error {
 }
 
 func (s *WeComService) GetAccessToken(ctx context.Context, account *model.WeComAccount) (string, error) {
+	return s.applicationToken(ctx, account, false)
+}
+
+func (s *WeComService) RefreshAccessToken(ctx context.Context, account *model.WeComAccount) error {
+	_, err := s.applicationToken(ctx, account, true)
+	return err
+}
+
+func (s *WeComService) applicationToken(ctx context.Context, account *model.WeComAccount, forceRefresh bool) (string, error) {
 	if account == nil {
 		return "", errors.New("账户不能为空")
 	}
 
-	if account.AccessToken != "" && time.Now().Before(account.TokenExpires) {
-		return account.AccessToken, nil
+	if account.ID == 0 || account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) {
+		return "", ErrWeComAccountNotFound
 	}
 
 	lock := wecomTokenLock(account.ID)
 	lock.Lock()
 	defer lock.Unlock()
 
-	if account.AccessToken != "" && time.Now().Before(account.TokenExpires) {
+	current, err := s.accountRepo.GetByID(ctx, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if current.Status != 1 || current.LoginState == WeComLoginBanned || current.CorpID != account.CorpID || current.AgentID != account.AgentID || current.AgentSecret != account.AgentSecret || current.CorpSecret != account.CorpSecret {
+		return "", ErrWeComConfiguration
+	}
+	account = current
+	if !forceRefresh && account.AccessToken != "" && time.Now().Before(account.TokenExpires) {
 		return account.AccessToken, nil
 	}
 
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=%s&corpsecret=%s",
-		account.CorpID, account.CorpSecret)
-
-	resp, err := httpclient.Client.Get(url)
+	secret := account.AgentSecret
+	if secret == "" {
+		secret = account.CorpSecret
+	}
+	if strings.TrimSpace(secret) == "" || strings.TrimSpace(account.CorpID) == "" {
+		return "", ErrWeComConfiguration
+	}
+	query := url.Values{"corpid": {account.CorpID}, "corpsecret": {secret}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://qyapi.weixin.qq.com/cgi-bin/gettoken?"+query.Encode(), nil)
 	if err != nil {
 		return "", err
+	}
+	resp, err := httpclient.Client.Do(request)
+	if err != nil {
+		return "", errors.New("企业微信令牌请求失败")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("企业微信令牌请求返回 HTTP %d", resp.StatusCode)
 	}
-
 	var tokenResp WeComTokenResponse
-	if err := json.Unmarshal(body, &tokenResp); err != nil {
-		return "", err
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tokenResp); err != nil || tokenResp.ErrCode == nil {
+		return "", errors.New("企业微信令牌响应无效")
 	}
-
-	if tokenResp.ErrCode != 0 {
-		return "", wecomAPIError("token", tokenResp.ErrCode, tokenResp.ErrMsg)
+	if *tokenResp.ErrCode != 0 {
+		return "", wecomAPIError("token", *tokenResp.ErrCode, tokenResp.ErrMsg)
+	}
+	if strings.TrimSpace(tokenResp.AccessToken) == "" || tokenResp.ExpiresIn <= 0 {
+		return "", errors.New("企业微信未返回有效令牌")
 	}
 
 	expiresTime := time.Now().Add(time.Duration(tokenResp.ExpiresIn-600) * time.Second)
-	if e := s.accountRepo.UpdateToken(ctx, account.ID, tokenResp.AccessToken, expiresTime); e != nil {
-		logger.Warnf("[WeCom] Token 落库失败 accountID=%d: %v", account.ID, e)
+	if e := s.accountRepo.StoreApplicationToken(ctx, account, tokenResp.AccessToken, expiresTime); e != nil {
+		return "", fmt.Errorf("企业微信应用令牌保存失败: %w", e)
 	}
 
 	return tokenResp.AccessToken, nil
@@ -114,8 +145,7 @@ func (s *WeComService) GetAccessToken(ctx context.Context, account *model.WeComA
 
 // CreateAccountRequest 创建账号请求
 type CreateAccountRequest struct {
-	CorpID string `json:"corp_id" binding:"required"`
-	// CorpSecret 更新时允许留空=保留原值（与 UpdateAccount 的密钥保留语义配套）；创建由 handler 单独校验
+	CorpID         string `json:"corp_id" binding:"required"`
 	CorpSecret     string `json:"corp_secret"`
 	AgentID        int    `json:"agent_id"`
 	AgentSecret    string `json:"agent_secret"`
@@ -124,26 +154,48 @@ type CreateAccountRequest struct {
 	WebhookEnabled bool   `json:"webhook_enabled"`
 	AIAgentEnabled bool   `json:"ai_agent_enabled"`
 	WebhookPath    string `json:"webhook_path"`
+	Status         *int   `json:"status,omitempty"`
 }
 
-// CreateAccount 创建企业微信账号
-func (s *WeComService) CreateAccount(ctx context.Context, req *CreateAccountRequest) (*model.WeComAccount, error) {
-	if req.CorpSecret == "" {
-		return nil, fmt.Errorf("corp_secret 不能为空")
+func validateWeComConfiguration(account *model.WeComAccount) error {
+	for _, credential := range []string{account.CorpSecret, account.AgentSecret, account.CallbackToken, account.EncodingAESKey} {
+		if strings.HasPrefix(credential, WeComSecretMask) {
+			return ErrWeComConfiguration
+		}
 	}
+	if account.TenantID == 0 || account.CorpID == "" || len(account.CorpID) > 100 || account.AgentID <= 0 || account.AgentID > 2147483647 || account.Status != 0 && account.Status != 1 || account.AgentSecret == "" && account.CorpSecret == "" || len(account.AgentSecret) > 200 || len(account.CorpSecret) > 200 || len(account.CallbackToken) > 100 {
+		return ErrWeComConfiguration
+	}
+	if account.WebhookEnabled && (account.CallbackToken == "" || account.EncodingAESKey == "") || account.AIAgentEnabled && !account.WebhookEnabled {
+		return ErrWeComConfiguration
+	}
+	if account.EncodingAESKey != "" {
+		key, err := base64.RawStdEncoding.DecodeString(account.EncodingAESKey)
+		if err != nil || len(account.EncodingAESKey) != 43 || len(key) != 32 {
+			return ErrWeComConfiguration
+		}
+	}
+	return nil
+}
+
+func (s *WeComService) CreateAccount(ctx context.Context, req *CreateAccountRequest) (*model.WeComAccount, error) {
 	account := &model.WeComAccount{
-		CorpID:         req.CorpID,
-		CorpSecret:     req.CorpSecret,
+		TenantID:       tenant.WriteTenantID(ctx),
+		CorpID:         strings.TrimSpace(req.CorpID),
+		CorpSecret:     strings.TrimSpace(req.CorpSecret),
 		AgentID:        req.AgentID,
-		AgentSecret:    req.AgentSecret,
-		CallbackToken:  req.CallbackToken,
-		EncodingAESKey: req.EncodingAESKey,
+		AgentSecret:    strings.TrimSpace(req.AgentSecret),
+		CallbackToken:  strings.TrimSpace(req.CallbackToken),
+		EncodingAESKey: strings.TrimSpace(req.EncodingAESKey),
 		WebhookEnabled: req.WebhookEnabled,
 		AIAgentEnabled: req.AIAgentEnabled,
 		WebhookPath:    req.WebhookPath,
 		Status:         1,
 	}
 
+	if err := validateWeComConfiguration(account); err != nil || req.Status != nil && *req.Status != 1 {
+		return nil, ErrWeComConfiguration
+	}
 	if err := s.accountRepo.Create(ctx, account); err != nil {
 		return nil, err
 	}
@@ -168,19 +220,31 @@ func (s *WeComService) UpdateAccount(ctx context.Context, id uint, req *CreateAc
 		return nil, err
 	}
 
-	account.CorpID = req.CorpID
+	if account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) {
+		return nil, ErrWeComAccountNotFound
+	}
+	previous := *account
+	account.CorpID = strings.TrimSpace(req.CorpID)
 	account.AgentID = req.AgentID
-	if req.CorpSecret != "" {
-		account.CorpSecret = req.CorpSecret
+	if previous.CorpID != account.CorpID || previous.AgentID != account.AgentID {
+		_, lookupErr := repository.NewPlatformChannelAccountRepository().ChannelAccountIDFor(tenant.WithTenantID(ctx, account.TenantID), model.ChannelWeCom, account.ID)
+		if lookupErr == nil {
+			return nil, ErrWeComConfiguration
+		}
+		if !errors.Is(lookupErr, repository.ErrPlatformAccountUnmapped) {
+			return nil, lookupErr
+		}
 	}
-	if req.AgentSecret != "" {
-		account.AgentSecret = req.AgentSecret
+	if req.Status != nil {
+		account.Status = *req.Status
 	}
-	if req.CallbackToken != "" {
-		account.CallbackToken = req.CallbackToken
-	}
-	if req.EncodingAESKey != "" {
-		account.EncodingAESKey = req.EncodingAESKey
+	for field, value := range map[*string]string{
+		&account.CorpSecret: req.CorpSecret, &account.AgentSecret: req.AgentSecret,
+		&account.CallbackToken: req.CallbackToken, &account.EncodingAESKey: req.EncodingAESKey,
+	} {
+		if credential := strings.TrimSpace(value); credential != "" && !strings.HasPrefix(credential, WeComSecretMask) {
+			*field = credential
+		}
 	}
 	account.WebhookEnabled = req.WebhookEnabled
 	account.AIAgentEnabled = req.AIAgentEnabled
@@ -188,7 +252,14 @@ func (s *WeComService) UpdateAccount(ctx context.Context, id uint, req *CreateAc
 		account.WebhookPath = req.WebhookPath
 	}
 
-	if err := s.accountRepo.Update(ctx, account); err != nil {
+	if err := validateWeComConfiguration(account); err != nil {
+		return nil, err
+	}
+	resetToken := previous.CorpID != account.CorpID || previous.AgentID != account.AgentID || previous.AgentSecret != account.AgentSecret || previous.CorpSecret != account.CorpSecret
+	if resetToken {
+		account.AccessToken, account.TokenExpires = "", time.Time{}
+	}
+	if err := s.accountRepo.UpdateApplication(ctx, account, resetToken); err != nil {
 		return nil, err
 	}
 
@@ -442,10 +513,6 @@ func (s *WeComService) GetGroupList(ctx context.Context, page, pageSize int) ([]
 type WeComSendMessageRequest struct {
 	ToUser  string `json:"to_user"`
 	ToParty string `json:"to_party"`
-	// ToType 决定走哪条官方接口：
-	//   "app"（默认）→ /cgi-bin/message/send，收件人是企业内成员 userid；
-	//   "external"   → /cgi-bin/externalcontact/message/send，收件人是外部联系人
-	//                  external_userid（需企业已开通客户联系权限）。
 	ToType  string `json:"to_type"`
 	MsgType string `json:"msg_type" binding:"required"`
 	Content string `json:"content"`
@@ -456,75 +523,77 @@ type WeComSendMessageRequest struct {
 	PicURL  string `json:"pic_url"`
 }
 
-// SendAppMessage 向**企业内部成员**发送应用消息（`/cgi-bin/message/send`）。
-//
-// 与 SendMessage 的区别（勿混用）：
-//   - SendMessage 走 `externalcontact/message/send`，收件人是「外部联系人（客户）」
-//     external_userid，需要企业已开通「客户联系」权限并把应用加入可调用应用列表；
-//     企业未认证时该接口必返 48002 api forbidden。
-//   - SendAppMessage 走 `message/send`，收件人是通讯录里的成员 userid（`|` 分隔）或
-//     部门 partyid，只要应用在可见范围内即可发送，**不需要**客户联系权限。
-//     内部线索/业务通知走这条路。
-//
-// 真机验证（2026-11-27，tenant 18 / agentid 1000003）：未认证企业下
-// message/send errcode=0 成功，externalcontact/message/send errcode=48002，
-// 即「通知企业人员」只能依赖本方法。
 func (s *WeComService) SendAppMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest) (string, error) {
-	token, err := s.GetAccessToken(ctx, account)
-	if err != nil {
-		return "", err
+	if req == nil || strings.TrimSpace(req.ToUser) == "" && strings.TrimSpace(req.ToParty) == "" {
+		return "", errors.New("touser 与 toparty 至少填一个")
 	}
-
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=%s", token)
-
-	msgData := map[string]any{
-		"msgtype": req.MsgType,
-		"agentid": account.AgentID,
-	}
+	msgData := map[string]any{}
 	if v := strings.TrimSpace(req.ToUser); v != "" {
 		msgData["touser"] = v
 	}
 	if v := strings.TrimSpace(req.ToParty); v != "" {
 		msgData["toparty"] = v
 	}
-	if req.ToUser == "" && req.ToParty == "" {
-		// 官方语义：touser/toparty/totag 全空等于发给应用可见范围内所有人，
-		// 这里显式要求指定收件人，避免误群发全公司。
-		return "", errors.New("touser 与 toparty 至少填一个")
-	}
+	return s.sendWeComMessage(ctx, account, req, "message/send", msgData)
+}
 
+func (s *WeComService) sendWeComMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any) (string, error) {
+	if account == nil || account.AgentID <= 0 || account.Status != 1 || account.LoginState == WeComLoginBanned || account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) || weComOutboundDisabled() || account.AgentSecret == "" && account.CorpSecret == "" {
+		return "", ErrWeComConfiguration
+	}
+	msgData["msgtype"] = req.MsgType
+	msgData["agentid"] = account.AgentID
 	if err := fillWeComMsgBody(msgData, req); err != nil {
 		return "", err
 	}
 
-	bodyBytes, _ := json.Marshal(msgData)
-	resp, err := httpclient.Client.Post(url, "application/json", bytes.NewReader(bodyBytes))
+	token, err := s.GetAccessToken(ctx, account)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
+	bodyBytes, err := json.Marshal(msgData)
 	if err != nil {
 		return "", err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://qyapi.weixin.qq.com/cgi-bin/"+endpoint+"?access_token="+url.QueryEscape(token), bytes.NewReader(bodyBytes))
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	resp, err := httpclient.Client.Do(request)
+	if err != nil {
+		return "", errWeComReceiptUnknown
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w (HTTP %d)", errWeComReceiptUnknown, resp.StatusCode)
 	}
 
 	var result struct {
-		ErrCode      int    `json:"errcode"`
-		ErrMsg       string `json:"errmsg"`
-		MsgID        string `json:"msgid"`
-		InvalidUser  string `json:"invaliduser"`
-		InvalidParty string `json:"invalidparty"`
+		ErrCode        *int   `json:"errcode"`
+		ErrMsg         string `json:"errmsg"`
+		MsgID          string `json:"msgid"`
+		InvalidUser    string `json:"invaliduser"`
+		InvalidParty   string `json:"invalidparty"`
+		UnlicensedUser string `json:"unlicenseduser"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return "", err
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil || json.Unmarshal(body, &result) != nil || result.ErrCode == nil {
+		return "", errWeComReceiptUnknown
 	}
-	if result.ErrCode != 0 {
-		return "", wecomAPIError("send_app", result.ErrCode, result.ErrMsg)
+	if *result.ErrCode != 0 {
+		return "", wecomAPIError(endpoint, *result.ErrCode, result.ErrMsg)
+	}
+	if result.InvalidUser != "" || result.InvalidParty != "" || result.UnlicensedUser != "" {
+		return "", &ChannelError{Channel: string(ChannelWeCom), Category: CategoryBadRequest, Raw: "企业微信应用收件人无效或未授权"}
+	}
+	if strings.TrimSpace(result.MsgID) == "" {
+		return "", errWeComReceiptUnknown
 	}
 
 	now := time.Now()
 	message := &model.WeComMessage{
+		TenantID:  account.TenantID,
 		AccountID: account.ID,
 		MsgID:     result.MsgID,
 		MsgType:   req.MsgType,
@@ -533,13 +602,12 @@ func (s *WeComService) SendAppMessage(ctx context.Context, account *model.WeComA
 		Status:    1,
 		SendTime:  &now,
 	}
-	if e := s.messageRepo.Create(ctx, message); e != nil {
+	settlementCtx, cancel := weComSettlementContext(ctx)
+	defer cancel()
+	if e := s.messageRepo.Create(settlementCtx, message); e != nil {
 		logger.Warnf("[WeCom] 消息记录落库失败 msgID=%s: %v", result.MsgID, e)
 	}
 
-	if result.InvalidUser != "" || result.InvalidParty != "" {
-		return result.MsgID, fmt.Errorf("部分收件人无效：invaliduser=%s invalidparty=%s", result.InvalidUser, result.InvalidParty)
-	}
 	return result.MsgID, nil
 }
 
@@ -576,14 +644,10 @@ func fillWeComMsgBody(msgData map[string]any, req *WeComSendMessageRequest) erro
 	return nil
 }
 
-// SendMessage 发送消息
 func (s *WeComService) SendMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest) (string, error) {
-	token, err := s.GetAccessToken(ctx, account)
-	if err != nil {
-		return "", err
+	if req == nil || strings.TrimSpace(req.ToUser) == "" {
+		return "", ErrWeComConfiguration
 	}
-
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/externalcontact/message/send?access_token=%s", token)
 
 	externalUserIDs := []string{}
 	if v := strings.TrimSpace(req.ToUser); v != "" {
@@ -594,79 +658,10 @@ func (s *WeComService) SendMessage(ctx context.Context, account *model.WeComAcco
 		}
 	}
 
-	msgData := map[string]any{
-		"external_userid": externalUserIDs,
-		"msgtype":         req.MsgType,
-		"agentid":         account.AgentID,
+	if len(externalUserIDs) == 0 {
+		return "", ErrWeComConfiguration
 	}
-
-	switch req.MsgType {
-	case "text":
-		msgData["text"] = map[string]string{"content": req.Content}
-	case "markdown":
-		msgData["markdown"] = map[string]string{"content": req.Content}
-	case "textcard":
-		// textcard 约定：Content=描述，Title=标题，URL=跳转链接，PicURL=配图
-		msgData["textcard"] = map[string]any{
-			"title":       req.Title,
-			"description": req.Content,
-			"url":         req.URL,
-			"btntxt":      "查看详情",
-		}
-		if req.PicURL != "" {
-			msgData["textcard"].(map[string]any)["picurl"] = req.PicURL
-		}
-	case "image":
-		msgData["image"] = map[string]string{"media_id": req.MediaID}
-	case "link":
-		msgData["link"] = map[string]string{
-			"title":  req.Title,
-			"desc":   req.Desc,
-			"url":    req.URL,
-			"picurl": req.PicURL,
-		}
-	}
-
-	bodyBytes, _ := json.Marshal(msgData)
-	resp, err := httpclient.Client.Post(url, "application/json", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	var result struct {
-		ErrCode int    `json:"errcode"`
-		ErrMsg  string `json:"errmsg"`
-		MsgID   string `json:"msgid"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return "", err
-	}
-
-	if result.ErrCode != 0 {
-		return "", wecomAPIError("send", result.ErrCode, result.ErrMsg)
-	}
-
-	now := time.Now()
-	message := &model.WeComMessage{
-		AccountID: account.ID,
-		MsgID:     result.MsgID,
-		MsgType:   req.MsgType,
-		ToUser:    req.ToUser,
-		Content:   req.Content,
-		Status:    1,
-		SendTime:  &now,
-	}
-	if e := s.messageRepo.Create(ctx, message); e != nil {
-		logger.Warnf("[WeCom] 消息记录落库失败 msgID=%s: %v", result.MsgID, e)
-	}
-
-	return result.MsgID, nil
+	return s.sendWeComMessage(ctx, account, req, "externalcontact/message/send", map[string]any{"external_userid": externalUserIDs})
 }
 
 // GetMessageList 获取消息列表

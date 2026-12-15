@@ -136,7 +136,7 @@ func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement Ou
 
 	var row model.MessageHub
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("tenant_id = ? AND id = ? AND direction = ?", settlement.TenantID, settlement.RowID, "outbound").
 			First(&row).Error; err != nil {
 			return fmt.Errorf("lock canonical outbound: %w", err)
@@ -150,6 +150,12 @@ func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement Ou
 		}
 		for key, value := range settlement.Extra {
 			extra[key] = value
+		}
+		if row.Platform == model.ChannelWeComCS {
+			if row.Status != "pending" || row.Extra[WeComCSReplyReservation] != settlement.Extra[WeComCSReplyReservation] {
+				return ErrWeComCSReplyClaimed
+			}
+			delete(extra, WeComCSReplyReservation)
 		}
 		extra["receipts"] = settlement.Receipts
 		extra["partial"] = settlement.Partial

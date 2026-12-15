@@ -7,10 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// ToInbound 把客服消息归一为统一入站结构。
-//
-// 只收 origin=3（客户发送）：4=系统、5=客服自己发的消息。把客服侧消息当入站
-// 会形成「AI 回复自己的回复」的自激环（Slack/QQ 侧同类问题已各自加过滤）。
 func (m SyncMsg) ToInbound(accountID string) *core.InboundMessage {
 	if m.Origin != 3 || m.ExternalUserID == "" {
 		return nil
@@ -34,14 +30,17 @@ func (m SyncMsg) ToInbound(accountID string) *core.InboundMessage {
 		content = "[文件]"
 	case "link":
 		msgType = model.MsgTypeLink
+		content = "[链接]"
 	case "miniprogram":
 		msgType = model.MsgTypeCard
 		content = "[小程序]"
 	case "location":
 		msgType = model.MsgTypeLocation
+		content = "[位置]"
 	case "text":
 	default:
-		msgType = model.MsgTypeText
+		msgType = model.MsgTypeCard
+		content = "[未知消息]"
 	}
 	extra := map[string]any{"open_kfid": m.OpenKfID, "msg_type": m.MsgType}
 	if m.Image.MediaID != "" {
@@ -61,7 +60,6 @@ func (m SyncMsg) ToInbound(accountID string) *core.InboundMessage {
 	}
 }
 
-// EventID 返回客服消息的幂等键（平台 msgid 原值，重投不变）。
 func (m SyncMsg) EventID() string {
 	if m.MsgID == "" {
 		return ""
@@ -69,10 +67,8 @@ func (m SyncMsg) EventID() string {
 	return model.ChannelWeComCS + "_" + m.MsgID
 }
 
-// ConversationKey 会话键（客户 external_userid）。
 func (m SyncMsg) ConversationKey() string { return m.ExternalUserID }
 
-// String 便于日志。
 func (m SyncMsg) String() string {
 	return model.ChannelWeComCS + ":" + m.MsgID + "@" + strconv.FormatInt(m.SendTime, 10)
 }
