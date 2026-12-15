@@ -49,6 +49,10 @@ type staleReplyReceiptEnqueuer interface {
 	EnqueueStaleReplyReceipts(ctx context.Context, now time.Time, olderThan time.Duration, limit int) (int, error)
 }
 
+type pendingReplyReceiptSkipper interface {
+	SkipPendingReplyReceipts(ctx context.Context, platform, accountID, conversationID string) (int64, error)
+}
+
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
 	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
@@ -193,7 +197,19 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if err != nil {
 		return w.scheduleBackoff(ctx, row, err)
 	}
-	if !unreplied || row.Reason != "reply_message_threshold_wait" && !withinWindow {
+	if !unreplied {
+		if lastInbound, lastErr := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID); lastErr == nil && lastInbound != nil {
+			if skipper, ok := w.store.(pendingReplyReceiptSkipper); ok {
+				if closed, skipErr := skipper.SkipPendingReplyReceipts(ctx, row.Platform, row.AccountID, lastInbound.ConversationID); skipErr != nil {
+					logger.Ctx(ctx).Warn().Err(skipErr).Str("conv_id", row.ConversationID).Msg("[AIReplyRecovery] 关闭已覆盖的 pending 收据失败")
+				} else if closed > 0 {
+					logger.Ctx(ctx).Info().Str("conv_id", row.ConversationID).Int64("closed", closed).Msg("[AIReplyRecovery] 已有回复覆盖，关闭 pending 收据")
+				}
+			}
+		}
+		return w.store.MarkDelivered(ctx, row, now)
+	}
+	if row.Reason != "reply_message_threshold_wait" && !withinWindow {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	last, err := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID)

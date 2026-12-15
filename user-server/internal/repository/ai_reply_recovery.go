@@ -315,3 +315,48 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 	}
 	return enqueued, nil
 }
+
+func (r *AIReplyRecoveryRepository) SkipPendingReplyReceipts(ctx context.Context, platform, accountID, conversationID string) (int64, error) {
+	if err := r.ready(); err != nil {
+		return 0, err
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(platform) == "" || strings.TrimSpace(accountID) == "" || strings.TrimSpace(conversationID) == "" {
+		return 0, nil
+	}
+	var last model.MessageHub
+	if err := r.database.WithContext(ctx).Model(&model.MessageHub{}).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND deleted_at IS NULL",
+			tenantID, platform, accountID, conversationID).
+		Order("COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq, 0) DESC, id DESC").Take(&last).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if last.Direction != "outbound" || !last.IsAIReply && strings.TrimSpace(last.Content) == "" {
+		return 0, nil
+	}
+	var scopes []model.ReplyMessageScope
+	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageScope{}).
+		Where("tenant_id = ? AND platform = ? AND account_id = ?", tenantID, platform, accountID).Find(&scopes).Error; err != nil {
+		return 0, err
+	}
+	scopeIDs := make([]string, 0, len(scopes))
+	for _, scope := range scopes {
+		if scope.IsGroup && last.IsGroup && scope.ConversationID == last.GroupID ||
+			!scope.IsGroup && !last.IsGroup && scope.ConversationID == last.ConversationID {
+			scopeIDs = append(scopeIDs, scope.ScopeID)
+		}
+	}
+	if len(scopeIDs) == 0 {
+		return 0, nil
+	}
+	result := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
+		Where("tenant_id = ? AND scope_id IN ? AND state = ? AND batch_id = ?", tenantID, scopeIDs, "pending", "").
+		Update("state", "skipped")
+	return result.RowsAffected, result.Error
+}

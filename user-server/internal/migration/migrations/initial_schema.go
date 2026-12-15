@@ -442,4 +442,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewReplyBatchStaleExpiryMigration(db))
 	register(NewWeComPlatformMsgIDWidenMigration(db))
 	register(NewLLMRouteMinekuaiFallbackMigration(db))
+	register(NewLLMRouteDropInvalidDeepSeekFallbackMigration(db))
 }
