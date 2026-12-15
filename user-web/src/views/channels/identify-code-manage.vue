@@ -25,6 +25,7 @@
       <el-table
         v-loading="loading"
         :data="rows"
+        :empty-text="listFailed ? '账号列表加载失败，请刷新重试' : undefined"
         size="small"
         border
         stripe
@@ -94,17 +95,20 @@ import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
 const loading = ref(false)
+const listFailed = ref(false)
 const rotatingAccountId = ref(null)
 const rotationError = ref('')
 const rows = ref([])
 
 async function loadList() {
   loading.value = true
+  listFailed.value = false
   try {
     const res = await channelIdentifyCodeApi.list()
-    rows.value = res?.list || res || []
-  } catch (e) {
-    ElMessage.error('加载识别码失败：' + (e.message || '未知错误'))
+    rows.value = Array.isArray(res?.list) ? res.list : Array.isArray(res) ? res : []
+  } catch {
+    rows.value = []
+    listFailed.value = true
   } finally {
     loading.value = false
   }

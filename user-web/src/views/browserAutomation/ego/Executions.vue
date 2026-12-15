@@ -13,7 +13,7 @@
       />
       <el-select
         v-model="filterState"
-        placeholder="状态"
+        :placeholder="total > pageSize ? '本页状态' : '状态'"
         clearable
         style="width: 150px"
       >
@@ -24,12 +24,13 @@
           :value="s.value"
         />
       </el-select>
-      <span class="hint">点行看事件流；waiting_confirm 的执行需要你逐步允许/拒绝写动作。</span>
+      <span class="hint">{{ total > pageSize ? '状态仅筛选当前页。' : '' }}点行看事件流；waiting_confirm 的执行需要你逐步允许/拒绝写动作。</span>
     </div>
 
     <el-table
       v-loading="loading"
       :data="filtered"
+      :empty-text="failed ? '执行记录加载失败，请刷新重试' : undefined"
       border
       @row-click="openDetail"
     >
@@ -118,6 +119,15 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <el-pagination
+      v-if="total > pageSize"
+      layout="prev, pager, next"
+      :current-page="page"
+      :page-size="pageSize"
+      :total="total"
+      @current-change="changePage"
+    />
 
     <el-drawer
       v-model="drawerVisible"
@@ -294,9 +304,9 @@ import {
   streamEgoEvents
 } from '@/api/egolite'
 import { fmtTime } from '@/utils/time'
+import { useRecordPage } from './useRecordPage'
 
-const loading = ref(false)
-const list = ref([])
+const { rows: list, page, pageSize, total, loading, failed, load, changePage } = useRecordPage(listEgoExecutions)
 const filterState = ref('')
 const autoRefresh = ref(true)
 const drawerVisible = ref(false)
@@ -306,6 +316,8 @@ const streaming = ref(false)
 const streamFailed = ref(false)
 let timer = null
 let stream = null
+let detailVersion = 0
+let fetchingEvents = false
 
 const stateOptions = [
   { value: 'created', label: '待下发' },
@@ -345,35 +357,29 @@ const pretty = (payload) => {
   }
 }
 
-// 产物预览（S-13）：产物本来就是事件（runner 上报 screenshot/extract），
-// 从事件流里就地取，不再让用户去翻 payload——图片直接看图，其余给一行摘要。
-const artifacts = computed(() =>
-  events.value
+const artifacts = computed(() => {
+  let imageCount = 0
+  return events.value
     .filter((ev) => ev.type === 'artifact' || ev.type === 'snapshot')
     .map((ev) => {
       const p = ev.payload || {}
       const image =
         typeof p.url === 'string' && /^https?:|^\/(api|uploads|static)\//.test(p.url) ? p.url : ''
       const summary = p.summary || p.note || p.key || p.title || ''
-      return { kind: ev.type, image, summary: String(summary || ''), imageIndex: 0 }
+      return { kind: ev.type, image, summary: String(summary || ''), imageIndex: image ? imageCount++ : 0 }
     })
-)
+})
 const imageList = computed(() => artifacts.value.filter((a) => a.image).map((a) => a.image))
 
 const stopStream = () => {
-  if (stream) {
-    try {
-      stream.abort()
-    } catch  { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-    stream = null
-  }
+  const subscription = stream
+  stream = null
   streaming.value = false
+  subscription?.abort()
 }
 
-// 事件流：先补历史（一次 HTTP），再从游标处接 SSE 增量。断流/不支持时退回 3s 轮询。
-const startStream = () => {
-  stopStream()
-  if (!current.value) return
+const startStream = (version) => {
+  if (version !== detailVersion || !drawerVisible.value) return
   streamFailed.value = false
   streaming.value = true
   const id = current.value.id
@@ -381,14 +387,15 @@ const startStream = () => {
     stream = streamEgoEvents(id, {
       afterId: lastEventId.value,
       onEvent: (ev) => {
+        if (version !== detailVersion) return
         if (!ev || !ev.id) return
         if (ev.id <= lastEventId.value) return
         events.value = events.value.concat(ev).slice(-1000)
         lastEventId.value = ev.id
-        // waiting_confirm 之类需要用户动作的状态要立刻反映到详情头
         if (ev.type === 'confirm') load()
       },
       onEnd: (info) => {
+        if (version !== detailVersion) return
         if (info && current.value) {
           current.value.state = info.state || current.value.state
           current.value.fail_reason = info.fail_reason || current.value.fail_reason
@@ -397,53 +404,56 @@ const startStream = () => {
         load()
       }
     })
-    stream.done.catch(() => {
-      // 流不可用（反代关缓冲/网关超时/服务端重启）：静默退回轮询，不打扰用户
+    const subscription = stream
+    const fallback = () => {
+      if (stream !== subscription || version !== detailVersion) return
+      stream = null
       streaming.value = false
       streamFailed.value = true
-    })
+    }
+    subscription.done.then(fallback, fallback)
   } catch  {
     streaming.value = false
     streamFailed.value = true
   }
 }
 
-const load = async () => {
-  loading.value = true
-  try {
-    const data = await listEgoExecutions({ page: 1, page_size: 100 })
-    list.value = data?.list || []
-    if (current.value) {
-      const fresh = list.value.find((x) => x.id === current.value.id)
-      if (fresh) current.value = fresh
-    }
-  } catch {
-    // 拦截器已把服务端原因弹给用户（4301 模块闸/网络抖动等）；这里是 3s 轮询
-    // 入口，拒绝若再往外抛就是每轮一条 unhandledrejection——吞掉等下一轮。
-  } finally {
-    loading.value = false
-  }
+watch(list, rows => {
+  if (!current.value) return
+  const fresh = rows.find(row => row.id === current.value.id)
+  if (fresh) current.value = fresh
+})
+
+const closeDetail = () => {
+  detailVersion++
+  stopStream()
+  fetchingEvents = false
+  streamFailed.value = false
+  current.value = null
+  events.value = []
 }
 
 const openDetail = async (row) => {
+  closeDetail()
+  const version = detailVersion
   current.value = row
   drawerVisible.value = true
   lastEventId.value = 0
-  events.value = []
   await loadEvents(true)
-  startStream()
+  startStream(version)
 }
 
-// 事件流增量轮询（after_id 游标）：抽屉开着时随 3s 自动刷新只拉新增帧，
-// 执行中的时间线才跟得上脚本；全量重拉在长执行下既慢又会截断到前 200 条。
 const lastEventId = ref(0)
 const loadEvents = async (reset) => {
-  if (!current.value) return
+  if (!current.value || fetchingEvents) return
+  const version = detailVersion
+  fetchingEvents = true
   try {
     const params = reset
       ? { limit: 200 }
       : { after_id: lastEventId.value, limit: 200 }
     const data = await listEgoEvents(current.value.id, params)
+    if (version !== detailVersion) return
     const fresh = data?.list || []
     if (reset) {
       events.value = fresh
@@ -452,7 +462,9 @@ const loadEvents = async (reset) => {
     }
     if (fresh.length) lastEventId.value = fresh[fresh.length - 1].id
   } catch {
-    // 事件流是增量补帧：失败留给下一轮 3s 自动刷新兜底，不外抛成 unhandledrejection。
+    if (version === detailVersion) streamFailed.value = true
+  } finally {
+    if (version === detailVersion) fetchingEvents = false
   }
 }
 
@@ -469,28 +481,28 @@ const onRedispatch = async (row) => {
 }
 
 const onConfirm = async (allow) => {
+  const version = detailVersion
   await confirmEgoExecution(current.value.id, allow)
   ElMessage.success(allow ? '已允许' : '已拒绝')
   await load()
-  await openDetail(current.value)
+  if (version === detailVersion && drawerVisible.value) await openDetail(current.value)
 }
 
 onMounted(() => {
   load()
   timer = setInterval(() => {
     if (!autoRefresh.value) return
-    load()
-    // 事件优先走 SSE；只有流不可用时才退回 3s 增量轮询
+    if (!loading.value) load()
     if (drawerVisible.value && !streaming.value) loadEvents(false)
   }, 3000)
 })
 onBeforeUnmount(() => {
   timer && clearInterval(timer)
-  stopStream()
+  closeDetail()
 })
 
 watch(drawerVisible, (v) => {
-  if (!v) stopStream()
+  if (!v) closeDetail()
 })
 </script>
 
