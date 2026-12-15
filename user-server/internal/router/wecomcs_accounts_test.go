@@ -98,6 +98,28 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	if list := request(7, "GET", "", "", 200); !strings.Contains(list, `"ai_agent_enabled":false`) || !strings.Contains(list, linked.IdentifyCode) {
 		t.Fatal("账号默认应关闭自动回复并返回识别码")
 	}
+	rotatePath := func(channelID, accountID uint) string {
+		return fmt.Sprintf("/identify-codes/%d/rotate-for-account?account_id=%d", channelID, accountID)
+	}
+	ordinary := model.ChannelAccount{TenantID: 7, ChannelID: other.ID, Name: "普通账号", Type: "dm", DataScope: "{}"}
+	if err := database.Create(&ordinary).Error; err != nil {
+		t.Fatal(err)
+	}
+	role = "member"
+	call(7, "POST", rotatePath(other.ID, ordinary.ID), "", 200)
+	call(7, "POST", rotatePath(linked.ChannelID, linked.ID), "", 403)
+	role = "admin"
+	if !strings.Contains(request(7, "GET", "", "", 200), account.Callback) {
+		t.Fatal("成员操作不应改变客服回调路径")
+	}
+	call(7, "POST", rotatePath(linked.ChannelID, linked.ID), "", 200)
+	if err := database.First(&updated, linked.ID).Error; err != nil || updated.IdentifyCode == "" || updated.IdentifyCode == linked.IdentifyCode {
+		t.Fatalf("管理员重置客服识别码失败 %v", err)
+	}
+	callback := fmt.Sprintf("/api/webhook/wecomcs/%d?identify_code=%s", account.ID, updated.IdentifyCode)
+	if !strings.Contains(request(7, "GET", "", "", 200), callback) {
+		t.Fatal("配置未返回新识别码对应的回调路径")
+	}
 	request(7, "PUT", suffix, `{"open_kfid":"changed","status":0}`, 400)
 	request(7, "PUT", suffix, `{"secret":"sim-private-new","ai_agent_enabled":true}`, 200)
 	var stored model.WeComCSAccount

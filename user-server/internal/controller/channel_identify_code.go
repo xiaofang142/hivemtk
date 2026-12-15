@@ -12,13 +12,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ChannelIdentifyCodeController 账号级识别码管理：列表以渠道账号为单位，
-// 写入只走 RotateForAccount；渠道级轮转入口已随账号级语义调整移除。
 type ChannelIdentifyCodeController struct {
 	svc service.ChannelIdentifyService
 }
 
-// NewChannelIdentifyCodeController 创建识别码控制器。
 func NewChannelIdentifyCodeController(svc service.ChannelIdentifyService) *ChannelIdentifyCodeController {
 	return &ChannelIdentifyCodeController{svc: svc}
 }
@@ -39,7 +36,6 @@ func (c *ChannelIdentifyCodeController) List(ctx *gin.Context) {
 	response.SuccessWithList(ctx, rows, int64(len(rows)))
 }
 
-// RotateForAccount 生成/重置账号级识别码（唯一写入口，旧码进入短暂在途窗口）。
 func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 	tid, ok := channelTenantID(ctx)
 	if !ok {
@@ -70,8 +66,12 @@ func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "无效的账号 ID")
 		return
 	}
-	row, err := c.svc.CreateOrRotateForAccount(ctx.Request.Context(), tid, uint(channelID), uint(accountID))
+	row, err := c.svc.RotateForUser(ctx.Request.Context(), tid, uint(channelID), uint(accountID), currentUserIsAdmin(ctx))
 	if err != nil {
+		if errors.Is(err, service.ErrWeComCSRotationForbidden) {
+			response.Error(ctx, http.StatusForbidden, service.ErrWeComCSRotationForbidden.Error())
+			return
+		}
 		if errors.Is(err, service.ErrIdentifyAccountRequired) {
 			response.Error(ctx, http.StatusBadRequest, "账号与渠道不匹配")
 			return
