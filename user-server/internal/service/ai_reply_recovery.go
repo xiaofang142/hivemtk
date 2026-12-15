@@ -205,6 +205,8 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation started; reply pending verification")
 	}
 	switch outcome {
+	case aiTriggerPolicyDenied:
+		return w.store.MarkDelivered(ctx, row, now)
 	case aiTriggerThresholdPending:
 		return w.store.MarkDelivered(ctx, row, now)
 	case aiTriggerStarted:
@@ -279,7 +281,7 @@ func (w *AIReplyRecoveryWorker) finishRetry(ctx context.Context, row *model.AIRe
 }
 
 func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
-	extra := map[string]any{
+	extra := model.JSONMap{
 		"account_id":        last.AccountID,
 		"account_namespace": AccountNamespaceChannel,
 	}
@@ -291,7 +293,7 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 			extra["group_name"] = groupName
 		}
 	}
-	return &model.MessageEvent{
+	event := &model.MessageEvent{
 		EventID:        uuid.NewString(),
 		Channel:        last.Platform,
 		ConversationID: last.ConversationID,
@@ -305,6 +307,8 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		Timestamp:      last.SentAt,
 		Extra:          extra,
 	}
+	copySageXSourceMarkers(extra, last.Extra)
+	return event
 }
 
 func (w *AIReplyRecoveryWorker) Start(parent context.Context) error {

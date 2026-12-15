@@ -199,6 +199,7 @@ func allModels() []any {
 		&model.LeadMiningRule{},
 		&model.CustomerProfileRule{},
 		&model.CustomerProfileRun{},
+		&model.CustomerProfileTask{},
 		&model.LeadMiningHit{},
 		&model.ConversationContext{},
 		// 028 Agent Context/Session：统一上下文与 LLM 续接账本。

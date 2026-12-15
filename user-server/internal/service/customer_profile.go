@@ -43,8 +43,11 @@ type customerProfileTag struct {
 }
 
 type customerProfileJudgement struct {
-	Tags    []customerProfileTag `json:"tags"`
-	Summary string               `json:"summary"`
+	Tags                []customerProfileTag `json:"tags"`
+	Summary             string               `json:"summary"`
+	RequestedModel      string               `json:"-"`
+	Model               string               `json:"-"`
+	ModelFallbackReason string               `json:"-"`
 }
 
 func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
@@ -195,6 +198,7 @@ func profileFirstNonEmpty(values ...string) string {
 
 type customerProfileJudgeRequest struct {
 	AgentID      uint
+	Model        string
 	SystemPrompt string
 	Transcript   string
 	Retry        bool
@@ -204,16 +208,27 @@ type customerProfileJudge interface {
 	Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error)
 }
 
-type dispatcherCustomerProfileJudge struct{}
+type customerProfileDispatchClient interface {
+	DispatchStructured(context.Context, llm.DispatchRequest, any) (*llm.DispatchResult, error)
+}
+
+type dispatcherCustomerProfileJudge struct {
+	dispatcher customerProfileDispatchClient
+}
 
 func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
-	dispatcher := llm.GetGlobalDispatcher()
+	dispatcher := j.dispatcher
 	if dispatcher == nil {
-		return nil, errors.New("llm dispatcher 未初始化")
+		global := llm.GetGlobalDispatcher()
+		if global == nil {
+			return nil, errors.New("llm dispatcher 未初始化")
+		}
+		dispatcher = global
 	}
 	var out customerProfileJudgement
 	dispatchReq := llm.DispatchRequest{
 		Scenario:     llm.ScenarioLowCost,
+		Model:        strings.TrimSpace(req.Model),
 		SystemPrompt: req.SystemPrompt,
 		Messages: []llm.ChatMessage{
 			{Role: "system", Content: req.SystemPrompt},
@@ -224,8 +239,16 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 		AgentID:     strconv.FormatUint(uint64(req.AgentID), 10),
 	}
 	result, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out)
+	if result != nil {
+		out.RequestedModel = result.RequestedModel
+		out.Model = result.Model
+		out.ModelFallbackReason = result.ModelFallbackReason
+	}
+	if out.RequestedModel == "" {
+		out.RequestedModel = dispatchReq.Model
+	}
 	if err != nil {
-		return nil, err
+		return &out, err
 	}
 	if len(out.Tags) == 0 && result != nil {
 		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d content=%s", req.AgentID, clipProfileRunes(result.Content, 400))
@@ -236,6 +259,7 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 type CustomerProfileService struct {
 	queue          chan *model.MessageHub
 	workers        int
+	taskRepo       *repository.CustomerProfileTaskRepository
 	gate           *AccountMessageGate
 	hubRepo        *repository.MessageHubRepository
 	runRepo        repository.CustomerProfileRunRepository
@@ -263,6 +287,7 @@ func NewCustomerProfileService() *CustomerProfileService {
 	s := &CustomerProfileService{
 		queue:          make(chan *model.MessageHub, customerProfileQueueSize),
 		workers:        customerProfileWorkers,
+		taskRepo:       repository.NewCustomerProfileTaskRepository(),
 		gate:           NewAccountMessageGate(),
 		hubRepo:        repository.NewMessageHubRepository(),
 		runRepo:        repository.NewCustomerProfileRunRepository(),
@@ -274,15 +299,17 @@ func NewCustomerProfileService() *CustomerProfileService {
 		judge:          &dispatcherCustomerProfileJudge{},
 		cancel:         cancel,
 	}
-	customerProfileSingleton.Store(s)
 	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {
 		logger.Warnf("[customer-profile] CUSTOMER_PROFILE_DISABLED 已设置，画像 worker 不启动")
 		return s
 	}
+	customerProfileSingleton.Store(s)
 	for i := 0; i < s.workers; i++ {
 		s.wg.Add(1)
 		utils.SafeGo(ctx, "customer-profile.worker", s.worker)
 	}
+	s.wg.Add(1)
+	utils.SafeGo(ctx, "customer-profile.recovery", s.recoveryWorker)
 	logger.Infof("[customer-profile] 服务已启动，worker=%d queue=%d", s.workers, customerProfileQueueSize)
 	return s
 }
@@ -306,10 +333,17 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 	if s == nil || !customerProfileMessageEligible(hub) || hub.ID == 0 || hub.TenantID == 0 {
 		return
 	}
+	if s.taskRepo != nil {
+		tenantContext := tenant.OnlyTenant(context.Background(), hub.TenantID)
+		if err := s.taskRepo.Accept(tenantContext, hub.ID, customerProfileSessionKey(hub), time.Now()); err != nil {
+			logger.Warnf("[customer-profile] 持久化受理任务失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, err)
+			return
+		}
+	}
 	select {
-	case s.queue <- &model.MessageHub{ID: hub.ID}:
+	case s.queue <- &model.MessageHub{ID: hub.ID, TenantID: hub.TenantID}:
 	default:
-		logger.Warnf("[customer-profile] 队列已满，丢弃消息 id=%d", hub.ID)
+		logger.Warnf("[customer-profile] 队列已满，持久任务等待恢复 id=%d tenant=%d", hub.ID, hub.TenantID)
 	}
 }
 
@@ -334,13 +368,19 @@ func (s *CustomerProfileService) handleQueued(ctx context.Context, queued *model
 			logger.Errorf("[customer-profile] worker panic: %v\n%s", r, debug.Stack())
 		}
 	}()
-	hub, err := s.hubRepo.GetByID(tenant.WithSystemScope(ctx), queued.ID)
-	if err != nil || hub == nil {
+	if s.taskRepo == nil || queued == nil || queued.TenantID == 0 || queued.ID == 0 {
 		return
 	}
-	if err := s.process(tenant.OnlyTenant(ctx, hub.TenantID), hub); err != nil {
-		logger.Warnf("[customer-profile] 处理消息 id=%d 失败: %v", hub.ID, err)
+	tenantContext := tenant.OnlyTenant(ctx, queued.TenantID)
+	task, err := s.taskRepo.ClaimHub(tenantContext, queued.ID, time.Now(), customerProfileTaskClaimLease)
+	if err != nil {
+		logger.Warnf("[customer-profile] 领取持久任务失败 id=%d tenant=%d: %v", queued.ID, queued.TenantID, err)
+		return
 	}
+	if task == nil {
+		return
+	}
+	s.processCustomerProfileTask(tenantContext, task)
 }
 
 func (s *CustomerProfileService) conversationLock(key string) (func(), bool) {
@@ -360,16 +400,21 @@ func profileHistoryWindow(hub *model.MessageHub, conversationID string) reposito
 }
 
 func (s *CustomerProfileService) process(ctx context.Context, hub *model.MessageHub) error {
+	_, _, err := s.processWithDisposition(ctx, hub, nil)
+	return err
+}
+
+func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub *model.MessageHub, task *model.CustomerProfileTask) (bool, time.Time, error) {
 	if s == nil || !customerProfileMessageEligible(hub) {
-		return nil
+		return true, time.Time{}, nil
 	}
 	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := s.gate.Decide(ctx, scope, AccountMessageProfile)
 	if err != nil {
-		return err
+		return false, time.Time{}, err
 	}
 	if !decision.Enabled || decision.Account == nil {
-		return nil
+		return true, time.Time{}, nil
 	}
 	conversationID := hub.ConversationID
 	if hub.IsGroup {
@@ -383,22 +428,22 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 	}
 	unlock, ok := s.conversationLock(fmt.Sprintf("%d:%s", decision.Account.ID, conversationID))
 	if !ok {
-		return nil
+		return false, time.Now().Add(customerProfileLockRetryDelay), nil
 	}
 	defer unlock()
 
 	run, err := s.runRepo.GetByConversation(ctx, decision.Account.ID, conversationID)
 	if err != nil {
-		return err
+		return false, time.Time{}, err
 	}
 	if run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
-		return nil
+		return false, run.LastRunAt.Add(customerProfileRetryBackoff), nil
 	}
 	afterID := uint(0)
 	if run != nil {
 		afterID = run.LastMessageID
 		if hub.ID <= afterID {
-			return nil
+			return true, time.Time{}, nil
 		}
 	}
 	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
@@ -406,50 +451,65 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 	count, err := s.hubRepo.CountSince(ctx, historyScope, window, afterID)
 	if err != nil {
 		logger.Warnf("[customer-profile] 统计窗口消息数失败 account=%d conversation=%s: %v", decision.Account.ID, conversationID, err)
-		return err
+		return false, time.Time{}, err
 	}
 	logger.Infof("[customer-profile] 画像触发 count=%d account=%d conversation=%s is_group=%t",
 		count, decision.Account.ID, conversationID, hub.IsGroup)
 	if count == 0 {
-		return nil
+		return true, time.Time{}, nil
 	}
 
 	agent, err := s.agentRepo.GetByID(ctx, decision.AgentID)
 	if err != nil {
-		return err
+		return false, time.Time{}, err
 	}
 	if agent == nil || !strings.EqualFold(agent.AgentType, string(model.AgentTypeCustomerProfile)) || agent.Status != 1 {
-		return nil
+		return true, time.Time{}, nil
 	}
 	rule, err := s.ruleRepo.GetByScope(ctx, "agent", agent.ID)
 	if err != nil {
-		return err
+		return false, time.Time{}, err
 	}
 	if rule != nil && !rule.Enabled {
-		return nil
+		return true, time.Time{}, nil
 	}
 
 	tid, _ := tenant.FromContext(ctx)
-	customer, err := s.resolveProfileCustomer(ctx, tid, hub)
+	customer, err := s.resolveProfileCustomer(ctx, tid, hub, decision.Account.ID)
 	if err != nil {
-		return err
+		return false, time.Time{}, err
 	}
 	transcript, err := s.profileTranscript(ctx, tid, hub)
 	if err != nil {
-		return err
+		return false, time.Time{}, err
 	}
 	if strings.TrimSpace(transcript) == "" {
-		return nil
+		return true, time.Time{}, nil
 	}
 
 	judgement, tags, err := s.judgeWithFallback(ctx, agent, rule, customer, hub, transcript)
+	if task != nil {
+		task.RequestedModel = strings.TrimSpace(agent.LLMModel)
+		task.Model = ""
+		task.ModelFallbackReason = ""
+		if judgement != nil {
+			if judgement.RequestedModel != "" {
+				task.RequestedModel = judgement.RequestedModel
+			}
+			task.Model = judgement.Model
+			task.ModelFallbackReason = judgement.ModelFallbackReason
+		}
+		if err := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, time.Now(), customerProfileTaskClaimLease); err != nil {
+			return false, time.Time{}, err
+		}
+	}
 	if err != nil {
 		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
-		return err
+		return false, time.Time{}, err
 	}
 	if err := s.persistTags(ctx, customer, tags); err != nil {
 		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
-		return err
+		return false, time.Time{}, err
 	}
 	s.persistGroupMemberTags(ctx, tid, hub, customer.ID)
 	now := time.Now()
@@ -459,7 +519,7 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 	if judgement != nil {
 		summary = strings.TrimSpace(judgement.Summary)
 	}
-	return s.runRepo.Upsert(ctx, &model.CustomerProfileRun{
+	if err := s.runRepo.Upsert(ctx, &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
 		ConversationID:   conversationID,
 		Platform:         hub.Platform,
@@ -472,7 +532,10 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 		Tags:             string(tagsJSON),
 		Summary:          summary,
 		LastRunAt:        &now,
-	})
+	}); err != nil {
+		return false, time.Time{}, err
+	}
+	return true, time.Time{}, nil
 }
 
 func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID uint, conversationID string, hub *model.MessageHub, customer *model.Customer, agent *model.AIAgent, lastMessageID uint, count int, cause error) {
@@ -500,23 +563,16 @@ func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID
 	}
 }
 
-func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid uint, hub *model.MessageHub) (*model.Customer, error) {
+func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid uint, hub *model.MessageHub, canonicalAccountID uint) (*model.Customer, error) {
 	unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, hub.SenderID)
 	if strings.TrimSpace(unifiedID) == "" {
 		return nil, errors.New("客户身份不可识别")
-	}
-	customer, err := s.custRepo.GetByUnifiedID(ctx, unifiedID)
-	if err != nil {
-		return nil, err
-	}
-	if customer != nil {
-		return customer, nil
 	}
 	name := strings.TrimSpace(hub.SenderName)
 	if name == "" {
 		name = hub.SenderID
 	}
-	customer = &model.Customer{
+	customer := &model.Customer{
 		TenantID:             tid,
 		Name:                 name,
 		UnifiedID:            unifiedID,
@@ -524,6 +580,16 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 		SourceAccountID:      hub.AccountID,
 		SourceConversationID: hub.ConversationID,
 		SourceMessageID:      hub.MsgID,
+	}
+	if isWebVisitorPlatform(hub.Platform) {
+		if tid == 0 || (hub.TenantID != 0 && hub.TenantID != tid) {
+			return nil, ErrChannelTenantUnresolved
+		}
+		resolved, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, customer, hub.SenderID, canonicalAccountID)
+		return resolved, err
+	}
+	if existing, err := s.custRepo.GetByUnifiedID(ctx, unifiedID); err != nil || existing != nil {
+		return existing, err
 	}
 	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
 	if err := s.custRepo.Create(ctx, customer); err != nil {
@@ -633,22 +699,43 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	systemPrompt := buildProfileSystemPrompt(agent, rule, customer, hub)
 	keywords, semantic := profileTranscriptSignals(transcript, rule)
 	systemPrompt = profilePromptWithSignals(systemPrompt, keywords, semantic)
-	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
+	judgeRequest := customerProfileJudgeRequest{
+		AgentID: agent.ID, Model: strings.TrimSpace(agent.LLMModel),
+		SystemPrompt: systemPrompt, Transcript: transcript,
+	}
+	judgement, err := s.judge.Judge(ctx, judgeRequest)
 	if err != nil {
 		logger.Warnf("[customer-profile] LLM 判定失败，仅保留关键词/语义候选: %v", err)
-		return nil, nil, err
+		return judgement, nil, err
 	}
 	if judgement == nil {
 		judgement = &customerProfileJudgement{}
 	}
+	if judgement.RequestedModel == "" {
+		judgement.RequestedModel = judgeRequest.Model
+	}
 	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
 	if len(tags) == 0 {
 		retryPrompt := systemPrompt + "\n上一次没有产出任何标签（或错误地回复了对话）。禁止输出 reply/response，必须输出至少一个基于对话原话的具体标签，不得为空。"
-		retried, retryErr := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: retryPrompt, Transcript: transcript, Retry: true})
+		retryRequest := judgeRequest
+		retryRequest.SystemPrompt = retryPrompt
+		retryRequest.Retry = true
+		retried, retryErr := s.judge.Judge(ctx, retryRequest)
 		if retryErr != nil {
-			return nil, nil, retryErr
+			if retried != nil {
+				if retried.RequestedModel == "" {
+					retried.RequestedModel = retryRequest.Model
+				}
+				judgement.RequestedModel = retried.RequestedModel
+				judgement.Model = retried.Model
+				judgement.ModelFallbackReason = retried.ModelFallbackReason
+			}
+			return judgement, nil, retryErr
 		}
 		if retried != nil {
+			if retried.RequestedModel == "" {
+				retried.RequestedModel = retryRequest.Model
+			}
 			judgement = retried
 			tags = sanitizeProfileTags(retried.Tags, customer, hub)
 		}

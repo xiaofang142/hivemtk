@@ -105,6 +105,15 @@ func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *mode
 }
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
+	if isWebVisitorPlatform(hub.Platform) {
+		if identity.CanonicalAccountID == 0 || identity.AccountID != hub.AccountID || identity.Platform != hub.Platform || identity.Namespace != AccountNamespaceChannel {
+			return nil, repository.ErrLeadAnalysisIdentity
+		}
+		candidate := &model.Customer{TenantID: hub.TenantID, Name: strings.TrimSpace(hub.SenderName), SourceChannel: hub.Platform,
+			SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
+		customer, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, candidate, hub.SenderID, identity.CanonicalAccountID)
+		return customer, err
+	}
 	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
 	unifiedID := leadMiningUnifiedIDFor(hub.Platform, source, hub.SenderID)
 	name := strings.TrimSpace(hub.SenderName)

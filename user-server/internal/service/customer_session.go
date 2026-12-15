@@ -193,6 +193,7 @@ func (s *CustomerSessionService) GetSessionByID(ctx context.Context, id uint) (*
 type SendMessageRequest struct {
 	SessionID     string            `json:"session_id"`
 	CorrelationID string            `json:"correlation_id"`
+	RequestID     string            `json:"request_id"`
 	Content       string            `json:"content" binding:"required"`
 	ContentType   model.MessageType `json:"content_type"`
 	MediaURL      string            `json:"media_url"`

@@ -30,6 +30,7 @@ func (r *MessageHubRepository) FindOutboundClaim(ctx context.Context, claim mode
 	if err != nil {
 		return nil, err
 	}
+	q = q.Where("status = 'inflight' AND push_attempts <= ?", MaxOutboundPushAttempts).Where(outboundDeliveryEligibilityPredicate("message_hub"))
 	var row model.MessageHub
 	if err := q.First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -62,7 +63,8 @@ func (r *MessageHubRepository) CommitOutboundClaim(ctx context.Context, claim mo
 	if cutoff.IsZero() {
 		return false, ErrOutboundClaimInvalid
 	}
-	res := q.Where("status = 'inflight' AND claimed_at > ?", cutoff).
+	res := q.Where("status = 'inflight' AND claimed_at > ? AND push_attempts <= ?", cutoff, MaxOutboundPushAttempts).
+		Where(outboundDeliveryEligibilityPredicate("message_hub")).
 		Updates(map[string]any{"status": model.OutboundStatusCommitting})
 	return res.RowsAffected == 1, res.Error
 }

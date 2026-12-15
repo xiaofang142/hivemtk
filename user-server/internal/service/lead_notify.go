@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,25 +13,22 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
 type LeadNotifyService struct {
-	routes   leadNotifyRouteStore
-	accounts repository.ChannelAccountRepository
-	users    leadNotifyUserStore
-	outbox   leadNotifyOutboxStore
-	sender   leadNotifySender
-	// clues 只用于通知送达后推进线索状态；由装配点注入，service 层不自行取 DB 句柄
-	// （见 arch_gorm_guard_test.go：service 目录禁止直接持有 gorm 句柄/GetDB）。
-	clues clueStatusStore
-	// shortLinks 用于把「查看详情」做成系统短链；未注入时通知照发、只是不带链接。
+	routes     leadNotifyRouteStore
+	accounts   repository.ChannelAccountRepository
+	users      leadNotifyUserStore
+	outbox     leadNotifyOutboxStore
+	sender     leadNotifySender
+	clues      clueStatusStore
 	shortLinks leadNotifyShortLinkStore
 }
 
-// clueStatusStore 线索状态推进所需的最小读口。
 type clueStatusStore interface {
 	GetByID(ctx context.Context, id string) (*model.Clue, error)
 	UpdateByID(ctx context.Context, id string, updates map[string]any) error
@@ -46,6 +44,7 @@ type leadNotifyUserStore interface {
 
 type leadNotifyRouteStore interface {
 	ListByChannelAccount(ctx context.Context, channelAccountID uint, channel string) ([]model.LeadMiningNotifyRoute, error)
+	GetByRouteID(ctx context.Context, routeID string) (*model.LeadMiningNotifyRoute, error)
 	AppendDeliveryRecords(ctx context.Context, routeID, records string) error
 }
 
@@ -129,8 +128,6 @@ func NewLeadNotifyServiceWithDeps(
 	return svc
 }
 
-// SetShortLinkStore 注入短链能力（装配点调用一次）。
-// 未注入时线索通知仍然发出，只是正文里没有「查看详情」链接。
 func (s *LeadNotifyService) SetShortLinkStore(store leadNotifyShortLinkStore) {
 	if s != nil {
 		s.shortLinks = store
@@ -147,7 +144,7 @@ func normalizeLeadNotifyChannel(raw string) string {
 		return model.LeadNotifyChannelTelegram
 	case "lark":
 		return model.LeadNotifyChannelFeishu
-	case "wecom_cs", "wechat_work", "qywx":
+	case "wecom_cs", "wechat_work", "work_weixin", "qywx":
 		return model.LeadNotifyChannelWeCom
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
@@ -171,6 +168,19 @@ func uniqueLeadNotifyStrings(values []string) []string {
 	return out
 }
 
+func leadNotifyTypesForRoute(route *model.LeadMiningNotifyRoute) []string {
+	types := make([]string, 0, len(route.NotifyTypes))
+	for _, raw := range route.NotifyTypes {
+		if strings.TrimSpace(raw) != "" {
+			types = append(types, normalizeLeadNotifyChannel(raw))
+		}
+	}
+	if len(types) == 0 {
+		return []string{normalizeLeadNotifyChannel(route.NotifyChannel)}
+	}
+	return uniqueLeadNotifyStrings(types)
+}
+
 func (s *LeadNotifyService) NotifyOwner(ctx context.Context, in ArchiveClueInput, customerID string) error {
 	return s.notifyOwner(ctx, in, customerID, true)
 }
@@ -183,12 +193,9 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 	if s == nil || s.routes == nil || s.outbox == nil || (attempt && s.sender == nil) {
 		return errors.New("通知服务未完整装配")
 	}
-	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 {
-		if tenant.IsMultiTenant() {
-			return repository.ErrLeadTenantRequired
-		}
-		tid = tenant.DefaultTenantID
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return repository.ErrLeadTenantRequired
 	}
 	eventID := strings.TrimSpace(in.ClueID)
 	if eventID == "" {
@@ -198,7 +205,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 		return errors.New("通知事件缺少 clue_id/customer_id")
 	}
 
-	channel := strings.TrimSpace(in.SourceChannel)
+	channel := repository.LeadNotifySourceChannelCode(in.SourceChannel)
 	accountID := resolveLeadNotifyAccountID(ctx, channel, in.SourceAccountID)
 	routes, err := s.routes.ListByChannelAccount(ctx, accountID, channel)
 	if err != nil {
@@ -221,21 +228,15 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 
 	succeeded := 0
 	var lastErr error
+	var enqueueErr error
 	for ri := range selected {
 		route := &selected[ri]
 		recipients := uniqueLeadNotifyStrings([]string(route.NotifyUserIDs))
-		if len(recipients) == 0 && accountID > 0 && s.accounts != nil {
-			if acc, aerr := s.accounts.GetByID(ctx, tid, accountID); aerr == nil && acc != nil && acc.TenantID == tid && acc.Status == 1 {
-				recipients = uniqueLeadNotifyStrings([]string(acc.OwnerUserIDs))
-			}
-		}
-		types := uniqueLeadNotifyStrings([]string(route.NotifyTypes))
-		if len(types) == 0 {
-			types = []string{model.LeadNotifyChannelInApp}
+		useCurrentAccountOwners := strings.EqualFold(strings.TrimSpace(route.Scope), "account") || len(recipients) == 0
+		if useCurrentAccountOwners {
+			recipients = s.ownerIDsForAccount(ctx, tid, accountID)
 		}
 
-		// 正文全部用运营看得懂的实际值：渠道名、账号名、客户名、命中词、摘要、短链。
-		// 不再出现 UUID / 渠道代码 / 内部路径（用户明确要求「不要编码常量」）。
 		var clueRow *model.Clue
 		if s.clues != nil {
 			if row, cerr := s.clues.GetByID(ctx, in.ClueID); cerr == nil {
@@ -250,20 +251,22 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 		names.Status = clueStatusDisplayName(status)
 		names.DetailURL = s.buildLeadNotifyShortLink(ctx, in.ClueID)
 		title, externalContent := buildLeadNotifyCard(names)
-		// PII 掩码（手机号/邮箱/微信号）保留：这是隐私保护，与「不要编码常量」是两件事。
 		externalContent, maskPolicy := maskLeadNotifySummary(externalContent, in.SourceChannel)
-		for _, rawType := range types {
-			notifyType := normalizeLeadNotifyChannel(rawType)
+		for _, notifyType := range leadNotifyTypesForRoute(route) {
 			switch notifyType {
 			case model.LeadNotifyChannelInApp:
-				if len(recipients) == 0 {
+				userIDs := recipients
+				if useCurrentAccountOwners {
+					userIDs = s.leadNotifyOwnerIdentities(ctx, recipients, notifyType)
+				}
+				if len(userIDs) == 0 {
 					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", model.LeadNotifyStatusNoRecipient, "no_recipient"); err != nil {
 						return err
 					}
 					lastErr = errors.New("无通知收件人")
 					continue
 				}
-				for _, recipient := range recipients {
+				for _, recipient := range userIDs {
 					userID, convErr := strconv.ParseUint(recipient, 10, 64)
 					if convErr != nil || userID == 0 {
 						if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, recipient, "failed", "notify_user_id 非法"); err != nil {
@@ -284,26 +287,16 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					}
 					if err != nil {
 						lastErr = err
+						enqueueErr = err
 					}
 				}
 			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-				// 两个不同的账号各司其职，不能混用：
-				//   channel_account_id = 这条路由「归属」哪个账号（选路时按它匹配来源）；
-				//   target 前缀 = 用哪个账号的凭据把消息发出去（飞书应用 / 企微自建应用）。
-				// 账号级路由里两者必然不同（来源是抖音 12，发送是飞书 22），
-				// 早先直接拿 channel_account_id 当发送账号，会把飞书消息挂到抖音账号上。
-				sendAccountID := route.ChannelAccountID
-				if v, perr := parseLeadNotifyTargetAccountID(strings.TrimSpace(route.Target) + ":"); perr == nil && v > 0 {
-					sendAccountID = v
-				}
-				if sendAccountID == 0 {
-					sendAccountID = accountID
-				}
-				if sendAccountID == 0 {
-					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "no_target", "路由与线索都没有可用的发送账号"); err != nil {
+				sendAccountID, targetErr := resolveLeadNotifySender(ctx, tid, notifyType, route.Target)
+				if targetErr != nil {
+					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "no_target", targetErr.Error()); err != nil {
 						return err
 					}
-					lastErr = errors.New("通知没有可用的发送渠道账号")
+					lastErr = targetErr
 					continue
 				}
 				identities := s.leadNotifyOwnerIdentities(ctx, recipients, notifyType)
@@ -328,6 +321,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					}
 					if err != nil {
 						lastErr = err
+						enqueueErr = err
 					}
 				}
 			default:
@@ -338,8 +332,8 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 			}
 		}
 	}
-	if !attempt && lastErr != nil {
-		return lastErr
+	if !attempt && enqueueErr != nil {
+		return enqueueErr
 	}
 	if succeeded == 0 {
 		if lastErr != nil {
@@ -362,55 +356,36 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	if s == nil || clue == nil || s.routes == nil || s.outbox == nil || s.sender == nil {
 		return errors.New("通知服务未完整装配")
 	}
-	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 {
-		if tenant.IsMultiTenant() {
-			return repository.ErrLeadTenantRequired
-		}
-		tid = tenant.DefaultTenantID
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return repository.ErrLeadTenantRequired
 	}
-	accountID := resolveLeadNotifyAccountID(ctx, clue.SourceChannel, clue.SourceAccountID)
-	routes, err := s.routes.ListByChannelAccount(ctx, accountID, clue.SourceChannel)
+	channelCode := repository.LeadNotifySourceChannelCode(clue.SourceChannel)
+	accountID := resolveLeadNotifyAccountID(ctx, channelCode, clue.SourceAccountID)
+	routes, err := s.routes.ListByChannelAccount(ctx, accountID, channelCode)
 	if err != nil {
 		return err
 	}
-	selected := selectLeadNotifyRoutes(routes, accountID, clue.SourceChannel)
+	selected := selectLeadNotifyRoutes(routes, accountID, channelCode)
 	if len(selected) == 0 {
 		return s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, "", "", "external", "", model.LeadNotifyStatusNoRoute, "无可用外部通知路由")
 	}
-	// 补发路径同样用短链：详情点得开才叫详情。
 	detailURL := s.buildLeadNotifyShortLink(ctx, clue.ID)
 	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue, detailURL), clue.SourceChannel)
 	ownerIDs := s.ownerIDsForAccount(ctx, tid, accountID)
-	seen := map[string]struct{}{}
 	var lastErr error
 	for ri := range selected {
 		route := &selected[ri]
-		channels := []string{route.NotifyChannel}
-		channels = append(channels, []string(route.NotifyTypes)...)
-		for _, raw := range channels {
-			channel := normalizeLeadNotifyChannel(raw)
+		for _, channel := range leadNotifyTypesForRoute(route) {
 			if channel == model.LeadNotifyChannelInApp {
 				continue
 			}
-			if _, ok := seen[channel]; ok {
-				continue
-			}
-			seen[channel] = struct{}{}
-			if normalizeLeadNotifyChannel(route.Scope) == "account" && len(ownerIDs) == 0 {
-				lastErr = errors.New("账号未设置负责人，无法投递线索通知")
-				continue
-			}
-			// 发送凭据用的渠道账号：路由 target 的前半段，缺省取线索来源账号。
-			sendAccountID, _ := parseLeadNotifyTargetAccountID(strings.TrimSpace(route.Target))
-			if sendAccountID == 0 {
-				sendAccountID = accountID
-			}
-			if sendAccountID == 0 {
-				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, "", "no_target", "路由未指定发送用的渠道账号"); err != nil {
+			sendAccountID, targetErr := resolveLeadNotifySender(ctx, tid, channel, route.Target)
+			if targetErr != nil {
+				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, "", "no_target", targetErr.Error()); err != nil {
 					return err
 				}
-				lastErr = errors.New("通知路由未指定发送用的渠道账号")
+				lastErr = targetErr
 				continue
 			}
 			identities := s.leadNotifyOwnerIdentities(ctx, ownerIDs, channel)
@@ -438,16 +413,20 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	return lastErr
 }
 
-// ownerIDsForAccount 读取渠道账号负责人；负责人是线索通知的唯一收件人。
 func (s *LeadNotifyService) ownerIDsForAccount(ctx context.Context, tid, accountID uint) []string {
-	if accountID == 0 || s.accounts == nil {
+	if tid == 0 || accountID == 0 || s.accounts == nil {
 		return nil
 	}
 	acc, err := s.accounts.GetByID(ctx, tid, accountID)
-	if err != nil || acc == nil || acc.TenantID != tid {
+	if err != nil || acc == nil || acc.ID != accountID || acc.TenantID != tid || acc.Status != 1 {
 		return nil
 	}
 	return uniqueLeadNotifyStrings([]string(acc.OwnerUserIDs))
+}
+
+func leadNotifyUserActive(user *model.SystemUser, tenantID, userID uint) bool {
+	return user != nil && tenantID != 0 && user.TenantID == tenantID && user.ID == userID &&
+		user.Status == 1 && user.Enabled && model.IsValidSystemUserRole(user.Role)
 }
 
 func (s *LeadNotifyService) enqueueAndAttempt(ctx context.Context, item *model.LeadNotifyOutbox) (bool, error) {
@@ -479,7 +458,7 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 	if item == nil || item.ClaimToken == "" {
 		return "", errors.New("通知意图缺少 claim token")
 	}
-	itemCtx := tenant.OnlyTenant(ctx, item.TenantID)
+	itemCtx := leadNotifyOnlyTenant(ctx, item.TenantID)
 	if err := s.authorizeItem(itemCtx, item); err != nil {
 		status := "authorization_denied"
 		if recordErr := s.recordAttempt(itemCtx, item, status, false, err); recordErr != nil {
@@ -501,8 +480,6 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 			_ = s.outbox.MarkReceiptUnknown(itemCtx, item.ID, item.ClaimToken, "delivered state write failed: "+err.Error())
 			return model.LeadNotifyStatusReceiptUnknown, err
 		}
-		// 通知真实送达后才推进线索状态。失败只记日志：通知已经发出去了，
-		// 因为状态位没写上就回滚投递结果会造成"收到通知但 outbox 显示未送达"。
 		s.markClueNotified(itemCtx, item.ClueID)
 		return model.LeadNotifyStatusDelivered, nil
 	}
@@ -533,11 +510,14 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 	return status, sendErr
 }
 
-// markClueNotified 把已送达通知的线索推进到 notified。
-//
-// 只会从 candidate/new 往前推，且严格只升不降：人工已经把线索推进到
-// following/qualified/converted 或打了 ignored/invalid 终态时，这里绝不覆盖。
-// 以数据库当前值为准（不是内存快照），避免与并发的状态推进互相覆盖。
+func leadNotifyOnlyTenant(ctx context.Context, tenantID uint) context.Context {
+	tenantCtx := tenant.OnlyTenant(ctx, tenantID)
+	if version, ok := edition.FromContext(ctx); ok && tenant.WriteTenantID(ctx) == tenantID {
+		return edition.WithContext(tenantCtx, version)
+	}
+	return tenantCtx
+}
+
 func (s *LeadNotifyService) markClueNotified(ctx context.Context, clueID string) {
 	clueID = strings.TrimSpace(clueID)
 	if clueID == "" || s.clues == nil {
@@ -560,15 +540,17 @@ func (s *LeadNotifyService) markClueNotified(ctx context.Context, clueID string)
 }
 
 func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadNotifyOutbox) error {
-	if item.TenantID == 0 {
+	if item.TenantID == 0 || tenant.WriteTenantID(ctx) != item.TenantID {
 		return fmt.Errorf("%w: invalid tenant", errLeadNotifyAuthorization)
 	}
-	switch normalizeLeadNotifyChannel(item.Channel) {
+	channel := normalizeLeadNotifyChannel(item.Channel)
+	accountRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "account")
+	switch channel {
 	case model.LeadNotifyChannelInApp:
 		if s.users == nil {
 			return fmt.Errorf("%w: user store unavailable", errLeadNotifyAuthorization)
 		}
-		uid, err := strconv.ParseUint(strings.TrimSpace(item.Recipient), 10, 64)
+		uid, err := strconv.ParseUint(strings.TrimSpace(item.Recipient), 10, strconv.IntSize)
 		if err != nil || uid == 0 {
 			return fmt.Errorf("%w: invalid owner", errLeadNotifyAuthorization)
 		}
@@ -576,30 +558,41 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 		if err != nil || user == nil {
 			return fmt.Errorf("%w: recipient not found", errLeadNotifyAuthorization)
 		}
-		if user.TenantID != item.TenantID || user.Status != 1 || !user.Enabled || !model.IsValidSystemUserRole(user.Role) {
+		if !leadNotifyUserActive(user, item.TenantID, uint(uid)) {
 			return fmt.Errorf("%w: recipient disabled/status/role", errLeadNotifyAuthorization)
 		}
-		if item.RouteScope == "account" && item.AccountID > 0 {
-			acc, err := s.accountByID(ctx, item.TenantID, item.AccountID)
-			if err != nil || acc == nil {
-				return fmt.Errorf("%w: channel account unavailable", errLeadNotifyAuthorization)
-			}
-			if user.Role != model.SystemUserRoleAdmin && !leadNotifyContains(acc.OwnerUserIDs, item.Recipient) {
-				return fmt.Errorf("%w: account ownership revoked", errLeadNotifyAuthorization)
-			}
+		if accountRoute && !slices.Contains(s.ownerIDsForAccount(ctx, item.TenantID, item.AccountID), strings.TrimSpace(item.Recipient)) {
+			return fmt.Errorf("%w: account ownership revoked", errLeadNotifyAuthorization)
 		}
 		return nil
 	case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-		// recipient 前缀是「发送凭据行」的主键，不是 channel_accounts 的 id：
-		// 飞书指 feishu_accounts、企微指 wecom_accounts、TG 指 telegram_accounts。
-		// 这三张表的 id 体系与渠道账号表互不相通，早先在这里按渠道账号校验，
-		// 配好的飞书通知恒报「channel account disabled/cross-tenant」而永不投递。
+		_, identity, hasIdentity := strings.Cut(strings.TrimSpace(item.Recipient), ":")
 		targetAccountID, err := parseLeadNotifyTargetAccountID(item.Recipient)
-		if err != nil || targetAccountID == 0 || (item.AccountID != 0 && item.AccountID != targetAccountID) {
+		if err != nil || !hasIdentity || (item.AccountID != 0 && item.AccountID != targetAccountID) {
 			return fmt.Errorf("%w: invalid external target", errLeadNotifyAuthorization)
 		}
-		if err := s.checkExternalCredential(ctx, item.TenantID, normalizeLeadNotifyChannel(item.Channel), targetAccountID); err != nil {
+		if err := validateLeadNotifyExternalCredential(ctx, item.TenantID, channel, targetAccountID); err != nil {
 			return err
+		}
+		if s.routes == nil || strings.TrimSpace(item.RouteID) == "" {
+			return fmt.Errorf("%w: external route missing", errLeadNotifyAuthorization)
+		}
+		route, err := s.routes.GetByRouteID(ctx, item.RouteID)
+		if err != nil || route == nil || route.TenantID != item.TenantID || !route.Enabled ||
+			!strings.EqualFold(strings.TrimSpace(route.Scope), strings.TrimSpace(item.RouteScope)) ||
+			!slices.Contains(leadNotifyTypesForRoute(route), channel) {
+			return fmt.Errorf("%w: external route unavailable", errLeadNotifyAuthorization)
+		}
+		configuredSenderID, err := parseLeadNotifyTargetAccountID(route.Target)
+		if err != nil || configuredSenderID != targetAccountID {
+			return fmt.Errorf("%w: external route sender changed", errLeadNotifyAuthorization)
+		}
+		if !accountRoute {
+			return nil
+		}
+		owners := s.ownerIDsForAccount(ctx, item.TenantID, route.ChannelAccountID)
+		if !slices.Contains(s.leadNotifyOwnerIdentities(ctx, owners, channel), strings.TrimSpace(identity)) {
+			return fmt.Errorf("%w: current account owner identity changed", errLeadNotifyAuthorization)
 		}
 		return nil
 	default:
@@ -607,72 +600,51 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 	}
 }
 
-// checkExternalCredential 校验「发送凭据行」真实存在且属于本租户。
-//
-// 三个外部通道的凭据各在独立表里，id 与 channel_accounts 无关：
-// 飞书 feishu_accounts / 企微 wecom_accounts / TG telegram_accounts。
-// 校验对象必须是凭据行，否则改对了 target 也会被旧校验判成跨租户而永不投递。
-func (s *LeadNotifyService) checkExternalCredential(ctx context.Context, tid uint, channel string, credentialID uint) error {
-	if tid == 0 || credentialID == 0 {
+func resolveLeadNotifySender(ctx context.Context, tenantID uint, channel, target string) (uint, error) {
+	senderID, err := parseLeadNotifyTargetAccountID(target)
+	if err != nil {
+		return 0, fmt.Errorf("%s 通道缺少有效发送账号", notifyChannelLabel(channel))
+	}
+	if err := validateLeadNotifyExternalCredential(ctx, tenantID, channel, senderID); err != nil {
+		return 0, fmt.Errorf("%s 发送账号不可用，请检查租户、启用状态和应用凭据", notifyChannelLabel(channel))
+	}
+	return senderID, nil
+}
+
+func validateLeadNotifyExternalCredential(ctx context.Context, tid uint, channel string, credentialID uint) error {
+	if tid == 0 || credentialID == 0 || tenant.WriteTenantID(ctx) != tid {
 		return fmt.Errorf("%w: invalid external credential", errLeadNotifyAuthorization)
 	}
+	credentialContext := leadNotifyOnlyTenant(ctx, tid)
 	var tenantID uint
-	var status int
+	var credentialReady bool
 	var err error
 	switch channel {
 	case model.LeadNotifyChannelFeishu:
 		var acc *model.FeishuAccount
-		acc, err = repository.NewFeishuAccountRepository().GetByID(ctx, credentialID)
-		if err == nil && acc != nil {
-			tenantID, status = acc.TenantID, acc.Status
+		acc, err = repository.NewFeishuAccountRepository().GetByID(credentialContext, credentialID)
+		if err == nil && acc != nil && acc.ID == credentialID {
+			tenantID, credentialReady = acc.TenantID, leadNotifyFeishuCredentialReady(acc)
 		}
 	case model.LeadNotifyChannelWeCom:
 		var acc *model.WeComAccount
-		acc, err = repository.NewWeComAccountRepository().GetByID(ctx, credentialID)
-		if err == nil && acc != nil {
-			tenantID, status = acc.TenantID, acc.Status
+		acc, err = repository.NewWeComAccountRepository().GetByID(credentialContext, credentialID)
+		if err == nil && acc != nil && acc.ID == credentialID {
+			tenantID, credentialReady = acc.TenantID, leadNotifyWeComCredentialReady(acc)
 		}
 	case model.LeadNotifyChannelTelegram:
 		var acc *model.TelegramAccount
-		acc, err = repository.NewTelegramAccountRepository().GetByID(ctx, credentialID)
-		if err == nil && acc != nil {
-			tenantID, status = acc.TenantID, acc.Status
+		acc, err = repository.NewTelegramAccountRepository().GetByID(credentialContext, credentialID)
+		if err == nil && acc != nil && acc.ID == credentialID {
+			tenantID, credentialReady = acc.TenantID, leadNotifyTelegramCredentialReady(acc)
 		}
 	default:
 		return fmt.Errorf("%w: unsupported external channel", errLeadNotifyAuthorization)
 	}
-	if err != nil || tenantID != tid || status != 1 {
+	if err != nil || tenantID != tid || !credentialReady {
 		return fmt.Errorf("%w: external credential disabled/cross-tenant", errLeadNotifyAuthorization)
 	}
 	return nil
-}
-
-func (s *LeadNotifyService) accountByID(ctx context.Context, tid, id uint) (*model.ChannelAccount, error) {
-	if s.accounts == nil || tid == 0 || id == 0 {
-		return nil, repository.ErrChannelStoreUnavailable
-	}
-	acc, err := s.accounts.GetByID(ctx, tid, id)
-	if err != nil {
-		return nil, err
-	}
-	if acc == nil || acc.TenantID != tid {
-		return nil, gormErrLeadNotifyAccountNotFound()
-	}
-	return acc, nil
-}
-
-func gormErrLeadNotifyAccountNotFound() error {
-	return errors.New("lead notify channel account not found")
-}
-
-func leadNotifyContains(values model.JSONStrings, want string) bool {
-	want = strings.TrimSpace(want)
-	for _, value := range values {
-		if strings.TrimSpace(string(value)) == want {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *LeadNotifyService) recordAudit(ctx context.Context, tid uint, eventID, clueID, customerID, routeID, scope, channel, recipient, status, reason string) error {
@@ -706,167 +678,151 @@ func leadNotifyHistoryRecipient(channel, recipient string) string {
 }
 
 func parseLeadNotifyTargetAccountID(target string) (uint, error) {
-	parts := strings.SplitN(strings.TrimSpace(target), ":", 3)
-	if len(parts) < 2 {
-		return 0, errors.New("target format invalid")
-	}
-	id, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
+	accountID, legacyTarget, hasLegacyTarget := strings.Cut(target, ":")
+	id, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, strconv.IntSize)
 	if err != nil || id == 0 {
 		return 0, errors.New("target account id invalid")
+	}
+	if hasLegacyTarget {
+		identity, identityType, hasType := strings.Cut(legacyTarget, ":")
+		if strings.TrimSpace(identity) == "" || (hasType && (strings.TrimSpace(identityType) == "" || strings.Contains(identityType, ":"))) {
+			return 0, errors.New("target identity invalid")
+		}
 	}
 	return uint(id), nil
 }
 
 func (s *LeadNotifyService) fallbackAccountRoute(ctx context.Context, tid, accountID uint, channel string) *model.LeadMiningNotifyRoute {
-	if accountID == 0 || s.accounts == nil {
-		return nil
-	}
-	acc, err := s.accounts.GetByID(ctx, tid, accountID)
-	if err != nil || acc == nil || acc.TenantID != tid || acc.Status != 1 || len(acc.OwnerUserIDs) == 0 {
+	if len(s.ownerIDsForAccount(ctx, tid, accountID)) == 0 {
 		return nil
 	}
 	return &model.LeadMiningNotifyRoute{
 		TenantID: tid, RouteID: "account-owner-fallback", Channel: channel,
 		ChannelAccountID: accountID, Scope: "account",
-		NotifyUserIDs: acc.OwnerUserIDs, NotifyTypes: model.JSONStrings{"in_app"}, Enabled: true,
+		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelInApp}, Enabled: true,
 	}
 }
 
-// leadNotifyOwnerIdentities 把「账号负责人」折算成该通道上的投递身份。
-//
-// 收件人只认渠道账号负责人（system_users 里的员工）；员工本人每个通道的身份
-// 存在 system_users.wecom_user_id / feishu_open_id / telegram_chat_id，只维护一次，
-// 不再在每条路由里重填。返回空表示负责人没配该通道身份，调用方按缺口记录。
+func leadNotifyUserIdentity(user *model.SystemUser, channel string) string {
+	switch channel {
+	case model.LeadNotifyChannelInApp:
+		return strconv.FormatUint(uint64(user.ID), 10)
+	case model.LeadNotifyChannelWeCom:
+		identity := strings.TrimSpace(user.WeComUserID)
+		if !strings.EqualFold(identity, "@all") && !strings.ContainsAny(identity, "|:") {
+			return identity
+		}
+	case model.LeadNotifyChannelFeishu:
+		identity := strings.TrimSpace(user.FeishuOpenID)
+		if !strings.Contains(identity, ":") && !strings.HasPrefix(identity, "oc_") {
+			return identity
+		}
+	case model.LeadNotifyChannelTelegram:
+		identity := strings.TrimSpace(user.TelegramChatID)
+		if chatID, err := strconv.ParseInt(identity, 10, 64); err == nil && chatID != 0 {
+			return identity
+		}
+	}
+	return ""
+}
+
 func (s *LeadNotifyService) leadNotifyOwnerIdentities(ctx context.Context, ownerIDs []string, channel string) []string {
-	if s.users == nil || len(ownerIDs) == 0 {
+	tid := tenant.WriteTenantID(ctx)
+	if s.users == nil || tid == 0 || len(ownerIDs) == 0 {
 		return nil
 	}
 	out := make([]string, 0, len(ownerIDs))
-	seen := make(map[string]struct{}, len(ownerIDs))
 	for _, raw := range ownerIDs {
-		uid, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64)
+		uid, err := strconv.ParseUint(strings.TrimSpace(raw), 10, strconv.IntSize)
 		if err != nil || uid == 0 {
 			continue
 		}
-		user, uerr := s.users.GetByID(ctx, uint(uid))
-		if uerr != nil || user == nil || user.Status != 1 || !user.Enabled {
+		user, err := s.users.GetByID(ctx, uint(uid))
+		if err != nil || !leadNotifyUserActive(user, tid, uint(uid)) {
 			continue
 		}
-		var identity string
-		switch normalizeLeadNotifyChannel(channel) {
-		case model.LeadNotifyChannelWeCom:
-			identity = strings.TrimSpace(user.WeComUserID)
-		case model.LeadNotifyChannelFeishu:
-			identity = strings.TrimSpace(user.FeishuOpenID)
-		case model.LeadNotifyChannelTelegram:
-			identity = strings.TrimSpace(user.TelegramChatID)
-		default:
-			identity = strconv.FormatUint(uint64(user.ID), 10)
-		}
-		if identity == "" {
-			continue
-		}
-		if _, ok := seen[identity]; ok {
-			continue
-		}
-		seen[identity] = struct{}{}
-		out = append(out, identity)
+		out = append(out, leadNotifyUserIdentity(user, channel))
 	}
-	return out
+	return uniqueLeadNotifyStrings(out)
 }
 
 func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) uint {
 	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope != nil {
 		tid, present := tenant.FromContext(ctx)
-		if present && tid == scope.tenantID && scope.accountID > 0 && scope.Platform == channel && scope.sourceRef == external {
+		if present && tid == scope.tenantID && scope.accountID > 0 && repository.LeadNotifySourceChannelCode(scope.Platform) == channel && scope.sourceRef == external {
 			return scope.accountID
 		}
 	}
 	if strings.TrimSpace(external) == "" {
 		return 0
 	}
-	if resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, channel, external); err == nil && resolved != nil {
+	if resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, channel, external); err == nil && resolved != nil && resolved.TenantID == tenant.WriteTenantID(ctx) {
 		return resolved.AccountID
 	}
 	return 0
 }
 
-// selectLeadNotifyRoutes 选出本次线索通知应命中的全部路由。
-//
-// 语义：账号级、渠道级是「精确指定」；租户级是「默认兜底」。
-// 三个层级内部都按投递通道去重（同一通道只投一次），但**不同通道同时生效**：
-// 一个账号既要发企微又要发飞书，是运营的正常诉求（任务验收要求四个渠道账号
-// 都同时开企微 + 飞书），所以这里返回的是「该账号 + 该渠道 + 租户兜底」里
-// 每个通道各自最优的那几条，而不是只挑一条。
-//
-// 历史缺陷：accountHit 命中就 return 单条，导致账号一旦配了账号级路由，
-// 同账号上的其他通道配置永远没有机会被投递。
 func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) []model.LeadMiningNotifyRoute {
-	channel = strings.ToLower(strings.TrimSpace(channel))
-	var accountHits, channelHits, tenantHits []model.LeadMiningNotifyRoute
-	for i := range routes {
-		r := &routes[i]
-		if !r.Enabled {
+	channel = repository.LeadNotifySourceChannelCode(channel)
+	var accountHits, channelHits, tenantHits, legacy []model.LeadMiningNotifyRoute
+	for _, route := range routes {
+		if !route.Enabled || (route.ChannelAccountID != 0 && route.ChannelAccountID != accountID) {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(r.Scope)) {
+		route.Channel = repository.LeadNotifySourceChannelCode(route.Channel)
+		if route.Channel != "" && route.Channel != channel {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(route.Scope)) {
 		case "account":
-			if accountID > 0 && r.ChannelAccountID == accountID {
-				accountHits = append(accountHits, *r)
+			if accountID > 0 && route.ChannelAccountID == accountID {
+				accountHits = append(accountHits, route)
 			}
 		case "channel":
-			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) {
-				channelHits = append(channelHits, *r)
+			if channel != "" && route.Channel == channel {
+				channelHits = append(channelHits, route)
 			}
 		case "tenant":
-			tenantHits = append(tenantHits, *r)
+			tenantHits = append(tenantHits, route)
+		case "":
+			legacy = append(legacy, route)
 		}
 	}
-	// 精确层级优先：账号级有配置就只用账号级；没有才退到渠道级；都没有才用租户兜底。
-	// 每层内部按通道去重，保证「企微 + 飞书」两条都能投，而不是只剩一条。
-	if picked := dedupeLeadNotifyRoutesByChannel(accountHits); len(picked) > 0 {
-		return picked
+	if len(accountHits) > 0 {
+		return dedupeLeadNotifyRoutesByChannel(accountHits)
 	}
-	if picked := dedupeLeadNotifyRoutesByChannel(channelHits); len(picked) > 0 {
-		return picked
+	if len(channelHits) > 0 {
+		return dedupeLeadNotifyRoutesByChannel(channelHits)
 	}
 	if len(tenantHits) == 0 {
-		legacy := selectLeadMiningNotifyRoutes(routes, channel, strconv.FormatUint(uint64(accountID), 10))
-		if len(legacy) > 0 {
-			return legacy
-		}
+		tenantHits = selectLeadMiningNotifyRoutes(legacy, channel, strconv.FormatUint(uint64(accountID), 10))
 	}
 	return dedupeLeadNotifyRoutesByChannel(tenantHits)
 }
 
-// dedupeLeadNotifyRoutesByChannel 同一投递通道只保留 priority 最小（其次 id 最小）
-// 的一条，避免同通道重复推送，也让用户可以叠加多条而不产生重复消息。
-func dedupeLeadNotifyRoutesByChannel(in []model.LeadMiningNotifyRoute) []model.LeadMiningNotifyRoute {
-	best := make(map[string]model.LeadMiningNotifyRoute, len(in))
-	order := make([]string, 0, len(in))
-	for _, r := range in {
-		key := normalizeLeadNotifyChannel(r.NotifyChannel)
-		if cur, ok := best[key]; ok {
-			if r.Priority > cur.Priority || (r.Priority == cur.Priority && r.ID > cur.ID) {
-				continue
-			}
-			best[key] = r
-			continue
+func dedupeLeadNotifyRoutesByChannel(routes []model.LeadMiningNotifyRoute) []model.LeadMiningNotifyRoute {
+	sort.SliceStable(routes, func(i, j int) bool {
+		if routes[i].Priority != routes[j].Priority {
+			return routes[i].Priority < routes[j].Priority
 		}
-		best[key] = r
-		order = append(order, key)
-	}
-	out := make([]model.LeadMiningNotifyRoute, 0, len(order))
-	for _, key := range order {
-		out = append(out, best[key])
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Priority != out[j].Priority {
-			return out[i].Priority < out[j].Priority
-		}
-		return out[i].ID < out[j].ID
+		return routes[i].ID < routes[j].ID
 	})
-	return out
+	seen := make(map[string]bool)
+	selected := make([]model.LeadMiningNotifyRoute, 0, len(routes))
+	for _, route := range routes {
+		channels := leadNotifyTypesForRoute(&route)
+		route.NotifyTypes = nil
+		for _, channel := range channels {
+			if !seen[channel] {
+				seen[channel] = true
+				route.NotifyTypes = append(route.NotifyTypes, channel)
+			}
+		}
+		if len(route.NotifyTypes) > 0 {
+			selected = append(selected, route)
+		}
+	}
+	return selected
 }
 
 func max(a, b int) int {
@@ -960,11 +916,6 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 		}
 		return NewFeishuIntegrationService(repository.NewFeishuAccountRepository(), repository.NewFeishuMessageRepository()).SendMessage(ctx, uint(accountID), receiveID, item.Content, receiveIDType, "")
 	case model.LeadNotifyChannelWeCom:
-		// 线索通知的收件人是企业员工，必须走「应用消息→内部成员」(message/send)，
-		// 不能走「外部联系人」(externalcontact/message/send)：后者要求企业已认证并
-		// 开通客户联系权限，未认证企业恒返 48002 api forbidden；线上 wecom 账号
-		// friend_count=0 时也没有可用于投递的 external_userid。
-		// target 约定 `accountID:userid`（企微通讯录成员 userid）。
 		raw := strings.TrimSpace(item.Recipient)
 		parts := strings.SplitN(raw, ":", 2)
 		accountID, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
@@ -972,8 +923,6 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 			return errors.New("wecom accountID 非法")
 		}
 		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
-			// 应用消息必须指定收件人，避免误群发全公司；owner_user_ids 是平台
-			// 用户 ID，与企微 userid 不同源，不能直接当 touser 用。
 			return errors.New("wecom 通知缺少内部成员 userid（target 应为 accountID:userid）")
 		}
 		toUser := strings.TrimSpace(parts[1])

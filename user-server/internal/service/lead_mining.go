@@ -451,6 +451,9 @@ func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 	if p == "" || id == "" {
 		return ""
 	}
+	if isWebVisitorPlatform(p) {
+		return webVisitorUnifiedID(sourceAccountID, id)
+	}
 	candidate := &model.Customer{Name: id}
 	applyLeadMiningIdentity(candidate, p, id)
 	hasDedicated := candidate.WechatOpenID != "" || candidate.PersonalWXOpenID != "" || candidate.QQOpenID != "" ||

@@ -815,7 +815,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	return result, nil
 }
 
-func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event *model.MessageEvent, outcome, reason string) {
+func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event *model.MessageEvent, outcome, reason string, policySource ...string) {
 	if s == nil || event == nil {
 		return
 	}
@@ -838,13 +838,17 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 	}
 	traceID := tracing.NodeTraceID(event.ConversationID, "")
 	turnID := tracing.BusinessTurnID(tenant.WriteTenantID(ctx), event.Channel, accountID, event.ConversationID, event.EventID)
+	output := map[string]any{"outcome": outcome, "reason": reason}
+	if len(policySource) > 0 && policySource[0] != "" {
+		output["policy_source"] = policySource[0]
+	}
 	_ = tracing.RecordNodeContext(ctx, tracing.NodeSpan{
 		TraceID: traceID, TurnID: turnID, ConversationID: event.ConversationID,
 		AccountID: accountID, Channel: event.Channel,
 		Node: tracing.NodeAITriggerDecision, NodeOrder: tracing.NodeOrder(tracing.NodeAITriggerDecision),
 		Direction: "inbound", MsgID: event.EventID,
 		Input:  map[string]any{"event_id": event.EventID, "session_id": event.SessionID},
-		Output: map[string]any{"outcome": outcome, "reason": reason},
+		Output: output,
 		Status: status, Abnormal: abnormal, StartedAt: &now, CompletedAt: &now, DurationMeasured: true,
 	})
 }
@@ -856,6 +860,7 @@ const (
 	aiTriggerStarted
 	aiTriggerThresholdPending
 	aiTriggerClaimFailed
+	aiTriggerPolicyDenied
 )
 
 func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) aiTriggerOutcome {
@@ -881,8 +886,8 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 			Str("reason", decision.Reason).
 			Str("policy_source", decision.Source).
 			Msg("[Inbox] channel policy disabled AI auto-reply")
-		s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason)
-		return aiTriggerNotStarted
+		s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason, decision.Source)
+		return aiTriggerPolicyDenied
 	}
 	accountID := ""
 	if event.Extra != nil {
@@ -1271,6 +1276,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
+	extra := model.JSONMap{"account_id": last.AccountID, "account_namespace": last.Extra["account_namespace"]}
 	ev := &model.MessageEvent{
 		EventID:        uuid.NewString(),
 		Channel:        last.Platform,
@@ -1284,8 +1290,9 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		IsGroup:        last.IsGroup,
 		GroupID:        last.GroupID,
 		Timestamp:      last.SentAt,
-		Extra:          map[string]any{"account_id": last.AccountID, "account_namespace": last.Extra["account_namespace"]},
+		Extra:          extra,
 	}
+	copySageXSourceMarkers(extra, last.Extra)
 	logger.Ctx(ctx).Info().
 		Str("conv_id", conversationID).
 		Str("event_id", ev.EventID).

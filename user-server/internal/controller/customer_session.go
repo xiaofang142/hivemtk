@@ -17,12 +17,18 @@ import (
 // CustomerSessionController 客服会话控制器
 type CustomerSessionController struct {
 	sessionService *service.CustomerSessionService
+	webhookService *service.WebhookService
 }
 
 // NewCustomerSessionController 创建客服会话控制器实例
-func NewCustomerSessionController() *CustomerSessionController {
+func NewCustomerSessionController(webhookServices ...*service.WebhookService) *CustomerSessionController {
+	var webhookService *service.WebhookService
+	if len(webhookServices) > 0 {
+		webhookService = webhookServices[0]
+	}
 	return &CustomerSessionController{
 		sessionService: service.NewCustomerSessionService(),
+		webhookService: webhookService,
 	}
 }
 
@@ -262,11 +268,29 @@ func (c *CustomerSessionController) SendMessage(ctx *gin.Context) {
 	}
 	// 数据隔离：无论入口给的是数字 id 还是字符串 session_id，发消息前统一过可见性检查
 	// （不可见 → 403；不存在 → 404，与服务层原口径一致）。
-	if _, err := c.sessionService.GetSessionByIDStringScoped(ctx.Request.Context(), req.SessionID, sessionScopeFromCtx(ctx)); err != nil {
+	session, err := c.sessionService.GetSessionByIDStringScoped(ctx.Request.Context(), req.SessionID, sessionScopeFromCtx(ctx))
+	if err != nil {
 		writeSessionScopedError(ctx, err, fmt.Sprintf("会话不存在（session_id=%s）", req.SessionID))
 		return
 	}
-
+	if req.SenderType == "agent" {
+		outbound := service.NewInboxReplyOutboundService(c.webhookService)
+		delivery, message, replyErr := c.sessionService.ReplyAsAgent(ctx.Request.Context(), session, &service.InboxReplyRequest{
+			Platform:   session.Platform,
+			AccountID:  session.AccountID,
+			SessionID:  session.SessionID,
+			Content:    req.Content,
+			AgentID:    getUserIDFromContext(ctx),
+			SenderName: req.SenderName,
+			RequestID:  req.RequestID,
+		}, outbound)
+		if replyErr != nil {
+			response.Error(ctx, http.StatusBadRequest, replyErr.Error())
+			return
+		}
+		response.Success(ctx, gin.H{"session_id": session.ID, "message": message, "delivery": delivery}, replySuccessMessage(delivery.Status))
+		return
+	}
 	message, err := c.sessionService.SendMessage(ctx.Request.Context(), &req)
 	if err != nil {
 		if errors.Is(err, service.ErrCustomerSessionNotFound) {

@@ -36,7 +36,8 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 		return
 	}
 	var req struct {
-		Content string `json:"content" binding:"required"`
+		Content   string `json:"content" binding:"required"`
+		RequestID string `json:"request_id"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：content 必填")
@@ -83,45 +84,17 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 		writeSessionScopedError(ctx, sessErr, "客服会话不存在")
 		return
 	}
-	// 仍在 AI/待处理态时先接管为人工，避免「人已经回了、会话还标 AI 处理中」的漂移。
-	// 连 AgentID 一起判：关键词转人工只写 handler_type 不挂坐席（agent_id=0、
-	// status 仍 ai_handling），AI 会继续抢答——坐席没真正挂上就补接管。
-	if session.HandlerType != model.HandlerTypeHuman || session.AgentID == 0 {
-		if err := sessionSvc.TakeoverByAgent(ctx.Request.Context(), &service.TakeoverRequest{
-			SessionID:   session.ID,
-			AgentID:     agentID,
-			Reason:      "inbox_reply",
-			SelfService: true,
-		}); err != nil {
-			response.Error(ctx, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	// FA-IM-01：按平台路由到统一出站发送器，分别返回受理/平台确认/送达/失败/无路由，
-	// 不再对所有平台一律回「回复成功」（外部渠道本地消息行不等于真实投递）。
-	outboundSvc := service.NewInboxReplyOutboundService()
-	// B01：给外部渠道出站提供完整 Hub 上下文（会话/收件人/方向/租户），
-	// 缺收件人时发送器应明确拒绝，而不是记录一条本地消息假装已发送。
-	hub := &model.MessageHub{
-		TenantID:  session.TenantID,
-		Platform:  string(session.Platform),
-		AccountID: session.AccountID,
-		SenderID:  session.UserID,
-		// 必须用收件箱渠道会话键，不能用 sess_<platform>... 的 AI 会话键：
-		// 桥接扩展按收件箱 conversation_id 拉 outbox，用 sess_ 键会永远拉不到。
-		ConversationID: conv.ConversationID,
-		Direction:      "outbound",
-		Content:        content,
-	}
-	delivery, msg, err := outboundSvc.Reply(ctx.Request.Context(), &service.InboxReplyRequest{
-		Platform:   session.Platform,
-		AccountID:  session.AccountID,
-		SessionID:  session.SessionID,
-		Content:    content,
-		AgentID:    agentID,
-		SenderName: ctx.GetString("username"),
-		Hub:        hub,
-	})
+	outboundSvc := service.NewInboxReplyOutboundService(c.webhook)
+	delivery, msg, err := sessionSvc.ReplyAsAgent(ctx.Request.Context(), session, &service.InboxReplyRequest{
+		Platform:               session.Platform,
+		AccountID:              session.AccountID,
+		SessionID:              session.SessionID,
+		Content:                content,
+		AgentID:                agentID,
+		SenderName:             ctx.GetString("username"),
+		RequestID:              req.RequestID,
+		ExpectedConversationID: conv.ConversationID,
+	}, outboundSvc)
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
@@ -149,6 +122,12 @@ func replySuccessMessage(status string) string {
 		return "回复已进入延迟队列，将于免打扰结束后发送"
 	case service.InboxReplyFailed:
 		return "回复未送达"
+	case service.InboxReplyQueued:
+		return "回复已排队，等待渠道发送"
+	case service.InboxReplyUnknown:
+		return "送达结果未知，请核对会话记录"
+	case service.InboxReplyLocal:
+		return "回复已保存，等待访客确认"
 	default:
 		return "回复已提交"
 	}

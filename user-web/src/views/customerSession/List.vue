@@ -211,6 +211,7 @@
                   size="small"
                   :icon="User"
                   :loading="handlerSwitching"
+                  :disabled="isSessionClosed || replySending"
                   @click="handleTakeover"
                 >
                   接管会话
@@ -221,6 +222,7 @@
                   size="small"
                   :icon="MagicStick"
                   :loading="handlerSwitching"
+                  :disabled="isSessionClosed || replySending"
                   @click="handleRelease"
                 >
                   释放回 AI
@@ -282,7 +284,7 @@
                     size="small"
                     @click.stop="useAiSuggestion(s)"
                   >
-                    采纳并发送
+                    {{ $t('sessionReply.useSuggestion') }}
                   </el-button>
                 </div>
               </div>
@@ -326,6 +328,7 @@
                 </div>
                 <div class="time">
                   {{ fmtTime(msg.createdAt) }}
+                  <span v-if="msg.deliveryStatus"> · {{ $t(`sessionReply.${msg.deliveryStatus}`) }}</span>
                 </div>
               </div>
             </div>
@@ -389,7 +392,7 @@
               style="margin-bottom: 10px"
             >
               <template #title>
-                AI 正在处理该会话。如需人工回复，请先点击右上角 <b>「接管会话」</b> 按钮。
+                {{ $t('sessionReply.takeoverRequired') }}
               </template>
             </el-alert>
 
@@ -397,23 +400,24 @@
               v-model="inputMsg"
               type="textarea"
               :rows="3"
-              :disabled="currentHandler === 'ai' || isSessionClosed"
-              :placeholder="isSessionClosed ? '会话已结束，无法再发送消息' : (currentHandler === 'ai' ? 'AI 托管中（请先接管）' : '输入消息... (Ctrl+Enter 发送)')"
-              @keydown.ctrl.enter="sendMessage"
+              :disabled="replyDisabled"
+              :placeholder="isSessionClosed ? $t('会话已结束') : (currentHandler === 'ai' ? $t('sessionReply.takeoverRequired') : $t('输入人工回复内容，Ctrl+Enter 发送'))"
+              @keydown.ctrl.enter.prevent="sendMessage"
             />
             <div class="input-actions">
               <el-button
-                :disabled="currentHandler === 'ai' || isSessionClosed"
+                :disabled="replyDisabled"
                 @click="insertTemplate"
               >
                 话术模板
               </el-button>
               <el-button
                 type="primary"
-                :disabled="!inputMsg.trim() || currentHandler === 'ai' || isSessionClosed"
+                :loading="replySending"
+              :disabled="!inputMsg.trim() || replyDisabled || replySending"
                 @click="sendMessage"
               >
-                发送 (Ctrl+Enter)
+                {{ $t('sessionReply.send') }}
               </el-button>
             </div>
           </div>
@@ -481,9 +485,6 @@ const route = useRoute()
 const catalog = useChannelCatalogStore()
 const sessions = ref([])
 const inputMsg = ref('')
-// 已结束的会话后端拒收新消息（400「会话状态 closed 不允许发送消息」），
-// 输入区必须同步禁用，否则用户以为能发、点出去才报错。
-const isSessionClosed = computed(() => currentSession.value?.status === 'closed')
 
 // —— 会话列表与筛选 ——
 const { filterStatus, filteredSessions, findSession, upsertSession } = useSessionFilters(sessions)
@@ -491,7 +492,7 @@ const { filterStatus, filteredSessions, findSession, upsertSession } = useSessio
 // —— 会话数据流(消息/标签/快捷回复/AI 建议/坐席 socket) ——
 const list = useSessionList({ sessions, inputMsg, findSession, upsertSession })
 const {
-  currentSession, messages, messagesRef, currentHandler,
+  currentSession, messages, messagesRef, currentHandler, isSessionClosed, replySending, switchingSessions,
   allTags, sessionTags, tagToAdd,
   quickReplies, quickReplySearch,
   aiSuggestions, myAgentId, profileStats, profileTags,
@@ -503,7 +504,7 @@ const {
 } = list
 
 // —— 操作类逻辑(接管/释放/结束/拉黑/黑名单/坐席状态/SOP/话术) ——
-const actions = useSessionActions({ currentSession, currentHandler, inputMsg, myAgentId })
+const actions = useSessionActions({ currentSession, currentHandler, inputMsg, myAgentId, replySending, switchingSessions })
 const {
   myStatus, sopStage, handlerSwitching, blacklistedSessionIds,
   blacklistDialogVisible, blacklistItems, blacklistLoading,
@@ -513,6 +514,7 @@ const {
   saveSopStage, sendCoupon, sendProductCard, blacklist,
   openBlacklistDialog, loadBlacklist, handleUnblacklist, handleStatusChange
 } = actions
+const replyDisabled = computed(() => currentHandler.value === 'ai' || isSessionClosed.value || handlerSwitching.value)
 
 // 依赖回填:操作成功后刷新会话列表 / 选中会话后加载客户画像(与原实现调用点一致)
 setActions({

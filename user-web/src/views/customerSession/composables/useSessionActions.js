@@ -1,7 +1,4 @@
-// 客户会话 · 操作与辅助逻辑:坐席状态切换 / 接管与释放 / 结束 / 拉黑 / 黑名单 / SOP / 快捷话术
-// 由 views/customerSession/List.vue 原样迁出(零行为变更拆分)
-// 依赖通过参数注入,保持与原实现相同的语义与调用顺序
-import { ref, computed } from 'vue'
+import { ref, computed, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { http } from '@/utils/request'
 import i18n from '@/i18n'
@@ -16,7 +13,7 @@ import {
 import { goOnline, goOffline, updateAgentStatus } from '@/api/customerService.js'
 import { isUserReportedError } from '@/utils/errorReporting'
 
-export function useSessionActions({ currentSession, currentHandler, inputMsg, myAgentId }) {
+export function useSessionActions({ currentSession, currentHandler, inputMsg, myAgentId, replySending, switchingSessions = reactive(new Set()) }) {
   // —— 坐席状态 ——
   const myStatus = ref('offline');
 
@@ -29,8 +26,7 @@ export function useSessionActions({ currentSession, currentHandler, inputMsg, my
   const blacklistLoading = ref(false)
   const blacklistedSessionIds = ref([])
 
-  // —— 接管/释放 loading(与 useSessionList 中的 handlerSwitching 同源,由容器传入) ——
-  const handlerSwitching = currentHandler ? ref(false) : ref(false)
+  const handlerSwitching = computed(() => switchingSessions.has(currentSession.value?.id))
 
   // —— AI 摘要生成 loading(独立于 handlerSwitching,仅控制摘要按钮状态) ——
   const summaryLoading = ref(false)
@@ -113,10 +109,16 @@ export function useSessionActions({ currentSession, currentHandler, inputMsg, my
   }
 
   const closeSession = async () => {
+    const session = currentSession.value
+    if (!session) return
     try {
       await ElMessageBox.confirm('确定结束该会话？', '确认', { type: 'warning' })
-      await closeSess(currentSession.value.id)
+      if (currentSession.value !== session) return
+      await closeSess(session.id)
+      session.status = 'closed'
+      if (currentSession.value !== session) return
       ElMessage.success(i18n.global.t('会话已结束'))
+      inputMsg.value = ''
       currentSession.value = null
       reloadSessions()
     } catch (e) {
@@ -124,46 +126,38 @@ export function useSessionActions({ currentSession, currentHandler, inputMsg, my
     }
   }
 
-  const handleTakeover = async () => {
-    if (!currentSession.value) return
-    if (currentHandlerComputed.value === 'human') {
-      ElMessage.warning('该会话已由人工接管')
-      return
-    }
+  const changeHandler = async (target) => {
+    const session = currentSession.value
+    const sessionHandler = session?.handlerType === 'human' ? 'human' : 'ai'
+    if (!session || handlerSwitching.value || replySending?.value || sessionHandler === target) return
+    const closed = () => ['closed', 'resolved'].includes(session.status)
+    if (closed()) return
+    switchingSessions.add(session.id)
     try {
-      handlerSwitching.value = true
-      await switchSessionHandler(currentSession.value.id, 'human', '坐席主动接管')
-      currentSession.value.handlerType = 'human';
-      if (currentSession.value.status !== 'human_handling') {
-        currentSession.value.status = 'human_handling'
+      if (target === 'ai') {
+        await ElMessageBox.confirm(i18n.global.t('sessionReply.releasePrompt'), i18n.global.t('确认'), { type: 'warning' })
+        if (currentSession.value !== session || closed() || session.handlerType !== 'human') return
       }
-      ElMessage.success('已接管会话，现在可以与客户对话')
+      const receipt = await switchSessionHandler(session.id, target, target === 'human' ? '坐席主动接管' : '')
+      if (closed()) return
+      if (String(receipt?.session_id) !== String(session.id) || receipt?.handler_type !== target) {
+        if (currentSession.value === session) ElMessage.error(i18n.global.t('sessionReply.switchFailed'))
+        return
+      }
+      session.handlerType = target
+      session.status = target === 'human' ? 'human_handling' : 'waiting'
+      if (currentSession.value === session) ElMessage.success(i18n.global.t(target === 'human' ? 'sessionReply.takenOver' : 'sessionReply.released'))
     } catch (e) {
-      if (!isUserReportedError(e)) ElMessage.error('接管失败：' + (e?.message || ''))
+      if (currentSession.value === session && e !== 'cancel' && e !== 'close' && !isUserReportedError(e)) {
+        ElMessage.error(i18n.global.t('sessionReply.switchFailed'))
+      }
     } finally {
-      handlerSwitching.value = false
+      switchingSessions.delete(session.id)
     }
-  };
+  }
 
-  const handleRelease = async () => {
-    if (!currentSession.value) return
-    if (currentHandlerComputed.value === 'ai') {
-      ElMessage.warning('该会话已由 AI 托管')
-      return
-    }
-    try {
-      await ElMessageBox.confirm('释放后会话将交回 AI 托管，确定吗？', '确认释放', { type: 'warning' })
-      handlerSwitching.value = true
-      await switchSessionHandler(currentSession.value.id, 'ai', '')
-      currentSession.value.handlerType = 'ai'
-      currentSession.value.status = 'waiting'
-      ElMessage.success('已释放回 AI 托管')
-    } catch (e) {
-      if (!isUserReportedError(e)) ElMessage.error('释放失败：' + (e?.message || ''))
-    } finally {
-      handlerSwitching.value = false
-    }
-  };
+  const handleTakeover = () => changeHandler('human')
+  const handleRelease = () => changeHandler('ai')
 
   const saveSopStage = async () => {
     if (!currentSession.value || !sopStage.value) return
@@ -181,7 +175,8 @@ export function useSessionActions({ currentSession, currentHandler, inputMsg, my
     ElMessage.success('已准备商品卡话术，可直接发送')
   }
   const blacklist = async () => {
-    if (!currentSession.value) return
+    const session = currentSession.value
+    if (!session) return
     let reason;
     try {
       const promptRes = await ElMessageBox.prompt('请输入拉黑原因（选填）', '拉黑访客', {
@@ -195,11 +190,13 @@ export function useSessionActions({ currentSession, currentHandler, inputMsg, my
       return;
     }
     try {
-      await blacklistSession(currentSession.value.id, reason, 0);
-      if (!blacklistedSessionIds.value.includes(currentSession.value.id)) {
-        blacklistedSessionIds.value = [...blacklistedSessionIds.value, currentSession.value.id]
+      if (currentSession.value !== session) return
+      await blacklistSession(session.id, reason, 0)
+      if (!blacklistedSessionIds.value.includes(session.id)) {
+        blacklistedSessionIds.value = [...blacklistedSessionIds.value, session.id]
       }
-      currentSession.value.status = 'closed'
+      session.status = 'closed'
+      if (currentSession.value !== session) return
       ElMessage.success('已加入黑名单，该会话已关闭')
       reloadSessions()
     } catch (e) {

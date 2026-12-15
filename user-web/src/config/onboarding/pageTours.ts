@@ -1,57 +1,17 @@
-/**
- * 页面导览注册表（任务六 · 新手引导文案优化）
- *
- * 为什么单独一个文件：引导是「按页配置」的，一个页面的说明必须跟着那个页面的
- * 真实功能走。把选择器与文案键集中在这里，是为了让「读页面 → 写说明 → 挂选择器」
- * 这件事一处收敛，不必在 useOnboarding.ts 里堆几百个模块。
- *
- * 四条硬约束（踩过才知道）：
- *  1. `element` 必须是**该页面 DOM 里真实存在**的选择器。写错不会报错，只会
- *     让 driver.js 退化成 0×0 的 dummy element —— 弹窗跑到屏幕正中，用户看到
- *     一个没有高亮的空气泡。所以每条配置都要在浏览器里点过。
- *  2. `pageKey` 只能由字母数字下划线组成。它要拼进 i18n 键
- *     （setup.onboarding.page.<pageKey>.…），而 i18n 门禁只认
- *     `^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$` 的点分键，出现连字符会被判成
- *     「点分键解析不到词条」而把 CI 门禁打红。
- *  3. `route` 是**路由模式**（带 :param 的那一份），不是实例路径。
- *     运行时用 route.matched 还原模式后查表，动态段才能命中同一条导览。
- *  4. 文案用**静态的点分键调用**取，不用变量拼接的动态取键：
- *     i18n 门禁的「真 i18n 键占比」只统计静态实参里的点分键，动态取键会被
- *     当成没接 i18n，把占比棘轮打红；静态取键同时也是词条「有消费方」的凭据，
- *     避免这些词条被判成孤儿。
- */
-
-/** 导览的一步：高亮一个元素 + 一段说明（文案已按当前语言解析） */
 export interface OnboardingStep {
-  /** 目标元素的 CSS 选择器（必须是该页真实存在的语义化 class） */
   element: string
-  /** 弹窗标题 */
   title: string
-  /** 弹窗说明 */
   description: string
-  /** 气泡相对高亮元素的位置 */
   side?: 'top' | 'bottom' | 'left' | 'right'
-  /** 气泡与高亮元素的对齐方式 */
   align?: 'start' | 'center' | 'end'
 }
 
-/** 一个页面的完整导览配置 */
 export interface PageTour {
-  /** 路由模式，例如 /aiAgent/edit/:id */
   route: string
-  /** i18n 命名空间片段，例如 aiAgentEdit */
   pageKey: string
-  /** 步骤列表 */
   steps: OnboardingStep[]
 }
 
-/**
- * 构建页面导览表。
- *
- * 每次调用都用**当前语言**的 t 重新解析文案，所以切换语言后下一次打开导览
- * 就是新语言（规则 5.5「多语言切换后引导文案即时生效」）。
- * 调用方按 locale 缓存这份表，不必每次路由变化都重算。
- */
 export function createPageTours(t: (key: string) => string): Record<string, PageTour> {
   return {
     '/inbox/list': {
@@ -73,13 +33,35 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         { element: '.crm-page .el-table', title: t('navigationGuide.pages.crmList.title'), description: t('navigationGuide.pages.crmList.records'), side: 'top' },
       ],
     },
+    '/aiAgent/list': {
+      route: '/aiAgent/list',
+      pageKey: 'aiAgentList',
+      steps: [
+        { element: '.ai-agent-list-page .header-actions', title: t('navigationGuide.pages.aiAgentList.configureTitle'), description: t('navigationGuide.pages.aiAgentList.configure'), side: 'bottom' },
+        { element: '.ai-agent-list-page .filter-card', title: t('navigationGuide.pages.aiAgentList.bindTitle'), description: t('navigationGuide.pages.aiAgentList.bind'), side: 'bottom' },
+        { element: '.ai-agent-list-page .el-table', title: t('navigationGuide.pages.aiAgentList.triggerTitle'), description: t('navigationGuide.pages.aiAgentList.trigger'), side: 'top' },
+        { element: '.ai-agent-list-page', title: t('navigationGuide.pages.aiAgentList.reviewTitle'), description: t('navigationGuide.pages.aiAgentList.review'), side: 'bottom' }
+      ]
+    },
     '/leads/mining-agents': {
       route: '/leads/mining-agents',
-      pageKey: 'leadsRules',
+      pageKey: 'leadMiningAgents',
       steps: [
-        { element: '.lead-mining-agents-page .page-head', title: t('navigationGuide.pages.leadsRules.title'), description: t('navigationGuide.pages.leadsRules.summary'), side: 'bottom' },
-        { element: '.lead-mining-agents-page .el-table', title: t('navigationGuide.pages.leadsRules.title'), description: t('navigationGuide.pages.leadsRules.records'), side: 'top' },
-      ],
+        { element: '.lead-mining-agents-page .page-head', title: t('navigationGuide.pages.leadMiningAgents.configureTitle'), description: t('navigationGuide.pages.leadMiningAgents.configure'), side: 'bottom', align: 'end' },
+        { element: '.lead-mining-agents-page .page-head', title: t('navigationGuide.pages.leadMiningAgents.bindTitle'), description: t('navigationGuide.pages.leadMiningAgents.bind'), side: 'bottom', align: 'start' },
+        { element: '.lead-mining-agents-page .el-table', title: t('navigationGuide.pages.leadMiningAgents.triggerTitle'), description: t('navigationGuide.pages.leadMiningAgents.trigger'), side: 'top' },
+        { element: '.lead-mining-agents-page', title: t('navigationGuide.pages.leadMiningAgents.reviewTitle'), description: t('navigationGuide.pages.leadMiningAgents.review'), side: 'bottom' }
+      ]
+    },
+    '/customer360/profile-agents': {
+      route: '/customer360/profile-agents',
+      pageKey: 'customerProfileAgents',
+      steps: [
+        { element: '.customer-profile-agents-page .page-head', title: t('navigationGuide.pages.customerProfileAgents.configureTitle'), description: t('navigationGuide.pages.customerProfileAgents.configure'), side: 'bottom', align: 'end' },
+        { element: '.customer-profile-agents-page .page-sub', title: t('navigationGuide.pages.customerProfileAgents.bindTitle'), description: t('navigationGuide.pages.customerProfileAgents.bind'), side: 'bottom' },
+        { element: '.customer-profile-agents-page .el-table', title: t('navigationGuide.pages.customerProfileAgents.triggerTitle'), description: t('navigationGuide.pages.customerProfileAgents.trigger'), side: 'top' },
+        { element: '.customer-profile-agents-page', title: t('navigationGuide.pages.customerProfileAgents.reviewTitle'), description: t('navigationGuide.pages.customerProfileAgents.review'), side: 'bottom' }
+      ]
     },
     '/commerce/operations': {
       route: '/commerce/operations',
@@ -137,26 +119,6 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
           title: t('setup.onboarding.page.abExperimentList.step2.title'),
           description: t('setup.onboarding.page.abExperimentList.step2.description'),
           side: 'top',
-          align: 'center'
-        }
-      ]
-    },
-    '/aiAgent/list': {
-      route: '/aiAgent/list',
-      pageKey: 'aiAgentList',
-      steps: [
-        {
-          element: '.ai-agent-list-page .header-card',
-          title: t('setup.onboarding.page.common.overview'),
-          description: t('setup.onboarding.page.aiAgentList.summary'),
-          side: 'bottom',
-          align: 'center'
-        },
-        {
-          element: '.ai-agent-list-page .filter-card',
-          title: t('setup.onboarding.page.aiAgentList.step2.title'),
-          description: t('setup.onboarding.page.aiAgentList.step2.description'),
-          side: 'bottom',
           align: 'center'
         }
       ]
@@ -226,16 +188,16 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       pageKey: 'aiAgentEdit',
       steps: [
         {
-          element: '.ai-agent-edit-page .header-card',
-          title: t('setup.onboarding.page.common.overview'),
-          description: t('setup.onboarding.page.aiAgentEdit.summary'),
+          element: '.ai-agent-edit-page .section-card',
+          title: t('navigationGuide.pages.aiAgentList.configureTitle'),
+          description: t('navigationGuide.pages.aiAgentList.editor'),
           side: 'bottom',
           align: 'center'
         },
         {
-          element: '.ai-agent-edit-page .section-card',
-          title: t('setup.onboarding.page.aiAgentEdit.step2.title'),
-          description: t('setup.onboarding.page.aiAgentEdit.step2.description'),
+          element: '.ai-agent-edit-page .footer-actions',
+          title: t('navigationGuide.pages.aiAgentList.saveTitle'),
+          description: t('navigationGuide.pages.aiAgentList.create'),
           side: 'top',
           align: 'center'
         }
@@ -246,16 +208,16 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       pageKey: 'aiAgentEdit',
       steps: [
         {
-          element: '.ai-agent-edit-page .header-card',
-          title: t('setup.onboarding.page.common.overview'),
-          description: t('setup.onboarding.page.aiAgentEdit.summary'),
+          element: '.ai-agent-edit-page .section-card',
+          title: t('navigationGuide.pages.aiAgentList.configureTitle'),
+          description: t('navigationGuide.pages.aiAgentList.editor'),
           side: 'bottom',
           align: 'center'
         },
         {
-          element: '.ai-agent-edit-page .section-card',
-          title: t('setup.onboarding.page.aiAgentEdit.step2.title'),
-          description: t('setup.onboarding.page.aiAgentEdit.step2.description'),
+          element: '.ai-agent-edit-page .footer-actions',
+          title: t('navigationGuide.pages.aiAgentList.saveTitle'),
+          description: t('navigationGuide.pages.aiAgentList.update'),
           side: 'top',
           align: 'center'
         }
@@ -493,12 +455,12 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       route: '/channels/accounts',
       pageKey: 'channelAccount',
       steps: [
-        { element: '[data-testid="channels-tabs"]', title: t('setup.onboarding.page.channels.title'), description: t('setup.onboarding.page.channels.description'), side: 'bottom', align: 'center' },
-        { element: '.channel-account-manage .el-card', title: t('setup.onboarding.page.channels.accounts'), description: t('setup.onboarding.page.channels.accountsGuide'), side: 'bottom', align: 'center' },
-        { element: '.account-message-policy-guide', title: t('navigationGuide.pages.channelAccount.messagePolicyTitle'), description: t('navigationGuide.pages.channelAccount.messagePolicyHint'), side: 'bottom', align: 'center' }
+        { element: '[data-testid="channels-tabs"]', title: t('navigationGuide.pages.channelAccount.entriesTitle'), description: t('navigationGuide.pages.channelAccount.entries'), side: 'bottom' },
+        { element: '.channel-account-manage .card-header', title: t('navigationGuide.pages.channelAccount.bindTitle'), description: t('navigationGuide.pages.channelAccount.bind'), side: 'bottom' },
+        { element: '.account-message-policy-guide', title: t('navigationGuide.pages.channelAccount.messagePolicyTitle'), description: t('navigationGuide.pages.channelAccount.messagePolicyHint'), side: 'bottom' },
+        { element: '.channel-account-manage .el-table', title: t('navigationGuide.pages.channelAccount.demoTitle'), description: t('navigationGuide.pages.channelAccount.demo'), side: 'top' }
       ]
     },
-    // T062：旧 /bridge/token 深链保留，页面入口合并进渠道模块。
     '/channels/identify-codes': {
       route: '/channels/identify-codes',
       pageKey: 'channelIdentifyCode',
@@ -1942,7 +1904,6 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
   }
 }
 
-/** 按路由模式取导览配置；没有配置返回 undefined */
 export function getPageTour(tours: Record<string, PageTour>, pattern: string): PageTour | undefined {
   return tours[pattern]
 }

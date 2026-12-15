@@ -15,12 +15,17 @@ import (
 
 // InboxController 统一收件箱控制器
 type InboxController struct {
-	svc *service.InboxService
+	svc      *service.InboxService
+	webhook  *service.WebhookService
 }
 
 // NewInboxController 创建统一收件箱控制器
-func NewInboxController(svc *service.InboxService) *InboxController {
-	return &InboxController{svc: svc}
+func NewInboxController(svc *service.InboxService, webhookServices ...*service.WebhookService) *InboxController {
+	var webhookService *service.WebhookService
+	if len(webhookServices) > 0 {
+		webhookService = webhookServices[0]
+	}
+	return &InboxController{svc: svc, webhook: webhookService}
 }
 
 // inboxScopeFromCtx 从 JWT 上下文构造数据权限 scope（role/username 由 JWTAuthMiddleware 写入）

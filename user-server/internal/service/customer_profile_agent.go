@@ -183,19 +183,5 @@ func (s *CustomerProfileAgentService) Delete(ctx context.Context, id uint) error
 	if s == nil || s.repo == nil || id == 0 {
 		return errCustomerProfileAgentStoreUnavailable
 	}
-	existing, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if existing == nil || !strings.EqualFold(existing.AgentType, string(model.AgentTypeCustomerProfile)) {
-		return errors.New("客户画像智能体不存在")
-	}
-	if s.rules != nil {
-		if rule, ruleErr := s.rules.GetByScope(ctx, "agent", id); ruleErr == nil && rule != nil {
-			if delErr := s.rules.Delete(ctx, rule.ID); delErr != nil {
-				return delErr
-			}
-		}
-	}
-	return s.repo.Delete(ctx, id)
+	return deleteUnboundAgent(ctx, s.repo, id, model.AgentTypeCustomerProfile)
 }

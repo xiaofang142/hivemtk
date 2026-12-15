@@ -20,10 +20,11 @@ import (
 // 发掘规则（关键词/语义词/规则描述）不在此控制器暴露：它们由「线索发现智能体」
 // （LeadMiningAgentController）承载，一份配置只有一个可写入口。
 type LeadController struct {
-	evidence *service.LeadEvidenceService
-	scoped   *service.LeadScopedListService
-	archive  *service.LeadClueArchiveService
-	routes   *service.LeadMiningNotifyRouteService
+	evidence      *service.LeadEvidenceService
+	scoped        *service.LeadScopedListService
+	archive       *service.LeadClueArchiveService
+	routes        *service.LeadMiningNotifyRouteService
+	senderOptions service.LeadNotifySenderOptionsService
 }
 
 func NewLeadController(
@@ -33,6 +34,19 @@ func NewLeadController(
 	routes *service.LeadMiningNotifyRouteService,
 ) *LeadController {
 	return &LeadController{evidence: evidence, scoped: scoped, archive: archive, routes: routes}
+}
+
+func (c *LeadController) SetNotifySenderOptionsService(senderOptions service.LeadNotifySenderOptionsService) {
+	c.senderOptions = senderOptions
+}
+
+func (c *LeadController) ListNotifySenders(ctx *gin.Context) {
+	options, err := c.senderOptions.List(ctx.Request.Context(), ctx.Query("channel"))
+	if err != nil {
+		response.ErrorFromDB(ctx, err, "获取发送应用失败")
+		return
+	}
+	response.Success(ctx, options, "ok")
 }
 
 func (c *LeadController) ListNotifyRoutes(ctx *gin.Context) {
