@@ -191,8 +191,8 @@ func newLeadReactDispatch(dispatcher *llm.Dispatcher) leadReactDispatch {
 
 var (
 	leadReactActionRE      = regexp.MustCompile(`(?mi)^\s*Action:\s*([a-zA-Z0-9_.-]+)\s*$`)
-	leadReactActionInputRE = regexp.MustCompile(`(?ms)^\s*Action\s*Input:\s*(.+?)\s*$`)
-	leadReactFinalRE       = regexp.MustCompile(`(?ms)^\s*Final\s*Answer:\s*(.+?)\s*$`)
+	leadReactActionInputRE = regexp.MustCompile(`(?mi)^\s*Action\s*Input:\s*(.+?)\s*$`)
+	leadReactFinalRE       = regexp.MustCompile(`(?mi)^\s*Final\s*Answer:\s*(.+?)\s*$`)
 )
 
 type leadReactParsedResponse struct {
@@ -206,14 +206,10 @@ func parseLeadReactResponse(content string) (leadReactParsedResponse, error) {
 	if content == "" {
 		return leadReactParsedResponse{}, errors.New("empty response")
 	}
-	action := leadReactActionRE.FindStringSubmatch(content)
-	final := leadReactFinalRE.FindStringSubmatch(content)
-	if len(action) > 0 && len(final) > 0 {
-		return leadReactParsedResponse{}, errors.New("action and final answer both present")
-	}
-	if len(final) > 0 {
+	if final := leadReactFinalRE.FindStringSubmatch(content); len(final) > 0 && strings.TrimSpace(final[1]) != "" {
 		return leadReactParsedResponse{Final: true}, nil
 	}
+	action := leadReactActionRE.FindStringSubmatch(content)
 	if len(action) == 0 {
 		return leadReactParsedResponse{}, errors.New("missing action or final answer")
 	}
@@ -277,7 +273,14 @@ func runLeadReactLoop(ctx context.Context, task LeadReactTask, tools []LeadReact
 			outcome.Reason = leadReactReasonTimeout
 			return outcome
 		}
-		result, err := dispatch(loopCtx, leadReactDispatchRequest(task, buildLeadReactSystemPrompt(task, tools), messages, strconv.Itoa(round)))
+		var result *llm.DispatchResult
+		var err error
+		for attempt := 0; attempt < 2; attempt++ {
+			result, err = dispatch(loopCtx, leadReactDispatchRequest(task, buildLeadReactSystemPrompt(task, tools), messages, strconv.Itoa(round)))
+			if err != nil || result == nil || strings.TrimSpace(result.Content) != "" {
+				break
+			}
+		}
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(loopCtx.Err(), context.DeadlineExceeded) {
 				outcome.Reason = leadReactReasonTimeout

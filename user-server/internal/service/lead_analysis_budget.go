@@ -430,6 +430,10 @@ func (s *Service) judgeLeadAnalysisChunk(ctx context.Context, config *model.Lead
 	} else {
 		capture := &LeadReactOutcome{}
 		if hook := getLeadReactHook(); hook != nil {
+			ctx, err = bindLeadReactFrozenHistory(ctx, chunk)
+			if err != nil {
+				return nil, err
+			}
 			ctx = withLeadReactOutcomeCapture(ctx, capture)
 			chunk.ReactEvidence, chunk.ReactDegraded = hook(ctx, chunk)
 			if err := validateLeadAnalysisHits(chunk); err != nil {

@@ -609,3 +609,22 @@ func TestLeadReactTask_TimeoutConstantBounded(t *testing.T) {
 		t.Fatalf("ReAct 超时必须有界（≤2m），实际 %v", leadReactTimeout)
 	}
 }
+
+func TestLeadReactResponseAcceptsFinalWithActionAndRetriesEmpty(t *testing.T) {
+	parsed, err := parseLeadReactResponse("Action: query_historical_leads\nAction Input: {\"query\":\"u1\"}\n\nFinal Answer: 命中线索")
+	if err != nil || !parsed.Final {
+		t.Fatalf("final with action must be accepted: parsed=%+v err=%v", parsed, err)
+	}
+	attempts := 0
+	dispatch := func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error) {
+		attempts++
+		if attempts == 1 {
+			return &llm.DispatchResult{Content: ""}, nil
+		}
+		return &llm.DispatchResult{Content: "Final Answer: 完整"}, nil
+	}
+	outcome := runLeadReactLoop(leadReactTestContext(), leadReactTestTask(), defaultLeadReactTools(LeadReactResolver{}), dispatch)
+	if outcome.Degraded || outcome.Status != leadReactStatusOK || attempts != 2 {
+		t.Fatalf("empty response must retry: outcome=%+v attempts=%d", outcome, attempts)
+	}
+}

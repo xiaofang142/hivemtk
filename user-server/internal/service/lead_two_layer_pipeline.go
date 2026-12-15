@@ -143,7 +143,11 @@ func (s *Service) judgeLeadAnalysisChunkTwoLayer(ctx context.Context, chunk *Lea
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			reactCtx := withLeadReactTask(ctx, task)
+			reactCtx, bindErr := bindLeadReactFrozenHistory(ctx, chunk)
+			if bindErr != nil {
+				return nil, nil, nil, bindErr
+			}
+			reactCtx = withLeadReactTask(reactCtx, task)
 			capture := &LeadReactOutcome{}
 			reactCtx = withLeadReactOutcomeCapture(reactCtx, capture)
 			chunk.ReactEvidence, chunk.ReactDegraded = hook(reactCtx, chunk)
