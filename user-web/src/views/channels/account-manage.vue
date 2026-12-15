@@ -431,7 +431,7 @@
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
         <el-form-item
-          v-if="userStore.isAdmin && editingId && form.group_reply_enabled && form.autoReplyOn && form.auto_reply_agent_id && replyGrantPlatform"
+          v-if="userStore.isAdmin && editingId && savedGroupReplyEnabled && form.group_reply_enabled && form.autoReplyOn && form.auto_reply_agent_id && replyGrantPlatform"
           class="reply-group-grants-field"
           :label="$t('replyAuthorization.groupGrants')"
         >
@@ -721,6 +721,7 @@ async function loadEmployees() {
 
 const dialogVisible = ref(false)
 const editingId = ref(null)
+const savedGroupReplyEnabled = ref(false)
 const detailReady = ref(true)
 let editRevision = 0
 const defaultMessagePolicy = {
@@ -871,6 +872,7 @@ function fillAccountForm(row) {
     customer_profile_agent_id: row.customer_profile_agent_id || null,
     ownerUserIDs: (row.owner_user_ids || []).map(String), dataScope: row.data_scope || ''
   })
+  savedGroupReplyEnabled.value = !!row.group_reply_enabled
   if (editingManagedChannel.value && !supportsGroupPolicy.value) {
     form.group_reply_enabled = false
     form.group_lead_enabled = false
