@@ -58,11 +58,10 @@ func newAgentWorkLeadFixture(t *testing.T) (*Service, *cycleCaptureJudge, *gorm.
 }
 
 func cloneAgentWorkLeadService(svc *Service, database *gorm.DB, clock *agentWorkTestClock) *Service {
-	cloned := *svc
-	cloned.workFailures = newAgentWorkFailureServiceWithRepositories(
+	svc.workFailures = newAgentWorkFailureServiceWithRepositories(
 		repository.NewAgentWorkFailureRepositoryWithDB(database),
 		repository.NewAgentQualityReviewRepositoryWithDB(database), clock.Now)
-	return &cloned
+	return svc
 }
 
 func agentWorkLeadCycle(t *testing.T, database *gorm.DB, ctx context.Context) model.LeadAnalysisCycle {
