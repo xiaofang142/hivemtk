@@ -60,11 +60,16 @@ type LeadAnalysisCycleRepository interface {
 	Register(ctx context.Context, identity LeadAnalysisIdentity, hubID int64) error
 	RegisterWithPolicy(ctx context.Context, identity LeadAnalysisIdentity, hubID int64, policyJSON string) error
 	Claim(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error)
+	ClaimAt(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string, now time.Time) (*model.LeadAnalysisCycle, error)
 	RecoveryDue(ctx context.Context, limit int) ([]model.MessageHub, error)
 	Renew(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, lease time.Duration) error
+	RenewUntilAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, lease time.Duration, deadline *time.Time, now time.Time) error
 	Release(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, retryAfter time.Duration) error
+	ReleaseFailureAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, retryAfter time.Duration, firstFailureAt, blockDeadline *time.Time, failureReason string, now time.Time) error
 	Abandon(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token, reason string) error
 	Complete(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string) error
+	CompleteAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string, now time.Time) error
+	IsolateCycleByID(ctx context.Context, tenantID uint, cycleID, expectedToken, memberID, reasonCode, stage, checkpointJSON string, failureEvent *AgentWorkFailureEvent, now time.Time) (*model.AgentQualityReview, error)
 	Recoverable(ctx context.Context, limit int) ([]model.MessageHub, error)
 	RecoveryTenants(ctx context.Context, afterTenantID uint, limit int) ([]uint, error)
 	RecoverableAfter(ctx context.Context, afterHubID uint, limit int) ([]model.MessageHub, error)
@@ -257,23 +262,34 @@ func (r *leadAnalysisCycleRepo) RegisterWithPolicy(ctx context.Context, identity
 }
 
 func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error) {
+	return r.ClaimAt(ctx, identity, threshold, lease, policyJSON, r.now())
+}
+
+func (r *leadAnalysisCycleRepo) ClaimAt(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string, now time.Time) (*model.LeadAnalysisCycle, error) {
 	if identity.SubjectStream {
-		return r.claimSubjectStream(ctx, identity, threshold, lease, policyJSON)
+		return r.claimSubjectStreamAt(ctx, identity, threshold, lease, policyJSON, now)
 	}
-	return r.claimLegacy(ctx, identity, threshold, lease, policyJSON)
+	return r.claimLegacyAt(ctx, identity, threshold, lease, policyJSON, now)
 }
 
 func (r *leadAnalysisCycleRepo) claimSubjectStream(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error) {
+	return r.claimSubjectStreamAt(ctx, identity, threshold, lease, policyJSON, r.now())
+}
+
+func (r *leadAnalysisCycleRepo) claimLegacy(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error) {
+	return r.claimLegacyAt(ctx, identity, threshold, lease, policyJSON, r.now())
+}
+
+func (r *leadAnalysisCycleRepo) claimSubjectStreamAt(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string, now time.Time) (*model.LeadAnalysisCycle, error) {
 	scope, err := leadAnalysisScope(ctx, identity)
 	if err != nil {
 		return nil, err
 	}
-	if r == nil || r.db == nil || threshold < 1 || threshold > 10000 || lease <= 0 || !json.Valid([]byte(policyJSON)) {
+	if r == nil || r.db == nil || threshold < 1 || threshold > 10000 || lease <= 0 || !json.Valid([]byte(policyJSON)) || now.IsZero() {
 		return nil, ErrLeadAnalysisIdentity
 	}
 	var out *model.LeadAnalysisCycle
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		now := r.now()
 		if err := tx.Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&scope).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
@@ -307,9 +323,23 @@ func (r *leadAnalysisCycleRepo) claimSubjectStream(ctx context.Context, identity
 					_ = r.releaseCycleSlotTx(tx, &cycle)
 					scope.ActiveCycleID = ""
 				} else {
-					cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), now.Add(lease)
+					if cycle.BlockDeadline != nil && !cycle.BlockDeadline.After(now) {
+						return nil
+					}
+					leaseUntil := now.Add(lease)
+					if cycle.BlockDeadline != nil && leaseUntil.After(*cycle.BlockDeadline) {
+						leaseUntil = *cycle.BlockDeadline
+					}
+					if !leaseUntil.After(now) {
+						return nil
+					}
+					if cycle.Generation < 1 {
+						cycle.Generation = 1
+					}
+					cycle.Generation++
+					cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), leaseUntil
 					if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
-						Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil}).Error; err != nil {
+						Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil, "generation": cycle.Generation}).Error; err != nil {
 						return err
 					}
 					out = &cycle
@@ -339,12 +369,12 @@ func (r *leadAnalysisCycleRepo) claimSubjectStream(ctx context.Context, identity
 	return out, err
 }
 
-func (r *leadAnalysisCycleRepo) claimLegacy(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error) {
+func (r *leadAnalysisCycleRepo) claimLegacyAt(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string, now time.Time) (*model.LeadAnalysisCycle, error) {
 	scope, err := leadAnalysisScope(ctx, identity)
 	if err != nil {
 		return nil, err
 	}
-	if r == nil || r.db == nil || threshold < 1 || threshold > 10000 || lease <= 0 || !json.Valid([]byte(policyJSON)) {
+	if r == nil || r.db == nil || threshold < 1 || threshold > 10000 || lease <= 0 || !json.Valid([]byte(policyJSON)) || now.IsZero() {
 		return nil, ErrLeadAnalysisIdentity
 	}
 	var out *model.LeadAnalysisCycle
@@ -355,7 +385,6 @@ func (r *leadAnalysisCycleRepo) claimLegacy(ctx context.Context, identity LeadAn
 			}
 			return err
 		}
-		now := time.Now()
 		supersededFailedCycleID := ""
 		if scope.ActiveCycleID != "" {
 			var cycle model.LeadAnalysisCycle
@@ -407,9 +436,23 @@ func (r *leadAnalysisCycleRepo) claimLegacy(ctx context.Context, identity LeadAn
 					}
 					scope.ActiveCycleID = ""
 				} else {
-					cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), now.Add(lease)
+					if cycle.BlockDeadline != nil && !cycle.BlockDeadline.After(now) {
+						return nil
+					}
+					leaseUntil := now.Add(lease)
+					if cycle.BlockDeadline != nil && leaseUntil.After(*cycle.BlockDeadline) {
+						leaseUntil = *cycle.BlockDeadline
+					}
+					if !leaseUntil.After(now) {
+						return nil
+					}
+					if cycle.Generation < 1 {
+						cycle.Generation = 1
+					}
+					cycle.Generation++
+					cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), leaseUntil
 					if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
-						Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil}).Error; err != nil {
+						Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil, "generation": cycle.Generation}).Error; err != nil {
 						return err
 					}
 					out = &cycle
@@ -432,7 +475,8 @@ func (r *leadAnalysisCycleRepo) claimLegacy(ctx context.Context, identity LeadAn
 		}
 		cycle := model.LeadAnalysisCycle{CycleID: strings.ReplaceAll(uuid.NewString(), "-", ""), TenantID: scope.TenantID, ScopeID: scope.ScopeID,
 			Status: "running", LeaseToken: strings.ReplaceAll(uuid.NewString(), "-", ""), LeaseUntil: now.Add(lease), DueAt: now,
-			PolicyJSON: policyJSON, SnapshotJSON: "{}", ResultJSON: "{}", MessageIDs: model.JSONStrings{}}
+			PolicyJSON: policyJSON, SnapshotJSON: "{}", ResultJSON: "{}", MessageIDs: model.JSONStrings{}, Generation: 1,
+			CreatedAt: now, UpdatedAt: now}
 		for _, id := range ids {
 			cycle.MessageIDs = append(cycle.MessageIDs, strconv.FormatInt(id, 10))
 		}
@@ -667,39 +711,61 @@ func (r *leadAnalysisCycleRepo) FinishEffects(ctx context.Context, identity Lead
 	})
 }
 
-func leadAnalysisFence(tx *gorm.DB, scope model.LeadAnalysisScope, cycleID, token string, now time.Time) *gorm.DB {
+func leadAnalysisFenceAt(tx *gorm.DB, scope model.LeadAnalysisScope, cycleID, token string, now time.Time) *gorm.DB {
 	return tx.Model(&model.LeadAnalysisCycle{}).Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND lease_token = ? AND status = ? AND lease_until > ?", scope.TenantID, scope.ScopeID, cycleID, token, "running", now)
 }
 
+func leadAnalysisFence(tx *gorm.DB, scope model.LeadAnalysisScope, cycleID, token string) *gorm.DB {
+	return leadAnalysisFenceAt(tx, scope, cycleID, token, time.Now())
+}
+
 func (r *leadAnalysisCycleRepo) Renew(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, lease time.Duration) error {
+	return r.RenewUntilAt(ctx, identity, cycleID, token, lease, nil, time.Now())
+}
+
+func (r *leadAnalysisCycleRepo) RenewUntilAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, lease time.Duration, deadline *time.Time, now time.Time) error {
 	scope, err := leadAnalysisScope(ctx, identity)
 	if err != nil {
 		return err
 	}
-	if r == nil || r.db == nil || cycleID == "" || token == "" || lease <= 0 {
+	if r == nil || r.db == nil || cycleID == "" || token == "" || lease <= 0 || now.IsZero() {
 		return ErrLeadAnalysisLeaseLost
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		now := r.now()
-		result := leadAnalysisFence(tx, scope, cycleID, token, now).Update("lease_until", now.Add(lease))
+		var cycle model.LeadAnalysisCycle
+		if err := leadAnalysisFenceAt(tx, scope, cycleID, token, now).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrLeadAnalysisLeaseLost
+			}
+			return err
+		}
+		effectiveDeadline := cycle.BlockDeadline
+		if deadline != nil && (effectiveDeadline == nil || deadline.Before(*effectiveDeadline)) {
+			effectiveDeadline = deadline
+		}
+		if effectiveDeadline != nil && !effectiveDeadline.After(now) {
+			return ErrLeadAnalysisLeaseLost
+		}
+		leaseUntil := now.Add(lease)
+		if effectiveDeadline != nil && leaseUntil.After(*effectiveDeadline) {
+			leaseUntil = *effectiveDeadline
+		}
+		result := tx.Model(&model.LeadAnalysisCycle{}).Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND lease_token = ? AND status = ?",
+			scope.TenantID, scope.ScopeID, cycleID, token, "running").Update("lease_until", leaseUntil)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected != 1 {
 			return ErrLeadAnalysisLeaseLost
 		}
-		var cycle model.LeadAnalysisCycle
-		if err := tx.Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycleID).Take(&cycle).Error; err != nil {
-			return err
-		}
 		if cycle.SlotToken != "" && cycle.SlotNo > 0 {
-			result := tx.Model(&model.AgentSchedulerSlot{}).
+			slotResult := tx.Model(&model.AgentSchedulerSlot{}).
 				Where("module = ? AND slot_no = ? AND lease_token = ?", "lead", cycle.SlotNo, cycle.SlotToken).
-				Update("lease_until", now.Add(lease))
-			if result.Error != nil {
-				return result.Error
+				Update("lease_until", leaseUntil)
+			if slotResult.Error != nil {
+				return slotResult.Error
 			}
-			if result.RowsAffected != 1 {
+			if slotResult.RowsAffected != 1 {
 				return ErrAgentSchedulerLeaseLost
 			}
 		}
@@ -717,7 +783,41 @@ func (r *leadAnalysisCycleRepo) Release(ctx context.Context, identity LeadAnalys
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := r.now()
-		result := leadAnalysisFence(tx, scope, cycleID, token, now).Updates(map[string]any{"lease_until": now, "due_at": now.Add(retryAfter)})
+		result := leadAnalysisFenceAt(tx, scope, cycleID, token, now).Updates(map[string]any{"lease_until": now, "due_at": now.Add(retryAfter)})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrLeadAnalysisLeaseLost
+		}
+		var cycle model.LeadAnalysisCycle
+		if err := tx.Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycleID).Take(&cycle).Error; err != nil {
+			return err
+		}
+		return r.releaseCycleSlotTx(tx, &cycle)
+	})
+}
+
+func (r *leadAnalysisCycleRepo) ReleaseFailureAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, retryAfter time.Duration, firstFailureAt, blockDeadline *time.Time, failureReason string, now time.Time) error {
+	scope, err := leadAnalysisScope(ctx, identity)
+	if err != nil {
+		return err
+	}
+	if r == nil || r.db == nil || cycleID == "" || token == "" || retryAfter < 0 || now.IsZero() {
+		return ErrLeadAnalysisLeaseLost
+	}
+	updates := map[string]any{"lease_until": now, "due_at": now.Add(retryAfter), "updated_at": now}
+	if firstFailureAt != nil {
+		updates["first_failure_at"] = firstFailureAt
+	}
+	if blockDeadline != nil {
+		updates["block_deadline"] = blockDeadline
+	}
+	if failureReason != "" {
+		updates["failure_reason"] = failureReason
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := leadAnalysisFenceAt(tx, scope, cycleID, token, now).Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -746,7 +846,7 @@ func (r *leadAnalysisCycleRepo) Abandon(ctx context.Context, identity LeadAnalys
 			return err
 		}
 		var cycle model.LeadAnalysisCycle
-		if err := leadAnalysisFence(tx, scope, cycleID, token, r.now()).
+		if err := leadAnalysisFenceAt(tx, scope, cycleID, token, r.now()).
 			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrLeadAnalysisLeaseLost
@@ -833,21 +933,157 @@ func parseLeadSubjectMembers(cycle model.LeadAnalysisCycle, resultJSON string) (
 	return outcomes, true, nil
 }
 
+func (r *leadAnalysisCycleRepo) IsolateCycleByID(ctx context.Context, tenantID uint, cycleID, expectedToken, memberID, reasonCode, stage, checkpointJSON string, failureEvent *AgentWorkFailureEvent, now time.Time) (*model.AgentQualityReview, error) {
+	if r == nil || r.db == nil || tenantID == 0 || cycleID == "" || now.IsZero() {
+		return nil, ErrLeadAnalysisIdentity
+	}
+	if !tenant.IsSystemScope(ctx) {
+		tid, ok := tenant.FromContext(ctx)
+		if !ok || tid != tenantID {
+			return nil, ErrLeadAnalysisIdentity
+		}
+	}
+	if stage == "" {
+		stage = model.AgentWorkStageAnalyse
+	}
+	if checkpointJSON != "" && !json.Valid([]byte(checkpointJSON)) {
+		return nil, ErrLeadAnalysisIdentity
+	}
+	if reasonCode == "" {
+		reasonCode = "isolated"
+	}
+	var isolatedReview *model.AgentQualityReview
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cycle model.LeadAnalysisCycle
+		if err := tx.Where("tenant_id = ? AND cycle_id = ?", tenantID, cycleID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
+			return err
+		}
+		if cycle.Status == "isolated" {
+			if cycle.LeaseToken != "" && expectedToken != "" && cycle.LeaseToken != expectedToken {
+				return ErrLeadAnalysisLeaseLost
+			}
+			return nil
+		}
+		if cycle.Status != "running" && cycle.Status != "effects_pending" {
+			return nil
+		}
+		if expectedToken != "" && cycle.LeaseToken != expectedToken {
+			return ErrLeadAnalysisLeaseLost
+		}
+		var scope model.LeadAnalysisScope
+		if err := tx.Where("tenant_id = ? AND scope_id = ?", tenantID, cycle.ScopeID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&scope).Error; err != nil {
+			return err
+		}
+		review := &model.AgentQualityReview{TenantID: tenantID, WorkType: model.AgentWorkTypeLeadAnalysisCycle,
+			WorkID: cycleID, MemberID: memberID, Stage: stage, ReasonCode: reasonCode,
+			Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending,
+			CheckpointJSON: checkpointJSON, Reason: reasonCode, InputDigest: leadAnalysisInputDigest(cycle)}
+		if review.CheckpointJSON == "" {
+			review.CheckpointJSON = "{}"
+		}
+		var preparedEvent *AgentWorkFailureEvent
+		if failureEvent != nil {
+			copied := *failureEvent
+			copied.TenantID, copied.WorkType, copied.WorkID = tenantID, model.AgentWorkTypeLeadAnalysisCycle, cycleID
+			if copied.MemberID == "" {
+				copied.MemberID = memberID
+			}
+			if copied.Stage == "" {
+				copied.Stage = stage
+			}
+			if copied.Now.IsZero() {
+				copied.Now = now
+			}
+			if copied.BlockBudget <= 0 {
+				copied.BlockBudget = 14 * time.Minute
+			}
+			if copied.ReasonCode == "" {
+				copied.ReasonCode = reasonCode
+			}
+			if copied.InputDigest == "" {
+				copied.InputDigest = review.InputDigest
+			}
+			preparedEvent = &copied
+		}
+		if existingFailure, findErr := findAgentWorkFailureTx(tx, tenantID, AgentWorkFailureEvent{TenantID: tenantID,
+			WorkType: model.AgentWorkTypeLeadAnalysisCycle, WorkID: cycleID, MemberID: memberID, Stage: stage, Now: now}); findErr == nil && existingFailure != nil {
+			if existingFailure.InputDigest != "" {
+				review.InputDigest = strings.TrimSpace(existingFailure.InputDigest)
+			}
+			if existingFailure.StructureVersion != "" {
+				review.StructureVersion = existingFailure.StructureVersion
+			}
+			if preparedEvent != nil && preparedEvent.InputDigest == "" {
+				preparedEvent.InputDigest = strings.TrimSpace(existingFailure.InputDigest)
+			}
+		}
+		_, failure, isolateErr := isolateAgentWorkFailureTx(tx, tenantID, model.AgentWorkTypeLeadAnalysisCycle,
+			cycleID, memberID, stage, reasonCode, review.CheckpointJSON, preparedEvent, review, now)
+		if isolateErr != nil {
+			return isolateErr
+		}
+		storedReview := review
+		if failure.ReviewID != 0 {
+			var loaded model.AgentQualityReview
+			if findReviewErr := tx.Where("tenant_id = ? AND id = ?", tenantID, failure.ReviewID).First(&loaded).Error; findReviewErr == nil {
+				storedReview = &loaded
+			}
+		}
+		updates := map[string]any{
+			"status": "isolated", "lease_token": "", "lease_until": now, "due_at": now,
+			"generation":     gorm.Expr("CASE WHEN generation < 1 THEN 2 ELSE generation + 1 END"),
+			"failure_reason": reasonCode, "isolated_at": now, "updated_at": now,
+		}
+		if failure.FirstFailureAt != nil {
+			updates["first_failure_at"] = failure.FirstFailureAt
+		}
+		if failure.BlockDeadline != nil {
+			updates["block_deadline"] = failure.BlockDeadline
+		}
+		if err := tx.Model(&model.LeadAnalysisCycle{}).Where("tenant_id = ? AND cycle_id = ?", tenantID, cycleID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if cycle.Status == "running" {
+			if err := tx.Model(&model.LeadAnalysisReceipt{}).
+				Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND state = ?", tenantID, cycle.ScopeID, cycleID, "frozen").
+				Updates(map[string]any{"state": "review", "cycle_id": ""}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&model.LeadAnalysisScope{}).
+			Where("tenant_id = ? AND scope_id = ? AND active_cycle_id = ?", tenantID, cycle.ScopeID, cycleID).
+			Update("active_cycle_id", "").Error; err != nil {
+			return err
+		}
+		isolatedReview = storedReview
+		return nil
+	})
+	return isolatedReview, err
+}
+
+func leadAnalysisInputDigest(cycle model.LeadAnalysisCycle) string {
+	digest := sha256.Sum256([]byte(cycle.SnapshotJSON + "\x00" + cycle.PolicyJSON))
+	return hex.EncodeToString(digest[:])
+}
+
 func (r *leadAnalysisCycleRepo) Complete(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string) error {
+	return r.CompleteAt(ctx, identity, cycleID, token, judgement, resultJSON, time.Now())
+}
+
+func (r *leadAnalysisCycleRepo) CompleteAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string, now time.Time) error {
 	scope, err := leadAnalysisScope(ctx, identity)
 	if err != nil {
 		return err
 	}
-	if r == nil || r.db == nil || judgement == nil || judgement.Degraded || !judgement.EvidenceComplete || !json.Valid([]byte(resultJSON)) {
+	if r == nil || r.db == nil || judgement == nil || judgement.Degraded || !judgement.EvidenceComplete || !json.Valid([]byte(resultJSON)) || now.IsZero() {
 		return ErrLeadAnalysisIdentity
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		now := r.now()
 		if err := tx.Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&scope).Error; err != nil {
 			return err
 		}
 		var cycle model.LeadAnalysisCycle
-		if err := leadAnalysisFence(tx, scope, cycleID, token, now).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
+		if err := leadAnalysisFenceAt(tx, scope, cycleID, token, now).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrLeadAnalysisLeaseLost
 			}

@@ -2,7 +2,10 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -162,13 +165,16 @@ func (r *CustomerProfileTaskRepository) Complete(ctx context.Context, task *mode
 		now = time.Now()
 	}
 	result := r.database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
-		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ?", tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now).
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ? AND (block_deadline IS NULL OR block_deadline > ?)",
+			tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now, now).
 		Updates(map[string]any{
-			"status":       model.CustomerProfileTaskCompleted,
-			"completed_at": now,
-			"last_error":   "",
-			"claim_token":  "",
-			"lease_until":  nil,
+			"status":         model.CustomerProfileTaskCompleted,
+			"completed_at":   now,
+			"last_error":     "",
+			"claim_token":    "",
+			"lease_until":    nil,
+			"failure_reason": "",
+			"block_deadline": nil,
 		})
 	return ensureCustomerProfileTaskClaim(result)
 }
@@ -188,8 +194,17 @@ func (r *CustomerProfileTaskRepository) RecordModelSelectionAndRenewClaim(ctx co
 		now = time.Now()
 	}
 	leaseUntil := now.Add(lease)
+	if task.BlockDeadline != nil {
+		if !task.BlockDeadline.After(now) {
+			return ErrCustomerProfileTaskClaimLost
+		}
+		if leaseUntil.After(*task.BlockDeadline) {
+			leaseUntil = *task.BlockDeadline
+		}
+	}
 	result := r.database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
-		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ?", tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now).
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ? AND (block_deadline IS NULL OR block_deadline > ?)",
+			tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now, now).
 		Updates(map[string]any{
 			"lease_until":           leaseUntil,
 			"requested_model":       task.RequestedModel,
@@ -223,6 +238,14 @@ func (r *CustomerProfileTaskRepository) GetByHub(ctx context.Context, hubID uint
 }
 
 func (r *CustomerProfileTaskRepository) ScheduleRetry(ctx context.Context, task *model.CustomerProfileTask, nextAttemptAt time.Time, lastError string) error {
+	return r.scheduleRetryAt(ctx, task, time.Now(), nextAttemptAt, lastError, nil, nil, "")
+}
+
+func (r *CustomerProfileTaskRepository) ScheduleFailureRetryAt(ctx context.Context, task *model.CustomerProfileTask, now, nextAttemptAt time.Time, lastError string, firstFailureAt, blockDeadline *time.Time, failureReason string) error {
+	return r.scheduleRetryAt(ctx, task, now, nextAttemptAt, lastError, firstFailureAt, blockDeadline, failureReason)
+}
+
+func (r *CustomerProfileTaskRepository) scheduleRetryAt(ctx context.Context, task *model.CustomerProfileTask, now, nextAttemptAt time.Time, lastError string, firstFailureAt, blockDeadline *time.Time, failureReason string) error {
 	if err := r.ready(); err != nil {
 		return err
 	}
@@ -233,19 +256,202 @@ func (r *CustomerProfileTaskRepository) ScheduleRetry(ctx context.Context, task 
 	if task == nil || task.ID == 0 || task.ClaimToken == "" || task.TenantID != tenantID {
 		return errors.New("customer profile task retry requires a tenant claim")
 	}
+	if now.IsZero() {
+		now = time.Now()
+	}
 	if nextAttemptAt.IsZero() {
-		nextAttemptAt = time.Now().Add(time.Minute)
+		nextAttemptAt = now.Add(time.Minute)
+	}
+	updates := map[string]any{
+		"status":          model.CustomerProfileTaskRetry,
+		"next_attempt_at": nextAttemptAt,
+		"last_error":      truncateForColumn(lastError, 4096),
+		"claim_token":     "",
+		"lease_until":     nil,
+	}
+	if firstFailureAt != nil {
+		updates["first_failure_at"] = firstFailureAt
+	}
+	if blockDeadline != nil {
+		updates["block_deadline"] = blockDeadline
+	}
+	if failureReason != "" {
+		updates["failure_reason"] = failureReason
 	}
 	result := r.database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
-		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ?", tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, time.Now()).
-		Updates(map[string]any{
-			"status":          model.CustomerProfileTaskRetry,
-			"next_attempt_at": nextAttemptAt,
-			"last_error":      truncateForColumn(lastError, 4096),
-			"claim_token":     "",
-			"lease_until":     nil,
-		})
-	return ensureCustomerProfileTaskClaim(result)
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ? AND (block_deadline IS NULL OR block_deadline > ?)",
+			tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now, now).
+		Updates(updates)
+	if err := ensureCustomerProfileTaskClaim(result); err != nil {
+		return err
+	}
+	task.Status = model.CustomerProfileTaskRetry
+	task.NextAttemptAt = nextAttemptAt
+	task.LastError = truncateForColumn(lastError, 4096)
+	task.ClaimToken = ""
+	task.LeaseUntil = nil
+	if firstFailureAt != nil {
+		task.FirstFailureAt = firstFailureAt
+	}
+	if blockDeadline != nil {
+		task.BlockDeadline = blockDeadline
+	}
+	if failureReason != "" {
+		task.FailureReason = failureReason
+	}
+	return nil
+}
+
+func (r *CustomerProfileTaskRepository) CheckClaim(ctx context.Context, task *model.CustomerProfileTask, now time.Time) error {
+	if err := r.ready(); err != nil {
+		return err
+	}
+	tenantID, err := customerProfileTaskTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	if task == nil || task.ID == 0 || task.ClaimToken == "" || task.TenantID != tenantID {
+		return ErrCustomerProfileTaskClaimLost
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var count int64
+	err = r.database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND lease_until > ? AND (block_deadline IS NULL OR block_deadline > ?)",
+			tenantID, task.ID, model.CustomerProfileTaskProcessing, task.ClaimToken, now, now).
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrCustomerProfileTaskClaimLost
+	}
+	return nil
+}
+
+func (r *CustomerProfileTaskRepository) IsolateTask(ctx context.Context, tenantID uint, hubID uint, expectedToken, memberID, reasonCode, stage, checkpointJSON string, failureEvent *AgentWorkFailureEvent, receiptResultCode string, now time.Time) (*model.AgentQualityReview, error) {
+	if err := r.ready(); err != nil {
+		return nil, err
+	}
+	if tenantID == 0 || hubID == 0 || now.IsZero() {
+		return nil, ErrCustomerProfileTenantRequired
+	}
+	if !tenant.IsSystemScope(ctx) {
+		tid, ok := tenant.FromContext(ctx)
+		if !ok || tid != tenantID {
+			return nil, ErrCustomerProfileTenantRequired
+		}
+	}
+	if stage == "" {
+		stage = model.AgentWorkStageAnalyse
+	}
+	if checkpointJSON != "" && !json.Valid([]byte(checkpointJSON)) {
+		return nil, ErrCustomerProfileTaskClaimLost
+	}
+	if reasonCode == "" {
+		reasonCode = "isolated"
+	}
+	workID := strconv.FormatUint(uint64(hubID), 10)
+	var isolatedReview *model.AgentQualityReview
+	err := r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task model.CustomerProfileTask
+		if err := tx.Where("tenant_id = ? AND hub_id = ?", tenantID, hubID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&task).Error; err != nil {
+			return err
+		}
+		switch task.Status {
+		case model.CustomerProfileTaskReview, model.CustomerProfileTaskCompleted:
+			return nil
+		}
+		if expectedToken != "" {
+			if task.Status != model.CustomerProfileTaskProcessing || task.ClaimToken != expectedToken {
+				return ErrCustomerProfileTaskClaimLost
+			}
+		}
+		review := &model.AgentQualityReview{TenantID: tenantID, WorkType: model.AgentWorkTypeProfileTask,
+			WorkID: workID, MemberID: memberID, Stage: stage, ReasonCode: reasonCode,
+			Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending,
+			CheckpointJSON: checkpointJSON, Reason: reasonCode}
+		if review.CheckpointJSON == "" {
+			review.CheckpointJSON = "{}"
+		}
+		var preparedEvent *AgentWorkFailureEvent
+		if failureEvent != nil {
+			copied := *failureEvent
+			copied.TenantID, copied.WorkType, copied.WorkID = tenantID, model.AgentWorkTypeProfileTask, workID
+			if copied.MemberID == "" {
+				copied.MemberID = memberID
+			}
+			if copied.Stage == "" {
+				copied.Stage = stage
+			}
+			if copied.Now.IsZero() {
+				copied.Now = now
+			}
+			if copied.BlockBudget <= 0 {
+				copied.BlockBudget = 14 * time.Minute
+			}
+			if copied.ReasonCode == "" {
+				copied.ReasonCode = reasonCode
+			}
+			preparedEvent = &copied
+		}
+		if existingFailure, findErr := findAgentWorkFailureTx(tx, tenantID, AgentWorkFailureEvent{TenantID: tenantID,
+			WorkType: model.AgentWorkTypeProfileTask, WorkID: workID, MemberID: memberID, Stage: stage, Now: now}); findErr == nil && existingFailure != nil {
+			if existingFailure.InputDigest != "" {
+				review.InputDigest = strings.TrimSpace(existingFailure.InputDigest)
+				if preparedEvent != nil && preparedEvent.InputDigest == "" {
+					preparedEvent.InputDigest = strings.TrimSpace(existingFailure.InputDigest)
+				}
+			}
+			if existingFailure.StructureVersion != "" {
+				review.StructureVersion = existingFailure.StructureVersion
+				if preparedEvent != nil && preparedEvent.StructureVersion == "" {
+					preparedEvent.StructureVersion = existingFailure.StructureVersion
+				}
+			}
+		}
+		_, failure, isolateErr := isolateAgentWorkFailureTx(tx, tenantID, model.AgentWorkTypeProfileTask,
+			workID, memberID, stage, reasonCode, review.CheckpointJSON, preparedEvent, review, now)
+		if isolateErr != nil {
+			return isolateErr
+		}
+		storedReview := review
+		if failure.ReviewID != 0 {
+			var loaded model.AgentQualityReview
+			if findReviewErr := tx.Where("tenant_id = ? AND id = ?", tenantID, failure.ReviewID).First(&loaded).Error; findReviewErr == nil {
+				storedReview = &loaded
+			}
+		}
+		updates := map[string]any{
+			"status": model.CustomerProfileTaskReview, "claim_token": "", "lease_until": nil,
+			"next_attempt_at": now, "failure_reason": reasonCode, "isolated_at": now,
+			"generation": gorm.Expr("CASE WHEN generation < 1 THEN 2 ELSE generation + 1 END"),
+		}
+		if failure.FirstFailureAt != nil {
+			updates["first_failure_at"] = failure.FirstFailureAt
+		}
+		if failure.BlockDeadline != nil {
+			updates["block_deadline"] = failure.BlockDeadline
+		}
+		if err := tx.Model(&model.CustomerProfileTask{}).Where("tenant_id = ? AND id = ?", tenantID, task.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if tx.Migrator().HasTable(&model.ProfileTagReceipt{}) {
+			receiptUpdates := map[string]any{"effect_status": "review"}
+			if receiptResultCode != "" {
+				receiptUpdates["result_code"] = receiptResultCode
+			}
+			if err := tx.Model(&model.ProfileTagReceipt{}).
+				Where("tenant_id = ? AND hub_id = ? AND module = ? AND first_completed_at IS NULL", tenantID, hubID, "profile").
+				Updates(receiptUpdates).Error; err != nil {
+				return err
+			}
+		}
+		isolatedReview = storedReview
+		return nil
+	})
+	return isolatedReview, err
 }
 
 func ensureCustomerProfileTaskClaim(result *gorm.DB) error {
@@ -263,8 +469,9 @@ func ensureCustomerProfileTaskClaim(result *gorm.DB) error {
 
 func dueCustomerProfileTasks(database *gorm.DB, tenantID uint, now time.Time) *gorm.DB {
 	return database.Where(
-		"tenant_id = ? AND ((status IN ? AND next_attempt_at <= ?) OR (status = ? AND lease_until IS NOT NULL AND lease_until <= ?))",
+		"tenant_id = ? AND (block_deadline IS NULL OR block_deadline > ?) AND ((status IN ? AND next_attempt_at <= ?) OR (status = ? AND lease_until IS NOT NULL AND lease_until <= ?))",
 		tenantID,
+		now,
 		[]string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry},
 		now,
 		model.CustomerProfileTaskProcessing,
@@ -279,13 +486,21 @@ func runnableCustomerProfileTasks(database *gorm.DB, tenantID uint, now time.Tim
 		WHERE earlier.tenant_id = customer_profile_tasks.tenant_id
 		AND earlier.session_key = customer_profile_tasks.session_key
 		AND earlier.hub_id < customer_profile_tasks.hub_id
-		AND earlier.status <> ?
-	)`, model.CustomerProfileTaskCompleted)
+		AND earlier.status IN ?
+	)`, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry, model.CustomerProfileTaskProcessing})
 }
 
 func claimCustomerProfileTask(database *gorm.DB, tenantID uint, task *model.CustomerProfileTask, now time.Time, lease time.Duration) error {
 	token := uuid.NewString()
 	leaseUntil := now.Add(lease)
+	if task.BlockDeadline != nil {
+		if !task.BlockDeadline.After(now) {
+			return ErrCustomerProfileTaskClaimLost
+		}
+		if leaseUntil.After(*task.BlockDeadline) {
+			leaseUntil = *task.BlockDeadline
+		}
+	}
 	result := database.Model(&model.CustomerProfileTask{}).
 		Where("tenant_id = ? AND id = ?", tenantID, task.ID).
 		Updates(map[string]any{
@@ -293,6 +508,7 @@ func claimCustomerProfileTask(database *gorm.DB, tenantID uint, task *model.Cust
 			"claim_token": token,
 			"lease_until": leaseUntil,
 			"attempts":    gorm.Expr("attempts + 1"),
+			"generation":  gorm.Expr("CASE WHEN generation < 1 THEN 2 ELSE generation + 1 END"),
 		})
 	if err := _db.EnsureAffected(result); err != nil {
 		return err
@@ -301,5 +517,9 @@ func claimCustomerProfileTask(database *gorm.DB, tenantID uint, task *model.Cust
 	task.ClaimToken = token
 	task.LeaseUntil = &leaseUntil
 	task.Attempts++
+	if task.Generation < 1 {
+		task.Generation = 1
+	}
+	task.Generation++
 	return nil
 }

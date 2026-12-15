@@ -22,6 +22,45 @@ import (
 
 var ErrProfileTagStructure = errors.New("画像标签输出结构无效")
 
+type profileReviewRequiredError struct {
+	class             string
+	reasonCode        string
+	receiptResultCode string
+	message           string
+}
+
+func (e *profileReviewRequiredError) Error() string {
+	if e == nil {
+		return "profile review required"
+	}
+	if strings.TrimSpace(e.message) != "" {
+		return e.message
+	}
+	return "profile review required: " + e.reasonCode
+}
+
+func (s *CustomerProfileService) validateProfileTaskClaim(ctx context.Context, task *model.CustomerProfileTask) error {
+	if task == nil || s == nil || s.taskRepo == nil || s.workFailures == nil {
+		return nil
+	}
+	return s.taskRepo.CheckClaim(ctx, task, s.workFailures.now())
+}
+
+func (s *CustomerProfileService) directProfileReview(ctx context.Context, task *model.CustomerProfileTask, receipt *model.ProfileTagReceipt,
+	resultCode, failureClass, reasonCode string) (bool, time.Time, error) {
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
+	}
+	if complete, retryAt, err := s.completeProfileEvidence(ctx, receipt, resultCode, "review", time.Time{}); err != nil {
+		return complete, retryAt, err
+	}
+	if s.workFailures != nil && task != nil {
+		return false, time.Time{}, &profileReviewRequiredError{class: failureClass, reasonCode: reasonCode,
+			receiptResultCode: resultCode, message: resultCode}
+	}
+	return true, time.Time{}, nil
+}
+
 type profileTagEvidenceOutput struct {
 	HubID               uint                     `json:"hub_id"`
 	Outcome             string                   `json:"outcome"`
@@ -183,30 +222,33 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		if receipt == nil {
 			receipt = profileTagReceiptFor(policy, hub, "eligible", "fresh", "review")
 		}
-		return s.completeProfileEvidence(ctx, receipt, "agent_binding_changed", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "agent_binding_changed", model.AgentFailureClassPolicyConflict, "policy_conflict")
 	}
 	if rule != nil && !rule.Enabled {
 		if receipt == nil {
 			receipt = profileTagReceiptFor(policy, hub, "eligible", "fresh", "review")
 		}
-		return s.completeProfileEvidence(ctx, receipt, "profile_rule_disabled", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "profile_rule_disabled", model.AgentFailureClassPolicyConflict, "policy_conflict")
 	}
 	if receipt == nil {
 		receipt = profileTagReceiptFor(policy, hub, "unknown", "history", "review")
 	}
 	if receipt.AccountID != policy.AccountID || receipt.AgentID != policy.AgentID || receipt.PolicyVersion != policy.Version || receipt.Eligibility != "eligible" || receipt.Partition != "fresh" || hub.ID <= policy.MaxHubID || !profileMessageAfterCutover(hub, policy) {
-		return s.completeProfileEvidence(ctx, receipt, "historical_or_missing_receipt", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "historical_or_missing_receipt", model.AgentFailureClassEvidenceConflict, "historical_or_missing_receipt")
+	}
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
 	}
 	if err := s.ensureProfileTaskModel(ctx, task, agent, "", ""); err != nil {
 		return false, time.Time{}, err
 	}
 	messages, err := s.evidenceRepo.ListMessagesForEvidence(ctx, hub)
 	if err != nil {
-		return s.completeProfileEvidence(ctx, receipt, "source_not_preserved", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "source_not_preserved", model.AgentFailureClassEvidenceConflict, "source_not_preserved")
 	}
 	input, selected, err := buildProfileEvidenceTranscript(messages, hub)
 	if err != nil {
-		return s.completeProfileEvidence(ctx, receipt, "source_not_preserved", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "source_not_preserved", model.AgentFailureClassEvidenceConflict, "source_not_preserved")
 	}
 	if s.evidenceJudge == nil {
 		return false, time.Time{}, errors.New("画像证据判定器未装配")
@@ -217,7 +259,9 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		SystemPrompt: buildProfileEvidencePrompt(agent, rule),
 		Transcript:   input,
 	}
-	output, err := s.judgeProfileEvidence(ctx, policy, agent, hub, task, request)
+	judgeCtx, cancelJudge := context.WithTimeout(ctx, customerProfileInferenceTimeout)
+	output, err := s.judgeProfileEvidence(judgeCtx, policy, agent, hub, task, request)
+	cancelJudge()
 	if err != nil {
 		if output != nil {
 			if modelErr := s.ensureProfileTaskModel(ctx, task, agent, output.RequestedModel, output.Model); modelErr != nil {
@@ -225,52 +269,70 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 			}
 			if task != nil {
 				task.ModelFallbackReason = output.ModelFallbackReason
-				if modelErr := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, time.Now(), customerProfileTaskClaimLease); modelErr != nil {
+				if modelErr := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, s.currentProfileTime(), customerProfileTaskClaimLease); modelErr != nil {
 					return false, time.Time{}, modelErr
 				}
 			}
 		}
-		if errors.Is(err, ErrProfileTagStructure) {
+		if errors.Is(err, ErrProfileTagStructure) && s.workFailures == nil {
 			return s.completeProfileEvidence(ctx, receipt, "invalid_structure", "review", time.Time{})
 		}
 		return false, time.Time{}, err
 	}
 	if output == nil {
-		return s.completeProfileEvidence(ctx, receipt, "invalid_structure", "review", time.Time{})
+		if s.workFailures == nil {
+			return s.completeProfileEvidence(ctx, receipt, "invalid_structure", "review", time.Time{})
+		}
+		return false, time.Time{}, ErrProfileTagStructure
+	}
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
 	}
 	if err := s.ensureProfileTaskModel(ctx, task, agent, output.RequestedModel, output.Model); err != nil {
 		return false, time.Time{}, err
 	}
 	if task != nil {
 		task.ModelFallbackReason = output.ModelFallbackReason
-		if err := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, time.Now(), customerProfileTaskClaimLease); err != nil {
+		if err := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, s.currentProfileTime(), customerProfileTaskClaimLease); err != nil {
 			return false, time.Time{}, err
 		}
 	}
-	if output == nil || output.HubID != hub.ID || !validProfileEvidenceOutcome(output) {
-		return s.completeProfileEvidence(ctx, receipt, "invalid_structure", "review", time.Time{})
+	if output.HubID != hub.ID {
+		return s.directProfileReview(ctx, task, receipt, "invalid_structure", model.AgentFailureClassIdentityConflict, "identity_conflict")
+	}
+	if !validProfileEvidenceOutcome(output) {
+		if s.workFailures == nil {
+			return s.completeProfileEvidence(ctx, receipt, "invalid_structure", "review", time.Time{})
+		}
+		return false, time.Time{}, ErrProfileTagStructure
 	}
 	if output.Outcome == "no_evidence" {
+		if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+			return false, time.Time{}, err
+		}
 		messages, validationErr := s.evidenceRepo.ValidateMessageEvidence(ctx, hub, []uint{hub.ID})
 		if validationErr != nil || len(messages) != 1 || messages[0].Content != selected[hub.ID].Content {
-			return s.completeProfileEvidence(ctx, receipt, "source_not_preserved", "review", time.Time{})
+			return s.directProfileReview(ctx, task, receipt, "source_not_preserved", model.AgentFailureClassEvidenceConflict, "source_not_preserved")
 		}
-		return s.completeProfileEvidence(ctx, receipt, "no_evidence", "none", time.Now())
+		return s.completeProfileEvidence(ctx, receipt, "no_evidence", "none", s.currentProfileTime())
+	}
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
 	}
 	validated, err := validateProfileEvidenceItems(output.Tags, hub, selected)
 	if err != nil {
-		return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "invalid_evidence", model.AgentFailureClassEvidenceConflict, "invalid_evidence")
 	}
 	validatedMessages := make(map[uint]model.MessageHub, len(selected))
 	for _, tag := range validated {
 		messages, validationErr := s.evidenceRepo.ValidateMessageEvidence(ctx, hub, tag.EvidenceHubIDs)
 		if validationErr != nil {
-			return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
+			return s.directProfileReview(ctx, task, receipt, "invalid_evidence", model.AgentFailureClassEvidenceConflict, "invalid_evidence")
 		}
 		for _, message := range messages {
 			original, exists := selected[message.ID]
 			if !exists || original.Content != message.Content {
-				return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
+				return s.directProfileReview(ctx, task, receipt, "invalid_evidence", model.AgentFailureClassEvidenceConflict, "invalid_evidence")
 			}
 			validatedMessages[message.ID] = message
 		}
@@ -290,7 +352,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 	}
 	customer := profileEvidenceCustomerCandidate(tid, hub)
 	if customer == nil {
-		return s.completeProfileEvidence(ctx, receipt, "identity_conflict", "review", time.Time{})
+		return s.directProfileReview(ctx, task, receipt, "identity_conflict", model.AgentFailureClassIdentityConflict, "identity_conflict")
 	}
 	assignments := make([]*model.CustomerTagAssignment, 0, len(canonical))
 	evidence := make([]*model.ProfileTagEvidence, 0)
@@ -302,7 +364,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		for _, evidenceHubID := range tag.EvidenceHubIDs {
 			message, found := validatedMessages[evidenceHubID]
 			if !found || strings.TrimSpace(message.Content) == "" {
-				return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
+				return s.directProfileReview(ctx, task, receipt, "invalid_evidence", model.AgentFailureClassEvidenceConflict, "invalid_evidence")
 			}
 			checksum := sha256.Sum256([]byte(message.Content))
 			assignmentID := ""
@@ -329,7 +391,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		for _, evidenceHubID := range suggestion.EvidenceHubIDs {
 			message, exists := validatedMessages[evidenceHubID]
 			if !exists {
-				return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
+				return s.directProfileReview(ctx, task, receipt, "invalid_evidence", model.AgentFailureClassEvidenceConflict, "invalid_evidence")
 			}
 			checksum := sha256.Sum256([]byte(message.Content))
 			row.EvidenceHashes[strconv.FormatUint(uint64(evidenceHubID), 10)] = hex.EncodeToString(checksum[:])
@@ -342,12 +404,15 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 	}
 	receipt.ResultCode = resultCode
 	receipt.EffectStatus = "none"
-	if len(assignments)+len(evidence)+len(suggestionRows) == 0 {
-		return s.completeProfileEvidence(ctx, receipt, resultCode, "none", time.Now())
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
 	}
-	if err := s.evidenceRepo.PersistResult(ctx, customer, assignments, evidence, suggestionRows, receipt, time.Now()); err != nil {
+	if len(assignments)+len(evidence)+len(suggestionRows) == 0 {
+		return s.completeProfileEvidence(ctx, receipt, resultCode, "none", s.currentProfileTime())
+	}
+	if err := s.evidenceRepo.PersistResult(ctx, customer, assignments, evidence, suggestionRows, receipt, s.currentProfileTime()); err != nil {
 		if errors.Is(err, repository.ErrProfileEvidenceChanged) {
-			return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
+			return s.directProfileReview(ctx, task, receipt, "invalid_evidence", model.AgentFailureClassEvidenceConflict, "invalid_evidence")
 		}
 		return false, time.Time{}, err
 	}
@@ -390,7 +455,7 @@ func (s *CustomerProfileService) ensureProfileTaskModel(ctx context.Context, tas
 		task.RequestedModel = strings.TrimSpace(agent.LLMModel)
 	}
 	task.Model = strings.TrimSpace(selectedModel)
-	return s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, time.Now(), customerProfileTaskClaimLease)
+	return s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, s.currentProfileTime(), customerProfileTaskClaimLease)
 }
 
 func (s *CustomerProfileService) completeProfileEvidence(ctx context.Context, receipt *model.ProfileTagReceipt, resultCode, effectStatus string, completedAt time.Time) (bool, time.Time, error) {

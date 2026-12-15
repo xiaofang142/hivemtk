@@ -59,6 +59,11 @@ type LeadAnalysisCycle struct {
 	PolicyJSON     string      `gorm:"type:jsonb;not null;default:'{}'" json:"policy_json"`
 	SnapshotJSON   string      `gorm:"type:jsonb;not null;default:'{}'" json:"snapshot_json"`
 	ResultJSON     string      `gorm:"type:jsonb;not null;default:'{}'" json:"result_json"`
+	Generation     int         `gorm:"not null;default:1" json:"generation"`
+	FirstFailureAt *time.Time  `json:"first_failure_at,omitempty"`
+	BlockDeadline  *time.Time  `json:"block_deadline,omitempty"`
+	FailureReason  string      `gorm:"type:varchar(64);not null;default:''" json:"failure_reason"`
+	IsolatedAt     *time.Time  `json:"isolated_at,omitempty"`
 	CreatedAt      time.Time   `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt      time.Time   `gorm:"autoUpdateTime" json:"updated_at"`
 }

@@ -283,6 +283,7 @@ type CustomerProfileService struct {
 	judge          customerProfileJudge
 	evidenceJudge  profileTagEvidenceJudge
 	outcomeService *ModelDispatchOutcomeService
+	workFailures   *agentWorkFailureService
 	locks          sync.Map
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
@@ -314,6 +315,7 @@ func NewCustomerProfileService() *CustomerProfileService {
 		judge:          &dispatcherCustomerProfileJudge{},
 		evidenceJudge:  &dispatcherProfileTagEvidenceJudge{},
 		outcomeService: NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepository()),
+		workFailures:   newAgentWorkFailureService(),
 		cancel:         cancel,
 	}
 	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {
@@ -327,6 +329,8 @@ func NewCustomerProfileService() *CustomerProfileService {
 	}
 	s.wg.Add(1)
 	utils.SafeGo(ctx, "customer-profile.recovery", s.recoveryWorker)
+	s.wg.Add(1)
+	utils.SafeGo(ctx, "customer-profile.failure-scan", s.scanProfileWorkFailuresLoop)
 	logger.Infof("[customer-profile] 服务已启动，worker=%d queue=%d", s.workers, customerProfileQueueSize)
 	return s
 }
@@ -408,6 +412,13 @@ func (s *CustomerProfileService) handleQueued(ctx context.Context, queued *model
 	s.processCustomerProfileTask(tenantContext, task)
 }
 
+func (s *CustomerProfileService) currentProfileTime() time.Time {
+	if s != nil && s.workFailures != nil {
+		return s.workFailures.now()
+	}
+	return time.Now()
+}
+
 func (s *CustomerProfileService) conversationLock(key string) (func(), bool) {
 	value, _ := s.locks.LoadOrStore(key, &sync.Mutex{})
 	mu := value.(*sync.Mutex)
@@ -427,6 +438,9 @@ func profileHistoryWindow(hub *model.MessageHub, conversationID string) reposito
 func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub *model.MessageHub, task *model.CustomerProfileTask) (bool, time.Time, error) {
 	if s == nil || !customerProfileMessageEligible(hub) {
 		return true, time.Time{}, nil
+	}
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
 	}
 	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := s.gate.Decide(ctx, scope, AccountMessageProfile)
@@ -496,7 +510,7 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	if err != nil {
 		return false, time.Time{}, err
 	}
-	if run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
+	if task == nil && run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
 		return false, run.LastRunAt.Add(customerProfileRetryBackoff), nil
 	}
 	afterID := uint(0)
@@ -519,6 +533,9 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 		return true, time.Time{}, nil
 	}
 
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
+	}
 	tid, _ := tenant.FromContext(ctx)
 	customer, err := s.resolveProfileCustomer(ctx, tid, hub, decision.Account.ID)
 	if err != nil {
@@ -530,6 +547,9 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 	}
 	if strings.TrimSpace(transcript) == "" {
 		return true, time.Time{}, nil
+	}
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
 	}
 
 	judgement, tags, err := s.judgeWithFallback(ctx, agent, rule, customer, hub, transcript)
@@ -544,19 +564,29 @@ func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub
 			task.Model = judgement.Model
 			task.ModelFallbackReason = judgement.ModelFallbackReason
 		}
-		if err := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, time.Now(), customerProfileTaskClaimLease); err != nil {
+		if err := s.taskRepo.RecordModelSelectionAndRenewClaim(ctx, task, s.currentProfileTime(), customerProfileTaskClaimLease); err != nil {
 			return false, time.Time{}, err
 		}
 	}
 	if err != nil {
-		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+		if !errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) {
+			s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+		}
+		return false, time.Time{}, err
+	}
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
 		return false, time.Time{}, err
 	}
 	if err := s.persistTags(ctx, customer, tags); err != nil {
-		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+		if !errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) {
+			s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+		}
 		return false, time.Time{}, err
 	}
-	now := time.Now()
+	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
+		return false, time.Time{}, err
+	}
+	now := s.currentProfileTime()
 	tagsJSON, _ := json.Marshal(tags)
 	summary := ""
 	status := "completed"
@@ -766,7 +796,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		AgentID: agent.ID, Model: strings.TrimSpace(agent.LLMModel),
 		SystemPrompt: systemPrompt, Transcript: transcript,
 	}
-	judgement, err := s.judge.Judge(ctx, judgeRequest)
+	judgement, err := s.judgeProfile(ctx, judgeRequest)
 	if err != nil {
 		logger.Warnf("[customer-profile] LLM 判定失败，仅保留关键词/语义候选: %v", err)
 		return judgement, nil, err
@@ -786,7 +816,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		retryRequest := judgeRequest
 		retryRequest.SystemPrompt = retryPrompt
 		retryRequest.Retry = true
-		retried, retryErr := s.judge.Judge(ctx, retryRequest)
+		retried, retryErr := s.judgeProfile(ctx, retryRequest)
 		if retryErr != nil {
 			if retried != nil {
 				if retried.RequestedModel == "" {
@@ -814,6 +844,12 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	}
 	judgement.Tags = tags
 	return judgement, tags, nil
+}
+
+func (s *CustomerProfileService) judgeProfile(ctx context.Context, request customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	judgeCtx, cancel := context.WithTimeout(ctx, customerProfileInferenceTimeout)
+	defer cancel()
+	return s.judge.Judge(judgeCtx, request)
 }
 
 func profilePromptWithSignals(systemPrompt string, keywords, semantic []string) string {

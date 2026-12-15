@@ -119,6 +119,7 @@ type Service struct {
 	sharedContextReader   LeadSharedContextReader
 	twoLayer              bool
 	summaryGenerator      LeadClueSummaryGenerator
+	workFailures          *agentWorkFailureService
 }
 
 type LeadSharedContextReader interface {
@@ -189,6 +190,7 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 		noticeEventRepo:    repository.NewLeadNoticeEventRepository(),
 		twoLayer:           leadTwoLayerPipelineEnabled(),
 		summaryGenerator:   &dispatcherLeadSummaryGenerator{},
+		workFailures:       newAgentWorkFailureService(),
 		cancel:             cancel,
 	}
 	s.sharedContextReader = repository.NewConversationContextRepository()
@@ -203,6 +205,8 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	}
 	s.wg.Add(1)
 	utils.SafeGo(ctx, "lead-mining.recovery", s.recoverLeadLoop)
+	s.wg.Add(1)
+	utils.SafeGo(ctx, "lead-mining.failure-scan", s.scanLeadWorkFailuresLoop)
 	logger.Infof("[lead-mining] 服务已启动，worker=%d queue=%d", s.workers, leadMiningQueueSize)
 	return s
 }
