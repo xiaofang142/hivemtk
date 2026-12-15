@@ -14,9 +14,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// DuplicateCandidate 一对疑似重复客户/实体及命中依据。
-// 实体类型为空串表示既有 Customer 候选；其余取值见 DedupeEntity* 常量。
-// Unsupported/Field 用于把规则不支持的实体与命中字段显式呈现给人工，不假报已完成。
 type DuplicateCandidate struct {
 	LeftID      string `json:"left_id"`
 	RightID     string `json:"right_id"`
@@ -31,27 +28,22 @@ type DuplicateCandidate struct {
 	Unsupported string `json:"unsupported,omitempty"`
 }
 
-// 多实体去重的实体类型标识（与前端选型一致）。
 const (
 	DedupeEntityContact         = "Contact"
 	DedupeEntitySupplier        = "Supplier"
 	DedupeEntityServiceProvider = "ServiceProvider"
 )
 
-// supportedDedupeEntities 明确列出有标识适配器的实体；其他实体不得静默跳过。
 var supportedDedupeEntities = map[string]bool{
 	DedupeEntityContact: true, DedupeEntitySupplier: true, DedupeEntityServiceProvider: true,
 }
 
-// DedupeEntityScanOptions 多实体去重扫描参数。EntityTypes 为空时扫描三类支持的实体。
 type DedupeEntityScanOptions struct {
-	Scope       CustomerDataScope
-	EntityTypes []string
-	// NameThreshold 名称相似度阈值（0 用默认 85）；强标识命中优先。
+	Scope         CustomerDataScope
+	EntityTypes   []string
 	NameThreshold int
 }
 
-// dedupeEntityRecord 统一后的实体记录：只含判定与输出所需字段。
 type dedupeEntityRecord struct {
 	ID         string
 	Name       string
@@ -63,21 +55,13 @@ type dedupeEntityRecord struct {
 	HitField   string
 }
 
-// DedupeScanOptions 去重扫描参数。
 type DedupeScanOptions struct {
-	MaxCustomers    int  // 单次扫描最多读取客户数（0 用默认）
-	NameThreshold   int  // 名称相似度阈值 0-100（0 用默认 85）
-	SameAccountOnly bool // 仅在同一来源账号内比对（默认 true，缩小跨账号误合并面）
-	// Scope 由调用方传入的数据权限范围；管理员（AllAccounts）才扫描租户全量。
-	Scope CustomerDataScope
+	MaxCustomers    int
+	NameThreshold   int
+	SameAccountOnly bool
+	Scope           CustomerDataScope
 }
 
-// CustomerDedupeService 客户去重合并（FR-003/005）。
-//
-// 勘察结论：本仓已有一套完整的 OneID 规则引擎（OneIDMergeRuleService：手机号/邮箱/
-// 外部 ID/抖音/小红书）+ 执行器（CustomerIdentityService.MergeByIdentity →
-// CustomerService.MergeCustomers）。本服务不重建那套能力，而是复用其规则判定与合并
-// 执行，补齐「名称相似度」与「合并审计留痕」两块缺口，并对管理端暴露统一入口。
 type CustomerDedupeService struct {
 	customers   repository.CustomerRepository
 	scoped      repository.CRMCustomerRepository
@@ -113,9 +97,6 @@ const (
 	dedupePageSize             = 200
 )
 
-// FindDuplicates 扫描疑似重复客户。
-// 判定顺序：① 既有 OneID 规则（手机号/邮箱/外部 ID/渠道 OpenID）；
-// ② 名称相似度（仅作为候选提示，action=review，不自动合并）。
 func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeScanOptions) ([]DuplicateCandidate, error) {
 	maxCustomers := opts.MaxCustomers
 	if maxCustomers <= 0 {
@@ -128,7 +109,6 @@ func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeS
 	if nameThreshold > 100 {
 		nameThreshold = 100
 	}
-	// 无登录身份（userID=0）不得扫描：避免零值 scope 绕过受限过滤读到全租户客户。
 	if !opts.Scope.AllAccounts && opts.Scope.UserID == 0 && (s.permission != nil || s.scoped != nil) {
 		return nil, ErrCRMCustomerForbidden
 	}
@@ -138,8 +118,6 @@ func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeS
 		var batch []*model.Customer
 		var err error
 		if !opts.Scope.AllAccounts && s.permission != nil && s.scoped != nil {
-			// 数据权限收口：受限用户只能扫描自己范围内客户（FR-002/SC-002）。
-			// RestrictedAccounts=true 且账号集合为空时，ListScoped 会生成 1=0（fail-closed）。
 			filter := s.permission.ToFilter(opts.Scope, repository.CustomerScopeFilter{})
 			filter.Page = page
 			filter.PageSize = dedupePageSize
@@ -162,8 +140,6 @@ func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeS
 		all = all[:maxCustomers]
 	}
 
-	// 规则集只读一次：ApplyRulesWithAction 内部每次都会 GetRules（KV/DB 读），
-	// 在 O(n²) 比对里逐对调用会把一次扫描变成上万次 KV 读。
 	rules, err := s.ruleSvc.GetRules(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("读取 OneID 合并规则失败: %w", err)
@@ -179,17 +155,16 @@ func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeS
 		if a == nil || b == nil || a.ID == b.ID || a.ID == "" || b.ID == "" {
 			return
 		}
-		x, y := a.ID, b.ID
-		if x > y {
-			x, y = y, x
+		if a.ID > b.ID {
+			a, b = b, a
 		}
-		key := x + "|" + y
+		key := a.ID + "|" + b.ID
 		if seen[key] {
 			return
 		}
 		seen[key] = true
 		candidates = append(candidates, DuplicateCandidate{
-			LeftID: x, RightID: y, LeftName: a.Name, RightName: b.Name,
+			LeftID: a.ID, RightID: b.ID, LeftName: a.Name, RightName: b.Name,
 			Score: score, Rule: rule, Action: action, Reason: reason,
 		})
 	}
@@ -221,14 +196,6 @@ func (s *CustomerDedupeService) FindDuplicates(ctx context.Context, opts DedupeS
 	return candidates, nil
 }
 
-// FindEntitiesDuplicates 把去重预览扩展到联系人/供应商/服务商（CRM-06）。
-//
-// 判定口径：
-//   - 实体身份从 ContactInfo(JSONB) 适配为 OneID 规则字段（phone/email/external_id…）；
-//   - 候选只来自调用方授权范围内的客户（复用 ListScoped，零授权 fail-closed）；
-//   - 同强标识但属于不同实体类型（例如同手机号的 Supplier 与 ServiceProvider）一律
-//     review 并显式提示业务角色冲突，不自动抹去任一业务角色；
-//   - 规则不支持的实体类型显式返回 Action=unsupported，不静默跳过、不假报已完成。
 func (s *CustomerDedupeService) FindEntitiesDuplicates(ctx context.Context, opts DedupeEntityScanOptions) ([]DuplicateCandidate, error) {
 	if !opts.Scope.AllAccounts && opts.Scope.UserID == 0 && s.permission != nil {
 		return nil, ErrCRMCustomerForbidden
@@ -252,7 +219,6 @@ func (s *CustomerDedupeService) FindEntitiesDuplicates(ctx context.Context, opts
 		}
 	}
 
-	// 可见客户范围：受限用户按权限读取，管理员全租户。空授权下 ListScoped 生成 1=0。
 	visible, err := s.visibleDedupeCustomers(ctx, opts.Scope)
 	if err != nil {
 		return nil, err
@@ -306,8 +272,6 @@ func (s *CustomerDedupeService) FindEntitiesDuplicates(ctx context.Context, opts
 				continue
 			}
 			seen[key] = true
-			// 跨实体角色并存：同一强标识可能代表同一人在不同业务角色，禁止自动抹去。
-			// 同实体内的重复仍复用 OneID 既有动作，不重写客户合并规则。
 			if a.Kind != b.Kind {
 				action = "review"
 				ruleName = "跨实体角色冲突"
@@ -336,7 +300,6 @@ func (s *CustomerDedupeService) FindEntitiesDuplicates(ctx context.Context, opts
 	return candidates, nil
 }
 
-// visibleDedupeCustomers 读取去重扫描可见的客户 ID 列表；只用于筛选实体，不返回给前端。
 func (s *CustomerDedupeService) visibleDedupeCustomers(ctx context.Context, scope CustomerDataScope) ([]*model.Customer, error) {
 	all := make([]*model.Customer, 0, dedupePageSize)
 	for page := 1; page <= 100; page++ {
@@ -353,7 +316,6 @@ func (s *CustomerDedupeService) visibleDedupeCustomers(ctx context.Context, scop
 	return all, nil
 }
 
-// entityRowsForCustomer 把某客户下某类实体读成统一判定记录（只取授权客户下的实体）。
 func (s *CustomerDedupeService) entityRowsForCustomer(ctx context.Context, kind, customerID string, filter repository.CRMEntityAccountFilter) ([]dedupeEntityRecord, error) {
 	out := make([]dedupeEntityRecord, 0)
 	for page := 1; page <= 100; page++ {
@@ -405,8 +367,6 @@ func (s *CustomerDedupeService) entityRowsForCustomer(ctx context.Context, kind,
 	return out, nil
 }
 
-// entityIdentityMap 将实体 ContactInfo(JSONB) 适配成 OneID 规则字段键。
-// 无法识别的键忽略，未适配实体由 supportedDedupeEntities 显式标记。
 func entityIdentityMap(contactInfo string) map[string]string {
 	out := make(map[string]string)
 	var raw map[string]any
@@ -463,7 +423,6 @@ func entityIDNumber(id string) int64 {
 	return n
 }
 
-// entityHitField 返回命中的具体标识字段，供界面显示「命中字段」。
 func entityHitField(set *MergeRuleSet, a, b map[string]string) string {
 	if set == nil {
 		return ""
@@ -502,8 +461,6 @@ func firstSharedIdentityField(a, b map[string]string) string {
 	return ""
 }
 
-// matchDedupeRules 用已加载的规则集判定一对身份，口径与
-// OneIDMergeRuleService.ApplyRulesWithAction 完全一致（evaluateRule + ruleAction）。
 func matchDedupeRules(set *MergeRuleSet, a, b map[string]string) (bool, string, string, int) {
 	if set == nil {
 		return false, "", "", 0
@@ -523,8 +480,6 @@ func matchDedupeRules(set *MergeRuleSet, a, b map[string]string) (bool, string, 
 	return best > 0, bestName, bestAction, best
 }
 
-// Merge 执行合并并写审计（FR-005）。复用 CustomerService.MergeCustomers 保证
-// 身份/会话/同意关系的迁移语义与既有链路完全一致。
 func (s *CustomerDedupeService) Merge(ctx context.Context, scope CustomerDataScope, primaryID, secondaryID, operatorName, reason, source string) (*model.Customer, error) {
 	if primaryID == "" || secondaryID == "" || primaryID == secondaryID {
 		return nil, errors.New("primary_id / secondary_id 必须不同且非空")
@@ -537,7 +492,6 @@ func (s *CustomerDedupeService) Merge(ctx context.Context, scope CustomerDataSco
 	if err != nil || secondary == nil {
 		return nil, fmt.Errorf("次要客户不存在: %w", err)
 	}
-	// FR-002：合并两侧都必须落在调用方的数据权限范围内，禁止越权合并。
 	if s.permission != nil {
 		if !s.permission.CanAccess(scope, primary) || !s.permission.CanAccess(scope, secondary) {
 			return nil, ErrCRMCustomerForbidden
@@ -545,19 +499,17 @@ func (s *CustomerDedupeService) Merge(ctx context.Context, scope CustomerDataSco
 	}
 
 	mergeID := fmt.Sprintf("cm_%d", time.Now().UnixNano())
-	// CRM-07：合并前先构建完整影响快照，构建失败即拒绝合并（禁止无快照的「裸合并」）。
 	snap, err := s.buildMergeImpactSnapshot(ctx, primary, secondary, mergeID)
 	if err != nil {
 		return nil, fmt.Errorf("生成合并影响快照失败: %w", err)
 	}
 	audit := &model.CustomerMerge{
-		MergeID:     mergeID,
-		OneID:       primary.UnifiedID,
-		PrimaryID:   primaryID,
-		SecondaryID: secondaryID,
-		Source:      source,
-		Action:      "manual",
-		// 并发版本在事务内合并后回填；此处只放预生成快照占位，事务内覆盖。
+		MergeID:        mergeID,
+		OneID:          primary.UnifiedID,
+		PrimaryID:      primaryID,
+		SecondaryID:    secondaryID,
+		Source:         source,
+		Action:         "manual",
 		OriginalValues: "",
 		RuleName:       fmt.Sprintf("rule_v%d", snap.RuleVersion),
 		Reason:         reason,
@@ -565,14 +517,11 @@ func (s *CustomerDedupeService) Merge(ctx context.Context, scope CustomerDataSco
 		OperatorID:     snap.Operator.UserID,
 	}
 
-	// 快照审计与合并结果同一事务：合并失败或快照写入失败均整体回滚。
 	if err := s.customers.WithTransaction(ctx, func(txCtx context.Context) error {
 		svc := NewCustomerService()
 		if err := svc.MergeCustomers(txCtx, primaryID, secondaryID); err != nil {
 			return err
 		}
-		// 合并会更新主对象 updated_at；以事务内合并后的版本作为并发基线回填，
-		// 避免把合并自身的写入误判成「合并后新写入」。
 		merged, err := s.customers.GetByID(txCtx, primaryID)
 		if err != nil || merged == nil {
 			return fmt.Errorf("回填并发版本失败: %w", err)
@@ -592,9 +541,7 @@ func (s *CustomerDedupeService) Merge(ctx context.Context, scope CustomerDataSco
 	return primary, nil
 }
 
-// ListMergeAudit 查询某客户的合并审计。
 func (s *CustomerDedupeService) ListMergeAudit(ctx context.Context, scope CustomerDataScope, customerID string) ([]*model.CustomerMerge, error) {
-	// 审计泄露也是数据泄露：先校验目标客户是否在权限范围内。
 	if s.permission != nil {
 		cust, err := s.scoped.GetByIDScoped(ctx, customerID)
 		if err != nil || cust == nil || !s.permission.CanAccess(scope, cust) {
@@ -622,8 +569,6 @@ func (s *CustomerDedupeService) writeAudit(ctx context.Context, primaryID, secon
 	})
 }
 
-// NameSimilarityScore 名称相似度（0-100）。
-// 归一化：小写 + 去空白/标点；再用编辑距离比率，中文按 rune 计。
 func NameSimilarityScore(a, b string) int {
 	na, nb := normalizeCustomerName(a), normalizeCustomerName(b)
 	if na == "" || nb == "" {

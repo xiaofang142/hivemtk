@@ -59,14 +59,16 @@ func (s *CompanyService) CreateScoped(ctx context.Context, scope CustomerDataSco
 	return s.repo.Create(ctx, c)
 }
 
-func (s *CompanyService) Update(ctx context.Context, c *model.Company) error {
-	if c == nil || c.ID == 0 {
-		return errors.New("无效公司ID")
-	}
-	if strings.TrimSpace(c.Name) == "" {
-		return errors.New("公司名称不能为空")
-	}
-	return s.repo.Update(ctx, c)
+type CompanyUpdate struct {
+	Name        string  `json:"name"`
+	Domain      *string `json:"domain"`
+	Industry    *string `json:"industry"`
+	Region      *string `json:"region"`
+	Size        *string `json:"size"`
+	Metadata    string  `json:"metadata"`
+	OwnerUserID *uint   `json:"owner_user_id"`
+	Source      string  `json:"source"`
+	SourceRef   string  `json:"source_ref"`
 }
 
 func (s *CompanyService) GetByID(ctx context.Context, id int64) (*model.Company, error) {
@@ -105,104 +107,42 @@ func (s *CompanyService) ListRelationsByCompany(ctx context.Context, companyID i
 	return s.repo.ListRelationsByCompany(ctx, companyID)
 }
 
-// companyVisibleIDs 计算当前 scope 可见的公司 ID 集合。
-// 公司本身没有账号字段，可见性由「与其关联的客户是否在员工数据范围内」决定；
-// 管理员保留全租户访问，不使用关联关系反向收敛管理员。
-func (s *CompanyService) companyVisibleIDs(ctx context.Context, scope CustomerDataScope) (map[int64]bool, error) {
-	visible := make(map[int64]bool)
+func (s *CompanyService) companyFilter(scope CustomerDataScope) (*repository.CustomerScopeFilter, error) {
 	if scope.AllAccounts {
-		return nil, nil // nil 表示不按集合过滤
+		return nil, nil
 	}
 	if s.permission == nil {
 		return nil, ErrCRMCustomerForbidden
 	}
-	customers, _, err := s.permission.ListScoped(ctx, scope, repository.CustomerScopeFilter{Page: 1, PageSize: 10000})
+	filter := s.permission.ToFilter(scope, repository.CustomerScopeFilter{OwnerUserID: scope.OwnerUserID})
+	return &filter, nil
+}
+
+func (s *CompanyService) ListScoped(ctx context.Context, scope CustomerDataScope, keyword string, page, pageSize int) ([]*model.Company, int64, error) {
+	filter, err := s.companyFilter(scope)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.repo.ListScoped(ctx, filter, keyword, page, pageSize)
+}
+
+func (s *CompanyService) GetByIDScoped(ctx context.Context, scope CustomerDataScope, id int64) (*model.Company, error) {
+	filter, err := s.companyFilter(scope)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range customers {
-		rels, err := s.repo.ListRelationsByCustomer(ctx, c.ID)
+	if filter != nil {
+		visible, err := s.repo.IsVisible(ctx, *filter, id)
 		if err != nil {
 			return nil, err
 		}
-		for _, rel := range rels {
-			visible[rel.CompanyID] = true
+		if !visible {
+			return nil, ErrCRMCustomerForbidden
 		}
 	}
-	return visible, nil
+	return s.repo.GetByID(ctx, id)
 }
 
-// companyAllowed 判断公司是否对当前 scope 可见。
-func (s *CompanyService) companyAllowed(scope CustomerDataScope, c *model.Company, visible map[int64]bool) bool {
-	if c == nil {
-		return false
-	}
-	if scope.AllAccounts {
-		return true
-	}
-	if visible != nil && !visible[c.ID] {
-		return false
-	}
-	if scope.OnlyOwned && (c.OwnerUserID == nil || *c.OwnerUserID != scope.UserID) {
-		return false
-	}
-	if scope.OwnerUserID > 0 && (c.OwnerUserID == nil || *c.OwnerUserID != scope.OwnerUserID) {
-		return false
-	}
-	return true
-}
-
-// ListScoped 按员工数据范围列出公司（服务端分页，总数不含被过滤行）。
-func (s *CompanyService) ListScoped(ctx context.Context, scope CustomerDataScope, keyword string, page, pageSize int) ([]*model.Company, int64, error) {
-	visible, err := s.companyVisibleIDs(ctx, scope)
-	if err != nil {
-		return nil, 0, err
-	}
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
-	}
-	all, _, err := s.repo.List(ctx, keyword, 1, 10000)
-	if err != nil {
-		return nil, 0, err
-	}
-	allowed := make([]*model.Company, 0, len(all))
-	for _, c := range all {
-		if s.companyAllowed(scope, c, visible) {
-			allowed = append(allowed, c)
-		}
-	}
-	total := int64(len(allowed))
-	start := (page - 1) * pageSize
-	if start >= len(allowed) {
-		return []*model.Company{}, total, nil
-	}
-	end := start + pageSize
-	if end > len(allowed) {
-		end = len(allowed)
-	}
-	return allowed[start:end], total, nil
-}
-
-// GetByIDScoped 按员工数据范围读取公司详情。
-func (s *CompanyService) GetByIDScoped(ctx context.Context, scope CustomerDataScope, id int64) (*model.Company, error) {
-	c, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	visible, err := s.companyVisibleIDs(ctx, scope)
-	if err != nil {
-		return nil, err
-	}
-	if !s.companyAllowed(scope, c, visible) {
-		return nil, ErrCRMCustomerForbidden
-	}
-	return c, nil
-}
-
-// customerScoped 校验当前员工可访问客户（复用客户权限）。
 func (s *CompanyService) customerScoped(ctx context.Context, scope CustomerDataScope, customerID string) error {
 	if scope.AllAccounts {
 		return nil
@@ -214,7 +154,6 @@ func (s *CompanyService) customerScoped(ctx context.Context, scope CustomerDataS
 	return err
 }
 
-// UpsertRelationScoped 写关系时两端都校验：客户在员工可见范围，公司也在可见范围。
 func (s *CompanyService) UpsertRelationScoped(ctx context.Context, scope CustomerDataScope, rel *model.CustomerCompanyRelation) error {
 	if rel == nil || rel.CustomerID == "" || rel.CompanyID == 0 {
 		return errors.New("客户公司关系参数无效")
@@ -231,29 +170,17 @@ func (s *CompanyService) UpsertRelationScoped(ctx context.Context, scope Custome
 	return s.repo.UpsertRelation(ctx, rel)
 }
 
-// ListRelationsByCustomerScoped 按员工范围列出某客户的关系。
 func (s *CompanyService) ListRelationsByCustomerScoped(ctx context.Context, scope CustomerDataScope, customerID string) ([]*model.CustomerCompanyRelation, error) {
 	if err := s.customerScoped(ctx, scope, customerID); err != nil {
 		return nil, err
 	}
-	rels, err := s.repo.ListRelationsByCustomer(ctx, customerID)
+	filter, err := s.companyFilter(scope)
 	if err != nil {
 		return nil, err
 	}
-	visible, err := s.companyVisibleIDs(ctx, scope)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*model.CustomerCompanyRelation, 0, len(rels))
-	for _, rel := range rels {
-		if scope.AllAccounts || (visible != nil && visible[rel.CompanyID]) {
-			out = append(out, rel)
-		}
-	}
-	return out, nil
+	return s.repo.ListRelationsByCustomerScoped(ctx, filter, customerID)
 }
 
-// ListRelationsByCompanyScoped 按员工范围列出某公司的关系。
 func (s *CompanyService) ListRelationsByCompanyScoped(ctx context.Context, scope CustomerDataScope, companyID int64) ([]*model.CustomerCompanyRelation, error) {
 	if _, err := s.GetByIDScoped(ctx, scope, companyID); err != nil {
 		return nil, err
@@ -271,7 +198,6 @@ func (s *CompanyService) ListRelationsByCompanyScoped(ctx context.Context, scope
 	return out, nil
 }
 
-// Scope 从可信登录用户解析客户数据范围（Controller 只需传 uid，不自行解析权限）。
 func (s *CompanyService) Scope(ctx context.Context, userID uint) CustomerDataScope {
 	if s.permission == nil {
 		s.permission = NewCustomerPermissionService()
@@ -280,15 +206,39 @@ func (s *CompanyService) Scope(ctx context.Context, userID uint) CustomerDataSco
 	return scope
 }
 
-// UpdateScoped 按员工范围更新公司；范围不足时拒绝。
-func (s *CompanyService) UpdateScoped(ctx context.Context, scope CustomerDataScope, c *model.Company) error {
-	if _, err := s.GetByIDScoped(ctx, scope, c.ID); err != nil {
-		return err
+func (s *CompanyService) UpdateScoped(ctx context.Context, scope CustomerDataScope, id int64, update CompanyUpdate) (*model.Company, error) {
+	if id <= 0 || strings.TrimSpace(update.Name) == "" {
+		return nil, errors.New("公司编号和名称不能为空")
 	}
-	return s.Update(ctx, c)
+	if _, err := s.GetByIDScoped(ctx, scope, id); err != nil {
+		return nil, err
+	}
+	changes := map[string]any{"name": update.Name}
+	for column, value := range map[string]*string{
+		"domain": update.Domain, "industry": update.Industry, "region": update.Region, "size": update.Size,
+	} {
+		if value != nil {
+			changes[column] = *value
+		}
+	}
+	if update.Metadata != "" {
+		changes["metadata"] = update.Metadata
+	}
+	if update.Source != "" {
+		changes["source"] = update.Source
+	}
+	if update.SourceRef != "" {
+		changes["source_ref"] = update.SourceRef
+	}
+	if update.OwnerUserID != nil {
+		changes["owner_user_id"] = *update.OwnerUserID
+	}
+	if scope.UserID > 0 {
+		changes["updated_by"] = scope.UserID
+	}
+	return s.repo.Update(ctx, id, changes)
 }
 
-// DeleteScoped 按员工范围删除公司；范围不足时拒绝。
 func (s *CompanyService) DeleteScoped(ctx context.Context, scope CustomerDataScope, id int64) error {
 	if _, err := s.GetByIDScoped(ctx, scope, id); err != nil {
 		return err
