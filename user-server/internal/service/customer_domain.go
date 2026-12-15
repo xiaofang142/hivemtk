@@ -464,6 +464,8 @@ func (s *CustomerQueryService) ListCustomers(ctx context.Context, page, pageSize
 			WechatOpenID:  c.WechatOpenID,
 			DouyinOpenID:  c.DouyinOpenID,
 			XiaohongshuID: c.XiaohongshuID,
+			RFMScore:      c.RFMScore,
+			ChurnRisk:     c.ChurnRisk,
 			CreatedAt:     c.CreatedAt,
 			UpdatedAt:     c.UpdatedAt,
 		})
