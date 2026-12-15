@@ -66,6 +66,10 @@ function overallRatio() {
   return wrapper.findAll('.summary-row .el-statistic')[2].find('.el-statistic__content').text()
 }
 
+function averageLossRate() {
+  return wrapper.findAll('.summary-row .el-statistic')[3].find('.el-statistic__content').text()
+}
+
 function detailValue(label) {
   const cells = wrapper.find('.loss-card .el-descriptions').findAll('td')
   const labelIndex = cells.findIndex(cell => cell.text() === label)
@@ -113,7 +117,41 @@ describe('转化漏斗零分母与阶段详情', () => {
     await mountPage()
     expect(overallRatio()).toBe('—')
     expect(wrapper.findAll('.summary-row .el-statistic')[1].text()).toContain('225')
-    expect(wrapper.findAll('.summary-row .el-statistic')[3].find('.el-statistic__content').text()).toBe('30%')
+    expect(averageLossRate()).toBe('30%')
+  })
+
+  it('阶段查询失败时隐藏平均流失率，保留可用的端到端比值', async () => {
+    report = { ...funnelReport(450), degraded: true, stage_errors: [{ stage: 'intent' }] }
+    report.stages[2].count = 0
+    await mountPage()
+    expect(overallRatio()).toBe('50%')
+    expect(averageLossRate()).toBe('—')
+  })
+
+  it('阶段缺少流失率或报告为空时不显示虚假的平均值', async () => {
+    delete report.stages[1].drop_rate
+    await mountPage()
+    expect(averageLossRate()).toBe('—')
+    report = { stages: [] }
+    await wrapper.find('.page-header button').trigger('click')
+    await settle(wrapper)
+    expect(averageLossRate()).toBe('—')
+  })
+
+  it('真实零流失显示 0%，刷新等待期间清空上次读数', async () => {
+    report.stages = [
+      { stage: 'visit', name: '访问', count: 8, drop_rate: 0 },
+      { stage: 'clue', name: '线索', count: 8, drop_rate: 0 }
+    ]
+    await mountPage()
+    expect(averageLossRate()).toBe('0%')
+    const refresh = pendingResponse()
+    api.getFunnel.mockImplementationOnce(() => refresh.promise)
+    await wrapper.find('.page-header button').trigger('click')
+    expect(averageLossRate()).toBe('—')
+    refresh.resolve(funnelReport())
+    await settle(wrapper)
+    expect(averageLossRate()).toBe('30%')
   })
 
   it('线索的前驱访问为零时详情为破折号，保留已正确的相邻阶段表格语义', async () => {

@@ -62,7 +62,8 @@
           <el-statistic
             title="平均流失率"
             :value="summary.avgLossRate"
-            suffix="%"
+            :formatter="summary.avgLossRate === null ? () => '—' : undefined"
+            :suffix="summary.avgLossRate === null ? '' : '%'"
           />
         </el-col>
       </el-row>
@@ -228,7 +229,7 @@ export default {
       report: null,
       dateRange: null,
       stageTable: [],
-      summary: { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: 0 },
+      summary: { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: null },
       selectedStage: 'clue',
       loss: null,
       reportRequestVersion: 0,
@@ -266,7 +267,7 @@ export default {
       this.loss = null
       this.report = null
       this.stageTable = []
-      this.summary = { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: 0 }
+      this.summary = { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: null }
       this.renderFunnel()
       let res
       try {
@@ -290,12 +291,14 @@ export default {
       })
       const enterCount = countByStage(stages, 'visit')
       const convertCount = countByStage(stages, 'session')
+      const lossRatesAvailable = stages.length > 0 && !this.report.degraded &&
+        !this.report.stage_errors?.length && stages.every(stage => Number.isFinite(stage.drop_rate))
       this.summary = {
         totalEnter: enterCount,
         totalConvert: convertCount,
         overallRate: enterCount > 0 && hasKnownStageCount(this.report, 'visit') && hasKnownStageCount(this.report, 'session')
           ? (convertCount / enterCount) * 100 : null,
-        avgLossRate: stages.length ? stages.reduce((a, s) => a + (s.drop_rate || 0), 0) / stages.length : 0
+        avgLossRate: lossRatesAvailable ? stages.reduce((sum, stage) => sum + stage.drop_rate, 0) / stages.length : null
       }
       this.renderFunnel()
       this.loadLoss()
