@@ -39,13 +39,17 @@ const (
 
 // Snapshot 返回指定窗口内的完整旅程读数。
 func (s *MessageJourneyService) Snapshot(ctx context.Context, hours int) (*model.MessageJourneyView, error) {
+	return s.SnapshotWithModule(ctx, hours, "")
+}
+
+func (s *MessageJourneyService) SnapshotWithModule(ctx context.Context, hours int, module string) (*model.MessageJourneyView, error) {
 	if s == nil || s.repo == nil {
 		return nil, ErrDashboardRepoNotReady
 	}
 	if hours < JourneyMinWindowHours || hours > JourneyMaxWindowHours {
 		hours = JourneyDefaultHours
 	}
-	now := time.Now()
+	now := time.Now().UTC()
 	since := now.Add(-time.Duration(hours) * time.Hour)
 	tid, _ := tenant.FromContext(ctx)
 
@@ -108,6 +112,21 @@ func (s *MessageJourneyService) Snapshot(ctx context.Context, hours int) (*model
 	view.Quality.ReplyFailed = replyCounts.Failed
 	view.Quality.ReplyUnknown = replyCounts.Unknown
 	view.Quality.ReplySkipped = replyCounts.Skipped
+	qualitySnapshot, err := s.repo.QualityMetricsSnapshot(ctx, since, now)
+	if err != nil {
+		return nil, err
+	}
+	view.Quality.Metrics = BuildJourneyQualityMetrics(*qualitySnapshot)
+	if module == model.AgentQualityModuleReply || module == model.AgentQualityModuleLead || module == model.AgentQualityModuleProfile {
+		filtered := map[string]model.AgentQualityMetric{}
+		prefix := module + "."
+		for name, metric := range view.Quality.Metrics {
+			if len(name) > len(prefix) && name[:len(prefix)] == prefix {
+				filtered[name] = metric
+			}
+		}
+		view.Quality.Metrics = filtered
+	}
 	return view, nil
 }
 

@@ -434,4 +434,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewModelDispatchOutcomesMigration(db))
 	register(NewAgentFailureReviewMigration(db))
 	register(NewLeadSubjectStreamsMigration(db))
+	register(NewQualitySamplesMigration(db))
 }
