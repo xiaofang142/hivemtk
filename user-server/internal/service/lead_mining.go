@@ -437,7 +437,7 @@ func leadMiningUserInfoWithKeywords(c *model.Customer, hub *model.MessageHub, ke
 func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 	p := strings.ToLower(strings.TrimSpace(platform))
 	id := strings.TrimSpace(senderID)
-	if p == "" || id == "" {
+	if p == "" || id == "" || isPersonalWechatPlatform(p) {
 		return ""
 	}
 	if isWebVisitorPlatform(p) {
@@ -445,7 +445,7 @@ func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 	}
 	candidate := &model.Customer{Name: id}
 	applyLeadMiningIdentity(candidate, p, id)
-	hasDedicated := candidate.WechatOpenID != "" || candidate.PersonalWXOpenID != "" || candidate.QQOpenID != "" ||
+	hasDedicated := candidate.WechatOpenID != "" || candidate.QQOpenID != "" ||
 		candidate.WeComExternalID != "" || candidate.FeishuOpenID != "" || candidate.DouyinOpenID != "" ||
 		candidate.TikTokOpenID != "" || candidate.KuaishouOpenID != "" || candidate.XiaohongshuID != "" ||
 		candidate.XianyuID != "" || candidate.TelegramChatID != 0 || candidate.WhatsAppPhone != "" ||
@@ -471,8 +471,6 @@ func applyLeadMiningIdentity(c *model.Customer, platform, senderID string) {
 	switch p {
 	case "wechat", "weixin", "individual_wechat":
 		c.WechatOpenID = id
-	case "personal_wx", "wx_personal", "wechat_personal":
-		c.PersonalWXOpenID = id
 	case "qq":
 		c.QQOpenID = id
 	case "wecom", "qywx", "wework":

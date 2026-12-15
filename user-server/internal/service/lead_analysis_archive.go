@@ -78,7 +78,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 			"is_group": clue.IsGroup, "group_id": clue.GroupID, "group_name": clue.GroupName, "lead_role": clue.LeadRole,
 			"evidence_json": clue.EvidenceJSON, "summary": clue.Summary, "followup_suggestion": clue.FollowupSuggestion,
 			"last_judged_at": now, "source_channel": clue.SourceChannel, "source_account_id": clue.SourceAccountID,
-			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "user_info": clue.UserInfo,
+			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo,
 			"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
 		if err := s.clueRepo.UpdateByID(ctx, clue.ID, updates); err != nil {
 			return err
@@ -105,12 +105,22 @@ func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *mode
 }
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
-	if isWebVisitorPlatform(hub.Platform) {
-		if identity.CanonicalAccountID == 0 || identity.AccountID != hub.AccountID || identity.Platform != hub.Platform || identity.Namespace != AccountNamespaceChannel {
+	if isPersonalWechatPlatform(hub.Platform) || isWebVisitorPlatform(hub.Platform) {
+		if identity.CanonicalAccountID == 0 || identity.AccountID != hub.AccountID {
 			return nil, repository.ErrLeadAnalysisIdentity
 		}
 		candidate := &model.Customer{TenantID: hub.TenantID, Name: strings.TrimSpace(hub.SenderName), SourceChannel: hub.Platform,
 			SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
+		if isPersonalWechatPlatform(hub.Platform) {
+			if !isPersonalWechatPlatform(identity.Platform) {
+				return nil, repository.ErrLeadAnalysisIdentity
+			}
+			customer, _, err := resolvePersonalWechatCustomer(ctx, s.custRepo, candidate, hub.SenderID)
+			return customer, err
+		}
+		if identity.Platform != hub.Platform || identity.Namespace != AccountNamespaceChannel {
+			return nil, repository.ErrLeadAnalysisIdentity
+		}
 		if hub.Direction == "inbound" {
 			recordCustomerTouch(candidate, inboundTouchTime(hub))
 		}

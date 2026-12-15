@@ -85,6 +85,34 @@ func (s *LeadClueArchiveService) persistArchive(ctx context.Context, in LeadClue
 	if clue.TenantID != tenantID && (clue.TenantID != 0 || s.archive.withTransaction != nil) {
 		return nil, bizerr.New(bizerr.CodeNotFound, "待归档线索不存在，请刷新后重试")
 	}
+	if isPersonalWechatClue(clue) || isPersonalWechatPlatform(in.SourceChannel) {
+		if validatePersonalWechatSource(ctx, clue.TenantID, clue.SourceChannel, clue.SourceAccountID) != nil ||
+			(strings.TrimSpace(in.SourceChannel) != "" && !isPersonalWechatPlatform(in.SourceChannel)) ||
+			(strings.TrimSpace(in.SourceAccountID) != "" && strings.TrimSpace(in.SourceAccountID) != strings.TrimSpace(clue.SourceAccountID)) {
+			return nil, bizerr.New(bizerr.CodeConflict, "请核对线索原始微信账号和来源渠道")
+		}
+		storedSender, err := personalWechatClueSender(clue)
+		submittedSender := strings.TrimSpace(in.Identifiers.PersonalWXOpenID)
+		if err != nil || (storedSender != "" && submittedSender != "" && storedSender != submittedSender) {
+			return nil, bizerr.New(bizerr.CodeConflict, "请核对线索原始微信发送者")
+		}
+		senderID := firstNonEmptyTrimmed(storedSender, submittedSender)
+		if senderID == "" {
+			return nil, bizerr.New(bizerr.CodeParamInvalid, "请提供线索的微信发送者标识")
+		}
+		for key, value := range in.UserInfo {
+			if strings.EqualFold(key, "sender_id") && value != senderID {
+				return nil, bizerr.New(bizerr.CodeConflict, "归档资料与微信发送者不一致")
+			}
+		}
+		if storedSender == "" {
+			profile := model.JSONPayload{"sender_id": senderID}
+			maps.Copy(profile, in.UserInfo)
+			in.UserInfo = profile
+		}
+		in.Identifiers.PersonalWXOpenID = senderID
+		in.SourceChannel, in.SourceAccountID = clue.SourceChannel, clue.SourceAccountID
+	}
 
 	link, err := s.archive.linkCustomer(ctx, ArchiveClueInput{
 		ClueID:          in.ClueID,

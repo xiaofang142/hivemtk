@@ -73,10 +73,23 @@ func (s *Customer360Service) verifiedMessageOrigin(ctx context.Context, customer
 	if err != nil {
 		return nil, err
 	}
+	if origin == nil {
+		return nil, nil
+	}
 	sender := strings.TrimSpace(origin.SenderID)
 	if sender == "" || inboxHubIsSelf(origin, inboxHubSenderType(origin)) ||
-		leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, sender) != customer.UnifiedID ||
 		(origin.IsGroup && (strings.TrimSpace(origin.GroupID) == "" || sender == origin.GroupID || sender == origin.ConversationID || sender == strings.TrimSpace(origin.SenderName))) {
+		return nil, nil
+	}
+	if isPersonalWechatPlatform(origin.Platform) || isPersonalWechatPlatform(customer.SourceChannel) {
+		identity, err := newPersonalWechatIdentity(ctx, origin.TenantID, origin.Platform, origin.AccountID, origin.SenderID)
+		if err != nil {
+			return nil, nil
+		}
+		if owns, err := identity.ownsHistory(ctx, s.customerRepo, customer); err != nil || !owns {
+			return nil, err
+		}
+	} else if leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, sender) != customer.UnifiedID {
 		return nil, nil
 	}
 	return origin, nil

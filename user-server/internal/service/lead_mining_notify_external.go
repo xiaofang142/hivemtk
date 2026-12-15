@@ -32,7 +32,10 @@ func dispatchLeadMiningExternalFromNotification(ctx context.Context, n *model.No
 		logger.Warnf("[lead-mining-notify] 未找到匹配线索，跳过外发 title=%q", n.Title)
 		return
 	}
-	enrichLeadMiningClueCustomer(ctx, clue)
+	if !enrichLeadMiningClueCustomer(ctx, clue) {
+		logger.Warnf("[lead-mining-notify] 客户归属未核实，跳过外发 clue=%s", clue.ID)
+		return
+	}
 	dispatchLeadMiningExternalNotifications(ctx, clue)
 }
 
@@ -74,11 +77,8 @@ func findRecentLeadMiningClueForNotification(ctx context.Context, n *model.Notif
 	if name == "" {
 		return nil, nil
 	}
-	// Best-effort: fetch recent lead mining clues and match by name/summary.
-	// ListWithQuery requires page/limit; use small recent window.
 	clues, _, err := repo.ListWithQuery(ctx, repository.ClueQuery{Keyword: name, Type: clueTypePtr(ClueTypeLeadMining)}, 1, 20)
 	if err != nil {
-		// fallback: broader query without type filter in case type differs
 		clues, _, err = repo.ListWithQuery(ctx, repository.ClueQuery{Keyword: name}, 1, 20)
 		if err != nil {
 			return nil, err
@@ -96,6 +96,9 @@ func findRecentLeadMiningClueForNotification(ctx context.Context, n *model.Notif
 		if strings.TrimSpace(c.Name) != name && !strings.Contains(strings.TrimSpace(c.Name), name) {
 			continue
 		}
+		if isPersonalWechatClue(c) {
+			return nil, nil
+		}
 		at := c.CreateTime
 		if c.UpdatedAt > at {
 			at = c.UpdatedAt
@@ -109,7 +112,6 @@ func findRecentLeadMiningClueForNotification(ctx context.Context, n *model.Notif
 	if best != nil {
 		return best, nil
 	}
-	// Last fallback: recent lead mining clues, pick newest created within 5 min.
 	clues, _, err = repo.ListWithQuery(ctx, repository.ClueQuery{Type: clueTypePtr(ClueTypeLeadMining)}, 1, 20)
 	if err != nil {
 		return nil, err
@@ -125,6 +127,9 @@ func findRecentLeadMiningClueForNotification(ctx context.Context, n *model.Notif
 			best = &cc
 			bestAt = at
 		}
+	}
+	if best != nil && isPersonalWechatClue(best) {
+		return nil, nil
 	}
 	return best, nil
 }
@@ -309,9 +314,26 @@ func maskLeadMiningTarget(t string) string {
 	return t[:2] + "***" + t[len(t)-2:]
 }
 
-func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) {
+func personalWechatNotificationCustomer(ctx context.Context, customers repository.CustomerRepository, clue *model.Clue) *model.Customer {
+	senderID, err := personalWechatClueSender(clue)
+	if err != nil {
+		return nil
+	}
+	identity, err := newPersonalWechatIdentity(ctx, clue.TenantID, clue.SourceChannel, clue.SourceAccountID, senderID)
+	if err != nil {
+		return nil
+	}
+	customer, err := identity.find(ctx, customers)
+	if err != nil || customer == nil || (clue.CustomerID != "" && clue.CustomerID != customer.ID) ||
+		(clue.OneID != "" && clue.OneID != customer.UnifiedID) {
+		return nil
+	}
+	return customer
+}
+
+func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) bool {
 	if clue == nil {
-		return
+		return false
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -321,13 +343,16 @@ func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) {
 	custRepo := repository.NewCustomerRepository()
 	clueRepo := repository.NewClueRepositoryDefault()
 	var customer *model.Customer
-	// 1) by clue.OneID
-	if strings.TrimSpace(clue.OneID) != "" {
+	if isPersonalWechatClue(clue) {
+		customer = personalWechatNotificationCustomer(ctx, custRepo, clue)
+		if customer == nil {
+			return false
+		}
+	} else if strings.TrimSpace(clue.OneID) != "" {
 		if c, err := custRepo.GetByUnifiedID(ctx, strings.TrimSpace(clue.OneID)); err == nil && c != nil {
 			customer = c
 		}
 	}
-	// 2) by platform identity
 	if customer == nil {
 		platform := strings.TrimSpace(clue.SourceChannel)
 		if platform == "" {
@@ -347,12 +372,10 @@ func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) {
 				}
 			}
 			if customer == nil {
-				// try FindByIdentity for common fields
 				if c, err := custRepo.FindByIdentity(ctx, candidate.Phone, candidate.Email, candidate.WechatOpenID, candidate.DouyinOpenID, candidate.XiaohongshuID); err == nil && c != nil {
 					customer = c
 				}
 			}
-			// 3) legacy lm: key
 			if customer == nil && platform != "" {
 				legacy := "lm:" + platform + ":" + senderID
 				if c, err := custRepo.GetByUnifiedID(ctx, legacy); err == nil && c != nil {
@@ -362,7 +385,7 @@ func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) {
 		}
 	}
 	if customer == nil {
-		return
+		return true
 	}
 	now := time.Now()
 	updates := map[string]any{}
@@ -386,4 +409,5 @@ func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) {
 	if len(updates) > 0 {
 		_ = clueRepo.UpdateByID(ctx, clue.ID, updates)
 	}
+	return true
 }
