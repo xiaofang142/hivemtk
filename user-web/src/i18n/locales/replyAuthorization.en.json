@@ -1,0 +1,22 @@
+{
+  "scopeHint": "Each grant is bound to a stable group ID, the current support agent, and business topics. Revocation blocks new reply dispatches.",
+  "groupId": "Stable group ID",
+  "groupIdHint": "Use the stable group ID provided by the channel, not its display name",
+  "groupName": "Group name",
+  "topics": "Allowed business topics",
+  "helpExpressions": "Help expressions",
+  "exclusions": "Explicit exclusions",
+  "listHint": "Enter one item per line",
+  "scope": "Topic scope",
+  "status": "Grant status",
+  "actions": "Actions",
+  "active": "Active",
+  "revoked": "Revoked",
+  "revoke": "Revoke",
+  "save": "Save group grant",
+  "emptyHint": "No group grants yet. Add a stable group ID, business topics, and help expressions."
+  ,"groupGrants": "Support group grants"
+  ,"loadFailed": "Could not load support group grants. Try again."
+  ,"saveFailed": "Could not save the support group grant. Try again."
+  ,"revokeFailed": "Could not revoke the support group grant. Try again."
+}

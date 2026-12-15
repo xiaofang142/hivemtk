@@ -24,3 +24,5 @@ type AgentQualityReceipt struct {
 	EffectStatus     string    `gorm:"not null"`
 	CreatedAt        time.Time `gorm:"not null"`
 }
+
+func (AgentQualityReceipt) TableName() string { return "agent_quality_receipts" }

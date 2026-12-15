@@ -33,6 +33,7 @@
     { "namespace": "geoPusher", "locales": ["en", "zh"] },
     { "namespace": "obsStorage", "locales": ["en", "zh"] },
     { "namespace": "whatsappJobHistory", "locales": ["en", "zh"] },
-    { "namespace": "whatsappDelivery", "locales": ["en", "zh"] }
+    { "namespace": "whatsappDelivery", "locales": ["en", "zh"] },
+    { "namespace": "replyAuthorization", "locales": ["en", "zh"] }
   ]
 }

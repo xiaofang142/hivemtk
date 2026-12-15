@@ -21,3 +21,5 @@ type AgentQualityPolicy struct {
 	ChangedBy          uint       `gorm:"not null" json:"changed_by"`
 	CreatedAt          time.Time  `gorm:"not null" json:"created_at"`
 }
+
+func (AgentQualityPolicy) TableName() string { return "agent_quality_policies" }

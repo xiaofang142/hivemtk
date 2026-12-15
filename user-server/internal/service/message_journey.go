@@ -63,10 +63,11 @@ func (s *MessageJourneyService) Snapshot(ctx context.Context, hours int) (*model
 	if err != nil {
 		return nil, err
 	}
-	replyAttempts, replyOk, avgMs, err := s.repo.ReplySummary(ctx, since)
+	replyCounts, err := s.repo.ReplySummary(ctx, since)
 	if err != nil {
 		return nil, err
 	}
+	replyAttempts := replyCounts.Generated + replyCounts.HandedOff + replyCounts.Confirmed + replyCounts.Failed + replyCounts.Unknown
 	judged, matched, backlog, failReasons, err := s.repo.DiscoverySummary(ctx, since)
 	if err != nil {
 		return nil, err
@@ -87,7 +88,7 @@ func (s *MessageJourneyService) Snapshot(ctx context.Context, hours int) (*model
 	stages := []model.JourneyStage{
 		buildIngestStage(bus),
 		buildBusStage(bus, eligible, busStuck),
-		buildReplyStage(bus, replyAttempts, replyOk, avgMs),
+		buildReplyStage(bus, replyAttempts, replyCounts.Confirmed, replyCounts.AvgMs),
 		buildDiscoveryStage(eligible, judged, matched, backlog, pipelineStuck, failReasons),
 		buildNotifyStage(cluesCreated, notifySent, notifyDelivered),
 	}
@@ -100,7 +101,13 @@ func (s *MessageJourneyService) Snapshot(ctx context.Context, hours int) (*model
 	}
 
 	view.Quality = buildJourneyQuality(judged, matched, cluesCreated, falsePositive, feedbacked,
-		replyAttempts, replyOk, avgMs, failReasons)
+		replyAttempts, replyCounts.Confirmed, replyCounts.AvgMs, failReasons)
+	view.Quality.ReplyGenerated = replyCounts.Generated
+	view.Quality.ReplyHandedOff = replyCounts.HandedOff
+	view.Quality.ReplyConfirmed = replyCounts.Confirmed
+	view.Quality.ReplyFailed = replyCounts.Failed
+	view.Quality.ReplyUnknown = replyCounts.Unknown
+	view.Quality.ReplySkipped = replyCounts.Skipped
 	return view, nil
 }
 

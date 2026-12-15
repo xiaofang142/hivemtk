@@ -431,6 +431,17 @@
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
         <el-form-item
+          v-if="userStore.isAdmin && editingId && form.group_reply_enabled && form.autoReplyOn && form.auto_reply_agent_id && replyGrantPlatform"
+          class="reply-group-grants-field"
+          :label="$t('replyAuthorization.groupGrants')"
+        >
+          <ReplyGroupGrants
+            :account-id="editingId"
+            :platform="replyGrantPlatform"
+            :agent-id="form.auto_reply_agent_id"
+          />
+        </el-form-item>
+        <el-form-item
           v-if="!editingManagedChannel"
           :label="$t('channels.groupLeadEnabled')"
         >
@@ -652,13 +663,16 @@ import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
+import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { usePermissionStore } from '@/stores/permission'
+import { useUserStore } from '@/stores/user'
 import WeComCSAccounts from './WeComCSAccounts.vue'
 import WeComApplications from './WeComApplications.vue'
 
 const catalog = useChannelCatalogStore()
 const permission = usePermissionStore()
+const userStore = useUserStore()
 const serviceDialog = ref(null)
 const applicationDialog = ref(null)
 const managedChannels = new Map([
@@ -722,6 +736,7 @@ const defaultMessagePolicy = {
   private_profile_enabled: false
 }
 const messagePolicyHint = computed(() => t('channels.messagePolicyHint', defaultMessagePolicy))
+const replyGrantPlatform = computed(() => catalog.channelById[Number(form.channel_id)]?.code || '')
 const form = reactive({
   ...defaultMessagePolicy,
   channel_id: null,
