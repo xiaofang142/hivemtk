@@ -4,6 +4,13 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-15 · T4/T6/T7/T8 质量与调度能力上线（链 A）
+
+- 北京时间 19:10，API 从 `df006c410` 更新到 `a00d6202c`（14 个 user-server 提交，包含策略 API、画像模型调度记录、T4 失败隔离、T6 线索主体流调度、T7 画像合批调度、T8 抽检复核与质量指标）。二进制 sha256 `d1d45dd5aec4ecb6b5f7dd5f559106b573140226558be9e660597f227eba1022`，镜像 `sha256:d1f403be4603e39962f5db7c40d0f921ff9303a99d0e7e21cb6f67f1ec11bc90`，容器启动于 `2026-12-15T11:10:50.611012346Z`，回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-190939`，`message_hub` 结构指纹仍为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。
+- 发布通过 `go vet`、定向测试（T4/T6/T7/T8/画像/线索）、交叉编译、双端 sha256 校验、容器内与公网健康检查、默认口令探针 GREEN 与部署 state JSON 校验；`make test-go` 因本机未设置 `POSTGRES_TEST_PASSWORD` 仅触发 DB 环境门禁失败，按脚本记录为未验。
+- 线上迁移：`v3.144.0`、`v3.146.0`、`v3.147.0`、`v3.148.0` 均为 `completed`；`agent_work_failures`、`agent_quality_reviews`、`agent_scheduler_slots`、`profile_subject_progress`、`profile_batches`、`profile_batch_members`、`agent_quality_samples`、`agent_review_verdicts` 及既有质量/线索/画像/模型表均存在。启动日志显示同步迁移完成。
+- 线上只读回归：`/api/health` HTTP 200；`/api/agent-quality/accounts/4/policy?module=lead`、`/api/agent-quality/reviews`、`model-status`、`tag-suggestions`、`/api/channel-accounts/10/reply-group-grants` 均返回 401（未登录），确认路由已注册且受保护；生产 `channels` 27 个且 27 个启用；平台生产二进制含版本管理校验、平台前端含 `version_type` 资源；用户前端版本 `f72c1c038-1797310985572`；企业微信应用 4 回调路径含 `identify_code`，`platform=wecom` 当前消息为 0，等待真实成员消息验收。
+
 ## 2026-12-15 · 全工作区五会话合并与质量功能上线（链 A + 线上回归）
 
 ### 发布与回滚点
