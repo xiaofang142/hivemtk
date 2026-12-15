@@ -208,21 +208,19 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 	if err != nil {
 		return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
 	}
-	validatedMessages := make(map[string]map[uint]model.MessageHub, len(validated))
+	validatedMessages := make(map[uint]model.MessageHub, len(selected))
 	for _, tag := range validated {
 		messages, validationErr := s.evidenceRepo.ValidateMessageEvidence(ctx, hub, tag.EvidenceHubIDs)
 		if validationErr != nil {
 			return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
 		}
-		messagesByID := make(map[uint]model.MessageHub, len(messages))
 		for _, message := range messages {
 			original, exists := selected[message.ID]
 			if !exists || original.Content != message.Content {
 				return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
 			}
-			messagesByID[message.ID] = message
+			validatedMessages[message.ID] = message
 		}
-		validatedMessages[tag.Name] = messagesByID
 	}
 	vocabularyVersion, err := s.evidenceRepo.VocabularyVersionAt(ctx, policy.AccountID, hub.Platform, hub.CreatedAt)
 	if err != nil {
@@ -248,9 +246,8 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 			TenantID: customer.TenantID, CustomerID: customer.ID, Tag: tag.Name,
 			Category: tag.Category, Source: customerProfileSource, Confidence: tag.Confidence,
 		})
-		messagesByID := validatedMessages[tag.Name]
 		for _, evidenceHubID := range tag.EvidenceHubIDs {
-			message, found := messagesByID[evidenceHubID]
+			message, found := validatedMessages[evidenceHubID]
 			if !found || strings.TrimSpace(message.Content) == "" {
 				return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
 			}
@@ -277,7 +274,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		row.CustomerID = customer.ID
 		row.EvidenceHashes = make(model.JSONMap, len(suggestion.EvidenceHubIDs))
 		for _, evidenceHubID := range suggestion.EvidenceHubIDs {
-			message, exists := validatedMessages[suggestion.Name][evidenceHubID]
+			message, exists := validatedMessages[evidenceHubID]
 			if !exists {
 				return s.completeProfileEvidence(ctx, receipt, "invalid_evidence", "review", time.Time{})
 			}

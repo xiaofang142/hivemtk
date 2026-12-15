@@ -131,7 +131,7 @@ func TestProfileTagEvidence_RejectsOtherSenderCitation(t *testing.T) {
 func TestProfileTagEvidence_PersistsTagWithItsSupportingMessage(t *testing.T) {
 	dispatcher := &profileEvidenceDispatcher{output: `{"hub_id":103,"outcome":"supported","tags":[{"name":"游泳意向","category":"interest","confidence":0.9,"evidence_hub_ids":[103]}]}`}
 	fixture, storage, messages := profileEvidenceFixture(t, dispatcher, "enforce")
-	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}}).Error; err != nil {
+	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: time.Now().UTC().Add(-2 * time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
 	fixture.service.Enqueue(&messages[2])
@@ -210,7 +210,7 @@ func TestProfileTagSuggestionVocabularyAppliesOnlyToFutureMessages(t *testing.T)
 func TestProfileTagEvidence_ChangedSourceBeforeCommitDoesNotWriteTag(t *testing.T) {
 	dispatcher := &profileEvidenceDispatcher{output: `{"hub_id":103,"outcome":"supported","tags":[{"name":"游泳意向","category":"interest","confidence":0.9,"evidence_hub_ids":[103]}]}`}
 	fixture, storage, messages := profileEvidenceFixture(t, dispatcher, "enforce")
-	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}}).Error; err != nil {
+	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: time.Now().UTC().Add(-2 * time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
 	baseRepository := repository.NewProfileTagEvidenceRepositoryWithDB(storage)

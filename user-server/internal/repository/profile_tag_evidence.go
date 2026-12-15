@@ -70,7 +70,7 @@ func (r *profileTagEvidenceRepository) scoped(ctx context.Context) (*gorm.DB, ui
 	if err != nil {
 		return nil, 0, err
 	}
-	return r.db.WithContext(ctx).Where("tenant_id = ?", id), id, nil
+	return r.db.Session(&gorm.Session{NewDB: true, Context: ctx}).Where("tenant_id = ?", id), id, nil
 }
 
 func (r *profileTagEvidenceRepository) CurrentPolicy(ctx context.Context, platform string, accountID, agentID uint) (*model.ProfileEvidencePolicy, error) {
@@ -314,7 +314,7 @@ func (r *profileTagEvidenceRepository) GetSuggestion(ctx context.Context, id uin
 }
 
 func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id, operatorID uint, requestID, decision, canonicalTag, category string, vocabularyVersion uint, now time.Time) (*model.ProfileTagSuggestion, error) {
-	db, tenantID, err := r.scoped(ctx)
+	initialDB, tenantID, err := r.scoped(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +322,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 		now = time.Now()
 	}
 	var initial model.ProfileTagSuggestion
-	if err := db.Where("tenant_id = ? AND id = ?", tenantID, id).Take(&initial).Error; err != nil {
+	if err := initialDB.Where("tenant_id = ? AND id = ?", tenantID, id).Take(&initial).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrProfileTagSuggestionNotFound
 		}
@@ -331,7 +331,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 	lockDigest := sha256.Sum256([]byte(fmt.Sprintf("profile-vocabulary:%d:%d:%s", tenantID, initial.AccountID, initial.Platform)))
 	lockKey := int64(binary.BigEndian.Uint64(lockDigest[:8]) & 0x7fffffffffffffff)
 	var suggestion model.ProfileTagSuggestion
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err = r.db.Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
 		if err := dbutil.AcquireAdvisoryXactLock(ctx, tx, lockKey, 5*time.Second); err != nil {
 			return err
 		}
@@ -366,7 +366,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 				}
 			}
 			publishedVersion++
-			publishedAt := time.Now()
+			publishedAt := time.Now().UTC()
 			publishedWords := make([]model.ProfileTagVocabulary, 0, len(currentWords)+1)
 			mapped := false
 			for _, word := range currentWords {
@@ -388,7 +388,11 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 				return ErrProfileTagSuggestionConflict
 			}
 			if decision == "create" {
-				publishedWords = append(publishedWords, model.ProfileTagVocabulary{TenantID: tenantID, Platform: suggestion.Platform, AccountID: suggestion.AccountID, Version: publishedVersion, Name: canonicalTag, Category: category, Synonyms: model.JSONStrings{}, CreatedAt: publishedAt})
+				synonyms := model.JSONStrings{}
+				if !strings.EqualFold(strings.TrimSpace(suggestion.Name), strings.TrimSpace(canonicalTag)) {
+					synonyms = append(synonyms, suggestion.Name)
+				}
+				publishedWords = append(publishedWords, model.ProfileTagVocabulary{TenantID: tenantID, Platform: suggestion.Platform, AccountID: suggestion.AccountID, Version: publishedVersion, Name: canonicalTag, Category: category, Synonyms: synonyms, CreatedAt: publishedAt})
 			}
 			if err := tx.Create(&publishedWords).Error; err != nil {
 				return err
@@ -456,8 +460,12 @@ func (r *profileTagEvidenceRepository) ListMessagesForEvidence(ctx context.Conte
 	if err := profileEvidenceSourceQuery(db, tenantID, trigger).Where("id = ?", trigger.ID).Take(&storedTrigger).Error; err != nil {
 		return nil, errors.New("画像触发消息不在稳定证据范围")
 	}
+	listDB, listTenantID, err := r.scoped(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var messages []model.MessageHub
-	err = profileEvidenceSourceQuery(db, tenantID, trigger).Where("id <> ?", trigger.ID).
+	err = profileEvidenceSourceQuery(listDB, listTenantID, trigger).Where("id <> ?", trigger.ID).
 		Order("COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at) DESC, COALESCE(client_seq, 0) DESC, id DESC").
 		Limit(customerProfileEvidenceHistoryLimit - 1).Find(&messages).Error
 	if err != nil {
