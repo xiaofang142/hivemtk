@@ -85,6 +85,59 @@ type dispatcherProfileTagEvidenceJudge struct {
 	dispatcher customerProfileDispatchClient
 }
 
+func (s *CustomerProfileService) judgeProfileEvidence(ctx context.Context, policy *model.ProfileEvidencePolicy, agent *model.AIAgent, hub *model.MessageHub, task *model.CustomerProfileTask, request customerProfileJudgeRequest) (*profileTagEvidenceOutput, error) {
+	if s == nil || s.evidenceJudge == nil {
+		return nil, errors.New("画像证据判定器未装配")
+	}
+	judge, ok := s.evidenceJudge.(*dispatcherProfileTagEvidenceJudge)
+	if !ok || s.outcomeService == nil || s.outcomeService.repo == nil || !s.outcomeService.repo.Ready(ctx) || policy == nil || policy.Version == 0 {
+		return s.evidenceJudge.JudgeEvidence(ctx, request)
+	}
+	var dispatcher customerProfileDispatchClient = judge.dispatcher
+	if dispatcher == nil {
+		global := llm.GetGlobalDispatcher()
+		if global == nil {
+			return s.evidenceJudge.JudgeEvidence(ctx, request)
+		}
+		dispatcher = global
+	}
+	taskID := fmt.Sprintf("profile-hub-%d", hub.ID)
+	if task != nil && task.ID != 0 {
+		taskID = fmt.Sprintf("profile-task-%d", task.ID)
+	} else if hub.MsgID != "" {
+		taskID = fmt.Sprintf("profile-hub-%d-%s", hub.ID, hub.MsgID)
+	}
+	meta := ModelDispatchMeta{
+		AccountID: policy.AccountID, AgentID: agent.ID, Module: "profile",
+		TaskID: taskID, Stage: "profile_evidence", PolicyVersion: uint64(policy.Version),
+	}
+	var output profileTagEvidenceOutput
+	dispatchRequest := request.dispatchRequest()
+	result, err := s.outcomeService.Dispatch(ctx, meta, dispatchRequest, func(callCtx context.Context, req llm.DispatchRequest) (*llm.DispatchResult, error) {
+		return dispatcher.DispatchStructured(callCtx, req, &output)
+	}, func(result *llm.DispatchResult) error {
+		if result == nil || strings.TrimSpace(result.Content) == "" {
+			return ErrProfileTagStructure
+		}
+		return nil
+	})
+	if result != nil {
+		output.RequestedModel = result.RequestedModel
+		output.Model = result.Model
+		output.ModelFallbackReason = result.ModelFallbackReason
+	}
+	if output.RequestedModel == "" {
+		output.RequestedModel = request.Model
+	}
+	if err != nil {
+		return &output, err
+	}
+	if result == nil {
+		return nil, errors.New("画像模型未返回判定结果")
+	}
+	return &output, nil
+}
+
 func (judge *dispatcherProfileTagEvidenceJudge) JudgeEvidence(ctx context.Context, request customerProfileJudgeRequest) (*profileTagEvidenceOutput, error) {
 	dispatcher := judge.dispatcher
 	if dispatcher == nil {
@@ -164,7 +217,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		SystemPrompt: buildProfileEvidencePrompt(agent, rule),
 		Transcript:   input,
 	}
-	output, err := s.evidenceJudge.JudgeEvidence(ctx, request)
+	output, err := s.judgeProfileEvidence(ctx, policy, agent, hub, task, request)
 	if err != nil {
 		if output != nil {
 			if modelErr := s.ensureProfileTaskModel(ctx, task, agent, output.RequestedModel, output.Model); modelErr != nil {

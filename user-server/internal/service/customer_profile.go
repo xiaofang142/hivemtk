@@ -282,6 +282,7 @@ type CustomerProfileService struct {
 	history        *MessageHistoryReader
 	judge          customerProfileJudge
 	evidenceJudge  profileTagEvidenceJudge
+	outcomeService *ModelDispatchOutcomeService
 	locks          sync.Map
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
@@ -312,6 +313,7 @@ func NewCustomerProfileService() *CustomerProfileService {
 		history:        NewMessageHistoryReader(repository.NewMessageHubRepository(), repository.NewSessionMessageRepository()),
 		judge:          &dispatcherCustomerProfileJudge{},
 		evidenceJudge:  &dispatcherProfileTagEvidenceJudge{},
+		outcomeService: NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepository()),
 		cancel:         cancel,
 	}
 	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {

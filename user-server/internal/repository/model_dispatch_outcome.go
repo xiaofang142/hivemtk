@@ -23,6 +23,16 @@ func NewModelDispatchOutcomeRepositoryWithDB(db *gorm.DB) *ModelDispatchOutcomeR
 	return &ModelDispatchOutcomeRepository{db: db}
 }
 
+func (r *ModelDispatchOutcomeRepository) Ready(ctx context.Context) bool {
+	if r == nil || r.db == nil {
+		return false
+	}
+	if _, ok := tenant.FromContext(ctx); !ok {
+		return false
+	}
+	return r.db.Migrator().HasTable(&model.ModelDispatchOutcome{}) && r.db.Migrator().HasTable(&model.ModelDispatchAttempt{})
+}
+
 func (r *ModelDispatchOutcomeRepository) tenantDB(ctx context.Context) (*gorm.DB, uint, error) {
 	if r == nil || r.db == nil {
 		return nil, 0, ErrDBNotReady
