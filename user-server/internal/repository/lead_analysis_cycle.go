@@ -1067,7 +1067,7 @@ func leadAnalysisInputDigest(cycle model.LeadAnalysisCycle) string {
 }
 
 func (r *leadAnalysisCycleRepo) Complete(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string) error {
-	return r.CompleteAt(ctx, identity, cycleID, token, judgement, resultJSON, time.Now())
+	return r.CompleteAt(ctx, identity, cycleID, token, judgement, resultJSON, r.now())
 }
 
 func (r *leadAnalysisCycleRepo) CompleteAt(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string, now time.Time) error {

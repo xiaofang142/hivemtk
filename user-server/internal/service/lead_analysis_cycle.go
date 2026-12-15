@@ -402,12 +402,14 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if err != nil {
 		return err
 	}
-	completeNow := time.Now()
+	var completeErr error
 	if s.workFailures != nil {
-		completeNow = s.workFailures.now()
+		completeErr = s.cycleRepo.CompleteAt(runCtx, identity, cycle.CycleID, cycle.LeaseToken, record, string(encodedResult), s.workFailures.now())
+	} else {
+		completeErr = s.cycleRepo.Complete(runCtx, identity, cycle.CycleID, cycle.LeaseToken, record, string(encodedResult))
 	}
-	if err := s.cycleRepo.CompleteAt(runCtx, identity, cycle.CycleID, cycle.LeaseToken, record, string(encodedResult), completeNow); err != nil {
-		return err
+	if completeErr != nil {
+		return completeErr
 	}
 	completed = true
 	if s.workFailures != nil {
