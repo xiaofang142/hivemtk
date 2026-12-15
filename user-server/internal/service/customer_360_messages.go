@@ -32,7 +32,18 @@ func (s *Customer360Service) customerSourceMessages(ctx context.Context, custome
 	if err != nil {
 		return nil, err
 	}
-	if inboxHubIsSelf(origin, inboxHubSenderType(origin)) || leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, origin.SenderID) != customer.UnifiedID {
+	if origin == nil || inboxHubIsSelf(origin, inboxHubSenderType(origin)) {
+		return nil, nil
+	}
+	if isPersonalWechatPlatform(origin.Platform) || isPersonalWechatPlatform(customer.SourceChannel) {
+		identity, err := newPersonalWechatIdentity(ctx, origin.TenantID, origin.Platform, origin.AccountID, origin.SenderID)
+		if err != nil {
+			return nil, nil
+		}
+		if owns, err := identity.ownsHistory(ctx, s.customerRepo, customer); err != nil || !owns {
+			return nil, err
+		}
+	} else if leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, origin.SenderID) != customer.UnifiedID {
 		return nil, nil
 	}
 	return s.hubRepo.ListRecentCustomerMessages(ctx, origin, 100)

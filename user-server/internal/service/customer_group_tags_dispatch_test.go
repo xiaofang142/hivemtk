@@ -15,15 +15,17 @@ func TestPersistGroupMemberTagsDistributesToMembers(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 1)
 
 	members := []struct {
-		senderID string
-		name     string
+		senderID, name, sourceAccount string
 	}{
-		{"u-owner", "触发者"},
-		{"u-a", "成员A"},
-		{"u-b", "成员B"},
+		{"u-owner", "触发者", "10"},
+		{"u-a", "成员A", "10"},
+		{"u-b", "成员B", "10"},
+		{"u-other", "异号成员", "11"},
+		{"u-unknown", "待核对成员", ""},
 	}
 	for _, member := range members {
 		cust := &model.Customer{TenantID: 1, Name: member.name, UnifiedID: "personal_wx:" + member.senderID,
+			SourceChannel: "personal_wx", SourceAccountID: member.sourceAccount,
 			Tags: `["inbound"]`, ChurnRisk: "low"}
 		if err := database.Create(cust).Error; err != nil {
 			t.Fatalf("seed customer %s: %v", member.senderID, err)
@@ -69,13 +71,16 @@ func TestPersistGroupMemberTagsDistributesToMembers(t *testing.T) {
 	if got[owner.ID] {
 		t.Error("触发者已有个人画像，不应重复写群语境标签")
 	}
-	for _, member := range []string{"u-a", "u-b"} {
+	for _, member := range members[1:] {
 		var cust model.Customer
-		if err := database.Where("unified_id = ?", "personal_wx:"+member).First(&cust).Error; err != nil {
-			t.Fatalf("load %s: %v", member, err)
+		if err := database.Where("unified_id = ?", "personal_wx:"+member.senderID).First(&cust).Error; err != nil {
+			t.Fatalf("load %s: %v", member.senderID, err)
 		}
-		if !got[cust.ID] {
-			t.Errorf("群成员 %s 未拿到群语境标签", member)
+		if got[cust.ID] != (member.sourceAccount == hub.AccountID) {
+			t.Errorf("群成员 %s 的标签与来源账号 %q 不符", member.senderID, member.sourceAccount)
+		}
+		if member.sourceAccount != hub.AccountID && cust.Tags != `["inbound"]` {
+			t.Errorf("其他账号或来源不明的客户 %s 的标签被修改", member.senderID)
 		}
 	}
 }

@@ -105,12 +105,22 @@ func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *mode
 }
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
-	if isWebVisitorPlatform(hub.Platform) {
-		if identity.CanonicalAccountID == 0 || identity.AccountID != hub.AccountID || identity.Platform != hub.Platform || identity.Namespace != AccountNamespaceChannel {
+	if isPersonalWechatPlatform(hub.Platform) || isWebVisitorPlatform(hub.Platform) {
+		if identity.CanonicalAccountID == 0 || identity.AccountID != hub.AccountID {
 			return nil, repository.ErrLeadAnalysisIdentity
 		}
 		candidate := &model.Customer{TenantID: hub.TenantID, Name: strings.TrimSpace(hub.SenderName), SourceChannel: hub.Platform,
 			SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
+		if isPersonalWechatPlatform(hub.Platform) {
+			if !isPersonalWechatPlatform(identity.Platform) {
+				return nil, repository.ErrLeadAnalysisIdentity
+			}
+			customer, _, err := resolvePersonalWechatCustomer(ctx, s.custRepo, candidate, hub.SenderID)
+			return customer, err
+		}
+		if identity.Platform != hub.Platform || identity.Namespace != AccountNamespaceChannel {
+			return nil, repository.ErrLeadAnalysisIdentity
+		}
 		customer, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, candidate, hub.SenderID, identity.CanonicalAccountID)
 		return customer, err
 	}

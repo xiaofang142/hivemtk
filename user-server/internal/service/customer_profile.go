@@ -562,10 +562,6 @@ func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID
 }
 
 func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid uint, hub *model.MessageHub, canonicalAccountID uint) (*model.Customer, error) {
-	unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, hub.SenderID)
-	if strings.TrimSpace(unifiedID) == "" {
-		return nil, errors.New("客户身份不可识别")
-	}
 	name := strings.TrimSpace(hub.SenderName)
 	if name == "" {
 		name = hub.SenderID
@@ -573,11 +569,21 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 	customer := &model.Customer{
 		TenantID:             tid,
 		Name:                 name,
-		UnifiedID:            unifiedID,
 		SourceChannel:        hub.Platform,
 		SourceAccountID:      hub.AccountID,
 		SourceConversationID: hub.ConversationID,
 		SourceMessageID:      hub.MsgID,
+	}
+	if isPersonalWechatPlatform(hub.Platform) {
+		if tid != hub.TenantID {
+			return nil, ErrChannelTenantUnresolved
+		}
+		resolved, _, err := resolvePersonalWechatCustomer(ctx, s.custRepo, customer, hub.SenderID)
+		return resolved, err
+	}
+	customer.UnifiedID = leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, hub.SenderID)
+	if customer.UnifiedID == "" {
+		return nil, errors.New("客户身份不可识别")
 	}
 	if isWebVisitorPlatform(hub.Platform) {
 		if tid == 0 || (hub.TenantID != 0 && hub.TenantID != tid) {
@@ -586,7 +592,7 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 		resolved, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, customer, hub.SenderID, canonicalAccountID)
 		return resolved, err
 	}
-	if existing, err := s.custRepo.GetByUnifiedID(ctx, unifiedID); err != nil || existing != nil {
+	if existing, err := s.custRepo.GetByUnifiedID(ctx, customer.UnifiedID); err != nil || existing != nil {
 		return existing, err
 	}
 	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
@@ -906,6 +912,24 @@ func profileExtraString(extra model.JSONMap, key string) string {
 	return value
 }
 
+func (s *CustomerProfileService) findGroupMemberCustomer(ctx context.Context, tid uint, hub *model.MessageHub, senderID string) (*model.Customer, error) {
+	if isPersonalWechatPlatform(hub.Platform) {
+		if tid != hub.TenantID {
+			return nil, ErrChannelTenantUnresolved
+		}
+		identity, err := newPersonalWechatIdentity(ctx, tid, hub.Platform, hub.AccountID, senderID)
+		if err != nil {
+			return nil, err
+		}
+		return identity.find(ctx, s.custRepo)
+	}
+	unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, senderID)
+	if unifiedID == "" {
+		return nil, ErrChannelIdentityInvalid
+	}
+	return s.custRepo.GetByUnifiedID(ctx, unifiedID)
+}
+
 func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid uint, hub *model.MessageHub, ownerCustomerID string) {
 	if s == nil || hub == nil || !hub.IsGroup || s.assignmentRepo == nil {
 		return
@@ -937,11 +961,7 @@ func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid
 	logger.Infof("[customer-profile] 群语境标签分发 group=%s name=%s tags=%v members=%d",
 		groupID, groupName, groupTags, len(memberIDs))
 	for _, senderID := range memberIDs {
-		unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, senderID)
-		if strings.TrimSpace(unifiedID) == "" {
-			continue
-		}
-		member, gerr := s.custRepo.GetByUnifiedID(ctx, unifiedID)
+		member, gerr := s.findGroupMemberCustomer(ctx, tid, hub, senderID)
 		if gerr != nil || member == nil || member.ID == ownerCustomerID {
 			continue
 		}

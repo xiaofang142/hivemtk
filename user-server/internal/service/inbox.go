@@ -526,14 +526,9 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	}
 	senderName := sanitizeInboundCustomerName(msg.SenderName)
 	platform := strings.ToLower(strings.TrimSpace(msg.Platform))
-	unifiedID := leadMiningUnifiedIDFor(platform, msg.AccountID, msg.SenderID)
-	if unifiedID == "" {
-		return
-	}
 	now := time.Now()
 	groupContext := inboundGroupContext(msg)
 	cust := &model.Customer{
-		UnifiedID:            unifiedID,
 		Name:                 senderName,
 		SourceChannel:        platform,
 		SourceAccountID:      msg.AccountID,
@@ -548,28 +543,36 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		cust.CustomAttributes = mergeCustomerCustomAttributes("", groupContext)
 	}
 	var existing *model.Customer
+	var created bool
 	var err error
-	if isWebVisitorPlatform(platform) {
+	switch {
+	case isPersonalWechatPlatform(platform):
+		cust.TenantID = msg.TenantID
+		existing, created, err = resolvePersonalWechatCustomer(ctx, s.customerRepo, cust, msg.SenderID)
+	case isWebVisitorPlatform(platform):
 		cust.TenantID = msg.TenantID
 		accountID, resolveErr := inboxVisitorAccountID(ctx, msg)
 		if resolveErr != nil {
 			logger.Warnf("[Inbox] 网页访客账号核对失败: %v", resolveErr)
 			return
 		}
-		var created bool
 		existing, created, err = resolveWebVisitorCustomer(ctx, s.customerRepo, cust, msg.SenderID, accountID)
-		if created {
-			NotifyCustomerCreated(ctx, existing)
+	default:
+		cust.UnifiedID = leadMiningUnifiedIDFor(platform, msg.AccountID, msg.SenderID)
+		if cust.UnifiedID == "" {
 			return
 		}
-	} else {
 		if msg.TenantID > 0 {
 			ctx = tenant.WithTenantID(ctx, msg.TenantID)
 		}
-		existing, err = s.customerRepo.GetByUnifiedID(ctx, unifiedID)
+		existing, err = s.customerRepo.GetByUnifiedID(ctx, cust.UnifiedID)
 	}
 	if err != nil {
-		logger.Warnf("[Inbox] 入站客户身份解析失败 unified_id=%s: %v", unifiedID, err)
+		logger.Warnf("[Inbox] 入站客户身份解析失败 platform=%s: %v", platform, err)
+		return
+	}
+	if created {
+		NotifyCustomerCreated(ctx, existing)
 		return
 	}
 	if existing != nil {
@@ -590,17 +593,16 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		}
 		existing.LastTouchAt = &now
 		if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
-			logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", unifiedID, uerr)
+			logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", existing.UnifiedID, uerr)
 		}
 		return
 	}
 	applyLeadMiningIdentity(cust, platform, msg.SenderID)
 	if err := s.customerRepo.Create(ctx, cust); err != nil {
-		// 并发同一发送者：唯一键冲突时回读一次，不把已存在的档案当失败。
-		if existing, gerr := s.customerRepo.GetByUnifiedID(ctx, unifiedID); gerr == nil && existing != nil {
+		if existing, gerr := s.customerRepo.GetByUnifiedID(ctx, cust.UnifiedID); gerr == nil && existing != nil {
 			return
 		}
-		logger.Warnf("[Inbox] 入站客户建档失败 unified_id=%s: %v", unifiedID, err)
+		logger.Warnf("[Inbox] 入站客户建档失败 unified_id=%s: %v", cust.UnifiedID, err)
 		return
 	}
 	NotifyCustomerCreated(ctx, cust)

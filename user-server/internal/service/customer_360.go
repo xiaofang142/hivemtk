@@ -234,7 +234,7 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 	}
 	dto := &Customer360DTO{}
 
-	userSessions, err := s.sessionRepo.GetByUserID(ctx, userID)
+	userSessions, err := s.sessionsByUnambiguousUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -342,22 +342,31 @@ func (s *Customer360Service) CustomerTagSourcesByKey(ctx context.Context, idKey 
 			return nil, nil, nil, err
 		}
 	}
+	wechat, scopeErr := personalWechatSessionIdentity(ctx, sessions)
+	if scopeErr != nil {
+		return []string{}, []string{}, []string{}, nil
+	}
 	customers := make([]*model.Customer, 0, 1)
 	if s.customerRepo != nil {
 		customer, err := s.customerRepo.GetByID(ctx, key)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if customer == nil {
+		if customer == nil && wechat != nil {
+			customer, err = wechat.find(ctx, s.customerRepo)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+		} else if customer == nil {
 			customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
 			if err != nil {
 				return nil, nil, nil, err
 			}
 		}
-		if customer == nil {
+		if customer == nil && wechat == nil {
 			customer = s.findCustomerByUnifiedSuffix(ctx, key)
 		}
-		if customer == nil {
+		if customer == nil && wechat == nil {
 			customer = s.resolveCustomerForSessions(ctx, sessions)
 		}
 		if customer != nil {
@@ -365,15 +374,13 @@ func (s *Customer360Service) CustomerTagSourcesByKey(ctx context.Context, idKey 
 		}
 	}
 	customerIDs := make([]string, 0, len(customers))
-	manualKeys := []string{key}
+	var manualKeys []string
+	if wechat == nil {
+		manualKeys = append(manualKeys, key)
+	}
 	for _, customer := range customers {
 		customerIDs = append(customerIDs, customer.ID)
 		manualKeys = append(manualKeys, customer.ID)
-	}
-	for _, session := range sessions {
-		if session.UserID != "" {
-			manualKeys = append(manualKeys, session.UserID)
-		}
 	}
 	profileTags := make([]string, 0, 8)
 	manualTags := make([]string, 0, 8)
@@ -435,7 +442,7 @@ func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, id
 	if err == nil && cust != nil {
 		return cust
 	}
-	for _, platform := range []string{"personal_wx", "wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
+	for _, platform := range []string{"wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
 		if found, ferr := s.customerRepo.GetByUnifiedID(ctx, platform+":"+suffix); ferr == nil && found != nil {
 			return found
 		}
@@ -471,15 +478,67 @@ func (s *Customer360Service) assertCustomerRecordVisible(ctx context.Context, cu
 	return nil
 }
 
-func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
-	sessions, err := s.sessionRepo.GetByUserID(ctx, idKey)
+func (s *Customer360Service) sessionsByUnambiguousUserID(ctx context.Context, userID string) ([]*model.CustomerSession, error) {
+	sessions, err := s.sessionRepo.GetByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if len(sessions) > 0 {
-		return sessions, nil
+	if _, err := personalWechatSessionIdentity(ctx, sessions); err != nil {
+		return nil, nil
 	}
+	return sessions, nil
+}
 
+func legacyWechatSessionKey(customer *model.Customer) string {
+	if !strings.HasPrefix(customer.UnifiedID, personalWechatKeyPrefix) || customer.PersonalWXOpenID == "" {
+		return ""
+	}
+	return model.GenerateCustomerUnifiedID(&model.Customer{PersonalWXOpenID: customer.PersonalWXOpenID})
+}
+
+func (s *Customer360Service) sessionsForCustomer(ctx context.Context, customer *model.Customer) ([]*model.CustomerSession, error) {
+	if legacy := legacyWechatSessionKey(customer); legacy != "" {
+		groups, err := s.sessionRepo.ListByOneIDsBatch(ctx, []string{customer.UnifiedID, legacy})
+		if err != nil {
+			return nil, err
+		}
+		return s.filterCustomerSessions(ctx, customer, append(groups[customer.UnifiedID], groups[legacy]...))
+	}
+	sessions, err := s.sessionRepo.GetByOneID(ctx, customer.UnifiedID)
+	if err != nil {
+		return nil, err
+	}
+	return s.filterCustomerSessions(ctx, customer, sessions)
+}
+
+func (s *Customer360Service) filterCustomerSessions(ctx context.Context, customer *model.Customer, sessions []*model.CustomerSession) ([]*model.CustomerSession, error) {
+	personal := isPersonalWechatPlatform(customer.SourceChannel) || isPersonalWechatKey(customer.UnifiedID)
+	matched := make([]*model.CustomerSession, 0, len(sessions))
+	for _, session := range sessions {
+		if !personal {
+			if !isPersonalWechatPlatform(string(session.Platform)) {
+				matched = append(matched, session)
+			}
+			continue
+		}
+		identity, err := newPersonalWechatIdentity(ctx, session.TenantID, string(session.Platform), session.AccountID, session.UserID)
+		if err != nil || !identity.matches(customer) {
+			continue
+		}
+		if len(matched) == 0 {
+			if owns, err := identity.ownsHistory(ctx, s.customerRepo, customer); err != nil || !owns {
+				return nil, err
+			}
+		}
+		matched = append(matched, session)
+	}
+	if len(matched) > 1 && legacyWechatSessionKey(customer) != "" {
+		sort.SliceStable(matched, func(i, j int) bool { return matched[i].CreatedAt.Before(matched[j].CreatedAt) })
+	}
+	return matched, nil
+}
+
+func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
 	cust, err := s.customerRepo.GetByID(ctx, idKey)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
@@ -491,9 +550,9 @@ func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey str
 		}
 	}
 	if cust == nil {
-		return nil, nil
+		return s.sessionsByUnambiguousUserID(ctx, idKey)
 	}
-	return s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
+	return s.sessionsForCustomer(ctx, cust)
 }
 
 func (s *Customer360Service) GetCustomer360ByCustomerID(ctx context.Context, customerID string) (*Customer360DTO, error) {
@@ -524,7 +583,7 @@ func (s *Customer360Service) getCustomer360ByCustomerID(ctx context.Context, sco
 
 func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *model.Customer, includeChannelHistory bool) (*Customer360DTO, error) {
 	dto := &Customer360DTO{}
-	sessions, err := s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
+	sessions, err := s.sessionsForCustomer(ctx, cust)
 	if err != nil {
 		return nil, err
 	}
@@ -994,6 +1053,17 @@ func (s *Customer360Service) resolveCustomerForSessions(ctx context.Context, ses
 	if s.customerRepo == nil || len(sessions) == 0 {
 		return nil
 	}
+	wechat, err := personalWechatSessionIdentity(ctx, sessions)
+	if err != nil {
+		return nil
+	}
+	if wechat != nil {
+		customer, err := wechat.find(ctx, s.customerRepo)
+		if err != nil {
+			return nil
+		}
+		return customer
+	}
 	var phone, email, userID, oneID, platform string
 	for _, sess := range sessions {
 		if sess.UserID == sessions[0].UserID {
@@ -1006,7 +1076,7 @@ func (s *Customer360Service) resolveCustomerForSessions(ctx context.Context, ses
 		seen := make(map[string]struct{}, 4)
 		for _, key := range []string{userID, oneID, platform + ":" + userID, platform + ":" + oneID} {
 			key = strings.TrimSpace(key)
-			if key == "" || key == ":" {
+			if key == "" || key == ":" || isPersonalWechatKey(key) {
 				continue
 			}
 			if _, dup := seen[key]; dup {
@@ -1181,7 +1251,7 @@ func (s *Customer360Service) GetCustomerEvents(ctx context.Context, customerID s
 		}
 		return events, nil
 	}
-	sessions, err := s.sessionRepo.GetByUserID(ctx, customerID)
+	sessions, err := s.sessionsByUnambiguousUserID(ctx, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -1196,14 +1266,14 @@ func (s *Customer360Service) GetCustomerOrders(ctx context.Context, customerID s
 	cust, err := s.customerRepo.GetByID(ctx, customerID)
 	switch {
 	case err == nil && cust != nil:
-		sessions, err = s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
+		sessions, err = s.sessionsForCustomer(ctx, cust)
 		if err != nil {
 			return nil, err
 		}
 	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, err
 	default:
-		sessions, err = s.sessionRepo.GetByUserID(ctx, customerID)
+		sessions, err = s.sessionsByUnambiguousUserID(ctx, customerID)
 		if err != nil {
 			return nil, err
 		}
@@ -1348,6 +1418,9 @@ func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, cus
 		if customer.UnifiedID != "" {
 			oneIDs = append(oneIDs, customer.UnifiedID)
 		}
+		if legacy := legacyWechatSessionKey(customer); legacy != "" {
+			oneIDs = append(oneIDs, legacy)
+		}
 	}
 	sessionsByOneID, err := s.sessionRepo.ListByOneIDsBatch(ctx, oneIDs)
 	if err != nil {
@@ -1356,7 +1429,17 @@ func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, cus
 	sessionIDs := make([]string, 0)
 	accountIDs := make([]string, 0)
 	identityKeys := make([]string, 0)
-	for _, sessions := range sessionsByOneID {
+	sessionsByCustomer := make(map[string][]*model.CustomerSession, len(customers))
+	for _, customer := range customers {
+		candidates := sessionsByOneID[customer.UnifiedID]
+		if legacy := legacyWechatSessionKey(customer); legacy != "" {
+			candidates = append(candidates, sessionsByOneID[legacy]...)
+		}
+		sessions, err := s.filterCustomerSessions(ctx, customer, candidates)
+		if err != nil {
+			return nil, err
+		}
+		sessionsByCustomer[customer.ID] = sessions
 		for _, session := range sessions {
 			if session.SessionID != "" {
 				sessionIDs = append(sessionIDs, session.SessionID)
@@ -1391,7 +1474,7 @@ func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, cus
 		}
 	}
 	for _, customer := range customers {
-		result[customer.ID] = s.assembleCustomer360DTO(ctx, sessionsByOneID[customer.UnifiedID], messageMap, clueMap, orderMap, customer)
+		result[customer.ID] = s.assembleCustomer360DTO(ctx, sessionsByCustomer[customer.ID], messageMap, clueMap, orderMap, customer)
 	}
 	return result, nil
 }
@@ -1467,6 +1550,9 @@ func (s *Customer360Service) assembleCustomerList(ctx context.Context, sessions 
 
 	result := make(map[string]*Customer360DTO, len(userSessionsMap))
 	for userID, userSessions := range userSessionsMap {
+		if _, err := personalWechatSessionIdentity(ctx, userSessions); err != nil {
+			continue
+		}
 		dto := s.assembleCustomer360DTO(ctx, userSessions, messageMap, clueMap, orderMap, nil)
 		if dto == nil {
 			continue

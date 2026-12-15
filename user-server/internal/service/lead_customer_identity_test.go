@@ -24,10 +24,16 @@ func TestLeadIdentity_UnknownChannelStable(t *testing.T) {
 	}
 }
 
-func TestLeadIdentity_DedicatedChannelsUnchanged(t *testing.T) {
-	if got := leadMiningUnifiedIDFor("personal_wx", "acct-1", "wxid-1"); got == "" {
-		t.Fatal("个微身份键不能为空")
-	}
+func TestLeadIdentity_PersonalWechatRequiresTenantScope(t *testing.T) {
+	require.Equal(t, "qq:member", leadMiningUnifiedIDFor("qq", "acct-1", "member"))
+	require.Empty(t, leadMiningUnifiedIDFor("personal_wx", "acct-1", "wxid-1"))
+	ctx := tenant.OnlyTenant(t.Context(), 7)
+	first, err := newPersonalWechatIdentity(ctx, 7, "personal_wx", "acct-1", "wxid-1")
+	require.NoError(t, err)
+	require.NotEmpty(t, first.unifiedID)
+	second, err := newPersonalWechatIdentity(ctx, 7, "wx_personal", "acct-1w", "xid-1")
+	require.NoError(t, err)
+	require.NotEqual(t, first.unifiedID, second.unifiedID)
 }
 
 func TestLeadIdentity_ResolveCustomerStableAndSourceAccount(t *testing.T) {

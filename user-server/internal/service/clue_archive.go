@@ -190,6 +190,19 @@ func (s *ClueArchiveService) linkCustomer(ctx context.Context, in ArchiveClueInp
 func (s *ClueArchiveService) resolveArchiveCustomer(ctx context.Context, in ArchiveClueInput) (*model.Customer, bool, error) {
 	selectedID := in.CustomerID
 	identifiers := in.Identifiers
+	tenantID := tenant.WriteTenantID(ctx)
+	var wechat personalWechatIdentity
+	if identifiers.PersonalWXOpenID != "" {
+		var err error
+		wechat, err = newPersonalWechatIdentity(ctx, tenantID, in.SourceChannel, in.SourceAccountID, identifiers.PersonalWXOpenID)
+		if err != nil {
+			return nil, false, bizerr.Wrap(bizerr.CodeParamInvalid, "请核对微信来源账号和发送者", err)
+		}
+	} else if isPersonalWechatPlatform(in.SourceChannel) {
+		if err := validatePersonalWechatSource(ctx, tenantID, in.SourceChannel, in.SourceAccountID); err != nil {
+			return nil, false, bizerr.Wrap(bizerr.CodeParamInvalid, "请核对微信来源账号", err)
+		}
+	}
 	if HasAnyIdentifier(identifiers) {
 		matches, err := s.customers.FindByIdentityAll(
 			ctx,
@@ -202,13 +215,19 @@ func (s *ClueArchiveService) resolveArchiveCustomer(ctx context.Context, in Arch
 		if err != nil {
 			return nil, false, fmt.Errorf("查询归档客户身份失败: %w", err)
 		}
-		for _, channel := range []model.Customer{{QQOpenID: identifiers.QQOpenID}, {PersonalWXOpenID: identifiers.PersonalWXOpenID}} {
-			if channel.QQOpenID == "" && channel.PersonalWXOpenID == "" {
-				continue
-			}
-			customer, err := s.customers.GetByUnifiedID(ctx, model.GenerateCustomerUnifiedID(&channel))
+		if identifiers.QQOpenID != "" {
+			customer, err := s.customers.GetByUnifiedID(ctx, model.GenerateCustomerUnifiedID(&model.Customer{QQOpenID: identifiers.QQOpenID}))
 			if err != nil {
 				return nil, false, fmt.Errorf("查询归档客户统一身份失败: %w", err)
+			}
+			if customer != nil {
+				matches = append(matches, customer)
+			}
+		}
+		if identifiers.PersonalWXOpenID != "" {
+			customer, err := wechat.find(ctx, s.customers)
+			if err != nil {
+				return nil, false, fmt.Errorf("查询归档微信客户失败: %w", err)
 			}
 			if customer != nil {
 				matches = append(matches, customer)
@@ -221,12 +240,16 @@ func (s *ClueArchiveService) resolveArchiveCustomer(ctx context.Context, in Arch
 			selectedID = customer.ID
 		}
 		if selectedID == "" {
-			return &model.Customer{
-				TenantID: tenant.WriteTenantID(ctx), Phone: identifiers.Phone, Email: identifiers.Email,
+			customer := &model.Customer{
+				TenantID: tenantID, Phone: identifiers.Phone, Email: identifiers.Email,
 				WechatOpenID: identifiers.WechatOpenID, DouyinOpenID: identifiers.DouyinOpenID,
 				XiaohongshuID: identifiers.XiaohongshuID, QQOpenID: identifiers.QQOpenID,
-				PersonalWXOpenID: identifiers.PersonalWXOpenID, Tags: "[]", ChurnRisk: "low",
-			}, true, nil
+				Tags: "[]", ChurnRisk: "low",
+			}
+			if identifiers.PersonalWXOpenID != "" {
+				wechat.bind(customer)
+			}
+			return customer, true, nil
 		}
 	}
 	if selectedID == "" {
@@ -244,6 +267,13 @@ func (s *ClueArchiveService) resolveArchiveCustomer(ctx context.Context, in Arch
 	}
 	if customer == nil {
 		return nil, false, bizerr.New(bizerr.CodeNotFound, "关联客户不存在，请重新选择客户")
+	}
+	if isPersonalWechatPlatform(in.SourceChannel) {
+		if customer.TenantID != tenantID || !isPersonalWechatPlatform(customer.SourceChannel) ||
+			strings.TrimSpace(customer.SourceAccountID) != strings.TrimSpace(in.SourceAccountID) ||
+			(identifiers.PersonalWXOpenID != "" && !wechat.matches(customer)) {
+			return nil, false, bizerr.New(bizerr.CodeConflict, "客户与微信来源身份不一致，请核对后再归档")
+		}
 	}
 	return customer, false, nil
 }
