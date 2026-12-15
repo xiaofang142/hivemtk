@@ -39,8 +39,14 @@
           <template #header>
             <span>第 1 步：选择渠道</span>
           </template>
+          <el-alert
+            v-if="loadError"
+            :title="loadError"
+            type="error"
+            :closable="false"
+          />
           <el-empty
-            v-if="channels.length === 0"
+            v-if="!loading && !loadError && channels.length === 0"
             description="暂无可用渠道，请先在 [客服渠道] 创建"
           >
             <el-button
@@ -51,9 +57,10 @@
             </el-button>
           </el-empty>
           <el-radio-group
-            v-else
-            v-model="selectedId"
+            v-if="channels.length"
+            :model-value="selectedId"
             class="channel-list"
+            :disabled="originSaving"
             @change="onChannelChange"
           >
             <el-radio
@@ -87,6 +94,12 @@
               </div>
             </el-radio>
           </el-radio-group>
+          <el-alert
+            v-if="selectionError"
+            :title="selectionError"
+            type="error"
+            :closable="false"
+          />
         </el-card>
 
         <el-card
@@ -103,7 +116,7 @@
                 @click="copyEmbed"
               >
                 <el-icon><CopyDocument /></el-icon>
-                复制全部
+                {{ identifyCode ? '复制全部' : '复制模板' }}
               </el-button>
             </div>
           </template>
@@ -113,8 +126,8 @@
             show-icon
             style="margin-bottom: 12px"
           >
-            将下方代码粘贴到目标网站 <code>&lt;/body&gt;</code> 之前即可生效。
-            已开启 AppSecret 鉴权 + 限流 + XSS 过滤。
+            <span v-if="!identifyCode">{{ accountHint }}</span>
+            <span v-else>将代码粘贴到目标网站 <code>&lt;/body&gt;</code> 之前。</span>
           </el-alert>
           <pre class="code-block"><code>{{ embedSnippet }}</code></pre>
         </el-card>
@@ -181,7 +194,7 @@
                   访客在此浏览...
                 </p>
                 <p class="mock-line">
-                  点击右下角浮标发起对话
+                  点击{{ selected?.widget_position === 'bottom-left' ? '左' : '右' }}下角浮标预览
                 </p>
                 
                 <div
@@ -210,16 +223,18 @@
                     class="window-header"
                     :style="{ backgroundColor: selected.widget_color || '#4F46E5' }"
                   >
-                    <span>{{ selected.welcome_message || '在线客服' }}</span>
-                    <el-icon
+                    <span>{{ selected.widget_title || '在线客服' }}</span>
+                    <button
                       class="close-btn"
+                      type="button"
+                      aria-label="关闭预览"
                       @click="previewOpen = false"
                     >
-                      <Close />
-                    </el-icon>
+                      <el-icon><Close /></el-icon>
+                    </button>
                   </div>
                   <div class="window-body">
-                    <p>您好，请问有什么可以帮您？</p>
+                    <p>{{ selected.welcome_message || '您好，请问有什么可以帮您？' }}</p>
                   </div>
                   <div class="window-input">
                     <el-input
@@ -244,11 +259,15 @@
           <el-button
             type="primary"
             :loading="testing"
+            :disabled="!identifyCode || loading || !selected?.app_key || selected.status !== 'active'"
             @click="onTestConnection"
           >
             <el-icon><Connection /></el-icon>
             测试 API 连通性
           </el-button>
+          <p v-if="!selected || !identifyCode || selected.status !== 'active'">
+            {{ !selected ? '请先选择可用渠道' : selected.status !== 'active' ? '渠道已禁用' : accountHint }}
+          </p>
           <div
             v-if="testResult"
             class="test-result"
@@ -266,25 +285,31 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Back, Refresh, CopyDocument, ChatDotRound, Close,
   Connection, CircleCheck, CircleClose
 } from '@element-plus/icons-vue'
-import { listChannels, getChannel, updateChannel } from '@/api/chatChannel'
-import { http } from '@/utils/request'
+import { listChannels, getChannel, updateChannel, getPublicChannelInfo } from '@/api/chatChannel'
+import channelAccountApi from '@/api/channelAccount'
 import { copyToClipboard } from '@/utils/clipboard'
+import { widgetScript } from './widgetScript'
 
-const _router = useRouter()
-void Back; void Refresh; void CopyDocument; void ChatDotRound
-void Close; void Connection; void CircleCheck; void CircleClose
+const router = useRouter()
+const route = useRoute()
 
 const loading = ref(false)
 const channels = ref([])
 const selectedId = ref('')
 const selected = ref(null)
+const identifyCode = ref('')
+const accountHint = ref('')
+const loadError = ref('')
+const selectionError = ref('')
+let listRevision = 0
+let selectionRevision = 0
 
 const originsToText = (v) =>
   Array.isArray(v) ? v.join('\n') : String(v || '').split(',').map(s => s.trim()).filter(Boolean).join('\n');
@@ -295,55 +320,74 @@ const previewInput = ref('')
 const testing = ref(false)
 const testResult = ref(null)
 
-const embedSnippet = computed(() => {
-  if (!selected.value) return ''
-  const appKey = selected.value.app_key
-  const host = window.location.origin
-  return `<!-- 客服 Widget 浮标 - 私域部署 -->
-<script>
-(function() {
-  var APP_KEY = '${appKey}';
-  var HOST = '${host}';
-  // 创建浮标按钮
-  var btn = document.createElement('div');
-  btn.style.cssText = 'position:fixed;${selected.value.widget_position?.includes('left') ? 'left:20px;' : 'right:20px;'}bottom:20px;width:56px;height:56px;border-radius:50%;background:${selected.value.widget_color || '#4F46E5'};color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,0.15);';
-  btn.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>';
-  btn.onclick = function() {
-    // 打开 iframe
-    var w = 380, h = 600;
-    var left = window.screen.width - w - 40;
-    var top = window.screen.height - h - 80;
-    window.open(HOST + '/chat/embed/' + APP_KEY, 'chat_' + APP_KEY, 'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top);
-  };
-  document.body.appendChild(btn);
-})();
-<${'/script'}>`;
-})
+const embedSnippet = computed(() => widgetScript(selected.value, identifyCode.value))
+
+const clearSelection = () => {
+  selectionRevision += 1
+  selected.value = null
+  selectedId.value = ''
+  selectionError.value = ''
+  identifyCode.value = ''
+  accountHint.value = ''
+  originInput.value = ''
+  previewOpen.value = false
+  previewInput.value = ''
+  testing.value = false
+  testResult.value = null
+}
 
 const loadChannels = async () => {
+  const revision = ++listRevision
+  clearSelection()
+  channels.value = []
+  loadError.value = ''
   loading.value = true
   try {
     const res = await listChannels({ page: 1, page_size: 100 })
-    channels.value = res?.list || []
-    if (channels.value.length > 0 && !selectedId.value) {
-      onChannelChange(channels.value[0].channel_id)
-    }
+    if (revision !== listRevision) return
+    if (!Array.isArray(res?.list)) throw new Error(i18n.global.t('加载失败'))
+    channels.value = res.list
+    const channelId = route.params.id || channels.value[0]?.channel_id
+    if (channelId) await loadSelection(channelId)
   } catch (err) {
-    ElMessage.error('加载失败：' + (err?.message || err))
+    if (revision === listRevision) loadError.value = err?.message || i18n.global.t('加载失败')
   } finally {
-    loading.value = false
+    if (revision === listRevision) loading.value = false
   }
 }
 
-const onChannelChange = async (channelId) => {
+const onChannelChange = channelId => router.replace({ name: 'ChatChannelInstallGuide', params: { id: channelId }, query: route.query })
+
+const loadSelection = async (channelId) => {
+  clearSelection()
+  if (!channelId) return
+  const revision = selectionRevision
   selectedId.value = channelId
   try {
-    const res = await getChannel(channelId)
-    selected.value = res || null
-    originInput.value = originsToText(res?.allowed_origins)
-    testResult.value = null
+    const channel = await getChannel(channelId)
+    if (revision !== selectionRevision) return
+    if (!channel?.channel_id || ![channel.channel_id, String(channel.id)].includes(channelId)) throw new Error('渠道详情与地址不匹配')
+    if (!channels.value.some(row => row.channel_id === channel.channel_id)) channels.value = [channel, ...channels.value]
+    selectedId.value = channel.channel_id
+    selected.value = channel
+    originInput.value = originsToText(channel.allowed_origins)
+    accountHint.value = '请先确认渠道已关联网页客服账号，再用该账号识别码替换模板占位符。'
+    if (!channel.linked_account_id) return
+    try {
+      const account = await channelAccountApi.getAccount(channel.linked_account_id)
+      if (revision !== selectionRevision) return
+      if (account?.id === channel.linked_account_id && account.status === 1 && account.identify_code) {
+        identifyCode.value = account.identify_code
+      } else {
+        accountHint.value = '请检查关联渠道账号是否启用并配置了识别码。'
+      }
+    } catch {
+      if (revision === selectionRevision) accountHint.value = '关联账号加载失败，请刷新后重试。'
+    }
   } catch (err) {
-    ElMessage.error('加载渠道失败：' + (err?.message || err))
+    if (revision !== selectionRevision) return
+    selectedId.value = ''
+    selectionError.value = err?.message || i18n.global.t('加载失败')
   }
 }
 
@@ -357,7 +401,9 @@ const copyEmbed = async () => {
 }
 
 const onSaveOrigins = async () => {
-  if (!selected.value) return
+  if (!selected.value || originSaving.value) return
+  const revision = selectionRevision
+  const channelId = selected.value.channel_id
   const origins = originInput.value
     .split('\n')
     .map(s => s.trim())
@@ -368,10 +414,12 @@ const onSaveOrigins = async () => {
       '保存白名单',
       { type: 'warning' }
     )
+    if (revision !== selectionRevision) return
     originSaving.value = true
-    await updateChannel(selected.value.channel_id, { allowed_origins: origins })
+    await updateChannel(channelId, { allowed_origins: origins })
+    if (revision !== selectionRevision) return
     ElMessage.success(i18n.global.t('保存成功'))
-    await onChannelChange(selected.value.channel_id)
+    await loadSelection(channelId)
   } catch (err) {
     if (err !== 'cancel') {
       ElMessage.error('保存失败：' + (err?.message || err))
@@ -382,25 +430,33 @@ const onSaveOrigins = async () => {
 }
 
 const onTestConnection = async () => {
-  if (!selected.value) return
+  if (!identifyCode.value || testing.value || !selected.value?.app_key || selected.value.status !== 'active') return
+  const revision = selectionRevision
   testing.value = true
   testResult.value = null
   try {
-    const resp = await http.get(`/api/chat/public/channel/${selected.value.app_key}/info`);
-    if (resp && resp.channel_id) {
+    const resp = await getPublicChannelInfo(selected.value.app_key, identifyCode.value)
+    if (revision !== selectionRevision) return
+    if (resp?.channel_id === selected.value.channel_id && resp.status === 'active') {
       testResult.value = { ok: true, message: `连接成功 · ${resp.channel_name || ''}` }
     } else {
       testResult.value = { ok: false, message: i18n.global.t('连接成功但返回数据异常') }
     }
   } catch (err) {
+    if (revision !== selectionRevision) return
     testResult.value = { ok: false, message: i18n.global.t('连接失败：') + (err?.message || err) }
   } finally {
-    testing.value = false
+    if (revision === selectionRevision) testing.value = false
   }
 }
 
-onMounted(() => {
-  loadChannels()
+onMounted(loadChannels)
+watch(() => route.params.id, id => {
+  if (route.name === 'ChatChannelInstallGuide') loadSelection(id || channels.value[0]?.channel_id)
+})
+onUnmounted(() => {
+  listRevision += 1
+  selectionRevision += 1
 })
 </script>
 
@@ -433,6 +489,7 @@ onMounted(() => {
 }
 .channel-radio {
   width: 100%;
+  height: auto;
   margin-right: 0;
   padding: 12px 16px;
 }
@@ -550,8 +607,8 @@ onMounted(() => {
 .widget-button.pos-bottom-left { left: 16px; bottom: 16px; }
 .widget-window {
   position: absolute;
-  width: 300px;
-  height: 380px;
+  width: min(300px, calc(100% - 32px));
+  height: calc(100% - 96px);
   background: #fff;
   border-radius: 8px;
   box-shadow: 0 4px 20px rgba(0,0,0,0.15);
@@ -571,6 +628,9 @@ onMounted(() => {
   font-size: 14px;
 }
 .close-btn {
+  border: 0;
+  color: inherit;
+  background: transparent;
   cursor: pointer;
 }
 .window-body {
