@@ -40,6 +40,7 @@
         :inline="true"
         :model="searchForm"
         class="search-form-content"
+        @submit.prevent="handleSearch"
       >
         <el-form-item :label="$t('分组名称')">
           <el-input
@@ -93,9 +94,6 @@
         :label="$t('成员数')"
         width="100"
       />
-      <!-- 后端 community_groups 表没有 status / message_count 字段
-           （dto.CommunityGroupResponse 只回 id/name/description/member_count/时间），
-           状态列与消息数列对着不存在的字段恒显示「禁用/空」，已按后端真实模型删除。 -->
       <el-table-column
         prop="created_at"
         label="创建时间"
@@ -180,6 +178,7 @@
         :model="form"
         :rules="rules"
         label-width="100px"
+        @submit.prevent
       >
         <el-form-item
           label="分组名称"
@@ -235,22 +234,26 @@
           width="80"
         />
         <el-table-column
-          prop="nickname"
+          prop="name"
           label="昵称"
           min-width="150"
-        />
+        >
+          <template #default="{ row }">
+            {{ row.name || row.username || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column
           prop="role"
           label="角色"
           width="120"
         />
         <el-table-column
-          prop="join_time"
+          prop="join_date"
           label="加入时间"
           width="180"
         >
           <template #default="{ row }">
-            {{ fmtTime(row.join_time) }}
+            {{ fmtTime(row.join_date) }}
           </template>
         </el-table-column>
       </el-table>
@@ -285,7 +288,7 @@
           width="80"
         />
         <el-table-column
-          prop="sender"
+          prop="user_name"
           label="发送者"
           width="150"
         />
@@ -296,17 +299,17 @@
           show-overflow-tooltip
         />
         <el-table-column
-          prop="type"
+          prop="message_type"
           label="类型"
           width="100"
         />
         <el-table-column
-          prop="created_at"
+          prop="timestamp"
           label="时间"
           width="180"
         >
           <template #default="{ row }">
-            {{ fmtTime(row.created_at) }}
+            {{ fmtTime(row.timestamp) }}
           </template>
         </el-table-column>
       </el-table>
@@ -395,6 +398,7 @@ import {
 } from '@element-plus/icons-vue'
 import { communityApi } from '@/api/community'
 import { fmtTime } from '@/utils/time'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const loading = ref(false);
 const submitting = ref(false)
@@ -444,7 +448,7 @@ const form = reactive({
 
 const rules = {
   name: [
-    { required: true, message: i18n.global.t('请输入分组名称'), trigger: 'blur' },
+    { required: true, whitespace: true, message: i18n.global.t('请输入分组名称'), trigger: 'blur' },
     { min: 2, max: 50, message: i18n.global.t('长度在 2 到 50 个字符'), trigger: 'blur' }
   ]
 };
@@ -457,21 +461,32 @@ onMounted(() => {
   fetchGroupList()
 });
 
+let listVersion = 0
+let detailsVersion = 0
+const showLoadError = (error) => {
+  if (!isUserReportedError(error)) ElMessage.error(i18n.global.t('加载失败'))
+}
+
 const fetchGroupList = async () => {
+  const version = ++listVersion
   loading.value = true
   try {
     const params = {
       page: pagination.page,
       page_size: pagination.pageSize,
-      name: searchForm.name
+      name: searchForm.name.trim()
     }
     const res = await communityApi.getGroups(params)
+    if (version !== listVersion) return
     groupList.value = res.list || []
     pagination.total = res.total || 0
   } catch (error) {
-    console.error(error)
+    if (version !== listVersion) return
+    groupList.value = []
+    pagination.total = 0
+    showLoadError(error)
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 };
 
@@ -536,7 +551,8 @@ const handleDelete = (row) => {
 }
 
 const handleSubmit = async () => {
-  if (!formRef.value) return
+  if (!formRef.value || submitting.value) return
+  form.name = form.name.trim()
 
   await formRef.value.validate(async (valid) => {
     if (valid) {
@@ -569,7 +585,7 @@ const resetForm = () => {
   form.name = ''
   form.description = ''
   if (formRef.value) {
-    formRef.value.resetFields()
+    formRef.value.clearValidate()
   }
 }
 
@@ -581,6 +597,8 @@ const handleViewMembers = (row) => {
 };
 
 const fetchMembers = async () => {
+  const version = ++detailsVersion
+  memberList.value = []
   membersLoading.value = true
   try {
     const res = await communityApi.getMembers({
@@ -588,12 +606,15 @@ const fetchMembers = async () => {
       page: membersPagination.page,
       page_size: membersPagination.pageSize
     })
+    if (version !== detailsVersion) return
     memberList.value = res.list || []
     membersPagination.total = res.total || 0
   } catch (error) {
-    console.error(error)
+    if (version !== detailsVersion) return
+    membersPagination.total = 0
+    showLoadError(error)
   } finally {
-    membersLoading.value = false
+    if (version === detailsVersion) membersLoading.value = false
   }
 }
 
@@ -610,6 +631,8 @@ const handleViewMessages = (row) => {
 };
 
 const fetchMessages = async () => {
+  const version = ++detailsVersion
+  messageList.value = []
   messagesLoading.value = true
   try {
     const res = await communityApi.getMessages({
@@ -617,12 +640,15 @@ const fetchMessages = async () => {
       page: messagesPagination.page,
       page_size: messagesPagination.pageSize
     })
+    if (version !== detailsVersion) return
     messageList.value = res.list || []
     messagesPagination.total = res.total || 0
   } catch (error) {
-    console.error(error)
+    if (version !== detailsVersion) return
+    messagesPagination.total = 0
+    showLoadError(error)
   } finally {
-    messagesLoading.value = false
+    if (version === detailsVersion) messagesLoading.value = false
   }
 }
 
@@ -632,16 +658,20 @@ const handleMessagesPageChange = (val) => {
 }
 
 const handleViewStats = async (row) => {
+  const version = ++detailsVersion
+  currentStats.value = {}
   currentGroup.value = row
   statsDialogVisible.value = true
   statsLoading.value = true
   try {
     const res = await communityApi.getStats({ group_id: row.id })
-    currentStats.value = res || {}
+    if (version === detailsVersion) currentStats.value = res || {}
   } catch (error) {
-    console.error(error)
+    if (version !== detailsVersion) return
+    statsDialogVisible.value = false
+    showLoadError(error)
   } finally {
-    statsLoading.value = false
+    if (version === detailsVersion) statsLoading.value = false
   }
 };
 

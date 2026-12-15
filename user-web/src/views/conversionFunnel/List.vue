@@ -10,6 +10,12 @@
             访问 → 线索 → 意向 → 会话 → 商机 全链路转化分析
           </p>
         </div>
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          :start-placeholder="$t('ab.startDate')"
+          :end-placeholder="$t('ab.endDate')"
+        />
         <el-button
           type="primary"
           @click="loadAll"
@@ -93,11 +99,6 @@
                 prop="count"
                 label="数量"
               />
-              <!--
-                上一阶段为 0 时，后端 rate/drop_rate 都是零值 0——那是「除不出比值」，
-                不是「比值真的是 0%」。直接渲染 0.0% 会让「访问 0 → 会话 118」看起来
-                像转化率为 0，属于把未定义值当实测值展示（UI 审计实测）。这里显式给 —。
-              -->
               <el-table-column>
                 <template #header>
                   <el-tooltip
@@ -107,15 +108,13 @@
                     <span>{{ $t('conversionFunnelPage.stageRatio') }}</span>
                   </el-tooltip>
                 </template>
-                <template #default="{ row, $index }">
-                  <span v-if="$index > 0 && !stageTable[$index - 1].count">—</span>
-                  <span v-else>{{ (row.rate || 0).toFixed(1) }}%</span>
+                <template #default="{ row }">
+                  {{ row.rate === null ? '—' : row.rate.toFixed(1) + '%' }}
                 </template>
               </el-table-column>
               <el-table-column label="流失率">
-                <template #default="{ row, $index }">
-                  <span v-if="$index > 0 && !stageTable[$index - 1].count">—</span>
-                  <span v-else>{{ (row.dropRate || 0).toFixed(1) }}%</span>
+                <template #default="{ row }">
+                  {{ row.dropRate === null ? '—' : row.dropRate.toFixed(1) + '%' }}
                 </template>
               </el-table-column>
             </el-table>
@@ -133,6 +132,8 @@
             <el-select
               v-model="selectedStage"
               placeholder="选择阶段"
+              clearable
+              style="width: 180px"
               @change="loadLoss"
             >
               <el-option
@@ -145,6 +146,7 @@
           </el-form-item>
           <el-button
             type="primary"
+            :disabled="!selectedStage || !stageTable.length"
             @click="loadLoss"
           >
             查询
@@ -176,7 +178,7 @@
         >
           <el-table-column label="来源(账号)">
             <template #default="{ row }">
-              {{ catalog.channelLabel(row.source) }}
+              {{ row.source || '—' }}
             </template>
           </el-table-column>
           <el-table-column
@@ -190,18 +192,22 @@
 </template>
 
 <script>
-import { onMounted } from 'vue'
+import { markRaw } from 'vue'
+import { ElMessage } from 'element-plus'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { safeInit } from '@/utils/echarts'
 import ConversionFunnelApi from '@/api/conversionFunnel'
-import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
-// 按阶段名取计数，不按数组下标取。
-//
-// 这里原先读的是 stages[0] 与 stages[stages.length - 1]：T-P4-06 在末尾接上商机段之后，
-// 「最后一段」从会话变成了商机，于是「转化量(会话)」这块 KPI 会把商机数当会话数显示，
-// 端到端转化率同时从 访问→会话 悄悄变成 访问→商机 —— 标签没动、口径动了，
-// 而且后端加段不会让前端任何一处变红。阶段名是后端的对外契约（词表与响应各有测试钉住），
-// 下标不是。
+const previousStages = { clue: 'visit', intent: 'clue', session: 'intent', opportunity: 'session' }
+
+function reportWindow(range) {
+  if (range?.length !== 2) return {}
+  const [start, end] = range.map(value => new Date(value))
+  start.setHours(0, 0, 0, 0)
+  end.setHours(23, 59, 59, 999)
+  return { start_time: start.toISOString(), end_time: end.toISOString() }
+}
+
 function countByStage(stages, key) {
   const leg = stages.find((s) => s.stage === key)
   return leg ? leg.count || 0 : 0
@@ -217,14 +223,10 @@ function hasKnownStageCount(report, key) {
 
 export default {
   name: 'ConversionFunnelList',
-  setup() {
-    const catalog = useChannelCatalogStore()
-    onMounted(() => { catalog.ensure() })
-    return { catalog }
-  },
   data() {
     return {
       report: null,
+      dateRange: null,
       stageTable: [],
       summary: { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: 0 },
       selectedStage: 'clue',
@@ -236,15 +238,18 @@ export default {
     }
   },
   computed: {
-    // D-3：降级态的逐段点名文案（stage_errors 来自后端显式降级契约）。
     degradedDetail() {
       const errs = Array.isArray(this.report?.stage_errors) ? this.report.stage_errors : []
       if (!errs.length) return '具体失败阶段未点名（旧版响应）。'
       return '失败阶段：' + errs.map((e) => e.name || e.stage).join('、')
     }
   },
+  watch: {
+    dateRange: 'loadAll'
+  },
   mounted() {
-    this.chartInst = safeInit(this.$refs.funnelChart)
+    const chart = safeInit(this.$refs.funnelChart)
+    this.chartInst = chart && markRaw(chart)
     this.loadAll()
   },
   beforeUnmount() {
@@ -259,17 +264,30 @@ export default {
       const requestVersion = ++this.reportRequestVersion
       this.lossRequestVersion++
       this.loss = null
-      const res = await ConversionFunnelApi.getFunnel({})
+      this.report = null
+      this.stageTable = []
+      this.summary = { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: 0 }
+      this.renderFunnel()
+      let res
+      try {
+        res = await ConversionFunnelApi.getFunnel(reportWindow(this.dateRange))
+      } catch (error) {
+        if (!this._destroyed && requestVersion === this.reportRequestVersion && !isUserReportedError(error)) ElMessage.error(this.$t('加载失败'))
+        return
+      }
       if (this._destroyed || requestVersion !== this.reportRequestVersion) return
       this.report = res || {}
       const stages = Array.isArray(this.report.stages) ? this.report.stages : []
-      this.stageTable = stages.map((s) => ({
-        stage: s.stage,
-        name: s.name,
-        count: s.count,
-        rate: s.rate || 0,
-        dropRate: s.drop_rate || 0
-      }))
+      this.stageTable = stages.map(stage => {
+        const previous = previousStages[stage.stage]
+        const denominator = hasKnownStageCount(this.report, previous) ? countByStage(stages, previous) : 0
+        let rate = null
+        if (hasKnownStageCount(this.report, stage.stage)) {
+          if (stage.stage === 'visit') rate = 100
+          else if (denominator > 0) rate = stage.count / denominator * 100
+        }
+        return { stage: stage.stage, name: stage.name, count: stage.count, rate, dropRate: rate === null ? null : Math.max(0, 100 - rate) }
+      })
       const enterCount = countByStage(stages, 'visit')
       const convertCount = countByStage(stages, 'session')
       this.summary = {
@@ -287,25 +305,27 @@ export default {
       const requestedReport = this.report
       const requestVersion = ++this.lossRequestVersion
       this.loss = null
-      if (!requestedStage) return
+      const reportStage = this.stageTable.find(row => row.stage === requestedStage)
+      if (!requestedStage || !reportStage) return
       const window = requestedReport?.start_time && requestedReport?.end_time
         ? { start_time: requestedReport.start_time, end_time: requestedReport.end_time } : {}
-      const res = await ConversionFunnelApi.getStageDetails(requestedStage, window)
+      let res
+      try {
+        res = await ConversionFunnelApi.getStageDetails(requestedStage, window)
+      } catch (error) {
+        if (!this._destroyed && requestVersion === this.lossRequestVersion && !isUserReportedError(error)) ElMessage.error(this.$t('加载失败'))
+        return
+      }
       if (this._destroyed || requestVersion !== this.lossRequestVersion ||
         requestedStage !== this.selectedStage || requestedReport !== this.report) return
-      const d = res || {}
-      const previousStage = { clue: 'visit', intent: 'clue', session: 'intent', opportunity: 'session' }[requestedStage]
-      const denominatorAvailable = requestedStage === 'visit' ||
-        (hasKnownStageCount(requestedReport, previousStage) && countByStage(requestedReport.stages, previousStage) > 0)
-      const rateAvailable = window.start_time && window.end_time && denominatorAvailable &&
-        hasKnownStageCount(requestedReport, requestedStage) && !d.degraded && d.stage === requestedStage
+      if (res?.stage !== requestedStage) return
+      const d = res
+      const rateAvailable = window.start_time && window.end_time && !d.degraded && Number.isFinite(d.rate)
       this.loss = {
         name: d.name || requestedStage,
-        count: d.count || 0,
-        rate: rateAvailable && Number.isFinite(d.rate) ? d.rate : null,
+        count: hasKnownStageCount(requestedReport, requestedStage) ? reportStage.count : '—',
+        rate: rateAvailable ? reportStage.rate : null,
         avgDuration: d.avg_duration_seconds || 0,
-        // 后端暂无「阶段停留时长」取数源，会显式回 avg_duration_available=false；
-        // 别把 0.0 秒当成实测值展示给用户。
         avgDurationAvailable: d.avg_duration_available === true,
         topSources: Array.isArray(d.top_sources) ? d.top_sources : []
       }
@@ -332,7 +352,8 @@ export default {
 
 <style scoped>
 .page-card { padding: 8px; }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
+.page-header :deep(.el-date-editor) { max-width: 360px; margin-left: auto; }
 .page-title { margin: 0; font-size: 20px; }
 .page-sub { margin: 4px 0 0; color: #909399; font-size: 13px; }
 .summary-row { margin-bottom: 16px; }
