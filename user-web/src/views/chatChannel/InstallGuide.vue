@@ -12,7 +12,7 @@
           </p>
         </div>
         <div class="header-actions">
-          <el-button @click="$router.back()">
+          <el-button @click="router.push({ name: 'ChatChannelList' })">
             <el-icon><Back /></el-icon>
             {{ $t('返回') }}
           </el-button>
