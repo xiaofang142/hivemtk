@@ -31,7 +31,8 @@ func setupDialogueMemoryTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.DialogueMemory{},
 		&model.MessageHub{},
-
+		&model.CustomerSession{},
+		&model.SessionMessage{},
 		&model.MemoryItem{},
 		&model.CustomerLongTermMemory{},
 	)
@@ -39,7 +40,14 @@ func setupDialogueMemoryTestDB(t *testing.T) *gorm.DB {
 
 func newMemoryService(t *testing.T) (*DialogueMemoryService, *gorm.DB) {
 	db := setupDialogueMemoryTestDB(t)
-	return NewDialogueMemoryService(nil), db
+	for _, sessionID := range []string{"s-1", "s-2"} {
+		if err := db.Create(&model.CustomerSession{SessionID: sessionID, Platform: "chat", AccountID: "shop", UserID: "u-1"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewDialogueMemoryService(nil)
+	svc.ms.embeddingSvc = llm.NewHashEmbeddingService(1024)
+	return svc, db
 }
 
 // 1. 第一次创建
@@ -158,7 +166,7 @@ func TestShortTerm_FromHub(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		db.Create(&model.MessageHub{
 
-			MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
+			Platform: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: fmt.Sprintf("msg %d", i),
 			ConversationID: "s-1", SentAt: now.Add(time.Duration(i) * time.Second),
 		})
@@ -178,13 +186,13 @@ func TestShortTerm_Order(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "first", ConversationID: "s-1", SentAt: now,
 	})
 	time.Sleep(10 * time.Millisecond)
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-2", Direction: "inbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-2", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "second", ConversationID: "s-1", SentAt: time.Now(),
 	})
 	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -203,7 +211,7 @@ func TestShortTerm_Window(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		db.Create(&model.MessageHub{
 
-			MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
+			Platform: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: fmt.Sprintf("msg %d", i),
 			ConversationID: "s-1", SentAt: now.Add(time.Duration(i) * time.Second),
 		})
@@ -220,7 +228,7 @@ func TestShortTerm_OutboundIsAI(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "outbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "outbound", MsgType: "text",
 		SenderID: "a-1", ReceiverID: "u-1", Content: "AI reply",
 		ConversationID: "s-1", SentAt: now, IsAIReply: true,
 	})
@@ -236,12 +244,12 @@ func TestShortTerm_SessionIsolation(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "session1", ConversationID: "s-1", SentAt: now,
 	})
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-2", Direction: "inbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-2", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "session2", ConversationID: "s-2", SentAt: now,
 	})
 	msgs1, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -260,25 +268,28 @@ func TestShortTerm_Empty(t *testing.T) {
 	}
 }
 
-// 15. 长期记忆 - 不存在则创建
-func TestLongTerm_NotFoundCreates(t *testing.T) {
-	svc, _ := newMemoryService(t)
-	mem, _ := svc.GetLongTermMemory(context.Background(), "s-1")
-	if mem == nil {
-		t.Fatal("expected non-nil")
+func TestLongTerm_NotFoundIsReadOnly(t *testing.T) {
+	svc, db := newMemoryService(t)
+	mem, err := svc.GetLongTermMemory(context.Background(), "s-1")
+	if err != nil || mem == nil || mem.ID != 0 || mem.SessionID != "s-1" {
+		t.Fatalf("应返回未持久化的会话空记忆，错误 %v", err)
 	}
-	if mem.SessionID != "s-1" {
-		t.Errorf("expected s-1, got %s", mem.SessionID)
+	var count int64
+	if err := db.Model(&model.DialogueMemory{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("读取后应仍为 0 条记忆，实际 %d，错误 %v", count, err)
 	}
 }
 
 // 16. 长期记忆 - 存在则返回
 func TestLongTerm_Exists(t *testing.T) {
 	svc, _ := newMemoryService(t)
-	mem1, _ := svc.GetLongTermMemory(context.Background(), "s-1")
-	mem2, _ := svc.GetLongTermMemory(context.Background(), "s-1")
-	if mem1.ID != mem2.ID {
-		t.Error("expected same")
+	created, err := svc.GetOrCreateMemory(context.Background(), "s-1", "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory, err := svc.GetLongTermMemory(context.Background(), "s-1")
+	if err != nil || memory == nil || memory.ID != created.ID {
+		t.Fatalf("应读取已有的长期记忆，错误 %v", err)
 	}
 }
 
@@ -576,7 +587,7 @@ func TestBuildContext_Basic(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "hi", ConversationID: "s-1", SentAt: now,
 	})
 	s, _ := svc.BuildContext(context.Background(), "s-1", "u-1")
@@ -796,7 +807,7 @@ func TestShortTerm_DoesNotAffectHub(t *testing.T) {
 	svc, db := newMemoryService(t)
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "inbound", MsgType: "image",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "image",
 		SenderID: "u-1", Content: "img", ConversationID: "s-1", SentAt: time.Now(),
 	})
 	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -811,7 +822,7 @@ func TestShortTerm_DifferentMsgType(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "inbound", MsgType: "audio",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "audio",
 		SenderID: "u-1", Content: "audio", ConversationID: "s-1", SentAt: now,
 	})
 	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -1042,29 +1053,30 @@ func TestLastAction_UserNotUpdate(t *testing.T) {
 	}
 }
 
-// 80. 不同 message hub
 func TestShortTerm_AcrossAccounts(t *testing.T) {
 	svc, db := newMemoryService(t)
-	now := time.Now()
-	db.Create(&model.MessageHub{
-
-		MsgID: "m-1", Direction: "inbound", MsgType: "text",
-		SenderID: "u-1", Content: "x", ConversationID: "s-1", SentAt: now,
-	})
-	db.Create(&model.MessageHub{
-
-		MsgID: "m-2", Direction: "inbound", MsgType: "text",
-		SenderID: "u-1", Content: "y", ConversationID: "s-1", SentAt: now,
-	})
-	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
-	if len(msgs) != 2 {
-		t.Errorf("expected 2, got %d", len(msgs))
+	for _, account := range []string{"shop", "other"} {
+		if err := db.Create(&model.MessageHub{
+			Platform: "chat", AccountID: account, MsgID: "m-1", Direction: "inbound", MsgType: "text",
+			SenderID: "u-1", Content: account, ConversationID: "s-1", SentAt: time.Now(),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	msgs, err := svc.GetShortTermMemory(context.Background(), "s-1")
+	if err != nil || len(msgs) != 1 || msgs[0].Content != "shop" {
+		t.Fatalf("同键仅能返回所属账号消息，实际 %d 条，错误 %v", len(msgs), err)
 	}
 }
 
 // 81. GetLongTerm - 多session
 func TestLongTerm_MultiSession(t *testing.T) {
 	svc, _ := newMemoryService(t)
+	for _, sessionID := range []string{"s-1", "s-2"} {
+		if _, err := svc.GetOrCreateMemory(context.Background(), sessionID, "u-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mem1, _ := svc.GetLongTermMemory(context.Background(), "s-1")
 	mem2, _ := svc.GetLongTermMemory(context.Background(), "s-2")
 	if mem1.ID == mem2.ID {
@@ -1183,7 +1195,7 @@ func TestShortTerm_OrderDESC(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		db.Create(&model.MessageHub{
 
-			MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
+			Platform: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: fmt.Sprintf("c-%d", i),
 			ConversationID: "s-1", SentAt: now.Add(time.Duration(i) * time.Second),
 		})
@@ -1200,13 +1212,13 @@ func TestShortTerm_RoleAssignment(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "user msg",
 		ConversationID: "s-1", SentAt: now,
 	})
 	db.Create(&model.MessageHub{
 
-		MsgID: "m-2", Direction: "outbound", MsgType: "text",
+		Platform: "chat", AccountID: "shop", MsgID: "m-2", Direction: "outbound", MsgType: "text",
 		SenderID: "a-1", ReceiverID: "u-1", Content: "agent reply",
 		ConversationID: "s-1", SentAt: now.Add(1 * time.Second),
 	})
@@ -1257,8 +1269,8 @@ func TestAppendMessage_NilDB(t *testing.T) {
 func TestShortTerm_NilDB(t *testing.T) {
 	svc := newDialogueMemoryServiceNoDB(nil)
 	msgs, err := svc.GetShortTermMemory(context.Background(), "s-1")
-	if err != nil {
-		t.Error("expected nil err")
+	if err == nil {
+		t.Error("仓储不可用时短期记忆应返回错误")
 	}
 	if msgs != nil {
 		t.Error("expected nil")

@@ -383,14 +383,6 @@ type GetUsersResponse struct {
 	List  []*model.SystemUser `json:"list"`
 }
 
-// GetUsersAdmin 人员管理列表（关键词 + 角色过滤，分页）
-//
-// 与既有 GetUsers(page, pageSize) 区别：
-//   - 支持 keyword（username/email/real_name LIKE 搜索）
-//   - 支持 role 过滤
-//   - 返回 *model.SystemUser 直接结构（不转 SystemUserResponse）
-//
-// 分页参数兜底：page < 1 → 1，size <= 0 → 20，size > 100 → 100。
 func (s *SystemUserService) GetUsersAdmin(ctx context.Context, req *GetUsersRequest) (*GetUsersResponse, error) {
 	page := req.Page
 	if page < 1 {
@@ -404,75 +396,13 @@ func (s *SystemUserService) GetUsersAdmin(ctx context.Context, req *GetUsersRequ
 		size = 100
 	}
 
-	users, total, err := s.repo.List(ctx, page, size)
+	users, total, err := s.repo.ListFiltered(ctx, req.Role, req.Keyword, page, size)
 	if err != nil {
 		logger.Error(err, "GetUsersAdmin 查询失败")
 		return nil, err
 	}
 
-	filtered := make([]*model.SystemUser, 0, len(users))
-	keyword := req.Keyword
-	role := req.Role
-	for _, u := range users {
-		if role != "" && u.Role != role {
-			continue
-		}
-		if keyword != "" {
-			kw := keyword
-			if !(sysUserMatchKeyword(u.Username, kw) || sysUserMatchKeyword(u.Email, kw) || sysUserMatchKeyword(u.RealName, kw)) {
-				continue
-			}
-		}
-		filtered = append(filtered, u)
-	}
-
-	return &GetUsersResponse{Total: total, List: filtered}, nil
-}
-
-func sysUserMatchKeyword(s, substr string) bool {
-	if substr == "" {
-		return true
-	}
-	if s == "" {
-		return false
-	}
-	ls := sysUserToLowerASCII(s)
-	lp := sysUserToLowerASCII(substr)
-	return sysUserIndexOf(ls, lp) >= 0
-}
-
-func sysUserToLowerASCII(s string) string {
-	b := make([]byte, len(s))
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 32
-		}
-		b[i] = c
-	}
-	return string(b)
-}
-
-func sysUserIndexOf(s, substr string) int {
-	if len(substr) == 0 {
-		return 0
-	}
-	if len(substr) > len(s) {
-		return -1
-	}
-	for i := 0; i+len(substr) <= len(s); i++ {
-		match := true
-		for j := 0; j < len(substr); j++ {
-			if s[i+j] != substr[j] {
-				match = false
-				break
-			}
-		}
-		if match {
-			return i
-		}
-	}
-	return -1
+	return &GetUsersResponse{Total: total, List: users}, nil
 }
 
 // GetByIDAdmin 人员管理 - 按 ID 查询

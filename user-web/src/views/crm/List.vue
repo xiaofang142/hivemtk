@@ -183,10 +183,15 @@
       v-model="dialogVisible"
       :title="editing ? '编辑客户' : '新增客户'"
       width="560px"
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
     >
       <el-form
         :model="form"
+        :disabled="saving"
         label-width="90px"
+        @submit.prevent
       >
         <el-form-item label="姓名">
           <el-input v-model="form.name" />
@@ -201,35 +206,53 @@
           <el-input v-model="form.industry" />
         </el-form-item>
         <el-form-item label="来源渠道">
-          <ChannelSelect v-model="form.source_channel" />
+          <ChannelSelect
+            v-model="form.source_channel"
+            :clearable="!originalCustomer.source_channel"
+            @change="form.source_account_id = ''"
+          />
         </el-form-item>
-        <el-form-item label="来源账号">
+        <el-form-item
+          label="来源账号"
+          :required="!!originalCustomer.source_account_id"
+          :error="missingAccount ? t('请输入账号') : ''"
+        >
           <ChannelAccountSelect
             v-model="form.source_account_id"
             :channel="form.source_channel"
+            :clearable="!originalCustomer.source_account_id"
           />
         </el-form-item>
         <el-form-item label="负责人">
           <EntitySelect
             v-model="form.owner_user_id"
             entity="user"
+            :clearable="!originalCustomer.owner_user_id"
             placeholder="请选择负责人"
           />
         </el-form-item>
-        <el-form-item label="标签">
+        <el-form-item
+          label="标签"
+          :error="checkTags && !validTags ? t('crmFeedback.arrayRequired') : ''"
+        >
           <el-input
             v-model="form.tags"
             placeholder="JSON 数组，如 [&quot;高意向&quot;]"
+            @blur="checkTags = true"
           />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
           type="primary"
           :loading="saving"
+          :disabled="missingAccount"
           @click="save"
         >
           保存
@@ -240,7 +263,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { crmApi } from '@/api/crm'
@@ -250,7 +273,10 @@ import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { isUserReportedError } from '@/utils/errorReporting'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const catalog = useChannelCatalogStore()
 
 const workflowLinks = [
@@ -273,11 +299,23 @@ const pageSize = ref(20)
 const filters = reactive({ keyword: '', industry: '', owner_user_id: '' })
 const dialogVisible = ref(false)
 const editing = ref(false)
-const currentId = ref('')
+const originalCustomer = ref({})
+const missingAccount = computed(() => !!originalCustomer.value.source_account_id && !form.source_account_id)
 const form = reactive({
   name: '', phone: '', email: '', industry: '', source_account_id: '',
   source_channel: '', owner_user_id: 0, tags: '[]',
 })
+const checkTags = ref(false)
+const validTags = computed(() => {
+  if (editing.value && form.tags === originalCustomer.value.tags) return true
+  try {
+    const tags = JSON.parse(form.tags.trim() || '[]')
+    return Array.isArray(tags) && tags.every(tag => typeof tag === 'string')
+  } catch {
+    return false
+  }
+})
+let listRequest = 0
 
 function emptyForm() {
   Object.assign(form, {
@@ -287,21 +325,26 @@ function emptyForm() {
 }
 
 async function fetchList() {
+  const request = ++listRequest
   loading.value = true
   try {
     const res = await crmApi.listCustomers({
-      keyword: filters.keyword || undefined,
-      industry: filters.industry || undefined,
+      keyword: filters.keyword.trim() || undefined,
+      industry: filters.industry.trim() || undefined,
       owner_user_id: filters.owner_user_id || undefined,
       page: page.value,
       page_size: pageSize.value,
     })
+    if (request !== listRequest) return
     rows.value = Array.isArray(res?.list) ? res.list : []
     total.value = Number(res?.total || 0)
   } catch (e) {
-    ElMessage.error(e?.message || '加载客户失败')
+    if (request !== listRequest) return
+    rows.value = []
+    total.value = 0
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '加载客户失败')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -318,30 +361,39 @@ function reset() {
 }
 
 function openCreate() {
+  checkTags.value = false
   editing.value = false
-  currentId.value = ''
+  originalCustomer.value = {}
   emptyForm()
   dialogVisible.value = true
 }
 
 function openEdit(row) {
+  checkTags.value = false
   editing.value = true
-  currentId.value = row.id
+  originalCustomer.value = row
   Object.assign(form, {
     name: row.name || '', phone: row.phone || '', email: row.email || '',
     industry: row.industry || '', source_account_id: row.source_account_id || '',
     source_channel: row.source_channel || '', owner_user_id: Number(row.owner_user_id || 0),
-    tags: row.tags || '[]',
+    tags: Array.isArray(row.tags) ? JSON.stringify(row.tags) : row.tags || '[]',
   })
   dialogVisible.value = true
 }
 
 async function save() {
+  if (saving.value || missingAccount.value) return
+  checkTags.value = true
+  if (!validTags.value) return
   saving.value = true
   try {
-    const payload = { ...form }
+    const payload = {
+      ...form,
+      source_account_id: String(form.source_account_id ?? ''),
+      tags: form.tags.trim() || '[]',
+    }
     if (editing.value) {
-      await crmApi.updateCustomer(currentId.value, payload)
+      await crmApi.updateCustomer(originalCustomer.value.id, payload)
     } else {
       await crmApi.createCustomer(payload)
     }
@@ -349,7 +401,7 @@ async function save() {
     dialogVisible.value = false
     fetchList()
   } catch (e) {
-    ElMessage.error(e?.message || '保存失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
   } finally {
     saving.value = false
   }
@@ -362,13 +414,13 @@ async function remove(row) {
     ElMessage.success('已删除')
     fetchList()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || '删除失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '删除失败')
   }
 }
 
 function view360(row) {
   emit('view-360', row.id)
-  router.push({ path: `/crm/profile360/${row.id}` })
+  router.push({ name: 'CrmProfile360', params: { id: row.id } })
 }
 
 onMounted(async () => {

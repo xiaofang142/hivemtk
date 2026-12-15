@@ -16,9 +16,21 @@
       v-loading="loading"
       shadow="never"
     >
+      <template v-if="loadError">
+        <el-alert
+          :title="loadError"
+          type="error"
+          :closable="false"
+        />
+        <el-button @click="loadDetail">
+          {{ $t('重试') }}
+        </el-button>
+      </template>
       <el-form
+        v-else-if="form.channel_id && !loading"
         ref="formRef"
         :model="form"
+        :disabled="saving"
         :rules="rules"
         label-width="140px"
         style="max-width: 720px"
@@ -128,7 +140,7 @@
             </el-option>
           </el-select>
           <div class="form-tip">
-            修改默认智能体将自动重建绑定关系（is_default=true）
+            修改账号默认智能体，保留群组绑定
           </div>
         </el-form-item>
         <el-form-item
@@ -172,14 +184,14 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, onMounted } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useListEditor } from '@/composables/useListEditor'
 import { ElMessage } from 'element-plus'
 import { getChannel, updateChannel } from '@/api/chatChannel'
 import { listEnabledAgents } from '@/api/aiAgent'
 import { filterGeneralAiAgents } from '@/constants/aiAgentType'
-import { listBindings, createBinding, updateBinding as _updateBinding, deleteBinding } from '@/api/channelAgentBinding'
+import { listBindings, createBinding, updateBinding, deleteBinding } from '@/api/channelAgentBinding'
 import { TARGET_LANGUAGE_OPTIONS } from '@/constants/languages'
 
 const route = useRoute()
@@ -192,7 +204,9 @@ const targetLanguageOptions = TARGET_LANGUAGE_OPTIONS
 
 const enabledAgents = ref([]);
 const loadingAgents = ref(false)
-const initialDefaultAgentId = ref(null);
+const initialBinding = ref(null)
+const loadError = ref('')
+let detailRevision = 0
 
 const getAgentTypeLabel = (type) => {
   const map = { sales: '销售', customer_service: '客服', hybrid: '混合' }
@@ -215,89 +229,75 @@ const form = ref({
 })
 
 const rules = {
-  channel_name: [{ required: true, message: i18n.global.t('请输入渠道名称'), trigger: 'blur' }]
+  channel_name: [{ required: true, whitespace: true, message: i18n.global.t('请输入渠道名称'), trigger: 'blur' }]
 }
 
 const loadDetail = async () => {
+  const revision = ++detailRevision
+  const channelId = route.params.id
+  if (!channelId) return
   loading.value = true
-  try {
-    const res = await getChannel(route.params.id)
-    Object.assign(form.value, res)
-    form.value.target_language = res?.target_language || '';
-    originsText.value = (res.allowed_origins || '').split(',').filter(Boolean).join('\n')
-    await Promise.all([loadEnabledAgents(), loadCurrentDefaultAgent()]);
-  } catch (err) {
-    ElMessage.error('加载失败：' + (err?.message || err))
-  } finally {
-    loading.value = false
-  }
-}
-
-const loadEnabledAgents = async () => {
+  loadError.value = ''
+  initialBinding.value = null
+  originsText.value = ''
+  form.value.channel_id = ''
   loadingAgents.value = true
   try {
-    const res = await listEnabledAgents()
-    const list = filterGeneralAiAgents(Array.isArray(res) ? res : res?.list || res?.items || [])
-    enabledAgents.value = list
-  } catch {
-    enabledAgents.value = []
-  } finally {
-    loadingAgents.value = false
-  }
-}
-
-const loadCurrentDefaultAgent = async () => {
-  try {
-    const res = await listBindings({ channel_type: 'web_embed', account_id: form.value.channel_id });
-    const list = Array.isArray(res) ? res : res?.list || res?.items || []
-    const def = list.find((b) => b.is_default || b.is_primary) || list[0]
-    if (def) {
-      const aid = def.agent_id || def.AgentId
-      form.value.default_agent_id = aid
-      initialDefaultAgentId.value = aid
+    const channel = await getChannel(channelId)
+    if (revision !== detailRevision) return
+    if (!channel?.channel_id || ![channel.channel_id, String(channel.id)].includes(channelId)) throw new Error('渠道详情与地址不匹配')
+    const [agents, bindings] = await Promise.all([
+      listEnabledAgents(),
+      listBindings({ channel_type: 'web_embed', account_id: channel.channel_id })
+    ])
+    if (revision !== detailRevision) return
+    const options = Array.isArray(agents) ? agents : agents?.list ?? agents?.items
+    const rows = Array.isArray(bindings) ? bindings : bindings?.list ?? bindings?.items
+    if (!Array.isArray(rows) || !Array.isArray(options)) throw new Error('默认智能体加载失败')
+    enabledAgents.value = filterGeneralAiAgents(options)
+    initialBinding.value = rows.find(binding => !binding.chat_id) ?? null
+    form.value = {
+      ...channel,
+      target_language: channel.target_language || '',
+      default_agent_id: initialBinding.value?.agent_id ?? null
     }
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+    const origins = channel.allowed_origins || ''
+    originsText.value = (Array.isArray(origins) ? origins : origins.split(/[,;\s]+/)).filter(Boolean).join('\n')
+  } catch (err) {
+    if (revision === detailRevision) loadError.value = err?.message || i18n.global.t('加载失败')
+  } finally {
+    if (revision === detailRevision) {
+      loading.value = false
+      loadingAgents.value = false
+    }
+  }
 }
 
-const syncDefaultAgentBinding = async () => {
-  const cur = form.value.default_agent_id ? Number(form.value.default_agent_id) : null
-  const orig = initialDefaultAgentId.value ? Number(initialDefaultAgentId.value) : null
-  if (cur === orig) return
-  if (orig) {
-    try {
-      const res = await listBindings({ channel_type: 'web_embed', account_id: form.value.channel_id, agent_id: orig })
-      const list = Array.isArray(res) ? res : res?.list || res?.items || []
-      for (const b of list) {
-        if (b.is_default || b.is_primary) {
-          await deleteBinding(b.id || b.ID).catch(() => null)
-        }
-      }
-    } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-  }
-  if (cur) {
-    await createBinding({
-      channel_type: 'web_embed',
-      account_id: form.value.channel_id,
-      agent_id: cur,
-      is_primary: true,
-      enabled: true
-    })
-    initialDefaultAgentId.value = cur
-  } else {
-    initialDefaultAgentId.value = null
-  }
+const syncDefaultAgentBinding = async (channelId, agentId, binding) => {
+  if ((binding?.agent_id ?? null) === agentId) return
+  if (binding && !binding.id) throw new Error('缺少绑定编号')
+  if (!agentId) return deleteBinding(binding.id)
+  const payload = { channel_type: 'web_embed', account_id: channelId, agent_id: agentId, enabled: true }
+  if (binding) return updateBinding(binding.id, payload)
+  return createBinding({ ...payload, is_primary: true })
 }
 
 const onSubmit = async () => {
+  if (loading.value || saving.value || loadError.value || !formRef.value) return
+  const revision = detailRevision
   try {
     await formRef.value.validate()
   } catch {
     return;
   }
+  if (revision !== detailRevision || saving.value) return
+  const channelId = form.value.channel_id
+  const agentId = form.value.default_agent_id || null
+  const binding = initialBinding.value
   saving.value = true
   try {
     const payload = {
-      channel_name: form.value.channel_name,
+      channel_name: form.value.channel_name.trim(),
       status: form.value.status,
       allowed_origins: originsText.value.split('\n').map(s => s.trim()).filter(Boolean),
       welcome_message: form.value.welcome_message,
@@ -308,14 +308,16 @@ const onSubmit = async () => {
       confidence_threshold: form.value.confidence_threshold,
       target_language: form.value.target_language || ''
     }
-    await updateChannel(form.value.channel_id, payload)
+    await updateChannel(channelId, payload)
+    markChanged()
     try {
-      await syncDefaultAgentBinding()
+      await syncDefaultAgentBinding(channelId, agentId, binding)
     } catch (bindErr) {
       ElMessage.warning('渠道已更新，但默认智能体绑定同步失败：' + (bindErr?.message || '未知错误'))
+      return
     }
+    if (revision !== detailRevision) return
     ElMessage.success(i18n.global.t('已保存'))
-    markChanged()
     goBack()
   } catch (err) {
     ElMessage.error('保存失败：' + (err?.message || err))
@@ -325,7 +327,8 @@ const onSubmit = async () => {
 }
 
 
-onMounted(loadDetail)
+watch(() => route.params.id, loadDetail, { immediate: true })
+onUnmounted(() => { detailRevision += 1 })
 </script>
 
 <style scoped>

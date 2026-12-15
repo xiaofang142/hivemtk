@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -42,9 +43,38 @@ func (r *ChatChannelRepository) scopedChannelQuery(ctx context.Context) (*gorm.D
 	return tenant.ScopeQuery(ctx, q)
 }
 
-// Create 创建渠道
-func (r *ChatChannelRepository) Create(ctx context.Context, channel *model.ChatChannel) error {
-	return r.db.WithContext(ctx).Create(channel).Error
+func (r *ChatChannelRepository) CreateWithAccount(ctx context.Context, channel *model.ChatChannel, account *model.ChannelAccount) error {
+	tenantID, bound := tenant.FromContext(ctx)
+	if !bound || tenantID == 0 || tenant.IsSystemScope(ctx) || channel.TenantID != tenantID || account.TenantID != tenantID {
+		return errors.New("渠道与账号必须属于当前租户")
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		catalog := NewChannelRepositoryWithDB(tx.Clauses(clause.Locking{Strength: "SHARE"}))
+		preset, err := catalog.GetByCode(ctx, string(model.PlatformWebEmbed))
+		if err != nil {
+			return err
+		}
+		if preset == nil || !preset.Enabled {
+			return ErrChannelAccountChannelUnavailable
+		}
+		account.ChannelID = preset.ID
+		if err := tx.Create(account).Error; err != nil {
+			return err
+		}
+		channel.LinkedAccountID = &account.ID
+		autoAssign, threshold := channel.AutoAssign, channel.ConfidenceThreshold
+		if err := tx.Create(channel).Error; err != nil {
+			return err
+		}
+		if autoAssign == channel.AutoAssign && threshold == channel.ConfidenceThreshold {
+			return nil
+		}
+		channel.AutoAssign, channel.ConfidenceThreshold = autoAssign, threshold
+		return NewChatChannelRepositoryWithDB(tx).Updates(ctx, channel.ID, map[string]any{
+			"auto_assign":          autoAssign,
+			"confidence_threshold": threshold,
+		})
+	})
 }
 
 // Updates 按主键 ID 批量更新字段（map 形式，零值字段也会更新）

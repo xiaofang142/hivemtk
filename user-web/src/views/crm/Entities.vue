@@ -9,7 +9,7 @@
       </div>
       <el-button
         type="primary"
-        :disabled="!customerId"
+        :disabled="!customerId.trim()"
         @click="openCreate"
       >
         新增
@@ -121,21 +121,38 @@
       v-model="dialogVisible"
       :title="editing ? '编辑' : '新增'"
       width="560px"
+      destroy-on-close
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
     >
       <el-form
         :model="form"
+        :disabled="saving"
         label-width="90px"
+        @submit.prevent
       >
-        <el-form-item label="名称">
-          <el-input v-model="form.name" />
+        <el-form-item
+          label="名称"
+          required
+          :error="checkName && !form.name.trim() ? t('请输入名称') : ''"
+        >
+          <el-input
+            v-model="form.name"
+            @blur="checkName = true"
+          />
         </el-form-item>
         <el-form-item label="角色">
           <el-input v-model="form.role" />
         </el-form-item>
-        <el-form-item label="联系方式">
+        <el-form-item
+          label="联系方式"
+          :error="checkContact && !validContact ? t('crmFeedback.objectRequired') : ''"
+        >
           <el-input
             v-model="form.contact_info"
             placeholder="JSON 对象，如 {&quot;phone&quot;:&quot;138...&quot;}"
+            @blur="checkContact = true"
           />
         </el-form-item>
         <el-form-item label="备注">
@@ -149,7 +166,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
@@ -165,11 +185,12 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { crmApi } from '@/api/crm'
 import { useI18n } from 'vue-i18n'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const { t } = useI18n()
 
@@ -191,27 +212,45 @@ const customerId = ref(String(route.query.customer_id || ''))
 const dialogVisible = ref(false)
 const editing = ref(false)
 const currentId = ref(0)
+const checkName = ref(false)
+const checkContact = ref(false)
 const form = reactive({ name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '' })
+const validContact = computed(() => {
+  try {
+    const contact = JSON.parse(form.contact_info.trim() || '{}')
+    return !!contact && typeof contact === 'object' && !Array.isArray(contact)
+  } catch {
+    return false
+  }
+})
+let listRequest = 0
 
-function emptyForm() {
-  Object.assign(form, { name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '' })
-}
+watch(customerId, () => {
+  listRequest++
+  loading.value = false
+  rows.value = []
+  total.value = 0
+  page.value = 1
+  dialogVisible.value = false
+}, { flush: 'sync' })
 
 async function fetchList() {
-  if (!customerId.value) {
-    rows.value = []
-    total.value = 0
-    return
-  }
+  const id = customerId.value.trim()
+  if (!id) return
+  const request = ++listRequest
   loading.value = true
   try {
-    const res = await typeMeta.value.list(customerId.value, { page: page.value, page_size: pageSize.value })
+    const res = await typeMeta.value.list(id, { page: page.value, page_size: pageSize.value })
+    if (request !== listRequest) return
     rows.value = Array.isArray(res?.list) ? res.list : []
     total.value = Number(res?.total || 0)
   } catch (e) {
-    ElMessage.error(e?.message || '加载失败')
+    if (request !== listRequest) return
+    rows.value = []
+    total.value = 0
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '加载失败')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -221,13 +260,17 @@ function reload() {
 }
 
 function openCreate() {
+  checkName.value = false
+  checkContact.value = false
   editing.value = false
   currentId.value = 0
-  emptyForm()
+  Object.assign(form, { name: '', role: '', contact_info: '{}', remark: '', source: '', source_ref: '' })
   dialogVisible.value = true
 }
 
 function openEdit(row) {
+  checkName.value = false
+  checkContact.value = false
   editing.value = true
   currentId.value = row.id
   Object.assign(form, {
@@ -238,9 +281,13 @@ function openEdit(row) {
 }
 
 async function save() {
+  if (saving.value || !customerId.value.trim()) return
+  checkName.value = true
+  checkContact.value = true
+  if (!form.name.trim() || !validContact.value) return
   saving.value = true
   try {
-    const payload = { ...form, customer_id: customerId.value }
+    const payload = { ...form, name: form.name.trim(), contact_info: form.contact_info.trim() || '{}', customer_id: customerId.value.trim() }
     if (editing.value) {
       await typeMeta.value.update(currentId.value, payload)
     } else {
@@ -250,7 +297,7 @@ async function save() {
     dialogVisible.value = false
     fetchList()
   } catch (e) {
-    ElMessage.error(e?.message || '保存失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
   } finally {
     saving.value = false
   }
@@ -263,7 +310,7 @@ async function remove(row) {
     ElMessage.success('删除成功')
     fetchList()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || '删除失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '删除失败')
   }
 }
 

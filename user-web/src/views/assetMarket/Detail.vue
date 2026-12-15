@@ -70,7 +70,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { assetDetail, purchaseAsset } from '@/api/assetMarket'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -79,6 +79,7 @@ const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 const detail = ref(null)
+let detailRequest = 0
 
 const asset = computed(() => detail.value?.asset || detail.value || {})
 const version = computed(() => detail.value?.version_info || {})
@@ -98,17 +99,23 @@ const previewText = computed(() => {
 })
 
 const fetchDetail = async () => {
+  const id = String(route.params.id || '')
+  const request = ++detailRequest
   loading.value = true
+  detail.value = null
   try {
-    const resp = await assetDetail(route.params.id)
+    if (!id) return
+    const resp = await assetDetail(id)
+    if (request !== detailRequest) return
     const data = (resp && (resp.asset_id || resp.id || resp.name)) ? resp : (resp?.data || resp)
     // 平台未接入/资产不存在时后端回 200 + {}（不是 404）；空对象 truthy，
     // 旧实现会渲染成「?」+免费试用按钮的空壳资产。无可识别字段即视为不存在。
     detail.value = (data && (data.asset_id || data.id || data.name)) ? data : null
   } catch (e) {
+    if (request !== detailRequest) return
     ElMessage.error(e?.message || '获取资产详情失败')
   } finally {
-    loading.value = false
+    if (request === detailRequest) loading.value = false
   }
 }
 
@@ -136,7 +143,9 @@ const handlePurchase = async () => {
   router.push('/asset-market/my-assets')
 }
 
-onMounted(fetchDetail)
+watch(() => route.params.id, () => {
+  fetchDetail()
+}, { immediate: true })
 </script>
 
 <style scoped>

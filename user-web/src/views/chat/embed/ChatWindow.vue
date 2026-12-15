@@ -31,10 +31,8 @@
       </button>
     </div>
 
-    <!-- 没有未读、但有历史会话时也要给入口：列表数据在挂载时就取回来了
-         （loadOfflineSessions），只挂在未读横幅上等于老访客永远点不到"历史会话"。 -->
     <div
-      v-if="offlineBannerCount === 0 && offlineSessions.length > 0"
+      v-if="connected && offlineBannerCount === 0 && offlineSessions.length > 0"
       class="offline-banner"
     >
       <span>{{ $t('历史会话') }} · {{ offlineSessions.length }}</span>
@@ -48,12 +46,16 @@
       class="offline-banner error-banner"
     >
       <span>{{ initError || $t('会话连接失败，请检查网络') }}</span>
-      <button @click="openSession(true)">
+      <button
+        v-if="effectiveChannelId"
+        @click="openSession(true)"
+      >
         {{ $t('重试') }}
       </button>
     </div>
 
     <ChatMessages
+      v-show="!initFailed"
       ref="messagesRef"
       :messages="messages"
       :loading="loading"
@@ -64,6 +66,7 @@
       ref="inputRef"
       :color="widgetColor"
       :sending="sending"
+      :connected="connected"
       :channel-id="effectiveChannelId"
       :visitor-id="visitorId"
       :visitor-token="visitorToken"
@@ -200,8 +203,6 @@ const props = defineProps({
 
 const emit = defineEmits(['close'])
 
-// 不回落 'default'：后端已删除 default 回落。这里还造一个 'default' 只会让
-// 请求带着不存在的渠道去撞 401，把「URL 里没配 channel_ref」这个真原因藏起来。
 const effectiveChannelId = computed(() => {
   if (props.channelId && props.channelId !== 'default') return props.channelId
   if (props.appKey) return props.appKey
@@ -225,6 +226,9 @@ const offlineBannerCount = ref(0)
 
 const initFailed = ref(false);
 const initError = ref('');
+const closing = ref(false)
+const connected = computed(() => !!sessionId.value && !!visitorToken.value && !loading.value && !initFailed.value && !closing.value)
+let disposed = false
 let transferTimer = null;
 const clearTransferTimer = () => {
   if (transferTimer) { clearTimeout(transferTimer); transferTimer = null }
@@ -240,20 +244,16 @@ const startTransferWaiting = () => {
   }, 30000)
 }
 
-// 目标 origin 推导（2026-11-15 审计 L8 收紧）：mcwParent 仅在与宿主 referrer
-// origin 一致时采纳，防第三方定向接收 close/unread 事件（口径同 Index.vue）。
-// referrer 推导不出 origin 时返回空串，调用方据此跳过 postMessage——
-// 绝不用 '*' 兜底（P3-4/P3-22）。
 const resolveWidgetParentOrigin = () => {
-  var refOrigin = ''
-  try { refOrigin = new URL(document.referrer).origin } catch { /* 无 referrer / 非法 URL：按空处理，调用方 fail-closed */ }
+  let refOrigin
+  try { refOrigin = new URL(document.referrer).origin } catch { return '' }
   var q = new URLSearchParams(window.location.search).get('mcwParent')
     || new URLSearchParams((window.location.hash.split('?')[1] || '')).get('mcwParent')
   if (q) {
     try {
       var qOrigin = new URL(q).origin
       if (refOrigin && qOrigin === refOrigin) return qOrigin
-    } catch { /* q 不是合法 URL：忽略协商参数，回退 referrer origin */ }
+    } catch { return refOrigin }
   }
   return refOrigin
 }
@@ -261,8 +261,6 @@ const resolveWidgetParentOrigin = () => {
 watch(offlineBannerCount, (c) => {
   try {
     if (window.parent && window.parent !== window) {
-      // N-6③：目标 origin 推导（mcwParent 协商参数 → referrer 回退），消除 '*' 通配；
-      // origin 推导不出来时直接不投递（fail-closed），绝不落 '*'
       var targetOrigin = resolveWidgetParentOrigin()
       if (targetOrigin) window.parent.postMessage({ type: 'mcw-unread', count: c }, targetOrigin)
     }
@@ -290,7 +288,6 @@ const initVisitorId = () => {
   visitorId.value = id
 };
 
-// T2：历史消息行内 citations 是 jsonb 字符串（空为 '[]'），安全解析
 const parseCitations = (raw) => {
   if (!raw) return null
   if (Array.isArray(raw)) return raw.length ? raw : null
@@ -314,18 +311,18 @@ const buildUiMessage = (m) => ({
   card: m.card,
   ai_source: m.ai_source,
   confidence: m.confidence || m.ai_confidence,
-  // T2 引用溯源：HTTP 响应顶层 citations / WS 帧 citations / 历史消息行内
-  // citations（jsonb 反序列化可能是字符串，做一次安全解析）
   citations: parseCitations(m.citations),
   created_at: m.created_at
 });
 
 const openSession = async (resume = true) => {
+  if (disposed || closing.value || loading.value) return
   loading.value = true
   initFailed.value = false
   initError.value = ''
   try {
     const agentRes = await chatApi.getAvailableAgents(effectiveChannelId.value);
+    if (disposed || closing.value) return
     agentCount.value = agentRes?.data?.available || 0
     agentOnline.value = agentCount.value > 0
 
@@ -334,43 +331,28 @@ const openSession = async (resume = true) => {
       visitor_id: visitorId.value,
       resume: resume
     }, effectiveChannelId.value, visitorId.value);
-    const data = res?.data || res
-    sessionId.value = data.session?.session_id || ''
-    visitorToken.value = data.visitor_token || ''
-    if (data.welcome_message) {
+    if (disposed || closing.value) return
+    const opened = res?.data || res
+    if (!opened?.session?.session_id || !opened.visitor_token) throw new Error(i18n.global.t('会话连接失败，请检查网络'))
+    sessionId.value = opened.session.session_id
+    visitorToken.value = opened.visitor_token
+    if (opened.welcome_message || props.initialWelcome) {
       messages.value.push({
         sender_type: 'system',
-        content: data.welcome_message,
-        created_at: new Date().toISOString()
-      })
-    } else if (props.initialWelcome) {
-      // N-20：SDK config.welcome（商户本地配置欢迎语）——服务端渠道欢迎语优先，
-      // 无服务端配置时用之（同一 system 消息形状）
-      messages.value.push({
-        sender_type: 'system',
-        content: props.initialWelcome,
+        content: opened.welcome_message || props.initialWelcome,
         created_at: new Date().toISOString()
       })
     }
-    // is_new_session 在响应顶层（VisitorOpenSessionResult），不在 session 对象里
-    // ——此前读错层级导致刷新后聊天历史永不回放（回归实测）。
-    if (data.is_new_session === false || data.session?.is_new_session === false) {
+    if (opened.is_new_session === false || opened.session.is_new_session === false) {
       await loadHistory()
     }
     startPolling();
   } catch (err) {
-    // 渠道未配置 / 已停用等业务拒绝（HTTP 401/403）会带回可读原因，直接展示，
-    // 不要一律说"请检查网络"——那是误导，重试也不会成功。
-    const reason = err?.response?.data?.message || err?.response?.data?.error || ''
-    initError.value = reason
-    if (reason) console.warn('[chat] 打开会话被拒绝：', reason)
-    else console.error('打开会话失败：', err)
+    if (disposed || closing.value) return
+    agentOnline.value = false
+    agentCount.value = 0
+    initError.value = err?.response?.data?.message || err?.response?.data?.error || ''
     initFailed.value = true
-    messages.value.push({
-      sender_type: 'system',
-      content: reason || i18n.global.t('会话连接失败，请点击右上角重试'),
-      created_at: new Date().toISOString()
-    })
   } finally {
     loading.value = false
   }
@@ -399,8 +381,6 @@ const loadHistory = async () => {
   }
 }
 
-// 2026-12-01：WebEmbed 下行统一走 HTTP 轮询（与 Bridge outbox 同一形态），
-// 按消息 id 增量轮询，避免重复追加。
 const stopPolling = () => {
   if (pollTimer) {
     clearInterval(pollTimer)
@@ -440,22 +420,19 @@ const pollNewMessages = async () => {
       }
     }
     if (fresh.length > 0) typing.value = false
-    // 即便本轮没有新行，也推进水位，避免历史消息被反复扫描。
     for (const m of list) lastSeenId = Math.max(lastSeenId, Number(m.id) || 0)
-  } catch {
-    // 轮询失败保持静默，下一轮自动重试；不把聊天窗打成错误态。
-  }
+  } catch { return }
 }
 
 const startPolling = (immediate = true) => {
   stopPolling()
-  if (!sessionId.value) return
+  if (!sessionId.value || disposed || closing.value) return
   if (immediate) pollNewMessages()
   pollTimer = setInterval(pollNewMessages, 3000)
 }
 
 const onSend = async (payload) => {
-  if (!sessionId.value) return
+  if (!connected.value || sending.value) return
   const text = typeof payload === 'string' ? payload : (payload?.text || '');
   const attachment = typeof payload === 'object' ? payload?.attachment : null
   const userMsg = {
@@ -475,11 +452,9 @@ const onSend = async (payload) => {
       content: text,
       content_type: attachment ? attachment.mediaType : 'text'
     }
-    // J-12：访客浏览器自报时区（一次/会话，后端只增不覆盖进客户档案，
-    // 供触达静默窗口按访客当地时区判定）；取不到不传，零行为变更。
     try {
       body.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
-    } catch { /* 老浏览器无 Intl 时区面，静默跳过 */ }
+    } catch { body.timezone = undefined }
     if (attachment) {
       body.media_url = attachment.url
       body.media_type = attachment.mediaType
@@ -498,7 +473,6 @@ const onSend = async (payload) => {
     if (data.ai_response) {
       typing.value = false
       const uiMsg = buildUiMessage(data.ai_response)
-      // T2：HTTP 同步响应顶层的 citations 附加到 AI 消息
       if (data.citations?.length) uiMsg.citations = data.citations
       messages.value.push(uiMsg)
     }
@@ -561,6 +535,8 @@ const loadOfflineSessions = async () => {
 }
 
 const resumeSession = async (s) => {
+  if (!connected.value || sending.value) return
+  loading.value = true
   showOfflineList.value = false
   const previousSessionId = sessionId.value
   const previousVisitorToken = visitorToken.value
@@ -570,15 +546,9 @@ const resumeSession = async (s) => {
   sessionGeneration += 1
   lastSeenId = 0
   messages.value = []
-  // 先换回**这条会话自己的** visitor_token，再切 sessionId。
-  // token 是签在 (channel, visitor, session) 三元组上的无状态 HMAC，而 openSession 只
-  // 会给"最近活跃的那一条"签发；从 recent-closed 列表点开更早的会话时手上带的是别的
-  // 会话的 token ⇒ 这一列会话级调用（messages / offline-messages / close / rate）会全部
-  // 403。真机走查实测到过：点列表项 → 窗口是空的；点右上角 × → /close 回 403。
-  // 换证失败时**不切 sessionId**：否则窗口指向一条操作不了的会话，而"结束会话"那一步是
-  // catch 掉的静默失败，访客只会以为界面坏了。
   try {
     const res = await chatApi.exchangeSessionToken(s.session_id, effectiveChannelId.value, visitorId.value)
+    if (disposed || closing.value) return
     const token = res?.data?.visitor_token || res?.visitor_token || ''
     if (!token) throw new Error('响应里没有 visitor_token')
     visitorToken.value = token
@@ -593,23 +563,30 @@ const resumeSession = async (s) => {
       content: i18n.global.t('历史会话加载失败，请稍后重试'),
       created_at: new Date().toISOString()
     })
-    // 保持原会话可用；不在失败分支立即发起额外请求。
+    loading.value = false
     startPolling(false)
     return
   }
   sessionId.value = s.session_id
+  initFailed.value = false
   await loadHistory()
+  loading.value = false
   startPolling()
 }
 
 const onClose = async () => {
+  if (closing.value) return
+  closing.value = true
+  sessionGeneration += 1
   stopPolling()
   if (sessionId.value) {
     try {
       await chatApi.closeSession(sessionId.value, effectiveChannelId.value, visitorId.value, visitorToken.value)
-    } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+    } catch {
+      if (!disposed) ElMessage.error(i18n.global.t('操作失败'))
+    }
   }
-  emit('close')
+  if (!disposed) emit('close')
 }
 
 const formatTime = (t) => {
@@ -617,8 +594,6 @@ const formatTime = (t) => {
   return new Date(t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-// 弹窗焦点管理。src/utils/a11y.js 此前零引用，这里真正接上，
-// 使 Tab 键在两个弹窗内循环、关闭后焦点回到触发元素。
 const offlineModalRef = ref(null)
 const ratingModalRef = ref(null)
 let releaseOfflineTrap = null
@@ -645,12 +620,19 @@ watch(showRating, async (v) => {
 })
 
 onMounted(() => {
+  if (!effectiveChannelId.value) {
+    initFailed.value = true
+    initError.value = '缺少渠道识别码，请检查挂件配置'
+    return
+  }
   initVisitorId()
   loadOfflineSessions()
   openSession(true)
 })
 
 onUnmounted(() => {
+  disposed = true
+  sessionGeneration += 1
   stopPolling()
   clearTransferTimer()
   if (releaseOfflineTrap) releaseOfflineTrap()
@@ -693,6 +675,9 @@ onUnmounted(() => {
   font-size: 12px;
   cursor: pointer;
 }
+.error-banner {
+  margin-bottom: auto;
+}
 .modal-mask {
   position: fixed;
   top: 0;
@@ -705,7 +690,6 @@ onUnmounted(() => {
   justify-content: center;
   z-index: 100;
 }
-/* 点击遮罩关闭：单独一层空元素承载点击，避免给含可聚焦子元素的容器加 role */
 .modal-backdrop {
   position: absolute;
   top: 0;

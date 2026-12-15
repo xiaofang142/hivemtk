@@ -32,6 +32,7 @@ type SystemUserRepository interface {
 	GetByUsername(ctx context.Context, username string) (*model.SystemUser, error)
 	GetByEmail(ctx context.Context, email string) (*model.SystemUser, error)
 	List(ctx context.Context, page, pageSize int) ([]*model.SystemUser, int64, error)
+	ListFiltered(ctx context.Context, role, keyword string, page, pageSize int) ([]*model.SystemUser, int64, error)
 	SearchUsers(ctx context.Context, keyword string, offset, limit int) ([]*model.SystemUser, int64, error)
 	Count(ctx context.Context) (int64, error)
 	UsernameExists(ctx context.Context, username string, excludeID uint) (bool, error)
@@ -129,6 +130,10 @@ func (r *systemUserRepo) GetByEmail(ctx context.Context, email string) (*model.S
 }
 
 func (r *systemUserRepo) List(ctx context.Context, page, pageSize int) ([]*model.SystemUser, int64, error) {
+	return r.ListFiltered(ctx, "", "", page, pageSize)
+}
+
+func (r *systemUserRepo) ListFiltered(ctx context.Context, role, keyword string, page, pageSize int) ([]*model.SystemUser, int64, error) {
 	var list []*model.SystemUser
 	var total int64
 	if page < 1 {
@@ -137,22 +142,26 @@ func (r *systemUserRepo) List(ctx context.Context, page, pageSize int) ([]*model
 	if pageSize <= 0 {
 		pageSize = 20
 	}
-	// 上限 200：列表页直连 HTTP，`pageSize=1000000` 会一次把整张 users 表读进内存。
 	if pageSize > 200 {
 		pageSize = 200
 	}
-	// 租户条件不可省：线上实测租户 1 有 28 个系统用户，接口返回全表 61 个，
-	// 等于把别家的账号列表也吐给当前租户。
-	// Count 与 Find 各起一条 query：同一条链上先 Count 再 Find 会就地改 Statement
-	// （判例 #133 / #150）。
-	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Model(&model.SystemUser{}).
+	filteredUsers := func() *gorm.DB {
+		query := r.db.WithContext(ctx).Model(&model.SystemUser{}).
 			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+		if role != "" {
+			query = query.Where("role = ?", role)
+		}
+		if keyword != "" {
+			query = query.Where(`(strpos(lower(username COLLATE "C"), lower(?::text COLLATE "C")) > 0
+				OR strpos(lower(email COLLATE "C"), lower(?::text COLLATE "C")) > 0
+				OR strpos(lower(real_name COLLATE "C"), lower(?::text COLLATE "C")) > 0)`, keyword, keyword, keyword)
+		}
+		return query
 	}
-	if err := base().Count(&total).Error; err != nil {
+	if err := filteredUsers().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := base().Order("created_at DESC").
+	if err := filteredUsers().Order("created_at DESC, id DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&list).Error; err != nil {

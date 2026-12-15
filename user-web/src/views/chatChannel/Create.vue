@@ -191,7 +191,6 @@
 
       <el-form label-width="120px">
         <el-form-item :label="$t('渠道 ID')">
-          <!-- 后端 ChannelCreateResult JSON tag 是小写 channel/app_key/app_secret（曾误读 Go 字段名渲染成空白，旅程验收断点） -->
           <code class="cred">{{ createdData?.channel?.channel_id }}</code>
         </el-form-item>
         <el-form-item label="AppKey">
@@ -218,6 +217,7 @@
 
       <el-divider />
       <h4>{{ $t('集成代码（嵌入到企业网站）') }}</h4>
+      <p>请在渠道账号管理中确认已关联的网页客服账号，并将模板中的占位符替换为该账号识别码。</p>
       <pre class="code-block">{{ embedCode }}</pre>
       <el-button
         type="primary"
@@ -251,6 +251,7 @@ import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { createBinding } from '@/api/channelAgentBinding'
 import { copyToClipboard } from '@/utils/clipboard.js'
 import { TARGET_LANGUAGE_OPTIONS } from '@/constants/languages'
+import { widgetScript } from './widgetScript'
 
 const { close: goBack, markChanged } = useListEditor('/chatChannel/list')
 const formRef = ref()
@@ -282,7 +283,7 @@ const form = ref({
 const targetLanguageOptions = TARGET_LANGUAGE_OPTIONS
 
 const rules = {
-  channel_name: [{ required: true, message: i18n.global.t('请输入渠道名称'), trigger: 'blur' }],
+  channel_name: [{ required: true, whitespace: true, message: i18n.global.t('请输入渠道名称'), trigger: 'blur' }],
   allowed_origins: [
     {
       validator: (rule, value, cb) => {
@@ -298,14 +299,7 @@ const rules = {
   ]
 }
 
-const embedCode = computed(() => {
-  if (!createdData.value?.app_key) return ''
-  const baseURL = window.location.origin
-  const closeTag = '<' + '/script>'
-  return `<!-- 将以下代码嵌入到企业网站 </body> 之前 -->
-<script src="${baseURL}/embed/marketing-chat-widget.iife.js" data-app-key="${createdData.value.app_key}">${closeTag}
-<!-- 集成完成！刷新页面即可看到右下角浮标 -->`
-})
+const embedCode = computed(() => widgetScript(createdData.value?.channel))
 
 const onSubmit = async () => {
   let valid
@@ -314,7 +308,7 @@ const onSubmit = async () => {
   } catch {
     valid = false
   }
-  if (!valid) return
+  if (!valid || saving.value || credentialsVisible.value) return
   saving.value = true
   try {
     form.value.allowed_origins = originsText.value
@@ -324,17 +318,18 @@ const onSubmit = async () => {
     if (form.value.allowed_origins.includes('*')) {
       ElMessage.warning(i18n.global.t('检测到通配符 *，将允许所有域名接入，存在安全风险，建议仅用于测试'))
     }
-    const payload = { ...form.value }
-    delete payload.default_agent_id;
+    const { default_agent_id: agentId, ...payload } = form.value
+    payload.channel_name = payload.channel_name.trim()
     const res = await createChannel(payload)
+    const channelId = res?.channel?.channel_id
+    if (!channelId) throw new Error('未返回渠道 ID，请刷新渠道列表核对创建结果')
     createdData.value = res
-    const channelId = res?.channel_id || res?.Channel?.channel_id;
-    if (channelId && form.value.default_agent_id) {
+    if (agentId) {
       try {
         await createBinding({
           channel_type: 'web_embed',
           account_id: channelId,
-          agent_id: form.value.default_agent_id,
+          agent_id: agentId,
           is_primary: true,
           enabled: true
         })
@@ -376,6 +371,7 @@ onMounted(() => {
     })
     .catch(() => {
       enabledAgents.value = []
+      ElMessage.warning('默认智能体加载失败，请重新打开页面后重试')
     })
     .finally(() => {
       loadingAgents.value = false

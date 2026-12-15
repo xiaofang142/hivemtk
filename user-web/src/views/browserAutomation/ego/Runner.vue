@@ -25,7 +25,13 @@
         </el-space>
 
         <el-alert
-          v-if="!loading && runners.length === 0"
+          v-if="statusFailed"
+          type="error"
+          :closable="false"
+          title="状态加载失败，请刷新重试"
+        />
+        <el-alert
+          v-else-if="!loading && runners.length === 0"
           type="warning"
           :closable="false"
           show-icon
@@ -88,6 +94,7 @@
       </template>
       <el-table
         :data="tokens"
+        :empty-text="listFailed ? '列表加载失败，请刷新重试' : undefined"
         border
       >
         <el-table-column
@@ -206,6 +213,9 @@ import { fmtTime } from '@/utils/time'
 import EntityLabel from '@/components/EntityLabel.vue'
 
 const loading = ref(false)
+const statusFailed = ref(false)
+const listFailed = ref(false)
+let latestRequest = 0
 const runners = ref([])
 const tokens = ref([])
 const issueVisible = ref(false)
@@ -214,14 +224,15 @@ const issueLabel = ref('')
 const issuedToken = ref('')
 
 const load = async () => {
+  const request = ++latestRequest
   loading.value = true
-  try {
-    const [status, tokenData] = await Promise.all([getEgoRunnerStatus(), listEgoRunnerTokens()])
-    runners.value = status?.runners || []
-    tokens.value = tokenData?.list || []
-  } finally {
-    loading.value = false
-  }
+  const [status, entries] = await Promise.allSettled([getEgoRunnerStatus(), listEgoRunnerTokens()])
+  if (request !== latestRequest) return
+  statusFailed.value = status.status === 'rejected'
+  listFailed.value = entries.status === 'rejected'
+  runners.value = status.value?.runners || []
+  tokens.value = entries.value?.list || []
+  loading.value = false
 }
 
 const onIssue = async () => {

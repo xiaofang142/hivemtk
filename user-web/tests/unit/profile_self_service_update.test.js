@@ -4,12 +4,6 @@ import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
 import { settle } from './settle-helper'
 
-// T-P1-0258 / F-S122-01：个人资料页「保存修改」必须走自助写口 PUT /api/auth/profile。
-//
-// 背景：旧代码调 PUT /api/users/${form.id}，该路由挂在 AdminAuthMiddleware 之后，
-// staff/customer_service/viewer/manager 改自己的资料必得 403；/profile 对所有角色可见。
-// 这里同时断言两件事：URL 是自助写口，body 不含 id/role 等字段。
-
 const httpMock = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 vi.mock('@/utils/request', () => ({
   http: { get: httpMock.get, put: httpMock.put, post: httpMock.post }
@@ -55,8 +49,6 @@ describe('Profile.vue 自助资料更新', () => {
   it('保存修改调用 /api/auth/profile 且只带三个白名单字段', async () => {
     const wrapper = await mountProfile()
 
-    // 绕过 el-form 的 validate（jsdom 下校验器不稳定），直接把 formRef 替身塞进去，
-    // 让我们真正关注的是 onSave 发出的请求，而不是 ElementPlus 的表单渲染细节。
     wrapper.vm.formRef = { validate: vi.fn().mockResolvedValue(true) }
     wrapper.vm.form.real_name = '新姓名'
     wrapper.vm.form.email = 'new@example.com'
@@ -74,6 +66,19 @@ describe('Profile.vue 自助资料更新', () => {
       phone: '13900139000'
     })
     expect(Object.keys(body).sort()).toEqual(['email', 'phone', 'real_name'])
+  })
+
+  it('重置无效草稿后恢复已保存的值并清除校验提示', async () => {
+    const wrapper = await mountProfile()
+    const clearValidate = vi.fn()
+    wrapper.vm.formRef = { clearValidate }
+    wrapper.vm.form.email = 'invalid'
+    expect(httpMock.put).not.toHaveBeenCalled()
+    await wrapper.vm.loadProfile()
+    await settle(wrapper)
+    expect(wrapper.vm.form.email).toBe('old@example.com')
+    expect(clearValidate).toHaveBeenCalledOnce()
+    wrapper.unmount()
   })
 
   it('静态判据：保存处理函数不再出现管理员写口 /api/users/', async () => {

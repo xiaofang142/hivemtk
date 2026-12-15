@@ -60,8 +60,11 @@
           <div class="status-value">
             {{ alertsCount }}
           </div>
-          <div class="status-meta">
-            {{ alertsLoadFailed ? t('navigationContent.opsOverview.alertsLoadError') : '查看告警中心' }}
+          <div
+            v-if="alertsCount === '-'"
+            class="status-meta"
+          >
+            {{ alertsLoadFailed ? t('navigationContent.opsOverview.alertsLoadError') : t('navigationContent.opsOverview.statusLoading') }}
           </div>
         </el-card>
       </el-col>
@@ -270,51 +273,54 @@ function isForbidden(err) {
   return msg.includes('403') || msg.includes('权限不足')
 }
 
-async function loadOverview() {
-  const tenantMode = getBootstrap().tenantMode
-  const [statusR, opsStatsR, modulesR, opsR, usersR] = await Promise.allSettled([
-    tenantMode ? null : getSystemStatus(),
-    getOpsStats(),
-    getModuleStatus(),
-    getRecentOperations(20),
-    listSystemUsers({ page: 1, size: 1 })
-  ])
-
-  const statusRes = statusR.status === 'fulfilled' ? statusR.value : null
-  const opsStatsRes = opsStatsR.status === 'fulfilled' ? opsStatsR.value : null
-  const modulesRes = modulesR.status === 'fulfilled' ? modulesR.value : null
-  const opsRes = opsR.status === 'fulfilled' ? opsR.value : null
-
-  const s = statusRes || {}
-  if (tenantMode) {
+async function loadSystemStatus() {
+  if (getBootstrap().tenantMode) {
     systemStatus.value = 'forbidden'
-  } else if (statusR.status === 'rejected') {
-    systemStatus.value = isForbidden(statusR.reason) ? 'forbidden' : 'loadError'
-  } else {
-    systemStatus.value = normalizeSystemStatus(s.status)
+    uptime.value = '-'
+    return
   }
-  uptime.value = formatUptime(s.system_uptime ?? s.uptime)
+  try {
+    const health = await getSystemStatus()
+    systemStatus.value = normalizeSystemStatus(health?.status)
+    uptime.value = formatUptime(health?.system_uptime ?? health?.uptime)
+  } catch (error) {
+    systemStatus.value = isForbidden(error) ? 'forbidden' : 'loadError'
+    uptime.value = '-'
+  }
+}
 
-  const o = opsStatsRes || {}
-  const inboundRate = messageRateOrPlaceholder(o.inbound_rate_per_min)
-  const outboundRate = messageRateOrPlaceholder(o.outbound_rate_per_min)
-  const totalUsers = usersR.status === 'fulfilled' ? usersR.value?.total : null
+async function loadUserCount() {
+  const users = await listSystemUsers({ page: 1, size: 1 }).catch(() => null)
+  const totalUsers = users?.total
   userStatsLoadFailed.value = !Number.isSafeInteger(totalUsers) || totalUsers < 0
-  stats.value = {
-    totalUsers: userStatsLoadFailed.value ? '-' : totalUsers,
-    messageRate: typeof inboundRate === 'number' && typeof outboundRate === 'number' ? inboundRate + outboundRate : '-',
-    inboundRate,
-    outboundRate
-  }
+  stats.value.totalUsers = userStatsLoadFailed.value ? '-' : totalUsers
+}
 
-  moduleStatus.value = mapModules(modulesRes?.nodes || [])
-  moduleWindow.value = modulesRes?.window || '-'
-  recentOps.value = mapRecentOps(opsRes || {})
+function reportMetricFailure(error) {
+  console.error('load overview partial failure:', error)
+}
 
-  for (const r of [opsStatsR, modulesR, opsR]) {
-    if (r.status === 'rejected') console.error('load overview partial failure:', r.reason)
-  }
+async function loadMessageRates() {
+  const rates = await getOpsStats().catch(reportMetricFailure)
+  const inboundRate = messageRateOrPlaceholder(rates?.inbound_rate_per_min)
+  const outboundRate = messageRateOrPlaceholder(rates?.outbound_rate_per_min)
+  stats.value.inboundRate = inboundRate
+  stats.value.outboundRate = outboundRate
+  stats.value.messageRate = Number.isFinite(inboundRate) && Number.isFinite(outboundRate) ? inboundRate + outboundRate : '-'
+}
 
+async function loadModuleStatus() {
+  const health = await getModuleStatus().catch(reportMetricFailure)
+  moduleStatus.value = mapModules(health?.nodes)
+  moduleWindow.value = health?.window || '-'
+}
+
+async function loadRecentOperations() {
+  const anomalies = await getRecentOperations(20).catch(reportMetricFailure)
+  recentOps.value = mapRecentOps(anomalies)
+}
+
+async function loadAlertCount() {
   try {
     const alertsRes = await http.get('/api/monitor/alerts/unread')
     const count = alertsRes?.count ?? alertsRes?.unread_count
@@ -323,6 +329,15 @@ async function loadOverview() {
   } catch {
     alertsCount.value = '-'
     alertsLoadFailed.value = true
+  }
+}
+
+const pendingMetrics = new Set()
+function loadOverview() {
+  for (const loadMetric of [loadSystemStatus, loadUserCount, loadMessageRates, loadAlertCount, loadModuleStatus, loadRecentOperations]) {
+    if (pendingMetrics.has(loadMetric)) continue
+    pendingMetrics.add(loadMetric)
+    loadMetric().catch(reportMetricFailure).finally(() => pendingMetrics.delete(loadMetric))
   }
 }
 

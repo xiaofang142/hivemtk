@@ -28,12 +28,15 @@
         :inline="true"
         :model="searchForm"
         class="search-form"
+        @submit.prevent
       >
         <el-form-item label="关键词">
           <el-input
             v-model="searchForm.keyword"
             placeholder="标题、描述或标签"
             clearable
+            @keydown.enter.prevent="handleSearch"
+            @clear="handleSearch"
           />
         </el-form-item>
         <el-form-item label="状态">
@@ -41,6 +44,7 @@
             v-model="searchForm.is_active"
             placeholder="请选择"
             clearable
+            @clear="handleSearch"
           >
             <el-option
               label="激活"
@@ -188,12 +192,16 @@
       :title="dialogTitle"
       width="600px"
       :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
     >
       <el-form
         ref="formRef"
         :model="form"
         :rules="rules"
+        :disabled="submitting"
         label-width="100px"
+        @submit.prevent
       >
         <el-form-item
           label="标题"
@@ -282,9 +290,13 @@
       </el-form>
       <template #footer>
         <span class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
+          <el-button
+            :disabled="submitting"
+            @click="dialogVisible = false"
+          >取消</el-button>
           <el-button
             type="primary"
+            :loading="submitting"
             @click="submitForm"
           >确定</el-button>
         </span>
@@ -293,7 +305,7 @@
 
     
     <MaterialSelectDialog
-      v-model="imageDialogVisible"
+      v-model:visible="imageDialogVisible"
       @confirm="handleImageSelected"
     />
   </div>
@@ -308,6 +320,7 @@ import { useRouter } from 'vue-router'
 import MaterialSelectDialog from '@/components/dialogs/MaterialSelectDialog.vue'
 import { domainPoolApi } from '@/api/domainPool'
 import { copyToClipboard } from '@/utils/clipboard.js'
+import { isUserReportedError } from '@/utils/errorReporting'
 import {
   getXianyuCardList,
   getXianyuCard,
@@ -321,6 +334,7 @@ const router = useRouter()
 
 const tableData = ref([]);
 const loading = ref(false)
+let latestListRequest = 0
 const total = ref(0)
 const currentPage = ref(1)
 const pageSize = ref(10)
@@ -335,16 +349,19 @@ const searchForm = reactive({
 const dialogVisible = ref(false);
 const dialogTitle = ref('')
 const formRef = ref()
-const form = reactive({
+const submitting = ref(false)
+let latestEditRequest = 0
+const newCardForm = () => ({
   id: null,
   title: '',
   description: '',
   image_url: '',
-  redirect_url: '',
+  redirect_url: 'https://www.xianyu.com',
   tags: '',
   is_active: true,
   domain_pool_id: null
 })
+const form = ref(newCardForm())
 
 const imageDialogVisible = ref(false);
 
@@ -381,22 +398,23 @@ const getDomainPoolList = async () => {
 };
 
 const fetchData = async () => {
+  const requestId = ++latestListRequest
   loading.value = true
   try {
     const params = {
       page: currentPage.value,
       page_size: pageSize.value,
       keyword: searchForm.keyword,
-      is_active: searchForm.is_active
+      is_active: searchForm.is_active ?? null
     }
     const res = await getXianyuCardList(params)
+    if (requestId !== latestListRequest) return
     tableData.value = res.list || [];
     total.value = res.total || 0
   } catch (error) {
-    ElMessage.error(i18n.global.t('获取列表失败'))
-    console.error(error)
+    if (requestId === latestListRequest && !isUserReportedError(error)) ElMessage.error(i18n.global.t('获取列表失败'))
   } finally {
-    loading.value = false
+    if (requestId === latestListRequest) loading.value = false
   }
 };
 
@@ -413,7 +431,7 @@ const resetSearch = () => {
 
 const handleSizeChange = (val) => {
   pageSize.value = val
-  fetchData()
+  handleSearch()
 };
 
 const handleCurrentChange = (val) => {
@@ -421,58 +439,48 @@ const handleCurrentChange = (val) => {
   fetchData()
 }
 
-const resetForm = () => {
-  form.id = null
-  form.title = ''
-  form.description = ''
-  form.image_url = ''
-  form.redirect_url = 'https://www.xianyu.com'
-  form.tags = ''
-  form.is_active = true
-  form.domain_pool_id = null
-  if (formRef.value) {
-    formRef.value.resetFields()
-  }
-};
-
 const handleAdd = () => {
+  latestEditRequest += 1
   dialogTitle.value = '添加闲鱼卡片'
-  resetForm()
+  form.value = newCardForm()
+  formRef.value?.clearValidate()
   dialogVisible.value = true
 };
 
 const handleEdit = async (row) => {
-  dialogTitle.value = '编辑闲鱼卡片'
+  const requestId = ++latestEditRequest
   try {
     const res = await getXianyuCard(row.id)
-    Object.assign(form, res);
+    if (requestId !== latestEditRequest) return
+    dialogTitle.value = '编辑闲鱼卡片'
+    form.value = { ...res }
+    formRef.value?.clearValidate()
     dialogVisible.value = true
   } catch (error) {
-    ElMessage.error(i18n.global.t('获取详情失败'))
-    console.error(error)
+    if (requestId === latestEditRequest && !isUserReportedError(error)) ElMessage.error(i18n.global.t('获取详情失败'))
   }
 };
 
 const submitForm = async () => {
-  formRef.value.validate(async (valid) => {
-    if (valid) {
-      try {
-        let _res
-        if (form.id) {
-          _res = await updateXianyuCard(form);
-        } else {
-          _res = await createXianyuCard(form);
-        }
-
-        ElMessage.success(form.id ? '更新成功' : '创建成功');
-        dialogVisible.value = false
-        fetchData()
-      } catch (error) {
-        ElMessage.error(form.id ? '更新失败' : '创建失败')
-        console.error(error)
-      }
+  if (submitting.value || imageDialogVisible.value || !dialogVisible.value) return
+  submitting.value = true
+  const editing = Boolean(form.value.id)
+  try {
+    const valid = await formRef.value.validate().catch(() => false)
+    if (!valid) return
+    if (editing) {
+      await updateXianyuCard(form.value)
+    } else {
+      await createXianyuCard(form.value)
     }
-  })
+    ElMessage.success(i18n.global.t(editing ? '更新成功' : '创建成功'))
+    dialogVisible.value = false
+    fetchData()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(i18n.global.t(editing ? '更新失败' : '创建失败'))
+  } finally {
+    submitting.value = false
+  }
 };
 
 const handleDelete = (row) => {
@@ -532,9 +540,10 @@ const selectImage = () => {
   imageDialogVisible.value = true
 };
 
-const handleImageSelected = (material) => {
-  form.image_url = material.url
-  imageDialogVisible.value = false
+const handleImageSelected = ([material]) => {
+  if (!material?.url) return
+  form.value.image_url = material.url
+  formRef.value?.clearValidate('image_url')
 };
 
 onMounted(() => {

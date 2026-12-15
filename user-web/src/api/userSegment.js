@@ -32,13 +32,6 @@ export function getSegmentStats() {
   return getRFMStats()
 }
 
-// toRFMRulePayload 把"分群弹窗"的单档阈值表单翻译成后端 RFM 规则契约
-// （SaveRFMRuleRequest 只认 snake_case 五档 r_days_1..5/f_count_1..5/m_amount_1..5）。
-// #1047：直接透传 { rDays, fCount, mAmount, criteria, remark, status } 时后端
-// 一个字段都绑不上——200「保存成功」但阈值全部落默认值，用户设置静默丢失。
-// 单档语义映射为"1 档边界"（rDays=近 rDays 天活跃、fCount=至少 fCount 次、
-// mAmount=至少 mAmount 分）；criteria 并入 name 备注语义由调用方取舍，
-// status→is_active（active 之外一律停用）。
 function toRFMRulePayload(data = {}) {
   const payload = {
     name: data.name ?? data.remark ?? '',
@@ -47,7 +40,6 @@ function toRFMRulePayload(data = {}) {
     m_amount_1: Number(data.mAmount) > 0 ? Number(data.mAmount) : undefined,
     is_active: data.status ? data.status === 'active' : undefined
   }
-  // 五档其余档位与后端默认对齐（后端零值会回落各自默认阈值）
   if (data.rDays != null) {
     payload.r_days_2 = 14; payload.r_days_3 = 30; payload.r_days_4 = 60; payload.r_days_5 = 90
   }
@@ -70,6 +62,15 @@ export function updateUserSegment(id, data) {
 export function deleteUserSegment(id) {
   return http.delete(`/api/user-segment/rfm/rule/${id}`)
 }
-export function getSegmentUsers(id, params) {
-  return http.get(`/api/user-segment/rfm/list?segment_id=${id}`, params)
+export function getSegmentUsers(segment, { page = 1, page_size = 20 } = {}) {
+  return getRFMList({ segment, page, page_size })
+}
+export function getRFMMatrix() {
+  return http.get('/api/user-segments/rfm')
+}
+export function getRFMMatrixStats() {
+  return http.get('/api/user-segments/rfm/stats')
+}
+export function saveRFMMatrixSnapshot(snapshot) {
+  return http.post('/api/user-segments', snapshot)
 }

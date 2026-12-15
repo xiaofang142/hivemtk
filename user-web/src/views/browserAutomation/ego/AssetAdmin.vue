@@ -7,7 +7,6 @@
     </p>
 
     <el-tabs v-model="tab">
-      <!-- 审核用户流程 -->
       <el-tab-pane
         label="待审流程"
         name="review"
@@ -24,6 +23,7 @@
         <el-table
           v-loading="loadingFlows"
           :data="flows"
+          :empty-text="flowsFailed ? '待审流程加载失败，请刷新重试' : undefined"
           border
         >
           <el-table-column
@@ -82,9 +82,16 @@
             </template>
           </el-table-column>
         </el-table>
+        <el-pagination
+          v-if="flowTotal > flowPageSize"
+          layout="prev, pager, next"
+          :current-page="flowPage"
+          :page-size="flowPageSize"
+          :total="flowTotal"
+          @current-change="changeFlowPage"
+        />
       </el-tab-pane>
 
-      <!-- 直接发布脚本包 -->
       <el-tab-pane
         label="直接发布脚本包"
         name="pack"
@@ -170,7 +177,6 @@
         </el-form>
       </el-tab-pane>
 
-      <!-- 资产目录全量 -->
       <el-tab-pane
         label="资产目录"
         name="list"
@@ -186,6 +192,7 @@
         <el-table
           v-loading="loadingAssets"
           :data="assets"
+          :empty-text="assetsFailed ? '资产目录加载失败，请刷新重试' : undefined"
           border
         >
           <el-table-column
@@ -253,6 +260,14 @@
             </template>
           </el-table-column>
         </el-table>
+        <el-pagination
+          v-if="assetTotal > assetPageSize"
+          layout="prev, pager, next"
+          :current-page="assetPage"
+          :page-size="assetPageSize"
+          :total="assetTotal"
+          @current-change="changeAssetPage"
+        />
       </el-tab-pane>
     </el-tabs>
 
@@ -289,13 +304,18 @@ import {
   publishEgoAssetFromFlow,
   publishEgoAssetPack
 } from '@/api/egolite'
+import { useRecordPage } from './useRecordPage'
 
 const tab = ref('review')
-const loadingFlows = ref(false)
-const loadingAssets = ref(false)
+const {
+  rows: flows, loading: loadingFlows, failed: flowsFailed, load: loadFlows,
+  page: flowPage, pageSize: flowPageSize, total: flowTotal, changePage: changeFlowPage
+} = useRecordPage(params => listEgoAdminFlows({ ...params, status: 'submitted' }))
+const {
+  rows: assets, loading: loadingAssets, failed: assetsFailed, load: loadAssets,
+  page: assetPage, pageSize: assetPageSize, total: assetTotal, changePage: changeAssetPage
+} = useRecordPage(listEgoAdminAssets)
 const publishing = ref(false)
-const flows = ref([])
-const assets = ref([])
 const scriptVisible = ref(false)
 const scriptFlow = ref(null)
 
@@ -324,30 +344,6 @@ const domainsText = (domains) => {
   }
 }
 
-const loadFlows = async () => {
-  loadingFlows.value = true
-  try {
-    const data = await listEgoAdminFlows({ status: 'submitted', page: 1, page_size: 100 })
-    flows.value = data?.list || []
-  } catch {
-    // 拦截器已提示（4301 模块闸/网络失败）；页面留空态即可，拒绝不外抛。
-  } finally {
-    loadingFlows.value = false
-  }
-}
-
-const loadAssets = async () => {
-  loadingAssets.value = true
-  try {
-    const data = await listEgoAdminAssets({ page: 1, page_size: 100 })
-    assets.value = data?.list || []
-  } catch {
-    // 同 loadFlows：空态 + 不外抛。
-  } finally {
-    loadingAssets.value = false
-  }
-}
-
 const previewFlow = (row) => {
   scriptFlow.value = row
   scriptVisible.value = true
@@ -370,7 +366,6 @@ const onPublishFlow = async (row) => {
 }
 
 const onPublishPack = async () => {
-  // 名称/脚本是后端 ScanReport 的前置条件，空值提交只会换来一次 400「资产名称必填」
   if (!String(packForm.value.name || '').trim()) {
     ElMessage.warning('请输入资产名称')
     return

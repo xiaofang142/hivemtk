@@ -62,7 +62,6 @@ func (ctrl *CompanyController) recordOp(c *gin.Context, action, resourceID, deta
 	})
 }
 
-// companyScopeError 把客户数据权限拒绝映射为 403，避免落到通用 500。
 func (ctrl *CompanyController) companyScopeError(c *gin.Context, err error, fallback string) bool {
 	if errors.Is(err, service.ErrCRMCustomerForbidden) {
 		response.Error(c, http.StatusForbidden, "无权访问该客户或公司")
@@ -156,24 +155,23 @@ func (ctrl *CompanyController) Update(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "id 无效")
 		return
 	}
-	var req model.Company
+	var req service.CompanyUpdate
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	req.ID = id
-	req.TenantID = ctrl.tenantID(c)
 	uid, _ := ctrl.actor(c)
-	if uid > 0 {
-		req.UpdatedBy = &uid
-	}
 	scope := ctrl.svc.Scope(c.Request.Context(), uid)
-	if err := ctrl.svc.UpdateScoped(c.Request.Context(), scope, &req); err != nil {
+	updated, err := ctrl.svc.UpdateScoped(c.Request.Context(), scope, id, req)
+	if err != nil {
+		if ctrl.companyScopeError(c, err, "更新公司失败") {
+			return
+		}
 		response.ErrorFromDB(c, err, "更新公司失败")
 		return
 	}
 	ctrl.recordOp(c, "update", strconv.FormatInt(id, 10), "更新公司")
-	response.Success(c, req, "更新成功")
+	response.Success(c, updated, "更新成功")
 }
 
 func (ctrl *CompanyController) Delete(c *gin.Context) {

@@ -125,7 +125,7 @@
         />
 
         <div
-          v-else
+          v-else-if="tree"
           class="trace-tree"
         >
           <template
@@ -651,8 +651,33 @@
         label="异常"
         name="anomalies"
       >
+        <div
+          v-if="anomalyState === 'loading'"
+          role="status"
+        >
+          {{ t('加载') }}…
+          <el-skeleton
+            :rows="5"
+            animated
+          />
+        </div>
+        <el-alert
+          v-else-if="anomalyState === 'failed'"
+          type="error"
+          :closable="false"
+          :title="t('加载失败')"
+          show-icon
+        >
+          <el-button
+            type="primary"
+            link
+            @click="loadAnomalies"
+          >
+            {{ t('重试') }}
+          </el-button>
+        </el-alert>
         <el-collapse
-          v-if="anomaly"
+          v-else-if="anomalyState === 'loaded'"
           v-model="anomalyActive"
         >
           <el-collapse-item
@@ -806,7 +831,7 @@
           </el-collapse-item>
         </el-collapse>
         <el-empty
-          v-else
+          v-else-if="anomalyState === 'empty'"
           description="暂无异常"
         />
       </el-tab-pane>
@@ -1022,7 +1047,8 @@ const form = reactive({ trace_id: '', turn_id: '', account_id: '', conversation_
 const tree = ref(null)
 const treeError = ref('')
 const loadingTree = ref(false)
-const expanded = reactive({})
+const expanded = ref({})
+let treeRequestId = 0
 
 const lcForm = reactive({ conversation_id: '', trace_id: '' })
 const lifecycleRows = ref([])
@@ -1034,6 +1060,8 @@ const nodeWindow = ref('')
 const latencyRows = ref([])
 const traceRows = ref([])
 const anomaly = ref(null)
+const anomalyState = ref('idle')
+const anomalyGroupNames = ['sync_gap', 'stuck_reachable', 'stuck_unreachable', 'unreachable', 'node_abnormal']
 const anomalyActive = ref(['sync_gap'])
 
 const evalLogs = ref([]);
@@ -1085,7 +1113,7 @@ function statusText(sp) {
 
 function toggle(sp) {
   if (!sp || sp.id === undefined) return
-  expanded[sp.id] = !expanded[sp.id]
+  expanded.value[sp.id] = !expanded.value[sp.id]
 }
 
 const flattened = computed(() => flattenTraceSpans(tree.value?.spans))
@@ -1113,6 +1141,12 @@ const healthStats = computed(() => {
   ]
 })
 
+function clearTree() {
+  tree.value = null
+  treeError.value = ''
+  expanded.value = {}
+}
+
 function resetForm() {
   form.trace_id = ''
   form.turn_id = ''
@@ -1120,27 +1154,31 @@ function resetForm() {
   form.conversation_id = ''
   form.msg_id = ''
   form.channel = ''
-  tree.value = null
-  treeError.value = ''
+  treeRequestId++
+  loadingTree.value = false
+  clearTree()
 }
 
 async function loadTree() {
+  const requestId = ++treeRequestId
   const params = buildTraceQuery(form)
+  clearTree()
   loadingTree.value = true
-  treeError.value = ''
   try {
-    const res = await monitorApi.traceTree(params)
-    tree.value = res || null
-    if (!tree.value || !tree.value.spans || !tree.value.spans.length) {
+    const result = await monitorApi.traceTree(params)
+    if (requestId !== treeRequestId) return
+    if (!Array.isArray(result?.spans) || !result.spans.length) {
       treeError.value = '未找到链路数据'
-    } else {
-      const firstAbn = tree.value.spans.find(s => isAbnormal(s));
-      if (firstAbn) expanded[firstAbn.id] = true
+      return
     }
+    const firstAbnormalSpan = result.spans.find(isAbnormal)
+    if (firstAbnormalSpan) expanded.value[firstAbnormalSpan.id] = true
+    tree.value = result
   } catch (e) {
+    if (requestId !== treeRequestId) return
     treeError.value = (e && e.message) || '查询失败'
   } finally {
-    loadingTree.value = false
+    if (requestId === treeRequestId) loadingTree.value = false
   }
 }
 
@@ -1190,7 +1228,20 @@ async function loadTraces() {
   try { traceRows.value = await monitorApi.traces({ limit: 50 }) } catch { return }
 }
 async function loadAnomalies() {
-  try { anomaly.value = await monitorApi.anomalies() } catch { return }
+  if (anomalyState.value === 'loading') return
+  anomalyState.value = 'loading'
+  try {
+    const result = await monitorApi.anomalies()
+    const groups = anomalyGroupNames.map(name => result?.[name])
+    if (groups.some(rows => rows !== null && !Array.isArray(rows))) {
+      anomalyState.value = 'failed'
+      return
+    }
+    anomaly.value = result
+    anomalyState.value = groups.some(rows => rows?.length) ? 'loaded' : 'empty'
+  } catch {
+    anomalyState.value = 'failed'
+  }
 }
 
 function parseJSON(v, fallback) {
@@ -1248,7 +1299,7 @@ watch(activeTab, (tab) => {
   if (tab === 'node' && !nodeRows.value.length) loadNodeHealth()
   if (tab === 'latency' && !latencyRows.value.length) loadLatency()
   if (tab === 'traces' && !traceRows.value.length) loadTraces()
-  if (tab === 'anomalies' && !anomaly.value) loadAnomalies()
+  if (tab === 'anomalies' && anomalyState.value === 'idle') loadAnomalies()
   if (tab === 'learn' && !learningLoaded.value) {
     learningLoaded.value = true
     refreshLearn()
