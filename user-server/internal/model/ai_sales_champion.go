@@ -69,7 +69,7 @@ type MessageHub struct {
 	// 复合索引 (platform, account_id, platform_msg_id) 由迁移 v3.82.0 建——模型
 	// **有意**不用 index 标签（同 v3.81.0 教训：链路 Down 会删掉 AutoMigrate
 	// 在用的索引，判"越权删除在用索引"）。
-	PlatformMsgID string `gorm:"type:varchar(100)" json:"platform_msg_id,omitempty"`
+	PlatformMsgID string `gorm:"type:varchar(255)" json:"platform_msg_id,omitempty"`
 	// RecalledAt / RecallError（B2，2026-10-26）：平台撤回的结果格。
 	//
 	// 为什么不在 Status 上再加一个 'recalled'：Status 记的是**发送**状态机
