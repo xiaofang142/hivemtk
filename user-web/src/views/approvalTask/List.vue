@@ -288,8 +288,6 @@
           v-else-if="decide.approval"
           class="hint"
         >
-          <!-- 两句话不能合成一句：「时限已过」时这条既没落定也没被清扫收口，
-               而处置方向是去修流程的 TTL；括号里那句说的是另一件事。 -->
           {{ decideHint }}
         </p>
 
@@ -314,14 +312,7 @@
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-// EC-20 (future, docs/未来任务清单.md §7.1.8 / M20): this page is the "待办中心/审批人裁决" UI
-// for human tasks (including approval.kind). It is NOT the full "操作审批/异常工作台" described
-// by EC-20 (no exception/reconciling/outcome_unknown queue, no commerce operation workbench,
-// no session order/aftersale sidebar, no explicit "人工证明 vs API/平台核验" evidence labels).
-// Permissions are enforced server-side (e.g. approvals decide may require admin); UI copy here
-// is mostly hardcoded Chinese and does not yet cover full i18n/permission-hint guidance per EC-20.
-// Keep changes minimal; do not claim EC-20 UI is implemented.
-import { rtStr as _rtStr, rtNum as _rtNum, rtDur, rtBool as _rtBool } from '@/utils/runtimeConfig'
+import { rtDur } from '@/utils/runtimeConfig'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { humanTaskApi } from '@/api/humanTask'
@@ -339,15 +330,6 @@ import {
   verdictBlockReason,
   verdictButtons
 } from './actions'
-
-// 待办中心（N-9）。三类待办一张表：会话转人工 / 待审批 / 催收升级。
-//
-// 与坐席收件箱（views/inbox）的关系是**分离视图、不分离数据出口**之外的另一半：
-// 收件箱读的是会话（/api/inbox/conversations），这一页读的是"等人办的事"
-// （/api/human-tasks），两边谁也不转调谁 —— 隔离由 tests/unit/api_humanTask.test.js 双向钉住。
-//
-// 通知不在这里发：全站通知出口只有一个（views/Notifications.vue），待办页再挂一个铃铛
-// 就会有两套已读状态。这一页要的是"打开时看到的是此刻的数"，所以未读数走轮询而不是推送。
 
 const KINDS = [KIND_HANDOFF, KIND_APPROVAL, KIND_COLLECTION]
 const STATUSES = ['pending', 'claimed', 'done', 'cancelled']
@@ -378,19 +360,18 @@ const ACTION_LABELS = {
 }
 const VERDICT_LABELS = { approved: '批准', rejected: '驳回' }
 
-// COUNTS_POLL_MS 未读数轮询间隔。30s 是"值班换班时看得见新账"的量级；
-// 更短只是把读接口打成压力源，而这一页的正确性不靠推送（推送归 Notifications.vue）。
-
-// 轮询间隔改由参数中心下发（frontend_ui 组），常量保留为兜底。
 const COUNTS_POLL_MS = 30000
 
 const userStore = useUserStore()
-// 后端的 operator / assignee_user_id 存的是 user id 的十进制字符串；这里统一成字符串，
-// 否则 userInfo.id 是数字时 rowActions 的"是不是我认领的"会永远判否。
 const me = computed(() => String(userStore.userInfo?.id ?? ''))
 
 const loading = ref(false)
-const unavailable = ref(false)
+const listUnavailable = ref(false)
+const countsUnavailable = ref(false)
+const unavailable = computed(() => listUnavailable.value || countsUnavailable.value)
+let listVersion = 0
+let countsVersion = 0
+let decisionVersion = 0
 const list = ref([])
 const total = ref(0)
 const counts = reactive({ at: '', total_open: 0, by_kind: [], unknown_kind_open: 0 })
@@ -416,8 +397,6 @@ const verdictLabel = (v) => VERDICT_LABELS[v] || v
 const subjectText = (a) => (a ? `${a.subject_type}/${a.subject_id}` : '—')
 
 const verdicts = computed(() => verdictButtons(decide.approval))
-// 没有按钮时要说得出为什么没有：只把按钮收起来，读的人看到的是"这条点不动"，
-// 而他会去查的方向（权限？数据坏了？）和真原因（时限已过）往往不是同一个。
 const decideHint = computed(() =>
   verdictBlockReason(decide.approval) || '这条审批已经不需要人来裁决了（已落定或已由清扫器按 TTL 收口）。'
 )
@@ -428,9 +407,6 @@ function formatTime(value) {
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString()
 }
 
-// isOverdue 只判"这一行自己那一档的截止"过没过。
-// 判据时刻用后端 counts.at 而不是本地 Date.now()：值班机器的钟快十分钟，
-// 满屏就都是逾期，而那是个看不出来的错。拿不到 at 时退回本地钟。
 function isOverdue(row) {
   const due = dueAt(row)
   if (!due) return false
@@ -459,39 +435,38 @@ function queryParams() {
   const q = { page: filter.page, page_size: filter.page_size }
   if (filter.kind.length) q.kind = filter.kind
   if (filter.status.length) q.status = filter.status
-  // 'all' 不进查询串：后端把空 assignee 读成"不过滤"，把 'all' 读成"查一个叫 all 的人"。
   if (filter.assignee === 'me') q.assignee = 'me'
   return q
 }
 
 async function fetchList() {
+  const version = ++listVersion
   loading.value = true
   try {
-    const data = await humanTaskApi.list(queryParams())
-    list.value = toList(data)
-    total.value = Number(data?.total) || 0
-    unavailable.value = false
+    const result = await humanTaskApi.list(queryParams())
+    if (version !== listVersion) return
+    list.value = toList(result)
+    total.value = Number(result?.total) || 0
+    listUnavailable.value = false
   } catch (err) {
-    // 503 与"这次查询失败"要分开：前者是配置状态，页面要长期挂着说一句话；
-    // 后者刷新就好。空列表两者都不是答案，所以这里绝不清成 []假装读到了。
-    unavailable.value = err?.status === 503
+    if (version === listVersion) listUnavailable.value = err?.status === 503
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
 async function fetchCounts() {
+  const version = ++countsVersion
   try {
-    const data = await humanTaskApi.counts()
-    if (!data) return
-    counts.at = data.at || ''
-    counts.total_open = Number(data.total_open) || 0
-    counts.by_kind = Array.isArray(data.by_kind) ? data.by_kind : []
-    counts.unknown_kind_open = Number(data.unknown_kind_open) || 0
-    unavailable.value = false
+    const result = await humanTaskApi.counts()
+    if (!result || version !== countsVersion) return
+    counts.at = result.at || ''
+    counts.total_open = Number(result.total_open) || 0
+    counts.by_kind = Array.isArray(result.by_kind) ? result.by_kind : []
+    counts.unknown_kind_open = Number(result.unknown_kind_open) || 0
+    countsUnavailable.value = false
   } catch (err) {
-    // 静默失败：上一轮读数留着。轮询每 30s 一次，弹一句"服务异常"只会变成噪音。
-    if (err?.status === 503) unavailable.value = true
+    if (version === countsVersion && err?.status === 503) countsUnavailable.value = true
   }
 }
 
@@ -516,6 +491,9 @@ function openDetail(row) {
 }
 
 async function openDecide(row) {
+  const version = ++decisionVersion
+  decide.loading = false
+  decide.submitting = false
   decide.visible = true
   decide.task = row
   decide.approvalId = row.subject_id || ''
@@ -528,37 +506,47 @@ async function openDecide(row) {
   }
   decide.loading = true
   try {
-    decide.approval = await approvalApi.get(decide.approvalId)
+    const approval = await approvalApi.get(decide.approvalId)
+    if (version !== decisionVersion) return
+    if (approval?.id !== decide.approvalId) {
+      decide.error = '审批记录与所选待办不符，请刷新后重试'
+      return
+    }
+    decide.approval = approval
   } catch (err) {
-    decide.error = err?.message || '审批详情读取失败'
+    if (version === decisionVersion) decide.error = err?.message || '审批详情读取失败'
   } finally {
-    decide.loading = false
+    if (version === decisionVersion) decide.loading = false
   }
 }
 
 async function submitDecide(verdict) {
+  if (decide.submitting || !verdicts.value.includes(verdict)) return
+  if (verdict === 'rejected' && !hasRejectReason(decide.note)) return
+  const version = decisionVersion
   decide.submitting = true
   try {
-    decide.approval = await approvalApi.decide(decide.approvalId, verdict, decide.note)
+    const approval = await approvalApi.decide(decide.approvalId, verdict, decide.note)
+    refresh()
+    if (version !== decisionVersion) return
+    decide.approval = approval
     ElMessage.success(verdict === 'approved' ? '已批准，等待中的流程会被叫醒' : '已驳回')
     decide.visible = false
-    refresh()
   } catch (err) {
+    if (version !== decisionVersion) return
     if (err?.status === 409) {
-      // 两个人同时开着这条详情：后端在 409 的响应体里回的就是当前那一行，
-      // 直接把它显示出来 —— 这比"刷新一下看看"准，因为它不会把别人的结论冲成新读取。
-      decide.approval = err.response?.data?.data || decide.approval
+      const latest = err.response?.data?.data
+      decide.approval = latest?.id === decide.approvalId ? latest : null
       ElMessage.warning(err.message || '这条审批已被别人裁决，界面显示的是当前状态')
       refresh()
+    } else {
+      decide.error = err?.message || '审批提交失败，请刷新核对处理结果'
     }
   } finally {
-    decide.submitting = false
+    if (version === decisionVersion) decide.submitting = false
   }
 }
 
-// 认领/释放/完成/撤销的调用点。这里不逐条写成功提示之外的分支：
-// 409/403 的文案服务端已经给得很准（"这条刚被别人完成了"），
-// 前端再包一句同义改写只会让两边对不上。
 const ACTION_FN = {
   claim: (id) => humanTaskApi.claim(id),
   release: (id) => humanTaskApi.release(id),
@@ -594,7 +582,7 @@ async function cancelTask(row) {
       cancelButtonText: '返回'
     }))
   } catch {
-    return // 点了返回
+    return
   }
   try {
     await humanTaskApi.cancel(row.id, value)
