@@ -12,64 +12,34 @@
         </div>
         <el-button
           type="primary"
+          :loading="loading"
           @click="loadAll"
         >
           刷新
         </el-button>
       </div>
 
+      <el-alert
+        v-if="incomplete"
+        title="部分统计暂不可用，缺失值显示为横线或趋势断点"
+        type="warning"
+        :closable="false"
+      />
       <el-row
         :gutter="16"
         class="kpi-row"
       >
-        <el-col :span="6">
+        <el-col
+          v-for="metric in metrics"
+          :key="metric.field"
+          :span="6"
+        >
           <el-statistic
-            title="总会话数"
-            :value="rep.total_conversations"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="AI 回复占比"
-            :value="rep.ai_ratio"
-            suffix="%"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="平均响应时长(秒)"
-            :value="Number(Number(rep.avg_response_time || 0).toFixed(1))"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="转化率"
-            :value="rep.conversion_rate"
-            suffix="%"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="AI 回复数"
-            :value="rep.ai_replies"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="人工回复数"
-            :value="rep.human_replies"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="转化数(成单)"
-            :value="rep.total_conversions"
-          />
-        </el-col>
-        <el-col :span="6">
-          <el-statistic
-            title="LLM Token"
-            :value="rep.llm_tokens"
+            :title="metric.title"
+            :value="metric.value ?? 0"
+            :precision="metric.precision || 0"
+            :formatter="metric.value === null ? missingValue : undefined"
+            :suffix="metric.value === null ? '' : metric.suffix"
           />
         </el-col>
       </el-row>
@@ -79,7 +49,12 @@
         header="近 30 天趋势"
         class="trend-card"
       >
+        <el-empty
+          v-if="!loading && !trend.length"
+          :description="trendFailed ? '趋势数据暂不可用' : '暂无趋势数据'"
+        />
         <div
+          v-show="loading || trend.length"
           ref="trendChart"
           class="chart-box"
         />
@@ -89,9 +64,29 @@
 </template>
 
 <script>
-import * as _echarts from 'echarts'
-import { safeInit } from '@/utils/echarts'
+import { markRaw } from 'vue'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import AIProductivityApi from '@/api/aiProductivity'
+
+const reportMetrics = [
+  { field: 'total_conversations', title: '总会话数' },
+  { field: 'ai_ratio', title: 'AI 回复占比', suffix: '%', precision: 2, sources: ['ai_replies', 'human_replies'] },
+  { field: 'avg_response_time', title: '平均响应时长(秒)', precision: 1 },
+  { field: 'conversion_rate', title: '转化率', suffix: '%', precision: 2, sources: ['total_conversations', 'total_conversions'] },
+  { field: 'ai_replies', title: 'AI 回复数' },
+  { field: 'human_replies', title: '人工回复数' },
+  { field: 'total_conversions', title: '转化数(成单)' },
+  { field: 'llm_tokens', title: 'LLM Token', sources: ['llm_usage'] }
+]
+
+function metricValue(record, field, sources = [field]) {
+  if (record.data_status === 'unavailable' || !Number.isFinite(record[field])) return null
+  if (record.data_status === 'partial') {
+    const failures = record.errors
+    if (!Array.isArray(failures) || !failures.length || failures.some(error => sources.includes(String(error).split(':')[0]))) return null
+  }
+  return record[field]
+}
 
 export default {
   name: 'AIProductivityList',
@@ -99,34 +94,57 @@ export default {
     return {
       rep: {},
       trend: [],
-      trendChart: null,
+      loading: true,
+      trendFailed: false,
+      requestVersion: 0,
       chartInst: null
     }
   },
+  computed: {
+    metrics() {
+      return reportMetrics.map(metric => {
+        const value = metricValue(this.rep, metric.field, metric.sources)
+        return { ...metric, value: value !== null && metric.precision ? Number(value.toFixed(metric.precision)) : value }
+      })
+    },
+    incomplete() {
+      return !this.loading && (this.trendFailed || this.metrics.some(metric => metric.value === null) ||
+        this.trend.some(day => day.data_status && day.data_status !== 'ok'))
+    }
+  },
   mounted() {
-    this.chartInst = safeInit(this.$refs.trendChart)
+    this.chartInst = markRaw(safeInit(this.$refs.trendChart))
     this.loadAll()
   },
   beforeUnmount() {
-    if (this.chartInst) this.chartInst.dispose()
+    this.requestVersion += 1
+    safeDispose(this.chartInst)
   },
   methods: {
+    missingValue() {
+      return '—'
+    },
     async loadAll() {
-      const [rep, trendRes] = await Promise.all([
+      const version = ++this.requestVersion
+      this.loading = true
+      const [report, trendResult] = await Promise.allSettled([
         AIProductivityApi.getReport({}),
         AIProductivityApi.getTrend({ days: 30 })
       ])
-      this.rep = rep || {}
-      const t = trendRes && Array.isArray(trendRes.trend) ? trendRes.trend : (Array.isArray(trendRes) ? trendRes : [])
-      this.trend = t
+      if (version !== this.requestVersion) return
+      this.rep = report.value || {}
+      const days = trendResult.value?.trend ?? trendResult.value
+      this.trendFailed = trendResult.status === 'rejected' || !Array.isArray(days)
+      this.trend = this.trendFailed ? [] : days
+      this.loading = false
       this.renderTrend()
     },
     renderTrend() {
       if (!this.chartInst) return
       const dates = this.trend.map((d) => d.date)
-      const conv = this.trend.map((d) => d.conversations)
-      const ai = this.trend.map((d) => d.ai_replies)
-      const orders = this.trend.map((d) => d.conversions)
+      const conv = this.trend.map(day => metricValue(day, 'conversations'))
+      const ai = this.trend.map(day => metricValue(day, 'ai_replies'))
+      const orders = this.trend.map(day => metricValue(day, 'conversions'))
       this.chartInst.setOption({
         tooltip: { trigger: 'axis' },
         legend: { data: ['会话数', 'AI 回复数', '转化数'] },
