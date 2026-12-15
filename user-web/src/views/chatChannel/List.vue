@@ -85,6 +85,12 @@
 
     
     <el-card shadow="never">
+      <el-alert
+        v-if="loadError"
+        :title="loadError"
+        type="error"
+        :closable="false"
+      />
       <el-table
         v-loading="loading"
         :data="list"
@@ -113,6 +119,7 @@
               link
               type="primary"
               size="small"
+              :aria-label="`复制 ${row.channel_name} AppKey`"
               @click="copy(row.app_key)"
             >
               <el-icon><CopyDocument /></el-icon>
@@ -263,7 +270,7 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useListEditorRefresh } from '@/composables/useListEditor'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -284,22 +291,31 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const filter = ref({ keyword: '', status: '' })
+const loadError = ref('')
+let listRevision = 0
 
 const loadList = async () => {
+  const revision = ++listRevision
   loading.value = true
+  loadError.value = ''
   try {
     const res = await listChannels({
       page: page.value,
       page_size: pageSize.value,
-      keyword: filter.value.keyword,
+      keyword: filter.value.keyword.trim(),
       status: filter.value.status
     })
-    list.value = res?.list || []
-    total.value = res?.total || 0
+    if (revision !== listRevision) return
+    if (!Array.isArray(res?.list)) throw new Error(i18n.global.t('加载失败'))
+    list.value = res.list
+    total.value = res.total ?? res.list.length
   } catch (err) {
-    ElMessage.error('加载失败：' + err.message)
+    if (revision !== listRevision) return
+    list.value = []
+    total.value = 0
+    loadError.value = err?.message || i18n.global.t('加载失败')
   } finally {
-    loading.value = false
+    if (revision === listRevision) loading.value = false
   }
 }
 
@@ -407,6 +423,7 @@ const formatTime = (t) => {
 
 useListEditorRefresh('/chatChannel/list', loadList)
 onMounted(loadList)
+onUnmounted(() => { listRevision += 1 })
 </script>
 
 <style scoped>
