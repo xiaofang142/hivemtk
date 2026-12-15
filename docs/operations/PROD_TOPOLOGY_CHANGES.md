@@ -4,6 +4,14 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-15 · 五渠道三智能体全链路补验、企业微信平台消息号与线索锚点修复（链 A）
+
+- 北京时间 22:56:28 至 23:35:29 连续发布 5 个 user-server 版本：`8bb7c5725`（线索 ReAct 冻结历史绑定与容错解析）→ `05bb3fcbf`（企业微信 `message_hub.platform_msg_id` 加宽至 255 并回收已发送 pending 出站，`v3.153.0`）→ `fb9d3e827`（画像恢复 pending 按 hub_id 倒序）→ `4140d8f90`（画像私聊优先）→ `6a0707b70`（画像 pending 新任务先于历史 retry 批次）→ `27fce7a9c`（时序锚点只取最近入站，修复出站占位导致线索 backfill 误判）。回滚点依次为 `user-server.bak-20261215-225628`、`bak-20261215-230216`、`bak-20261215-231826`、`bak-20261215-232234`、`bak-20261215-233436`；最终线上二进制 sha256 `9ae017dc89f91bce…`，容器启动 `2026-12-15T15:35:29.918095713Z`，schema 身份保持 `f587c2eebcb56fc6…`。每次发布均通过 `go vet`、定向 Go 测试、构建、双端 sha256、容器内/公网健康检查、默认口令探针与部署 state 校验。
+- 企业微信缺陷与修复：AI 回复实际调用 `SendAppMessage` 成功并写入 `wecom_messages`（id 81，长 msgid 128 字符），但回写 `message_hub.platform_msg_id` 时报 `value too long for type character varying(100)`，导致出站卡 pending。`v3.153.0` 将列宽扩至 `varchar(255)`，并从 `wecom_messages` 反查已真实发送的 pending 出站完成状态回收；生产 hub 82999 已转 `sent` 且平台消息号完整。
+- 五渠道三智能体旅程：personal_wx（账号 10，22:38 重新启用）、QQ（11）、小红书（13）、抖音（12）经渠道网关真实报数路径注入；企业微信（4）经签名加密回调真实入口注入。五渠道均产生 AI 回复出站；小红书/抖音各 2 条入站登记线索收据并创建 cycle、产出 judgement（13282/13283，matched=t）；企业微信线索 judgement 12344、画像 run 30386 完成，AI 回复 82999 已实际下发给个人。`27fce7a9c` 修复后重新注入小红书 hub 83589/83591 与抖音 83592/83593，四条收据全部 consumed，cycle `50fa2d47…`/`34ad544b…` completed，旧 82971/82974 也由旧 cycle 消费，不再卡 pending。
+- 画像调度：修复前历史群聊 processing 批次占满 8 个槽位且 pending 按 hub_id ASC 扫描，导致新私聊任务饥饿；连续三次修复后 pending 新任务优先于历史 retry，私聊优先于群聊。personal_wx run 30716、QQ run 30711 已完成；小红书/抖音/企业微信新 run 受 LLM provider 429/401 影响进入 retry，待槽位与供应商恢复后继续，属外部模型可用性问题。
+- 企业微信新回复 83454 于 23:27:28 生成，`quiet_hours_hold=true`，按免打扰窗策略保持 pending，延迟队列 `send_at=2026-12-16 07:00:00+08`，不是发送失败。
+
 ## 2026-12-15 · 回复批次租约丢失修复与历史 stale 批次收口（链 A）
 
 - 北京时间 21:31:59 API 发布 `5fd2dd3d5`，线上二进制 sha256 `bfdc4522d971be2f…`，容器启动 `2026-12-15T13:31:59.838859113Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-213109`，schema 身份仍为 `f587c2eebcb56fc6…`。发布通过 `go vet`、交叉编译、双端 sha256、容器内/公网健康检查、默认口令探针与 state JSON 校验；`make test-go` 仍仅因 DB 环境门禁缺 `POSTGRES_TEST_PASSWORD` 标未验。
