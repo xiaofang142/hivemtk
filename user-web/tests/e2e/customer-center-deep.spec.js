@@ -308,40 +308,57 @@ test.describe('客户中心深层功能验证', () => {
     })
   })
 
-  // ===================== 6. 用户分群 =====================
   test.describe('userSegment/List 用户分群', () => {
-    test('创建分群(write→DB回查) + UI搜索回查 + 负向校验 + 查看用户', async ({ page }) => {
-      await gotoPage(page, 'userSegment/list', '.el-main .overview-row')
-      await expect(page.locator('.el-main .overview-row')).toBeVisible()
-      await page.waitForTimeout(600)
+    test.use({ locale: 'zh-CN' })
 
-      const ts = Date.now()
-      const marker = 'E2E分群' + ts
+    test('校验必填项，创建普通分群后按编号回查定义并按名称搜索', async ({ page }) => {
+      await gotoPage(page, 'userSegment/list', '.el-main .user-segment-page .segments-card')
+      const segmentPage = page.locator('.el-main .user-segment-page')
+      const segmentName = `E2E分群${Date.now()}`
+      const criteria = '近 30 天复购两次'
 
-      await page.locator('.el-main button:has-text("创建分群")').click()
-      await expect(dlg(page)).toBeVisible()
-      await dlg(page).locator('button.el-button--primary').click()
-      await expect(dlg(page).locator('.el-form-item__error').first()).toBeVisible({ timeout: 5000 })
-      await dlg(page).locator('.el-form-item:has-text("分群名称") input').fill(marker)
-      await dlg(page).locator('.el-form-item:has-text("分群类型") .el-select').click()
-      await page.locator('.el-select-dropdown__item:has-text("自定义")').first().click()
-      await dlg(page).locator('.el-form-item:has-text("分群规则") textarea, .el-form-item:has-text("分群规则") input').fill('e2e rule ' + ts)
-      await dlg(page).locator('button.el-button--primary').click()
-      await expect(page.locator('.el-message--success').first()).toBeVisible({ timeout: 8000 })
+      await segmentPage.getByRole('button', { name: '创建分群', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: '创建分群', exact: true })
+      await expect(dialog).toBeVisible()
+      const submit = dialog.getByRole('button', { name: '确定', exact: true })
+      await submit.click()
+      await expect(dialog.locator('.el-form-item__error')).toHaveText(['请输入分群名称', '请输入分群规则'])
+      await dialog.getByPlaceholder('请输入分群名称', { exact: true }).fill(` ${segmentName} `)
+      await dialog.getByPlaceholder('请输入分群规则', { exact: true }).fill(` ${criteria} `)
 
-      const rs = await apiGet(API + '/api/user-segment/rfm/list?page=1&limit=50')
-      expect(rs.status).toBe(200)
-      expect(toArr(rs.body).some((s) => bodyHas(s, marker)), '创建分群应能在 /api/user-segment/rfm/list 回查').toBeTruthy()
+      const [creation] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/user-segments'),
+        submit.click()
+      ])
+      expect(creation.status()).toBe(200)
+      const rules = { type: 'CUSTOM', criteria }
+      expect(creation.request().postDataJSON()).toEqual({ name: segmentName, description: '', rules, trigger: 'manual' })
+      const created = await creation.json()
+      expect(created.code).toBe(0)
+      expect(created.data.id).toBeGreaterThan(0)
+      expect(JSON.parse(created.data.rules_json)).toEqual(rules)
+      await expect(page.locator('.el-message--success').getByText('创建成功', { exact: true })).toBeVisible()
+      await expect(dialog).toBeHidden()
 
-      await page.locator('.user-segment-page input[placeholder="搜索分群名称"]').fill(marker)
-      await page.waitForTimeout(600)
-      expect(await rowCount(page)).toBeGreaterThanOrEqual(1)
-      await page.locator('.user-segment-page input[placeholder="搜索分群名称"]').fill('')
+      const segments = await apiGet(API + '/api/user-segments?limit=200')
+      expect(segments.status).toBe(200)
+      expect(segments.body.code).toBe(0)
+      expect(segments.body.data.list).toContainEqual(expect.objectContaining({
+        id: created.data.id, name: segmentName, rules_json: created.data.rules_json, trigger: 'manual'
+      }))
 
-      if (await rowCount(page) > 0) {
-        await page.locator('.el-main ' + rowSel).first().locator('button:has-text("查看用户")').click()
-        await expect(page.locator('.el-overlay .el-dialog').last()).toBeVisible({ timeout: 8000 })
-      }
+      const segmentList = segmentPage.locator('.segments-card')
+      const search = segmentList.getByPlaceholder('搜索分群名称', { exact: true })
+      const rows = segmentList.locator('.el-table__row')
+      await search.fill(segmentName)
+      await expect(rows).toHaveCount(1)
+      await expect(rows.getByText(segmentName, { exact: true })).toBeVisible()
+      await expect(rows.getByText(criteria, { exact: true })).toBeVisible()
+      await expect(rows.getByRole('button')).toHaveCount(0)
+      await search.fill(`${segmentName}无匹配`)
+      await expect(rows).toHaveCount(0)
+      await search.clear()
+      await expect(rows.getByText(segmentName, { exact: true })).toBeVisible()
     })
   })
 

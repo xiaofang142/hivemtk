@@ -12,8 +12,8 @@ export function deleteMaterial(id) {
   return http.delete(`/api/material/${id}`)
 }
 
-export function getMaterialCategories() {
-  return http.get('/api/material/categories')
+export function getMaterialCategories(params = {}) {
+  return http.get('/api/material/categories', params)
 }
 
 export function createMaterialCategory(data) {

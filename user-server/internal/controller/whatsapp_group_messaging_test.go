@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
@@ -153,7 +155,16 @@ func TestGroupMessagingController_SelectGroupAndSendMessage_InvalidJSON(t *testi
 }
 
 func TestGroupMessagingController_GetSendRecords_Success(t *testing.T) {
-	setupGroupMessagingTestDB(t)
+	database := testutil.NewTestDB(t, &model.WhatsAppQueueStatus{})
+	db.SetTestDB(database)
+	ctx := tenant.WithTenantID(t.Context(), 32)
+	rows := make([]model.WhatsAppQueueStatus, 501)
+	for i := range rows {
+		rows[i] = model.WhatsAppQueueStatus{TenantID: 32, QueueID: "queue_" + strconv.Itoa(i), Total: 1, Status: "pending", CreatedAt: time.Unix(1700000000+int64(i), 0)}
+	}
+	if err := database.WithContext(ctx).CreateInBatches(&rows, 100).Error; err != nil {
+		t.Fatal(err)
+	}
 	ctrl := NewGroupMessagingController(
 		service.NewWhatsappService(repository.NewClueRepositoryWithDB(db.GetDB())),
 		service.NewClueServiceDefault(nil),
@@ -162,12 +173,12 @@ func TestGroupMessagingController_GetSendRecords_Success(t *testing.T) {
 	)
 	router := setupGroupMessagingRouter(ctrl)
 
-	req, _ := http.NewRequest("GET", "/whatsapp/group-messaging/records?page=1&limit=10", nil)
+	req := httptest.NewRequest(http.MethodGet, "/whatsapp/group-messaging/records?page=26&limit=20", nil).WithContext(ctx)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"total":501`) || !strings.Contains(w.Body.String(), `"queue_id":"queue_0"`) {
+		t.Errorf("第 26 页应包含最早的队列记录，实际 %d %s", w.Code, w.Body.String())
 	}
 }
 

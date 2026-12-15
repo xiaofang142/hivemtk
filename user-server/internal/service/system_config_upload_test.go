@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
 	"testing"
+
+	"gorm.io/gorm"
 )
 
 type stubSystemConfigRepo struct {
@@ -37,7 +40,7 @@ func TestResolveUploadMaxBytesUsesPersistedValue(t *testing.T) {
 }
 
 func TestResolveUploadMaxBytesDoesNotInheritGetConfigDefault(t *testing.T) {
-	svc := svcWithRepo(&stubSystemConfigRepo{err: errors.New("no row")})
+	svc := svcWithRepo(&stubSystemConfigRepo{err: gorm.ErrRecordNotFound})
 
 	cfg, err := svc.GetConfig(context.Background())
 	if err != nil {
@@ -48,6 +51,52 @@ func TestResolveUploadMaxBytesDoesNotInheritGetConfigDefault(t *testing.T) {
 	}
 	if got := svc.ResolveUploadMaxBytes(context.Background()); got != 0 {
 		t.Fatalf("读不到配置时应报 0（不是 defaultConfig 的 50MB）：got %d", got)
+	}
+}
+
+func TestGetConfigReturnsRepositoryFailure(t *testing.T) {
+	storeErr := errors.New("store unavailable")
+	svc := svcWithRepo(&stubSystemConfigRepo{err: storeErr})
+
+	if _, err := svc.GetConfig(context.Background()); !errors.Is(err, storeErr) {
+		t.Fatalf("GetConfig 应返回存储错误 %v，实际 %v", storeErr, err)
+	}
+}
+
+func TestFillUnsetFromExistingRejectsReadFailure(t *testing.T) {
+	storeErr := errors.New("configuration read failed")
+	svc := svcWithRepo(&stubSystemConfigRepo{err: storeErr})
+	request := &model.SystemConfig{Name: "changed"}
+	keys := map[string]json.RawMessage{"site_name": nil}
+	if result, err := svc.FillUnsetFromExisting(context.Background(), request, keys); result != nil || !errors.Is(err, storeErr) {
+		t.Fatalf("read failure produced configuration %+v and error %v", result, err)
+	}
+}
+
+func TestFillUnsetFromExistingUsesDefaultsOnlyForMissingRow(t *testing.T) {
+	keys := map[string]json.RawMessage{"enable_register": nil}
+	svc := svcWithRepo(&stubSystemConfigRepo{err: gorm.ErrRecordNotFound})
+	result, err := svc.FillUnsetFromExisting(context.Background(), &model.SystemConfig{}, keys)
+	if err != nil || result.EnableRegister || !result.EnableEmailMarketing || !result.EnableRAG || result.MaxUploadSizeMB != 50 {
+		t.Fatalf("unexpected first save: %+v, %v", result, err)
+	}
+	svc = svcWithRepo(&stubSystemConfigRepo{})
+	if _, err := svc.FillUnsetFromExisting(context.Background(), &model.SystemConfig{}, keys); !errors.Is(err, gorm.ErrInvalidData) {
+		t.Fatalf("unexpected error for nil row: %v", err)
+	}
+}
+
+func TestFillUnsetFromExistingPreservesOmittedSwitchesAndExplicitFalse(t *testing.T) {
+	stored := &model.SystemConfig{EnableRegister: true, EnableEmailMarketing: false, EnableRAG: true, MaintenanceMode: true, MaxUsers: 18, MaxUploadSizeMB: 75}
+	svc := svcWithRepo(&stubSystemConfigRepo{cfg: stored})
+	request := &model.SystemConfig{Name: "changed", EnableRegister: false}
+	keys := map[string]json.RawMessage{"site_name": nil, "enable_register": nil}
+	result, err := svc.FillUnsetFromExisting(context.Background(), request, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.EnableRegister || result.EnableEmailMarketing || !result.EnableRAG || !result.MaintenanceMode || result.MaxUsers != 18 || result.MaxUploadSizeMB != 75 {
+		t.Fatalf("unexpected partial save: %+v", result)
 	}
 }
 

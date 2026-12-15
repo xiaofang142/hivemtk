@@ -272,6 +272,10 @@ func (q *PersistentQuietHoursQueue) replayOne(ctx context.Context, pipeline Send
 	}
 	resp := pipeline.Send(WithQuietHoursBypass(ctx), &req)
 	switch {
+	case resp.OutcomeUnknown:
+		if err := q.repo.MarkSendingUnknown(ctx, rec.ID, rec.ClaimToken, resp.Error); err != nil {
+			logger.Errorf("延迟出站 %d 转 unknown 失败: %v", rec.ID, err)
+		}
 	case resp.Success:
 		if err := q.repo.MarkSent(ctx, rec.ID, rec.ClaimToken, time.Now()); err != nil {
 			logger.Errorf("[R-4] 延迟出站 %d sent 回写失败: %v", rec.ID, err)

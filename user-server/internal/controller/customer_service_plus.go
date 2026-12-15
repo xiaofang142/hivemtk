@@ -386,7 +386,12 @@ func (c *CustomerServicePlusController) DLQBatchRetry(ctx *gin.Context) {
 // @Router    /api/office-hours [get]
 // GetOfficeHours GET /api/office-hours
 func (c *CustomerServicePlusController) GetOfficeHours(ctx *gin.Context) {
-	response.Success(ctx, service.GetOfficeHoursService().GetConfig(ctx.Request.Context()), "ok")
+	cfg, err := service.GetOfficeHoursService().GetConfigForEditing(ctx.Request.Context())
+	if err != nil {
+		response.ErrorFromDB(ctx, err, "办公时间加载失败")
+		return
+	}
+	response.Success(ctx, cfg, "ok")
 }
 
 // @Summary      办公时间策略已保存

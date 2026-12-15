@@ -1,11 +1,15 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,32 +19,59 @@ import (
 	"hivemtk-user/internal/pkg/errhttp"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
-	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/pagination"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
-// GroupMessagingController WhatsApp 群发消息控制器
-//
-// 通过 service.ClueService 访问线索数据，遵循五层架构。
-type GroupMessagingController struct {
-	whatsappService *service.WhatsappService
-	clueSvc         *service.ClueService
-	messageQueue    *service.MessageQueueService
-	templateService *service.WhatsAppTemplateService
-	// queueRunning 群发队列互斥标记：同一时刻仅允许一个发送循环在跑
-	queueRunning atomic.Bool
+type whatsappGroupAccounts interface {
+	WithConfirmedAccount(model.WhatsappAccount) service.WhatsAppTextSender
+	ListAccounts(context.Context) ([]*model.WhatsappAccount, error)
+	GetAccount(context.Context, uuid.UUID) (*model.WhatsappAccount, error)
+	LoginStatus(context.Context, uuid.UUID) (bool, error)
+	SendTextMessage(context.Context, uuid.UUID, string, string) (string, error)
 }
 
-// NewGroupMessagingController 构造控制器。
-//
-// 依赖全部由**装配层**（router）注入，控制器不 import repository / gorm：
-// 仓储属于 repository 包，controller 层碰它们会被 depguard 拦下
-// （controller-layer 清单），而且那是五层架构的破口（Controller→Repository 跳层）。
-// 装配点见 router/platform_routes.go 的 setupWhatsappRoutes。
+type whatsappGroupLeads interface {
+	GetByIDs(context.Context, []string) ([]*model.Clue, error)
+	GetClueAllList(context.Context, int64) ([]*model.Clue, int64, error)
+	GetWhatsappClues(context.Context) ([]*model.Clue, int64, error)
+}
+
+type whatsappGroupQueue interface {
+	AddBatch(context.Context, []model.QueuedMessage) (string, error)
+	GetQueue(context.Context, string) []model.QueuedMessage
+	UpdateStatus(context.Context, string, string, string)
+	GetStatus(context.Context, string) model.QueueStatus
+	ListStatuses(context.Context, int, int) ([]model.QueueStatus, int64, error)
+}
+
+type whatsappGroupTemplates interface {
+	GetTemplate(context.Context, string) (*model.WhatsappMessageTemplate, error)
+	GetTemplates(context.Context, string, *bool) ([]*model.WhatsappMessageTemplate, error)
+	CreateTemplate(context.Context, *model.WhatsappMessageTemplate) (*model.WhatsappMessageTemplate, error)
+	UpdateTemplate(context.Context, *model.WhatsappMessageTemplate) (*model.WhatsappMessageTemplate, error)
+	DeleteTemplate(context.Context, string) error
+}
+
+type whatsappConfirmationKey struct {
+	tenantID uint
+	userID   uint
+	id       uuid.UUID
+}
+
+type GroupMessagingController struct {
+	whatsappService whatsappGroupAccounts
+	clueSvc         whatsappGroupLeads
+	messageQueue    whatsappGroupQueue
+	templateService whatsappGroupTemplates
+	queueRunning    atomic.Bool
+	acceptedUntil   map[whatsappConfirmationKey]time.Time
+}
+
 func NewGroupMessagingController(
 	whatsappSvc *service.WhatsappService,
 	clueSvc *service.ClueService,
@@ -55,11 +86,184 @@ func NewGroupMessagingController(
 	}
 }
 
-// whatsappCamelAliases 前端表单字段（camelCase）到接口契约（snake_case）的别名表。
-//
-// BulkMessaging.vue 直接提交 reactive 表单对象（sendForm/templateForm），字段名是
-// templateId/leadIds/scheduleAt/isActive。不做这层归一化会有两个功能性缺口：
-// 群发恒 400（缺 lead_ids/template_id）、模板开关 is_active 恒不生效。
+// @Summary 查询可核对的 WhatsApp 发送账号
+// @Tags group-messaging
+// @Router /api/whatsapp/group-messaging/senders [get]
+func (gmc *GroupMessagingController) ListConfirmedSenders(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) || getUserIDFromContext(c) == 0 || c.GetString("role") != "admin" {
+		response.Error(c, http.StatusForbidden, "权限不足")
+		return
+	}
+	accounts, err := gmc.whatsappService.ListAccounts(ctx)
+	if HandleDBError(c, err, "获取发送账号") {
+		return
+	}
+	senders := make([]service.WhatsAppConfirmedSender, 0, len(accounts))
+	for _, account := range accounts {
+		if sender, available := service.WhatsAppSenderOption(tenantID, account); available {
+			senders = append(senders, sender)
+		}
+	}
+	response.Success(c, senders, "获取发送账号成功")
+}
+
+func uniqueWhatsAppFields(decoder *json.Decoder, depth int) bool {
+	token, err := decoder.Token()
+	if err != nil {
+		return false
+	}
+	if _, ok := token.(string); ok {
+		return true
+	}
+	if depth >= 3 || (token != json.Delim('{') && token != json.Delim('[')) {
+		return false
+	}
+	seen := make(map[string]bool)
+	for decoder.More() {
+		if token == json.Delim('{') {
+			field, err := decoder.Token()
+			key, ok := field.(string)
+			if err != nil || !ok || key != strings.ToLower(key) || seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
+		if !uniqueWhatsAppFields(decoder, depth+1) {
+			return false
+		}
+	}
+	_, err = decoder.Token()
+	return err == nil
+}
+
+func decodeWhatsAppConfirmation(c *gin.Context, request *service.WhatsAppConfirmedRequest) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20))
+	if err != nil || !uniqueWhatsAppFields(json.NewDecoder(bytes.NewReader(body)), 0) {
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(request) == nil && decoder.Decode(new(any)) == io.EOF && request.ValidTargets()
+}
+
+// @Summary 按已核对的账号和完整收件人名单受理即时群发
+// @Tags group-messaging
+// @Router /api/whatsapp/group-messaging/send-confirmed [post]
+func (gmc *GroupMessagingController) SendConfirmed(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, ok := tenant.FromContext(ctx)
+	userID := getUserIDFromContext(c)
+	if !ok || tenant.IsSystemScope(ctx) || userID == 0 || c.GetString("role") != "admin" {
+		response.Error(c, http.StatusForbidden, "权限不足")
+		return
+	}
+	var request service.WhatsAppConfirmedRequest
+	if !decodeWhatsAppConfirmation(c, &request) {
+		response.Error(c, http.StatusBadRequest, "请核对发送账号、模板和完整收件人名单，仅支持立即发送")
+		return
+	}
+	if request.TenantID != fmt.Sprint(tenantID) || request.UserID != fmt.Sprint(userID) {
+		response.Error(c, http.StatusForbidden, "当前身份已变化，请重新核对")
+		return
+	}
+	account, err := gmc.whatsappService.GetAccount(ctx, request.AccountID)
+	if HandleDBError(c, err, "获取发送账号") {
+		return
+	}
+	messageTemplate, err := gmc.templateService.GetTemplate(ctx, request.TemplateID)
+	if gmc.replyTemplateError(c, err, "获取消息模板") {
+		return
+	}
+	ids := make([]string, len(request.Recipients))
+	for i, recipient := range request.Recipients {
+		ids[i] = recipient.LeadID
+	}
+	clues, err := gmc.clueSvc.GetByIDs(ctx, ids)
+	if HandleDBError(c, err, "获取线索") {
+		return
+	}
+	messages, valid := request.PrepareMessages(tenantID, account, messageTemplate, clues)
+	if !valid {
+		response.Error(c, http.StatusConflict, "账号、模板或联系人已变化或不可用，请重新核对")
+		return
+	}
+	if !gmc.queueRunning.CompareAndSwap(false, true) {
+		response.Error(c, http.StatusConflict, "已有群发队列在处理中，请稍后再试")
+		return
+	}
+	workerStarted := false
+	defer func() {
+		if !workerStarted {
+			gmc.queueRunning.Store(false)
+		}
+	}()
+	now := time.Now()
+	key := whatsappConfirmationKey{tenantID: tenantID, userID: userID, id: request.ConfirmationID}
+	if gmc.acceptedUntil[key].After(now) {
+		response.Error(c, http.StatusConflict, "已受理过这次确认，请查看发送记录")
+		return
+	}
+	for i := range messages {
+		messages[i].ID = uuid.NewString()
+		messages[i].CreatedAt = now
+	}
+	queueID, err := gmc.messageQueue.AddBatch(ctx, slices.Clone(messages))
+	if err != nil || queueID == "" {
+		response.Error(c, http.StatusInternalServerError, "添加到队列失败")
+		return
+	}
+	if gmc.acceptedUntil == nil {
+		gmc.acceptedUntil = make(map[whatsappConfirmationKey]time.Time)
+	}
+	maps.DeleteFunc(gmc.acceptedUntil, func(_ whatsappConfirmationKey, expiry time.Time) bool { return !expiry.After(now) })
+	gmc.acceptedUntil[key] = now.Add(24 * time.Hour)
+	sender := request.Sender()
+	utils.SafeGo(tenant.BackgroundWithTenant(ctx), "whatsapp.confirmed", func(workerCtx context.Context) {
+		defer gmc.queueRunning.Store(false)
+		gmc.processConfirmedMessages(workerCtx, queueID, sender, messages)
+	})
+	workerStarted = true
+	response.Accepted(c, gin.H{"queue_id": queueID, "count": len(messages)}, "消息已添加到发送队列")
+}
+
+func hasOriginalWhatsAppTargets(messages []model.QueuedMessage) bool {
+	for _, message := range messages {
+		if message.ID == "" || message.LeadID == "" || message.TemplateID == "" || message.CreatedAt.IsZero() || message.Status != "" {
+			return false
+		}
+	}
+	return len(messages) > 0
+}
+
+func (gmc *GroupMessagingController) processConfirmedMessages(ctx context.Context, queueID string, sender service.WhatsAppConfirmedSender, messages []model.QueuedMessage) {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) || sender.ID == uuid.Nil || queueID == "" || !hasOriginalWhatsAppTargets(messages) {
+		return
+	}
+	for _, message := range messages {
+		if message.ScheduleAt != nil {
+			return
+		}
+	}
+	for i, message := range messages {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		account, err := gmc.whatsappService.GetAccount(ctx, sender.ID)
+		outcome := "failed"
+		if err == nil && account != nil {
+			checkedAccount := *account
+			if current, available := service.WhatsAppSenderOption(tenantID, &checkedAccount); available && current == sender {
+				boundSender := gmc.whatsappService.WithConfirmedAccount(checkedAccount)
+				outcome = service.WhatsAppSendOutcome(boundSender.SendTextMessage(ctx, sender.ID, formatWhatsAppJID(message.PhoneNumber), message.Content))
+			}
+		}
+		gmc.messageQueue.UpdateStatus(ctx, queueID, message.ID, outcome)
+	}
+}
+
 var whatsappCamelAliases = map[string]string{
 	"templateId": "template_id",
 	"accountId":  "account_id",
@@ -68,10 +272,6 @@ var whatsappCamelAliases = map[string]string{
 	"isActive":   "is_active",
 }
 
-// normalizeWhatsappCamelKeys 把请求体中的 camelCase 别名改写成 snake_case。
-//
-// 已显式提供 snake_case 键时以它为准（契约调用方不受影响）；非 JSON 体原样返回，
-// 交给后续绑定逻辑报错。
 func normalizeWhatsappCamelKeys(body []byte) []byte {
 	var raw map[string]json.RawMessage
 	if len(body) == 0 || json.Unmarshal(body, &raw) != nil {
@@ -99,8 +299,6 @@ func normalizeWhatsappCamelKeys(body []byte) []byte {
 	return out
 }
 
-// replyTemplateError 模板相关错误的统一出口：未找到时给具体文案，
-// 其余交给通用 DB 错误映射（否则只会回「记录不存在」）。
 func (gmc *GroupMessagingController) replyTemplateError(c *gin.Context, err error, operation string) bool {
 	if errhttp.IsNotFoundError(err) {
 		response.NotFound(c, "模板不存在")
@@ -109,7 +307,6 @@ func (gmc *GroupMessagingController) replyTemplateError(c *gin.Context, err erro
 	return HandleDBError(c, err, operation)
 }
 
-// readWhatsappJSON 读取请求体并做 camelCase 归一化。
 func readWhatsappJSON(c *gin.Context) ([]byte, error) {
 	body, err := c.GetRawData()
 	if err != nil {
@@ -121,7 +318,6 @@ func readWhatsappJSON(c *gin.Context) ([]byte, error) {
 // @Summary 获取线索库中的群体
 // @Tags      group-messaging
 // @Router    /api/whatsapp/lead-groups [get]
-// 获取线索库中的群体
 func (gmc *GroupMessagingController) GetLeadGroups(c *gin.Context) {
 	page, limit, err := pagination.Parse(c)
 	if err != nil {
@@ -169,7 +365,6 @@ func (gmc *GroupMessagingController) GetLeadGroups(c *gin.Context) {
 // @Summary      消息已添加到发送队列
 // @Tags      group-messaging
 // @Router    /api/whatsapp/group-messaging/send [post]
-// 选择群体并群发消息
 func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 	var req struct {
 		LeadIDs    []string          `json:"lead_ids" binding:"required"`
@@ -191,12 +386,6 @@ func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请求参数错误：lead_ids（线索 ID 列表）与 template_id（模板 ID）均为必填")
 		return
 	}
-	// 定时发送没有落地：本仓**没有**按 schedule_at 拉取队列的调度器/worker
-	// （internal/ 下 ScheduleAt 的读者只有本文件与模型定义）。此前的写法是把批次
-	// 写进队列、回 200「消息已添加到发送队列」，然后永远不投递 —— 一次计划群发被
-	// 静默吞掉，队列记录永远停在 pending。在调度器补齐前让契约显式失败：
-	// 未来时点一律 400，且**拒绝发生在 AddBatch 之前**（不留孤儿队列行）。
-	// 过去时点/空值仍按立即发送处理，与旧行为一致。
 	if req.ScheduleAt != nil && req.ScheduleAt.After(time.Now()) {
 		response.Error(c, http.StatusBadRequest,
 			"暂不支持定时发送：服务端还没有按 schedule_at 投递的调度器/worker，请去掉 schedule_at 立即发送")
@@ -213,9 +402,6 @@ func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 		return
 	}
 
-	// 按选中 ID 精确取线索：前端选择器列的是全类型线索，
-	// 早先按单一线索类型（7=企业微信）过滤会把其它来源的选中项静默丢掉，
-	// 结果「发送成功、count=0」。
 	clues, err := gmc.clueSvc.GetByIDs(c.Request.Context(), req.LeadIDs)
 	if err != nil {
 		response.ErrorFromDB(c, err, "获取线索失败")
@@ -236,7 +422,6 @@ func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 		}
 		phone := strings.TrimSpace(clue.Account)
 		if phone == "" {
-			// 没有手机号就无法投递，混进队列只会变成必然失败的记录。
 			skipped = append(skipped, leadID)
 			continue
 		}
@@ -278,24 +463,10 @@ func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 		messages = append(messages, message)
 	}
 
-	queueID, err := gmc.messageQueue.AddBatch(c.Request.Context(), messages)
-	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "添加到队列失败", "添加到队列失败")
+	queueID := gmc.enqueueLegacyMessages(c, messages)
+	if queueID == "" {
 		return
 	}
-
-	// 走到这里 schedule_at 只可能是空或过去时点（未来时点上面已 400）：
-	// 一律立即开工，不再有「落库了但没人发」的分支。
-	// 同一队列禁止并发重复处理（重复提交会导致重复扣发）。
-	if !gmc.queueRunning.CompareAndSwap(false, true) {
-		response.Error(c, http.StatusConflict, "已有群发队列在处理中，请稍后再试", "已有群发队列在处理中，请稍后再试")
-		return
-	}
-	bgCtx := tenant.BackgroundWithTenant(c.Request.Context())
-	utils.SafeGo(bgCtx, "whatsapp.group_messaging", func(ctx context.Context) {
-		defer gmc.queueRunning.Store(false)
-		gmc.processMessageQueue(ctx, queueID)
-	})
 
 	response.Success(c, gin.H{
 		"queue_id": queueID,
@@ -330,40 +501,57 @@ func (gmc *GroupMessagingController) personalizeMessage(templateContent string, 
 	return result.String()
 }
 
+func (gmc *GroupMessagingController) enqueueLegacyMessages(c *gin.Context, messages []model.QueuedMessage) string {
+	if !hasOriginalWhatsAppTargets(messages) {
+		response.Error(c, http.StatusBadRequest, "群发对象或模板无效")
+		return ""
+	}
+	if !gmc.queueRunning.CompareAndSwap(false, true) {
+		response.Error(c, http.StatusConflict, "已有群发队列在处理中，请稍后再试")
+		return ""
+	}
+	ctx := c.Request.Context()
+	queueID, err := gmc.messageQueue.AddBatch(ctx, messages)
+	if err != nil || queueID == "" {
+		gmc.queueRunning.Store(false)
+		response.Error(c, http.StatusInternalServerError, "添加到队列失败")
+		return ""
+	}
+	utils.SafeGo(tenant.BackgroundWithTenant(ctx), "whatsapp.group_messaging", func(workerCtx context.Context) {
+		defer gmc.queueRunning.Store(false)
+		gmc.processMessageQueue(workerCtx, queueID)
+	})
+	return queueID
+}
+
 func (gmc *GroupMessagingController) processMessageQueue(ctx context.Context, queueID string) {
 	messages := gmc.messageQueue.GetQueue(ctx, queueID)
+	if !hasOriginalWhatsAppTargets(messages) {
+		return
+	}
 
 	for i, message := range messages {
 		if i > 0 {
 			time.Sleep(1 * time.Second)
 		}
 
-		success := gmc.sendMessageToWhatsApp(ctx, message)
-
-		gmc.messageQueue.UpdateStatus(ctx, queueID, message.ID, success)
-
-		if !success {
-			gmc.recordSendFailure(message)
-		}
+		gmc.messageQueue.UpdateStatus(ctx, queueID, message.ID, gmc.sendMessageToWhatsApp(ctx, message))
 	}
 }
 
-func (gmc *GroupMessagingController) sendMessageToWhatsApp(ctx context.Context, message model.QueuedMessage) bool {
+func (gmc *GroupMessagingController) sendMessageToWhatsApp(ctx context.Context, message model.QueuedMessage) string {
 	if gmc.whatsappService == nil {
-		logger.Errorf("WhatsApp 服务未初始化")
-		return false
+		return "failed"
 	}
 
 	accounts, err := gmc.whatsappService.ListAccounts(ctx)
 	if err != nil || len(accounts) == 0 {
-		logger.Errorf("获取WhatsApp账号失败或无可用账号: %v", err)
-		gmc.persistSendFailure(ctx, message, "无可用账号")
-		return false
+		return "failed"
 	}
 
 	var account *model.WhatsappAccount
 	for _, a := range accounts {
-		if a.Status == model.WhatsappStatusOnline || a.Status == model.WhatsappStatusPending {
+		if a != nil && (a.Status == model.WhatsappStatusOnline || a.Status == model.WhatsappStatusPending) {
 			account = a
 			break
 		}
@@ -372,23 +560,13 @@ func (gmc *GroupMessagingController) sendMessageToWhatsApp(ctx context.Context, 
 		account = accounts[0]
 	}
 
-	hasSession, _ := gmc.whatsappService.LoginStatus(ctx, account.ID)
-	if !hasSession {
-		_, loginErr := gmc.whatsappService.StartLogin(ctx, account.ID, 30*time.Second)
-		// 扫码入口已退役，StartLogin 恒返回错误，不能承诺消息会在扫码后补发。
-		logger.Errorf("启动 WhatsApp 登录失败: %v", loginErr)
-		gmc.persistSendFailure(ctx, message, "账号未登录: "+loginErr.Error())
-		return false
+	if account == nil {
+		return "failed"
 	}
-
-	toJid := formatWhatsAppJID(message.PhoneNumber)
-	if _, err := gmc.whatsappService.SendTextMessage(ctx, account.ID, toJid, message.Content); err != nil {
-		logger.Errorf("发送 WhatsApp 消息失败: %v", err)
-		gmc.persistSendFailure(ctx, message, err.Error())
-		return false
+	if hasSession, err := gmc.whatsappService.LoginStatus(ctx, account.ID); err != nil || !hasSession {
+		return "failed"
 	}
-	gmc.persistSendSuccess(ctx, message)
-	return true
+	return service.WhatsAppSendOutcome(gmc.whatsappService.SendTextMessage(ctx, account.ID, formatWhatsAppJID(message.PhoneNumber), message.Content))
 }
 
 func formatWhatsAppJID(phone string) string {
@@ -398,27 +576,9 @@ func formatWhatsAppJID(phone string) string {
 	return fmt.Sprintf("%s@s.whatsapp.net", phone)
 }
 
-func (gmc *GroupMessagingController) persistSendSuccess(ctx context.Context, message model.QueuedMessage) {
-	gmc.messageQueue.RecordGroupMessage(ctx, message, "sent", "")
-}
-
-func (gmc *GroupMessagingController) persistSendFailure(ctx context.Context, message model.QueuedMessage, reason string) {
-	gmc.messageQueue.RecordGroupMessage(ctx, message, "failed", reason)
-}
-
-func (gmc *GroupMessagingController) recordSendFailure(message model.QueuedMessage) {
-	// 失败排查只需可回查的 ID + 可定位的打码号码；正文截断到 120 rune，防整页客户内容进日志
-	content := message.Content
-	if rs := []rune(content); len(rs) > 120 {
-		content = string(rs[:120]) + "…"
-	}
-	logger.Errorf("消息发送失败: ID=%s, Phone=%s, Content=%s", message.ID, utils.MaskPhone(message.PhoneNumber), content)
-}
-
 // @Summary 获取发送状态
 // @Tags      group-messaging
 // @Router    /api/whatsapp/group-messaging/status/{queue_id} [get]
-// 获取发送状态
 func (gmc *GroupMessagingController) GetMessageStatus(c *gin.Context) {
 	queueID := c.Param("queue_id")
 
@@ -433,7 +593,6 @@ func (gmc *GroupMessagingController) GetMessageStatus(c *gin.Context) {
 // @Summary 获取消息模板列表
 // @Tags      group-messaging
 // @Router    /api/whatsapp/templates [get]
-// 获取消息模板列表
 func (gmc *GroupMessagingController) GetTemplates(c *gin.Context) {
 	category := c.Query("category")
 	isActiveStr := c.Query("is_active")
@@ -458,7 +617,6 @@ func (gmc *GroupMessagingController) GetTemplates(c *gin.Context) {
 // @Summary 获取消息模板详情
 // @Tags      group-messaging
 // @Router    /api/whatsapp/templates/{id} [get]
-// GetTemplateByID 获取消息模板详情
 func (gmc *GroupMessagingController) GetTemplateByID(c *gin.Context) {
 	templateID := c.Param("id")
 	if templateID == "" {
@@ -477,10 +635,7 @@ func (gmc *GroupMessagingController) GetTemplateByID(c *gin.Context) {
 // @Summary 创建消息模板
 // @Tags      group-messaging
 // @Router    /api/whatsapp/templates [post]
-// 创建消息模板
 func (gmc *GroupMessagingController) CreateTemplate(c *gin.Context) {
-	// IsActive 用指针承接：模板表的 is_active 是 bool，无法区分「未传」与「显式 false」，
-	// 而未传时应默认启用。内层嵌入的 model 字段同名会被外层遮蔽，正好各取所需。
 	var req struct {
 		model.WhatsappMessageTemplate
 		IsActive *bool `json:"is_active"`
@@ -521,7 +676,6 @@ func (gmc *GroupMessagingController) CreateTemplate(c *gin.Context) {
 // @Summary 更新消息模板
 // @Tags      group-messaging
 // @Router    /api/whatsapp/templates/{id} [put]
-// 更新消息模板
 func (gmc *GroupMessagingController) UpdateTemplate(c *gin.Context) {
 	id := c.Param("id")
 	rawBody, err := c.GetRawData()
@@ -541,8 +695,6 @@ func (gmc *GroupMessagingController) UpdateTemplate(c *gin.Context) {
 		return
 	}
 
-	// PATCH 语义：model 绑定的是非指针字段，需按原始 key 判断各字段是否显式提供，
-	// 未提供时保留原值，防止部分更新把模板其余内容整体清空
 	var rawKeys map[string]json.RawMessage
 	_ = json.Unmarshal(body, &rawKeys)
 
@@ -573,7 +725,6 @@ func (gmc *GroupMessagingController) UpdateTemplate(c *gin.Context) {
 // @Summary 删除消息模板
 // @Tags      group-messaging
 // @Router    /api/whatsapp/templates/{id} [delete]
-// 删除消息模板
 func (gmc *GroupMessagingController) DeleteTemplate(c *gin.Context) {
 	id := c.Param("id")
 
@@ -587,7 +738,6 @@ func (gmc *GroupMessagingController) DeleteTemplate(c *gin.Context) {
 // @Summary 获取发送记录
 // @Tags      group-messaging
 // @Router    /api/whatsapp/group-messaging/records [get]
-// 获取发送记录
 func (gmc *GroupMessagingController) GetSendRecords(c *gin.Context) {
 	page, limit, err := pagination.Parse(c)
 	if err != nil {
@@ -595,10 +745,13 @@ func (gmc *GroupMessagingController) GetSendRecords(c *gin.Context) {
 		return
 	}
 
-	allStatuses := gmc.messageQueue.ListAllStatuses(c.Request.Context())
+	pageStatuses, total, err := gmc.messageQueue.ListStatuses(c.Request.Context(), page, limit)
+	if HandleDBError(c, err, "获取发送记录") {
+		return
+	}
 
-	statuses := make([]map[string]any, 0, len(allStatuses))
-	for _, status := range allStatuses {
+	statuses := make([]map[string]any, 0, len(pageStatuses))
+	for _, status := range pageStatuses {
 		updatedAt := status.Updated
 		if updatedAt.IsZero() {
 			updatedAt = status.Created
@@ -616,20 +769,9 @@ func (gmc *GroupMessagingController) GetSendRecords(c *gin.Context) {
 		})
 	}
 
-	startIndex := (page - 1) * limit
-	if startIndex >= len(statuses) {
-		startIndex = len(statuses)
-	}
-	endIndex := startIndex + limit
-	if endIndex > len(statuses) {
-		endIndex = len(statuses)
-	}
-
-	pagedStatuses := statuses[startIndex:endIndex]
-
 	response.Success(c, gin.H{
-		"data":  pagedStatuses,
-		"total": len(statuses),
+		"data":  statuses,
+		"total": total,
 		"page":  page,
 		"limit": limit,
 	}, "获取发送记录成功")
@@ -638,8 +780,6 @@ func (gmc *GroupMessagingController) GetSendRecords(c *gin.Context) {
 // @Summary      批量发送任务已启动
 // @Tags      group-messaging
 // @Router    /api/whatsapp/bulk-send [post]
-// BulkSend 模板批量发送（BulkMatrix.vue 依赖）
-// POST /api/whatsapp/bulk-send {template_id, audience{type,segment_id}, rate_per_minute, variables}
 func (gmc *GroupMessagingController) BulkSend(c *gin.Context) {
 	var req struct {
 		TemplateID string `json:"template_id" binding:"required"`
@@ -679,11 +819,6 @@ func (gmc *GroupMessagingController) BulkSend(c *gin.Context) {
 			})
 		}
 	default:
-		// fail-closed（2026-11-10 全模块审计收口）：segment/clue/csv 此前与 all
-		// 走同一分支——调用方选什么受众实际都发全部 WhatsApp 线索，是「选项
-		// 是假的」的诚实性缺陷（前端 BulkMatrix.vue 已于 2026-11-09 先行收窄
-		// 为只发 all）。在真过滤实现落地前，未支持的受众类型必须显式拒绝，
-		// 而不是静默按全量发——那等于拿用户的名义群发了他没选的人。
 		response.Error(c, http.StatusBadRequest,
 			"暂不支持的目标群体类型："+req.Audience.Type+"（当前仅支持 all=全部 WhatsApp 线索）")
 		return
@@ -706,21 +841,10 @@ func (gmc *GroupMessagingController) BulkSend(c *gin.Context) {
 		})
 	}
 
-	queueID, err := gmc.messageQueue.AddBatch(c.Request.Context(), messages)
-	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "添加到队列失败", "添加到队列失败")
+	queueID := gmc.enqueueLegacyMessages(c, messages)
+	if queueID == "" {
 		return
 	}
-
-	if !gmc.queueRunning.CompareAndSwap(false, true) {
-		response.Error(c, http.StatusConflict, "已有群发队列在处理中，请稍后再试", "已有群发队列在处理中，请稍后再试")
-		return
-	}
-	bgCtx := tenant.BackgroundWithTenant(c.Request.Context())
-	utils.SafeGo(bgCtx, "whatsapp.bulk_send", func(ctx context.Context) {
-		defer gmc.queueRunning.Store(false)
-		gmc.processMessageQueue(ctx, queueID)
-	})
 
 	response.Success(c, gin.H{
 		"id":       queueID,
@@ -732,8 +856,6 @@ func (gmc *GroupMessagingController) BulkSend(c *gin.Context) {
 // @Summary 批量发送进度（BulkMatrix.vue 轮询依赖）
 // @Tags      group-messaging
 // @Router    /api/whatsapp/jobs/{id}/progress [get]
-// GetJobProgress 批量发送进度（BulkMatrix.vue 轮询依赖）
-// GET /api/whatsapp/jobs/:id/progress
 func (gmc *GroupMessagingController) GetJobProgress(c *gin.Context) {
 	jobID := c.Param("id")
 	status := gmc.messageQueue.GetStatus(c.Request.Context(), jobID)
@@ -743,21 +865,31 @@ func (gmc *GroupMessagingController) GetJobProgress(c *gin.Context) {
 	if total > 0 {
 		percentage = float64(status.Sent+status.Failed) * 100 / float64(total)
 	}
-	done := status.Status == "completed"
+	progress := "running"
+	uncertain := 0
+	switch status.Status {
+	case "completed":
+		progress = "done"
+	case "uncertain":
+		progress = "uncertain"
+		uncertain = max(0, total-status.Sent-status.Failed)
+		percentage = 100
+	}
 
 	response.Success(c, gin.H{
 		"id":         jobID,
-		"status":     map[bool]string{true: "done", false: "running"}[done],
+		"status":     progress,
 		"percentage": percentage,
 		"stats": gin.H{
-			"sent":   status.Sent,
-			"failed": status.Failed,
-			"total":  status.Total,
+			"sent":      status.Sent,
+			"uncertain": uncertain,
+			"failed":    status.Failed,
+			"total":     status.Total,
 		},
 		"recent": []any{},
 	}, "获取进度成功")
 }
 
 func generateMessageID() string {
-	return fmt.Sprintf("msg_%d", time.Now().UnixNano())
+	return "msg_" + uuid.NewString()
 }

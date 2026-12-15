@@ -2,9 +2,11 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -17,85 +19,94 @@ func NewMessageQueueRepository() *MessageQueueRepository {
 	return &MessageQueueRepository{db: _db.GetDB()}
 }
 
-// NewMessageQueueRepositoryWithDB 指定数据库连接构造（用于测试 / 服务层注入）
 func NewMessageQueueRepositoryWithDB(db *gorm.DB) *MessageQueueRepository {
 	return &MessageQueueRepository{db: db}
 }
 
-// SetDB 注入 db（用于测试）
 func (r *MessageQueueRepository) SetDB(ctx context.Context, db *gorm.DB) {
 	if db != nil {
 		r.db = db
 	}
 }
 
-func (r *MessageQueueRepository) CreateQueueStatus(ctx context.Context, status *model.WhatsAppQueueStatus) error {
+func (r *MessageQueueRepository) CreateBatch(ctx context.Context, status *model.WhatsAppQueueStatus, messages []*model.WhatsAppMessageQueue) error {
 	if r == nil || r.db == nil {
-		return nil
+		return gorm.ErrInvalidDB
 	}
-	return r.db.WithContext(ctx).Create(status).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(status).Error; err != nil {
+			return err
+		}
+		return tx.CreateInBatches(&messages, 500).Error
+	})
 }
 
-func (r *MessageQueueRepository) CreateMessages(ctx context.Context, messages []*model.WhatsAppMessageQueue) error {
-	if r == nil || r.db == nil || len(messages) == 0 {
-		return nil
-	}
-	return r.db.WithContext(ctx).Create(&messages).Error
-}
-
-func (r *MessageQueueRepository) DeleteQueueStatusByQueueID(ctx context.Context, queueID string) error {
-	if r == nil || r.db == nil {
-		return nil
-	}
-	return r.db.WithContext(ctx).Where("queue_id = ?", queueID).Delete(&model.WhatsAppQueueStatus{}).Error
-}
-
-// ListMessagesByQueueID 按 queue_id 拉取队列消息（按 id 升序）。
-// 默认 500 兜底防无界载入；已达上限时调用方需按 id 分页重取。
 func (r *MessageQueueRepository) ListMessagesByQueueID(ctx context.Context, queueID string) ([]model.WhatsAppMessageQueue, error) {
 	if r == nil || r.db == nil {
 		return nil, nil
 	}
 	var rows []model.WhatsAppMessageQueue
-	q := applyListLimit(r.db.WithContext(ctx).Where("queue_id = ?", queueID).Order("id ASC"), 500)
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("群发队列缺少租户")
+	}
+	q := applyListLimit(r.db.WithContext(ctx).Where("tenant_id = ? AND queue_id = ?", tenantID, queueID).Order("id ASC"), 500)
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
-func (r *MessageQueueRepository) UpdateMessageStatus(ctx context.Context, queueID, messageID, status string) error {
+func (r *MessageQueueRepository) RecordOutcome(ctx context.Context, record *model.WhatsappGroupMessage, queueStatus string) error {
 	if r == nil || r.db == nil {
-		return nil
+		return gorm.ErrInvalidDB
 	}
-	return r.db.WithContext(ctx).Model(&model.WhatsAppMessageQueue{}).
-		Where("queue_id = ? AND message_id = ?", queueID, messageID).
-		Update("status", status).Error
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 || tenant.IsSystemScope(ctx) || record == nil || record.TenantID != tenantID {
+		return errors.New("群发回执租户无效")
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		message := tx.Model(&model.WhatsAppMessageQueue{}).
+			Where("tenant_id = ? AND queue_id = ? AND message_id = ? AND status = ?", tenantID, record.QueueID, record.MessageID, "pending").
+			Update("status", record.Status)
+		if message.Error != nil {
+			return message.Error
+		}
+		if message.RowsAffected != 1 {
+			return errors.New("待处理队列消息不存在或不唯一")
+		}
+		changes := map[string]any{"updated_at": gorm.Expr("NOW()")}
+		switch record.Status {
+		case "sent":
+			changes["sent"] = gorm.Expr("sent + 1")
+		case "failed":
+			changes["failed"] = gorm.Expr("failed + 1")
+		}
+		if queueStatus != "pending" {
+			changes["status"] = queueStatus
+		}
+		queue := tx.Model(&model.WhatsAppQueueStatus{}).
+			Where("tenant_id = ? AND queue_id = ?", tenantID, record.QueueID).UpdateColumns(changes)
+		if queue.Error != nil {
+			return queue.Error
+		}
+		if queue.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Create(record).Error
+	})
 }
 
-// UpdateQueueStatusAtomic 原子更新队列聚合状态：单条 UPDATE 在 DB 侧自增 sent/failed 并判定完成态，
-// 消除并发 read-modify-write 竞态。
-func (r *MessageQueueRepository) UpdateQueueStatusAtomic(ctx context.Context, queueID string, success bool) error {
-	if r == nil || r.db == nil {
-		return nil
-	}
-	return r.db.WithContext(ctx).Model(&model.WhatsAppQueueStatus{}).
-		Where("queue_id = ?", queueID).
-		UpdateColumns(map[string]any{
-			"sent":       gorm.Expr("sent + CASE WHEN ? THEN 1 ELSE 0 END", success),
-			"failed":     gorm.Expr("failed + CASE WHEN ? THEN 0 ELSE 1 END", success),
-			"status":     gorm.Expr("CASE WHEN (sent + CASE WHEN ? THEN 1 ELSE 0 END) + (failed + CASE WHEN ? THEN 0 ELSE 1 END) >= total THEN 'completed' ELSE status END", success, success),
-			"updated_at": gorm.Expr("NOW()"),
-		}).Error
-}
-
-// GetQueueStatusByQueueID 按 queue_id 获取队列状态，找不到时返回 nil。
 func (r *MessageQueueRepository) GetQueueStatusByQueueID(ctx context.Context, queueID string) (*model.WhatsAppQueueStatus, error) {
 	if r == nil || r.db == nil {
 		return nil, nil
 	}
 	var status model.WhatsAppQueueStatus
-	if err := r.db.WithContext(ctx).Where("queue_id = ?", queueID).First(&status).Error; err != nil {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("群发队列缺少租户")
+	}
+	if err := r.db.WithContext(ctx).Where("tenant_id = ? AND queue_id = ?", tenantID, queueID).First(&status).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil
 		}
@@ -104,23 +115,23 @@ func (r *MessageQueueRepository) GetQueueStatusByQueueID(ctx context.Context, qu
 	return &status, nil
 }
 
-// ListAllQueueStatuses 列出全部队列状态（按 created_at DESC）。
-// 默认 500 兜底防无界载入；已达上限时调用方需分页重取。
-func (r *MessageQueueRepository) ListAllQueueStatuses(ctx context.Context) ([]model.WhatsAppQueueStatus, error) {
+func (r *MessageQueueRepository) ListQueueStatuses(ctx context.Context, page, limit int) ([]model.WhatsAppQueueStatus, int64, error) {
 	if r == nil || r.db == nil {
-		return nil, nil
+		return nil, 0, gorm.ErrInvalidDB
+	}
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		return nil, 0, errors.New("群发队列缺少租户")
+	}
+	var total int64
+	q := r.db.WithContext(ctx).Model(&model.WhatsAppQueueStatus{}).Where("tenant_id = ?", tenantID)
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if page < 1 || limit < 1 || total == 0 || int64(page-1) > (total-1)/int64(limit) {
+		return nil, total, nil
 	}
 	var rows []model.WhatsAppQueueStatus
-	q := applyListLimit(r.db.WithContext(ctx).Order("created_at DESC"), 500)
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return rows, nil
-}
-
-func (r *MessageQueueRepository) CreateGroupMessage(ctx context.Context, record *model.WhatsappGroupMessage) error {
-	if r == nil || r.db == nil {
-		return nil
-	}
-	return r.db.WithContext(ctx).Create(record).Error
+	err := q.Order("created_at DESC, id DESC").Offset((page - 1) * limit).Limit(limit).Find(&rows).Error
+	return rows, total, err
 }

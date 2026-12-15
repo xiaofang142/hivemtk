@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Laisser vide pour conserver la valeur actuelle",
+    "accepted": "WhatsApp a accepté le message de test. La livraison reste à confirmer."
+  },
   "crm": {
     "createCustomer": "Ajouter un client"
   },
@@ -180,7 +184,8 @@
     "confirmTitle": "Vérifier les destinataires",
     "confirmHint": "Vérifiez ces contacts actuels. La tâche d’envoi sera créée uniquement après confirmation.",
     "cancel": "Annuler l’envoi",
-    "confirm": "Confirmer la tâche d’envoi"
+    "confirm": "Confirmer la tâche d’envoi",
+    "missingNumber": "Le numéro de certains prospects ne peut pas être vérifié. Retirez-les avant l’envoi."
   },
   "agentSaveRecovery": {
     "retry": "Réessayer l’enregistrement",
@@ -1826,7 +1831,9 @@
   "执行": "Exécuter",
   "执行工作流": "Exécuter le workflow",
   "拖拽创建连线": "Glissez pour créer une connexion",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Astuce : glissez les petits points sur les côtés d'un nœud pour créer une connexion ; double-cliquez sur la connexion pour modifier son libellé.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Faites glisser le point à droite du nœud vers le nœud cible. Sélectionnez le lien pour modifier son libellé ou le supprimer.",
+  "连线标签": "Libellé du lien",
+  "删除连线": "Supprimer le lien",
   "搜索工作流 ID 或名称": "Rechercher par ID ou nom de workflow",
   "新建工作流": "Nouveau workflow",
   "暂无工作流，点击右上角新建": "Aucun workflow pour le moment — cliquez sur Nouveau en haut à droite",
@@ -2197,24 +2204,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "La page des réponses rapides est la bibliothèque de scripts du support : les phrases tapées sans cesse (délais d'envoi, politique de retour, tarifs) sont stockées comme modèles et envoyées en un clic. Ils sont regroupés par catégorie (avant-vente, après-vente, logistique) et peuvent être étiquetés par canal.",
+          "summary": "Classez les réponses rapides par catégorie et recherchez un titre ou un texte.",
           "step2": {
-            "title": "Filtrer par catégorie et contenu du modèle",
-            "description": "Filtrez par catégorie en haut et cherchez dans le texte. Le corps accepte des variables (nom du client, numéro de commande, montant) remplacées à l'envoi ; une faute de variable envoie au client un texte incohérent, donc testez un envoi avant de publier. Supprimer un modèle n'affecte pas les messages déjà envoyés."
+            "title": "Modifier une réponse rapide",
+            "description": "Saisissez un titre, une catégorie et un texte. Vous pouvez préciser le canal et l’ordre. L’enregistrement met uniquement à jour la bibliothèque."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "La page des étiquettes de session gère « comment classer une conversation » : étiqueter permet ensuite filtrer, relire et compter par étiquette. En marquant « demande », « réclamation » ou « renouvellement », le responsable voit quel sujet revient le plus et quels clients reposent toujours la même question.",
+          "summary": "Consultez les étiquettes de conversation par groupe ou recherchez-les par nom.",
           "step2": {
-            "title": "Groupes, étiquettes et usage",
-            "description": "Les étiquettes sont regroupées par usage ; filtrez par groupe en haut et cherchez par nom. Ces étiquettes sont pour les **sessions**, pas pour les clients — le marquage se fait sur la conversation dans le poste de support. Couleur et nom apparaissent dans la liste des sessions : gardez une nomenclature cohérente, sinon une même notion se fragmente en « SAV », « réclamation » et « problème SAV »."
+            "title": "Vérifier les paramètres",
+            "description": "Consultez l’identifiant et la description. Vous pouvez modifier le nom, le groupe, la couleur et l’ordre."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "La page des suggestions IA montre « ce que l'IA croit qu'il faut répondre ». En chargeant une session par identifiant, le tableau liste chaque réponse proposée avec sa confiance et son horodatage ; l'agent peut « accepter » (l'utiliser dans la conversation) et donner un retour, et ces acceptations/rejets servent à ajuster le modèle.",
+          "summary": "Saisissez l’identifiant de la conversation pour charger les réponses proposées par l’IA.",
           "step2": {
-            "title": "Charger les suggestions et donner un retour",
-            "description": "Les suggestions se chargent par **conversation unique** : il faut donc un identifiant de session, que l'on obtient en ouvrant une conversation dans la gestion des sessions clients. « Accepter » signifie que la suggestion était utilisable ; la rejeter en indiquant pourquoi est le retour le plus utile, car c'est le seul moyen d'apprendre au modèle quelles réponses ne marchent pas en situation réelle."
+            "title": "Vérifier la conversation avant d’accepter",
+            "description": "Vérifiez l’identifiant chargé et le texte proposé. Accepter marque la suggestion comme utilisée sans envoyer de message au client."
           }
         },
         "customerServiceCsat": {
@@ -2302,45 +2309,45 @@
           }
         },
         "whatsappAccount": {
-          "summary": "La page des comptes WhatsApp configure « quel compte WhatsApp écrit aux clients ». Chaque compte a un nom, une note et ses identifiants ; une fois rempli et activé, brouillons, tâches et diffusions WhatsApp passent tous par ce compte. Plusieurs comptes peuvent coexister, un par ligne de métier.",
+          "summary": "Cette liste en lecture seule affiche les noms, notes et états enregistrés des comptes WhatsApp. La connexion par code QR des comptes personnels a été retirée.",
           "step2": {
-            "title": "Identifiants et activation",
-            "description": "Les identifiants viennent de l'API WhatsApp Business : Business Phone Number ID et Access Token. Une valeur erronée se manifeste par « échec d'authentification à l'envoi » et non par « n'envoie pas », ce qui induit en erreur. Désactiver un compte conserve son historique mais arrête les nouveaux envois par lui. La note indique la propriété (quelle équipe, quel site) : c'est ce qui les distingue quand il y en a plusieurs."
+            "title": "Configurer un compte Cloud",
+            "description": "Les administrateurs peuvent configurer les comptes professionnels dans WhatsApp Cloud. Vérifiez l’expéditeur sur la page des envois groupés."
           }
         },
         "whatsappDrafts": {
-          "summary": "Le dossier des brouillons WhatsApp garde les messages non envoyés, texte et destinataire préparés. WhatsApp distingue les messages à modèle (avec variables, modèles approuvés à l'avance) et les messages de conversation : les modèles servent au marketing et aux notifications, et les messages de conversation n'atteignent que les contacts ayant interagi dans les dernières 24 heures.",
+          "summary": "Les brouillons contiennent uniquement un titre et un texte. Les administrateurs peuvent les créer, les modifier et les supprimer.",
           "step2": {
-            "title": "Brouillons et type de message",
-            "description": "Décidez le type en rédigeant : seul un modèle approuvé atteint un client qui n'a pas interagi, et le texte libre de conversation ne fonctionne que dans les 24 heures suivant un message entrant — enfreindre cela fait bannir le compte. Les variables du modèle sont remplacées à l'envoi, et un nom mal saisi ne donne pas d'erreur : il part tel quel, donc prévisualisez avec une vraie valeur avant d'envoyer."
+            "title": "Rechercher par titre",
+            "description": "Saisissez une partie du titre. Effacez la recherche pour afficher tous les brouillons. Enregistrer un brouillon n’envoie aucun message."
           }
         },
         "whatsappJobs": {
-          "summary": "La page des tâches WhatsApp montre « les messages envoyés selon un calendrier » : chaque ligne est une tâche avec son modèle, son volume ciblé, son volume envoyé, son état et son heure. Une fois terminée, on voit combien ont réussi et combien ont échoué, avec les motifs dans le détail.",
+          "summary": "Consultez les tâches issues de brouillons et leurs résultats. La création de tâches est suspendue sur cette page.",
           "step2": {
-            "title": "Avancement et diagnostic des échecs",
-            "description": "L'écart entre ciblés et envoyés est ce qui n'est pas parti ou a échoué. Trois causes habituelles côté WhatsApp : le modèle n'est pas approuvé, la fenêtre de conversation de 24 heures a expiré, et le numéro n'est pas sur la liste autorisée — les deux premières se lisent dans le message d'erreur de la tâche, la troisième dans la configuration du compte. Ne relancez pas une tâche en cours : laissez-la finir."
+            "title": "Filtrer cette page",
+            "description": "Filtrez la page actuelle par état. Ouvrez les détails pour consulter le total, les réussites et les échecs."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Cette page est l'étape amont de « choisir un lot de personnes pour une diffusion WhatsApp » : filtrez le vivier de prospects par état, source ou étiquette, cochez ceux qui vous intéressent et enregistrez-les comme groupe auquel les tâches de diffusion peuvent faire référence. Un groupe enregistré retient ses conditions de filtre et se réutilise tel quel.",
+          "summary": "Sélectionnez des prospects et passez à l’étape suivante. La liste est utilisable une seule fois et expire après 5 minutes.",
           "step2": {
-            "title": "Filtrer et construire le groupe",
-            "description": "Le filtre décide qui vous choisissez : état, canal d'origine et étiquette se combinent, et les segments de clients existants se choisissent directement. Après avoir coché, nommez le groupe et enregistrez-le : la tâche de diffusion référence le **groupe**, pas le filtre en direct, donc changer le filtre ensuite ne change pas le groupe. Une sélection trop large déclenche les contrôles de risque de WhatsApp : surveillez le volume et le rythme."
+            "title": "Filtrer les prospects",
+            "description": "Recherchez par état, source ou mot-clé. Revérifiez les noms et les numéros sur la page d’envoi groupé."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "La page d'envoi massif est là où l'on appuie vraiment sur le bouton. Le formulaire de gauche choisit le modèle ou le contenu, le groupe cible et affiche le nombre de destinataires ; le panneau de droite prévisualise exactement ce que le client verra. Une fois que cela convient, on crée la tâche.",
+          "summary": "Choisissez un modèle actif et les contacts. Les administrateurs choisissent aussi un expéditeur WhatsApp Cloud.",
           "step2": {
-            "title": "Le formulaire et l'aperçu",
-            "description": "Regardez toujours l'aperçu avant d'envoyer : ce que l'aperçu dessine est ce que le client reçoit (variables substituées, boutons cliquables, retours à la ligne corrects). Le groupe cible décide qui reçoit, le modèle décide de la forme (un modèle à boutons et du texte brut ne se ressentent pas du tout de la même façon). Une fois parti, impossible de se rappeler : testez d'abord sur un petit groupe, vérifiez le taux de livraison, puis élargissez."
+            "title": "Vérifier les messages",
+            "description": "L’aperçu utilise des exemples. Cliquez sur Envoyer maintenant et vérifiez chaque numéro et chaque texte avant de confirmer."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "La matrice de diffusion est le bilan de « comment ce tour s'est passé » : les cartes donnent total envoyé, délivré et échoué, et les mêmes chiffres sont croisés par groupe et par modèle pour voir quelle combinaison fonctionne le mieux.",
+          "summary": "Choisissez un modèle et ajoutez les contacts un par un. Les administrateurs peuvent choisir l’expéditeur et confirmer.",
           "step2": {
-            "title": "Lire la matrice et s'en servir",
-            "description": "L'intérêt d'une matrice est la **comparaison côte à côte** : quel public convient à quel contenu, et changer de modèle pour un même public améliorerait-il les choses. Un taux de livraison bas avec un taux d'ouverture correct signale un problème de contenu ; un taux de livraison bas d'emblée signale un problème de numéro ou de modèle — vérifiez donc l'étape d'envoi avant le texte. Reprenez les conclusions ici pour le choix du public et du modèle au tour suivant."
+            "title": "Vérifier les résultats",
+            "description": "Après la mise en file, consultez l’historique. En cas de doute, vérifiez dans WhatsApp avant tout nouvel envoi."
           }
         },
         "telegramAccount": {
@@ -2447,9 +2454,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "La page de push aux robots couvre « comment les moteurs de recherche et d'IA apprennent aussitôt que le contenu a changé » : on configure l'endpoint de push et le quota par plateforme (Baidu, Bing, Google et deux autres), et le système pousse la nouvelle URL dès la publication ou la mise à jour d'un article, ce qui raccourcit le délai d'indexation.",
+          "summary": "Configurez Baidu, Google ou IndexNow et vérifiez leur activation et leur utilisation du jour.",
           "step2": {
-            "description": "L'endpoint de push se récupère dans la console webmasters de chaque moteur, et une valeur fausse échoue en silence : le push part, aucune erreur ne s'affiche et le destinataire ne reçoit rien ; testez donc une fois avec « pousser maintenant » après le réglage. Un quota de 0 veut dire sans limite, mais le moteur limite quand même et le dépasser entraîne une limitation de débit. Si vous configurez plusieurs plateformes pour un même site, veillez à ne pas compter le quota deux fois."
+            "description": "Un quota journalier de 0 bloque les envois. La valeur -1 supprime la limite locale. Saisissez un nouveau JSON uniquement pour remplacer la configuration."
           }
         },
         "geoSiteConfig": {
@@ -2495,27 +2502,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "La page de publication sur le site, ce sont les deux étapes qui mettent le contenu en ligne : d'abord exporter le Markdown (avec Schema et métadonnées), ensuite déclencher le déploiement vers le site statique. Vous pouvez prévisualiser la structure de sortie avant de publier, et le suivi d'indexation montre ensuite l'effet.",
+          "summary": "Exportez les fichiers Markdown, demandez un déploiement ou enchaînez ces deux étapes.",
           "step2": {
-            "description": "L'arborescence exportée devient l'arborescence finale du site, et un lien qui ne colle pas donne un 404 : regardez donc le manifeste d'export une fois avant de déployer. Le déploiement est asynchrone, attendez qu'il se termine au lieu de recliquer, sinon un second déclenchement génère la même page en double. Après publication, vérifiez dans le suivi d'indexation que les moteurs ont bien récupéré le contenu."
+            "description": "Vérifiez le nombre d’articles exportés. Une fois la demande acceptée, consultez le site pour vérifier la mise en ligne des pages."
           }
         },
         "geoPushCenter": {
-          "summary": "Le centre de push est la console pour « remettre une URL aux moteurs » : quota, nombre de pushes et résultats sont là, et plus bas la liste des liens en attente par plateforme, poussables un par un ou en bloc. C'est là qu'on rattrape tout ce que le push automatique a manqué.",
+          "summary": "Choisissez les plateformes enregistrées et vérifiez le quota restant avant de soumettre les liens.",
           "step2": {
-            "description": "Le quota est le plafond quotidien accordé par le moteur ; une fois épuisé, plus rien ne part jusqu'au lendemain. Le push manuel est un remède au « le push automatique a raté quelques articles », pas un canal normal : pousser à la main souvent ressemble à de l'abus et vous êtes signalé. Lisez les résultats un par un ; la plupart des échecs viennent du quota ou d'une URL fautive."
+            "description": "Saisissez une URL HTTP ou HTTPS par ligne. Vérifiez les résultats par plateforme et par URL. Seuls les échecs confirmés peuvent être relancés individuellement."
           }
         },
         "geoPlatformPublish": {
-          "summary": "La page de publication sur les plateformes poste des articles sur les plateformes de contenu : on choisit la plateforme, les articles, on confirme et on publie. En haut les plateformes disponibles et le nombre de publications du jour. La liste des plateformes disponibles décide où vous pouvez publier (Zhihu, WeChat officiel, Xiaohongshu et autres), et chacune a ses règles de longueur et de forme.",
+          "summary": "Choisissez un article et ses plateformes de destination. Les compteurs indiquent les publications de cette page et les articles disponibles.",
           "step2": {
-            "description": "Chaque plateforme a sa limite de caractères, ses règles de titre et ses exigences en hashtags, si bien que le même article demande souvent une retouche avant d'y aller : un copié-collé tel quel se fait tronquer ou est jugé poor. Le nombre de publications est le quota quotidien de la plateforme, et épuisé on ne peut plus publier, alors dépenses-le sur ce qui compte. Après publication, regardez la visibilité par plateforme dans le suivi d'indexation."
+            "description": "Vérifiez le mode de publication de chaque plateforme. En mode manuel, copiez le texte dans l’éditeur de destination et publiez-le sur place. Vérifiez chaque résultat."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "La page de modèles Workflow enchaîne les étapes GEO en un pipeline : on extrait le contenu de l'étape précédente et on le passe à la suivante pour enrichir l'EEAT, vérifier les faits ou réécrire. Le score minimal est le seuil d'entrée de chaque étape : en dessous, le pipeline s'y arrête.",
+          "summary": "Sélectionnez ou créez un workflow et disposez les étapes dans leur ordre d’exécution.",
           "step2": {
-            "description": "L'extraction automatique depuis l'étape précédente repose sur le mapping des champs entre étapes : un mapping erroné fait recevoir à l'étape suivante un contenu vide ou des restes de deux tours plus tôt. Le score minimal est la porte qui bloque le contenu médiocre : trop haut, les étapes suivantes n'ont plus rien à traiter ; trop bas, du contenu de faible qualité est transformé jusqu'au bout. Une fois le modèle enregistré, on peut l'exécuter en lot depuis le centre de push."
+            "description": "Le score minimal se règle à l’étape d’évaluation du contenu. Run Now enregistre le workflow et ne le lance que si l’enregistrement a réussi."
           }
         },
         "geoKnowledgeBase": {
@@ -2531,9 +2538,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "La vue d'ensemble du passage couvre « du contenu au trafic » sur toute la chaîne : indexation par les moteurs de recherche, citations par les moteurs d'IA, et enfin conversion, couche par couche. En haut les mesures de chaque couche, en bas le graphique du passage et la comparaison par moteur.",
+          "summary": "Comparez les nombres de mots-clés de départ, de mots-clés de longue traîne, d’articles et d’articles exportés.",
           "step2": {
-            "description": "L'intérêt du graphique est de situer la fuite : **peu d'indexation** relève du site ou du push, **beaucoup d'indexation mais peu de citations** signifie que l'IA ne juge pas le contenu digne d'être cité (densité, structure, autorité), et **beaucoup de citations sans conversion** relève de la page d'atterrissage. Repérez d'abord la couche à la pente la plus forte, changez la page correspondante, et revenez dans quelques jours voir si cette couche est montée."
+            "description": "Actualisez les statistiques ici. Les taux d’indexation et de citation de chaque moteur sont calculés sur le nombre d’articles exportés."
           }
         },
         "geoIndexTracking": {

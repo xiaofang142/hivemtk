@@ -16,7 +16,7 @@
         <el-col :span="8">
           <el-card>
             <el-statistic
-              title="待发布文章"
+              title="当前可选文章"
               :value="articles.length"
             />
           </el-card>
@@ -24,8 +24,8 @@
         <el-col :span="8">
           <el-card>
             <el-statistic
-              title="今日发布次数"
-              :value="recordsToday"
+              title="当前页发布记录"
+              :value="records.length"
             />
           </el-card>
         </el-col>
@@ -201,15 +201,6 @@
               >
                 {{ row.capability === 'manual' ? '无需配置' : '配置账号' }}
               </el-button>
-              <el-button
-                size="small"
-                type="primary"
-                plain
-                :disabled="!isConfigured(row.name)"
-                @click="onTestPublish(row)"
-              >
-                测试发布
-              </el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -229,6 +220,7 @@
         <div class="flex items-center gap-4 mb-4 flex-wrap">
           <el-select
             v-model="selectedArticle"
+            :disabled="pipelineRunning"
             placeholder="选择文章"
             size="small"
             style="width:260px"
@@ -242,6 +234,7 @@
           </el-select>
           <el-select
             v-model="selectedPlatforms"
+            :disabled="pipelineRunning"
             multiple
             placeholder="选择发布平台"
             size="small"
@@ -264,6 +257,9 @@
             执行发布
           </el-button>
         </div>
+        <p v-if="pipelineStatuses.length">
+          本次发布文章：{{ articleTitle(publishedArticle) }}
+        </p>
         <el-table
           v-if="pipelineStatuses.length"
           :data="pipelineStatuses"
@@ -441,7 +437,7 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive, onMounted } from 'vue'
+import { ref, computed, reactive, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { geoApi } from '@/api/geo.js'
 import { isUserReportedError } from '@/utils/errorReporting'
@@ -465,6 +461,7 @@ const selectedArticle = ref(null)
 const selectedPlatforms = ref([])
 const pipelineRunning = ref(false)
 const pipelineStatuses = ref([])
+const publishedArticle = ref(null)
 
 const accountDialogVisible = ref(false)
 const currentPlatform = ref(null)
@@ -485,11 +482,6 @@ const realApiPlatforms = computed(() =>
   availablePlatforms.value.filter(p => p.capability === 'real_api')
 )
 
-const recordsToday = computed(() => {
-  const t = new Date().toISOString().slice(0, 10)
-  return records.value.filter(r => (r.created_at || '').startsWith(t)).length
-})
-
 const configuredPlatformNames = computed(() =>
   Object.keys(accounts.value).filter(k => accounts.value[k]?.has_credentials)
 )
@@ -507,10 +499,9 @@ const articleTitle = (id) => {
   return found?.title || id
 }
 
-// 记录状态（pending/success/failed/copied）→ 中文，避免表里出现英文枚举。
 const statusLabel = (s) => ({
   pending: '待发布', running: '发布中', success: '成功', done: '完成',
-  failed: '失败', error: '失败', copied: '已复制'
+  failed: '失败', error: '失败', copied: '已发布', unknown: '结果未确认'
 }[s] || s || '-')
 
 const statusType = (s) => {
@@ -554,13 +545,20 @@ const loadArticles = async () => {
   } catch { articles.value = [] }
 }
 
+let recordsRequest = 0
 const loadRecords = async () => {
+  const request = ++recordsRequest
+  records.value = []
   recordsLoading.value = true
   try {
     const data = await listPlatformPublishRecords(selectedArticle.value)
+    if (request !== recordsRequest) return
     records.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
-  } catch { records.value = [] }
-  finally { recordsLoading.value = false }
+  } catch {
+    if (request === recordsRequest) records.value = []
+  } finally {
+    if (request === recordsRequest) recordsLoading.value = false
+  }
 }
 
 const openAccountDialog = (p) => {
@@ -588,62 +586,43 @@ const saveAccount = async () => {
   }
 }
 
-const onTestPublish = async (p) => {
-  if (!selectedArticle.value && !articles.value.length) {
-    ElMessage.warning('请先在 GEO 内容创作页创建一篇文章')
-    return
-  }
-  const articleId = selectedArticle.value || articles.value[0]?.id
-  const platformKey = p.name || p.key
-  try {
-    await publishToPlatform(articleId, platformKey, {})
-    ElMessage.success(`${p.display_name} 测试发布成功`)
-  } catch (e) {
-    ElMessage.error(`${p.display_name} 测试失败：${e?.message || e}`)
-  } finally {
-    // 失败也会写 publish record；不刷新的话记录页永远看不到这次失败。
-    await loadRecords()
-  }
-}
-
 const runPipeline = async () => {
-  if (!selectedArticle.value || !selectedPlatforms.value.length) {
+  if (pipelineRunning.value) return
+  const articleId = selectedArticle.value
+  const targets = [...new Set(selectedPlatforms.value)]
+  if (!articleId || !articles.value.some(article => article.id === articleId) || !targets.length ||
+      targets.some(name => !realApiPlatforms.value.some(platform => platform.name === name))) {
     ElMessage.warning('请选择文章和发布平台')
     return
   }
   pipelineRunning.value = true
-  pipelineStatuses.value = selectedPlatforms.value.map(p => ({ platform: p, status: 'running', message: '发布中...' }))
+  publishedArticle.value = articleId
+  pipelineStatuses.value = targets.map(platform => ({ platform, status: 'pending' }))
   try {
-    for (const p of selectedPlatforms.value) {
-      const idx = pipelineStatuses.value.findIndex(s => s.platform === p)
+    for (const row of pipelineStatuses.value) {
+      row.status = 'running'
       try {
-        await publishToPlatform(selectedArticle.value, p, {})
-        if (idx >= 0) pipelineStatuses.value[idx] = { platform: p, status: 'success', message: '发布成功' }
+        const result = await publishToPlatform(articleId, row.platform)
+        row.status = result?.id && result.status ? result.status : 'unknown'
+        row.message = result?.message || result?.error || statusLabel(row.status)
+        row.url = result?.published_url || ''
       } catch (err) {
-        if (idx >= 0) pipelineStatuses.value[idx] = { platform: p, status: 'failed', message: err?.message || '发布失败' }
+        row.status = 'failed'
+        row.message = err?.message || '发布失败'
       }
     }
-    try {
-      const recordsData = await listPlatformPublishRecords(selectedArticle.value)
-      const list = Array.isArray(recordsData) ? recordsData : (recordsData?.list || recordsData?.items || [])
-      if (list.length) {
-        pipelineStatuses.value = list.map(r => ({
-          platform: r.platform,
-          status: r.status || 'unknown',
-          message: r.message || r.error || '',
-          url: r.url
-        }))
-      }
-    } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-    pipelineRunning.value = false
-    ElMessage.success('Pipeline 执行完成')
+    const successes = pipelineStatuses.value.filter(row => statusType(row.status) === 'success').length
+    const failures = pipelineStatuses.value.filter(row => statusType(row.status) === 'danger').length
+    if (successes === targets.length) ElMessage.success(`${successes} 个平台发布成功`)
+    else if (failures === targets.length) ElMessage.error('全部平台发布失败，请查看本次结果')
+    else ElMessage.warning(`发布成功 ${successes}，失败 ${failures}，待确认 ${targets.length - successes - failures}`)
+  } finally {
     loadRecords()
-  } catch (e) {
-    ElMessage.error('Pipeline 执行失败：' + (e?.message || e))
     pipelineRunning.value = false
   }
 }
 
+watch(selectedArticle, loadRecords)
 onMounted(loadAll)
 </script>
 

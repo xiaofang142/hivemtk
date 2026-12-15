@@ -392,18 +392,43 @@ func (s *CustomerServicePlusService) DeleteReportSubscription(ctx context.Contex
 	return s.reportSubRepo.Delete(ctx, id)
 }
 
-// SendScheduledReports cron 入口：给全部启用订阅发送昨日汇总（汇总 CSV 内存生成→SMTP）
+func reportDeliveryDue(sub model.ReportSubscription, now time.Time, manual bool) bool {
+	if !sub.Enabled || manual || sub.LastSent == nil {
+		return sub.Enabled
+	}
+	intervalDays := 1
+	if sub.Schedule == "weekly" {
+		intervalDays = 7
+	}
+	nextDelivery := timeutil.StartOfBusinessDay(*sub.LastSent).AddDate(0, 0, intervalDays)
+	return !now.Before(nextDelivery)
+}
+
 func (s *CustomerServicePlusService) SendScheduledReports(ctx context.Context) (int, error) {
+	return s.sendReports(ctx, false)
+}
+
+func (s *CustomerServicePlusService) SendReportsNow(ctx context.Context) (int, error) {
+	return s.sendReports(ctx, true)
+}
+
+func (s *CustomerServicePlusService) sendReports(ctx context.Context, manual bool) (int, error) {
 	subs, err := s.reportSubRepo.ListEnabled(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if len(subs) == 0 {
+	now := time.Now()
+	due := subs[:0]
+	for _, sub := range subs {
+		if reportDeliveryDue(sub, now, manual) {
+			due = append(due, sub)
+		}
+	}
+	if len(due) == 0 {
 		return 0, nil
 	}
 
-	// 报表按 date 键查库：宿主机 UTC 时这个串比业务日少一天，取到的是前天的报表
-	yesterday := timeutil.BusinessDate(time.Now().AddDate(0, 0, -1))
+	yesterday := timeutil.BusinessDate(timeutil.StartOfBusinessDay(now).AddDate(0, 0, -1))
 	rows, err := s.reportSubRepo.DailyReportSummary(ctx, yesterday)
 	if err != nil {
 		return 0, err
@@ -416,7 +441,7 @@ func (s *CustomerServicePlusService) SendScheduledReports(ctx context.Context) (
 
 	emailSvc := s.emailSvc
 	sent := 0
-	for _, sub := range subs {
+	for _, sub := range due {
 		subject := fmt.Sprintf("每日数据报表 %s", yesterday)
 		html := "<pre style='font-family:monospace'>" + csv.String() + "</pre>"
 		if _, err := emailSvc.Send(ctx, 0, sub.Email, subject, html, nil); err != nil {

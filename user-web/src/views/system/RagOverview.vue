@@ -8,51 +8,35 @@
       </template>
       
       <div class="overview-content">
-        <el-row :gutter="20">
-          <el-col :span="8">
-            <el-card class="stat-card">
-              <div class="stat-item">
-                <div class="stat-number">
-                  {{ stats.totalProducts }}
-                </div>
-                <div class="stat-label">
-                  RAG产品数量
-                </div>
-              </div>
-            </el-card>
-          </el-col>
-          <el-col :span="8">
-            <el-card class="stat-card">
-              <div class="stat-item">
-                <div class="stat-number">
-                  {{ stats.activeProducts }}
-                </div>
-                <div class="stat-label">
-                  活跃产品
-                </div>
-              </div>
-            </el-card>
-          </el-col>
-          <el-col :span="8">
-            <el-card class="stat-card">
-              <div class="stat-item">
-                <div class="stat-number">
-                  {{ stats.activatedAccounts }}
-                </div>
-                <div class="stat-label">
-                  已启用账号
-                </div>
-              </div>
-            </el-card>
-          </el-col>
-        </el-row>
+        <el-alert
+          v-if="loadFailed"
+          type="error"
+          :closable="false"
+          :title="$t('RAG 概览数据加载失败,请稍后重试')"
+        >
+          <el-button @click="loadProducts">
+            {{ $t('重试') }}
+          </el-button>
+        </el-alert>
+        <div
+          v-else
+          v-loading="loading"
+          class="stat-item"
+        >
+          <div class="stat-number">
+            {{ activeTotal ?? '—' }}
+          </div>
+          <div class="stat-label">
+            已启用的 RAG 产品
+          </div>
+        </div>
 
         <el-divider />
 
         <div class="quick-actions">
           <h3>快速操作</h3>
           <el-row :gutter="20">
-            <el-col :span="6">
+            <el-col :span="8">
               <el-card
                 class="action-card"
                 @click="goToConfig"
@@ -67,7 +51,7 @@
                 </div>
               </el-card>
             </el-col>
-            <el-col :span="6">
+            <el-col :span="8">
               <el-card
                 class="action-card"
                 @click="goToAccountConfig"
@@ -77,27 +61,12 @@
                     <User />
                   </el-icon>
                   <div class="action-label">
-                    账号配置
+                    账号配置与自动回复
                   </div>
                 </div>
               </el-card>
             </el-col>
-            <el-col :span="6">
-              <el-card
-                class="action-card"
-                @click="goToAccountConfig"
-              >
-                <div class="action-item">
-                  <el-icon class="action-icon">
-                    <ChatDotRound />
-                  </el-icon>
-                  <div class="action-label">
-                    自动回复设置
-                  </div>
-                </div>
-              </el-card>
-            </el-col>
-            <el-col :span="6">
+            <el-col :span="8">
               <el-card
                 class="action-card"
                 @click="goToDocs"
@@ -117,35 +86,26 @@
 
         <el-divider />
 
-        <div class="recent-activity">
-          <h3>最近活动</h3>
+        <div
+          v-if="!loading && !loadFailed"
+          class="recent-activity"
+        >
+          <h3>已启用产品预览（最多 5 条）</h3>
           <el-table
-            :data="activities"
+            :data="products"
             style="width: 100%"
           >
             <el-table-column
-              prop="time"
-              label="时间"
+              label="更新或创建时间"
               width="180"
-            />
-            <el-table-column
-              prop="action"
-              label="操作"
-            />
-            <el-table-column
-              prop="user"
-              label="用户"
-              width="120"
-            />
-            <el-table-column
-              prop="status"
-              label="状态"
-              width="100"
             >
               <template #default="{ row }">
-                <el-tag :type="getStatusTagType(row.status)">
-                  {{ getStatusLabel(row.status) }}
-                </el-tag>
+                {{ fmtTime(row.updated_at, undefined, '') || fmtTime(row.created_at) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="产品名称">
+              <template #default="{ row }">
+                {{ row.name || '未命名' }}
               </template>
             </el-table-column>
           </el-table>
@@ -183,7 +143,7 @@
             name="2"
           >
             <div class="help-section">
-              <p><strong>步骤一：</strong>进入「系统设置」→「RAG 配置」页面，或点击概览页的「配置RAG产品」卡片。</p>
+              <p><strong>步骤一：</strong>点击概览页的「配置RAG产品」卡片。</p>
               <p><strong>步骤二：</strong>点击「新增产品」，填写以下信息：</p>
               <ul>
                 <li><strong>产品名称：</strong>为 RAG 应用起一个有辨识度的名称</li>
@@ -192,7 +152,7 @@
                 <li><strong>温度参数：</strong>控制生成回复的随机性（0-2，建议 0.7）</li>
                 <li><strong>最大 Token：</strong>限制单次回复的最大长度</li>
               </ul>
-              <p><strong>步骤三：</strong>保存配置后，产品将出现在列表中，可随时启用或禁用。</p>
+              <p><strong>步骤三：</strong>保存后，在产品列表中确认已启用的产品。</p>
             </div>
           </el-collapse-item>
 
@@ -202,16 +162,8 @@
           >
             <div class="help-section">
               <p><strong>步骤一：</strong>进入「知识库管理」页面。</p>
-              <p><strong>步骤二：</strong>上传文档或直接输入文本内容。支持的格式包括：</p>
-              <ul>
-                <li>PDF 文档</li>
-                <li>Word 文档（.docx）</li>
-                <li>Markdown 文件</li>
-                <li>纯文本（TXT）</li>
-                <li>网页链接（URL）</li>
-              </ul>
-              <p><strong>步骤三：</strong>为文档设置分类标签和关联 RAG 产品，便于管理。</p>
-              <p><strong>步骤四：</strong>系统将自动对文档进行向量化处理，处理完成后即可用于 RAG 检索。</p>
+              <p><strong>步骤二：</strong>按照导入页面的格式和大小要求添加文档。</p>
+              <p><strong>步骤三：</strong>检查文档处理状态，确认知识库可以检索到相关内容。</p>
               <p><strong>最佳实践：</strong></p>
               <ul>
                 <li>保持文档内容简洁、结构化</li>
@@ -227,16 +179,9 @@
             name="4"
           >
             <div class="help-section">
-              <p><strong>步骤一：</strong>进入「账号配置」页面。</p>
-              <p><strong>步骤二：</strong>点击「新增账号」，选择平台类型（如抖音、微信、网站等）。</p>
-              <p><strong>步骤三：</strong>填写平台账号信息：</p>
-              <ul>
-                <li><strong>平台类型：</strong>选择要接入的社交媒体或客服平台</li>
-                <li><strong>账号凭证：</strong>根据平台要求填写 API Key、Token 等认证信息</li>
-                <li><strong>关联 RAG 产品：</strong>选择该账号使用的 RAG 产品</li>
-                <li><strong>自动回复规则：</strong>配置触发条件和回复策略</li>
-              </ul>
-              <p><strong>步骤四：</strong>保存后，可在「自动回复设置」中进一步配置回复规则。</p>
+              <p><strong>步骤一：</strong>点击「账号配置与自动回复」，选择平台并输入平台账号 ID。</p>
+              <p><strong>步骤二：</strong>选择关联的 RAG 产品，设置每日最大查询数。</p>
+              <p><strong>步骤三：</strong>需要自动回复时，打开 RAG 和自动回复开关，按需填写回复规则并保存配置。</p>
             </div>
           </el-collapse-item>
 
@@ -249,7 +194,7 @@
               <p>检查知识库文档是否覆盖了相关问题；优化文档内容结构和质量；调整模型温度参数降低随机性。</p>
 
               <p><strong>2. 知识库文档上传失败？</strong></p>
-              <p>确认文件格式是否支持；检查文件大小是否超过限制（单文件最大 50MB）；确认网络连接正常。</p>
+              <p>请核对导入页面的格式和大小限制，并确认网络连接正常。</p>
 
               <p><strong>3. 平台账号连接失败？</strong></p>
               <p>检查 API 凭证是否正确且未过期；确认平台 API 配额是否充足；查看系统日志获取详细错误信息。</p>
@@ -257,8 +202,8 @@
               <p><strong>4. 向量化处理卡住？</strong></p>
               <p>检查文档内容是否为空或损坏；尝试重新上传文档；联系管理员检查 Embedding 服务状态。</p>
 
-              <p><strong>5. 如何查看 RAG 使用统计？</strong></p>
-              <p>在 RAG 概览页面可查看产品数量、活跃状态及最近活动记录。详细统计数据可在各子页面查看。</p>
+              <p><strong>5. 概览统计了哪些产品？</strong></p>
+              <p>概览显示已启用的产品总数，预览表展示其中最多 5 条产品记录。</p>
             </div>
           </el-collapse-item>
         </el-collapse>
@@ -276,38 +221,17 @@
 </template>
 
 <script setup>
-import i18n from '@/i18n'
-
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
-import { knowledgeBaseAPI } from '@/api/knowledgeBase'
 import { fmtTime } from '@/utils/time'
 
 const router = useRouter()
 
-const stats = ref({
-  totalProducts: 0,
-  activeProducts: 0,
-  activatedAccounts: 0,
-  totalDocuments: 0
-});
-
-const activities = ref([]);
-
-const STATUS_ZH_TO_VALUE = { '成功': 'success', '失败': 'failed', '进行中': 'running' };
-const getStatusTagType = (status) => {
-  const v = STATUS_ZH_TO_VALUE[status] || status
-  switch (v) {
-    case 'success': return 'success'
-    case 'failed':  return 'danger'
-    case 'running': return 'warning'
-    default:        return 'info'
-  }
-}
-const STATUS_ZH_LABEL = { '成功': '成功', '失败': '失败', '进行中': '进行中' }
-const getStatusLabel = (status) => STATUS_ZH_LABEL[status] || (status === 'success' ? '成功' : status === 'failed' ? '失败' : status === 'running' ? '进行中' : status)
+const activeTotal = ref(null)
+const products = ref([])
+const loading = ref(true)
+const loadFailed = ref(false)
 
 const goToConfig = () => {
   router.push('/system/rag-product')
@@ -324,52 +248,26 @@ const goToDocs = () => {
   helpDialogVisible.value = true
 };
 
-const loadStats = async () => {
+const loadProducts = async () => {
+  loading.value = true
+  loadFailed.value = false
   try {
-    const productsRes = await ragProductConfigAPI.getRagProducts({});
-    const products = productsRes?.items || productsRes?.list || []
-    if (Array.isArray(products)) {
-      stats.value.totalProducts = products.length
-      stats.value.activeProducts = products.filter((p) => p.is_active !== false).length
+    const page = await ragProductConfigAPI.getRagProducts({ page: 1, page_size: 5 })
+    const rows = page?.list ?? page?.items
+    if (!Array.isArray(rows)) {
+      loadFailed.value = true
+      return
     }
-
-    try {
-      const kbsRes = await knowledgeBaseAPI.listKBs({ page: 1, page_size: 100 })
-      const kbs = kbsRes?.list || kbsRes?.items || (Array.isArray(kbsRes) ? kbsRes : [])
-      stats.value.totalDocuments = kbs.reduce((sum, k) => sum + Number(k?.doc_count || k?.document_count || 0), 0)
-    } catch (e) {
-      console.warn('加载知识库文档失败:', e);
-    }
-
-    try {
-      const accountsRes = await ragProductConfigAPI.getAccountConfig({})
-      const accounts = accountsRes?.list || accountsRes || []
-      if (Array.isArray(accounts)) {
-        stats.value.activatedAccounts = accounts.filter((a) => a.is_active !== false).length
-      }
-    } catch (e) {
-      console.warn('加载账号配置失败:', e);
-    }
-
-    if (Array.isArray(products) && products.length > 0) {
-      activities.value = products.slice(0, 5).map((p) => ({
-        time: fmtTime(p.updated_at, undefined, '') || fmtTime(p.created_at),
-        action: `RAG产品: ${p.name || '未命名'}`,
-        user: p.creator || 'system',
-        status: p.is_active ? '成功' : '失败'
-      }))
-    } else {
-      activities.value = []
-    }
-  } catch (error) {
-    console.error('加载 RAG 概览数据失败:', error)
-    ElMessage.warning(i18n.global.t('RAG 概览数据加载失败,请稍后重试'))
+    products.value = rows.slice(0, 5)
+    activeTotal.value = Number.isSafeInteger(page.total) && page.total >= rows.length ? page.total : null
+  } catch {
+    loadFailed.value = true
+  } finally {
+    loading.value = false
   }
-};
+}
 
-onMounted(() => {
-  loadStats()
-})
+onMounted(loadProducts)
 </script>
 
 <style scoped>
@@ -400,17 +298,6 @@ onMounted(() => {
 .stat-label {
   color: #909399;
   font-size: 14px;
-}
-
-.stat-card {
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.3s;
-}
-
-.stat-card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 8px 16px rgba(0,0,0,0.1);
 }
 
 .quick-actions h3 {

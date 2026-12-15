@@ -3,13 +3,25 @@
     <el-card class="mb16">
       <template #header>
         <b>办公时间与离开自动回复</b><el-tag
+          v-if="officeHoursReady"
           size="small"
           style="margin-left:8px"
         >
           {{ oh.enabled ? '已启用' : '未启用' }}
         </el-tag>
       </template>
+      <el-alert
+        v-if="officeHoursFailed"
+        title="办公时间加载失败"
+        type="error"
+        :closable="false"
+      >
+        <el-button @click="loadOfficeHours">
+          重试
+        </el-button>
+      </el-alert>
       <el-form
+        :disabled="!officeHoursReady || savingOfficeHours"
         label-width="120px"
         size="small"
       >
@@ -63,7 +75,8 @@
         <el-form-item>
           <el-button
             type="primary"
-            @click="saveOH"
+            :loading="savingOfficeHours"
+            @click="saveOfficeHours"
           >
             保存策略
           </el-button>
@@ -400,6 +413,9 @@ import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 const oh = ref({ enabled: false, daily_ranges: [['09:00', '18:00']], away_message: '' })
+const officeHoursReady = ref(false)
+const officeHoursFailed = ref(false)
+const savingOfficeHours = ref(false)
 const macros = ref([])
 const hooks = ref([])
 const subs = ref([])
@@ -418,14 +434,38 @@ const automationRateText = computed(() => {
 
 const parseActions = (raw) => { try { return JSON.parse(raw || '[]') } catch { return [] } }
 
+const isOfficeTime = time => typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+const hasOfficeHours = hours => typeof hours?.enabled === 'boolean' &&
+  typeof hours.away_message === 'string' && hours.away_message.trim().length > 0 &&
+  Array.isArray(hours.daily_ranges) && hours.daily_ranges.length > 0 &&
+  hours.daily_ranges.every(range => Array.isArray(range) && range.length === 2 && range.every(isOfficeTime))
+
+const loadOfficeHours = async () => {
+  officeHoursReady.value = false
+  officeHoursFailed.value = false
+  try {
+    const hours = await http.get('/api/office-hours')
+    if (!hasOfficeHours(hours)) {
+      officeHoursFailed.value = true
+      return
+    }
+    oh.value = {
+      enabled: hours.enabled,
+      daily_ranges: hours.daily_ranges.map(range => [...range]),
+      away_message: hours.away_message
+    }
+    officeHoursReady.value = true
+  } catch {
+    officeHoursFailed.value = true
+  }
+}
+
 const loadAll = async () => {
-  const [ohRes, macroRes, hookRes, subRes] = await Promise.all([
-    http.get('/api/office-hours').catch(() => null),
+  const [macroRes, hookRes, subRes] = await Promise.all([
     http.get('/api/macros').catch(() => null),
     http.get('/api/webhook-subscriptions').catch(() => null),
     http.get('/api/report-subscriptions').catch(() => null)
   ])
-  if (ohRes) oh.value = { ...oh.value, ...ohRes }
   macros.value = macroRes?.list || macroRes?.data?.list || []
   hooks.value = hookRes?.list || hookRes?.data?.list || []
   subs.value = subRes?.list || subRes?.data?.list || []
@@ -437,11 +477,25 @@ const loadPerf = async () => {
   perf.value = res || null
 }
 
-const saveOH = async () => {
+const saveOfficeHours = async () => {
+  if (!officeHoursReady.value || savingOfficeHours.value) return
+  if (!hasOfficeHours(oh.value)) {
+    ElMessage.warning('请填写离开回复，并至少保留一个完整的工作时段')
+    return
+  }
+  if (oh.value.daily_ranges.some(([start, end]) => start > end)) {
+    ElMessage.warning('工作时段的结束时间不能早于开始时间')
+    return
+  }
+  savingOfficeHours.value = true
   try {
     await http.put('/api/office-hours', oh.value)
     ElMessage.success('办公时间策略已保存')
-  } catch (e) { if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败') }
+  } catch (e) {
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
+  } finally {
+    savingOfficeHours.value = false
+  }
 }
 
 const addMacro = async () => {
@@ -492,8 +546,9 @@ const addSub = async () => {
   if (!email) { ElMessage.warning('请输入接收邮箱'); return }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { ElMessage.warning('邮箱格式不正确'); return }
   try {
-    await http.post('/api/report-subscriptions', { ...newSub.value, email })
-    ElMessage.success('订阅成功（每日 08:00 发送昨日汇总）')
+    const { schedule } = newSub.value
+    await http.post('/api/report-subscriptions', { email, schedule })
+    ElMessage.success(`订阅成功（${schedule === 'weekly' ? '每周' : '每日'}发送一次昨日汇总）`)
     newSub.value = { email: '', schedule: 'daily' }
     loadAll()
   } catch (e) { if (!isUserReportedError(e)) ElMessage.error(e?.message || '订阅失败') }
@@ -513,7 +568,10 @@ const sendNow = async () => {
   } catch (e) { if (!isUserReportedError(e)) ElMessage.error(e?.message || '发送失败') }
 }
 
-onMounted(loadAll)
+onMounted(() => {
+  loadOfficeHours()
+  loadAll()
+})
 </script>
 
 <style scoped>

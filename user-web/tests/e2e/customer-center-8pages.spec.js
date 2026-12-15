@@ -306,34 +306,55 @@ test.describe('F-P0-34 客户中心 8 页深度测试', () => {
     }
   })
 
-  // ============== 4. RFM 分群 ==============
-  test('4. 用户分层RFM /userSegment/list - RFM矩阵+分群定义', async ({ page }) => {
+  test('4. 用户分层RFM /userSegment/list - 五层分布与忠诚客户成员', async ({ page }) => {
     const name = '4. 用户分层RFM /userSegment/list'
     try {
-      await gotoPage(page, 'userSegment/list', '.el-main .user-segment-page')
-      await expect(page.locator('.el-main .user-segment-page')).toBeVisible()
-      await page.waitForTimeout(1200)
+      const [statsResponse] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/user-segment/rfm/stats'),
+        gotoPage(page, 'userSegment/list', '.el-main .user-segment-page')
+      ])
+      expect(statsResponse.status()).toBe(200)
+      const stats = await statsResponse.json()
+      expect(stats.code).toBe(0)
+      const counts = stats.data.segment_count ?? stats.data.layer_count
+      const distribution = page.locator('.user-segment-page .layer-counts')
+      await expect(distribution.locator('.el-statistic__number')).toHaveText(stats.data.total_users.toLocaleString('en-US'))
+      await expect(distribution.locator('button[data-segment]')).toHaveCount(5)
+      await expect(distribution.locator('[data-segment="champion"]')).toHaveText(`冠军客户 (${counts.champion ?? 0})`)
+      const loyalLayer = distribution.locator('[data-segment="loyal"]')
+      await expect(loyalLayer).toHaveText(`忠诚客户 (${counts.loyal ?? 0})`)
+      await expect(distribution.locator('[data-segment="potential"]')).toHaveText(`潜在客户 (${counts.potential ?? 0})`)
+      await expect(distribution.locator('[data-segment="at_risk"]')).toHaveText(`流失风险客户 (${counts.at_risk ?? 0})`)
+      await expect(distribution.locator('[data-segment="churn"]')).toHaveText(`已流失客户 (${counts.churn ?? 0})`)
 
-      // 顶部 4 个指标
-      const vals = await page.locator('.el-main .overview-row .stat-value').allInnerTexts()
-      expect(vals.length).toBeGreaterThanOrEqual(4)
-      vals.forEach((v) => expect(Number(String(v).replace(/[^\d.-]/g, ''))).not.toBeNaN())
-
-      // RFM 矩阵 9 单元格
-      const cells = await page.locator('.el-main .rfm-matrix td.cell').count()
-      expect(cells, 'RFM 矩阵应有 9 个分群格').toBeGreaterThanOrEqual(9)
-
-      // 点击矩阵单元（触发用户列表/筛选）
-      await page.locator('.el-main .rfm-matrix td.cell').first().click()
-      await page.waitForTimeout(700)
-
-      // API 对账
-      const stats = await apiGet(API + '/api/user-segment/rfm/stats')
-      expect(stats.status).toBe(200)
       const layers = await apiGet(API + '/api/user-segment/layers')
       expect(layers.status).toBe(200)
+      expect(layers.body.code).toBe(0)
+      expect(layers.body.data).toHaveLength(5)
 
-      record(name, 'PASS', `矩阵格 ${cells}, 指标 ${vals.length}`)
+      const [membersResponse] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/user-segment/rfm/list'),
+        loyalLayer.click()
+      ])
+      expect(membersResponse.status()).toBe(200)
+      const query = new URL(membersResponse.url()).searchParams
+      expect(query.get('segment')).toBe('loyal')
+      expect(query.get('page')).toBe('1')
+      expect(query.get('page_size')).toBe('20')
+      const members = await membersResponse.json()
+      expect(members).toMatchObject({ code: 0, data: { page: 1, page_size: 20 } })
+      const dialog = page.getByRole('dialog', { name: '忠诚客户', exact: true })
+      await expect(dialog).toBeVisible()
+      await expect(dialog.locator('.el-loading-mask')).toBeHidden()
+      if (members.data.total === 0) {
+        await expect(dialog.locator('.el-table__empty-text')).toHaveText('暂无数据')
+      } else {
+        const firstMember = members.data.list[0]
+        expect(firstMember.segment).toBe('loyal')
+        await expect(dialog.locator('.el-table__row')).toHaveCount(Math.min(members.data.total, 20))
+        await expect(dialog.locator('.el-table__row').first().locator('td').first()).toHaveText(firstMember.customer_id)
+      }
+      record(name, 'PASS', `RFM 五层，忠诚客户 ${members.data.total} 人`)
     } catch (e) {
       record(name, 'FAIL', e.message)
       throw e
@@ -477,65 +498,38 @@ test.describe('F-P0-34 客户中心 8 页深度测试', () => {
     }
   })
 
-  // ============== 8. 客户分群 ==============
-  test('8. 客户分群(创建分群) /userSegment/list - 分群CRUD', async ({ page }) => {
-    const name = '8. 客户分群 /userSegment/list (创建/编辑/搜索分群)'
+  test('8. 客户分群 /userSegment/list - 创建、搜索和回查普通分群', async ({ page }) => {
+    const name = '8. 客户分群 /userSegment/list (创建、搜索和回查)'
     try {
-      await gotoPage(page, 'userSegment/list', '.el-main button:has-text("创建分群")')
-      await expect(page.locator('.el-main .user-segment-page')).toBeVisible()
-      await page.waitForTimeout(800)
+      await gotoPage(page, 'userSegment/list', '.el-main .user-segment-page .segments-card')
+      const segmentPage = page.locator('.el-main .user-segment-page')
+      const segmentName = `E2E8P_分群${Date.now()}`
+      const criteria = '最近一周购买过商品'
+      await segmentPage.getByRole('button', { name: '创建分群', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: '创建分群', exact: true })
+      await expect(dialog).toBeVisible()
+      const submit = dialog.getByRole('button', { name: '确定', exact: true })
+      await submit.click()
+      await expect(dialog.locator('.el-form-item__error')).toHaveText(['请输入分群名称', '请输入分群规则'])
+      await dialog.getByPlaceholder('请输入分群名称', { exact: true }).fill(segmentName)
+      await dialog.getByPlaceholder('请输入分群规则', { exact: true }).fill(criteria)
+      await submit.click()
+      await expect(page.locator('.el-message--success').getByText('创建成功', { exact: true })).toBeVisible()
+      await expect(dialog).toBeHidden()
 
-      const ts = Date.now()
-      const marker = 'E2E8P_分群' + ts
+      const segmentList = segmentPage.locator('.segments-card')
+      await segmentList.getByPlaceholder('搜索分群名称', { exact: true }).fill(segmentName)
+      const rows = segmentList.locator('.el-table__row')
+      await expect(rows).toHaveCount(1)
+      await expect(rows.getByText(segmentName, { exact: true })).toBeVisible()
+      await expect(rows.getByText(criteria, { exact: true })).toBeVisible()
+      await expect(rows.getByRole('button')).toHaveCount(0)
 
-      // 创建分群 - 负向校验
-      await page.locator('.el-main button:has-text("创建分群")').click()
-      await expect(dlg(page)).toBeVisible()
-      await dlg(page).locator('button.el-button--primary').click()
-      await expect(dlg(page).locator('.el-form-item__error').first()).toBeVisible({ timeout: 5000 })
-
-      // 填入合法值
-      await dlg(page).locator('.el-form-item:has-text("分群名称") input').fill(marker)
-      await dlg(page).locator('.el-form-item:has-text("分群类型") .el-select').click()
-      await page.waitForTimeout(400)
-      await page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("自定义")').first().click({ force: true })
-      await page.waitForTimeout(300)
-      await dlg(page).locator('.el-form-item:has-text("分群规则") textarea, .el-form-item:has-text("分群规则") input').first().fill('e2e_8p_rule ' + ts)
-      await dlg(page).locator('button.el-button--primary').click()
-      await expect(page.locator('.el-message--success').first()).toBeVisible({ timeout: 10000 })
-
-      await page.waitForTimeout(700)
-
-      // 搜索回查
-      await page.locator('.user-segment-page input[placeholder="搜索分群名称"]').fill(marker)
-      await page.waitForTimeout(1500)
-      const n = await rowCount(page)
-      expect(n, '应能搜到刚创建的分群').toBeGreaterThanOrEqual(1)
-      await page.locator('.user-segment-page input[placeholder="搜索分群名称"]').fill('')
-      await page.waitForTimeout(400)
-
-      // 查看用户按钮
-      const viewBtn = page.locator('.el-main ' + rowSel).first().locator('button:has-text("查看用户")')
-      if (await viewBtn.count() > 0) {
-        await viewBtn.click()
-        await expect(page.locator('.el-overlay .el-dialog').last()).toBeVisible({ timeout: 8000 })
-        await page.locator('.el-overlay .el-dialog .el-dialog__headerbtn').first().click().catch(() => {})
-        await page.waitForTimeout(400)
-      }
-
-      // API 对账
-      // 客户分群数据：/api/user-segments 返回 list；/api/user-segment/rfm/list 也可
-      const rs = await apiGet(API + '/api/user-segments')
-      expect(rs.status).toBe(200)
-      const allSegs = toArr(rs.body)
-      const has = allSegs.some((s) => bodyHas(s, marker))
-      if (!has) {
-        // 兼容：再试 rfm/list
-        const rs2 = await apiGet(API + '/api/user-segment/rfm/list?page=1&limit=50')
-        expect(rs2.status).toBe(200)
-      }
-
-      record(name, 'PASS', `分群 ${marker}`)
+      const segments = await apiGet(API + '/api/user-segments?limit=200')
+      expect(segments.status).toBe(200)
+      expect(segments.body.code).toBe(0)
+      expect(segments.body.data.list).toContainEqual(expect.objectContaining({ name: segmentName, trigger: 'manual' }))
+      record(name, 'PASS', `分群 ${segmentName}`)
     } catch (e) {
       record(name, 'FAIL', e.message)
       throw e

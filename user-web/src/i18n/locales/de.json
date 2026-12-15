@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Leer lassen, um den aktuellen Wert zu behalten",
+    "accepted": "WhatsApp hat die Testnachricht angenommen. Die Zustellung ist noch unbestätigt."
+  },
   "crm": {
     "createCustomer": "Kunden hinzufügen"
   },
@@ -180,7 +184,8 @@
     "confirmTitle": "Empfänger prüfen",
     "confirmHint": "Prüfen Sie die aktuellen Kontakte. Erst nach der Bestätigung wird ein Sendeauftrag erstellt.",
     "cancel": "Senden abbrechen",
-    "confirm": "Sendeauftrag bestätigen"
+    "confirm": "Sendeauftrag bestätigen",
+    "missingNumber": "Bei einigen Leads lässt sich die Nummer nicht prüfen. Entferne sie vor dem Senden."
   },
   "agentSaveRecovery": {
     "retry": "Speichern wiederholen",
@@ -1826,7 +1831,9 @@
   "执行": "Ausführen",
   "执行工作流": "Workflow ausführen",
   "拖拽创建连线": "Ziehen, um eine Verbindung zu erstellen",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tipp: Kleine Punkte an den Seiten eines Knotens ziehen, um eine Verbindung zu erstellen; Verbindung doppelt anklicken, um die Beschriftung zu bearbeiten.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Ziehe den Punkt rechts am Knoten zum Zielknoten. Wähle die Verbindung aus, um sie zu beschriften oder zu löschen.",
+  "连线标签": "Verbindungsbeschriftung",
+  "删除连线": "Verbindung löschen",
   "搜索工作流 ID 或名称": "Nach Workflow-ID oder -Name suchen",
   "新建工作流": "Neuer Workflow",
   "暂无工作流，点击右上角新建": "Noch keine Workflows — oben rechts auf Neu klicken",
@@ -2197,24 +2204,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "Die Seite für Schnellantworten ist die Skriptbibliothek des Supports: Sätze, die immer wieder getippt werden (Lieferzeiten, Rückgaberichtlinie, Preise), liegen als Vorlagen bereit und werden mit einem Klick gesendet. Sie sind nach Kategorie gruppiert (Vorverkauf, After-Sales, Logistik) und können nach Kanal getaggt werden.",
+          "summary": "Verwalten Sie Schnellantworten nach Kategorie und suchen Sie nach Titel oder Text.",
           "step2": {
-            "title": "Kategorie filtern und Vorlageninhalt",
-            "description": "Oben nach Kategorie filtern, im Text suchen. Der Textkörper kann Platzhalter wie Kundenname, Bestellnummer oder Betrag enthalten, die beim Senden ersetzt werden; ein Tippfehler im Platzhalter bedeutet, dass der Kunde Unsinn bekommt — testen Sie eine neue Vorlage also einmal, bevor Sie sie veröffentlichen. Das Löschen einer Vorlage wirkt nicht auf bereits gesendete Nachrichten."
+            "title": "Schnellantwort bearbeiten",
+            "description": "Geben Sie Titel, Kategorie und Text ein. Kanal und Reihenfolge sind optional. Speichern aktualisiert nur die Antwortbibliothek."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "Die Seite für Sitzungstags führt „wie eine Unterhaltung klassifiziert wird“: Ein Tag zu setzen erlaubt später Filtern, Nachbesprechen und Zählen nach Tag. Markiert man „Anfrage“, „Beschwerde“ oder „Verlängerung“, sieht die Teamleitung, welche Frage am häufigsten kommt und welche Kunden immer dasselbe fragen.",
+          "summary": "Filtern Sie Gesprächstags nach Gruppe oder suchen Sie nach Namen.",
           "step2": {
-            "title": "Gruppen, Tags und ihre Verwendung",
-            "description": "Tags sind nach Zweck gruppiert; oben nach Gruppe filtern, per Name suchen. Diese Tags gelten **Sitzungen**, nicht Kunden — getaggt wird an der Konversation im Support-Arbeitsplatz. Farbe und Name erscheinen in der Sitzungsliste, deshalb sollte die Benennung einheitlich sein, sonst zerfällt ein Begriff in „Kundendienst“, „Beschwerde“ und „Kundendienstproblem“."
+            "title": "Tag-Einstellungen prüfen",
+            "description": "Prüfen Sie Kennung und Beschreibung. Name, Gruppe, Farbe und Reihenfolge lassen sich bearbeiten."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "Die Seite für KI-Vorschläge zeigt „was die KI auf diese Unterhaltung antworten würde“. Eine Sitzung per Kennung laden, und die Tabelle listet jeden vorgeschlagenen Text mit Konfidenz und Erstellzeitpunkt; ein Agent kann einen übernehmen (in der Konversation verwenden) und Feedback geben, und diese Annahme-/Ablehnungsprotokolle fließen zurück ins Modell-Tuning.",
+          "summary": "Geben Sie eine Gesprächs-ID ein, um KI-Antwortvorschläge für dieses Gespräch zu laden.",
           "step2": {
-            "title": "Vorschläge laden und Feedback geben",
-            "description": "Vorschläge werden je **einer einzelnen Unterhaltung** geladen, man braucht also eine Sitzungs-ID — die bekommt man, indem man in der Kundensitzungsverwaltung eine Konversation öffnet. „Übernehmen“ heißt, der Vorschlag war brauchbar; ihn mit Begründung abzulehnen ist das wertvollste Feedback, denn nur so lernt das Modell, welche Antworten in der Praxis nicht tragen."
+            "title": "Gespräch vor der Übernahme prüfen",
+            "description": "Prüfen Sie die geladene Gesprächs-ID und den Vorschlag. Die Übernahme markiert ihn als verwendet, ohne eine Nachricht zu senden."
           }
         },
         "customerServiceCsat": {
@@ -2302,45 +2309,45 @@
           }
         },
         "whatsappAccount": {
-          "summary": "Die WhatsApp-Konten-Seite legt fest „über welches WhatsApp-Konto geschrieben wird“. Jedes Konto hat einen Namen, eine Notiz und seine Zugangsdaten; sobald es gefüllt und aktiviert ist, laufen WhatsApp-Entwürfe, -Aufträge und -Broadcasts über dieses Konto. Mehrere Konten können parallel bestehen, je eines pro Geschäftszweig.",
+          "summary": "Diese schreibgeschützte Liste zeigt Namen, Notizen und gespeicherte Status der WhatsApp-Konten. Die QR-Anmeldung für private Konten wurde eingestellt.",
           "step2": {
-            "title": "Zugangsdaten und Aktivierung",
-            "description": "Die Zugangsdaten kommen aus der WhatsApp Business API: Business Phone Number ID und Access Token. Ein falscher Wert zeigt sich als „Authentifizierung beim Senden fehlgeschlagen“ und nicht als „kann nicht senden“ – das wird leicht falsch gedeutet. Ein deaktiviertes Konto behält seinen Nachrichtenverlauf, sendet aber nichts mehr. Das Notizfeld hält die Zuständigkeit fest (welches Team, welche Website) und ist bei mehreren Konten das, was sie unterscheidet."
+            "title": "Cloud-Konto einrichten",
+            "description": "Administratoren können Geschäftskonten in WhatsApp Cloud einrichten. Prüfen Sie den Absender auf der Seite für den Massenversand."
           }
         },
         "whatsappDrafts": {
-          "summary": "Der WhatsApp-Entwurfsordner hält noch nicht versandte Nachrichten mit vorbereitetem Text und Empfänger. WhatsApp unterscheidet Vorlagennachrichten (mit Variablen, vorab genehmigte Vorlagen) und Konversationsnachrichten: Vorlagen passen für Marketing und Benachrichtigungen, Konversationsnachrichten erreichen nur Kontakte, die in den letzten 24 Stunden interagiert haben.",
+          "summary": "Entwürfe enthalten nur Titel und Text. Administratoren können Entwürfe erstellen, bearbeiten und löschen.",
           "step2": {
-            "title": "Entwürfe und Nachrichtentyp",
-            "description": "Legen Sie den Typ beim Schreiben fest: nur eine genehmigte Vorlage erreicht einen Kunden ohne bisherige Interaktion, und freier Konversationstext funktioniert nur innerhalb von 24 Stunden nach einer eingehenden Nachricht – ein Verstoß führt zur Sperre des Kontos. Vorlagenvariablen werden beim Versand ersetzt, und ein falsch geschriebener Variablenname löst keinen Fehler aus, sondern wird wörtlich verschickt; prüfen Sie also in der Vorschau mit echtem Wert."
+            "title": "Nach Titel suchen",
+            "description": "Geben Sie einen Teil des Titels ein. Leeren Sie das Suchfeld für alle Entwürfe. Beim Speichern wird keine Nachricht gesendet."
           }
         },
         "whatsappJobs": {
-          "summary": "Die WhatsApp-Auftragsseite zeigt „die Nachrichten, die nach Plan rausgingen“: jede Zeile ist ein Auftrag mit Vorlage, Zielmenge, gesendeter Menge, Zeit und Status. Nach Abschluss sieht man, wie viele erfolgreich waren und wie viele fehlgeschlagen sind, mit den Gründen im Detail.",
+          "summary": "Prüfe bestehende Entwurfsaufträge und ihre Ergebnisse. Das Erstellen neuer Aufträge ist hier ausgesetzt.",
           "step2": {
-            "title": "Fortschritt und Fehleranalyse",
-            "description": "Die Differenz zwischen Ziel und gesendet ist das, was nicht rausging oder scheiterte. Drei typische WhatsApp-Ursachen: die Vorlage ist nicht genehmigt, das 24-Stunden-Konversationsfenster ist abgelaufen, und die Nummer steht nicht auf der Positivliste – die ersten beiden stehen im Fehlertext des Auftrags, die dritte in der Konto-Konfiguration. Starten Sie einen laufenden Auftrag nicht erneut, sondern lassen Sie ihn fertiglaufen."
+            "title": "Diese Seite filtern",
+            "description": "Filtere die aktuelle Seite nach Status. In den Details siehst du die Gesamtzahl sowie Erfolge und Fehler."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Diese Seite ist der vorgelagerte Schritt „eine Menge Leute für einen WhatsApp-Broadcast auswählen“: filtern Sie den Lead-Pool nach Status, Quelle oder Tag, haken Sie die Gewünschten ab und speichern Sie sie als Gruppe, auf die Broadcast-Aufträge verweisen können. Eine gespeicherte Gruppe merkt sich ihre Filterbedingungen und lässt sich so wieder verwenden.",
+          "summary": "Wähle Leads aus und gehe weiter. Die Liste kann einmal abgerufen werden und verfällt nach 5 Minuten.",
           "step2": {
-            "title": "Filtern und Gruppe bilden",
-            "description": "Der Filter entscheidet, wen Sie wählen: Status, Quellkanal und Tag sind kombinierbar, bestehende Kundensegmente lassen sich direkt auswählen. Benennen Sie die Gruppe nach dem Abhaken und speichern Sie sie – ein Broadcast-Auftrag verweist auf die **Gruppe**, nicht auf die laufende Filterbedingung, ein späteres Ändern des Filters ändert die Gruppe also nicht. Zu breit ausgewählt löst die Risikoprüfung von WhatsApp aus, also achten Sie auf Umfang und Takt."
+            "title": "Leads filtern",
+            "description": "Suche nach Status, Quelle oder Stichwort. Prüfe Namen und Nummern auf der Versandseite erneut."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "Auf der Seite für Massenversand wird wirklich der Knopf gedrückt. Das Formular links wählt Vorlage oder Inhalt, Zielgruppe und Empfängerzahl; rechts sieht man in der Vorschau genau das, was der Kunde bekommen wird. Passt das, wird der Auftrag angelegt.",
+          "summary": "Wähle eine aktive Vorlage und Kontakte aus. Administratoren wählen auch den Absender für WhatsApp Cloud.",
           "step2": {
-            "title": "Formular und Vorschau",
-            "description": "Schauen Sie vor dem Senden immer in die Vorschau: was die Vorschau zeichnet, bekommt der Kunde (Variablen ersetzt, Schaltflächen klickbar, Zeilenumbrüche korrekt). Die Zielgruppe bestimmt wer, die Vorlage die Form (eine Vorlage mit Schaltflächen und reiner Text wirken völlig verschieden). Versendet lässt sich nicht zurücknehmen – testen Sie erst mit einer kleinen Gruppe, prüfen Sie die Zustellquote und erweitern Sie dann."
+            "title": "Nachrichten prüfen",
+            "description": "Die Vorschau zeigt Beispieldaten. Prüfe nach dem Klick auf Jetzt senden jede Nummer und jeden Text, bevor du bestätigst."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "Die Broadcast-Matrix ist die Nachbereitung von „wie lief diese Runde“: die Karten zeigen Gesendet, Zugestellt und Fehlgeschlagen, und darunter werden dieselben Zahlen über Gruppe und Vorlage gekreuzt, so dass man sieht, welche Kombination am besten wirkt.",
+          "summary": "Wähle eine Vorlage und füge Kontakte einzeln hinzu. Administratoren können den Absender wählen und den Auftrag bestätigen.",
           "step2": {
-            "title": "Die Matrix lesen und nutzen",
-            "description": "Der Wert einer Matrix liegt im **Nebeneinander-Vergleich**: welche Zielgruppe zu welchem Inhalt passt und ob ein Vorlagentausch bei derselben Gruppe etwas bringt. Eine niedrige Zustellquote bei erträglicher Öffnungsquote ist ein Inhaltsproblem; eine durchweg niedrige Zustellquote ist ein Problem der Nummer oder der Vorlage – prüfen Sie also zuerst den Sendeschritt und erst dann den Text. Nehmen Sie die Ergebnisse hier in die Auswahl von Zielgruppe und Vorlage der nächsten Runde mit."
+            "title": "Ergebnisse prüfen",
+            "description": "Prüfe nach der Aufnahme in die Warteschlange den Versandverlauf. Prüfe unklare Ergebnisse vor dem erneuten Senden in WhatsApp."
           }
         },
         "telegramAccount": {
@@ -2447,9 +2454,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "Die Seite für Spider-Push beantwortet „wie erfahren Suchmaschinen und KI-Engines sofort, dass sich Inhalt geändert hat“: je Plattform (Baidu, Bing, Google und zwei weitere) werden Push-Endpunkt und Kontingent eingestellt, und das System schiebt die neue URL, sobald ein Artikel veröffentlicht oder geändert wird – das verkürzt die Zeit bis zur Indexierung.",
+          "summary": "Konfiguriere Baidu, Google oder IndexNow und prüfe den Status und den heutigen Verbrauch.",
           "step2": {
-            "description": "Den Push-Endpunkt gibt es in der Webmaster-Konsole der jeweiligen Engine, und ein falscher scheitert still: Der Push geht raus, es erscheint kein Fehler, und die Gegenseite bekommt nichts – prüfe ihn nach dem Einrichten also einmal mit „jetzt pushen“. Kontingent 0 heißt unbegrenzt, die Engine drosselt trotzdem, und wer drüber geht, wird limitiert. Bei mehreren Plattformen für dieselbe Seite darauf achten, das Kontingent nicht doppelt zu zählen."
+            "description": "Ein Tageslimit von 0 sperrt die Übermittlung. Mit -1 entfällt das lokale Limit. Gib nur dann neues JSON ein, wenn du die Konfiguration ersetzen möchtest."
           }
         },
         "geoSiteConfig": {
@@ -2495,27 +2502,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "Die Seite „auf Website veröffentlichen“ bringt Inhalte wirklich online: erst das Markdown exportieren (mit Schema und Metadaten), dann das Deployment auf die statische Site auslösen. Vor dem Publizieren lässt sich die Ausgabestruktur ansehen, danach zeigt die Indexierungsverfolgung die Wirkung.",
+          "summary": "Exportiere Markdown, fordere eine Bereitstellung an oder führe beide Schritte nacheinander aus.",
           "step2": {
-            "description": "Die exportierte Verzeichnisstruktur wird zur finalen Seitenstruktur, und ein nicht passender Link ergibt 404 – sieh dir die Exportliste also einmal vor dem Deployment an. Das Deployment läuft asynchron: warte ab, statt noch einmal zu klicken, denn ein zweiter Anstoß erzeugt dieselbe Seite doppelt. Prüfe nach dem Publizieren in der Indexierungsverfolgung, ob die Engines den neuen Inhalt gekratzt haben."
+            "description": "Prüfe die Anzahl exportierter Artikel. Sobald die Anfrage angenommen wurde, prüfe auf der Website, ob die Seiten online sind."
           }
         },
         "geoPushCenter": {
-          "summary": "Das Push-Center ist die Konsole, um „eine URL an die Engines zu übergeben“: Kontingent, Push-Zähler und Ergebnisse stehen hier, darunter je Plattform die offenen Links, einzeln oder gesammelt pushbar. Alles, was der automatische Push verpasst hat, wird hier nachgeholt.",
+          "summary": "Wähle registrierte Plattformen aus und prüfe das Restkontingent, bevor du Links sendest.",
           "step2": {
-            "description": "Das Kontingent ist das Tageslimit der Engine; ist es aufgebraucht, geht bis zum nächsten Tag nichts mehr raus. Manueller Push ist ein remedy for „der automatische Push hat ein paar Artikel verpasst“, kein Normalkanal – häufiges manuelles Schieben sieht nach Missbrauch aus und wird abgestraft. Lies die Ergebnisse einzeln; die meisten Fehlschläge liegen am Kontingent oder an der URL selbst."
+            "description": "Gib pro Zeile eine HTTP- oder HTTPS-URL ein. Prüfe jedes Ergebnis pro Plattform und URL. Nur bestätigte Fehler lassen sich einzeln erneut senden."
           }
         },
         "geoPlatformPublish": {
-          "summary": "Die Plattformveröffentlichung stellt Artikel auf Content-Plattformen: Plattform wählen, Artikel wählen, bestätigen, veröffentlichen. Oben stehen verfügbare Plattformen und die heutigen Veröffentlichungen. Die Liste der verfügbaren Plattformen legt fest, wohin du posten kannst (Zhihu, WeChat, Xiaohongshu und andere), und jede Plattform hat eigene Längen- und Formregeln.",
+          "summary": "Wähle einen Artikel und die Zielplattformen. Oben siehst du die Einträge auf dieser Seite und die Anzahl verfügbarer Artikel.",
           "step2": {
-            "description": "Jede Plattform hat eigene Zeichenlimits, Titelfordern und Anforderungen an Themen-Tags, deshalb braucht derselbe Artikel meist vor dem Posten auf der anderen Plattform eine kleine Anpassung – unverändertes Kopieren wird abgeschnitten oder als mangelhaft bewertet. Die Veröffentlichungszahl ist das Tageskontingent der Plattform, und ist es aufgebraucht, geht nichts mehr raus; gib es also für wichtige Inhalte aus. Sieh dir danach die Sichtbarkeit je Plattform in der Indexierungsverfolgung an."
+            "description": "Prüfe die Veröffentlichungsart pro Plattform. Kopiere den Text bei manueller Veröffentlichung in den Zieleditor und veröffentliche ihn dort. Prüfe die Ergebnisse einzeln."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "Die Workflow-Vorlagen-Seite verkettet die GEO-Schritte zu einer Pipeline: Aus der vorherigen Ausgabe wird der Inhalt extrahiert und an den nächsten Schritt weitergegeben für EEAT-Anreicherung, Faktenprüfung oder Umschreiben. Der Mindestwert ist die Zugangsschwelle je Schritt: darunter hält die Pipeline dort an.",
+          "summary": "Wähle oder erstelle einen Workflow und ordne die Schritte in der gewünschten Reihenfolge an.",
           "step2": {
-            "description": "Die automatische Übernahme aus dem vorherigen Schritt beruht auf dem Feldmapping zwischen den Schritten; ein falsches Mapping lässt den nächsten Schritt mit leerem Inhalt oder Resten von zwei Runden zuvor arbeiten. Der Mindestwert ist das Tor, das schwachen Inhalt stoppt: zu hoch fehlt den Folgeschritten das Material, zu niedrig wird schlechter Inhalt bis zum Ende durchverarbeitet. Eine gespeicherte Vorlage lässt sich gesammelt im Push-Center ausführen."
+            "description": "Die Mindestpunktzahl legst du im Schritt zur Inhaltsbewertung fest. Run Now speichert den Workflow und startet ihn erst nach erfolgreichem Speichern."
           }
         },
         "geoKnowledgeBase": {
@@ -2531,9 +2538,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "Die Trichter-Übersicht deckt den ganzen Weg „vom Inhalt zum Traffic“ ab: von der Indexierung durch Suchmaschinen über die Zitate der KI-Engines bis zur Conversion, Schicht für Schicht. Oben die Kennzahlen je Schicht, unten das Trichterdiagramm und der Vergleich je Engine.",
+          "summary": "Vergleiche die Anzahl der Ausgangsbegriffe, Longtail-Keywords, Artikel und Artikel mit Exportnachweis.",
           "step2": {
-            "description": "Der Wert des Trichters ist das Finden des Lecks: **wenige Indexierungen** ist eine Site- oder Push-Frage, **viele Indexierungen aber wenige Zitate** heißt, die KI hält den Inhalt für nicht zitierwürdig (Dichte, Struktur, Autorität), und **viele Zitate ohne Conversion** ist eine Landingpage-Frage. Such dir zuerst die Schicht mit der steilsten Neigung, ändere die passende Seite und schau in ein paar Tagen wieder, ob diese Schicht gestiegen ist."
+            "description": "Aktualisiere die Statistik über diese Schaltfläche. Die Indexierungs- und Zitierungsquoten je Suchmaschine beziehen sich auf die Anzahl exportierter Artikel."
           }
         },
         "geoIndexTracking": {

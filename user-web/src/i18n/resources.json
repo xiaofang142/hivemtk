@@ -27,6 +27,12 @@
     { "namespace": "navigationGuide", "locales": ["en", "zh"] },
     { "namespace": "inboxT10", "locales": ["en", "zh"] },
     { "namespace": "notificationCounts", "locales": ["en", "zh"] },
-    { "namespace": "observabilityFunnel", "locales": ["en", "zh"] }
+    { "namespace": "observabilityFunnel", "locales": ["en", "zh"] },
+    { "namespace": "geoFunnel", "locales": ["en", "zh"] },
+    { "namespace": "geoSitePublish", "locales": ["en", "zh"] },
+    { "namespace": "geoPusher", "locales": ["en", "zh"] },
+    { "namespace": "obsStorage", "locales": ["en", "zh"] },
+    { "namespace": "whatsappJobHistory", "locales": ["en", "zh"] },
+    { "namespace": "whatsappDelivery", "locales": ["en", "zh"] }
   ]
 }
