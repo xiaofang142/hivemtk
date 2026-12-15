@@ -24,11 +24,12 @@ func newProfileRecoveryFixture(t *testing.T, group bool) (*profileProcessingFixt
 func (fixture *profileProcessingFixture) storeProfileMessage(t *testing.T, sender, conversation string, group bool) *model.MessageHub {
 	t.Helper()
 	now := time.Now()
+	arrived := now.Add(-time.Minute)
 	hub := &model.MessageHub{
 		TenantID: fixture.account.TenantID, AccountID: fmt.Sprint(fixture.account.ID), Platform: "qq",
 		MsgID: "profile-recovery-" + sender, SenderID: sender, SenderName: sender,
 		ConversationID: conversation, Direction: "inbound", Status: "received", IsGroup: group,
-		MsgType: model.MsgTypeText, Content: "请问价格是多少？", SentAt: now, OccurredAt: &now,
+		MsgType: model.MsgTypeText, Content: "请问价格是多少？", SentAt: arrived, OccurredAt: &arrived, CreatedAt: arrived,
 		Visibility: model.VisibilityPrivate, Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
 	}
 	if group {
@@ -128,29 +129,25 @@ func TestCustomerProfileRecovery_QueueFullRecoversBothGroupSpeakersOnce(t *testi
 	fixture.requireRecoveryOnce(t, due, second, judge, 2)
 }
 
-func TestCustomerProfileRecovery_BusyConversationRecoversOnlyAcceptedMessage(t *testing.T) {
+func TestCustomerProfileRecovery_IgnoresUnacceptedHistoryAndProcessesAcceptedOnce(t *testing.T) {
 	fixture, judge := newProfileRecoveryFixture(t, false)
 	history := fixture.storeProfileMessage(t, "unregistered-buyer", "previous-chat", false)
-	hub := fixture.storeProfileMessage(t, "busy-buyer", fixture.conversation, false)
+	hub := fixture.storeProfileMessage(t, "accepted-buyer", fixture.conversation, false)
 	service := fixture.service
-	unlock, ok := service.conversationLock(fmt.Sprintf("%d:%s", fixture.account.ID, fixture.conversation))
-	if !ok {
-		t.Fatal("应能预先持有真实画像会话锁")
-	}
 	service.Enqueue(hub)
 	fixture.processQueuedProfile(t, hub.ID)
-	unlock()
-	run, err := service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, fixture.conversation)
-	if err != nil || judge.calls != 0 || (run != nil && (run.LastMessageID != 0 || run.Status == "completed")) {
-		t.Fatalf("锁忙时不应判定或推进游标，实际调用 %d 次，记录 %+v，错误 %v", judge.calls, run, err)
-	}
+	fixture.requireCompletedProfile(t, hub, judge, 1)
 
 	fixture.restartProfileService(judge)
 	due := time.Now().Add(customerProfileRetryBackoff + time.Minute)
-	fixture.requireRecoveryOnce(t, due, hub, judge, 1)
-	run, err = fixture.service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, history.ConversationID)
+	fixture.recoverDueProfiles(t, due, 0)
+	current := fixture.requireCompletedProfile(t, hub, judge, 1)
+	run, err := fixture.service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, history.ConversationID)
 	if err != nil || run != nil {
 		t.Fatalf("未受理的历史消息 %d 不应被恢复扫描重放，实际记录 %+v，错误 %v", history.ID, run, err)
+	}
+	if current.LastMessageID != hub.ID {
+		t.Fatalf("重复恢复不应改写已完成游标，实际 %+v", current)
 	}
 }
 

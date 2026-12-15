@@ -45,7 +45,7 @@ func profileEvidenceFixture(t *testing.T, dispatcher *profileEvidenceDispatcher,
 	t.Helper()
 	t.Setenv("CUSTOMER_PROFILE_DISABLED", "1")
 	fixture := newProfileTaskFixture(t, true, nil)
-	storage := testutil.NewTestDB(t, &model.ProfileEvidencePolicy{}, &model.ProfileTagReceipt{}, &model.ProfileTagEvidence{}, &model.ProfileTagSuggestion{}, &model.ProfileTagVocabulary{}, &model.ChannelAccount{}).WithContext(fixture.ctx)
+	storage := testutil.NewTestDB(t, &model.ProfileEvidencePolicy{}, &model.ProfileTagReceipt{}, &model.ProfileTagEvidence{}, &model.ProfileTagSuggestion{}, &model.ProfileTagVocabulary{}, &model.ChannelAccount{}, &model.CustomerProfileTask{}, &model.ProfileSubjectProgress{}, &model.ProfileBatch{}, &model.ProfileBatchMember{}).WithContext(fixture.ctx)
 	gate := fixture.service.gate
 	fixture.service = NewCustomerProfileService()
 	fixture.service.gate = gate
@@ -209,7 +209,9 @@ func TestProfileTagSuggestionVocabularyAppliesOnlyToFutureMessages(t *testing.T)
 	}
 	dispatcher.output = `{"hub_id":185,"outcome":"supported","tags":[{"name":"游泳课程意向","category":"interest","confidence":0.9,"evidence_hub_ids":[185]}]}`
 	fixture.service.Enqueue(&futureMessage)
-	fixture.processQueuedProfile(t, 185)
+	if err := fixture.service.recoverProfileMessages(fixture.ctx, createdAt.Add(31*time.Second), 20); err != nil {
+		t.Fatalf("处理未来消息画像批次失败：%v", err)
+	}
 	assignments, err = fixture.service.assignmentRepo.ListByCustomerID(fixture.ctx, customer.ID)
 	if err != nil || len(assignments) != 1 || assignments[0].Tag != "游泳意向" {
 		t.Fatalf("新词表应只归一化后续入站标签，实际 %v，错误 %v", assignments, err)
@@ -225,8 +227,9 @@ func TestProfileTagEvidence_ChangedSourceBeforeCommitDoesNotWriteTag(t *testing.
 	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: messages[0].CreatedAt}).Error; err != nil {
 		t.Fatal(err)
 	}
-	baseRepository := repository.NewProfileTagEvidenceRepositoryWithDB(storage)
-	fixture.service.evidenceRepo = &profileEvidenceMutatingRepository{ProfileTagEvidenceRepository: baseRepository, db: storage}
+	fixture.service.beforeProfileBatchCommit = func(context.Context) error {
+		return storage.Model(&model.MessageHub{}).Where("tenant_id = ? AND id = ?", 7, 103).Update("content", "改写后的原文").Error
+	}
 	fixture.service.Enqueue(&messages[2])
 	fixture.processQueuedProfile(t, 103)
 	var receipt model.ProfileTagReceipt

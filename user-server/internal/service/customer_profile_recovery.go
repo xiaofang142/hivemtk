@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
-	"hivemtk-user/internal/repository"
 )
 
 const (
@@ -92,112 +90,67 @@ func (s *CustomerProfileService) recoverProfileMessages(ctx context.Context, now
 	if s == nil || s.taskRepo == nil {
 		return fmt.Errorf("customer profile task repository unavailable")
 	}
-	finished := make(chan struct{}, customerProfileRecoveryWorkers)
+	if now.IsZero() {
+		now = time.Now()
+	}
+	batchRepo := s.profileBatchRepository()
+	finished := make(chan struct{}, profileBatchTotalSlots*2)
 	active := 0
+	claimedTasks := 0
 	var claimErr error
-	for limit > 0 && ctx.Err() == nil {
+	for ctx.Err() == nil {
 		if current := time.Now(); current.After(now) {
 			now = current
 		}
-		available := min(limit, customerProfileRecoveryWorkers-active)
-		tasks, err := s.taskRepo.ClaimDue(ctx, now, customerProfileTaskClaimLease, available)
+		if active >= profileBatchTotalSlots {
+			<-finished
+			active--
+			continue
+		}
+		budget := profileBatchTotalSlots - active
+		if limit > 0 {
+			remaining := limit - claimedTasks
+			if remaining <= 0 {
+				if active == 0 {
+					break
+				}
+				<-finished
+				active--
+				continue
+			}
+			if remaining < budget {
+				budget = remaining
+			}
+		}
+		claims, err := batchRepo.ClaimBatchDue(ctx, now, customerProfileTaskClaimLease, profileBatchLimits(), budget)
 		if err != nil {
 			claimErr = err
 			break
 		}
-		for i := range tasks {
+		if len(claims) == 0 {
+			if active == 0 {
+				break
+			}
+			<-finished
+			active--
+			continue
+		}
+		for _, claim := range claims {
 			active++
-			utils.SafeGo(ctx, "customer-profile.recover-task", func(ctx context.Context) {
+			claimedTasks += len(claim.Tasks)
+			claimed := claim
+			utils.SafeGo(ctx, "customer-profile.recover-batch", func(ctx context.Context) {
 				defer func() { finished <- struct{}{} }()
-				s.processCustomerProfileTask(ctx, &tasks[i])
+				s.processProfileBatch(ctx, claimed)
 			})
 		}
-		limit -= len(tasks)
-		if active == 0 {
-			break
-		}
+	}
+	for active > 0 {
 		<-finished
 		active--
-	}
-	for range active {
-		<-finished
 	}
 	if claimErr != nil {
 		return claimErr
 	}
 	return ctx.Err()
-}
-
-func (s *CustomerProfileService) processCustomerProfileTask(ctx context.Context, task *model.CustomerProfileTask) {
-	if s == nil || s.taskRepo == nil || task == nil || task.LeaseUntil == nil || !task.LeaseUntil.After(time.Now()) {
-		return
-	}
-	tenantID, ok := tenant.FromContext(ctx)
-	if !ok || tenant.IsSystemScope(ctx) || tenantID != task.TenantID {
-		return
-	}
-	tenantContext := tenant.OnlyTenant(ctx, tenantID)
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			logger.Errorf("[customer-profile] 持久任务 panic id=%d tenant=%d: %v", task.HubID, task.TenantID, recovered)
-			s.scheduleCustomerProfileTaskRetry(tenantContext, task, time.Now().Add(customerProfileTaskRetryDelay(task.Attempts)), fmt.Sprint(recovered))
-		}
-	}()
-	hub, err := s.hubRepo.GetByID(tenantContext, task.HubID)
-	if repository.IsRecordNotFound(err) || (err == nil && hub == nil) {
-		logger.Warnf("[customer-profile] 受理任务的源消息已不存在 id=%d tenant=%d", task.HubID, task.TenantID)
-		s.completeCustomerProfileTask(tenantContext, task)
-		return
-	}
-	if err != nil {
-		logger.Warnf("[customer-profile] 读取持久任务消息失败 id=%d tenant=%d: %v", task.HubID, task.TenantID, err)
-		s.scheduleCustomerProfileTaskRetry(tenantContext, task, time.Now().Add(customerProfileTaskRetryDelay(task.Attempts)), err.Error())
-		return
-	}
-	if hub.TenantID != task.TenantID {
-		logger.Errorf("[customer-profile] 持久任务租户与消息不匹配 id=%d task_tenant=%d hub_tenant=%d", task.HubID, task.TenantID, hub.TenantID)
-		s.completeCustomerProfileTask(tenantContext, task)
-		return
-	}
-	if !customerProfileMessageEligible(hub) {
-		s.completeCustomerProfileTask(tenantContext, task)
-		return
-	}
-	completed, retryAt, processErr := s.processWithDisposition(tenantContext, hub, task)
-	if processErr != nil {
-		if errors.Is(processErr, repository.ErrCustomerProfileTaskClaimLost) {
-			logger.Warnf("[customer-profile] 持久任务租约已失效 id=%d tenant=%d", task.HubID, task.TenantID)
-			return
-		}
-		logger.Warnf("[customer-profile] 持久任务处理失败 id=%d tenant=%d: %v", task.HubID, task.TenantID, processErr)
-		if retryAt.IsZero() {
-			retryAt = time.Now().Add(customerProfileTaskRetryDelay(task.Attempts))
-		}
-		s.scheduleCustomerProfileTaskRetry(tenantContext, task, retryAt, processErr.Error())
-		return
-	}
-	if !completed {
-		if retryAt.IsZero() || retryAt.Before(time.Now()) {
-			retryAt = time.Now().Add(customerProfileLockRetryDelay)
-		}
-		s.scheduleCustomerProfileTaskRetry(tenantContext, task, retryAt, "画像会话暂不可处理")
-		return
-	}
-	s.completeCustomerProfileTask(tenantContext, task)
-}
-
-func (s *CustomerProfileService) completeCustomerProfileTask(ctx context.Context, task *model.CustomerProfileTask) {
-	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), customerProfileSettleTimeout)
-	defer cancel()
-	if err := s.taskRepo.Complete(finishCtx, task, time.Now()); err != nil {
-		logger.Warnf("[customer-profile] 完成持久任务失败 id=%d tenant=%d: %v", task.HubID, task.TenantID, err)
-	}
-}
-
-func (s *CustomerProfileService) scheduleCustomerProfileTaskRetry(ctx context.Context, task *model.CustomerProfileTask, retryAt time.Time, lastError string) {
-	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), customerProfileSettleTimeout)
-	defer cancel()
-	if err := s.taskRepo.ScheduleRetry(finishCtx, task, retryAt, lastError); err != nil {
-		logger.Errorf("[customer-profile] 安排持久任务重试失败 id=%d tenant=%d: %v", task.HubID, task.TenantID, err)
-	}
 }
