@@ -1800,3 +1800,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 租户：平台租户页登记总数 119、同步失败待处理 0；含 HiveMtk（`local-xw0hgtdo` 离线/已同步）与北京星星科技公司（`tw4n9sc` SaaS/已同步），均展示主商户与安装。
   - 用户：用户端 `work.xapptool.cn/#/system/users` 当前租户 18（`tz3rmdj`）显示 2 个启用账号（`admin` 管理员、`qatester17730` 用户），与 `/api/system/users` 及数据库一致；`user_db.tenants` 117 行全部 synced，`system_users` 122 行覆盖 117 个租户、每租户有 admin、孤儿用户 0；主商户同名租户 `txibeix`（id=117）管理员 `obill`。
 - **遗留口径**：历史探针租户、平台/用户库既有不一致租户码、无当前商户匹配的旧安装（`tOaJYn...` 下 2 个 inactive）及空白租户码不纳入本次处理（用户要求不管历史数据）。
+
+## 2026-12-16 15:13 线索队列准入过滤与 SageX 通知降噪（链 A）
+
+- **提交**：`a347649bb`（`user-server`）与 `3e805e262`（反推后最终，master 已 push upstream + gitee-upstream）。
+- **范围**：持久入站仅在 `analysis_eligible=true`（或桥接线索路径合法准入）时才交给线索发现队列；Worker 对未标记准入的持久消息不再尝试 `processCycle`，并把 `BridgeLeadEligible` 从通用分析准入判断中移除，修复 SageX 个人微信/QQ 通知缺少 `analysis_eligible` 时每几秒刷屏 `lead analysis identity is invalid`（334+ 次/数分钟）的问题。`a347649bb` 首版仍把 `bridge_lead_eligible=true` 当准入导致少量残留告警；`3e805e262` 完成收口。
+- **链 A 发布**：`a347649bb` 15:06:45 +08 发布上线 sha256 `e84d399ad99784b8…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-150313`；最终 `3e805e262` 15:13:51 +08 发布上线 sha256 `bf6bfec128340568…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-151237`，schema `f587c2eebcb56fc6…` 未变，容器内/公网 `/api/health` 与默认口令探针 GREEN。
+- **生产只读观测**（15:14 +08）：`personal_wx` 近 30 分钟 669 条入站中 `analysis_eligible=true` 0 条、`qq` 133 条中 0 条、`xiaohongshu` 17 条中 17 条；触发决策 personal_wx `sagex_notification` 429/`placeholder` 126/`middleware` 12，qq `sagex_notification` 138/`placeholder` 47，xhs `auto_reply_disabled` 18/`placeholder`5；账号 10–13 无新增 AI 出站；画像 pending/processing=0，近 30m completed=2 且无空 tags；线索近 30m cycle completed=7，无新增 `lead analysis identity is invalid` 告警。
+- **观察备注**：自 10:12 提交 `6457566b4` 在 `markTrustedLeadAnalysis` 加入 `sagex` 排除后，SageX 个人微信/QQ 通知不再进入线索发掘（符合其信任边界），xiaohongshu 入站仍带 `analysis_eligible=true`；需在后续策略评审中确认该渠道信任模型是否符合预期，当前不擅自改变安全边界。
