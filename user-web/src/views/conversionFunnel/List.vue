@@ -179,7 +179,7 @@
         >
           <el-table-column label="来源(账号)">
             <template #default="{ row }">
-              {{ row.source || '—' }}
+              {{ shortenSource(row.source) }}
             </template>
           </el-table-column>
           <el-table-column
@@ -261,6 +261,15 @@ export default {
     }
   },
   methods: {
+    shortenSource(source) {
+      const text = String(source || '').trim()
+      if (!text) return '—'
+      if (!text.startsWith('lead:')) return text
+      const parts = text.split(':')
+      const key = parts.slice(0, 3).join(':')
+      const hash = parts[3] || ''
+      return hash ? `${key}:${hash.slice(0, 8)}…` : key
+    },
     async loadAll() {
       const requestVersion = ++this.reportRequestVersion
       this.lossRequestVersion++

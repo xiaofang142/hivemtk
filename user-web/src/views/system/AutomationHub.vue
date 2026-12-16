@@ -478,7 +478,10 @@ const loadPerf = async () => {
 }
 
 const saveOfficeHours = async () => {
-  if (!officeHoursReady.value || savingOfficeHours.value) return
+  if (!officeHoursReady.value || savingOfficeHours.value) {
+    ElMessage.warning(officeHoursFailed.value ? '办公时间策略尚未加载成功，请先重试加载' : '办公时间策略加载中，请稍候')
+    return
+  }
   if (!hasOfficeHours(oh.value)) {
     ElMessage.warning('请填写离开回复，并至少保留一个完整的工作时段')
     return

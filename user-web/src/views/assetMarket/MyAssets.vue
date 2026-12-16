@@ -386,6 +386,12 @@ const viewDetail = async (row) => {
 }
 
 const toggle = async (row) => {
+  const nextAction = row.is_active ? '停用' : '启用'
+  try {
+    await ElMessageBox.confirm(`确认${nextAction}本地资产「${row.name}」？`, '确认', { type: 'warning' })
+  } catch {
+    return
+  }
   await toggleLocalAsset(row.id, !row.is_active)
   ElMessage.success('操作成功')
   fetchList()

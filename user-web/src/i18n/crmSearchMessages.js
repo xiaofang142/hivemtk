@@ -11,7 +11,7 @@ const zh = {
   unclassified: '未分类', noAccount: '无账号', accountSearch: '查看该账号的档案', close: '关闭', scopeHelp: '检索说明',
   searchGuide: '可多选档案类型，按来源账号、行业及业务条件筛选。点击详情查看档案，点击来源进入客户 360。',
   profile: '客户 360 视图', load: '加载 360', summary: '基础信息', generate: '生成 AI 建议', suggestions: 'AI 建议（每条附证据）',
-  emptySuggestions: '尚未生成', confidence: '置信度', aiFailure: 'AI 服务暂不可用', history: '合并留痕', rule: '规则', operator: '操作人', created: '时间',
+  emptySuggestions: '尚未生成', aiEmptyResult: '本次分析未产出建议，请稍后重试', sourceMissing: '该记录缺少关联客户，无法打开来源', confidence: '置信度', aiFailure: 'AI 服务暂不可用', history: '合并留痕', rule: '规则', operator: '操作人', created: '时间',
   sourceTitle: '来源及消息', conversation: '会话 ID', message: '消息 ID', first: '首次触达', last: '最近触达', select: '请先加载客户',
   customer360: '进入客户 360', timelineInfo: '在客户 360 查看线索、商机、订单和跟进历史。', profileGuide: '输入客户 ID 加载可见档案。每类可单独翻页，点击姓名查看详情，点击来源账号返回该账号的检索。',
 }
@@ -29,7 +29,7 @@ const en = {
   unclassified: 'Unclassified', noAccount: 'No account', accountSearch: 'View records from this account', close: 'Close', scopeHelp: 'Search help',
   searchGuide: 'Select one or more record types and filter by account, industry or business needs. Open details to review a record or its source to visit CRM 360.',
   profile: 'Customer 360', load: 'Load 360', summary: 'Basic information', generate: 'Generate AI suggestions', suggestions: 'AI suggestions with evidence',
-  emptySuggestions: 'No suggestions yet', confidence: 'Confidence', aiFailure: 'AI service unavailable', history: 'Merge history', rule: 'Rule', operator: 'Operator', created: 'Time',
+  emptySuggestions: 'No suggestions yet', aiEmptyResult: 'This analysis produced no suggestions. Try again later.', sourceMissing: 'This record has no linked customer, so its source cannot be opened.', confidence: 'Confidence', aiFailure: 'AI service unavailable', history: 'Merge history', rule: 'Rule', operator: 'Operator', created: 'Time',
   sourceTitle: 'Sources and messages', conversation: 'Conversation ID', message: 'Message ID', first: 'First contact', last: 'Last contact', select: 'Load a customer first',
   customer360: 'Open Customer 360', timelineInfo: 'Open Customer 360 to review leads, opportunities, orders and follow-ups.', profileGuide: 'Load a customer by ID. Page through each record type independently, open names for details, or return to the source account search.',
 }

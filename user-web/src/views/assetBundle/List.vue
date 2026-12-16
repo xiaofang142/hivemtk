@@ -401,6 +401,11 @@ const handleEnable = async (row) => {
 
 const handleDisable = async (row) => {
   try {
+    await ElMessageBox.confirm(`确认热禁用资产包「${row.title}」？禁用后立即停止在智能体中生效`, '确认', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
     await disableBundle(row.id)
     ElMessage.success('已热禁用（即时生效）')
     fetchEnabled()

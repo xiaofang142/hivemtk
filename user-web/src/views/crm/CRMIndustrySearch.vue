@@ -304,6 +304,7 @@ import { crossAccountSearchApi } from '@/api/crossAccountSearch'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import CRMRecordDetail from './CRMRecordDetail.vue'
 import { crmFailure, useCRMSearchLocale } from './crmSearchLocale'
+import { ElMessage } from 'element-plus'
 
 const props = defineProps({ standalone: Boolean })
 const { t } = useCRMSearchLocale()
@@ -449,7 +450,10 @@ function reset() {
 
 function openSource(row) {
   const id = row.entity_type === 'customer' ? row.id : row.customer_id
-  if (!id) return
+  if (!id) {
+    ElMessage.warning(t('sourceMissing'))
+    return
+  }
   selected.value = null
   const query = {
     from_search: props.standalone ? 'list' : 'profile',

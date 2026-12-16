@@ -579,7 +579,9 @@ async function analyze() {
   suggestions.value = []
   try {
     const response = await crmApi.aiAnalyze({ customer_id: view.value.customer_id })
-    if (generation === current) suggestions.value = Array.isArray(response?.suggestions) ? response.suggestions : []
+    if (generation !== current) return
+    suggestions.value = Array.isArray(response?.suggestions) ? response.suggestions : []
+    if (!suggestions.value.length) ElMessage.info(t('aiEmptyResult'))
   } catch (failure) {
     if (generation !== current) return
     if (crmFailure(failure) === 'denied') {

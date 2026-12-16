@@ -205,7 +205,11 @@
               prop="created_at"
               label="时间"
               min-width="160"
-            />
+            >
+              <template #default="{ row }">
+                {{ fmtTime(row.created_at) }}
+              </template>
+            </el-table-column>
           </el-table>
           <el-pagination
             v-if="messageTotal > limit"
@@ -229,6 +233,7 @@ import { leadsApi } from '@/api/leads'
 import { useI18n } from 'vue-i18n'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { fmtTime } from '@/utils/time'
 
 const { t } = useI18n()
 const catalog = useChannelCatalogStore()
