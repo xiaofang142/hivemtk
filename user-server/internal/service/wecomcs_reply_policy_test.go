@@ -164,6 +164,40 @@ func TestWeComCSReplyPolicy(t *testing.T) {
 	}
 }
 
+func TestWeComCSReplyBypassesForbiddenServiceState(t *testing.T) {
+	quietHoursOffForTest(t)
+	svc := acceptanceDB(t)
+	ctx := outboundTestContext()
+	database := dbutil.GetDB().WithContext(ctx)
+	acc := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	if err := database.Create(acc).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountID := fmt.Sprint(acc.ID)
+	var sends atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cgi-bin/gettoken":
+			fmt.Fprint(w, `{"errcode":0,"access_token":"sim"}`)
+		case "/cgi-bin/kf/service_state/get":
+			fmt.Fprint(w, `{"errcode":48002,"errmsg":"api forbidden"}`)
+		case "/cgi-bin/kf/send_msg":
+			sends.Add(1)
+			fmt.Fprint(w, `{"errcode":0,"msgid":"delivered"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(server.URL)) })
+	seedInboundHub(t, database, model.ChannelWeComCS, accountID, "buyer", "hello")
+	payload, source := replyFor(model.ChannelWeComCS, "", "buyer", "buyer")
+	sent, failure := svc.sendOutbound(ctx, ChannelWeComCS, accountID, payload, "你好", source, nil)
+	if !sent || failure != nil || sends.Load() != 1 {
+		t.Fatalf("service_state/get 无权限时应依赖 send_msg 校验，sent=%t err=%v sends=%d", sent, failure, sends.Load())
+	}
+}
+
 func TestWeComCSRecoveryReplaysExpiredNoticeFromSavedCursor(t *testing.T) {
 	svc := acceptanceDB(t)
 	svc.SetIngressSvc(NewInboxIngressService())

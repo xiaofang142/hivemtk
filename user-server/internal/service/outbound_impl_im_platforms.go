@@ -17,6 +17,7 @@ import (
 	"hivemtk-user/internal/channelbot/wecombot"
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 // outbound_impl_im_platforms.go 025 平台批发送器（text 为主；OneBot 做 CQ 转义与切块）。
@@ -226,10 +227,14 @@ func (s *WebhookService) outboundWeComCS(ctx context.Context, req *OutboundReque
 	}
 	state, err := client.ServiceState(ctx, token, acc.OpenKfID, touser)
 	if err != nil {
-		req.Fail(err)
-		return &OutboundResult{}
-	}
-	if state != 0 && state != 1 {
+		var platformErr *wecomcs.Error
+		if !errors.As(err, &platformErr) || !platformErr.IsPermissionDenied() {
+			req.Fail(err)
+			return &OutboundResult{}
+		}
+		logger.Ctx(ctx).Warn().Err(err).Str("channel", string(req.Channel)).Str("account_id", req.AccountID).
+			Msg("wecomcs service_state/get permission denied; continue to send_msg state validation")
+	} else if state != 0 && state != 1 {
 		req.Fail(preSendFailure(req.Channel, CategoryBadRequest, fmt.Sprintf("微信客服会话状态 %d 不允许发送", state)))
 		return &OutboundResult{}
 	}

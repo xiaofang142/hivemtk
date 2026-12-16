@@ -48,6 +48,10 @@ func (e *Error) IsWindowExpired() bool {
 	return false
 }
 
+func (e *Error) IsPermissionDenied() bool {
+	return e.RetCode == 48001 || e.RetCode == 48002
+}
+
 // Client 微信客服 API 客户端。
 type Client struct {
 	core.BaseClient
