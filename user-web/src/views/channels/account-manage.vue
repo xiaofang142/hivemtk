@@ -6,22 +6,6 @@
           <span>渠道账号管理</span>
           <div class="account-actions">
             <el-button
-              v-if="permission.isAdmin"
-              size="small"
-              data-testid="wecom-open"
-              @click="applicationDialog.open()"
-            >
-              {{ t('wecomApplication.title') }}
-            </el-button>
-            <el-button
-              v-if="permission.isAdmin"
-              size="small"
-              data-testid="wecomcs-open"
-              @click="serviceDialog.open()"
-            >
-              {{ t('wecomcs.title') }}
-            </el-button>
-            <el-button
               type="primary"
               size="small"
               data-testid="account-create"

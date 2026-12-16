@@ -363,27 +363,39 @@
           :label="t('systemUser.wecomId')"
           prop="wecom_user_id"
         >
-          <el-input
+          <EmployeeNotifyIdentitySelect
             v-model="form.wecom_user_id"
+            :options="identityOptions.wecom.options"
+            :loading="identityOptionsLoading"
+            :reason="identityOptions.wecom.reason"
             :placeholder="t('systemUser.wecomPlaceholder')"
+            test-id="notify-wecom-select"
           />
         </el-form-item>
         <el-form-item
           :label="t('systemUser.feishuId')"
           prop="feishu_open_id"
         >
-          <el-input
+          <EmployeeNotifyIdentitySelect
             v-model="form.feishu_open_id"
+            :options="identityOptions.feishu.options"
+            :loading="identityOptionsLoading"
+            :reason="identityOptions.feishu.reason"
             :placeholder="t('systemUser.feishuPlaceholder')"
+            test-id="notify-feishu-select"
           />
         </el-form-item>
         <el-form-item
           :label="t('systemUser.telegramChatId')"
           prop="telegram_chat_id"
         >
-          <el-input
+          <EmployeeNotifyIdentitySelect
             v-model="form.telegram_chat_id"
+            :options="identityOptions.telegram.options"
+            :loading="identityOptionsLoading"
+            :reason="identityOptions.telegram.reason"
             :placeholder="t('systemUser.telegramPlaceholder')"
+            test-id="notify-telegram-select"
           />
         </el-form-item>
 
@@ -536,9 +548,11 @@ import {
   getTenantNotifySettings,
   updateTenantNotifySettings,
   getUserNotifySettings,
-  updateUserNotifySettings
+  updateUserNotifySettings,
+  getNotifyIdentityOptions
 } from '@/api/systemUser.js'
 import PageState from '@/components/PageState.vue'
+import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import { getRoleLabel, getRoleTagType } from '@/constants/role'
 import { getEnabledLabel, getEnabledTagType } from '@/constants/enabled'
 
@@ -577,6 +591,25 @@ const notifyForm = reactive({
   event_types: ['lead_discovery'],
   readiness_gaps: [],
   configured: false
+})
+const identityOptionsLoading = ref(false)
+const emptyIdentityChannel = () => ({ options: [], available: false, reason: '' })
+const normalizeIdentityChannel = (raw) => ({
+  options: Array.isArray(raw?.options)
+    ? raw.options
+      .filter((option) => String(option?.value ?? '').trim() !== '')
+      .map((option) => ({
+        value: String(option.value).trim(),
+        label: String(option.label || option.value).trim()
+      }))
+    : [],
+  available: Boolean(raw?.available),
+  reason: String(raw?.reason || '')
+})
+const identityOptions = reactive({
+  wecom: emptyIdentityChannel(),
+  feishu: emptyIdentityChannel(),
+  telegram: emptyIdentityChannel()
 })
 const senderDialogVisible = ref(false)
 const senderLoading = ref(false)
@@ -671,6 +704,30 @@ const channelTagType = (channel) => {
   return 'warning'
 }
 
+const applyNotifyIdentityFields = (settings) => {
+  if (!settings) return
+  if (settings.wecom_user_id !== undefined) form.value.wecom_user_id = String(settings.wecom_user_id || '')
+  if (settings.feishu_open_id !== undefined) form.value.feishu_open_id = String(settings.feishu_open_id || '')
+  if (settings.telegram_chat_id !== undefined) form.value.telegram_chat_id = String(settings.telegram_chat_id || '')
+}
+
+const loadIdentityOptions = async () => {
+  identityOptionsLoading.value = true
+  try {
+    const res = typeof getNotifyIdentityOptions === 'function' ? await getNotifyIdentityOptions() : null
+    const data = extractPayload(res) || {}
+    for (const channel of externalChannels) {
+      identityOptions[channel] = normalizeIdentityChannel(data[channel])
+    }
+  } catch {
+    for (const channel of externalChannels) {
+      identityOptions[channel] = emptyIdentityChannel()
+    }
+  } finally {
+    identityOptionsLoading.value = false
+  }
+}
+
 const applyUserNotifySettings = (settings) => {
   if (!settings) {
     notifyForm.channels = ['in_app']
@@ -693,10 +750,15 @@ const loadUserNotifySettings = async (userId) => {
   try {
     const res = await getUserNotifySettings(userId)
     const data = extractPayload(res)
-    if (data && form.value.id === userId) applyUserNotifySettings(data)
+    if (data && form.value.id === userId) {
+      applyUserNotifySettings(data)
+      applyNotifyIdentityFields(data)
+    }
   } catch {
     if (form.value.id === userId) {
-      applyUserNotifySettings(notifySettingsByUser.value[userId])
+      const fallback = notifySettingsByUser.value[userId]
+      applyUserNotifySettings(fallback)
+      applyNotifyIdentityFields(fallback)
     }
   }
 }
@@ -753,6 +815,7 @@ const refreshData = async () => {
 const showCreateDialog = () => {
   resetForm()
   dialogVisible.value = true
+  loadIdentityOptions()
 }
 
 const editUser = (row) => {
@@ -770,8 +833,10 @@ const editUser = (row) => {
     telegram_chat_id: row.telegram_chat_id || ''
   }
   applyUserNotifySettings(notifySettingsByUser.value[row.id])
+  applyNotifyIdentityFields(notifySettingsByUser.value[row.id])
   dialogVisible.value = true
   loadUserNotifySettings(row.id)
+  loadIdentityOptions()
 }
 
 const resetForm = () => {
@@ -798,11 +863,14 @@ const submitForm = async () => {
     if (!valid) return
     submitting.value = true
     try {
+      const wecomUserID = String(form.value.wecom_user_id || '').trim()
+      const feishuOpenID = String(form.value.feishu_open_id || '').trim()
+      const telegramChatID = String(form.value.telegram_chat_id || '').trim()
       const account = {
         ...form.value,
-        wecom_user_id: form.value.wecom_user_id.trim(),
-        feishu_open_id: form.value.feishu_open_id.trim(),
-        telegram_chat_id: form.value.telegram_chat_id.trim()
+        wecom_user_id: wecomUserID,
+        feishu_open_id: feishuOpenID,
+        telegram_chat_id: telegramChatID
       }
       const savedRes = form.value.id
         ? await updateSystemUser(form.value.id, account)

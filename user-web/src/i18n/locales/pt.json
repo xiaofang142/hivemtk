@@ -3212,6 +3212,8 @@
     "saveMissingUser": "Employee saved but user ID is missing; notification preferences were not saved",
     "accountSavedNotifyFailed": "Employee saved, but notification preferences failed to save",
     "telegramInvalid": "Telegram chat_id must be a non-zero integer",
-    "selfTitle": "Notification Settings"
+    "selfTitle": "Notification Settings",
+    "currentIdentity": "Valor atual: {value}",
+    "identityEmptyHint": "Nenhuma opção disponível; você pode digitar o ID diretamente"
   }
 }

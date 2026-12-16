@@ -1,0 +1,200 @@
+package service
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+)
+
+func identityOptionsTestDB(t *testing.T) (*EmployeeNotifyService, *gorm.DB) {
+	t.Helper()
+	database := testutil.NewTestDB(t,
+		&model.SystemUser{},
+		&model.EmployeeNotifyPreference{},
+		&model.TenantNotifySender{},
+		&model.WeComAccount{},
+		&model.FeishuAccount{},
+		&model.TelegramAccount{},
+		&model.TelegramGroupGate{},
+		&model.TelegramGroupMember{},
+	)
+	return NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(database), repository.NewSystemUserRepository()), database
+}
+
+func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
+	svc, database := identityOptionsTestDB(t)
+	const tenantID uint = 41
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	expires := time.Now().Add(time.Hour)
+	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "feishu-user", Password: "secret", RealName: "飞书员工", FeishuOpenID: "ou_sender_user"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	wecomFallback := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "fallback-token", TokenExpires: expires, Status: 1}
+	wecomSender := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", AccessToken: "sender-token", TokenExpires: expires, Status: 1}
+	if err := database.Create(wecomFallback).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(wecomSender).Error; err != nil {
+		t.Fatal(err)
+	}
+	feishuFallback := &model.FeishuAccount{TenantID: tenantID, AccountName: "fallback", AppID: "cli_fallback", AppSecret: "secret", AccessToken: "fallback-feishu", TokenExpires: &expires, Status: 1}
+	feishuSender := &model.FeishuAccount{TenantID: tenantID, AccountName: "sender", AppID: "cli_sender", AppSecret: "secret", AccessToken: "sender-feishu", TokenExpires: &expires, Status: 1}
+	if err := database.Create(feishuFallback).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(feishuSender).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: wecomSender.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelFeishu, PlatformAccountID: feishuSender.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TelegramGroupGate{TenantID: tenantID, AccountID: 1, ChatID: "-100888", ChatTitle: "通知群", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TelegramGroupGate{TenantID: 99, AccountID: 1, ChatID: "-100999", ChatTitle: "别家群", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TelegramGroupMember{TenantID: tenantID, AccountID: 1, ChatID: "-100888", UserID: "7001", Username: "alice", FullName: "Alice", Authorized: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TelegramGroupMember{TenantID: tenantID, AccountID: 1, ChatID: "-100888", UserID: "7002", Username: "bob", FullName: "Bob", Authorized: false}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	router := newGoldenRouter(t)
+	var calls []goldenCall
+	senderCapture(t, router, "qyapi.weixin.qq.com", &calls, map[string]func(*http.Request) (int, string){
+		"/cgi-bin/user/list": func(request *http.Request) (int, string) {
+			if request.URL.Query().Get("access_token") != "sender-token" {
+				return 200, `{"errcode":40014,"errmsg":"unexpected token"}`
+			}
+			return 200, `{"errcode":0,"errmsg":"ok","userlist":[{"userid":"zhangsan","name":"张三"},{"userid":"zhangsan","name":"重复"},{"userid":"lisi","name":""}]}`
+		},
+	})
+	senderCapture(t, router, "open.feishu.cn", &calls, map[string]func(*http.Request) (int, string){
+		"/open-apis/contact/v3/users/find_by_department": func(request *http.Request) (int, string) {
+			if request.Header.Get("Authorization") != "Bearer sender-feishu" {
+				return 200, `{"code":99991663,"msg":"bad token"}`
+			}
+			if request.URL.Query().Get("page_token") == "page-2" {
+				return 200, `{"code":0,"data":{"items":[{"open_id":"ou_sender_user","name":""}],"has_more":false}}`
+			}
+			return 200, `{"code":0,"data":{"items":[{"open_id":"ou_named","name":"李四"},{"open_id":"ou_sender_user","name":""}],"has_more":true,"page_token":"page-2"}}`
+		},
+	})
+
+	options, err := svc.GetIdentityOptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !options.WeCom.Available || len(options.WeCom.Options) != 2 {
+		t.Fatalf("unexpected wecom options: %+v", options.WeCom)
+	}
+	if options.WeCom.Options[0].Value != "lisi" || options.WeCom.Options[0].Label != "lisi" {
+		t.Fatalf("unexpected first wecom option: %+v", options.WeCom.Options[0])
+	}
+	if options.WeCom.Options[1].Value != "zhangsan" || options.WeCom.Options[1].Label != "张三（zhangsan）" {
+		t.Fatalf("unexpected wecom option: %+v", options.WeCom.Options[1])
+	}
+	if !options.Feishu.Available || len(options.Feishu.Options) != 2 {
+		t.Fatalf("unexpected feishu options: %+v", options.Feishu)
+	}
+	if options.Feishu.Options[0].Label != "李四（ou_named）" || options.Feishu.Options[1].Label != "飞书员工（ou_sender_user）" {
+		t.Fatalf("unexpected feishu labels: %+v", options.Feishu.Options)
+	}
+	if !options.Telegram.Available || len(options.Telegram.Options) != 2 {
+		t.Fatalf("unexpected telegram options: %+v", options.Telegram)
+	}
+	if options.Telegram.Options[0].Value != "-100888" || options.Telegram.Options[0].Label != "通知群（-100888）" {
+		t.Fatalf("unexpected telegram group option: %+v", options.Telegram.Options[0])
+	}
+	if options.Telegram.Options[1].Value != "7001" || options.Telegram.Options[1].Label != "Alice (@alice)（7001）" {
+		t.Fatalf("unexpected telegram member option: %+v", options.Telegram.Options[1])
+	}
+	var mu sync.Mutex
+	recorded := senderReadCalls(&calls, &mu)
+	for _, call := range recorded {
+		if strings.Contains(call.Path, "fallback-token") || strings.Contains(call.Path, "fallback-feishu") {
+			t.Fatalf("used fallback sender account: %+v", call)
+		}
+	}
+}
+
+func TestGetIdentityOptionsFetchesTokensAndDegradesFailures(t *testing.T) {
+	svc, database := identityOptionsTestDB(t)
+	const tenantID uint = 42
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	stale := time.Now().Add(-time.Hour)
+	if err := database.Create(&model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.FeishuAccount{TenantID: tenantID, AccountName: "sender", AppID: "cli_sender", AppSecret: "secret", AccessToken: "stale-feishu", TokenExpires: &stale, Status: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := newGoldenRouter(t)
+	var calls []goldenCall
+	senderCapture(t, router, "qyapi.weixin.qq.com", &calls, map[string]func(*http.Request) (int, string){
+		"/cgi-bin/gettoken": func(*http.Request) (int, string) {
+			return 200, `{"errcode":0,"errmsg":"ok","access_token":"fresh-wecom"}`
+		},
+		"/cgi-bin/user/list": func(request *http.Request) (int, string) {
+			if request.URL.Query().Get("access_token") != "fresh-wecom" {
+				return 200, `{"errcode":40014,"errmsg":"bad token"}`
+			}
+			return 200, `{"errcode":40001,"errmsg":"no privilege"}`
+		},
+	})
+	senderCapture(t, router, "open.feishu.cn", &calls, map[string]func(*http.Request) (int, string){
+		"/open-apis/auth/v3/tenant_access_token/internal": func(*http.Request) (int, string) {
+			return 200, `{"code":0,"tenant_access_token":"fresh-feishu"}`
+		},
+		"/open-apis/contact/v3/users/find_by_department": func(*http.Request) (int, string) {
+			return 200, `{"code":0,"data":{"items":[{"open_id":"ou_direct","name":"直属员工"}],"has_more":false}}`
+		},
+	})
+
+	options, err := svc.GetIdentityOptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if options.WeCom.Available || len(options.WeCom.Options) != 0 || !strings.Contains(options.WeCom.Reason, "企业微信通讯录读取失败") {
+		t.Fatalf("expected degraded wecom options, got %+v", options.WeCom)
+	}
+	if !options.Feishu.Available || len(options.Feishu.Options) != 1 || options.Feishu.Options[0].Label != "直属员工（ou_direct）" {
+		t.Fatalf("unexpected feishu options: %+v", options.Feishu)
+	}
+	if !options.Telegram.Available || len(options.Telegram.Options) != 0 {
+		t.Fatalf("expected available empty telegram options, got %+v", options.Telegram)
+	}
+	var mu sync.Mutex
+	recorded := senderReadCalls(&calls, &mu)
+	foundGetToken := false
+	foundTenantToken := false
+	for _, call := range recorded {
+		if strings.HasPrefix(call.Path, "/cgi-bin/gettoken?") {
+			foundGetToken = true
+		}
+		if call.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
+			foundTenantToken = true
+			if call.Body["app_id"] != "cli_sender" || call.Body["app_secret"] != "secret" {
+				t.Fatalf("unexpected feishu token body: %+v", call.Body)
+			}
+		}
+	}
+	if !foundGetToken || !foundTenantToken {
+		t.Fatalf("expected token fetches, got %+v", recorded)
+	}
+}

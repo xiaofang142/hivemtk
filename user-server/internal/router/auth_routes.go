@@ -27,6 +27,7 @@ func setupAuthRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 
 	employeeNotifyCtrl := controller.NewEmployeeNotifyController()
 	auth.GET("/auth/notify-settings", employeeNotifyCtrl.GetSelfSettings)
+	auth.GET("/auth/notify-settings/identity-options", employeeNotifyCtrl.GetIdentityOptions)
 	auth.PUT("/auth/notify-settings", employeeNotifyCtrl.UpdateSelfSettings)
 	// 2026-11-15 审计 L7：WS 一次性 ticket 铸造（JWT 在 Authorization 头里换，
 	// 连接时 URL 只带一次性 ticket，长期凭据不进 access log）。

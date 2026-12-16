@@ -311,20 +311,29 @@
             </el-form-item>
             <el-form-item :label="$t('employeeNotify.identityTitle')">
               <div class="notify-identity-fields">
-                <el-input
+                <EmployeeNotifyIdentitySelect
                   v-model="notifyForm.wecom_user_id"
+                  :options="identityOptions.wecom.options"
+                  :loading="identityOptionsLoading"
+                  :reason="identityOptions.wecom.reason"
                   :placeholder="$t('systemUser.wecomPlaceholder')"
-                  clearable
+                  test-id="self-notify-wecom-select"
                 />
-                <el-input
+                <EmployeeNotifyIdentitySelect
                   v-model="notifyForm.feishu_open_id"
+                  :options="identityOptions.feishu.options"
+                  :loading="identityOptionsLoading"
+                  :reason="identityOptions.feishu.reason"
                   :placeholder="$t('systemUser.feishuPlaceholder')"
-                  clearable
+                  test-id="self-notify-feishu-select"
                 />
-                <el-input
+                <EmployeeNotifyIdentitySelect
                   v-model="notifyForm.telegram_chat_id"
+                  :options="identityOptions.telegram.options"
+                  :loading="identityOptionsLoading"
+                  :reason="identityOptions.telegram.reason"
                   :placeholder="$t('systemUser.telegramPlaceholder')"
-                  clearable
+                  test-id="self-notify-telegram-select"
                 />
               </div>
             </el-form-item>
@@ -384,7 +393,8 @@ import { Check, Lock, CopyDocument, Refresh } from '@element-plus/icons-vue'
 import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { TenantApi } from '@/api/tenant'
-import { getSelfNotifySettings, updateSelfNotifySettings } from '@/api/systemUser'
+import { getSelfNotifySettings, getSelfNotifyIdentityOptions, updateSelfNotifySettings } from '@/api/systemUser'
+import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import { useUserStore } from '@/stores/user'
 import { usePermissionStore } from '@/stores/permission'
 
@@ -419,6 +429,25 @@ const pwdForm = reactive({
 
 const notifyLoading = ref(false)
 const notifySaving = ref(false)
+const identityOptionsLoading = ref(false)
+const emptyIdentityChannel = () => ({ options: [], available: false, reason: '' })
+const normalizeIdentityChannel = (raw) => ({
+  options: Array.isArray(raw?.options)
+    ? raw.options
+      .filter((option) => String(option?.value ?? '').trim() !== '')
+      .map((option) => ({
+        value: String(option.value).trim(),
+        label: String(option.label || option.value).trim()
+      }))
+    : [],
+  available: Boolean(raw?.available),
+  reason: String(raw?.reason || '')
+})
+const identityOptions = reactive({
+  wecom: emptyIdentityChannel(),
+  feishu: emptyIdentityChannel(),
+  telegram: emptyIdentityChannel()
+})
 const notifyForm = reactive({
   channels: [],
   event_types: ['lead_discovery'],
@@ -464,8 +493,26 @@ const applyNotifySettings = (raw) => {
   notifyForm.telegram_ready = Boolean(data.telegram_ready)
 }
 
+const loadIdentityOptions = async () => {
+  identityOptionsLoading.value = true
+  try {
+    const res = typeof getSelfNotifyIdentityOptions === 'function' ? await getSelfNotifyIdentityOptions() : null
+    const data = res?.data ?? res ?? {}
+    for (const channel of ['wecom', 'feishu', 'telegram']) {
+      identityOptions[channel] = normalizeIdentityChannel(data[channel])
+    }
+  } catch {
+    for (const channel of ['wecom', 'feishu', 'telegram']) {
+      identityOptions[channel] = emptyIdentityChannel()
+    }
+  } finally {
+    identityOptionsLoading.value = false
+  }
+}
+
 const loadNotifySettings = async () => {
   notifyLoading.value = true
+  loadIdentityOptions()
   try {
     const res = await getSelfNotifySettings()
     applyNotifySettings(res)
@@ -477,7 +524,9 @@ const loadNotifySettings = async () => {
 }
 
 const onSaveNotifySettings = async () => {
-  const telegramChatID = notifyForm.telegram_chat_id.trim()
+  const wecomUserID = String(notifyForm.wecom_user_id || '').trim()
+  const feishuOpenID = String(notifyForm.feishu_open_id || '').trim()
+  const telegramChatID = String(notifyForm.telegram_chat_id || '').trim()
   if (!isValidTelegramChatID(telegramChatID)) {
     ElMessage.error(i18n.global.t('employeeNotify.telegramInvalid'))
     return
@@ -487,8 +536,8 @@ const onSaveNotifySettings = async () => {
     const res = await updateSelfNotifySettings({
       channels: notifyForm.channels,
       event_types: ['lead_discovery'],
-      wecom_user_id: notifyForm.wecom_user_id.trim(),
-      feishu_open_id: notifyForm.feishu_open_id.trim(),
+      wecom_user_id: wecomUserID,
+      feishu_open_id: feishuOpenID,
       telegram_chat_id: telegramChatID
     })
     applyNotifySettings(res)

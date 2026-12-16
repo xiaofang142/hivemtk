@@ -7,6 +7,8 @@ import { http } from '@/utils/request'
 import i18n from '@/i18n'
 import AccountManage from '@/views/channels/account-manage.vue'
 import ChannelSelect from '@/components/ChannelSelect.vue'
+import WeComApplications from '@/views/channels/WeComApplications.vue'
+import WeComCSAccounts from '@/views/channels/WeComCSAccounts.vue'
 import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode'
@@ -40,6 +42,17 @@ async function openPage(role = 'admin') {
 
 async function click(selector) {
   await wrapper.get(selector).trigger('click')
+  await settle(wrapper)
+}
+
+async function openChannelConfig(channelId) {
+  await click('[data-testid="account-create"]')
+  wrapper.get('.el-dialog').getComponent(ChannelSelect).vm.$emit('change', channelId)
+  await settle(wrapper)
+}
+
+async function openManagedList(component) {
+  wrapper.findComponent(component).vm.open()
   await settle(wrapper)
 }
 
@@ -91,9 +104,7 @@ describe('企业微信自建应用与成员私聊', () => {
     http.get.mockResolvedValue([])
     http.post.mockResolvedValue(application)
     await openPage()
-    await click('[data-testid="account-create"]')
-    wrapper.get('.el-dialog').getComponent(ChannelSelect).vm.$emit('change', applicationChannel.id)
-    await settle(wrapper)
+    await openChannelConfig(applicationChannel.id)
     await wrapper.get('input[name="corp_id"]').setValue('ww-test')
     await wrapper.get('input[name="agent_id"]').setValue('0')
     await wrapper.get('input[name="agent_secret"]').setValue('simulated')
@@ -117,7 +128,7 @@ describe('企业微信自建应用与成员私聊', () => {
     http.get.mockImplementation(async path => path === applications ? [application, { id: 24, status: 0 }] : [])
     http.post.mockResolvedValue({ id: 23, access_token: '****test' })
     await openPage()
-    await click('[data-testid="wecom-open"]')
+    await openManagedList(WeComApplications)
     expect(wrapper.get('[data-testid="wecom-token-24"]').attributes('disabled')).toBeDefined()
     await click('[data-testid="wecom-token-23"]')
     expect(http.post).toHaveBeenCalledWith(`${applications}/23/refresh`)
@@ -133,7 +144,7 @@ describe('企业微信自建应用与成员私聊', () => {
     await openPage()
     expect(http.get).toHaveBeenCalledWith(applications)
     expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe('关闭')
-    await click('[data-testid="wecom-open"]')
+    await openManagedList(WeComApplications)
     await click('[data-testid="wecom-edit-23"]')
     expect(wrapper.get('input[name="agent_secret"]').element.value).toBe('')
     await wrapper.get('input[name="agent_secret"]').setValue('rotated')
@@ -163,12 +174,12 @@ describe('企业微信自建应用与成员私聊', () => {
     http.get.mockResolvedValue([{ ...application, identify_code: 'updated' }])
     await click('[data-testid="rotate-81"]')
     expect(channelIdentifyCodeApi.rotateForAccount).toHaveBeenCalledWith(4, 81)
-    await click('[data-testid="wecom-open"]')
+    await openManagedList(WeComApplications)
     expect(wrapper.text()).toContain('/api/webhook/wecom/23?identify_code=updated')
     await click('[data-testid="wecom-policy-23"]')
     expect(channelAccountApi.getAccount).toHaveBeenCalledWith(81)
-    expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(false)
-    expect(wrapper.get('.el-dialog .el-form').text()).toContain('成员私聊')
+    expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(true)
+    expect(wrapper.get('.el-dialog .el-form').text()).toContain('成员/群聊回复策略')
     await click('[data-testid="account-save"]')
     expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(81, expect.objectContaining({ private_reply_enabled: true, auto_reply_agent_id: 41 }))
   })
@@ -188,21 +199,22 @@ describe('微信客服账号与关联私聊策略', () => {
     http.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([{ ...account, ai_agent_enabled: true }])
     await openPage()
     expect(wrapper.get('[data-testid="reply-state-67"]').text()).toBe('待确认')
-    await click('[data-testid="wecomcs-open"]')
+    await openManagedList(WeComCSAccounts)
     expect(wrapper.text()).toContain('微信客服配置加载失败')
     await click('[data-testid="wecomcs-refresh"]')
     expect(wrapper.text()).not.toContain('微信客服配置加载失败')
     expect(wrapper.get('[data-testid="reply-state-67"]').text()).toBe('启用')
   })
 
-  it('渠道目录为空也能建号，校验密钥后默认关闭 AI 并展示返回的回调路径', async () => {
+  it('渠道下暂无账号也能建号，校验密钥后默认关闭 AI 并展示返回的回调路径', async () => {
     channelAccountApi.listChannels.mockResolvedValue({ list: [] })
-    channelCatalogApi.catalog.mockResolvedValue({ channels: [], accounts: [] })
+    channelCatalogApi.catalog.mockResolvedValue({ channels: [channel], accounts: [] })
     channelCatalogApi.managedAccounts.mockResolvedValue({ list: [] })
     http.get.mockResolvedValue([])
     await openPage()
-    await click('[data-testid="wecomcs-open"]')
-    await click('[data-testid="wecomcs-add"]')
+    expect(wrapper.find('[data-testid="wecom-open"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wecomcs-open"]').exists()).toBe(false)
+    await openChannelConfig(channel.id)
     await wrapper.get('input[name="account_name"]').setValue('售后')
     await wrapper.get('input[name="corp_id"]').setValue('corp')
     await wrapper.get('input[name="open_kfid"]').setValue('kf')
@@ -234,7 +246,7 @@ describe('微信客服账号与关联私聊策略', () => {
     await openPage()
     expect(http.get).toHaveBeenCalledWith(endpoint)
     expect(wrapper.get('[data-testid="reply-state-67"]').text()).toBe('关闭')
-    await click('[data-testid="wecomcs-open"]')
+    await openManagedList(WeComCSAccounts)
     await click('[data-testid="wecomcs-edit-9"]')
     expect(wrapper.get('input[name="secret"]').element.value).toBe('')
     await wrapper.get('input[name="callback_token"]').setValue('rotated')
@@ -254,7 +266,7 @@ describe('微信客服账号与关联私聊策略', () => {
   it('即使列表被筛空也按关联账号加载和保存私聊策略', async () => {
     channelCatalogApi.managedAccounts.mockResolvedValue({ list: [] })
     await openPage()
-    await click('[data-testid="wecomcs-open"]')
+    await openManagedList(WeComCSAccounts)
     await click('[data-testid="wecomcs-policy-9"]')
     expect(channelAccountApi.getAccount).toHaveBeenCalledWith(67)
     expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(false)
@@ -273,11 +285,11 @@ describe('微信客服账号与关联私聊策略', () => {
       .mockResolvedValueOnce({ ...linked, id: 68, name: '售前', owner_user_ids: ['12'], private_reply_message_threshold: 3 })
     http.get.mockResolvedValue([account, { ...account, id: 10, channel_account_id: 68, account_name: '售前' }])
     await openPage()
-    await click('[data-testid="wecomcs-open"]')
+    await openManagedList(WeComCSAccounts)
     await click('[data-testid="wecomcs-policy-9"]')
     expect(wrapper.get('[data-testid="account-save"]').attributes('disabled')).toBeDefined()
     await click('.el-dialog__footer button:first-child')
-    await click('[data-testid="wecomcs-open"]')
+    await openManagedList(WeComCSAccounts)
     await click('[data-testid="wecomcs-policy-10"]')
     finishFirst({ ...linked, owner_user_ids: ['11'] })
     await settle(wrapper)
@@ -299,7 +311,7 @@ describe('微信客服账号与关联私聊策略', () => {
     await click('[data-testid="rotate-67"]')
     expect(ElMessageBox.confirm).toHaveBeenCalledWith(expect.stringContaining('回调地址'), expect.any(String), expect.any(Object))
     expect(channelIdentifyCodeApi.rotateForAccount).toHaveBeenCalledWith(2, 67)
-    await click('[data-testid="wecomcs-open"]')
+    await openManagedList(WeComCSAccounts)
     expect(wrapper.text()).toContain(callback)
     expect(wrapper.text()).not.toContain(account.callback_path)
   })

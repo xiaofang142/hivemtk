@@ -3190,6 +3190,8 @@
     "saveMissingUser": "员工账号已保存但缺少用户 ID，无法保存通知偏好",
     "accountSavedNotifyFailed": "员工账号已保存，但通知偏好保存失败",
     "telegramInvalid": "Telegram chat_id 须为非零整数",
-    "selfTitle": "通知设置"
+    "selfTitle": "通知设置",
+    "currentIdentity": "当前值：{value}",
+    "identityEmptyHint": "暂无可选成员，可直接输入 ID"
   }
 }

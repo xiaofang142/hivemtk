@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import UserList from '@/views/system/UserList.vue'
+import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import zh from '@/i18n/locales/zh.json'
 import en from '@/i18n/locales/en.json'
 import { settle, settleBody } from './settle-helper'
@@ -21,7 +22,8 @@ const accounts = vi.hoisted(() => ({
   getUserNotifySettings: vi.fn(),
   updateUserNotifySettings: vi.fn(),
   getTenantNotifySettings: vi.fn(),
-  updateTenantNotifySettings: vi.fn()
+  updateTenantNotifySettings: vi.fn(),
+  getNotifyIdentityOptions: vi.fn()
 }))
 vi.mock('@/api/systemUser.js', () => accounts)
 
@@ -34,6 +36,13 @@ beforeEach(() => {
   accounts.getSystemUserStats.mockResolvedValue({ total: 0, admins: 0, customer_service: 0, staff: 0, disabled: 0 })
   accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
   accounts.updateUserNotifySettings.mockResolvedValue({})
+  accounts.getNotifyIdentityOptions.mockResolvedValue({
+    data: {
+      wecom: { options: [{ value: 'zhangsan', label: '张三（zhangsan）' }], available: true, reason: '' },
+      feishu: { options: [{ value: 'ou_test', label: '测试（ou_test）' }], available: true, reason: '' },
+      telegram: { options: [{ value: '-10012345678901234', label: '通知群（-10012345678901234）' }], available: true, reason: '' }
+    }
+  })
 })
 
 afterEach(() => {
@@ -56,6 +65,12 @@ function field(prop) {
   const item = wrapper.findAllComponents({ name: 'ElFormItem' }).find(candidate => candidate.props('prop') === prop)
   expect(item, prop).toBeTruthy()
   return item
+}
+
+async function setIdentity(testId, value) {
+  const select = wrapper.get(`[data-testid="${testId}"]`).findComponent({ name: 'ElSelect' })
+  select.vm.$emit('update:modelValue', value)
+  await settleBody()
 }
 
 describe('系统账号初始密码要求', () => {
@@ -110,7 +125,7 @@ describe('系统账号初始密码要求', () => {
     await field('email').get('input').setValue('audit@example.test')
     await field('phone').get('input').setValue('13800138000')
     await field('password').get('input').setValue('ValidPass123')
-    await wrapper.get('input[placeholder="Telegram chat_id，如 123456789"]').setValue(telegramChatID)
+    await setIdentity('notify-telegram-select', telegramChatID)
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
 
@@ -125,14 +140,50 @@ describe('系统账号初始密码要求', () => {
     await field('email').get('input').setValue('audit@example.test')
     await field('phone').get('input').setValue('13800138000')
     await field('password').get('input').setValue('ValidPass123')
-    await wrapper.get('input[placeholder="企业微信通讯录成员 userid，如 zhangsan"]').setValue(' zhangsan ')
-    await wrapper.get('input[placeholder="飞书 open_id，如 ou_xxxx"]').setValue(' ou_test ')
-    await wrapper.get('input[placeholder="Telegram chat_id，如 123456789"]').setValue(' -10012345678901234 ')
+    await setIdentity('notify-wecom-select', ' zhangsan ')
+    await setIdentity('notify-feishu-select', ' ou_test ')
+    await setIdentity('notify-telegram-select', ' -10012345678901234 ')
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
     expect(accounts.createSystemUser).toHaveBeenCalledWith(expect.objectContaining({
       wecom_user_id: 'zhangsan', feishu_open_id: 'ou_test', telegram_chat_id: '-10012345678901234'
     }))
+  })
+
+  it('编辑员工时通知身份从下拉选项选择并保留通讯录外的当前值', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+      }],
+      total: 1
+    })
+    accounts.getUserNotifySettings.mockResolvedValue({
+      data: {
+        configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
+        wecom_user_id: 'XiaoHuangPei', feishu_open_id: '', telegram_chat_id: ''
+      }
+    })
+    accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenCalled()
+    const wecomSelect = wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect)
+    expect(wecomSelect.props('options')).toEqual([{ value: 'zhangsan', label: '张三（zhangsan）' }])
+    expect(wecomSelect.text()).toContain('当前值：XiaoHuangPei')
+
+    await setIdentity('notify-wecom-select', 'zhangsan')
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({ wecom_user_id: 'zhangsan' }))
   })
 
   it('重置密码对话框使用密码输入并校验密码复杂度', async () => {

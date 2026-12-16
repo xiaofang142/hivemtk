@@ -104,6 +104,7 @@ declare module 'vue' {
     ElTree: typeof import('element-plus/es')['ElTree']
     ElTreeSelect: typeof import('element-plus/es')['ElTreeSelect']
     ElUpload: typeof import('element-plus/es')['ElUpload']
+    EmployeeNotifyIdentitySelect: typeof import('./../components/EmployeeNotifyIdentitySelect.vue')['default']
     EntityLabel: typeof import('./../components/EntityLabel.vue')['default']
     EntitySelect: typeof import('./../components/EntitySelect.vue')['default']
     Files: typeof import('@element-plus/icons-vue')['Files']

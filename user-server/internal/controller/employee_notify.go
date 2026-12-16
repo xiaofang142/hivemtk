@@ -135,3 +135,12 @@ func (c *EmployeeNotifyController) UpdateTenantSettings(ctx *gin.Context) {
 	}
 	response.Success(ctx, settings, "保存通知发送设置成功")
 }
+
+func (c *EmployeeNotifyController) GetIdentityOptions(ctx *gin.Context) {
+	options, err := c.svc.GetIdentityOptions(ctx.Request.Context())
+	if err != nil {
+		writeEmployeeNotifyError(ctx, err)
+		return
+	}
+	response.Success(ctx, options, "获取通知身份选项成功")
+}

@@ -60,6 +60,14 @@ export function updateUserNotifySettings(id, data) {
   return http.put(`/api/system/users/${id}/notify-settings`, data)
 }
 
+export function getNotifyIdentityOptions() {
+  return http.get('/api/system/users/notify-settings/identity-options')
+}
+
+export function getSelfNotifyIdentityOptions() {
+  return http.get('/api/auth/notify-settings/identity-options')
+}
+
 export const systemUserApi = {
   list: listSystemUsers,
   get: getSystemUser,
@@ -75,7 +83,9 @@ export const systemUserApi = {
   updateTenantNotifySettings,
   getEmployeeNotifyOverview,
   getUserNotifySettings,
-  updateUserNotifySettings
+  updateUserNotifySettings,
+  getNotifyIdentityOptions,
+  getSelfNotifyIdentityOptions
 };
 
 export default systemUserApi

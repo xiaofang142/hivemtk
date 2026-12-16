@@ -200,3 +200,31 @@ func (r *EmployeeNotifyRepository) ListTelegramAccounts(ctx context.Context) ([]
 	err = db.Where("tenant_id = ?", tid).Order("id ASC").Find(&rows).Error
 	return rows, err
 }
+
+func (r *EmployeeNotifyRepository) ListTelegramGroupGates(ctx context.Context) ([]model.TelegramGroupGate, error) {
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []model.TelegramGroupGate
+	err = db.Where("tenant_id = ?", tid).Order("id ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *EmployeeNotifyRepository) ListAuthorizedTelegramGroupMembers(ctx context.Context) ([]model.TelegramGroupMember, error) {
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []model.TelegramGroupMember
+	err = db.Where("tenant_id = ? AND authorized = ?", tid, true).Order("id ASC").Find(&rows).Error
+	return rows, err
+}

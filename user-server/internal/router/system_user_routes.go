@@ -13,6 +13,7 @@ func setupSystemUserRoutes(auth *gin.RouterGroup) {
 	admin := auth.Group("/system/users", middleware.RequireAdminMiddleware())
 	{
 		admin.GET("/notify-settings/overview", notifyCtrl.ListOverview)
+		admin.GET("/notify-settings/identity-options", notifyCtrl.GetIdentityOptions)
 		admin.GET("/notify-settings", notifyCtrl.GetTenantSettings)
 		admin.PUT("/notify-settings", notifyCtrl.UpdateTenantSettings)
 		admin.GET("", ctrl.GetUsers)
