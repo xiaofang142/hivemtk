@@ -166,9 +166,9 @@ func NewLeadMiningNotifyRouteServiceWithDeps(
 func (s *LeadMiningNotifyRouteService) validateCreate(ctx context.Context, m *model.LeadMiningNotifyRoute) error {
 	scope := strings.ToLower(strings.TrimSpace(m.Scope))
 	switch scope {
-	case "", "account":
-		scope = "account"
-	case "channel", "tenant":
+	case "":
+		scope = "tenant"
+	case "account", "channel", "tenant":
 	default:
 		return fmt.Errorf("%w: 不支持的选路范围 %q", utils.ErrInvalidInput, m.Scope)
 	}

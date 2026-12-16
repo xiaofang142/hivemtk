@@ -57,6 +57,19 @@ func TestLeadMiningNotifyRouteCreateValidatesSourceAccountAndSender(t *testing.T
 		t.Fatalf("合法通知路由应创建成功：%v", err)
 	}
 
+	tenantRoute := model.LeadMiningNotifyRoute{
+		NotifyChannel: model.LeadNotifyChannelInApp,
+		NotifyTypes:   model.JSONStrings{model.LeadNotifyChannelInApp},
+		NotifyUserIDs: model.JSONStrings{"1"},
+		Enabled:       true,
+	}
+	if err := service.Create(ctx, &tenantRoute); err != nil {
+		t.Fatalf("省略 scope 的历史租户级路由应创建成功：%v", err)
+	}
+	if tenantRoute.Scope != "tenant" {
+		t.Fatalf("省略 scope 应保持历史 tenant 默认语义，实际 %q", tenantRoute.Scope)
+	}
+
 	mismatchChannel := wecomNotifyRoute(sourceAccount, application)
 	mismatchChannel.Channel = "feishu"
 	if err := service.Create(ctx, &mismatchChannel); err == nil {

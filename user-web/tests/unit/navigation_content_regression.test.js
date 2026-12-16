@@ -40,6 +40,8 @@ describe('权威菜单与页面导航', () => {
       expect(trail[0].key).toBe('system')
       expect(trail[1].key).toBe('channels')
     }
+    const access = findNavigationTrail(navigation, { path: '/channels/access', matched: [{ path: '/channels/access' }] })
+    expect(access.map(node => node.key)).toEqual(['system', 'channels'])
     // 主 tab（合成叶子的 path）仍走原有精确匹配，归属链不变。
     const manage = findNavigationTrail(navigation, { path: '/channels/manage', matched: [{ path: '/channels/manage' }] })
     expect(manage.map(node => node.key)).toEqual(['system', 'channels'])
