@@ -15,6 +15,7 @@ import (
 type leadHistoryScope struct {
 	repository.MessageHubHistoryScope
 	tenantID          uint
+	namespace         string
 	accountID         uint
 	channelID         uint
 	accountKey        string
@@ -24,20 +25,32 @@ type leadHistoryScope struct {
 
 type leadHistoryScopeKey struct{}
 
+func leadHistoryNamespace(extra model.JSONMap) string {
+	if extra == nil {
+		return ""
+	}
+	raw, _ := extra["account_namespace"].(string)
+	return strings.TrimSpace(raw)
+}
+
 func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*leadHistoryScope, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if hub == nil || !ok || tid == 0 || tenant.IsSystemScope(ctx) || (hub.TenantID != 0 && hub.TenantID != tid) || strings.TrimSpace(hub.AccountID) == "" || strings.TrimSpace(hub.Platform) == "" {
 		return nil, repository.ErrMessageHubHistoryScope
 	}
-	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope.tenantID == tid && scope.sourceRef == hub.AccountID && scope.Platform == hub.Platform && scope.IsGroup == hub.IsGroup {
+	namespace := leadHistoryNamespace(hub.Extra)
+	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope.tenantID == tid && scope.namespace == namespace && scope.sourceRef == hub.AccountID && scope.Platform == hub.Platform && scope.IsGroup == hub.IsGroup {
 		return scope, nil
 	}
 	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{
 		Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
-	}, tenantID: tid, sourceRef: hub.AccountID, accountKey: "raw:" + hub.AccountID}
+	}, tenantID: tid, namespace: namespace, sourceRef: hub.AccountID, accountKey: "raw:" + hub.AccountID}
 	r := s.channelResolver
 	if r == nil {
 		r = NewChannelResolver()
+	}
+	if strings.EqualFold(namespace, AccountNamespacePlatform) {
+		return s.platformHistoryScope(ctx, hub, scope, r)
 	}
 	byCode, codeErr := r.ResolveByIdentifyCode(ctx, hub.AccountID)
 	if errors.Is(codeErr, ErrChannelIdentityAmbiguous) {
@@ -93,6 +106,55 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 		}
 	}
 	return scope, nil
+}
+
+func (s *Service) platformHistoryScope(ctx context.Context, hub *model.MessageHub, scope *leadHistoryScope, resolver *ChannelResolver) (*leadHistoryScope, error) {
+	accountID, resolveErr := s.platformHistoryAccountID(ctx, hub)
+	if accountID == 0 || resolver.accountRepo == nil || resolver.channelRepo == nil {
+		logger.Ctx(ctx).Warn().Err(resolveErr).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
+		return scope, nil
+	}
+	account, err := resolver.accountRepo.GetByID(ctx, scope.tenantID, accountID)
+	if err != nil || account == nil || account.TenantID != scope.tenantID {
+		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
+		return scope, nil
+	}
+	channel, err := resolver.ChannelForAccount(ctx, scope.tenantID, account.ChannelID)
+	if err != nil || channel == nil || (!strings.EqualFold(channel.Code, hub.Platform) && !strings.EqualFold(channel.Type, hub.Platform)) {
+		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
+		return scope, nil
+	}
+	scope.accountID, scope.channelID = account.ID, account.ChannelID
+	if account.LeadMiningAgentID != nil {
+		scope.leadMiningAgentID = *account.LeadMiningAgentID
+	}
+	scope.accountKey = "id:" + strconv.FormatUint(uint64(account.ID), 10)
+	return scope, nil
+}
+
+func (s *Service) platformHistoryAccountID(ctx context.Context, hub *model.MessageHub) (uint, error) {
+	repo := s.platformAccounts
+	if repo == nil {
+		repo = repository.NewPlatformChannelAccountRepository()
+	}
+	var mappingErr error
+	if raw := strings.TrimSpace(hub.AccountID); raw != "" {
+		if id, err := strconv.ParseUint(raw, 10, 64); err == nil && id > 0 {
+			mapped, err := repo.ChannelAccountIDFor(ctx, hub.Platform, uint(id))
+			if err == nil && mapped > 0 {
+				return mapped, nil
+			}
+			mappingErr = err
+		}
+	}
+	if hub.Extra != nil {
+		if raw, ok := hub.Extra["analysis_account_id"].(string); ok {
+			if id, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64); err == nil && id > 0 {
+				return uint(id), nil
+			}
+		}
+	}
+	return 0, mappingErr
 }
 
 func leadHistoryRefUnique(ctx context.Context, resolver *ChannelResolver, scope *leadHistoryScope, accountID uint, ref string) error {

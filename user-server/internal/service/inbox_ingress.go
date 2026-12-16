@@ -965,7 +965,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		writeReplyAuthorizationMetadata(event.Extra, decision)
 	}
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {
-		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID}
+		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID, Extra: event.Extra}
 		if account, err := (&Service{}).historyScope(ctx, sharedHub); err == nil && account.accountID > 0 {
 			scope := ConversationContextScope{Platform: event.Channel, IsGroup: event.IsGroup, GroupID: event.GroupID}
 			if notes := s.autoReplySvc.ReferLeadNotes(ctx, account.accountID, event.ConversationID, scope); len(notes) > 0 {

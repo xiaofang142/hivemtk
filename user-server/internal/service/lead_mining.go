@@ -91,24 +91,25 @@ type LLMJudge interface {
 }
 
 type Service struct {
-	cycleRepo       repository.LeadAnalysisCycleRepository
-	messageGate     *AccountMessageGate
-	queue           chan *model.MessageHub
-	workers         int
-	judge           LLMJudge
-	custRepo        repository.CustomerRepository
-	clueRepo        repository.ClueRepository
-	cfgRepo         repository.LeadMiningConfigRepository
-	hubRepo         *repository.MessageHubRepository
-	channelResolver *ChannelResolver
-	mu              sync.Mutex
-	lastJudge       map[string]time.Time
-	notifier        CustomerOwnerNotifier
-	ruleService     *LeadRuleService
-	ruleTargetFor   func(context.Context, *model.MessageHub) LeadRuleTarget
-	hitsProvider    func(context.Context, DetectionInput) ([]model.LeadMiningHit, error)
-	cancel          context.CancelFunc
-	wg              sync.WaitGroup
+	cycleRepo        repository.LeadAnalysisCycleRepository
+	messageGate      *AccountMessageGate
+	queue            chan *model.MessageHub
+	workers          int
+	judge            LLMJudge
+	custRepo         repository.CustomerRepository
+	clueRepo         repository.ClueRepository
+	cfgRepo          repository.LeadMiningConfigRepository
+	hubRepo          *repository.MessageHubRepository
+	channelResolver  *ChannelResolver
+	platformAccounts repository.PlatformChannelAccountRepository
+	mu               sync.Mutex
+	lastJudge        map[string]time.Time
+	notifier         CustomerOwnerNotifier
+	ruleService      *LeadRuleService
+	ruleTargetFor    func(context.Context, *model.MessageHub) LeadRuleTarget
+	hitsProvider     func(context.Context, DetectionInput) ([]model.LeadMiningHit, error)
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
 
 	configResolver        *LeadMiningConfigResolver
 	qualificationRepo     repository.LeadQualificationRepository
@@ -182,6 +183,7 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 		clueRepo:           clueRepo,
 		cfgRepo:            repository.NewLeadMiningConfigRepository(),
 		hubRepo:            repository.NewMessageHubRepository(),
+		platformAccounts:   repository.NewPlatformChannelAccountRepository(),
 		cycleRepo:          repository.NewLeadAnalysisCycleRepository(),
 		messageGate:        NewAccountMessageGate(),
 		ruleService:        NewLeadRuleService(),

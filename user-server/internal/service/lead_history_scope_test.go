@@ -439,3 +439,136 @@ func TestLeadHistoryScope_GlobalPresetChannel(t *testing.T) {
 		t.Fatalf("作用域未命中全局渠道账号: %+v", scope)
 	}
 }
+
+func TestLeadHistoryScope_PlatformNamespaceMapping(t *testing.T) {
+	setupLeadHistoryTest(t)
+	database := testutil.NewTestDB(t,
+		&model.Channel{},
+		&model.ChannelAccount{},
+		&model.MessageHub{},
+		&model.ConversationContext{},
+		&model.PlatformChannelAccount{},
+	)
+	ctx := tenant.OnlyTenant(context.Background(), 51)
+	channel := model.Channel{TenantID: 51, Code: "wecomcs_history_scope_51", Name: "微信客服", Type: "wecomcs", Enabled: true}
+	require.NoError(t, database.WithContext(ctx).Create(&channel).Error)
+	agentID := uint(70)
+	account := model.ChannelAccount{
+		TenantID:          51,
+		ChannelID:         channel.ID,
+		Name:              "客服-小花",
+		IdentifyCode:      "cid_history_wecomcs",
+		LeadMiningAgentID: &agentID,
+		DataScope:         "{}",
+	}
+	require.NoError(t, database.WithContext(ctx).Create(&account).Error)
+	mapping := model.PlatformChannelAccount{
+		TenantID:          51,
+		Platform:          "wecomcs",
+		PlatformAccountID: 2,
+		ChannelAccountID:  account.ID,
+	}
+	require.NoError(t, database.WithContext(ctx).Create(&mapping).Error)
+	svc := &Service{
+		hubRepo: repository.NewMessageHubRepositoryWithDB(database),
+		channelResolver: NewChannelResolverWithRepos(
+			repository.NewChannelAccountRepositoryWithDB(database),
+			repository.NewChannelRepositoryWithDB(database),
+		),
+		platformAccounts: repository.NewPlatformChannelAccountRepositoryWithDB(database),
+	}
+
+	mappedHub := &model.MessageHub{
+		TenantID:       51,
+		Platform:       "wecomcs",
+		AccountID:      "2",
+		ConversationID: "conv-platform",
+		Extra:          model.JSONMap{"account_namespace": AccountNamespacePlatform},
+	}
+	scope, err := svc.historyScope(ctx, mappedHub)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, scope.accountID)
+	require.Equal(t, channel.ID, scope.channelID)
+	require.Equal(t, agentID, scope.leadMiningAgentID)
+	require.Equal(t, fmt.Sprintf("id:%d", account.ID), scope.accountKey)
+	require.Equal(t, []string{"2"}, scope.AccountIDs)
+
+	hintHub := &model.MessageHub{
+		TenantID:       51,
+		Platform:       "wecomcs",
+		AccountID:      "3",
+		ConversationID: "conv-hint",
+		Extra: model.JSONMap{
+			"account_namespace":   AccountNamespacePlatform,
+			"analysis_account_id": strconv.FormatUint(uint64(account.ID), 10),
+		},
+	}
+	hintScope, err := svc.historyScope(ctx, hintHub)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, hintScope.accountID)
+	require.Equal(t, channel.ID, hintScope.channelID)
+	require.Equal(t, fmt.Sprintf("id:%d", account.ID), hintScope.accountKey)
+
+	unmappedHub := &model.MessageHub{
+		TenantID:       51,
+		Platform:       "wecomcs",
+		AccountID:      "4",
+		ConversationID: "conv-unmapped",
+		Extra:          model.JSONMap{"account_namespace": AccountNamespacePlatform},
+	}
+	unmappedScope, err := svc.historyScope(ctx, unmappedHub)
+	require.NoError(t, err)
+	require.Zero(t, unmappedScope.accountID)
+	require.Equal(t, "raw:4", unmappedScope.accountKey)
+	require.Equal(t, []string{"4"}, unmappedScope.AccountIDs)
+
+	otherChannel := model.Channel{TenantID: 51, Code: "qq_history_scope_51", Name: "QQ", Type: "qq", Enabled: true}
+	require.NoError(t, database.WithContext(ctx).Create(&otherChannel).Error)
+	otherAccount := model.ChannelAccount{
+		TenantID:     51,
+		ChannelID:    otherChannel.ID,
+		Name:         "其他渠道账号",
+		IdentifyCode: "cid_history_other",
+		DataScope:    "{}",
+	}
+	require.NoError(t, database.WithContext(ctx).Create(&otherAccount).Error)
+	untrustedHub := &model.MessageHub{
+		TenantID:       51,
+		Platform:       "wecomcs",
+		AccountID:      "5",
+		ConversationID: "conv-untrusted",
+		Extra: model.JSONMap{
+			"account_namespace":   AccountNamespacePlatform,
+			"analysis_account_id": strconv.FormatUint(uint64(otherAccount.ID), 10),
+		},
+	}
+	untrustedScope, err := svc.historyScope(ctx, untrustedHub)
+	require.NoError(t, err)
+	require.Zero(t, untrustedScope.accountID)
+	require.Equal(t, "raw:5", untrustedScope.accountKey)
+
+	foreignChannel := model.Channel{TenantID: 52, Code: "wecomcs_history_scope_foreign", Name: "跨租户渠道", Type: "wecomcs", Enabled: true}
+	require.NoError(t, database.WithContext(ctx).Create(&foreignChannel).Error)
+	foreignAccount := model.ChannelAccount{
+		TenantID:     52,
+		ChannelID:    foreignChannel.ID,
+		Name:         "跨租户账号",
+		IdentifyCode: "cid_history_foreign",
+		DataScope:    "{}",
+	}
+	require.NoError(t, database.WithContext(ctx).Create(&foreignAccount).Error)
+	crossTenantHub := &model.MessageHub{
+		TenantID:       51,
+		Platform:       "wecomcs",
+		AccountID:      "6",
+		ConversationID: "conv-cross",
+		Extra: model.JSONMap{
+			"account_namespace":   AccountNamespacePlatform,
+			"analysis_account_id": strconv.FormatUint(uint64(foreignAccount.ID), 10),
+		},
+	}
+	crossScope, err := svc.historyScope(ctx, crossTenantHub)
+	require.NoError(t, err)
+	require.Zero(t, crossScope.accountID)
+	require.Equal(t, "raw:6", crossScope.accountKey)
+}

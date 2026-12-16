@@ -36,7 +36,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	}
 	ctx = context.WithValue(ctx, leadHistoryScopeKey{}, &leadHistoryScope{
 		MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: identity.Platform, AccountIDs: []string{identity.AccountID}, IsGroup: identity.IsGroup},
-		tenantID:               tid, accountID: identity.CanonicalAccountID, sourceRef: identity.AccountID,
+		tenantID:               tid, namespace: leadHistoryNamespace(result.Hub.Extra), accountID: identity.CanonicalAccountID, sourceRef: identity.AccountID,
 	})
 	hub, judgement := leadCycleSubject(result), result.Judgement
 	if hub == nil {

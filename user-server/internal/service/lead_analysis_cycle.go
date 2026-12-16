@@ -50,7 +50,7 @@ func withLeadAccountDecision(ctx context.Context, hub *model.MessageHub, decisio
 	account := decision.Account
 	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{
 		Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
-	}, tenantID: account.TenantID, accountID: account.ID, channelID: account.ChannelID,
+	}, tenantID: account.TenantID, namespace: leadHistoryNamespace(hub.Extra), accountID: account.ID, channelID: account.ChannelID,
 		accountKey: fmt.Sprintf("id:%d", account.ID), sourceRef: hub.AccountID, leadMiningAgentID: decision.AgentID}
 	return context.WithValue(ctx, leadHistoryScopeKey{}, scope)
 }
