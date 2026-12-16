@@ -14,6 +14,7 @@ import (
 
 	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -333,6 +334,11 @@ func (s *EmbeddingService) EmbedWithLane(ctx context.Context, cfg *EmbeddingConf
 	if len(texts) == 0 {
 		return [][]float32{}, nil
 	}
+	if s.defaultConfig == nil {
+		if tenantSvc := s.tenantOverrideService(ctx); tenantSvc != nil {
+			return tenantSvc.EmbedWithLane(ctx, nil, texts, lane)
+		}
+	}
 	if cfg == nil {
 		cfg = s.DefaultConfig()
 	}
@@ -346,6 +352,21 @@ func (s *EmbeddingService) EmbedWithLane(ctx context.Context, cfg *EmbeddingConf
 
 	logger.Errorf("[Embedding] ERROR: EMBEDDING_ALLOW_FALLBACK=true,降级为本地哈希向量(仅供离线/单测,严禁生产环境使用)")
 	return s.fallback.Embed(ctx, cfg, texts)
+}
+
+func (s *EmbeddingService) tenantOverrideService(ctx context.Context) *EmbeddingService {
+	if ctx == nil {
+		return nil
+	}
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 {
+		return nil
+	}
+	tenantSvc, ok := TenantEmbeddingService(ctx, tenantID)
+	if !ok {
+		return nil
+	}
+	return tenantSvc
 }
 
 func (s *EmbeddingService) embedInBatches(ctx context.Context, cfg *EmbeddingConfig, texts []string, lane EmbeddingLane) ([][]float32, error) {
