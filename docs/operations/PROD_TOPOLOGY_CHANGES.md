@@ -1,5 +1,9 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-17 · r8-DEEP 后端校验补上线（链 A）
+
+- 07:16 发布 `a14de99e3`（1 个 user-server 提交 5fd21145a：kb_connector.go CreateKBConnector req.Name `binding:"required"`——r8-DEEP D8B-05 后端校验此前未走链 A，本次随链补上线；前端判空 warning 已在前一版发布并经 r9 回归 V3 验证），二进制 sha256 `bd254bd14f67ac10…`，容器启动 `2026-12-16T23:17:04Z`（+08 07:17:04），回滚点 `user-server.bak-20261217-071637`，schema `f587c2eebcb56fc6…` 不变；go vet 通过、make test-go 仅 DB 环境门禁失败（缺 POSTGRES_TEST_PASSWORD，rc=2 fail-closed，与既往定性一致）、交叉编译产物内嵌 revision 与 HEAD 一致、健康检查/公网 /api/health/默认口令探针（GREEN，1 次公开口令尝试全 401）/state JSON 均通过。
+
 ## 2026-12-16 · 画像敏感属性过滤与线索过期收据回收（链 A）
 
 - 15:57–16:10 连续发布 `e983a0de4`（过期线索 pending 收据回收 + 画像敏感标签过滤 + 敏感摘要过滤）、`9b2345d10`（画像敏感摘要过滤）、`3a13339ee`/`7c7e00749`（收敛中医药敏感词避免误过滤医药行业求职）；最终线上代码 `7c7e00749`，二进制 sha256 `2cf7104dc3509060…`，容器启动 `2026-12-16T08:09:50.839769457Z`（+08 16:09:50），回滚点 `user-server.bak-20261216-160833`，schema `f587c2eebcb56fc6…` 不变；每次健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
