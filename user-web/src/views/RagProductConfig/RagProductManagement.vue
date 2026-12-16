@@ -182,6 +182,7 @@
               :key="item.name"
               :label="item.label"
               :value="item.name"
+              :disabled="item.disabled"
             />
           </el-select>
           <div class="field-hint">
@@ -446,14 +447,16 @@ const dialogTitle = computed(() => {
 const llmModelOptions = computed(() => {
   const options = llmProviders.value.map(item => ({
     name: item.name,
+    disabled: item.enabled === false,
     label: item.display_name
-      ? `${item.display_name}（${item.model || item.name}）`
-      : `${item.name}${item.model ? `（${item.model}）` : ''}`
+      ? `${item.display_name}（${item.model || item.name}）${item.enabled === false ? '（已禁用）' : ''}`
+      : `${item.name}${item.model ? `（${item.model}）` : ''}${item.enabled === false ? '（已禁用）' : ''}`
   }))
   const currentRef = form.llm_provider_config.provider_ref
   if (currentRef && !options.some(item => item.name === currentRef)) {
     options.unshift({
       name: currentRef,
+      disabled: false,
       label: `${currentRef}（当前引用${form.llm_provider_config.model ? `：${form.llm_provider_config.model}` : ''}）`
     })
   }
@@ -504,7 +507,7 @@ const loadInferenceOptions = async () => {
   try {
     const res = await LlmRoutingApi.getModelList()
     const list = Array.isArray(res) ? res : (res?.list || res?.items || res?.data || [])
-    llmProviders.value = list.filter(item => item && item.name && item.model && item.enabled !== false)
+    llmProviders.value = list.filter(item => item && item.name && item.model)
   } catch {
     llmProviders.value = []
   }
