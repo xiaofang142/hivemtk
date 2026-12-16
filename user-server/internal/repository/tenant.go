@@ -176,7 +176,7 @@ func (r *tenantRepo) ListForRegistrationRetry(ctx context.Context, limit int) ([
 	}
 	var rows []*model.Tenant
 	err := r.db.WithContext(ctx).Model(&model.Tenant{}).
-		Where("platform_sync IN ?", []string{model.TenantSyncPending, model.TenantSyncFailed}).
+		Where("platform_sync IN ?", []string{model.TenantSyncPending, model.TenantSyncFailed, model.TenantSyncSkipped}).
 		Order("id ASC").Limit(limit).
 		Find(&rows).Error
 	return rows, err

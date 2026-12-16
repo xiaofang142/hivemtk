@@ -2,10 +2,16 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 	"hivemtk-user/internal/pkg/testutil"
@@ -39,6 +45,28 @@ func TestOfflineRegistrationWritesTenantRow(t *testing.T) {
 	}
 
 	ctx := context.Background()
+	t.Setenv("INSTALL_LOCK_PATH", filepath.Join(t.TempDir(), "install.lock"))
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
+	type reportedRegistration struct {
+		path      string
+		signature string
+		payload   platform.TenantRegistrationPayload
+	}
+	reported := make(chan reportedRegistration, 1)
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var payload platform.TenantRegistrationPayload
+		_ = json.Unmarshal(raw, &payload)
+		select {
+		case reported <- reportedRegistration{path: r.URL.Path, signature: r.Header.Get("X-Signature"), payload: payload}:
+		default:
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"msg":"登记完成","data":{"id":"reg-offline"}}`))
+	}))
+	t.Cleanup(registry.Close)
+	t.Cleanup(platform.SetCentralReportBaseURLForTest(registry.URL))
 	svc := NewAuthService()
 
 	// 1) 四项必填（003 T012：公司/负责人/电话/**地址**）缺一必被拒；邮箱已降选填
@@ -74,8 +102,27 @@ func TestOfflineRegistrationWritesTenantRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("离线初始化失败: %v", err)
 	}
-	if registration.RegMode != model.TenantRegModeOffline || registration.PlatformSync != model.TenantSyncSkipped {
+	if registration.RegMode != model.TenantRegModeOffline || registration.PlatformSync != model.TenantSyncSynced {
 		t.Fatalf("离线登记状态错误 %+v", registration)
+	}
+	select {
+	case request := <-reported:
+		if request.path != "/api/platform/tenant/register" {
+			t.Errorf("离线登记上报路径 = %q", request.path)
+		}
+		if request.signature != "" {
+			t.Errorf("离线登记不应携带签名头: %q", request.signature)
+		}
+		lock, err := install.Load()
+		if err != nil || lock == nil || lock.InstallID == "" {
+			t.Fatalf("读取安装标识失败: %v", err)
+		}
+		if request.payload.InstallID != lock.InstallID || request.payload.RegMode != model.TenantRegModeOffline ||
+			request.payload.CompanyName != "某某科技有限公司" || request.payload.LegalPerson != "李四" {
+			t.Errorf("离线登记上报内容不符: %+v", request.payload)
+		}
+	default:
+		t.Fatal("离线初始化未向平台上报租户登记")
 	}
 
 	var tn model.Tenant
@@ -104,9 +151,8 @@ func TestOfflineRegistrationWritesTenantRow(t *testing.T) {
 	if tn.InitDeviceFingerprint == "" {
 		t.Error("init_device_fingerprint 不应为空")
 	}
-	if tn.PlatformSync != model.TenantSyncSkipped {
-		t.Errorf("离线部署的 platform_sync 应为 skipped（不是 failed —— "+
-			"离线本来就没打算上报，标成失败会在平台端堆一批无法处理的红单），实际 %q", tn.PlatformSync)
+	if tn.PlatformSync != model.TenantSyncSynced || tn.PlatformSyncErr != "" {
+		t.Errorf("离线部署的 platform_sync 应为 synced 且无错误，实际 %q / %q", tn.PlatformSync, tn.PlatformSyncErr)
 	}
 	if !tn.RegulatoryAck {
 		t.Error("监管确认位必须为 true")

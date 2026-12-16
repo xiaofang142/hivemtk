@@ -473,11 +473,9 @@ func (s *TenantService) SubmitRegistrationToPlatform(ctx context.Context, t *mod
 	if t == nil {
 		return bizerr.New(bizerr.CodeInternal, "租户为空")
 	}
-	if !tenant.IsMultiTenant() {
-		return s.saveRegistrationState(ctx, t, model.TenantSyncSkipped, "")
-	}
 	installID := currentInstallID()
-	if installID == "" && strings.HasPrefix(t.Code, initialTenantCodePrefix) {
+	offlineReport := t.RegMode == model.TenantRegModeOffline || !tenant.IsMultiTenant()
+	if installID == "" && (offlineReport || strings.HasPrefix(t.Code, initialTenantCodePrefix)) {
 		return errors.New("缺少首次开户安装号，暂缓登记")
 	}
 	payload := platform.TenantRegistrationPayload{
@@ -497,7 +495,11 @@ func (s *TenantService) SubmitRegistrationToPlatform(ctx context.Context, t *mod
 		InitUA:                t.InitUA,
 		InitDeviceFingerprint: t.InitDeviceFingerprint,
 	}
-	if _, err := platform.ReportTenantRegistration(ctx, payload); err != nil {
+	report := platform.ReportTenantRegistration
+	if offlineReport {
+		report = platform.ReportOfflineTenantRegistration
+	}
+	if _, err := report(ctx, payload); err != nil {
 		logger.Warnf("[tenant] 开户登记上报平台失败（不影响注册本身）tenant=%s: %v", t.Code, err)
 		return s.saveRegistrationState(ctx, t, model.TenantSyncFailed, err.Error())
 	}

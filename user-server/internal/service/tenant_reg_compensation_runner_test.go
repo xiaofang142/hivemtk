@@ -16,6 +16,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/platform"
+	"hivemtk-user/internal/system/install"
 )
 
 // 开户登记自动补偿扫描测试（PLT-03）。
@@ -54,15 +55,18 @@ type fakeRegPlatform struct {
 	mu      sync.Mutex
 	srv     *httptest.Server
 	submits int                    // 收到的 POST 总数
+	paths   map[string]int         // 按路径统计的提交次数
 	failAll bool                   // 平台持续故障开关（退避格与手动路径负例用）
 	rows    map[string]*fakeRegRow // 键 = merchant_key + "\x00" + tenant_code
 }
 
 func newFakeRegPlatform(t *testing.T) *fakeRegPlatform {
 	t.Helper()
-	f := &fakeRegPlatform{rows: map[string]*fakeRegRow{}}
+	f := &fakeRegPlatform{rows: map[string]*fakeRegRow{}, paths: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/merchant-api/tenant/register" {
+		isSigned := r.URL.Path == "/merchant-api/tenant/register"
+		isPublic := r.URL.Path == "/api/platform/tenant/register"
+		if r.Method != http.MethodPost || (!isSigned && !isPublic) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -79,6 +83,7 @@ func newFakeRegPlatform(t *testing.T) *fakeRegPlatform {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.submits++
+		f.paths[r.URL.Path]++
 		if f.failAll {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -116,6 +121,12 @@ func (f *fakeRegPlatform) submissionCount() int {
 	return f.submits
 }
 
+func (f *fakeRegPlatform) pathSubmissionCount(path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.paths[path]
+}
+
 func (f *fakeRegPlatform) rowCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -129,6 +140,14 @@ func (f *fakeRegPlatform) rowFor(merchantKey, tenantCode string) *fakeRegRow {
 }
 
 // withRegCompensationOn 开态环境：平台指向假平台，商户身份固定（清理时还原全局）
+func pinCompensationInstallLock(t *testing.T, installID string) {
+	t.Helper()
+	pinFreshLockDir(t)
+	if err := install.Save(&install.Lock{InstallID: installID, AdminUsername: "admin", Initialized: true, Version: "test"}); err != nil {
+		t.Fatalf("写测试 install.lock 失败: %v", err)
+	}
+}
+
 func withRegCompensationOn(t *testing.T, f *fakeRegPlatform) {
 	t.Helper()
 	t.Setenv("PLATFORM_ENABLED", "true")
@@ -175,50 +194,48 @@ func getRegTenant(t *testing.T, id uint) *model.Tenant {
 	return &row
 }
 
-// TestTenantRegCompensation_OffModeZeroEgress off 模式一轮扫描零出域（zero_egress 同款）：
-// 即使 PlatformCfg 指着一个可达靶、库里也躺着 pending/failed 行，扫描必须一帧不发，
-// 且行状态原样保留（不得被改写成 skipped）。
-func TestTenantRegCompensation_OffModeZeroEgress(t *testing.T) {
+// TestTenantRegCompensation_OffModeReportsPublicEndpoint 离线模式改用公开登记端点补报，
+// 不携带 HMAC 签名，补报成功后行状态置 synced。
+func TestTenantRegCompensation_OffModeReportsPublicEndpoint(t *testing.T) {
 	testutil.NewTestDB(t, &model.Tenant{})
+	fake := newFakeRegPlatform(t)
+	withRegCompensationOn(t, fake)
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
-
-	var hits int64
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"code":200,"msg":"ok","data":{}}`))
-	}))
-	defer target.Close()
-
-	t.Setenv("PLATFORM_ENABLED", "false") // 关态判定必须来自开关，而不是"碰巧没配置"
-	orig := config.PlatformCfg
-	t.Cleanup(func() { config.PlatformCfg = orig })
-	config.PlatformCfg = &config.PlatformConfig{APIURL: target.URL, Secret: "s", AdminPassword: "p"}
+	pinCompensationInstallLock(t, "ins-off-public")
 
 	failed := seedRegTenant(t, "tcomp-off-f", model.TenantSyncFailed, "历史失败原因")
 	pending := seedRegTenant(t, "tcomp-off-p", model.TenantSyncPending, "")
+	if err := db.GetDB().Model(&model.Tenant{}).Where("id IN ?", []uint{failed.ID, pending.ID}).
+		Update("reg_mode", model.TenantRegModeOffline).Error; err != nil {
+		t.Fatalf("更新登记模式失败: %v", err)
+	}
 
 	comp := newTenantRegCompensator()
 	res, err := comp.ScanOnce(context.Background())
 	if err != nil {
-		t.Fatalf("off 模式扫描不应报错: %v", err)
+		t.Fatalf("离线模式扫描不应报错: %v", err)
 	}
-	if !res.ZeroEgress {
-		t.Error("off 模式应返回 ZeroEgress=true")
+	if res.Scanned != 2 || res.Attempted != 2 || res.Succeeded != 2 {
+		t.Errorf("离线模式扫描读数不符: %+v", res)
 	}
-	if res.Scanned != 0 || res.Attempted != 0 {
-		t.Errorf("off 模式不得查库扫描，实际 Scanned=%d Attempted=%d", res.Scanned, res.Attempted)
+	if got := fake.pathSubmissionCount("/api/platform/tenant/register"); got != 2 {
+		t.Errorf("公开登记端应收到 2 次上报，实际 %d", got)
 	}
-	if hits != 0 {
-		t.Fatalf("off 模式发生了 %d 次出站请求，零出域承诺被破", hits)
+	if got := fake.pathSubmissionCount("/merchant-api/tenant/register"); got != 0 {
+		t.Errorf("离线模式不应走签名端点，实际 %d 次", got)
 	}
-	// 行状态原样：pending/failed 不被改写为 skipped（否则恢复 on 后扫描取不到它们）
-	if got := getRegTenant(t, failed.ID); got.PlatformSync != model.TenantSyncFailed || got.PlatformSyncErr != "历史失败原因" {
-		t.Errorf("failed 行被 off 模式扫描改写: sync=%q err=%q", got.PlatformSync, got.PlatformSyncErr)
+	for _, code := range []string{failed.Code, pending.Code} {
+		row := fake.rowFor(platform.GetMerchantKey(), code)
+		if row == nil || row.InstallID != "ins-off-public" {
+			t.Errorf("离线公开上报应携带 install_id，实际 %+v", row)
+		}
 	}
-	if got := getRegTenant(t, pending.ID); got.PlatformSync != model.TenantSyncPending {
-		t.Errorf("pending 行被 off 模式扫描改写: sync=%q", got.PlatformSync)
+	for _, id := range []uint{failed.ID, pending.ID} {
+		got := getRegTenant(t, id)
+		if got.PlatformSync != model.TenantSyncSynced || got.PlatformSyncErr != "" {
+			t.Errorf("离线租户 %d 应置 synced 且清错误, got sync=%q err=%q", id, got.PlatformSync, got.PlatformSyncErr)
+		}
 	}
 }
 
@@ -376,37 +393,38 @@ func TestTenantRegCompensation_BackoffThrottles(t *testing.T) {
 	}
 }
 
-// TestTenantRegCompensation_RunnerOffModeNotStarted off 模式 runner 整个不启动：
-// 两通道即刻关闭、Stop 幂等、零出站（即使 PlatformCfg 指着可达靶）。
-func TestTenantRegCompensation_RunnerOffModeNotStarted(t *testing.T) {
+// TestTenantRegCompensation_RunnerOffModeReports 离线模式 runner 照常启动，
+// 首轮同步补报待同步租户，Stop 幂等且不阻塞。
+func TestTenantRegCompensation_RunnerOffModeReports(t *testing.T) {
+	testutil.NewTestDB(t, &model.Tenant{})
+	fake := newFakeRegPlatform(t)
+	withRegCompensationOn(t, fake)
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
-	var hits int64
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer target.Close()
-	t.Setenv("PLATFORM_ENABLED", "false")
-	orig := config.PlatformCfg
-	t.Cleanup(func() { config.PlatformCfg = orig })
-	config.PlatformCfg = &config.PlatformConfig{APIURL: target.URL, Secret: "s", AdminPassword: "p"}
+	pinCompensationInstallLock(t, "ins-off-runner")
+	row := seedRegTenant(t, "tcomp-off-runner", model.TenantSyncPending, "")
+	if err := db.GetDB().Model(row).Update("reg_mode", model.TenantRegModeOffline).Error; err != nil {
+		t.Fatalf("更新登记模式失败: %v", err)
+	}
 
 	r := StartTenantRegistrationCompensation(context.Background())
 	select {
 	case <-r.firstDone:
-	default:
-		t.Error("off 模式首轮通道应即刻关闭（没有首轮可跑）")
+	case <-time.After(2 * time.Second):
+		t.Fatal("离线模式首轮扫描应同步完成")
+	}
+	if got := fake.pathSubmissionCount("/api/platform/tenant/register"); got != 1 {
+		t.Errorf("离线模式 runner 应向公开登记端上报 1 次，实际 %d", got)
+	}
+	if got := getRegTenant(t, row.ID); got.PlatformSync != model.TenantSyncSynced {
+		t.Errorf("离线模式 runner 补报后应置 synced, got %q", got.PlatformSync)
 	}
 	done := make(chan struct{})
 	go func() { r.Stop(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("off 模式 Stop 应立即返回（没有协程可等）")
-	}
-	if hits != 0 {
-		t.Fatalf("off 模式发生了 %d 次出站请求", hits)
+		t.Fatal("离线模式 Stop 应及时返回")
 	}
 }
 

@@ -140,7 +140,7 @@ docker compose up -d user-server
 > - **必填**：用户名、密码（含确认）、**公司/组织名称、负责人姓名、联系电话、联系地址**，外加监管告知勾选（`regulatory_ack`）；
 > - **选填**：邮箱、执照号（`license_no`）——原「邮箱必填」已降级，地址顶替其必填位（地址是电话失联时仅剩的定位线索）；
 > - 校验单点：`service.AuthService.ValidateOfflineRegistration`（`/setup` 初始化、SaaS 开户、单机自助注册三条入口同一口径）；
-> - 无需任何授权码（开源版已移除 License 流程）；平台集成开启（`PLATFORM_ENABLED=true`）时上述登记信息上报本地 platform-server。
+> - 无需任何授权码（开源版已移除 License 流程）；离线初始化登记行写入本地后，会向默认平台公开端点 `POST /api/platform/tenant/register` 上报登记信息（不带 HMAC 签名，失败不阻断本地初始化，见 §3.3 与平台通信文档）。
 
 ### 3.3 创建超管账号
 
@@ -167,13 +167,14 @@ docker compose up -d user-server
 服务端流程（`service.AuthService.InitAdminWithRegistration`，即 `InitAdmin` 的登记版）：
 
 1. 全量校验（强密码 + 用户名唯一 + `ValidateOfflineRegistration` 必填矩阵）
-2. 落 `tenants` 租户登记行（`reg_mode` 按 `TENANT_MODE` 实际取值：on → `saas`，off → `offline`；003 T012 修复了历史硬编码 `offline`）
+2. 落 `tenants` 租户登记行（`reg_mode` 按 `TENANT_MODE` 实际取值：on → `saas`，off → `offline`；003 T012 修复了历史硬编码 `offline`），初始 `platform_sync=pending`
    - **静默合规采集（003 T010）**：同写 `init_ip`（客户端 IP）、`init_ua`（UA 的 sha256 hex，不存明文）、`init_device_fingerprint`（由 UA+IP 派生，复用 `pkg/utils/fingerprint`）——**服务端视角采集，无任何用户可见提示，前端不参与**
+   - 写入后立即调用 `SubmitRegistrationToPlatform`：SaaS 走 HMAC 签名的 `POST /merchant-api/tenant/register`，离线/非多租户走公开 `POST /api/platform/tenant/register`（必须已有 `install_id`；未铸出时保留 `pending` 待补偿）；成功标 `synced`，失败标 `failed` 仅告警不阻断本地初始化
 3. bcrypt 哈希密码，写入 `system_users`（on 模式显式绑定租户 ID 后再 INSERT）
 4. **同步 install.lock**：写入 `admin_username` + `initialized=true`
 5. 回填超管资料（负责人姓名/电话）
-6. **开户赠送（003 T013）**：`provisionTenantStarterKit(tenantID)` —— 克隆 1 个租户级智能体（全局 `default_sales` 的副本）+ 创建 1 个起步资产包（内置模板 `starter-bundle`：欢迎语/常见问答/话术）；幂等键 `tenant_id + template_key`，**失败仅 Warn 不阻断初始化**（赠送可后补，开户不可逆），on/off 两态都执行
-7. 返回成功，state 推进到 `INITIALIZED`
+6. **开户赠送（003 T013）**：`provisionTenantStarterKit(tenantID)` —— 克隆 1 个租户级智能体（全局 `default_sales` 的副本）+ 创建 1 个起步资产包（内置模板 `starter-bundle`：欢迎语/常见问答/话术）；幂等键 `tenant_id + template_key`，**失败仅 Warn 不阻断初始化**（赠送可后补，开户不可逆），on/off 两态都执行；平台公开登记端点本身不发放试用期或积分
+7. 返回成功，state 推进到 `INITIALIZED`；后台开户登记补偿任务每 10 分钟扫描 `pending`/`failed`/`skipped` 行补报（on/off 模式均运行）
 
 ### 3.4 完成初始化
 
@@ -199,7 +200,7 @@ http://<your-server-ip>:8204/login
 
 - 系统正式可用
 - 功能模块按 003 定价口径开放：**23 个 0 元模块初始化即赠予开通**，唯一收费项 **浏览器自动化（¥99 买断）** 在离线形态下保持锁定（本地无支付通道 → 不可购不可用，不做授权码旁路）——见 `docs/architecture/MODULAR_MODULES.md` §3.5
-- 平台集成关闭（默认）时不向任何地址上报；开启后心跳也是 best-effort：失败仅 Warn，不影响本地业务
+- 平台公开端点上报（安装/心跳/租户登记）是 best-effort：失败仅 Warn 并在本地留待补偿，不影响本地业务；`PLATFORM_ENABLED` 只控制商户注册/模块同步/资产市场等可选平台集成链路
 
 ---
 
@@ -254,19 +255,21 @@ http://<your-server-ip>:8204/login
   所以换号必然多出一个新商户行，旧商户的活跃度与版本历史再也接不上。
 - 新进程读不到锁时，`GetStatus` 仍会按上面第 2 条用库里超管回填并**铸新号**，
   本地业务一切正常、不报任何错——唯一的声音是心跳侧那条 WARN（见 §五）。
-- 平台端关闭（默认离线形态）时换号只影响本机统计，不影响任何功能；上面这条代价仅在
-  `PLATFORM_ENABLED=true` 且平台端在用时才成立。
+- 换号会让这台实例在平台侧被记成新安装商户，旧安装的活跃与版本历史断开；即使 `PLATFORM_ENABLED` 关闭，安装/心跳仍会上报（只是不带商户 key），所以换号仍会产生新的平台安装记录。
 
 ---
 
-## 五、平台端心跳上报（可选，默认关闭）
+## 五、平台端上报（公开端点为固定行为，可选平台集成默认关闭）
 
-平台端是可选本地组件。`PLATFORM_ENABLED` 未开启（默认）时本节整条链路不装配：不读平台配置、不注册商户、不起心跳，不发一个请求。
+`PLATFORM_ENABLED` 未开启（默认）时，商户注册、模块下发、资产市场等可选平台集成链路不装配，不读 `config/platform.yaml`，也不调用需要商户密钥的 `/merchant-api/*` 签名接口。
 
-开启后（`PLATFORM_ENABLED=true` + 配好 `config/platform.yaml` 的 `api_url`），user-server 初始化完成后向平台端低频上报：
+但以下公开端点上报是官方发行版固定行为，不依赖 `PLATFORM_ENABLED`：
 
-- `POST /api/platform/install` — 安装信息上报（一次性）
-- `POST /api/platform/heartbeat` — 周期性心跳（默认每 3 分钟）
+- `POST /api/platform/install` — 安装信息上报（初始化完成/身份就绪后）
+- `POST /api/platform/heartbeat` — 周期性心跳（默认每 3 分钟；`PLATFORM_ENABLED` 关闭时商户 key 为空，但仍上报安装统计）
+- `POST /api/platform/tenant/register` — 开户/初始化登记上报：SaaS 走 HMAC 签名接口，离线/单机走该公开端点，本地 `platform_sync` 从 `pending` 到 `synced`/`failed`，失败由补偿任务重试；公开端点要求 `install_id` 非空，不覆盖已生效商户身份，不发放试用/积分
+
+开启 `PLATFORM_ENABLED=true` 并配好 `config/platform.yaml` 的 `api_url` 后，额外启用需要签名/商户身份的链路（商户注册、模块同步、资产市场等）；心跳和公开上报仍按各自地址解析（参数中心 > 已装配平台配置 > `PLATFORM_API_HOST`/`PLATFORM_API_URL` > 默认 `https://manageapi.xapptool.cn`）上报。
 
 特性：
 

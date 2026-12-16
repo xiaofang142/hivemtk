@@ -290,3 +290,58 @@ func TestReportTenantRegistrationCarriesTenantAndMerchant(t *testing.T) {
 		t.Errorf("载荷字段不完整: %+v", c.payload)
 	}
 }
+
+func TestReportOfflineTenantRegistrationUsesPublicEndpoint(t *testing.T) {
+	type captured struct {
+		path        string
+		merchantKey string
+		signature   string
+		contract    string
+		payload     TenantRegistrationPayload
+	}
+	got := make(chan captured, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p TenantRegistrationPayload
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		select {
+		case got <- captured{
+			path:        r.URL.Path,
+			merchantKey: r.Header.Get("X-Merchant-Key"),
+			signature:   r.Header.Get("X-Signature"),
+			contract:    r.Header.Get("X-Contract-Version"),
+			payload:     p,
+		}:
+		default:
+		}
+		_, _ = w.Write([]byte(`{"code":200,"msg":"登记完成","data":{"id":"reg-offline"}}`))
+	}))
+	defer srv.Close()
+	withCentralReportURL(t, srv.URL)
+
+	id, err := ReportOfflineTenantRegistration(context.Background(), TenantRegistrationPayload{
+		InstallID:   "ins-offline",
+		TenantCode:  "t-offline",
+		CompanyName: "离线公司",
+		RegMode:     "offline",
+	})
+	if err != nil {
+		t.Fatalf("ReportOfflineTenantRegistration: %v", err)
+	}
+	if id != "reg-offline" {
+		t.Errorf("响应 id = %q", id)
+	}
+	c := <-got
+	if c.path != "/api/platform/tenant/register" {
+		t.Errorf("路径 = %q", c.path)
+	}
+	if c.signature != "" || c.merchantKey != "" {
+		t.Errorf("公开端点不应携带签名或商户键: sig=%q merchant=%q", c.signature, c.merchantKey)
+	}
+	if c.contract == "" {
+		t.Error("应携带平台契约版本头")
+	}
+	if c.payload.InstallID != "ins-offline" || c.payload.TenantCode != "t-offline" ||
+		c.payload.CompanyName != "离线公司" || c.payload.RegMode != "offline" {
+		t.Errorf("载荷字段不完整: %+v", c.payload)
+	}
+}

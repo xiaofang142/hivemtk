@@ -1,6 +1,6 @@
 # 平台端 ↔ 用户端：通信 / 协调 / 数据架构
 
-> **状态**：v1.0 · 2026-10-18
+> **状态**：v1.1 · 2026-12-16（v1.0 · 2026-10-18）
 > **事实源**：`hivemtk-platform/platform-server/internal/router/router.go`、
 > `hivemtk/user-server/internal/platform/*.go`、两侧 `internal/model/*.go`
 > **性质**：现状描述 + 缺陷清单。不是设计提案 —— 每条结论都指到具体代码。
@@ -25,6 +25,7 @@
   ② 公开        ────►│  /api/platform/*    （无鉴权）                     │
                     │    /heartbeat             心跳（3 分钟）           │
                     │    /install               安装上报（启动即报）     │
+                    │    /tenant/register       离线开户登记（公开）     │
                     │                                                    │
   ③ Bearer(商户)────►│  /llm-api/v1/chat/completions   LLM 代理 ★         │
                     │    Authorization: Bearer <merchant_key>            │
@@ -69,7 +70,7 @@
 | 通道 | 机制 | 载荷 | 备注 |
 | --- | --- | --- | --- |
 | ① `/merchant-api/*` | HMAC-SHA256 | `method\npath\ntimestamp\nbody` | ±5 分钟时间戳窗口；写操作另有 5 分钟重放缓存 |
-| ② `/api/platform/*` | 无 | — | 仅统计用；`install` 有 `merchant_key` 存在性校验，`heartbeat` 无 |
+| ② `/api/platform/*` | 无 | — | 统计/公开登记用；带契约握手与限流；`install` 按 `install_id` 写 `merchants.install_id` 与 `platform_installs.merchant_key`，`tenant/register` 要求非空 `install_id` 且不覆盖已生效商户身份 |
 | ③ `/llm-api/v1/*` | Bearer = `merchant_key` | — | 不走 JWT（商户端与平台管理员令牌不是一回事） |
 | ④ `/platform/*` | JWT + 回源查管理员 | — | 令牌吊销水位 `tokens_invalid_before` |
 
@@ -122,7 +123,9 @@ payload := TenantRegistrationPayload{
 
 写这一列的路径是 `/api/platform/install`：user-server 启动后由
 `platform.StartInstallReporting` 上报 `install_id` + 设备指纹 + 版本
-（`ReportInstall`），平台按 `install_id` upsert 商户并写安装记录。
+（`ReportInstall`），平台按 `install_id` upsert 商户并写安装记录。安装记录落库时同时写入该商户的
+`merchant_key`（通过 `UpsertInstallRecordWithMerchant`）；平台列表对历史上 `merchant_key` 为空的安装行
+按商户 `install_id` 做兜底归并，仅补挂空白归属，不抢已绑定其他商户的安装。
 
 ---
 
@@ -235,19 +238,24 @@ user_db.tenant_modules:
 ② 本地落库
    租户行：tenants{company_name, legal_person, phone, email, license_no,
                   address, reg_mode, platform_sync, agreement_version, regulatory_ack}
-   - SaaS   → platform_sync = pending → 上报成功 synced / 失败 failed
-   - 离线   → platform_sync = skipped（**不发任何出站请求**）
+   - 开户/初始化先写 pending → 上报成功 synced / 失败 failed（失败仅告警，不阻断本地初始化）
+   - 历史离线实例可能仍为 skipped；补偿任务扫描 pending/failed/skipped 补报
 
 ③ 上报平台
-   POST /merchant-api/tenant/register（HMAC）
-   → tenant_registrations（平台端监管留痕，含 merchant_key + install_id）
+   - SaaS：POST /merchant-api/tenant/register（HMAC 签名），平台另发试用/积分/开户赠送
+   - 离线/非多租户：POST /api/platform/tenant/register（公开、无 HMAC，带契约握手与限流）
+     必须带非空 install_id（初始化铸出 install.lock 后才有）；平台按 install_id 找或建 unclaimed 商户，
+     只给 unclaimed 商户补全身份字段，已生效/SaaS 商户已有字段不被覆盖，不发任何赠送
+   → tenant_registrations（平台端监管留痕，含 merchant_key + install_id），并镜像 merchants
 
 ④ 负责人初始化
    超管本人 real_name / phone 回填（登录后自己的资料页就能看到，不必另找入口）
 ```
 
-`platform_sync` 三态语义：`skipped` **不是错误** —— 离线部署本来就不上报，
-标成 `failed` 会在平台端堆一批无法处理的红单。
+`platform_sync` 语义：`pending` 等待首次上报/下次补偿，`failed` 上次失败等待重试，`synced` 上报成功，
+`skipped` 仅保留历史离线行语义并同样被补偿任务纳入重试。开户登记补偿任务在 on/off 模式均启动
+（`StartTenantRegistrationCompensation`），每 10 分钟扫描补报，升级后的历史离线实例会自动把本地已有
+租户补报平台。
 
 ---
 
@@ -258,6 +266,8 @@ user_db.tenant_modules:
 | 1 | 两处上报把 `install_id` 填成 `merchant_key` | 平台端无法关联登记与心跳 | **已修** + 回归测试 |
 | 2 | 纯拉取模型，模块开通最长延迟 10 分钟 | 「确认后立即生效」类需求无法满足 | 待决策（见下） |
 | 3 | `/api/platform/install` 用户端零调用；`merchants.install_id` 恒空 | 两套身份表互不关联 | **已修**：启动上报 + 回归测试 |
+| 4 | 安装上报未写 `platform_installs.merchant_key`，商户列表关联安装恒为 0 | 商户 / 租户 / 安装无法串联展示 | **已修**：上报写商户 key + 历史空白安装按 `merchant.install_id` 兜底归并 + 生产回填 |
+| 5 | 离线租户初始化把 `platform_sync` 标 `skipped` 且不上报，补偿任务在离线模式不运行 | 离线商户永远没有租户登记信息 | **已修**：公开 `POST /api/platform/tenant/register` + 离线初始化上报 + 全模式补偿扫描 `pending/failed/skipped` |
 | 4 | `tenant_modules` 等 4 张表两端**同名不同构** | 排查时选错库 | 待决策（建议改名） |
 | 5 | HMAC 密钥文件静默优先于环境变量 | 实测持续 401，两侧"看起来都配对了" | 待决策（建议冲突告警） |
 | 6 | 用户端 `tenant_module` 的 `MenuKeys` 列存了但几乎不用 | 冗余：闸用的是编译期 `ModuleMenuBindings` | 已知，无害 |

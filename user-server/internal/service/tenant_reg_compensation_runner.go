@@ -61,8 +61,6 @@ type regCompensationResult struct {
 	Succeeded int
 	// BackoffSkipped 因连续失败退避未到点而跳过的行数
 	BackoffSkipped int
-	// ZeroEgress off 模式直返（未查库、未出站）
-	ZeroEgress bool
 }
 
 // tenantRegCompensator 补偿扫描器：取行 → 逐行重报 → 记退避。
@@ -93,9 +91,6 @@ func newTenantRegCompensator() *tenantRegCompensator {
 
 // ScanOnce 执行一轮补偿扫描。
 func (c *tenantRegCompensator) ScanOnce(ctx context.Context) (regCompensationResult, error) {
-	if !tenant.IsMultiTenant() {
-		return regCompensationResult{ZeroEgress: true}, nil
-	}
 	rows, err := c.svc.tenantRepo.ListForRegistrationRetry(ctx, tenantRegCompensationBatch)
 	if err != nil {
 		return regCompensationResult{}, err
@@ -189,17 +184,6 @@ type tenantRegCompensationRunner struct {
 // 的时刻正是"上次进程没跑完的失败行"最该被补上的时刻；首轮失败不阻断启动
 // （平台不可达是常态，失败行退避后下轮再试）。
 func StartTenantRegistrationCompensation(parent context.Context) *tenantRegCompensationRunner {
-	if !tenant.IsMultiTenant() {
-		logger.Info("[reg-compensation] 离线单机部署，登记补偿扫描不启动")
-		r := &tenantRegCompensationRunner{
-			done:      make(chan struct{}),
-			firstDone: make(chan struct{}),
-		}
-		close(r.done)
-		close(r.firstDone)
-		return r
-	}
-
 	ctx, cancel := context.WithCancel(parent)
 	// 扫描在请求之外（Background 派生）：挂 SystemScope 声明系统作用域，
 	// 与 module-sync 同一模式 —— tenants 本身是全局表，此包裹属防御性

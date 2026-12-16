@@ -1007,7 +1007,7 @@ func (s *AuthService) InitAdminWithRegistration(ctx context.Context,
 		LicenseNo:        strings.TrimSpace(licenseNo),
 		Address:          strings.TrimSpace(address),
 		RegMode:          model.TenantRegModeOffline,
-		PlatformSync:     model.TenantSyncSkipped,
+		PlatformSync:     model.TenantSyncPending,
 		AgreementVersion: agreementVersion,
 		RegulatoryAck:    regulatoryAck,
 	}
@@ -1036,6 +1036,9 @@ func (s *AuthService) InitAdminWithRegistration(ctx context.Context,
 		if err := tenantRepo.Create(ctx, t); err != nil {
 			logger.Errorf("[init-admin] 离线租户登记写入失败（不影响超管创建）：%v", err)
 			return &InitAdminRegistration{RegMode: t.RegMode, PlatformSync: t.PlatformSync}, nil
+		}
+		if err := NewTenantService().SubmitRegistrationToPlatform(ctx, t, user); err != nil {
+			logger.Warnf("[init-admin] 离线首租户登记等待补偿 tenant=%d: %v", t.ID, err)
 		}
 	}
 	logger.Infof("[init-admin] 首租户已创建 tenant=%d reg_mode=%s platform_sync=%s", t.ID, t.RegMode, t.PlatformSync)

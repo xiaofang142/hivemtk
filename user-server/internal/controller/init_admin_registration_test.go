@@ -23,7 +23,7 @@ func TestInitAdminReportsRegistrationStatus(t *testing.T) {
 	}{
 		{tenant.ModeOn, model.TenantRegModeSaaS, model.TenantSyncSynced, 1},
 		{tenant.ModeOn, model.TenantRegModeSaaS, model.TenantSyncFailed, 1},
-		{tenant.ModeOff, model.TenantRegModeOffline, model.TenantSyncSkipped, 0},
+		{tenant.ModeOff, model.TenantRegModeOffline, model.TenantSyncSynced, 1},
 	} {
 		t.Run(scenario.regMode+"/"+scenario.syncState, func(t *testing.T) {
 			previousMode := tenant.CurrentMode()
@@ -35,11 +35,18 @@ func TestInitAdminReportsRegistrationStatus(t *testing.T) {
 			previousKey := platform.GetMerchantKey()
 			platform.SetMerchantKeyForTest("test-registration")
 			t.Cleanup(func() { platform.SetMerchantKeyForTest(previousKey) })
+			expectedPath := "/merchant-api/tenant/register"
+			if scenario.mode == tenant.ModeOff {
+				expectedPath = "/api/platform/tenant/register"
+			}
 			var submits atomic.Int32
 			registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				submits.Add(1)
-				if r.Method != http.MethodPost || r.URL.Path != "/merchant-api/tenant/register" {
+				if r.Method != http.MethodPost || r.URL.Path != expectedPath {
 					t.Errorf("异常请求 %s %s", r.Method, r.URL.Path)
+				}
+				if scenario.mode == tenant.ModeOff && r.Header.Get("X-Signature") != "" {
+					t.Errorf("离线登记不应携带签名头")
 				}
 				if scenario.syncState == model.TenantSyncFailed {
 					w.WriteHeader(http.StatusServiceUnavailable)
