@@ -39,6 +39,12 @@
 - 验证：`go build ./...`、`go vet ./internal/service`、`TestGroupOutputPrivacy|TestCheckGroupReplyGate|TestSmartCS03_LowConfidenceTransfer|TestShouldTransfer|TestModelDispatchOutcome|TestProfileBatch|TestCustomerProfileProcess|TestIntent|TestAgentQualityPolicy` 全通过。
 - 线上监测（10:47:30 后 20s）：新增入站消息 24 条（最大 hub 88106），无 panic/fatal 业务错误（仅 AutoMigrate 幂等 relation-exists 告警）；reply receipts consumed 18241 / review 45 / skipped 44219 / pending 0 / frozen 0；tenant18 `reply_message_threshold_wait` pending/retry/running=0；本地 `/api/health` code=0 ok。
 
+## 2026-12-16 · 三智能体七组遗留子项收口（链 A）
+
+- 北京时间 11:21:31 发布 `5720eae0e`：线上二进制 sha256 `3184d04b8c672735…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-112027`，schema 身份保持 `f587c2eebcb56fc6…`；通过 `go vet`、`go build ./...`、定向单测（reply batch/recovery、profile batch/evidence、orchestrator 缓存、intent SOP、model dispatch outcome、server quiet removed）与线上健康/口令探针/state 校验。
+- 收口内容：1) 群聊画像按 `groupId:sender:<id>` 独立游标（新增 `CustomerProfileRunRepository.ListByConversationPrefix`）；2) profile evidence 路径接入阈值前置（`CountInboundSinceSender` + SubjectProgress，不足阈值标记 `threshold_pending` 且不推进 subject progress）；3) reply frozen 收据租约过期自动回退 pending 重试（1 小时内）并新增 `RenewLease` + AI 生成期间 45s 心跳续租；4) FAQ 答案缓存移除 production confidenceAgg/humanize 阻断，缓存命中补群隐私门，CacheHit 仅成功记账后置位；5) SOP 触发从意图识别阶段移至 orchestrator 群隐私门/低置信转人工之后；6) profile evidence 批处理与 legacy judge 接入 `model_dispatch_outcomes` 记录；7) 删除 AI 回复侧安静时段活跃调用与历史 quiet_hours 延迟谓词（保留 reach 营销安静时段独立链路）。
+- 线上只读监测：发布后健康 `code=0 status=ok`；实时入站正常（personal_wx 35、qq 4），profile 调度记录新增 12 条，quiet_hours pending=0、出站 quiet_hours_hold=0；无业务 panic/fatal（仅 AutoMigrate 幂等 relation-exists 告警与历史 rag-eval 日志）。
+
 ## 2026-12-16 · 移除服务端安静时段逻辑（链 A + 链 D）
 
 - 最终 API 发布 `422009731`：07:26:11 发布（二进制 sha256 `c58041d14e002f45…`，回滚点 `user-server.bak-20261216-072513`，容器启动 `2026-12-15T23:26:11.278394385Z`）；此前 07:19:10 发布 `def4d8383`（sha256 `b4d9b08963c7107c…`，回滚 `bak-20261216-071751`）。`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
