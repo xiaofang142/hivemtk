@@ -485,3 +485,38 @@ func TestGetStatusBackfillsWhenAdminNameMissing(t *testing.T) {
 		t.Errorf("只许查库一次，实得 %d 次", calls)
 	}
 }
+
+func TestGetStatusFallsBackToRuntimeVersionWhenLockVersionEmpty(t *testing.T) {
+	path := useLockFile(t)
+	original := runtimeVersionProvider
+	runtimeVersionProvider = func() string { return "865683eea0c1" }
+	t.Cleanup(func() { runtimeVersionProvider = original })
+	writeRaw(t, path, `{"install_id":"ins-44444444444444444444444444444444","install_time":"2026-01-01T00:00:00Z","admin_username":"admin","initialized":true,"version":""}`)
+
+	st := GetStatus()
+	if st.Version != "865683eea0c1" {
+		t.Fatalf("lock 版本为空时应使用运行时构建版本，实得 %q", st.Version)
+	}
+	got := readBackFromDisk(t, path)
+	if got.Version != "" {
+		t.Errorf("读取状态不应把运行时版本写回 lock，实得 %q", got.Version)
+	}
+}
+
+func TestGetStatusPrefersRecordedVersionOverRuntimeVersion(t *testing.T) {
+	path := useLockFile(t)
+	original := runtimeVersionProvider
+	runtimeVersionProvider = func() string { return "runtime-sha" }
+	t.Cleanup(func() { runtimeVersionProvider = original })
+	writeRaw(t, path, realLockBody(t, &Lock{
+		InstallID:     "ins-55555555555555555555555555555555",
+		InstallTime:   "2026-01-01T00:00:00Z",
+		AdminUsername: "admin",
+		Initialized:   true,
+		Version:       "1.2.3",
+	}))
+
+	if st := GetStatus(); st.Version != "1.2.3" {
+		t.Fatalf("lock 已记录版本时不应被运行时版本覆盖，实得 %q", st.Version)
+	}
+}

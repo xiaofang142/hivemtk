@@ -64,14 +64,12 @@ func (c *InstallStatus) GetInstallLock() *install.Lock {
 
 // CurrentVersion 返回 install.lock 记录的版本号；缺失时返回 unknown
 func (c *InstallStatus) CurrentVersion() string {
-	lr, err := install.Load()
-	if err != nil || lr == nil {
+	status := c.GetInitStatus()
+	version := status.Version
+	if version == "" {
 		return "unknown"
 	}
-	if lr.Version == "" {
-		return "unknown"
-	}
-	return lr.Version
+	return version
 }
 
 // GetAdminUsername 返回 install.lock 中的超管账号

@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,8 @@ var (
 const DefaultMemoTTL = 2 * time.Second
 
 var memoTTLProvider func() time.Duration
+
+var runtimeVersionProvider = runtimeBuildVersion
 
 // SetMemoTTLProvider 注入安装 memo 有效期；传 nil 视为不注入。
 func SetMemoTTLProvider(fn func() time.Duration) {
@@ -254,6 +257,47 @@ type Status struct {
 	Reminted bool `json:"-"`
 }
 
+func runtimeBuildVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info == nil {
+		return ""
+	}
+	revision := ""
+	modified := false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = strings.TrimSpace(setting.Value)
+		case "vcs.modified":
+			modified = setting.Value == "true"
+		}
+	}
+	if revision != "" {
+		if len(revision) > 12 {
+			revision = revision[:12]
+		}
+		if modified {
+			return revision + "-dirty"
+		}
+		return revision
+	}
+	version := strings.TrimSpace(info.Main.Version)
+	if version == "" || version == "(devel)" {
+		return ""
+	}
+	return version
+}
+
+func resolveVersion(recorded string) string {
+	if recorded != "" {
+		return recorded
+	}
+	if runtimeVersionProvider == nil {
+		return ""
+	}
+	return runtimeVersionProvider()
+}
+
 // GetStatus 返回当前初始化状态
 //
 // 判定真相源优先级（根治"重启后要求重新初始化"）：
@@ -291,7 +335,7 @@ func GetStatus() *Status {
 	}
 	st := &Status{
 		InstallID: lr.InstallID,
-		Version:   lr.Version,
+		Version:   resolveVersion(lr.Version),
 		HasAdmin:  lr.AdminUsername != "",
 		Reminted:  minted,
 	}
