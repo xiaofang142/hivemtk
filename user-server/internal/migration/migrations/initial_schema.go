@@ -449,4 +449,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewEmployeeNotifyConfigMigration(db))
 	register(NewEmployeeNotifySenderBindingMigration(db))
 	register(NewLLMRoutingLogBillingSourceMigration(db))
+	register(NewMessageTraceConversationIndexMigration(db))
 }
