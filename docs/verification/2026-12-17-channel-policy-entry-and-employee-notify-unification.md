@@ -1,0 +1,51 @@
+# 渠道策略入口与员工通知配置统一方案
+
+日期：2026-12-17
+范围：`/wecom/application`、`/wecomcs/account`、`/channels/accounts`、`/system/users`
+
+## 问题与结论
+
+### 1. 企业微信自建应用和微信客服页的私聊策略
+
+现状：两个触达运营页面的策略按钮打开 `ChannelAccountPolicyDialog.vue`，该弹窗只读写关联 `channel_account` 的群聊/私聊开关、阈值和群聊授权，缺少决定策略是否生效的账号状态、智能体绑定、负责人和数据范围，且与 `/channels/accounts` 的完整渠道账号编辑重复。后端 `AccountMessageGate` 要求策略开关、渠道账号启用和对应模块已绑定智能体同时满足，局部弹窗会造成“保存成功但策略不生效”。
+
+结论：
+
+- 删除企业微信自建应用页和微信客服页内的局部策略弹窗写入，避免同一 `channel_account` 出现两套字段范围不同的表单。
+- 唯一权威配置入口保持为 `系统管理 → 渠道 → 渠道账号`（`/channels/accounts`）完整编辑，统一配置账号状态、负责人、数据范围、智能体绑定、群聊与私聊策略以及群聊授权。
+- 触达运营页保留显式跳转入口，文案改为「配置成员/群聊策略」「配置私聊策略」；点击后携带 `channel_account_id` 跳转 `/channels/accounts?channel_account_id={id}`。
+- 渠道模块 `views/channels/index.vue` 把查询参数传给渠道账号页；`account-manage.vue` 新增 `focusAccountId` 属性，监听有效正整数 ID 后自动加载详情并打开完整编辑弹窗，同时复用 `editRevision` 防止关闭/新建后迟到详情覆盖当前弹窗。
+- 飞书与 Telegram 独立页面当前由仓库主干保留原 `ChannelAccountPolicyDialog.vue` 入口，本次不删除该共享组件，仅解除企业微信自建应用与微信客服两页的引用。
+
+### 2. 人员管理中「线索接收配置」与「通知接收身份」
+
+现状：2026-12-16 的员工级发送平台账号覆盖方案在表单顶部新增「线索接收配置」分组，旧的「通知接收身份」原样保留，下方「通知偏好」又重复列出同一组渠道，导致同一渠道在表单里出现三次，且「线索接收配置」实际选择的是发送方平台账号，名称容易被理解为接收配置。
+
+结论：两个数据维度必须保留，但界面合并为按渠道组织的一套配置。
+
+- 发送应用（`wecom_sender_id`、`feishu_sender_id`、`telegram_sender_id`）：决定使用哪个平台账号/应用和凭据发送通知，默认沿用租户级「通知发送设置」，可按员工覆盖。
+- 接收身份（`wecom_user_id`、`feishu_open_id`、`telegram_chat_id`）：决定通知发给该员工的哪个平台身份；其可选项依赖所选发送应用对应的通讯录或应用范围，切换发送应用会重新加载。
+- `/system/users` 弹窗改为「通知接收配置」单一分组，每个渠道一张卡片，包含渠道启用开关；外部渠道卡片内同时展示「发送应用」和「接收身份」；站内渠道仅展示启用开关。订阅事件和就绪检查保留在下方，不再重复列渠道。
+- 命名调整：「线索接收配置」改为「通知接收配置」，新增「发送应用」「接收身份」标签；保留原有数据接口、员工级覆盖语义和保存载荷，当前用户资料页与租户级发送设置不变。
+
+## 代码改动
+
+- `user-web/src/views/channels/WeComApplications.vue`、`WeComCSAccounts.vue`：移除 `ChannelAccountPolicyDialog` 引用与局部保存，策略按钮改为带 `channel_account_id` 跳转渠道账号页。
+- `user-web/src/views/channels/account-manage.vue`：支持 `focusAccountId` 深链自动打开完整编辑，含迟到请求防护和加载失败关闭提示。
+- `user-web/src/views/channels/index.vue`：向渠道账号组件透传 `channel_account_id` 查询参数。
+- `user-web/src/views/system/UserList.vue`：按渠道卡片重构通知接收配置，保留 testid、发送应用切换刷新接收身份与提交字段。
+- `user-web/src/i18n/locales/wecomApplication.{zh,en}.json`、`wecomcs.{zh,en}.json`：更新策略入口与提示文案。
+- `user-web/src/i18n/locales/{zh,en,ja,ar,de,es,fr,pt,ru}.json`：以 `configTitle`、`configHint`、`senderLabel`、`receiverLabel` 替换旧 `senderOverride*` 文案；补齐主干缺失的非基准语种 `channels.accessConfig`，使 i18n 覆盖率回到 100%。
+- 测试：`wecom_channel_accounts.test.js` 改为验证跳转与深链完整编辑、迟到详情保护；`channels_module.test.js` 验证查询参数透传；`system_user_password_requirement.test.js` 新增按渠道统一展示断言并保留发送应用切换刷新身份与保存载荷用例。
+- 文档：同步修正 `docs/architecture/2026-12-15-wecom-application.md` 与 `docs/architecture/2026-12-14-wecomcs-protocol.md` 中策略入口描述。
+
+## 本地验证
+
+- 定向 Vitest：`wecom_channel_accounts.test.js`、`system_user_password_requirement.test.js`、`channels_module.test.js`、`channel_account_policy.test.js`、`channel_account_agent_types.test.js`、`profile_self_service_update.test.js`，6 文件 81 用例通过。
+- 触及 Vue/JS/测试文件 ESLint 通过。
+- `node scripts/check-i18n-coverage.cjs`：9 语种 100%，缺失 0、空值 0。
+- `npm run build` 通过，buildId `aa51c83f6-1797437598576`。
+
+## 线上发布与回归
+
+待发布后补充提交、部署指纹和线上逐元素验收证据。
