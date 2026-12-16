@@ -814,6 +814,7 @@ async function openEdit(row) {
   } catch (e) {
     if (revision !== editRevision || !dialogVisible.value) return
     ElMessage.warning('加载账号完整信息失败：' + (e.message || '未知错误'))
+    dialogVisible.value = false
   }
 }
 
@@ -840,7 +841,11 @@ async function openEditByID(rawID) {
 let focusedAccountId = ''
 watch(() => props.focusAccountId, (value) => {
   const raw = String(value ?? '').trim()
-  if (!/^[1-9]\d*$/.test(raw) || raw === focusedAccountId) return
+  if (!/^[1-9]\d*$/.test(raw)) {
+    focusedAccountId = ''
+    return
+  }
+  if (raw === focusedAccountId) return
   focusedAccountId = raw
   openEditByID(raw)
 }, { immediate: true })

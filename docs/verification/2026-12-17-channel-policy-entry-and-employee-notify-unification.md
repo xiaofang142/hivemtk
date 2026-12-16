@@ -54,3 +54,29 @@
 - `/wecomcs/account`：页面列出 1 个客服账号 `青白江胖小胖礼品店客服`；点击「配置私聊策略」，跳转 `/#/channels/accounts?channel_account_id=27`，自动打开「编辑渠道账号」完整弹窗，展示渠道 88、负责人/账号状态/三个智能体绑定/单聊与群聊策略开关和阈值。`GET /api/wecom/cs-accounts` 返回 HTTP 200，客服账号 ID 1 关联 `channel_account_id=27`。
 - `/system/users`：编辑管理员弹窗显示单一「通知接收配置」分组，`站内/企业微信/飞书/Telegram` 同组展示，外部渠道卡片内同时含「发送应用」和「接收身份」；发送应用当前值分别为 `wwba7af46c2a6d0162 / 应用 1000003 · #4`、`hivemtk工作号 · #8`、`hivemtk · #2`，接收身份分别显示 `HiveMtk（XiaoHuangPei）`、`hivemtk（ou_9438a6fae88861988d4fede0b554b538）` 和 Telegram 占位。显式将企业微信发送应用切为 `#5` 后，性能资源记录出现 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，身份下拉重新加载并显示 `HiveMtk（XiaoHuangPei）`；随后取消未保存。新建账号弹窗同样展示单一按渠道分组，三渠道默认均为「沿用租户默认（#4 / #8 / #2）」，随后取消未保存。保存载荷未在线上提交，由单元测试覆盖。
 - 线上回归期间未发送真实通知，未修改生产用户或账号数据，证据快照与截图保存在本机临时目录。
+
+## 二次审核与整改（2026-12-17）
+
+### 审核范围与发现
+
+1. 深链生命周期：`/channels/accounts?channel_account_id={id}` 关闭弹窗后，如果查询参数被清空后再次传入同一 ID，原监听逻辑因保留上一次 `focusedAccountId` 而忽略重复值，无法重新打开完整编辑；直接点击列表「编辑」加载完整详情失败时只提示，弹窗仍保持打开但禁用且保存按钮不可用。
+2. 多语言质量：上一轮为补齐覆盖率，7 个非中英语种的 `channels.accessConfig` 与 `employeeNotify.configTitle/configHint/senderLabel/receiverLabel` 暂用英文占位；本次补齐对应语种翻译，保留 `identityTitle` 等 `Profile.vue` 仍在使用的键。
+3. 后端术语一致性：自助接口 `UpdateSelfSettings` 拒绝修改发送应用时的错误仍写「线索接收平台账号」，与现界面「通知发送应用」不一致；核对 `EmployeeNotifyService`、权限校验、租户发送账号回退、身份选项查询及保存载荷契约后，除文案外未发现需要改动的逻辑。
+4. 测试基线：主干 `5fd21145a` 新增员工统计卡片后，旧用例仍断言 4 个统计值，已同步为 5 个；全量 Vitest 中 14 个失败文件在未改动的 master 上同样失败（如 `workflowOrchestrator_contract.test.js`、`i18n_code_keys_exist.test.js` 的 strict 提取缺失 6 个既有键），属于当前主干基线问题，非本轮引入。
+
+### 整改内容
+
+- `user-web/src/views/channels/account-manage.vue`：无效/空深链值重置去重状态，支持清空后重新传入同一账号 ID；列表编辑加载完整详情失败时关闭弹窗并保留提示。
+- `user-web/tests/unit/wecom_channel_accounts.test.js`：新增深链重复传入与详情加载失败关闭弹窗两个回归用例。
+- `user-web/tests/unit/system_user_password_requirement.test.js`：对齐 5 项员工统计断言。
+- `user-web/src/i18n/locales/{ja,ar,es,fr,de,pt,ru}.json`：以对应语种翻译替换 5 个占位键。
+- `user-server/internal/service/employee_notify.go`：自助修改发送应用的拒绝文案改为「仅管理员可修改通知发送应用」；`employee_notify_sender_binding_test.go` 补充错误文案断言。
+- `docs/verification/2026-12-16-lead-receive-platform-account-selection.md`：补充后续统一为「通知接收配置」的说明。
+
+### 二次审核本地验证
+
+- 定向 Vitest 6 个文件：83 用例通过。
+- 触及文件 ESLint 通过；全量 `npm run lint:check` 0 错误、2 个既有警告。
+- `node scripts/check-i18n-coverage.cjs`：9 语种 2707 键全部 100%，缺失 0、空值 0。
+- `npm run build` 通过（worktree 基线 `85edf9c67`，buildId `85edf9c67-1797464487214`）。
+- Go `gofmt` 无差异、`go vet ./internal/service/` 通过；`go test ./internal/service/ -run '^$'` 编译通过；带数据库的定向测试因 `POSTGRES_TEST_PASSWORD` 未配置被环境门禁跳过，按测试规范记录。

@@ -7,7 +7,7 @@
     "createCustomer": "Añadir cliente"
   },
   "channels": {
-    "accessConfig": "Access",
+    "accessConfig": "Configuración de acceso",
     "historicalOwner": "ID del responsable histórico ({id})",
     "title": "Canales",
     "description": "Cada canal y cuenta puede recibir mensajes individuales y de grupo. El tipo de conversación procede de cada mensaje.",
@@ -3211,10 +3211,10 @@
     "selfTitle": "Notification Settings",
     "currentIdentity": "Valor actual: {value}",
     "identityEmptyHint": "No hay opciones disponibles; puede introducir el ID directamente",
-    "configTitle": "Notification Receiving Settings",
-    "configHint": "Configure notification channels, sending apps and recipient identities together per channel. The sending app determines which platform account sends the notification; the recipient identity determines which account of the employee receives it. The sending app follows the tenant default unless overridden for this employee.",
-    "senderLabel": "Sending app",
-    "receiverLabel": "Recipient identity",
+    "configTitle": "Configuración de recepción de notificaciones",
+    "configHint": "Configure las opciones de canal, la aplicación de envío y la identidad del destinatario juntos para cada canal. La aplicación de envío determina qué cuenta de plataforma envía la notificación; la identidad del destinatario determina qué cuenta del empleado la recibe. La aplicación de envío sigue la configuración del inquilino por defecto y puede sobrescribirse para este empleado.",
+    "senderLabel": "Aplicación de envío",
+    "receiverLabel": "Identidad del destinatario",
     "inheritTenantSender": "Use tenant default",
     "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -81,12 +82,13 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 		t.Fatalf("sender binding should clear to zero: %+v", cleared)
 	}
 	rejectedID := wecomAccount.ID
-	if _, err := svc.UpdateSelfSettings(ctx, user.ID, &UpdateEmployeeNotifySettingsRequest{
+	_, err = svc.UpdateSelfSettings(ctx, user.ID, &UpdateEmployeeNotifySettingsRequest{
 		Channels:      []string{model.LeadNotifyChannelInApp},
 		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
 		WeComSenderID: &rejectedID,
-	}); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("self update must reject sender binding changes, got %v", err)
+	})
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "仅管理员可修改通知发送应用") {
+		t.Fatalf("self update must reject sender binding changes with updated terminology, got %v", err)
 	}
 	boundID := wecomAccount.ID
 	if _, err := svc.UpdateUserSettings(ctx, 999, user.ID, &UpdateEmployeeNotifySettingsRequest{

@@ -328,7 +328,7 @@ describe('人员管理列表与统计口径', () => {
 
     expect(accounts.getSystemUserStats).toHaveBeenCalled()
     const stats = wrapper.findAll('.stat-value').map(node => node.text().trim())
-    expect(stats).toEqual(['7', '2', '3', '1'])
+    expect(stats).toEqual(['7', '2', '3', '2', '1'])
     const tableText = wrapper.get('.el-table').text()
     expect(tableText).toContain('Hivemtk Admin')
     expect(tableText).toContain('历史员工')

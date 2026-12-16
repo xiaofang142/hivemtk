@@ -7,7 +7,7 @@
     "createCustomer": "顧客を追加"
   },
   "channels": {
-    "accessConfig": "Access",
+    "accessConfig": "接続設定",
     "historicalOwner": "過去の担当者 ID（{id}）",
     "title": "チャネル",
     "description": "同じチャネル・アカウントで個別とグループのメッセージを受信できます。会話の種類は各メッセージで判定します。",
@@ -3211,10 +3211,10 @@
     "selfTitle": "Notification Settings",
     "currentIdentity": "現在の値：{value}",
     "identityEmptyHint": "選択肢がありません。ID を直接入力できます",
-    "configTitle": "Notification Receiving Settings",
-    "configHint": "Configure notification channels, sending apps and recipient identities together per channel. The sending app determines which platform account sends the notification; the recipient identity determines which account of the employee receives it. The sending app follows the tenant default unless overridden for this employee.",
-    "senderLabel": "Sending app",
-    "receiverLabel": "Recipient identity",
+    "configTitle": "通知受信設定",
+    "configHint": "チャネルごとに通知スイッチ、送信アプリ、受信IDをまとめて設定します。送信アプリは通知の送信元プラットフォームアカウントを決め、受信IDは通知を受け取る従業員のアカウントを決めます。送信アプリは既定でテナント設定を継承し、従業員ごとに上書きできます。",
+    "senderLabel": "送信アプリ",
+    "receiverLabel": "受信ID",
     "inheritTenantSender": "Use tenant default",
     "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }

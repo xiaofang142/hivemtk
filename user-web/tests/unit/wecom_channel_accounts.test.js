@@ -269,6 +269,30 @@ describe('渠道账号管理只显示渠道账号', () => {
     }))
   })
 
+  it('深链参数清空后再次传入同一账号 ID 仍会重新打开完整编辑', async () => {
+    channelAccountApi.getAccount.mockResolvedValue({ ...linked, owner_user_ids: ['11'], data_scope: '{}' })
+    await mountPage(AccountManage, 'admin', { focusAccountId: '67' })
+    expect(channelAccountApi.getAccount).toHaveBeenCalledTimes(1)
+    await click('.el-dialog__footer button:first-child')
+    await wrapper.setProps({ focusAccountId: '' })
+    await settle(wrapper)
+    await wrapper.setProps({ focusAccountId: '67' })
+    await settle(wrapper)
+    expect(channelAccountApi.getAccount).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('.el-dialog__title').text()).toBe('编辑渠道账号')
+  })
+
+  it('直接编辑时加载完整详情失败会提示并关闭弹窗', async () => {
+    const warning = vi.spyOn(ElMessage, 'warning')
+    channelAccountApi.getAccount.mockRejectedValueOnce(new Error('网络中断'))
+    await mountPage(AccountManage)
+    const editButton = wrapper.findAll('button').find(button => button.text().trim() === '编辑')
+    await editButton.trigger('click')
+    await settle(wrapper)
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('加载账号完整信息失败'))
+    expect(wrapper.find('.el-dialog').isVisible()).toBe(false)
+  })
+
   it('深链请求的迟到详情不能覆盖已关闭并重新打开的弹窗', async () => {
     let finishFirst
     const firstDetail = { ...linked, owner_user_ids: ['11'], data_scope: '{}' }

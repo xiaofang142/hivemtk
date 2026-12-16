@@ -7,7 +7,7 @@
     "createCustomer": "إضافة عميل"
   },
   "channels": {
-    "accessConfig": "Access",
+    "accessConfig": "إعدادات الوصول",
     "historicalOwner": "معرّف المالك السابق ({id})",
     "title": "القنوات",
     "description": "يمكن لكل قناة وحساب استقبال الرسائل الفردية والجماعية. يُحدَّد نوع المحادثة من كل رسالة.",
@@ -3211,10 +3211,10 @@
     "selfTitle": "Notification Settings",
     "currentIdentity": "القيمة الحالية: {value}",
     "identityEmptyHint": "لا توجد خيارات متاحة؛ يمكنك إدخال المعرف مباشرة",
-    "configTitle": "Notification Receiving Settings",
-    "configHint": "Configure notification channels, sending apps and recipient identities together per channel. The sending app determines which platform account sends the notification; the recipient identity determines which account of the employee receives it. The sending app follows the tenant default unless overridden for this employee.",
-    "senderLabel": "Sending app",
-    "receiverLabel": "Recipient identity",
+    "configTitle": "إعدادات استلام الإشعارات",
+    "configHint": "اضبط مفاتيح القنوات وتطبيق الإرسال وهوية المستلم معًا لكل قناة. يحدد تطبيق الإرسال حساب المنصة الذي يرسل الإشعار، وتحدد هوية المستلم حساب الموظف الذي يتلقاه. يتبع تطبيق الإرسال إعدادات المستأجر افتراضيًا ويمكن تجاوزه لهذا الموظف.",
+    "senderLabel": "تطبيق الإرسال",
+    "receiverLabel": "هوية المستلم",
     "inheritTenantSender": "Use tenant default",
     "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }

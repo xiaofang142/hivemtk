@@ -7,7 +7,7 @@
     "createCustomer": "Добавить клиента"
   },
   "channels": {
-    "accessConfig": "Access",
+    "accessConfig": "Настройка доступа",
     "historicalOwner": "ID исторического ответственного ({id})",
     "title": "Каналы",
     "description": "Каждый канал и аккаунт может получать личные и групповые сообщения. Тип беседы определяется для каждого сообщения.",
@@ -3211,10 +3211,10 @@
     "selfTitle": "Notification Settings",
     "currentIdentity": "Текущее значение: {value}",
     "identityEmptyHint": "Нет доступных вариантов; можно ввести ID вручную",
-    "configTitle": "Notification Receiving Settings",
-    "configHint": "Configure notification channels, sending apps and recipient identities together per channel. The sending app determines which platform account sends the notification; the recipient identity determines which account of the employee receives it. The sending app follows the tenant default unless overridden for this employee.",
-    "senderLabel": "Sending app",
-    "receiverLabel": "Recipient identity",
+    "configTitle": "Настройки получения уведомлений",
+    "configHint": "Настройте для каждого канала вместе параметры канала, приложение-отправитель и идентификатор получателя. Приложение-отправитель определяет, какой аккаунт платформы отправляет уведомление; идентификатор получателя определяет, какой аккаунт сотрудника его получает. Приложение-отправитель по умолчанию использует настройки арендатора и может быть переопределено для этого сотрудника.",
+    "senderLabel": "Приложение-отправитель",
+    "receiverLabel": "Идентификатор получателя",
     "inheritTenantSender": "Use tenant default",
     "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }
