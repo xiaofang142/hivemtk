@@ -1,5 +1,14 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-16 · 三类智能体剩余问题修复：本地生活回复智能体、线索模型降级与画像复核重放（链 A）
+
+- 15:42:10 API 重新发布（`deploy-api.sh --force`，代码 `5d88c49c6`，0 个 user-server 新提交，二进制 sha256 `d76b0323a1e923b2…`，回滚点 `user-server.bak-20261216-154139`，schema `f587c2eebcb56fc6…`），健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
+- **AI 回答**：生产 `ai_agents` 新增 `id=69` `蜜语本地生活客服智能体`（`agent_code=tenant18-miyu-local-service`，customer_service/passive，模型 `deepseek/deepseek-v4.1-flash-1017-free`，本地生活服务人设/群聊不刷屏/NO_REPLY/不编造价格地址规则）；`channel_accounts` 10–13 绑定 `auto_reply_agent_id=69`，开启私聊回复（阈值 1），群聊仍关闭、群阈值预置 20（strict 语义，待人工抽检后再开）；生产 `user-server/.env` 将 `AI_AUTO_REPLY_DENIED_MARKERS` 由 `sagex` 调整为空白（备份 `/www/wwwroot/hivemtk/user-server/.env.bak-20261216-marker`），使 SageX 个人微信/QQ 私聊入站可进入回复生成；出站链路仍按用户要求暂不处理。重启后 pwx/qq 群消息触发决策从 `sagex_notification` 变为 `auto_reply_disabled`（群回复关闭），说明抬头策略已生效且未放开群聊。
+- **AI 线索**：因 MinekuAI `deepseek-v4.1-flash-1017` 近期 15:28 后实测 5 次成功/5 次 70s 级 timeout（日志 `lead analysis upstream temporarily unavailable`），将 Agent 63 切到已注册稳定模型 `deepseek/deepseek-v4.1-flash-1017-free`；切换后 15:40 起 4 次请求全部 `available/effective/requested_success`，平均约 9.9s，无 timeout。
+- **AI 客户**：将 41 条旧模型失败遗留的非 legacy `review` 画像任务（`disposition=model_failed`，均在 12-16 14:47 思考/JSON 修复前）备份后重置为 `pending` 重放；结合已完成的 JSON/思考修复，重放后 `review` 仅剩 2,141 条 `legacy_missing_identity` 已归档审计，无其他 review，pending/processing=0；新增运行 `completed=6/no_signal=3`，profile 模型 outcome `deepseek/deepseek-v4.1-flash-1017-free` 25 次有效调用平均约 6.7s、无 invalid_response。
+- 数据备份/证据：工作区 `docs/audits/2026-12-13-three-agents/round2-evidence-20261216/reply-agent-and-lead-fix-before.tsv`、`reply-agent-and-lead-fix-execution.txt`、`deploy-api-marker.log`。
+
+
 ## 2026-12-16 · 恢复 SageX 个人微信/QQ 入站线索准入（链 A）
 
 - 15:28:13 API 发布 `2d3902426`（二进制 sha256 `fbb8c909e764e0ce…`，回滚点 `user-server.bak-20261216-152622`，schema `f587c2eebcb56fc6…`），健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
