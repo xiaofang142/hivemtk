@@ -197,6 +197,18 @@
           show-overflow-tooltip
         />
         <el-table-column
+          prop="provider"
+          label="厂商"
+          width="150"
+          show-overflow-tooltip
+        />
+        <el-table-column
+          prop="scenario"
+          label="场景"
+          width="140"
+          show-overflow-tooltip
+        />
+        <el-table-column
           prop="model"
           label="模型"
           width="160"
@@ -374,10 +386,16 @@ async function loadTrend() {
 async function loadBreakdown() {
   const data = await LlmReportApi.getBreakdown({ ...rangeParams(), by: breakdownBy.value })
   breakdownRows.value = data || []
-  if (breakdownBy.value === 'model') {
-    modelOptions.value = (breakdownRows.value || []).map((r) => r.dim).filter(Boolean)
-  }
   renderBreakdown()
+}
+
+async function loadModelOptions() {
+  const data = await LlmReportApi.getBreakdown({
+    from: dateRange.value?.[0],
+    to: dateRange.value?.[1],
+    by: 'model'
+  })
+  modelOptions.value = [...new Set((data || []).map((r) => r.dim).filter((v) => v && v !== '(未知)'))]
 }
 
 async function loadErrors() {
@@ -395,7 +413,7 @@ async function loadErrors() {
 async function refresh() {
   loading.value = true
   try {
-    await Promise.all([loadOverview(), loadTrend(), loadBreakdown(), loadErrors()])
+    await Promise.all([loadOverview(), loadTrend(), loadBreakdown(), loadErrors(), loadModelOptions()])
   } catch (e) {
     ElMessage.error('报表加载失败：' + (e?.message || e))
   } finally {
