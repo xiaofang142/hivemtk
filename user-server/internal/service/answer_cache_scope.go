@@ -34,7 +34,7 @@ func (o *SmartCSOrchestrator) answerCacheNamespace(
 		session.Platform != in.Platform || session.AccountID != in.AccountID {
 		return ""
 	}
-	if !o.engine.answerCacheExecutionStable(ctx, agent) || o.confidenceAgg != nil {
+	if !o.engine.answerCacheExecutionStable(ctx, agent) {
 		return ""
 	}
 	req := &SalesRequest{SessionID: session.SessionID, CustomerID: session.UserID, OneID: in.OneID,
@@ -117,10 +117,10 @@ func (e *SalesEngine) answerCacheIntentStable(ctx context.Context, req *SalesReq
 }
 
 func (e *SalesEngine) answerCacheExecutionStable(ctx context.Context, agent *AgentContext) bool {
-	dynamicAgent := !agent.EnableRAG || agent.EnableScriptMatch || agent.EnableHumanizePolish ||
+	dynamicAgent := !agent.EnableRAG || agent.EnableScriptMatch ||
 		agent.EnableContentAudit || agent.EnablePlaybook || agent.AssetBundleID != "" ||
 		len(agent.SOPIDs) > 0 || len(agent.SOPTemplateIDs) > 0 || len(agent.ScriptLibraryIDs) > 0 || len(agent.Tools) > 0
-	dynamicEngine := e.layerRouter != nil || e.confidenceAggregator != nil || e.humanizeEvaluator != nil ||
+	dynamicEngine := e.layerRouter != nil ||
 		e.intentChain != nil || e.glossary != nil || e.calibrator != nil || e.playbook != nil ||
 		e.faqSvc != nil || (e.behaviorPl != nil && e.behaviorPl.IsEnabled())
 	if dynamicAgent || dynamicEngine {
@@ -184,7 +184,7 @@ func (o *SmartCSOrchestrator) AnswerCacheWriteStats() AnswerCacheWriteStats {
 func answerCacheResultReusable(response *SalesResponse, threshold float64) bool {
 	if response == nil || response.Memory == nil || response.Intent == nil ||
 		response.Degraded || response.TransferredToHuman || response.DefiniteAnswer ||
-		response.Polished || response.Audited || len(response.AuditIssues) != 0 ||
+		response.Audited || len(response.AuditIssues) != 0 ||
 		len(response.Cards) != 0 || response.MatchedSOP != nil || response.ScriptTemplate != nil ||
 		len(response.PlaybookSuggestions) != 0 || response.SendPlan != nil ||
 		strings.TrimSpace(response.LLMProvider) == "" || strings.TrimSpace(response.LLMModel) == "" ||

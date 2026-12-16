@@ -131,10 +131,17 @@ func newProfileProcessingFixture(t *testing.T, group bool, judge customerProfile
 func (fixture *profileProcessingFixture) latestRun(t *testing.T) *model.CustomerProfileRun {
 	t.Helper()
 	run, err := fixture.service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, fixture.conversation)
-	if err != nil || run == nil {
+	if err != nil {
+		t.Fatalf("应能读取画像运行记录，错误 %v", err)
+	}
+	if run != nil {
+		return run
+	}
+	runs, err := fixture.service.runRepo.ListByConversationPrefix(fixture.ctx, fixture.account.ID, fixture.conversation+":sender:")
+	if err != nil || len(runs) == 0 {
 		t.Fatalf("应能读取画像运行记录，实际记录 %v，错误 %v", run, err)
 	}
-	return run
+	return &runs[len(runs)-1]
 }
 
 func TestCustomerProfileProcess_RetryFailurePreservesCursorUntilRecovery(t *testing.T) {

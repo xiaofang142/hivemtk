@@ -425,6 +425,24 @@ func (r *AIReplyRecoveryRepository) ExpireStaleReplyBatches(ctx context.Context,
 			continue
 		}
 		if err := r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if batch.CreatedAt.After(now.Add(-time.Hour)) {
+				res := tx.Model(&model.ReplyMessageReceipt{}).
+					Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND state = ?", tenantID, scope.ScopeID, batch.BatchID, "frozen").
+					Updates(map[string]any{"state": "pending", "batch_id": "", "created_at": now})
+				if res.Error != nil {
+					return res.Error
+				}
+				if res.RowsAffected != int64(len(batch.MessageIDs)) {
+					return errors.New("reply batch receipt count changed during requeue")
+				}
+				if err := tx.Model(&model.ReplyMessageBatch{}).
+					Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", tenantID, scope.ScopeID, batch.BatchID).
+					Updates(map[string]any{"status": "expired", "lease_token": ""}).Error; err != nil {
+					return err
+				}
+				return tx.Model(&model.ReplyMessageScope{}).Where("tenant_id = ? AND scope_id = ?", tenantID, scope.ScopeID).
+					Update("active_batch_id", "").Error
+			}
 			return expireReplyBatch(tx, &scope, &batch)
 		}); err != nil {
 			continue

@@ -490,12 +490,16 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		}
 		return true, time.Time{}, nil
 	}
-	conversationID := hub.ConversationID
+	historyConversationID := hub.ConversationID
 	if hub.IsGroup {
-		conversationID = hub.GroupID
-		if conversationID == "" {
-			conversationID = hub.ConversationID
+		historyConversationID = hub.GroupID
+		if historyConversationID == "" {
+			historyConversationID = hub.ConversationID
 		}
+	}
+	conversationID := historyConversationID
+	if hub.IsGroup {
+		conversationID = historyConversationID + ":sender:" + strings.TrimSpace(hub.SenderID)
 	}
 	if conversationID == "" {
 		conversationID = "sender:" + hub.SenderID
@@ -512,7 +516,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		return false, time.Time{}, err
 	}
 	if agent == nil || !strings.EqualFold(agent.AgentType, string(model.AgentTypeCustomerProfile)) || agent.Status != 1 {
-		if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, hub, agent, nil, task); handled || policyErr != nil {
+		if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, decision.Threshold, hub, agent, nil, task); handled || policyErr != nil {
 			return complete, retryAt, policyErr
 		}
 		return true, time.Time{}, nil
@@ -522,12 +526,12 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		return false, time.Time{}, err
 	}
 	if rule != nil && !rule.Enabled {
-		if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, hub, agent, rule, task); handled || policyErr != nil {
+		if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, decision.Threshold, hub, agent, rule, task); handled || policyErr != nil {
 			return complete, retryAt, policyErr
 		}
 		return true, time.Time{}, nil
 	}
-	if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, hub, agent, rule, task); handled || policyErr != nil {
+	if complete, retryAt, handled, policyErr := s.processProfileEvidencePolicy(ctx, decision.Account.ID, decision.AgentID, decision.Threshold, hub, agent, rule, task); handled || policyErr != nil {
 		return complete, retryAt, policyErr
 	}
 
@@ -560,7 +564,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		}
 	}
 	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
-	window := profileHistoryWindow(hub, conversationID)
+	window := profileHistoryWindow(hub, historyConversationID)
 	count, err := s.hubRepo.CountSince(ctx, historyScope, window, afterID)
 	if err != nil {
 		logger.Warnf("[customer-profile] 统计窗口消息数失败 account=%d conversation=%s: %v", decision.Account.ID, conversationID, err)
@@ -840,7 +844,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		AgentID: agent.ID, Model: strings.TrimSpace(agent.LLMModel),
 		SystemPrompt: systemPrompt, Transcript: transcript,
 	}
-	judgement, err := s.judgeProfile(ctx, judgeRequest)
+	judgement, err := s.judgeProfileWithOutcome(ctx, agent, hub, judgeRequest)
 	if err != nil {
 		logger.Warnf("[customer-profile] LLM 判定失败，仅保留关键词/语义候选: %v", err)
 		return judgement, nil, err
@@ -860,7 +864,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		retryRequest := judgeRequest
 		retryRequest.SystemPrompt = retryPrompt
 		retryRequest.Retry = true
-		retried, retryErr := s.judgeProfile(ctx, retryRequest)
+		retried, retryErr := s.judgeProfileWithOutcome(ctx, agent, hub, retryRequest)
 		if retryErr != nil {
 			if retried != nil {
 				if retried.RequestedModel == "" {
@@ -888,6 +892,60 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	}
 	judgement.Tags = tags
 	return judgement, tags, nil
+}
+
+func (s *CustomerProfileService) judgeProfileWithOutcome(ctx context.Context, agent *model.AIAgent, hub *model.MessageHub, request customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	judge, ok := s.judge.(*dispatcherCustomerProfileJudge)
+	if !ok || s.outcomeService == nil || s.outcomeService.repo == nil || !s.outcomeService.repo.Ready(ctx) || agent == nil || hub == nil {
+		return s.judgeProfile(ctx, request)
+	}
+	dispatcher := judge.dispatcher
+	if dispatcher == nil {
+		global := llm.GetGlobalDispatcher()
+		if global == nil {
+			return s.judgeProfile(ctx, request)
+		}
+		dispatcher = global
+	}
+	var accountID uint
+	if parsed, err := strconv.ParseUint(strings.TrimSpace(hub.AccountID), 10, 64); err == nil {
+		accountID = uint(parsed)
+	}
+	if accountID == 0 || agent.ID == 0 {
+		return s.judgeProfile(ctx, request)
+	}
+	taskID := fmt.Sprintf("profile-hub-%d", hub.ID)
+	if hub.MsgID != "" {
+		taskID = fmt.Sprintf("profile-hub-%d-%s", hub.ID, hub.MsgID)
+	}
+	meta := ModelDispatchMeta{AccountID: accountID, AgentID: agent.ID, Module: "profile", TaskID: taskID, Stage: "profile_legacy"}
+	var out customerProfileJudgement
+	dispatchReq := request.dispatchRequest()
+	judgeCtx, cancel := context.WithTimeout(ctx, customerProfileInferenceTimeout)
+	defer cancel()
+	result, err := s.outcomeService.Dispatch(judgeCtx, meta, dispatchReq, func(callCtx context.Context, req llm.DispatchRequest) (*llm.DispatchResult, error) {
+		return dispatcher.DispatchStructured(callCtx, req, &out)
+	}, func(result *llm.DispatchResult) error {
+		if result == nil || strings.TrimSpace(result.Content) == "" {
+			return errCustomerProfileInvalidTags
+		}
+		return nil
+	})
+	if result != nil {
+		out.RequestedModel = result.RequestedModel
+		out.Model = result.Model
+		out.ModelFallbackReason = result.ModelFallbackReason
+	}
+	if out.RequestedModel == "" {
+		out.RequestedModel = dispatchReq.Model
+	}
+	if err != nil {
+		return &out, err
+	}
+	if len(out.Tags) == 0 && result != nil {
+		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d content=%s", request.AgentID, clipProfileRunes(result.Content, 400))
+	}
+	return &out, nil
 }
 
 func (s *CustomerProfileService) judgeProfile(ctx context.Context, request customerProfileJudgeRequest) (*customerProfileJudgement, error) {

@@ -518,6 +518,14 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 			if res != nil && res.processingErr != nil {
 				return nil, res.processingErr
 			}
+			if res != nil && res.CacheReplyUsed && in.IsGroup {
+				if gd := CheckGroupReplyGateTexts(in.IsGroup, in.ContextView, in.SenderID, res.Reply); !gd.Allowed {
+					res.AIReplied = false
+					res.Reply = ""
+					res.GroupReplyBlocked = true
+					res.GroupReplyReasons = gd.Reasons
+				}
+			}
 			return res, nil
 		}
 	}
@@ -630,6 +638,21 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 			Strs("reasons", groupDecision.Reasons).
 			Msg("[Orchestrator] 群回复被输出硬门拦截，不保存不入站不外发")
 		return result, nil
+	}
+
+	if o.engine != nil && salesResp.Intent != nil && salesResp.Intent.IntentType != "" {
+		if recognizer, ok := o.engine.intent.(*IntentRecognizer); ok {
+			customerID := strings.TrimSpace(in.OneID)
+			if customerID == "" {
+				customerID = strings.TrimSpace(session.UserID)
+			}
+			if customerID == "" {
+				customerID = strings.TrimSpace(in.SenderID)
+			}
+			if customerID != "" {
+				recognizer.triggerSOPByIntent(ctx, customerID, session.SessionID, salesResp.Intent.IntentType, result.Confidence)
+			}
+		}
 	}
 
 	result.HandlerType = model.HandlerTypeAI
@@ -784,6 +807,7 @@ func (o *SmartCSOrchestrator) lookupFAQAnswerCacheAtThreshold(ctx context.Contex
 			}
 			logger.Ctx(ctx).Warn().Str("session_id", result.SessionID).
 				Msg("[ragcache] session accounting unconfirmed; continue normal generation")
+			result.CacheHit = false
 			return nil, false
 		}
 		result.AIReplyCountBefore = accepted.AIReplyCount - 1

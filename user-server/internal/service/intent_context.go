@@ -225,9 +225,6 @@ func (s *IntentRecognizer) RecognizeWithContext(ctx context.Context, sessionID, 
 		}
 	}
 	RecordIntentWeakLabel(result)
-	if customerID != "" {
-		s.triggerSOPByIntent(ctx, customerID, sessionID, result.IntentType, result.Confidence)
-	}
 	s.fillTopKExamplesDynamic(ctx, text, result)
 	return result, nil
 }

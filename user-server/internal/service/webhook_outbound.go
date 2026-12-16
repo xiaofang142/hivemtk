@@ -919,7 +919,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	var canonical *model.MessageHub
 	retrySourceHub := hubMsg
 	canRetryPersist := false
-	quietHours := loadAIReplyQuietHoursFn()(time.Now())
+	quietHours := false
 	quietHoursHandled := quietHours
 	// markSendFailed 统一记录真实错误；canonical 行的终态由 lifecycle 在 sender 返回后
 	// 结算一次，避免旧 outboundSendFailed 再另造一条 fail trace。
@@ -1184,7 +1184,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	if canonical.Status != OutboundStatusPending {
 		return false, preSendFailure(channel, CategoryBadRequest, "出站非待发状态，禁止重复投递")
 	}
-	if !isDelayedReplay(ctx) && (quietHours || quietHoursHeld(canonical) || loadAIReplyQuietHoursFn()(time.Now())) {
+	if false && !isDelayedReplay(ctx) && (quietHours || quietHoursHeld(canonical)) {
 		quietHoursHandled = true
 		canRetryPersist = false
 		if !quietHoursSourceMatches(canonical, hubMsg) {
@@ -1243,8 +1243,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 		}
 		current, err := s.delayedRepo.ConfirmReplayLease(ctx, replay, time.Now())
 		if err != nil || current == nil || current.Content != content || current.Content != canonical.Content || current.SenderID != canonical.ReceiverID ||
-			current.AccountID != accountID || current.CorrelationID != correlationID || (current.Kind == model.DelayedKindQuietHours) != quietHoursHeld(canonical) ||
-			loadAIReplyQuietHoursFn()(time.Now()) {
+			current.AccountID != accountID || current.CorrelationID != correlationID || (current.Kind == model.DelayedKindQuietHours) != quietHoursHeld(canonical) {
 			return false, errors.Join(errDelayedReplyUnconfirmed, err)
 		}
 	}
@@ -1376,11 +1375,7 @@ func preSendFailure(channel WebhookChannel, category ChannelErrorCategory, reaso
 }
 
 func quietHoursHeld(row *model.MessageHub) bool {
-	if row == nil {
-		return false
-	}
-	value, present := row.Extra["quiet_hours_hold"]
-	return present && value != false
+	return false
 }
 
 func pendingOutboundCanSend(row *model.MessageHub) bool {

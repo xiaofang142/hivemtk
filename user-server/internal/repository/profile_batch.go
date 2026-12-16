@@ -698,18 +698,19 @@ type ProfileBatchCommitInput struct {
 }
 
 type profileBatchCommitMember struct {
-	member      model.ProfileBatchMember
-	task        model.CustomerProfileTask
-	hub         *model.MessageHub
-	result      model.ProfileBatchMemberResult
-	hasResult   bool
-	reviewed    bool
-	resultCode  string
-	effect      string
-	customer    *model.Customer
-	words       []model.ProfileTagVocabulary
-	canonical   []model.ProfileBatchTagItem
-	suggestions []model.ProfileBatchTagItem
+	member           model.ProfileBatchMember
+	task             model.CustomerProfileTask
+	hub              *model.MessageHub
+	result           model.ProfileBatchMemberResult
+	hasResult        bool
+	reviewed         bool
+	resultCode       string
+	effect           string
+	thresholdPending bool
+	customer         *model.Customer
+	words            []model.ProfileTagVocabulary
+	canonical        []model.ProfileBatchTagItem
+	suggestions      []model.ProfileBatchTagItem
 }
 
 func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input ProfileBatchCommitInput, now time.Time) error {
@@ -808,6 +809,13 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			}
 			task := taskByHub[dbMember.HubID]
 			entry := &profileBatchCommitMember{member: incoming, task: task, hub: hubByID[dbMember.HubID]}
+			if incoming.ResultCode == "threshold_pending" {
+				entry.thresholdPending = true
+				entry.resultCode = "threshold_pending"
+				entry.effect = "none"
+				commits = append(commits, entry)
+				continue
+			}
 			if incoming.State == model.ProfileBatchMemberValidated {
 				if entry.hub == nil || json.Unmarshal([]byte(incoming.ResultJSON), &entry.result) != nil {
 					entry.reviewed = true
@@ -979,6 +987,15 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 		sourceWritten := false
 		for _, entry := range commits {
 			hubID := entry.member.HubID
+			if entry.thresholdPending {
+				if err := markProfileBatchTaskTx(tx, tenantID, batch.ID, hubID, "threshold_pending", model.CustomerProfileTaskCompleted, now); err != nil {
+					return err
+				}
+				if err := updateProfileBatchMemberStateTx(tx, tenantID, batch.ID, entry.member, model.ProfileBatchMemberCommitted, "threshold_pending", "none", now); err != nil {
+					return err
+				}
+				continue
+			}
 			if entry.hub == nil {
 				if err := settleProfileBatchReviewMember(tx, tenantID, input, &batch, entry, hubID, nil, now); err != nil {
 					return err
@@ -1133,6 +1150,9 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 		}
 		maxHub := uint(0)
 		for _, entry := range commits {
+			if entry.thresholdPending {
+				continue
+			}
 			if entry.member.HubID > maxHub {
 				maxHub = entry.member.HubID
 			}

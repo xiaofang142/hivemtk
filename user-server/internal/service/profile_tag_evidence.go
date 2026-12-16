@@ -827,7 +827,7 @@ func profileMessageAfterCutover(hub *model.MessageHub, policy *model.ProfileEvid
 
 func timePointer(value time.Time) *time.Time { return &value }
 
-func (s *CustomerProfileService) processProfileEvidencePolicy(ctx context.Context, accountID, agentID uint, hub *model.MessageHub, agent *model.AIAgent, rule *model.CustomerProfileRule, task *model.CustomerProfileTask) (bool, time.Time, bool, error) {
+func (s *CustomerProfileService) processProfileEvidencePolicy(ctx context.Context, accountID, agentID uint, threshold int, hub *model.MessageHub, agent *model.AIAgent, rule *model.CustomerProfileRule, task *model.CustomerProfileTask) (bool, time.Time, bool, error) {
 	if s == nil || s.evidenceRepo == nil {
 		return false, time.Time{}, false, nil
 	}
@@ -864,6 +864,19 @@ func (s *CustomerProfileService) processProfileEvidencePolicy(ctx context.Contex
 		complete, retryAt, enforceErr := s.enforceProfileEvidence(ctx, policy, agent, rule, hub, task)
 		return complete, retryAt, true, enforceErr
 	case "enforce":
+		if threshold > 1 {
+			progress, progressErr := s.profileBatchRepository().SubjectProgressRepository().Get(ctx, customerProfileSubjectKey(hub))
+			if progressErr != nil {
+				return false, time.Time{}, true, progressErr
+			}
+			afterID := uint(0)
+			if progress != nil {
+				afterID = progress.LastSettledHubID
+			}
+			if !s.profileThresholdReached(ctx, hub, threshold, afterID) {
+				return true, time.Time{}, true, nil
+			}
+		}
 		complete, retryAt, enforceErr := s.enforceProfileEvidence(ctx, policy, agent, rule, hub, task)
 		return complete, retryAt, true, enforceErr
 	default:

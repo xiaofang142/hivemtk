@@ -14,6 +14,7 @@ import (
 
 type CustomerProfileRunRepository interface {
 	GetByConversation(ctx context.Context, channelAccountID uint, conversationID string) (*model.CustomerProfileRun, error)
+	ListByConversationPrefix(ctx context.Context, channelAccountID uint, prefix string) ([]model.CustomerProfileRun, error)
 	Upsert(ctx context.Context, run *model.CustomerProfileRun) error
 }
 
@@ -57,6 +58,18 @@ func (r *customerProfileRunRepo) GetByConversation(ctx context.Context, channelA
 		return nil, err
 	}
 	return &run, nil
+}
+
+func (r *customerProfileRunRepo) ListByConversationPrefix(ctx context.Context, channelAccountID uint, prefix string) ([]model.CustomerProfileRun, error) {
+	q, _, err := r.scoped(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var runs []model.CustomerProfileRun
+	if err := q.Where("channel_account_id = ? AND conversation_id LIKE ?", channelAccountID, prefix+"%").Order("id ASC").Find(&runs).Error; err != nil {
+		return nil, err
+	}
+	return runs, nil
 }
 
 func (r *customerProfileRunRepo) Upsert(ctx context.Context, run *model.CustomerProfileRun) error {

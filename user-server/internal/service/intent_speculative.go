@@ -96,9 +96,6 @@ func (s *IntentRecognizer) runLLMAsync(
 		return
 	}
 	s.saveRecord(bgCtx, sessionID, customerID, text, llmR, llmR.LLMModel, llmR.CostTokens, llmR.LatencyMs)
-	if customerID != "" {
-		s.triggerSOPByIntent(bgCtx, customerID, sessionID, llmR.IntentType, llmR.Confidence)
-	}
 	if ruleHit {
 		select {
 		case ch <- llmR:

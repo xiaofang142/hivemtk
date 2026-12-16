@@ -45,9 +45,6 @@ func (s *IntentRecognizer) RecognizeIntentWithContext(ctx context.Context, messa
 	}
 	final.LatencyMs = int(time.Since(start).Milliseconds())
 	s.saveIntentLog(ctx, customerID, sessionID, message, final)
-	if customerID != "" {
-		s.triggerSOPByIntent(ctx, customerID, sessionID, final.Major, final.Confidence)
-	}
 	return final, nil
 }
 

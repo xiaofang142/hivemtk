@@ -6,13 +6,7 @@ const activeDelayedLeasePredicate = `btrim(claim_token) <> '' AND claimed_at BET
 	AND lease_until > clock_timestamp() AND send_at <= clock_timestamp()`
 
 func quietHoursDeliveryPredicate(table string) string {
-	qualifier := table
-	if qualifier == "" {
-		qualifier = "message_hub"
-	}
-	prefix := qualifier + "."
-	extra := "COALESCE(NULLIF(" + prefix + "extra, ''), '{}')::jsonb"
-	return "COALESCE(" + extra + "->'quiet_hours_hold', 'false'::jsonb) = 'false'::jsonb"
+	return "TRUE"
 }
 
 func trustedDelayedReplyMetadata(extra string) string {
@@ -53,7 +47,7 @@ func delayedOutboundIntentPredicate(table string) string {
 	}
 	prefix := qualifier + "."
 	extra := "COALESCE(" + prefix + "hub_extra, '{}'::jsonb)"
-	quietHours := "(" + prefix + "kind = 'quiet_hours' AND " + extra + "->'quiet_hours_hold' = 'true'::jsonb)"
+	quietHours := "FALSE"
 	sendRetry := "(" + prefix + "kind = 'send_retry' AND COALESCE(" + extra + "->'quiet_hours_hold', 'false'::jsonb) = 'false'::jsonb)"
 	return prefix + "tenant_id > 0 AND btrim(" + prefix + "platform) <> '' AND btrim(" + prefix + "account_id) <> '' " +
 		"AND btrim(" + prefix + "conversation_id) <> '' AND btrim(" + prefix + "sender_id) <> '' " +

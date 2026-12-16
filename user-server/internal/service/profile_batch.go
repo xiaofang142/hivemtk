@@ -181,6 +181,7 @@ func (s *CustomerProfileService) profileBatchFirstHub(claim *model.ProfileBatchC
 type profileBatchExecutionContext struct {
 	accountID uint
 	agentID   uint
+	threshold int
 	account   *model.ChannelAccount
 	agent     *model.AIAgent
 	rule      *model.CustomerProfileRule
@@ -197,7 +198,7 @@ func (s *CustomerProfileService) resolveProfileBatchContext(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	info := &profileBatchExecutionContext{account: decision.Account, enabled: decision.Enabled, agentID: decision.AgentID}
+	info := &profileBatchExecutionContext{account: decision.Account, enabled: decision.Enabled, agentID: decision.AgentID, threshold: decision.Threshold}
 	if decision.Account != nil {
 		info.accountID = decision.Account.ID
 	}
@@ -284,7 +285,7 @@ func (s *CustomerProfileService) processLegacyProfileBatch(ctx context.Context, 
 			continue
 		}
 		task := taskByHub[member.HubID]
-		completed, retryAt, err := s.processProfileHub(ctx, hub, task, !hub.IsGroup)
+		completed, retryAt, err := s.processProfileHub(ctx, hub, task, true)
 		if err != nil {
 			if errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) || errors.Is(err, repository.ErrProfileBatchClaimLost) {
 				return
@@ -444,6 +445,19 @@ func (s *CustomerProfileService) processEvidenceProfileBatch(ctx context.Context
 			profileBatchMarkReview(member, "late_after_progress", now, nil)
 			continue
 		}
+		afterID := uint(0)
+		if progress != nil {
+			afterID = progress.LastSettledHubID
+		}
+		if info.threshold > 1 && !s.profileThresholdReached(ctx, hub, info.threshold, afterID) {
+			member.State = model.ProfileBatchMemberCommitted
+			member.ResultCode = "threshold_pending"
+			member.EffectStatus = "none"
+			member.ResultJSON = ""
+			member.ProcessedAt = &now
+			member.NextAttemptAt = nil
+			continue
+		}
 		task := taskByHub[member.HubID]
 		if err := s.processEvidenceProfileMember(ctx, member, hub, batchMessages, info, task, now); err != nil {
 			membersByHub[member.HubID] = member
@@ -587,6 +601,27 @@ func (s *CustomerProfileService) profileBatchValidatedReusable(ctx context.Conte
 	return true
 }
 
+func (s *CustomerProfileService) profileThresholdReached(ctx context.Context, hub *model.MessageHub, threshold int, afterID uint) bool {
+	if s == nil || s.hubRepo == nil || hub == nil || threshold <= 1 {
+		return true
+	}
+	historyConversationID := hub.ConversationID
+	if hub.IsGroup {
+		historyConversationID = strings.TrimSpace(hub.GroupID)
+		if historyConversationID == "" {
+			historyConversationID = hub.ConversationID
+		}
+	}
+	window := profileHistoryWindow(hub, historyConversationID)
+	scope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
+	count, err := s.hubRepo.CountInboundSinceSender(ctx, scope, window, afterID, hub.SenderID)
+	if err != nil {
+		logger.Warnf("[customer-profile] 阈值计数失败 hub=%d: %v", hub.ID, err)
+		return true
+	}
+	return int(count) >= threshold
+}
+
 func (s *CustomerProfileService) processEvidenceProfileMember(ctx context.Context, member *model.ProfileBatchMember, hub *model.MessageHub, batchMessages []model.MessageHub, info *profileBatchExecutionContext, task *model.CustomerProfileTask, now time.Time) error {
 	if s.evidenceRepo == nil || s.evidenceJudge == nil {
 		return errors.New("画像证据判定器未装配")
@@ -658,7 +693,7 @@ func (s *CustomerProfileService) processEvidenceProfileMember(ctx context.Contex
 		RequestID: profileBatchRequestID(hub.TenantID, hub.ID),
 	}
 	judgeCtx, cancelJudge := context.WithTimeout(ctx, customerProfileInferenceTimeout)
-	output, err := s.evidenceJudge.JudgeEvidence(judgeCtx, request)
+	output, err := s.judgeProfileEvidence(judgeCtx, info.policy, info.agent, hub, task, request)
 	cancelJudge()
 	modelResult := model.ProfileBatchMemberResult{InputDigest: digest, RequestedModel: request.Model}
 	if output != nil {

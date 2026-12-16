@@ -553,3 +553,39 @@ func (r *MessageHubRepository) DistinctInboundSenders(ctx context.Context, platf
 		Pluck("sender_id", &senders).Error
 	return senders, err
 }
+
+func (r *MessageHubRepository) CountInboundSinceSender(ctx context.Context, scope MessageHubHistoryScope, window MessageHubHistoryWindow, afterID uint, senderID string) (int64, error) {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || strings.TrimSpace(scope.Platform) == "" || len(scope.AccountIDs) == 0 {
+		return 0, ErrMessageHubHistoryScope
+	}
+	if scope.IsGroup && strings.TrimSpace(window.ConversationID) == "" {
+		return 0, ErrMessageHubHistoryScope
+	}
+	if !scope.IsGroup && strings.TrimSpace(window.ConversationID) == "" && strings.TrimSpace(window.StablePeerID) == "" {
+		return 0, ErrMessageHubHistoryScope
+	}
+	if r == nil || r.db == nil {
+		return 0, gorm.ErrInvalidDB
+	}
+	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND is_group = ?", tid, scope.Platform, scope.AccountIDs, scope.IsGroup).
+		Where("id > ?", afterID).
+		Where("direction = ? AND COALESCE(is_ai_reply, false) = false AND recalled_at IS NULL", "inbound").
+		Where("TRIM(COALESCE(content, '')) <> ''").
+		Where("COALESCE(msg_type, '') IN ('', 'text')")
+	if strings.TrimSpace(senderID) != "" {
+		q = q.Where("sender_id = ?", strings.TrimSpace(senderID))
+	}
+	if scope.IsGroup {
+		q = q.Where("group_id = ?", window.ConversationID)
+	} else if strings.TrimSpace(window.ConversationID) != "" {
+		q = q.Where("conversation_id = ?", window.ConversationID)
+	} else {
+		q = q.Where("conversation_id = ? AND group_id = ?", "", "").
+			Where("sender_id = ? OR receiver_id = ?", window.StablePeerID, window.StablePeerID)
+	}
+	var total int64
+	err := q.Count(&total).Error
+	return total, err
+}

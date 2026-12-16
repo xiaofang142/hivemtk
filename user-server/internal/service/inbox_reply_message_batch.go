@@ -170,3 +170,44 @@ func (claim *replyMessageBatchClaim) consume(ctx context.Context) error {
 	claim.released.Store(true)
 	return nil
 }
+
+type replyMessageBatchLeaseRenewer interface {
+	RenewLease(ctx context.Context, identity repository.ReplyMessageBatchIdentity, batchID, leaseToken string, lease time.Duration) error
+}
+
+func (claim *replyMessageBatchClaim) startLeaseHeartbeat(ctx context.Context) func() {
+	if claim == nil || claim.repository == nil || claim.batch == nil {
+		return func() {}
+	}
+	renewer, ok := claim.repository.(replyMessageBatchLeaseRenewer)
+	if !ok {
+		return func() {}
+	}
+	stopCh := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(45 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if claim.consumed.Load() || claim.released.Load() {
+					return
+				}
+				if err := renewer.RenewLease(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken, 3*time.Minute); err != nil {
+					logger.Ctx(ctx).Warn().Err(err).Str("batch_id", claim.batch.BatchID).Msg("[Inbox] 回复批次续租失败")
+				}
+			}
+		}
+	}()
+	return func() {
+		select {
+		case <-stopCh:
+		default:
+			close(stopCh)
+		}
+	}
+}

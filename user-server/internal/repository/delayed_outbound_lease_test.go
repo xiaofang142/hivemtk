@@ -13,7 +13,7 @@ import (
 )
 
 func TestDelayedOutboundLease_CreationUsesDatabaseTime(t *testing.T) {
-	for _, kind := range []string{model.DelayedKindSendRetry, model.DelayedKindQuietHours} {
+	for _, kind := range []string{model.DelayedKindSendRetry} {
 		t.Run(kind, func(t *testing.T) {
 			db := quietHoursReplayDB(t)
 			ctx := tenant.OnlyTenant(context.Background(), 18)

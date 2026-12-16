@@ -237,7 +237,7 @@ func TestIntentSOP_Recognize_TriggersSOP(t *testing.T) {
 
 	var count int64
 	db.Model(&model.SOPExecution{}).Where("sop_id = ? AND customer_id = ?", agent.ID, "c-1").Count(&count)
-	if count != 1 {
-		t.Errorf("expected 1 execution triggered by Recognize, got %d", count)
+	if count != 0 {
+		t.Errorf("Recognize must defer SOP execution until orchestrator gate, got %d", count)
 	}
 }

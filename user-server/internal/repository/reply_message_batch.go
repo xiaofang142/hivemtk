@@ -328,3 +328,24 @@ func (r *replyMessageBatchRepo) Consume(ctx context.Context, identity ReplyMessa
 		return tx.Model(&scope).Where("tenant_id = ?", scope.TenantID).Update("active_batch_id", "").Error
 	})
 }
+
+func (r *replyMessageBatchRepo) RenewLease(ctx context.Context, identity ReplyMessageBatchIdentity, batchID, leaseToken string, lease time.Duration) error {
+	scope, err := replyMessageBatchScope(ctx, identity)
+	if err != nil {
+		return err
+	}
+	if r == nil || r.db == nil || batchID == "" || leaseToken == "" || lease <= 0 {
+		return ErrReplyMessageBatchLeaseLost
+	}
+	result := r.db.WithContext(ctx).Model(&model.ReplyMessageBatch{}).
+		Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND lease_token = ? AND status = ?",
+			scope.TenantID, scope.ScopeID, batchID, leaseToken, "running").
+		Updates(map[string]any{"lease_until": gorm.Expr("clock_timestamp() + (? * interval '1 second')", int64(lease/time.Second))})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrReplyMessageBatchLeaseLost
+	}
+	return nil
+}

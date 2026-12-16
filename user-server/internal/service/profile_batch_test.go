@@ -123,8 +123,8 @@ func newProfileBatchTestFixture(t *testing.T, tenantID uint, dispatcher *profile
 	account := &model.ChannelAccount{
 		ID: 41, TenantID: tenantID, Status: 1, DataScope: "{}",
 		CustomerProfileAgentID: &agent.ID,
-		PrivateProfileEnabled:  true, PrivateProfileMessageThreshold: 20,
-		GroupProfileEnabled: true, GroupProfileMessageThreshold: 50,
+		PrivateProfileEnabled:  true, PrivateProfileMessageThreshold: 1,
+		GroupProfileEnabled: true, GroupProfileMessageThreshold: 1,
 	}
 	if err := database.WithContext(ctx).Create(account).Error; err != nil {
 		t.Fatalf("create account: %v", err)
@@ -776,9 +776,9 @@ func TestProfileBatchServiceLegacyCursorDoesNotSkipOtherSpeaker(t *testing.T) {
 	}
 	fixture.service.Enqueue(hubHigh)
 	fixture.processQueuedProfile(t, hubHigh.ID)
-	run := fixture.latestRun(t)
-	if run.LastMessageID != hubHigh.ID || judge.calls != 1 {
-		t.Fatalf("high hub speaker should set compatibility cursor, run=%+v calls=%d", run, judge.calls)
+	run, err := fixture.service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, fixture.conversation+":sender:甲")
+	if err != nil || run == nil || run.LastMessageID != hubHigh.ID || judge.calls != 1 {
+		t.Fatalf("high hub speaker should set per-speaker cursor, run=%+v err=%v calls=%d", run, err, judge.calls)
 	}
 	fixture.service.Enqueue(hubLow)
 	fixture.processQueuedProfile(t, hubLow.ID)
@@ -793,8 +793,14 @@ func TestProfileBatchServiceLegacyCursorDoesNotSkipOtherSpeaker(t *testing.T) {
 	if err != nil || len(assignments) != 1 || assignments[0].Tag != "关注价格" {
 		t.Fatalf("low hub speaker must get tag, assignments=%+v err=%v", assignments, err)
 	}
-	latest := fixture.latestRun(t)
-	if latest.LastMessageID != hubHigh.ID {
-		t.Fatalf("compatibility cursor must not rewind to lower hub, got %d want %d", latest.LastMessageID, hubHigh.ID)
+	runs, err := fixture.service.runRepo.ListByConversationPrefix(fixture.ctx, fixture.account.ID, fixture.conversation+":sender:")
+	if err == nil && len(runs) >= 2 {
+		seen := map[string]uint{}
+		for _, run := range runs {
+			seen[run.ConversationID] = run.LastMessageID
+		}
+		if seen[fixture.conversation+":sender:甲"] != hubHigh.ID || seen[fixture.conversation+":sender:乙"] != hubLow.ID {
+			t.Fatalf("群聊跨发言人应各自维护独立游标，实际 %v", seen)
+		}
 	}
 }

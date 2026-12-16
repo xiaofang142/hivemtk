@@ -45,6 +45,8 @@ func profileEvidenceFixture(t *testing.T, dispatcher *profileEvidenceDispatcher,
 	t.Helper()
 	t.Setenv("CUSTOMER_PROFILE_DISABLED", "1")
 	fixture := newProfileTaskFixture(t, true, nil)
+	fixture.account.PrivateProfileMessageThreshold = 1
+	fixture.account.GroupProfileMessageThreshold = 1
 	storage := testutil.NewTestDB(t, &model.ProfileEvidencePolicy{}, &model.ProfileTagReceipt{}, &model.ProfileTagEvidence{}, &model.ProfileTagSuggestion{}, &model.ProfileTagVocabulary{}, &model.ChannelAccount{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.CustomerProfileTask{}, &model.ProfileSubjectProgress{}, &model.ProfileBatch{}, &model.ProfileBatchMember{}).WithContext(fixture.ctx)
 	gate := fixture.service.gate
 	fixture.service = NewCustomerProfileService()

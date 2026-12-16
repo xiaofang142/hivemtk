@@ -759,6 +759,8 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 
 	if replyBatch := replyMessageBatchClaimFromContext(ctx); replyBatch != nil {
 		releaseCtx := tenant.BackgroundWithTenant(ctx)
+		stopHeartbeat := replyBatch.startLeaseHeartbeat(releaseCtx)
+		defer stopHeartbeat()
 		defer func() {
 			if err := replyBatch.release(releaseCtx); err != nil {
 				logger.Ctx(ctx).Warn().Err(err).Str("event_id", p.EventID).Msg("[Webhook] release reply message batch after AI generation without canonical persistence")
