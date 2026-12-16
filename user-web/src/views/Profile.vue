@@ -14,7 +14,7 @@
         <div class="header-actions">
           <el-button
             :loading="loading"
-            @click="loadProfile"
+            @click="refreshAll"
           >
             <el-icon><Refresh /></el-icon>
             {{ $t('刷新') }}
@@ -245,6 +245,131 @@
             </el-form-item>
           </el-form>
         </el-card>
+
+        <el-card
+          class="password-card notify-card"
+          shadow="never"
+        >
+          <template #header>
+            <span>{{ $t('employeeNotify.selfTitle') }}</span>
+          </template>
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 16px"
+          >
+            {{ $t('employeeNotify.hint') }}
+          </el-alert>
+          <el-alert
+            v-if="notifyForm.readiness_gaps.length"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 16px"
+          >
+            <div
+              v-for="gap in notifyForm.readiness_gaps"
+              :key="gap"
+            >
+              {{ gap }}
+            </div>
+          </el-alert>
+          <el-form
+            label-width="130px"
+            label-position="right"
+          >
+            <el-form-item :label="$t('employeeNotify.channelsLabel')">
+              <el-checkbox-group v-model="notifyForm.channels">
+                <el-checkbox value="in_app">
+                  {{ $t('employeeNotify.channelInApp') }}
+                </el-checkbox>
+                <el-checkbox value="wecom">
+                  {{ $t('employeeNotify.channelWeCom') }}
+                </el-checkbox>
+                <el-checkbox value="feishu">
+                  {{ $t('employeeNotify.channelFeishu') }}
+                </el-checkbox>
+                <el-checkbox value="telegram">
+                  {{ $t('employeeNotify.channelTelegram') }}
+                </el-checkbox>
+              </el-checkbox-group>
+            </el-form-item>
+            <el-form-item :label="$t('employeeNotify.eventsLabel')">
+              <el-checkbox
+                :model-value="true"
+                disabled
+              >
+                {{ $t('employeeNotify.eventLeadDiscovery') }}
+              </el-checkbox>
+              <div
+                class="readonly-hint"
+                style="width: 100%; margin-top: 4px"
+              >
+                {{ $t('employeeNotify.eventHint') }}
+              </div>
+            </el-form-item>
+            <el-form-item :label="$t('employeeNotify.identityTitle')">
+              <div class="notify-identity-fields">
+                <el-input
+                  v-model="notifyForm.wecom_user_id"
+                  :placeholder="$t('systemUser.wecomPlaceholder')"
+                  clearable
+                />
+                <el-input
+                  v-model="notifyForm.feishu_open_id"
+                  :placeholder="$t('systemUser.feishuPlaceholder')"
+                  clearable
+                />
+                <el-input
+                  v-model="notifyForm.telegram_chat_id"
+                  :placeholder="$t('systemUser.telegramPlaceholder')"
+                  clearable
+                />
+              </div>
+            </el-form-item>
+            <el-form-item>
+              <el-tag
+                :type="notifyForm.in_app_ready ? 'success' : 'info'"
+              >
+                {{ $t('employeeNotify.channelInApp') }}：{{ notifyForm.in_app_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
+              </el-tag>
+              <el-tag
+                :type="notifyForm.wecom_ready ? 'success' : 'info'"
+                style="margin-left: 8px"
+              >
+                {{ $t('employeeNotify.channelWeCom') }}：{{ notifyForm.wecom_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
+              </el-tag>
+              <el-tag
+                :type="notifyForm.feishu_ready ? 'success' : 'info'"
+                style="margin-left: 8px"
+              >
+                {{ $t('employeeNotify.channelFeishu') }}：{{ notifyForm.feishu_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
+              </el-tag>
+              <el-tag
+                :type="notifyForm.telegram_ready ? 'success' : 'info'"
+                style="margin-left: 8px"
+              >
+                {{ $t('employeeNotify.channelTelegram') }}：{{ notifyForm.telegram_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
+              </el-tag>
+            </el-form-item>
+            <el-form-item>
+              <el-button
+                type="primary"
+                :loading="notifySaving"
+                @click="onSaveNotifySettings"
+              >
+                {{ $t('保存配置') }}
+              </el-button>
+              <el-button
+                :loading="notifyLoading"
+                @click="loadNotifySettings"
+              >
+                {{ $t('重置') }}
+              </el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
       </el-col>
     </el-row>
   </div>
@@ -259,6 +384,7 @@ import { Check, Lock, CopyDocument, Refresh } from '@element-plus/icons-vue'
 import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { TenantApi } from '@/api/tenant'
+import { getSelfNotifySettings, updateSelfNotifySettings } from '@/api/systemUser'
 import { useUserStore } from '@/stores/user'
 import { usePermissionStore } from '@/stores/permission'
 
@@ -290,6 +416,94 @@ const pwdForm = reactive({
   newPassword: '',
   confirmPassword: ''
 })
+
+const notifyLoading = ref(false)
+const notifySaving = ref(false)
+const notifyForm = reactive({
+  channels: [],
+  event_types: ['lead_discovery'],
+  wecom_user_id: '',
+  feishu_open_id: '',
+  telegram_chat_id: '',
+  readiness_gaps: [],
+  configured: false,
+  in_app_ready: false,
+  wecom_ready: false,
+  feishu_ready: false,
+  telegram_ready: false
+})
+
+const isValidTelegramChatID = (value) => {
+  const trimmed = String(value || '').trim()
+  if (!trimmed) return true
+  if (!/^-?\d+$/.test(trimmed)) return false
+  try {
+    const parsed = BigInt(trimmed)
+    return parsed !== 0n && parsed >= -9223372036854775808n && parsed <= 9223372036854775807n
+  } catch {
+    return false
+  }
+}
+
+const applyNotifySettings = (raw) => {
+  const data = raw?.data ?? raw ?? {}
+  notifyForm.channels = !Array.isArray(data.channels) || (!data.configured && data.channels.length === 0)
+    ? ['in_app']
+    : [...data.channels]
+  notifyForm.event_types = Array.isArray(data.event_types) && data.event_types.length
+    ? data.event_types
+    : ['lead_discovery']
+  notifyForm.wecom_user_id = data.wecom_user_id || ''
+  notifyForm.feishu_open_id = data.feishu_open_id || ''
+  notifyForm.telegram_chat_id = data.telegram_chat_id || ''
+  notifyForm.readiness_gaps = Array.isArray(data.readiness_gaps) ? data.readiness_gaps : []
+  notifyForm.configured = Boolean(data.configured)
+  notifyForm.in_app_ready = Boolean(data.in_app_ready)
+  notifyForm.wecom_ready = Boolean(data.wecom_ready)
+  notifyForm.feishu_ready = Boolean(data.feishu_ready)
+  notifyForm.telegram_ready = Boolean(data.telegram_ready)
+}
+
+const loadNotifySettings = async () => {
+  notifyLoading.value = true
+  try {
+    const res = await getSelfNotifySettings()
+    applyNotifySettings(res)
+  } catch (err) {
+    ElMessage.error((err?.message || '') || i18n.global.t('employeeNotify.senderLoadFailed'))
+  } finally {
+    notifyLoading.value = false
+  }
+}
+
+const onSaveNotifySettings = async () => {
+  const telegramChatID = notifyForm.telegram_chat_id.trim()
+  if (!isValidTelegramChatID(telegramChatID)) {
+    ElMessage.error(i18n.global.t('employeeNotify.telegramInvalid'))
+    return
+  }
+  notifySaving.value = true
+  try {
+    const res = await updateSelfNotifySettings({
+      channels: notifyForm.channels,
+      event_types: ['lead_discovery'],
+      wecom_user_id: notifyForm.wecom_user_id.trim(),
+      feishu_open_id: notifyForm.feishu_open_id.trim(),
+      telegram_chat_id: telegramChatID
+    })
+    applyNotifySettings(res)
+    ElMessage.success(i18n.global.t('保存配置成功'))
+  } catch (err) {
+    ElMessage.error((err?.message || '') || i18n.global.t('保存配置失败'))
+  } finally {
+    notifySaving.value = false
+  }
+}
+
+const refreshAll = () => {
+  loadProfile()
+  loadNotifySettings()
+}
 
 const tenantMode = ref(false)
 const tenantInfo = reactive({
@@ -486,6 +700,7 @@ const onChangePassword = async () => {
 
 onMounted(() => {
   loadProfile()
+  loadNotifySettings()
 })
 </script>
 
@@ -537,6 +752,15 @@ onMounted(() => {
 }
 .password-card {
   margin-top: 16px;
+}
+.notify-card {
+  margin-top: 16px;
+}
+.notify-identity-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
 }
 .readonly-hint {
   margin-left: 12px;

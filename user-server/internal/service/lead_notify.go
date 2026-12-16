@@ -22,13 +22,20 @@ import (
 var errLeadNotifyNoRoute = errors.New("无可用通知路由（账号/渠道/租户三级均未配置）")
 
 type LeadNotifyService struct {
-	routes     leadNotifyRouteStore
-	accounts   repository.ChannelAccountRepository
-	users      leadNotifyUserStore
-	outbox     leadNotifyOutboxStore
-	sender     leadNotifySender
-	clues      clueStatusStore
-	shortLinks leadNotifyShortLinkStore
+	routes         leadNotifyRouteStore
+	accounts       repository.ChannelAccountRepository
+	users          leadNotifyUserStore
+	outbox         leadNotifyOutboxStore
+	sender         leadNotifySender
+	clues          clueStatusStore
+	shortLinks     leadNotifyShortLinkStore
+	employeeNotify employeeNotifyStore
+}
+
+type employeeNotifyStore interface {
+	ListPreferences(ctx context.Context) ([]model.EmployeeNotifyPreference, error)
+	GetPreference(ctx context.Context, userID uint) (*model.EmployeeNotifyPreference, error)
+	GetTenantSender(ctx context.Context, channel string) (*model.TenantNotifySender, error)
 }
 
 type clueStatusStore interface {
@@ -88,13 +95,15 @@ func NewLeadNotifyService() *LeadNotifyService {
 	if svc := GlobalLeadNotifyService(); svc != nil {
 		return svc
 	}
-	return NewLeadNotifyServiceWithDeps(
+	svc := NewLeadNotifyServiceWithDeps(
 		repository.NewLeadMiningNotifyRouteRepository(),
 		repository.NewChannelAccountRepository(),
 		repository.NewLeadNotifyUserRepository(nil),
 		repository.NewLeadNotifyRepository(nil),
 		defaultLeadNotifySender{},
 	)
+	svc.SetEmployeeNotifyStore(repository.NewEmployeeNotifyRepository())
+	return svc
 }
 
 func NewLeadNotifyServiceWith(routes leadNotifyRouteStore, accounts repository.ChannelAccountRepository) *LeadNotifyService {
@@ -133,6 +142,12 @@ func NewLeadNotifyServiceWithDeps(
 func (s *LeadNotifyService) SetShortLinkStore(store leadNotifyShortLinkStore) {
 	if s != nil {
 		s.shortLinks = store
+	}
+}
+
+func (s *LeadNotifyService) SetEmployeeNotifyStore(store employeeNotifyStore) {
+	if s != nil {
+		s.employeeNotify = store
 	}
 }
 
@@ -192,7 +207,7 @@ func (s *LeadNotifyService) EnqueueOwner(ctx context.Context, in ArchiveClueInpu
 }
 
 func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput, customerID string, attempt bool) error {
-	if s == nil || s.routes == nil || s.outbox == nil || (attempt && s.sender == nil) {
+	if s == nil || s.outbox == nil || (attempt && s.sender == nil) {
 		return errors.New("通知服务未完整装配")
 	}
 	tid := tenant.WriteTenantID(ctx)
@@ -209,6 +224,12 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 
 	channel := repository.LeadNotifySourceChannelCode(in.SourceChannel)
 	accountID := resolveLeadNotifyAccountID(ctx, channel, in.SourceAccountID)
+	if prefs, active := s.employeeNotifyPreferences(ctx); active {
+		return s.notifyEmployees(ctx, tid, in, customerID, eventID, accountID, attempt, prefs)
+	}
+	if s.routes == nil {
+		return errors.New("通知服务未完整装配")
+	}
 	routes, err := s.routes.ListByChannelAccount(ctx, accountID, channel)
 	if err != nil {
 		return fmt.Errorf("查询通知路由失败: %w", err)
@@ -346,6 +367,217 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 	return nil
 }
 
+func (s *LeadNotifyService) employeeNotifyPreferences(ctx context.Context) ([]model.EmployeeNotifyPreference, bool) {
+	if s == nil || s.employeeNotify == nil {
+		return nil, false
+	}
+	prefs, err := s.employeeNotify.ListPreferences(ctx)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Msg("[lead-notify] 读取员工通知配置失败，回退旧通知路由")
+		return nil, false
+	}
+	return prefs, len(prefs) > 0
+}
+
+func employeeNotifyRouteID(userID uint) string {
+	return "emp:" + strconv.FormatUint(uint64(userID), 10)
+}
+
+func parseEmployeeNotifyRouteID(routeID string) (uint, error) {
+	raw := strings.TrimSpace(routeID)
+	if !strings.HasPrefix(raw, "emp:") {
+		return 0, errors.New("employee route id invalid")
+	}
+	id, err := strconv.ParseUint(strings.TrimPrefix(raw, "emp:"), 10, strconv.IntSize)
+	if err != nil || id == 0 {
+		return 0, errors.New("employee route id invalid")
+	}
+	return uint(id), nil
+}
+
+func employeePrefSubscribes(pref *model.EmployeeNotifyPreference, eventType string) bool {
+	if pref == nil {
+		return false
+	}
+	if len(pref.EventTypes) == 0 {
+		return eventType == model.EmployeeNotifyEventLeadDiscovery
+	}
+	for _, item := range pref.EventTypes {
+		if strings.EqualFold(strings.TrimSpace(item), eventType) {
+			return true
+		}
+	}
+	return false
+}
+
+func employeePrefIncludes(pref *model.EmployeeNotifyPreference, channel string) bool {
+	if pref == nil {
+		return false
+	}
+	for _, item := range pref.Channels {
+		if normalizeLeadNotifyChannel(item) == channel {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *LeadNotifyService) employeePrefAllows(ctx context.Context, userID uint, channel string) bool {
+	if s == nil || s.employeeNotify == nil || userID == 0 {
+		return false
+	}
+	pref, err := s.employeeNotify.GetPreference(ctx, userID)
+	if err != nil || pref == nil {
+		return false
+	}
+	return employeePrefSubscribes(pref, model.EmployeeNotifyEventLeadDiscovery) && employeePrefIncludes(pref, channel)
+}
+
+func (s *LeadNotifyService) authorizeEmployeeExternal(ctx context.Context, item *model.LeadNotifyOutbox, channel string, targetAccountID uint, identity string) error {
+	if s.users == nil || s.employeeNotify == nil {
+		return fmt.Errorf("%w: employee notify unavailable", errLeadNotifyAuthorization)
+	}
+	uid, err := parseEmployeeNotifyRouteID(item.RouteID)
+	if err != nil {
+		return fmt.Errorf("%w: employee route invalid", errLeadNotifyAuthorization)
+	}
+	user, err := s.users.GetByID(ctx, uid)
+	if err != nil || !leadNotifyUserActive(user, item.TenantID, uid) {
+		return fmt.Errorf("%w: employee recipient unavailable", errLeadNotifyAuthorization)
+	}
+	if !s.employeePrefAllows(ctx, uid, channel) {
+		return fmt.Errorf("%w: employee channel unsubscribed", errLeadNotifyAuthorization)
+	}
+	if leadNotifyUserIdentity(user, channel) == "" || leadNotifyUserIdentity(user, channel) != strings.TrimSpace(identity) {
+		return fmt.Errorf("%w: employee identity changed", errLeadNotifyAuthorization)
+	}
+	sender, err := s.employeeNotify.GetTenantSender(ctx, channel)
+	if err != nil || sender == nil || sender.PlatformAccountID == 0 || sender.PlatformAccountID != targetAccountID {
+		return fmt.Errorf("%w: tenant notify sender changed", errLeadNotifyAuthorization)
+	}
+	return nil
+}
+
+func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in ArchiveClueInput, customerID, eventID string, accountID uint, attempt bool, prefs []model.EmployeeNotifyPreference) error {
+	if s.users == nil {
+		return errors.New("员工通知收件人存储未装配")
+	}
+	var clueRow *model.Clue
+	if s.clues != nil {
+		if row, cerr := s.clues.GetByID(ctx, in.ClueID); cerr == nil {
+			clueRow = row
+		}
+	}
+	names := s.resolveLeadNotifyNames(ctx, tid, in, clueRow)
+	status := strings.TrimSpace(in.Status)
+	if status == "" && clueRow != nil {
+		status = clueRow.Status
+	}
+	names.Status = clueStatusDisplayName(status)
+	names.DetailURL = s.buildLeadNotifyShortLink(ctx, in.ClueID)
+	title, externalContent := buildLeadNotifyCard(names)
+	externalContent, maskPolicy := maskLeadNotifySummary(externalContent, in.SourceChannel)
+
+	succeeded := 0
+	var lastErr error
+	var enqueueErr error
+	for i := range prefs {
+		pref := &prefs[i]
+		if !employeePrefSubscribes(pref, model.EmployeeNotifyEventLeadDiscovery) {
+			continue
+		}
+		channels := employeeNotifyChannelsFromStrings(pref.Channels)
+		if len(channels) == 0 {
+			continue
+		}
+		user, userErr := s.users.GetByID(ctx, pref.UserID)
+		if userErr != nil || !leadNotifyUserActive(user, tid, pref.UserID) {
+			lastErr = fmt.Errorf("员工 %d 已停用或不存在", pref.UserID)
+			continue
+		}
+		for _, notifyType := range channels {
+			routeID := employeeNotifyRouteID(user.ID)
+			switch notifyType {
+			case model.LeadNotifyChannelInApp:
+				recipient := strconv.FormatUint(uint64(user.ID), 10)
+				item := &model.LeadNotifyOutbox{
+					TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
+					Channel: notifyType, Recipient: recipient, RouteID: routeID, RouteScope: "employee",
+					AccountID: accountID, Title: title, Content: externalContent, Link: names.DetailURL,
+					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
+				}
+				ok, err := s.enqueueNotification(ctx, item, attempt)
+				if ok {
+					succeeded++
+				}
+				if err != nil {
+					lastErr = err
+					enqueueErr = err
+				}
+			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
+				sender, senderErr := s.employeeNotify.GetTenantSender(ctx, notifyType)
+				if senderErr != nil {
+					lastErr = senderErr
+					continue
+				}
+				if sender == nil || sender.PlatformAccountID == 0 {
+					if auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, routeID, "employee", notifyType, "", "no_target", "未设置租户通知发送应用"); auditErr != nil {
+						return auditErr
+					}
+					lastErr = fmt.Errorf("%s 未设置通知发送应用", notifyChannelDisplayLabel(notifyType))
+					continue
+				}
+				sendAccountID := sender.PlatformAccountID
+				if credErr := validateLeadNotifyExternalCredential(ctx, tid, notifyType, sendAccountID); credErr != nil {
+					if auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, routeID, "employee", notifyType, "", "no_target", "通知发送应用不可用或已停用"); auditErr != nil {
+						return auditErr
+					}
+					lastErr = credErr
+					continue
+				}
+				identity := leadNotifyUserIdentity(user, notifyType)
+				if identity == "" {
+					if auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, routeID, "employee", notifyType, "", model.LeadNotifyStatusNoRecipient, "员工未配置该通道的通知身份"); auditErr != nil {
+						return auditErr
+					}
+					lastErr = fmt.Errorf("员工 %s 未配置%s通知身份", user.Username, notifyChannelDisplayLabel(notifyType))
+					continue
+				}
+				recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
+				item := &model.LeadNotifyOutbox{
+					TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
+					Channel: notifyType, Recipient: recipient, RouteID: routeID, RouteScope: "employee",
+					AccountID: sendAccountID, Title: title, Content: externalContent, Link: names.DetailURL, MaskPolicy: maskPolicy,
+					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
+				}
+				ok, err := s.enqueueNotification(ctx, item, attempt)
+				if ok {
+					succeeded++
+				}
+				if err != nil {
+					lastErr = err
+					enqueueErr = err
+				}
+			default:
+				lastErr = fmt.Errorf("不支持的通知类型: %s", notifyType)
+			}
+		}
+	}
+	if !attempt && enqueueErr != nil {
+		return enqueueErr
+	}
+	if succeeded == 0 {
+		if lastErr == nil {
+			lastErr = errors.New("没有员工订阅线索发现通知")
+			if auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, "employee", "employee", model.LeadNotifyChannelInApp, "", model.LeadNotifyStatusNoRecipient, "没有员工订阅线索发现通知"); auditErr != nil {
+				return auditErr
+			}
+		}
+		return lastErr
+	}
+	return nil
+}
+
 func (s *LeadNotifyService) enqueueNotification(ctx context.Context, item *model.LeadNotifyOutbox, attempt bool) (bool, error) {
 	if attempt {
 		return s.enqueueAndAttempt(ctx, item)
@@ -355,7 +587,7 @@ func (s *LeadNotifyService) enqueueNotification(ctx context.Context, item *model
 }
 
 func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *model.Clue) error {
-	if s == nil || clue == nil || s.routes == nil || s.outbox == nil || s.sender == nil {
+	if s == nil || clue == nil || s.outbox == nil || s.sender == nil {
 		return errors.New("通知服务未完整装配")
 	}
 	tid := tenant.WriteTenantID(ctx)
@@ -364,6 +596,12 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	}
 	channelCode := repository.LeadNotifySourceChannelCode(clue.SourceChannel)
 	accountID := resolveLeadNotifyAccountID(ctx, channelCode, clue.SourceAccountID)
+	if prefs, active := s.employeeNotifyPreferences(ctx); active {
+		return s.enqueueEmployeeExternalForClue(ctx, tid, clue, accountID, prefs)
+	}
+	if s.routes == nil {
+		return errors.New("通知服务未完整装配")
+	}
 	routes, err := s.routes.ListByChannelAccount(ctx, accountID, channelCode)
 	if err != nil {
 		return err
@@ -413,6 +651,90 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 		}
 	}
 	return lastErr
+}
+
+func (s *LeadNotifyService) enqueueEmployeeExternalForClue(ctx context.Context, tid uint, clue *model.Clue, accountID uint, prefs []model.EmployeeNotifyPreference) error {
+	if s.users == nil {
+		return errors.New("员工通知收件人存储未装配")
+	}
+	detailURL := s.buildLeadNotifyShortLink(ctx, clue.ID)
+	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue, detailURL), clue.SourceChannel)
+	title := buildLeadNotifyTitle(clue)
+	succeeded := 0
+	var lastErr error
+	for i := range prefs {
+		pref := &prefs[i]
+		if !employeePrefSubscribes(pref, model.EmployeeNotifyEventLeadDiscovery) {
+			continue
+		}
+		channels := employeeNotifyChannelsFromStrings(pref.Channels)
+		if len(channels) == 0 {
+			continue
+		}
+		user, userErr := s.users.GetByID(ctx, pref.UserID)
+		if userErr != nil || !leadNotifyUserActive(user, tid, pref.UserID) {
+			lastErr = fmt.Errorf("员工 %d 已停用或不存在", pref.UserID)
+			continue
+		}
+		for _, notifyType := range channels {
+			if notifyType == model.LeadNotifyChannelInApp {
+				continue
+			}
+			routeID := employeeNotifyRouteID(user.ID)
+			sender, senderErr := s.employeeNotify.GetTenantSender(ctx, notifyType)
+			if senderErr != nil {
+				lastErr = senderErr
+				continue
+			}
+			if sender == nil || sender.PlatformAccountID == 0 {
+				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, routeID, "employee", notifyType, "", "no_target", "未设置租户通知发送应用"); err != nil {
+					return err
+				}
+				lastErr = fmt.Errorf("%s 未设置通知发送应用", notifyChannelDisplayLabel(notifyType))
+				continue
+			}
+			sendAccountID := sender.PlatformAccountID
+			if err := validateLeadNotifyExternalCredential(ctx, tid, notifyType, sendAccountID); err != nil {
+				if auditErr := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, routeID, "employee", notifyType, "", "no_target", "通知发送应用不可用或已停用"); auditErr != nil {
+					return auditErr
+				}
+				lastErr = err
+				continue
+			}
+			identity := leadNotifyUserIdentity(user, notifyType)
+			if identity == "" {
+				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, routeID, "employee", notifyType, "", model.LeadNotifyStatusNoRecipient, "员工未配置该通道的通知身份"); err != nil {
+					return err
+				}
+				lastErr = fmt.Errorf("员工 %s 未配置%s通知身份", user.Username, notifyChannelDisplayLabel(notifyType))
+				continue
+			}
+			recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
+			item := &model.LeadNotifyOutbox{
+				TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
+				Channel: notifyType, Recipient: recipient, RouteID: routeID, RouteScope: "employee",
+				AccountID: sendAccountID, Title: title, Content: content, Link: detailURL, MaskPolicy: maskPolicy,
+				IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, recipient, notifyType),
+			}
+			ok, err := s.enqueueAndAttempt(ctx, item)
+			if ok {
+				succeeded++
+			}
+			if err != nil {
+				lastErr = err
+			}
+		}
+	}
+	if succeeded == 0 {
+		if lastErr != nil {
+			return lastErr
+		}
+		if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, "employee", "employee", model.LeadNotifyChannelInApp, "", model.LeadNotifyStatusNoRecipient, "没有员工订阅外部线索通知"); err != nil {
+			return err
+		}
+		return errors.New("没有员工订阅外部线索通知")
+	}
+	return nil
 }
 
 func (s *LeadNotifyService) ownerIDsForAccount(ctx context.Context, tid, accountID uint) []string {
@@ -547,6 +869,7 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 	}
 	channel := normalizeLeadNotifyChannel(item.Channel)
 	accountRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "account")
+	employeeRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "employee")
 	switch channel {
 	case model.LeadNotifyChannelInApp:
 		if s.users == nil {
@@ -563,6 +886,13 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 		if !leadNotifyUserActive(user, item.TenantID, uint(uid)) {
 			return fmt.Errorf("%w: recipient disabled/status/role", errLeadNotifyAuthorization)
 		}
+		if employeeRoute {
+			routeUID, routeErr := parseEmployeeNotifyRouteID(item.RouteID)
+			if routeErr != nil || routeUID != uint(uid) || !s.employeePrefAllows(ctx, uint(uid), channel) {
+				return fmt.Errorf("%w: employee subscription revoked", errLeadNotifyAuthorization)
+			}
+			return nil
+		}
 		if accountRoute && !slices.Contains(s.ownerIDsForAccount(ctx, item.TenantID, item.AccountID), strings.TrimSpace(item.Recipient)) {
 			return fmt.Errorf("%w: account ownership revoked", errLeadNotifyAuthorization)
 		}
@@ -575,6 +905,9 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 		}
 		if err := validateLeadNotifyExternalCredential(ctx, item.TenantID, channel, targetAccountID); err != nil {
 			return err
+		}
+		if employeeRoute {
+			return s.authorizeEmployeeExternal(ctx, item, channel, targetAccountID, identity)
 		}
 		if s.routes == nil || strings.TrimSpace(item.RouteID) == "" {
 			return fmt.Errorf("%w: external route missing", errLeadNotifyAuthorization)

@@ -1,9 +1,8 @@
 export default [
   {
     path: '/leads/notify-routes',
-    name: 'LeadNotifyRoutes',
-    component: () => import('@/views/leads/NotifyRoutes.vue'),
-    meta: { title: '线索通知路由', group: 'lead', icon: 'Bell', requiresAuth: true }
+    redirect: '/system/users',
+    meta: { title: '员工通知设置', group: 'lead', icon: 'Bell', requiresAuth: true, hidden: true }
   },
   {
     path: '/leads/evidence',

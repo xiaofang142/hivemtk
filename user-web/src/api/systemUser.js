@@ -32,6 +32,34 @@ export function resetSystemUserPassword(id, password) {
   return http.put(`/api/system/users/${id}/password`, { password })
 }
 
+export function getSelfNotifySettings() {
+  return http.get('/api/auth/notify-settings')
+}
+
+export function updateSelfNotifySettings(data) {
+  return http.put('/api/auth/notify-settings', data)
+}
+
+export function getTenantNotifySettings() {
+  return http.get('/api/system/users/notify-settings')
+}
+
+export function updateTenantNotifySettings(data) {
+  return http.put('/api/system/users/notify-settings', data)
+}
+
+export function getEmployeeNotifyOverview() {
+  return http.get('/api/system/users/notify-settings/overview')
+}
+
+export function getUserNotifySettings(id) {
+  return http.get(`/api/system/users/${id}/notify-settings`)
+}
+
+export function updateUserNotifySettings(id, data) {
+  return http.put(`/api/system/users/${id}/notify-settings`, data)
+}
+
 export const systemUserApi = {
   list: listSystemUsers,
   get: getSystemUser,
@@ -40,7 +68,14 @@ export const systemUserApi = {
   update: updateSystemUser,
   remove: deleteSystemUser,
   setEnabled: setSystemUserEnabled,
-  resetPassword: resetSystemUserPassword
+  resetPassword: resetSystemUserPassword,
+  getSelfNotifySettings,
+  updateSelfNotifySettings,
+  getTenantNotifySettings,
+  updateTenantNotifySettings,
+  getEmployeeNotifyOverview,
+  getUserNotifySettings,
+  updateUserNotifySettings
 };
 
 export default systemUserApi

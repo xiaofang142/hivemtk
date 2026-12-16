@@ -3164,5 +3164,32 @@
     "description": "把第三方知识库接入本地 RAG：先配凭据并测连通，再选导入连接器把文档拉取落库。",
     "credentialsTab": "凭据与连通测试",
     "importTab": "导入连接器"
+  },
+  "employeeNotify": {
+    "senderSettings": "通知发送设置",
+    "channelInApp": "站内",
+    "channelWeCom": "企业微信",
+    "channelFeishu": "飞书",
+    "channelTelegram": "Telegram",
+    "incomplete": "待完善",
+    "identityTitle": "通知接收身份",
+    "hint": "仅用于员工接收线索通知，与渠道账号负责人无关。员工可在个人资料中自行修改。",
+    "preferenceTitle": "通知偏好",
+    "channelsLabel": "通知渠道",
+    "eventsLabel": "订阅事件",
+    "eventLeadDiscovery": "线索发现",
+    "eventHint": "当前阶段仅支持线索发现通知，后续事件将按需扩展。",
+    "readinessLabel": "配置检查",
+    "senderDialogHint": "为每种外部通知渠道选择一个平台账号作为发送应用；仅影响员工通知，不会创建或修改客户渠道账号。未配置的渠道无法启用。",
+    "senderNotConfigured": "未配置（停用该渠道）",
+    "ready": "就绪",
+    "senderUnavailable": "请先完成该平台账号的凭据与启用状态配置",
+    "senderLoadFailed": "通知发送设置加载失败",
+    "senderSaveFailed": "通知发送设置保存失败",
+    "senderSaveSuccess": "通知发送设置已保存",
+    "saveMissingUser": "员工账号已保存但缺少用户 ID，无法保存通知偏好",
+    "accountSavedNotifyFailed": "员工账号已保存，但通知偏好保存失败",
+    "telegramInvalid": "Telegram chat_id 须为非零整数",
+    "selfTitle": "通知设置"
   }
 }

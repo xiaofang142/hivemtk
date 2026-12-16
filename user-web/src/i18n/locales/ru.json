@@ -3186,5 +3186,32 @@
     "description": "Подключите сторонние базы знаний к локальному RAG: сначала проверьте учётные данные, затем импортируйте документы через коннектор.",
     "credentialsTab": "Учётные данные и связь",
     "importTab": "Коннекторы импорта"
+  },
+  "employeeNotify": {
+    "senderSettings": "Notification Sending Settings",
+    "channelInApp": "In-app",
+    "channelWeCom": "WeCom",
+    "channelFeishu": "Feishu",
+    "channelTelegram": "Telegram",
+    "incomplete": "Incomplete",
+    "identityTitle": "Notification Recipient Identities",
+    "hint": "Used only for employees to receive lead notifications, independent of channel account ownership. Employees can edit these in Profile.",
+    "preferenceTitle": "Notification Preferences",
+    "channelsLabel": "Notification Channels",
+    "eventsLabel": "Subscribed Events",
+    "eventLeadDiscovery": "Lead Discovery",
+    "eventHint": "Only lead discovery notifications are supported currently; more events can be added later.",
+    "readinessLabel": "Readiness",
+    "senderDialogHint": "Choose one platform account per external channel as the sender app. This affects employee notifications only and does not create or modify customer channel accounts. Channels without a sender cannot be enabled.",
+    "senderNotConfigured": "Not configured (channel disabled)",
+    "ready": "Ready",
+    "senderUnavailable": "Complete and enable this platform account credentials first",
+    "senderLoadFailed": "Failed to load notification sending settings",
+    "senderSaveFailed": "Failed to save notification sending settings",
+    "senderSaveSuccess": "Notification sending settings saved",
+    "saveMissingUser": "Employee saved but user ID is missing; notification preferences were not saved",
+    "accountSavedNotifyFailed": "Employee saved, but notification preferences failed to save",
+    "telegramInvalid": "Telegram chat_id must be a non-zero integer",
+    "selfTitle": "Notification Settings"
   }
 }

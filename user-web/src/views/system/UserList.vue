@@ -7,13 +7,22 @@
           {{ t('systemUser.headerSubtitle') }}
         </p>
       </div>
-      <el-button
-        type="primary"
-        @click="showCreateDialog"
-      >
-        <el-icon><Plus /></el-icon>
-        {{ t('systemUser.create') }}
-      </el-button>
+      <div class="header-actions">
+        <el-button
+          type="primary"
+          @click="showCreateDialog"
+        >
+          <el-icon><Plus /></el-icon>
+          {{ t('systemUser.create') }}
+        </el-button>
+        <el-button
+          :loading="senderLoading"
+          @click="openSenderSettings"
+        >
+          <el-icon><Bell /></el-icon>
+          {{ t('employeeNotify.senderSettings') }}
+        </el-button>
+      </div>
     </el-card>
 
     <el-row
@@ -160,35 +169,35 @@
         />
         <el-table-column
           :label="t('systemUser.notifyChannelColumn')"
-          min-width="180"
+          min-width="220"
         >
           <template #default="{ row }">
-            <el-tag
-              v-if="row.wecom_user_id"
-              size="small"
-              class="notify-tag"
-              type="success"
-            >
-              {{ t('systemUser.wecomShort') }}
-            </el-tag>
-            <el-tag
-              v-if="row.feishu_open_id"
-              size="small"
-              class="notify-tag"
-              type="primary"
-            >
-              {{ t('systemUser.feishuShort') }}
-            </el-tag>
-            <el-tag
-              v-if="row.telegram_chat_id"
-              size="small"
-              class="notify-tag"
-              type="info"
-            >
-              {{ t('systemUser.telegramShort') }}
-            </el-tag>
+            <template v-if="notifySettingsByUser[row.id]?.channels?.length">
+              <el-tag
+                v-for="channel in notifySettingsByUser[row.id].channels"
+                :key="channel"
+                size="small"
+                class="notify-tag"
+                :type="channelTagType(channel)"
+              >
+                {{ channelLabel(channel) }}
+              </el-tag>
+              <el-tooltip
+                v-if="notifySettingsByUser[row.id]?.readiness_gaps?.length"
+                :content="notifySettingsByUser[row.id].readiness_gaps.join('；')"
+                placement="top"
+              >
+                <el-tag
+                  size="small"
+                  class="notify-tag"
+                  type="warning"
+                >
+                  {{ t('employeeNotify.incomplete') }}
+                </el-tag>
+              </el-tooltip>
+            </template>
             <span
-              v-if="!row.wecom_user_id && !row.feishu_open_id && !row.telegram_chat_id"
+              v-else
               class="notify-empty"
             >
               {{ t('systemUser.notConfigured') }}
@@ -345,10 +354,10 @@
         </el-form-item>
 
         <el-divider content-position="left">
-          {{ t('systemUser.notificationChannels') }}
+          {{ t('employeeNotify.identityTitle') }}
         </el-divider>
         <p class="notify-hint">
-          {{ t('systemUser.notificationHint') }}
+          {{ t('employeeNotify.hint') }}
         </p>
         <el-form-item
           :label="t('systemUser.wecomId')"
@@ -377,6 +386,49 @@
             :placeholder="t('systemUser.telegramPlaceholder')"
           />
         </el-form-item>
+
+        <el-divider content-position="left">
+          {{ t('employeeNotify.preferenceTitle') }}
+        </el-divider>
+        <el-form-item :label="t('employeeNotify.channelsLabel')">
+          <el-checkbox-group v-model="notifyForm.channels">
+            <el-checkbox
+              v-for="channel in notifyChannels"
+              :key="channel"
+              :value="channel"
+            >
+              {{ channelLabel(channel) }}
+            </el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item :label="t('employeeNotify.eventsLabel')">
+          <el-checkbox
+            :model-value="true"
+            disabled
+          >
+            {{ t('employeeNotify.eventLeadDiscovery') }}
+          </el-checkbox>
+          <div class="notify-hint">
+            {{ t('employeeNotify.eventHint') }}
+          </div>
+        </el-form-item>
+        <el-form-item
+          v-if="notifyForm.configured && notifyForm.readiness_gaps.length"
+          :label="t('employeeNotify.readinessLabel')"
+        >
+          <el-alert
+            type="warning"
+            :closable="false"
+            show-icon
+          >
+            <div
+              v-for="gap in notifyForm.readiness_gaps"
+              :key="gap"
+            >
+              {{ gap }}
+            </div>
+          </el-alert>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">
@@ -391,6 +443,80 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="senderDialogVisible"
+      :title="t('employeeNotify.senderSettings')"
+      width="620px"
+    >
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 16px"
+      >
+        {{ t('employeeNotify.senderDialogHint') }}
+      </el-alert>
+      <el-form
+        v-loading="senderLoading"
+        label-width="110px"
+      >
+        <el-form-item
+          v-for="channel in externalChannels"
+          :key="channel"
+          :label="channelLabel(channel)"
+        >
+          <el-select
+            v-model="senderForm[channel]"
+            clearable
+            :placeholder="t('employeeNotify.senderNotConfigured')"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="option in senderOptions(channel)"
+              :key="option.id"
+              :label="senderOptionLabel(option)"
+              :value="option.id"
+              :disabled="!option.ready"
+            >
+              <span>{{ option.name }} · #{{ option.id }}</span>
+              <span
+                v-if="!option.ready"
+                class="option-reason"
+              >
+                {{ option.reason || t('employeeNotify.senderUnavailable') }}
+              </span>
+              <el-tag
+                v-else
+                size="small"
+                type="success"
+                style="margin-left: 8px"
+              >
+                {{ t('employeeNotify.ready') }}
+              </el-tag>
+            </el-option>
+          </el-select>
+          <div
+            v-if="selectedSenderOption(channel) && !selectedSenderOption(channel).ready"
+            class="notify-hint"
+          >
+            {{ selectedSenderOption(channel).reason || t('employeeNotify.senderUnavailable') }}
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="senderDialogVisible = false">
+          {{ t('systemUser.cancel') }}
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="senderSaving"
+          @click="submitSenderSettings"
+        >
+          {{ t('systemUser.confirm') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -398,14 +524,19 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Plus, Bell } from '@element-plus/icons-vue'
 import {
   listSystemUsers,
   getSystemUserStats,
   createSystemUser,
   updateSystemUser,
   deleteSystemUser,
-  resetSystemUserPassword
+  resetSystemUserPassword,
+  getEmployeeNotifyOverview,
+  getTenantNotifySettings,
+  updateTenantNotifySettings,
+  getUserNotifySettings,
+  updateUserNotifySettings
 } from '@/api/systemUser.js'
 import PageState from '@/components/PageState.vue'
 import { getRoleLabel, getRoleTagType } from '@/constants/role'
@@ -438,6 +569,27 @@ const pagination = reactive({ page: 1, size: 20, total: 0 })
 
 const dialogVisible = ref(false)
 const formRef = ref()
+const notifyChannels = ['in_app', 'wecom', 'feishu', 'telegram']
+const externalChannels = ['wecom', 'feishu', 'telegram']
+const overview = ref([])
+const notifyForm = reactive({
+  channels: [],
+  event_types: ['lead_discovery'],
+  readiness_gaps: [],
+  configured: false
+})
+const senderDialogVisible = ref(false)
+const senderLoading = ref(false)
+const senderSaving = ref(false)
+const senderSettings = ref({ options: [], selected: {} })
+const senderForm = reactive({ wecom: 0, feishu: 0, telegram: 0 })
+const notifySettingsByUser = computed(() => {
+  const result = {}
+  overview.value.forEach((item) => {
+    if (item?.user_id) result[item.user_id] = item
+  })
+  return result
+})
 const form = ref({
   id: 0,
   username: '',
@@ -502,6 +654,63 @@ const formatTime = (val) => {
   return d.toLocaleString(locale.value, { hour12: false })
 }
 
+const extractPayload = (res) => res?.data ?? res
+
+const channelLabel = (channel) => {
+  if (channel === 'in_app') return t('employeeNotify.channelInApp')
+  if (channel === 'wecom') return t('employeeNotify.channelWeCom')
+  if (channel === 'feishu') return t('employeeNotify.channelFeishu')
+  if (channel === 'telegram') return t('employeeNotify.channelTelegram')
+  return channel
+}
+
+const channelTagType = (channel) => {
+  if (channel === 'in_app') return 'info'
+  if (channel === 'wecom') return 'success'
+  if (channel === 'feishu') return 'primary'
+  return 'warning'
+}
+
+const applyUserNotifySettings = (settings) => {
+  if (!settings) {
+    notifyForm.channels = ['in_app']
+    notifyForm.event_types = ['lead_discovery']
+    notifyForm.readiness_gaps = []
+    notifyForm.configured = false
+    return
+  }
+  const configured = !!settings.configured
+  const channels = Array.isArray(settings.channels) ? settings.channels : []
+  notifyForm.channels = configured ? [...channels] : (channels.length ? [...channels] : ['in_app'])
+  notifyForm.event_types = Array.isArray(settings.event_types) && settings.event_types.length
+    ? [...settings.event_types]
+    : ['lead_discovery']
+  notifyForm.readiness_gaps = Array.isArray(settings.readiness_gaps) ? [...settings.readiness_gaps] : []
+  notifyForm.configured = configured
+}
+
+const loadUserNotifySettings = async (userId) => {
+  try {
+    const res = await getUserNotifySettings(userId)
+    const data = extractPayload(res)
+    if (data && form.value.id === userId) applyUserNotifySettings(data)
+  } catch {
+    if (form.value.id === userId) {
+      applyUserNotifySettings(notifySettingsByUser.value[userId])
+    }
+  }
+}
+
+const senderOptions = (channel) => (senderSettings.value?.options || []).filter((option) => option.channel === channel)
+
+const senderOptionLabel = (option) => {
+  const parts = [`${option.name || ('#' + option.id)} · #${option.id}`]
+  if (!option.ready) parts.push(option.reason || t('employeeNotify.senderUnavailable'))
+  return parts.join(' — ')
+}
+
+const selectedSenderOption = (channel) => senderOptions(channel).find((option) => option.id === senderForm[channel]) || null
+
 const refreshData = async () => {
   loading.value = true
   error.value = ''
@@ -512,12 +721,15 @@ const refreshData = async () => {
     }
     if (searchKeyword.value) params.keyword = searchKeyword.value
     if (roleFilter.value) params.role = roleFilter.value
-    const [res, statsRes] = await Promise.all([
+    const [res, statsRes, overviewRes] = await Promise.all([
       listSystemUsers(params),
-      typeof getSystemUserStats === 'function' ? getSystemUserStats().catch(() => null) : Promise.resolve(null)
+      typeof getSystemUserStats === 'function' ? getSystemUserStats().catch(() => null) : Promise.resolve(null),
+      typeof getEmployeeNotifyOverview === 'function' ? getEmployeeNotifyOverview().catch(() => null) : Promise.resolve(null)
     ])
     const list = res?.list || res?.data?.list || res?.items || []
     users.value = list
+    const overviewData = extractPayload(overviewRes)
+    overview.value = Array.isArray(overviewData) ? overviewData : (overviewData?.list || [])
     pagination.total = res?.total ?? res?.data?.total ?? list.length
     const accountStats = statsRes?.data || statsRes
     if (accountStats && typeof accountStats === 'object') {
@@ -557,7 +769,9 @@ const editUser = (row) => {
     feishu_open_id: row.feishu_open_id || '',
     telegram_chat_id: row.telegram_chat_id || ''
   }
+  applyUserNotifySettings(notifySettingsByUser.value[row.id])
   dialogVisible.value = true
+  loadUserNotifySettings(row.id)
 }
 
 const resetForm = () => {
@@ -574,6 +788,7 @@ const resetForm = () => {
     feishu_open_id: '',
     telegram_chat_id: ''
   }
+  applyUserNotifySettings(null)
   if (formRef.value) formRef.value.clearValidate()
 }
 
@@ -589,13 +804,29 @@ const submitForm = async () => {
         feishu_open_id: form.value.feishu_open_id.trim(),
         telegram_chat_id: form.value.telegram_chat_id.trim()
       }
-      if (form.value.id) {
-        await updateSystemUser(form.value.id, account)
-        ElMessage.success(t('systemUser.updateSuccess'))
-      } else {
-        await createSystemUser(account)
-        ElMessage.success(t('systemUser.createSuccess'))
+      const savedRes = form.value.id
+        ? await updateSystemUser(form.value.id, account)
+        : await createSystemUser(account)
+      const savedPayload = extractPayload(savedRes)
+      const savedId = form.value.id || savedPayload?.id || savedPayload?.user?.id
+      if (!savedId) {
+        throw new Error(t('employeeNotify.saveMissingUser'))
       }
+      try {
+        await updateUserNotifySettings(savedId, {
+          channels: notifyForm.channels,
+          event_types: ['lead_discovery'],
+          wecom_user_id: account.wecom_user_id,
+          feishu_open_id: account.feishu_open_id,
+          telegram_chat_id: account.telegram_chat_id
+        })
+      } catch (notifyErr) {
+        ElMessage.warning(`${t('employeeNotify.accountSavedNotifyFailed')}：${notifyErr?.message || notifyErr}`)
+        dialogVisible.value = false
+        await refreshData()
+        return
+      }
+      ElMessage.success(form.value.id ? t('systemUser.updateSuccess') : t('systemUser.createSuccess'))
       dialogVisible.value = false
       refreshData()
     } catch (e) {
@@ -604,6 +835,44 @@ const submitForm = async () => {
       submitting.value = false
     }
   })
+}
+
+const openSenderSettings = async () => {
+  senderDialogVisible.value = true
+  senderLoading.value = true
+  try {
+    const res = await getTenantNotifySettings()
+    const data = extractPayload(res) || {}
+    senderSettings.value = {
+      options: Array.isArray(data.options) ? data.options : [],
+      selected: data.selected || {}
+    }
+    senderForm.wecom = Number(data.wecom || data.selected?.wecom || 0)
+    senderForm.feishu = Number(data.feishu || data.selected?.feishu || 0)
+    senderForm.telegram = Number(data.telegram || data.selected?.telegram || 0)
+  } catch (e) {
+    ElMessage.error(e?.message || t('employeeNotify.senderLoadFailed'))
+  } finally {
+    senderLoading.value = false
+  }
+}
+
+const submitSenderSettings = async () => {
+  senderSaving.value = true
+  try {
+    await updateTenantNotifySettings({
+      wecom: Number(senderForm.wecom) || 0,
+      feishu: Number(senderForm.feishu) || 0,
+      telegram: Number(senderForm.telegram) || 0
+    })
+    ElMessage.success(t('employeeNotify.senderSaveSuccess'))
+    senderDialogVisible.value = false
+    await refreshData()
+  } catch (e) {
+    ElMessage.error(e?.message || t('employeeNotify.senderSaveFailed'))
+  } finally {
+    senderSaving.value = false
+  }
 }
 
 const resetPassword = async (row) => {
@@ -651,7 +920,9 @@ onMounted(() => refreshData())
   :deep(.el-card__body) { display: flex; justify-content: space-between; align-items: center; }
   h2 { margin: 0 0 8px 0; }
   .subtitle { color: #909399; margin: 0; }
+  .header-actions { display: flex; gap: 8px; align-items: center; }
 }
+.option-reason { color: #909399; font-size: 12px; margin-left: 8px; }
 .stats-row {
   margin-bottom: 20px;
   .stat-item {
