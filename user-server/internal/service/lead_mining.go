@@ -358,7 +358,7 @@ func (s *Service) worker(ctx context.Context) {
 					logger.Warnf("[lead-mining] 读取持久消息失败 hub_id=%d: %v", queued.ID, err)
 					return
 				}
-				if hub == nil || hub.TenantID == 0 {
+				if hub == nil || hub.TenantID == 0 || !leadAnalysisDiscoveryEligible(hub) {
 					return
 				}
 				s.process(tenant.OnlyTenant(ctx, hub.TenantID), hub)

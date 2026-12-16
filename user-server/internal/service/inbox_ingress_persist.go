@@ -227,10 +227,12 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 					logger.Errorf("[panic-recover] %T: %v\n%s", r, r, string(debug.Stack()))
 				}
 			}()
-			if s.leadDiscoverySvc != nil {
-				s.leadDiscoverySvc.Process(ctx, hub)
-			} else if s.leadMiningSvc != nil {
-				s.leadMiningSvc.Enqueue(hub)
+			if leadAnalysisDiscoveryEligible(hub) {
+				if s.leadDiscoverySvc != nil {
+					s.leadDiscoverySvc.Process(ctx, hub)
+				} else if s.leadMiningSvc != nil {
+					s.leadMiningSvc.Enqueue(hub)
+				}
 			}
 			EnqueueCustomerProfile(hub)
 			if err := websocket.BroadcastToAgents(ctx, websocket.TypeNewMessage, map[string]any{
@@ -656,4 +658,15 @@ func qualityReceiptTenantContext(ctx context.Context) context.Context {
 		return tenant.ContextWithDefault(ctx)
 	}
 	return ctx
+}
+
+func leadAnalysisDiscoveryEligible(hub *model.MessageHub) bool {
+	if hub == nil {
+		return false
+	}
+	if hub.BridgeLeadEligible {
+		return true
+	}
+	eligible, _ := hub.Extra["analysis_eligible"].(bool)
+	return eligible
 }
