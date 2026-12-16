@@ -921,7 +921,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] auto reply module disabled for channel account — skip AI trigger")
 		s.recordAITriggerDecision(ctx, event, "skipped", "auto_reply_disabled")
-		return aiTriggerNotStarted
+		return aiTriggerPolicyDenied
 	}
 	accountGroupOptIn := s.autoReplySvc != nil &&
 		s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, true, event.Extra))
