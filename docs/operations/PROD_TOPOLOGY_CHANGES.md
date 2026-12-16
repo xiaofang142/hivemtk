@@ -1807,7 +1807,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 安装所在电脑：该安装即线上 `mtk-user-server` 容器（生产服务器），host_info 为 linux/amd64。
   - 租户：平台租户页登记总数 119、同步失败待处理 0；含 HiveMtk（`local-xw0hgtdo` 离线/已同步）与北京星星科技公司（`tw4n9sc` SaaS/已同步），均展示主商户与安装。
   - 用户：用户端 `work.xapptool.cn/#/system/users` 当前租户 18（`tz3rmdj`）显示 2 个启用账号（`admin` 管理员、`qatester17730` 用户），与 `/api/system/users` 及数据库一致；`user_db.tenants` 117 行全部 synced，`system_users` 122 行覆盖 117 个租户、每租户有 admin、孤儿用户 0；主商户同名租户 `txibeix`（id=117）管理员 `obill`。
-- **遗留口径**：历史探针租户、平台/用户库既有不一致租户码、无当前商户匹配的旧安装（`tOaJYn...` 下 2 个 inactive）及空白租户码不纳入本次处理（用户要求不管历史数据）。
+- **历史数据处理**：用户授权后已于同日清理/对齐平台历史异常：软删除 2 条探针租户登记，将空白租户码原测试记录恢复为用户库真实租户 `t578fub`（蜂巢智造（成都）科技有限公司），重绑 `ins-dec0...` 安装到同设备同 IP 的商户，并删除 2 条探针安装；平台有效租户登记 117 行与 `user_db.tenants` 117 行完全一致，30 个安装与 30 个带安装号商户 1:1 匹配，平台接口统计 `total=117/pending_sync=0`、商户关联安装 30/31；详见平台文档 `merchant-install-tenant-sync.md`。
 
 ## 2026-12-16 15:13 线索队列准入过滤与 SageX 通知降噪（链 A）
 
