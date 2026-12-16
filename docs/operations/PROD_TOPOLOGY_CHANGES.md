@@ -1881,3 +1881,28 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **文档**：本条目同步更新审计报告，证据并入 `post-fix-reply-lead-monitor-20261216-1721.txt` 与后续监测记录。
 - **发布后 7 分钟复核（17:31–17:38）**：线索周期 completed 59、isolated 0、agent_work_failures 新增 0、日志无 `[lead-react]`/`ReAct is incomplete`/panic/No space；AI 回答 recovery 8 条 delivered（attempts=1）、无超过 2 分钟的 pending/retry/running；期间无新私聊入站（17:13–17:14 已有 1 条 QQ 私聊正常生成回复 `message_hub 98074`、batch completed）；画像无 pending/processing 任务。
 - **磁盘再回收（17:33）**：`docker system df` 显示 Build Cache 4.284G 全部可回收、dangling images 约 1.33G；执行 `docker builder prune -f` 与 `docker image prune -f` 后释放约 4.8G，`/dev/vda1` 由 6.2G 可用（92%）提升至 **11G 可用（87% used）**；未删除 Postgres 数据、当前运行镜像与最近回滚点。后续发布前继续关注 build cache 累积。
+
+### 2026-12-16 17:48 配置/管理/引用/评估页面产品体检修复（仅链 D）
+
+- **检查范围**：系统引导 `/system/guide`；GEO 配置与监控 `/geo-tools/site-config`、`/geo-tools/config`、`/geo-tools/verification`、`/geo-tools/brand-config`、`/geo-tools/index-tracking`（收录与引用）；知识库 `/knowledge/rag-eval`（RAG 评测）；拟人度评估 `/humanize/panel`。静态核对了对应路由、菜单定义、API 封装、前端页面及 `verify`、`geo_site`、`geo config`、`tuning`、`rag eval` 后端接口/服务契约，并结合既有全路由审计记录。
+- **修复的问题**（提交 `26ad8aca4 fix(config): 改善配置与评估页面校验、错误处理和状态展示`，基于 `0fd234dab`，已合入 master）：
+  1. **使用引导误报失败**：`Guide.vue` 将 Vue Router 4 返回的 `NavigationFailure`（如重复导航）当作失败弹出「操作失败」。改为使用 `isNavigationFailure` 区分重复导航与真实失败/异常。
+  2. **静态站部署配置缺校验、错误被吞、占位符误导**：`SiteConfig.vue` 新增域名格式与必填校验；Git 仓库仅允许公网 HTTPS 地址并明确提示不支持 SSH/内网，修正原 `git@github.com` 占位符；移除已停用的 `deploy_cmd` 表单载荷；补表格/删除/保存 loading 与禁用态；加载、保存、删除失败分别提示；取消删除不再被静默吞掉。
+  3. **品牌与站点资料校验不足**：`ConfigOptimizer.vue` 保存时校验官网域名格式；优化配置前校验品牌名称并统一 trim，避免空品牌请求优化接口。
+  4. **收录与引用页面静默失败、无 loading、日期/下载问题**：`IndexTracking.vue` 首页加载、刷新、域名分析加入 loading 与错误提示/错误态；一键全量验证新增确认框与 loading/禁用态，并在完成后刷新；引用漂移校验开始日期不晚于结束日期；CSV 下载延迟释放 Object URL 并清理临时锚点。
+  5. **多模型验证选择文章无效与品牌名未 trim**：`Verification.vue` 选择文章后使用接口返回数据回填品牌名；查询为空时用文章关键词回填测试问题；验证与负面监控请求统一使用 trim 后的品牌名。
+  6. **AI 爬虫访问文件默认预览 example.com**：`BrandConfig.vue` 移除 `example.com` 默认预览域名，改为读取 `/api/geo/config` 的官网域名（未配置时为空），避免展示与商户无关的示例内容。
+  7. **RAG 评测体验问题**：`RagEvaluation.vue` 增加页面标题与说明；禁止最新评测记录与自身对比（按钮禁用并加逻辑保护）；上传/运行按钮补 loading 与禁用态，上传前校验 .csv/.jsonl 与非空文件。
+  8. **拟人度看板统计口径错误**：`humanize/Panel.vue` 原请求参数 `range: 24h` 被后端忽略（后端仅认 `days`，默认 7 天），且读取了后端不存在的 `total`、`low_quality_count` 字段，导致「评估总数（24h）」「低质样本」恒为 0。改为 `{ days: 1 }`，分别读取 `total_count` 与 `failed_count`，统计失败时提示错误而非静默归零。
+- **测试与构建**：触及的 Vue/JS/测试文件 eslint 全部通过；定向 vitest 4 个文件 24 个用例通过（`systemGuideMonitor_contract`、`rag_evaluation_metrics`、`brandConfig_preview_state`、新增 `humanize_stats_contract`，覆盖路由失败判断、RAG 自身对比禁用、配置域名预览、拟人度统计字段映射与失败提示）；`npm run build` 通过（i18n 提取通过，非基准缺失 40 项低于阈值 50；PWA 预缓存 714 项），buildId `26ad8aca4-1797414041865`、buildTime `2026-12-16T09:40:47.374Z`。提交不含后端改动，本轮无需链 A 发布。
+- **链 D（user-web SPA）**：线上备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261216-174108.tgz`；`rsync -a --delete --exclude='.user.ini' user-web/dist/ mtk-prod:/www/wwwroot/hivemtk/user-web/` 完成；本地/远端/公网三方 sha256 一致：`index.html` `c5735ef3a44c28c8bdbd64f2f0e4e82af75342bb3de170ef4f3edaf8a32c431e`，`version.json` `b5375f0e23d31036b8db961bb3e585cc31ce8f600ecce6d505545504ab1190ed`（buildId 一致），`assets/BrandConfig-BRSvdsA7.js` `5dbc1f72…`、`ConfigOptimizer-DwJvbDwi.js` `6825b583…`、`Guide-CJEdkOBE.js` `67f9f084…`、`Guide-RTBeGrbq.js` `0097a138…`、`IndexTracking-DshRsGg4.js` `a7e17c91…`、`Panel-DnpQSb0x.js` `96c9c80c…`、`RagEvaluation-9XUR7gx9.js` `a66876e3…`、`SiteConfig-BbAXNNq4.js` `9fbf430c…`、`Verification-DcFeeoYg.js` `b03ffb3a…`、`system-B1OBCwkn.js` `3bc5be59…`、`system-BSLDn883.js` `723d68bf…`。
+- **线上真人验收（ego-browser TaskSpace 42 `hivemtk-online` 的 p1，逐元素显式操作）**：
+  - `/geo-tools/site-config`：重载新前端后打开「新增站点」弹窗，可见 `Git 仓库仅支持公网 HTTPS 地址` 提示与 `https://github.com/xxx/xxx.git` 占位符；填 `not a domain` 保存被拦截并提示「请输入有效域名，如 example.com（不含协议、端口或路径）」；填合法域名与 SSH 仓库地址保存被拦截并提示「Git 仓库仅支持公网 HTTPS 地址，如 https://github.com/xxx/xxx.git」；两次均未创建站点记录（租户 18 `geo_sites` 保持 0 行）。
+  - `/geo-tools/config`：官网域名填 `https://bad domain` 点击保存配置，提示「请输入有效的官网域名，如 example.com（不含协议、端口或路径）」，`GET /api/geo/config` 返回的 `domain` 仍为空，未写入。
+  - `/geo-tools/verification`：选择文章「智能报价成功案例：hivemtk 如何用 RAG 知识库…」后，品牌名称自动回填 `hivemtk`，测试问题自动回填 `智能报价成功案例`。
+  - `/geo-tools/index-tracking`：首屏加载期间「刷新」按钮呈现 loading 且 disabled，接口返回结束后恢复；页面无错误提示，空数据态显示「暂无收录数据」。
+  - `/knowledge/rag-eval`：页面显示新增标题「RAG 评测」及说明，评估集管理/运行按钮正常渲染；当前 20 条评测均失败，对比按钮全部 disabled。
+  - `/humanize/panel`：「评估总数（24h）」等四项统计为 0，与 `/api/admin/tuning/humanize/scores/stats?days=1` 返回的 `total_count=0,failed_count=0` 一致；同接口 `?range=24h` 返回 `days=7`，确证旧参数被忽略（7 天窗口而非 24h）。
+  - `/system/guide`：点击第一张卡片「前往操作」成功跳转 `/system/obs-config`，无「操作失败」误报。
+  - `/geo-tools/brand-config`：预览域名输入框为空（不再出现 `example.com`），llms.txt 预览显示 `# hivemtk` 内容，无报错。
+- **未在本轮处理/后续观察**：菜单标题与路由 meta 标题仍存在历史不一致（如 `/geo-tools/brand-config` 菜单「AI 爬虫访问文件」vs 路由「品牌与域名」、`/geo-tools/config`「品牌与站点资料」vs「配置优化」、`/sopAgent/list`「SOP 智能体」vs「销冠 SOP 智能体」等，相关菜单契约/端到端测试已固化现有文案，未做全量改名）；多模型验证前端仍只展示每次请求返回的主模型结果（后端将额外模型结果另存，界面暂未汇总展示）；RAG 评测与收录/引用页仍保留部分硬编码中文，未做全量 i18n 清理；既有全路由审计观察项（EC-06 追踪慢查询、C-04 平台发布 token 前端校验等）不在本轮范围。
