@@ -114,5 +114,9 @@ export const LlmRoutingApi = {
 
   getRerankPlatformProviders: () => {
     return http.get('/api/llm/rerank-providers')
+  },
+
+  getPlatformLlmProviders: () => {
+    return http.get('/api/llm/llm-providers')
   }
 };

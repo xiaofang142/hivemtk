@@ -62,7 +62,7 @@ const subMenusMap = {
   customerSession: { parent: 'aiAgent', title: i18n.global.t('客服会话') },
   intentRecognition: { parent: 'aiAgent', title: i18n.global.t('意图识别') },
   dialogueMemory: { parent: 'aiAgent', title: i18n.global.t('对话记忆') },
-  llmRouting: { parent: 'aiAgent', title: i18n.global.t('menu.llmRouting') },
+  llmRouting: { parent: 'system', title: i18n.global.t('menu.llmRouting') },
   reachPipeline: { parent: 'aiAgent', title: i18n.global.t('主动触达') },
   marketingFlow: { parent: 'aiAgent', title: i18n.global.t('营销流程') },
   batchOperation: { parent: 'aiAgent', title: i18n.global.t('批量运营') },

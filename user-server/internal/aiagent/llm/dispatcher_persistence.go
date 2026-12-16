@@ -344,50 +344,88 @@ func (d *Dispatcher) DeleteProviderFromDBForTenant(name string, tenantID uint) e
 
 func providerConfigToRow(pc ProviderConfig) model.LLMProvider {
 	return model.LLMProvider{
-		Name:            pc.Name,
-		DisplayName:     pc.DisplayName,
-		BaseURL:         pc.BaseURL,
-		Model:           pc.Model,
-		APIKey:          encryptAPIKeyForStorage(pc.APIKey),
-		APIType:         pc.APIType,
-		Enabled:         pc.Enabled,
-		QualityScore:    pc.QualityScore,
-		MaxRPM:          pc.MaxRPM,
-		MaxTPM:          pc.MaxTPM,
-		CostPer1k:       pc.CostPer1k,
-		CostPer1kInput:  pc.CostPer1kInput,
-		CostPer1kOutput: pc.CostPer1kOutput,
-		Source:          pc.ProviderSource(),
-		PlanCode:        pc.PlanCode,
-		AvgLatencyMs:    pc.AvgLatencyMs,
-		NoFC:            pc.NoFC,
-		Vendor:          pc.Vendor,
-		Tags:            tagsToText(pc.Tags),
+		Name:                 pc.Name,
+		DisplayName:          pc.DisplayName,
+		BaseURL:              pc.BaseURL,
+		Model:                pc.Model,
+		APIKey:               encryptAPIKeyForStorage(pc.APIKey),
+		PlatformProviderName: pc.PlatformProviderName,
+		AccountsJSON:         providerAccountsToJSON(pc.Accounts),
+		APIType:              pc.APIType,
+		Enabled:              pc.Enabled,
+		QualityScore:         pc.QualityScore,
+		MaxRPM:               pc.MaxRPM,
+		MaxTPM:               pc.MaxTPM,
+		CostPer1k:            pc.CostPer1k,
+		CostPer1kInput:       pc.CostPer1kInput,
+		CostPer1kOutput:      pc.CostPer1kOutput,
+		Source:               pc.ProviderSource(),
+		PlanCode:             pc.PlanCode,
+		AvgLatencyMs:         pc.AvgLatencyMs,
+		NoFC:                 pc.NoFC,
+		Vendor:               pc.Vendor,
+		Tags:                 tagsToText(pc.Tags),
 	}
 }
 
 func rowToProviderConfig(row *model.LLMProvider) ProviderConfig {
 	return ProviderConfig{
-		Name:            row.Name,
-		DisplayName:     row.DisplayName,
-		APIKey:          row.APIKey,
-		BaseURL:         row.BaseURL,
-		Model:           row.Model,
-		APIType:         row.APIType,
-		Enabled:         row.Enabled,
-		QualityScore:    row.QualityScore,
-		MaxRPM:          row.MaxRPM,
-		MaxTPM:          row.MaxTPM,
-		CostPer1k:       row.CostPer1k,
-		CostPer1kInput:  row.CostPer1kInput,
-		CostPer1kOutput: row.CostPer1kOutput,
-		Source:          row.Source,
-		PlanCode:        row.PlanCode,
-		AvgLatencyMs:    row.AvgLatencyMs,
-		NoFC:            row.NoFC,
-		Vendor:          row.Vendor,
-		Tags:            tagsFromText(row.Tags),
+		Name:                 row.Name,
+		DisplayName:          row.DisplayName,
+		APIKey:               row.APIKey,
+		BaseURL:              row.BaseURL,
+		Model:                row.Model,
+		PlatformProviderName: row.PlatformProviderName,
+		Accounts:             providerAccountsFromJSON(row.AccountsJSON),
+		APIType:              row.APIType,
+		Enabled:              row.Enabled,
+		QualityScore:         row.QualityScore,
+		MaxRPM:               row.MaxRPM,
+		MaxTPM:               row.MaxTPM,
+		CostPer1k:            row.CostPer1k,
+		CostPer1kInput:       row.CostPer1kInput,
+		CostPer1kOutput:      row.CostPer1kOutput,
+		Source:               row.Source,
+		PlanCode:             row.PlanCode,
+		AvgLatencyMs:         row.AvgLatencyMs,
+		NoFC:                 row.NoFC,
+		Vendor:               row.Vendor,
+		Tags:                 tagsFromText(row.Tags),
 	}
+}
+
+func providerAccountsToJSON(accounts []LLMProviderAccount) string {
+	if len(accounts) == 0 {
+		return ""
+	}
+	stored := make([]LLMProviderAccount, len(accounts))
+	copy(stored, accounts)
+	for i := range stored {
+		if stored[i].APIKey != "" {
+			stored[i].APIKey = encryptAPIKeyForStorage(stored[i].APIKey)
+		}
+	}
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func providerAccountsFromJSON(raw string) []LLMProviderAccount {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var accounts []LLMProviderAccount
+	if err := json.Unmarshal([]byte(raw), &accounts); err != nil {
+		return nil
+	}
+	for i := range accounts {
+		if accounts[i].APIKey != "" {
+			accounts[i].APIKey = decryptAPIKeyForUse(accounts[i].APIKey)
+		}
+	}
+	return accounts
 }
 
 func tagsToText(tags []string) string {

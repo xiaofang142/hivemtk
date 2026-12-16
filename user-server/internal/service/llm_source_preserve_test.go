@@ -66,11 +66,10 @@ func TestUpdateModelPreservesPlatformSource(t *testing.T) {
 	}
 }
 
-func TestCreateModelAlwaysSelf(t *testing.T) {
+func TestCreateModelRejectsUndeclaredPlatformSource(t *testing.T) {
 	d := llm.NewDispatcher(llm.NewLLMService())
 	svc := &LLMRoutingService{dispatcher: d}
 
-	// 商户伪造 source=platform 想让调用走代理 —— 必须被强制成 self
 	err := svc.CreateModel(context.Background(), LLMProviderInfo{
 		Name:         "fake",
 		Model:        "x",
@@ -81,20 +80,32 @@ func TestCreateModelAlwaysSelf(t *testing.T) {
 		QualityScore: 0.5,
 		MaxRPM:       10,
 	})
-	if err != nil {
-		t.Logf("CreateModel 返回（测试环境无库）：%v", err)
+	if err == nil {
+		t.Fatal("未下发的 platform 来源模型必须被拒绝")
 	}
-	var p llm.ProviderConfig
-	for _, x := range d.GetAllProviders() {
-		if x.Name == "fake" {
-			p = x
+	for _, p := range d.GetAllProviders() {
+		if p.Name == "fake" {
+			t.Fatal("拒绝后不得写入内存路由表")
 		}
 	}
-	if p.Name == "" {
-		t.Fatalf("CreateModel 未落到内存，err=%v", err)
+}
+
+func TestDirectAccountsMergeExistingKeys(t *testing.T) {
+	accounts, err := directAccountsFromInfo(LLMProviderInfo{
+		Accounts: []LLMProviderAccountInfo{
+			{BaseURL: "https://api.example.com/v1", Model: "m1", QPS: 3, Burst: 5, MaxConcurrency: 2, Weight: 4},
+			{BaseURL: "https://api2.example.com/v1", Model: "m2", APIKey: "sk-second", APIType: "openai"},
+		},
+	}, []llm.LLMProviderAccount{
+		{BaseURL: "https://api.example.com/v1", Model: "m1", APIKey: "sk-first", APIType: "openai"},
+	})
+	if err != nil {
+		t.Fatalf("normalize accounts: %v", err)
 	}
-	if p.IsPlatformProvider() {
-		t.Fatal("商户不得通过接口声明自己是 platform provider：平台上并没有它，" +
-			"每次调用都会 404，而商户从界面上看不出是自己声明错了")
+	if len(accounts) != 2 || accounts[0].APIKey != "sk-first" || accounts[1].APIKey != "sk-second" {
+		t.Fatalf("accounts mismatch: %+v", accounts)
+	}
+	if accounts[0].APIType != "openai" || accounts[0].QPS != 3 || accounts[0].Burst != 5 || accounts[0].MaxConcurrency != 2 || accounts[0].Weight != 4 {
+		t.Fatalf("account fields mismatch: %+v", accounts[0])
 	}
 }

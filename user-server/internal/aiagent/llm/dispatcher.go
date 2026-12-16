@@ -37,26 +37,28 @@ const (
 )
 
 type ProviderConfig struct {
-	Name            string   `json:"name"`
-	APIKey          string   `json:"api_key"`
-	BaseURL         string   `json:"base_url"`
-	APIType         string   `json:"api_type"`
-	Model           string   `json:"model"`
-	CostPer1k       float64  `json:"cost_per_1k"`
-	CostPer1kInput  float64  `json:"cost_per_1k_input,omitempty"`
-	CostPer1kOutput float64  `json:"cost_per_1k_output,omitempty"`
-	Source          string   `json:"source,omitempty"`
-	PlanCode        string   `json:"plan_code,omitempty"`
-	AvgLatencyMs    int      `json:"avg_latency_ms"`
-	QualityScore    float64  `json:"quality_score"`
-	MaxRPM          int      `json:"max_rpm"`
-	MaxTPM          int      `json:"max_tpm"`
-	Enabled         bool     `json:"enabled"`
-	NoFC            bool     `json:"no_fc,omitempty"`
-	DisplayName     string   `json:"display_name,omitempty"`
-	Vendor          string   `json:"vendor,omitempty"`
-	Tags            []string `json:"tags,omitempty"`
-	ContextWindow   int      `json:"context_window,omitempty"`
+	Name                 string               `json:"name"`
+	APIKey               string               `json:"api_key"`
+	BaseURL              string               `json:"base_url"`
+	APIType              string               `json:"api_type"`
+	Model                string               `json:"model"`
+	CostPer1k            float64              `json:"cost_per_1k"`
+	CostPer1kInput       float64              `json:"cost_per_1k_input,omitempty"`
+	CostPer1kOutput      float64              `json:"cost_per_1k_output,omitempty"`
+	Source               string               `json:"source,omitempty"`
+	PlatformProviderName string               `json:"platform_provider_name,omitempty"`
+	Accounts             []LLMProviderAccount `json:"accounts,omitempty"`
+	PlanCode             string               `json:"plan_code,omitempty"`
+	AvgLatencyMs         int                  `json:"avg_latency_ms"`
+	QualityScore         float64              `json:"quality_score"`
+	MaxRPM               int                  `json:"max_rpm"`
+	MaxTPM               int                  `json:"max_tpm"`
+	Enabled              bool                 `json:"enabled"`
+	NoFC                 bool                 `json:"no_fc,omitempty"`
+	DisplayName          string               `json:"display_name,omitempty"`
+	Vendor               string               `json:"vendor,omitempty"`
+	Tags                 []string             `json:"tags,omitempty"`
+	ContextWindow        int                  `json:"context_window,omitempty"`
 
 	MaxInputTokens         int      `json:"max_input_tokens,omitempty"`
 	ProtocolInputLimit     int      `json:"protocol_input_limit,omitempty"`
@@ -105,6 +107,8 @@ type Dispatcher struct {
 	rpmCounter      map[string]*rpmBucket
 	reactAdapter    *ReActAdapter
 	reactAdapterMu  sync.Once
+	accountCursorMu sync.Mutex
+	accountCursor   map[string]uint64
 	testMode        atomic.Bool
 }
 
@@ -134,6 +138,39 @@ func (d *Dispatcher) AddProvider(p ProviderConfig) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.providers[p.Name] = &p
+}
+
+func (p ProviderConfig) PlatformProxyProviderName() string {
+	if name := strings.TrimSpace(p.PlatformProviderName); name != "" {
+		return name
+	}
+	return p.Name
+}
+
+func (d *Dispatcher) providerWithNextAccount(provider *ProviderConfig) *ProviderConfig {
+	if provider == nil || len(provider.Accounts) == 0 {
+		return provider
+	}
+	d.accountCursorMu.Lock()
+	if d.accountCursor == nil {
+		d.accountCursor = make(map[string]uint64)
+	}
+	index := d.accountCursor[provider.Name] % uint64(len(provider.Accounts))
+	d.accountCursor[provider.Name] = index + 1
+	d.accountCursorMu.Unlock()
+	account := provider.Accounts[index]
+	effective := *provider
+	if baseURL := strings.TrimSpace(account.BaseURL); baseURL != "" {
+		effective.BaseURL = baseURL
+	}
+	effective.APIKey = account.APIKey
+	if model := strings.TrimSpace(account.Model); model != "" {
+		effective.Model = model
+	}
+	if apiType := strings.TrimSpace(account.APIType); apiType != "" {
+		effective.APIType = apiType
+	}
+	return &effective
 }
 
 func (d *Dispatcher) SetRoute(r ScenarioRoute) ScenarioRoute {

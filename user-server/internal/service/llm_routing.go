@@ -36,6 +36,7 @@ type LLMProviderInfo struct {
 	DisplayName string `json:"display_name,omitempty"`
 	BaseURL     string `json:"base_url"`
 	Model       string `json:"model"`
+	APIType     string `json:"api_type,omitempty"`
 	APIKey      string `json:"api_key,omitempty"`
 	APIKeySet   bool   `json:"api_key_set"`
 	Enabled     bool   `json:"enabled"`
@@ -67,7 +68,30 @@ type LLMProviderInfo struct {
 	CostPer1kInput  float64 `json:"cost_per_1k_input"`
 	CostPer1kOutput float64 `json:"cost_per_1k_output"`
 	// SeparatePricing 是否真的启用了分别计价（两列都配且不相等）
-	SeparatePricing bool `json:"separate_pricing"`
+	SeparatePricing      bool                     `json:"separate_pricing"`
+	PlatformProviderName string                   `json:"platform_provider_name,omitempty"`
+	Accounts             []LLMProviderAccountInfo `json:"accounts,omitempty"`
+}
+
+type LLMProviderAccountInfo struct {
+	BaseURL        string `json:"base_url"`
+	APIKey         string `json:"api_key,omitempty"`
+	APIKeySet      bool   `json:"api_key_set"`
+	Model          string `json:"model"`
+	APIType        string `json:"api_type,omitempty"`
+	QPS            int    `json:"qps,omitempty"`
+	Burst          int    `json:"burst,omitempty"`
+	MaxConcurrency int    `json:"max_concurrency,omitempty"`
+	Weight         int    `json:"weight,omitempty"`
+}
+
+type LLMPlatformProviderInfo struct {
+	ProviderName string `json:"provider_name"`
+	DisplayName  string `json:"display_name,omitempty"`
+	Model        string `json:"model"`
+	APIType      string `json:"api_type,omitempty"`
+	Vendor       string `json:"vendor,omitempty"`
+	PlanCode     string `json:"plan_code,omitempty"`
 }
 
 // UpdateStrategiesRequest 批量更新场景路由请求
@@ -274,6 +298,7 @@ func (s *LLMRoutingService) ListModels(ctx context.Context) []LLMProviderInfo {
 			DisplayName:      p.DisplayName,
 			BaseURL:          p.BaseURL,
 			Model:            p.Model,
+			APIType:          p.APIType,
 			APIKeySet:        p.APIKey != "",
 			Enabled:          p.Enabled,
 			KeyInvalid:       keyInvalid,
@@ -286,12 +311,14 @@ func (s *LLMRoutingService) ListModels(ctx context.Context) []LLMProviderInfo {
 			Vendor:           vendorOf(p),
 			Tags:             p.Tags,
 
-			Source:          p.ProviderSource(),
-			SourceAvailable: !p.IsPlatformProvider() || llm.IsPlatformProxyConfigured(),
-			PlanCode:        p.PlanCode,
-			CostPer1kInput:  p.EffectiveInputCostPer1k(),
-			CostPer1kOutput: p.EffectiveOutputCostPer1k(),
-			SeparatePricing: p.HasSeparatePricing(),
+			Source:               p.ProviderSource(),
+			SourceAvailable:      !p.IsPlatformProvider() || llm.IsPlatformProxyConfigured(),
+			PlanCode:             p.PlanCode,
+			CostPer1kInput:       p.EffectiveInputCostPer1k(),
+			CostPer1kOutput:      p.EffectiveOutputCostPer1k(),
+			SeparatePricing:      p.HasSeparatePricing(),
+			PlatformProviderName: p.PlatformProviderName,
+			Accounts:             providerAccountsForInfo(p.Accounts),
 		})
 	}
 	// 按名称稳定排序：模型来自 map，不排序时每次刷新行序随机，
@@ -339,23 +366,22 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 	if s.dispatcher == nil {
 		return errors.New("dispatcher not initialized")
 	}
+	source := strings.ToLower(strings.TrimSpace(info.Source))
+	if source == "platform" {
+		return s.createPlatformModel(ctx, info)
+	}
 	if info.Name == "" {
 		return errors.New("name is required")
 	}
-	if info.BaseURL == "" {
-		return errors.New("base_url is required")
-	}
-	if info.Model == "" {
-		return errors.New("model is required")
-	}
-	// F-S090-02：出站基址必须是 https 公网目标（拒绝环回/私网/元数据/CGNAT）。
-	if err := llm.ValidateProviderBaseURL(info.BaseURL); err != nil {
-		return err
-	}
-	// F-S090-01：先判同名再落内存。AddProvider 是 map 覆盖语义，不判的话
-	// 任何租户 admin 都能用 `deepseek` 之类的既有名字顶掉平台通道。
 	if s.dispatcher.GetProvider(info.Name) != nil {
 		return fmt.Errorf("%w: provider %q", ErrLLMProviderExists, info.Name)
+	}
+	accounts, err := directAccountsFromInfo(info, nil)
+	if err != nil {
+		return err
+	}
+	if len(accounts) == 0 {
+		return errors.New("at least one account is required")
 	}
 	if info.QualityScore <= 0 {
 		info.QualityScore = 0.8
@@ -363,14 +389,15 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 	if info.MaxRPM <= 0 {
 		info.MaxRPM = 60
 	}
+	primary := accounts[0]
 	writeTenant := providerWriteTenant(ctx)
 	pc := llm.ProviderConfig{
 		Name:            info.Name,
 		DisplayName:     info.DisplayName,
-		BaseURL:         info.BaseURL,
-		Model:           info.Model,
-		APIKey:          info.APIKey,
-		APIType:         "openai",
+		BaseURL:         primary.BaseURL,
+		Model:           primary.Model,
+		APIKey:          primary.APIKey,
+		APIType:         orDefault(primary.APIType, "openai"),
 		Enabled:         info.Enabled,
 		QualityScore:    info.QualityScore,
 		MaxRPM:          info.MaxRPM,
@@ -380,24 +407,64 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 		NoFC:            info.NoFC,
 		Vendor:          info.Vendor,
 		Tags:            info.Tags,
-		// 租户私有 provider 只允许自己的请求选中（F-S090-01）；
-		// 平台运营方（DefaultTenantID）的行对所有租户可见。
-		TenantID: writeTenant,
-		// 商户建 provider 恒为 self，**忽略入参里的 source**。
-		//
-		// 理由：source=platform 的 provider 是平台下发的、Key 不在商户侧。
-		// 若允许商户通过这个接口声明自己是 platform，它的调用会被路由到平台
-		// 代理，而平台上并没有同名 provider —— 每次调用都 404，且商户完全
-		// 无法从界面上看出是自己声明错了。
-		Source: "self",
+		TenantID:        writeTenant,
+		Source:          "self",
+		Accounts:        accounts,
 	}
-	// 先落库再进内存：落库失败时注册表不变（否则接口报错但运行态已改）。
 	if err := s.dispatcher.UpsertProviderToDBForTenant(pc, writeTenant); err != nil {
 		return fmt.Errorf("provider 落库失败: %w", err)
 	}
 	s.dispatcher.AddProvider(pc)
 	s.dispatcher.LogModelLifecycle(ctx,
 		"create_model", info.Name, operatorFromContext(ctx), tracing.TraceIDFromContext(ctx))
+	return nil
+}
+
+func (s *LLMRoutingService) createPlatformModel(ctx context.Context, info LLMProviderInfo) error {
+	target := strings.TrimSpace(info.PlatformProviderName)
+	if target == "" {
+		target = strings.TrimSpace(info.Name)
+	}
+	if target == "" {
+		return errors.New("platform_provider_name is required")
+	}
+	catalog, ok := s.findPlatformCatalogProvider(target, 0)
+	if !ok {
+		return fmt.Errorf("平台未下发模型 %q", target)
+	}
+	writeTenant := providerWriteTenant(ctx)
+	name := uniquePlatformModelName(s, info.Name, target, writeTenant)
+	if info.QualityScore <= 0 {
+		info.QualityScore = 0.8
+	}
+	if info.MaxRPM <= 0 {
+		info.MaxRPM = 60
+	}
+	pc := llm.ProviderConfig{
+		Name:                 name,
+		DisplayName:          orDefault(info.DisplayName, catalog.DisplayName),
+		Model:                orDefault(info.Model, catalog.Model),
+		APIType:              orDefault(info.APIType, orDefault(catalog.APIType, "openai")),
+		Source:               "platform",
+		PlatformProviderName: target,
+		PlanCode:             catalog.PlanCode,
+		Vendor:               orDefault(info.Vendor, catalog.Vendor),
+		Enabled:              info.Enabled,
+		QualityScore:         info.QualityScore,
+		MaxRPM:               info.MaxRPM,
+		CostPer1k:            info.CostPer1k,
+		CostPer1kInput:       info.CostPer1kInput,
+		CostPer1kOutput:      info.CostPer1kOutput,
+		NoFC:                 info.NoFC,
+		Tags:                 info.Tags,
+		TenantID:             writeTenant,
+	}
+	if err := s.dispatcher.UpsertProviderToDBForTenant(pc, writeTenant); err != nil {
+		return fmt.Errorf("provider 落库失败: %w", err)
+	}
+	s.dispatcher.AddProvider(pc)
+	s.dispatcher.LogModelLifecycle(ctx,
+		"create_model", name, operatorFromContext(ctx), tracing.TraceIDFromContext(ctx))
 	return nil
 }
 
@@ -431,53 +498,112 @@ func (s *LLMRoutingService) UpdateModel(ctx context.Context, identifier string, 
 	if err := s.ensureProviderManageable(ctx, identifier); err != nil {
 		return err
 	}
-	apiKey := old.APIKey
-	switch {
-	case info.APIKey == APIKeyClearSentinel:
-		apiKey = ""
-	case info.APIKey != "":
-		apiKey = info.APIKey
+	source := old.ProviderSource()
+	if rawSource := strings.ToLower(strings.TrimSpace(info.Source)); rawSource != "" {
+		if rawSource == "direct" {
+			rawSource = "self"
+		}
+		if rawSource != "self" && rawSource != "platform" {
+			return fmt.Errorf("invalid source %q", info.Source)
+		}
+		source = rawSource
 	}
-	// F-S090-02：替换基址同样要过出站策略（只在真的要改时校验，纯开关请求不受影响）。
-	if info.BaseURL != "" {
-		if err := llm.ValidateProviderBaseURL(info.BaseURL); err != nil {
+	updated := *old
+	if source == "platform" {
+		target := strings.TrimSpace(info.PlatformProviderName)
+		if target == "" {
+			target = old.PlatformProviderName
+		}
+		if target == "" && old.ProviderSource() == "platform" {
+			target = old.Name
+		}
+		if target == "" {
+			return errors.New("platform_provider_name is required")
+		}
+		switching := old.ProviderSource() != "platform" || (info.PlatformProviderName != "" && target != old.PlatformProviderName)
+		catalog, catalogFound := s.findPlatformCatalogProvider(target, old.TenantID)
+		if switching && !catalogFound {
+			return fmt.Errorf("平台未下发模型 %q", target)
+		}
+		updated.Source = "platform"
+		updated.PlatformProviderName = target
+		updated.BaseURL = ""
+		updated.APIKey = ""
+		updated.Accounts = nil
+		if model := strings.TrimSpace(info.Model); model != "" {
+			updated.Model = model
+		} else if switching && catalog.Model != "" {
+			updated.Model = catalog.Model
+		}
+		if apiType := strings.TrimSpace(info.APIType); apiType != "" {
+			updated.APIType = apiType
+		} else if catalog.APIType != "" {
+			updated.APIType = catalog.APIType
+		} else if switching || updated.APIType == "" {
+			updated.APIType = "openai"
+		}
+		if info.DisplayName != "" {
+			updated.DisplayName = info.DisplayName
+		} else if switching && catalog.DisplayName != "" {
+			updated.DisplayName = catalog.DisplayName
+		}
+		if info.Vendor != "" {
+			updated.Vendor = info.Vendor
+		} else if switching && catalog.Vendor != "" {
+			updated.Vendor = catalog.Vendor
+		}
+		if switching || updated.PlanCode == "" {
+			updated.PlanCode = orDefault(catalog.PlanCode, old.PlanCode)
+		}
+	} else {
+		accountInfo := info
+		if accountInfo.Accounts == nil && len(old.Accounts) == 0 {
+			accountInfo.BaseURL = orDefault(accountInfo.BaseURL, old.BaseURL)
+			accountInfo.Model = orDefault(accountInfo.Model, old.Model)
+			if accountInfo.APIKey == "" {
+				accountInfo.APIKey = old.APIKey
+			}
+		}
+		accounts, err := directAccountsFromInfo(accountInfo, old.Accounts)
+		if err != nil {
 			return err
 		}
+		if len(accounts) == 0 {
+			return errors.New("at least one account is required")
+		}
+		primary := accounts[0]
+		updated.Source = "self"
+		updated.PlatformProviderName = ""
+		updated.BaseURL = primary.BaseURL
+		updated.Model = primary.Model
+		updated.APIKey = primary.APIKey
+		updated.APIType = orDefault(primary.APIType, "openai")
+		updated.Accounts = accounts
+		if info.Vendor != "" {
+			updated.Vendor = info.Vendor
+		}
 	}
-	updated := llm.ProviderConfig{
-		Name:         identifier,
-		DisplayName:  orDefault(info.DisplayName, old.DisplayName),
-		BaseURL:      orDefault(info.BaseURL, old.BaseURL),
-		Model:        orDefault(info.Model, old.Model),
-		APIKey:       apiKey,
-		APIType:      old.APIType,
-		Enabled:      info.Enabled,
-		QualityScore: nonZero(info.QualityScore, old.QualityScore),
-		MaxRPM:       nonZeroInt(info.MaxRPM, old.MaxRPM),
-		// 零值=保留原值：前端开关切换只发 {enabled}，不能把成本/NoFC/tags 打掉
-		CostPer1k: nonZero(info.CostPer1k, old.CostPer1k),
-		// 分列单价同样按「零值=保留原值」处理，与 CostPer1k 同一口径
-		CostPer1kInput:  nonZero(info.CostPer1kInput, old.CostPer1kInput),
-		CostPer1kOutput: nonZero(info.CostPer1kOutput, old.CostPer1kOutput),
-		NoFC:            info.NoFC || old.NoFC,
-		Vendor:          orDefault(info.Vendor, old.Vendor),
-		Tags:            nonEmptyTags(info.Tags, old.Tags),
-
-		// **source / planCode 一律沿用旧值，不接受入参覆盖。**
-		//
-		// 这不是保守，是必须的：前端开关切换只发 {enabled: true|false}，
-		// 若这里回落成空串，ProviderSource() 会判成 self —— 一个平台下发、
-		// 本地无 Key 的 provider 就此变成"自带 Key"，此后每次调用必然 401。
-		// 而用户做的事只是点了一下"启用"，界面上没有任何异常提示。
-		Source:   old.Source,
-		PlanCode: old.PlanCode,
-		// 归属租户与出站豁免位沿用旧值：不允许通过更新接口「过户」或提权。
-		TenantID:            old.TenantID,
-		AllowPrivateBaseURL: old.AllowPrivateBaseURL,
+	updated.DisplayName = orDefault(info.DisplayName, updated.DisplayName)
+	updated.Enabled = info.Enabled
+	updated.QualityScore = nonZero(info.QualityScore, old.QualityScore)
+	updated.MaxRPM = nonZeroInt(info.MaxRPM, old.MaxRPM)
+	updated.CostPer1k = nonZero(info.CostPer1k, old.CostPer1k)
+	updated.CostPer1kInput = nonZero(info.CostPer1kInput, old.CostPer1kInput)
+	updated.CostPer1kOutput = nonZero(info.CostPer1kOutput, old.CostPer1kOutput)
+	updated.NoFC = info.NoFC || old.NoFC
+	updated.Tags = nonEmptyTags(info.Tags, old.Tags)
+	if info.APIType != "" && source == "self" {
+		updated.APIType = strings.ToLower(strings.TrimSpace(info.APIType))
 	}
+	updated.TenantID = old.TenantID
+	updated.AllowPrivateBaseURL = old.AllowPrivateBaseURL
+	ownerTenant := old.TenantID
 	writeTenant := providerWriteTenant(ctx)
-	// 先落库再改内存：失败时运行态保持旧配置（F-S090-10 同一次修复）。
-	if err := s.dispatcher.UpsertProviderToDBForTenant(updated, writeTenant); err != nil {
+	if ownerTenant == 0 {
+		ownerTenant = writeTenant
+		updated.TenantID = ownerTenant
+	}
+	if err := s.dispatcher.UpsertProviderToDBForTenant(updated, ownerTenant); err != nil {
 		return fmt.Errorf("provider 落库失败: %w", err)
 	}
 	s.dispatcher.AddProvider(updated)
@@ -671,8 +797,18 @@ func (s *LLMRoutingService) TestModel(ctx context.Context, req TestModelRequest)
 	}
 	// F-S090-02：测试口是 SSRF 的最后一道可用入口（存量库行可能没经过创建校验）。
 	// 平台自有 provider（本地推理/内网网关）豁免。
-	if !provider.AllowPrivateBaseURL {
-		if err := llm.ValidateProviderBaseURL(provider.BaseURL); err != nil {
+	if provider.IsPlatformProvider() {
+		if !llm.IsPlatformProxyConfigured() {
+			return nil, errors.New("平台下发通道未配置")
+		}
+	} else if !provider.AllowPrivateBaseURL {
+		if len(provider.Accounts) > 0 {
+			for _, account := range provider.Accounts {
+				if err := llm.ValidateProviderBaseURL(account.BaseURL); err != nil {
+					return nil, err
+				}
+			}
+		} else if err := llm.ValidateProviderBaseURL(provider.BaseURL); err != nil {
 			return nil, err
 		}
 	}

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
-	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -62,6 +61,7 @@ type RerankConfig struct {
 	AllowPrivateBaseURL bool
 	Source              string
 	ProviderName        string
+	Accounts            []llmpkg.RerankProviderAccount
 }
 
 // LocalReranker 基于本地推理服务的重排实现（OpenAI 兼容 /v1/rerank）
@@ -87,8 +87,10 @@ type RerankConfig struct {
 // TEI/云端已做 sigmoid（0~1），llama.cpp 直接回原始 logit（可为负、可 >1），
 // 由 normalizeRerankScores 归一回概率域后再套用 rerankScoreFloor。
 type LocalReranker struct {
-	httpClient *http.Client
-	cfg        *RerankConfig
+	httpClient    *http.Client
+	cfg           *RerankConfig
+	accountMu     sync.Mutex
+	accountCursor uint64
 }
 
 var sharedRerankTransport = &http.Transport{
@@ -237,6 +239,7 @@ func DefaultRerankConfig() *RerankConfig {
 	providerName := ""
 	enabled := true
 	overrideActive := false
+	var accounts []llmpkg.RerankProviderAccount
 	if baseURL != "" && !fileCfg.Enabled {
 		enabled = false
 	}
@@ -254,19 +257,18 @@ func DefaultRerankConfig() *RerankConfig {
 			}
 			enabled = true
 			logger.Infof("[rerank] 使用全局平台代理配置 provider=%s model=%s protocol=%s", providerName, model, protocol)
-		} else if accounts := o.NormalizeAccounts(); len(accounts) > 0 {
+		} else if normalized := o.NormalizeAccounts(); len(normalized) > 0 {
 			overrideActive = true
-			pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "rerank")
-			if acc, _, err := pool.Acquire(context.Background()); err == nil {
-				baseURL = strings.TrimSpace(acc.BaseURL)
-				model = strings.TrimSpace(acc.Model)
-				apiKey = acc.APIKey
-				if p := strings.ToLower(strings.TrimSpace(acc.Protocol)); p != "" {
-					protocol = p
-				}
-				enabled = true
-				logger.Infof("[rerank] 使用全局手动配置(账号池) base_url=%s model=%s protocol=%s", baseURL, model, protocol)
+			accounts = normalized
+			acc := normalized[0]
+			baseURL = strings.TrimSpace(acc.BaseURL)
+			model = strings.TrimSpace(acc.Model)
+			apiKey = acc.APIKey
+			if p := strings.ToLower(strings.TrimSpace(acc.Protocol)); p != "" {
+				protocol = p
 			}
+			enabled = true
+			logger.Infof("[rerank] 使用全局手动配置(账号池 %d 个) base_url=%s model=%s protocol=%s", len(normalized), baseURL, model, protocol)
 		}
 	}
 
@@ -307,6 +309,7 @@ func DefaultRerankConfig() *RerankConfig {
 		AllowPrivateBaseURL: true,
 		Source:              source,
 		ProviderName:        providerName,
+		Accounts:            accounts,
 	}
 	// 启动期/装配期协议校验与自愈（warn=true 打 WARN 日志），详见 NormalizeRerankConfig
 	if source != "platform" {
@@ -669,7 +672,25 @@ func (ds *dashscopeResponse) toRerankResponse(model string) *rerankResponse {
 	}
 }
 
-// Rerank 调用本地推理服务（TEI 或 llama.cpp）的 /rerank 对候选文档重排
+func (r *LocalReranker) nextAccountConfig(cfg *RerankConfig) *RerankConfig {
+	if len(cfg.Accounts) == 0 || cfg.Source == "platform" {
+		return cfg
+	}
+	r.accountMu.Lock()
+	acc := cfg.Accounts[r.accountCursor%uint64(len(cfg.Accounts))]
+	r.accountCursor++
+	r.accountMu.Unlock()
+	effective := *cfg
+	effective.BaseURL = strings.TrimSpace(acc.BaseURL)
+	effective.APIKey = acc.APIKey
+	effective.Model = strings.TrimSpace(acc.Model)
+	if protocol := strings.ToLower(strings.TrimSpace(acc.Protocol)); protocol != "" {
+		effective.Protocol = protocol
+	}
+	NormalizeRerankConfig(&effective, false)
+	return &effective
+}
+
 func (r *LocalReranker) Rerank(ctx context.Context, query string, docs []RerankDoc) ([]RerankResult, error) {
 	if len(docs) == 0 {
 		return nil, nil
@@ -681,32 +702,14 @@ func (r *LocalReranker) Rerank(ctx context.Context, query string, docs []RerankD
 	if !cfg.Enabled {
 		return nil, fmt.Errorf("rerank 未启用（RERANK_ENABLED=false）")
 	}
-	// T-P0-0013：租户 per-KB rerank_base_url 在配置期已校验，这里对存量库行
-	// 再复校一次；拨号仍由 GuardedTransport 兜底（DNS rebinding/重定向）。
-	if rerankEgressGuardRequired(cfg) {
-		if err := ValidateRerankBaseURL(cfg.BaseURL); err != nil {
-			return nil, err
-		}
-	}
-
 	texts := make([]string, len(docs))
 	for i, d := range docs {
 		texts[i] = d.Content
 	}
-
-	// 端点解析按 base 特征分三类（TEI/llama.cpp 单数 /rerank、DashScope 兼容复数 /reranks、
-	// DashScope 原生完整端点），详见 resolveRerankEndpoint / NormalizeRerankConfig 注释
-	endpoint := resolveRerankEndpoint(cfg)
-	timeout := time.Duration(cfg.Timeout) * time.Second
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-
 	maxRetries := cfg.MaxRetries
 	if maxRetries <= 0 {
 		maxRetries = 2
 	}
-
 	var lastErr error
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		if attempt > 0 {
@@ -717,20 +720,29 @@ func (r *LocalReranker) Rerank(ctx context.Context, query string, docs []RerankD
 			case <-time.After(backoff):
 			}
 		}
-		res, err := r.callOnce(ctx, endpoint, timeout, cfg, query, texts)
+		attemptCfg := r.nextAccountConfig(cfg)
+		if rerankEgressGuardRequired(attemptCfg) {
+			if err := ValidateRerankBaseURL(attemptCfg.BaseURL); err != nil {
+				return nil, err
+			}
+		}
+		endpoint := resolveRerankEndpoint(attemptCfg)
+		timeout := time.Duration(attemptCfg.Timeout) * time.Second
+		if timeout <= 0 {
+			timeout = 30 * time.Second
+		}
+		res, err := r.callOnce(ctx, endpoint, timeout, attemptCfg, query, texts)
 		if err == nil {
 			return mapRerankResults(docs, res), nil
 		}
 		lastErr = err
-		// P2-2：4xx（除 429）是请求本身的问题（400 参数 / 401 鉴权 / 404 端点错），
-		// 退避重试只会放大延迟与日志噪音，直接返回错误。
 		if !isRetryableRerankErr(err) {
 			logger.Errorf("[Rerank] 4xx 客户端错误不重试: %v", err)
 			return nil, fmt.Errorf("本地重排服务调用失败（%s）: %w", endpoint, err)
 		}
 		logger.Errorf("[Rerank] 本地重排服务调用失败 (attempt %d/%d): %v", attempt+1, maxRetries, err)
 	}
-	return nil, fmt.Errorf("本地重排服务不可达（%s），已重试 %d 次: %w", endpoint, maxRetries, lastErr)
+	return nil, fmt.Errorf("本地重排服务不可达，已重试 %d 次: %w", maxRetries, lastErr)
 }
 
 // rerankStatusError 携带 HTTP 状态码的重排调用错误（用于 4xx 判定不重试）

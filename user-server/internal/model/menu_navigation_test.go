@@ -68,7 +68,7 @@ func TestMenuNavigation_AllRoleCeilingsPreserved(t *testing.T) {
 		digest string
 	}{
 		{SystemRoleCodeAdmin, 255, "d7e54bef6080d315a32952946fcff221253f2ca16ec350a3e5ccab89874c0295"},
-		{SystemRoleCodeCustomerService, 64, "ce43c9da39cb7f071734e7c4a2cdade72a00f625e01f22e2da0742082b4cce97"},
+		{SystemRoleCodeCustomerService, 63, "806c153f6bf63da321b2e4ed98c2a1333cca53596011b3545fd9f57302f3f970"},
 		{SystemRoleCodeStaff, 69, "6991f21f62b6efcca7f6d8fca65416c7d3aaa422c66cb078fdf9720c90e7ee08"},
 	}
 	for _, tc := range cases {
@@ -112,6 +112,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 		"tagSegmentation": "customerInsightGroup", "userSegment": "customerInsightGroup",
 		"salesCockpit": "salesOpsGroup", "orderDraft": "salesOpsGroup", "salesWorkbench": "salesOpsGroup", "followups": "salesOpsGroup",
 		"agentSalesIntel": "salesOpsGroup", "commerceOperations": "salesOpsGroup",
+		"llmRouting":      "system",
 		"customerSession": "agentPassive", "agentWorkbench": "aiAgent", "automationCenter": "agentWorkbench",
 		// T02：线索智能体族的三个功能层——工作台直达，配置/判定归档各归一个子目录。
 		"leadMiningAgents": "leadConfigGroup", "leadNotifyRoutes": "leadConfigGroup",
@@ -172,7 +173,7 @@ func TestMenuNavigation_BusinessLabelsAndPaths(t *testing.T) {
 // 这是重组前真实注册表的全部非 admin 叶子上界；迁移目录不能静默放宽或收窄权限。
 func TestMenuNavigation_LeafRoleCeilingsPreserved(t *testing.T) {
 	wantByRole := map[string]string{
-		SystemRoleCodeCustomerService: `agentStatus aiAgentList aiSuggestion approvalTask assetMarket badCase clueList clueStatistics conversionFunnel csatDashboard customReport customer360 customerConsents customerEvent customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb inbox intentRecognition knowledgeBase kuaishouStats llmRouting myAssets quickReply ragOverview scriptTemplate scriptTemplateAbStats sessionTag smsDrafts smsJobs smsList syncLog tiktokStats xianyuStats xiaohongshuStats`,
+		SystemRoleCodeCustomerService: `agentStatus aiAgentList aiSuggestion approvalTask assetMarket badCase clueList clueStatistics conversionFunnel csatDashboard customReport customer360 customerConsents customerEvent customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb inbox intentRecognition knowledgeBase kuaishouStats myAssets quickReply ragOverview scriptTemplate scriptTemplateAbStats sessionTag smsDrafts smsJobs smsList syncLog tiktokStats xianyuStats xiaohongshuStats`,
 		SystemRoleCodeStaff:           `abExperiment aiAgentList aiProductivity approvalTask assetMarket badCase churnPrediction clueList clueStatistics cohortPath confidencePanel conversionFunnel customReport customer360 customerConsents customerEvent customerJourney customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb feedbackLoopPanel humanizePanel inbox intentRecognition knowledgeBase kuaishouStats llmRouting llmUsageReport myAssets ragOverview scriptTemplate scriptTemplateAbStats smsDrafts smsJobs smsList syncLog tagSegmentation tiktokStats userSegment xianyuStats xiaohongshuStats`,
 	}
 	for role, expected := range wantByRole {

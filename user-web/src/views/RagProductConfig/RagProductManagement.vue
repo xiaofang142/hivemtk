@@ -381,9 +381,9 @@ const llmProviders = ref([])
 const embeddingCentralConfig = ref(null)
 const rerankCentralConfig = ref(null)
 
-const createLlmProviderConfig = () => ({ base_url: '', api_key: '', model: '', api_type: 'openai', provider_ref: '' })
-const createEmbeddingProviderConfig = () => ({ base_url: '', api_key: '', model: '', dimension: 1024, enabled: true, api_type: 'openai', provider_ref: 'tenant' })
-const createRerankProviderConfig = () => ({ base_url: '', api_key: '', model: '', enabled: true, api_type: 'openai', provider_ref: 'tenant' })
+const createLlmProviderConfig = () => ({ model: '', api_type: 'openai', provider_ref: '' })
+const createEmbeddingProviderConfig = () => ({ dimension: 1024, enabled: true, provider_ref: 'tenant' })
+const createRerankProviderConfig = () => ({ enabled: true, provider_ref: 'tenant' })
 
 const createDefaultForm = () => ({
   id: '',
@@ -650,15 +650,36 @@ const resetForm = () => {
   }
 }
 
+const buildRagProductPayload = () => {
+  const { llm_provider_config, embedding_provider_config, rerank_provider_config, ...rest } = form
+  return {
+    ...rest,
+    llm_provider_config: {
+      provider_ref: llm_provider_config.provider_ref || '',
+      model: llm_provider_config.model || '',
+      api_type: llm_provider_config.api_type || 'openai',
+    },
+    embedding_provider_config: {
+      provider_ref: embedding_provider_config.provider_ref || 'tenant',
+      dimension: embedding_provider_config.dimension,
+      enabled: embedding_provider_config.enabled !== false,
+    },
+    rerank_provider_config: {
+      provider_ref: rerank_provider_config.provider_ref || 'tenant',
+      enabled: rerank_provider_config.enabled !== false,
+    },
+  }
+}
+
 const submitForm = async () => {
   try {
     await formRef.value.validate()
-    
+    const payload = buildRagProductPayload()
     if (form.id) {
-      await ragProductConfigAPI.updateRagProduct(form.id, { ...form });
+      await ragProductConfigAPI.updateRagProduct(form.id, payload);
       ElMessage.success(i18n.global.t('更新成功'))
     } else {
-      await ragProductConfigAPI.createRagProduct({ ...form });
+      await ragProductConfigAPI.createRagProduct(payload);
       ElMessage.success(i18n.global.t('创建成功'))
     }
     

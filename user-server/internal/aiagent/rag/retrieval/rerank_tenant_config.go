@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
-	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
@@ -32,11 +31,7 @@ func TenantRerankConfig(ctx context.Context, tenantID uint) *RerankConfig {
 	if len(accounts) == 0 {
 		return nil
 	}
-	pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "rerank")
-	acc, _, err := pool.Acquire(ctx)
-	if err != nil {
-		return nil
-	}
+	acc := accounts[0]
 	tenantControlled := tenantID != tenant.DefaultTenantID
 	cfg := &RerankConfig{
 		APIKey:              acc.APIKey,
@@ -48,6 +43,7 @@ func TenantRerankConfig(ctx context.Context, tenantID uint) *RerankConfig {
 		Protocol:            strings.ToLower(strings.TrimSpace(acc.Protocol)),
 		TenantControlled:    tenantControlled,
 		AllowPrivateBaseURL: !tenantControlled,
+		Accounts:            accounts,
 	}
 	NormalizeRerankConfig(cfg, false)
 	return cfg

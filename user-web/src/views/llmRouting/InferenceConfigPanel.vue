@@ -103,58 +103,102 @@
         </template>
 
         <template v-else>
-          <el-form-item label="API BaseURL">
-            <el-input
-              v-model="form.base_url"
-              placeholder="如 https://api.openai.com/v1"
-            />
-          </el-form-item>
-          <el-form-item label="API Key">
-            <el-input
-              v-model="form.api_key"
-              type="password"
-              show-password
-              :placeholder="form.api_key_set ? '已配置，留空保持不变' : '请输入 API Key'"
-            />
-          </el-form-item>
-          <el-form-item label="模型">
-            <el-input
-              v-model="form.model"
-              :placeholder="kind === 'embedding' ? '如 text-embedding-3-small' : '如 rerank-model'"
-            />
-          </el-form-item>
-          <el-form-item label="协议">
-            <el-select
-              v-model="form.protocol"
-              clearable
-              placeholder="默认协议"
-              style="width: 100%;"
-            >
-              <el-option
-                v-for="option in protocolOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </el-form-item>
           <el-form-item
-            v-if="kind === 'embedding'"
-            label="向量维度"
+            v-for="(account, index) in form.accounts"
+            :key="account._key"
+            :label="`账号 ${index + 1}`"
           >
-            <el-select
-              v-model="form.dimensions"
-              style="width: 100%;"
+            <div class="account-card">
+              <div class="account-grid">
+                <el-input
+                  v-model="account.base_url"
+                  placeholder="API BaseURL，如 https://api.openai.com/v1"
+                />
+                <el-input
+                  v-model="account.api_key"
+                  type="password"
+                  show-password
+                  :placeholder="account.api_key_set ? '已配置，留空保持不变' : '请输入 API Key'"
+                />
+                <el-input
+                  v-model="account.model"
+                  :placeholder="kind === 'embedding' ? '如 text-embedding-3-small' : '如 rerank-model'"
+                />
+                <el-select
+                  v-model="account.protocol"
+                  clearable
+                  placeholder="默认协议"
+                >
+                  <el-option
+                    v-for="option in protocolOptions"
+                    :key="option.value"
+                    :label="option.label"
+                    :value="option.value"
+                  />
+                </el-select>
+                <el-select
+                  v-if="kind === 'embedding'"
+                  v-model="account.dimensions"
+                  placeholder="向量维度"
+                >
+                  <el-option
+                    label="1024（pgvector 兼容）"
+                    :value="1024"
+                  />
+                  <el-option
+                    label="0（不指定）"
+                    :value="0"
+                  />
+                </el-select>
+                <el-input-number
+                  v-model="account.qps"
+                  :min="0"
+                  :step="1"
+                  controls-position="right"
+                  placeholder="QPS"
+                />
+                <el-input-number
+                  v-model="account.burst"
+                  :min="0"
+                  :step="1"
+                  controls-position="right"
+                  placeholder="Burst"
+                />
+                <el-input-number
+                  v-model="account.max_concurrency"
+                  :min="0"
+                  :step="1"
+                  controls-position="right"
+                  placeholder="最大并发"
+                />
+                <el-input-number
+                  v-model="account.weight"
+                  :min="0"
+                  :step="1"
+                  controls-position="right"
+                  placeholder="权重"
+                />
+              </div>
+              <div class="account-actions">
+                <el-button
+                  v-if="form.accounts.length > 1"
+                  type="danger"
+                  link
+                  @click="removeAccount(index)"
+                >
+                  移除账号
+                </el-button>
+              </div>
+            </div>
+          </el-form-item>
+          <el-form-item>
+            <el-button
+              type="primary"
+              link
+              @click="addAccount"
             >
-              <el-option
-                label="1024（pgvector 兼容）"
-                :value="1024"
-              />
-              <el-option
-                label="0（不指定）"
-                :value="0"
-              />
-            </el-select>
+              新增账号
+            </el-button>
           </el-form-item>
         </template>
 
@@ -189,17 +233,43 @@ const props = defineProps({
 const loading = ref(false)
 const saving = ref(false)
 const platformProviders = ref([])
+let nextAccountKey = 1
 
-const form = reactive({
-  enabled: false,
-  source: 'direct',
+const emptyAccount = (dimensions = 1024) => ({
+  _key: nextAccountKey++,
   base_url: '',
   api_key: '',
   api_key_set: false,
   model: '',
   protocol: '',
-  dimensions: 1024,
-  provider_name: ''
+  dimensions,
+  qps: 0,
+  burst: 0,
+  max_concurrency: 0,
+  weight: 0
+})
+
+const normalizeAccount = (raw = {}) => ({
+  _key: nextAccountKey++,
+  base_url: raw.base_url || '',
+  api_key: '',
+  api_key_set: Boolean(raw.api_key_set),
+  model: raw.model || '',
+  protocol: raw.protocol || '',
+  dimensions: raw.dimensions || (props.kind === 'embedding' ? 1024 : 0),
+  qps: Number(raw.qps || 0),
+  burst: Number(raw.burst || 0),
+  max_concurrency: Number(raw.max_concurrency || 0),
+  weight: Number(raw.weight || 0)
+})
+
+const form = reactive({
+  enabled: false,
+  source: 'direct',
+  model: '',
+  protocol: '',
+  provider_name: '',
+  accounts: [emptyAccount()]
 })
 
 const isEmbedding = computed(() => props.kind === 'embedding')
@@ -260,6 +330,16 @@ const selectedPlatformProvider = computed({
   }
 })
 
+const addAccount = () => {
+  form.accounts.push(emptyAccount(isEmbedding.value ? 1024 : 0))
+}
+
+const removeAccount = (index) => {
+  if (form.accounts.length > 1) {
+    form.accounts.splice(index, 1)
+  }
+}
+
 const normalizeConfig = (response) => {
   if (!response) return null
   const data = response.data && typeof response.data === 'object' && !('enabled' in response)
@@ -292,13 +372,19 @@ const load = async () => {
     const data = normalizeConfig(configResponse) || {}
     form.enabled = Boolean(data.enabled)
     form.source = data.source === 'platform' ? 'platform' : 'direct'
-    form.base_url = data.base_url || ''
-    form.api_key = ''
-    form.api_key_set = Boolean(data.api_key_set)
     form.model = data.model || ''
     form.protocol = data.protocol || ''
-    form.dimensions = data.dimensions || 1024
     form.provider_name = data.provider_name || ''
+    const rawAccounts = Array.isArray(data.accounts) && data.accounts.length > 0
+      ? data.accounts
+      : [{
+          base_url: data.base_url || '',
+          api_key_set: Boolean(data.api_key_set),
+          model: data.model || '',
+          protocol: data.protocol || '',
+          dimensions: data.dimensions || (isEmbedding.value ? 1024 : 0)
+        }]
+    form.accounts = rawAccounts.map(normalizeAccount)
   } catch (error) {
     ElMessage.error(`加载配置失败: ${error?.message || '请稍后重试'}`)
   } finally {
@@ -306,22 +392,57 @@ const load = async () => {
   }
 }
 
+const buildAccounts = () => form.accounts.map(account => {
+  const payload = {
+    base_url: String(account.base_url || '').trim(),
+    api_key: account.api_key || '',
+    model: String(account.model || '').trim(),
+    protocol: account.protocol || '',
+    qps: Number(account.qps) || 0,
+    burst: Number(account.burst) || 0,
+    max_concurrency: Number(account.max_concurrency) || 0,
+    weight: Number(account.weight) || 0
+  }
+  if (isEmbedding.value) {
+    payload.dimensions = Number(account.dimensions) || 0
+  }
+  return payload
+})
+
+const validateDirectAccounts = (accounts) => {
+  if (!accounts.length) return '至少需要一个账号'
+  const invalidIndex = accounts.findIndex(account => !account.base_url || !account.model)
+  if (invalidIndex >= 0) return `账号 ${invalidIndex + 1} 需要填写 API BaseURL 和模型`
+  return ''
+}
+
 const save = async () => {
+  const platformSource = form.source === 'platform'
+  const accounts = platformSource ? [] : buildAccounts()
+  if (!platformSource) {
+    const directError = validateDirectAccounts(accounts)
+    if (directError) {
+      ElMessage.warning(directError)
+      return
+    }
+  }
   saving.value = true
   try {
-    const platformSource = form.source === 'platform'
+    const firstAccount = accounts[0] || {}
     const payload = {
       enabled: form.enabled,
       source: platformSource ? 'platform' : '',
       provider_name: platformSource ? form.provider_name : '',
-      base_url: platformSource ? '' : form.base_url,
-      api_key: platformSource ? '' : form.api_key,
-      model: form.model,
-      protocol: form.protocol,
-      accounts: []
+      base_url: platformSource ? '' : firstAccount.base_url,
+      api_key: platformSource ? '' : firstAccount.api_key,
+      model: platformSource ? form.model : firstAccount.model,
+      protocol: platformSource ? form.protocol : firstAccount.protocol,
+      accounts
     }
     if (isEmbedding.value) {
-      payload.dimensions = Number(form.dimensions) || 0
+      payload.dimensions = platformSource
+        ? 1024
+        : (Number(firstAccount.dimensions) || 0)
     }
     const res = isEmbedding.value
       ? await LlmRoutingApi.updateTenantEmbeddingConfig(payload)
@@ -354,5 +475,8 @@ defineExpose({ load })
 .panel-subtitle { margin: 0; color: #909399; font-size: 13px; }
 .panel-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .panel-hint { margin-bottom: 18px; }
-.config-form { max-width: 720px; }
+.config-form { max-width: 920px; }
+.account-card { width: 100%; border: 1px solid #ebeef5; border-radius: 6px; padding: 12px; background: #fafafa; }
+.account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.account-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 </style>

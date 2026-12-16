@@ -13,17 +13,19 @@ import "time"
 type LLMProvider struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID           uint    `gorm:"primaryKey" json:"id"`
-	Name         string  `gorm:"column:name;uniqueIndex;size:128" json:"name"`
-	DisplayName  string  `gorm:"column:display_name;size:255" json:"display_name"`
-	BaseURL      string  `gorm:"column:base_url;size:512" json:"base_url"`
-	Model        string  `gorm:"column:model;size:128" json:"model"`
-	APIKey       string  `gorm:"column:api_key;type:text" json:"-"`
-	APIType      string  `gorm:"column:api_type;size:32;default:'openai'" json:"api_type"`
-	Enabled      bool    `gorm:"column:enabled;default:false" json:"enabled"`
-	QualityScore float64 `gorm:"column:quality_score;default:0.8" json:"quality_score"`
-	MaxRPM       int     `gorm:"column:max_rpm;default:60" json:"max_rpm"`
-	MaxTPM       int     `gorm:"column:max_tpm;default:0" json:"max_tpm"`
+	ID                   uint    `gorm:"primaryKey" json:"id"`
+	Name                 string  `gorm:"column:name;uniqueIndex;size:128" json:"name"`
+	DisplayName          string  `gorm:"column:display_name;size:255" json:"display_name"`
+	BaseURL              string  `gorm:"column:base_url;size:512" json:"base_url"`
+	Model                string  `gorm:"column:model;size:128" json:"model"`
+	APIKey               string  `gorm:"column:api_key;type:text" json:"-"`
+	PlatformProviderName string  `gorm:"column:platform_provider_name;size:128" json:"platform_provider_name,omitempty"`
+	AccountsJSON         string  `gorm:"column:accounts_json;type:text" json:"-"`
+	APIType              string  `gorm:"column:api_type;size:32;default:'openai'" json:"api_type"`
+	Enabled              bool    `gorm:"column:enabled;default:false" json:"enabled"`
+	QualityScore         float64 `gorm:"column:quality_score;default:0.8" json:"quality_score"`
+	MaxRPM               int     `gorm:"column:max_rpm;default:60" json:"max_rpm"`
+	MaxTPM               int     `gorm:"column:max_tpm;default:0" json:"max_tpm"`
 	// CostPer1k 单一单价（元/1k token），2026-10 之前的口径。保留作回落：
 	// 只填了它而没填下面两列的 provider，两部分按同价计算。
 	CostPer1k float64 `gorm:"column:cost_per_1k;default:0" json:"cost_per_1k"`

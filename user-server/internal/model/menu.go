@@ -152,7 +152,6 @@ var SystemMenuTree = []SystemMenuNode{
 					{Key: "intentRecognition", Title: "意图识别", Icon: "Aim", Path: "/intentRecognition/list"},
 					{Key: "intentToolFlow", Title: "意图工具流", Icon: "Operation", Path: "/intentRecognition/tool-flow", Roles: []string{"admin"}},
 					{Key: "dialogueMemory", Title: "对话记忆", Icon: "ChatDotRound", Path: "/dialogueMemory/list"},
-					{Key: "llmRouting", Title: "模型与推理配置", Icon: "Cpu", Path: "/llmRouting/list"},
 					{Key: "unknownQuestions", Title: "未知问题运营", Icon: "QuestionFilled", Path: "/unknown-questions", Roles: []string{"admin"}},
 					{Key: "confidencePanel", Title: "置信度看板", Icon: "CircleCheck", Path: "/confidence/panel", Roles: []string{"admin", "viewer"}},
 					{Key: "humanizePanel", Title: "拟人度看板", Icon: "MagicStick", Path: "/humanize/panel", Roles: []string{"admin", "viewer"}},
@@ -443,6 +442,7 @@ var SystemMenuTree = []SystemMenuNode{
 		Key: "system", Title: "系统管理", Icon: "Setting",
 		Roles: []string{"admin", "viewer", "staff"},
 		Children: []SystemMenuNode{
+			{Key: "llmRouting", Title: "模型与推理配置", Icon: "Cpu", Path: "/llmRouting/list", Roles: []string{"admin", "viewer"}},
 			{
 				Key: "channels", Title: "渠道", Icon: "Connection",
 				Roles: []string{"admin"},

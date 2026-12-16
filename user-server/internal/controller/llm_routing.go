@@ -33,6 +33,11 @@ func (c *LLMRoutingController) SetFailover(f *service.LLMFailoverService) {
 	c.failoverSvc = f
 }
 
+func (c *LLMRoutingController) ListPlatformProviders(ctx *gin.Context) {
+	providers := c.routingService.ListPlatformLLMProviders(ctx.Request.Context())
+	response.Success(ctx, providers, "ok")
+}
+
 // @Summary      列出租户管理的服务商或智能体可选模型
 // @Tags      l-l-m-routing
 // @Param     purpose query string false "agent 返回智能体可选模型"

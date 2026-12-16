@@ -31,7 +31,7 @@
       class="content-tabs"
     >
       <el-tab-pane
-        label="模型列表"
+        label="LLM 配置"
         name="models"
       >
         <el-table
@@ -58,7 +58,7 @@
                 size="small"
                 :type="row.source === 'platform' ? 'warning' : 'success'"
               >
-                {{ row.source === 'platform' ? '平台垫资' : '自带 Key' }}
+                {{ row.source === 'platform' ? '平台下发配置' : '商户自有配置' }}
               </el-tag>
               <el-tag
                 v-if="row.source === 'platform' && row.source_available === false"
@@ -135,18 +135,35 @@
             </template>
           </el-table-column>
           <el-table-column
-            prop="base_url"
             label="接入地址"
             min-width="200"
             show-overflow-tooltip
-          />
-          <el-table-column
-            label="API Key"
-            width="90"
           >
             <template #default="{ row }">
+              {{ row.source === 'platform' ? (row.platform_provider_name || row.name) : (row.base_url || '多账号') }}
+            </template>
+          </el-table-column>
+          <el-table-column
+            label="API Key"
+            width="110"
+          >
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.source === 'platform'"
+                type="info"
+                size="small"
+              >
+                平台代理
+              </el-tag>
+              <el-tag
+                v-else-if="(row.accounts || []).length > 1"
+                type="success"
+                size="small"
+              >
+                {{ row.accounts.length }} 个账号
+              </el-tag>
               <el-tooltip
-                v-if="row.key_invalid"
+                v-else-if="row.key_invalid"
                 :content="row.key_invalid_reason || 'API Key 无法解密，请重新保存'"
                 placement="top"
               >
@@ -1200,12 +1217,47 @@
         label-width="100px"
       >
         <el-form-item
+          label="配置来源"
+          prop="source"
+        >
+          <el-radio-group
+            v-model="modelForm.source"
+            @change="onModelSourceChange"
+          >
+            <el-radio value="self">
+              商户自有配置
+            </el-radio>
+            <el-radio value="platform">
+              平台下发配置
+            </el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item
+          v-if="modelForm.source === 'platform'"
+          label="平台模型"
+          prop="platform_provider_name"
+        >
+          <el-select
+            v-model="modelForm.platform_provider_name"
+            placeholder="选择平台下发的 LLM 模型"
+            style="width: 100%"
+            @change="onPlatformProviderChange"
+          >
+            <el-option
+              v-for="provider in platformLlmProviders"
+              :key="provider.provider_name"
+              :label="`${provider.display_name || provider.provider_name}（${provider.model}）`"
+              :value="provider.provider_name"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
           label="Provider 名称"
           prop="name"
         >
           <el-input
             v-model="modelForm.name"
-            placeholder="如 deepseek / default"
+            :placeholder="modelForm.source === 'platform' ? '留空自动生成，如 platform-sensenova-t18' : '如 deepseek / default'"
             :disabled="!!modelForm._isEdit"
           />
         </el-form-item>
@@ -1215,28 +1267,126 @@
         >
           <el-input
             v-model="modelForm.model"
+            :disabled="modelForm.source === 'platform'"
             placeholder="如 deepseek-chat / Qwen2.5-3B-Instruct"
           />
         </el-form-item>
-        <el-form-item
-          label="接入地址"
-          prop="base_url"
-        >
-          <el-input
-            v-model="modelForm.base_url"
-            placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:9000/v1"
-          />
-        </el-form-item>
-        <el-form-item
-          label="API Key"
-          prop="api_key"
-        >
-          <el-input
-            v-model="modelForm.api_key"
-            type="text"
-            placeholder="留空表示不修改"
-          />
-        </el-form-item>
+        <template v-if="modelForm.source === 'self'">
+          <el-form-item label="商户账号">
+            <div class="model-account-list">
+              <el-card
+                v-for="(account, index) in modelForm.accounts"
+                :key="account._key"
+                shadow="never"
+                class="model-account-card"
+              >
+                <div class="model-account-head">
+                  <span>账号 {{ index + 1 }}</span>
+                  <el-button
+                    v-if="modelForm.accounts.length > 1"
+                    link
+                    type="danger"
+                    @click="removeModelAccount(index)"
+                  >
+                    删除账号
+                  </el-button>
+                </div>
+                <el-form-item
+                  label="接入地址"
+                  label-width="90px"
+                >
+                  <el-input
+                    v-model="account.base_url"
+                    placeholder="https://api.deepseek.com/v1"
+                  />
+                </el-form-item>
+                <el-form-item
+                  label="API Key"
+                  label-width="90px"
+                >
+                  <el-input
+                    v-model="account.api_key"
+                    type="password"
+                    show-password
+                    :placeholder="account.api_key_set ? '已设置，留空保持不变' : '请输入 API Key'"
+                  />
+                </el-form-item>
+                <el-form-item
+                  label="模型标识"
+                  label-width="90px"
+                >
+                  <el-input
+                    v-model="account.model"
+                    placeholder="deepseek-chat"
+                  />
+                </el-form-item>
+                <el-form-item
+                  label="协议"
+                  label-width="90px"
+                >
+                  <el-select
+                    v-model="account.api_type"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      label="OpenAI 兼容"
+                      value="openai"
+                    />
+                  </el-select>
+                </el-form-item>
+                <div class="model-account-grid">
+                  <el-form-item
+                    label="QPS"
+                    label-width="60px"
+                  >
+                    <el-input-number
+                      v-model="account.qps"
+                      :min="0"
+                      :step="1"
+                    />
+                  </el-form-item>
+                  <el-form-item
+                    label="Burst"
+                    label-width="60px"
+                  >
+                    <el-input-number
+                      v-model="account.burst"
+                      :min="0"
+                      :step="1"
+                    />
+                  </el-form-item>
+                  <el-form-item
+                    label="并发"
+                    label-width="60px"
+                  >
+                    <el-input-number
+                      v-model="account.max_concurrency"
+                      :min="0"
+                      :step="1"
+                    />
+                  </el-form-item>
+                  <el-form-item
+                    label="权重"
+                    label-width="60px"
+                  >
+                    <el-input-number
+                      v-model="account.weight"
+                      :min="0"
+                      :step="1"
+                    />
+                  </el-form-item>
+                </div>
+              </el-card>
+              <el-button
+                type="primary"
+                plain
+                @click="addModelAccount"
+              >
+                添加账号
+              </el-button>
+            </div>
+          </el-form-item>
+        </template>
         <el-form-item label="质量分">
           <el-input-number
             v-model="modelForm.quality_score"
@@ -1442,16 +1592,73 @@ const canaryColors = [
 const modelDialogVisible = ref(false);
 const modelDialogTitle = ref('新增模型')
 const modelFormRef = ref()
+const platformLlmProviders = ref([])
+let modelAccountKeySeed = 0
+const emptyModelAccount = () => ({
+  _key: ++modelAccountKeySeed,
+  base_url: '',
+  api_key: '',
+  api_key_set: false,
+  model: '',
+  api_type: 'openai',
+  qps: 5,
+  burst: 10,
+  max_concurrency: 0,
+  weight: 1,
+})
 const emptyModelForm = () => ({
+  source: 'self',
+  platform_provider_name: '',
   name: '', model: '', base_url: '', api_key: '',
+  accounts: [emptyModelAccount()],
   quality_score: 0.95, max_rpm: 60, cost_per_1k: 0,
-  enabled: true, no_fc: false, _isEdit: false,
+  enabled: true, no_fc: false, _isEdit: false, _originalSource: '',
 })
 const modelForm = ref(emptyModelForm())
 const modelFormRules = {
   name: [{ required: true, message: '请输入 Provider 名称', trigger: 'blur' }],
   model: [{ required: true, message: '请输入模型标识', trigger: 'blur' }],
-  base_url: [{ required: true, message: '请输入接入地址', trigger: 'blur' }],
+  platform_provider_name: [{ required: true, message: '请选择平台下发的模型', trigger: 'change' }],
+}
+
+const loadPlatformLlmProviders = async () => {
+  try {
+    const res = await LlmRoutingApi.getPlatformLlmProviders()
+    platformLlmProviders.value = Array.isArray(res) ? res : (res?.list || res?.items || res?.data || [])
+  } catch {
+    platformLlmProviders.value = []
+  }
+}
+
+const addModelAccount = () => {
+  modelForm.value.accounts.push(emptyModelAccount())
+}
+
+const removeModelAccount = (index) => {
+  if (modelForm.value.accounts.length <= 1) return
+  modelForm.value.accounts.splice(index, 1)
+}
+
+const onModelSourceChange = (source) => {
+  if (source === 'platform') {
+    if (!modelForm.value.platform_provider_name && platformLlmProviders.value.length > 0) {
+      modelForm.value.platform_provider_name = platformLlmProviders.value[0].provider_name
+      onPlatformProviderChange(modelForm.value.platform_provider_name)
+    }
+  } else if (!modelForm.value.accounts.length) {
+    modelForm.value.accounts.push(emptyModelAccount())
+  }
+}
+
+const onPlatformProviderChange = (providerName) => {
+  const provider = platformLlmProviders.value.find(p => p.provider_name === providerName)
+  if (!provider) return
+  modelForm.value.model = provider.model
+  if (!modelForm.value._isEdit) {
+    modelForm.value.name = provider.provider_name
+  }
+  modelForm.value.base_url = ''
+  modelForm.value.api_key = ''
 }
 
 const routingDialogVisible = ref(false);
@@ -1649,19 +1856,45 @@ const refreshAll = () => {
 }
 
 const showModelDialog = (row) => {
+  loadPlatformLlmProviders()
   if (row) {
+    const accounts = Array.isArray(row.accounts) && row.accounts.length > 0
+      ? row.accounts.map(account => ({
+        ...emptyModelAccount(),
+        base_url: account.base_url || '',
+        api_key: '',
+        api_key_set: !!account.api_key_set,
+        model: account.model || row.model || '',
+        api_type: account.api_type || 'openai',
+        qps: Number(account.qps || 0),
+        burst: Number(account.burst || 0),
+        max_concurrency: Number(account.max_concurrency || 0),
+        weight: Number(account.weight || 1),
+      }))
+      : [{
+        ...emptyModelAccount(),
+        base_url: row.base_url || '',
+        api_key: '',
+        api_key_set: !!row.api_key_set,
+        model: row.model || '',
+        api_type: row.api_type || 'openai',
+      }]
     modelForm.value = {
       ...emptyModelForm(),
+      source: row.source === 'platform' ? 'platform' : 'self',
+      platform_provider_name: row.platform_provider_name || (row.source === 'platform' ? row.name : ''),
       name: row.name,
       model: row.model,
       base_url: row.base_url,
-      api_key: row.api_key || '',
+      api_key: '',
+      accounts,
       quality_score: row.quality_score,
       max_rpm: row.max_rpm,
       cost_per_1k: row.cost_per_1k,
       enabled: row.enabled,
       no_fc: row.no_fc,
       _isEdit: true,
+      _originalSource: row.source || 'self',
     }
     modelDialogTitle.value = '编辑模型'
   } else {
@@ -1675,11 +1908,52 @@ const submitModel = async () => {
   if (!modelFormRef.value) return
   await modelFormRef.value.validate(async (valid) => {
     if (!valid) return
+    const form = modelForm.value
+    const payload = { ...modelForm.value }
+    delete payload._isEdit
+    delete payload._originalSource
+    if (form.source === 'platform') {
+      if (!form.platform_provider_name) {
+        ElMessage.error('请选择平台下发的模型')
+        return
+      }
+      const provider = platformLlmProviders.value.find(p => p.provider_name === form.platform_provider_name)
+      payload.source = 'platform'
+      payload.platform_provider_name = form.platform_provider_name
+      payload.base_url = ''
+      payload.api_key = ''
+      payload.accounts = []
+      if (provider) {
+        payload.model = provider.model
+        payload.api_type = provider.api_type || 'openai'
+      }
+    } else {
+      const accounts = (form.accounts || []).map(account => ({
+        base_url: String(account.base_url || '').trim(),
+        api_key: account.api_key || '',
+        model: String(account.model || '').trim(),
+        api_type: account.api_type || 'openai',
+        qps: Number(account.qps || 0),
+        burst: Number(account.burst || 0),
+        max_concurrency: Number(account.max_concurrency || 0),
+        weight: Number(account.weight || 0),
+      }))
+      if (accounts.length === 0 || accounts.some(account => !account.base_url || !account.model)) {
+        ElMessage.error('请填写每个商户账号的接入地址和模型标识')
+        return
+      }
+      const first = accounts[0]
+      payload.source = 'self'
+      payload.platform_provider_name = ''
+      payload.accounts = accounts
+      payload.base_url = first.base_url
+      payload.api_key = first.api_key
+      payload.model = first.model
+      payload.api_type = first.api_type
+    }
     try {
-      const payload = { ...modelForm.value }
-      delete payload._isEdit
-      if (modelForm.value._isEdit) {
-        await LlmRoutingApi.updateModel(modelForm.value.name, payload);
+      if (form._isEdit) {
+        await LlmRoutingApi.updateModel(form.name, payload);
         ElMessage.success('更新成功')
       } else {
         await LlmRoutingApi.createModel(payload)
@@ -1860,4 +2134,8 @@ onMounted(() => {
   &.cloud { background: #fdf6ec; }
 }
 .self-sufficiency { padding: 0 4px; }
+.model-account-list { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.model-account-card { width: 100%; }
+.model-account-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 500; }
+.model-account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 </style>

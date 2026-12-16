@@ -575,6 +575,7 @@ func setupLLMRoutingRoutes(auth *gin.RouterGroup) {
 		admin.PUT("/models/:name", llmCtrl.UpdateModel)
 		admin.DELETE("/models/:name", llmCtrl.DeleteModel)
 		admin.POST("/models/:name/test", llmCtrl.TestModel)
+		admin.GET("/llm-providers", llmCtrl.ListPlatformProviders)
 	}
 	// F-S090-01：场景路由是 **进程级全局 map**（按 scenario 索引），改一条就改掉
 	// 所有租户的流量去向。租户 admin 的 role 同样是 admin，必须再加平台运营方判定。
