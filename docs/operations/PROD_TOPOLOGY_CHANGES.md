@@ -1769,3 +1769,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   4. `customer_profile_tasks`：备份后（`legacy-empty-identity-tasks-before.tsv`）将空身份非终态行清为隔离终态 `status=review, failure_reason=legacy_missing_identity`（本次 2,141 行；completed 21,838 行保留不动）；部署后校验无新增空身份任务。
   5. `lead_mining_judgements`：按确定性 Account 键回填历史 `clue_id`，261 条 true 中 200 条已关联，61 条空 sender/subject_review 无对应线索保持空；`lead_analysis_cycles`：2,480 条历史 abandoned failed cycle 回填 `failure_reason=cycle_abandoned_max_age` 与 `first_failure_at`，失败原因为空归零。
 - **部署后验证**：账号 10–13 触发决策出现 `auto_reply_disabled`，部署后无新增该四账号 AI 出站；legacy 空身份活跃任务 0；画像 run 开始产出 `no_signal` 状态且空标签运行 tags 为 `[]`；模型 outcome 不再出现 `Qwen2.5-3B-Instruct`/`unregistered` 静默选择，Agent 67 现为 `available` 且 `requested_success=true`；线索 clue_id 回填 200/261、61 条为预期无主体；失败 cycle 空原因 0。完整证据见审计目录 `final-post-deploy-verify.txt`、`post-change-config.txt`、`lead-clueid-backfill-result.txt`、`lead-failed-backfill.txt`。
+
+### 2026-12-16 14:47 三智能体画像模型请求思考/JSON 约束修复（链 A 第四次发布）
+
+- **背景**：继续观察真实流量发现画像 `customerProfileJudgeRequest.dispatchRequest()` 未设置 `DisableThinking/JSONMode/StrictOutput`，模型将 max_tokens 消耗在推理内容，15 分钟出现 17 次 `invalid_response`（73 次成功）。
+- **代码**：`6d2fb99f1 fix(service): 画像模型请求关闭思考并启用严格 JSON 输出`（master，已 push gitee-upstream + upstream）；发布时 master 为 `c08488d4d`（4 个 user-server 提交，包含并行会话渠道修复）。
+- **发布**：二进制 sha256 `8c13396866e0a16efa5e9ce5685ecef700595a92fa085f1288f0d48bb4deb364`；容器启动 `2026-12-16T06:47:48.267978655Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-144546`；schema sha256 `f587c2eebcb56fc6…`（未变）；健康检查、公网 `/api/health`、默认口令探针、state JSON 校验通过；本地 8217 测试库 `TestCustomerProfile|TestProfileBatch` 通过。
+- **上线后验证（14:47:48–14:51:05）**：画像 2 次请求全部成功（平均约 4.8s、`requested_success=true`、`available`、无 invalid_response/timeout），runs `completed=1/no_signal=1`，pending/processing=0；账号 10–13 触发 `auto_reply_disabled`，AI 出站 0；线索保持 261/200/61；容器 Up、公网健康 ok。证据：审计目录 `round2-evidence-20261216/monitor-after-thinking-fix.txt`、`deploy-api-4.log`。
