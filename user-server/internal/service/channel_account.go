@@ -204,6 +204,30 @@ func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepo
 	return &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents}
 }
 
+var errPlatformAccountIdentity = fmt.Errorf("%w：该渠道账号请在对应的平台账号配置中创建，以自动生成识别码与账号映射", ErrChannelAccountInvalid)
+
+func validateChannelAccountProvisioning(ctx context.Context, channels ChannelMasterService, tenantID, channelID uint) error {
+	if channels == nil {
+		return repository.ErrChannelStoreUnavailable
+	}
+	channel, err := channels.Get(ctx, tenantID, channelID)
+	if err != nil {
+		return err
+	}
+	if channel == nil {
+		return ErrChannelNotFound
+	}
+	code := strings.ToLower(strings.TrimSpace(channel.Code))
+	switch code {
+	case model.ChannelWeCom, model.ChannelWeComCS:
+		return errWeComManagedIdentity
+	case model.ChannelTelegram, model.ChannelFeishu:
+		return errPlatformAccountIdentity
+	default:
+		return nil
+	}
+}
+
 func validateAccountChannelChange(ctx context.Context, channels ChannelMasterService, tenantID, previousID, nextID uint, accountType *string) error {
 	if previousID == nextID && (accountType == nil || *accountType == "dm") {
 		return nil
@@ -339,6 +363,9 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 		return nil, ErrChannelAccountInvalid
 	}
 	if err := validateChannelAccountSave(in); err != nil {
+		return nil, err
+	}
+	if err := validateChannelAccountProvisioning(ctx, s.channels, tenantID, in.ChannelID); err != nil {
 		return nil, err
 	}
 	if err := validateAccountChannelChange(ctx, s.channels, tenantID, 0, in.ChannelID, nil); err != nil {

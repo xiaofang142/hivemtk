@@ -1,0 +1,29 @@
+{
+  "separationTitle": "Access configuration is separate from notification routing",
+  "separationDescription": "Configure channel credentials and platform accounts here. Saving automatically creates or links the unified channel account and identity code. Choose recipients and external notification channels under Lead Notify Routes.",
+  "summary": "{total} configured, {enabled} enabled",
+  "loadFailed": "Failed to load accounts. Refresh and try again.",
+  "openAccounts": "Manage channel accounts",
+  "nextStep": "After connecting a channel, configure notify routes to send lead alerts through WeCom, Feishu, or Telegram.",
+  "openNotifyRoutes": "Open Lead Notify Routes",
+  "telegram": {
+    "title": "Telegram bot",
+    "description": "Enter the Bot Token to validate the bot, generate the webhook URL, and link the operations account for group and private chats.",
+    "action": "Configure Telegram bot"
+  },
+  "feishu": {
+    "title": "Feishu app",
+    "description": "Enter the App ID and App Secret to link the channel account and generate the callback identity code.",
+    "action": "Configure Feishu app"
+  },
+  "wecom": {
+    "title": "WeCom custom app",
+    "description": "Enter the CorpID, AgentID, and either the app Secret or company Secret for member chat access and lead notifications.",
+    "action": "Configure WeCom app"
+  },
+  "wecomcs": {
+    "title": "WeCom customer service",
+    "description": "Enter the CorpID, customer service account, and Secret for WeCom CS private chat access. It is a message source only and is not used for external lead notifications.",
+    "action": "Configure WeCom CS"
+  }
+}

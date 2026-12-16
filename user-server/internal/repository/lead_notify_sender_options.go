@@ -16,6 +16,7 @@ type LeadNotifySenderOptionsRepository interface {
 	ListWeCom(ctx context.Context) ([]model.WeComAccount, error)
 	ListFeishu(ctx context.Context) ([]model.FeishuAccount, error)
 	ListTelegram(ctx context.Context) ([]model.TelegramAccount, error)
+	ListMappings(ctx context.Context, platform string) ([]model.PlatformChannelAccount, error)
 }
 
 type leadNotifySenderOptionsRepository struct {
@@ -34,10 +35,13 @@ func (r *leadNotifySenderOptionsRepository) ListWeCom(ctx context.Context) ([]mo
 	if err != nil {
 		return nil, err
 	}
+	if !database.Migrator().HasTable(&model.WeComAccount{}) {
+		return nil, nil
+	}
 	var accounts []model.WeComAccount
 	err = database.Model(&model.WeComAccount{}).
 		Select("id, corp_id, agent_id").
-		Where("status = ? AND TRIM(corp_id) <> '' AND TRIM(corp_secret) <> '' AND agent_id > 0", 1).
+		Where("status = ? AND TRIM(corp_id) <> '' AND agent_id > 0 AND (TRIM(COALESCE(agent_secret, '')) <> '' OR TRIM(COALESCE(corp_secret, '')) <> '')", 1).
 		Order("id ASC").
 		Find(&accounts).Error
 	return accounts, err
@@ -47,6 +51,9 @@ func (r *leadNotifySenderOptionsRepository) ListFeishu(ctx context.Context) ([]m
 	database, err := r.tenantQuery(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !database.Migrator().HasTable(&model.FeishuAccount{}) {
+		return nil, nil
 	}
 	var accounts []model.FeishuAccount
 	err = database.Model(&model.FeishuAccount{}).
@@ -62,6 +69,9 @@ func (r *leadNotifySenderOptionsRepository) ListTelegram(ctx context.Context) ([
 	if err != nil {
 		return nil, err
 	}
+	if !database.Migrator().HasTable(&model.TelegramAccount{}) {
+		return nil, nil
+	}
 	var accounts []model.TelegramAccount
 	err = database.Model(&model.TelegramAccount{}).
 		Select("id, account_name").
@@ -69,6 +79,19 @@ func (r *leadNotifySenderOptionsRepository) ListTelegram(ctx context.Context) ([
 		Order("id ASC").
 		Find(&accounts).Error
 	return accounts, err
+}
+
+func (r *leadNotifySenderOptionsRepository) ListMappings(ctx context.Context, platform string) ([]model.PlatformChannelAccount, error) {
+	database, err := r.tenantQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !database.Migrator().HasTable(&model.PlatformChannelAccount{}) {
+		return nil, nil
+	}
+	var mappings []model.PlatformChannelAccount
+	err = database.Where("platform = ?", platform).Find(&mappings).Error
+	return mappings, err
 }
 
 func (r *leadNotifySenderOptionsRepository) tenantQuery(ctx context.Context) (*gorm.DB, error) {

@@ -42,6 +42,7 @@ type PlatformChannelAccountRepository interface {
 	EnsureMapping(ctx context.Context, tenantID uint, platform string, platformAccountID, channelAccountID uint) error
 	// DeleteMapping 删除某平台账号的映射行（平台账号删除时级联清理）。
 	DeleteMapping(ctx context.Context, tenantID uint, platform string, platformAccountID uint) error
+	ListMappings(ctx context.Context, platform string) ([]model.PlatformChannelAccount, error)
 }
 
 type platformChannelAccountRepo struct{ db *gorm.DB }
@@ -225,6 +226,9 @@ func (r *platformChannelAccountRepo) PlatformAccountIDFor(ctx context.Context, p
 	if err != nil {
 		return 0, err
 	}
+	if !r.db.WithContext(ctx).Migrator().HasTable(&model.PlatformChannelAccount{}) {
+		return 0, ErrPlatformAccountUnmapped
+	}
 	var mapping model.PlatformChannelAccount
 	if err := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND platform = ? AND channel_account_id = ?", tid, platform, channelAccountID).
@@ -255,6 +259,9 @@ func (r *platformChannelAccountRepo) ChannelAccountIDFor(ctx context.Context, pl
 	tid, err := platformAccountTenant(ctx)
 	if err != nil {
 		return 0, err
+	}
+	if !r.db.WithContext(ctx).Migrator().HasTable(&model.PlatformChannelAccount{}) {
+		return 0, ErrPlatformAccountUnmapped
 	}
 	var mapping model.PlatformChannelAccount
 	if err := r.db.WithContext(ctx).
@@ -304,4 +311,24 @@ func (r *platformChannelAccountRepo) DeleteMapping(ctx context.Context, tenantID
 	return r.db.WithContext(ctx).
 		Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tenantID, platform, platformAccountID).
 		Delete(&model.PlatformChannelAccount{}).Error
+}
+
+func (r *platformChannelAccountRepo) ListMappings(ctx context.Context, platform string) ([]model.PlatformChannelAccount, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrChannelStoreUnavailable
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" {
+		return nil, ErrPlatformAccountIdentity
+	}
+	tid, err := platformAccountTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !r.db.WithContext(ctx).Migrator().HasTable(&model.PlatformChannelAccount{}) {
+		return nil, nil
+	}
+	var mappings []model.PlatformChannelAccount
+	err = r.db.WithContext(ctx).Where("tenant_id = ? AND platform = ?", tid, platform).Find(&mappings).Error
+	return mappings, err
 }

@@ -106,6 +106,24 @@
           </template>
         </el-table-column>
         <el-table-column
+          label="平台关联"
+          width="150"
+        >
+          <template #default="{ row }">
+            <template v-if="catalogAccount(row)?.platform">
+              <span>平台账号 #{{ catalogAccount(row).platform_account_id }}</span>
+              <el-tag
+                size="small"
+                :type="catalogAccount(row).credential_ready ? 'success' : 'warning'"
+                class="platform-status"
+              >
+                {{ catalogAccount(row).credential_ready ? '就绪' : '待配置' }}
+              </el-tag>
+            </template>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column
           prop="identify_code"
           label="识别码"
           min-width="150"
@@ -755,6 +773,10 @@ const form = reactive({
   dataScope: ''
 })
 
+function catalogAccount(row) {
+  return catalog.accountById[row.id] || null
+}
+
 function managedChannel(row) {
   const channel = catalog.channelById[row.channel_id]
   if (channel) return managedChannels.get(channel.code)
@@ -1086,4 +1108,5 @@ onMounted(() => {
 .account-actions .el-button { margin: 0; }
 .hint { margin-left: 12px; color: #909399; font-size: 12px; }
 .note-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+.platform-status { margin-left: 6px; }
 </style>

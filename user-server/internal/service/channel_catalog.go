@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"hivemtk-user/internal/dto"
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/repository"
 )
 
 type ChannelCatalogService interface {
@@ -14,21 +16,28 @@ type ChannelCatalogService interface {
 }
 
 type channelCatalogService struct {
-	channelSvc ChannelService
-	accountSvc ChannelAccountService
-	masterSvc  ChannelMasterService
+	channelSvc    ChannelService
+	accountSvc    ChannelAccountService
+	masterSvc     ChannelMasterService
+	mappings      repository.PlatformChannelAccountRepository
+	senderOptions repository.LeadNotifySenderOptionsRepository
 }
 
 func NewChannelCatalogService() ChannelCatalogService {
 	return &channelCatalogService{
-		channelSvc: NewChannelService(),
-		accountSvc: NewChannelAccountService(),
-		masterSvc:  NewChannelMasterService(),
+		channelSvc:    NewChannelService(),
+		accountSvc:    NewChannelAccountService(),
+		masterSvc:     NewChannelMasterService(),
+		mappings:      repository.NewPlatformChannelAccountRepository(),
+		senderOptions: repository.NewLeadNotifySenderOptionsRepository(nil),
 	}
 }
 
 func NewChannelCatalogServiceWithDeps(channelSvc ChannelService, accountSvc ChannelAccountService, masterSvc ChannelMasterService) ChannelCatalogService {
-	return &channelCatalogService{channelSvc: channelSvc, accountSvc: accountSvc, masterSvc: masterSvc}
+	return &channelCatalogService{
+		channelSvc: channelSvc, accountSvc: accountSvc, masterSvc: masterSvc,
+		mappings: repository.NewPlatformChannelAccountRepository(), senderOptions: repository.NewLeadNotifySenderOptionsRepository(nil),
+	}
 }
 
 func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dto.ChannelCatalogResponse, error) {
@@ -51,9 +60,13 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 		Channels: make([]dto.ChannelCatalogItem, 0, len(channels)),
 		Accounts: make([]dto.ChannelAccountCatalogItem, 0, len(accounts)),
 	}
+	platforms := make(map[string]bool)
 	for i := range channels {
 		ch := channels[i]
 		enabledByID[ch.ID] = ch
+		if IsPlatformAccountChannel(ch.Code) {
+			platforms[ch.Code] = true
+		}
 		label := ch.Name
 		if label == "" {
 			label = ch.Code
@@ -61,6 +74,54 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 		out.Channels = append(out.Channels, dto.ChannelCatalogItem{
 			ID: ch.ID, Code: ch.Code, Name: ch.Name, Label: label, Enabled: ch.Enabled, Type: ch.Type,
 		})
+	}
+	mappingByChannelAccount := make(map[uint]model.PlatformChannelAccount)
+	readyPlatformAccountIDs := make(map[string]map[uint]bool)
+	for platform := range platforms {
+		if s.mappings != nil {
+			mappings, mapErr := s.mappings.ListMappings(ctx, platform)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			for i := range mappings {
+				mappingByChannelAccount[mappings[i].ChannelAccountID] = mappings[i]
+			}
+		}
+		if s.senderOptions == nil {
+			continue
+		}
+		switch platform {
+		case model.LeadNotifyChannelWeCom:
+			rows, listErr := s.senderOptions.ListWeCom(ctx)
+			if listErr != nil {
+				return nil, listErr
+			}
+			ready := make(map[uint]bool, len(rows))
+			for i := range rows {
+				ready[rows[i].ID] = true
+			}
+			readyPlatformAccountIDs[platform] = ready
+		case model.LeadNotifyChannelFeishu:
+			rows, listErr := s.senderOptions.ListFeishu(ctx)
+			if listErr != nil {
+				return nil, listErr
+			}
+			ready := make(map[uint]bool, len(rows))
+			for i := range rows {
+				ready[rows[i].ID] = true
+			}
+			readyPlatformAccountIDs[platform] = ready
+		case model.LeadNotifyChannelTelegram:
+			rows, listErr := s.senderOptions.ListTelegram(ctx)
+			if listErr != nil {
+				return nil, listErr
+			}
+			ready := make(map[uint]bool, len(rows))
+			for i := range rows {
+				ready[rows[i].ID] = true
+			}
+			readyPlatformAccountIDs[platform] = ready
+		}
 	}
 	for i := range accounts {
 		acc := accounts[i]
@@ -72,11 +133,25 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 		if label == "" {
 			label = acc.IdentifyCode
 		}
-		out.Accounts = append(out.Accounts, dto.ChannelAccountCatalogItem{
+		item := dto.ChannelAccountCatalogItem{
 			ID: acc.ID, ChannelID: acc.ChannelID, ChannelCode: ch.Code,
 			Name: acc.Name, Label: label, IdentifyCode: acc.IdentifyCode,
 			SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
-		})
+			CredentialReady: true,
+		}
+		if IsPlatformAccountChannel(ch.Code) {
+			item.Platform = ch.Code
+			item.CredentialReady = false
+			if mapping, mapped := mappingByChannelAccount[acc.ID]; mapped {
+				item.PlatformAccountID = mapping.PlatformAccountID
+				if ready, tracked := readyPlatformAccountIDs[ch.Code]; tracked {
+					item.CredentialReady = ready[mapping.PlatformAccountID]
+				} else {
+					item.CredentialReady = true
+				}
+			}
+		}
+		out.Accounts = append(out.Accounts, item)
 	}
 	return out, nil
 }

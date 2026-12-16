@@ -13,8 +13,12 @@ import (
 var ErrInvalidLeadNotifySenderChannel = fmt.Errorf("%w: 不支持的线索通知发送渠道", utils.ErrInvalidInput)
 
 type LeadNotifySenderOption struct {
-	ID   uint   `json:"id"`
-	Name string `json:"name"`
+	ID                uint   `json:"id"`
+	Name              string `json:"name"`
+	Platform          string `json:"platform"`
+	PlatformAccountID uint   `json:"platform_account_id"`
+	ChannelAccountID  uint   `json:"channel_account_id,omitempty"`
+	Ready             bool   `json:"ready"`
 }
 
 type LeadNotifySenderOptionsService interface {
@@ -35,6 +39,19 @@ func NewLeadNotifySenderOptionsServiceWithRepository(repository repository.LeadN
 
 func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel string) ([]LeadNotifySenderOption, error) {
 	channel = strings.TrimSpace(channel)
+	switch channel {
+	case model.LeadNotifyChannelWeCom, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelTelegram:
+	default:
+		return nil, ErrInvalidLeadNotifySenderChannel
+	}
+	mappings, err := s.repository.ListMappings(ctx, channel)
+	if err != nil {
+		return nil, err
+	}
+	channelAccountByPlatformID := make(map[uint]uint, len(mappings))
+	for i := range mappings {
+		channelAccountByPlatformID[mappings[i].PlatformAccountID] = mappings[i].ChannelAccountID
+	}
 	var options []LeadNotifySenderOption
 	switch channel {
 	case model.LeadNotifyChannelWeCom:
@@ -44,10 +61,9 @@ func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel strin
 		}
 		options = make([]LeadNotifySenderOption, 0, len(accounts))
 		for i := range accounts {
-			options = append(options, LeadNotifySenderOption{
-				ID:   accounts[i].ID,
-				Name: fmt.Sprintf("%s / 应用 %d", strings.TrimSpace(accounts[i].CorpID), accounts[i].AgentID),
-			})
+			options = append(options, newLeadNotifySenderOption(channel, accounts[i].ID,
+				fmt.Sprintf("%s / 应用 %d", strings.TrimSpace(accounts[i].CorpID), accounts[i].AgentID),
+				channelAccountByPlatformID[accounts[i].ID]))
 		}
 	case model.LeadNotifyChannelFeishu:
 		accounts, err := s.repository.ListFeishu(ctx)
@@ -56,10 +72,9 @@ func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel strin
 		}
 		options = make([]LeadNotifySenderOption, 0, len(accounts))
 		for i := range accounts {
-			options = append(options, LeadNotifySenderOption{
-				ID:   accounts[i].ID,
-				Name: notifySenderAccountName(accounts[i].AccountName, "飞书应用", accounts[i].ID),
-			})
+			options = append(options, newLeadNotifySenderOption(channel, accounts[i].ID,
+				notifySenderAccountName(accounts[i].AccountName, "飞书应用", accounts[i].ID),
+				channelAccountByPlatformID[accounts[i].ID]))
 		}
 	case model.LeadNotifyChannelTelegram:
 		accounts, err := s.repository.ListTelegram(ctx)
@@ -68,15 +83,25 @@ func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel strin
 		}
 		options = make([]LeadNotifySenderOption, 0, len(accounts))
 		for i := range accounts {
-			options = append(options, LeadNotifySenderOption{
-				ID:   accounts[i].ID,
-				Name: notifySenderAccountName(accounts[i].AccountName, "Telegram 应用", accounts[i].ID),
-			})
+			options = append(options, newLeadNotifySenderOption(channel, accounts[i].ID,
+				notifySenderAccountName(accounts[i].AccountName, "Telegram 应用", accounts[i].ID),
+				channelAccountByPlatformID[accounts[i].ID]))
 		}
 	default:
 		return nil, ErrInvalidLeadNotifySenderChannel
 	}
 	return options, nil
+}
+
+func newLeadNotifySenderOption(platform string, platformAccountID uint, name string, channelAccountID uint) LeadNotifySenderOption {
+	return LeadNotifySenderOption{
+		ID:                platformAccountID,
+		Name:              name,
+		Platform:          platform,
+		PlatformAccountID: platformAccountID,
+		ChannelAccountID:  channelAccountID,
+		Ready:             true,
+	}
 }
 
 func notifySenderAccountName(name, fallback string, id uint) string {
@@ -89,7 +114,7 @@ func notifySenderAccountName(name, fallback string, id uint) string {
 
 func leadNotifyWeComCredentialReady(account *model.WeComAccount) bool {
 	return account != nil && account.Status == 1 && strings.TrimSpace(account.CorpID) != "" &&
-		strings.TrimSpace(account.CorpSecret) != "" && account.AgentID > 0
+		(strings.TrimSpace(account.AgentSecret) != "" || strings.TrimSpace(account.CorpSecret) != "") && account.AgentID > 0
 }
 
 func leadNotifyFeishuCredentialReady(account *model.FeishuAccount) bool {

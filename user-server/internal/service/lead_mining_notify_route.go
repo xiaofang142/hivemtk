@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -136,6 +137,8 @@ func notifyChannelLabel(channel string) string {
 type LeadMiningNotifyRouteService struct {
 	repo     *repository.LeadMiningNotifyRouteRepository
 	accounts repository.ChannelAccountRepository
+	channels repository.ChannelRepository
+	mappings repository.PlatformChannelAccountRepository
 	users    leadNotifyUserStore
 }
 
@@ -143,6 +146,8 @@ func NewLeadMiningNotifyRouteService() *LeadMiningNotifyRouteService {
 	return &LeadMiningNotifyRouteService{
 		repo:     repository.NewLeadMiningNotifyRouteRepository(),
 		accounts: repository.NewChannelAccountRepository(),
+		channels: repository.NewChannelRepository(),
+		mappings: repository.NewPlatformChannelAccountRepository(),
 		users:    repository.NewLeadNotifyUserRepository(nil),
 	}
 }
@@ -152,17 +157,120 @@ func NewLeadMiningNotifyRouteServiceWithDeps(
 	accounts repository.ChannelAccountRepository,
 	users leadNotifyUserStore,
 ) *LeadMiningNotifyRouteService {
-	return &LeadMiningNotifyRouteService{repo: repo, accounts: accounts, users: users}
+	return &LeadMiningNotifyRouteService{
+		repo: repo, accounts: accounts, channels: repository.NewChannelRepository(),
+		mappings: repository.NewPlatformChannelAccountRepository(), users: users,
+	}
+}
+
+func (s *LeadMiningNotifyRouteService) validateCreate(ctx context.Context, m *model.LeadMiningNotifyRoute) error {
+	scope := strings.ToLower(strings.TrimSpace(m.Scope))
+	switch scope {
+	case "", "account":
+		scope = "account"
+	case "channel", "tenant":
+	default:
+		return fmt.Errorf("%w: 不支持的选路范围 %q", utils.ErrInvalidInput, m.Scope)
+	}
+	m.Scope = scope
+	tid := m.TenantID
+	if contextTID := tenant.WriteTenantID(ctx); contextTID != 0 {
+		if tid != 0 && tid != contextTID {
+			return fmt.Errorf("%w: 租户信息不一致", utils.ErrInvalidInput)
+		}
+		tid = contextTID
+	}
+	if tid == 0 {
+		return fmt.Errorf("%w: 缺少租户信息", utils.ErrInvalidInput)
+	}
+	m.TenantID = tid
+	tidCtx := leadNotifyOnlyTenant(ctx, tid)
+	m.Channel = repository.LeadNotifySourceChannelCode(m.Channel)
+	if scope == "account" {
+		if m.ChannelAccountID == 0 {
+			return fmt.Errorf("%w: 账号级路由必须指定渠道账号", utils.ErrInvalidInput)
+		}
+		account, err := s.accounts.GetByID(tidCtx, tid, m.ChannelAccountID)
+		if err != nil {
+			return err
+		}
+		if account == nil || account.TenantID != tid {
+			return fmt.Errorf("%w: 渠道账号不存在或不属于当前租户", utils.ErrInvalidInput)
+		}
+		code, err := s.channelCode(tidCtx, tid, account.ChannelID)
+		if err != nil {
+			return err
+		}
+		if m.Channel == "" {
+			m.Channel = code
+		}
+		if code != "" && m.Channel != code {
+			return fmt.Errorf("%w: 渠道账号与所选渠道不一致", utils.ErrInvalidInput)
+		}
+	}
+	if scope == "channel" && m.Channel == "" {
+		return fmt.Errorf("%w: 渠道级路由必须指定渠道", utils.ErrInvalidInput)
+	}
+	for _, channel := range leadNotifyTypesForRoute(m) {
+		if channel == model.LeadNotifyChannelInApp {
+			continue
+		}
+		credentialID, err := parseLeadNotifyTargetAccountID(m.Target)
+		if err != nil {
+			return fmt.Errorf("%w: 缺少有效发送账号", utils.ErrInvalidInput)
+		}
+		if err := validateLeadNotifyExternalCredential(tidCtx, tid, channel, credentialID); err != nil {
+			return fmt.Errorf("%w: 发送账号不属于所选通知通道或凭据未就绪", utils.ErrInvalidInput)
+		}
+		if s.mappings != nil {
+			mappedChannelAccountID, lookupErr := s.mappings.ChannelAccountIDFor(tidCtx, channel, credentialID)
+			if lookupErr != nil && !errors.Is(lookupErr, repository.ErrPlatformAccountUnmapped) {
+				return lookupErr
+			}
+			if lookupErr == nil && mappedChannelAccountID != 0 {
+				mappedAccount, accountErr := s.accounts.GetByID(tidCtx, tid, mappedChannelAccountID)
+				if accountErr != nil {
+					return accountErr
+				}
+				if mappedAccount == nil || mappedAccount.TenantID != tid {
+					return fmt.Errorf("%w: 发送账号映射的渠道账号不存在", utils.ErrInvalidInput)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *LeadMiningNotifyRouteService) channelCode(ctx context.Context, tenantID, channelID uint) (string, error) {
+	if s.channels == nil {
+		return "", nil
+	}
+	channel, err := s.channels.GetByID(ctx, tenantID, channelID)
+	if err != nil {
+		return "", err
+	}
+	if channel == nil {
+		channel, err = s.channels.GetByID(ctx, 0, channelID)
+		if err != nil {
+			return "", err
+		}
+	}
+	if channel == nil {
+		return "", fmt.Errorf("%w: 渠道账号所属渠道不存在", utils.ErrInvalidInput)
+	}
+	return strings.ToLower(strings.TrimSpace(channel.Code)), nil
 }
 
 func (s *LeadMiningNotifyRouteService) Create(ctx context.Context, m *model.LeadMiningNotifyRoute) error {
 	if err := validateNotifyRouteSemantics(m); err != nil {
 		return err
 	}
+	if err := s.validateCreate(ctx, m); err != nil {
+		return err
+	}
 	if m.RouteID == "" {
 		m.RouteID = fmt.Sprintf("lnr_%d", time.Now().UnixNano())
 	}
-	m.Channel = repository.LeadNotifySourceChannelCode(m.Channel)
 	return s.repo.Create(ctx, m)
 }
 

@@ -29,6 +29,7 @@
     "description": "Manage channels and accounts by message source. Each channel and account can receive direct and group chats; conversation type is determined per message.",
     "serviceNote": "QQ and personal WeChat are channels. SageX connects them. Use company or team names to name accounts.",
     "catalog": "Channels",
+    "accessConfig": "Access",
     "accounts": "Accounts",
     "identifyCodes": "Access codes",
     "senderNameMark": "Self/other identity name (reported sender mark)",

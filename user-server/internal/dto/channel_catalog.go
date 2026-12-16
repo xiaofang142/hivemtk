@@ -19,8 +19,11 @@ type ChannelAccountCatalogItem struct {
 	Label        string `json:"label"`
 	IdentifyCode string `json:"identify_code"`
 	// SelfIdentifyName 每个账号的上报发送者名称标记（自他判断弱提示）。
-	SelfIdentifyName string `json:"self_identify_name"`
-	Type             string `json:"type"`
+	SelfIdentifyName  string `json:"self_identify_name"`
+	Type              string `json:"type"`
+	Platform          string `json:"platform,omitempty"`
+	PlatformAccountID uint   `json:"platform_account_id,omitempty"`
+	CredentialReady   bool   `json:"credential_ready"`
 }
 
 // ChannelCatalogResponse 一次返回渠道列表 + 渠道下账号列表（统一 API 出参）。

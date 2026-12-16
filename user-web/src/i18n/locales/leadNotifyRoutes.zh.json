@@ -6,5 +6,7 @@
   "senderLoadRetry": "重试",
   "senderUnavailable": "当前渠道没有可用发送应用",
   "senderRequired": "请选择当前渠道的发送应用",
-  "noExternal": "不发送外部通知"
+  "noExternal": "不发送外部通知",
+  "senderLinkedAccount": "已关联渠道账号 #{id}",
+  "senderUnlinked": "该发送账号尚未关联渠道账号，请到「渠道 → 渠道账号」核对映射。"
 }

@@ -6,5 +6,7 @@
   "senderLoadRetry": "Retry",
   "senderUnavailable": "No sending apps are available for this channel",
   "senderRequired": "Select a sending app for this channel",
-  "noExternal": "No external notification"
+  "noExternal": "No external notification",
+  "senderLinkedAccount": "Linked to channel account #{id}",
+  "senderUnlinked": "This sender is not linked to a channel account. Check the mapping under Channels → Channel Accounts."
 }

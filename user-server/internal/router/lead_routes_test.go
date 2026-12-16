@@ -14,7 +14,7 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsMinimalOptions(t *testing.T) {
+func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsUnifiedOptions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	previousTestMode := middleware.IsTestMode
 	middleware.IsTestMode = false
@@ -24,7 +24,7 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsMinimalOptions(t *te
 	t.Cleanup(func() { tenant.SetMode(previousTenantMode) })
 	database := testutil.NewTestDB(t,
 		&model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
-		&model.LeadMiningNotifyRoute{}, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{},
+		&model.PlatformChannelAccount{}, &model.LeadMiningNotifyRoute{}, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{},
 	)
 	accounts := []any{
 		&model.WeComAccount{TenantID: 1, ID: 52, CorpID: "corp-private", CorpSecret: "wecom-secret", AgentID: 9, Status: 1},
@@ -36,6 +36,11 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsMinimalOptions(t *te
 			t.Fatalf("创建发送应用失败：%v", err)
 		}
 	}
+	if err := database.Create(&model.PlatformChannelAccount{
+		TenantID: 1, Platform: "wecom", PlatformAccountID: 52, ChannelAccountID: 91,
+	}).Error; err != nil {
+		t.Fatalf("创建发送应用映射失败：%v", err)
+	}
 
 	admin := gin.New()
 	setupLeadRoutes(admin.Group("/api", leadRouteRole("admin")))
@@ -46,9 +51,9 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsMinimalOptions(t *te
 		channel string
 		want    string
 	}{
-		{channel: "wecom", want: `[{"id":52,"name":"corp-private / 应用 9"}]`},
-		{channel: "feishu", want: `[{"id":65,"name":"线索飞书"}]`},
-		{channel: "telegram", want: `[{"id":72,"name":"线索 Telegram"}]`},
+		{channel: "wecom", want: `[{"id":52,"name":"corp-private / 应用 9","platform":"wecom","platform_account_id":52,"channel_account_id":91,"ready":true}]`},
+		{channel: "feishu", want: `[{"id":65,"name":"线索飞书","platform":"feishu","platform_account_id":65,"ready":true}]`},
+		{channel: "telegram", want: `[{"id":72,"name":"线索 Telegram","platform":"telegram","platform_account_id":72,"ready":true}]`},
 	} {
 		t.Run(scenario.channel, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/manage/leads/notify-senders?channel="+scenario.channel, nil)
@@ -66,7 +71,7 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsMinimalOptions(t *te
 				t.Fatalf("响应无法解析：%v，body=%s", err, recorder.Body.String())
 			}
 			if envelope.Code != 0 || string(envelope.Data) != scenario.want {
-				t.Fatalf("响应必须只有 id/name 选项数组，期望 %s，实际 code=%d data=%s", scenario.want, envelope.Code, envelope.Data)
+				t.Fatalf("响应必须包含统一发送账号选项，期望 %s，实际 code=%d data=%s", scenario.want, envelope.Code, envelope.Data)
 			}
 		})
 	}

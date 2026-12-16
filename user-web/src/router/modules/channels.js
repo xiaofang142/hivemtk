@@ -1,5 +1,11 @@
 export default [
   {
+    path: '/channels/access',
+    name: 'ChannelAccess',
+    component: () => import('@/views/channels/index.vue'),
+    meta: { title: '渠道接入配置', group: 'channel', icon: 'Link', requiresAuth: true, requiresAdmin: true }
+  },
+  {
     path: '/channels/accounts',
     name: 'ChannelAccountManage',
     component: () => import('@/views/channels/index.vue'),

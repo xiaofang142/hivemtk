@@ -83,7 +83,10 @@ export const useChannelCatalogStore = defineStore('channelCatalog', () => {
         id: a.id,
         channel_id: a.channel_id,
         channel_code: a.channel_code,
-        identify_code: a.identify_code
+        identify_code: a.identify_code,
+        platform: a.platform || '',
+        platform_account_id: a.platform_account_id || 0,
+        credential_ready: a.credential_ready !== false
       }))
   }
 

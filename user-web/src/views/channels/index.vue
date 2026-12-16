@@ -39,6 +39,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePermissionStore } from '@/stores/permission'
 import ChannelManage from './channel-manage.vue'
+import ChannelAccess from './ChannelAccess.vue'
 import AccountManage from './account-manage.vue'
 import IdentifyCodeManage from './identify-code-manage.vue'
 
@@ -47,11 +48,12 @@ const route = useRoute()
 const router = useRouter()
 const permission = usePermissionStore()
 const tabs = [
+  { path: '/channels/access', grantPath: '/channels/accounts', label: 'channels.accessConfig', component: markRaw(ChannelAccess) },
   { path: '/channels/manage', label: 'channels.catalog', component: markRaw(ChannelManage) },
   { path: '/channels/accounts', label: 'channels.accounts', component: markRaw(AccountManage) },
   { path: '/channels/identify-codes', label: 'channels.identifyCodes', component: markRaw(IdentifyCodeManage) }
 ]
-const visibleTabs = computed(() => tabs.filter(tab => permission.hasGrantedMenuPath(tab.path)))
+const visibleTabs = computed(() => tabs.filter(tab => permission.hasGrantedMenuPath(tab.grantPath || tab.path)))
 // 页面内容仍由原路由守卫授权；投影菜单不参与扩大权限。
 const activeTab = computed(() => visibleTabs.value.find(tab => tab.path === route.path))
 function openTab(path) {

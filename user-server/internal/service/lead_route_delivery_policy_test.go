@@ -70,25 +70,34 @@ func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesChannelCode(t *testing
 	require.Equal(t, model.LeadNotifyChannelFeishu, items[0].Channel)
 }
 
-func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndScopesAliasesToTenant(t *testing.T) {
-	fixture := newDurableLeadNotifyFixture(t)
+func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndRejectsCrossTenantAccount(t *testing.T) {
+	fixture, _ := newLeadRouteDeliveryFixture(t, douyinLeadFeishuRoute("52"))
 	routes := NewLeadMiningNotifyRouteService()
 	route := douyinLeadFeishuRoute("52")
-	route.Channel = " 抖音 "
+	route.RouteID, route.Channel = "stored-channel", " 抖音 "
 	require.NoError(t, routes.Create(fixture.ctx, &route))
 	require.Equal(t, "douyin", route.Channel)
 	other := douyinLeadFeishuRoute("52")
 	other.RouteID, other.Channel = "other-tenant", ""
-	require.NoError(t, routes.Create(tenant.OnlyTenant(fixture.ctx, 22), &other))
+	require.Error(t, routes.Create(tenant.OnlyTenant(fixture.ctx, 22), &other), "来源账号不属于当前租户时必须拒绝创建")
 	store := repository.NewLeadMiningNotifyRouteRepository()
 	for _, channel := range []string{"douyin", "抖音", " DOUYIN_WEB "} {
 		matches, err := store.ListByChannelAccount(fixture.ctx, 41, channel)
 		require.NoError(t, err)
-		require.Len(t, matches, 1, "别名查询不得混入其他租户的通配路由")
-		require.Equal(t, route.RouteID, matches[0].RouteID)
-		require.Equal(t, "douyin", matches[0].Channel)
+		require.Len(t, matches, 2, "别名查询不得混入其他租户的通配路由")
+		found := false
+		for i := range matches {
+			if matches[i].RouteID == route.RouteID {
+				found = true
+				require.Equal(t, "douyin", matches[i].Channel)
+			}
+		}
+		require.True(t, found, "别名查询应命中新建路由")
 	}
-	_, err := store.ListByChannelAccount(context.Background(), 41, "douyin")
+	otherTenantMatches, err := store.ListByChannelAccount(tenant.OnlyTenant(fixture.ctx, 22), 41, "douyin")
+	require.NoError(t, err)
+	require.Empty(t, otherTenantMatches, "其他租户不得看到本租户路由")
+	_, err = store.ListByChannelAccount(context.Background(), 41, "douyin")
 	require.ErrorIs(t, err, repository.ErrLeadTenantRequired)
 }
 

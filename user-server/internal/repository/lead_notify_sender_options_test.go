@@ -13,11 +13,11 @@ func TestLeadNotifySenderOptionsRepository_ListFiltersTenantStatusAndCredentials
 	previousTenantMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousTenantMode) })
-	database := testutil.NewTestDB(t, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{})
+	database := testutil.NewTestDB(t, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{}, &model.PlatformChannelAccount{})
 	ctx := tenant.WithTenantID(context.Background(), 11)
 	seedContext := tenant.WithSystemScope(context.Background())
 	for _, account := range []model.WeComAccount{
-		{TenantID: 11, ID: 52, CorpID: "corp", CorpSecret: "secret", AgentID: 9, Status: 1},
+		{TenantID: 11, ID: 52, CorpID: "corp", AgentSecret: "agent-secret", AgentID: 9, Status: 1},
 		{TenantID: 11, ID: 53, CorpID: "corp", CorpSecret: "secret", AgentID: 10, Status: 0},
 		{TenantID: 11, ID: 54, CorpID: "corp", AgentID: 11, Status: 1},
 		{TenantID: 12, ID: 55, CorpID: "corp", CorpSecret: "secret", AgentID: 12, Status: 1},

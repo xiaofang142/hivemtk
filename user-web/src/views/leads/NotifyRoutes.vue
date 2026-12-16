@@ -260,10 +260,23 @@
             <el-option
               v-for="sender in notifySenderOptions"
               :key="sender.id"
-              :label="sender.name"
+              :label="senderOptionLabel(sender)"
               :value="sender.id"
+              :disabled="!sender.ready"
             />
           </el-select>
+          <div
+            v-if="selectedSender && selectedSender.channel_account_id"
+            class="field-tip"
+          >
+            {{ t('leadNotifyRoutes.senderLinkedAccount', { id: selectedSender.channel_account_id }) }}
+          </div>
+          <div
+            v-else-if="selectedSender"
+            class="field-tip warn"
+          >
+            {{ t('leadNotifyRoutes.senderUnlinked') }}
+          </div>
           <div
             v-if="notifySenderLoadError"
             class="field-tip warn"
@@ -441,12 +454,26 @@ function onChannelChange() {
   form.channel_account_id = null
 }
 
+const selectedSender = computed(() => notifySenderOptions.value.find(option => option.id === form.target) || null)
+
 function senderOptionsFromResponse(response) {
   const options = Array.isArray(response) ? response : response?.list || response?.data?.list || []
   if (!Array.isArray(options)) return []
   return options
     .filter(option => option && option.id != null && typeof option.name === 'string')
-    .map(option => ({ id: String(option.id), name: option.name }))
+    .map(option => ({
+      id: String(option.id),
+      name: option.name,
+      platform: option.platform || '',
+      platform_account_id: Number(option.platform_account_id || option.id),
+      channel_account_id: Number(option.channel_account_id || 0),
+      ready: option.ready !== false
+    }))
+}
+
+function senderOptionLabel(sender) {
+  if (!sender.channel_account_id) return sender.name
+  return `${sender.name} · 渠道账号 #${sender.channel_account_id}`
 }
 
 async function loadNotifySenders(channel) {
@@ -531,8 +558,7 @@ async function save() {
     return
   }
   const external = form.notify_channel
-  const selectedSender = notifySenderOptions.value.find(option => option.id === form.target)
-  if (external && !selectedSender) {
+  if (external && !selectedSender.value) {
     ElMessage.warning(t('leadNotifyRoutes.senderRequired'))
     return
   }
@@ -546,7 +572,7 @@ async function save() {
       notify_user_ids: selectedOwnerIDs.value,
       notify_types: notifyTypes,
       notify_channel: external || 'in_app',
-      target: external ? selectedSender.id : '',
+      target: external ? selectedSender.value.id : '',
       priority: 0,
       enabled: form.enabled
     })

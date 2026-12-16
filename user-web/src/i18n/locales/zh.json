@@ -29,6 +29,7 @@
     "serviceNote": "QQ、个人微信是渠道；SageX 是为它们提供接入的服务。公司或团队名称用于命名账号。",
     "historicalOwner": "历史负责人 ID（{id}）",
     "catalog": "渠道",
+    "accessConfig": "接入配置",
     "accounts": "账号",
     "identifyCodes": "识别码",
     "senderNameMark": "自他判断名称（上报发送者标记）",

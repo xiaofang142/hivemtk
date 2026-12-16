@@ -1,0 +1,29 @@
+{
+  "separationTitle": "接入配置与通知路由分开管理",
+  "separationDescription": "本页集中维护各渠道的接入凭据与平台账号，保存后系统会自动创建或关联统一的渠道账号与识别码。线索通知发到哪位员工、使用哪种通知方式，请在「线索通知路由」中配置。",
+  "summary": "已配置 {total} 个，启用 {enabled} 个",
+  "loadFailed": "加载账号列表失败，请刷新重试。",
+  "openAccounts": "管理渠道账号",
+  "nextStep": "接入完成后，如需把线索通知发送到企业微信、飞书或 Telegram，请继续配置通知路由。",
+  "openNotifyRoutes": "前往线索通知路由",
+  "telegram": {
+    "title": "Telegram 机器人",
+    "description": "填写 Bot Token 后自动校验并生成回调地址与运营账号，支持群聊和私聊接入。",
+    "action": "配置 Telegram 机器人"
+  },
+  "feishu": {
+    "title": "飞书应用",
+    "description": "填写飞书应用的 App ID 与 App Secret，自动关联渠道账号并生成回调识别码。",
+    "action": "配置飞书应用"
+  },
+  "wecom": {
+    "title": "企业微信自建应用",
+    "description": "填写企业 ID、AgentID 与应用 Secret 或企业 Secret，用于成员会话接入和线索通知发送。",
+    "action": "配置企业微信应用"
+  },
+  "wecomcs": {
+    "title": "微信客服",
+    "description": "填写企业 ID、客服账号与 Secret，用于微信客服私聊接入；仅作为消息来源，不用于线索外部通知。",
+    "action": "配置微信客服"
+  }
+}

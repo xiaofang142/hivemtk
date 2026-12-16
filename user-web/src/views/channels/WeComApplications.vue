@@ -120,7 +120,7 @@
         v-for="field in credentials"
         :key="field"
         :label="t(`wecomApplication.${field}`)"
-        :required="!editingID && (field === 'agent_secret' || form.webhook_enabled)"
+        :required="!editingID && (field === 'agent_secret' || field === 'corp_secret' ? false : form.webhook_enabled)"
       >
         <el-input
           v-model="form[field]"
@@ -186,7 +186,7 @@ import { wecomAccountApi } from '@/api/wecomAccount'
 
 const emit = defineEmits(['policy', 'created'])
 const { t } = useI18n()
-const credentials = ['agent_secret', 'callback_token', 'encoding_aes_key']
+const credentials = ['agent_secret', 'corp_secret', 'callback_token', 'encoding_aes_key']
 const switches = ['status', 'webhook_enabled', 'ai_agent_enabled']
 const applications = ref([])
 const linkedAccounts = computed(() => new Map(applications.value
@@ -243,7 +243,7 @@ function open() {
 function openCreate() {
   editingID.value = null
   form.value = {
-    corp_id: '', agent_id: '', agent_secret: '', callback_token: '', encoding_aes_key: '',
+    corp_id: '', agent_id: '', agent_secret: '', corp_secret: '', callback_token: '', encoding_aes_key: '',
     webhook_enabled: true, ai_agent_enabled: false
   }
   visible.value = true
@@ -253,7 +253,7 @@ function openEdit(application) {
   editingID.value = application.id
   form.value = {
     corp_id: application.corp_id, agent_id: String(application.agent_id), status: application.status,
-    agent_secret: '', callback_token: '', encoding_aes_key: '',
+    agent_secret: '', corp_secret: '', callback_token: '', encoding_aes_key: '',
     webhook_enabled: application.webhook_enabled, ai_agent_enabled: application.webhook_enabled && application.ai_agent_enabled
   }
 }
@@ -270,14 +270,14 @@ async function save() {
     return ElMessage.warning(t('wecomApplication.invalidAgent'))
   }
   const changes = { ...current, agent_id: Number(current.agent_id) }
-  if (!changes.corp_id || !editingID.value && (!changes.agent_secret || changes.webhook_enabled && (!changes.callback_token || !changes.encoding_aes_key))) {
+  if (!changes.corp_id || !editingID.value && ((!changes.agent_secret && !changes.corp_secret) || changes.webhook_enabled && (!changes.callback_token || !changes.encoding_aes_key))) {
     return ElMessage.warning(t('wecomApplication.required'))
   }
   if (changes.encoding_aes_key && !/^[A-Za-z0-9+/]{43}$/.test(changes.encoding_aes_key)) {
     return ElMessage.warning(t('wecomApplication.invalidKey'))
   }
-  if ([changes.corp_id, changes.agent_secret, changes.callback_token].some(value => /[\s\0]/.test(value)) ||
-    changes.corp_id.length > 100 || changes.agent_secret.length > 200 || changes.callback_token.length > 100) {
+  if ([changes.corp_id, changes.agent_secret, changes.corp_secret, changes.callback_token].some(value => /[\s\0]/.test(value || '')) ||
+    changes.corp_id.length > 100 || (changes.agent_secret || '').length > 200 || (changes.corp_secret || '').length > 200 || (changes.callback_token || '').length > 100) {
     return ElMessage.warning(t('wecomApplication.invalid'))
   }
   for (const field of credentials) {
