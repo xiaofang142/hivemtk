@@ -919,6 +919,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	if judgement == nil {
 		judgement = &customerProfileJudgement{}
 	}
+	sanitizeCustomerProfileJudgement(judgement)
 	if judgement.RequestedModel == "" {
 		judgement.RequestedModel = judgeRequest.Model
 	}
@@ -953,6 +954,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 				retried.RequestedModel = retryRequest.Model
 			}
 			judgement = retried
+			sanitizeCustomerProfileJudgement(judgement)
 			tags = sanitizeProfileTags(retried.Tags, customer, hub)
 		}
 	}
@@ -1114,6 +1116,18 @@ func sensitiveProfileTag(tag string) bool {
 		}
 	}
 	return false
+}
+
+func sanitizeCustomerProfileJudgement(judgement *customerProfileJudgement) {
+	if judgement == nil {
+		return
+	}
+	for _, term := range sensitiveProfileTagTerms {
+		if strings.Contains(judgement.Summary, term) {
+			judgement.Summary = "对话包含敏感属性内容，已过滤"
+			return
+		}
+	}
 }
 
 func profileTagsOnlySensitive(raw []customerProfileTag) bool {

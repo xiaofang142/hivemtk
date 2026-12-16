@@ -218,9 +218,12 @@ func TestCustomerProfileJudgeSensitiveTagsBecomeNoSignal(t *testing.T) {
 		Summary: "仅讨论用药话题",
 	}}}
 	service := &CustomerProfileService{judge: judge}
-	_, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "最近在减药")
+	judgement, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "最近在减药")
 	if err != nil || len(tags) != 0 || judge.calls != 1 {
 		t.Fatalf("敏感标签应作为 no_signal 处理，错误 %v，标签 %v，调用 %d", err, tags, judge.calls)
+	}
+	if judgement == nil || judgement.Summary != "对话包含敏感属性内容，已过滤" {
+		t.Fatalf("敏感摘要应被过滤，实际 %+v", judgement)
 	}
 }
 
