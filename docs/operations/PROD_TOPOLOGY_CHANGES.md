@@ -4,6 +4,10 @@
 
 - 07:16 发布 `a14de99e3`（1 个 user-server 提交 5fd21145a：kb_connector.go CreateKBConnector req.Name `binding:"required"`——r8-DEEP D8B-05 后端校验此前未走链 A，本次随链补上线；前端判空 warning 已在前一版发布并经 r9 回归 V3 验证），二进制 sha256 `bd254bd14f67ac10…`，容器启动 `2026-12-16T23:17:04Z`（+08 07:17:04），回滚点 `user-server.bak-20261217-071637`，schema `f587c2eebcb56fc6…` 不变；go vet 通过、make test-go 仅 DB 环境门禁失败（缺 POSTGRES_TEST_PASSWORD，rc=2 fail-closed，与既往定性一致）、交叉编译产物内嵌 revision 与 HEAD 一致、健康检查/公网 /api/health/默认口令探针（GREEN，1 次公开口令尝试全 401）/state JSON 均通过。
 
+## 2026-12-17 · message_trace 复合索引补上线（链 A，EC-06 慢查询修复）
+
+- 07:56 发布 `97bed3511`（1 个 user-server 提交 5609e2687：新增 v3.162.0 迁移 `CREATE INDEX IF NOT EXISTS idx_mt_conv_id_desc ON message_trace (conversation_id, id DESC)`，落库 EC-06 论证实验中生产 DB 手工建好的索引；sync-gap 相关子查询每行回表 755ms→247ms 实测，stuckRow 同构子查询同步受益），image sha256 `9c50a507…`，容器启动 `2026-12-16T23:57:01Z`（+08 07:57:01），回滚点 `user-server.bak-20261217-075632`，schema 指纹 `f587c2ee…` 不变；启动日志确认 `[migration] 同步迁移完成`、migration_records 含 v3.162.0、pg_indexes 含 idx_mt_conv_id_desc；健康检查/公网 /api/health/默认口令探针 GREEN/state JSON 均通过。剩余 Seq Scan message_hub 34k 行成本可后续用 created_at 部分索引优化（暂不必需）。
+
 ## 2026-12-16 · 画像敏感属性过滤与线索过期收据回收（链 A）
 
 - 15:57–16:10 连续发布 `e983a0de4`（过期线索 pending 收据回收 + 画像敏感标签过滤 + 敏感摘要过滤）、`9b2345d10`（画像敏感摘要过滤）、`3a13339ee`/`7c7e00749`（收敛中医药敏感词避免误过滤医药行业求职）；最终线上代码 `7c7e00749`，二进制 sha256 `2cf7104dc3509060…`，容器启动 `2026-12-16T08:09:50.839769457Z`（+08 16:09:50），回滚点 `user-server.bak-20261216-160833`，schema `f587c2eebcb56fc6…` 不变；每次健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
