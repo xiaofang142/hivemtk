@@ -450,7 +450,7 @@ func applyReportChannelSource(q *gorm.DB, channel, source string) *gorm.DB {
 		q = q.Where("channel = ?", channel)
 	}
 	if source != "" {
-		q = q.Where("source = ?", source)
+		q = q.Where("CASE WHEN source IN ('self', 'platform') THEN source WHEN provider LIKE 'platform-%' THEN 'platform' ELSE 'self' END = ?", source)
 	}
 	return q
 }
