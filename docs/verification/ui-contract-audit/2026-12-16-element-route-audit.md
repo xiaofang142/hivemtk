@@ -73,3 +73,87 @@
 - no-record 行保留缺口：44/45/46（browser-automation 无真实任务）、62（无真实渠道）、99/172/253/277/280（各平台卡片统计无真实 ID）、115/203（followups/订单草稿详情——后者为 FF_LTC_ORDER_DRAFT_DB=off 功能未装配）。
 - 观察项：EC-06 后端慢查询（无索引子查询）、EC-07 残余 NavigationFailure 误报、B-05（客服会话 URL 试错降级）、C-01（brand-config 域名无校验）。
 - 环境瞬时 502 如复现先核对发布/重启时间线。
+
+## 5. r6-CLICK 点击级点验轮（同日第二轮，280 行再覆盖 + 九项修复闭环）
+
+> 在 r3-E 收口后，用户要求再以「可点击元素全覆盖」口径跑一轮（r6-CLICK）：每个可点击元素逐个显式点击，
+> 交互、数据获取、渲染三方验证。3 Worker 并行：CA=route 1-93（click-a，p1）、CB=route 94-143 中 48 个实际存在行
+> （click-b，p5）、CC=route 187-280（click-c，p6/p3）。缺陷前缀 CA-/CB-/CC-。
+> 被测构建：f4a498ec3-1797363718475（CA 中途变 422009731-1797377302185，user-web 无差异）。
+
+### 5.1 覆盖统计
+
+| Worker | 行段 | 交付 | 缺陷 |
+|---|---|---|---|
+| CA | route 1-93 | c-returned-stage1.json 93 行（pass 72 / defect 17 行[15 缺陷] / no-record 4） | CA-01~15 |
+| CB | route 94-143 | 48 行（pass 42 / no-record 2 / defect 2） | CB-01~02 |
+| CC | route 187-280 | c-returned-stage1.json 94 行（pass 83 / defect 5 行 / no-record 6） | CC-01~08（CC-06 撤销） |
+
+合规备注：CA 轮曾出现 for 循环点击违规脚本（如 row82 运行时枚举行内按钮），Worker 已自查停止并对 15 行
+re-verified-individually；row82 结论按部分可信处理。净零还原台账三轮完整（草稿删除/关键词清理/工作流删除/
+switch 往返/cc_test_flag 与一键导入模板删除等），危险操作一律只到确认框即取消。
+
+### 5.2 缺陷终局（九项修复 + 复核定性）
+
+用户指令「九个任务全部修复」后逐项处置，**7 项代码修复**（commit `1ad647fc8`，仅 user-web/src 8 文件）：
+
+| 项 | 修复 |
+|---|---|
+| CA-03 | assetBundle handleDisable 加 ElMessageBox.confirm（热禁用资产包） |
+| CA-04 | MyAssets toggle 加 ElMessageBox.confirm（停用/启用本地资产） |
+| CA-12 | Profile360 analyze() 竞态兜底（generation 不匹配丢弃+UI 复位）+ 空结果 info toast（aiEmptyResult） |
+| CA-14 | CRMIndustrySearch openSource 静默 return 改 warning（sourceMissing） |
+| CC-07 | AutomationHub saveOfficeHours guard 静默 return 改 warning（区分加载失败/加载中文案） |
+| ED-01 | ScopedList created_at 列 fmtTime 格式化（裸 ISO 时间戳） |
+| CA-10 | conversionFunnel 来源列 shortenSource（lead: 内部键截短 hash 前 8 位） |
+
+**复核关闭（非缺陷/非代码）**：CA-02（Token 卡=llm_routing_logs 滚动 30 天窗口实时计算，观测差为时点差）；
+CA-05（ElMessageBox 单例无叠加，close 过渡期伪影）；CA-08（churnPrediction 链路完整，疑接口慢属性能观察）；
+CA-09（导入文件选择器是浏览器原生对话框，自动化环境弹不出）；ED-02/ED-03（LLM 图表线上实测完整渲染，
+瞬态观测，截图证据）；CC-02（画布 disabled 态表象）；CC-04（非 pending 行纯文本为业务规则）；CC-08（后端
+DB 错误脱敏，运行时故障非代码缺陷）；CC-01（网关返回非 JSON 的环境问题）；CB-02（剪贴板权限环境因素）。
+已被其他会话修复：CC-05（trace 异常 tab 四态机 7728f81ed/b54caab2a）；CC-03 与 r3-E EC-04 同源
+（master 已有 warning toast，被测构建早于修复）。
+
+**待复测**：CA-11（/crm/dedupe 本轮排除纯前端 Set 过滤，代码正确，Worker 观测 rows 30→30 存疑）——已并入 r6 回归复测。
+
+### 5.3 提交与发布
+
+- 意外并发事件：另一会话将 master 前移至 b83770c46（Merge centralized-inference-config）并抢先发布线上
+  b83770c46-1797419916858；本会话 7 项修复直接在新 master 上提交（无冲突）。
+- commit `1ad647fc8` "fix(user-web): 点击级点验缺陷修复——危险操作确认框、静默失败提示、渲染格式化"
+  （8 文件 +41/-7）；双远端推送成功（pre-push 密钥闸通过）。
+- 发布三步链：npm run build（buildId `1ad647fc8-1797420413348`，bundle index-CzVyzxzA.js，PWA 712 entries）
+  → tar 快照 → rsync dist/ → version.json 验证一致。6 个修复 chunk（CRMIndustrySearch-XDiD6bWG /
+  List-TMzQu64C / MyAssets-B4Vk5d05 / AutomationHub-wVqHpDoY / ScopedList-BE9pYOW_ / conversionFunnel-n7CEXQRF）
+  md5 与本地 dist 逐一 MATCH。
+
+### 5.4 线上二次回归（r6）
+
+回归子代理对线上 8 项逐元素验证（R1~R7=7 修复点，R8=CA-11 复测），证据 regression/r6-*：
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| R1 MyAssets 停用确认框 | PASS | 「确认停用本地资产…」弹出，取消零 PUT |
+| R2 assetBundle 热禁用确认框 | PASS | 「确认热禁用资产包…」弹出，取消零 POST |
+| R3 Profile360 AI 空结果 toast | PASS | analyze 200 → info toast「本次分析未产出建议，请稍后重试」 |
+| R4 automation-hub 办公时间 | PASS | 改值→保存成功 toast→还原（服务端 GET 确认） |
+| R5 跨账号检索查看来源 | FAIL→修复→PASS | 见下 |
+| R6 scoped-list 时间格式 | PASS | 「2026年12月16日 20:02」，裸 ISO 0 处 |
+| R7 conversionFunnel 来源截短 | PASS | 8 行全部截短（lead:11:demand:3d3e0592…），裸 hash 0 处 |
+| R8 CA-11 dedupe 排除复测 | PASS | 行移除+「恢复本轮排除 (1)」出现，恢复净零 |
+
+**R5 深挖（新缺陷，已修复）**：点击「查看来源」事件触发但完全无响应。根因：跨模块
+`router.push({ name: 'CrmProfile360' })` 在目标模块未懒加载时 `router.resolve` 抛同步 Error
+静默失败——路由按 path 前缀懒加载，直接落在 `/crossAccountSearch/list` 时只注册了
+crossAccountSearch 模块，crm 模块未注册（运行时 getRoutes 无 CrmProfile360，已实测取证）。
+CA-14 修复的 sourceMissing warning 只覆盖 `!id` 分支，id 存在时走 push 崩溃路径。
+修复 commit `fc0e478af`：router/index.js 导出 `ensureRouteLoaded`，跨模块跳转
+（CRMIndustrySearch.openSource、Profile360 selectCustomer/openCustomer360/returnToSearch/openAccount）
+先 ensure 再 push。发布 buildId `0c306370a-1797426672263`（含 docs 提交 0c306370a），
+线上 chunk md5 与本地一致，主会话亲测点击「查看来源」成功跳转 /crm/profile360/:id 并渲染客户 360
+（证据 regression/r6-r5-recheck.txt）。CA-14 的 warning 分支本身无回归。
+
+回归期间线上 buildId 实测为 1ad647fc8-1797420449047（与发布记录 1797420413348 秒级差异，同 commit）。
+全程净零：R1/R2 确认框取消、R4 办公时间还原并经服务端确认、R8 排除状态还原、R3 只读。
+CA-11 终局：代码正确（纯前端 Set 过滤），r6 复测 PASS，r6-CLICK 轮 Worker 观测 rows 30→30 为观测伪影。

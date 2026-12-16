@@ -375,10 +375,7 @@ var ModuleMenuBindings = map[string][]string{
 
 	// ========== im-wecom：企业微信（1 节点）==========
 	ModuleIMWecom: {
-		// 2026-12-07 菜单去重：「多账号聚合」(/wecomAccount/list) 与「渠道 → 渠道账号」
-		// 回答同一个事实「有哪些企微账号」，前者只是另一套 CRUD；菜单行已删除，
-		// /wecomAccount/* 深链重定向到 /channels/accounts。企微账号接口与 wecomAccounts
-		// 表保留 —— 线索通知按「账号ID:企微 userid」投递时仍按该表取应用凭据。
+		"wecomApplication", "wecomcsAccount",
 	},
 
 	// ========== im-intl：海外与协作 IM（12 节点）==========

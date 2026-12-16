@@ -433,6 +433,8 @@
     "telegram": "电报社群",
     "telegramAccount": "机器人",
     "feishu": "飞书",
+    "wecomApplication": "企业微信自建应用",
+    "wecomcsAccount": "微信客服",
     "feishuAccount": "飞书账号",
     "community": "社群管理",
     "shortLink": "短链管理",
@@ -3192,6 +3194,13 @@
     "telegramInvalid": "Telegram chat_id 须为非零整数",
     "selfTitle": "通知设置",
     "currentIdentity": "当前值：{value}",
-    "identityEmptyHint": "暂无可选成员，可直接输入 ID"
+    "identityEmptyHint": "暂无可选成员，可直接输入 ID",
+    "senderOverrideTitle": "线索接收配置",
+    "senderOverrideHint": "可选指定该员工接收线索时使用的平台账号；未指定时沿用租户默认发送账号。",
+    "senderOverrideWeCom": "企业微信自建应用",
+    "senderOverrideFeishu": "飞书",
+    "senderOverrideTelegram": "Telegram",
+    "inheritTenantSender": "沿用租户默认",
+    "inheritTenantSenderWithDefault": "沿用租户默认（{name}）"
   }
 }

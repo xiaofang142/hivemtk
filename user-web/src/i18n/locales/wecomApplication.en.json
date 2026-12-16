@@ -1,5 +1,5 @@
 {
-  "title": "WeCom Apps",
+  "title": "WeCom Custom App",
   "add": "Add custom app",
   "edit": "Edit app",
   "policy": "Member and group reply policy",
@@ -39,5 +39,9 @@
   "loadFailed": "Could not load WeCom apps. Refresh to try again.",
   "saveFailed": "Could not save the app. Check the credentials and callback settings.",
   "saved": "WeCom app settings saved",
-  "rotated": "Code reset. Update the callback URL in your WeCom app."
+  "rotated": "Code reset. Update the callback URL in your WeCom app.",
+  "delete": "Delete",
+  "confirmDelete": "Delete WeCom custom app \"{name}\"? The linked channel account will be disabled and unlinked.",
+  "deleteSuccess": "WeCom custom app deleted",
+  "deleteFailed": "Could not delete the app. Try again."
 }

@@ -34,26 +34,32 @@ func NewEmployeeNotifyServiceWithRepos(prefs *repository.EmployeeNotifyRepositor
 }
 
 type EmployeeNotifySettings struct {
-	UserID         uint     `json:"user_id"`
-	Configured     bool     `json:"configured"`
-	Channels       []string `json:"channels"`
-	EventTypes     []string `json:"event_types"`
-	WeComUserID    string   `json:"wecom_user_id"`
-	FeishuOpenID   string   `json:"feishu_open_id"`
-	TelegramChatID string   `json:"telegram_chat_id"`
-	ReadinessGaps  []string `json:"readiness_gaps"`
-	InAppReady     bool     `json:"in_app_ready"`
-	WeComReady     bool     `json:"wecom_ready"`
-	FeishuReady    bool     `json:"feishu_ready"`
-	TelegramReady  bool     `json:"telegram_ready"`
+	UserID           uint     `json:"user_id"`
+	Configured       bool     `json:"configured"`
+	Channels         []string `json:"channels"`
+	EventTypes       []string `json:"event_types"`
+	WeComUserID      string   `json:"wecom_user_id"`
+	FeishuOpenID     string   `json:"feishu_open_id"`
+	TelegramChatID   string   `json:"telegram_chat_id"`
+	WeComSenderID    uint     `json:"wecom_sender_id"`
+	FeishuSenderID   uint     `json:"feishu_sender_id"`
+	TelegramSenderID uint     `json:"telegram_sender_id"`
+	ReadinessGaps    []string `json:"readiness_gaps"`
+	InAppReady       bool     `json:"in_app_ready"`
+	WeComReady       bool     `json:"wecom_ready"`
+	FeishuReady      bool     `json:"feishu_ready"`
+	TelegramReady    bool     `json:"telegram_ready"`
 }
 
 type UpdateEmployeeNotifySettingsRequest struct {
-	Channels       []string `json:"channels"`
-	EventTypes     []string `json:"event_types"`
-	WeComUserID    *string  `json:"wecom_user_id"`
-	FeishuOpenID   *string  `json:"feishu_open_id"`
-	TelegramChatID *string  `json:"telegram_chat_id"`
+	Channels         []string `json:"channels"`
+	EventTypes       []string `json:"event_types"`
+	WeComUserID      *string  `json:"wecom_user_id"`
+	FeishuOpenID     *string  `json:"feishu_open_id"`
+	TelegramChatID   *string  `json:"telegram_chat_id"`
+	WeComSenderID    *uint    `json:"wecom_sender_id"`
+	FeishuSenderID   *uint    `json:"feishu_sender_id"`
+	TelegramSenderID *uint    `json:"telegram_sender_id"`
 }
 
 type NotifySenderOption struct {
@@ -229,6 +235,39 @@ func (s *EmployeeNotifyService) UpdateUserSettings(ctx context.Context, actorID,
 			return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
 		}
 	}
+	existingPref, err := s.prefs.GetPreference(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	senderValues := map[string]uint{
+		model.LeadNotifyChannelWeCom:    0,
+		model.LeadNotifyChannelFeishu:   0,
+		model.LeadNotifyChannelTelegram: 0,
+	}
+	if existingPref != nil {
+		senderValues[model.LeadNotifyChannelWeCom] = existingPref.WeComSenderID
+		senderValues[model.LeadNotifyChannelFeishu] = existingPref.FeishuSenderID
+		senderValues[model.LeadNotifyChannelTelegram] = existingPref.TelegramSenderID
+	}
+	senderRequests := []struct {
+		channel string
+		id      *uint
+	}{
+		{channel: model.LeadNotifyChannelWeCom, id: req.WeComSenderID},
+		{channel: model.LeadNotifyChannelFeishu, id: req.FeishuSenderID},
+		{channel: model.LeadNotifyChannelTelegram, id: req.TelegramSenderID},
+	}
+	for _, item := range senderRequests {
+		if item.id == nil {
+			continue
+		}
+		if *item.id > 0 {
+			if err := s.validateTenantSenderAccount(ctx, item.channel, *item.id); err != nil {
+				return nil, err
+			}
+		}
+		senderValues[item.channel] = *item.id
+	}
 	if req.WeComUserID != nil || req.FeishuOpenID != nil || req.TelegramChatID != nil {
 		if err := s.users.UpdateGuarded(ctx, targetID, func(current *model.SystemUser) error {
 			if req.WeComUserID != nil {
@@ -246,10 +285,13 @@ func (s *EmployeeNotifyService) UpdateUserSettings(ctx context.Context, actorID,
 		}
 	}
 	pref := &model.EmployeeNotifyPreference{
-		UserID:     targetID,
-		Channels:   model.JSONStrings(channels),
-		EventTypes: model.JSONStrings(eventTypes),
-		UpdatedBy:  actorID,
+		UserID:           targetID,
+		Channels:         model.JSONStrings(channels),
+		EventTypes:       model.JSONStrings(eventTypes),
+		WeComSenderID:    senderValues[model.LeadNotifyChannelWeCom],
+		FeishuSenderID:   senderValues[model.LeadNotifyChannelFeishu],
+		TelegramSenderID: senderValues[model.LeadNotifyChannelTelegram],
+		UpdatedBy:        actorID,
 	}
 	if err := s.prefs.UpsertPreference(ctx, pref); err != nil {
 		return nil, err
@@ -438,9 +480,15 @@ func (s *EmployeeNotifyService) buildSettings(ctx context.Context, user *model.S
 func (s *EmployeeNotifyService) buildSettingsPtr(ctx context.Context, user *model.SystemUser, pref *model.EmployeeNotifyPreference, configured bool, senders map[string]*model.TenantNotifySender) *EmployeeNotifySettings {
 	channels := []string{}
 	eventTypes := []string{}
+	weComSenderID := uint(0)
+	feishuSenderID := uint(0)
+	telegramSenderID := uint(0)
 	if configured && pref != nil {
 		channels = employeeNotifyChannelsFromStrings(pref.Channels)
 		eventTypes = employeeNotifyStringList(pref.EventTypes)
+		weComSenderID = pref.WeComSenderID
+		feishuSenderID = pref.FeishuSenderID
+		telegramSenderID = pref.TelegramSenderID
 	}
 	gaps := []string{}
 	readyMap := map[string]bool{}
@@ -450,7 +498,14 @@ func (s *EmployeeNotifyService) buildSettingsPtr(ctx context.Context, user *mode
 		case model.LeadNotifyChannelInApp:
 			readyMap[channel] = true
 		case model.LeadNotifyChannelWeCom, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelTelegram:
-			ready, gap := employeeNotifyExternalReadiness(ctx, tid, user, channel, senders[channel])
+			accountID := uint(0)
+			if configured && pref != nil {
+				accountID = employeeNotifySenderIDForChannel(pref, channel)
+			}
+			if accountID == 0 && senders[channel] != nil {
+				accountID = senders[channel].PlatformAccountID
+			}
+			ready, gap := employeeNotifyExternalReadiness(ctx, tid, user, channel, accountID)
 			readyMap[channel] = ready
 			if !ready {
 				gaps = append(gaps, gap)
@@ -458,20 +513,39 @@ func (s *EmployeeNotifyService) buildSettingsPtr(ctx context.Context, user *mode
 		}
 	}
 	result := &EmployeeNotifySettings{
-		UserID:         user.ID,
-		Configured:     configured,
-		Channels:       channels,
-		EventTypes:     eventTypes,
-		WeComUserID:    user.WeComUserID,
-		FeishuOpenID:   user.FeishuOpenID,
-		TelegramChatID: user.TelegramChatID,
-		ReadinessGaps:  gaps,
-		InAppReady:     containsEmployeeChannel(channels, model.LeadNotifyChannelInApp),
-		WeComReady:     readyMap[model.LeadNotifyChannelWeCom],
-		FeishuReady:    readyMap[model.LeadNotifyChannelFeishu],
-		TelegramReady:  readyMap[model.LeadNotifyChannelTelegram],
+		UserID:           user.ID,
+		Configured:       configured,
+		Channels:         channels,
+		EventTypes:       eventTypes,
+		WeComUserID:      user.WeComUserID,
+		FeishuOpenID:     user.FeishuOpenID,
+		TelegramChatID:   user.TelegramChatID,
+		WeComSenderID:    weComSenderID,
+		FeishuSenderID:   feishuSenderID,
+		TelegramSenderID: telegramSenderID,
+		ReadinessGaps:    gaps,
+		InAppReady:       containsEmployeeChannel(channels, model.LeadNotifyChannelInApp),
+		WeComReady:       readyMap[model.LeadNotifyChannelWeCom],
+		FeishuReady:      readyMap[model.LeadNotifyChannelFeishu],
+		TelegramReady:    readyMap[model.LeadNotifyChannelTelegram],
 	}
 	return result
+}
+
+func employeeNotifySenderIDForChannel(pref *model.EmployeeNotifyPreference, channel string) uint {
+	if pref == nil {
+		return 0
+	}
+	switch channel {
+	case model.LeadNotifyChannelWeCom:
+		return pref.WeComSenderID
+	case model.LeadNotifyChannelFeishu:
+		return pref.FeishuSenderID
+	case model.LeadNotifyChannelTelegram:
+		return pref.TelegramSenderID
+	default:
+		return 0
+	}
 }
 
 func containsEmployeeChannel(channels []string, channel string) bool {
@@ -483,16 +557,16 @@ func containsEmployeeChannel(channels []string, channel string) bool {
 	return false
 }
 
-func employeeNotifyExternalReadiness(ctx context.Context, tid uint, user *model.SystemUser, channel string, sender *model.TenantNotifySender) (bool, string) {
+func employeeNotifyExternalReadiness(ctx context.Context, tid uint, user *model.SystemUser, channel string, senderAccountID uint) (bool, string) {
 	label := notifyChannelDisplayLabel(channel)
 	identity := leadNotifyUserIdentity(user, channel)
 	if identity == "" {
 		return false, fmt.Sprintf("%s：员工未配置通知身份", label)
 	}
-	if sender == nil || sender.PlatformAccountID == 0 {
+	if senderAccountID == 0 {
 		return false, fmt.Sprintf("%s：未设置租户通知发送应用", label)
 	}
-	if err := validateLeadNotifyExternalCredential(ctx, tid, channel, sender.PlatformAccountID); err != nil {
+	if err := validateLeadNotifyExternalCredential(ctx, tid, channel, senderAccountID); err != nil {
 		return false, fmt.Sprintf("%s：通知发送应用不可用或已停用", label)
 	}
 	return true, ""

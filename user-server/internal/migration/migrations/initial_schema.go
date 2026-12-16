@@ -447,4 +447,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewSupersedeQuietHoursDelayedMigration(db))
 	register(NewProfileThresholdDefaultsMigration(db))
 	register(NewEmployeeNotifyConfigMigration(db))
+	register(NewEmployeeNotifySenderBindingMigration(db))
 }

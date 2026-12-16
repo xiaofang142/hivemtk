@@ -33,6 +33,7 @@
             v-model="filter.channel_id"
             value-key="id"
             include-disabled
+            exclude-platform
             placeholder="全部渠道"
             style="width: 180px"
           />
@@ -87,25 +88,6 @@
         >
           <template #default="{ row }">
             {{ catalog.channelLabel(row.channel_id) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('channels.platformLink')"
-          width="170"
-        >
-          <template #default="{ row }">
-            <template v-if="catalogAccount(row)?.platform">
-              <span v-if="catalogAccount(row).platform_account_id">{{ t('channels.platformAccountRef', { id: catalogAccount(row).platform_account_id }) }}</span>
-              <span v-else>{{ t('channels.platformUnlinked') }}</span>
-              <el-tag
-                size="small"
-                :type="catalogAccount(row).credential_ready ? 'success' : 'warning'"
-                class="platform-status"
-              >
-                {{ catalogAccount(row).credential_ready ? t('channels.credentialReady') : t('channels.credentialPending') }}
-              </el-tag>
-            </template>
-            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -207,7 +189,7 @@
               交叉引用
             </el-button>
             <el-button
-              v-if="permission.isAdmin || (catalog.channelById[row.channel_id] && !managedChannel(row))"
+              v-if="catalog.channelById[row.channel_id]"
               link
               type="warning"
               size="small"
@@ -226,7 +208,7 @@
               {{ row.status === 1 ? '停用' : '启用' }}
             </el-button>
             <el-button
-              v-if="catalog.channelById[row.channel_id] && !managedChannel(row) && !catalogAccount(row)?.platform"
+              v-if="catalog.channelById[row.channel_id]"
               link
               type="danger"
               size="small"
@@ -256,12 +238,11 @@
           required
         >
           <ChannelSelect
-            :model-value="form.channel_id"
+            v-model="form.channel_id"
             value-key="id"
-            :disabled="!!editingManagedChannel || editingPlatformAccount"
+            exclude-platform
             placeholder="请选择渠道"
             style="width: 100%"
-            @change="selectAccountChannel"
           />
         </el-form-item>
         <el-form-item
@@ -274,7 +255,6 @@
           />
         </el-form-item>
         <el-form-item
-          v-if="!editingManagedChannel"
           :label="$t('channels.senderNameMark')"
           required
         >
@@ -385,7 +365,7 @@
             v-model="form.profileAgentOn"
             @change="onProfileToggle"
           />
-          <span class="hint">{{ t(editingManagedChannel ? editingManagedChannel.keyPrefix + 'profileHint' : 'navigationGuide.pages.channelAccount.profileTrigger') }}</span>
+          <span class="hint">{{ $t('navigationGuide.pages.channelAccount.profileTrigger') }}</span>
         </el-form-item>
         <el-form-item
           v-if="form.profileAgentOn"
@@ -406,22 +386,19 @@
           </el-select>
         </el-form-item>
         <el-divider content-position="left">
-          {{ t(editingManagedChannel ? editingManagedChannel.keyPrefix + 'policy' : 'channels.messagePolicyTitle') }}
+          {{ $t('channels.messagePolicyTitle') }}
         </el-divider>
         <p class="hint">
-          {{ editingManagedChannel ? t(editingManagedChannel.keyPrefix + 'policyHint') : messagePolicyHint }}
+          {{ messagePolicyHint }}
         </p>
-        <el-form-item
-          v-if="supportsGroupPolicy"
-          :label="$t('channels.groupReplyEnabled')"
-        >
+        <el-form-item :label="$t('channels.groupReplyEnabled')">
           <el-switch
             v-model="form.group_reply_enabled"
             data-testid="group-reply-enabled"
           />
         </el-form-item>
         <el-form-item
-          v-if="supportsGroupPolicy && form.group_reply_enabled"
+          v-if="form.group_reply_enabled"
           :label="$t('channels.groupReplyThreshold')"
         >
           <el-input-number
@@ -444,17 +421,14 @@
             :agent-id="form.auto_reply_agent_id"
           />
         </el-form-item>
-        <el-form-item
-          v-if="!editingManagedChannel"
-          :label="$t('channels.groupLeadEnabled')"
-        >
+        <el-form-item :label="$t('channels.groupLeadEnabled')">
           <el-switch
             v-model="form.group_lead_enabled"
             data-testid="group-lead-enabled"
           />
         </el-form-item>
         <el-form-item
-          v-if="!editingManagedChannel && form.group_lead_enabled"
+          v-if="form.group_lead_enabled"
           :label="$t('channels.groupLeadThreshold')"
         >
           <el-input-number
@@ -504,10 +478,7 @@
           />
           <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
         </el-form-item>
-        <el-form-item
-          v-if="!editingManagedChannel"
-          :label="$t('navigationGuide.pages.channelAccount.groupProfile')"
-        >
+        <el-form-item :label="$t('navigationGuide.pages.channelAccount.groupProfile')">
           <el-switch
             v-model="form.group_profile_enabled"
             data-testid="group-profile-enabled"
@@ -535,19 +506,6 @@
         </el-button>
       </template>
     </el-dialog>
-
-    <WeComCSAccounts
-      v-if="permission.isAdmin"
-      ref="serviceDialog"
-      @policy="openEdit({ id: $event })"
-      @created="refreshAccounts"
-    />
-    <WeComApplications
-      v-if="permission.isAdmin"
-      ref="applicationDialog"
-      @policy="openEdit({ id: $event })"
-      @created="refreshAccounts"
-    />
 
     <el-dialog
       v-model="crossRefVisible"
@@ -656,7 +614,6 @@
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import channelAccountApi from '@/api/channelAccount.js'
@@ -669,27 +626,11 @@ import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
-import { usePermissionStore } from '@/stores/permission'
 import { useUserStore } from '@/stores/user'
-import WeComCSAccounts from './WeComCSAccounts.vue'
-import WeComApplications from './WeComApplications.vue'
 
 const catalog = useChannelCatalogStore()
-const permission = usePermissionStore()
 const userStore = useUserStore()
-const serviceDialog = ref(null)
-const applicationDialog = ref(null)
-const managedChannels = new Map([
-  ['wecom', { keyPrefix: 'wecomApplication.', dialog: applicationDialog, requiresWebhook: true }],
-  ['wecomcs', { keyPrefix: 'wecomcs.', dialog: serviceDialog }]
-])
-const platformChannelRoutes = new Map([
-  ['telegram', '/telegram/account'],
-  ['feishu', '/feishu/account']
-])
-const trackedPlatformCodes = new Set(['telegram', 'feishu', 'wecom', 'wecomcs'])
 const { t } = useI18n()
-const router = useRouter()
 const loading = ref(false)
 const saving = ref(false)
 const rotatingId = ref(null)
@@ -765,58 +706,9 @@ const form = reactive({
   dataScope: ''
 })
 
-function catalogAccount(row) {
-  return catalog.accountById[row.id] || null
-}
-
-function managedChannel(row) {
-  const channel = catalog.channelById[row.channel_id]
-  if (channel) return managedChannels.get(channel.code)
-  return [...managedChannels.values()].find(entry => entry.dialog.value?.linkedAccounts.has(row.id))
-}
-
-const editingManagedChannel = computed(() => managedChannel({ id: editingId.value, channel_id: form.channel_id }))
-const editingPlatformAccount = computed(() => {
-  if (!editingId.value) return false
-  if (catalog.accountById[editingId.value]?.platform) return true
-  return trackedPlatformCodes.has(catalog.channelById[form.channel_id]?.code)
-})
-const supportsGroupPolicy = computed(() => !editingManagedChannel.value || editingManagedChannel.value.keyPrefix === 'wecomApplication.')
-
-function selectAccountChannel(channelID) {
-  if (editingManagedChannel.value || editingPlatformAccount.value) return
-  const code = catalog.channelById[channelID]?.code
-  const managed = managedChannels.get(code)
-  if (!managed) {
-    if (platformChannelRoutes.has(code)) {
-      form.channel_id = null
-      if (editingId.value) return ElMessage.warning(t('channels.platformAccountChannelLocked'))
-      if (!permission.isAdmin) return ElMessage.warning(t('channels.platformConfigAdminOnly'))
-      dialogVisible.value = false
-      ElMessage.info(t('channels.platformConfigRedirect'))
-      router?.push(platformChannelRoutes.get(code))
-      return
-    }
-    form.channel_id = channelID
-    return
-  }
-  if (editingId.value) return ElMessage.warning(t(managed.keyPrefix + 'managed'))
-  if (!permission.isAdmin) return ElMessage.warning(t(managed.keyPrefix + 'adminOnly'))
-  dialogVisible.value = false
-  managed.dialog.value.openCreate(form.name)
-}
-
 function replyState(row) {
-  const managed = managedChannel(row)
-  if (!managed) {
-    if (!catalog.channelById[row.channel_id]) return 'unknown'
-    return accountModuleEnabled(row, 'reply') ? 'enabled' : 'disabled'
-  }
-  if (!row.private_reply_enabled || !row.auto_reply_agent_id || row.status !== 1) return 'disabled'
-  const account = managed.dialog.value?.linkedAccounts.get(row.id)
-  if (!account) return 'unknown'
-  if (managed.requiresWebhook && !account.webhook_enabled) return 'disabled'
-  return account.status === 1 && account.ai_agent_enabled ? 'enabled' : 'disabled'
+  if (!catalog.channelById[row.channel_id]) return 'unknown'
+  return accountModuleEnabled(row, 'reply') ? 'enabled' : 'disabled'
 }
 
 const ownerOptions = computed(() => {
@@ -902,11 +794,6 @@ function fillAccountForm(row) {
     ownerUserIDs: (row.owner_user_ids || []).map(String), dataScope: row.data_scope || ''
   })
   savedGroupReplyEnabled.value = !!row.group_reply_enabled
-  if (editingManagedChannel.value && !supportsGroupPolicy.value) {
-    form.group_reply_enabled = false
-    form.group_lead_enabled = false
-    form.group_profile_enabled = false
-  }
 }
 
 async function openEdit(row) {
@@ -958,11 +845,7 @@ async function onSave() {
     ElMessage.warning('渠道与账号名称必填')
     return
   }
-  if (!editingId.value && trackedPlatformCodes.has(catalog.channelById[form.channel_id]?.code)) {
-    ElMessage.warning(t('channels.platformConfigRedirect'))
-    return
-  }
-  if (!editingManagedChannel.value && !form.self_identify_name.trim()) {
+  if (!form.self_identify_name.trim()) {
     ElMessage.warning(t('channels.senderNameMarkRequired'))
     return
   }
@@ -1035,21 +918,15 @@ async function onToggleStatus(row) {
 async function onRotateCode(row) {
   if (rotatingId.value != null) return
   rotatingId.value = row.id
-  const managed = managedChannel(row)
   try {
     await ElMessageBox.confirm(
-      managed ? t(managed.keyPrefix + 'confirmRotation', { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
+      `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
       '提示',
       { type: 'warning' }
     )
     const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id, row.id)
     const code = res?.code || res?.data?.code || ''
-    if (managed) {
-      await managed.dialog.value?.refresh()
-      ElMessage.success(t(managed.keyPrefix + 'rotated'))
-    } else {
-      ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
-    }
+    ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
     await refreshAccounts()
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error('重置失败：' + (e.message || '未知错误'))
@@ -1119,5 +996,4 @@ onMounted(() => {
 .account-actions .el-button { margin: 0; }
 .hint { margin-left: 12px; color: #909399; font-size: 12px; }
 .note-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
-.platform-status { margin-left: 6px; }
 </style>

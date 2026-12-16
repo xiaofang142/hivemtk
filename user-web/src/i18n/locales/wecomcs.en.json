@@ -36,5 +36,9 @@
   "loadFailed": "Could not load service accounts. Refresh to try again.",
   "saveFailed": "Could not save settings. Check the account and credentials and try again.",
   "saved": "WeCom settings saved",
-  "rotated": "Code rotated. Update WeCom with the new callback URL from your service account settings."
+  "rotated": "Code rotated. Update WeCom with the new callback URL from your service account settings.",
+  "delete": "Delete",
+  "confirmDelete": "Delete WeCom Customer Service account \"{name}\"? The linked channel account will be disabled and unlinked.",
+  "deleteSuccess": "WeCom Customer Service account deleted",
+  "deleteFailed": "Could not delete the account. Try again."
 }

@@ -79,3 +79,19 @@ func (c *WeComCSAccountController) Update(ctx *gin.Context) {
 	account, err := c.accounts.Update(ctx.Request.Context(), uint(id), input)
 	respondWeComCSAccount(ctx, account, err)
 }
+
+func (c *WeComCSAccountController) Delete(ctx *gin.Context) {
+	id, err := strconv.ParseUint(ctx.Param("id"), 10, strconv.IntSize)
+	if err != nil || id == 0 {
+		response.Error(ctx, http.StatusBadRequest, "微信客服账号 ID 无效")
+		return
+	}
+	if err = c.accounts.Delete(ctx.Request.Context(), uint(id)); err != nil {
+		respondWeComCSAccount(ctx, nil, err)
+		return
+	}
+	if tenantID := tenantForLink(ctx); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(ctx.Request.Context(), tenantID, "wecomcs", uint(id))
+	}
+	response.Success(ctx, nil, "删除成功")
+}

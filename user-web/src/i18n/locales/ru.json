@@ -424,6 +424,8 @@
     "telegram": "Telegram Community",
     "telegramAccount": "Bot",
     "feishu": "Feishu",
+    "wecomApplication": "Пользовательское приложение WeCom",
+    "wecomcsAccount": "Служба поддержки WeCom",
     "feishuAccount": "Feishu Account",
     "community": "Community Management",
     "shortLink": "Short Link Management",
@@ -3214,6 +3216,13 @@
     "telegramInvalid": "Telegram chat_id must be a non-zero integer",
     "selfTitle": "Notification Settings",
     "currentIdentity": "Текущее значение: {value}",
-    "identityEmptyHint": "Нет доступных вариантов; можно ввести ID вручную"
+    "identityEmptyHint": "Нет доступных вариантов; можно ввести ID вручную",
+    "senderOverrideTitle": "Lead receiving settings",
+    "senderOverrideHint": "Optionally choose which platform account sends lead notifications to this user. Leave as default to use the tenant account.",
+    "senderOverrideWeCom": "WeCom custom app",
+    "senderOverrideFeishu": "Feishu",
+    "senderOverrideTelegram": "Telegram",
+    "inheritTenantSender": "Use tenant default",
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }
 }

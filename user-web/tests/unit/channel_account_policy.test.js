@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
 import i18n from '@/i18n'
 import AccountManage from '@/views/channels/account-manage.vue'
@@ -222,8 +222,8 @@ describe('渠道账号消息策略', () => {
   })
 })
 
-describe('渠道账号平台配置引导', () => {
-  it('新增账号选择 Telegram 时阻止通用创建并引导平台配置', async () => {
+describe('渠道账号平台隔离', () => {
+  it('渠道账号筛选和新增表单都排除平台渠道', async () => {
     const ChannelSelect = (await import('@/components/ChannelSelect.vue')).default
     channelCatalogApi.catalog.mockResolvedValue({
       channels: [
@@ -235,27 +235,24 @@ describe('渠道账号平台配置引导', () => {
     const wrapper = mountPage()
     try {
       await settle(wrapper)
-      const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => ({}))
+      const selects = wrapper.findAllComponents(ChannelSelect)
+      expect(selects.length).toBeGreaterThanOrEqual(1)
+      expect(selects[0].props('excludePlatform')).toBe(true)
       await clickButton(wrapper, '新增账号')
-      wrapper.findAllComponents(ChannelSelect)[1].vm.$emit('change', 3)
-      await settle(wrapper)
-      expect(channelAccountApi.createAccount).not.toHaveBeenCalled()
-      expect(warning).toHaveBeenCalled()
-      warning.mockRestore()
+      expect(wrapper.findAllComponents(ChannelSelect)[1].props('excludePlatform')).toBe(true)
     } finally { wrapper.unmount() }
   })
 
-  it('平台映射账号隐藏删除按钮', async () => {
+  it('渠道账号管理不再展示平台关联列', async () => {
     channelCatalogApi.catalog.mockResolvedValue({
       channels: [{ id: 2, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true }],
       accounts: [{ id: 1, channel_id: 2, name: 'TG 账号', platform: 'telegram', platform_account_id: 9, identify_code: 'cid_tg' }]
     })
-    channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, channel_id: 2, name: 'TG 账号' }] })
     const wrapper = mountPage()
     try {
       await settle(wrapper)
-      const deleteButton = wrapper.findAll('button').find(button => button.text().trim() === '删除')
-      expect(deleteButton).toBeUndefined()
+      expect(wrapper.get('.el-table').text()).not.toContain('平台关联')
+      expect(wrapper.get('.el-table').text()).toContain('客服账号')
     } finally { wrapper.unmount() }
   })
 })

@@ -369,6 +369,8 @@
     "telegram": "مجتمع تليجرام",
     "telegramAccount": "البوت",
     "feishu": "فينشو",
+    "wecomApplication": "تطبيق WeCom المخصص",
+    "wecomcsAccount": "خدمة عملاء WeCom",
     "feishuAccount": "حساب فينشو",
     "community": "إدارة المجتمع",
     "shortLink": "إدارة الروابط القصيرة",
@@ -3214,6 +3216,13 @@
     "telegramInvalid": "Telegram chat_id must be a non-zero integer",
     "selfTitle": "Notification Settings",
     "currentIdentity": "القيمة الحالية: {value}",
-    "identityEmptyHint": "لا توجد خيارات متاحة؛ يمكنك إدخال المعرف مباشرة"
+    "identityEmptyHint": "لا توجد خيارات متاحة؛ يمكنك إدخال المعرف مباشرة",
+    "senderOverrideTitle": "Lead receiving settings",
+    "senderOverrideHint": "Optionally choose which platform account sends lead notifications to this user. Leave as default to use the tenant account.",
+    "senderOverrideWeCom": "WeCom custom app",
+    "senderOverrideFeishu": "Feishu",
+    "senderOverrideTelegram": "Telegram",
+    "inheritTenantSender": "Use tenant default",
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }
 }

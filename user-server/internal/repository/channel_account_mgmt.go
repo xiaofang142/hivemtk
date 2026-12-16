@@ -5,6 +5,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -24,6 +25,13 @@ type channelAccountManageRepo struct {
 	db *gorm.DB
 }
 
+var managedHiddenChannelCodes = []string{
+	model.LeadNotifyChannelTelegram,
+	model.LeadNotifyChannelFeishu,
+	model.LeadNotifyChannelWeCom,
+	model.ChannelWeComCS,
+}
+
 // NewChannelAccountManageRepository 创建管理面账号仓储（全局 DB 装配）。
 func NewChannelAccountManageRepository() ChannelAccountManageRepository {
 	return &channelAccountManageRepo{db: _db.GetDB()}
@@ -40,7 +48,8 @@ func (r *channelAccountManageRepo) Available() bool { return r != nil && r.db !=
 // 两方法必须共用它，否则 total 与实际返回行口径漂移。
 func (r *channelAccountManageRepo) managedBase(ctx context.Context, opts ChannelAccountListOptions) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.ChannelAccount{})
-	q = applyChannelEditionGate(ctx, q.Where("tenant_id = ?", opts.TenantID))
+	hiddenChannelIDs := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.Channel{}).Select("id").Where("LOWER(code) IN ?", managedHiddenChannelCodes)
+	q = applyChannelEditionGate(ctx, q.Where("tenant_id = ?", opts.TenantID).Where("channel_id NOT IN (?)", hiddenChannelIDs))
 	if opts.ChannelID > 0 {
 		q = q.Where("channel_id = ?", opts.ChannelID)
 	}

@@ -60,7 +60,7 @@ func applyChannelEditionGate(ctx context.Context, q *gorm.DB) *gorm.DB {
 	if edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return q
 	}
-	sub := q.Session(&gorm.Session{NewDB: true}).
+	sub := q.Session(&gorm.Session{NewDB: true, Context: tenant.WithSystemScope(ctx)}).
 		Model(&model.Channel{}).
 		Select("id").
 		Where("code NOT IN ?", edition.DomesticChannelCodes())
