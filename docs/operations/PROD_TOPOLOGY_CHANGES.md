@@ -11,6 +11,10 @@
 - 线上验收：84003（真实桥接消息）无需新消息自动触发，批次 `09b5bac6…` completed、收据 consumed，出站 84213 quiet-hours 延迟至 07:00；后续真实消息 84256 批次 `e5950577…` completed、收据 consumed、出站 84273 为真实非兜底内容；企业微信联调测试群（chatid `wrj-8IGQAAELKaVRt2jpY9yCTEHEPdLQ`）回调 84266 → AI 回复 84271（is_group=true、真实内容）→ 延迟队列 4274 07:00，`appchat/send` 实测 errcode=0。
 - 说明：安静时段 23:00-07:00 内新出站均按设计进入延迟队列等待 07:00 重放；未修改全局 quiet-hours 参数。
 
+## 2026-12-16 · 客户画像阈值严格执行（链 A）
+
+- 08:02:18 API 发布 `c2c0795f0`（二进制 sha256 `3dcbbf3d192b29cf…`，回滚点 `user-server.bak-20261216-080218`，schema `f587c2eebcb56fc6…`）。画像处理在统计窗口消息数后严格按 `AccountMessageGate` 返回的 `PrivateProfileMessageThreshold`/`GroupProfileMessageThreshold` 判断：未达阈值直接返回，不调用模型、不推进画像游标；达到阈值才调用模型生成摘要与标签并推进游标。更新 `customer_profile_processing_test.go` 为严格阈值用例（单聊 20/群聊 50 阈值前零模型调用、达标一次），`TestCustomerProfile/TestProfileBatchService/TestProfileTagEvidence` 定向测试通过。
+
 ## 2026-12-16 · 移除服务端安静时段逻辑（链 A + 链 D）
 
 - 最终 API 发布 `422009731`：07:26:11 发布（二进制 sha256 `c58041d14e002f45…`，回滚点 `user-server.bak-20261216-072513`，容器启动 `2026-12-15T23:26:11.278394385Z`）；此前 07:19:10 发布 `def4d8383`（sha256 `b4d9b08963c7107c…`，回滚 `bak-20261216-071751`）。`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
