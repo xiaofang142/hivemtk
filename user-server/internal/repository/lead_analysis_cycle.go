@@ -80,6 +80,7 @@ type LeadAnalysisCycleRepository interface {
 	ApplyEffect(ctx context.Context, identity LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error
 	FinishEffects(ctx context.Context, identity LeadAnalysisIdentity, cycleID string, names []string) error
 	UpdateJudgementClueID(ctx context.Context, identity LeadAnalysisIdentity, cycleID, clueID string) error
+	ExpireStalePendingReceipts(ctx context.Context, olderThan time.Time) (int64, error)
 }
 
 type leadAnalysisCycleRepo struct {
@@ -889,6 +890,23 @@ func (r *leadAnalysisCycleRepo) Abandon(ctx context.Context, identity LeadAnalys
 			Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
 			Update("active_cycle_id", "").Error
 	})
+}
+
+func (r *leadAnalysisCycleRepo) ExpireStalePendingReceipts(ctx context.Context, olderThan time.Time) (int64, error) {
+	if r == nil || r.db == nil || olderThan.IsZero() {
+		return 0, ErrLeadAnalysisIdentity
+	}
+	query := r.db.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).
+		Where("module = ? AND state = ? AND cycle_id = ? AND received_at < ?", "lead", "pending", "", olderThan)
+	if !tenant.IsSystemScope(ctx) {
+		tid, ok := tenant.FromContext(ctx)
+		if !ok || tid == 0 {
+			return 0, ErrLeadAnalysisIdentity
+		}
+		query = query.Where("tenant_id = ?", tid)
+	}
+	result := query.Updates(map[string]any{"state": "review", "result_code": "pending_expired"})
+	return result.RowsAffected, result.Error
 }
 
 func (r *leadAnalysisCycleRepo) UpdateJudgementClueID(ctx context.Context, identity LeadAnalysisIdentity, cycleID, clueID string) error {

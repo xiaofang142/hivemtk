@@ -45,11 +45,20 @@ func (s *Service) recoverLeadLoop(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	var cursor, ceiling uint
+	var lastExpire time.Time
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 		var err error
+		if now := time.Now(); lastExpire.IsZero() || now.Sub(lastExpire) >= time.Minute {
+			lastExpire = now
+			if expired, expireErr := s.cycleRepo.ExpireStalePendingReceipts(system, now.Add(-InboxAnalysisWindow)); expireErr != nil {
+				logger.Warnf("[lead-mining] 过期 pending 分析收据回收失败: %v", expireErr)
+			} else if expired > 0 {
+				logger.Infof("[lead-mining] 已关闭超过分析窗口的 pending 收据 %d 条", expired)
+			}
+		}
 		// 每轮先补最新，再回填存量：
 		// 内存队列满时 Enqueue 会丢新消息，若恢复扫描只从最老积压往前推，
 		// 新消息会被老积压无限期饿死（线上实测 3081 条积压时，

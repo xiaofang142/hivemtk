@@ -77,6 +77,8 @@ func TestCustomerProfileSanitizeTags(t *testing.T) {
 		{Tag: "客户", Category: "demographic", Confidence: 0.9},
 		{Tag: "活跃用户"},
 		{Tag: "张三"},
+		{Tag: "关注药物戒断", Category: "behavioral", Confidence: 0.9},
+		{Tag: "担忧收入不稳定", Category: "psychographic", Confidence: 0.8},
 		{Tag: "价格敏感", Category: "unknown", Confidence: 2},
 		{Tag: "#价格敏感", Category: "behavioral", Confidence: 0.5},
 		{Tag: "关注售后", Category: "transactional", Confidence: 0.8},
@@ -207,6 +209,18 @@ func TestCustomerProfileJudgeFallback(t *testing.T) {
 		if _, generic := genericProfileTags[tag.Tag]; generic {
 			t.Errorf("产出了泛化标签 %q", tag.Tag)
 		}
+	}
+}
+
+func TestCustomerProfileJudgeSensitiveTagsBecomeNoSignal(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{{
+		Tags:    []customerProfileTag{{Tag: "关注药物戒断"}, {Tag: "长期服药史"}},
+		Summary: "仅讨论用药话题",
+	}}}
+	service := &CustomerProfileService{judge: judge}
+	_, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "最近在减药")
+	if err != nil || len(tags) != 0 || judge.calls != 1 {
+		t.Fatalf("敏感标签应作为 no_signal 处理，错误 %v，标签 %v，调用 %d", err, tags, judge.calls)
 	}
 }
 

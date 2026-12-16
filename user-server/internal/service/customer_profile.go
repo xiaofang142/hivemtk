@@ -923,6 +923,11 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		judgement.RequestedModel = judgeRequest.Model
 	}
 	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
+	if len(tags) == 0 && profileTagsOnlySensitive(judgement.Tags) {
+		judgement.Tags = nil
+		judgement.ValidEmptyTags = true
+		return judgement, nil, nil
+	}
 	if judgement.ValidEmptyTags && len(judgement.Tags) == 0 {
 		return judgement, nil, nil
 	}
@@ -950,6 +955,11 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 			judgement = retried
 			tags = sanitizeProfileTags(retried.Tags, customer, hub)
 		}
+	}
+	if len(tags) == 0 && profileTagsOnlySensitive(judgement.Tags) {
+		judgement.Tags = nil
+		judgement.ValidEmptyTags = true
+		return judgement, nil, nil
 	}
 	if judgement.ValidEmptyTags && len(judgement.Tags) == 0 {
 		return judgement, nil, nil
@@ -1091,6 +1101,36 @@ var genericProfileTags = map[string]struct{}{
 	"沉默": {}, "人类": {}, "访客": {}, "会员": {}, "陌生人": {},
 }
 
+var sensitiveProfileTagTerms = []string{
+	"疾病", "病", "诊断", "治疗", "疗法", "用药", "服药", "药品", "药物", "减药", "停药", "戒断", "针灸", "医院", "医生", "医疗", "手术", "抑郁", "焦虑", "精神", "心理", "残疾", "癌", "症状", "体检", "怀孕",
+	"宗教", "信仰", "佛教", "基督教", "伊斯兰", "政治", "党派",
+	"收入", "工资", "薪资", "月薪", "年薪", "负债", "欠款", "贷款", "存款", "资产", "经济基础",
+}
+
+func sensitiveProfileTag(tag string) bool {
+	for _, term := range sensitiveProfileTagTerms {
+		if strings.Contains(tag, term) {
+			return true
+		}
+	}
+	return false
+}
+
+func profileTagsOnlySensitive(raw []customerProfileTag) bool {
+	checked := false
+	for _, item := range raw {
+		tag := cleanProfileTag(item.Tag)
+		if tag == "" {
+			continue
+		}
+		checked = true
+		if !sensitiveProfileTag(tag) {
+			return false
+		}
+	}
+	return checked
+}
+
 func sanitizeProfileTags(raw []customerProfileTag, customer *model.Customer, hub *model.MessageHub) []customerProfileTag {
 	out := make([]customerProfileTag, 0, len(raw))
 	seen := make(map[string]struct{}, len(raw))
@@ -1108,6 +1148,9 @@ func sanitizeProfileTags(raw []customerProfileTag, customer *model.Customer, hub
 			continue
 		}
 		if _, ok := genericProfileTags[tag]; ok {
+			continue
+		}
+		if sensitiveProfileTag(tag) {
 			continue
 		}
 		if tag == customerName || tag == speakerName {
