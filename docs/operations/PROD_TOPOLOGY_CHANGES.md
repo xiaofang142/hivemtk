@@ -1787,3 +1787,16 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 渠道接入配置页四卡片统计：Telegram 1/1、飞书 2/2、企业微信 2/2、微信客服 1/1；`/telegram/account` 编辑机器人名称保存并恢复；`/feishu/account` 编辑飞书账号名称保存并恢复；企业微信应用弹窗读取旧应用（wwba7af46c2a6d0162·1000003）、编辑企业 Secret 字段并切换应用 AI 启停保存恢复；`/channels/accounts` 平台关联列显示旧数据映射（#4/#21/#22/#23/#27 就绪，#28 未关联待配置，QQ 不再误报）。
   - 线索通知路由页读取旧路由（tenant 18），新增 Telegram（账号 #21）、飞书（账号 #22）、企业微信（账号 #4）三条测试路由均保存成功，发送应用下拉展示统一格式（如「hivemtk · 渠道账号 #22」「wwba7af46c2a6d0162 / 应用 1000003 · 渠道账号 #4」）并显示「已关联渠道账号 #N」提示；验证后逐条删除三条测试路由，列表恢复原旧数据。
 - **遗留说明**：微信客服仅作消息来源、禁止外部线索通知；其 `credential_ready` 目前以平台映射存在为准，尚未单独校验 `wecom_cs_accounts.status`，不影响通知发送（后续可补）。
+
+### 2026-12-16 安装版本回退修复与全链路复核（含并行发布）
+
+- **修复**：用户端 `install.lock` 的 `version` 从未写入，导致安装上报与心跳始终发送 `unknown`，平台商户/安装展示 `vunknown`。提交 `63c97bfe8 fix(install): 安装版本缺失时回退到运行时构建版本`：`GetStatus`/`CurrentVersion` 优先 lock 记录，空则回退 Go buildinfo `vcs.revision`（前 12 位，dirty 加 `-dirty`），不写回 lock；补充两个单测，定向测试/`go build ./...`/`go vet` 通过。
+- **发布过程**：隔离工作树 detached HEAD `63c97bfe8` 的发布在约 31 分钟的串行全量测试阶段失败（`hivemtk-user/tests/perf/perflib [build failed]`，证据 `/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/gotest-deploy.62ARl6`）；日志显示测试期间 Go 构建缓存文件被并发清理/删除（`open ../../../Library/Caches/go-build/... no such file or directory`），属共享缓存环境假故障而非代码失败。并行会话随主线发布已包含该提交（14:48 `c08488d4d`，15:06 `a347649bb`）。
+- **线上状态**：`deploy/.api-deploy-state.json` deployed_sha=`a347649bbd3d0389c0a3a140497216c98f4bc99e`（15:07:00 +08），build_vcs_revision 一致；二进制 sha256 `e84d399ad99784b8…`；容器 `mtk-user-server` 启动 `2026-12-16T07:06:45Z`；健康检查 `{"code":0,"message":"ok","data":{"status":"ok"}}`；默认口令探针 GREEN。
+- **心跳/版本验证**：平台 `platform_installs` 主安装 `ins-0d3038...` 版本更新为 `a347649bbd3d`（部署前为 `c08488d4d5b4`，修复前为 `unknown`）；`platform_heartbeats` 每 3 分钟写入，版本 `a347649bbd3d`，客户端 IP `101.35.252.112`；安装 `host_info` hostname 与容器 ID 前 12 位一致。
+- **全链路线上复核（ego-browser TaskSpace `hivemtk-online`，逐元素显式操作，截图 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/merchant-expanded-20261216.png`、`work-users-20261216.png`）**：
+  - 商户：平台商户页搜索主商户（武汉立吉美医疗美容诊所有限公司），显示活跃、1 个安装、IP `101.35.252.112`；展开显示安装 `ins-0d3038...`，版本 `va347649bbd3d`，部署形态 SaaS，活跃，最近心跳 `2026/12/16 15:06:54`。
+  - 安装所在电脑：该安装即线上 `mtk-user-server` 容器（生产服务器），host_info 为 linux/amd64。
+  - 租户：平台租户页登记总数 119、同步失败待处理 0；含 HiveMtk（`local-xw0hgtdo` 离线/已同步）与北京星星科技公司（`tw4n9sc` SaaS/已同步），均展示主商户与安装。
+  - 用户：用户端 `work.xapptool.cn/#/system/users` 当前租户 18（`tz3rmdj`）显示 2 个启用账号（`admin` 管理员、`qatester17730` 用户），与 `/api/system/users` 及数据库一致；`user_db.tenants` 117 行全部 synced，`system_users` 122 行覆盖 117 个租户、每租户有 admin、孤儿用户 0；主商户同名租户 `txibeix`（id=117）管理员 `obill`。
+- **遗留口径**：历史探针租户、平台/用户库既有不一致租户码、无当前商户匹配的旧安装（`tOaJYn...` 下 2 个 inactive）及空白租户码不纳入本次处理（用户要求不管历史数据）。
