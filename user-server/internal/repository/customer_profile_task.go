@@ -90,6 +90,12 @@ func (r *CustomerProfileTaskRepository) AcceptProfileHub(ctx context.Context, hu
 	if hub == nil || hub.ID == 0 || hub.TenantID != tenantID || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(subjectKey) == "" {
 		return errors.New("customer profile task requires hub, session and subject")
 	}
+	if strings.TrimSpace(hub.Platform) == "" || strings.TrimSpace(hub.AccountID) == "" {
+		return errors.New("customer profile task requires platform and account identity")
+	}
+	if strings.TrimSpace(hub.ConversationID) == "" && strings.TrimSpace(hub.SenderID) == "" && (!hub.IsGroup || strings.TrimSpace(hub.GroupID) == "") {
+		return errors.New("customer profile task requires conversation identity")
+	}
 	if partition == "" {
 		partition = "fresh"
 	}

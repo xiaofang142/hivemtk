@@ -5,12 +5,14 @@ import (
 	"fmt"
 
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
 func (s *Service) convertLeadCycleOpportunity(ctx context.Context, identity repository.LeadAnalysisIdentity, result leadCycleResult) error {
 	converter := GlobalOpportunityConverter()
 	if !converter.Available() {
+		logger.Warnf("[lead-opportunity] 商机转换器未装配，线索 %s 未生成商机", result.Context.JudgementID)
 		return nil
 	}
 	if s.clueRepo == nil {

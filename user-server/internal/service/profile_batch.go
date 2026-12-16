@@ -100,6 +100,9 @@ func profileBatchFailureResultCode(err error) string {
 	if errors.Is(err, ErrProfileTagStructure) {
 		return "invalid_structure"
 	}
+	if errors.Is(err, errCustomerProfileInvalidTags) {
+		return "invalid_response"
+	}
 	return "model_failed"
 }
 

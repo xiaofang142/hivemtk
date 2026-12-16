@@ -289,6 +289,9 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 			Where("tenant_id = ? AND scope_id = ?", tenantID, receipt.ScopeID).Take(&scope).Error; err != nil {
 			continue
 		}
+		if scope.IsGroup {
+			continue
+		}
 		var hub model.MessageHub
 		if err := r.database.WithContext(ctx).Model(&model.MessageHub{}).
 			Where("tenant_id = ? AND id = ?", tenantID, receipt.HubID).Take(&hub).Error; err != nil {

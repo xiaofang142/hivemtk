@@ -14,11 +14,12 @@ import (
 type replyMessageBatchClaimContextKey struct{}
 
 type replyMessageBatchClaim struct {
-	repository repository.ReplyMessageBatchRepository
-	identity   repository.ReplyMessageBatchIdentity
-	batch      *model.ReplyMessageBatch
-	consumed   atomic.Bool
-	released   atomic.Bool
+	repository     repository.ReplyMessageBatchRepository
+	identity       repository.ReplyMessageBatchIdentity
+	batch          *model.ReplyMessageBatch
+	timeoutFlushed bool
+	consumed       atomic.Bool
+	released       atomic.Bool
 }
 
 func (s *InboxIngressService) replyMessageBatchIdentity(ctx context.Context, event *model.MessageEvent) (repository.ReplyMessageBatchIdentity, AccountMessageDecision, error) {
@@ -124,7 +125,11 @@ func (s *InboxIngressService) claimReplyMessageBatch(ctx context.Context, event 
 	if err != nil || batch == nil {
 		return nil, err
 	}
-	return &replyMessageBatchClaim{repository: s.replyMessageBatches, identity: identity, batch: batch}, nil
+	timeoutFlushed := len(batch.MessageIDs) < decision.Threshold
+	if timeoutFlushed {
+		logger.Ctx(ctx).Info().Str("batch_id", batch.BatchID).Int("members", len(batch.MessageIDs)).Int("threshold", decision.Threshold).Msg("[Inbox] reply threshold wait timeout flush")
+	}
+	return &replyMessageBatchClaim{repository: s.replyMessageBatches, identity: identity, batch: batch, timeoutFlushed: timeoutFlushed}, nil
 }
 
 func replyMessageBatchLease(ctx context.Context) time.Duration {

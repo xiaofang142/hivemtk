@@ -13,7 +13,7 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.LeadAnalysisIdentity, result leadCycleResult) error {
+func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.LeadAnalysisIdentity, cycleID string, result leadCycleResult) error {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || result.Hub.TenantID != tid || result.Context.ChannelAccountID != identity.CanonicalAccountID {
 		return repository.ErrLeadAnalysisIdentity
@@ -82,7 +82,11 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfoWithKeywords(customer, hub, judgement.MatchedKeywords),
 		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now, DemandID: demandID}
 	if result.Judgement.Qualification != "" {
-		clue.EvidenceJSON = leadDemandEvidenceJSON(result)
+		evidence, evidenceErr := leadDemandEvidenceJSON(result)
+		if evidenceErr != nil {
+			return evidenceErr
+		}
+		clue.EvidenceJSON = evidence
 	}
 	notify := clue.Status == "new"
 	if existing == nil {
@@ -108,6 +112,11 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo, "demand_id": clue.DemandID,
 			"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
 		if err := s.clueRepo.UpdateByID(ctx, clue.ID, updates); err != nil {
+			return err
+		}
+	}
+	if s.cycleRepo != nil {
+		if err := s.cycleRepo.UpdateJudgementClueID(ctx, identity, cycleID, clue.ID); err != nil {
 			return err
 		}
 	}

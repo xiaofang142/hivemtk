@@ -233,15 +233,17 @@ func TestReplyMessageBatch_ReleasesExpiredLeaseWithMatchingToken(t *testing.T) {
 	}
 }
 
-func TestReplyMessageBatch_ClaimsStalePendingReceiptBelowThreshold(t *testing.T) {
+func TestReplyMessageBatch_PrivateClaimsStalePendingReceiptBelowThreshold(t *testing.T) {
 	database, ctx, identity, repo := replyBatchFixture(t)
+	identity.IsGroup = false
+	identity.ConversationID = "private-chat"
 	hubRepo := NewMessageHubRepositoryWithDB(database)
 	createReplyBatchMessage(t, ctx, hubRepo, 501, identity)
 	if err := repo.Register(ctx, identity, 501); err != nil {
 		t.Fatal(err)
 	}
 	if batch, err := repo.Claim(ctx, identity, 2, time.Minute); err != nil || batch != nil {
-		t.Fatalf("未超时单条收据不应成批，batch=%+v err=%v", batch, err)
+		t.Fatalf("未超时单条私聊收据不应成批，batch=%+v err=%v", batch, err)
 	}
 	if err := database.Model(&model.ReplyMessageReceipt{}).Where("hub_id = ?", 501).
 		UpdateColumn("created_at", time.Now().Add(-3*time.Minute)).Error; err != nil {
@@ -249,7 +251,32 @@ func TestReplyMessageBatch_ClaimsStalePendingReceiptBelowThreshold(t *testing.T)
 	}
 	batch, err := repo.Claim(ctx, identity, 2, time.Minute)
 	if err != nil || batch == nil || len(batch.MessageIDs) != 1 || batch.MessageIDs[0] != "501" {
-		t.Fatalf("超时单条收据应自动成批，batch=%+v err=%v", batch, err)
+		t.Fatalf("超时单条私聊收据应自动成批，batch=%+v err=%v", batch, err)
+	}
+}
+
+func TestReplyMessageBatch_GroupStrictDoesNotFlushBelowThreshold(t *testing.T) {
+	database, ctx, identity, repo := replyBatchFixture(t)
+	hubRepo := NewMessageHubRepositoryWithDB(database)
+	createReplyBatchMessage(t, ctx, hubRepo, 502, identity)
+	if err := repo.Register(ctx, identity, 502); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Model(&model.ReplyMessageReceipt{}).Where("hub_id = ?", 502).
+		UpdateColumn("created_at", time.Now().Add(-3*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	batch, err := repo.Claim(ctx, identity, 2, time.Minute)
+	if err != nil || batch != nil {
+		t.Fatalf("群聊严格阈值下超时单条收据不得隐式成批，batch=%+v err=%v", batch, err)
+	}
+	createReplyBatchMessage(t, ctx, hubRepo, 503, identity)
+	if err := repo.Register(ctx, identity, 503); err != nil {
+		t.Fatal(err)
+	}
+	batch, err = repo.Claim(ctx, identity, 2, time.Minute)
+	if err != nil || batch == nil || len(batch.MessageIDs) != 2 || batch.MessageIDs[0] != "502" || batch.MessageIDs[1] != "503" {
+		t.Fatalf("达到群聊阈值后应一次认领两条，batch=%+v err=%v", batch, err)
 	}
 }
 

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"regexp"
 	"strings"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
@@ -8,8 +9,11 @@ import (
 
 const (
 	GroupReplyReasonContextUnverified = "group_context_unverified"
+	GroupReplyReasonRepeatedReminder  = "group_repeated_reminder"
 	groupVisibilityProofVerified      = "group_audienceVerified"
 )
+
+var repeatedGroupReminderPattern = regexp.MustCompile(`第\s*[0-9一二三四五六七八九十两]+\s*次\s*提醒`)
 
 type GroupReplyDecision struct {
 	Allowed bool     `json:"allowed"`
@@ -37,6 +41,9 @@ func CheckGroupReplyGateTexts(
 	}
 	if view == nil || view.Provenance.VisibilityProof != groupVisibilityProofVerified {
 		return GroupReplyDecision{Reasons: []string{GroupReplyReasonContextUnverified}}
+	}
+	if repeatedGroupReminderPattern.MatchString(strings.TrimSpace(reply)) {
+		return GroupReplyDecision{Reasons: []string{GroupReplyReasonRepeatedReminder}}
 	}
 
 	policy := GroupOutputPolicy{}

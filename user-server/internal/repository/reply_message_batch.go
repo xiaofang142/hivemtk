@@ -217,6 +217,9 @@ func (r *replyMessageBatchRepo) Claim(ctx context.Context, identity ReplyMessage
 			return nil
 		}
 		if len(ids) < threshold {
+			if identity.IsGroup {
+				return nil
+			}
 			var oldest time.Time
 			if err := tx.Model(&model.ReplyMessageReceipt{}).
 				Where("tenant_id = ? AND scope_id = ? AND state = ?", scope.TenantID, scope.ScopeID, "pending").

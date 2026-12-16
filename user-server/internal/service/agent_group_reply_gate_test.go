@@ -55,6 +55,11 @@ func TestCheckGroupReplyGate(t *testing.T) {
 			view: groupGateView("group_audienceVerified"), reply: "这款产品支持批量导出。", allowed: true,
 		},
 		{
+			name: "group_repeated_reminder_blocked", isGroup: true,
+			view: groupGateView("group_audienceVerified"), reply: "这是第三次提醒了。本群只讨论项目本身。",
+			wantReason: GroupReplyReasonRepeatedReminder,
+		},
+		{
 			name: "group_verified_reply_with_other_member_pii_blocked", isGroup: true,
 			view: groupGateView("group_audienceVerified", otherPrivate), reply: "请打 13800138000 咨询。",
 			wantReason: PrivacyReasonPhone,

@@ -596,7 +596,7 @@ func (e *SalesEngine) Handle(ctx context.Context, req *SalesRequest) (*SalesResp
 	// 判定点在 generateCandidate 返回处、polish 之前——humanize/语言校准层改写文本
 	// 不影响标记；两条 fallback 注入点（plain dispatch 的空回复分支与 agent loop 的
 	// 空输出分支）产出的都是同一个常量串，字节等值判定即覆盖。
-	if candidate == e.emptyReplyFallback() || strings.Contains(candidate, "抱歉，AI 服务暂时不可用") {
+	if isDegradedReplyCandidate(candidate, e.emptyReplyFallback()) {
 		resp.Degraded = true
 	}
 	if llmResult != nil {
@@ -951,4 +951,9 @@ func stageToJourneyStage(stage string) JourneyStage {
 	default:
 		return StageLead
 	}
+}
+
+func isDegradedReplyCandidate(candidate, emptyFallback string) bool {
+	trimmed := strings.TrimSpace(candidate)
+	return trimmed == strings.TrimSpace(emptyFallback) || strings.Contains(trimmed, "抱歉，AI 服务暂时不可用")
 }

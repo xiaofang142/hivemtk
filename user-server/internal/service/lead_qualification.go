@@ -213,10 +213,10 @@ func currentLeadMinScore(config *model.LeadMiningConfig) int {
 	return config.MinIntentScore
 }
 
-func leadDemandEvidenceJSON(result leadCycleResult) string {
+func leadDemandEvidenceJSON(result leadCycleResult) (string, error) {
 	rows, _, err := leadQualificationEvidence(result)
 	if err != nil {
-		return "[]"
+		return "", err
 	}
 	evidence := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
@@ -224,7 +224,7 @@ func leadDemandEvidenceJSON(result leadCycleResult) string {
 	}
 	encoded, err := json.Marshal(evidence)
 	if err != nil {
-		return "[]"
+		return "", err
 	}
-	return string(encoded)
+	return string(encoded), nil
 }

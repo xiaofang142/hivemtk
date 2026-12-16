@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 const leadNotifyWorkerLease = 5 * time.Minute
@@ -65,6 +66,9 @@ func (w *LeadNotifyWorker) RunOnce(ctx context.Context) (LeadNotifyWorkerReport,
 		if processErr != nil && !errors.Is(processErr, errLeadNotifyAuthorization) {
 			report.Failed++
 		}
+	}
+	if report.ReceiptUnknown > 0 {
+		logger.Errorf("[lead-notify] receipt_unknown=%d requires manual retry", report.ReceiptUnknown)
 	}
 	return report, nil
 }

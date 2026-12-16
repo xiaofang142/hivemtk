@@ -58,7 +58,7 @@ func TestCustomerJourneyIdentity_VisitorProfileAndArchivedLeadShareCustomer(t *t
 		CanonicalAccountID: 41, Platform: message.Platform, Namespace: AccountNamespaceChannel,
 		AccountID: message.AccountID, ConversationID: session.SessionID, Module: "lead",
 	}
-	require.NoError(t, mining.archiveLeadCycle(ctx, identity, leadCycleResult{
+	require.NoError(t, mining.archiveLeadCycle(ctx, identity, "cycle-journey", leadCycleResult{
 		Hub: *message,
 		Context: &LeadJudgeContext{ChannelAccountID: 41, AccountID: message.AccountID, Platform: message.Platform,
 			Evidence: NewLeadEvidenceSnapshot([]model.MessageHub{*message})},

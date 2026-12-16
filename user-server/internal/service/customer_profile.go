@@ -368,6 +368,34 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 	if mode == "paused" || !shouldQueue {
 		return
 	}
+	if s.gate != nil {
+		decision, gateErr := s.gate.Decide(tenantContext, messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra), AccountMessageProfile)
+		if gateErr != nil {
+			logger.Warnf("[customer-profile] 画像账号策略解析失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, gateErr)
+			return
+		}
+		if decision.Account == nil || !decision.Enabled || decision.AgentID == 0 {
+			return
+		}
+		conversationID := profileConversationIdentity(hub)
+		var afterID uint
+		if s.runRepo != nil {
+			run, runErr := s.runRepo.GetByConversation(tenantContext, decision.Account.ID, conversationID)
+			if runErr != nil {
+				logger.Warnf("[customer-profile] 读取画像游标失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, runErr)
+				return
+			}
+			if run != nil {
+				afterID = run.LastMessageID
+				if hub.ID <= afterID {
+					return
+				}
+			}
+		}
+		if !s.profileThresholdReached(tenantContext, hub, decision.Threshold, afterID) {
+			return
+		}
+	}
 	if s.taskRepo != nil {
 		partition := "fresh"
 		policyVersion := uint(0)
@@ -394,6 +422,24 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 	default:
 		logger.Warnf("[customer-profile] 队列已满，持久任务等待恢复 id=%d tenant=%d", hub.ID, hub.TenantID)
 	}
+}
+
+func profileConversationIdentity(hub *model.MessageHub) string {
+	historyConversationID := hub.ConversationID
+	if hub.IsGroup {
+		historyConversationID = hub.GroupID
+		if historyConversationID == "" {
+			historyConversationID = hub.ConversationID
+		}
+	}
+	conversationID := historyConversationID
+	if hub.IsGroup {
+		conversationID = historyConversationID + ":sender:" + strings.TrimSpace(hub.SenderID)
+	}
+	if conversationID == "" {
+		conversationID = "sender:" + hub.SenderID
+	}
+	return conversationID
 }
 
 func (s *CustomerProfileService) worker(ctx context.Context) {
@@ -630,11 +676,19 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		return false, time.Time{}, err
 	}
 	now := s.currentProfileTime()
-	tagsJSON, _ := json.Marshal(tags)
+	tagsJSON := "[]"
+	if len(tags) > 0 {
+		if encoded, encodeErr := json.Marshal(tags); encodeErr == nil {
+			tagsJSON = string(encoded)
+		}
+	}
 	summary := ""
 	status := "completed"
 	if judgement != nil {
 		summary = strings.TrimSpace(judgement.Summary)
+		if len(tags) == 0 && judgement.ValidEmptyTags {
+			status = "no_signal"
+		}
 	}
 	runRecord := &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
@@ -646,7 +700,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		LastMessageID:    hub.ID,
 		MessageCount:     int(count),
 		Status:           status,
-		Tags:             string(tagsJSON),
+		Tags:             tagsJSON,
 		Summary:          summary,
 		LastRunAt:        &now,
 	}

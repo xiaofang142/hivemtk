@@ -52,6 +52,9 @@ func TestMiningConvertsNewlyCreatedClue(t *testing.T) {
 	require.NoError(t, svc.processCycle(ctx, second))
 	var clue model.Clue
 	require.NoError(t, database.WithContext(ctx).First(&clue).Error)
+	var judgement model.LeadMiningJudgement
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND matched = ?", 7, true).Order("id DESC").First(&judgement).Error)
+	require.Equal(t, clue.ID, judgement.ClueID)
 	var rows []model.Opportunity
 	require.NoError(t, database.WithContext(ctx).Where("clue_id = ?", clue.ID).Find(&rows).Error)
 	require.Len(t, rows, 1)

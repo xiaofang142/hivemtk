@@ -79,6 +79,7 @@ type LeadAnalysisCycleRepository interface {
 	PendingEffects(ctx context.Context, identity LeadAnalysisIdentity) ([]model.LeadAnalysisCycle, error)
 	ApplyEffect(ctx context.Context, identity LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error
 	FinishEffects(ctx context.Context, identity LeadAnalysisIdentity, cycleID string, names []string) error
+	UpdateJudgementClueID(ctx context.Context, identity LeadAnalysisIdentity, cycleID, clueID string) error
 }
 
 type leadAnalysisCycleRepo struct {
@@ -310,6 +311,7 @@ func (r *leadAnalysisCycleRepo) claimSubjectStreamAt(ctx context.Context, identi
 				if cycle.CreatedAt.Before(now.Add(-leadCycleMaxAge)) {
 					if err := tx.Model(&model.LeadAnalysisCycle{}).Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycle.CycleID).
 						Updates(map[string]any{"status": "failed", "lease_token": "", "lease_until": now, "due_at": now,
+							"failure_reason": "cycle_abandoned_max_age", "first_failure_at": now,
 							"result_json": fmt.Sprintf(`{"abandoned_reason":"cycle exceeded max age %s","created_at":%q,"message_count":%d}`, leadCycleMaxAge, cycle.CreatedAt.UTC().Format(time.RFC3339), len(cycle.MessageIDs))}).Error; err != nil {
 						return err
 					}
@@ -400,10 +402,12 @@ func (r *leadAnalysisCycleRepo) claimLegacyAt(ctx context.Context, identity Lead
 					if err := tx.Model(&model.LeadAnalysisCycle{}).
 						Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycle.CycleID).
 						Updates(map[string]any{
-							"status":      "failed",
-							"lease_token": "",
-							"lease_until": now,
-							"due_at":      now,
+							"status":           "failed",
+							"lease_token":      "",
+							"lease_until":      now,
+							"due_at":           now,
+							"failure_reason":   "cycle_abandoned_max_age",
+							"first_failure_at": now,
 							"result_json": fmt.Sprintf(`{"abandoned_reason":"cycle exceeded max age %s","created_at":%q,"message_count":%d}`,
 								leadCycleMaxAge, cycle.CreatedAt.UTC().Format(time.RFC3339), len(cycle.MessageIDs)),
 						}).Error; err != nil {
@@ -856,14 +860,20 @@ func (r *leadAnalysisCycleRepo) Abandon(ctx context.Context, identity LeadAnalys
 		if scope.ActiveCycleID != cycleID {
 			return ErrLeadAnalysisLeaseLost
 		}
+		failureReason := strings.TrimSpace(reason)
+		if failureReason == "" {
+			failureReason = "cycle_abandoned"
+		}
 		if err := tx.Model(&model.LeadAnalysisCycle{}).
 			Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycleID).
 			Updates(map[string]any{
-				"status":      "failed",
-				"lease_token": "",
-				"lease_until": r.now(),
-				"due_at":      r.now(),
-				"result_json": fmt.Sprintf(`{"abandoned_reason":%q}`, reason),
+				"status":           "failed",
+				"lease_token":      "",
+				"lease_until":      r.now(),
+				"due_at":           r.now(),
+				"failure_reason":   failureReason,
+				"first_failure_at": r.now(),
+				"result_json":      fmt.Sprintf(`{"abandoned_reason":%q}`, reason),
 			}).Error; err != nil {
 			return err
 		}
@@ -879,6 +889,36 @@ func (r *leadAnalysisCycleRepo) Abandon(ctx context.Context, identity LeadAnalys
 			Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
 			Update("active_cycle_id", "").Error
 	})
+}
+
+func (r *leadAnalysisCycleRepo) UpdateJudgementClueID(ctx context.Context, identity LeadAnalysisIdentity, cycleID, clueID string) error {
+	scope, err := leadAnalysisScope(ctx, identity)
+	if err != nil {
+		return err
+	}
+	if r == nil || r.db == nil || strings.TrimSpace(cycleID) == "" || strings.TrimSpace(clueID) == "" {
+		return ErrLeadAnalysisIdentity
+	}
+	db := r.db
+	if tx, ok := ctx.Value(txContextKey{}).(*gorm.DB); ok && tx != nil {
+		db = tx
+	}
+	result := db.WithContext(ctx).Model(&model.LeadMiningJudgement{}).
+		Where("tenant_id = ? AND judgement_id = ?", scope.TenantID, cycleID).
+		Update("clue_id", strings.TrimSpace(clueID))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var existing model.LeadMiningJudgement
+		if err := db.WithContext(ctx).Where("tenant_id = ? AND judgement_id = ?", scope.TenantID, cycleID).Take(&existing).Error; err != nil {
+			return err
+		}
+		if existing.ClueID != strings.TrimSpace(clueID) {
+			return ErrLeadAnalysisIdentity
+		}
+	}
+	return nil
 }
 
 func parseLeadSubjectMembers(cycle model.LeadAnalysisCycle, resultJSON string) (map[uint]string, bool, error) {

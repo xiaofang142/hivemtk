@@ -485,7 +485,7 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"subject_review"})
 	}
 	if err := s.applyLeadCycleEffect(ctx, identity, cycleID, model.AgentWorkStageArchive, func(effectCtx context.Context) error {
-		return s.archiveLeadCycle(effectCtx, identity, result)
+		return s.archiveLeadCycle(effectCtx, identity, cycleID, result)
 	}); err != nil {
 		return err
 	}

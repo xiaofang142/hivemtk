@@ -402,7 +402,11 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 	if batch == nil {
 		return ctx, nil, repository.ErrReplyMessageBatchBusy
 	}
-	claim := &replyMessageBatchClaim{repository: batches, identity: identity, batch: batch}
+	timeoutFlushed := len(batch.MessageIDs) < threshold
+	if timeoutFlushed {
+		logger.Ctx(ctx).Info().Str("batch_id", batch.BatchID).Int("members", len(batch.MessageIDs)).Int("threshold", threshold).Msg("[Webhook] reply threshold wait timeout flush")
+	}
+	claim := &replyMessageBatchClaim{repository: batches, identity: identity, batch: batch, timeoutFlushed: timeoutFlushed}
 	return context.WithValue(ctx, replyMessageBatchClaimContextKey{}, claim), claim, nil
 }
 
