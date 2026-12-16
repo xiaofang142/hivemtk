@@ -7,11 +7,16 @@
           <div>
             <el-button
               type="primary"
+              :loading="indexLoading || driftLoading || domainsLoading"
               @click="refreshActive"
             >
               刷新
             </el-button>
-            <el-button @click="verifyAll">
+            <el-button
+              :loading="verifyAllLoading"
+              :disabled="verifyAllLoading"
+              @click="verifyAll"
+            >
               一键全量验证
             </el-button>
           </div>
@@ -26,12 +31,21 @@
           label="收录列表"
           name="index"
         >
+          <el-alert
+            v-if="indexError"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="indexError"
+            style="margin-bottom: 12px"
+          />
           <el-empty
-            v-if="!trackings.length"
+            v-if="!trackings.length && !indexLoading"
             description="暂无收录数据"
           />
           <el-table
             v-else
+            v-loading="indexLoading"
             :data="trackings"
             size="small"
             border
@@ -361,6 +375,7 @@
             域名分布
           </div>
           <el-table
+            v-loading="domainsLoading"
             :data="domains?.domains || []"
             size="small"
             border
@@ -468,10 +483,14 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { geoApi } from '@/api/geo'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const activeTab = ref('index')
 const trackings = ref([])
+const indexLoading = ref(false)
+const indexError = ref('')
+const verifyAllLoading = ref(false)
+const domainsLoading = ref(false)
 
 const driftFrom = ref('')
 const driftTo = ref('')
@@ -485,18 +504,41 @@ const matrix = ref(null)
 const exporting = ref('')
 
 async function load() {
+  indexLoading.value = true
+  indexError.value = ''
   try {
     const res = await geoApi.getIndexFunnel()
     trackings.value = res?.trackings || []
-  } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
+  } catch (e) {
+    trackings.value = []
+    indexError.value = e?.response?.data?.message || e?.message || '收录数据加载失败'
+    ElMessage.error(indexError.value)
+  } finally {
+    indexLoading.value = false
+  }
 }
 
 async function verifyAll() {
+  if (verifyAllLoading.value) return
+  try {
+    await ElMessageBox.confirm(
+      '将对全部已追踪 URL 重新验证收录与引用状态，可能耗时较长，是否继续？',
+      '一键全量验证',
+      { type: 'warning', confirmButtonText: '开始验证', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  verifyAllLoading.value = true
   try {
     await geoApi.verifyAllIndex()
-    ElMessage.success('已触发全量验证')
-    load()
-  } catch  { ElMessage.error('失败') }
+    ElMessage.success('全量验证已完成')
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || e?.message || '全量验证失败')
+  } finally {
+    verifyAllLoading.value = false
+  }
 }
 
 function onTabChange (name) {
@@ -510,6 +552,11 @@ function refreshActive () {
 }
 
 async function loadDrift () {
+  if (driftFrom.value && driftTo.value && driftFrom.value > driftTo.value) {
+    drift.value = null
+    driftError.value = '起始日期不能晚于目标日期'
+    return
+  }
   driftLoading.value = true
   driftError.value = ''
   try {
@@ -519,13 +566,15 @@ async function loadDrift () {
     })
   } catch (e) {
     drift.value = null
-    driftError.value = e?.message || '没有可比对的快照'
+    driftError.value = e?.response?.data?.message || e?.message || '没有可比对的快照'
   } finally {
     driftLoading.value = false
   }
 }
 
 async function loadDomains () {
+  if (domainsLoading.value) return
+  domainsLoading.value = true
   try {
     const [d, m] = await Promise.all([
       geoApi.getCitationDomains(days.value),
@@ -534,7 +583,9 @@ async function loadDomains () {
     domains.value = d || null
     matrix.value = m || null
   } catch (e) {
-    if (e?.message) ElMessage.error(e.message)
+    ElMessage.error(e?.response?.data?.message || e?.message || '引用分析数据加载失败')
+  } finally {
+    domainsLoading.value = false
   }
 }
 
@@ -549,8 +600,10 @@ async function download (kind) {
     const a = document.createElement('a')
     a.href = url
     a.download = kind === 'matrix' ? 'citation-matrix.csv' : 'citation-domains.csv'
+    document.body.appendChild(a)
     a.click()
-    URL.revokeObjectURL(url)
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (e) {
     ElMessage.error(e?.message || '导出失败')
   } finally {

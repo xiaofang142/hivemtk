@@ -127,7 +127,7 @@ import { geoApi } from '@/api/geo'
 
 const { t } = useI18n()
 const activeTab = ref('llms')
-const previewDomain = ref('example.com')
+const previewDomain = ref('')
 const previewState = () => ({ status: 'idle', content: '' })
 const previews = reactive({ llms: previewState(), robots: previewState() })
 let disposed = false
@@ -150,10 +150,17 @@ async function loadPreview(preview, read) {
   }
 }
 
-const loadLlms = () => loadPreview(previews.llms, () => geoApi.getLlmsTxtPreview(previewDomain.value))
+const loadLlms = () => loadPreview(previews.llms, () => geoApi.getLlmsTxtPreview(previewDomain.value.trim()))
 const loadRobots = () => loadPreview(previews.robots, () => geoApi.getRobotsTxtPreview())
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    const config = await geoApi.getConfig()
+    if (!disposed && config?.domain) previewDomain.value = config.domain
+  } catch {
+    if (!disposed) previewDomain.value = ''
+  }
+  if (disposed) return
   loadLlms()
   loadRobots()
 })

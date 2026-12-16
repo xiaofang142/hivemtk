@@ -394,6 +394,16 @@ const onBlurAddTag = (type = 'adv') => {
 
 const splitCN = (s) => String(s || '').split(/[、,，]/).map((x) => x.trim()).filter(Boolean)
 
+const isValidDomain = (value) => {
+  const domain = String(value || '').trim().toLowerCase().replace(/\.$/, '')
+  if (!domain || domain.length > 253 || /[\s\\/?#@:]/.test(domain)) return false
+  const labels = domain.split('.')
+  if (labels.length < 2) return false
+  const tld = labels[labels.length - 1]
+  if (!/^[a-z]{2,63}$/.test(tld)) return false
+  return labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+}
+
 const loadConfig = async () => {
   loading.value = true
   try {
@@ -422,16 +432,23 @@ const loadConfig = async () => {
 }
 
 const handleSave = async () => {
-  if (!config.brand.trim()) {
+  if (saving.value) return
+  const brand = config.brand.trim()
+  if (!brand) {
     ElMessage.warning('请填写品牌名称')
+    return
+  }
+  const domain = config.domain.trim()
+  if (domain && !isValidDomain(domain)) {
+    ElMessage.warning('请输入有效的官网域名，如 example.com（不含协议、端口或路径）')
     return
   }
   saving.value = true
   try {
     await geoApi.updateConfig({
-      brand: config.brand,
+      brand,
       brand_description: config.description,
-      domain: config.domain,
+      domain,
       advantages: config.advantages.join('、'),
       competitors: config.competitors,
       negative_keywords: config.negative_keywords,
@@ -452,10 +469,16 @@ const handleSave = async () => {
 }
 
 const handleOptimize = async () => {
+  if (optimizing.value) return
+  const brand = config.brand.trim()
+  if (!brand) {
+    ElMessage.warning('请先填写品牌名称，再生成优化建议')
+    return
+  }
   optimizing.value = true
   try {
     const res = await geoApi.optimizeConfig({
-      brand_name: config.brand,
+      brand_name: brand,
       advantages: config.advantages.join('、'),
       competitors: config.competitors
     })

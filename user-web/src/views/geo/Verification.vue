@@ -394,7 +394,11 @@ const loadArticles = async () => {
 const onArticleChange = async (id) => {
   if (!id) return
   try {
-    await geoApi.getArticleByID(id)
+    const article = await geoApi.getArticleByID(id)
+    if (!article) return
+    const articleBrand = article.brand_name || article.brand
+    if (articleBrand) form.brand_name = articleBrand
+    if (article.keyword && !form.queries.trim()) form.queries = article.keyword
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error(e.message || t('geoVerificationPage.loadArticlesFailed'))
   }
@@ -418,12 +422,13 @@ const handleVerify = async () => {
   verifying.value = true
   results.value = []
   try {
-    const queries = form.queries.split('\n').map((s) => s.trim()).filter(Boolean);
+    const queries = form.queries.split('\n').map((s) => s.trim()).filter(Boolean)
+    const brandName = form.brand_name.trim()
     for (const q of queries) {
       const res = await geoApi.verifyArticle({
         article_id: form.article_id || undefined,
         query: q,
-        brand_name: form.brand_name,
+        brand_name: brandName,
         models: form.models
       })
       if (res) results.value.push(res)
@@ -469,7 +474,7 @@ const handleMonitorNegative = async () => {
   monitoring.value = true
   try {
     const res = await geoApi.monitorNegative({
-      brand_name: form.brand_name
+      brand_name: form.brand_name.trim()
     })
     negativeResults.value = res?.queries || []
     ElMessage.success(t('geoVerificationPage.negativeDone'))

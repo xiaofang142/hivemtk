@@ -1,5 +1,9 @@
 <template>
   <div class="rag-eval">
+    <div class="page-header">
+      <h2>RAG 评测</h2>
+      <p>上传评估集并运行检索评测，查看最近 20 次评测的 Recall@5、MRR、NDCG@5 指标与趋势。</p>
+    </div>
     <el-row
       :gutter="16"
       class="stats-row"
@@ -56,13 +60,22 @@
           <div>
             <el-upload
               :auto-upload="false"
+              :show-file-list="false"
+              :disabled="uploadLoading || loading"
               :on-change="onUpload"
               accept=".csv,.jsonl"
             >
-              <el-button>上传评估集（CSV/JSONL）</el-button>
+              <el-button
+                :loading="uploadLoading"
+                :disabled="uploadLoading || loading"
+              >
+                上传评估集（CSV/JSONL）
+              </el-button>
             </el-upload>
             <el-button
               type="primary"
+              :loading="runLoading"
+              :disabled="runLoading || loading"
               @click="runEval"
             >
               运行评估
@@ -142,7 +155,7 @@
             <el-button
               link
               type="primary"
-              :disabled="!hasMeasuredRun(row) || !hasMeasuredRun(latestRun)"
+              :disabled="row.id === latestRun?.id || !hasMeasuredRun(row) || !hasMeasuredRun(latestRun)"
               @click="compareWith(row)"
             >
               对比当前
@@ -175,6 +188,8 @@ import { isUserReportedError } from '@/utils/errorReporting'
 const latestRun = ref(null)
 const recentRuns = ref([])
 const loading = ref(false)
+const runLoading = ref(false)
+const uploadLoading = ref(false)
 const chartRef = ref()
 
 const STATUS_TEXT = { running: '进行中', completed: '完成', failed: '失败' }
@@ -246,23 +261,37 @@ function renderChart(runs) {
 }
 
 async function onUpload(file) {
+  if (uploadLoading.value) return
+  const name = String(file?.name || '').toLowerCase()
+  if (!name.endsWith('.csv') && !name.endsWith('.jsonl')) {
+    ElMessage.warning('仅支持上传 CSV 或 JSONL 评估集')
+    return
+  }
+  if (!file?.raw || file.raw.size === 0) {
+    ElMessage.warning('评估集文件不能为空')
+    return
+  }
   const form = new FormData()
   form.append('file', file.raw)
+  uploadLoading.value = true
   try {
     const res = await http.post('/api/rag/eval/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })
     ElMessage.success(`评估集已上传，导入 ${res?.imported ?? 0} 条`)
     await load()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error('上传评估集失败: ' + (e?.message || e))
+  } finally {
+    uploadLoading.value = false
   }
 }
 
 async function runEval() {
+  if (runLoading.value) return
   if (!latestRun.value?.eval_set_size) {
     ElMessage.warning('请先上传评估集（CSV/JSONL，含 question,answer 两列）后再运行评估')
     return
   }
-  loading.value = true
+  runLoading.value = true
   try {
     await http.post('/api/rag/eval/run', {})
     ElMessage.success('评估已启动，3-5 分钟完成')
@@ -270,11 +299,12 @@ async function runEval() {
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error('启动评估失败: ' + (e?.message || e))
   } finally {
-    loading.value = false
+    runLoading.value = false
   }
 }
 
 async function compareWith(row) {
+  if (row?.id === latestRun.value?.id) return
   if (!hasMeasuredRun(row) || !hasMeasuredRun(latestRun.value)) return
   try {
     const res = await http.get(`/api/rag/eval/diff?baseline=${row.id}`)
@@ -296,6 +326,9 @@ onMounted(load)
 
 <style scoped>
 .rag-eval { padding: 16px; }
+.page-header { margin-bottom: 16px; }
+.page-header h2 { margin: 0 0 6px; font-size: 20px; color: #303133; }
+.page-header p { margin: 0; color: #909399; font-size: 13px; }
 .stats-row { margin-bottom: 16px; }
 .stat-card { padding: 8px; text-align: center; }
 .stat-label { color: #64748B; font-size: 12px; }

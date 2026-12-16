@@ -14,6 +14,7 @@
       </template>
 
       <el-table
+        v-loading="loading"
         :data="list"
         border
         stripe
@@ -85,6 +86,8 @@
             <el-button
               size="small"
               type="danger"
+              :loading="deletingId === row.id"
+              :disabled="deletingId === row.id"
               @click="remove(row)"
             >
               删除
@@ -157,8 +160,11 @@
         <el-form-item label="Git 仓库">
           <el-input
             v-model="form.git_repo"
-            placeholder="git@github.com:xxx/xxx.git"
+            placeholder="https://github.com/xxx/xxx.git"
           />
+          <div class="field-hint">
+            仅支持公网 HTTPS 仓库地址，不支持 SSH（git@）或内网地址。
+          </div>
         </el-form-item>
         <el-form-item label="构建说明">
           <el-alert
@@ -177,6 +183,8 @@
         </el-button>
         <el-button
           type="primary"
+          :loading="saving"
+          :disabled="saving"
           @click="save"
         >
           保存
@@ -198,30 +206,76 @@ const total = ref(0)
 
 const dialogVisible = ref(false)
 const isEdit = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const deletingId = ref('')
 const form = ref({
   id: '', domain: '', provider: 'cloudflare',
-  hugo_path: '', git_repo: '', deploy_cmd: '', active: true,
+  hugo_path: '', git_repo: '', active: true,
 })
 
 function resetForm() {
   form.value = {
     id: '', domain: '', provider: 'cloudflare',
-    hugo_path: '', git_repo: '', deploy_cmd: '', active: true,
+    hugo_path: '', git_repo: '', active: true,
   }
   isEdit.value = false
 }
 
+function requestErrorMessage(error, fallback) {
+  return error?.response?.data?.message || error?.message || fallback
+}
+
+function normalizeDomain(value) {
+  return String(value || '').trim().toLowerCase().replace(/\.$/, '')
+}
+
+function isValidDomain(value) {
+  const domain = normalizeDomain(value)
+  if (!domain || domain.length > 253 || /[\s\\/?#@:]/.test(domain)) return false
+  const labels = domain.split('.')
+  if (labels.length < 2) return false
+  const tld = labels[labels.length - 1]
+  if (!/^[a-z]{2,63}$/.test(tld)) return false
+  return labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+}
+
+function isValidGitRepo(value) {
+  const repo = String(value || '').trim()
+  if (!repo) return true
+  if (!repo.startsWith('https://') || /[\s\\]/.test(repo)) return false
+  try {
+    const url = new URL(repo)
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password &&
+      !url.search && !url.hash
+  } catch {
+    return false
+  }
+}
+
 async function load() {
+  loading.value = true
   try {
     const res = await geoApi.listSites({ page: page.value, limit: limit.value })
     list.value = res?.list || []
     total.value = res?.total || 0
-  } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
+  } catch (e) {
+    ElMessage.error(requestErrorMessage(e, '站点列表加载失败'))
+  } finally {
+    loading.value = false
+  }
 }
 
 function openDialog(row) {
   if (row) {
-    form.value = { ...row }
+    form.value = {
+      id: row.id,
+      domain: row.domain || '',
+      provider: row.provider || 'cloudflare',
+      hugo_path: row.hugo_path || '',
+      git_repo: row.git_repo || '',
+      active: row.active !== false,
+    }
     isEdit.value = true
   } else {
     resetForm()
@@ -230,27 +284,58 @@ function openDialog(row) {
 }
 
 async function save() {
+  if (saving.value) return
+  const domain = normalizeDomain(form.value.domain)
+  if (!isValidDomain(domain)) {
+    ElMessage.warning('请输入有效域名，如 example.com（不含协议、端口或路径）')
+    return
+  }
+  const gitRepo = String(form.value.git_repo || '').trim()
+  if (!isValidGitRepo(gitRepo)) {
+    ElMessage.warning('Git 仓库仅支持公网 HTTPS 地址，如 https://github.com/xxx/xxx.git')
+    return
+  }
+  const payload = {
+    domain,
+    provider: form.value.provider || 'cloudflare',
+    hugo_path: String(form.value.hugo_path || '').trim(),
+    git_repo: gitRepo,
+    active: form.value.active !== false,
+  }
+  saving.value = true
   try {
     if (isEdit.value) {
-      await geoApi.updateSite(form.value.id, form.value)
+      await geoApi.updateSite(form.value.id, payload)
     } else {
-      await geoApi.createSite(form.value)
+      await geoApi.createSite(payload)
     }
     ElMessage.success('已保存')
     dialogVisible.value = false
-    load()
+    await load()
   } catch (e) {
-    ElMessage.error(e?.response?.data?.message || '保存失败')
+    ElMessage.error(requestErrorMessage(e, '保存失败'))
+  } finally {
+    saving.value = false
   }
 }
 
 async function remove(row) {
+  if (deletingId.value) return
   try {
     await ElMessageBox.confirm(`确认删除 ${row.domain} ?`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
+  deletingId.value = row.id
+  try {
     await geoApi.deleteSite(row.id)
     ElMessage.success('已删除')
-    load()
-  } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
+    await load()
+  } catch (e) {
+    ElMessage.error(requestErrorMessage(e, '删除失败'))
+  } finally {
+    deletingId.value = ''
+  }
 }
 
 onMounted(load)
@@ -258,5 +343,6 @@ onMounted(load)
 
 <style scoped>
 .card-header { display: flex; justify-content: space-between; align-items: center; }
+.field-hint { margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.5; }
 .pager { display: flex; justify-content: flex-end; margin-top: 12px; }
 </style>

@@ -491,16 +491,17 @@ function onLowQualitySizeChange() {
 
 async function loadStats() {
   try {
-    const res = await getHumanizeScoreStats({ range: '24h' })
+    const res = await getHumanizeScoreStats({ days: 1 })
     const data = res?.data || res || {}
     stats.value = {
-      totalScored: data.total || 0,
-      avgScore: (data.avg_score || 0).toFixed(3),
-      lowQualityCount: data.low_quality_count || 0,
+      totalScored: data.total_count ?? data.total ?? 0,
+      avgScore: Number(data.avg_score || 0).toFixed(3),
+      lowQualityCount: data.failed_count ?? data.low_quality_count ?? 0,
       baselineCount: baselines.value.length || 0
     }
-  } catch  {
-    stats.value = { totalScored: 0, avgScore: '0.000', lowQualityCount: 0, baselineCount: 0 }
+  } catch (e) {
+    stats.value = { totalScored: 0, avgScore: '0.000', lowQualityCount: 0, baselineCount: baselines.value.length || 0 }
+    ElMessage.error('统计加载失败：' + (e?.message || e))
   }
 }
 

@@ -60,12 +60,12 @@ describe('RAG 评测只展示有依据的质量指标', () => {
     expect(wrapper.findAll('.stat-value').slice(0, 3).map(value => value.text())).toEqual(['—', '—', '—'])
   })
 
-  it('成功评测的真实零分仍显示为 0.000 并允许比较', async () => {
+  it('成功评测的真实零分仍显示为 0.000，但最新记录不能与自身对比', async () => {
     await mountRuns(zeroRun)
     expect(wrapper.findAll('.stat-value').slice(0, 3).map(value => value.text())).toEqual(['0.000', '0.000', '0.000'])
     const row = wrapper.get('.el-table__body tbody tr')
     expect(row.findAll('td').slice(3, 6).map(cell => cell.text())).toEqual(['0.000', '0.000', '0.000'])
-    expect(row.get('button').element.disabled).toBe(false)
+    expect(row.get('button').element.disabled).toBe(true)
     expect(chart.setOption.mock.calls.at(-1)[0].series.map(series => series.data)).toEqual([[0], [0], [0]])
   })
 
@@ -76,7 +76,7 @@ describe('RAG 评测只展示有依据的质量指标', () => {
     const option = chart.setOption.mock.calls.at(-1)[0]
     expect(option.xAxis.data).toEqual([10, 12, 11])
     expect(option.series.map(series => series.data)).toEqual([[0, null, 0.5], [0, null, 0.25], [0, null, 0.75]])
-    expect(wrapper.findAll('.el-table__body tbody tr').map(row => row.get('button').element.disabled)).toEqual([false, true, false])
+    expect(wrapper.findAll('.el-table__body tbody tr').map(row => row.get('button').element.disabled)).toEqual([true, true, false])
   })
 
   it('有效基线与当前结果仍请求并展示真实差值', async () => {

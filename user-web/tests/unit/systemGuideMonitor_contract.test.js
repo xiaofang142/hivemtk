@@ -8,7 +8,7 @@ import { settle } from './settle-helper'
 
 const { getSystemInfo, push } = vi.hoisted(() => ({ getSystemInfo: vi.fn(), push: vi.fn() }))
 vi.mock('@/api/stats', () => ({ StatsApi: { getSystemInfo } }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('vue-router', async (importOriginal) => ({ ...(await importOriginal()), useRouter: () => ({ push }) }))
 
 let wrapper
 let previousLocale

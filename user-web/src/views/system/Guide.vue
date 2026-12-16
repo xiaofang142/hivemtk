@@ -43,7 +43,7 @@
 import { ArrowRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, isNavigationFailure, NavigationFailureType } from 'vue-router'
 
 const { t } = useI18n()
 
@@ -86,7 +86,10 @@ const steps = [
 
 const goTo = async path => {
   try {
-    if (await router.push(path)) ElMessage.error(t('操作失败'))
+    const failure = await router.push(path)
+    if (failure && !isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+      ElMessage.error(t('操作失败'))
+    }
   } catch {
     ElMessage.error(t('操作失败'))
   }

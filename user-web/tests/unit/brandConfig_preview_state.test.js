@@ -6,7 +6,7 @@ import zh from '@/i18n/locales/navigationContent.zh.json'
 import en from '@/i18n/locales/navigationContent.en.json'
 import { settle } from './settle-helper'
 
-const api = vi.hoisted(() => ({ getLlmsTxtPreview: vi.fn(), getRobotsTxtPreview: vi.fn() }))
+const api = vi.hoisted(() => ({ getConfig: vi.fn(), getLlmsTxtPreview: vi.fn(), getRobotsTxtPreview: vi.fn() }))
 vi.mock('@/api/geo', () => ({ geoApi: api }))
 import BrandConfig from '@/views/geo/BrandConfig.vue'
 
@@ -16,6 +16,7 @@ beforeEach(() => {
   i18n.global.mergeLocaleMessage('zh', zh)
   i18n.global.mergeLocaleMessage('en', en)
   i18n.global.locale.value = 'zh'
+  api.getConfig.mockResolvedValue({ domain: '' })
   api.getLlmsTxtPreview.mockResolvedValue({ content: '# preview' })
   api.getRobotsTxtPreview.mockResolvedValue({ content: 'User-agent: *' })
 })
@@ -26,6 +27,14 @@ async function page() {
 }
 
 describe('爬虫文件预览状态', () => {
+  it('优先使用已配置的站点域名生成预览，不再写死示例域名', async () => {
+    api.getConfig.mockResolvedValue({ domain: 'shop.example.com' })
+    await page()
+    expect(api.getConfig).toHaveBeenCalled()
+    expect(api.getLlmsTxtPreview).toHaveBeenCalledWith('shop.example.com')
+    expect(wrapper.get('.domain-input input').element.value).toBe('shop.example.com')
+  })
+
   it('两个请求失败时显示可重试错误，不把异常文案变成内容或合规成功', async () => {
     api.getLlmsTxtPreview.mockRejectedValue(new Error('502'))
     api.getRobotsTxtPreview.mockRejectedValue(new Error('502'))
