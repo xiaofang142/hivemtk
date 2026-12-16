@@ -1,5 +1,13 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-16 · 恢复 SageX 个人微信/QQ 入站线索准入（链 A）
+
+- 15:28:13 API 发布 `2d3902426`（二进制 sha256 `fbb8c909e764e0ce…`，回滚点 `user-server.bak-20261216-152622`，schema `f587c2eebcb56fc6…`），健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
+- 调查结论：10:14 发布 `6457566b4` 在 `markTrustedLeadAnalysis` 增加顶层 `sagex` 排除后，个人微信/QQ 的 SageX 入站 `analysis_eligible` 全部变为 false（10:14 后约 4,600+ 个人微信、2,000+ QQ 入站均未被线索分析消费），而 SageX 是生产个人微信/QQ 的既有合法消息来源，`applyGatewaySageXSource` 仅在统一入口完成账号身份绑定后设置 `sagex`；`CHANNEL_AI_REPLY_POLICY` 的 SageX 拒绝仅针对自动回复/出站资格，不应扩大为被动线索挖掘的排除条件。该回归使账号 10/11 本地生活线索智能体静默停摆。
+- 修复：`markTrustedLeadAnalysis` 移除 `sagex` 排除键；保留自动回复策略对顶层 `sagex` 的拒绝与出站准入边界；新增 `TestIngressTrustedAnalysis_QualifiedArrivalPolicy/sagex-notification` 断言 SageX 标记且身份合法的客户消息仍取得 `analysis_eligible=true`，同时 `TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl` 维持自动回复拒绝。
+- 验证：`go build ./...` 与 8217 测试库 `TestIngressTrustedAnalysis|TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl` 通过；发布后 15:28:13–15:30:24 真实入站个人微信 39 条中 33 条获得 `analysis_eligible`（39 条带 `sagex`），QQ 4/4 获得准入；线索周期个人微信 completed 24/running 3、QQ completed 6，收据已消费；日志无 `lead analysis identity is invalid`、无 panic；画像 pending/processing 0；13:52 后 AI 出站仍为 0。未回放 10:14–15:28 历史消息（避免突增约万条重算），从新入站恢复。
+
+
 ## 2026-12-16 · 三种智能体审计整改第二批：回复恢复收口与批量入站门禁（链 A）
 
 - 10:30:22 API 发布 `a4627fd4e`（二进制 sha256 `3da11f2de722de23…`，回滚点 `user-server.bak-20261216-102928`，schema `f587c2eebcb56fc6…`），健康检查、默认口令探针、state JSON 均通过。
