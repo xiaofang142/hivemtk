@@ -126,6 +126,29 @@ func (r *CustomerProfileTaskRepository) AcceptProfileHub(ctx context.Context, hu
 	}).Create(task).Error
 }
 
+func (r *CustomerProfileTaskRepository) HasActiveTaskForSubject(ctx context.Context, subjectKey, sessionKey string) (bool, error) {
+	if err := r.ready(); err != nil {
+		return false, err
+	}
+	tenantID, err := customerProfileTaskTenantID(ctx)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(subjectKey) == "" && strings.TrimSpace(sessionKey) == "" {
+		return false, nil
+	}
+	var count int64
+	query := r.database.WithContext(ctx).Model(&model.CustomerProfileTask{}).
+		Where("tenant_id = ? AND status IN ?", tenantID, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry, model.CustomerProfileTaskProcessing})
+	if strings.TrimSpace(subjectKey) != "" {
+		query = query.Where("subject_key = ?", subjectKey)
+	} else {
+		query = query.Where("session_key = ?", sessionKey)
+	}
+	err = query.Limit(1).Count(&count).Error
+	return count > 0, err
+}
+
 func (r *CustomerProfileTaskRepository) ClaimHub(ctx context.Context, hubID uint, now time.Time, lease time.Duration) (*model.CustomerProfileTask, error) {
 	if err := r.ready(); err != nil {
 		return nil, err

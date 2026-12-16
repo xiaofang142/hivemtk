@@ -395,6 +395,16 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 		if !s.profileThresholdReached(tenantContext, hub, decision.Threshold, afterID) {
 			return
 		}
+		if hub.IsGroup && decision.Threshold > 1 && s.taskRepo != nil {
+			active, activeErr := s.taskRepo.HasActiveTaskForSubject(tenantContext, customerProfileSubjectKey(hub), customerProfileSessionKey(hub))
+			if activeErr != nil {
+				logger.Warnf("[customer-profile] 查询在途画像任务失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, activeErr)
+				return
+			}
+			if active {
+				return
+			}
+		}
 	}
 	if s.taskRepo != nil {
 		partition := "fresh"
