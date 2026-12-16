@@ -582,7 +582,7 @@ const senderDialogVisible = ref(false)
 const senderLoading = ref(false)
 const senderSaving = ref(false)
 const senderSettings = ref({ options: [], selected: {} })
-const senderForm = reactive({ wecom: 0, feishu: 0, telegram: 0 })
+const senderForm = reactive({ wecom: undefined, feishu: undefined, telegram: undefined })
 const notifySettingsByUser = computed(() => {
   const result = {}
   overview.value.forEach((item) => {
@@ -847,9 +847,9 @@ const openSenderSettings = async () => {
       options: Array.isArray(data.options) ? data.options : [],
       selected: data.selected || {}
     }
-    senderForm.wecom = Number(data.wecom || data.selected?.wecom || 0)
-    senderForm.feishu = Number(data.feishu || data.selected?.feishu || 0)
-    senderForm.telegram = Number(data.telegram || data.selected?.telegram || 0)
+    senderForm.wecom = Number(data.wecom || data.selected?.wecom || 0) || undefined
+    senderForm.feishu = Number(data.feishu || data.selected?.feishu || 0) || undefined
+    senderForm.telegram = Number(data.telegram || data.selected?.telegram || 0) || undefined
   } catch (e) {
     ElMessage.error(e?.message || t('employeeNotify.senderLoadFailed'))
   } finally {
