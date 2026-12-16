@@ -237,6 +237,9 @@ func (req customerProfileJudgeRequest) dispatchRequest() llm.DispatchRequest {
 		Temperature:           0.3,
 		AgentID:               strconv.FormatUint(uint64(req.AgentID), 10),
 		RequestIdempotencyKey: req.RequestID,
+		JSONMode:              true,
+		StrictOutput:          true,
+		DisableThinking:       true,
 	}
 }
 
