@@ -40,15 +40,7 @@
     "senderNameMarkColumn": "发送者标记",
     "toggleOnlyHint": "渠道由系统统一维护，此处仅控制本租户启停。",
     "accountIdentifyCode": "账号识别码",
-    "resetAccountCode": "重置账号识别码",
-    "platformLink": "平台关联",
-    "platformAccountRef": "平台账号 #{id}",
-    "platformUnlinked": "未关联平台账号",
-    "platformAccountChannelLocked": "该渠道账号由平台配置自动生成，不能修改所属渠道",
-    "platformConfigAdminOnly": "仅管理员可前往平台账号配置创建该渠道账号",
-    "platformConfigRedirect": "请前往平台账号配置中创建，系统会自动生成识别码与账号映射",
-    "credentialReady": "就绪",
-    "credentialPending": "待配置"
+    "resetAccountCode": "重置账号识别码"
   },
   "clue": {
     "updated": "线索已更新",

@@ -127,7 +127,7 @@
             </el-table-column>
             <el-table-column
               label="操作"
-              width="420"
+              width="480"
               fixed="right"
             >
               <template #default="scope">
@@ -136,6 +136,14 @@
                   @click="handleEdit(scope.row)"
                 >
                   编辑
+                </el-button>
+                <el-button
+                  size="small"
+                  :disabled="!scope.row.channel_account_id"
+                  :data-testid="`feishu-policy-${scope.row.id}`"
+                  @click="openPolicy(scope.row)"
+                >
+                  策略
                 </el-button>
                 <el-button
                   size="small"
@@ -379,6 +387,7 @@
         </el-button>
       </template>
     </el-dialog>
+    <ChannelAccountPolicyDialog ref="policyDialog" />
   </div>
 </template>
 
@@ -398,6 +407,7 @@ import {
   testSend,
   refreshToken
 } from '@/api/feishu'
+import ChannelAccountPolicyDialog from '@/views/channels/ChannelAccountPolicyDialog.vue'
 
 const loading = ref(false);
 const submitting = ref(false)
@@ -425,6 +435,12 @@ const bindingForm = ref({
   ai_agent_enabled: false,
   webhook_enabled: false
 })
+const policyDialog = ref(null)
+
+function openPolicy(row) {
+  if (!row.channel_account_id) return
+  policyDialog.value?.open(row.channel_account_id, { supportsGroup: true, platform: 'feishu' })
+}
 
 const rules = computed(() => {
   const required = { required: true, whitespace: true, trigger: 'blur' }

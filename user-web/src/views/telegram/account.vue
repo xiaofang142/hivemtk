@@ -313,7 +313,7 @@
             />
             <el-table-column
               label="操作"
-              width="400"
+              width="460"
               fixed="right"
             >
               <template #default="scope">
@@ -322,6 +322,14 @@
                   @click="handleEdit(scope.row)"
                 >
                   编辑
+                </el-button>
+                <el-button
+                  size="small"
+                  :disabled="!scope.row.channel_account_id"
+                  :data-testid="`telegram-policy-${scope.row.id}`"
+                  @click="openPolicy(scope.row)"
+                >
+                  策略
                 </el-button>
                 <el-button
                   size="small"
@@ -546,6 +554,7 @@
       :account-label="bindingAccountLabel"
       :account-enabled="bindingAccountEnabled"
     />
+    <ChannelAccountPolicyDialog ref="policyDialog" />
   </div>
 </template>
 
@@ -564,6 +573,7 @@ import {
   testSend
 } from '@/api/telegram'
 import AgentBindingDialog from '@/components/AgentBindingDialog.vue'
+import ChannelAccountPolicyDialog from '@/views/channels/ChannelAccountPolicyDialog.vue'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -577,6 +587,12 @@ const bindingDialogVisible = ref(false);
 const bindingAccountId = ref('')
 const bindingAccountLabel = ref('')
 const bindingAccountEnabled = ref(true)
+const policyDialog = ref(null)
+
+function openPolicy(row) {
+  if (!row.channel_account_id) return
+  policyDialog.value?.open(row.channel_account_id, { supportsGroup: true, platform: 'telegram' })
+}
 
 const openBindingDialog = (row) => {
   bindingAccountId.value = String(row.id)

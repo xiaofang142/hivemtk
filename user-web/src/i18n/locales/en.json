@@ -40,15 +40,7 @@
     "senderNameMarkColumn": "Sender mark",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code",
-    "platformLink": "Platform link",
-    "platformAccountRef": "Platform account #{id}",
-    "platformUnlinked": "No linked platform account",
-    "platformAccountChannelLocked": "This channel account is created from platform configuration; its channel cannot be changed",
-    "platformConfigAdminOnly": "Only administrators can open platform account configuration to create this channel account",
-    "platformConfigRedirect": "Create it in platform account configuration; the system will generate the identify code and account mapping automatically",
-    "credentialReady": "Ready",
-    "credentialPending": "Pending"
+    "resetAccountCode": "Reset account access code"
   },
   "clue": {
     "updated": "Clue updated",

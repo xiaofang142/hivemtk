@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import FeishuAccount from '@/views/feishu/FeishuAccount.vue'
+import channelAccountApi from '@/api/channelAccount'
 import { settleBody } from './settle-helper'
 
 const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus')
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 vi.mock('@/utils/request', () => ({ http }))
+vi.mock('@/api/channelAccount', () => ({ default: {
+  getAccount: vi.fn(), updateAccount: vi.fn()
+} }))
 
 const account = {
-  id: 23, account_name: '售后', app_id: 'app-demo', status: 1,
+  id: 23, channel_account_id: 67, account_name: '售后', app_id: 'app-demo', status: 1,
   webhook_enabled: true, ai_agent_enabled: false,
   app_secret_masked: '***', encrypt_key_masked: '***', verification_token: 'existing-value',
   last_error_msg: 'third-party response with details https://example.invalid/trace'
@@ -32,9 +37,15 @@ beforeEach(async () => {
   previousLocale = i18n.global.locale.value
   i18n.global.locale.value = 'zh'
   http.get.mockResolvedValue([account])
+  channelAccountApi.getAccount.mockResolvedValue({
+    id: 67, channel_id: 77, name: '售后', status: 1, auto_reply_agent_id: 41,
+    owner_user_ids: [], data_scope: '{}', group_reply_enabled: false,
+    private_reply_enabled: false, private_lead_enabled: false, private_profile_enabled: false
+  })
+  channelAccountApi.updateAccount.mockResolvedValue({})
   wrapper = mount(FeishuAccount, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus, i18n], stubs: { ElForm, ElFormItem } }
+    global: { plugins: [createPinia(), ElementPlus, i18n], stubs: { ElForm, ElFormItem } }
   })
   await settleBody()
 })
@@ -111,6 +122,16 @@ describe('飞书账号', () => {
     expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/feishu/accounts', {
       account_name: '运营', app_id: 'app-new', app_secret: 'new-secret', webhook_enabled: false, ai_agent_enabled: false
     })
+  })
+
+  it('策略按钮按关联渠道账号打开并保存回复策略', async () => {
+    await clickButton('策略')
+    expect(channelAccountApi.getAccount).toHaveBeenCalledExactlyOnceWith(67)
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="account-save"]')).toBeTruthy())
+    document.body.querySelector('[data-testid="account-save"]').click()
+    await vi.waitFor(() => expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(67, expect.objectContaining({
+      name: '售后', channel_id: 77, status: 1, auto_reply_agent_id: 41
+    })))
   })
 
   it('刷新失败只提示一次摘要，避免请求拦截器显示原始响应', async () => {
