@@ -464,16 +464,26 @@ func main() {
 		// 放在 LoadPlatform 之前会得到「平台配置未初始化」，平台 provider 永远拉不到。
 		if n, err := service.SyncPlatformProviders(context.Background()); err != nil {
 			logger.Warnf("[llm-provider] 拉取平台 provider 失败（不影响自带 Key 使用）: %v", err)
-		} else if n > 0 {
-			logger.Infof("[llm-provider] 已同步 %d 个平台下发 provider", n)
-			// 重载一次，让本次下发的 provider 立刻进路由表，
-			// 否则要等 10 分钟的模块同步周期才生效。
+		} else {
+			if n > 0 {
+				logger.Infof("[llm-provider] 已同步 %d 个平台下发 provider", n)
+			}
 			if err := llm.GetGlobalDispatcher().LoadProvidersFromDB(); err != nil {
 				logger.Warnf("[llm-provider] 重载 provider 失败: %v", err)
-			} else {
+			} else if n > 0 {
 				logger.Info("[llm-provider] 平台 provider 已并入路由表")
 			}
 		}
+		if err := service.LoadPlatformInferenceCatalogsFromDB(); err != nil {
+			logger.Warnf("[platform-inference] 读取本地推理目录失败: %v", err)
+		}
+		if embN, rrN, err := service.SyncPlatformInferenceCatalogs(context.Background()); err != nil {
+			logger.Warnf("[platform-inference] 同步平台推理目录失败（保留已有目录）: %v", err)
+		} else {
+			logger.Infof("[platform-inference] 平台推理目录就绪：embedding=%d rerank=%d", embN, rrN)
+		}
+		inferenceSync := service.StartPlatformInferenceSync(context.Background())
+		defer inferenceSync.Stop()
 	}
 	// 心跳是官方发行版的固定行为，不提供关闭开关，也不依赖 PlatformCfg：
 	// 地址由 config.HeartbeatURL 解析（参数中心 > 已装配配置 > 环境变量 > 默认平台）。

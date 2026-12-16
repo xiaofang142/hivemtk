@@ -358,6 +358,7 @@ func allModels() []any {
 		&model.LLMWallet{},
 		&model.LLMWalletTxn{},
 		&model.PlatformLLMUsageRecord{},
+		&model.PlatformInferenceProvider{},
 		&model.ObjectionTemplate{},
 		&model.ConversionFunnel{},
 		&model.SalesPersona{},

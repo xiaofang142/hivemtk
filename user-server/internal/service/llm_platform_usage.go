@@ -116,6 +116,10 @@ func syncPlatformProviders(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	if len(rows) == 0 {
+		sysCtx := tenant.WithSystemScope(context.Background())
+		if err := repository.NewPlatformLLMUsageRepository().DeletePlatformProvidersExcept(sysCtx, tenant.DefaultTenantID, nil); err != nil && !errors.Is(err, repository.ErrDBNotReady) {
+			logger.Warnf("[llm-provider] 清理已下架平台 provider 失败: %v", err)
+		}
 		return 0, nil
 	}
 	// 价目拉取失败 ≠ 元信息失败：provider 元信息照落（价列缺省 0），本趟降级，
@@ -125,9 +129,17 @@ func syncPlatformProviders(ctx context.Context) (int, error) {
 		logger.Warnf("[llm-provider] 平台套餐价拉取失败，本趟单价快照缺省 0（元信息照常落库）: %v", err)
 	}
 	sysCtx := tenant.WithSystemScope(context.Background())
-	n, err := repository.NewPlatformLLMUsageRepository().UpsertProviders(sysCtx, platformProviderRowsToModels(rows, priceByPlan))
+	models := platformProviderRowsToModels(rows, priceByPlan)
+	n, err := repository.NewPlatformLLMUsageRepository().UpsertProviders(sysCtx, models)
 	if err != nil {
 		logger.Warnf("[llm-provider] 平台 provider 落库失败: %v", err)
+	}
+	keepNames := make([]string, 0, len(models))
+	for _, row := range models {
+		keepNames = append(keepNames, row.Name)
+	}
+	if delErr := repository.NewPlatformLLMUsageRepository().DeletePlatformProvidersExcept(sysCtx, tenant.DefaultTenantID, keepNames); delErr != nil && !errors.Is(delErr, repository.ErrDBNotReady) {
+		logger.Warnf("[llm-provider] 清理已下架平台 provider 失败: %v", delErr)
 	}
 	logger.Infof("[llm-provider] 平台下发 provider 同步完成：%d 条（含单价快照 %d 个套餐）", n, len(priceByPlan))
 	return n, nil

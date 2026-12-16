@@ -317,7 +317,7 @@ var i18nOwnedTables = []string{"glossaries", "dictionary_transitions"}
 
 // llmCloudOwnedTables 平台模型算力（计量型收费模块）独占
 var llmCloudOwnedTables = []string{
-	"llm_wallets", "llm_wallet_txns", "platform_llm_usage_records",
+	"llm_wallets", "llm_wallet_txns", "platform_llm_usage_records", "platform_inference_providers",
 }
 
 // browserAutomationOwnedTables 浏览器自动化独占

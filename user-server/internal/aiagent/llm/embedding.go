@@ -202,15 +202,16 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 	var pool *providerpool.Pool[EmbeddingProviderAccount]
 	source := ""
 	providerName := ""
+	overrideActive := false
 
-	// 全局手动配置（管理端在线改，存参数中心 embedding.global_override）：优先级在文件之后、
-	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉本地栈而不给
-	// 云端地址时保持 enabled=false，走原有回落链。
 	if o := GetGlobalEmbeddingOverride(); o != nil && o.Enabled {
+		overrideActive = true
 		if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
 			source = "platform"
 			providerName = strings.TrimSpace(o.ProviderName)
 			model = strings.TrimSpace(o.Model)
+			baseURL = ""
+			apiKey = ""
 			if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
 				protocol = p
 			}
@@ -230,6 +231,23 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 				protocol = p
 			}
 			allowFallback = false
+		}
+	}
+
+	if !overrideActive && IsPlatformProxyConfigured() {
+		if info, ok := FirstPlatformInferenceProvider(PlatformCatalogCapabilityEmbedding); ok {
+			source = "platform"
+			providerName = strings.TrimSpace(info.ProviderName)
+			model = strings.TrimSpace(info.Model)
+			baseURL = ""
+			apiKey = ""
+			requestDimensions = 0
+			allowFallback = false
+			protocol = ""
+			if p := strings.ToLower(strings.TrimSpace(info.Protocol)); p != "" {
+				protocol = p
+			}
+			logger.Infof("[embedding] 使用平台下发 embedding 配置 provider=%s model=%s protocol=%s", providerName, model, protocol)
 		}
 	}
 

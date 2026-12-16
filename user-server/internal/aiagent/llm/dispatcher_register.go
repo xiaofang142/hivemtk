@@ -12,10 +12,11 @@ import (
 
 func newDispatcherBase(llmService *LLMService) *Dispatcher {
 	return &Dispatcher{
-		providers:  make(map[string]*ProviderConfig),
-		routes:     make(map[DispatchScenario]*ScenarioRoute),
-		llmService: llmService,
-		rpmCounter: make(map[string]*rpmBucket),
+		providers:       make(map[string]*ProviderConfig),
+		routes:          make(map[DispatchScenario]*ScenarioRoute),
+		persistedRoutes: make(map[DispatchScenario]bool),
+		llmService:      llmService,
+		rpmCounter:      make(map[string]*rpmBucket),
 	}
 }
 

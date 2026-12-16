@@ -236,14 +236,14 @@ func DefaultRerankConfig() *RerankConfig {
 	source := ""
 	providerName := ""
 	enabled := true
+	overrideActive := false
 	if baseURL != "" && !fileCfg.Enabled {
 		enabled = false
 	}
 
-	// 全局 rerank 手动配置（参数中心 rerank.global_override）：enabled=true
-	// 且 base_url 非空才生效；生效时允许把 enabled 拉回 true（显式开启云端档）。
 	if o := llmpkg.GetGlobalRerankOverride(); o != nil && o.Enabled {
 		if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
+			overrideActive = true
 			source = "platform"
 			providerName = strings.TrimSpace(o.ProviderName)
 			baseURL = ""
@@ -255,6 +255,7 @@ func DefaultRerankConfig() *RerankConfig {
 			enabled = true
 			logger.Infof("[rerank] 使用全局平台代理配置 provider=%s model=%s protocol=%s", providerName, model, protocol)
 		} else if accounts := o.NormalizeAccounts(); len(accounts) > 0 {
+			overrideActive = true
 			pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "rerank")
 			if acc, _, err := pool.Acquire(context.Background()); err == nil {
 				baseURL = strings.TrimSpace(acc.BaseURL)
@@ -266,6 +267,22 @@ func DefaultRerankConfig() *RerankConfig {
 				enabled = true
 				logger.Infof("[rerank] 使用全局手动配置(账号池) base_url=%s model=%s protocol=%s", baseURL, model, protocol)
 			}
+		}
+	}
+
+	if !overrideActive && llmpkg.IsPlatformProxyConfigured() {
+		if info, ok := llmpkg.FirstPlatformInferenceProvider(llmpkg.PlatformCatalogCapabilityRerank); ok {
+			source = "platform"
+			providerName = strings.TrimSpace(info.ProviderName)
+			baseURL = ""
+			apiKey = ""
+			model = strings.TrimSpace(info.Model)
+			protocol = ""
+			if p := strings.ToLower(strings.TrimSpace(info.Protocol)); p != "" {
+				protocol = p
+			}
+			enabled = true
+			logger.Infof("[rerank] 使用平台下发 rerank 配置 provider=%s model=%s protocol=%s", providerName, model, protocol)
 		}
 	}
 

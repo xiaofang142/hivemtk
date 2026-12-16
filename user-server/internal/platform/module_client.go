@@ -118,6 +118,33 @@ type PlatformLLMPlan struct {
 	ValidDays             int    `json:"valid_days"`
 }
 
+func (c *ModuleClient) EmbeddingProviders(ctx context.Context) ([]PlatformInferenceProvider, error) {
+	return c.inferenceProviders(ctx, "/merchant-api/llm/embedding-providers")
+}
+
+func (c *ModuleClient) RerankProviders(ctx context.Context) ([]PlatformInferenceProvider, error) {
+	return c.inferenceProviders(ctx, "/merchant-api/llm/rerank-providers")
+}
+
+func (c *ModuleClient) inferenceProviders(ctx context.Context, path string) ([]PlatformInferenceProvider, error) {
+	var out struct {
+		List []PlatformInferenceProvider `json:"list"`
+	}
+	if err := c.doWithContext(ctx, "GET", path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.List, nil
+}
+
+type PlatformInferenceProvider struct {
+	ProviderName string `json:"provider_name"`
+	DisplayName  string `json:"display_name"`
+	Model        string `json:"model"`
+	Protocol     string `json:"protocol"`
+	Vendor       string `json:"vendor"`
+	Source       string `json:"source"`
+}
+
 // PlatformLLMProvider 平台下发的 provider 元信息（**不含 API Key**）
 type PlatformLLMProvider struct {
 	ProviderName string `json:"provider_name"`

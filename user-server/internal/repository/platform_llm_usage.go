@@ -63,6 +63,17 @@ func (r *PlatformLLMUsageRepository) UpsertProviders(ctx context.Context, rows [
 	return n, firstErr
 }
 
+func (r *PlatformLLMUsageRepository) DeletePlatformProvidersExcept(ctx context.Context, tenantID uint, keepNames []string) error {
+	if r.db == nil {
+		return ErrDBNotReady
+	}
+	query := r.db.WithContext(ctx).Where("tenant_id = ? AND source = ?", tenantID, model.LLMSourcePlatform)
+	if len(keepNames) > 0 {
+		query = query.Where("name NOT IN ?", keepNames)
+	}
+	return query.Delete(&model.LLMProvider{}).Error
+}
+
 func (r *PlatformLLMUsageRepository) GetPlatformPlanPriceByCode(ctx context.Context, planCode string) (inputCents, outputCents int64, err error) {
 	if r.db == nil {
 		return 0, 0, ErrDBNotReady

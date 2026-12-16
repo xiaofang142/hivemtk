@@ -97,14 +97,15 @@ type ScenarioRoute struct {
 }
 
 type Dispatcher struct {
-	mu             sync.RWMutex
-	providers      map[string]*ProviderConfig
-	routes         map[DispatchScenario]*ScenarioRoute
-	llmService     *LLMService
-	rpmCounter     map[string]*rpmBucket
-	reactAdapter   *ReActAdapter
-	reactAdapterMu sync.Once
-	testMode       atomic.Bool
+	mu              sync.RWMutex
+	providers       map[string]*ProviderConfig
+	routes          map[DispatchScenario]*ScenarioRoute
+	persistedRoutes map[DispatchScenario]bool
+	llmService      *LLMService
+	rpmCounter      map[string]*rpmBucket
+	reactAdapter    *ReActAdapter
+	reactAdapterMu  sync.Once
+	testMode        atomic.Bool
 }
 
 func NewDispatcher(llmService *LLMService) *Dispatcher {
@@ -187,6 +188,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	if requestTenantID, _ := tenant.FromContext(ctx); (tenant.IsMultiTenant() || req.Trace != nil) && requestTenantID == 0 {
 		return nil, errors.New("llm dispatch requires tenant context")
 	}
+	reqTenantID, _ := tenant.FromContext(ctx)
 	req.Model = strings.TrimSpace(req.Model)
 	override := GetGlobalLLMOverride()
 	overridden := globalLLMOverrideActive(override)
@@ -261,6 +263,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	candidates := []string{activeRoute.Provider}
 	candidates = append(candidates, activeRoute.Fallbacks...)
 	candidates, selectionReason = d.modelPreferredCandidates(ctx, req.Model, candidates, override)
+	if !overridden && !d.hasPersistedRoute(req.Scenario) && !d.hasMerchantOwnProvider(reqTenantID) {
+		candidates = prependPlatformCandidates(candidates, d.platformProviderCandidates(reqTenantID, req.Model))
+	}
 	if req.Trace != nil && !overridden && req.Trace.RetryProvider != "" {
 		candidates = d.preferOtherSameModelProviders(ctx, req.Model, req.Trace.RetryProvider, candidates)
 	}
@@ -292,7 +297,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 
 	var lastErr error
 	attempted := 0
-	reqTenantID, _ := tenant.FromContext(ctx)
 	for _, providerName := range candidates {
 		d.mu.RLock()
 		registered, exists := d.providers[providerName]
@@ -324,7 +328,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			continue
 		}
 
-		if activeRoute.MinQuality > 0 && provider.QualityScore < activeRoute.MinQuality {
+		if activeRoute.MinQuality > 0 && provider.QualityScore < activeRoute.MinQuality && !provider.IsPlatformProvider() {
 			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=min_quality score=%.2f need=%.2f",
 				req.Scenario, providerName, provider.QualityScore, activeRoute.MinQuality)
 			continue

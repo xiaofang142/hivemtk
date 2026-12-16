@@ -72,6 +72,13 @@ func (d *Dispatcher) LoadProvidersFromDB() error {
 	}
 	invalidKeys := 0
 	loaded := make(map[string]uint, len(rows))
+	d.mu.Lock()
+	for name, provider := range d.providers {
+		if provider != nil && provider.IsPlatformProvider() {
+			delete(d.providers, name)
+		}
+	}
+	d.mu.Unlock()
 	for i := range rows {
 		if owner, dup := loaded[rows[i].Name]; dup {
 			logger.Warnf("[LLM] provider 名称跨租户冲突，跳过 tenant_id=%d name=%s（已由 tenant_id=%d 占用）",
@@ -191,7 +198,7 @@ func (d *Dispatcher) LoadRoutesFromDB() error {
 		return err
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	d.persistedRoutes = make(map[DispatchScenario]bool, len(rows))
 	for i := range rows {
 		var r ScenarioRoute
 		if err := json.Unmarshal([]byte(rows[i].RouteJSON), &r); err != nil {
@@ -199,7 +206,9 @@ func (d *Dispatcher) LoadRoutesFromDB() error {
 			continue
 		}
 		d.routes[r.Scenario] = &r
+		d.persistedRoutes[r.Scenario] = true
 	}
+	d.mu.Unlock()
 	logger.Infof("[LLM] LoadRoutesFromDB: 从 llm_routing_rules 加载 %d 条路由覆盖种子", len(rows))
 	return nil
 }
@@ -257,6 +266,7 @@ func (d *Dispatcher) UpsertRouteToDBForTenant(r ScenarioRoute, tenantID uint) er
 			logger.Errorf("[LLM] UpsertRouteToDB 新建 scenario=%s 失败: %v", r.Scenario, err)
 			return err
 		}
+		d.markRoutePersisted(r.Scenario)
 		return nil
 	}
 	if q.Error != nil {
@@ -269,7 +279,14 @@ func (d *Dispatcher) UpsertRouteToDBForTenant(r ScenarioRoute, tenantID uint) er
 		logger.Errorf("[LLM] UpsertRouteToDB 更新 scenario=%s 失败: %v", r.Scenario, err)
 		return err
 	}
+	d.markRoutePersisted(r.Scenario)
 	return nil
+}
+
+func (d *Dispatcher) markRoutePersisted(scenario DispatchScenario) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.persistedRoutes[scenario] = true
 }
 
 // DeleteRouteFromDB 从数据库删除平台运营方归属的场景路由定义。
@@ -294,6 +311,9 @@ func (d *Dispatcher) DeleteRouteFromDBForTenant(scenario DispatchScenario, tenan
 		logger.Errorf("[LLM] DeleteRouteFromDB scenario=%s 失败: %v", scenario, err)
 		return err
 	}
+	d.mu.Lock()
+	delete(d.persistedRoutes, scenario)
+	d.mu.Unlock()
 	return nil
 }
 

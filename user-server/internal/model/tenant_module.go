@@ -242,3 +242,23 @@ type PlatformLLMUsageRecord struct {
 }
 
 func (PlatformLLMUsageRecord) TableName() string { return "platform_llm_usage_records" }
+
+const (
+	PlatformInferenceCapabilityEmbedding = "embedding"
+	PlatformInferenceCapabilityRerank    = "rerank"
+)
+
+type PlatformInferenceProvider struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	Capability   string    `gorm:"type:varchar(32);not null;uniqueIndex:idx_platform_inference_provider" json:"capability"`
+	ProviderName string    `gorm:"type:varchar(128);not null;uniqueIndex:idx_platform_inference_provider" json:"provider_name"`
+	DisplayName  string    `gorm:"type:varchar(128);not null;default:''" json:"display_name"`
+	Model        string    `gorm:"type:varchar(128);not null;default:''" json:"model"`
+	Protocol     string    `gorm:"type:varchar(32);not null;default:''" json:"protocol"`
+	Vendor       string    `gorm:"type:varchar(64);not null;default:''" json:"vendor"`
+	Source       string    `gorm:"type:varchar(32);not null;default:'platform'" json:"source"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (PlatformInferenceProvider) TableName() string { return "platform_inference_providers" }

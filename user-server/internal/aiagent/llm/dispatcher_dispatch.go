@@ -108,7 +108,7 @@ func (d *Dispatcher) fallbackCandidates(route *ScenarioRoute) []string {
 		if !p.Enabled {
 			continue
 		}
-		if route != nil && route.MinQuality > 0 && p.QualityScore < route.MinQuality {
+		if route != nil && route.MinQuality > 0 && p.QualityScore < route.MinQuality && !p.IsPlatformProvider() {
 			continue
 		}
 		list = append(list, pe{name: name, score: p.QualityScore})

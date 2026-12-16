@@ -13,6 +13,90 @@ func globalLLMOverrideActive(override *GlobalLLMOverride) bool {
 	return override != nil && override.Enabled && strings.TrimSpace(override.BaseURL) != ""
 }
 
+func (d *Dispatcher) hasPersistedRoute(scenario DispatchScenario) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.persistedRoutes[scenario]
+}
+
+func (d *Dispatcher) hasMerchantOwnProvider(requestTenantID uint) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for name, provider := range d.providers {
+		if name == "default" || provider == nil || provider.IsPlatformProvider() || !provider.Enabled {
+			continue
+		}
+		if ProviderVisibleToTenant(provider.TenantID, requestTenantID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Dispatcher) platformProviderCandidates(requestTenantID uint, model string) []string {
+	if !IsPlatformProxyConfigured() {
+		return nil
+	}
+	d.mu.RLock()
+	names := make([]string, 0)
+	matched := make([]string, 0)
+	for name, provider := range d.providers {
+		if provider == nil || !provider.IsPlatformProvider() || !provider.Enabled {
+			continue
+		}
+		if !ProviderVisibleToTenant(provider.TenantID, requestTenantID) {
+			continue
+		}
+		names = append(names, name)
+		if model != "" && strings.TrimSpace(provider.Model) == model {
+			matched = append(matched, name)
+		}
+	}
+	d.mu.RUnlock()
+	sort.Strings(names)
+	sort.Strings(matched)
+	out := make([]string, 0, len(names))
+	out = append(out, matched...)
+	for _, name := range names {
+		already := false
+		for _, picked := range matched {
+			if picked == name {
+				already = true
+				break
+			}
+		}
+		if !already {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func prependPlatformCandidates(candidates, platformNames []string) []string {
+	if len(platformNames) == 0 {
+		return candidates
+	}
+	seen := make(map[string]bool, len(candidates))
+	for _, name := range candidates {
+		seen[name] = true
+	}
+	out := make([]string, 0, len(platformNames)+len(candidates))
+	for _, name := range platformNames {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	for _, name := range candidates {
+		if name == "" {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
 func (d *Dispatcher) modelPreferredCandidates(ctx context.Context, model string, candidates []string, override *GlobalLLMOverride) ([]string, string) {
 	if globalLLMOverrideActive(override) {
 		return candidates, "global_override"
