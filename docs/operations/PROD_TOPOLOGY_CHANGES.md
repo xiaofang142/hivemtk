@@ -35,6 +35,13 @@
 - 发布后只读：`reply_message_receipts` `pending=0`、`frozen=0`，running 批次 `0`；`consumed=18225`、`review=30`、`skipped=44214`。先前的 9 条 pending 收据（82968/82970/83281/83806/83809/83811/83812/84095/84261）均已被后续真实 AI 回复覆盖，按 `skipped` 收口。真实 WeCom 样本 84003/84256/84266 收据均 `consumed`，批次 completed，84273/84271 为真实非兜底回复内容（安静时段延迟至 07:00）。
 - 线上回归（ego-browser 空间 1/p1，逐页显式）：`#/channels/accounts` 编辑 `hivemtk-企业微信客服` 对话框显示“成员/群聊回复策略”“群聊自动回复”且 `group-reply-enabled`=checked、`private-reply-enabled`=checked；`#/message-journey` 与 `#/message-journey/reviews` 正常渲染、无加载失败；生产 `/api/health` localhost 返回 `code=0 status=ok`。此前 01:05 已通过 UI 保存 `channel_accounts id=4 group_reply_enabled=true`。
 
+## 2026-12-16 · 微信客服（wecomcs）渠道接入与单聊全链路配置（链 A + WeCom 管理后台）
+
+- 北京时间 09:25:58 发布 API `3d858aaf4`（feat(wecomcs): 应用回调 kf_msg_or_event 触发客服消息拉取），线上二进制 sha256 `8b57534bb57c2855…`，回滚点 `user-server.bak-20261216-092451`，schema 身份 `f587c2eebcb56fc6…`，健康检查/口令探针/state 通过。新增自建应用事件 `kf_msg_or_event` 验签解密后按 corp_id+open_kfid 匹配 wecomcs 账号并调用 `kf/sync_msg` 拉取；60s sweeper 保留兜底。
+- WeCom 管理后台（ego-browser）：自建应用 `hivemtk`（AgentId 1000003）已加入微信客服“可调用接口的应用”，并配置可管理客服账号 `青白江胖小胖礼品店客服`；企业可信 IP 已含生产 `101.35.252.112`；应用 API 接收 URL `https://workapi.xapptool.cn/api/webhook/wecom/4?identify_code=cid_8pWPgW-irHuVZ5SZU4oUS7N3` 继续保持启用，事件类型含微信客服消息和事件。
+- 生产数据配置：创建 `wecom_cs_accounts` id=1（tenant 18，corp wwba7af46c2a6d0162，open_kfid `wkj-8IGQAAT5vTLxAcCoBnm5YyUgMWpQ`，secret=corp_secret，ai_agent_enabled=true，status=1），自动生成 `channels` id=88 code=wecomcs 与 `channel_accounts` id=27（识别码 `cid_14628a8e4b6f4881b75ec6ccbee3bafb`，回调 `/api/webhook/wecomcs/1?identify_code=...`）。channel_accounts 27 已绑定回复/线索/画像智能体 59/63/67，私聊 reply/lead/profile 开启，阈值 2/2/1，群聊关闭。
+- 生产验证：sweeper 于 09:27:11 写入 `sync_cursor=4gw7MepFLfgF2VC5noq`，`kf/account/list` 生产 IP 返回 errcode 0；签名 `kf_msg_or_event` 回调 POST `/api/webhook/wecom/4` HTTP 200 并触发 WeComCS 拉取器（日志确认调用 `kf/sync_msg`）。企业微信后台提示“企业未认证，不可使用微信客服接待客户”，`message_hub platform=wecomcs` 仍为 0，等待认证后真实微信用户咨询完成最终真实消息验收。
+
 ## 2026-12-15 · 前端点验修复、LLM 场景兜底与画像/线索验收收口（链 A + 链 D）
 
 - 并发会话提交 `120c7862b`（逐元素点验缺陷：危险操作确认框与空表单校验）与 `d61ab5f42`（补齐其余 locale 文案 key）合并后，北京时间 23:45:48 API 发布 `d61ab5f42`，二进制 sha256 `15be5b1bbd4d467c…`，回滚点 `user-server.bak-20261215-234513`；链 D 以 `d61ab5f42-1797349502431` 重构建并同步 `/www/wwwroot/hivemtk/user-web/`，快照 `user-web.snapshot-20261215-2346.tgz`，保留 `.user.ini`，公网 `version.json` 已核对。
