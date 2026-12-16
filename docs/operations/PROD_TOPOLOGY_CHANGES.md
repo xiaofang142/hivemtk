@@ -1906,3 +1906,15 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/system/guide`：点击第一张卡片「前往操作」成功跳转 `/system/obs-config`，无「操作失败」误报。
   - `/geo-tools/brand-config`：预览域名输入框为空（不再出现 `example.com`），llms.txt 预览显示 `# hivemtk` 内容，无报错。
 - **未在本轮处理/后续观察**：菜单标题与路由 meta 标题仍存在历史不一致（如 `/geo-tools/brand-config` 菜单「AI 爬虫访问文件」vs 路由「品牌与域名」、`/geo-tools/config`「品牌与站点资料」vs「配置优化」、`/sopAgent/list`「SOP 智能体」vs「销冠 SOP 智能体」等，相关菜单契约/端到端测试已固化现有文案，未做全量改名）；多模型验证前端仍只展示每次请求返回的主模型结果（后端将额外模型结果另存，界面暂未汇总展示）；RAG 评测与收录/引用页仍保留部分硬编码中文，未做全量 i18n 清理；既有全路由审计观察项（EC-06 追踪慢查询、C-04 平台发布 token 前端校验等）不在本轮范围。
+
+### 2026-12-16 17:44–17:52 生产磁盘清理与持续观察（运维清理，无代码发布）
+
+- **清理前**：`/dev/vda1` 79G，66G used，11G avail，87% used；Docker Images 10（5 active）6.372GB/506.2MB reclaimable，Build Cache 823.8MB；`user-server.bak-*` 10 个×79M；`/var/log` 1.2G 因 `/etc/logrotate.d/syslog` include 缺失的 `/var/log/spooler`  ежедневно轮转报错、`/var/lib/logrotate/status` 不存在；`/www/wwwlogs` 1.1G 无轮转；旧 user-web snapshots 12 个×3.2M。
+- **用户授权后执行**：
+  1. `docker builder prune -f` 回收 823.8MB Build Cache（29 entries，现 0B）。
+  2. 删除旧 `user-server.bak-*` 7 个（保留最近 3 个：当前回滚点 `172938`、`172717`、`171937`），释放约 553MB。
+  3. 删除旧 user-web snapshots 12 个（保留最近 3 个 `174108`、`164943`、`144840`），释放约 38MB。
+  4. 备份 `/etc/logrotate.d/syslog` 到 `/root/logrotate.d-syslog.bak-20261216`，补齐 missingok 后 `logrotate -f`；`/var/log` 1.2G→84M（messages 归档 23M/secure 21M/cron 8.8M/maillog 7.6M），当前日志重建、rsyslog 正常。
+  5. 新增 `/etc/logrotate.d/wwwlogs`（daily/rotate7/maxsize100M/compress/missingok/notifempty/copytruncate），强制 rotate 后 `/www/wwwlogs` 1.1G→88M，活跃日志继续增长、nginx 正常。
+- **清理后**：`/dev/vda1` 79G，62G used，**14G avail，83% used**；mtk-user-server 及依赖容器正常，容器内/公网 `/api/health` 200 ok；17:31–17:52 线索周期 completed 66（近15m）、isolated 0，recovery 活跃 0，lead pending 228 条均 <7 天，画像 completed 35882/review 2141（legacy 存量）；无 panic/No space/identity_conflict/ReAct 异常日志。
+- **保留未动**：`/var/backups/hivemtk` 3.8G 本地 PG dump（异地备份跳过，唯一恢复保障）；`/www/backup` 11G（含归属不明他站 9.3G tar、panel 每日 zip 1.1G）；Postgres data 7.4G；ollama 镜像 5.14G/容器；4 个旧 rollback tagged images 506MB；`/www/server` 3.8G。后续仍需治理备份/旧镜像/日志轮转与 build cache 累积风险。证据：`docs/audits/2026-12-13-three-agents/round2-evidence-20261216/disk-cleanup-20261216-1752.txt`。
