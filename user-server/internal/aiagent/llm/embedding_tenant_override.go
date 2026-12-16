@@ -2,9 +2,12 @@ package llm
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 
 	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/pkg/tenant"
@@ -15,6 +18,13 @@ var (
 	embeddingTenantOverrideProvider func(ctx context.Context, tenantID uint) string
 	embeddingTenantOverrideWriter   func(ctx context.Context, tenantID uint, raw string, actorID uint) error
 )
+
+type cachedEmbeddingTenantService struct {
+	fingerprint string
+	service     *EmbeddingService
+}
+
+var embeddingTenantServiceCache sync.Map
 
 var ErrEmbeddingTenantOverrideUnwired = errors.New("embedding 商户配置: 参数中心写口未注入（装配缺失），本次未保存")
 
@@ -82,6 +92,14 @@ func TenantEmbeddingService(ctx context.Context, tenantID uint) (*EmbeddingServi
 	if o == nil || !o.Enabled {
 		return nil, false
 	}
+	fingerprint := embeddingTenantOverrideFingerprint(o)
+	if cached, ok := embeddingTenantServiceCache.Load(tenantID); ok {
+		entry := cached.(cachedEmbeddingTenantService)
+		if entry.fingerprint == fingerprint && entry.service != nil {
+			return entry.service, true
+		}
+	}
+	var service *EmbeddingService
 	if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
 		cfg := &EmbeddingConfig{
 			APIType:           "openai",
@@ -95,7 +113,9 @@ func TenantEmbeddingService(ctx context.Context, tenantID uint) (*EmbeddingServi
 			MaxRetries:        5,
 			AllowFallback:     false,
 		}
-		return NewEmbeddingServiceWithConfig(cfg), true
+		service = NewEmbeddingServiceWithConfig(cfg)
+		embeddingTenantServiceCache.Store(tenantID, cachedEmbeddingTenantService{fingerprint: fingerprint, service: service})
+		return service, true
 	}
 	accounts := o.NormalizeAccounts()
 	if len(accounts) == 0 {
@@ -120,5 +140,16 @@ func TenantEmbeddingService(ctx context.Context, tenantID uint) (*EmbeddingServi
 		AllowPrivateBaseURL: !tenantControlled,
 		providerPool:        pool,
 	}
-	return NewEmbeddingServiceWithConfig(cfg), true
+	service = NewEmbeddingServiceWithConfig(cfg)
+	embeddingTenantServiceCache.Store(tenantID, cachedEmbeddingTenantService{fingerprint: fingerprint, service: service})
+	return service, true
+}
+
+func embeddingTenantOverrideFingerprint(o *GlobalEmbeddingOverride) string {
+	blob, err := json.Marshal(o)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(blob)
+	return hex.EncodeToString(sum[:])
 }

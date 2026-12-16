@@ -13,7 +13,10 @@ import (
 	"hivemtk-user/internal/platform"
 )
 
-const LLMProviderSourcePlatform = "platform"
+const (
+	LLMProviderSourceSelf     = "self"
+	LLMProviderSourcePlatform = "platform"
+)
 
 var platformProxyCaller = func() *platform.LLMProxyClient {
 	return platform.NewLLMProxyClient()
@@ -36,7 +39,12 @@ func CallPlatformInference(ctx context.Context, kind, provider string, body []by
 	if !client.Available() {
 		return nil, fmt.Errorf("平台推理服务未配置（PLATFORM_API_URL / PLATFORM_MERCHANT_KEY 缺失）")
 	}
-	return client.Inference(ctx, kind, provider, body)
+	meta := platform.LLMCallMeta{
+		Scenario:   kind,
+		TraceID:    tracing.TraceIDFromContext(ctx),
+		TenantCode: platform.TenantCodeFromContext(ctx),
+	}
+	return client.Inference(ctx, kind, provider, body, meta)
 }
 
 func platformProxyContextVersion() string {

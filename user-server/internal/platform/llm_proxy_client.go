@@ -208,7 +208,7 @@ func (c *LLMProxyClient) ChatCompletions(ctx context.Context, provider string, b
 	return out, nil
 }
 
-func (c *LLMProxyClient) Inference(ctx context.Context, kind, provider string, body []byte) (*LLMProxyResponse, error) {
+func (c *LLMProxyClient) Inference(ctx context.Context, kind, provider string, body []byte, metas ...LLMCallMeta) (*LLMProxyResponse, error) {
 	if !c.Available() {
 		return nil, fmt.Errorf("平台未配置（PLATFORM_API_URL / PLATFORM_MERCHANT_KEY 缺失），无法调用平台推理服务")
 	}
@@ -218,7 +218,27 @@ func (c *LLMProxyClient) Inference(ctx context.Context, kind, provider string, b
 	if provider == "" {
 		return nil, fmt.Errorf("provider 不能为空")
 	}
-	target := c.baseURL + "/llm-api/v1/" + kind + "?provider=" + urlQueryEscape(provider)
+	var meta LLMCallMeta
+	if len(metas) > 0 {
+		meta = metas[0]
+	}
+	q := []string{"provider=" + urlQueryEscape(provider)}
+	if meta.Scenario != "" {
+		q = append(q, "scenario="+urlQueryEscape(meta.Scenario))
+	}
+	if meta.TraceID != "" {
+		q = append(q, "trace_id="+urlQueryEscape(meta.TraceID))
+	}
+	if meta.AgentID != "" {
+		q = append(q, "agent_id="+urlQueryEscape(meta.AgentID))
+	}
+	if meta.UserID != "" {
+		q = append(q, "user_id="+urlQueryEscape(meta.UserID))
+	}
+	if meta.TenantCode != "" {
+		q = append(q, "tenant_code="+urlQueryEscape(meta.TenantCode))
+	}
+	target := c.baseURL + "/llm-api/v1/" + kind + "?" + strings.Join(q, "&")
 
 	req, err := newPlatformRequest(ctx, http.MethodPost, target, body)
 	if err != nil {
@@ -227,6 +247,12 @@ func (c *LLMProxyClient) Inference(ctx context.Context, kind, provider string, b
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("X-Merchant-Key", c.key)
+	if meta.TraceID != "" {
+		req.Header.Set("X-Trace-Id", meta.TraceID)
+	}
+	for name, value := range buildLLMProxyContextHeaders(meta) {
+		req.Header.Set(name, value)
+	}
 	if err := signLLMProxyRequest(req, c.key, body); err != nil {
 		return nil, err
 	}
@@ -242,12 +268,18 @@ func (c *LLMProxyClient) Inference(ctx context.Context, kind, provider string, b
 	}
 	noteContractVerdict("/llm-api/v1/", resp.StatusCode, raw)
 
-	return &LLMProxyResponse{
+	out := &LLMProxyResponse{
 		StatusCode:  resp.StatusCode,
 		Body:        raw,
 		ContentType: resp.Header.Get("Content-Type"),
+		RequestID:   resp.Header.Get("X-Llm-Usage-Request-Id"),
 		Provider:    resp.Header.Get("X-Llm-Provider"),
-	}, nil
+	}
+	out.PromptTokens = parseIntHeader(resp.Header.Get("X-Llm-Usage-Prompt-Tokens"))
+	out.CompletionTokens = parseIntHeader(resp.Header.Get("X-Llm-Usage-Completion-Tokens"))
+	out.CachedInputTokens, out.CacheCreationTokens = parseLLMProxyCachedUsage(resp.Header)
+	out.OutcomeUnknown = isLLMProxyOutcomeUnknown(resp)
+	return out, nil
 }
 
 type LLMCallMeta struct {

@@ -112,6 +112,8 @@ func (r *LLMUsageReportRepository) AggregateWindow(ctx context.Context, from, to
 		LatencySumMs     int64   `gorm:"column:latency_sum_ms"`
 		SumSquaresLat    int64   `gorm:"column:sum_squares_latency_ms"`
 	}{}
+	const billingSourceExpr = "CASE WHEN billing_source IN ('self', 'platform') THEN billing_source WHEN source IN ('self', 'platform') THEN source WHEN provider LIKE 'platform-%' THEN 'platform' ELSE 'self' END"
+
 	// 明细 → 维度桶聚合。列名分组；tenant_id 取 routing_logs 自身列（迁移 v3.6.0 起有此列）。
 	// Group("1") 在 PG 上是坏的（按常量分组），必须写真实列名。
 	err := r.db.WithContext(ctx).Table("llm_routing_logs").
@@ -122,7 +124,7 @@ func (r *LLMUsageReportRepository) AggregateWindow(ctx context.Context, from, to
 			model,
 			scenario,
 			COALESCE(channel, '') AS channel,
-			COALESCE(source, '') AS source,
+			CASE WHEN billing_source IN ('self', 'platform') THEN billing_source WHEN source IN ('self', 'platform') THEN source WHEN provider LIKE 'platform-%' THEN 'platform' ELSE 'self' END AS source,
 			`+errorClassExpr+` AS error_class,
 			COUNT(*) AS call_count,
 			SUM(CASE WHEN success THEN 0 ELSE 1 END) AS error_count,
@@ -133,7 +135,7 @@ func (r *LLMUsageReportRepository) AggregateWindow(ctx context.Context, from, to
 			SUM(latency_ms) AS latency_sum_ms,
 			SUM(latency_ms * latency_ms) AS sum_squares_latency_ms`).
 		Where("created_at >= ? AND created_at < ?", from, to).
-		Group(`tenant_id, stat_date, provider, model, scenario, channel, source, ` + errorClassExpr).
+		Group(`tenant_id, stat_date, provider, model, scenario, channel, ` + billingSourceExpr + `, ` + errorClassExpr).
 		Scan(&rows).Error
 	if err != nil {
 		return 0, fmt.Errorf("aggregate routing_logs: %w", err)

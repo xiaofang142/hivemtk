@@ -13,10 +13,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/config"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -87,11 +89,11 @@ type RerankConfig struct {
 // TEI/云端已做 sigmoid（0~1），llama.cpp 直接回原始 logit（可为负、可 >1），
 // 由 normalizeRerankScores 归一回概率域后再套用 rerankScoreFloor。
 type LocalReranker struct {
-	httpClient    *http.Client
-	cfg           *RerankConfig
-	accountMu     sync.Mutex
-	accountCursor uint64
+	httpClient *http.Client
+	cfg        *RerankConfig
 }
+
+var rerankAccountCursors sync.Map
 
 var sharedRerankTransport = &http.Transport{
 	// Proxy: http.ProxyFromEnvironment —— 同 sharedEmbeddingTransport，云端 rerank 经系统代理出网。
@@ -244,7 +246,9 @@ func DefaultRerankConfig() *RerankConfig {
 		enabled = false
 	}
 
-	if o := llmpkg.GetGlobalRerankOverride(); o != nil && o.Enabled {
+	globalOverride := llmpkg.GetGlobalRerankOverride()
+	overridePresent := globalOverride != nil
+	if o := globalOverride; o != nil && o.Enabled {
 		if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
 			overrideActive = true
 			source = "platform"
@@ -272,7 +276,7 @@ func DefaultRerankConfig() *RerankConfig {
 		}
 	}
 
-	if !overrideActive && llmpkg.IsPlatformProxyConfigured() {
+	if !overrideActive && !overridePresent && llmpkg.IsPlatformProxyConfigured() {
 		if info, ok := llmpkg.FirstPlatformInferenceProvider(llmpkg.PlatformCatalogCapabilityRerank); ok {
 			source = "platform"
 			providerName = strings.TrimSpace(info.ProviderName)
@@ -672,14 +676,32 @@ func (ds *dashscopeResponse) toRerankResponse(model string) *rerankResponse {
 	}
 }
 
+func rerankAccountCursorFor(cfg *RerankConfig) *atomic.Uint64 {
+	var key strings.Builder
+	key.WriteString(cfg.Source)
+	for _, acc := range cfg.Accounts {
+		key.WriteString("|")
+		key.WriteString(strings.TrimSpace(acc.BaseURL))
+		key.WriteString("|")
+		key.WriteString(strings.TrimSpace(acc.Model))
+		key.WriteString("|")
+		key.WriteString(strings.ToLower(strings.TrimSpace(acc.Protocol)))
+	}
+	if existing, ok := rerankAccountCursors.Load(key.String()); ok {
+		return existing.(*atomic.Uint64)
+	}
+	counter := &atomic.Uint64{}
+	actual, _ := rerankAccountCursors.LoadOrStore(key.String(), counter)
+	return actual.(*atomic.Uint64)
+}
+
 func (r *LocalReranker) nextAccountConfig(cfg *RerankConfig) *RerankConfig {
 	if len(cfg.Accounts) == 0 || cfg.Source == "platform" {
 		return cfg
 	}
-	r.accountMu.Lock()
-	acc := cfg.Accounts[r.accountCursor%uint64(len(cfg.Accounts))]
-	r.accountCursor++
-	r.accountMu.Unlock()
+	cursor := rerankAccountCursorFor(cfg)
+	index := cursor.Add(1) - 1
+	acc := cfg.Accounts[index%uint64(len(cfg.Accounts))]
 	effective := *cfg
 	effective.BaseURL = strings.TrimSpace(acc.BaseURL)
 	effective.APIKey = acc.APIKey
@@ -697,6 +719,13 @@ func (r *LocalReranker) Rerank(ctx context.Context, query string, docs []RerankD
 	}
 	cfg := r.cfg
 	if cfg == nil {
+		if ctx != nil {
+			if tenantID, ok := tenant.FromContext(ctx); ok && tenantID > 0 {
+				if tenantCfg := TenantRerankConfig(ctx, tenantID); tenantCfg != nil {
+					return NewLocalRerankerWithConfig(tenantCfg).Rerank(ctx, query, docs)
+				}
+			}
+		}
 		cfg = DefaultRerankConfig()
 	}
 	if !cfg.Enabled {

@@ -283,6 +283,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 					Success:          true,
 					FromCache:        true,
 					Source:           SourceCache,
+					BillingSource:    d.getCacheBillingSource(ctx, req.CacheKey),
 					TokenSource:      TokenSourceActual,
 					ScenarioProvider: string(req.Scenario) + "|cache",
 					InternalLang:     req.InternalLang,
@@ -456,7 +457,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			fo.RecordSuccess(providerName, int64(result.LatencyMs))
 		}
 		if req.CacheKey != "" && req.CacheTTL > 0 && d.scopedResponseCacheKey(ctx, cacheRequest) == responseCacheKey {
-			d.setCache(ctx, req.CacheKey, req.CacheTTL, result.Content)
+			d.setCacheWithBillingSource(ctx, req.CacheKey, req.CacheTTL, result.Content, provider.ProviderSource())
 		}
 
 		isFallback := result.IsFallback || (req.Model != "" && result.Model != req.Model)
@@ -492,7 +493,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 					}
 					AlertProviderSuccess(string(req.Scenario), fb, traceID)
 					if req.CacheKey != "" && req.CacheTTL > 0 && d.scopedResponseCacheKey(ctx, cacheRequest) == responseCacheKey {
-						d.setCache(ctx, req.CacheKey, req.CacheTTL, result.Content)
+						d.setCacheWithBillingSource(ctx, req.CacheKey, req.CacheTTL, result.Content, provider.ProviderSource())
 					}
 					fallbackEntry := NewLogEntry(req.Scenario, provider, result.Model,
 						result.Usage.PromptTokens, result.Usage.CompletionTokens, result.Usage.TotalTokens,
@@ -797,13 +798,13 @@ func ProviderVisibleToTenant(providerTenantID, requestTenantID uint) bool {
 
 func (p ProviderConfig) ProviderSource() string {
 	if p.Source == "" {
-		return "self"
+		return LLMProviderSourceSelf
 	}
 	return p.Source
 }
 
 func (p ProviderConfig) IsPlatformProvider() bool {
-	return p.ProviderSource() == "platform"
+	return p.ProviderSource() == LLMProviderSourcePlatform
 }
 
 func (p ProviderConfig) EffectiveInputCostPer1k() float64 {

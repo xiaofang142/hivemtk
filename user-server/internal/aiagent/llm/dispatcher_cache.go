@@ -35,6 +35,28 @@ func (d *Dispatcher) getCache(ctx context.Context, key string) (string, bool) {
 	return raw, true
 }
 
+func (d *Dispatcher) getCacheBillingSource(ctx context.Context, key string) string {
+	if key == "" {
+		return LLMProviderSourceSelf
+	}
+	raw, err := cache.GetGlobalCache().Get(ctx, key+":billing_source")
+	if err == nil && raw == LLMProviderSourcePlatform {
+		return LLMProviderSourcePlatform
+	}
+	return LLMProviderSourceSelf
+}
+
+func (d *Dispatcher) setCacheWithBillingSource(ctx context.Context, key string, ttl int, content, billingSource string) {
+	d.setCache(ctx, key, ttl, content)
+	if ttl <= 0 || key == "" || strings.TrimSpace(content) == "" {
+		return
+	}
+	if billingSource != LLMProviderSourcePlatform {
+		billingSource = LLMProviderSourceSelf
+	}
+	_ = cache.GetGlobalCache().Set(ctx, key+":billing_source", billingSource, time.Duration(ttl)*time.Second)
+}
+
 func (d *Dispatcher) setCache(ctx context.Context, key string, ttl int, content string) {
 	if ttl <= 0 || key == "" {
 		return

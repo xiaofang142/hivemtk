@@ -82,7 +82,8 @@
           <el-form-item label="模型">
             <el-input
               v-model="form.model"
-              placeholder="平台下发模型"
+              placeholder="由平台供应商自动带出"
+              disabled
             />
           </el-form-item>
           <el-form-item label="协议">
@@ -256,7 +257,7 @@ const normalizeAccount = (raw = {}) => ({
   api_key_set: Boolean(raw.api_key_set),
   model: raw.model || '',
   protocol: raw.protocol || '',
-  dimensions: raw.dimensions || (props.kind === 'embedding' ? 1024 : 0),
+  dimensions: raw.dimensions ?? (props.kind === 'embedding' ? 1024 : 0),
   qps: Number(raw.qps || 0),
   burst: Number(raw.burst || 0),
   max_concurrency: Number(raw.max_concurrency || 0),
@@ -382,7 +383,7 @@ const load = async () => {
           api_key_set: Boolean(data.api_key_set),
           model: data.model || '',
           protocol: data.protocol || '',
-          dimensions: data.dimensions || (isEmbedding.value ? 1024 : 0)
+          dimensions: data.dimensions ?? (isEmbedding.value ? 1024 : 0)
         }]
     form.accounts = rawAccounts.map(normalizeAccount)
   } catch (error) {

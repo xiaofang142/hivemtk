@@ -205,7 +205,9 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 	providerName := ""
 	overrideActive := false
 
-	if o := GetGlobalEmbeddingOverride(); o != nil && o.Enabled {
+	globalOverride := GetGlobalEmbeddingOverride()
+	overridePresent := globalOverride != nil
+	if o := globalOverride; o != nil && o.Enabled {
 		overrideActive = true
 		if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
 			source = "platform"
@@ -235,7 +237,7 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 		}
 	}
 
-	if !overrideActive && IsPlatformProxyConfigured() {
+	if !overrideActive && !overridePresent && IsPlatformProxyConfigured() {
 		if info, ok := FirstPlatformInferenceProvider(PlatformCatalogCapabilityEmbedding); ok {
 			source = "platform"
 			providerName = strings.TrimSpace(info.ProviderName)

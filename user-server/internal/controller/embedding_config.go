@@ -146,6 +146,12 @@ func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverrid
 		response.Error(ctx, http.StatusBadRequest, "平台代理模式启用时 provider_name 与 model 必填")
 		return
 	}
+	if req.Enabled && platformSource {
+		if _, ok := llm.MatchPlatformInferenceProvider(llm.PlatformCatalogCapabilityEmbedding, req.ProviderName, req.Model); !ok {
+			response.Error(ctx, http.StatusBadRequest, "所选平台 embedding 模型不在平台下发目录中")
+			return
+		}
+	}
 	if req.Enabled && !platformSource && (req.BaseURL == "" || req.Model == "") {
 		response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填（模型需输出 1024 维向量）")
 		return

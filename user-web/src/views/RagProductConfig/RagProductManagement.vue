@@ -381,7 +381,7 @@ const llmProviders = ref([])
 const embeddingCentralConfig = ref(null)
 const rerankCentralConfig = ref(null)
 
-const createLlmProviderConfig = () => ({ model: '', api_type: 'openai', provider_ref: '' })
+const createLlmProviderConfig = () => ({ model: '', provider_ref: '' })
 const createEmbeddingProviderConfig = () => ({ dimension: 1024, enabled: true, provider_ref: 'tenant' })
 const createRerankProviderConfig = () => ({ enabled: true, provider_ref: 'tenant' })
 
@@ -389,7 +389,6 @@ const createDefaultForm = () => ({
   id: '',
   name: '',
   category: '',
-  llm_model: 'gpt-3.5-turbo',
   temperature: 0.7,
   max_tokens: 1000,
   top_p: 0.9,
@@ -445,13 +444,25 @@ const dialogTitle = computed(() => {
 })
 
 const llmModelOptions = computed(() => {
-  const options = llmProviders.value.map(item => ({
-    name: item.name,
-    disabled: item.enabled === false,
-    label: item.display_name
-      ? `${item.display_name}（${item.model || item.name}）${item.enabled === false ? '（已禁用）' : ''}`
-      : `${item.name}${item.model ? `（${item.model}）` : ''}${item.enabled === false ? '（已禁用）' : ''}`
-  }))
+  const sourceLabel = (item) => {
+    if (item.source === 'platform') return '平台下发'
+    if (item.source === 'self') return '商户自有'
+    return ''
+  }
+  const options = llmProviders.value.map(item => {
+    const suffix = [
+      sourceLabel(item),
+      item.enabled === false ? '已禁用' : ''
+    ].filter(Boolean).join(' · ')
+    const baseLabel = item.display_name
+      ? `${item.display_name}（${item.model || item.name}）`
+      : `${item.name}${item.model ? `（${item.model}）` : ''}`
+    return {
+      name: item.name,
+      disabled: item.enabled === false,
+      label: suffix ? `${baseLabel}${`（${suffix}）`}` : baseLabel
+    }
+  })
   const currentRef = form.llm_provider_config.provider_ref
   if (currentRef && !options.some(item => item.name === currentRef)) {
     options.unshift({
@@ -486,10 +497,6 @@ const handleLlmProviderChange = (providerName) => {
   const selected = llmProviders.value.find(item => item.name === providerName)
   if (!selected) return
   form.llm_provider_config.model = selected.model || ''
-  form.llm_provider_config.api_type = 'openai'
-  if (selected.model) {
-    form.llm_model = selected.model
-  }
 }
 
 const goInferenceConfig = () => {
@@ -654,18 +661,18 @@ const buildRagProductPayload = () => {
   const { llm_provider_config, embedding_provider_config, rerank_provider_config, ...rest } = form
   return {
     ...rest,
+    llm_model: undefined,
     llm_provider_config: {
       provider_ref: llm_provider_config.provider_ref || '',
       model: llm_provider_config.model || '',
-      api_type: llm_provider_config.api_type || 'openai',
     },
     embedding_provider_config: {
-      provider_ref: embedding_provider_config.provider_ref || 'tenant',
+      provider_ref: embedding_provider_config.provider_ref ?? 'tenant',
       dimension: embedding_provider_config.dimension,
       enabled: embedding_provider_config.enabled !== false,
     },
     rerank_provider_config: {
-      provider_ref: rerank_provider_config.provider_ref || 'tenant',
+      provider_ref: rerank_provider_config.provider_ref ?? 'tenant',
       enabled: rerank_provider_config.enabled !== false,
     },
   }

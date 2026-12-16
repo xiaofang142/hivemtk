@@ -1,6 +1,9 @@
 package llm
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 type PlatformInferenceProviderInfo struct {
 	ProviderName string `json:"provider_name"`
@@ -45,6 +48,17 @@ func PlatformRerankCatalog() []PlatformInferenceProviderInfo {
 func FirstPlatformInferenceProvider(capability string) (PlatformInferenceProviderInfo, bool) {
 	for _, p := range platformInferenceCatalogProviders(capability) {
 		if p.ProviderName != "" && p.Model != "" {
+			return p, true
+		}
+	}
+	return PlatformInferenceProviderInfo{}, false
+}
+
+func MatchPlatformInferenceProvider(capability, providerName, model string) (PlatformInferenceProviderInfo, bool) {
+	providerName = strings.TrimSpace(providerName)
+	model = strings.TrimSpace(model)
+	for _, p := range platformInferenceCatalogProviders(capability) {
+		if strings.TrimSpace(p.ProviderName) == providerName && strings.TrimSpace(p.Model) == model {
 			return p, true
 		}
 	}

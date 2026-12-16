@@ -12,7 +12,9 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/timeutil"
+	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -151,6 +153,7 @@ type LogEntry struct {
 	TokenSource      string           `json:"token_source"`
 	Estimator        string           `json:"estimator"`
 	Source           string           `json:"source"`
+	BillingSource    string           `json:"billing_source"`
 	ScenarioProvider string           `json:"scenario_provider"`
 	InternalLang     string           `json:"internal_lang,omitempty"`
 	TargetLang       string           `json:"target_lang,omitempty"`
@@ -196,6 +199,10 @@ func NewLogEntry(scenario DispatchScenario, provider *ProviderConfig, model stri
 
 		source = SourceFallback
 	}
+	billingSource := LLMProviderSourceSelf
+	if provider != nil && provider.ProviderSource() == LLMProviderSourcePlatform {
+		billingSource = LLMProviderSourcePlatform
+	}
 
 	return &LogEntry{
 		TraceID:          traceID,
@@ -219,6 +226,7 @@ func NewLogEntry(scenario DispatchScenario, provider *ProviderConfig, model stri
 		TokenSource:      tokenSource,
 		Estimator:        estimator,
 		Source:           source,
+		BillingSource:    billingSource,
 		ScenarioProvider: string(scenario) + "|" + providerName(provider),
 	}
 }
@@ -311,6 +319,7 @@ func LogRoutingDecision(ctx context.Context, entry *LogEntry) {
 		"token_source":      entry.TokenSource,
 		"estimator":         entry.Estimator,
 		"source":            entry.Source,
+		"billing_source":    entry.BillingSource,
 		"scenario_provider": entry.ScenarioProvider,
 		"internal_lang":     entry.InternalLang,
 		"target_lang":       entry.TargetLang,
@@ -319,6 +328,12 @@ func LogRoutingDecision(ctx context.Context, entry *LogEntry) {
 		"cache_hit":         entry.CacheHit,
 		// map 插入不经过 GORM schema，autoCreateTime 不会生效；created_at 必须显式写入。
 		"created_at": time.Now(),
+	}
+	if tenantID, ok := tenant.FromContext(ctx); ok && tenantID > 0 {
+		row["tenant_id"] = tenantID
+	}
+	if carrier := tracing.CarrierFromContext(ctx); carrier != nil && strings.TrimSpace(carrier.Channel) != "" {
+		row["channel"] = strings.TrimSpace(carrier.Channel)
 	}
 	if err := d.WithContext(ctx).Table("llm_routing_logs").Create(row).Error; err != nil {
 		logger.Warnf("[LLM] LogRoutingDecision write failed: %v (entry=%+v)", err, entry)

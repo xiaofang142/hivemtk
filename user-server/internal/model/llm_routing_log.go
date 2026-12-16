@@ -61,6 +61,7 @@ type LLMRoutingLog struct {
 	TokenSource      string  `gorm:"type:varchar(16);column:token_source;not null;default:'missing'" json:"token_source"`
 	Estimator        string  `gorm:"type:varchar(32);column:estimator;not null;default:''" json:"estimator"`
 	Source           string  `gorm:"type:varchar(32);column:source;not null;default:'dispatch'" json:"source"`
+	BillingSource    string  `gorm:"type:varchar(16);column:billing_source;not null;default:''" json:"billing_source"`
 	ScenarioProvider string  `gorm:"type:varchar(160);column:scenario_provider;not null;default:''" json:"scenario_provider"`
 
 	InternalLang     string  `gorm:"type:varchar(8);column:internal_lang" json:"internal_lang"`
