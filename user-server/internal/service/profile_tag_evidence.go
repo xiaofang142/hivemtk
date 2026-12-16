@@ -767,8 +767,8 @@ func (s *CustomerProfileService) recordEnforcedProfileReceipt(ctx context.Contex
 	if err != nil {
 		return "", false, err
 	}
-	if decision.Account == nil || decision.AgentID == 0 {
-		return "", true, nil
+	if decision.Account == nil || decision.AgentID == 0 || !decision.Enabled {
+		return "", false, nil
 	}
 	policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.Platform, decision.Account.ID, decision.AgentID)
 	if err != nil || policy == nil {

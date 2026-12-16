@@ -341,6 +341,7 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		if groupName, ok := last.Extra["group_name"]; ok && groupName != nil {
 			extra["group_name"] = groupName
 		}
+		copyRecoveryPolicyMetadata(extra, last.Extra)
 	}
 	event := &model.MessageEvent{
 		EventID:        last.MsgID,
@@ -418,5 +419,21 @@ func (w *AIReplyRecoveryWorker) Stop(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+func copyRecoveryPolicyMetadata(extra model.JSONMap, source model.JSONMap) {
+	if extra == nil || source == nil {
+		return
+	}
+	for _, key := range []string{
+		"ingress_entry", "ctx.mentioned", "ctx.at_me", "ctx.group_ai_enabled",
+		"reply_authorization_checked", "reply_authorization_account_id", "reply_authorization_agent_id",
+		"reply_authorization_policy_version", "reply_authorization_grant_id", "reply_authorization_grant_version",
+		"reply_authorization_clarification", "reply_authorization_clarification_text", "reply_authorization_clarification_key",
+	} {
+		if value, ok := source[key]; ok {
+			extra[key] = value
+		}
 	}
 }

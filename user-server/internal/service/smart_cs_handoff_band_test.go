@@ -17,11 +17,11 @@ import (
 // 判据：band 明确不是 handoff 时，低置信**不该**直接转人工。
 
 // TestShouldTransfer_LowConfidenceButNotHandoffBand 不转人工。
-func TestShouldTransfer_LowConfidenceButNotHandoffBand(t *testing.T) {
+func TestShouldTransfer_LowConfidenceBandsTransfer(t *testing.T) {
 	for _, band := range []string{dto.BandLLMFallback, dto.BandReview, dto.BandAuto} {
 		t.Run(band, func(t *testing.T) {
-			if shouldTransferOnLowConfidence(band, 0.62, 0.70) {
-				t.Errorf("band=%s 且 conf=0.62 < 0.70 时不该直接转人工", band)
+			if !shouldTransferOnLowConfidence(band, 0.62, 0.70) {
+				t.Errorf("band=%s 且 conf=0.62 < 0.70 时不得自动外发，应转人工", band)
 			}
 		})
 	}

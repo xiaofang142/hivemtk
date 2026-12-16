@@ -507,7 +507,10 @@ func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubH
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND is_group = ?", tid, scope.Platform, scope.AccountIDs, scope.IsGroup).
-		Where("id > ?", afterID)
+		Where("id > ?", afterID).
+		Where("direction = ? AND COALESCE(is_ai_reply, false) = false AND recalled_at IS NULL", "inbound").
+		Where("TRIM(COALESCE(content, '')) <> ''").
+		Where("COALESCE(msg_type, '') IN ('', 'text')")
 	if scope.IsGroup {
 		q = q.Where("group_id = ?", window.ConversationID)
 	} else if strings.TrimSpace(window.ConversationID) != "" {

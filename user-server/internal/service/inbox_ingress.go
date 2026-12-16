@@ -1332,6 +1332,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	extra := model.JSONMap{"account_id": last.AccountID, "account_namespace": last.Extra["account_namespace"]}
+	copyRecoveryPolicyMetadata(extra, last.Extra)
 	copyWeComApplicationIdentity(extra, last)
 	ev := &model.MessageEvent{
 		EventID:        last.MsgID,

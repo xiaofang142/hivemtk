@@ -434,7 +434,7 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		}
 	}
 
-	if !o.enableAutoReply || !GlobalConfigParam().GetBool(context.Background(), "smart_cs", "enable_auto_reply", true) {
+	if !o.enableAutoReply || !GlobalConfigParam().GetBool(ctx, "smart_cs", "enable_auto_reply", true) {
 		result.HandlerType = model.HandlerTypeHuman
 		result.Transferred = true
 		result.TransferReason = "自动回复已关闭，转人工跟进"
@@ -446,12 +446,6 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		}
 		return result, nil
 	}
-	if in.ReplyAuthorization != nil && in.ReplyAuthorization.NeedsClarification {
-		result.AIReplied = true
-		result.Reply = replyAuthorizationClarificationText
-		return result, nil
-	}
-
 	finalAgentCtx := o.resolveReplyAgent(ctx, session.AgentID, agentCtxFromChannel)
 	o.applyConsecutiveReplyPolicy(ctx, result, finalAgentCtx, session.AIReplyCount)
 	if result.MaxAIConsecutive > 0 && session.AIReplyCount >= result.MaxAIConsecutive {
@@ -484,6 +478,12 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		if err := o.transferToHuman(ctx, session, result.TransferReason, result); err != nil {
 			return nil, err
 		}
+		return result, nil
+	}
+
+	if in.ReplyAuthorization != nil && in.ReplyAuthorization.NeedsClarification {
+		result.AIReplied = true
+		result.Reply = replyAuthorizationClarificationText
 		return result, nil
 	}
 
@@ -581,12 +581,8 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		threshold = finalAgentCtx.ConfidenceThreshold
 	}
 	effectiveConf := result.Confidence
-	if len(salesResp.Cards) > 0 && effectiveConf < threshold {
-		effectiveConf = threshold
-	}
 	result.Confidence = effectiveConf
 	o.markBadCase(ctx, session.SessionID, salesResp, in, confDec, effectiveConf, threshold)
-	knownIntent := isKnownIntent(salesResp.Intent)
 	safeIntent := salesResp.Intent != nil &&
 		(salesResp.Intent.IntentType == IntentGreeting || salesResp.Intent.IntentType == IntentSocial)
 	band := ""
@@ -594,7 +590,7 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		band = confDec.DecisionBand
 	}
 	shouldTransfer := salesResp.TransferredToHuman ||
-		(!isDefiniteAnswer(salesResp) && knownIntent && !safeIntent && shouldTransferOnLowConfidence(band, effectiveConf, threshold))
+		(!isDefiniteAnswer(salesResp) && !safeIntent && shouldTransferOnLowConfidence(band, effectiveConf, threshold))
 	if shouldTransfer {
 		result.HandlerType = model.HandlerTypeHuman
 		result.Transferred = true
@@ -1226,10 +1222,7 @@ func shouldTransferOnLowConfidence(band string, conf, threshold float64) bool {
 	if conf >= threshold {
 		return false
 	}
-	if band == "" {
-		return true
-	}
-	return band == dto.BandHandoff
+	return band == "" || band == dto.BandHandoff || band == dto.BandReview || band == dto.BandLLMFallback || band == dto.BandAuto
 }
 
 func (o *SmartCSOrchestrator) extractConfidence(ctx context.Context, resp *SalesResponse, sessionID, userText string) (float64, *dto.ConfidenceDecision) { //nolint:unused

@@ -108,7 +108,6 @@ func BuildSalesEngine(gormDB *gorm.DB) *service.SalesEngine {
 
 func BuildSmartOrchestrator(engine *service.SalesEngine, kbRepo *repository.KnowledgeBaseRepository, gormDB *gorm.DB) *service.SmartCSOrchestrator {
 	cfg := service.DefaultOrchestratorConfig()
-	cfg.ConfidenceThreshold = 0.5
 	o := service.NewSmartCSOrchestrator(engine, cfg, kbRepo)
 	o.SetSuggestionRepo(repository.NewAISuggestionRepositoryWithDB(gormDB))
 	o.SetIdentityService(service.NewCustomerIdentityService())

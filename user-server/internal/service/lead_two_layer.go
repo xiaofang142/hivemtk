@@ -399,7 +399,11 @@ func MergeLeadJudgements(children []*LeadJudgement, nodeIDs []string) *LeadJudge
 	}
 	best := kept[0]
 	for _, child := range kept[1:] {
-		if child.IntentScore > best.IntentScore || (child.IntentScore == best.IntentScore && child.IsLead && !best.IsLead) {
+		if child.IsLead != best.IsLead {
+			if child.IsLead {
+				best = child
+			}
+		} else if child.IntentScore > best.IntentScore {
 			best = child
 		}
 	}

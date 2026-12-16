@@ -391,7 +391,11 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 	if err := batches.Register(ctx, identity, int64(source.ID)); err != nil {
 		return ctx, nil, err
 	}
-	batch, err := batches.Claim(ctx, identity, 1, replyMessageBatchLease(ctx))
+	threshold := policy.decision.Threshold
+	if threshold < 1 {
+		threshold = 1
+	}
+	batch, err := batches.Claim(ctx, identity, threshold, replyMessageBatchLease(ctx))
 	if err != nil {
 		return ctx, nil, err
 	}

@@ -918,8 +918,11 @@ func TestSmartCS03_LowConfidenceTransfer_OperatorPins(t *testing.T) {
 	if !shouldTransferOnLowConfidence("", 0.6999, threshold) {
 		t.Error("conf < threshold 且 band 为空应转人工（旧口径回退）")
 	}
-	if shouldTransferOnLowConfidence(dto.BandReview, 0.6999, threshold) {
-		t.Error("review 档语义是先别急着转，不得判转人工")
+	if !shouldTransferOnLowConfidence(dto.BandReview, 0.6999, threshold) {
+		t.Error("review 档低于阈值不得自动外发，应转人工")
+	}
+	if !shouldTransferOnLowConfidence(dto.BandLLMFallback, 0.6999, threshold) {
+		t.Error("llm_fallback 档低于阈值不得自动外发，应转人工")
 	}
 	if !shouldTransferOnLowConfidence(dto.BandHandoff, 0.6999, threshold) {
 		t.Error("handoff 档应转人工")
