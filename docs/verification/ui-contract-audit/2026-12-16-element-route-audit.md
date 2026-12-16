@@ -157,3 +157,65 @@ CA-14 修复的 sourceMissing warning 只覆盖 `!id` 分支，id 存在时走 p
 回归期间线上 buildId 实测为 1ad647fc8-1797420449047（与发布记录 1797420413348 秒级差异，同 commit）。
 全程净零：R1/R2 确认框取消、R4 办公时间还原并经服务端确认、R8 排除状态还原、R3 只读。
 CA-11 终局：代码正确（纯前端 Set 过滤），r6 复测 PASS，r6-CLICK 轮 Worker 观测 rows 30→30 为观测伪影。
+
+## 6. r8-DEEP 五问深度点验轮（2026-12-16/17，280 行 + 11 项修复闭环）
+
+> 用户指令：前三轮不够深入，要求按五问协议彻底深入——1) 页面是否正确；2) 页面数据是否正确；
+> 3) 交互后数据是否正确（分页/搜索/保存）；4) 是否有僵尸元素（点击无反应/操作结果不正确）；
+> 5) 前后端交互是否正确。把自己当作完美追求细节的测试人员，发现问题逐个论证并修复。
+
+### 6.1 测试组织与覆盖
+
+- 手册：证据根 `deep-audit/WORKER-HANDBOOK-DEEP.md`（五问协议+页内错误钩子+数据交叉核对）。
+- 3 Worker 并行：DA=route 1-93、DB=route 94-186、DC=route 187-280，缺陷前缀 D8A-/D8B-/D8C-。
+  首轮三会话均因网络/停滞中断，全部续派完成（DA2/DB2/DC2），每行证据落盘 deep-{a,b,c}/d8?-行号-*。
+- 覆盖 280/280 行五问全答（无分页/筛选的页写不适用）。被测构建 aa51c83f6→a1218e2ee（中途变化已记录）。
+- DA 交付 93 行（两版报告有分歧，以文件与主会话裁决为准）；DB2 交付 93 行（pass 83/defect 6/partial 1/no-record 3，
+  60+ 次路由劫持全记录后重验）；DC+DC2 交付 94 行（q4 僵尸 0、净零含 SOP id=9 删除）。
+
+### 6.2 缺陷裁决（真伪分流）
+
+**定性关闭（非缺陷）**：
+- D8A-01 识别码 embed 401（chat_channels 空 fail-closed 符合设计）；
+- D8A-02 消息中台 total 口径（主会话线上亲测三组筛选 total 与 API 逐字一致，Worker 观测=两次请求时点差，d8a-02-verdict.txt）；
+- D8A-03 BadCase 导出无响应（labeled=0 按钮 disabled 设计使然，CA-06 同源）；
+- D8A-04 流失预警预测慢（链路完整，后端全量 RFM >20s 属性能 backlog）；
+- D8A-05 转化漏斗裸 lead ID（CA-10 修复在线上，线上 chunk md5 与本地一致，r7 已实测 8 行全截短）；
+- D8A-06 Profile360 AI 建议无更新（LLM 免费模型空返回 suggestions=[]，前端按设计处理；provider 侧观察项）；
+- D8B-02 保存重复请求主体误报（三个抽样页均有 loading 守卫、无全局重试拦截器；唯一真实残余=FAQ onSave 竞态，已并入 D8B-01 修复）；
+- D8B-03 自有域引用=0（GEO 站点配置 Domain 未配置，后端 own 判定 fail-soft 设计）；
+- D8B-04 收件箱 douyin stats=6 vs 列表 total=5（DB 实测 6 行全有效状态/同租户/未删；真因=前端 grouped:'true'
+  触发服务端 foldInboxGroupCards 群卡折叠——conversation_id=verify_dy_20261215sv03 两行 2 customer 折叠为 1 卡，
+  列表按群卡计数、stats 按真实会话行计数，口径差属设计语义；d8b-04-verdict.txt）；
+- D8B-06 /leads/notify-routes 重定向（b4d31a9e0 员工通知配置集中迁移的有意兼容重定向）。
+
+### 6.3 修复实施（commit `5fd21145a`，19 文件 +100/-28）
+
+11 项真缺陷修复：
+- D8B-01 FAQ 关键词编辑不生效：onSave 的旧值∪输入框并集导致 append-only，改为输入框唯一事实源；
+  removeKeyword 同步剔除输入框；onSave 加 saving 守卫（D8B-02 残余一并修）。
+- D8B-05 kb connectors 空表单可保存：前端 name 判空 warning + 后端 CreateKBConnector req.Name binding:"required"。
+- D8C-01 模块市场 billing_cycle="" 渲染成「按年」→ billingCycleLabel 空值返「—」。
+- D8C-02 objection 使用模板后使用次数列不刷新 → useTemplate 乐观 +1（不加后端调用，避免与 handle 自动 recordUsageAsync 双计）。
+- D8C-03 OneID churn_risk="low" 未映射中文 → RISK_LABELS 映射。
+- D8C-04 操作日志增强视图动作列英文原文 → actionText 中文映射（对齐基础视图）。
+- D8C-05 SOP 一键导入无二次确认直接写库 → ElMessageBox.confirm。
+- 首轮 DC 三项：OpsOverview 标题 11 大系统模块（实际 14 行）→ 数据驱动 header；人员管理统计卡缺 user 角色档 →
+  补 staff 卡（后端本有 Staff 字段，纯前端漏显）+9 locale；WhatsApp 导览文案「此页已暂停创建任务」过时
+  （549e1c807 已恢复创建功能并移除 banner）→ 9 locale 同步为当前功能描述。
+
+### 6.4 门禁与发布
+
+- eslint rc=0；go build rc=0；go test KBConnector FAIL=fail-closed 安全门（无 POSTGRES_TEST_PASSWORD，与既往定性一致）；
+  npm run build 通过（buildId 2a5b46ca4-1797458800738）；i18n coverage 9 locale 100%。
+- 双远端推送 2a5b46ca4..5fd21145a；发布三步链完成，version.json 验证一致；线上 chunk（Editor/Market/List）
+  md5 与本地逐一 MATCH。
+- 备注：kb_connector.go 后端 binding 校验未走链 A 部署（本 commit 后端改动仅该校验注记，前端判空已上线拦截，
+  风险低；后端校验待下次链 A 发布自然带上）。
+
+### 6.5 线上二次回归（r9，10/10 PASS）
+
+回归子代理逐元素验证（regression/r9-returned.json + r9-v1~v10 证据）：V1 FAQ 关键词编辑生效（删词 PUT 后 GET 复核）、
+V2 保存防重复（两轮各仅 1 次 PUT）、V3 连接器空名拦截（toast+零 POST）、V4 计费周期「—」、V5 使用次数 6→7 即时生效零 API、
+V6 churn_risk 全「低」、V7 动作列全中文、V8 一键导入确认框（取消零导入）、V9 标题 38==行数 38、V10 staff 卡「员工数1」==stats.staff=1。
+净零完整（V1 关键词还原并 GET 复核、V3/V8 取消未创建、V5 纯前端）。
