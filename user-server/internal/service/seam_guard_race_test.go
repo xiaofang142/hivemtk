@@ -196,19 +196,6 @@ func TestSeamGuard_WeChatAPIBaseIsLocked(t *testing.T) {
 		})
 }
 
-func TestSeamGuard_AIReplyQuietHoursFnIsLocked(t *testing.T) {
-	probe := func(time.Time) bool { return true }
-	prev := loadAIReplyQuietHoursFn()
-	t.Cleanup(func() { storeAIReplyQuietHoursFn(prev) })
-	hammerSeam(t, "aiReplyQuietHoursFn",
-		func() { storeAIReplyQuietHoursFn(probe) },
-		func() {
-			if !loadAIReplyQuietHoursFn()(time.Now()) {
-				t.Error("取到的不是探针策略（探针恒 true）")
-			}
-		})
-}
-
 func TestSeamGuard_DingTalkWebhookHostAllowedIsLocked(t *testing.T) {
 	probe := func(*url.URL) bool { return true }
 	prev := loadDingtalkWebhookHostAllowed()

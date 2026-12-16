@@ -19,7 +19,6 @@ import (
 
 func delayedReplayTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	t.Cleanup(DisableAIQuietHoursForTest(true))
 	return testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.BridgeAccount{}, &model.CapabilitySourceBinding{},
 		&model.MessageHub{}, &model.SessionMessage{}, &model.CustomerSession{}, &model.InboxConversation{},

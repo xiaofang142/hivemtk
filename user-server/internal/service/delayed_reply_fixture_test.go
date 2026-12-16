@@ -67,7 +67,6 @@ func persistReplyBatchSource(t *testing.T, database *gorm.DB, service *WebhookSe
 
 func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string) claimedReplyFixture {
 	t.Helper()
-	t.Cleanup(DisableAIQuietHoursForTest(true))
 	if bridgeOutboxCapable(channel) {
 		useLegacyBridgeFixture(t)
 	}
@@ -88,14 +87,11 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	releaseReplyClaimForTest(t, payload.EventID)
 	sender := &lifecycleSenderStub{}
 	service.senders[channel] = sender
-	quiet := kind == model.DelayedKindQuietHours
-	if quiet {
-		storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
-	} else {
+	quiet := false
+	if !quiet {
 		sender.err = retryableSendErr()
 	}
 	accepted, sendErr := service.sendOutbound(staging, channel, accountID, payload, "合成回复", source, nil)
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return false })
 	if quiet && (!accepted || sendErr != nil || sender.calls != 0) || !quiet && (accepted || sendErr == nil || sender.calls != 1) || !batch.consumed.Load() {
 		t.Fatalf("首次处理异常，类别 %s，受理 %v，错误 %v，调用 %d，批次消费 %v", kind, accepted, sendErr, sender.calls, batch.consumed.Load())
 	}

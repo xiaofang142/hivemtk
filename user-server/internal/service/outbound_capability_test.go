@@ -204,11 +204,8 @@ func TestBridgeSubmit_CapabilityDenialsHaveNoOutboxOrRetry(t *testing.T) {
 			ctx := tc.context(binding, evidence)
 			_, _, err := DeliverBridgeOutboundMedia(ctx, "douyin_shop", localAccountID, "local-conversation", "text", "blocked", "", "")
 			requireSubmitDenial(t, err, tc.reason)
-			for _, quiet := range []bool{false, true} {
-				previousQuiet := loadAIReplyQuietHoursFn()
-				storeAIReplyQuietHoursFn(func(time.Time) bool { return quiet })
+			for range 1 {
 				sent, sendErr := svc.sendOutbound(ctx, "douyin_shop", localAccountID, &ParsedPayload{EventID: "ec01-" + tc.name}, "blocked", &model.MessageHub{TenantID: 501, ConversationID: "local-conversation", SenderID: "buyer"}, nil)
-				storeAIReplyQuietHoursFn(previousQuiet)
 				if sent {
 					t.Fatal("拒绝请求不得标记发送成功")
 				}
@@ -301,8 +298,6 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 	previousIngress := GlobalInboxIngressService()
 	SetGlobalInboxIngressService(&InboxIngressService{hubRepo: repository.NewMessageHubRepositoryWithDB(db)})
 	t.Cleanup(func() { SetGlobalInboxIngressService(previousIngress) })
-	previousQuiet := loadAIReplyQuietHoursFn()
-	t.Cleanup(func() { storeAIReplyQuietHoursFn(previousQuiet) })
 	channels := []string{"future_bridge_channel"}
 	for _, entry := range capregistry.All() {
 		if entry.Cap == capregistry.CapDMSend && entry.Via == capregistry.ModeBridge {
@@ -334,8 +329,7 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 			_, _, err := DeliverBridgeOutboundMedia(ctx, channel, channelAccountID, "local-conversation", "text", "blocked", "", "")
 			requireSubmitDenial(t, err, reason)
 			svc := &WebhookService{delayedRepo: repository.NewDelayedOutboundRepository(db)}
-			for _, quiet := range []bool{false, true} {
-				storeAIReplyQuietHoursFn(func(time.Time) bool { return quiet })
+			for range 1 {
 				sent, err := svc.sendOutbound(ctx, WebhookChannel(channel), channelAccountID, &ParsedPayload{}, "blocked", &model.MessageHub{TenantID: 501, ConversationID: "local-conversation"}, nil)
 				requireSubmitDenial(t, err, reason)
 				if sent || AsChannelError(err).Retryable {
@@ -382,9 +376,6 @@ func TestWebhookBridgeSubmit_HubTenantMismatchHasNoPersistence(t *testing.T) {
 	setupBridgeOutboxForTest(t, "douyin_shop")
 	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, "douyin_shop", localAccountID, "message.text.send", capregistry.ModeBridge)
 	ctx := localSubmitContext(binding, evidence)
-	previous := loadAIReplyQuietHoursFn()
-	storeAIReplyQuietHoursFn(func(time.Time) bool { t.Fatal("跨租户请求必须在延迟策略前拒绝"); return false })
-	t.Cleanup(func() { storeAIReplyQuietHoursFn(previous) })
 	svc := &WebhookService{}
 	_, err := svc.sendOutbound(ctx, "douyin_shop", localAccountID, &ParsedPayload{}, "blocked", &model.MessageHub{TenantID: 502}, nil)
 	requireSubmitDenial(t, err, "tenant_binding_mismatch")

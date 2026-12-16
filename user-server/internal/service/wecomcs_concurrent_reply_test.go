@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,79 +19,6 @@ import (
 
 	"gorm.io/gorm"
 )
-
-func TestWeComCSQuietHoursReplaysPrivateBatchOnce(t *testing.T) {
-	quietHoursOffForTest(t)
-	f := newWeComCSIngressFixture(t)
-	if err := f.database.AutoMigrate(&model.SessionMessage{}, &model.InboxConversation{}); err != nil {
-		t.Fatal(err)
-	}
-	service := newOutboundParityService(t, f.database)
-	service.ingressSvc = f.svc
-	service.wecomCSRepo = repository.NewWeComCSAccountRepository()
-	service.wecomCSRepo.SetDB(f.ctx, f.database)
-	service.senders[ChannelWeComCS] = &WeComCSOutboundSender{svc: service}
-	var calls atomic.Int32
-	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/cgi-bin/gettoken":
-			fmt.Fprint(w, `{"errcode":0,"access_token":"sim"}`)
-		case "/cgi-bin/kf/service_state/get":
-			fmt.Fprint(w, `{"errcode":0,"service_state":1}`)
-		case "/cgi-bin/kf/send_msg":
-			calls.Add(1)
-			fmt.Fprint(w, `{"errcode":0,"msgid":"replayed-once"}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer platform.Close()
-	service.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
-	const buyer, correlation = "quiet-buyer", "wecomcs-quiet"
-	event := f.inbound("quiet-question", buyer, "营业时间", time.Now().Add(-time.Second))
-	event.SenderID = buyer
-	event.Extra["account_namespace"] = AccountNamespacePlatform
-	f.registerInbound(t, event)
-	f.svc.RecheckUnrepliedAndTrigger(f.ctx, buyer, "", f.scope)
-	batch := f.requireClaim(t, event.EventID)
-	source, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.Channel, "41", buyer, event.EventID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, err := service.accountReplyContext(f.ctx, messagePolicyScope(event.Channel, "41", false, source.Extra))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx = context.WithValue(OutboundCorrelationToContext(ctx, correlation), replyMessageBatchClaimContextKey{}, batch)
-	payload, _ := replyFor(event.Channel, event.EventID, buyer, buyer)
-	releaseReplyClaimForTest(t, tracing.BusinessTurnID(source.TenantID, source.Platform, "41", buyer, event.EventID))
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
-	accepted, err := service.sendOutbound(ctx, ChannelWeComCS, "41", payload, "上午九点开门", source, nil)
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return false })
-	if err != nil || !accepted || !batch.consumed.Load() || calls.Load() != 0 {
-		t.Fatalf("静默时段应只暂存回复，受理 %v，发送 %d，错误 %v", accepted, calls.Load(), err)
-	}
-	before := readOutboundParityRow(t, f.database, ChannelWeComCS, correlation)
-	task, err := service.delayedRepo.FindByCorrelationID(f.ctx, source.TenantID, correlation)
-	if err != nil || task == nil || task.IsGroup || !quietHoursHeld(before) || before.Extra[repository.WeComCSReplyReservation] != nil {
-		t.Fatalf("私聊暂存不应占用发送额度，错误 %v", err)
-	}
-	seedReplayAISession(t, f.database, f.ctx, task)
-	if err := f.database.WithContext(f.ctx).Model(task).Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
-		t.Fatal(err)
-	}
-	claims, err := service.delayedRepo.PickDueForUpdate(f.ctx, time.Now(), 1)
-	if err != nil || len(claims) != 1 {
-		t.Fatalf("应取得一条待发任务，实际 %d，错误 %v", len(claims), err)
-	}
-	service.replayDelayedOutbound(f.ctx, &claims[0])
-	service.replayDelayedOutbound(f.ctx, &claims[0])
-	after := readOutboundParityRow(t, f.database, ChannelWeComCS, correlation)
-	task, err = service.delayedRepo.FindByCorrelationID(f.ctx, source.TenantID, correlation)
-	if err != nil || task == nil || task.Status != model.DelayedStatusSent || calls.Load() != 1 || before.ID != after.ID || after.Status != OutboundStatusSent || after.PlatformMsgID != "replayed-once" || after.Extra[repository.WeComCSReplyReservation] != nil || quietHoursHeld(after) {
-		t.Fatalf("应仅结算原回复一次，调用 %d，状态 %s，任务 %+v，错误 %v", calls.Load(), after.Status, task, err)
-	}
-}
 
 func TestWeComCSInterruptedSettlementBlocksReplay(t *testing.T) {
 	quietHoursOffForTest(t)

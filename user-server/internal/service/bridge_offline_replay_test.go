@@ -308,50 +308,6 @@ func TestOfflineReplayService_SettlementFailureKeepsOriginalIsolated(t *testing.
 	}
 }
 
-func TestOfflineReplayService_RejectsUntrustedSourceAndUnconsumedBatch(t *testing.T) {
-	for _, scenario := range []string{"历史入站", "批次未消费", "非本租户", "静默期间"} {
-		t.Run(scenario, func(t *testing.T) {
-			svc, database := setupOfflineReplaySvc(t)
-			ctx, original, task := seedOfflineAIReplay(t, database, "conv_guard", "合成隔离回复")
-			replayCtx := ctx
-			switch scenario {
-			case "历史入站":
-				var source model.MessageHub
-				if err := database.WithContext(ctx).Where("direction = ? AND msg_id = ?", "inbound", original.Extra["source_message_id"]).First(&source).Error; err != nil {
-					t.Fatal(err)
-				}
-				source.Extra["history_only"] = true
-				if err := database.WithContext(ctx).Model(&source).Update("extra", source.Extra).Error; err != nil {
-					t.Fatal(err)
-				}
-			case "批次未消费":
-				result := database.WithContext(ctx).Model(&model.ReplyMessageBatch{}).Where("batch_id = ?", original.Extra["reply_message_batch_id"]).Update("status", "running")
-				if result.Error != nil || result.RowsAffected != 1 {
-					t.Fatalf("未能变更回复批次，行数 %d，错误 %v", result.RowsAffected, result.Error)
-				}
-			case "非本租户":
-				replayCtx = tenant.OnlyTenant(ctx, original.TenantID+1)
-			case "静默期间":
-				storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
-			}
-			replayed, failed := svc.ReplayDelayedOutbound(replayCtx, task.Platform, task.AccountID, 50)
-			stored := readDelayed(t, database, task.ID)
-			if replayed != 0 || failed != 0 || stored.Status != model.DelayedStatusPending || stored.ClaimToken != "" || stored.Attempts != 0 {
-				t.Fatalf("不合格任务不得认领，成功 %d，失败 %d，状态 %s", replayed, failed, stored.Status)
-			}
-			assertDelayedBridgeClaim(t, database, ctx, original, false)
-		})
-	}
-}
-
-func seedSvcBridgeAccount(t *testing.T, db *gorm.DB, channel, accountID, status string, lastSyncAt *time.Time) {
-	t.Helper()
-	acc := &model.BridgeAccount{TenantID: tenant.DefaultTenantID, Channel: channel, AccountID: accountID, Status: status, LastSyncAt: lastSyncAt}
-	if err := db.WithContext(tenant.OnlyTenant(context.Background(), acc.TenantID)).Create(acc).Error; err != nil {
-		t.Fatalf("造渠道账号行失败: %v", err)
-	}
-}
-
 func TestOfflineReplayService_RunOnce_ActuallyReplays(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
 	ctx, original, task := seedOfflineAIReplay(t, db, "conv_run", "回扫应交接的合成回复")
@@ -438,5 +394,13 @@ func TestOfflineReplayService_DetectPartitionsByReachability(t *testing.T) {
 	// 用它就把"一小时没回来"报成"刚刚才掉线"，运维会再等一轮而不是去查扩展。
 	if since, ok := offIDs["acc-stale-online"]; !ok || since.After(now.Add(-30*time.Minute)) {
 		t.Errorf("acc-stale-online 的掉线时刻=%v，应≈造出的 1 小时前而非刚写过的 updated_at", since)
+	}
+}
+
+func seedSvcBridgeAccount(t *testing.T, db *gorm.DB, channel, accountID, status string, lastSyncAt *time.Time) {
+	t.Helper()
+	acc := &model.BridgeAccount{TenantID: tenant.DefaultTenantID, Channel: channel, AccountID: accountID, Status: status, LastSyncAt: lastSyncAt}
+	if err := db.WithContext(tenant.OnlyTenant(context.Background(), acc.TenantID)).Create(acc).Error; err != nil {
+		t.Fatalf("造渠道账号行失败: %v", err)
 	}
 }

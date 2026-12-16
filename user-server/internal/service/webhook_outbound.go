@@ -32,9 +32,6 @@ import (
 )
 
 const (
-	aiReplyQuietStartHour = 23
-	aiReplyQuietEndHour   = 7
-
 	delayedOutboundPollInterval = 30 * time.Second
 	delayedOutboundBatchSize    = 20
 	// delayedOutboundTTL 免打扰延迟出站的存活期：send_at 超期 24h 仍 pending 的 AI 回复
@@ -57,35 +54,6 @@ func whatsappFallbackTemplate(ctx context.Context) string {
 
 func whatsappFallbackTemplateLang(ctx context.Context) string {
 	return GlobalConfigParam().GetString(ctx, "channelbot", "whatsapp_fallback_template_lang", "")
-}
-
-func DisableAIQuietHoursForTest(disabled bool) func() {
-	orig := loadAIReplyQuietHoursFn()
-	if disabled {
-		storeAIReplyQuietHoursFn(func(time.Time) bool { return false })
-	} else {
-		storeAIReplyQuietHoursFn(orig)
-	}
-	return func() {
-		storeAIReplyQuietHoursFn(orig)
-	}
-}
-
-var (
-	aiReplyQuietHoursMu sync.RWMutex
-	aiReplyQuietHoursFn = func(time.Time) bool { return false }
-)
-
-func loadAIReplyQuietHoursFn() func(time.Time) bool {
-	aiReplyQuietHoursMu.RLock()
-	defer aiReplyQuietHoursMu.RUnlock()
-	return aiReplyQuietHoursFn
-}
-
-func storeAIReplyQuietHoursFn(fn func(time.Time) bool) {
-	aiReplyQuietHoursMu.Lock()
-	defer aiReplyQuietHoursMu.Unlock()
-	aiReplyQuietHoursFn = fn
 }
 
 type delayedReplayCtxKey struct{}
@@ -173,7 +141,7 @@ func bridgeOutboxCapable(channel WebhookChannel) bool {
 }
 
 func (s *WebhookService) enqueueDelayedOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, _ string, hubMsg *model.MessageHub, _ []model.RichCard) bool {
-	releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietEndHour, cstZone)
+	releaseAt := nextQuietHoursRelease(time.Now(), 7, cstZone)
 	if err := stageQuietHoursReply(ctx, s.delayedRepo, channel, accountID, p, hubMsg, releaseAt); err != nil {
 		logger.Ctx(ctx).Error().Err(err).Str("channel", string(channel)).Msg("[H-3] 延迟入队失败，已阻止直接发送")
 		return false
@@ -248,7 +216,7 @@ func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, stor
 		if row.Status != OutboundStatusPending {
 			return errors.New("静默出站不在待发状态")
 		}
-		releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietEndHour, cstZone)
+		releaseAt := nextQuietHoursRelease(time.Now(), 7, cstZone)
 		stage := func(messages *repository.MessageHubRepository, tasks *repository.DelayedOutboundRepository, claims repository.ReplyMessageBatchRepository) error {
 			if err := stageQuietHoursReply(ctx, tasks, request.Channel, request.AccountID, request.Payload, row, releaseAt); err != nil {
 				return err
@@ -1097,9 +1065,6 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	}
 	hubMsg = s.hydrateQQPassiveReplyAnchor(ctx, channel, accountID, hubMsg)
 	store := s.ensureOutboundLifecycleStore()
-	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
-		quietHours, quietHoursHandled = true, true
-	}
 	request := outboundLifecycleRequest{
 		Channel:            channel,
 		AccountID:          accountID,

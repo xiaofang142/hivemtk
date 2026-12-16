@@ -156,7 +156,6 @@ type qqNativeReceiptFixture struct {
 func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeReceiptFixture {
 	t.Helper()
 	t.Setenv("CI", "1")
-	t.Cleanup(DisableAIQuietHoursForTest(true))
 	const tenantID uint = 630903
 	globalConfigParamMu.RLock()
 	previousConfig := globalConfigParam

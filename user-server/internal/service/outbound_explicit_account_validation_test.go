@@ -26,7 +26,6 @@ type explicitOutboundFixture struct {
 
 func newExplicitOutboundFixture(t *testing.T, tenantID uint, channelCode string) *explicitOutboundFixture {
 	t.Helper()
-	t.Cleanup(DisableAIQuietHoursForTest(true))
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.SessionMessage{},
 	)

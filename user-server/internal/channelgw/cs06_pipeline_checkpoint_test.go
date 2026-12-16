@@ -303,7 +303,6 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
-	t.Cleanup(service.DisableAIQuietHoursForTest(true))
 	database := inboundfixture.NewTestDB(t,
 		&model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.DelayedOutboundReply{},

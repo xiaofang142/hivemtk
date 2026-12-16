@@ -259,7 +259,6 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	t.Setenv("CAPABILITY_PROOF_FAKE", "1")
 	t.Setenv("CAPABILITY_PROOF_FAKE_PROVENANCE", "fake-verifier")
 	// 禁用 AI 回复静默时段(23:00-7:00 延迟队列会拦截出站,干扰测试断言)
-	t.Cleanup(service.DisableAIQuietHoursForTest(true)) // 异步回复完成前保留测试装配，结束时恢复。
 
 	database := inboundfixture.NewTestDB(t,
 		&model.QQAccount{},

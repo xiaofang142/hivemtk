@@ -95,7 +95,6 @@ func readOutboundParityReceipts(t *testing.T, row *model.MessageHub) []OutboundA
 }
 
 func TestOutboundLifecycleParity_EveryChannelAIAndHuman(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	useLegacyBridgeFixture(t)
 	db := outboundParityDB(t)
 	svc := newOutboundParityService(t, db)
@@ -176,7 +175,6 @@ func TestOutboundLifecycleParity_EveryChannelAIAndHuman(t *testing.T) {
 }
 
 func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
 	svc := newOutboundParityService(t, db)
 	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-rendered")
@@ -242,7 +240,6 @@ func verifyDirectReplayIdentity(t *testing.T, kind string) {
 }
 
 func TestOutboundLifecycleParity_UnknownIsTerminalWithoutRetry(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
 	svc := newOutboundParityService(t, db)
 	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-unknown")
@@ -271,7 +268,6 @@ func TestOutboundLifecycleParity_UnknownIsTerminalWithoutRetry(t *testing.T) {
 }
 
 func TestOutboundLifecycleParity_CrossTenantBlocksTransport(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
 	svc := newOutboundParityService(t, db)
 	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-cross-tenant")
@@ -287,7 +283,6 @@ func TestOutboundLifecycleParity_CrossTenantBlocksTransport(t *testing.T) {
 }
 
 func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
 		&model.OneBotAccount{}, &DelayedOutboundReply{},
@@ -341,7 +336,6 @@ func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
 }
 
 func TestOutboundLifecycleParity_PersistenceFailureBlocksTransport(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
 	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-write-failure")
 	if err := db.Callback().Create().Before("gorm:create").Register("test:outbound_prepare_failure", func(tx *gorm.DB) {

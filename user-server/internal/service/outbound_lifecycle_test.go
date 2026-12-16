@@ -172,7 +172,6 @@ func lifecycleSourceHub() *model.MessageHub {
 }
 
 func TestSendOutbound_LifecyclePersistsBeforeTransportAndSettlesSameRow(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{result: &OutboundResult{
 		Sent:          true,
@@ -215,7 +214,6 @@ func TestSendOutbound_LifecyclePersistsBeforeTransportAndSettlesSameRow(t *testi
 }
 
 func TestSendOutbound_LifecyclePrepareFailureBlocksTransport(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	store.prepareErr = errors.New("prepare failed")
 	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
@@ -232,7 +230,6 @@ func TestSendOutbound_LifecyclePrepareFailureBlocksTransport(t *testing.T) {
 }
 
 func TestSendOutbound_ConsumesReplyBatchAfterCanonicalBeginAndBeforeTransport(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
 	replyBatches := &replyMessageBatchLifecycleStub{store: store}
@@ -265,7 +262,6 @@ func TestSendOutbound_ConsumesReplyBatchAfterCanonicalBeginAndBeforeTransport(t 
 }
 
 func TestSendOutbound_ReplyBatchConsumeFailureBlocksTransportAfterCanonicalBegin(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
 	replyBatches := &replyMessageBatchLifecycleStub{store: store, consumeErr: errors.New("consume failed")}
@@ -292,7 +288,6 @@ func TestSendOutbound_ReplyBatchConsumeFailureBlocksTransportAfterCanonicalBegin
 }
 
 func TestSendOutbound_DoesNotConsumeReplyBatchWhenCanonicalBeginFails(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	store.prepareErr = errors.New("prepare failed")
 	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
@@ -315,7 +310,6 @@ func TestSendOutbound_DoesNotConsumeReplyBatchWhenCanonicalBeginFails(t *testing
 }
 
 func TestSendOutbound_LifecycleRetryReusesIdentity(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{err: errors.New("connection refused")}
 	svc := lifecycleTestService(store, sender)
@@ -344,7 +338,6 @@ func TestSendOutbound_LifecycleRetryReusesIdentity(t *testing.T) {
 }
 
 func TestSendOutbound_LifecycleUnknownDoesNotBecomeSuccess(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{result: &OutboundResult{Unknown: true}}
 	svc := lifecycleTestService(store, sender)
@@ -366,7 +359,6 @@ func TestSendOutbound_LifecycleUnknownDoesNotBecomeSuccess(t *testing.T) {
 }
 
 func TestSendOutbound_LifecycleChunkReceiptsDoNotDuplicateRows(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{result: &OutboundResult{
 		Sent: true,
@@ -391,7 +383,6 @@ func TestSendOutbound_LifecycleChunkReceiptsDoNotDuplicateRows(t *testing.T) {
 }
 
 func TestSendOutbound_LifecycleHumanOrigin(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
 	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
 	svc := lifecycleTestService(store, sender)
@@ -410,7 +401,6 @@ func TestSendOutbound_LifecycleHumanOrigin(t *testing.T) {
 }
 
 func TestSendOutbound_LifecycleClaimFalseNilIsNotSuccess(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
 	const eventID = "evt-lifecycle-claimed"
 	releaseReplyClaimForTest(t, eventID)
 	if !agent_runtime.ClaimReply(eventID) {

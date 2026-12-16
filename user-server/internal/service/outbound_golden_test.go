@@ -172,8 +172,6 @@ func goldenSave(t *testing.T, cases []goldenCase) {
 }
 
 func TestOutboundBehaviorFreezeGolden(t *testing.T) {
-	resetQuiet := DisableAIQuietHoursForTest(true)
-	t.Cleanup(resetQuiet)
 
 	database := senderTestDB(t)
 

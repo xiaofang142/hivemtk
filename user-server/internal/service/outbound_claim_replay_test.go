@@ -17,7 +17,6 @@ import (
 func dingtalkRetryHub(t *testing.T, eventID string) (*model.MessageHub, *atomic.Int32) {
 	t.Helper()
 	allowAnyDingtalkHostForTest(t)
-	t.Cleanup(DisableAIQuietHoursForTest(true))
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if eventID != "" && !agent_runtime.HasReplied(eventID) {

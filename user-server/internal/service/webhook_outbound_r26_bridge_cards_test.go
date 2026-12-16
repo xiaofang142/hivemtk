@@ -44,7 +44,6 @@ func bridgeCardsTestHub(platform, account, conv, sender string) *model.MessageHu
 
 // TestSendOutbound_Bridge_CardsFallbackRecordedOnRow 验证实际载荷与替代计数一致。
 func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
@@ -94,7 +93,6 @@ func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
 // TestSendOutbound_Bridge_NoCardsNoDroppedKey 没有卡片时不得凭空写键：
 // 否则"每单都丢了卡"与"这单本来没卡"在同一个字段上分不开。
 func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
@@ -136,7 +134,6 @@ func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
 // 断言按"整行"匹配而不是"整段日志里出现过某子串"：后者的话计数与渠道可以分别来自两条不同
 // 的行，一条真丢弃都没发生过也能拼出绿。
 func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
@@ -210,7 +207,6 @@ func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
 // 飞书与 TG 真下发卡片（各自一个 `for _, card := range cards`），企微/QQ/WhatsApp/钉钉/公众号
 // 五族同样整批丢掉。出声口径必须覆盖"没有卡片载体"的全部渠道，不能只修被点名的那一族。
 func TestSendOutbound_CardlessChannelFallbackLogsOnce(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	testutil.NewTestDB(t,
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
@@ -271,7 +267,6 @@ func TestSendOutbound_CardlessChannelFallbackLogsOnce(t *testing.T) {
 // 走到 guard 处一条 warn 都不该有。否则"每次正常发卡"都会刷成丢弃告警，
 // 这条日志在运维侧当场作废，桥接族那条真丢弃也被淹掉。
 func TestSendOutbound_CardCapableChannelStaysQuiet(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 
 	cases := []struct {
 		name    string

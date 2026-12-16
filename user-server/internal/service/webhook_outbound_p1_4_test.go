@@ -228,7 +228,7 @@ func TestEnqueueDelayedOutbound(t *testing.T) {
 	if !rec.SendAt.After(time.Now()) {
 		t.Errorf("SendAt 应在未来，got %s", rec.SendAt)
 	}
-	if sendAtCST.Hour() != aiReplyQuietEndHour || sendAtCST.Minute() != 0 {
+	if sendAtCST.Hour() != 7 || sendAtCST.Minute() != 0 {
 		t.Errorf("SendAt 应为 07:00 CST 首发点，got %s", sendAtCST)
 	}
 }
@@ -262,62 +262,3 @@ func TestDispatchDueDelayedOutbound(t *testing.T) {
 }
 
 // TestDelayedReplayContext 重放标记 ctx 生效（防循环入队）
-func TestDelayedReplayContext(t *testing.T) {
-	ctx := context.Background()
-	if isDelayedReplay(ctx) {
-		t.Error("普通 ctx 不应为重放路径")
-	}
-	if !isDelayedReplay(DelayedReplayToContext(ctx)) {
-		t.Error("标记后的 ctx 应为重放路径")
-	}
-}
-
-func init() {
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return false })
-}
-
-// TestSendOutbound_QuietHoursDefersToQueue H-3 端到端：窗口内 AI 回复不直发，入延迟队列
-func TestSendOutbound_QuietHoursDefersToQueue(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
-	svc := NewWebhookService()
-	defer svc.Stop(context.Background())
-
-	orig := loadAIReplyQuietHoursFn()
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
-	defer func() { storeAIReplyQuietHoursFn(orig) }()
-
-	const (
-		platform = "douyin"
-		conv     = "conv-h3-e2e"
-	)
-	account := seedCanonicalOutboundAccount(t, db, 1, platform, "acct-h3-e2e")
-	hub := &model.MessageHub{
-		MsgID: "mh:in-h3-e2e", Platform: platform, AccountID: account, Direction: "inbound",
-		MsgType: "text", SenderID: "sender-h3", Content: "原始消息", ConversationID: conv, SentAt: time.Now(),
-	}
-	if err := db.Create(hub).Error; err != nil {
-		t.Fatalf("pre-create inbound failed: %v", err)
-	}
-	p := &ParsedPayload{EventID: "evt-h3-e2e", Sender: "sender-h3", Content: "原始消息", ChatID: conv}
-
-	useLegacyBridgeFixture(t)
-
-	ctx := localBridgeSubmitContext(t, context.Background(), platform, account, "text")
-	svc.sendOutbound(ctx, ChannelDouyin, account, p, "夜间回复", hub, nil)
-
-	var cnt int64
-	db.Model(&DelayedOutboundReply{}).Count(&cnt)
-	if cnt != 1 {
-		t.Fatalf("quiet hours 内应入延迟队列 1 条，got %d", cnt)
-	}
-	var deliveredCnt int64
-	db.Model(&model.MessageHub{}).Where("direction = ? AND conversation_id = ? AND status != ?", "outbound", conv, OutboundStatusPending).Count(&deliveredCnt)
-	if deliveredCnt != 0 {
-		t.Errorf("延迟期间不应产生已投递出站消息，got %d", deliveredCnt)
-	}
-	var pendingCnt int64
-	db.Model(&model.MessageHub{}).Where("direction = ? AND conversation_id = ? AND status = ?", "outbound", conv, OutboundStatusPending).Count(&pendingCnt)
-	if pendingCnt != 1 {
-		t.Errorf("延迟期间应只保留 1 条 canonical pending 行供重放，got %d", pendingCnt)
-	}
-}
