@@ -348,7 +348,7 @@ func (s *KnowledgeService) resolveProductByID(ctx context.Context, productID str
 
 func (s *KnowledgeService) resolveEmbeddingConfig(ctx context.Context, numericProductID string) (*llm.EmbeddingService, *llm.EmbeddingConfig) {
 	prod := s.resolveProductByID(ctx, numericProductID)
-	if prod != nil && prod.EmbeddingProviderConfig.BaseURL != "" {
+	if prod != nil && prod.EmbeddingProviderConfig.ProviderRef != model.RagProviderRefTenant && prod.EmbeddingProviderConfig.BaseURL != "" {
 		dim := prod.EmbeddingProviderConfig.Dimension
 		if dim == 0 {
 			dim = EmbeddingDim()

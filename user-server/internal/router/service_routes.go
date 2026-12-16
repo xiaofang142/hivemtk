@@ -345,6 +345,8 @@ func setupLLMProviderRoutes(auth *gin.RouterGroup) {
 		authPlainAdmin.PUT("/llm/embedding-config/tenant", controller.UpdateTenantEmbeddingConfig)
 		authPlainAdmin.GET("/llm/rerank-config/tenant", controller.GetTenantRerankConfig)
 		authPlainAdmin.PUT("/llm/rerank-config/tenant", controller.UpdateTenantRerankConfig)
+		authPlainAdmin.GET("/llm/embedding-providers", controller.GetEmbeddingPlatformProviders)
+		authPlainAdmin.GET("/llm/rerank-providers", controller.GetRerankPlatformProviders)
 	}
 	// F-S079-01：LLM/Embedding/Rerank 的全局覆盖是**平台级**配置（改一条全体
 	// 租户的默认推理通道都变），role==admin 不够——SaaS 下租户 admin 也是

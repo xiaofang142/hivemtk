@@ -544,7 +544,7 @@ UTC 03:16:06 再次核对源码、产物与证据的 26 个哈希绑定全部一
 | 177 | [x] | `/leads/mining-agents` | LeadMiningAgents | 线索发现智能体 | 是 | `views/leads/MiningAgents.vue` | `src/router/modules/leads.js` | - |
 | 178 | [x] | `/livecode` | LiveCodeManagement | 活码管理 | - | `views/livecode/LiveCodeManagement.vue` | `src/router/modules/livecode.js` | - |
 | 179 | [x] | `/reports/llm` | LlmUsageDashboard | LLM用量报表 | 是 | `views/reports/LlmUsageDashboard.vue` | `src/router/modules/llmReport.js` | - |
-| 180 | [x] | `/llmRouting/list` | LlmRoutingList | LLM路由 | 是 | `views/llmRouting/List.vue` | `src/router/modules/llmRouting.js` | - |
+| 180 | [x] | `/llmRouting/list` | LlmRoutingList | 模型与推理配置 | 是 | `views/llmRouting/List.vue` | `src/router/modules/llmRouting.js` | - |
 | 181 | [x] | `/llmRouting/cost` | LlmRoutingCostDashboard | 成本看板 | 是 | `views/llmRouting/CostDashboard.vue` | `src/router/modules/llmRouting.js` | - |
 | 182 | [x] | `/marketingFlow/list` | MarketingFlowList | 营销自动化 | 是 | `views/marketingFlow/List.vue` | `src/router/modules/marketingFlow.js` | - |
 | 183 | [x] | `/mcp/credentials` | McpCredentials | MCP凭证 | 是 | `views/mcp/Credentials.vue` | `src/router/modules/mcpCredential.js` | - |

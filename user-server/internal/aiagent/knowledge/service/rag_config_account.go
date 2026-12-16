@@ -116,6 +116,9 @@ func (s *RagConfigService) llmServiceConfigured(product *model.RagProduct) bool 
 		return false
 	}
 	cfg := product.LLMProviderConfig
+	if cfg.ProviderRef != "" {
+		return true
+	}
 	if cfg.APIKey == "" && cfg.BaseURL == "" {
 		return false
 	}

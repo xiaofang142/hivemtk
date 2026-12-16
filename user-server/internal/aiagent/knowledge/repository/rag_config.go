@@ -152,6 +152,9 @@ func (r *RagConfigRepository) UpdateRagProduct(ctx context.Context, product *mod
 	if product.LLMProviderConfig.RequestTimeout != 0 {
 		updates["llm_request_timeout"] = product.LLMProviderConfig.RequestTimeout
 	}
+	if product.LLMProviderConfig.ProviderRef != "" {
+		updates["llm_provider_ref"] = product.LLMProviderConfig.ProviderRef
+	}
 	if product.EmbeddingProviderConfig.APIType != "" {
 		updates["emb_api_type"] = product.EmbeddingProviderConfig.APIType
 	}
@@ -166,6 +169,9 @@ func (r *RagConfigRepository) UpdateRagProduct(ctx context.Context, product *mod
 	}
 	if product.EmbeddingProviderConfig.Dimension != 0 {
 		updates["emb_dimension"] = product.EmbeddingProviderConfig.Dimension
+	}
+	if product.EmbeddingProviderConfig.ProviderRef != "" {
+		updates["emb_provider_ref"] = product.EmbeddingProviderConfig.ProviderRef
 	}
 	updates["emb_enabled"] = product.EmbeddingProviderConfig.Enabled
 	if product.RerankProviderConfig.APIType != "" {
@@ -182,6 +188,9 @@ func (r *RagConfigRepository) UpdateRagProduct(ctx context.Context, product *mod
 	}
 	if product.RerankProviderConfig.Protocol != "" {
 		updates["rerank_protocol"] = product.RerankProviderConfig.Protocol
+	}
+	if product.RerankProviderConfig.ProviderRef != "" {
+		updates["rerank_provider_ref"] = product.RerankProviderConfig.ProviderRef
 	}
 	updates["rerank_enabled"] = product.RerankProviderConfig.Enabled
 	if product.Temperature != 0 {

@@ -169,10 +169,24 @@
         </el-form-item>
         
         <el-form-item label="LLM模型">
-          <el-input 
-            v-model="form.llm_model" 
-            placeholder="请输入LLM模型名称，如：gpt-3.5-turbo"
-          />
+          <el-select
+            v-model="form.llm_provider_config.provider_ref"
+            filterable
+            clearable
+            placeholder="请选择 LLM 模型配置"
+            style="width: 100%;"
+            @change="handleLlmProviderChange"
+          >
+            <el-option
+              v-for="item in llmModelOptions"
+              :key="item.name"
+              :label="item.label"
+              :value="item.name"
+            />
+          </el-select>
+          <div class="field-hint">
+            引用「模型与推理配置」中的 LLM 模型；留空表示沿用历史产品配置。
+          </div>
         </el-form-item>
         
         <el-form-item
@@ -240,55 +254,45 @@
         </el-form-item>
         
         <el-divider content-position="left">
-          推理供应商配置（留空则使用服务器默认）
+          推理配置引用（在模型与推理配置中统一管理）
         </el-divider>
 
-        
-        <el-divider content-position="left">
-          大模型 LLM
-        </el-divider>
-        <el-form-item label="API BaseURL">
-          <el-input
-            v-model="form.llm_provider_config.base_url"
-            placeholder="如 https://api.openai.com/v1"
-          />
-        </el-form-item>
-        <el-form-item label="API Key">
-          <el-input
-            v-model="form.llm_provider_config.api_key"
-            type="text"
-            placeholder="sk-..."
-          />
-        </el-form-item>
-        <el-form-item label="模型">
-          <el-input
-            v-model="form.llm_provider_config.model"
-            placeholder="如 gpt-4o / deepseek-chat"
-          />
-        </el-form-item>
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          class="inference-config-link"
+        >
+          <template #title>
+            <span>LLM、Embedding、Rerank 的地址、密钥与模型已集中到统一页面管理。</span>
+            <el-button
+              link
+              type="primary"
+              @click="goInferenceConfig"
+            >
+              前往模型与推理配置
+            </el-button>
+          </template>
+        </el-alert>
 
-        
         <el-divider content-position="left">
           文本向量 text-embedding
         </el-divider>
-        <el-form-item label="API BaseURL">
-          <el-input
-            v-model="form.embedding_provider_config.base_url"
-            placeholder="如 https://xxx/v1"
-          />
-        </el-form-item>
-        <el-form-item label="API Key">
-          <el-input
-            v-model="form.embedding_provider_config.api_key"
-            type="text"
-            placeholder="sk-..."
-          />
-        </el-form-item>
-        <el-form-item label="模型">
-          <el-input
-            v-model="form.embedding_provider_config.model"
-            placeholder="如 text-embedding-3-small"
-          />
+        <el-form-item label="Embedding配置">
+          <el-select
+            v-model="form.embedding_provider_config.provider_ref"
+            style="width: 100%;"
+          >
+            <el-option
+              :label="embeddingTenantOptionLabel"
+              value="tenant"
+            />
+            <el-option
+              v-if="hasLegacyEmbedding"
+              label="历史自定义配置（建议迁移到统一配置）"
+              value=""
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="维度">
           <el-input-number
@@ -306,24 +310,21 @@
         <el-divider content-position="left">
           重排 rerank
         </el-divider>
-        <el-form-item label="API BaseURL">
-          <el-input
-            v-model="form.rerank_provider_config.base_url"
-            placeholder="如 https://xxx/v1"
-          />
-        </el-form-item>
-        <el-form-item label="API Key">
-          <el-input
-            v-model="form.rerank_provider_config.api_key"
-            type="text"
-            placeholder="sk-..."
-          />
-        </el-form-item>
-        <el-form-item label="模型">
-          <el-input
-            v-model="form.rerank_provider_config.model"
-            placeholder="如 rerank-model"
-          />
+        <el-form-item label="Rerank配置">
+          <el-select
+            v-model="form.rerank_provider_config.provider_ref"
+            style="width: 100%;"
+          >
+            <el-option
+              :label="rerankTenantOptionLabel"
+              value="tenant"
+            />
+            <el-option
+              v-if="hasLegacyRerank"
+              label="历史自定义配置（建议迁移到统一配置）"
+              value=""
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.rerank_provider_config.enabled" />
@@ -364,16 +365,26 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
+import { LlmRoutingApi } from '@/api/llmRouting.js'
 import { fmtTime } from '@/utils/time'
 
+const router = useRouter()
 const products = ref([])
 const loading = ref(false)
 const dialogVisible = ref(false)
 const formRef = ref()
+const llmProviders = ref([])
+const embeddingCentralConfig = ref(null)
+const rerankCentralConfig = ref(null)
 
-const form = reactive({
+const createLlmProviderConfig = () => ({ base_url: '', api_key: '', model: '', api_type: 'openai', provider_ref: '' })
+const createEmbeddingProviderConfig = () => ({ base_url: '', api_key: '', model: '', dimension: 1024, enabled: true, api_type: 'openai', provider_ref: 'tenant' })
+const createRerankProviderConfig = () => ({ base_url: '', api_key: '', model: '', enabled: true, api_type: 'openai', provider_ref: 'tenant' })
+
+const createDefaultForm = () => ({
   id: '',
   name: '',
   category: '',
@@ -385,10 +396,12 @@ const form = reactive({
   presence_penalty: 0.5,
   description: '',
   is_active: true,
-  llm_provider_config: { base_url: '', api_key: '', model: '', api_type: 'openai' },
-  embedding_provider_config: { base_url: '', api_key: '', model: '', dimension: 1024, enabled: true, api_type: 'openai' },
-  rerank_provider_config: { base_url: '', api_key: '', model: '', enabled: true, api_type: 'openai' }
+  llm_provider_config: createLlmProviderConfig(),
+  embedding_provider_config: createEmbeddingProviderConfig(),
+  rerank_provider_config: createRerankProviderConfig()
 })
+
+const form = reactive(createDefaultForm())
 
 const rules = {
   name: [
@@ -430,8 +443,86 @@ const dialogTitle = computed(() => {
   return form.id ? '编辑RAG产品' : '新增RAG产品'
 })
 
+const llmModelOptions = computed(() => {
+  const options = llmProviders.value.map(item => ({
+    name: item.name,
+    label: item.display_name
+      ? `${item.display_name}（${item.model || item.name}）`
+      : `${item.name}${item.model ? `（${item.model}）` : ''}`
+  }))
+  const currentRef = form.llm_provider_config.provider_ref
+  if (currentRef && !options.some(item => item.name === currentRef)) {
+    options.unshift({
+      name: currentRef,
+      label: `${currentRef}（当前引用${form.llm_provider_config.model ? `：${form.llm_provider_config.model}` : ''}）`
+    })
+  }
+  return options
+})
+
+const hasLegacyEmbedding = computed(() => (
+  form.embedding_provider_config.provider_ref !== 'tenant' && Boolean(form.embedding_provider_config.base_url)
+))
+const hasLegacyRerank = computed(() => (
+  form.rerank_provider_config.provider_ref !== 'tenant' && Boolean(form.rerank_provider_config.base_url)
+))
+
+const describeCentralConfig = (config, fallbackLabel) => {
+  if (!config || !config.enabled) return fallbackLabel
+  const sourceLabel = config.source === 'platform' ? '平台下发' : '商户自有'
+  if (config.source === 'platform' && config.provider_name) {
+    return `${fallbackLabel}（当前：${sourceLabel} ${config.provider_name} / ${config.model || '-'}）`
+  }
+  return `${fallbackLabel}（当前：${sourceLabel} ${config.model || '-'}）`
+}
+
+const embeddingTenantOptionLabel = computed(() => describeCentralConfig(embeddingCentralConfig.value, '跟随统一配置'))
+const rerankTenantOptionLabel = computed(() => describeCentralConfig(rerankCentralConfig.value, '跟随统一配置'))
+
+const handleLlmProviderChange = (providerName) => {
+  const selected = llmProviders.value.find(item => item.name === providerName)
+  if (!selected) return
+  form.llm_provider_config.model = selected.model || ''
+  form.llm_provider_config.api_type = 'openai'
+  if (selected.model) {
+    form.llm_model = selected.model
+  }
+}
+
+const goInferenceConfig = () => {
+  dialogVisible.value = false
+  router?.push('/llmRouting/list')
+}
+
+const normalizeApiData = (response) => {
+  if (!response) return null
+  if (response.data && typeof response.data === 'object' && !('enabled' in response)) return response.data
+  return response
+}
+
+const loadInferenceOptions = async () => {
+  try {
+    const res = await LlmRoutingApi.getModelList()
+    const list = Array.isArray(res) ? res : (res?.list || res?.items || res?.data || [])
+    llmProviders.value = list.filter(item => item && item.name && item.model && item.enabled !== false)
+  } catch {
+    llmProviders.value = []
+  }
+  try {
+    embeddingCentralConfig.value = normalizeApiData(await LlmRoutingApi.getTenantEmbeddingConfig())
+  } catch {
+    embeddingCentralConfig.value = null
+  }
+  try {
+    rerankCentralConfig.value = normalizeApiData(await LlmRoutingApi.getTenantRerankConfig())
+  } catch {
+    rerankCentralConfig.value = null
+  }
+}
+
 onMounted(() => {
   loadProducts()
+  loadInferenceOptions()
 })
 
 const CATEGORY_LABELS = {
@@ -480,12 +571,27 @@ const showCreateDialog = () => {
 }
 
 const editProduct = (product) => {
-  Object.assign(form, product)
-  form.temperature = product.temperature ?? 0.7;
-  form.max_tokens = product.max_tokens ?? 1000
-  form.top_p = product.top_p ?? 0.9
-  form.frequency_penalty = product.frequency_penalty ?? 0.5
-  form.presence_penalty = product.presence_penalty ?? 0.5
+  const defaults = createDefaultForm()
+  const llmConfig = { ...defaults.llm_provider_config, ...(product.llm_provider_config || {}) }
+  const embeddingConfig = { ...defaults.embedding_provider_config, ...(product.embedding_provider_config || {}) }
+  const rerankConfig = { ...defaults.rerank_provider_config, ...(product.rerank_provider_config || {}) }
+  if (!embeddingConfig.provider_ref) {
+    embeddingConfig.provider_ref = embeddingConfig.base_url ? '' : 'tenant'
+  }
+  if (!rerankConfig.provider_ref) {
+    rerankConfig.provider_ref = rerankConfig.base_url ? '' : 'tenant'
+  }
+  Object.assign(form, defaults, product, {
+    temperature: product.temperature ?? 0.7,
+    max_tokens: product.max_tokens ?? 1000,
+    top_p: product.top_p ?? 0.9,
+    frequency_penalty: product.frequency_penalty ?? 0.5,
+    presence_penalty: product.presence_penalty ?? 0.5,
+    llm_provider_config: llmConfig,
+    embedding_provider_config: embeddingConfig,
+    rerank_provider_config: rerankConfig
+  })
+  loadInferenceOptions()
   dialogVisible.value = true
 }
 
@@ -535,22 +641,7 @@ const deleteProduct = async (id) => {
 }
 
 const resetForm = () => {
-  Object.assign(form, {
-    id: '',
-    name: '',
-    category: '',
-    llm_model: 'gpt-3.5-turbo',
-    temperature: 0.7,
-    max_tokens: 1000,
-    top_p: 0.9,
-    frequency_penalty: 0.5,
-    presence_penalty: 0.5,
-    description: '',
-    is_active: true,
-    llm_provider_config: { base_url: '', api_key: '', model: '', api_type: 'openai' },
-    embedding_provider_config: { base_url: '', api_key: '', model: '', dimension: 1024, enabled: true, api_type: 'openai' },
-    rerank_provider_config: { base_url: '', api_key: '', model: '', enabled: true, api_type: 'openai' }
-  })
+  Object.assign(form, createDefaultForm())
   if (formRef.value) {
     formRef.value.clearValidate()
   }
@@ -637,6 +728,18 @@ const handleCurrentChange = (page) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.field-hint {
+  width: 100%;
+  margin-top: 4px;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.inference-config-link {
+  margin-bottom: 12px;
 }
 
 .dialog-footer {

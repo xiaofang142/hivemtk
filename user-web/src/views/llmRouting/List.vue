@@ -2,13 +2,14 @@
   <div class="llm-routing-page">
     <el-card class="header-card">
       <div class="header-content">
-        <h2>LLM 多模型路由</h2>
+        <h2>模型与推理配置</h2>
         <p class="subtitle">
-          管理多模型接入、场景路由（含灰度）、Fallback 策略与成本统计
+          集中管理 LLM 模型、Embedding、Rerank 推理配置与路由策略
         </p>
       </div>
       <div class="header-actions">
         <el-button
+          v-if="activeTab === 'models'"
           type="primary"
           @click="showModelDialog()"
         >
@@ -233,6 +234,28 @@
       </el-tab-pane>
 
       
+      <el-tab-pane
+        label="Embedding 配置"
+        name="embedding"
+      >
+        <InferenceConfigPanel
+          v-if="activeTab === 'embedding'"
+          ref="embeddingPanelRef"
+          kind="embedding"
+        />
+      </el-tab-pane>
+
+      <el-tab-pane
+        label="Rerank 配置"
+        name="rerank"
+      >
+        <InferenceConfigPanel
+          v-if="activeTab === 'rerank'"
+          ref="rerankPanelRef"
+          kind="rerank"
+        />
+      </el-tab-pane>
+
       <el-tab-pane
         label="场景路由配置"
         name="routing"
@@ -1369,10 +1392,13 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { LlmRoutingApi } from '@/api/llmRouting.js'
+import InferenceConfigPanel from '@/views/llmRouting/InferenceConfigPanel.vue'
 import { fmtTime } from '@/utils/time'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 const activeTab = ref('models')
+const embeddingPanelRef = ref(null)
+const rerankPanelRef = ref(null)
 const loading = reactive({ models: false, routing: false, fallback: false, cost: false, audit: false, modelType: false, health: false, egress: false, daily: false, platform: false })
 
 const models = ref([]);
@@ -1618,6 +1644,8 @@ const refreshAll = () => {
   loadHealth()
   loadEgressAlerts()
   loadPlatformUsage()
+  embeddingPanelRef.value?.load?.()
+  rerankPanelRef.value?.load?.()
 }
 
 const showModelDialog = (row) => {

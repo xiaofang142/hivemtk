@@ -90,5 +90,29 @@ export const LlmRoutingApi = {
 
   getEgressAlerts: (params = {}) => {
     return http.get('/api/llm/egress-alerts', params)
+  },
+
+  getTenantEmbeddingConfig: () => {
+    return http.get('/api/llm/embedding-config/tenant')
+  },
+
+  updateTenantEmbeddingConfig: (data) => {
+    return http.put('/api/llm/embedding-config/tenant', data)
+  },
+
+  getTenantRerankConfig: () => {
+    return http.get('/api/llm/rerank-config/tenant')
+  },
+
+  updateTenantRerankConfig: (data) => {
+    return http.put('/api/llm/rerank-config/tenant', data)
+  },
+
+  getEmbeddingPlatformProviders: () => {
+    return http.get('/api/llm/embedding-providers')
+  },
+
+  getRerankPlatformProviders: () => {
+    return http.get('/api/llm/rerank-providers')
   }
 };

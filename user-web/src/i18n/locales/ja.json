@@ -357,7 +357,7 @@
     "intentRecognition": "意図認識",
     "intentToolFlow": "インテントツールフロー",
     "dialogueMemory": "対話メモリ",
-    "llmRouting": "LLM ルーティング",
+    "llmRouting": "モデルと推論設定",
     "agentActive": "能動的リーチ",
     "reachPipeline": "リーチパイプライン",
     "marketingFlow": "マーケティングフロー",

@@ -121,6 +121,11 @@
       "trigger": "Enable profiling for group or direct chats on the account and save. New messages in those chats trigger background analysis of the conversation. Check the assigned account and status in this list.",
       "reviewTitle": "Review customer profile tags",
       "review": "In @:{'menu.customer360'}, filter by source channel and account, select the customer and review their tags against the original messages. Check who spoke in group chats."
+    },
+    "llmRouting": {
+      "title": "Model and inference configuration",
+      "summary": "Switch between model list, Embedding configuration and Rerank configuration to manage merchant credentials, models and platform-delivered providers in one place.",
+      "tabs": "Add or enable LLM models in the model list, and save unified inference configuration in the Embedding and Rerank tabs. RAG products and other pages reference these configurations through dropdowns."
     }
   }
 }

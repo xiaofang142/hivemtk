@@ -105,7 +105,7 @@ async function attachNetLog(page, fileName) {
 const pages = [
   { idx: 1,  path: '/#/aiAgent/list',            title: 'AI 智能体列表',     apis: [['GET','/api/ai-agents'], ['GET','/api/ai-agents-enabled']], rootClass: '.ai-agent-list-page', ready: '.ai-agent-list-page' },
   { idx: 2,  path: '/#/aiAgent/create',          title: '创建智能体',         apis: [['GET','/api/ai-agents-enabled'], ['GET','/api/llm/models']], rootClass: '.ai-agent-edit-page', ready: '.ai-agent-edit-page' },
-  { idx: 3,  path: '/#/llmRouting/list',         title: 'LLM 路由',          apis: [['GET','/api/llm/models'], ['GET','/api/llm/scene-routing'], ['GET','/api/llm/health']], rootClass: '.llm-routing-page', ready: '.llm-routing-page' },
+  { idx: 3,  path: '/#/llmRouting/list',         title: '模型与推理配置',          apis: [['GET','/api/llm/models'], ['GET','/api/llm/scene-routing'], ['GET','/api/llm/health']], rootClass: '.llm-routing-page', ready: '.llm-routing-page' },
   { idx: 4,  path: '/#/intentRecognition/list',  title: '意图识别',          apis: [['GET','/api/intent/recent'], ['GET','/api/intent/stats']], rootClass: '.intent-recognition-page', ready: '.intent-recognition-page' },
   { idx: 5,  path: '/#/dialogueMemory/list',     title: '对话记忆',          apis: [['GET','/api/memory/list'], ['GET','/api/memory/long']], rootClass: '.dialogue-memory-page', ready: '.dialogue-memory-page' },
   { idx: 6,  path: '/#/sopAgent/list',           title: 'SOP 智能体',        apis: [['GET','/api/sop'], ['GET','/api/sop/stats']], rootClass: '.sop-agent-page', ready: '.sop-agent-page' },

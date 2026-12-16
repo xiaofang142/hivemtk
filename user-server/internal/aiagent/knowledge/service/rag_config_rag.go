@@ -119,12 +119,14 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 	tenantControlled := product.TenantID != tenant.DefaultTenantID
 	tenantEmbSvc, hasTenantEmb := llm.TenantEmbeddingService(ctx, product.TenantID)
 	tenantRerankCfg := ragretrieval.TenantRerankConfig(ctx, product.TenantID)
-	if product.EmbeddingProviderConfig.BaseURL != "" || (product.RerankProviderConfig.BaseURL != "" && product.RerankProviderConfig.Enabled) || hasTenantEmb || tenantRerankCfg != nil {
+	useProductEmbedding := product.EmbeddingProviderConfig.ProviderRef != model.RagProviderRefTenant && product.EmbeddingProviderConfig.BaseURL != ""
+	useProductRerank := product.RerankProviderConfig.ProviderRef != model.RagProviderRefTenant && product.RerankProviderConfig.BaseURL != "" && product.RerankProviderConfig.Enabled
+	if useProductEmbedding || useProductRerank || hasTenantEmb || tenantRerankCfg != nil {
 		embClient := llm.NewEmbeddingService()
 		if hasTenantEmb {
 			embClient = tenantEmbSvc
 		}
-		if product.EmbeddingProviderConfig.BaseURL != "" {
+		if useProductEmbedding {
 			dim := product.EmbeddingProviderConfig.Dimension
 			if dim == 0 {
 				dim = EmbeddingDim()
@@ -142,7 +144,7 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 			})
 		}
 		var reranker ragretrieval.RerankerInterface
-		if product.RerankProviderConfig.BaseURL != "" && product.RerankProviderConfig.Enabled {
+		if useProductRerank {
 			reranker = ragretrieval.NewLocalRerankerWithConfig(&ragretrieval.RerankConfig{
 				BaseURL: product.RerankProviderConfig.BaseURL,
 				Model:   product.RerankProviderConfig.Model,
@@ -157,7 +159,7 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 			})
 		} else if tenantRerankCfg != nil {
 			reranker = ragretrieval.NewLocalRerankerWithConfig(tenantRerankCfg)
-		} else if hasTenantEmb && product.EmbeddingProviderConfig.BaseURL == "" {
+		} else if hasTenantEmb && !useProductEmbedding {
 			if rc := ragretrieval.DefaultRerankConfig(); rc != nil && rc.Enabled {
 				reranker = ragretrieval.NewLocalReranker()
 			}
@@ -212,6 +214,17 @@ func (s *RagConfigService) answerFromReferences(ctx context.Context, product *mo
 		PresencePenalty:  product.PresencePenalty,
 		ResponseFormat:   product.ResponseFormat,
 		SystemPrompt:     product.SystemPrompt,
+	}
+	if ref := product.LLMProviderConfig.ProviderRef; ref != "" {
+		provider := llm.GetGlobalDispatcher().GetProvider(ref)
+		if provider == nil || !provider.Enabled || !llm.ProviderVisibleToTenant(provider.TenantID, product.TenantID) {
+			logger.Errorf("[QueryKnowledgeBase] LLM 配置引用不可用: %s", ref)
+			return ""
+		}
+		llmConfig.APIKey = provider.APIKey
+		llmConfig.BaseURL = provider.BaseURL
+		llmConfig.APIType = provider.APIType
+		llmConfig.Model = provider.Model
 	}
 
 	contextData := map[string]any{"productID": productID}

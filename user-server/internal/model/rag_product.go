@@ -19,6 +19,7 @@ type LLMProviderConfig struct {
 	Model          string `json:"model" gorm:"column:model_detail"`
 	MaxRetries     int    `json:"max_retries" gorm:"column:max_retries;default:3"`
 	RequestTimeout int    `json:"request_timeout" gorm:"column:request_timeout;default:60"`
+	ProviderRef    string `json:"provider_ref" gorm:"column:provider_ref"`
 }
 
 // EmbeddingProviderConfig 文本向量(text-embedding)供应商配置(嵌入式)
@@ -31,12 +32,13 @@ type EmbeddingProviderConfig struct {
 	// 让 Select/Omit/LookUpField("TenantID") 打到影子列上（S011-03）。
 	APIKey string `json:"api_key" gorm:"column:api_key"`
 	// 同 LLMProviderConfig.APIKeySet：出参脱敏布尔（审计 P1-4）。
-	APIKeySet bool   `json:"api_key_set" gorm:"-"`
-	BaseURL   string `json:"base_url" gorm:"column:base_url"`
-	APIType   string `json:"api_type" gorm:"column:api_type"`
-	Model     string `json:"model" gorm:"column:model"`
-	Dimension int    `json:"dimension" gorm:"column:dimension;default:1024"`
-	Enabled   bool   `json:"enabled" gorm:"column:enabled;default:true"`
+	APIKeySet   bool   `json:"api_key_set" gorm:"-"`
+	BaseURL     string `json:"base_url" gorm:"column:base_url"`
+	APIType     string `json:"api_type" gorm:"column:api_type"`
+	Model       string `json:"model" gorm:"column:model"`
+	Dimension   int    `json:"dimension" gorm:"column:dimension;default:1024"`
+	Enabled     bool   `json:"enabled" gorm:"column:enabled;default:true"`
+	ProviderRef string `json:"provider_ref" gorm:"column:provider_ref"`
 }
 
 // RerankProviderConfig 重排(rerank)供应商配置(嵌入式)
@@ -54,8 +56,11 @@ type RerankProviderConfig struct {
 	// （ragretrieval.InferRerankProtocol）；"openai" = OpenAI 兼容；
 	// "dashscope" = DashScope 原生 text-rerank。
 	// 商户侧配 DashScope 时显式传 "dashscope"，否则兼容模式端点易 404（P2-3）。
-	Protocol string `json:"protocol" gorm:"column:protocol"`
+	Protocol    string `json:"protocol" gorm:"column:protocol"`
+	ProviderRef string `json:"provider_ref" gorm:"column:provider_ref"`
 }
+
+const RagProviderRefTenant = "tenant"
 
 // RagProduct RAG 产品配置 - RAG V2.0 权威基线
 // 一个产品 = 一个 pgvector 集合 + 完整 LLM/Embedding 参数

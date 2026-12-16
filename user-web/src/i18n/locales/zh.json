@@ -358,7 +358,7 @@
     "intentRecognition": "意图识别",
     "intentToolFlow": "意图工具流",
     "dialogueMemory": "对话记忆",
-    "llmRouting": "LLM 路由",
+    "llmRouting": "模型与推理配置",
     "agentActive": "主动触达",
     "reachPipeline": "触达 Pipeline",
     "marketingFlow": "营销流程",

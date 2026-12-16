@@ -59,6 +59,8 @@ type (
 	IntentConfig            = model.IntentConfig
 )
 
+const RagProviderRefTenant = model.RagProviderRefTenant
+
 // DefaultIntentConfig 默认意图配置（转发共享层实现）
 func DefaultIntentConfig() model.IntentConfig {
 	return model.DefaultIntentConfig()

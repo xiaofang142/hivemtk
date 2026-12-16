@@ -1842,6 +1842,24 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         }
       ]
     },
+    '/llmRouting/list': {
+      route: '/llmRouting/list',
+      pageKey: 'llmRouting',
+      steps: [
+        {
+          element: '.llm-routing-page .header-card',
+          title: t('navigationGuide.pages.llmRouting.title'),
+          description: t('navigationGuide.pages.llmRouting.summary'),
+          side: 'bottom'
+        },
+        {
+          element: '.llm-routing-page .content-tabs',
+          title: t('navigationGuide.pages.llmRouting.title'),
+          description: t('navigationGuide.pages.llmRouting.tabs'),
+          side: 'top'
+        }
+      ]
+    },
     '/geo-tools/alerts': {
       route: '/geo-tools/alerts',
       pageKey: 'geoAlertCenter',

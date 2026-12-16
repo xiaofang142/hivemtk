@@ -3,12 +3,12 @@ package llm
 import "sync"
 
 type PlatformInferenceProviderInfo struct {
-	ProviderName string
-	DisplayName  string
-	Model        string
-	Protocol     string
-	Vendor       string
-	Source       string
+	ProviderName string `json:"provider_name"`
+	DisplayName  string `json:"display_name"`
+	Model        string `json:"model"`
+	Protocol     string `json:"protocol"`
+	Vendor       string `json:"vendor"`
+	Source       string `json:"source"`
 }
 
 const (

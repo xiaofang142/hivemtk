@@ -314,7 +314,7 @@
     "intentRecognition": "التعرف على النية",
     "intentToolFlow": "تدفقات أدوات النوايا",
     "dialogueMemory": "ذاكرة الحوار",
-    "llmRouting": "توجيه LLM",
+    "llmRouting": "إعدادات النماذج والاستدلال",
     "agentActive": "الوصول النشط",
     "reachPipeline": "مسار الوصول",
     "marketingFlow": "مسار التسويق",

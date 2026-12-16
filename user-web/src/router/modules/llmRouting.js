@@ -3,7 +3,7 @@ export default [
     path: '/llmRouting/list',
     name: 'LlmRoutingList',
     component: () => import('@/views/llmRouting/List.vue'),
-    meta: { title: 'LLM路由', group: 'aiAgent', icon: 'Cpu', requiresAuth: true }
+    meta: { title: '模型与推理配置', group: 'aiAgent', icon: 'Cpu', requiresAuth: true }
   },
   {
     path: '/llmRouting/cost',

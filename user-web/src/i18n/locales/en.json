@@ -358,7 +358,7 @@
     "intentRecognition": "Intent Recognition",
     "intentToolFlow": "Intent Tool Flows",
     "dialogueMemory": "Dialogue Memory",
-    "llmRouting": "LLM Routing",
+    "llmRouting": "Model & Inference Config",
     "agentActive": "Active Outreach",
     "reachPipeline": "Outreach Pipeline",
     "marketingFlow": "Marketing Flow",

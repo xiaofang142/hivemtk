@@ -61,13 +61,19 @@ func validateTenantProviderBaseURLs(product *model.RagProduct) error {
 	if product == nil {
 		return nil
 	}
-	checks := []struct {
+	type providerBaseURLCheck struct {
 		field string
 		raw   string
-	}{
-		{"llm_base_url", product.LLMProviderConfig.BaseURL},
-		{"emb_base_url", product.EmbeddingProviderConfig.BaseURL},
-		{"rerank_base_url", product.RerankProviderConfig.BaseURL},
+	}
+	checks := make([]providerBaseURLCheck, 0, 3)
+	if product.LLMProviderConfig.ProviderRef == "" {
+		checks = append(checks, providerBaseURLCheck{"llm_base_url", product.LLMProviderConfig.BaseURL})
+	}
+	if product.EmbeddingProviderConfig.ProviderRef != model.RagProviderRefTenant {
+		checks = append(checks, providerBaseURLCheck{"emb_base_url", product.EmbeddingProviderConfig.BaseURL})
+	}
+	if product.RerankProviderConfig.ProviderRef != model.RagProviderRefTenant {
+		checks = append(checks, providerBaseURLCheck{"rerank_base_url", product.RerankProviderConfig.BaseURL})
 	}
 	for _, c := range checks {
 		if strings.TrimSpace(c.raw) == "" {
@@ -132,6 +138,9 @@ func (s *RagConfigService) CreateRagProduct(ctx context.Context, req *model.RagP
 	if req.EmbeddingProviderConfig.Model == "" {
 		req.EmbeddingProviderConfig.Model = req.EmbeddingModel
 	}
+	if req.EmbeddingProviderConfig.ProviderRef == "" && req.EmbeddingProviderConfig.BaseURL == "" {
+		req.EmbeddingProviderConfig.ProviderRef = model.RagProviderRefTenant
+	}
 	if req.EmbeddingProviderConfig.Dimension == 0 {
 		req.EmbeddingProviderConfig.Dimension = req.EmbeddingDim
 		if req.EmbeddingProviderConfig.Dimension == 0 {
@@ -144,6 +153,9 @@ func (s *RagConfigService) CreateRagProduct(ctx context.Context, req *model.RagP
 	}
 	if req.RerankProviderConfig.Model == "" {
 		req.RerankProviderConfig.Model = "BAAI/bge-reranker-v2-m3"
+	}
+	if req.RerankProviderConfig.ProviderRef == "" && req.RerankProviderConfig.BaseURL == "" {
+		req.RerankProviderConfig.ProviderRef = model.RagProviderRefTenant
 	}
 	req.RerankProviderConfig.Enabled = true
 
@@ -307,6 +319,15 @@ func (s *RagConfigService) UpdateRagProduct(ctx context.Context, req *model.RagP
 		original.LLMProviderConfig.BaseURL = req.LLMProviderConfig.BaseURL
 	}
 
+	if req.LLMProviderConfig.ProviderRef != "" {
+		original.LLMProviderConfig.ProviderRef = req.LLMProviderConfig.ProviderRef
+	}
+	if req.EmbeddingProviderConfig.ProviderRef != "" {
+		original.EmbeddingProviderConfig.ProviderRef = req.EmbeddingProviderConfig.ProviderRef
+	}
+	if req.RerankProviderConfig.ProviderRef != "" {
+		original.RerankProviderConfig.ProviderRef = req.RerankProviderConfig.ProviderRef
+	}
 	if req.EmbeddingProviderConfig.APIType != "" {
 		original.EmbeddingProviderConfig.APIType = req.EmbeddingProviderConfig.APIType
 	}
