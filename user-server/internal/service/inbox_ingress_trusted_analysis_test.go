@@ -133,6 +133,9 @@ func TestIngressTrustedAnalysis_QualifiedArrivalPolicy(t *testing.T) {
 		{name: "untrusted-time", mutate: func(e *model.MessageEvent) { e.Extra["time_untrusted"] = true }},
 		{name: "no-group-visibility", mutate: func(e *model.MessageEvent) { e.IsGroup = true }},
 		{name: "history", mutate: func(e *model.MessageEvent) { e.Extra["bridge"], e.Extra["history_only"] = true, true }},
+		{name: "sagex-notification", eligible: true, mutate: func(e *model.MessageEvent) {
+			e.Extra["sagex"], e.Extra["ctx.sagex"], e.Extra["ctx.source_package"] = true, true, "com.tencent.mobileqq"
+		}},
 		{name: "backfill", mutate: func(e *model.MessageEvent) { e.Extra["backfill"] = true }},
 		{name: "backfill-behind-anchor", anchor: true, mutate: func(e *model.MessageEvent) {
 			e.OccurredAt, e.Timestamp = time.Now().Add(-time.Minute), time.Now().Add(-time.Minute)
