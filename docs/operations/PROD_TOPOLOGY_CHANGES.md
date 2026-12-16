@@ -32,6 +32,13 @@
 
 - 提交 `06e928261` 于 08:09:31 发布 `v3.158.0`（迁移 `profile_threshold_defaults`）：`channel_accounts.private_profile_message_threshold` 默认值改为 1、`group_profile_message_threshold` 默认值改为 100，并将存量 14 个渠道账号统一更新为单聊 1 条/群聊 100 条；模型标签、新建账号默认值与初始迁移定义同步更新。线上二进制 sha256 `aed3c9bb2d3f112a…`，回滚点 `user-server.bak-20261216-080805`；健康检查、口令探针、state 校验通过，`v3.158.0` completed。
 
+## 2026-12-16 · 三智能体整改第二波（置信度/隐私/策略阈值/降级授权，链 A）
+
+- 北京时间 10:47:32 发布 `e54bf0486`（fix(agent): 补齐置信度信号、群隐私卡片校验与策略降级），二进制 sha256 `bbc3d9c15e2539ae…`，回滚点 `user-server.bak-20261216-104622`，schema 保持 `f587c2eebcb56fc6…`；容器启动 `2026-12-16T02:47:32.672853505Z`，健康检查/默认口令探针/state 校验通过。
+- 改动：orchestrator 置信度输入补 `CustomerID/MessageID/LastTurns`（ContextView 最近 6 条，兜底 Memory.Summary）；群聊隐私门扩展检查 Cards 全部文本字段、私密事实大小写不敏感、手机号支持国家码/分隔符；`triggerSOPByIntent` 改用 per-intent ThresholdPolicy BaseThreshold；`ModelDispatchOutcome` 在未配置 AllowedFallbacks 时允许配置路由降级（修复 reply PolicyVersion>0 fallback 被 unauthorized_fallback 拒绝）；profile legacy 私聊批处理使用 run cursor；profile evidence 批处理 LLM 单次 2 分钟超时；AgentLoop/fallback 文案标记 Degraded；`AgentQualityPolicyService` 默认注入 cutover 就绪检查；单测 `TestGroupOutputPrivacyGuard_CaseInsensitiveFactAndFormattedPhone` 新增并通过。
+- 验证：`go build ./...`、`go vet ./internal/service`、`TestGroupOutputPrivacy|TestCheckGroupReplyGate|TestSmartCS03_LowConfidenceTransfer|TestShouldTransfer|TestModelDispatchOutcome|TestProfileBatch|TestCustomerProfileProcess|TestIntent|TestAgentQualityPolicy` 全通过。
+- 线上监测（10:47:30 后 20s）：新增入站消息 24 条（最大 hub 88106），无 panic/fatal 业务错误（仅 AutoMigrate 幂等 relation-exists 告警）；reply receipts consumed 18241 / review 45 / skipped 44219 / pending 0 / frozen 0；tenant18 `reply_message_threshold_wait` pending/retry/running=0；本地 `/api/health` code=0 ok。
+
 ## 2026-12-16 · 移除服务端安静时段逻辑（链 A + 链 D）
 
 - 最终 API 发布 `422009731`：07:26:11 发布（二进制 sha256 `c58041d14e002f45…`，回滚点 `user-server.bak-20261216-072513`，容器启动 `2026-12-15T23:26:11.278394385Z`）；此前 07:19:10 发布 `def4d8383`（sha256 `b4d9b08963c7107c…`，回滚 `bak-20261216-071751`）。`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
