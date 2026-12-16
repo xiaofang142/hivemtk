@@ -35,6 +35,7 @@ func leadReactDispatchRequest(task LeadReactTask, system string, messages []llm.
 		Messages:              messages,
 		MaxTokens:             512,
 		Temperature:           0.2,
+		DisableThinking:       true,
 		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioLeadReact),
 		LLMSessionRef:         sessionRef,
 		RequestIdempotencyKey: idempotencyKey,

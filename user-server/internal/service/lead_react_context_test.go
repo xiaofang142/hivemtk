@@ -47,6 +47,9 @@ func TestLeadReactDispatchRequestBindsScenarioAndSession(t *testing.T) {
 	if !strings.Contains(req.SystemPrompt, "客户已确认有贷款需求") || strings.Contains(req.SystemPrompt, "建议推荐高额度") {
 		t.Fatalf("上下文块只能包含 confirmed 事实: %q", req.SystemPrompt)
 	}
+	if !req.DisableThinking {
+		t.Fatal("ReAct 必须关闭思考，避免推理内容占满输出预算导致 invalid_response")
+	}
 }
 
 func TestLeadReactDispatchRequestWithoutViewStillBindsScenario(t *testing.T) {
