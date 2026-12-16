@@ -154,4 +154,17 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	if err := database.First(&stored, account.ID).Error; err != nil || stored.Status != 0 || stored.AIAgentEnabled {
 		t.Fatal("停用未生效")
 	}
+	request(8, "DELETE", suffix, "", 404)
+	request(7, "DELETE", suffix, "", 200)
+	if err := database.First(&stored, account.ID).Error; err == nil {
+		t.Fatal("微信客服账号未删除")
+	}
+	if err := database.First(&updated, linked.ID).Error; err != nil || updated.Status != 0 {
+		t.Fatalf("删除微信客服账号后未停用关联渠道账号 %v", err)
+	}
+	var mappings int64
+	if err := database.Model(&model.PlatformChannelAccount{}).Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", 7, model.ChannelWeComCS, account.ID).Count(&mappings).Error; err != nil || mappings != 0 {
+		t.Fatalf("删除微信客服账号后映射未清理 %d %v", mappings, err)
+	}
+	request(7, "DELETE", suffix, "", 404)
 }

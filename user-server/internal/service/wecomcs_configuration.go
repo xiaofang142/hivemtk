@@ -216,3 +216,7 @@ func (s *WeComCSAccountService) Update(ctx context.Context, id uint, input WeCom
 	view := s.linkedView(ctx, account)
 	return &view, nil
 }
+
+func (s *WeComCSAccountService) Delete(ctx context.Context, id uint) error {
+	return s.accounts.DeleteConfigured(ctx, id)
+}

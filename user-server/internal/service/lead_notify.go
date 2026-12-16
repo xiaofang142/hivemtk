@@ -451,11 +451,29 @@ func (s *LeadNotifyService) authorizeEmployeeExternal(ctx context.Context, item 
 	if leadNotifyUserIdentity(user, channel) == "" || leadNotifyUserIdentity(user, channel) != strings.TrimSpace(identity) {
 		return fmt.Errorf("%w: employee identity changed", errLeadNotifyAuthorization)
 	}
-	sender, err := s.employeeNotify.GetTenantSender(ctx, channel)
-	if err != nil || sender == nil || sender.PlatformAccountID == 0 || sender.PlatformAccountID != targetAccountID {
+	pref, err := s.employeeNotify.GetPreference(ctx, uid)
+	if err != nil || pref == nil {
+		return fmt.Errorf("%w: employee notify preference unavailable", errLeadNotifyAuthorization)
+	}
+	senderAccountID, err := s.resolveEmployeeNotifySenderAccountID(ctx, pref, channel)
+	if err != nil || senderAccountID == 0 || senderAccountID != targetAccountID {
 		return fmt.Errorf("%w: tenant notify sender changed", errLeadNotifyAuthorization)
 	}
 	return nil
+}
+
+func (s *LeadNotifyService) resolveEmployeeNotifySenderAccountID(ctx context.Context, pref *model.EmployeeNotifyPreference, channel string) (uint, error) {
+	if overrideID := employeeNotifySenderIDForChannel(pref, channel); overrideID > 0 {
+		return overrideID, nil
+	}
+	sender, err := s.employeeNotify.GetTenantSender(ctx, channel)
+	if err != nil {
+		return 0, err
+	}
+	if sender == nil {
+		return 0, nil
+	}
+	return sender.PlatformAccountID, nil
 }
 
 func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in ArchiveClueInput, customerID, eventID string, accountID uint, attempt bool, prefs []model.EmployeeNotifyPreference) error {
@@ -515,19 +533,18 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 					enqueueErr = err
 				}
 			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-				sender, senderErr := s.employeeNotify.GetTenantSender(ctx, notifyType)
+				sendAccountID, senderErr := s.resolveEmployeeNotifySenderAccountID(ctx, pref, notifyType)
 				if senderErr != nil {
 					lastErr = senderErr
 					continue
 				}
-				if sender == nil || sender.PlatformAccountID == 0 {
+				if sendAccountID == 0 {
 					if auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, routeID, "employee", notifyType, "", "no_target", "未设置租户通知发送应用"); auditErr != nil {
 						return auditErr
 					}
 					lastErr = fmt.Errorf("%s 未设置通知发送应用", notifyChannelDisplayLabel(notifyType))
 					continue
 				}
-				sendAccountID := sender.PlatformAccountID
 				if credErr := validateLeadNotifyExternalCredential(ctx, tid, notifyType, sendAccountID); credErr != nil {
 					if auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, routeID, "employee", notifyType, "", "no_target", "通知发送应用不可用或已停用"); auditErr != nil {
 						return auditErr
@@ -681,19 +698,18 @@ func (s *LeadNotifyService) enqueueEmployeeExternalForClue(ctx context.Context, 
 				continue
 			}
 			routeID := employeeNotifyRouteID(user.ID)
-			sender, senderErr := s.employeeNotify.GetTenantSender(ctx, notifyType)
+			sendAccountID, senderErr := s.resolveEmployeeNotifySenderAccountID(ctx, pref, notifyType)
 			if senderErr != nil {
 				lastErr = senderErr
 				continue
 			}
-			if sender == nil || sender.PlatformAccountID == 0 {
+			if sendAccountID == 0 {
 				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, routeID, "employee", notifyType, "", "no_target", "未设置租户通知发送应用"); err != nil {
 					return err
 				}
 				lastErr = fmt.Errorf("%s 未设置通知发送应用", notifyChannelDisplayLabel(notifyType))
 				continue
 			}
-			sendAccountID := sender.PlatformAccountID
 			if err := validateLeadNotifyExternalCredential(ctx, tid, notifyType, sendAccountID); err != nil {
 				if auditErr := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, routeID, "employee", notifyType, "", "no_target", "通知发送应用不可用或已停用"); auditErr != nil {
 					return auditErr

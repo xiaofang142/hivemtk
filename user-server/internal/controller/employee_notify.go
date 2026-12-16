@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -137,10 +138,32 @@ func (c *EmployeeNotifyController) UpdateTenantSettings(ctx *gin.Context) {
 }
 
 func (c *EmployeeNotifyController) GetIdentityOptions(ctx *gin.Context) {
-	options, err := c.svc.GetIdentityOptions(ctx.Request.Context())
+	wecomSenderID, err := parseOptionalQueryUint(ctx, "wecom_sender_id")
+	if err != nil {
+		response.Error(ctx, http.StatusBadRequest, "wecom_sender_id 参数无效")
+		return
+	}
+	feishuSenderID, err := parseOptionalQueryUint(ctx, "feishu_sender_id")
+	if err != nil {
+		response.Error(ctx, http.StatusBadRequest, "feishu_sender_id 参数无效")
+		return
+	}
+	options, err := c.svc.GetIdentityOptionsWithSenders(ctx.Request.Context(), wecomSenderID, feishuSenderID)
 	if err != nil {
 		writeEmployeeNotifyError(ctx, err)
 		return
 	}
 	response.Success(ctx, options, "获取通知身份选项成功")
+}
+
+func parseOptionalQueryUint(ctx *gin.Context, name string) (uint, error) {
+	raw := ctx.Query(name)
+	if raw == "" {
+		return 0, nil
+	}
+	value, err := strconv.ParseUint(raw, 10, strconv.IntSize)
+	if err != nil {
+		return 0, err
+	}
+	return uint(value), nil
 }

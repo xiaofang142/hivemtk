@@ -128,6 +128,7 @@ func setupWeComRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 		admin.GET("/cs-accounts", customerService.List)
 		admin.POST("/cs-accounts", customerService.Create)
 		admin.PUT("/cs-accounts/:id", customerService.Update)
+		admin.DELETE("/cs-accounts/:id", customerService.Delete)
 		admin.GET("/accounts", wecomCtrl.GetAccountList)
 		admin.GET("/accounts/:id", wecomCtrl.GetAccountByID)
 		admin.POST("/accounts", wecomCtrl.CreateAccount)

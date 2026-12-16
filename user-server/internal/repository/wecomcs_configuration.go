@@ -87,3 +87,18 @@ func (r *WeComCSAccountRepository) UpdateConfiguration(ctx context.Context, id u
 	}
 	return &account, nil
 }
+
+func (r *WeComCSAccountRepository) DeleteConfigured(ctx context.Context, id uint) error {
+	tenantID, err := platformAccountTenant(ctx)
+	if err != nil {
+		return err
+	}
+	result := r.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&model.WeComCSAccount{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrWeComCSAccountMissing
+	}
+	return nil
+}

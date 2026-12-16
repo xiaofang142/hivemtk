@@ -39,6 +39,10 @@ func emptyNotifyIdentityChannelOptions(reason string) NotifyIdentityChannelOptio
 }
 
 func (s *EmployeeNotifyService) GetIdentityOptions(ctx context.Context) (*EmployeeNotifyIdentityOptions, error) {
+	return s.GetIdentityOptionsWithSenders(ctx, 0, 0)
+}
+
+func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Context, wecomSenderID, feishuSenderID uint) (*EmployeeNotifyIdentityOptions, error) {
 	senders, err := s.tenantSenderMap(ctx)
 	if err != nil {
 		return nil, err
@@ -65,8 +69,8 @@ func (s *EmployeeNotifyService) GetIdentityOptions(ctx context.Context) (*Employ
 		}
 	}
 
-	wecomOptions := s.weComIdentityOptions(ctx, senders[model.LeadNotifyChannelWeCom])
-	feishuOptions := s.feishuIdentityOptions(ctx, senders[model.LeadNotifyChannelFeishu], feishuUserNames)
+	wecomOptions := s.weComIdentityOptions(ctx, wecomSenderID, senders[model.LeadNotifyChannelWeCom])
+	feishuOptions := s.feishuIdentityOptions(ctx, feishuSenderID, senders[model.LeadNotifyChannelFeishu], feishuUserNames)
 	telegramOptions, err := s.telegramIdentityOptions(ctx)
 	if err != nil {
 		return nil, err
@@ -78,7 +82,7 @@ func (s *EmployeeNotifyService) GetIdentityOptions(ctx context.Context) (*Employ
 	}, nil
 }
 
-func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, sender *model.TenantNotifySender) (*model.WeComAccount, error) {
+func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.WeComAccount, error) {
 	accounts, err := s.prefs.ListWeComAccounts(ctx)
 	if err != nil {
 		return nil, err
@@ -89,25 +93,10 @@ func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, sender *
 		if !leadNotifyWeComCredentialReady(account) || account.Status != 1 {
 			continue
 		}
-		if sender != nil && sender.PlatformAccountID == account.ID {
-			return account, nil
-		}
-		if fallback == nil {
-			fallback = account
-		}
-	}
-	return fallback, nil
-}
-
-func (s *EmployeeNotifyService) selectFeishuAccount(ctx context.Context, sender *model.TenantNotifySender) (*model.FeishuAccount, error) {
-	accounts, err := s.prefs.ListFeishuAccounts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var fallback *model.FeishuAccount
-	for i := range accounts {
-		account := &accounts[i]
-		if !leadNotifyFeishuCredentialReady(account) || account.Status != 1 {
+		if overrideID > 0 {
+			if account.ID == overrideID {
+				return account, nil
+			}
 			continue
 		}
 		if sender != nil && sender.PlatformAccountID == account.ID {
@@ -120,8 +109,35 @@ func (s *EmployeeNotifyService) selectFeishuAccount(ctx context.Context, sender 
 	return fallback, nil
 }
 
-func (s *EmployeeNotifyService) weComIdentityOptions(ctx context.Context, sender *model.TenantNotifySender) NotifyIdentityChannelOptions {
-	account, err := s.selectWeComAccount(ctx, sender)
+func (s *EmployeeNotifyService) selectFeishuAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.FeishuAccount, error) {
+	accounts, err := s.prefs.ListFeishuAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var fallback *model.FeishuAccount
+	for i := range accounts {
+		account := &accounts[i]
+		if !leadNotifyFeishuCredentialReady(account) || account.Status != 1 {
+			continue
+		}
+		if overrideID > 0 {
+			if account.ID == overrideID {
+				return account, nil
+			}
+			continue
+		}
+		if sender != nil && sender.PlatformAccountID == account.ID {
+			return account, nil
+		}
+		if fallback == nil {
+			fallback = account
+		}
+	}
+	return fallback, nil
+}
+
+func (s *EmployeeNotifyService) weComIdentityOptions(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) NotifyIdentityChannelOptions {
+	account, err := s.selectWeComAccount(ctx, overrideID, sender)
 	if err != nil {
 		logger.Warnf("[employee-notify] 读取企业微信发送应用失败: %v", err)
 		return emptyNotifyIdentityChannelOptions("读取企业微信发送应用失败，可手动输入 userid")
@@ -200,8 +216,8 @@ func fetchWeComDirectoryOptions(ctx context.Context, account *model.WeComAccount
 	}), nil
 }
 
-func (s *EmployeeNotifyService) feishuIdentityOptions(ctx context.Context, sender *model.TenantNotifySender, userNames map[string]string) NotifyIdentityChannelOptions {
-	account, err := s.selectFeishuAccount(ctx, sender)
+func (s *EmployeeNotifyService) feishuIdentityOptions(ctx context.Context, overrideID uint, sender *model.TenantNotifySender, userNames map[string]string) NotifyIdentityChannelOptions {
+	account, err := s.selectFeishuAccount(ctx, overrideID, sender)
 	if err != nil {
 		logger.Warnf("[employee-notify] 读取飞书发送应用失败: %v", err)
 		return emptyNotifyIdentityChannelOptions("读取飞书发送应用失败，可手动输入 open_id")

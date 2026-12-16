@@ -1,0 +1,83 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+)
+
+func employeeNotifySenderTestDB(t *testing.T) (*EmployeeNotifyService, *gorm.DB) {
+	t.Helper()
+	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.TenantNotifySender{}, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{})
+	return NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(database), repository.NewSystemUserRepository()), database
+}
+
+func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
+	svc, database := employeeNotifySenderTestDB(t)
+	const tenantID uint = 51
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	user := &model.SystemUser{TenantID: tenantID, Username: "sender-binding-user", Password: "secret", Role: "staff", Status: 1, Enabled: true}
+	if err := database.Create(user).Error; err != nil {
+		t.Fatal(err)
+	}
+	wecomAccount := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
+	if err := database.Create(wecomAccount).Error; err != nil {
+		t.Fatal(err)
+	}
+	disabledWeCom := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-disabled", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", Status: 1}
+	if err := database.Create(disabledWeCom).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Model(&model.WeComAccount{}).Where("id = ?", disabledWeCom.ID).Update("status", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	senderID := wecomAccount.ID
+	settings, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:      []string{model.LeadNotifyChannelInApp},
+		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
+		WeComSenderID: &senderID,
+	})
+	if err != nil {
+		t.Fatalf("update sender binding: %v", err)
+	}
+	if settings.WeComSenderID != wecomAccount.ID || settings.FeishuSenderID != 0 || settings.TelegramSenderID != 0 {
+		t.Fatalf("unexpected sender settings: %+v", settings)
+	}
+	preserved, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:   []string{model.LeadNotifyChannelInApp},
+		EventTypes: []string{model.EmployeeNotifyEventLeadDiscovery},
+	})
+	if err != nil {
+		t.Fatalf("update without sender fields: %v", err)
+	}
+	if preserved.WeComSenderID != wecomAccount.ID {
+		t.Fatalf("omitted sender field should preserve binding: %+v", preserved)
+	}
+	unavailableID := disabledWeCom.ID
+	if _, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:      []string{model.LeadNotifyChannelInApp},
+		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
+		WeComSenderID: &unavailableID,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected invalid input for disabled sender, got %v", err)
+	}
+	clearedID := uint(0)
+	cleared, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:      []string{model.LeadNotifyChannelInApp},
+		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
+		WeComSenderID: &clearedID,
+	})
+	if err != nil {
+		t.Fatalf("clear sender binding: %v", err)
+	}
+	if cleared.WeComSenderID != 0 {
+		t.Fatalf("sender binding should clear to zero: %+v", cleared)
+	}
+}
