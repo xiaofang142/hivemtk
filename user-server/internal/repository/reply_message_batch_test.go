@@ -252,3 +252,20 @@ func TestReplyMessageBatch_ClaimsStalePendingReceiptBelowThreshold(t *testing.T)
 		t.Fatalf("超时单条收据应自动成批，batch=%+v err=%v", batch, err)
 	}
 }
+
+func TestReplyMessageBatch_ClearsNonRunningActiveBatch(t *testing.T) {
+	database, ctx, identity, repo := replyBatchFixture(t)
+	hubRepo := NewMessageHubRepositoryWithDB(database)
+	createReplyBatchMessage(t, ctx, hubRepo, 701, identity)
+	if err := repo.Register(ctx, identity, 701); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Model(&model.ReplyMessageScope{}).Where("tenant_id = ? AND canonical_account_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?", 7, identity.CanonicalAccountID, identity.Platform, identity.AccountID, identity.ConversationID).
+		Update("active_batch_id", "missing-batch").Error; err != nil {
+		t.Fatal(err)
+	}
+	batch, err := repo.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || batch == nil || len(batch.MessageIDs) != 1 || batch.MessageIDs[0] != "701" {
+		t.Fatalf("非 running active batch 应清理后重新认领，batch=%+v err=%v", batch, err)
+	}
+}

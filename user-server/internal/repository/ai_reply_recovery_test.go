@@ -274,3 +274,27 @@ func TestAIReplyRecovery_EnqueueStaleReplyReceipts(t *testing.T) {
 		t.Fatalf("补偿任务内容异常: %+v", rows)
 	}
 }
+
+func TestAIReplyRecovery_SkipPendingReplyReceiptsForScopeIgnoresLastDirection(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{})
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	hubRepo := NewMessageHubRepositoryWithDB(database)
+	hub := &model.MessageHub{TenantID: 7, Platform: "wecom", AccountID: "4", MsgID: "pending-private", Direction: "inbound", MsgType: "text", Content: "hello", ConversationID: "wecom-4-member", Extra: model.JSONMap{"account_namespace": "platform"}}
+	if err := hubRepo.Create(ctx, hub); err != nil {
+		t.Fatal(err)
+	}
+	batches := NewReplyMessageBatchRepositoryWithDB(database)
+	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member"}
+	if err := batches.Register(ctx, identity, int64(hub.ID)); err != nil {
+		t.Fatal(err)
+	}
+	store := NewAIReplyRecoveryRepository(database)
+	closed, err := store.SkipPendingReplyReceiptsForScope(ctx, "wecom", "4", "wecom-4-member", false, "")
+	if err != nil || closed != 1 {
+		t.Fatalf("应关闭 1 条 pending 收据，实际 closed=%d err=%v", closed, err)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := database.WithContext(ctx).Where("hub_id = ?", hub.ID).Take(&receipt).Error; err != nil || receipt.State != "skipped" {
+		t.Fatalf("pending 收据应转 skipped: %+v err=%v", receipt, err)
+	}
+}

@@ -683,7 +683,6 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		if err := s.persistMessage(ctx, event); err != nil {
 			return result, fmt.Errorf("持久化消息失败: %w", err)
 		}
-		s.registerReplyMessage(ctx, event, 0)
 		s.maybeRegisterNewUserUnfollowed(ctx, event)
 		return result, nil
 	}
@@ -1463,7 +1462,6 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 			if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
 				return result, fmt.Errorf("查询入站消息身份失败: %w", err)
 			} else if existing != nil {
-				s.registerReplyMessage(ctx, event, int64(existing.ID))
 				result.Accepted = true
 				result.Duplicate = true
 				result.QueuedForAI = false
@@ -1530,7 +1528,6 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 			if err := s.persistMessage(ctx, event); err != nil {
 				return result, fmt.Errorf("持久化消息失败: %w", err)
 			}
-			s.registerReplyMessage(ctx, event, 0)
 			s.maybeRegisterNewUserUnfollowed(ctx, event)
 		}
 		return result, nil
@@ -1540,24 +1537,41 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 		s.releaseInboundDedup(ctx, decision)
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
-	s.registerReplyMessage(ctx, event, 0)
 	result.Accepted = true
 
 	s.maybeRegisterNewUserUnfollowed(ctx, event)
 
+	if event.Channel == model.ChannelWeCom && !weComApplicationReplyEligible(event) {
+		result.QueuedForAI = false
+		result.Reason = "wecom_member_text_required"
+		s.recordAITriggerDecision(ctx, event, "skipped", result.Reason)
+		return result, nil
+	}
 	if isSystemMsg {
 		result.QueuedForAI = false
 		result.Reason = "sender_type=system; persisted only"
 		s.recordAITriggerDecision(ctx, event, "skipped", "system_message")
 		return result, nil
 	}
-
 	if event.SenderType == "self" || event.SenderType == "agent" {
 		result.QueuedForAI = false
 		result.Reason = "sender_type=self/agent; persisted only (平台自己发的不触发 AI)"
 		s.recordAITriggerDecision(ctx, event, "skipped", "sender_self_or_agent")
 		return result, nil
 	}
+	if isNonTextMessage(event) {
+		result.QueuedForAI = false
+		result.Reason = "non-text message; persisted only (非文本不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "non_text_message")
+		return result, nil
+	}
+	if inboundDirectionUnverified(event) {
+		result.QueuedForAI = false
+		result.Reason = "sender direction unverified; persisted only (方向不可信不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "direction_unverified")
+		return result, nil
+	}
+	s.registerReplyMessage(ctx, event, 0)
 
 	result.QueuedForAI = true
 	result.Reason = "batched; will be merged and triggered at batch end"

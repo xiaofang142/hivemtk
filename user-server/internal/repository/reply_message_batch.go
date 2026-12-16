@@ -177,26 +177,34 @@ func (r *replyMessageBatchRepo) Claim(ctx context.Context, identity ReplyMessage
 			var batch model.ReplyMessageBatch
 			if err := tx.Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", scope.TenantID, scope.ScopeID, scope.ActiveBatchID).
 				Clauses(clause.Locking{Strength: "UPDATE"}).Take(&batch).Error; err != nil {
-				return err
-			}
-			if batch.Status != "running" {
-				return ErrReplyMessageBatchLeaseLost
-			}
-			if batch.LeaseUntil.After(now) {
-				return ErrReplyMessageBatchBusy
-			}
-			if batch.CreatedAt.After(now.Add(-replyBatchRetryWindow)) {
-				batch.LeaseToken = strings.ReplaceAll(uuid.NewString(), "-", "")
-				batch.LeaseUntil = now.Add(lease)
-				if err := tx.Model(&batch).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
-					Updates(map[string]any{"lease_token": batch.LeaseToken, "lease_until": batch.LeaseUntil}).Error; err != nil {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
 					return err
 				}
-				out = &batch
-				return nil
+				if err := tx.Model(&scope).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Update("active_batch_id", "").Error; err != nil {
+					return err
+				}
+				scope.ActiveBatchID = ""
 			}
-			if err := expireReplyBatch(tx, &scope, &batch); err != nil {
-				return err
+			if scope.ActiveBatchID != "" {
+				if batch.Status != "running" {
+					if err := tx.Model(&scope).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Update("active_batch_id", "").Error; err != nil {
+						return err
+					}
+					scope.ActiveBatchID = ""
+				} else if batch.LeaseUntil.After(now) {
+					return ErrReplyMessageBatchBusy
+				} else if batch.CreatedAt.After(now.Add(-replyBatchRetryWindow)) {
+					batch.LeaseToken = strings.ReplaceAll(uuid.NewString(), "-", "")
+					batch.LeaseUntil = now.Add(lease)
+					if err := tx.Model(&batch).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+						Updates(map[string]any{"lease_token": batch.LeaseToken, "lease_until": batch.LeaseUntil}).Error; err != nil {
+						return err
+					}
+					out = &batch
+					return nil
+				} else if err := expireReplyBatch(tx, &scope, &batch); err != nil {
+					return err
+				}
 			}
 		}
 		var ids []int64

@@ -188,6 +188,30 @@ func (w *AIReplyRecoveryWorker) RunTenant(ctx context.Context) (int64, error) {
 	return handled, nil
 }
 
+type unconditionalPendingReplyReceiptSkipper interface {
+	SkipPendingReplyReceiptsForScope(ctx context.Context, platform, accountID, conversationID string, isGroup bool, groupID string) (int64, error)
+}
+
+func (w *AIReplyRecoveryWorker) skipPendingReceipts(ctx context.Context, row *model.AIReplyRecovery, last *model.MessageHub) {
+	if w == nil || row == nil || last == nil {
+		return
+	}
+	skipper, ok := w.store.(unconditionalPendingReplyReceiptSkipper)
+	if !ok {
+		return
+	}
+	conversationID, groupID, isGroup := last.ConversationID, last.GroupID, last.IsGroup
+	if strings.TrimSpace(conversationID) == "" {
+		conversationID = row.ConversationID
+	}
+	closed, err := skipper.SkipPendingReplyReceiptsForScope(ctx, row.Platform, row.AccountID, conversationID, isGroup, groupID)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("conv_id", row.ConversationID).Msg("[AIReplyRecovery] 关闭 pending 收据失败")
+	} else if closed > 0 {
+		logger.Ctx(ctx).Info().Str("conv_id", row.ConversationID).Int64("closed", closed).Msg("[AIReplyRecovery] 关闭无需再处理的 pending 收据")
+	}
+}
+
 func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyRecovery) error {
 	if row == nil {
 		return errors.New("ai reply recovery row unavailable")
@@ -231,9 +255,11 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	if hubDirectionUnverified(last) || hubIsBridgeHistoryRow(last) {
+		w.skipPendingReceipts(ctx, row, last)
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	if w.sessionHumanLocked(ctx, last) {
+		w.skipPendingReceipts(ctx, row, last)
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	outcome := ingress.attemptAITrigger(ctx, aiReplyRecoveryEvent(last), uuid.NewString())
@@ -248,6 +274,7 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	}
 	switch outcome {
 	case aiTriggerPolicyDenied:
+		w.skipPendingReceipts(ctx, row, last)
 		return w.store.MarkDelivered(ctx, row, now)
 	case aiTriggerThresholdPending:
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "reply_message_threshold_pending")

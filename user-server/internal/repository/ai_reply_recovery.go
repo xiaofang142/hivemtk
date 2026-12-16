@@ -361,6 +361,43 @@ func (r *AIReplyRecoveryRepository) SkipPendingReplyReceipts(ctx context.Context
 	return result.RowsAffected, result.Error
 }
 
+func (r *AIReplyRecoveryRepository) SkipPendingReplyReceiptsForScope(ctx context.Context, platform, accountID, conversationID string, isGroup bool, groupID string) (int64, error) {
+	if err := r.ready(); err != nil {
+		return 0, err
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(platform) == "" || strings.TrimSpace(accountID) == "" {
+		return 0, nil
+	}
+	scopeKey := strings.TrimSpace(conversationID)
+	if isGroup {
+		scopeKey = strings.TrimSpace(groupID)
+	}
+	if scopeKey == "" {
+		return 0, nil
+	}
+	var scopes []model.ReplyMessageScope
+	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageScope{}).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ? AND conversation_id = ?", tenantID, platform, accountID, isGroup, scopeKey).
+		Find(&scopes).Error; err != nil {
+		return 0, err
+	}
+	if len(scopes) == 0 {
+		return 0, nil
+	}
+	ids := make([]string, 0, len(scopes))
+	for _, scope := range scopes {
+		ids = append(ids, scope.ScopeID)
+	}
+	result := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
+		Where("tenant_id = ? AND scope_id IN ? AND state = ? AND batch_id = ?", tenantID, ids, "pending", "").
+		Update("state", "skipped")
+	return result.RowsAffected, result.Error
+}
+
 func (r *AIReplyRecoveryRepository) ExpireStaleReplyBatches(ctx context.Context, now time.Time, grace time.Duration) (int, error) {
 	if err := r.ready(); err != nil {
 		return 0, err
