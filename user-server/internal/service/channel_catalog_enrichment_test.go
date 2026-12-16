@@ -53,4 +53,27 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 	if unmapped.Platform != "wecom" || unmapped.PlatformAccountID != 0 || unmapped.CredentialReady {
 		t.Fatalf("未关联应用的平台渠道账号不得标记就绪：%+v", unmapped)
 	}
+	var qqChannel model.Channel
+	if err := database.Where("code = ?", "qq").First(&qqChannel).Error; err != nil {
+		qqChannel = model.Channel{TenantID: 1, Code: "qq", Name: "QQ", Type: "dm", Enabled: true}
+		if createErr := database.Create(&qqChannel).Error; createErr != nil {
+			t.Fatalf("创建 QQ 渠道失败：%v", createErr)
+		}
+	}
+	qqAccount := model.ChannelAccount{TenantID: 1, ChannelID: qqChannel.ID, Name: "蜜语-QQ", IdentifyCode: "cid_qq", Status: 1, DataScope: "{}"}
+	if err := database.Create(&qqAccount).Error; err != nil {
+		t.Fatalf("创建 QQ 账号失败：%v", err)
+	}
+	result, err = NewChannelCatalogService().Catalog(ctx, 1)
+	if err != nil {
+		t.Fatalf("重新读取渠道目录失败：%v", err)
+	}
+	byID = make(map[uint]int, len(result.Accounts))
+	for i := range result.Accounts {
+		byID[result.Accounts[i].ID] = i
+	}
+	qq := result.Accounts[byID[qqAccount.ID]]
+	if qq.Platform != "" || qq.PlatformAccountID != 0 || !qq.CredentialReady {
+		t.Fatalf("非统一平台映射渠道不得带平台字段或被标记待配置：%+v", qq)
+	}
 }

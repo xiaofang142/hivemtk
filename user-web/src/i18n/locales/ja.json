@@ -39,7 +39,12 @@
     "personalWechat": "個人用 WeChat",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "platformLink": "平台关联",
+    "platformAccountRef": "平台账号 #{id}",
+    "platformUnlinked": "未关联平台账号",
+    "credentialReady": "就绪",
+    "credentialPending": "待配置"
   },
   "clue": {
     "updated": "リードを更新しました",
@@ -1086,8 +1091,8 @@
   "请输入账号名称": "アカウント名を入力してください",
   "请输入 App ID": "アプリIDを入力してください",
   "请输入 App Secret": "アプリシークレットを入力してください",
-    "请输入 API Key": "APIキーを入力してください",
-    "确认将坐席「{name}」下线？下线后将不再接入新会话": "エージェント「{name}」をオフラインにしますか？以後このエージェントには新しい会話がルーティングされません",
+  "请输入 API Key": "APIキーを入力してください",
+  "确认将坐席「{name}」下线？下线后将不再接入新会话": "エージェント「{name}」をオフラインにしますか？以後このエージェントには新しい会話がルーティングされません",
   "这是一条来自 hivemtk 的测试消息，飞书账号：": "これは、marketing - tools - kit、Flybookアカウントからのテストメッセージです。",
   "测试消息已发送": "テストメッセージが送信されました",
   "Token 刷新成功": "トークンが正常に更新されました",

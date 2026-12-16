@@ -250,7 +250,7 @@ func (s *LeadMiningNotifyRouteService) channelCode(ctx context.Context, tenantID
 		return "", err
 	}
 	if channel == nil {
-		channel, err = s.channels.GetByID(ctx, 0, channelID)
+		channel, err = s.channels.GetByID(tenant.WithSystemScope(ctx), 0, channelID)
 		if err != nil {
 			return "", err
 		}

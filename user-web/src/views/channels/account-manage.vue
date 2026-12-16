@@ -106,18 +106,19 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="平台关联"
-          width="150"
+          :label="t('channels.platformLink')"
+          width="170"
         >
           <template #default="{ row }">
             <template v-if="catalogAccount(row)?.platform">
-              <span>平台账号 #{{ catalogAccount(row).platform_account_id }}</span>
+              <span v-if="catalogAccount(row).platform_account_id">{{ t('channels.platformAccountRef', { id: catalogAccount(row).platform_account_id }) }}</span>
+              <span v-else>{{ t('channels.platformUnlinked') }}</span>
               <el-tag
                 size="small"
                 :type="catalogAccount(row).credential_ready ? 'success' : 'warning'"
                 class="platform-status"
               >
-                {{ catalogAccount(row).credential_ready ? '就绪' : '待配置' }}
+                {{ catalogAccount(row).credential_ready ? t('channels.credentialReady') : t('channels.credentialPending') }}
               </el-tag>
             </template>
             <span v-else>—</span>
@@ -1052,7 +1053,7 @@ async function onDelete(row) {
     await ElMessageBox.confirm(`确认删除渠道账号「${row.name}」？`, '提示', { type: 'warning' })
     await channelAccountApi.deleteAccount(row.id)
     ElMessage.success('删除成功')
-    loadList()
+    await refreshAccounts()
   } catch (e) {
     if (e !== 'cancel') ElMessage.error('删除失败：' + (e.message || '未知错误'))
   }

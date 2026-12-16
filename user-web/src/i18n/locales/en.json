@@ -40,7 +40,12 @@
     "senderNameMarkColumn": "Sender mark",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "platformLink": "Platform link",
+    "platformAccountRef": "Platform account #{id}",
+    "platformUnlinked": "No linked platform account",
+    "credentialReady": "Ready",
+    "credentialPending": "Pending"
   },
   "clue": {
     "updated": "Clue updated",

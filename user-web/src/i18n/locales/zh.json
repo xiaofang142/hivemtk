@@ -40,7 +40,12 @@
     "senderNameMarkColumn": "发送者标记",
     "toggleOnlyHint": "渠道由系统统一维护，此处仅控制本租户启停。",
     "accountIdentifyCode": "账号识别码",
-    "resetAccountCode": "重置账号识别码"
+    "resetAccountCode": "重置账号识别码",
+    "platformLink": "平台关联",
+    "platformAccountRef": "平台账号 #{id}",
+    "platformUnlinked": "未关联平台账号",
+    "credentialReady": "就绪",
+    "credentialPending": "待配置"
   },
   "clue": {
     "updated": "线索已更新",

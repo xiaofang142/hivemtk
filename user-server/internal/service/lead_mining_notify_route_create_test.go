@@ -21,9 +21,9 @@ func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAc
 		&model.LeadMiningNotifyRoute{}, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
 	)
 	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
-	sourceChannel := model.Channel{TenantID: 1, Code: "douyin", Name: "抖音", Enabled: true}
-	if err := database.Create(&sourceChannel).Error; err != nil {
-		t.Fatalf("创建来源渠道失败：%v", err)
+	sourceChannel := model.Channel{TenantID: 0, Code: "douyin", Name: "抖音", Enabled: true}
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&sourceChannel).Error; err != nil {
+		t.Fatalf("创建预设来源渠道失败：%v", err)
 	}
 	sourceAccount := model.ChannelAccount{TenantID: 1, ChannelID: sourceChannel.ID, Name: "来源账号", IdentifyCode: "cid_source", Status: 1, DataScope: "{}"}
 	otherTenantAccount := model.ChannelAccount{TenantID: 2, ChannelID: sourceChannel.ID, Name: "其他租户账号", IdentifyCode: "cid_other", Status: 1, DataScope: "{}"}

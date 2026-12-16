@@ -74,12 +74,12 @@
     </el-card>
     <WeComApplications
       ref="wecomDialog"
-      @created="loadAll"
+      @created="onAccountsChanged"
       @policy="openChannelAccounts"
     />
     <WeComCSAccounts
       ref="wecomcsDialog"
-      @created="loadAll"
+      @created="onAccountsChanged"
       @policy="openChannelAccounts"
     />
   </div>
@@ -95,9 +95,11 @@ import { wecomAccountApi } from '@/api/wecomAccount'
 import { wecomcsAccountApi } from '@/api/wecomcsAccount'
 import WeComApplications from './WeComApplications.vue'
 import WeComCSAccounts from './WeComCSAccounts.vue'
+import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const { t } = useI18n()
 const router = useRouter()
+const catalog = useChannelCatalogStore()
 const wecomDialog = ref(null)
 const wecomcsDialog = ref(null)
 const providers = [
@@ -136,6 +138,11 @@ async function loadProvider(provider) {
 
 function loadAll() {
   providers.forEach(loadProvider)
+}
+
+function onAccountsChanged() {
+  loadAll()
+  catalog.ensure(true)
 }
 
 function configure(provider) {

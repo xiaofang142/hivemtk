@@ -6,8 +6,10 @@ import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
 import Channels from '@/views/channels/index.vue'
 import { usePermissionStore } from '@/stores/permission'
+import { useUserStore } from '@/stores/user'
 import { settle } from './settle-helper'
 
+vi.mock('@/views/channels/ChannelAccess.vue', () => ({ default: { template: '<div data-testid="access-content">渠道接入配置</div>' } }))
 vi.mock('@/views/channels/channel-manage.vue', () => ({ default: { template: '<div data-testid="catalog-content">渠道列表</div>' } }))
 vi.mock('@/views/channels/account-manage.vue', () => ({ default: { template: '<div data-testid="accounts-content">示例公司客服账号</div>' } }))
 vi.mock('@/views/channels/identify-code-manage.vue', () => ({ default: { template: '<div data-testid="codes-content">识别码列表</div>' } }))
@@ -15,9 +17,10 @@ vi.mock('@/views/channels/identify-code-manage.vue', () => ({ default: { templat
 let wrapper
 afterEach(() => wrapper?.unmount())
 
-async function openModule(paths, path) {
+async function openModule(paths, path, role = '') {
   i18n.global.locale.value = 'zh'
   const pinia = createPinia()
+  if (role) useUserStore(pinia).setUserInfo({ role })
   const permission = usePermissionStore(pinia)
   permission.menusLoaded = true
   permission.menus = [{ key: 'channels', children: paths.map(path => ({ key: path, path })) }]
@@ -46,6 +49,15 @@ describe('独立渠道模块', () => {
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
     expect(wrapper.find('[data-testid="accounts-content"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="codes-content"]').exists()).toBe(false)
+  })
+
+  it('管理员在账号授权下可见接入配置入口，非管理员不展示', async () => {
+    await openModule(['/channels/accounts'], '/channels/accounts', 'admin')
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['接入配置', '账号'])
+    wrapper.unmount()
+    await openModule(['/channels/accounts'], '/channels/access', 'staff')
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
+    expect(wrapper.find('[data-testid="access-content"]').exists()).toBe(false)
   })
 
   it('T08：渠道模块为左侧导航 + 右侧内容的左右分栏', async () => {

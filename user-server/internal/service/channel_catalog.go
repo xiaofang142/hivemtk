@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
@@ -64,8 +65,8 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 	for i := range channels {
 		ch := channels[i]
 		enabledByID[ch.ID] = ch
-		if IsPlatformAccountChannel(ch.Code) {
-			platforms[ch.Code] = true
+		if isCatalogTrackedPlatform(ch.Code) {
+			platforms[strings.ToLower(strings.TrimSpace(ch.Code))] = true
 		}
 		label := ch.Name
 		if label == "" {
@@ -139,12 +140,13 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 			SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 			CredentialReady: true,
 		}
-		if IsPlatformAccountChannel(ch.Code) {
-			item.Platform = ch.Code
+		if isCatalogTrackedPlatform(ch.Code) {
+			platform := strings.ToLower(strings.TrimSpace(ch.Code))
+			item.Platform = platform
 			item.CredentialReady = false
 			if mapping, mapped := mappingByChannelAccount[acc.ID]; mapped {
 				item.PlatformAccountID = mapping.PlatformAccountID
-				if ready, tracked := readyPlatformAccountIDs[ch.Code]; tracked {
+				if ready, tracked := readyPlatformAccountIDs[platform]; tracked {
 					item.CredentialReady = ready[mapping.PlatformAccountID]
 				} else {
 					item.CredentialReady = true
@@ -154,6 +156,18 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 		out.Accounts = append(out.Accounts, item)
 	}
 	return out, nil
+}
+
+var catalogTrackedPlatforms = map[string]struct{}{
+	strings.ToLower(model.LeadNotifyChannelTelegram): {},
+	strings.ToLower(model.LeadNotifyChannelFeishu):   {},
+	strings.ToLower(model.LeadNotifyChannelWeCom):    {},
+	strings.ToLower(model.ChannelWeComCS):            {},
+}
+
+func isCatalogTrackedPlatform(code string) bool {
+	_, ok := catalogTrackedPlatforms[strings.ToLower(strings.TrimSpace(code))]
+	return ok
 }
 
 func (s *channelCatalogService) SetChannelEnabledForTenant(ctx context.Context, tenantID, channelID uint, enabled bool) error {

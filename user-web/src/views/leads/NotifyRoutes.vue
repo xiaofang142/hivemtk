@@ -473,7 +473,7 @@ function senderOptionsFromResponse(response) {
 
 function senderOptionLabel(sender) {
   if (!sender.channel_account_id) return sender.name
-  return `${sender.name} · 渠道账号 #${sender.channel_account_id}`
+  return `${sender.name} · ${t('leadNotifyRoutes.senderAccountSuffix', { id: sender.channel_account_id })}`
 }
 
 async function loadNotifySenders(channel) {

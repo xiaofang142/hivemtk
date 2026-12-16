@@ -8,5 +8,6 @@
   "senderRequired": "Select a sending app for this channel",
   "noExternal": "No external notification",
   "senderLinkedAccount": "Linked to channel account #{id}",
-  "senderUnlinked": "This sender is not linked to a channel account. Check the mapping under Channels → Channel Accounts."
+  "senderUnlinked": "This sender is not linked to a channel account. Check the mapping under Channels → Channel Accounts.",
+  "senderAccountSuffix": "Channel account #{id}"
 }

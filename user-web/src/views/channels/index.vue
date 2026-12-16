@@ -48,12 +48,12 @@ const route = useRoute()
 const router = useRouter()
 const permission = usePermissionStore()
 const tabs = [
-  { path: '/channels/access', grantPath: '/channels/accounts', label: 'channels.accessConfig', component: markRaw(ChannelAccess) },
+  { path: '/channels/access', grantPath: '/channels/accounts', adminOnly: true, label: 'channels.accessConfig', component: markRaw(ChannelAccess) },
   { path: '/channels/manage', label: 'channels.catalog', component: markRaw(ChannelManage) },
   { path: '/channels/accounts', label: 'channels.accounts', component: markRaw(AccountManage) },
   { path: '/channels/identify-codes', label: 'channels.identifyCodes', component: markRaw(IdentifyCodeManage) }
 ]
-const visibleTabs = computed(() => tabs.filter(tab => permission.hasGrantedMenuPath(tab.grantPath || tab.path)))
+const visibleTabs = computed(() => tabs.filter(tab => (!tab.adminOnly || permission.isAdmin) && permission.hasGrantedMenuPath(tab.grantPath || tab.path)))
 // 页面内容仍由原路由守卫授权；投影菜单不参与扩大权限。
 const activeTab = computed(() => visibleTabs.value.find(tab => tab.path === route.path))
 function openTab(path) {
