@@ -304,6 +304,7 @@ import { crossAccountSearchApi } from '@/api/crossAccountSearch'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import CRMRecordDetail from './CRMRecordDetail.vue'
 import { crmFailure, useCRMSearchLocale } from './crmSearchLocale'
+import { ensureRouteLoaded } from '@/router'
 import { ElMessage } from 'element-plus'
 
 const props = defineProps({ standalone: Boolean })
@@ -462,7 +463,9 @@ function openSource(row) {
     search_customer: props.standalone ? undefined : route.params.id || route.query.id,
     search_profile_account: props.standalone ? undefined : route.query.profile_account ?? route.query.source_account_id ?? '',
   }
-  router.push({ name: 'CrmProfile360', params: { id }, query, hash: '#crm-sources' })
+  ensureRouteLoaded('/crm/profile360').then(() => {
+    router.push({ name: 'CrmProfile360', params: { id }, query, hash: '#crm-sources' })
+  })
 }
 
 watch(filters, clearSearch, { flush: 'sync' })

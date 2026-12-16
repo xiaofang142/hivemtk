@@ -403,6 +403,7 @@ import CRMIndustrySearch from './CRMIndustrySearch.vue'
 import CRMRecordDetail from './CRMRecordDetail.vue'
 import CRMSourceHistory from './CRMSourceHistory.vue'
 import { crmFailure, crmTags, useCRMSearchLocale } from './crmSearchLocale'
+import { ensureRouteLoaded } from '@/router'
 
 const { t } = useCRMSearchLocale()
 const catalog = useChannelCatalogStore()
@@ -443,7 +444,9 @@ function selectCustomer() {
   const id = customerId.value.trim()
   if (!id || loading.value) return
   if (id === route.params.id) loadView()
-  else router.push({ name: 'CrmProfile360', params: { id }, query: route.query })
+  else ensureRouteLoaded('/crm/profile360').then(() => {
+    router.push({ name: 'CrmProfile360', params: { id }, query: route.query })
+  })
 }
 
 function clearView() {
@@ -532,7 +535,9 @@ async function showSource() {
 }
 
 function openAccount(source, tag) {
-  router.push({ name: 'CrossAccountSearchList', query: { source_account_id: source || undefined, tag, entity_types: 'customer' } })
+  ensureRouteLoaded('/crossAccountSearch/list').then(() => {
+    router.push({ name: 'CrossAccountSearchList', query: { source_account_id: source || undefined, tag, entity_types: 'customer' } })
+  })
 }
 
 async function openTimeline() {
@@ -560,7 +565,9 @@ async function openTimeline() {
 }
 
 function openCustomer360() {
-  router.push({ name: 'Customer360List', query: { id: view.value.customer_id, source_account_id: account.value || basic.value.source_account_id } })
+  ensureRouteLoaded('/customer360/list').then(() => {
+    router.push({ name: 'Customer360List', query: { id: view.value.customer_id, source_account_id: account.value || basic.value.source_account_id } })
+  })
 }
 
 function returnToSearch() {
@@ -568,8 +575,12 @@ function returnToSearch() {
   const query = parseQuery(String(search_query || ''))
   if (from_search === 'profile') {
     query.profile_account = search_profile_account || ''
-    router.push({ name: 'CrmProfile360', params: { id: search_customer || '' }, query })
-  } else router.push({ name: 'CrossAccountSearchList', query })
+    ensureRouteLoaded('/crm/profile360').then(() => {
+      router.push({ name: 'CrmProfile360', params: { id: search_customer || '' }, query })
+    })
+  } else ensureRouteLoaded('/crossAccountSearch/list').then(() => {
+    router.push({ name: 'CrossAccountSearchList', query })
+  })
 }
 
 async function analyze() {
