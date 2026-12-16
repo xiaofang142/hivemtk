@@ -21,6 +21,8 @@ import (
 
 	bizerr "hivemtk-user/internal/domain/errors"
 
+	"hivemtk-user/internal/aiagent/llm"
+
 	"hivemtk-user/internal/dto"
 
 	"hivemtk-user/internal/model"
@@ -268,11 +270,12 @@ func stripTrailingJSONBlock(content string) (string, bool) {
 }
 
 type AssetBundleService struct {
-	repo           repository.AssetBundleRepository
-	version        repository.AssetBundleVersionLogRepository
-	hotPlug        hotPlugCache
-	localLoader    LocalAssetLoader
-	platformClient platformAssetClient
+	repo                repository.AssetBundleRepository
+	version             repository.AssetBundleVersionLogRepository
+	hotPlug             hotPlugCache
+	localLoader         LocalAssetLoader
+	platformClient      platformAssetClient
+	sandboxChatDispatch func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error)
 }
 
 func NewAssetBundleService(repo repository.AssetBundleRepository, version repository.AssetBundleVersionLogRepository) *AssetBundleService {
@@ -824,6 +827,33 @@ func (s *AssetBundleService) WeaveForRequest(ctx context.Context, assetID, userQ
 		}
 	}
 	return Weave(*in)
+}
+
+func (s *AssetBundleService) SandboxChat(ctx context.Context, req llm.DispatchRequest) (*llm.DispatchResult, error) {
+	req.Scenario = llm.ScenarioLowCost
+	if req.MaxTokens <= 0 {
+		req.MaxTokens = 1024
+	}
+	if req.MaxTokens > 8192 {
+		req.MaxTokens = 8192
+	}
+	if req.Temperature < 0 {
+		req.Temperature = 0
+	}
+	if req.Temperature > 2 {
+		req.Temperature = 2
+	}
+	if req.Trace == nil {
+		req.Trace = &llm.ModelDispatchTrace{}
+	}
+	if s.sandboxChatDispatch != nil {
+		return s.sandboxChatDispatch(ctx, req)
+	}
+	dispatcher := llm.GetGlobalDispatcher()
+	if dispatcher == nil {
+		return nil, bizerr.New(bizerr.CodeParamInvalid, "模型调度器未初始化")
+	}
+	return dispatcher.Dispatch(ctx, req)
 }
 
 const (

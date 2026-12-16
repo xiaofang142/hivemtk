@@ -16,16 +16,24 @@ const api = vi.hoisted(() => ({
   getBundleByAssetID: vi.fn(),
   publishBundle: vi.fn(),
   submitToPlatform: vi.fn(),
-  getInfo: vi.fn()
+  getInfo: vi.fn(),
+  weaveBundle: vi.fn(),
+  sandboxChat: vi.fn(),
+  getModelList: vi.fn()
 }))
 
 vi.mock('@/api/assetBundle', () => ({
   createBundle: vi.fn(),
   updateBundle: vi.fn(),
   getBundleByAssetID: api.getBundleByAssetID,
-  weaveBundle: vi.fn(),
+  weaveBundle: api.weaveBundle,
   publishBundle: api.publishBundle,
-  submitToPlatform: api.submitToPlatform
+  submitToPlatform: api.submitToPlatform,
+  refreshPlatformStatus: vi.fn(),
+  sandboxChat: api.sandboxChat
+}))
+vi.mock('@/api/llmRouting', () => ({
+  LlmRoutingApi: { getModelList: api.getModelList }
 }))
 vi.mock('@/api/system', () => ({ SystemApi: { getInfo: api.getInfo } }))
 vi.mock('@/stores/user', () => ({
@@ -60,6 +68,7 @@ const localPublishBtn = (wrapper) =>
 describe('资产包 Playground 的上架入口：跟随 platform_enabled', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.getModelList.mockResolvedValue([])
     api.getBundleByAssetID.mockResolvedValue({
       id: 7, asset_id: 'ASSET-1', title: '测试包', version: '1.0.0',
       scope: 'private', status: 'draft', messages: []
@@ -133,6 +142,7 @@ describe('消息链编排：首位「固化首项」钉死在位置 0', () => {
   ]
   beforeEach(() => {
     vi.clearAllMocks()
+    api.getModelList.mockResolvedValue([])
     api.getBundleByAssetID.mockResolvedValue({
       id: 7, asset_id: 'ASSET-1', title: '测试包', version: '1.0.0',
       scope: 'private', status: 'draft', messages: msgs.map((m) => ({ ...m }))
@@ -163,5 +173,45 @@ describe('消息链编排：首位「固化首项」钉死在位置 0', () => {
     expect(editorOrder(wrapper)).toEqual(['SYS', 'A1', 'U1', 'U2', 'A2'])
     // 交换后新第二行（A1）依然没有 ↑，顶不上去
     expect(actionTexts(cards(wrapper)[1])).toEqual(['↓', '删除'])
+  })
+})
+
+describe('调试基座模型：引用模型与推理配置', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.getInfo.mockResolvedValue({ platform_enabled: false })
+    api.getModelList.mockResolvedValue([{ model: 'deepseek-chat', enabled: true }])
+    api.getBundleByAssetID.mockResolvedValue({
+      id: 7, asset_id: 'ASSET-1', title: '测试包', version: '1.0.0',
+      scope: 'private', status: 'draft', messages: [{ role: 'system', content: 'SYS' }]
+    })
+    api.weaveBundle.mockResolvedValue({
+      messages: [
+        { role: 'system', content: 'SYS' },
+        { role: 'user', content: '你好' }
+      ]
+    })
+    api.sandboxChat.mockResolvedValue({ content: 'AI 回复' })
+  })
+
+  it('不再手填推理地址与模型名，通过集中模型调度接口运行沙箱', async () => {
+    const wrapper = await mountPlayground()
+    expect(wrapper.text()).not.toContain('关联本地推理端')
+    expect(wrapper.find('a[href="#/llmRouting/list"]').exists()).toBe(true)
+
+    await wrapper.find('.chat-input-row textarea').setValue('你好')
+    await wrapper.findAll('button').find((b) => b.text().includes('运行')).trigger('click')
+    await settle(wrapper)
+
+    expect(api.sandboxChat).toHaveBeenCalledWith({
+      model: 'deepseek-chat',
+      messages: [
+        { role: 'system', content: 'SYS' },
+        { role: 'user', content: '你好' }
+      ],
+      temperature: 0.2,
+      max_tokens: 1024
+    })
+    expect(wrapper.text()).toContain('AI 回复')
   })
 })

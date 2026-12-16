@@ -203,17 +203,24 @@
               label-width="120px"
               size="small"
             >
-              <el-form-item label="关联本地推理端">
-                <el-input
-                  v-model="sandbox.endpoint"
-                  placeholder="http://localhost:11434/v1/chat/completions"
-                />
-              </el-form-item>
-              <el-form-item label="模型名">
-                <el-input
+              <el-form-item label="模型">
+                <el-select
                   v-model="sandbox.model"
-                  placeholder="qwen2.5:7b"
-                />
+                  filterable
+                  placeholder="选择模型与推理配置中的模型"
+                  style="width: 100%"
+                >
+                  <el-option
+                    v-for="item in sandboxModelOptions"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
+                    :disabled="item.disabled"
+                  />
+                </el-select>
+                <div class="model-config-hint">
+                  模型统一在「<a href="#/llmRouting/list">模型与推理配置</a>」管理
+                </div>
               </el-form-item>
               <el-form-item label="测试推理温度">
                 <el-slider
@@ -393,8 +400,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createBundle, updateBundle, getBundleByAssetID,
-  weaveBundle, publishBundle, submitToPlatform, refreshPlatformStatus
+  weaveBundle, publishBundle, submitToPlatform, refreshPlatformStatus, sandboxChat
 } from '@/api/assetBundle'
+import { LlmRoutingApi } from '@/api/llmRouting'
 import { useUserStore } from '@/stores/user'
 import { SystemApi } from '@/api/system'
 
@@ -475,8 +483,7 @@ const bundle = reactive({
 });
 
 const sandbox = reactive({
-  endpoint: 'http://localhost:11434/v1/chat/completions',
-  model: 'qwen2.5:7b',
+  model: '',
   temperature: 0.2,
   maxTokens: 1024,
   input: '',
@@ -485,6 +492,30 @@ const sandbox = reactive({
   lastIntent: null,
   wovenMessages: null
 });
+
+const sandboxModels = ref([])
+
+const sandboxModelOptions = computed(() => {
+  const seen = new Set()
+  const options = []
+  for (const item of sandboxModels.value) {
+    const value = String(item?.model || '').trim()
+    if (!value || seen.has(value)) continue
+    seen.add(value)
+    const displayName = item.display_name ? `（${item.display_name}）` : ''
+    const disabledSuffix = item.enabled === false ? '（已禁用）' : ''
+    options.push({
+      value,
+      disabled: item.enabled === false,
+      label: `${value}${displayName}${disabledSuffix}`
+    })
+  }
+  const current = String(sandbox.model || '').trim()
+  if (current && !seen.has(current)) {
+    options.unshift({ value: current, disabled: true, label: `${current}（历史值）` })
+  }
+  return options
+})
 
 const roleLabel = (r) => ({
   system: 'system',
@@ -674,9 +705,27 @@ const extractIntent = (reply) => {
   }
 };
 
+const loadSandboxModels = async () => {
+  try {
+    const res = await LlmRoutingApi.getModelList({ purpose: 'agent' })
+    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.list) ? res.list : (Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])))
+    sandboxModels.value = list
+    if (!sandbox.model) {
+      const firstEnabled = list.find((item) => item && item.enabled !== false && String(item.model || '').trim())
+      if (firstEnabled) sandbox.model = String(firstEnabled.model).trim()
+    }
+  } catch {
+    sandboxModels.value = []
+  }
+}
+
 const runSandbox = async () => {
   if (!sandbox.input.trim()) {
     ElMessage.warning('请输入测试用户消息')
+    return
+  }
+  if (!sandbox.model) {
+    ElMessage.warning('请选择模型')
     return
   }
   if (!bundle.messages.length) {
@@ -709,23 +758,14 @@ const runSandbox = async () => {
     const wovenMessages = weaveData?.messages || []
     sandbox.wovenMessages = wovenMessages
 
-    const llmResp = await fetch(sandbox.endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: sandbox.model,
-        messages: wovenMessages,
-        temperature: sandbox.temperature,
-        max_tokens: sandbox.maxTokens,
-        stream: false
-      })
-    });
-    if (!llmResp.ok) {
-      const errText = await llmResp.text()
-      throw new Error(`LLM 返回 ${llmResp.status}: ${errText}`)
-    }
-    const llmData = await llmResp.json()
-    const reply = llmData?.choices?.[0]?.message?.content || ''
+    const llmResp = await sandboxChat({
+      model: sandbox.model,
+      messages: wovenMessages,
+      temperature: sandbox.temperature,
+      max_tokens: sandbox.maxTokens
+    })
+    const llmData = llmResp?.data || llmResp
+    const reply = llmData?.content || ''
     const startTs = Date.now()
     const extracted = extractIntent(reply);
     sandbox.history.push({ role: 'assistant', content: extracted.reply })
@@ -747,7 +787,7 @@ const runSandbox = async () => {
     } else {
       sandbox.history.push({
         role: 'assistant',
-        content: `[LLM 调用失败] ${e?.message || e}\n\n提示：\n1. 请确认本地已启动 Ollama / vLLM\n2. 推理端地址正确（默认 http://localhost:11434/v1/chat/completions）\n3. CORS 已允许（Ollama 设置 OLLAMA_ORIGINS=*）`
+        content: `[LLM 调用失败] ${e?.message || e}\n\n提示：\n1. 请确认所选模型在「模型与推理配置」中已启用\n2. 检查平台或商户模型渠道配置与网络连通性\n3. 可前往模型与推理配置查看模型状态`
       })
       ElMessage.error('LLM 调用失败')
     }
@@ -761,6 +801,7 @@ const runSandbox = async () => {
 };
 
 onMounted(() => {
+  loadSandboxModels()
   SystemApi.getInfo({ _silent: true })
     .then((info) => { platformEnabled.value = info?.platform_enabled === true })
     .catch(() => { platformEnabled.value = false })
@@ -949,6 +990,12 @@ onMounted(() => {
   font-size: 11px;
   color: #909399;
   margin-left: 4px;
+}
+.model-config-hint {
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
 }
 .platform-status-row {
   display: flex;

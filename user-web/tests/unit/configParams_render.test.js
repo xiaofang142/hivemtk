@@ -152,6 +152,38 @@ describe('ConfigParams.vue 渲染与友好性承诺', () => {
     expect(w.findAll('.el-table__row')).toHaveLength(2)
   })
 
+  it('隐藏集中管理的推理覆盖参数并引导前往模型与推理配置', async () => {
+    api.listGroups.mockResolvedValue([
+      ...GROUPS,
+      { group: 'embedding', label: '向量模型', sort_order: 40 },
+      { group: 'llm', label: '语言模型', sort_order: 41 },
+      { group: 'rerank', label: '重排模型', sort_order: 42 }
+    ])
+    api.list.mockResolvedValue([
+      param({ group: 'embedding', key: 'global_override', value_type: 'json', value: '{}', default_value: '{}' }),
+      param({ group: 'embedding', key: 'tenant_override', value_type: 'json', value: '{}', default_value: '{}' }),
+      param({ group: 'llm', key: 'global_override', value_type: 'json', value: '{}', default_value: '{}' }),
+      param({ group: 'rerank', key: 'global_override', value_type: 'json', value: '{}', default_value: '{}' }),
+      param({ group: 'rerank', key: 'tenant_override', value_type: 'json', value: '{}', default_value: '{}' }),
+      param({ key: 'inbox_human_ttl' })
+    ])
+    const w = mountPage()
+    await settle(w)
+    expect(w.find('a[href="#/llmRouting/list"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('global_override')
+    expect(w.text()).not.toContain('tenant_override')
+    expect(w.text()).not.toContain('向量模型')
+    expect(w.text()).not.toContain('语言模型')
+    expect(w.text()).not.toContain('重排模型')
+    expect(w.findAll('.el-table__row')).toHaveLength(1)
+
+    await w.find('.el-switch').trigger('click')
+    await settle(w)
+    expect(w.text()).not.toContain('global_override')
+    expect(w.text()).not.toContain('tenant_override')
+    expect(w.findAll('.el-table__row')).toHaveLength(1)
+  })
+
   it('duration 显示成人类可读单位而不是一串秒数', async () => {
     const w = mountPage()
     await settle(w)

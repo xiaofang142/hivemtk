@@ -175,6 +175,20 @@ type WeaveResponse struct {
 }
 
 // WeaveStats 织布统计
+type SandboxChatRequest struct {
+	Model       string               `json:"model" binding:"required"`
+	Messages    []AssetBundleMessage `json:"messages" binding:"required"`
+	Temperature float64              `json:"temperature"`
+	MaxTokens   int                  `json:"max_tokens"`
+}
+
+type SandboxChatResponse struct {
+	Content   string `json:"content"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	LatencyMs int    `json:"latency_ms"`
+}
+
 type WeaveStats struct {
 	AssetMessages    int `json:"asset_messages"`
 	RAGMessages      int `json:"rag_messages"`

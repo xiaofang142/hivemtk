@@ -107,6 +107,20 @@
       </el-col>
     </el-row>
 
+    <el-alert
+      type="info"
+      :closable="false"
+      show-icon
+      class="inference-config-hint"
+    >
+      <template #title>
+        LLM、Embedding、Rerank 模型配置已集中管理，
+        <a
+          href="#/llmRouting/list"
+          class="inference-config-link"
+        >前往模型与推理配置</a>
+      </template>
+    </el-alert>
 
     <el-row
       :gutter="16"
@@ -844,6 +858,19 @@ import { computed, ref, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as configParamsApi from '@/api/configParams'
 
+const hiddenInferenceOverrideCoords = new Set([
+  'embedding.global_override',
+  'embedding.tenant_override',
+  'llm.global_override',
+  'rerank.global_override',
+  'rerank.tenant_override'
+])
+const hiddenInferenceOverrideGroups = new Set(['embedding', 'llm', 'rerank'])
+
+const isHiddenInferenceOverride = (param) => (
+  Boolean(param) && hiddenInferenceOverrideCoords.has(`${param.group}.${param.key}`)
+)
+
 const allParams = ref([])
 
 // ── 平台端地址（platform.api_host）专用编辑区 ──
@@ -982,7 +1009,9 @@ const groups = computed(() => {
   // 元数据里的组也一并列出：某组参数全部处于「已下架」且当前未勾选显示时，
   // 它的计数是 0，但从侧栏进得去、看得见有这一组，而不是凭空消失。
   for (const g of groupMeta.value) {
-    if (g && g.group && !counts.has(g.group)) counts.set(g.group, 0)
+    if (!g || !g.group) continue
+    if (hiddenInferenceOverrideGroups.has(g.group) && !counts.has(g.group)) continue
+    if (!counts.has(g.group)) counts.set(g.group, 0)
   }
   const meta = groupMetaMap.value
   return [...counts.entries()]
@@ -1015,10 +1044,10 @@ const showRetired = ref(false)
 // 改了不生效的旋钮」。后端过滤一旦回归（老后端配新前端、或某次改动漏传参数），
 // 用户看到的仍然是一个能编辑、能保存、但行为不变的行——而且审计里还留下一条 update，
 // 排查时最难的那种。后端过滤是性能与职责边界，前端过滤是最后一道防线。
-const visibleParams = computed(() => {
-  if (showRetired.value) return allParams.value
-  return allParams.value.filter((p) => !p.deprecated)
-})
+const visibleParams = computed(() => allParams.value.filter((p) => {
+  if (isHiddenInferenceOverride(p)) return false
+  return showRetired.value || !p.deprecated
+}))
 
 const isGlobalSearch = computed(() => keyword.value.trim() !== '' && searchScope.value === 'all')
 
@@ -1531,6 +1560,13 @@ function formatTs(ts) {
 .stat-label { font-size: 13px; color: #6b7280; margin-top: 4px; }
 
 .main-row { margin-bottom: 16px; }
+.inference-config-hint { margin-bottom: 16px; }
+.inference-config-link {
+  color: var(--el-color-primary);
+  text-decoration: none;
+  font-weight: 500;
+}
+.inference-config-link:hover { text-decoration: underline; }
 
 .card-header {
   display: flex; justify-content: space-between; align-items: center;

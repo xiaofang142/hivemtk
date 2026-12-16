@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -82,6 +83,7 @@ func (c *AssetBundleController) Register(rg *gin.RouterGroup) {
 		admin.POST("/:id/platform-status/refresh", c.PlatformStatusRefresh)
 		admin.GET("/:id/versions", c.VersionLogs)
 		admin.POST("/weave", c.Weave)
+		admin.POST("/sandbox-chat", c.SandboxChat)
 		admin.POST("/merchant-save", c.MerchantSave)
 		admin.POST("/merchant-parse/:aid", c.MerchantParse)
 	}
@@ -594,6 +596,54 @@ func (c *AssetBundleController) Weave(ctx *gin.Context) {
 		Messages:     service.AssetBundleMessagesToDTO(msgs),
 		ResultLength: len(msgs),
 		Stats:        stats,
+	}, "ok")
+}
+
+func (c *AssetBundleController) SandboxChat(ctx *gin.Context) {
+	var req dto.SandboxChatRequest
+	if !response.BindJSON(ctx, &req) {
+		return
+	}
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		response.Error(ctx, http.StatusBadRequest, "请选择模型")
+		return
+	}
+	messages := make([]llm.ChatMessage, 0, len(req.Messages))
+	hasContent := false
+	for _, item := range req.Messages {
+		role := strings.TrimSpace(item.Role)
+		if role == "" {
+			role = "user"
+		}
+		if item.Content != "" {
+			hasContent = true
+		}
+		messages = append(messages, llm.ChatMessage{Role: role, Content: item.Content})
+	}
+	if !hasContent {
+		response.Error(ctx, http.StatusBadRequest, "消息内容不能为空")
+		return
+	}
+	result, err := c.svc.SandboxChat(ctx.Request.Context(), llm.DispatchRequest{
+		Model:       model,
+		Messages:    messages,
+		Temperature: req.Temperature,
+		MaxTokens:   req.MaxTokens,
+	})
+	if err != nil {
+		if errors.Is(err, llm.ErrModelUnavailable) {
+			response.Error(ctx, http.StatusBadRequest, "模型不可用，请在模型与推理配置中检查启用状态")
+			return
+		}
+		response.ErrorFromDB(ctx, err, "模型调用失败，请稍后重试")
+		return
+	}
+	response.Success(ctx, dto.SandboxChatResponse{
+		Content:   result.Content,
+		Provider:  result.Provider,
+		Model:     result.Model,
+		LatencyMs: result.LatencyMs,
 	}, "ok")
 }
 

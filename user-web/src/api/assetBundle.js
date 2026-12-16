@@ -38,6 +38,9 @@ export const deleteBundle = (id) =>
 export const weaveBundle = (data) =>
   http.post('/api/asset-bundle/weave', data);
 
+export const sandboxChat = (data) =>
+  http.post('/api/asset-bundle/sandbox-chat', data);
+
 export const merchantSave = (data) =>
   http.post('/api/asset-bundle/merchant-save', data);
 
