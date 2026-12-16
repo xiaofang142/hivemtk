@@ -46,6 +46,11 @@
 - `node scripts/check-i18n-coverage.cjs`：9 语种 100%，缺失 0、空值 0。
 - `npm run build` 通过，buildId `aa51c83f6-1797437598576`。
 
-## 线上发布与回归
+## 提交、发布与线上回归
 
-待发布后补充提交、部署指纹和线上逐元素验收证据。
+- 提交 `9c4bd8954 fix(user-web): 统一渠道策略与员工通知配置入口`，已推送 `upstream/master` 与 `gitee-upstream/master`。
+- 链 D 发布：在 worktree 重新 `npm run build` 得到 buildId `9c4bd8954-1797438025029`、buildTime `2026-12-16T16:20:29.481Z`，公网入口 `assets/index-B_Bv5LDm.js`。备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261217-002103.tgz`，rsync 到 `/www/wwwroot/hivemtk/user-web/`（跳过 `.user.ini`）。本地、宿主机、公网 `index.html` sha256 均为 `8f556c07ecc1693f42ae04dbd6214cc802f5a3cb0dd59b06b31b489927144a90`，`version.json` 均为 `8564701466bd886ec415864f9fcfcc9aeb87e5261bed47f9e84eb1799edbc8a4`。旧 `user-web.snapshot-*.tgz` 已清理，仅保留最新一份。
+- `/wecom/application`：页面列出 2 个自建应用；点击第一个应用「配置成员/群聊策略」，跳转 `/#/channels/accounts?channel_account_id=4`，自动打开「编辑渠道账号」完整弹窗，账号名称 `hivemtk-企业微信客服`、负责人 `hivemtk（#18）`、自动回复/线索发现/客户画像智能体、账号状态和群聊与单聊策略均展示。`GET /api/wecom/accounts` 返回 HTTP 200，应用 ID 4 关联 `channel_account_id=4`。
+- `/wecomcs/account`：页面列出 1 个客服账号 `青白江胖小胖礼品店客服`；点击「配置私聊策略」，跳转 `/#/channels/accounts?channel_account_id=27`，自动打开「编辑渠道账号」完整弹窗，展示渠道 88、负责人/账号状态/三个智能体绑定/单聊与群聊策略开关和阈值。`GET /api/wecom/cs-accounts` 返回 HTTP 200，客服账号 ID 1 关联 `channel_account_id=27`。
+- `/system/users`：编辑管理员弹窗显示单一「通知接收配置」分组，`站内/企业微信/飞书/Telegram` 同组展示，外部渠道卡片内同时含「发送应用」和「接收身份」；发送应用当前值分别为 `wwba7af46c2a6d0162 / 应用 1000003 · #4`、`hivemtk工作号 · #8`、`hivemtk · #2`，接收身份分别显示 `HiveMtk（XiaoHuangPei）`、`hivemtk（ou_9438a6fae88861988d4fede0b554b538）` 和 Telegram 占位。显式将企业微信发送应用切为 `#5` 后，性能资源记录出现 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，身份下拉重新加载并显示 `HiveMtk（XiaoHuangPei）`；随后取消未保存。新建账号弹窗同样展示单一按渠道分组，三渠道默认均为「沿用租户默认（#4 / #8 / #2）」，随后取消未保存。保存载荷未在线上提交，由单元测试覆盖。
+- 线上回归期间未发送真实通知，未修改生产用户或账号数据，证据快照与截图保存在本机临时目录。

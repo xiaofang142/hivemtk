@@ -2141,3 +2141,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/telegram/account` 刷新加载新前端资产后，Telegram 账号 #2 行「策略」按钮 `telegram-policy-2` 可用；点击打开「群聊与单聊策略」弹窗，展示群聊自动回复、客服群授权、单聊自动回复/线索发现/客户画像配置区，点击「取消」关闭，无可见弹窗残留。
   - `/feishu/account` 账号 #7/#8 行「策略」按钮 `feishu-policy-7`/`feishu-policy-8` 可用；点击 `feishu-policy-7` 打开同一共享策略弹窗，显示企微/飞书群聊与单聊策略配置，点击「取消」关闭。
   - `/profile` 通知设置卡显示企微 `HiveMtk（XiaoHuangPei）`、飞书 `hivemtk（ou_9438a6fae88861988d4fede0b554b538）` 身份下拉；`GET /api/auth/notify-settings/identity-options` 返回 HTTP 200、消息「获取通知身份选项成功」，企微/飞书/Telegram 三渠道选项均可用，确认自助路由按员工发送账号偏好加载。
+
+### 2026-12-17 00:00–00:35 渠道策略入口统一与员工通知配置合并（链 D）
+
+- **需求与方案**：详述见 `docs/verification/2026-12-17-channel-policy-entry-and-employee-notify-unification.md`。企业微信自建应用与微信客服页不再打开只覆盖部分字段的 `ChannelAccountPolicyDialog.vue`，保留按钮改为携带 `channel_account_id` 跳转 `/channels/accounts?channel_account_id={id}` 并自动打开完整渠道账号编辑弹窗；人员管理弹窗把「线索接收配置」与「通知接收身份」合并为按渠道分组的单一「通知接收配置」卡片组，保留发送应用覆盖、接收身份依赖发送应用刷新及原保存字段/payload；同步修正 9 个主 locale 文案、企微/微信客服 4 个 locale 文案和架构文档。`ChannelAccountPolicyDialog.vue` 仍被飞书与 Telegram 独立页面引用，保留未删。
+- **提交**：`9c4bd8954 fix(user-web): 统一渠道策略与员工通知配置入口`，已推送 `upstream/master` 与 `gitee-upstream/master`。
+- **测试与构建**：定向 Vitest 6 文件 81 用例通过，触及 Vue/JS/测试文件 ESLint 通过，`node scripts/check-i18n-coverage.cjs` 9 语种 100%（补齐非基准语种历史缺失 `channels.accessConfig`），`npm run build` 通过（buildId `9c4bd8954-1797438025029`，buildTime `2026-12-16T16:20:29.481Z`）。
+- **链 D（user-web SPA）**：备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261217-002103.tgz`；rsync 到 `/www/wwwroot/hivemtk/user-web/`（跳过 `.user.ini`）；公网入口 `assets/index-B_Bv5LDm.js`；本地、宿主机、公网 `index.html` sha256 均为 `8f556c07ecc1693f42ae04dbd6214cc802f5a3cb0dd59b06b31b489927144a90`，`version.json` 均为 `8564701466bd886ec415864f9fcfcc9aeb87e5261bed47f9e84eb1799edbc8a4`；更早的 `user-web.snapshot-*.tgz` 已清理，仅保留最新一份。
+- **线上逐元素验收（ego-browser TaskSpace `hivemtk-online` p7，显式操作，未保存生产变更、未发送真实通知）**：
+  - `/wecom/application`：点击第一个应用「配置成员/群聊策略」跳转 `/#/channels/accounts?channel_account_id=4`，自动打开「编辑渠道账号」完整弹窗，显示账号名称 `hivemtk-企业微信客服`、负责人 `hivemtk（#18）`、三个智能体绑定、账号状态及群聊与单聊策略；`GET /api/wecom/accounts` 返回 HTTP 200，应用 ID 4 关联 `channel_account_id=4`。
+  - `/wecomcs/account`：点击 `青白江胖小胖礼品店客服` 的「配置私聊策略」跳转 `/#/channels/accounts?channel_account_id=27`，自动打开「编辑渠道账号」完整弹窗，显示渠道 88、负责人/账号状态/智能体绑定和单聊/群聊策略开关与阈值；`GET /api/wecom/cs-accounts` 返回 HTTP 200，客服账号 ID 1 关联 `channel_account_id=27`。
+  - `/system/users`：编辑管理员弹窗显示单一「通知接收配置」分组，`站内/企业微信/飞书/Telegram` 同组展示，外部渠道卡片同时含「发送应用」和「接收身份」；显式将企业微信发送应用从 `wwba7af46c2a6d0162 / 应用 1000003 · #4` 切为 `#5`，性能资源记录出现 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，身份下拉重新加载后显示 `HiveMtk（XiaoHuangPei）`，随后取消未保存。新建账号弹窗同样为单一按渠道分组，默认发送应用为「沿用租户默认（#4 / #8 / #2）」，随后取消未保存。
