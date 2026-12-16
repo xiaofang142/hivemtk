@@ -42,6 +42,17 @@ func (s *EmployeeNotifyService) GetIdentityOptions(ctx context.Context) (*Employ
 	return s.GetIdentityOptionsWithSenders(ctx, 0, 0)
 }
 
+func (s *EmployeeNotifyService) GetSelfIdentityOptions(ctx context.Context, userID uint) (*EmployeeNotifyIdentityOptions, error) {
+	pref, err := s.prefs.GetPreference(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if pref == nil {
+		return s.GetIdentityOptionsWithSenders(ctx, 0, 0)
+	}
+	return s.GetIdentityOptionsWithSenders(ctx, pref.WeComSenderID, pref.FeishuSenderID)
+}
+
 func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Context, wecomSenderID, feishuSenderID uint) (*EmployeeNotifyIdentityOptions, error) {
 	senders, err := s.tenantSenderMap(ctx)
 	if err != nil {

@@ -223,6 +223,7 @@ func (c *WeComController) DeleteAccount(ctx *gin.Context) {
 	}
 	if tenantID := tenantForLink(ctx); tenantID != 0 {
 		unlinkPlatformAccountOnDelete(ctx.Request.Context(), tenantID, "wecom", uint(id))
+		clearNotifySenderReferencesOnDelete(ctx.Request.Context(), model.LeadNotifyChannelWeCom, uint(id))
 	}
 
 	response.Success(ctx, nil, "删除成功")

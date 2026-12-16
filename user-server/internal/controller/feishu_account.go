@@ -326,6 +326,7 @@ func (ctrl *FeishuAccountController) Delete(c *gin.Context) {
 	}
 	if tenantID := tenantForLink(c); tenantID != 0 {
 		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "feishu", uint(id))
+		clearNotifySenderReferencesOnDelete(c.Request.Context(), model.LeadNotifyChannelFeishu, uint(id))
 	}
 	response.Success(c, nil, "删除成功")
 }

@@ -133,6 +133,95 @@ func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
 	}
 }
 
+func TestGetSelfIdentityOptionsUsesEmployeeSenderOverride(t *testing.T) {
+	svc, database := identityOptionsTestDB(t)
+	const tenantID uint = 43
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	expires := time.Now().Add(time.Hour)
+	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "self-user", Password: "secret", RealName: "员工", FeishuOpenID: "ou_self"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	tenantWeCom := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "tenant-token", TokenExpires: expires, Status: 1}
+	overrideWeCom := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", AccessToken: "override-token", TokenExpires: expires, Status: 1}
+	if err := database.Create(tenantWeCom).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(overrideWeCom).Error; err != nil {
+		t.Fatal(err)
+	}
+	tenantFeishu := &model.FeishuAccount{TenantID: tenantID, AccountName: "tenant", AppID: "cli_tenant", AppSecret: "secret", AccessToken: "tenant-feishu", TokenExpires: &expires, Status: 1}
+	overrideFeishu := &model.FeishuAccount{TenantID: tenantID, AccountName: "override", AppID: "cli_override", AppSecret: "secret", AccessToken: "override-feishu", TokenExpires: &expires, Status: 1}
+	if err := database.Create(tenantFeishu).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(overrideFeishu).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: tenantWeCom.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelFeishu, PlatformAccountID: tenantFeishu.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	withOverride := &model.EmployeeNotifyPreference{TenantID: tenantID, UserID: 301, WeComSenderID: overrideWeCom.ID, FeishuSenderID: overrideFeishu.ID}
+	withoutOverride := &model.EmployeeNotifyPreference{TenantID: tenantID, UserID: 302}
+	if err := database.Create(withOverride).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(withoutOverride).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	router := newGoldenRouter(t)
+	var calls []goldenCall
+	senderCapture(t, router, "qyapi.weixin.qq.com", &calls, map[string]func(*http.Request) (int, string){
+		"/cgi-bin/user/list": func(request *http.Request) (int, string) {
+			token := request.URL.Query().Get("access_token")
+			if token == "override-token" {
+				return 200, `{"errcode":0,"errmsg":"ok","userlist":[{"userid":"override-wecom","name":"覆盖应用成员"}]}`
+			}
+			if token == "tenant-token" {
+				return 200, `{"errcode":0,"errmsg":"ok","userlist":[{"userid":"tenant-wecom","name":"租户应用成员"}]}`
+			}
+			return 200, `{"errcode":40014,"errmsg":"unexpected token"}`
+		},
+	})
+	senderCapture(t, router, "open.feishu.cn", &calls, map[string]func(*http.Request) (int, string){
+		"/open-apis/contact/v3/users/find_by_department": func(request *http.Request) (int, string) {
+			switch request.Header.Get("Authorization") {
+			case "Bearer override-feishu":
+				return 200, `{"code":0,"data":{"items":[{"open_id":"ou_override","name":"覆盖飞书成员"}],"has_more":false}}`
+			case "Bearer tenant-feishu":
+				return 200, `{"code":0,"data":{"items":[{"open_id":"ou_tenant","name":"租户飞书成员"}],"has_more":false}}`
+			default:
+				return 200, `{"code":99991663,"msg":"unexpected token"}`
+			}
+		},
+	})
+
+	overrideOptions, err := svc.GetSelfIdentityOptions(ctx, 301)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(overrideOptions.WeCom.Options) != 1 || overrideOptions.WeCom.Options[0].Value != "override-wecom" {
+		t.Fatalf("self options must use employee wecom override: %+v", overrideOptions.WeCom)
+	}
+	if len(overrideOptions.Feishu.Options) != 1 || overrideOptions.Feishu.Options[0].Value != "ou_override" {
+		t.Fatalf("self options must use employee feishu override: %+v", overrideOptions.Feishu)
+	}
+
+	tenantOptions, err := svc.GetSelfIdentityOptions(ctx, 302)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tenantOptions.WeCom.Options) != 1 || tenantOptions.WeCom.Options[0].Value != "tenant-wecom" {
+		t.Fatalf("self options must fall back to tenant sender: %+v", tenantOptions.WeCom)
+	}
+	if len(tenantOptions.Feishu.Options) != 1 || tenantOptions.Feishu.Options[0].Value != "ou_tenant" {
+		t.Fatalf("self options must fall back to tenant feishu sender: %+v", tenantOptions.Feishu)
+	}
+}
+
 func TestGetIdentityOptionsFetchesTokensAndDegradesFailures(t *testing.T) {
 	svc, database := identityOptionsTestDB(t)
 	const tenantID uint = 42

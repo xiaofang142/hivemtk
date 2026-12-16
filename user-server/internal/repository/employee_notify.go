@@ -159,6 +159,36 @@ func (r *EmployeeNotifyRepository) DeleteTenantSender(ctx context.Context, chann
 	return db.Where("tenant_id = ? AND channel = ?", tid, strings.ToLower(strings.TrimSpace(channel))).Delete(&model.TenantNotifySender{}).Error
 }
 
+var employeeNotifySenderColumns = map[string]string{
+	model.LeadNotifyChannelWeCom:    "wecom_sender_id",
+	model.LeadNotifyChannelFeishu:   "feishu_sender_id",
+	model.LeadNotifyChannelTelegram: "telegram_sender_id",
+}
+
+func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, channel string, accountID uint) error {
+	normalized := strings.ToLower(strings.TrimSpace(channel))
+	column, ok := employeeNotifySenderColumns[normalized]
+	if !ok || accountID == 0 {
+		return errors.New("employee notify sender reference invalid")
+	}
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND channel = ? AND platform_account_id = ?", tid, normalized, accountID).Delete(&model.TenantNotifySender{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.EmployeeNotifyPreference{}).
+			Where("tenant_id = ? AND "+column+" = ?", tid, accountID).
+			Updates(map[string]any{column: 0, "updated_at": time.Now()}).Error
+	})
+}
+
 func (r *EmployeeNotifyRepository) ListWeComAccounts(ctx context.Context) ([]model.WeComAccount, error) {
 	db, err := r.dbFor(ctx)
 	if err != nil {

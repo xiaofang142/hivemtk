@@ -308,6 +308,7 @@ func (ctrl *TelegramAccountController) Delete(c *gin.Context) {
 	}
 	if tenantID := tenantForLink(c); tenantID != 0 {
 		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "telegram", uint(id))
+		clearNotifySenderReferencesOnDelete(c.Request.Context(), model.LeadNotifyChannelTelegram, uint(id))
 	}
 	response.Success(c, nil, "删除成功")
 }

@@ -304,7 +304,14 @@ func (s *EmployeeNotifyService) GetSelfSettings(ctx context.Context, userID uint
 }
 
 func (s *EmployeeNotifyService) UpdateSelfSettings(ctx context.Context, userID uint, req *UpdateEmployeeNotifySettingsRequest) (*EmployeeNotifySettings, error) {
+	if req != nil && (req.WeComSenderID != nil || req.FeishuSenderID != nil || req.TelegramSenderID != nil) {
+		return nil, fmt.Errorf("仅管理员可修改线索接收平台账号: %w", ErrInvalidInput)
+	}
 	return s.UpdateUserSettings(ctx, userID, userID, req)
+}
+
+func (s *EmployeeNotifyService) ClearSenderReferences(ctx context.Context, channel string, accountID uint) error {
+	return s.prefs.ClearSenderReferences(ctx, channel, accountID)
 }
 
 func (s *EmployeeNotifyService) GetTenantSettings(ctx context.Context) (*TenantNotifySettings, error) {

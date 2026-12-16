@@ -80,4 +80,30 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	if cleared.WeComSenderID != 0 {
 		t.Fatalf("sender binding should clear to zero: %+v", cleared)
 	}
+	rejectedID := wecomAccount.ID
+	if _, err := svc.UpdateSelfSettings(ctx, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:      []string{model.LeadNotifyChannelInApp},
+		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
+		WeComSenderID: &rejectedID,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("self update must reject sender binding changes, got %v", err)
+	}
+	boundID := wecomAccount.ID
+	if _, err := svc.UpdateUserSettings(ctx, 999, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:      []string{model.LeadNotifyChannelInApp},
+		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
+		WeComSenderID: &boundID,
+	}); err != nil {
+		t.Fatalf("admin update binding: %v", err)
+	}
+	selfSaved, err := svc.UpdateSelfSettings(ctx, user.ID, &UpdateEmployeeNotifySettingsRequest{
+		Channels:   []string{model.LeadNotifyChannelInApp},
+		EventTypes: []string{model.EmployeeNotifyEventLeadDiscovery},
+	})
+	if err != nil {
+		t.Fatalf("self update without sender fields: %v", err)
+	}
+	if selfSaved.WeComSenderID != wecomAccount.ID {
+		t.Fatalf("self update must preserve admin sender binding: %+v", selfSaved)
+	}
 }

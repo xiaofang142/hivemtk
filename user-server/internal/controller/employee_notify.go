@@ -137,6 +137,19 @@ func (c *EmployeeNotifyController) UpdateTenantSettings(ctx *gin.Context) {
 	response.Success(ctx, settings, "保存通知发送设置成功")
 }
 
+func (c *EmployeeNotifyController) GetSelfIdentityOptions(ctx *gin.Context) {
+	uid, ok := extractActorID(ctx)
+	if !ok {
+		return
+	}
+	options, err := c.svc.GetSelfIdentityOptions(ctx.Request.Context(), uid)
+	if err != nil {
+		writeEmployeeNotifyError(ctx, err)
+		return
+	}
+	response.Success(ctx, options, "获取通知身份选项成功")
+}
+
 func (c *EmployeeNotifyController) GetIdentityOptions(ctx *gin.Context) {
 	wecomSenderID, err := parseOptionalQueryUint(ctx, "wecom_sender_id")
 	if err != nil {

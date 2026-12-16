@@ -70,3 +70,9 @@ func unlinkPlatformAccountOnDelete(ctx context.Context, tenantID uint, platform 
 			platform, platformAccountID, err)
 	}
 }
+
+func clearNotifySenderReferencesOnDelete(ctx context.Context, channel string, accountID uint) {
+	if err := service.NewEmployeeNotifyService().ClearSenderReferences(ctx, channel, accountID); err != nil {
+		logger.Warnf("[notify] 清理 %s 发送应用 %d 的通知引用失败（不阻断删除）: %v", channel, accountID, err)
+	}
+}
