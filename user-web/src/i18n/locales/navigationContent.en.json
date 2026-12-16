@@ -60,7 +60,8 @@
       "loadError": "The preview could not be generated. Please retry.",
       "empty": "No preview content was returned. Check the configuration and generate it again.",
       "idle": "Select Generate preview to view the file content.",
-      "previewStatus": "Preview · Unverified"
+      "previewStatus": "Preview · Unverified",
+      "domainInvalid": "Enter a valid domain, e.g. example.com"
     },
     "dashboardBuilder": {
       "title": "Example dashboard layout editor",

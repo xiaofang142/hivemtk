@@ -570,7 +570,60 @@ const openAccountDialog = (p) => {
   accountDialogVisible.value = true
 }
 
+const parseExtraCredentials = () => {
+  const raw = String(accountForm.extra || '').trim()
+  if (!raw || raw === '{}') return {}
+  try {
+    const obj = JSON.parse(raw)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch {
+    return null
+  }
+}
+
+const validateAccountForm = () => {
+  const platform = currentPlatform.value.name || currentPlatform.value.key
+  const appKey = String(accountForm.app_key || '').trim()
+  const secret = String(accountForm.secret || '').trim()
+  const extra = parseExtraCredentials()
+  if (extra === null) {
+    ElMessage.warning('额外配置必须是 JSON 对象，例如 {"endpoint":"https://..."}')
+    return false
+  }
+  const extraValue = (...keys) => {
+    for (const key of keys) {
+      const value = extra[key]
+      if (typeof value === 'string' && value.trim()) return value.trim()
+    }
+    return ''
+  }
+  if (platform.startsWith('github') && !secret) {
+    ElMessage.warning('GitHub 平台需要在 Secret/Token 填写 access_token')
+    return false
+  }
+  if (platform === 'wordpress') {
+    if (!extraValue('endpoint', 'url')) {
+      ElMessage.warning('WordPress 需要在额外配置填写 {"endpoint":"https://站点/xmlrpc.php"}')
+      return false
+    }
+    if (!appKey) {
+      ElMessage.warning('WordPress 需要在 AppKey/UserID 填写用户名')
+      return false
+    }
+    if (!secret) {
+      ElMessage.warning('WordPress 需要在 Secret/Token 填写应用密码')
+      return false
+    }
+  }
+  if (platform === 'webhook' && !extraValue('url', 'endpoint')) {
+    ElMessage.warning('webhook 需要在额外配置填写 {"url":"https://..."}')
+    return false
+  }
+  return true
+}
+
 const saveAccount = async () => {
+  if (!validateAccountForm()) return
   try {
     await savePlatformAccount({
       platform: currentPlatform.value.name || currentPlatform.value.key,

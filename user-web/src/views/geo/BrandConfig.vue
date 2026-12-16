@@ -123,6 +123,7 @@
 <script setup>
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { geoApi } from '@/api/geo'
 
 const { t } = useI18n()
@@ -150,7 +151,18 @@ async function loadPreview(preview, read) {
   }
 }
 
-const loadLlms = () => loadPreview(previews.llms, () => geoApi.getLlmsTxtPreview(previewDomain.value.trim()))
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/i
+
+const isValidDomain = (value) => DOMAIN_PATTERN.test(value)
+
+const loadLlms = () => {
+  const domain = previewDomain.value.trim()
+  if (!isValidDomain(domain)) {
+    ElMessage.warning(t('navigationContent.brandConfig.domainInvalid'))
+    return
+  }
+  loadPreview(previews.llms, () => geoApi.getLlmsTxtPreview(domain))
+}
 const loadRobots = () => loadPreview(previews.robots, () => geoApi.getRobotsTxtPreview())
 
 onMounted(async () => {

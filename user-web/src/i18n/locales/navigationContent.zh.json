@@ -60,7 +60,8 @@
       "loadError": "预览生成失败，请重试。",
       "empty": "未返回预览内容，请检查配置后重新生成。",
       "idle": "点击「生成预览」查看文件内容。",
-      "previewStatus": "预览内容 · 未验证"
+      "previewStatus": "预览内容 · 未验证",
+      "domainInvalid": "请输入有效域名，例如 example.com"
     },
     "dashboardBuilder": {
       "title": "示例看板布局编辑器",
