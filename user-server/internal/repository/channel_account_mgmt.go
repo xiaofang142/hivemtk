@@ -5,6 +5,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -47,7 +48,7 @@ func (r *channelAccountManageRepo) Available() bool { return r != nil && r.db !=
 // 两方法必须共用它，否则 total 与实际返回行口径漂移。
 func (r *channelAccountManageRepo) managedBase(ctx context.Context, opts ChannelAccountListOptions) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.ChannelAccount{})
-	hiddenChannelIDs := r.db.WithContext(ctx).Model(&model.Channel{}).Select("id").Where("LOWER(code) IN ?", managedHiddenChannelCodes)
+	hiddenChannelIDs := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.Channel{}).Select("id").Where("LOWER(code) IN ?", managedHiddenChannelCodes)
 	q = applyChannelEditionGate(ctx, q.Where("tenant_id = ?", opts.TenantID).Where("channel_id NOT IN (?)", hiddenChannelIDs))
 	if opts.ChannelID > 0 {
 		q = q.Where("channel_id = ?", opts.ChannelID)

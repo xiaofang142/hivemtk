@@ -6,6 +6,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -81,5 +82,78 @@ func TestChannelAccountManageRepositoryExcludesPlatformChannels(t *testing.T) {
 	total, err = repo.CountManaged(ctx, ChannelAccountListOptions{TenantID: 1, Limit: 1, Offset: 1})
 	if err != nil || total != 2 {
 		t.Fatalf("分页不影响总数，total=%d err=%v", total, err)
+	}
+}
+
+func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.T) {
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(previousMode)
+	})
+
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	systemCtx := tenant.WithSystemScope(context.Background())
+	tenantID := uint(18)
+	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), tenantID), edition.TypeCustom)
+
+	channels := []model.Channel{
+		{TenantID: tenantID, Name: "企业微信", Code: model.LeadNotifyChannelWeCom, Type: "dm", Enabled: true},
+		{TenantID: tenantID, Name: "微信客服", Code: model.ChannelWeComCS, Type: "dm", Enabled: true},
+		{TenantID: tenantID, Name: "Telegram", Code: model.LeadNotifyChannelTelegram, Type: "group", Enabled: true},
+		{TenantID: tenantID, Name: "个人微信", Code: model.ChannelPersonalWX, Type: "dm", Enabled: true},
+		{TenantID: tenantID, Name: "抖音", Code: model.ChannelDouyin, Type: "dm", Enabled: true},
+	}
+	for i := range channels {
+		if err := database.WithContext(systemCtx).Create(&channels[i]).Error; err != nil {
+			t.Fatalf("seed channel %d: %v", i, err)
+		}
+		if i < 3 {
+			if err := database.WithContext(systemCtx).Model(&model.Channel{}).Where("id = ?", channels[i].ID).Update("tenant_id", ChannelGlobalTenantID).Error; err != nil {
+				t.Fatalf("set global channel %d: %v", i, err)
+			}
+		}
+	}
+
+	accounts := make([]model.ChannelAccount, 0, len(channels))
+	for i := range channels {
+		accounts = append(accounts, model.ChannelAccount{
+			TenantID:     tenantID,
+			ChannelID:    channels[i].ID,
+			Name:         "account-" + channels[i].Code,
+			IdentifyCode: "code-" + channels[i].Code,
+			Status:       1,
+			DataScope:    "{}",
+			OwnerUserIDs: model.JSONStrings{},
+		})
+	}
+	for i := range accounts {
+		if err := database.WithContext(ctx).Create(&accounts[i]).Error; err != nil {
+			t.Fatalf("seed account %d: %v", i, err)
+		}
+	}
+
+	manageRepo := NewChannelAccountManageRepositoryWithDB(database)
+	rows, err := manageRepo.ListManaged(ctx, ChannelAccountListOptions{TenantID: tenantID})
+	if err != nil {
+		t.Fatalf("ListManaged: %v", err)
+	}
+	if len(rows) != 2 || rows[0].ChannelID != channels[3].ID || rows[1].ChannelID != channels[4].ID {
+		t.Fatalf("管理列表只应包含渠道账号，rows=%+v", rows)
+	}
+	total, err := manageRepo.CountManaged(ctx, ChannelAccountListOptions{TenantID: tenantID})
+	if err != nil || total != 2 {
+		t.Fatalf("CountManaged 应只计算渠道账号，total=%d err=%v", total, err)
+	}
+
+	opensourceCtx := edition.WithContext(tenant.WithTenantID(context.Background(), tenantID), edition.TypeOpensource)
+	accountRepo := NewChannelAccountRepositoryWithDB(database)
+	visible, err := accountRepo.List(opensourceCtx, ChannelAccountListOptions{TenantID: tenantID})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(visible) != 3 || visible[0].ChannelID != channels[0].ID || visible[1].ChannelID != channels[1].ID || visible[2].ChannelID != channels[2].ID {
+		t.Fatalf("开源版应隐藏国内渠道并保留全局国外渠道，rows=%+v", visible)
 	}
 }
