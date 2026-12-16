@@ -39,6 +39,10 @@
 - 验证：`go build ./...`、`go vet ./internal/service`、`TestGroupOutputPrivacy|TestCheckGroupReplyGate|TestSmartCS03_LowConfidenceTransfer|TestShouldTransfer|TestModelDispatchOutcome|TestProfileBatch|TestCustomerProfileProcess|TestIntent|TestAgentQualityPolicy` 全通过。
 - 线上监测（10:47:30 后 20s）：新增入站消息 24 条（最大 hub 88106），无 panic/fatal 业务错误（仅 AutoMigrate 幂等 relation-exists 告警）；reply receipts consumed 18241 / review 45 / skipped 44219 / pending 0 / frozen 0；tenant18 `reply_message_threshold_wait` pending/retry/running=0；本地 `/api/health` code=0 ok。
 
+## 2026-12-16 · 删除安静时段测试兼容 seam 与旧遗留测试（链 A）
+
+- 11:30:22 发布 `ce620a398`：删除 `webhook_outbound.go` 中 `DisableAIQuietHoursForTest`、`aiReplyQuietHoursFn/load/store`、`aiReplyQuietStartHour/EndHour` 及生产静默调用；删除 `webhook_quiet_hours_safety_test.go`、`webhook_quiet_decision_test.go`、`server_quiet_hours_removed_test.go` 及测试中的 seam 调用。二进制 sha256 `31b2050564e2c932…`，回滚点 `user-server.bak-20261216-112934`，schema `f587c2eebcb56fc6…`；`go vet`（service/repository/controller/channelgw）、`go build ./...`、定向仓储与服务测试、健康检查/口令探针/state 校验通过。
+
 ## 2026-12-16 · 三智能体七组遗留子项收口（链 A）
 
 - 北京时间 11:21:31 发布 `5720eae0e`：线上二进制 sha256 `3184d04b8c672735…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-112027`，schema 身份保持 `f587c2eebcb56fc6…`；通过 `go vet`、`go build ./...`、定向单测（reply batch/recovery、profile batch/evidence、orchestrator 缓存、intent SOP、model dispatch outcome、server quiet removed）与线上健康/口令探针/state 校验。
