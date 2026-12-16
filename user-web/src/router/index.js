@@ -351,4 +351,6 @@ router.afterEach(() => {
   reportClientDeviceOnce()
 })
 
+export { ensureRouteLoaded }
+
 export default router
