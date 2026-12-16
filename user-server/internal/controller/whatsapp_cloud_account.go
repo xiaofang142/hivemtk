@@ -56,9 +56,6 @@ type whatsAppCloudAccountVO struct {
 	AccountName        string     `json:"account_name"`
 	PhoneNumberID      string     `json:"phone_number_id"`
 	WhatsAppBusinessID string     `json:"whatsapp_business_id"`
-	AccessToken        string     `json:"access_token"`
-	VerifyToken        string     `json:"verify_token"`
-	AppSecret          string     `json:"app_secret"`
 	WebhookEnabled     bool       `json:"webhook_enabled"`
 	AIAgentEnabled     bool       `json:"ai_agent_enabled"`
 	ChannelAccountID   uint       `json:"channel_account_id,omitempty"`
@@ -77,9 +74,6 @@ func toWhatsAppCloudVO(a *model.WhatsAppCloudAccount) *whatsAppCloudAccountVO {
 		AccountName:        a.AccountName,
 		PhoneNumberID:      a.PhoneNumberID,
 		WhatsAppBusinessID: a.WhatsAppBusinessID,
-		AccessToken:        a.AccessToken,
-		VerifyToken:        a.VerifyToken,
-		AppSecret:          a.AppSecret,
 		WebhookEnabled:     a.WebhookEnabled,
 		AIAgentEnabled:     a.AIAgentEnabled,
 		LastSyncAt:         a.LastSyncAt,
@@ -176,7 +170,7 @@ func (ctrl *WhatsAppCloudAccountController) Create(c *gin.Context) {
 		c.Request.Context(), tenantID, "whatsapp", out.AccountName, out.ID)
 	if linkErr != nil {
 		_ = ctrl.svc.DeleteAccount(c.Request.Context(), out.ID)
-		response.Error(c, http.StatusInternalServerError, "创建失败：平台账号与渠道账号关联失败")
+		response.ErrorFromDB(c, linkErr, "关联渠道账号失败")
 		return
 	}
 	vo := toWhatsAppCloudVO(out)
@@ -306,13 +300,14 @@ func (ctrl *WhatsAppCloudAccountController) TestSend(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 	if err := integration.SendMessage(ctx, uint(id), req.ToPhone, req.Content); err != nil {
-		// 渠道失败必须**声明**自己是上游失败（bizerr 5xxx），否则 ErrorFromDB 的
-		// 文本分派认不出来，会落到终态被掩码成 500「发送失败」——2026-11-01 API
-		// 全量回归实测：网络/凭据故障时状态码 500、文案无任何可操作信息，
-		// 而 /api/sms/send 同族场景回的是 502 + 渠道真因。
+		if service.IsWhatsAppReceiptMissing(err) {
+			response.ErrorFromDB(c, bizerr.Wrap(bizerr.CodePlatformUnavail,
+				"未取得消息编号，发送结果未知，请先核对平台记录再决定是否重发", err), "发送结果未知")
+			return
+		}
 		response.ErrorFromDB(c, bizerr.Wrap(bizerr.CodePlatformUnavail,
 			"发送失败（渠道不可达或凭据无效）", err), "发送失败")
 		return
 	}
-	response.Success(c, nil, "发送成功")
+	response.Success(c, nil, "平台已受理，送达状态待确认")
 }
