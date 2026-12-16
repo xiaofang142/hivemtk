@@ -275,8 +275,99 @@ func TestAIReplyRecovery_EnqueueStaleReplyReceipts(t *testing.T) {
 	}
 }
 
+func TestReplyMessageBatch_SkipClosesFrozenReceiptsAndBatch(t *testing.T) {
+	database, ctx, identity, repository := replyBatchFixture(t)
+	hubRepository := NewMessageHubRepositoryWithDB(database)
+	createReplyBatchMessage(t, ctx, hubRepository, 501, identity)
+	if err := repository.Register(ctx, identity, 501); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := repository.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || batch == nil {
+		t.Fatalf("认领回复批次失败：%v %v", batch, err)
+	}
+	skipper, ok := repository.(interface {
+		Skip(context.Context, ReplyMessageBatchIdentity, string, string) error
+	})
+	if !ok {
+		t.Fatal("回复批次仓储必须支持跳过终态批次")
+	}
+	if err := skipper.Skip(ctx, identity, batch.BatchID, batch.LeaseToken); err != nil {
+		t.Fatalf("跳过终态回复批次失败：%v", err)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := database.WithContext(ctx).Where("hub_id = ?", 501).Take(&receipt).Error; err != nil || receipt.State != "skipped" {
+		t.Fatalf("冻结收据应转 skipped，实际 %+v err=%v", receipt, err)
+	}
+	var stored model.ReplyMessageBatch
+	if err := database.WithContext(ctx).Where("batch_id = ?", batch.BatchID).Take(&stored).Error; err != nil || stored.Status != "expired" || stored.LeaseToken != "" {
+		t.Fatalf("批次应终止为 expired，实际 %+v err=%v", stored, err)
+	}
+	scope, err := replyMessageBatchScope(ctx, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var storedScope model.ReplyMessageScope
+	if err := database.WithContext(ctx).Where("scope_id = ?", scope.ScopeID).Take(&storedScope).Error; err != nil || storedScope.ActiveBatchID != "" {
+		t.Fatalf("终止后必须释放活动批次，实际 %+v err=%v", storedScope, err)
+	}
+}
+
+func TestAIReplyRecovery_MarkOriginDeliveredMatchesOrigin(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-origin", now)); err != nil {
+		t.Fatal(err)
+	}
+	if closed, err := repo.MarkOriginDelivered(ctx, "douyin", "acc-1", "conv-origin", "different-origin", now); err != nil || closed != 0 {
+		t.Fatalf("不同来源不得误收口：closed=%d err=%v", closed, err)
+	}
+	if closed, err := repo.MarkOriginDelivered(ctx, "douyin", "acc-1", "conv-origin", "origin-conv-origin", now); err != nil || closed != 1 {
+		t.Fatalf("匹配来源必须收口：closed=%d err=%v", closed, err)
+	}
+	var row model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("conversation_id = ?", "conv-origin").Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != model.AIReplyRecoveryDelivered || row.DeliveredAt == nil || row.ClaimToken != "" || row.LeaseUntil != nil {
+		t.Fatalf("收口后状态与租约未清理：%+v", row)
+	}
+}
+
+func TestAIReplyRecovery_HasTerminalInboundDisposition(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{}, &model.ConversationMessageDisposition{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	store := NewAIReplyRecoveryRepository(database)
+	disposition := model.ConversationMessageDisposition{
+		TenantID: tenant.DefaultTenantID, Platform: "qq", ChannelAccountID: 11,
+		ConversationID: "conv-disposition", MessageID: "msg-disposition", MessageCursor: "msg-disposition",
+		BusLLMSessionIDBlind: "0000000000000000000000000000000000000000000000000000000000000000",
+		Status:               model.ConversationDispositionSkipped, Reason: "no_reply",
+	}
+	if err := database.WithContext(ctx).Create(&disposition).Error; err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := store.HasTerminalInboundDisposition(ctx, "qq", "conv-disposition", "", "sender-1", "msg-disposition")
+	if err != nil || !terminal {
+		t.Fatalf("skipped 处置应识别为终态：terminal=%v err=%v", terminal, err)
+	}
+	if terminal, err := store.HasTerminalInboundDisposition(ctx, "qq", "conv-disposition", "", "sender-1", "other-msg"); err != nil || terminal {
+		t.Fatalf("不同消息不得识别为终态：terminal=%v err=%v", terminal, err)
+	}
+	if err := database.WithContext(ctx).Model(&model.ConversationMessageDisposition{}).
+		Where("tenant_id = ? AND message_id = ?", tenant.DefaultTenantID, "msg-disposition").
+		Update("status", model.ConversationDispositionProcessing).Error; err != nil {
+		t.Fatal(err)
+	}
+	if terminal, err := store.HasTerminalInboundDisposition(ctx, "qq", "conv-disposition", "", "sender-1", "msg-disposition"); err != nil || terminal {
+		t.Fatalf("处理中处置不是终态：terminal=%v err=%v", terminal, err)
+	}
+}
+
 func TestAIReplyRecovery_SkipPendingReplyReceiptsForScopeIgnoresLastDirection(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	hubRepo := NewMessageHubRepositoryWithDB(database)
 	hub := &model.MessageHub{TenantID: 7, Platform: "wecom", AccountID: "4", MsgID: "pending-private", Direction: "inbound", MsgType: "text", Content: "hello", ConversationID: "wecom-4-member", Extra: model.JSONMap{"account_namespace": "platform"}}

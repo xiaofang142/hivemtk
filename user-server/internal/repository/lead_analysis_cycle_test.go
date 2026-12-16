@@ -276,6 +276,50 @@ func TestLeadAnalysisCycle_RecoveryFindsUnregisteredLowID(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestLeadAnalysisCycle_SuccessClearsFailureState(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	leadCycleMessage(t, database, ctx, 1)
+	require.NoError(t, repo.Register(ctx, identity, 1))
+	cycle, err := repo.Claim(ctx, identity, 1, time.Minute, "{}")
+	require.NoError(t, err)
+	require.NotNil(t, cycle)
+	firstFailure := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
+	blockDeadline := time.Now().Add(time.Minute).Truncate(time.Microsecond)
+	now := time.Now()
+	require.NoError(t, repo.ReleaseFailureAt(ctx, identity, cycle.CycleID, cycle.LeaseToken, 0, &firstFailure, &blockDeadline, "upstream_timeout", now))
+	time.Sleep(5 * time.Millisecond)
+	retry, err := repo.Claim(ctx, identity, 1, time.Minute, "{}")
+	require.NoError(t, err)
+	require.NotNil(t, retry)
+	var before model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Where("cycle_id = ?", retry.CycleID).Take(&before).Error)
+	require.Equal(t, "upstream_timeout", before.FailureReason)
+	require.NotNil(t, before.FirstFailureAt)
+	require.NotNil(t, before.BlockDeadline)
+
+	require.NoError(t, repo.Complete(ctx, identity, retry.CycleID, retry.LeaseToken,
+		&model.LeadMiningJudgement{Matched: true, EvidenceComplete: true, ContextJSON: "{}", ResultJSON: "{}"}, "{}"))
+	var afterComplete model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Where("cycle_id = ?", retry.CycleID).Take(&afterComplete).Error)
+	require.Equal(t, "effects_pending", afterComplete.Status)
+	require.Empty(t, afterComplete.FailureReason)
+	require.Nil(t, afterComplete.FirstFailureAt)
+	require.Nil(t, afterComplete.BlockDeadline)
+
+	require.NoError(t, repo.ApplyEffect(ctx, identity, retry.CycleID, "archive", func(effectCtx context.Context) error {
+		return dbFromCtx(effectCtx).Model(&model.MessageHub{}).Where("tenant_id = ? AND id = ?", 7, 1).Update("content", "archived").Error
+	}))
+	require.NoError(t, database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("cycle_id = ?", retry.CycleID).
+		Updates(map[string]any{"failure_reason": "retry_noise", "first_failure_at": firstFailure, "block_deadline": blockDeadline}).Error)
+	require.NoError(t, repo.FinishEffects(ctx, identity, retry.CycleID, []string{"archive"}))
+	var afterFinish model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Where("cycle_id = ?", retry.CycleID).Take(&afterFinish).Error)
+	require.Equal(t, "completed", afterFinish.Status)
+	require.Empty(t, afterFinish.FailureReason)
+	require.Nil(t, afterFinish.FirstFailureAt)
+	require.Nil(t, afterFinish.BlockDeadline)
+}
+
 func TestLeadAnalysisCycle_EffectsCheckpointRetriesWithoutRepeating(t *testing.T) {
 	database, ctx, identity, repo := leadCycleFixture(t)
 	leadCycleMessage(t, database, ctx, 1)

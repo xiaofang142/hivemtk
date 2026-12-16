@@ -161,6 +161,26 @@ func (claim *replyMessageBatchClaim) release(ctx context.Context) error {
 	return claim.repository.Release(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken)
 }
 
+type replyMessageBatchSkipper interface {
+	Skip(ctx context.Context, identity repository.ReplyMessageBatchIdentity, batchID, leaseToken string) error
+}
+
+func (claim *replyMessageBatchClaim) skip(ctx context.Context) error {
+	if claim == nil || claim.batch == nil || claim.repository == nil || claim.consumed.Load() {
+		return nil
+	}
+	skipper, ok := claim.repository.(replyMessageBatchSkipper)
+	if !ok {
+		return nil
+	}
+	if err := skipper.Skip(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken); err != nil {
+		return err
+	}
+	claim.consumed.Store(true)
+	claim.released.Store(true)
+	return nil
+}
+
 func (claim *replyMessageBatchClaim) consume(ctx context.Context) error {
 	if claim == nil || claim.batch == nil || claim.repository == nil {
 		return nil

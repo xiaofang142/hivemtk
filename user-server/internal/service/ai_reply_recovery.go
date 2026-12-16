@@ -57,6 +57,10 @@ type staleReplyBatchExpirer interface {
 	ExpireStaleReplyBatches(ctx context.Context, now time.Time, grace time.Duration) (int, error)
 }
 
+type terminalInboundDispositionChecker interface {
+	HasTerminalInboundDisposition(ctx context.Context, platform, conversationID, groupID, senderID, messageID string) (bool, error)
+}
+
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
 	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
@@ -254,6 +258,10 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if last == nil {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
+	if w.inboundDispositionTerminal(ctx, last) {
+		w.skipPendingReceipts(ctx, row, last)
+		return w.store.MarkDelivered(ctx, row, now)
+	}
 	if hubDirectionUnverified(last) || hubIsBridgeHistoryRow(last) {
 		w.skipPendingReceipts(ctx, row, last)
 		return w.store.MarkDelivered(ctx, row, now)
@@ -283,6 +291,22 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	default:
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "trigger did not start generation")
 	}
+}
+
+func (w *AIReplyRecoveryWorker) inboundDispositionTerminal(ctx context.Context, last *model.MessageHub) bool {
+	if w == nil || last == nil {
+		return false
+	}
+	checker, ok := w.store.(terminalInboundDispositionChecker)
+	if !ok {
+		return false
+	}
+	terminal, err := checker.HasTerminalInboundDisposition(ctx, last.Platform, last.ConversationID, last.GroupID, last.SenderID, last.MsgID)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("conv_id", last.ConversationID).Msg("[AIReplyRecovery] 查询入站处置终态失败，按未处置继续")
+		return false
+	}
+	return terminal
 }
 
 func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *model.MessageHub) bool {

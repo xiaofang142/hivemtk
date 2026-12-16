@@ -712,7 +712,10 @@ func (r *leadAnalysisCycleRepo) FinishEffects(ctx context.Context, identity Lead
 		if count != int64(len(names)) {
 			return fmt.Errorf("lead analysis effects are incomplete")
 		}
-		return tx.Model(&cycle).Where("tenant_id = ?", scope.TenantID).Update("status", "completed").Error
+		updates := map[string]any{
+			"status": "completed", "failure_reason": "", "first_failure_at": nil, "block_deadline": nil,
+		}
+		return tx.Model(&cycle).Where("tenant_id = ?", scope.TenantID).Updates(updates).Error
 	})
 }
 
@@ -1259,6 +1262,7 @@ func (r *leadAnalysisCycleRepo) CompleteAt(ctx context.Context, identity LeadAna
 		}
 		if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Updates(map[string]any{
 			"status": status, "result_json": resultJSON, "lease_token": "", "lease_until": now, "analyzed_at": completedAt,
+			"failure_reason": "", "first_failure_at": nil, "block_deadline": nil,
 		}).Error; err != nil {
 			return err
 		}

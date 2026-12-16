@@ -332,6 +332,51 @@ func (r *replyMessageBatchRepo) Consume(ctx context.Context, identity ReplyMessa
 	})
 }
 
+func (r *replyMessageBatchRepo) Skip(ctx context.Context, identity ReplyMessageBatchIdentity, batchID, leaseToken string) error {
+	scope, err := replyMessageBatchScope(ctx, identity)
+	if err != nil {
+		return err
+	}
+	if r == nil || r.db == nil || batchID == "" || leaseToken == "" {
+		return ErrReplyMessageBatchLeaseLost
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&scope).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrReplyMessageBatchLeaseLost
+			}
+			return err
+		}
+		if scope.ActiveBatchID != batchID {
+			return ErrReplyMessageBatchLeaseLost
+		}
+		var batch model.ReplyMessageBatch
+		if err := tx.Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND lease_token = ? AND status = ?",
+			scope.TenantID, scope.ScopeID, batchID, leaseToken, "running").
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&batch).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrReplyMessageBatchLeaseLost
+			}
+			return err
+		}
+		result := tx.Model(&model.ReplyMessageReceipt{}).
+			Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND state = ?", scope.TenantID, scope.ScopeID, batchID, "frozen").
+			Update("state", "skipped")
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != int64(len(batch.MessageIDs)) {
+			return fmt.Errorf("reply message batch frozen receipt count changed")
+		}
+		if err := tx.Model(&batch).Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", scope.TenantID, scope.ScopeID, batchID).
+			Updates(map[string]any{"status": "expired", "lease_token": ""}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&scope).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Update("active_batch_id", "").Error
+	})
+}
+
 func (r *replyMessageBatchRepo) RenewLease(ctx context.Context, identity ReplyMessageBatchIdentity, batchID, leaseToken string, lease time.Duration) error {
 	scope, err := replyMessageBatchScope(ctx, identity)
 	if err != nil {

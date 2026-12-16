@@ -130,7 +130,7 @@ type aiReplyRecoveryFixture struct {
 
 func newAIReplyRecoveryFixture(t *testing.T) *aiReplyRecoveryFixture {
 	t.Helper()
-	ingress := newReplyIngressFixture(t, "douyin", "acc-1", &model.AIReplyRecovery{}, &model.CustomerSession{})
+	ingress := newReplyIngressFixture(t, "douyin", "acc-1", &model.AIReplyRecovery{}, &model.CustomerSession{}, &model.ConversationMessageDisposition{})
 	store := repository.NewAIReplyRecoveryRepository(ingress.database)
 	return &aiReplyRecoveryFixture{
 		replyIngressFixture: ingress,
@@ -304,6 +304,43 @@ func TestAIReplyRecovery_DeliversForBridgeHistoryInbound(t *testing.T) {
 	}
 	if row := f.loadRow(t, "conv-recover-history"); row.Status != model.AIReplyRecoveryDelivered {
 		t.Fatalf("扩展历史行必须收口，实际 %s", row.Status)
+	}
+}
+
+func TestAIReplyRecovery_SkipsTerminalInboundDisposition(t *testing.T) {
+	f := newAIReplyRecoveryFixture(t)
+	now := time.Now()
+	event := f.inbound("in-conv-recover-no-reply", "conv-recover-no-reply", "一点开始的", now)
+	f.registerInbound(t, event)
+	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.Channel, resolveAccountID(event), event.ConversationID, event.EventID)
+	if err != nil || hub == nil {
+		t.Fatalf("查询入站消息失败：%v %v", hub, err)
+	}
+	if err := f.database.WithContext(f.ctx).Create(&model.ConversationMessageDisposition{
+		TenantID: tenant.DefaultTenantID, Platform: "douyin", ChannelAccountID: 1,
+		ConversationID: event.ConversationID, MessageID: event.EventID, MessageCursor: event.EventID,
+		BusLLMSessionIDBlind: strings.Repeat("a", 64), Status: model.ConversationDispositionSkipped,
+		Reason: "no_reply",
+	}).Error; err != nil {
+		t.Fatalf("写入终态处置失败：%v", err)
+	}
+	f.seedTask(t, "conv-recover-no-reply")
+
+	if _, err := f.worker.RunTenant(f.ctx); err != nil {
+		t.Fatalf("补偿轮次失败：%v", err)
+	}
+	if f.trigger.called != 0 {
+		t.Fatalf("已记录 NO_REPLY 终态处置不得再次触发 AI，实际 %d", f.trigger.called)
+	}
+	if row := f.loadRow(t, "conv-recover-no-reply"); row.Status != model.AIReplyRecoveryDelivered {
+		t.Fatalf("终态处置任务必须收口，实际 %s", row.Status)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := f.database.WithContext(f.ctx).Where("tenant_id = ? AND hub_id = ?", tenant.DefaultTenantID, hub.ID).Take(&receipt).Error; err != nil {
+		t.Fatalf("查询回复收据失败：%v", err)
+	}
+	if receipt.State != "skipped" {
+		t.Fatalf("终态处置对应收据必须关闭，实际 %s", receipt.State)
 	}
 }
 

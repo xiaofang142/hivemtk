@@ -8,6 +8,7 @@ import (
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -39,6 +40,53 @@ type webhookReplyRequest struct {
 	hub       *model.MessageHub
 	incoming  *IncomingContext
 	agent     *AgentContext
+}
+
+type terminalReplyRecoveryResolver interface {
+	MarkOriginDelivered(ctx context.Context, platform, accountID, conversationID, originKey string, now time.Time) (int64, error)
+}
+
+func (s *WebhookService) resolveTerminalAIReply(ctx context.Context, req webhookReplyRequest, outcome string) {
+	if claim := replyMessageBatchClaimFromContext(ctx); claim != nil {
+		if err := claim.skip(tenant.BackgroundWithTenant(ctx)); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Str("outcome", outcome).Msg("[Webhook] 关闭已终态回复批次失败")
+		}
+	}
+	if s == nil || s.ingressSvc == nil {
+		return
+	}
+	resolver, ok := s.ingressSvc.replyRecovery.(terminalReplyRecoveryResolver)
+	if !ok {
+		return
+	}
+	var platform, accountID, conversationID, originKey string
+	if req.hub != nil {
+		platform = req.hub.Platform
+		accountID = req.hub.AccountID
+		conversationID = req.hub.ConversationID
+		originKey = req.hub.MsgID
+	}
+	if strings.TrimSpace(platform) == "" {
+		platform = string(req.channel)
+	}
+	if strings.TrimSpace(accountID) == "" {
+		accountID = req.accountID
+	}
+	if strings.TrimSpace(originKey) == "" && req.payload != nil {
+		originKey = req.payload.EventID
+	}
+	if strings.TrimSpace(platform) == "" || strings.TrimSpace(accountID) == "" ||
+		strings.TrimSpace(conversationID) == "" || strings.TrimSpace(originKey) == "" {
+		return
+	}
+	closed, err := resolver.MarkOriginDelivered(tenant.BackgroundWithTenant(ctx), platform, accountID, conversationID, originKey, time.Now())
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("outcome", outcome).Str("conv_id", conversationID).Msg("[Webhook] 标记回复补偿终态失败")
+		return
+	}
+	if closed > 0 {
+		logger.Ctx(ctx).Info().Str("outcome", outcome).Str("conv_id", conversationID).Int64("closed", closed).Msg("[Webhook] 回复补偿已收口")
+	}
 }
 
 type webhookResultGenerator func(context.Context, *IncomingContext, *AgentContext) (*HandleResult, error)
@@ -111,6 +159,7 @@ func (s *WebhookService) deliverAIResult(
 				logger.Ctx(ctx).Warn().Err(dErr).Msg("群回复拦截后处置台账更新失败")
 			}
 			recordDecision("group_privacy_blocked", tracing.StatusSkipped, false, nil)
+			s.resolveTerminalAIReply(ctx, req, "group_privacy_blocked")
 			logger.Ctx(ctx).Info().Int("answer_attempt", attempt+1).
 				Str("session_id", result.SessionID).
 				Str("conv_id", req.hub.ConversationID).
@@ -141,8 +190,12 @@ func (s *WebhookService) deliverAIResult(
 					status = tracing.StatusAbnormal
 				}
 				recordDecision("handoff_notice", status, accepted, noticeErr)
+				if accepted && noticeErr == nil {
+					s.resolveTerminalAIReply(ctx, req, "handoff_notice")
+				}
 			} else {
 				recordDecision("handoff", tracing.StatusSkipped, false, nil)
+				s.resolveTerminalAIReply(ctx, req, "handoff")
 			}
 			return
 		}
@@ -151,6 +204,7 @@ func (s *WebhookService) deliverAIResult(
 				Status: model.ConversationDispositionSkipped, Reason: "no_reply",
 			})
 			recordDecision("no_reply", tracing.StatusSkipped, false, nil)
+			s.resolveTerminalAIReply(ctx, req, "no_reply")
 			logger.Ctx(ctx).Info().Int("answer_attempt", attempt+1).
 				Str("channel", string(req.channel)).Str("conv_id", req.hub.ConversationID).
 				Msg("[Webhook] LLM 判定本轮无需回复（NO_REPLY）——不发送不落库")
@@ -161,6 +215,7 @@ func (s *WebhookService) deliverAIResult(
 				Status: model.ConversationDispositionSkipped, Reason: "no_answer",
 			})
 			recordDecision("no_answer", tracing.StatusSkipped, false, nil)
+			s.resolveTerminalAIReply(ctx, req, "no_answer")
 			logger.Ctx(ctx).Info().Int("answer_attempt", attempt+1).
 				Str("session_id", result.SessionID).Str("handler", string(result.HandlerType)).Msg("no outbound")
 			return
@@ -172,6 +227,9 @@ func (s *WebhookService) deliverAIResult(
 				outcome, status = "lock_unconfirmed", tracing.StatusAbnormal
 			}
 			recordDecision(outcome, status, false, lockErr)
+			if locked {
+				s.resolveTerminalAIReply(ctx, req, "human_locked")
+			}
 			logger.Ctx(ctx).Warn().Err(lockErr).Int("answer_attempt", attempt+1).
 				Str("session_id", result.SessionID).Str("event_id", req.payload.EventID).
 				Msg("发送前复核：会话已被人工接管或锁不可确认，AI 回复静默放弃（防抢答）")
@@ -191,6 +249,7 @@ func (s *WebhookService) deliverAIResult(
 			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
 				Status: model.ConversationDispositionProcessing, Reason: "delivery_accepted",
 			})
+			s.resolveTerminalAIReply(ctx, req, "delivery_accepted")
 		}
 		if !isDuplicate || attempt > 0 || generate == nil || req.incoming == nil {
 			return

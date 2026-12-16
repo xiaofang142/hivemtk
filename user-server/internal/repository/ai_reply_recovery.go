@@ -214,6 +214,77 @@ func (r *AIReplyRecoveryRepository) ClaimDue(ctx context.Context, now time.Time,
 	return rows, nil
 }
 
+func (r *AIReplyRecoveryRepository) MarkOriginDelivered(ctx context.Context, platform, accountID, conversationID, originKey string, now time.Time) (int64, error) {
+	if err := r.ready(); err != nil {
+		return 0, err
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(platform) == "" || strings.TrimSpace(accountID) == "" ||
+		strings.TrimSpace(conversationID) == "" || strings.TrimSpace(originKey) == "" {
+		return 0, nil
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	result := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND origin_key = ?",
+			tenantID, platform, accountID, conversationID, originKey).
+		Where("status IN ?", []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry,
+			model.AIReplyRecoveryRunning, model.AIReplyRecoveryExhausted}).
+		Updates(map[string]any{
+			"status":       model.AIReplyRecoveryDelivered,
+			"delivered_at": now,
+			"claim_token":  "",
+			"lease_until":  nil,
+			"last_error":   "",
+		})
+	return result.RowsAffected, result.Error
+}
+
+func (r *AIReplyRecoveryRepository) HasTerminalInboundDisposition(ctx context.Context, platform, conversationID, groupID, senderID, messageID string) (bool, error) {
+	if err := r.ready(); err != nil {
+		return false, err
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(platform) == "" || strings.TrimSpace(messageID) == "" {
+		return false, nil
+	}
+	candidates := make([]string, 0, 3)
+	for _, value := range []string{conversationID, groupID, senderID} {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		duplicate := false
+		for _, existing := range candidates {
+			if existing == trimmed {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			candidates = append(candidates, trimmed)
+		}
+	}
+	query := r.database.WithContext(ctx).Model(&model.ConversationMessageDisposition{}).
+		Where("tenant_id = ? AND platform = ? AND message_id = ?", tenantID, platform, messageID).
+		Where("status IN ?", []string{model.ConversationDispositionSkipped, model.ConversationDispositionReplied, model.ConversationDispositionMerged})
+	if len(candidates) > 0 {
+		query = query.Where("conversation_id IN ?", candidates)
+	}
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 func (r *AIReplyRecoveryRepository) MarkDelivered(ctx context.Context, row *model.AIReplyRecovery, now time.Time) error {
 	if row == nil || row.ID == 0 || row.ClaimToken == "" {
 		return errors.New("ai reply recovery delivery requires a claimed row")
@@ -382,23 +453,54 @@ func (r *AIReplyRecoveryRepository) SkipPendingReplyReceiptsForScope(ctx context
 	if scopeKey == "" {
 		return 0, nil
 	}
-	var scopes []model.ReplyMessageScope
-	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageScope{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ? AND conversation_id = ?", tenantID, platform, accountID, isGroup, scopeKey).
-		Find(&scopes).Error; err != nil {
-		return 0, err
-	}
-	if len(scopes) == 0 {
-		return 0, nil
-	}
-	ids := make([]string, 0, len(scopes))
-	for _, scope := range scopes {
-		ids = append(ids, scope.ScopeID)
-	}
-	result := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
-		Where("tenant_id = ? AND scope_id IN ? AND state = ? AND batch_id = ?", tenantID, ids, "pending", "").
-		Update("state", "skipped")
-	return result.RowsAffected, result.Error
+	closed := int64(0)
+	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var scopes []model.ReplyMessageScope
+		if err := tx.Where("tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ? AND conversation_id = ?",
+			tenantID, platform, accountID, isGroup, scopeKey).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Find(&scopes).Error; err != nil {
+			return err
+		}
+		for _, scope := range scopes {
+			if scope.ActiveBatchID != "" {
+				var batch model.ReplyMessageBatch
+				err := tx.Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", tenantID, scope.ScopeID, scope.ActiveBatchID).
+					Clauses(clause.Locking{Strength: "UPDATE"}).Take(&batch).Error
+				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				if err == nil && batch.Status == "running" {
+					frozen := tx.Model(&model.ReplyMessageReceipt{}).
+						Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND state = ?", tenantID, scope.ScopeID, batch.BatchID, "frozen").
+						Update("state", "skipped")
+					if frozen.Error != nil {
+						return frozen.Error
+					}
+					if frozen.RowsAffected != int64(len(batch.MessageIDs)) {
+						return errors.New("reply batch frozen receipt count changed during skip")
+					}
+					closed += frozen.RowsAffected
+					if err := tx.Model(&batch).Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", tenantID, scope.ScopeID, batch.BatchID).
+						Updates(map[string]any{"status": "expired", "lease_token": ""}).Error; err != nil {
+						return err
+					}
+				}
+				if err := tx.Model(&scope).Where("tenant_id = ? AND scope_id = ?", tenantID, scope.ScopeID).
+					Update("active_batch_id", "").Error; err != nil {
+					return err
+				}
+			}
+			result := tx.Model(&model.ReplyMessageReceipt{}).
+				Where("tenant_id = ? AND scope_id = ? AND state = ? AND batch_id = ?", tenantID, scope.ScopeID, "pending", "").
+				Update("state", "skipped")
+			if result.Error != nil {
+				return result.Error
+			}
+			closed += result.RowsAffected
+		}
+		return nil
+	})
+	return closed, err
 }
 
 func (r *AIReplyRecoveryRepository) ExpireStaleReplyBatches(ctx context.Context, now time.Time, grace time.Duration) (int, error) {
