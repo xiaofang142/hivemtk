@@ -143,8 +143,11 @@ export const priceLabel = (item) => {
 
 /** billingCycleLabel 计费周期文案（Detail 页「计费周期」行） */
 export const billingCycleLabel = (cycle) => {
-  if (cycle === 'once') return '一次性买断'
-  if (cycle === 'metered') return '按量（token 计量）'
-  if (cycle === 'monthly') return '按月'
-  return '按年'
+  const text = String(cycle || '').trim()
+  if (!text) return '—'
+  if (text === 'once') return '一次性买断'
+  if (text === 'metered') return '按量（token 计量）'
+  if (text === 'monthly') return '按月'
+  if (text === 'yearly') return '按年'
+  return text
 }

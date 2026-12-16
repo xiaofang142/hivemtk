@@ -76,7 +76,7 @@
       class="mt-20"
     >
       <el-col :span="12">
-        <el-card header="11 大系统模块状态">
+        <el-card :header="`${moduleStatus.length} 大系统模块状态`">
           <p class="module-window">
             {{ t('navigationContent.opsOverview.window', { window: moduleWindow }) }}
           </p>

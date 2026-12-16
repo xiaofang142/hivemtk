@@ -289,6 +289,10 @@ const buildPayload = () => {
 }
 
 const save = async () => {
+  if (!String(form.value.name || '').trim()) {
+    ElMessage.warning('请输入名称')
+    return
+  }
   saving.value = true
   try {
     if (editId.value) await kbConnectorApi.update(editId.value, buildPayload())

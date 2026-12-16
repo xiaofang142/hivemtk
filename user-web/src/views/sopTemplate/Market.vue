@@ -281,7 +281,7 @@
 
 <script setup>
 import { ref, markRaw, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox as _ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Collection,
   Search,
@@ -575,6 +575,12 @@ const showDetail = (tpl) => {
 const onImport = async (tpl) => {
   if (!targetAgentId.value) {
     ElMessage.warning('请先在筛选栏选择「导入到智能体」')
+    return
+  }
+  const targetAgentLabel = agentOptions.value.find(a => String(a.id) === String(targetAgentId.value))?.name || targetAgentId.value
+  try {
+    await ElMessageBox.confirm(`将把 SOP 模板「${tpl.name}」导入到智能体「${targetAgentLabel}」并立即启用，是否继续？`, '确认导入', { type: 'warning' })
+  } catch {
     return
   }
   tpl._importing = true

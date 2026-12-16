@@ -1541,6 +1541,7 @@
     "totalAccounts": "账号总数",
     "admins": "管理员数",
     "agents": "客服数",
+    "staff": "员工数",
     "disabledCount": "已禁用",
     "searchPlaceholder": "搜索用户名 / 邮箱 / 姓名",
     "filterByRole": "按角色筛选",
@@ -2340,7 +2341,7 @@
           }
         },
         "whatsappJobs": {
-          "summary": "查看已有草稿任务及其处理结果。此页已暂停创建任务。",
+          "summary": "查看群发任务及其处理结果，可新建任务、筛选状态并查看总数、成功数和失败数。",
           "step2": {
             "title": "筛选当前页",
             "description": "按状态筛选当前页的任务。打开详情查看总数、成功数和失败数。"

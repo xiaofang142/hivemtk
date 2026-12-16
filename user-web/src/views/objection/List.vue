@@ -477,6 +477,7 @@ const copyTemplate = async (template) => {
 
 const useTemplate = async (template) => {
   usageCount.value += 1
+  template.usage_count = (template.usage_count || 0) + 1
   usageHistory.value.unshift({
     time: new Date().toLocaleString('zh-CN', { hour12: false }),
     text: form.text,

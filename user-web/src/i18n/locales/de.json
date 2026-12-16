@@ -1535,6 +1535,7 @@
     "totalAccounts": "Total Accounts",
     "admins": "Admins",
     "agents": "Agents",
+    "staff": "Mitarbeiter",
     "disabledCount": "Disabled",
     "searchPlaceholder": "Search username / email / name",
     "filterByRole": "Filter by role",
@@ -2341,7 +2342,7 @@
           }
         },
         "whatsappJobs": {
-          "summary": "Prüfe bestehende Entwurfsaufträge und ihre Ergebnisse. Das Erstellen neuer Aufträge ist hier ausgesetzt.",
+          "summary": "Prüfe Mass-Nachrichten-Aufträge und deren Ergebnisse. Du kannst neue Aufträge erstellen, nach Status filtern und Gesamt-, Erfolgs- und Fehlzahlen einsehen.",
           "step2": {
             "title": "Diese Seite filtern",
             "description": "Filtere die aktuelle Seite nach Status. In den Details siehst du die Gesamtzahl sowie Erfolge und Fehler."

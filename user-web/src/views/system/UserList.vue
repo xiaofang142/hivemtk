@@ -41,7 +41,11 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col
+        :xs="12"
+        :sm="8"
+        :lg="5"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
@@ -56,7 +60,11 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col
+        :xs="12"
+        :sm="8"
+        :lg="5"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
@@ -71,7 +79,30 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col
+        :xs="12"
+        :sm="8"
+        :lg="5"
+      >
+        <el-card>
+          <div class="stat-item">
+            <div class="stat-label">
+              {{ t('systemUser.staff') }}
+            </div>
+            <div
+              class="stat-value"
+              style="color: #67C23A"
+            >
+              {{ stats.staff }}
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col
+        :xs="12"
+        :sm="8"
+        :lg="4"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
@@ -600,7 +631,7 @@ const error = ref('')
 const searchKeyword = ref('')
 const roleFilter = ref('')
 const users = ref([])
-const stats = ref({ total: 0, admins: 0, agents: 0, disabled: 0 })
+const stats = ref({ total: 0, admins: 0, agents: 0, staff: 0, disabled: 0 })
 
 const pagination = reactive({ page: 1, size: 20, total: 0 })
 
@@ -878,13 +909,14 @@ const refreshData = async () => {
         total: Number(accountStats.total || 0),
         admins: Number(accountStats.admins || 0),
         agents: Number(accountStats.customer_service ?? accountStats.agents ?? 0),
+        staff: Number(accountStats.staff || 0),
         disabled: Number(accountStats.disabled || 0)
       }
     }
   } catch (e) {
     error.value = t('systemUser.loadFailed')
     users.value = []
-    stats.value = { total: 0, admins: 0, agents: 0, disabled: 0 }
+    stats.value = { total: 0, admins: 0, agents: 0, staff: 0, disabled: 0 }
     console.error(e)
   } finally {
     loading.value = false

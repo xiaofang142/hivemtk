@@ -1535,6 +1535,7 @@
     "totalAccounts": "Total Accounts",
     "admins": "Admins",
     "agents": "Agents",
+    "staff": "Equipe",
     "disabledCount": "Disabled",
     "searchPlaceholder": "Search username / email / name",
     "filterByRole": "Filter by role",
@@ -2341,7 +2342,7 @@
           }
         },
         "whatsappJobs": {
-          "summary": "Consulte as tarefas criadas a partir de rascunhos e seus resultados. A criação de tarefas nesta página está suspensa.",
+          "summary": "Consulte as tarefas de envio em massa e seus resultados. Você pode criar novas tarefas, filtrar por status e ver totais, sucessos e falhas.",
           "step2": {
             "title": "Filtrar esta página",
             "description": "Filtre a página atual por status. Abra os detalhes para ver o total, os sucessos e as falhas."

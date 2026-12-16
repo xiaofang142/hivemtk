@@ -202,7 +202,7 @@
         >
           <template #default="{ row }">
             <el-tag :type="riskType(row.churn_risk)">
-              {{ row.churn_risk }}
+              {{ riskLabel(row.churn_risk) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -281,7 +281,7 @@
           </el-descriptions-item>
           <el-descriptions-item label="流失风险">
             <el-tag :type="riskType(selectedCustomer.churn_risk)">
-              {{ selectedCustomer.churn_risk }}
+              {{ riskLabel(selectedCustomer.churn_risk) }}
             </el-tag>
           </el-descriptions-item>
         </el-descriptions>
@@ -414,6 +414,13 @@ const riskType = (risk) => {
   if (risk === 'high') return 'danger'
   if (risk === 'medium') return 'warning'
   return 'success'
+}
+
+const RISK_LABELS = { high: '高', medium: '中', low: '低' }
+
+const riskLabel = (risk) => {
+  const key = String(risk || '').trim().toLowerCase()
+  return RISK_LABELS[key] || (key ? key : '—')
 }
 
 const loadStats = async () => {

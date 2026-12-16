@@ -1535,6 +1535,7 @@
     "totalAccounts": "Total Accounts",
     "admins": "Admins",
     "agents": "Agents",
+    "staff": "Personnel",
     "disabledCount": "Disabled",
     "searchPlaceholder": "Search username / email / name",
     "filterByRole": "Filter by role",
@@ -2341,7 +2342,7 @@
           }
         },
         "whatsappJobs": {
-          "summary": "Consultez les tâches issues de brouillons et leurs résultats. La création de tâches est suspendue sur cette page.",
+          "summary": "Consultez les tâches d’envoi groupé et leurs résultats. Vous pouvez créer de nouvelles tâches, filtrer par statut et consulter totaux, succès et échecs.",
           "step2": {
             "title": "Filtrer cette page",
             "description": "Filtrez la page actuelle par état. Ouvrez les détails pour consulter le total, les réussites et les échecs."

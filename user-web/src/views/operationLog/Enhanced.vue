@@ -102,7 +102,7 @@
               :type="actionType(row.action)"
               size="small"
             >
-              {{ row.action }}
+              {{ actionText(row.action) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -241,6 +241,11 @@ function onSearch() {
 
 function actionType(action) {
   return { create: 'success', update: 'primary', delete: 'danger', login: 'info' }[action] || ''
+}
+
+function actionText(action) {
+  const map = { create: '创建', update: '更新', delete: '删除', login: '登录', logout: '登出' }
+  return map[action] || action
 }
 
 function showDiff(row) {

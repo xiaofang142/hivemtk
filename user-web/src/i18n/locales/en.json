@@ -1535,6 +1535,7 @@
     "totalAccounts": "Total Accounts",
     "admins": "Admins",
     "agents": "Customer service",
+    "staff": "Staff",
     "disabledCount": "Disabled",
     "searchPlaceholder": "Search username / email / name",
     "filterByRole": "Filter by role",
@@ -2341,7 +2342,7 @@
           }
         },
         "whatsappJobs": {
-          "summary": "Review existing draft jobs and their results. Job creation is paused on this page.",
+          "summary": "Review bulk-messaging jobs and their results. Create new jobs, filter by status, and check totals, successes, and failures.",
           "step2": {
             "title": "Filter this page",
             "description": "Filter the current page by status. Open a job to see the total, success and failure counts."

@@ -61,7 +61,7 @@ func CreateKBConnector(ctx *gin.Context) {
 	}
 	var req struct {
 		Type            string          `json:"type" binding:"required"`
-		Name            string          `json:"name"`
+		Name            string          `json:"name" binding:"required"`
 		ClientID        string          `json:"client_id"`
 		APIKey          string          `json:"api_key"`
 		Config          json.RawMessage `json:"config"`
@@ -70,6 +70,10 @@ func CreateKBConnector(ctx *gin.Context) {
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		response.Error(ctx, http.StatusBadRequest, "名称必填")
 		return
 	}
 	if _, err := kbconnector.LookupProvider(req.Type); err != nil {

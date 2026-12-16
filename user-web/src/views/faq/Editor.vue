@@ -286,6 +286,8 @@ const rules = {
 
 const removeKeyword = (k) => {
   form.keywords = form.keywords.filter((x) => x !== k)
+  const parsed = parseKeywords(form.keywordsInput)
+  form.keywordsInput = parsed.filter((x) => x !== k).join(', ')
 };
 
 const parseKeywords = (input) => {
@@ -331,21 +333,20 @@ const loadDetail = async () => {
 };
 
 const onSave = async () => {
-  if (!formRef.value) return
+  if (!formRef.value || saving.value) return
   await formRef.value.validate(async (valid) => {
     if (!valid) {
       ElMessage.warning(t('请完善必填项后再提交'))
       return
     }
-    const fromInput = parseKeywords(form.keywordsInput);
-    const merged = Array.from(new Set([...(form.keywords || []), ...fromInput]))
+    const keywords = Array.from(new Set(parseKeywords(form.keywordsInput)))
     saving.value = true
     try {
       const data = {
         agent_id: form.agent_id,
         question: form.question,
         answer: form.answer,
-        keywords: merged,
+        keywords,
         category: form.category || '',
         intent: form.intent || '',
         confidence: form.confidence || 0,
