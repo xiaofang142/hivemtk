@@ -102,15 +102,22 @@ func (ctrl *CRMAssistantController) ConfirmAction(c *gin.Context) {
 		case errors.Is(err, service.ErrAssistantForbidden), errors.Is(err, service.ErrFollowupForbidden), errors.Is(err, service.ErrCRMActionOwnerForbidden):
 			response.Error(c, http.StatusForbidden, response.ErrPermissionDenied)
 		case errors.Is(err, service.ErrAssistantActionInvalid), errors.Is(err, service.ErrAssistantActionNoEvidence):
-			response.Error(c, http.StatusBadRequest, err.Error())
+			response.Error(c, http.StatusBadRequest, crmAssistantActionErrorMessage(err))
 		case errors.Is(err, service.ErrAssistantActionExpired):
-			response.Error(c, http.StatusGone, err.Error())
+			response.Error(c, http.StatusGone, crmAssistantActionErrorMessage(err))
 		case errors.Is(err, service.ErrAssistantVersionConflict), errors.Is(err, service.ErrFollowupInvalid):
-			response.Error(c, http.StatusConflict, err.Error())
+			response.Error(c, http.StatusConflict, crmAssistantActionErrorMessage(err))
 		default:
 			response.ErrorFromDB(c, err, "确认行动清单失败")
 		}
 		return
 	}
 	response.Success(c, result, "ok")
+}
+
+func crmAssistantActionErrorMessage(err error) string {
+	if errors.Is(err, service.ErrAssistantActionInvalid) || errors.Is(err, service.ErrAssistantActionNoEvidence) {
+		return response.ErrInvalidParams
+	}
+	return response.ErrBusinessError
 }
