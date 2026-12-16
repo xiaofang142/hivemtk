@@ -1,5 +1,11 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-16 · 三种智能体审计整改第二批：回复恢复收口与批量入站门禁（链 A）
+
+- 10:30:22 API 发布 `a4627fd4e`（二进制 sha256 `3da11f2de722de23…`，回滚点 `user-server.bak-20261216-102928`，schema `f587c2eebcb56fc6…`），健康检查、默认口令探针、state JSON 均通过。
+- 修复：`SkipPendingReplyReceiptsForScope` 在人工锁/方向不可信/策略拒绝恢复分支关闭 pending 收据，阻止 stale scanner 复活恢复任务循环；`ReplyMessageBatch.Claim` 清理指向非 running 批次的 `active_batch_id` 后继续认领；批量入站 `handleIngressSingleForBatch` 移除重复/人锁/拦截分支注册收据，并补齐 WeCom 资格、系统/自身、非文本、方向不可信门禁；新增三组回归测试。
+- 验证：`go build ./...`、`go vet`、`TestReplyMessageBatch|TestAIReplyRecovery`、`TestInboxIngress_BatchReportsOnlyStartedReplies`、`TestAIReplyRecovery_SkipsHumanLockedSession` 等定向测试通过；发布后 10:30 起租户18新增入站 60 条（personal_wx 52、qq 8），reply 收据 consumed 18239 / review 45 / skipped 44217 / pending 0 / frozen 0，`reply_message_threshold_wait` 无活跃任务，无 panic/fatal。
+
 ## 2026-12-16 · 三种智能体审计整改第一批（链 A）
 
 - 10:14:19 API 发布 `6457566b4`（二进制 sha256 `68fcffdd08d95a12…`，回滚点 `user-server.bak-20261216-101254`，schema `f587c2eebcb56fc6…`），健康检查、默认口令探针、state JSON 均通过。
