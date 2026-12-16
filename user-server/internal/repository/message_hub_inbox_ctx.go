@@ -26,7 +26,6 @@ func (r *MessageHubRepository) GetLastByPlatformAccount(ctx context.Context, pla
 	return &msg, nil
 }
 
-// CountPriorInbound 统计同一会话在指定消息之前是否已有入站（用于判断陌生人首触）。
 func (r *MessageHubRepository) CountPriorInbound(ctx context.Context, channel, accountID, conversationID, excludeMsgID string) (int64, error) {
 	return r.CountPriorInboundExcluding(ctx, channel, accountID, conversationID, []string{excludeMsgID})
 }
@@ -62,21 +61,14 @@ func (r *MessageHubRepository) CountPriorInboundExcluding(ctx context.Context, c
 	return n, err
 }
 
-// undeliveredOutboundCond 排除投递失败的出站行（客户从未收到，不能充当「已回复」证据）。
-// status 列可空（历史/直插行为 NULL），必须 NULL 安全比较，否则正常出站被误滤、补触发风暴复发。
 const undeliveredOutboundCond = "NOT (direction = ? AND COALESCE(status, '') = ?)"
 
 var undeliveredOutboundArgs = []any{"outbound", "send_failed"}
 
-// notSystemEventCond 排除渠道系统事件行（msg_type='event'：TG 入群/退群、审批通知等），
-// 这类行不是客户问话，入站主路径不回它。历史/直插行 msg_type 可能为空串，同样走 NULL 安全口径。
 const notSystemEventCond = "COALESCE(msg_type, '') <> ?"
 
 var notSystemEventArgs = []any{"event"}
 
-// hubNaturalOrder 是消息发生顺序的统一 SQL 口径：真实发生时间优先，
-// 同毫秒用客户端自然序号破平，id 只是稳定性兜底（不是业务顺序）。
-// 所有"最新一条/最近 N 条"的读取必须共用它，否则 AI 判定与收件箱展示会错位。
 const hubNaturalOrder = "COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq,0) DESC, id DESC"
 
 type MessageHubConversationScope struct {
@@ -101,6 +93,7 @@ func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, 
 		Where("conversation_id = ?", conversationID).
 		Where(undeliveredOutboundCond, undeliveredOutboundArgs...).
 		Where(notSystemEventCond, notSystemEventArgs...).
+		Where("COALESCE(msg_type, '') <> ?", "follow_user").
 		Order(hubNaturalOrder).
 		Limit(1).
 		First(&last).Error; err != nil {
@@ -188,7 +181,6 @@ func (r *DelayedOutboundRepository) HasPendingInConversation(ctx context.Context
 	return count > 0, err
 }
 
-// conversationContextLimit 会话上下文读取上限：取最近 N 条，防止长会话无界读。
 const conversationContextLimit = 1000
 
 func (r *MessageHubRepository) ListByConversationContext(ctx context.Context, platform, accountID, customerID string) ([]*model.MessageHub, error) {
