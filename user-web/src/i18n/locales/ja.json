@@ -412,6 +412,8 @@
     "telegram": "Telegram コミュニティ",
     "telegramAccount": "ボット",
     "feishu": "飛書 (Feishu)",
+    "wecomApplication": "WeCom カスタムアプリ",
+    "wecomcsAccount": "WeCom カスタマーサービス",
     "feishuAccount": "飛書アカウント",
     "community": "コミュニティ管理",
     "shortLink": "短縮 URL 管理",
@@ -3214,6 +3216,13 @@
     "telegramInvalid": "Telegram chat_id must be a non-zero integer",
     "selfTitle": "Notification Settings",
     "currentIdentity": "現在の値：{value}",
-    "identityEmptyHint": "選択肢がありません。ID を直接入力できます"
+    "identityEmptyHint": "選択肢がありません。ID を直接入力できます",
+    "senderOverrideTitle": "Lead receiving settings",
+    "senderOverrideHint": "Optionally choose which platform account sends lead notifications to this user. Leave as default to use the tenant account.",
+    "senderOverrideWeCom": "WeCom custom app",
+    "senderOverrideFeishu": "Feishu",
+    "senderOverrideTelegram": "Telegram",
+    "inheritTenantSender": "Use tenant default",
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }
 }

@@ -354,6 +354,54 @@
         </el-form-item>
 
         <el-divider content-position="left">
+          {{ t('employeeNotify.senderOverrideTitle') }}
+        </el-divider>
+        <p class="notify-hint">
+          {{ t('employeeNotify.senderOverrideHint') }}
+        </p>
+        <el-form-item
+          v-for="channel in externalChannels"
+          :key="`sender-override-${channel}`"
+          :label="senderOverrideLabel(channel)"
+        >
+          <el-select
+            v-model="form[`${channel}_sender_id`]"
+            :loading="senderOptionsLoading"
+            :data-testid="`notify-sender-${channel}`"
+            style="width: 100%"
+            @change="onSenderOverrideChange"
+          >
+            <el-option
+              :value="0"
+              :label="inheritSenderLabel(channel)"
+            />
+            <el-option
+              v-for="option in senderOptions(channel)"
+              :key="option.id"
+              :label="senderOptionLabel(option)"
+              :value="option.id"
+              :disabled="!option.ready"
+            >
+              <span>{{ option.name }} · #{{ option.id }}</span>
+              <span
+                v-if="!option.ready"
+                class="option-reason"
+              >
+                {{ option.reason || t('employeeNotify.senderUnavailable') }}
+              </span>
+              <el-tag
+                v-else
+                size="small"
+                type="success"
+                style="margin-left: 8px"
+              >
+                {{ t('employeeNotify.ready') }}
+              </el-tag>
+            </el-option>
+          </el-select>
+        </el-form-item>
+
+        <el-divider content-position="left">
           {{ t('employeeNotify.identityTitle') }}
         </el-divider>
         <p class="notify-hint">
@@ -614,8 +662,10 @@ const identityOptions = reactive({
 const senderDialogVisible = ref(false)
 const senderLoading = ref(false)
 const senderSaving = ref(false)
-const senderSettings = ref({ options: [], selected: {} })
+const senderOptionsLoading = ref(false)
+const senderSettings = ref({ options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 })
 const senderForm = reactive({ wecom: undefined, feishu: undefined, telegram: undefined })
+const defaultSenderIDs = () => ({ wecom_sender_id: 0, feishu_sender_id: 0, telegram_sender_id: 0 })
 const notifySettingsByUser = computed(() => {
   const result = {}
   overview.value.forEach((item) => {
@@ -634,7 +684,8 @@ const form = ref({
   status: 1,
   wecom_user_id: '',
   feishu_open_id: '',
-  telegram_chat_id: ''
+  telegram_chat_id: '',
+  ...defaultSenderIDs()
 })
 
 function validTelegramChatId(value) {
@@ -704,28 +755,45 @@ const channelTagType = (channel) => {
   return 'warning'
 }
 
+let identityOptionsRevision = 0
+
 const applyNotifyIdentityFields = (settings) => {
   if (!settings) return
   if (settings.wecom_user_id !== undefined) form.value.wecom_user_id = String(settings.wecom_user_id || '')
   if (settings.feishu_open_id !== undefined) form.value.feishu_open_id = String(settings.feishu_open_id || '')
   if (settings.telegram_chat_id !== undefined) form.value.telegram_chat_id = String(settings.telegram_chat_id || '')
+  if (settings.wecom_sender_id !== undefined) form.value.wecom_sender_id = Number(settings.wecom_sender_id) || 0
+  if (settings.feishu_sender_id !== undefined) form.value.feishu_sender_id = Number(settings.feishu_sender_id) || 0
+  if (settings.telegram_sender_id !== undefined) form.value.telegram_sender_id = Number(settings.telegram_sender_id) || 0
 }
 
 const loadIdentityOptions = async () => {
+  const revision = ++identityOptionsRevision
+  const params = {}
+  if (form.value.wecom_sender_id > 0) params.wecom_sender_id = form.value.wecom_sender_id
+  if (form.value.feishu_sender_id > 0) params.feishu_sender_id = form.value.feishu_sender_id
   identityOptionsLoading.value = true
   try {
-    const res = typeof getNotifyIdentityOptions === 'function' ? await getNotifyIdentityOptions() : null
+    const res = typeof getNotifyIdentityOptions === 'function'
+      ? await getNotifyIdentityOptions(Object.keys(params).length ? params : undefined)
+      : null
+    if (revision !== identityOptionsRevision) return
     const data = extractPayload(res) || {}
     for (const channel of externalChannels) {
       identityOptions[channel] = normalizeIdentityChannel(data[channel])
     }
   } catch {
+    if (revision !== identityOptionsRevision) return
     for (const channel of externalChannels) {
       identityOptions[channel] = emptyIdentityChannel()
     }
   } finally {
-    identityOptionsLoading.value = false
+    if (revision === identityOptionsRevision) identityOptionsLoading.value = false
   }
+}
+
+const onSenderOverrideChange = () => {
+  loadIdentityOptions()
 }
 
 const applyUserNotifySettings = (settings) => {
@@ -753,12 +821,14 @@ const loadUserNotifySettings = async (userId) => {
     if (data && form.value.id === userId) {
       applyUserNotifySettings(data)
       applyNotifyIdentityFields(data)
+      loadIdentityOptions()
     }
   } catch {
     if (form.value.id === userId) {
       const fallback = notifySettingsByUser.value[userId]
       applyUserNotifySettings(fallback)
       applyNotifyIdentityFields(fallback)
+      if (fallback) loadIdentityOptions()
     }
   }
 }
@@ -769,6 +839,39 @@ const senderOptionLabel = (option) => {
   const parts = [`${option.name || ('#' + option.id)} · #${option.id}`]
   if (!option.ready) parts.push(option.reason || t('employeeNotify.senderUnavailable'))
   return parts.join(' — ')
+}
+
+const senderOverrideLabel = (channel) => {
+  if (channel === 'wecom') return t('employeeNotify.senderOverrideWeCom')
+  if (channel === 'feishu') return t('employeeNotify.senderOverrideFeishu')
+  return t('employeeNotify.senderOverrideTelegram')
+}
+
+const inheritSenderLabel = (channel) => {
+  const defaultID = Number(senderSettings.value[channel] || senderSettings.value.selected?.[channel] || 0)
+  const option = senderOptions(channel).find((item) => item.id === defaultID)
+  if (!option) return t('employeeNotify.inheritTenantSender')
+  return t('employeeNotify.inheritTenantSenderWithDefault', { name: `${option.name} · #${option.id}` })
+}
+
+const loadTenantSenderSettings = async () => {
+  senderOptionsLoading.value = true
+  try {
+    const res = await getTenantNotifySettings()
+    const data = extractPayload(res) || {}
+    const selected = data.selected || {}
+    senderSettings.value = {
+      options: Array.isArray(data.options) ? data.options : [],
+      selected,
+      wecom: Number(data.wecom || selected.wecom || 0),
+      feishu: Number(data.feishu || selected.feishu || 0),
+      telegram: Number(data.telegram || selected.telegram || 0)
+    }
+  } catch (e) {
+    ElMessage.error(e?.message || t('employeeNotify.senderLoadFailed'))
+  } finally {
+    senderOptionsLoading.value = false
+  }
 }
 
 const selectedSenderOption = (channel) => senderOptions(channel).find((option) => option.id === senderForm[channel]) || null
@@ -815,6 +918,7 @@ const refreshData = async () => {
 const showCreateDialog = () => {
   resetForm()
   dialogVisible.value = true
+  loadTenantSenderSettings()
   loadIdentityOptions()
 }
 
@@ -830,11 +934,13 @@ const editUser = (row) => {
     status: typeof row.status === 'number' ? row.status : 1,
     wecom_user_id: row.wecom_user_id || '',
     feishu_open_id: row.feishu_open_id || '',
-    telegram_chat_id: row.telegram_chat_id || ''
+    telegram_chat_id: row.telegram_chat_id || '',
+    ...defaultSenderIDs()
   }
   applyUserNotifySettings(notifySettingsByUser.value[row.id])
   applyNotifyIdentityFields(notifySettingsByUser.value[row.id])
   dialogVisible.value = true
+  loadTenantSenderSettings()
   loadUserNotifySettings(row.id)
   loadIdentityOptions()
 }
@@ -851,7 +957,8 @@ const resetForm = () => {
     status: 1,
     wecom_user_id: '',
     feishu_open_id: '',
-    telegram_chat_id: ''
+    telegram_chat_id: '',
+    ...defaultSenderIDs()
   }
   applyUserNotifySettings(null)
   if (formRef.value) formRef.value.clearValidate()
@@ -886,7 +993,10 @@ const submitForm = async () => {
           event_types: ['lead_discovery'],
           wecom_user_id: account.wecom_user_id,
           feishu_open_id: account.feishu_open_id,
-          telegram_chat_id: account.telegram_chat_id
+          telegram_chat_id: account.telegram_chat_id,
+          wecom_sender_id: Number(account.wecom_sender_id) || 0,
+          feishu_sender_id: Number(account.feishu_sender_id) || 0,
+          telegram_sender_id: Number(account.telegram_sender_id) || 0
         })
       } catch (notifyErr) {
         ElMessage.warning(`${t('employeeNotify.accountSavedNotifyFailed')}：${notifyErr?.message || notifyErr}`)
@@ -911,13 +1021,17 @@ const openSenderSettings = async () => {
   try {
     const res = await getTenantNotifySettings()
     const data = extractPayload(res) || {}
+    const selected = data.selected || {}
     senderSettings.value = {
       options: Array.isArray(data.options) ? data.options : [],
-      selected: data.selected || {}
+      selected,
+      wecom: Number(data.wecom || selected.wecom || 0),
+      feishu: Number(data.feishu || selected.feishu || 0),
+      telegram: Number(data.telegram || selected.telegram || 0)
     }
-    senderForm.wecom = Number(data.wecom || data.selected?.wecom || 0) || undefined
-    senderForm.feishu = Number(data.feishu || data.selected?.feishu || 0) || undefined
-    senderForm.telegram = Number(data.telegram || data.selected?.telegram || 0) || undefined
+    senderForm.wecom = senderSettings.value.wecom || undefined
+    senderForm.feishu = senderSettings.value.feishu || undefined
+    senderForm.telegram = senderSettings.value.telegram || undefined
   } catch (e) {
     ElMessage.error(e?.message || t('employeeNotify.senderLoadFailed'))
   } finally {

@@ -186,6 +186,82 @@ describe('系统账号初始密码要求', () => {
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({ wecom_user_id: 'zhangsan' }))
   })
 
+  it('新增账号时线索接收配置默认沿用租户发送账号', async () => {
+    accounts.getTenantNotifySettings.mockResolvedValue({
+      data: {
+        options: [
+          { id: 4, channel: 'wecom', name: 'ww-corp / 应用 1000031', ready: true },
+          { id: 7, channel: 'feishu', name: '飞书应用', ready: true },
+          { id: 2, channel: 'telegram', name: 'TG 机器人', ready: false, reason: '未配置' }
+        ],
+        selected: { wecom: 4, feishu: 7, telegram: 0 }, wecom: 4, feishu: 7, telegram: 0
+      }
+    })
+    accounts.createSystemUser.mockResolvedValue({ data: { id: 99 } })
+    await openCreate()
+    expect(accounts.getTenantNotifySettings).toHaveBeenCalled()
+    await field('username').get('input').setValue('audit-member')
+    await field('name').get('input').setValue('审计测试')
+    await field('email').get('input').setValue('audit@example.test')
+    await field('phone').get('input').setValue('13800138000')
+    await field('password').get('input').setValue('ValidPass123')
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(accounts.createSystemUser).toHaveBeenCalled()
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(expect.any(Number), expect.objectContaining({
+      wecom_sender_id: 0, feishu_sender_id: 0, telegram_sender_id: 0
+    }))
+  })
+
+  it('编辑员工时加载并保存线索接收平台账号，切换后重新加载通知身份', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+      }],
+      total: 1
+    })
+    accounts.getUserNotifySettings.mockResolvedValue({
+      data: {
+        configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
+        wecom_user_id: 'XiaoHuangPei', feishu_open_id: '', telegram_chat_id: '',
+        wecom_sender_id: 4, feishu_sender_id: 0, telegram_sender_id: 2
+      }
+    })
+    accounts.getTenantNotifySettings.mockResolvedValue({
+      data: {
+        options: [
+          { id: 4, channel: 'wecom', name: 'ww-corp / 应用 1000031', ready: true },
+          { id: 5, channel: 'wecom', name: 'ww-other / 应用 2', ready: true },
+          { id: 7, channel: 'feishu', name: '飞书应用', ready: true },
+          { id: 2, channel: 'telegram', name: 'TG 机器人', ready: true }
+        ],
+        selected: { wecom: 4, feishu: 7, telegram: 2 }, wecom: 4, feishu: 7, telegram: 2
+      }
+    })
+    accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenCalledWith({ wecom_sender_id: 4 })
+    const senderSelect = wrapper.get('[data-testid="notify-sender-wecom"]').findComponent({ name: 'ElSelect' })
+    senderSelect.vm.$emit('update:modelValue', 5)
+    senderSelect.vm.$emit('change', 5)
+    await settleBody()
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenLastCalledWith({ wecom_sender_id: 5 })
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
+      wecom_sender_id: 5, feishu_sender_id: 0, telegram_sender_id: 2
+    }))
+  })
+
   it('重置密码对话框使用密码输入并校验密码复杂度', async () => {
     accounts.listSystemUsers.mockResolvedValue({ list: [{ id: 9, username: 'audit-member', status: 1 }], total: 1 })
     const prompt = vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'ValidPass123' })

@@ -32,15 +32,19 @@ const props = defineProps({
   size: { type: String, default: 'default' },
   // 历史业务表存的是规范码；管理页按数字 id 操作时传 value-key="id"。
   valueKey: { type: String, default: 'code' },
-  includeDisabled: { type: Boolean, default: false }
+  includeDisabled: { type: Boolean, default: false },
+  excludePlatform: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:modelValue', 'change'])
 
 const catalog = useChannelCatalogStore()
 onMounted(() => catalog.ensure())
 
+const platformCodes = new Set(['telegram', 'feishu', 'wecom', 'wecomcs'])
+
 const options = computed(() => {
-  const src = props.includeDisabled ? catalog.allChannels : catalog.channels
+  const src = (props.includeDisabled ? catalog.allChannels : catalog.channels)
+    .filter((channel) => !props.excludePlatform || !platformCodes.has(channel.code))
   return src.map((c) => ({
     value: props.valueKey === 'id' ? c.id : c.code,
     label: c.label || c.name || c.code,

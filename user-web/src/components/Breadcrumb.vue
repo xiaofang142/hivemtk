@@ -87,6 +87,8 @@ const subMenusMap = {
   whatsapp: { parent: 'reach', title: 'WhatsApp' },
   telegram: { parent: 'reach', title: i18n.global.t('电报社群') },
   feishu: { parent: 'reach', title: i18n.global.t('飞书') },
+  wecom: { parent: 'reach', title: i18n.global.t('menu.wecomApplication') },
+  wecomcs: { parent: 'reach', title: i18n.global.t('menu.wecomcsAccount') },
   community: { parent: 'reach', title: i18n.global.t('社群管理') },
   shortLink: { parent: 'reach', title: i18n.global.t('短链管理') },
   livecode: { parent: 'reach', title: i18n.global.t('活码管理') },

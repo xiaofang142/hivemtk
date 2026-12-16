@@ -60,8 +60,13 @@ export function updateUserNotifySettings(id, data) {
   return http.put(`/api/system/users/${id}/notify-settings`, data)
 }
 
-export function getNotifyIdentityOptions() {
-  return http.get('/api/system/users/notify-settings/identity-options')
+export function getNotifyIdentityOptions(params) {
+  const query = {}
+  if (params?.wecom_sender_id) query.wecom_sender_id = params.wecom_sender_id
+  if (params?.feishu_sender_id) query.feishu_sender_id = params.feishu_sender_id
+  return Object.keys(query).length
+    ? http.get('/api/system/users/notify-settings/identity-options', { params: query })
+    : http.get('/api/system/users/notify-settings/identity-options')
 }
 
 export function getSelfNotifyIdentityOptions() {

@@ -72,41 +72,25 @@
         {{ t('channelAccess.openEmployeeNotify') }}
       </el-button>
     </el-card>
-    <WeComApplications
-      ref="wecomDialog"
-      @created="onAccountsChanged"
-      @policy="openChannelAccounts"
-    />
-    <WeComCSAccounts
-      ref="wecomcsDialog"
-      @created="onAccountsChanged"
-      @policy="openChannelAccounts"
-    />
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listAccounts as listTelegramAccounts } from '@/api/telegram'
 import { listAccounts as listFeishuAccounts } from '@/api/feishu'
 import { wecomAccountApi } from '@/api/wecomAccount'
 import { wecomcsAccountApi } from '@/api/wecomcsAccount'
-import WeComApplications from './WeComApplications.vue'
-import WeComCSAccounts from './WeComCSAccounts.vue'
-import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const { t } = useI18n()
 const router = useRouter()
-const catalog = useChannelCatalogStore()
-const wecomDialog = ref(null)
-const wecomcsDialog = ref(null)
 const providers = [
   { key: 'telegram', load: listTelegramAccounts, target: '/telegram/account' },
   { key: 'feishu', load: listFeishuAccounts, target: '/feishu/account' },
-  { key: 'wecom', load: () => wecomAccountApi.listApplications(), dialog: wecomDialog },
-  { key: 'wecomcs', load: () => wecomcsAccountApi.list(), dialog: wecomcsDialog }
+  { key: 'wecom', load: () => wecomAccountApi.listApplications(), target: '/wecom/application' },
+  { key: 'wecomcs', load: () => wecomcsAccountApi.list(), target: '/wecomcs/account' }
 ]
 const states = reactive(Object.fromEntries(providers.map(provider => [provider.key, {
   loading: false, failed: false, total: 0, enabled: 0
@@ -140,16 +124,7 @@ function loadAll() {
   providers.forEach(loadProvider)
 }
 
-function onAccountsChanged() {
-  loadAll()
-  catalog.ensure(true)
-}
-
 function configure(provider) {
-  if (provider.dialog?.value) {
-    provider.dialog.value.open()
-    return
-  }
   router.push(provider.target)
 }
 

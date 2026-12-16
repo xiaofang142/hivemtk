@@ -88,6 +88,8 @@ const moduleNames = [
   "backup", 'securityAudit',
   "workflowOrchestrator",
   "feishu",
+  "wecom",
+  "wecomcs",
   "tuning",
   "systemUser",
   "role",
