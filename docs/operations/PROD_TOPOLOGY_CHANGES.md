@@ -1872,3 +1872,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - AI 线索：发布后新增 completed 59+、identity_conflict 0、completed 残留 `failure_reason` 0；生产非法 sender 消息 83 条（50 条 receipt 已 review、无 pending）被过滤；1 条 17:17:51 `block_budget_exceeded` 隔离来自 17:07–17:17 `tool_unavailable/invalid_response`（ReAct degraded）连续 4 次重试耗尽 14 分钟预算，后续继续调查；其余周期正常产出。
   - AI 画像：pending/processing 0、近期 runs 无 failed/review（除既有 legacy 归档），无敏感标签命中；线索待处理收据 221 条均在 7 天分析窗口内（最老约 5.2 天）。
 - **说明**：本轮仍不处理出站/补投链路；17:21 时生产 `master` 远端为 `3ce68eaca`，另有并行工作树本地提交未随本次发布。证据目录 `docs/audits/2026-12-13-three-agents/round2-evidence-20261216/` 与交叉检查/实施报告。
+
+### 2026-12-16 17:31 线索 ReAct 关闭思考修复发布（链 A）
+
+- **背景**：17:17:51 线索周期 `82826046…` 因 ReAct 连续 4 次 `status=degraded reason=invalid_response` 后被归为 `tool_unavailable`，退避越过 14 分钟 block budget 被隔离；此前画像同一 free 模型已因未关闭思考、推理内容占满输出预算而启用 `DisableThinking/JSONMode`（`6d2fb99f1`）。
+- **修复**：`23f63a5ff fix(lead): 关闭 ReAct 模型思考以避免空响应`，`leadReactDispatchRequest` 显式设置 `DisableThinking: true`（保持严格文本协议及 512 MaxTokens），新增单测断言；定向 `TestLeadReact*` 与并行合入的 `TestSyncPlatformInferenceCatalogs*`/`TestPlatformProvider*` 等测试通过。
+- **发布**：并行会话已将 `98e133607`（平台推理目录）先发布为线上基线（回滚备份 `user-server.bak-20261216-172938` 前版本 `996f9e756b6bc039…`）；本轮在其上发布 `23f63a5ff`：容器启动 `2026-12-16T09:31:00.377452481Z`（+08 17:31:00）；二进制 sha256 `50319881d8284b98b804439824feea40b6172f67daaf63f6d5b8145ee4070633`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-172938`；schema 指纹 `f587c2eebcb56fc6…` 未变；`go vet`/构建、定向测试通过，缺 `POSTGRES_TEST_PASSWORD` 的全量测试门记 UNVERIFIED；容器内/公网 health、口令探针 GREEN、state JSON 校验通过。部署后磁盘 `/dev/vda1` 可用 6.2G（92% used）。
+- **文档**：本条目同步更新审计报告，证据并入 `post-fix-reply-lead-monitor-20261216-1721.txt` 与后续监测记录。
