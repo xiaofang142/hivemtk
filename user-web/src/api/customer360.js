@@ -5,7 +5,7 @@ const suggestionsUrl = accountId => `/api/agent-quality/accounts/${encodeURIComp
 export const listTagSuggestions = (accountId, params) => http.get(suggestionsUrl(accountId), params)
 
 export const decideTagSuggestion = (accountId, suggestionId, decision) =>
-  http.post(`${suggestionsUrl(accountId)}/${encodeURIComponent(suggestionId)}/decision`, decision)
+  http.post(`/api/agent-quality/accounts/${encodeURIComponent(accountId)}/tag-suggestions/${encodeURIComponent(suggestionId)}/decision`, decision)
 
 export const getCustomerBasic = (id, signal) =>
   http.get(`/api/customer-360/basic?user_id=${id}`, undefined, { signal });
