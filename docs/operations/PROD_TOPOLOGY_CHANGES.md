@@ -1,5 +1,12 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-16 · 三种智能体审计整改第一批（链 A）
+
+- 10:14:19 API 发布 `6457566b4`（二进制 sha256 `68fcffdd08d95a12…`，回滚点 `user-server.bak-20261216-101254`，schema `f587c2eebcb56fc6…`），健康检查、默认口令探针、state JSON 均通过。
+- 修复：撤销生产 orchestrator 置信度阈值硬编码 0.5 覆盖（恢复参数中心/默认 0.7）；`enable_auto_reply` 使用请求 ctx 以支持租户级配置；回复澄清早退移至连续上限/情绪/显式转人工之后；移除 Cards 提升置信度绕过；低置信 `review/llm_fallback/auto/unknown` 均转人工；channel-owned 批次认领改用账号阈值而非硬编码 1；恢复/补触发事件保留 `ingress_entry` 与群 @ 元数据及 `reply_authorization_*`；画像 Enqueue 对未启用/未绑定账号不再建 task；画像 `CountSince` 仅统计入站非 AI 有效文本；线索可信分析排除顶层 sagex；两层线索归并优先 `IsLead`。
+- 验证：`go build ./...`、`go vet` 通过；`TestShouldTransfer`、`TestSmartCS03_LowConfidenceTransfer`、`TestCustomerProfileProcess`、`TestProfileBatchServiceLegacyCursor`、`TestCustomerProfileEnqueue`、`TestAIReplyRecovery`、`TestChannelAutoReplyPolicy`、`TestIngressTrustedAnalysis` 等定向测试通过；发布后 `/api/health` `code=0 status=ok`，10:14:20 后真实入站持续落库，无 panic/fatal。
+
+
 > 本文件登记**不在仓库内、但生产机必须存在**的配置。每次变更必须在此留一条，
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
