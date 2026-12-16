@@ -191,7 +191,7 @@ func TestCustomerProfileProcess_RetryFailurePreservesCursorUntilRecovery(t *test
 	}
 }
 
-func TestCustomerProfileProcess_NewMessagesOnBothSidesOfLegacyThreshold(t *testing.T) {
+func TestCustomerProfileProcess_StrictThresholdBeforeLLM(t *testing.T) {
 	for _, scenario := range []struct {
 		name      string
 		group     bool
@@ -202,24 +202,33 @@ func TestCustomerProfileProcess_NewMessagesOnBothSidesOfLegacyThreshold(t *testi
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			result := &customerProfileJudgement{Tags: []customerProfileTag{{Tag: "关注价格"}}}
-			judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{result, result, result}}
+			judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{result}}
 			fixture := newProfileProcessingFixture(t, scenario.group, judge)
-			for batch, count := range []int{1, scenario.threshold - 1, scenario.threshold} {
-				messages := fixture.inbound(t, count)
-				latest := &messages[count-1]
-				if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete {
-					t.Fatalf("处理 %d 条新增消息失败 %v", count, err)
-				}
-				if judge.calls != batch+1 {
-					t.Fatalf("新增 %d 条应触发一次画像，累计应为 %d 次，实际 %d 次", count, batch+1, judge.calls)
-				}
-				run := fixture.latestRun(t)
-				if run.MessageCount != count || run.LastMessageID != latest.ID || run.Status != "completed" {
-					t.Fatalf("应消化 %d 条消息并推进到 %d，实际记录 %+v", count, latest.ID, run)
-				}
-				if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete || judge.calls != batch+1 {
-					t.Fatalf("没有新增消息时不应重复调用，实际累计 %d 次，错误 %v", judge.calls, err)
-				}
+			below := fixture.inbound(t, scenario.threshold-1)
+			latest := &below[len(below)-1]
+			if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete {
+				t.Fatalf("阈值前消息应正常消费，错误 %v", err)
+			}
+			if judge.calls != 0 {
+				t.Fatalf("未达阈值 %d 不得调用画像 LLM，实际调用 %d 次", scenario.threshold, judge.calls)
+			}
+			if run, err := fixture.service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, fixture.conversation); err != nil || run != nil {
+				t.Fatalf("未达阈值不得推进画像游标，实际记录 %+v，错误 %v", run, err)
+			}
+			reaching := fixture.inbound(t, 1)
+			latest = &reaching[0]
+			if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete {
+				t.Fatalf("达到阈值应完成画像，错误 %v", err)
+			}
+			if judge.calls != 1 {
+				t.Fatalf("达到阈值 %d 应仅调用一次画像 LLM，实际 %d 次", scenario.threshold, judge.calls)
+			}
+			run := fixture.latestRun(t)
+			if run.MessageCount != scenario.threshold || run.LastMessageID != latest.ID || run.Status != "completed" {
+				t.Fatalf("应消化 %d 条消息并推进到 %d，实际记录 %+v", scenario.threshold, latest.ID, run)
+			}
+			if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete || judge.calls != 1 {
+				t.Fatalf("没有新增消息时不应重复调用，实际累计 %d 次，错误 %v", judge.calls, err)
 			}
 		})
 	}

@@ -568,7 +568,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 	}
 	logger.Infof("[customer-profile] 画像触发 count=%d account=%d conversation=%s is_group=%t",
 		count, decision.Account.ID, conversationID, hub.IsGroup)
-	if count == 0 {
+	if count == 0 || int(count) < decision.Threshold {
 		return true, time.Time{}, nil
 	}
 
