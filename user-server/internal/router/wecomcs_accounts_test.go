@@ -4,19 +4,36 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"hivemtk-user/internal/channelbot/core"
+	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/service"
 )
 
 func TestWeComCSAccountConfiguration(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cgi-bin/gettoken":
+			fmt.Fprint(w, `{"errcode":0,"access_token":"tok","expires_in":7200}`)
+		case "/cgi-bin/kf/account/list":
+			fmt.Fprint(w, `{"errcode":0,"account_list":[{"open_kfid":"kf1","name":"售后"},{"open_kfid":"wk-valid","name":"客服"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer platform.Close()
+	service.SetWeComCSAccountClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
+	t.Cleanup(func() { service.SetWeComCSAccountClientFactoryForTest(nil) })
 	database := testutil.NewTestDB(t, &model.WeComCSAccount{}, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
@@ -50,6 +67,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	request(7, "GET", "", "", 403)
 	role = "admin"
 	request(7, "POST", "", strings.Replace(create, key, "bad", 1), 400)
+	request(7, "POST", "", strings.Replace(create, `"kf1"`, `"kf-missing"`, 1), 400)
 	var created struct {
 		Account struct {
 			ID        uint   `json:"id"`
@@ -125,6 +143,12 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	var stored model.WeComCSAccount
 	if err := database.First(&stored, account.ID).Error; err != nil || stored.Status != 1 || !stored.AIAgentEnabled || stored.Secret != "sim-private-new" || stored.Token != "sim-callback" || stored.SyncCursor != "cursor-value" {
 		t.Fatalf("轮换密钥后配置或游标不符 %v", err)
+	}
+	if !strings.Contains(request(7, "PUT", suffix, `{"open_kfid":"wk-valid"}`, 200), `"open_kfid":"wk-valid"`) {
+		t.Fatal("未返回更新后的客服账号 ID")
+	}
+	if err := database.First(&stored, account.ID).Error; err != nil || stored.OpenKfID != "wk-valid" || stored.SyncCursor != "" || stored.CursorUpdated != nil || stored.Status != 1 || stored.Secret != "sim-private-new" || !stored.AIAgentEnabled {
+		t.Fatalf("更新客服账号 ID 后配置或游标不符 %v", err)
 	}
 	request(7, "PUT", suffix, `{"status":0,"ai_agent_enabled":false}`, 200)
 	if err := database.First(&stored, account.ID).Error; err != nil || stored.Status != 0 || stored.AIAgentEnabled {

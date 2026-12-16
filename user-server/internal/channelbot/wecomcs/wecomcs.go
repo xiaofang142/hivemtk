@@ -124,6 +124,30 @@ func (c *Client) GetToken(ctx context.Context, corpID, secret string) (string, e
 	return r.AccessToken, nil
 }
 
+type Account struct {
+	OpenKfID string `json:"open_kfid"`
+	Name     string `json:"name"`
+}
+
+func (c *Client) ListAccounts(ctx context.Context, accessToken string) ([]Account, error) {
+	raw, status, err := c.DoJSONBytes(ctx, "POST",
+		c.BaseURL+"/cgi-bin/kf/account/list?access_token="+url.QueryEscape(accessToken), []byte("{}"), nil)
+	if err != nil {
+		return nil, err
+	}
+	var response struct {
+		responseStatus
+		AccountList []Account `json:"account_list"`
+	}
+	if err := response.validate("account/list", status, json.Unmarshal(raw, &response)); err != nil {
+		return nil, err
+	}
+	if response.AccountList == nil {
+		return nil, fmt.Errorf("wecomcs account/list: incomplete response")
+	}
+	return response.AccountList, nil
+}
+
 // TextBody 文本消息体。
 type TextBody struct {
 	Content string `json:"content"`

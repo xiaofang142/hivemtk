@@ -8,7 +8,7 @@
   "guide": "Append the callback path below to your public HTTPS base URL and enter it in the WeCom Customer Service message settings. Update the URL whenever you rotate the identification code.",
   "policyHint": "WeCom Customer Service supports direct messages only. Enable both accounts and service AI, assign a reply agent and turn on direct replies. The default threshold is two customer texts. Set it to one to reply to the first text.",
   "createHint": "Enter your WeCom customer service identifiers and credentials. Saving links a direct message account. Service AI starts off by default.",
-  "rotateHint": "Enter only new credentials. Blank fields keep their current values. The callback token and EncodingAESKey must match the WeCom settings.",
+  "rotateHint": "Enter only new credentials. Blank fields keep their current values. You can also correct the service ID. The callback token and EncodingAESKey must match the WeCom settings.",
   "account_name": "Account name",
   "corp_id": "Company ID (CorpID)",
   "open_kfid": "Service ID (OpenKfID)",

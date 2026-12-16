@@ -26,6 +26,8 @@ func TestClientTokenCacheAndSyncCursor(t *testing.T) {
 		case "/cgi-bin/gettoken":
 			atomic.AddInt32(&tokenCalls, 1)
 			fmt.Fprint(w, `{"errcode":0,"access_token":"tok-1","expires_in":7200}`)
+		case "/cgi-bin/kf/account/list":
+			fmt.Fprint(w, `{"errcode":0,"account_list":[{"open_kfid":"kf1","name":"售后"}]}`)
 		case "/cgi-bin/kf/sync_msg":
 			body := make([]byte, r.ContentLength)
 			_, _ = r.Body.Read(body)
@@ -45,6 +47,10 @@ func TestClientTokenCacheAndSyncCursor(t *testing.T) {
 	}
 	if tokenCalls != 1 {
 		t.Fatalf("token 未缓存，调用 %d 次", tokenCalls)
+	}
+	accounts, err := c.ListAccounts(context.Background(), "tok-1")
+	if err != nil || len(accounts) != 1 || accounts[0].OpenKfID != "kf1" {
+		t.Fatalf("ListAccounts = %+v, %v", accounts, err)
 	}
 	resp, err := c.SyncMsg(context.Background(), "tok-1", SyncMsgReq{Cursor: "c1", Token: "cb", OpenKfID: "kf1"})
 	if err != nil {
@@ -98,6 +104,9 @@ func TestWeComCSRejectsUnconfirmedResponses(t *testing.T) {
 			ctx := context.Background()
 			if _, err := client.GetToken(ctx, "corp", "sim"); err == nil {
 				t.Error("凭证未获确认")
+			}
+			if _, err := client.ListAccounts(ctx, "sim"); err == nil {
+				t.Error("客服账号列表未获确认")
 			}
 			if _, err := client.SyncMsg(ctx, "sim", SyncMsgReq{OpenKfID: "kf"}); err == nil {
 				t.Error("无效响应不能推进游标")

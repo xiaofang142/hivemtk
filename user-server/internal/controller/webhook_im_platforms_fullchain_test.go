@@ -79,6 +79,10 @@ func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 		&model.WeCombBotAccount{},
 		&model.CustomAccount{},
 		&model.WeComCSAccount{},
+		&model.AgentQualityPolicy{},
+		&model.AgentQualityReceipt{},
+		&model.ReplyDispatchDecision{},
+		&model.ReplyGroupGrant{},
 	)
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
@@ -281,6 +285,26 @@ func TestWeCombBotFullChain(t *testing.T) {
 
 func TestWeComCSFullChain(t *testing.T) {
 	e := newIMPlatformEnv(t)
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cgi-bin/gettoken":
+			fmt.Fprint(w, `{"errcode":0,"access_token":"tok","expires_in":7200}`)
+		case "/cgi-bin/kf/account/list":
+			fmt.Fprint(w, `{"errcode":0,"account_list":[{"open_kfid":"kf1","name":"售后"}]}`)
+		case "/cgi-bin/kf/sync_msg":
+			var req wecomcs.SyncMsgReq
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token != "notice-token" || req.OpenKfID != "kf1" {
+				t.Error("拉取未使用对应的临时令牌和客服号")
+			}
+			fmt.Fprint(w, `{"errcode":0,"next_cursor":"c2","has_more":0,"msg_list":[{"msgid":"m-cs-1","open_kfid":"kf1","external_userid":"u1","send_time":1700000000,"origin":3,"msgtype":"text","text":{"content":"wecomcs-hi"}},{"msgid":"m-cs-2","open_kfid":"kf1","external_userid":"u1","origin":5,"msgtype":"text","text":{"content":"service-echo"}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer platform.Close()
+	service.SetWeComCSAccountClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
+	t.Cleanup(func() { service.SetWeComCSAccountClientFactoryForTest(nil) })
+	e.svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	if err := e.db.Create(&model.WeComCSAccount{TenantID: 7, AccountName: "previous", CorpID: "corp", OpenKfID: "previous"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -330,22 +354,6 @@ func TestWeComCSFullChain(t *testing.T) {
 	path, body := signed(event, input.CorpID)
 	wrongCorp, wrongBody := signed(event, "other")
 	wrongKf, wrongKfBody := signed(strings.Replace(event, "kf1", "kf2", 1), input.CorpID)
-	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/cgi-bin/gettoken":
-			fmt.Fprint(w, `{"errcode":0,"access_token":"tok","expires_in":7200}`)
-		case "/cgi-bin/kf/sync_msg":
-			var req wecomcs.SyncMsgReq
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token != "notice-token" || req.OpenKfID != "kf1" {
-				t.Error("拉取未使用对应的临时令牌和客服号")
-			}
-			fmt.Fprint(w, `{"errcode":0,"next_cursor":"c2","has_more":0,"msg_list":[{"msgid":"m-cs-1","open_kfid":"kf1","external_userid":"u1","send_time":1700000000,"origin":3,"msgtype":"text","text":{"content":"wecomcs-hi"}},{"msgid":"m-cs-2","open_kfid":"kf1","external_userid":"u1","origin":5,"msgtype":"text","text":{"content":"service-echo"}}]}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer platform.Close()
-	e.svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 
 	for _, invalid := range []struct {
 		path string
