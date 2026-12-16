@@ -561,8 +561,15 @@ func TestOutboundDeliveryBarrier_RefetchAndClaimRespectScopeAndLease(t *testing.
 	ready := seedDeliveryBarrierPair(t, ctx, database, 6109, platform, accountID, conversationID, "refetch-ready", time.Minute, nil, "pending", "", "")
 	check := func(rows []model.MessageHub, err error) {
 		t.Helper()
-		if err != nil || len(rows) != 1 || rows[0].ID != ready.ID {
-			t.Fatalf("补拉只能返回当前租户无租约、无暂存且来源有效的待发行，rows=%v err=%v", rows, err)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("补拉应返回当前租户来源有效的两条待发行，历史安静时段标记不得阻断，rows=%v err=%v", rows, err)
+		}
+		found := map[uint]bool{}
+		for _, row := range rows {
+			found[row.ID] = true
+		}
+		if !found[ready.ID] || !found[held.ID] {
+			t.Fatalf("补拉包含非法来源、跨租户或已认领消息，rows=%v", rows)
 		}
 	}
 	check(repository.FetchOutboundSince(ctx, platform, accountID, 0, 20))

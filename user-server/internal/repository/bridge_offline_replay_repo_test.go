@@ -1,7 +1,3 @@
-// bridge_offline_replay_repo_test.go 离线回扫对 reach_delayed_outbound 的读写口径。
-//
-// 建表统一走 model.AutoMigrate（与 v3.26.0 迁移建的列一致），
-// 这样"SQL 引用了无人建立的列"会在真库上直接暴露，而不是靠肉眼比对 DDL。
 package repository
 
 import (
@@ -19,7 +15,9 @@ import (
 
 func setupOfflineReplayTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return testutil.NewTestDB(t, &model.DelayedOutboundReply{}, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageBatch{}, &model.ReplyMessageReceipt{})
+	database := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, database)
+	return database
 }
 
 func seedOfflineSendRetry(t *testing.T, database *gorm.DB, accountID, conversationID string, attempts int) uint {
@@ -46,7 +44,6 @@ func seedOfflineSendRetry(t *testing.T, database *gorm.DB, accountID, conversati
 	return retry.ID
 }
 
-// seedPendingDelayedAt 造一条指定到期时间的 pending 延迟出站，返回其 ID。
 func seedPendingDelayedAt(t *testing.T, database *gorm.DB, accountID, convID string, sendAt time.Time, attempts int) uint {
 	t.Helper()
 	rec := &model.DelayedOutboundReply{
@@ -65,7 +62,6 @@ func seedPendingDelayedAt(t *testing.T, database *gorm.DB, accountID, convID str
 	return rec.ID
 }
 
-// seedPendingDelayed 造一条到期的 pending 延迟出站，返回其 ID。
 func seedPendingDelayed(t *testing.T, database *gorm.DB, accountID, convID string) uint {
 	t.Helper()
 	return seedPendingDelayedAt(t, database, accountID, convID, time.Now().Add(-time.Hour), 0)
@@ -84,7 +80,6 @@ func readDelayedStatus(t *testing.T, database *gorm.DB, id uint) (string, int) {
 	return got.Status, got.Attempts
 }
 
-// seedBridgeAccount 造一条桥接渠道账号行（R14：检测的数据源就是这张表）。
 func seedBridgeAccount(t *testing.T, database *gorm.DB, channel, accountID, status string, lastSyncAt *time.Time) {
 	t.Helper()
 	acc := &model.BridgeAccount{
@@ -98,14 +93,6 @@ func seedBridgeAccount(t *testing.T, database *gorm.DB, channel, accountID, stat
 	}
 }
 
-// TestListBridgeAccounts_ReadsRealColumns 渠道快照必须取自 bridge_accounts 的实有列。
-//
-// 旧实现的两条渠道查询分别引用 bridge_metrics（指标时间序列，没有 platform /
-// account_id / updated_at）与 bridge_accounts.platform（该表的渠道列叫 channel），
-// 在真库上必然 42703 ⇒ DetectOfflineChannels 恒报错返回 ⇒ 离线回扫从未投过一条。
-//
-// reachable 是查询里算出来的表达式，不是表列：它必须与渠道总览的在线计数同一条口径，
-// 否则同一份数据会在回扫日志和总览面板上量出两个"在线数"。
 func TestListBridgeAccounts_ReadsRealColumns(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.BridgeAccount{})
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
@@ -115,10 +102,7 @@ func TestListBridgeAccounts_ReadsRealColumns(t *testing.T) {
 	stale := now.Add(-time.Hour)
 	seedBridgeAccount(t, database, "douyin", "acc-online", "online", &now)
 	seedBridgeAccount(t, database, "xiaohongshu", "acc-off", "offline", &stale)
-	// 粘住的在线位：status 仍是 online，但早就没同步过了（扩展被杀时就是这一格）。
 	seedBridgeAccount(t, database, "kuaishou", "acc-sticky", "online", &stale)
-	// 从未同步过（注册了账号但扩展一次也没来过）：没有可比的时间戳，必须算不可达，
-	// 否则 now() - NULL 在 SQL 里是 NULL、整条件判为" unknown"，行会被静默漏掉而不是归到离线侧。
 	seedBridgeAccount(t, database, "xianyu", "acc-neversync", "online", nil)
 
 	rows, err := repo.ListBridgeAccounts(ctx, 30)
@@ -160,9 +144,6 @@ func TestListBridgeAccounts_ReadsRealColumns(t *testing.T) {
 	}
 }
 
-// TestListBridgeAccounts_GraceSecondsIsTheKnob 窗口参数必须真的参与判定：
-// 同一个账号（2 分钟前同步过）在 30s 窗口下不可达、在 300s 窗口下达。
-// 传进去不参与 SQL 的话，配置项 bridge/online_grace_window 改了没人受影响。
 func TestListBridgeAccounts_GraceSecondsIsTheKnob(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.BridgeAccount{})
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
@@ -190,8 +171,6 @@ func TestListBridgeAccounts_GraceSecondsIsTheKnob(t *testing.T) {
 	}
 }
 
-// TestListBridgeAccounts_NoDBGuardReturnsNil 无库时必须返回空快照而非 panic：
-// 回扫由 cron 调用，DB 未装配的进程里它应当静默无事可做。
 func TestListBridgeAccounts_NoDBGuardReturnsNil(t *testing.T) {
 	rows, err := NewBridgeOfflineReplayRepositoryWithDB(nil).ListBridgeAccounts(context.Background(), 30)
 	if err != nil || rows != nil {
@@ -199,9 +178,6 @@ func TestListBridgeAccounts_NoDBGuardReturnsNil(t *testing.T) {
 	}
 }
 
-// TestOfflineReplayListReadsRealColumns 列表查询必须落在真实列上：
-// 引用不存在的列时 gorm 的 SELECT * 不会报错，只会把那几个字段永远留成零值，
-// 于是重放带着空 msg_type / 空 event_id 出站，且没有任何报警。
 func TestOfflineReplayListReadsRealColumns(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
@@ -227,10 +203,6 @@ func TestOfflineReplayListReadsRealColumns(t *testing.T) {
 	}
 }
 
-// TestOfflineReplayOnlyPicksDueRows 未到期的行不得被离线回扫提前投递。
-//
-// quiet_hours 行的 send_at 就是"次日窗口开放"的时刻；回扫不看 send_at 等于
-// 在客户免打扰时段把这条回复推出去，把窗口语义整个抹掉。
 func TestOfflineReplayOnlyPicksDueRows(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
@@ -251,11 +223,6 @@ func TestOfflineReplayOnlyPicksDueRows(t *testing.T) {
 	}
 }
 
-// TestOfflineReplayStatusWritesLandOnTable 重放收口必须真的改到行上。
-//
-// 旧实现的两条 UPDATE 写的是 retry_count / replayed_at —— 表和模型里都没有这两列，
-// 在 Postgres 上直接 42703，而调用方用 `_ =` 吞掉错误：行永远停在 pending，
-// 这条链路每 5 分钟把同一条消息重投一次。
 func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
@@ -278,7 +245,6 @@ func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 	if err != nil || badClaim == nil {
 		t.Fatalf("失败改排前必须取得当前租约: %v", err)
 	}
-	// 显式模拟退避到期，只测试下一轮可读取，不缩短生产退避。
 	if err := repo.MarkDelayedOutboundReplayFailed(ctx, badID, badClaim.ClaimToken, time.Now().Add(-time.Second), "渠道未就绪"); err != nil {
 		t.Fatalf("MarkDelayedOutboundReplayFailed: %v", err)
 	}
@@ -292,7 +258,6 @@ func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 		t.Errorf("失败原因未落库: %q err=%v", lastErr, err)
 	}
 
-	// 3) 只有成功路径该被摘出 pending：失败行仍会被下一轮取到（且只多算一次 attempts）
 	rows, err := repo.ListPendingDelayedOutbound(ctx, "tg", "acc-bad", 10)
 	if err != nil || len(rows) != 1 {
 		t.Errorf("失败行应仍在待发队列, got %d 条 err=%v", len(rows), err)
@@ -319,9 +284,6 @@ func TestOfflineReplayRejectsAlreadyDeliveredOriginal(t *testing.T) {
 	}
 }
 
-// TestOfflineReplayClaimPreventsDoubleSend 抢占必须是原子的：
-// 离线回扫与 H-3 主链路 drain 同一张表的 pending 行，若两边都直接投递，
-// 同一份内容会在一次周期里发给客户两次。只有把 pending→sending 的更新当入场券才安全。
 func TestOfflineReplayClaimPreventsDoubleSend(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
@@ -344,8 +306,6 @@ func TestOfflineReplayClaimPreventsDoubleSend(t *testing.T) {
 	}
 }
 
-// TestOfflineReplayAbandonConverges 重投次数用尽的行必须收口到终态 failed，
-// 否则一条永远投不出的行会以 5 分钟一次的节奏永久占用回扫。
 func TestOfflineReplayAbandonConverges(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
