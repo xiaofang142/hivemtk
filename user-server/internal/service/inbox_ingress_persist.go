@@ -664,9 +664,6 @@ func leadAnalysisDiscoveryEligible(hub *model.MessageHub) bool {
 	if hub == nil {
 		return false
 	}
-	if hub.BridgeLeadEligible {
-		return true
-	}
 	eligible, _ := hub.Extra["analysis_eligible"].(bool)
 	return eligible
 }
