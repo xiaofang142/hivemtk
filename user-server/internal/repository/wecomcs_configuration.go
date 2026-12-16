@@ -61,6 +61,17 @@ func (r *WeComCSAccountRepository) ListConfigured(ctx context.Context) ([]model.
 	return accounts, err
 }
 
+func (r *WeComCSAccountRepository) GetConfigured(ctx context.Context, id uint) (*model.WeComCSAccount, error) {
+	account, err := r.GetByID(ctx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrWeComCSAccountMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	return account, nil
+}
+
 func (r *WeComCSAccountRepository) UpdateConfiguration(ctx context.Context, id uint, changes map[string]any) (*model.WeComCSAccount, error) {
 	tenantID, err := platformAccountTenant(ctx)
 	if err != nil {

@@ -95,7 +95,18 @@
       <p class="instructions">
         {{ t(editing ? 'wecomcs.rotateHint' : 'wecomcs.createHint') }}
       </p>
-      <strong v-if="editing">{{ editing.account_name }} · {{ editing.open_kfid }}</strong>
+      <strong v-if="editing">{{ editing.account_name }}</strong>
+      <el-form-item
+        v-if="editing"
+        :label="t('wecomcs.open_kfid')"
+        required
+      >
+        <el-input
+          v-model="form.open_kfid"
+          name="open_kfid"
+          autocomplete="off"
+        />
+      </el-form-item>
       <template v-else>
         <el-form-item
           v-for="field in identityFields"
@@ -226,7 +237,7 @@ function openCreate(name = '') {
 function openEdit(account) {
   editing.value = account
   form.value = {
-    status: account.status, ai_agent_enabled: account.ai_agent_enabled,
+    status: account.status, ai_agent_enabled: account.ai_agent_enabled, open_kfid: account.open_kfid || '',
     secret: '', callback_token: '', encoding_aes_key: ''
   }
 }
@@ -256,6 +267,10 @@ async function save() {
     changes[field] = value
   }
   if (current) {
+    if (form.value.open_kfid !== current.open_kfid) {
+      if (invalidField(form.value.open_kfid, 100)) return ElMessage.warning(t('wecomcs.invalid'))
+      changes.open_kfid = form.value.open_kfid
+    }
     for (const field of ['status', 'ai_agent_enabled']) {
       if (form.value[field] !== current[field]) changes[field] = form.value[field]
     }

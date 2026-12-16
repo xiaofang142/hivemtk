@@ -118,7 +118,7 @@ var SystemMenuTree = []SystemMenuNode{
 				Roles: []string{"admin"},
 				Children: []SystemMenuNode{
 					{Key: "leadMiningAgents", Title: "线索发现智能体", Icon: "Cpu", Path: "/leads/mining-agents", Roles: []string{"admin"}},
-					{Key: "leadNotifyRoutes", Title: "线索通知路由", Icon: "Bell", Path: "/leads/notify-routes", Roles: []string{"admin"}},
+					{Key: "leadNotifyRoutes", Title: "员工通知设置", Icon: "Bell", Path: "/leads/notify-routes", Roles: []string{"admin"}},
 				},
 			},
 			{

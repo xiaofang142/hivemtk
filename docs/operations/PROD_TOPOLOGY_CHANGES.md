@@ -1942,3 +1942,52 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/system/rag-product`：点击「新增产品」创建临时 RAG 产品 `e2e-rag-temp-20261216`（类别：产品咨询；LLM：`deepseek-chat` + `https://api.deepseek.com/v1` + 临时占位 Key；文本向量：`BAAI/bge-large-zh-v1.5` + `https://api.siliconflow.cn/v1` + 临时占位 Key + 维度 1024；重排：`BAAI/bge-reranker-v2-m3` + `https://api.siliconflow.cn/v1` + 临时占位 Key），提交出现「创建成功」提示。生产库核对 `rag_products` 行 `9c5df267-42ad-4f02-aa60-bf10fdc4d46e`、tenant_id=18、category=产品咨询，LLM/embedding/rerank 的 base_url、model、key_set、emb_dimension=1024、emb_enabled/rerank_enabled=true、is_active=true 均落库。随后点击行内删除并确认，出现「删除成功」提示，页面仅保留原有两条产品，数据库按名称计数为 0。
   - 租户级回落端点：`GET /api/llm/embedding-config/tenant` 返回 200 `{"enabled":true,"model":"bge-large-zh-v1.5","provider_name":"websitetool-embed","source":"platform"}`；`GET /api/llm/rerank-config/tenant` 返回 200 `{"enabled":true,"model":"local-rerank","provider_name":"local-rerank","source":"platform"}`，确认平台 embedding/rerank 目录对租户 18 生效。
 - **数据清理说明**：本次人工验证使用的均为临时测试记录和占位 API Key；临时 LLM provider、临时 RAG 产品已通过线上 UI 删除并复核接口/数据库无残留；未改动原有产品与平台目录记录。
+
+### 2026-12-16 19:04 员工通知配置集中到人员管理与员工自助修改（链 A + 链 D）
+
+- **背景与方案**：按用户确认，将「渠道配置」与「员工通知配置」拆成两个场景：渠道接入页与渠道账号只负责对客渠道与消息；员工通知收件渠道、身份与订阅事件集中到人员管理一次性配置，并允许员工登录后在个人资料自行修改；渠道负责人不再作为通知收件前置条件。
+- **后端与数据**：
+  - 新增表 `employee_notify_preferences`（租户+员工维度记录启用通知渠道 `in_app/wecom/feishu/telegram` 与订阅事件 `lead_discovery`）和 `tenant_notify_senders`（每租户每外部渠道选择员工通知发送平台账号，直连平台账号，不要求渠道账号，排除微信客服）。
+  - 新增迁移 v3.159.0 `employee_notify_config`：创建新表并从未停用的旧线索通知路由回填偏好与发送应用（保留旧表、历史路由与 outbox 投递记录，不重放历史消息）。生产租户 18 回填结果：user_id=18 偏好 `channels=["in_app","wecom","feishu"]`、`event_types=["lead_discovery"]`；发送应用 `wecom→wecom_accounts#4`、`feishu→feishu_accounts#8`，无 Telegram；停用的旧路由不纳入。
+  - 新增接口：管理员 `GET/PUT /api/system/users/notify-settings`、`GET /api/system/users/notify-settings/overview`、`GET/PUT /api/system/users/:id/notify-settings`；所有已登录员工 `GET/PUT /api/auth/notify-settings`（仅能改自己的通知偏好与通知身份，不能改角色/状态）。管理员在人员管理创建/编辑员工时一次保存基础信息、通知身份、启用渠道与订阅事件；租户发送设置校验平台账号归属、启用与凭据就绪，批量选择先全量校验后写入。
+  - `LeadNotifyService` 运行时分流：存在员工通知偏好时按员工订阅渠道与租户发送应用投递，站内信投递给员工本人，外部渠道校验身份与凭据后入 outbox，RouteID `emp:<uid>`、RouteScope `employee`；持久化 worker 发送前重新鉴权（员工在职、偏好仍允许该渠道、通知身份未变、发送应用未变）；无任何员工偏好时保留原旧路由兜底。外部补发 `EnqueueExternalForClue` 同步支持员工偏好路径。
+  - 提交 `b4d31a9e0 feat(notify): 将员工通知配置集中到人员管理与个人设置`。
+- **前端**：
+  - 人员管理 `/system/users`：通知列按已配置渠道展示标签（站内/企业微信/飞书/TG）并提示未就绪缺项；编辑账号弹窗整合通知接收身份（与渠道负责人无关）、启用渠道、线索发现事件与就绪提示；新增「通知发送设置」弹窗按渠道选择员工通知发送应用；未配置员工默认勾选站内信。后续修复：未配置渠道下拉不再显示原始 `0`，改为占位「未配置（停用该渠道）」（提交 `90e0a1d6b fix(ui): 修复通知发送设置未配置项显示为0`）。
+  - 个人资料 `/profile` 新增「通知设置」卡片，员工可自助维护通知身份、启用渠道并查看各渠道就绪状态后保存。
+  - 渠道接入配置 `/channels/access` 移除旧「线索通知路由」入口，改为说明员工通知在人员管理/个人资料配置并跳转人员管理；旧路由 `/leads/notify-routes` 重定向到 `/system/users`；菜单标题改为「员工通知设置」；补齐 9 语种 i18n；更新系统用户单测 mock。
+- **测试与验证**：
+  - 后端：`gofmt`；编译及定向测试（带测试库 env）`TestLeadNotify|TestLeadMiningNotify|TestMenu|TestAuthProfile|TestSystemUser|TestProfile` 在 service/controller/router/migration/app 全部通过；新增迁移测试 `TestEmployeeNotifyConfigMigrationBackfillsLegacyRoutes` 通过（验证回填偏好渠道、发送应用、停用路由排除、幂等执行）。未运行全量 Go 测试套件。
+  - 前端：触及文件 eslint 通过；定向 vitest 3 文件 41 用例通过；`i18n-extract --base zh` 通过（非基准缺失 48 项低于阈值 50）；`npm run build` 在干净 worktree 通过（buildId `b4d31a9e0-1797418444980` 与修复后 `90e0a1d6b-1797418726133`，PWA 预缓存 711 项）。
+- **链 A（user-server）**：由主仓 master 在 `b4d31a9e0`（带测试库 env）执行 `./deploy/deploy-api.sh --skip-tests`，日志 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/deploy-api-employee-notify-20261216.log`。二进制本地 sha256 `c7fa1ddb32f42d7a1c38da532ab07133ed32571a2f8e55e068b2cf3d6570570e`，内嵌版本 `b4d31a9e0`（部署时主仓存在其他会话的 wecomcs 未提交改动，部署脚本标记 `vcs.modified=true`；这些改动后续由其他会话提交为 `77690427e`，本轮员工通知后端文件未受影响）；部署前二进制 `01a2f763ced16060…`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-185149`；镜像 `sha256:d491d4c99462496a6a3996d51e486393af9fba0117ae819d28888cc1850f0ccd`；容器启动 `2026-12-16T10:53:20.4001778Z`；容器与公网 `/api/health` 正常，默认凭据探针 GREEN；`deploy/.api-deploy-state.json` 已更新（gitignored）。生产库核验新表与租户 18 回填数据一致。
+- **链 D（user-web SPA）**：为避开主仓其他会话未提交前端改动，在干净 worktree 构建。首次快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261216-185418.tgz`（buildId `b4d31a9e0-1797418444980`）；修复后最终快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261216-185852.tgz`（buildId `90e0a1d6b-1797418726133`，buildTime `2026-12-16T10:58:50.618Z`），rsync 至 `/www/wwwroot/hivemtk/user-web/`（跳过 `.user.ini`）。最终公网与本地 `index.html` sha256 均为 `0d96f52b8b09b584ea4faacb9657266fc15d91904e3e6f4977c06640daaf7e6a`，`version.json` sha256 `3a629646db39808e2a1dcc15828a8317f3a271c811dd4ba055d6d4e9eabc12d0`，公网 buildId 一致。
+- **线上真人验收（ego-browser TaskSpace 1 `hivemtk-online` p1，逐元素显式操作）**：
+  - `/system/users`：刷新新包后表头为「创建账号」「通知发送设置」；管理员 `hivemtk` 通知列显示站内/企业微信/飞书，`QA Tester` 显示未配置。打开「通知发送设置」弹窗，企业微信显示 `wwba7af46c2a6d0162 / 应用 1000003 · #4`，飞书显示 `hivemtk工作号 · #8`，修复后 Telegram 显示占位「未配置（停用该渠道）」而非 `0`。
+  - 编辑 `QA Tester`：弹窗显示「通知接收身份」说明（仅用于员工接收线索通知，与渠道账号负责人无关；员工可在个人资料自行修改）、通知偏好默认勾选站内信、未勾选企微/飞书/TG、订阅事件「线索发现」勾选且禁用，证明一次性配置入口生效。
+  - `/profile`：出现「通知设置」卡片，通知身份已回填企微 `XiaoHuangPei`、飞书 `ou_9438a6fae88861988d4fede0b554b538`、Telegram 为空；渠道勾选站内/企微/飞书，就绪标签显示站内就绪、企微就绪、飞书就绪、Telegram 未配置（停用该渠道）；点击「保存配置」提示「保存配置成功」。
+  - `/channels/access`：底部说明已改为「接入配置与员工通知分开管理…在人员管理中统一配置，员工也可在个人资料自行修改」，按钮「前往人员管理配置员工通知」；访问旧路径 `/#/leads/notify-routes` 已重定向到 `/#/system/users`。
+- **说明与边界**：旧 `lead_mining_notify_routes` 表与历史投递记录、旧 `NotifyRoutes.vue`/API 保留用于兼容历史测试，不再作为入口；本轮未发送真实外部通知消息（遵循不发真实消息红线），运行时/持久化投递逻辑由定向 Go 测试覆盖，线上通过页面与接口数据完成验证；邮件/短信等其他外部通道不在本次员工线索通知范围。
+
+### 2026-12-16 18:16–19:10 租户 146 微信客服收不到消息全链路排查与修复（链 A + 链 D）
+
+- **客户与现象**：租户 146（北京星星科技公司，`tw4n9sc`，管理员 `XingChen`，用户 163）于 16:16 创建微信客服账号「客服-小花」（`wecom_cs_accounts#2`，企业 ID `wwa758515a72144870`）。外部微信用户发送「你好」「123」后平台无入站记录、无 AI 回复。
+- **全链路根因**：
+  1. 创建的客服账号 `open_kfid` 填成了 `kfcb2266e4c27b99f31`（形如微信客服链接 kfid），并非企业微信 `kf/account/list` 返回的 `open_kfid`；企业真实客服账号为 `wkyKtQQAAA08C6vquTtulNT7SKGemjOw`（名称「小助理」）。企业 ID/Secret 可正常换取 token，但 `sync_msg` 持续报 `retcode=95000 invalid open_kfid`，服务日志每 60 秒出现 `[WeComCS] sweep account=2 failed`，客户消息因此从未被拉取，`webhook_events` 与 `message_hub` 均为空。
+  2. 账号创建接口只校验 `open_kfid` 长度/格式，未向企业微信校验归属，错误 ID 被静默接受；更新接口与前端编辑弹窗不支持修改 `open_kfid`，客户无法自助纠正。
+  3. 租户 146 尚未配置任何 AI 智能体，`wecom_cs_accounts#2.ai_agent_enabled=false`；关联渠道账号 `channel_accounts#29` 未绑定 `auto_reply_agent_id` 且 `private_reply_enabled=false`；租户 146 LLM 钱包已存在（`llm_wallets#156`，20M/4M tokens），平台共享模型 `deepseek/deepseek-v4.1-flash-1017-free` 可用。
+  4. 微信客服回调 URL 未在企业微信后台实际验证/配置：服务器日志与 nginx 访问日志均无微信客服回调请求；服务端 60 秒轮询拉取可独立同步消息，但实时性依赖轮询。
+- **代码修复**：提交 `77690427e fix(wecomcs): 校验客服账号 ID 并支持纠正配置`，已推送 `upstream` 与 `gitee-upstream`：
+  - `wecomcs.Client` 新增 `ListAccounts`（`POST /cgi-bin/kf/account/list`），校验 `errcode`、HTTP 状态与 `account_list` 完整性；`WeComCSAccountService` 创建账号时先以 `corp_id + secret` 换取 token 并核对 `open_kfid` 确实属于该企业，不属于或接口失败返回明确错误；更新支持 `open_kfid` 字段，修改前同样验证，变更时清空旧 `sync_cursor`/`cursor_updated_at`，仅换 Secret 不改游标。
+  - 控制器验证失败返回 400 与提示「无法验证微信客服账号，请核对微信客服企业 ID、Secret 和客服账号 ID」并记录验证日志。
+  - 前端 `WeComCSAccounts.vue` 编辑弹窗新增客服账号 ID 输入框，允许修正；同步 9 语种 `rotateHint` 文案；同步更新单测与全链路测试 fixture（补齐 `newIMPlatformEnv` 缺失的 `AgentQualityPolicy/AgentQualityReceipt/ReplyDispatchDecision/ReplyGroupGrant` 模型）。
+  - 验证：`gofmt`、`eslint` 通过；带测试库环境执行 `TestClientTokenCacheAndSyncCursor|TestWeComCSRejectsUnconfirmedResponses|TestWeComCSAccountConfiguration|TestWeComCSFullChain`，`wecomcs`/`router`/`controller` 三包全部通过。
+- **线上数据与配置修复（通过产品接口 + 最小 SQL）**：
+  - 使用 `XingChen` 登录后创建智能体 `ai_agents#70`（`tenant146-wecomcs-service`，微信客服助手，`customer_service/passive`，模型 `deepseek/deepseek-v4.1-flash-1017-free`，状态 1）；`POST /api/ai-agents/70/test` 返回 code 0 与正常回复，LLM 路由 `tokenrouter-free-primary` 生效。
+  - `PUT /api/channel-accounts/29` 绑定 `auto_reply_agent_id=70`、`private_reply_enabled=true`、`private_reply_message_threshold=2`；`PUT /api/wecom/cs-accounts/2` 开启 `ai_agent_enabled=true`。修正前用 SQL 将 `wecom_cs_accounts#2.open_kfid` 更正为 `wkyKtQQAAA08C6vquTtulNT7SKGemjOw`。
+  - 修复后 60 秒轮询成功：`sync_cursor=4gw7MepFLfgF2VC5nou`，`cursor_updated_at=2026-12-16 18:46:32.53203+08`；平台 `message_hub` 新增 2 条历史入站：`#99438`「你好」（16:35:00）与 `#99439`「123」（17:22:44），会话 `wmyKtQQAAADcuGYfMmLQWJ1J80EwC1jg`。因超过 5 分钟历史消息防重放窗口，日志 `[Inbox] 钩子3：最后一条 inbound 超过 5 分钟，历史消息不触发 AI`，未对历史消息补发回复；后续新客户消息将在 60 秒内拉取并触发 AI。
+- **链 A（user-server）**：`./deploy/deploy-api.sh --skip-tests` 部署 `77690427e`；容器启动 `2026-12-16T11:03:35.975378108Z`（+08 19:03:35）；二进制本地/远端 sha256 `982bf70484fbad5e…`；image `sha256:8fedff29256ea8967a1f3fa965d25ad19e0919516c9d271c87c84aa5e15c578c`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-190224`；schema 指纹 `f587c2eebcb56fc6…` 未变；容器内/公网 health 正常、默认口令探针 GREEN、部署 state JSON 校验通过（部署时工作树存在其他会话前端未提交改动，日志 `vcs.modified=true`，内嵌 revision 为 `77690427e`）。
+- **链 D（user-web SPA，干净 worktree `/Users/xiaofang/worktrees/wecomcs-ui-deploy-20261216`，排除其他会话未提交文件）**：`npm run build` 通过，buildId `77690427e-1797419067235`、buildTime `2026-12-16T11:04:31.704Z`；备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261216-190446.tgz`；rsync 至 `/www/wwwroot/hivemtk/user-web/`（跳过 `.user.ini`）。本地/远端/公网三方 sha256 一致：`index.html` `0edac5e9b701896a74691d5c47bc3e89c5d34294a0756b245b8f4a2f0c2e31c8`、`version.json` `c09c076bab3dfb1baf22e6b57a1b7f218bb6c2658891054e2b5bafaa6c853012`、`assets/i18n-tr63AiCH.js` `fec5e6a3f4784a0a115e6f2f5f1d2e830177ea165a4d14f1b8082700b5ce29de`（含新文案「可修正客服账号 ID」）、`assets/channels-Dv7l3PRu.js` `dc672cedc0b6a9e3e9a5089f9b2ef00d5f428eb8ad302c5d28bc29ae89992de8`。
+- **发布后线上接口与日志验收（租户 146）**：
+  - `PUT /api/wecom/cs-accounts/2 {"open_kfid":"kfcb2266e4c27b99f31"}` 返回 HTTP 400 `INVALID_PARAM_1001` 与验证失败提示；`PUT /api/wecom/cs-accounts/2 {"open_kfid":"wkyKtQQAAA08C6vquTtulNT7SKGemjOw","status":1}` 返回 code 0，游标仍为 `2026-12-16T18:46:32.53203+08:00` 未被重置；匿名 `GET /api/wecom/cs-accounts` 返回 401。
+  - 复核数据库：账号 `#2` open_kfid/ai_agent_enabled/status/cursor 正确；`channel_accounts#29` 绑定智能体 70、私聊开启、阈值 2；`ai_agents#70` 状态 1；`message_hub` 两条入站无异常删除；重启后日志无 `sweep account=2 failed` 或 `invalid open_kfid`。
+- **待客户在企微后台完成的动作**：将微信客服回调 URL 配置为企业微信后台可用地址 `https://work.xapptool.cn/api/webhook/wecomcs/2?identify_code=cid_ea2ca62d3469453e8ab11ff2c46143a5`（GET 校验与消息推送）。当前未收到任何企微回调请求，服务端已通过 60 秒轮询持续拉取消息。

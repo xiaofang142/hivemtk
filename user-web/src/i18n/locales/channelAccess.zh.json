@@ -1,11 +1,11 @@
 {
-  "separationTitle": "接入配置与通知路由分开管理",
-  "separationDescription": "本页集中维护各渠道的接入凭据与平台账号，保存后系统会自动创建或关联统一的渠道账号与识别码。线索通知发到哪位员工、使用哪种通知方式，请在「线索通知路由」中配置。",
+  "separationTitle": "接入配置与员工通知分开管理",
+  "separationDescription": "本页仅维护面向客户的渠道接入凭据与平台账号，保存后系统会自动创建或关联统一的渠道账号与识别码。员工线索通知方式与收件人在「人员管理」统一配置，员工也可在「个人资料」自行修改。",
   "summary": "已配置 {total} 个，启用 {enabled} 个",
   "loadFailed": "加载账号列表失败，请刷新重试。",
   "openAccounts": "管理渠道账号",
-  "nextStep": "接入完成后，如需把线索通知发送到企业微信、飞书或 Telegram，请继续配置通知路由。",
-  "openNotifyRoutes": "前往线索通知路由",
+  "nextStep": "渠道接入配置与员工通知配置属于两个场景。如需配置员工如何接收线索通知，请前往人员管理（管理员）或个人资料（员工本人）。",
+  "openEmployeeNotify": "前往人员管理配置员工通知",
   "telegram": {
     "title": "Telegram 机器人",
     "description": "填写 Bot Token 后自动校验并生成回调地址与运营账号，支持群聊和私聊接入。",
@@ -18,7 +18,7 @@
   },
   "wecom": {
     "title": "企业微信自建应用",
-    "description": "填写企业 ID、AgentID 与应用 Secret 或企业 Secret，用于成员会话接入和线索通知发送。",
+    "description": "填写企业 ID、AgentID 与应用 Secret 或企业 Secret，用于成员会话接入；是否作为员工通知发送应用由员工通知设置单独选择。",
     "action": "配置企业微信应用"
   },
   "wecomcs": {

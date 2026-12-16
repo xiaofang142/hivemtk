@@ -9,11 +9,17 @@ import (
 
 func setupSystemUserRoutes(auth *gin.RouterGroup) {
 	ctrl := controller.NewSystemUserAdminController()
+	notifyCtrl := controller.NewEmployeeNotifyController()
 	admin := auth.Group("/system/users", middleware.RequireAdminMiddleware())
 	{
+		admin.GET("/notify-settings/overview", notifyCtrl.ListOverview)
+		admin.GET("/notify-settings", notifyCtrl.GetTenantSettings)
+		admin.PUT("/notify-settings", notifyCtrl.UpdateTenantSettings)
 		admin.GET("", ctrl.GetUsers)
 		admin.GET("/stats", ctrl.GetStats)
 		admin.GET("/:id", ctrl.GetByID)
+		admin.GET("/:id/notify-settings", notifyCtrl.GetUserSettings)
+		admin.PUT("/:id/notify-settings", notifyCtrl.UpdateUserSettings)
 		admin.POST("", ctrl.Create)
 		admin.PUT("/:id", ctrl.Update)
 		admin.PUT("/:id/enabled", ctrl.SetEnabled)

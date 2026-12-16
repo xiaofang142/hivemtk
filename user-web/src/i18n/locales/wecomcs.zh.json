@@ -8,7 +8,7 @@
   "guide": "添加账号后，将公网 HTTPS 地址与下方回调路径拼接，填入企业微信的微信客服接收消息配置。重置识别码后需同步更新回调地址。",
   "policyHint": "微信客服仅支持私聊。启用客服账号和渠道账号，开启客服 AI，绑定自动回复智能体并开启单聊回复。默认累计 2 条客户文字触发，设为 1 可首条触发。",
   "createHint": "填写微信客服的企业 ID、客服账号 ID 和凭据。保存后自动关联私聊渠道账号，客服 AI 默认关闭。",
-  "rotateHint": "仅填写需要更换的凭据，留空保留原值。回调 Token 和 EncodingAESKey 需与企业微信后台一致。",
+  "rotateHint": "仅填写需要更换的凭据，留空保留原值；可修正客服账号 ID。回调 Token 和 EncodingAESKey 需与企业微信后台一致。",
   "account_name": "账号名称",
   "corp_id": "企业 ID (CorpID)",
   "open_kfid": "客服账号 ID (OpenKfID)",

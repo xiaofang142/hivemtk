@@ -67,9 +67,9 @@
       <el-button
         link
         type="primary"
-        @click="openNotifyRoutes"
+        @click="openEmployeeNotify"
       >
-        {{ t('channelAccess.openNotifyRoutes') }}
+        {{ t('channelAccess.openEmployeeNotify') }}
       </el-button>
     </el-card>
     <WeComApplications
@@ -157,8 +157,8 @@ function openChannelAccounts() {
   router.push('/channels/accounts')
 }
 
-function openNotifyRoutes() {
-  router.push('/leads/notify-routes')
+function openEmployeeNotify() {
+  router.push('/system/users')
 }
 
 onMounted(loadAll)

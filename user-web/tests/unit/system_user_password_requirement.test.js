@@ -16,7 +16,12 @@ const accounts = vi.hoisted(() => ({
   createSystemUser: vi.fn(),
   updateSystemUser: vi.fn(),
   deleteSystemUser: vi.fn(),
-  resetSystemUserPassword: vi.fn()
+  resetSystemUserPassword: vi.fn(),
+  getEmployeeNotifyOverview: vi.fn(),
+  getUserNotifySettings: vi.fn(),
+  updateUserNotifySettings: vi.fn(),
+  getTenantNotifySettings: vi.fn(),
+  updateTenantNotifySettings: vi.fn()
 }))
 vi.mock('@/api/systemUser.js', () => accounts)
 
@@ -27,6 +32,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   accounts.listSystemUsers.mockResolvedValue({ list: [], total: 0 })
   accounts.getSystemUserStats.mockResolvedValue({ total: 0, admins: 0, customer_service: 0, staff: 0, disabled: 0 })
+  accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
+  accounts.updateUserNotifySettings.mockResolvedValue({})
 })
 
 afterEach(() => {

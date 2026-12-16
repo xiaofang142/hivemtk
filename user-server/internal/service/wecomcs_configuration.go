@@ -7,20 +7,44 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
 )
 
 var (
 	ErrWeComCSConfiguration = errors.New("微信客服配置无效")
+	ErrWeComCSVerification  = errors.New("微信客服账号验证失败")
 	ErrWeComCSDuplicate     = repository.ErrWeComCSAccountExists
 	ErrWeComCSNotFound      = repository.ErrWeComCSAccountMissing
 	ErrWeComCSIdentity      = repository.ErrPlatformAccountIdentity
 	ErrWeComCSUnavailable   = repository.ErrChannelAccountChannelUnavailable
 )
+
+var (
+	weComCSAccountClientFactoryMu sync.RWMutex
+	weComCSAccountClientFactory   func() *wecomcs.Client
+)
+
+func SetWeComCSAccountClientFactoryForTest(fn func() *wecomcs.Client) {
+	weComCSAccountClientFactoryMu.Lock()
+	weComCSAccountClientFactory = fn
+	weComCSAccountClientFactoryMu.Unlock()
+}
+
+func newWeComCSAccountClient() *wecomcs.Client {
+	weComCSAccountClientFactoryMu.RLock()
+	factory := weComCSAccountClientFactory
+	weComCSAccountClientFactoryMu.RUnlock()
+	if factory != nil {
+		return factory()
+	}
+	return wecomcs.NewClient()
+}
 
 type WeComCSAccountService struct {
 	accounts *repository.WeComCSAccountRepository
@@ -42,6 +66,7 @@ type WeComCSAccountInput struct {
 }
 
 type WeComCSAccountUpdate struct {
+	OpenKfID       *string `json:"open_kfid"`
 	Secret         *string `json:"secret"`
 	CallbackToken  *string `json:"callback_token"`
 	EncodingAESKey *string `json:"encoding_aes_key"`
@@ -99,10 +124,31 @@ func validWeComCSKey(key string) bool {
 	return err == nil && len(decoded) == 32
 }
 
+func verifyWeComCSAccount(ctx context.Context, corpID, secret, openKfID string) error {
+	client := newWeComCSAccountClient()
+	token, err := client.GetToken(ctx, corpID, secret)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrWeComCSVerification, err)
+	}
+	accounts, err := client.ListAccounts(ctx, token)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrWeComCSVerification, err)
+	}
+	for _, account := range accounts {
+		if account.OpenKfID == openKfID {
+			return nil
+		}
+	}
+	return ErrWeComCSVerification
+}
+
 func (s *WeComCSAccountService) Create(ctx context.Context, ownerID uint, input WeComCSAccountInput) (*WeComCSAccountView, error) {
 	if !validWeComCSField(input.AccountName, 100) || !validWeComCSField(input.CorpID, 100) || !validWeComCSField(input.OpenKfID, 100) ||
 		!validWeComCSField(input.Secret, 200) || !validWeComCSField(input.CallbackToken, 200) || !validWeComCSKey(input.EncodingAESKey) {
 		return nil, ErrWeComCSConfiguration
+	}
+	if err := verifyWeComCSAccount(ctx, input.CorpID, input.Secret, input.OpenKfID); err != nil {
+		return nil, err
 	}
 	account := &model.WeComCSAccount{OwnerUserID: ownerID, AccountName: input.AccountName, CorpID: input.CorpID, OpenKfID: input.OpenKfID,
 		Secret: input.Secret, Token: input.CallbackToken, AESKey: input.EncodingAESKey, AIAgentEnabled: input.AIAgentEnabled, Status: 1}
@@ -116,6 +162,9 @@ func (s *WeComCSAccountService) Create(ctx context.Context, ownerID uint, input 
 
 func (s *WeComCSAccountService) Update(ctx context.Context, id uint, input WeComCSAccountUpdate) (*WeComCSAccountView, error) {
 	changes := make(map[string]any)
+	if input.OpenKfID != nil && !validWeComCSField(*input.OpenKfID, 100) {
+		return nil, ErrWeComCSConfiguration
+	}
 	for column, value := range map[string]*string{"secret": input.Secret, "token": input.CallbackToken} {
 		if value != nil {
 			if !validWeComCSField(*value, 200) {
@@ -138,6 +187,24 @@ func (s *WeComCSAccountService) Update(ctx context.Context, id uint, input WeCom
 	}
 	if input.AIAgentEnabled != nil {
 		changes["ai_agent_enabled"] = *input.AIAgentEnabled
+	}
+	if input.OpenKfID != nil {
+		existing, err := s.accounts.GetConfigured(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		secret := existing.Secret
+		if input.Secret != nil {
+			secret = *input.Secret
+		}
+		if err := verifyWeComCSAccount(ctx, existing.CorpID, secret, *input.OpenKfID); err != nil {
+			return nil, err
+		}
+		if *input.OpenKfID != existing.OpenKfID {
+			changes["open_kfid"] = *input.OpenKfID
+			changes["sync_cursor"] = ""
+			changes["cursor_updated_at"] = nil
+		}
 	}
 	if len(changes) == 0 {
 		return nil, ErrWeComCSConfiguration

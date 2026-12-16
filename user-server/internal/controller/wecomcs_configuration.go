@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 )
@@ -27,6 +28,9 @@ func respondWeComCSAccount(ctx *gin.Context, result any, err error) {
 		response.Success(ctx, result, "ok")
 	case errors.Is(err, service.ErrWeComCSConfiguration):
 		response.Error(ctx, http.StatusBadRequest, "请检查微信客服账号、凭据和回调配置")
+	case errors.Is(err, service.ErrWeComCSVerification):
+		logger.Errorf("[WeComCS] account verification failed: %v", err)
+		response.Error(ctx, http.StatusBadRequest, "无法验证微信客服账号，请核对微信客服企业 ID、Secret 和客服账号 ID")
 	case errors.Is(err, service.ErrWeComCSDuplicate):
 		response.Error(ctx, http.StatusConflict, "该企业的微信客服账号已配置")
 	case errors.Is(err, service.ErrWeComCSNotFound):

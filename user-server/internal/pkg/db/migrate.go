@@ -197,6 +197,8 @@ func allModels() []any {
 		// LM-PR1/LM-PR4：线索发掘判定记录、通知路由
 		&model.LeadMiningJudgement{},
 		&model.LeadMiningNotifyRoute{},
+		&model.EmployeeNotifyPreference{},
+		&model.TenantNotifySender{},
 		// T032/T033 US2：三粒度规则、三路证据、共享对话上下文（094 建表真值）。
 		&model.LeadMiningRule{},
 		&model.CustomerProfileRule{},

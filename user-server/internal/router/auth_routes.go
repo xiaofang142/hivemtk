@@ -24,6 +24,10 @@ func setupAuthRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	// 不能挂到 setupUserRoutes 的 admin 组——否则 staff/customer_service/viewer/manager
 	// 改自己的 real_name/email/phone 会拿到 403。
 	auth.PUT("/auth/profile", authCtrl.UpdateProfile)
+
+	employeeNotifyCtrl := controller.NewEmployeeNotifyController()
+	auth.GET("/auth/notify-settings", employeeNotifyCtrl.GetSelfSettings)
+	auth.PUT("/auth/notify-settings", employeeNotifyCtrl.UpdateSelfSettings)
 	// 2026-11-15 审计 L7：WS 一次性 ticket 铸造（JWT 在 Authorization 头里换，
 	// 连接时 URL 只带一次性 ticket，长期凭据不进 access log）。
 	auth.POST("/ws/ticket", authCtrl.WsTicket)

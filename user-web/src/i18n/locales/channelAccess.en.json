@@ -1,11 +1,11 @@
 {
-  "separationTitle": "Access configuration is separate from notification routing",
-  "separationDescription": "Configure channel credentials and platform accounts here. Saving automatically creates or links the unified channel account and identity code. Choose recipients and external notification channels under Lead Notify Routes.",
+  "separationTitle": "Access configuration and employee notifications are managed separately",
+  "separationDescription": "This page only manages customer-facing channel credentials and platform accounts. Saving automatically creates or links the unified channel account and identity code. Employee lead notification preferences are configured in People Management, and employees can edit their own settings in Profile.",
   "summary": "{total} configured, {enabled} enabled",
   "loadFailed": "Failed to load accounts. Refresh and try again.",
   "openAccounts": "Manage channel accounts",
-  "nextStep": "After connecting a channel, configure notify routes to send lead alerts through WeCom, Feishu, or Telegram.",
-  "openNotifyRoutes": "Open Lead Notify Routes",
+  "nextStep": "Channel access and employee notifications are separate scenarios. To configure how employees receive lead notifications, go to People Management (admins) or Profile (employees).",
+  "openEmployeeNotify": "Open People Management notification settings",
   "telegram": {
     "title": "Telegram bot",
     "description": "Enter the Bot Token to validate the bot, generate the webhook URL, and link the operations account for group and private chats.",
@@ -18,7 +18,7 @@
   },
   "wecom": {
     "title": "WeCom custom app",
-    "description": "Enter the CorpID, AgentID, and either the app Secret or company Secret for member chat access and lead notifications.",
+    "description": "Enter the CorpID, AgentID, and either the app Secret or company Secret for member chat access. Whether it sends employee notifications is configured separately in employee notification settings.",
     "action": "Configure WeCom app"
   },
   "wecomcs": {
