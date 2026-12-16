@@ -277,3 +277,18 @@ func (r *CustomAccountRepository) Delete(ctx context.Context, id uint) error {
 	}
 	return nil
 }
+
+func (r *WeComCSAccountRepository) GetActiveByCorpOpenKfID(ctx context.Context, corpID, openKfID string) (*model.WeComCSAccount, error) {
+	if r.db == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+	tenantID, err := platformAccountTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var acc model.WeComCSAccount
+	if err := r.db.WithContext(ctx).Where("tenant_id = ? AND corp_id = ? AND open_kfid = ? AND status = ?", tenantID, corpID, openKfID, 1).First(&acc).Error; err != nil {
+		return nil, err
+	}
+	return &acc, nil
+}

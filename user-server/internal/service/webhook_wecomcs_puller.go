@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -134,6 +135,36 @@ func (w *wecomCSMessagePuller) pullUpdates(ctx context.Context, id uint, callbac
 		if notice.CreateTime == 0 || time.Since(time.Unix(notice.CreateTime, 0)) < 10*time.Minute {
 			notificationToken = notice.Token
 		}
+	}
+	return w.pullPages(ctx, acc, w.clientFor(id), notificationToken)
+}
+
+func (w *wecomCSMessagePuller) pullNotification(ctx context.Context, id uint, notificationToken string) error {
+	if strings.TrimSpace(notificationToken) == "" || len(notificationToken) > 128 {
+		return errors.New("invalid wecomcs notification token")
+	}
+	w.mu.Lock()
+	if _, busy := w.pulling[id]; busy {
+		w.mu.Unlock()
+		return nil
+	}
+	w.pulling[id] = struct{}{}
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		delete(w.pulling, id)
+		w.mu.Unlock()
+	}()
+	repo := w.svc.wecomCSRepo
+	if repo == nil || w.svc.ingressSvc == nil {
+		return errors.New("wecomcs 账号仓储或入站服务未装配")
+	}
+	acc, err := repo.GetByID(ctx, id)
+	if err != nil {
+		return fmt.Errorf("读取客服账号 %d: %w", id, err)
+	}
+	if acc == nil || acc.Status != 1 || acc.OpenKfID == "" || acc.CorpID == "" || acc.Secret == "" {
+		return errors.New("微信客服账号未启用或配置不完整")
 	}
 	return w.pullPages(ctx, acc, w.clientFor(id), notificationToken)
 }

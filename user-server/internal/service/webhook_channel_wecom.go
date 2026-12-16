@@ -236,6 +236,21 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 	chatType := getString(plain, "ChatType", "chat_type")
 	msgID := getString(plain, "MsgId", "MsgID", "msg_id")
 	if msgType == "event" || getString(plain, "Event", "event") != "" {
+		if strings.EqualFold(getString(plain, "Event", "event"), "kf_msg_or_event") && s.wecomCSRepo != nil {
+			openKfID := getString(plain, "OpenKfId", "OpenKfID", "open_kfid")
+			notifyToken := getString(plain, "Token", "token")
+			created, _ := strconv.ParseInt(getString(plain, "CreateTime", "create_time"), 10, 64)
+			if openKfID != "" && notifyToken != "" && (created == 0 || time.Since(time.Unix(created, 0)) < 10*time.Minute) {
+				acc, lookupErr := s.wecomCSRepo.GetActiveByCorpOpenKfID(ctx, account.CorpID, openKfID)
+				if lookupErr != nil {
+					logger.Ctx(ctx).Warn().Err(lookupErr).Str("open_kfid", openKfID).Msg("[WeComCS] 回调匹配客服账号失败")
+				} else if acc != nil {
+					if err := s.ensureWeComCS().pullNotification(ctx, acc.ID, notifyToken); err != nil {
+						logger.Ctx(ctx).Warn().Err(err).Uint("wecomcs_account_id", acc.ID).Msg("[WeComCS] 回调触发拉取失败")
+					}
+				}
+			}
+		}
 		return nil, nil
 	}
 	created, _ := strconv.ParseInt(getString(plain, "CreateTime", "create_time"), 10, 64)
