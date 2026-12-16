@@ -377,7 +377,7 @@ func (s *InboxIngressService) markTrustedLeadAnalysis(ctx context.Context, event
 	if !trustedLive || notice || hub.Direction != "inbound" || event.IsAIReply ||
 		(event.SenderType != "customer" && event.SenderType != "user") ||
 		inboundDirectionUnverified(event) || leadMiningSkipHub(hub) || strings.TrimSpace(hub.Content) == "" ||
-		strings.TrimSpace(event.EventID) == "" || strings.TrimSpace(event.SenderID) == "" ||
+		strings.TrimSpace(event.EventID) == "" || !leadAnalysisIdentifier(event.SenderID) ||
 		strings.TrimSpace(event.ConversationID) == "" || hub.AccountID == "default" ||
 		hub.Visibility == model.VisibilityUnknown || hubIsBridgeHistoryRow(hub) {
 		return

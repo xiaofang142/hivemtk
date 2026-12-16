@@ -141,6 +141,8 @@ func TestIngressTrustedAnalysis_QualifiedArrivalPolicy(t *testing.T) {
 			e.OccurredAt, e.Timestamp = time.Now().Add(-time.Minute), time.Now().Add(-time.Minute)
 		}},
 		{name: "no-event", mutate: func(e *model.MessageEvent) { e.EventID = "" }},
+		{name: "sender-control", mutate: func(e *model.MessageEvent) { e.SenderID = "peer\u0011bad" }},
+		{name: "sender-padded", mutate: func(e *model.MessageEvent) { e.SenderID = " peer-7 " }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

@@ -521,7 +521,8 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 			q = q.Where("conversation_id = ?", identity.ConversationID)
 		}
 		return q.Where("extra::jsonb ->> 'account_namespace' = ?", identity.Namespace).
-			Where("visibility IN ?", []string{model.VisibilityPublic, model.VisibilityMember, model.VisibilityPrivate})
+			Where("visibility IN ?", []string{model.VisibilityPublic, model.VisibilityMember, model.VisibilityPrivate}).
+			Where("sender_id <> '' AND sender_id = btrim(sender_id) AND sender_id !~ '[[:cntrl:]]'")
 	}
 	var frozen []model.MessageHub
 	if err := query().Where("id IN ?", []string(ids)).Order("created_at ASC, id ASC").Find(&frozen).Error; err != nil {
@@ -581,6 +582,7 @@ func (r *leadAnalysisCycleRepo) recoveryQuery(ctx context.Context) *gorm.DB {
 		Joins("LEFT JOIN lead_analysis_cycles AS cycle ON cycle.tenant_id = receipt.tenant_id AND cycle.cycle_id = receipt.cycle_id").
 		Where("message_hub.direction = ? AND message_hub.is_ai_reply = ?", "inbound", false).
 		Where("message_hub.extra::jsonb ->> 'analysis_eligible' = ?", "true").
+		Where("message_hub.sender_id <> '' AND message_hub.sender_id = btrim(message_hub.sender_id) AND message_hub.sender_id !~ '[[:cntrl:]]'").
 		Where("receipt.hub_id IS NULL OR (receipt.state = ? AND receipt.cycle_id = '') OR (cycle.status = ? AND cycle.lease_until <= ? AND cycle.due_at <= ?) OR cycle.status = ?", "pending", "running", now, now, "effects_pending")
 }
 
