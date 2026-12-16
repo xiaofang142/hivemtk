@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/pkg/utils/response"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -70,7 +71,7 @@ func (c *ReportController) GetOverview(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "参数错误：from/to 非法或跨度超 92 天")
 		return
 	}
-	data, err := c.svc.Overview(ctx.Request.Context(), from, to, ctx.Query("channel"), ctx.Query("source"))
+	data, err := c.svc.Overview(ctx.Request.Context(), from, to, ctx.Query("model"), ctx.Query("scenario"), ctx.Query("channel"), ctx.Query("source"))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
@@ -149,7 +150,9 @@ func (c *ReportController) GetErrors(ctx *gin.Context) {
 			pageSize = n
 		}
 	}
-	data, err := c.svc.ErrorReport(ctx.Request.Context(), from, to, ctx.Query("error_class"), page, pageSize)
+	data, err := c.svc.ErrorReport(ctx.Request.Context(), from, to, ctx.Query("error_class"), repository.LLMUsageReportFilter{
+		Model: ctx.Query("model"), Scenario: ctx.Query("scenario"), Channel: ctx.Query("channel"), Source: ctx.Query("source"),
+	}, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return

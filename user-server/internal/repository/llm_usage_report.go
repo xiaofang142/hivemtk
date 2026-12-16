@@ -88,6 +88,8 @@ type LLMUsageReportErrorRow struct {
 // 聚合任务
 // ============================================================
 
+const routingBillingSourceExpr = "CASE WHEN billing_source IN ('self', 'platform') THEN billing_source WHEN source IN ('self', 'platform') THEN source WHEN provider LIKE 'platform-%' THEN 'platform' ELSE 'self' END"
+
 // AggregateWindow 不加锁的窗口聚合（幂等：同一窗口重跑结果一致），返回桶数。
 // 测试直接调用；生产路径走 AggregateWindowLocked。
 func (r *LLMUsageReportRepository) AggregateWindow(ctx context.Context, from, to time.Time) (int, error) {
@@ -275,6 +277,7 @@ func (r *LLMUsageReportRepository) Totals(ctx context.Context, from, to time.Tim
 			COALESCE(SUM(total_cost_cents),0) AS total_cost_cents,
 			COALESCE(SUM(latency_sum_ms),0) AS latency_sum_ms`).
 		Where("stat_date >= ? AND stat_date < ?", timeutil.BusinessDate(from), timeutil.BusinessDate(to))
+	q = applyReportDims(q, f.Model, f.Scenario)
 	q = applyReportChannelSource(q, f.Channel, f.Source)
 	if err := q.Scan(&row).Error; err != nil {
 		return row, err
@@ -299,7 +302,7 @@ const errorClassExpr = "CASE WHEN success THEN '' " +
 	"ELSE 'unknown' END"
 
 // LatencyPercentiles 明细侧实时分位（聚合表存的是 AVG，P95 精确值只在明细侧）
-func (r *LLMUsageReportRepository) LatencyPercentiles(ctx context.Context, from, to time.Time) (p50, p95 int64, err error) {
+func (r *LLMUsageReportRepository) LatencyPercentiles(ctx context.Context, from, to time.Time, f LLMUsageReportFilter) (p50, p95 int64, err error) {
 	if r.db == nil {
 		return 0, 0, fmt.Errorf("llm usage report repository: db handle is nil")
 	}
@@ -307,11 +310,12 @@ func (r *LLMUsageReportRepository) LatencyPercentiles(ctx context.Context, from,
 		P50 int64 `gorm:"column:p50"`
 		P95 int64 `gorm:"column:p95"`
 	}
-	err = r.db.WithContext(ctx).Table("llm_routing_logs").
+	q := r.db.WithContext(ctx).Table("llm_routing_logs").
 		Select(`COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),0) AS p50,
 			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),0) AS p95`).
-		Where("created_at >= ? AND created_at < ?", from, to).
-		Scan(&lat).Error
+		Where("created_at >= ? AND created_at < ?", from, to)
+	q = applyRoutingReportFilter(q, f)
+	err = q.Scan(&lat).Error
 	if err != nil {
 		return 0, 0, err
 	}
@@ -371,17 +375,18 @@ func (r *LLMUsageReportRepository) Breakdown(ctx context.Context, column string,
 }
 
 // ErrorClassAgg 错误类聚合（错误类维度，复用 breakdown 行形状）
-func (r *LLMUsageReportRepository) ErrorClassAgg(ctx context.Context, from, to time.Time) ([]LLMUsageReportBreakdownRow, error) {
+func (r *LLMUsageReportRepository) ErrorClassAgg(ctx context.Context, from, to time.Time, f LLMUsageReportFilter) ([]LLMUsageReportBreakdownRow, error) {
 	if r.db == nil {
 		return nil, fmt.Errorf("llm usage report repository: db handle is nil")
 	}
 	rows := []LLMUsageReportBreakdownRow{}
 	// 直接按明细表实时归类：llm_usage_daily 里历史行的 error_class 全是 unknown
 	//（写入侧从未标注），只有明细表带 error_msg 能回推分类，聚合口径必须与「错误明细」一致。
-	if err := r.db.WithContext(ctx).Table("llm_routing_logs").
+	q := r.db.WithContext(ctx).Table("llm_routing_logs").
 		Select(errorClassExpr+" AS dim, COUNT(*) AS call_count").
-		Where("success = false AND created_at >= ? AND created_at < ?", from, to).
-		Group(errorClassExpr).
+		Where("success = false AND created_at >= ? AND created_at < ?", from, to)
+	q = applyRoutingReportFilter(q, f)
+	if err := q.Group(errorClassExpr).
 		Order("call_count DESC").
 		Scan(&rows).Error; err != nil {
 		return nil, err
@@ -390,7 +395,7 @@ func (r *LLMUsageReportRepository) ErrorClassAgg(ctx context.Context, from, to t
 }
 
 // FailedCalls 失败明细分页（明细表直查，量小）。返回 total 与当页行。
-func (r *LLMUsageReportRepository) FailedCalls(ctx context.Context, from, to time.Time, errorClass string, page, pageSize int) (int64, []LLMUsageReportErrorRow, error) {
+func (r *LLMUsageReportRepository) FailedCalls(ctx context.Context, from, to time.Time, errorClass string, f LLMUsageReportFilter, page, pageSize int) (int64, []LLMUsageReportErrorRow, error) {
 	if r.db == nil {
 		return 0, nil, fmt.Errorf("llm usage report repository: db handle is nil")
 	}
@@ -400,6 +405,7 @@ func (r *LLMUsageReportRepository) FailedCalls(ctx context.Context, from, to tim
 			LEFT(COALESCE(error_msg,''),500) AS error_msg,
 			latency_ms, created_at`).
 		Where("success = false AND created_at >= ? AND created_at < ?", from, to)
+	dq = applyRoutingReportFilter(dq, f)
 	if errorClass != "" {
 		// 过滤走同一表达式，否则「按分类筛选」与展示的分类对不上
 		dq = dq.Where(errorClassExpr+" = ?", errorClass)
@@ -414,6 +420,17 @@ func (r *LLMUsageReportRepository) FailedCalls(ctx context.Context, from, to tim
 		return 0, nil, err
 	}
 	return total, rows, nil
+}
+
+func applyRoutingReportFilter(q *gorm.DB, f LLMUsageReportFilter) *gorm.DB {
+	q = applyReportDims(q, f.Model, f.Scenario)
+	if f.Channel != "" {
+		q = q.Where("COALESCE(channel, '') = ?", f.Channel)
+	}
+	if f.Source != "" {
+		q = q.Where("("+routingBillingSourceExpr+") = ?", f.Source)
+	}
+	return q
 }
 
 // applyReportDims 维度过滤（model/scenario）

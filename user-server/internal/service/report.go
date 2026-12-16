@@ -180,9 +180,10 @@ type ReportTotals struct {
 // Overview 聚合表（天粒度）+ 当日实时兜底。
 // 成本口径：llm_routing_logs.cost 单位为元（浮点），聚合时 ×100 入 cents；
 // 平台模型真分列成本本期以 routing_logs 成本口径出数，platform 表对账接口后置。
-func (s *ReportService) Overview(ctx context.Context, from, to time.Time, channel, source string) (*ReportTotals, error) {
+func (s *ReportService) Overview(ctx context.Context, from, to time.Time, model_, scenario, channel, source string) (*ReportTotals, error) {
 	out := &ReportTotals{}
-	row, err := s.repo.Totals(ctx, from, to, repository.LLMUsageReportFilter{Channel: channel, Source: source})
+	filter := repository.LLMUsageReportFilter{Model: model_, Scenario: scenario, Channel: channel, Source: source}
+	row, err := s.repo.Totals(ctx, from, to, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,7 @@ func (s *ReportService) Overview(ctx context.Context, from, to time.Time, channe
 	}
 	// P50/P95 当日实时查明细（聚合表存的是 AVG，P95 精确值在明细侧）。
 	// 兜底查询失败不拖垮总览：分位留 0，其余 KPI 照常返回（与历史行为一致）。
-	if p50, p95, perr := s.repo.LatencyPercentiles(ctx, from, to); perr == nil {
+	if p50, p95, perr := s.repo.LatencyPercentiles(ctx, from, to, filter); perr == nil {
 		out.P50LatencyMs = p50
 		out.P95LatencyMs = p95
 	}
@@ -311,8 +312,8 @@ type ErrorRow struct {
 }
 
 // ErrorReport 错误类聚合 + 失败明细（明细表直查，量小）
-func (s *ReportService) ErrorReport(ctx context.Context, from, to time.Time, errorClass string, page, pageSize int) (map[string]any, error) {
-	agg, err := s.repo.ErrorClassAgg(ctx, from, to)
+func (s *ReportService) ErrorReport(ctx context.Context, from, to time.Time, errorClass string, f repository.LLMUsageReportFilter, page, pageSize int) (map[string]any, error) {
+	agg, err := s.repo.ErrorClassAgg(ctx, from, to, f)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +321,7 @@ func (s *ReportService) ErrorReport(ctx context.Context, from, to time.Time, err
 	for _, r := range agg {
 		byClass = append(byClass, BreakdownRow{Dim: r.Dim, CallCount: r.CallCount, ErrorCount: r.ErrorCount})
 	}
-	total, rows, err := s.repo.FailedCalls(ctx, from, to, errorClass, page, pageSize)
+	total, rows, err := s.repo.FailedCalls(ctx, from, to, errorClass, f, page, pageSize)
 	if err != nil {
 		return nil, err
 	}
