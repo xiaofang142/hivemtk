@@ -1918,3 +1918,15 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   5. 新增 `/etc/logrotate.d/wwwlogs`（daily/rotate7/maxsize100M/compress/missingok/notifempty/copytruncate），强制 rotate 后 `/www/wwwlogs` 1.1G→88M，活跃日志继续增长、nginx 正常。
 - **清理后**：`/dev/vda1` 79G，62G used，**14G avail，83% used**；mtk-user-server 及依赖容器正常，容器内/公网 `/api/health` 200 ok；17:31–17:52 线索周期 completed 66（近15m）、isolated 0，recovery 活跃 0，lead pending 228 条均 <7 天，画像 completed 35882/review 2141（legacy 存量）；无 panic/No space/identity_conflict/ReAct 异常日志。
 - **保留未动**：`/var/backups/hivemtk` 3.8G 本地 PG dump（异地备份跳过，唯一恢复保障）；`/www/backup` 11G（含归属不明他站 9.3G tar、panel 每日 zip 1.1G）；Postgres data 7.4G；ollama 镜像 5.14G/容器；4 个旧 rollback tagged images 506MB；`/www/server` 3.8G。后续仍需治理备份/旧镜像/日志轮转与 build cache 累积风险。证据：`docs/audits/2026-12-13-three-agents/round2-evidence-20261216/disk-cleanup-20261216-1752.txt`。
+
+### 2026-12-16 18:00–18:08 第二轮临时文件与缓存清理（用户授权，运维清理，无代码发布）
+
+- **清理前盘点**：`/dev/vda1` 79G，62G used，14G avail，83% used；`/var/cache/yum` 905M、`/root/.npm` 619M、`/root/go/pkg/mod` 350M、`/root/.local/share/TabNine` 117M、`/root` 下 2026-10-20 旧预发布备份 6 个约 513M（sha256 已记录）、`/tmp` 108M（2262 个活跃 PHP `sess_*`、活跃 `/tmp/emb.log` 4.2M 由 embedding PID 16826 写入、旧 `/tmp/LtAutoloader-token-cache` 7.4M）。
+- **已执行安全清理**：
+  1. `yum clean all`：/var/cache/yum 905M→20M（约 885M）。
+  2. `npm cache clean --force`：/root/.npm 619M→52K。
+  3. `GOPATH=/root/go go clean -modcache`：/root/go 350M→20K。
+  4. 删除 `/root/.local/share/TabNine`（117M）及 `/root` 下 6 个 2026-10-20 旧预发布备份（约 513M，已记录 sha256，保留小型配置备份）。
+  5. 删除 `/tmp` 7 天前普通文件（约 0.7M）与 `/tmp/LtAutoloader-token-cache`（7.4M）；保留活跃 `sess_*`、`/tmp/emb.log`、/var/tmp 与系统缓存。
+- **清理后验证**：`/dev/vda1` 79G，**60G used，16G avail，79% used**（两轮累计释放约 6G 可用空间：66G→60G used）；`/tmp` 100M；全部容器正常（mtk-user-server/mtk-platform-server/mtk-ollama Up，mtk-postgres/mtk-platform-postgres healthy，mtk-redis Up）；公网 `https://workapi.xapptool.cn/api/health` HTTP 200 ok；近 10m 日志无 panic/No space/identity_conflict/ReAct degraded。
+- **保留未动**：`/root/glibc_install` 281M、`/root/node_modules` 154M、`/root/llm-usage` 46M、`/www/server` 3.8G、`/www/backup` 11G、`/var/backups/hivemtk` 3.8G、PG data 7.4G、ollama 镜像 5.14G、旧 rollback tagged images 506MB、活跃 session/embedding 日志；理由为归属/业务用途需确认、唯一恢复保障或仍被活跃进程使用。证据：`round2-evidence-20261216/temp-cleanup-20261216-1805.txt`、`disk-cleanup-20261216-1752.txt`。
