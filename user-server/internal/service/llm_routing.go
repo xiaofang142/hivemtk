@@ -209,46 +209,58 @@ func (s *LLMRoutingService) ensureProviderManageable(ctx context.Context, identi
 	return nil
 }
 
+type tenantProviderScope struct {
+	allowed               map[string]bool
+	tenantID              uint
+	needFilter            bool
+	includeSharedPlatform bool
+}
+
 // tenantProviderNames 多租户下返回当前租户的 provider 名集合。
 // 进程内 dispatcher 是全平台共享的（含其他租户的自带 Key 行），列表接口
 // 不能把它们原样吐给当前租户；按 ctx 租户经注入的仓储反查归属后再过滤。
 // 返回 ok=false 表示不需要过滤（单租户离线模式）。
 func (s *LLMRoutingService) tenantProviderNames(ctx context.Context) (map[string]bool, bool) {
+	scope := s.resolveTenantProviderScope(ctx)
+	return scope.allowed, scope.needFilter
+}
+
+func (s *LLMRoutingService) resolveTenantProviderScope(ctx context.Context) tenantProviderScope {
 	if !tenant.IsMultiTenant() {
-		return nil, false
+		return tenantProviderScope{}
 	}
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 {
-		return map[string]bool{}, true
+		return tenantProviderScope{allowed: map[string]bool{}, needFilter: true}
 	}
 	if s.providerLookup == nil {
 		// 缺查询依赖与读库失败同口径 fail-closed：宁可列表为空，
 		// 也不退回全平台名单把别的租户的 provider 泄漏出去。
-		return map[string]bool{}, true
+		return tenantProviderScope{allowed: map[string]bool{}, tenantID: tid, needFilter: true}
 	}
 	names, err := s.providerLookup.ListProviderNamesByTenant(ctx, tid)
 	if err != nil {
 		// 读库失败按 fail-closed 处理：宁可列表为空，也不把别的租户的
 		// provider 名单泄漏出去。
-		return map[string]bool{}, true
+		return tenantProviderScope{allowed: map[string]bool{}, tenantID: tid, needFilter: true}
 	}
 	allowed := make(map[string]bool, len(names))
 	for _, n := range names {
 		allowed[n] = true
 	}
-	return allowed, true
+	return tenantProviderScope{allowed: allowed, tenantID: tid, needFilter: true, includeSharedPlatform: true}
 }
 
 func (s *LLMRoutingService) ListModels(ctx context.Context) []LLMProviderInfo {
 	if s.dispatcher == nil {
 		return nil
 	}
-	allowed, needFilter := s.tenantProviderNames(ctx)
+	scope := s.resolveTenantProviderScope(ctx)
 	providers := s.dispatcher.GetAllProviders()
-	if needFilter {
+	if scope.needFilter {
 		filtered := make([]llm.ProviderConfig, 0, len(providers))
 		for _, p := range providers {
-			if allowed[p.Name] {
+			if scope.allowed[p.Name] || (scope.includeSharedPlatform && p.IsPlatformProvider() && llm.ProviderVisibleToTenant(p.TenantID, scope.tenantID)) {
 				filtered = append(filtered, p)
 			}
 		}
