@@ -186,7 +186,7 @@ describe('系统账号初始密码要求', () => {
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({ wecom_user_id: 'zhangsan' }))
   })
 
-  it('新增账号时线索接收配置默认沿用租户发送账号', async () => {
+  it('新增账号时通知接收配置默认沿用租户发送账号', async () => {
     accounts.getTenantNotifySettings.mockResolvedValue({
       data: {
         options: [
@@ -213,7 +213,7 @@ describe('系统账号初始密码要求', () => {
     }))
   })
 
-  it('编辑员工时加载并保存线索接收平台账号，切换后重新加载通知身份', async () => {
+  it('编辑员工时加载并保存通知发送应用，切换后重新加载通知身份', async () => {
     accounts.listSystemUsers.mockResolvedValue({
       list: [{
         id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
@@ -260,6 +260,31 @@ describe('系统账号初始密码要求', () => {
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
       wecom_sender_id: 5, feishu_sender_id: 0, telegram_sender_id: 2
     }))
+  })
+
+  it('按渠道合并展示通知开关、发送应用和接收身份', async () => {
+    accounts.getTenantNotifySettings.mockResolvedValue({
+      data: {
+        options: [
+          { id: 4, channel: 'wecom', name: 'ww-corp / 应用 1000031', ready: true },
+          { id: 7, channel: 'feishu', name: '飞书应用', ready: true },
+          { id: 2, channel: 'telegram', name: 'TG 机器人', ready: true }
+        ],
+        selected: { wecom: 4, feishu: 7, telegram: 2 }, wecom: 4, feishu: 7, telegram: 2
+      }
+    })
+    await openCreate()
+    expect(document.body.textContent).toContain('通知接收配置')
+    expect(document.body.textContent).not.toContain('线索接收配置')
+    for (const channel of ['wecom', 'feishu', 'telegram']) {
+      const card = wrapper.get(`[data-testid="notify-channel-${channel}"]`)
+      expect(card.find(`[data-testid="notify-sender-${channel}"]`).exists()).toBe(true)
+      expect(card.find(`[data-testid="notify-${channel}-select"]`).exists()).toBe(true)
+      expect(card.findAllComponents({ name: 'ElSelect' })).toHaveLength(2)
+    }
+    const inAppCard = wrapper.get('[data-testid="notify-channel-in_app"]')
+    expect(inAppCard.findComponent({ name: 'ElCheckbox' }).exists()).toBe(true)
+    expect(inAppCard.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
   })
 
   it('重置密码对话框使用密码输入并校验密码复杂度', async () => {

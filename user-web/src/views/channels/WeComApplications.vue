@@ -76,7 +76,7 @@
             plain
             :disabled="!application.channel_account_id"
             :data-testid="`wecom-policy-${application.id}`"
-            @click="openPolicy(application.channel_account_id)"
+            @click="openChannelAccount(application.channel_account_id)"
           >
             {{ t('wecomApplication.policy') }}
           </el-button>
@@ -195,19 +195,18 @@
         </el-button>
       </template>
     </el-dialog>
-
-    <ChannelAccountPolicyDialog ref="policyDialog" />
   </div>
 </template>
 
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { wecomAccountApi } from '@/api/wecomAccount'
-import ChannelAccountPolicyDialog from './ChannelAccountPolicyDialog.vue'
 
 const { t } = useI18n()
+const router = useRouter()
 const credentials = ['agent_secret', 'corp_secret', 'callback_token', 'encoding_aes_key']
 const switches = ['status', 'webhook_enabled', 'ai_agent_enabled']
 const applications = ref([])
@@ -219,7 +218,6 @@ const removingID = ref(null)
 const editingID = ref(null)
 const editorVisible = ref(false)
 const form = ref(null)
-const policyDialog = ref(null)
 let refreshRevision = 0
 
 function callbackPath(application) {
@@ -281,13 +279,9 @@ function closeEditor() {
   form.value = null
 }
 
-function openPolicy(channelAccountID) {
-  policyDialog.value?.open(channelAccountID, {
-    policyTitle: t('wecomApplication.policy'),
-    policyHint: t('wecomApplication.policyHint'),
-    supportsGroup: true,
-    platform: 'wecom'
-  })
+function openChannelAccount(channelAccountID) {
+  if (!channelAccountID) return
+  router.push({ path: '/channels/accounts', query: { channel_account_id: String(channelAccountID) } })
 }
 
 async function removeApplication(application) {

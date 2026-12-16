@@ -612,7 +612,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
@@ -631,6 +631,9 @@ import { useUserStore } from '@/stores/user'
 const catalog = useChannelCatalogStore()
 const userStore = useUserStore()
 const { t } = useI18n()
+const props = defineProps({
+  focusAccountId: { type: [String, Number], default: '' }
+})
 const loading = ref(false)
 const saving = ref(false)
 const rotatingId = ref(null)
@@ -813,6 +816,34 @@ async function openEdit(row) {
     ElMessage.warning('加载账号完整信息失败：' + (e.message || '未知错误'))
   }
 }
+
+async function openEditByID(rawID) {
+  const id = Number(rawID)
+  const revision = ++editRevision
+  resetForm()
+  detailReady.value = false
+  editingId.value = id
+  dialogVisible.value = true
+  try {
+    const detail = await channelAccountApi.getAccount(id)
+    if (revision !== editRevision || !dialogVisible.value) return
+    if (!detail || (detail.id != null && Number(detail.id) !== id)) throw new Error(t('wecomcs.missingLink'))
+    fillAccountForm(detail)
+    detailReady.value = true
+  } catch (e) {
+    if (revision !== editRevision || !dialogVisible.value) return
+    ElMessage.warning('加载账号完整信息失败：' + (e.message || '未知错误'))
+    dialogVisible.value = false
+  }
+}
+
+let focusedAccountId = ''
+watch(() => props.focusAccountId, (value) => {
+  const raw = String(value ?? '').trim()
+  if (!/^[1-9]\d*$/.test(raw) || raw === focusedAccountId) return
+  focusedAccountId = raw
+  openEditByID(raw)
+}, { immediate: true })
 
 function messagePolicyFrom(account) {
   return Object.fromEntries(Object.entries(defaultMessagePolicy).map(([key, fallback]) => [key, account[key] ?? fallback]))

@@ -7,6 +7,7 @@
     "createCustomer": "Добавить клиента"
   },
   "channels": {
+    "accessConfig": "Access",
     "historicalOwner": "ID исторического ответственного ({id})",
     "title": "Каналы",
     "description": "Каждый канал и аккаунт может получать личные и групповые сообщения. Тип беседы определяется для каждого сообщения.",
@@ -3209,11 +3210,10 @@
     "selfTitle": "Notification Settings",
     "currentIdentity": "Текущее значение: {value}",
     "identityEmptyHint": "Нет доступных вариантов; можно ввести ID вручную",
-    "senderOverrideTitle": "Lead receiving settings",
-    "senderOverrideHint": "Optionally choose which platform account sends lead notifications to this user. Leave as default to use the tenant account.",
-    "senderOverrideWeCom": "WeCom custom app",
-    "senderOverrideFeishu": "Feishu",
-    "senderOverrideTelegram": "Telegram",
+    "configTitle": "Notification Receiving Settings",
+    "configHint": "Configure notification channels, sending apps and recipient identities together per channel. The sending app determines which platform account sends the notification; the recipient identity determines which account of the employee receives it. The sending app follows the tenant default unless overridden for this employee.",
+    "senderLabel": "Sending app",
+    "receiverLabel": "Recipient identity",
     "inheritTenantSender": "Use tenant default",
     "inheritTenantSenderWithDefault": "Use tenant default ({name})"
   }

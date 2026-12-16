@@ -354,113 +354,88 @@
         </el-form-item>
 
         <el-divider content-position="left">
-          {{ t('employeeNotify.senderOverrideTitle') }}
+          {{ t('employeeNotify.configTitle') }}
         </el-divider>
         <p class="notify-hint">
-          {{ t('employeeNotify.senderOverrideHint') }}
+          {{ t('employeeNotify.configHint') }}
         </p>
-        <el-form-item
-          v-for="channel in externalChannels"
-          :key="`sender-override-${channel}`"
-          :label="senderOverrideLabel(channel)"
+        <el-checkbox-group
+          v-model="notifyForm.channels"
+          class="notify-channel-list"
         >
-          <el-select
-            v-model="form[`${channel}_sender_id`]"
-            :loading="senderOptionsLoading"
-            :data-testid="`notify-sender-${channel}`"
-            style="width: 100%"
-            @change="onSenderOverrideChange"
+          <div
+            v-for="channel in notifyChannels"
+            :key="channel"
+            class="notify-channel-card"
+            :data-testid="`notify-channel-${channel}`"
           >
-            <el-option
-              :value="0"
-              :label="inheritSenderLabel(channel)"
-            />
-            <el-option
-              v-for="option in senderOptions(channel)"
-              :key="option.id"
-              :label="senderOptionLabel(option)"
-              :value="option.id"
-              :disabled="!option.ready"
-            >
-              <span>{{ option.name }} · #{{ option.id }}</span>
-              <span
-                v-if="!option.ready"
-                class="option-reason"
+            <div class="notify-channel-head">
+              <el-checkbox :value="channel">
+                {{ channelLabel(channel) }}
+              </el-checkbox>
+            </div>
+            <template v-if="channel !== 'in_app'">
+              <el-form-item
+                :label="t('employeeNotify.senderLabel')"
+                label-width="88px"
               >
-                {{ option.reason || t('employeeNotify.senderUnavailable') }}
-              </span>
-              <el-tag
-                v-else
-                size="small"
-                type="success"
-                style="margin-left: 8px"
+                <el-select
+                  v-model="form[`${channel}_sender_id`]"
+                  :loading="senderOptionsLoading"
+                  :data-testid="`notify-sender-${channel}`"
+                  style="width: 100%"
+                  @change="onSenderOverrideChange"
+                >
+                  <el-option
+                    :value="0"
+                    :label="inheritSenderLabel(channel)"
+                  />
+                  <el-option
+                    v-for="option in senderOptions(channel)"
+                    :key="option.id"
+                    :label="senderOptionLabel(option)"
+                    :value="option.id"
+                    :disabled="!option.ready"
+                  >
+                    <span>{{ option.name }} · #{{ option.id }}</span>
+                    <span
+                      v-if="!option.ready"
+                      class="option-reason"
+                    >
+                      {{ option.reason || t('employeeNotify.senderUnavailable') }}
+                    </span>
+                    <el-tag
+                      v-else
+                      size="small"
+                      type="success"
+                      style="margin-left: 8px"
+                    >
+                      {{ t('employeeNotify.ready') }}
+                    </el-tag>
+                  </el-option>
+                </el-select>
+              </el-form-item>
+              <el-form-item
+                :label="t('employeeNotify.receiverLabel')"
+                label-width="88px"
+                :prop="channelIdentityField[channel]"
               >
-                {{ t('employeeNotify.ready') }}
-              </el-tag>
-            </el-option>
-          </el-select>
-        </el-form-item>
-
-        <el-divider content-position="left">
-          {{ t('employeeNotify.identityTitle') }}
-        </el-divider>
-        <p class="notify-hint">
-          {{ t('employeeNotify.hint') }}
-        </p>
-        <el-form-item
-          :label="t('systemUser.wecomId')"
-          prop="wecom_user_id"
-        >
-          <EmployeeNotifyIdentitySelect
-            v-model="form.wecom_user_id"
-            :options="identityOptions.wecom.options"
-            :loading="identityOptionsLoading"
-            :reason="identityOptions.wecom.reason"
-            :placeholder="t('systemUser.wecomPlaceholder')"
-            test-id="notify-wecom-select"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('systemUser.feishuId')"
-          prop="feishu_open_id"
-        >
-          <EmployeeNotifyIdentitySelect
-            v-model="form.feishu_open_id"
-            :options="identityOptions.feishu.options"
-            :loading="identityOptionsLoading"
-            :reason="identityOptions.feishu.reason"
-            :placeholder="t('systemUser.feishuPlaceholder')"
-            test-id="notify-feishu-select"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('systemUser.telegramChatId')"
-          prop="telegram_chat_id"
-        >
-          <EmployeeNotifyIdentitySelect
-            v-model="form.telegram_chat_id"
-            :options="identityOptions.telegram.options"
-            :loading="identityOptionsLoading"
-            :reason="identityOptions.telegram.reason"
-            :placeholder="t('systemUser.telegramPlaceholder')"
-            test-id="notify-telegram-select"
-          />
-        </el-form-item>
+                <EmployeeNotifyIdentitySelect
+                  v-model="form[channelIdentityField[channel]]"
+                  :options="identityOptions[channel].options"
+                  :loading="identityOptionsLoading"
+                  :reason="identityOptions[channel].reason"
+                  :placeholder="t(channelIdentityPlaceholder[channel])"
+                  :test-id="channelIdentityTestID[channel]"
+                />
+              </el-form-item>
+            </template>
+          </div>
+        </el-checkbox-group>
 
         <el-divider content-position="left">
           {{ t('employeeNotify.preferenceTitle') }}
         </el-divider>
-        <el-form-item :label="t('employeeNotify.channelsLabel')">
-          <el-checkbox-group v-model="notifyForm.channels">
-            <el-checkbox
-              v-for="channel in notifyChannels"
-              :key="channel"
-              :value="channel"
-            >
-              {{ channelLabel(channel) }}
-            </el-checkbox>
-          </el-checkbox-group>
-        </el-form-item>
         <el-form-item :label="t('employeeNotify.eventsLabel')">
           <el-checkbox
             :model-value="true"
@@ -633,6 +608,13 @@ const dialogVisible = ref(false)
 const formRef = ref()
 const notifyChannels = ['in_app', 'wecom', 'feishu', 'telegram']
 const externalChannels = ['wecom', 'feishu', 'telegram']
+const channelIdentityField = { wecom: 'wecom_user_id', feishu: 'feishu_open_id', telegram: 'telegram_chat_id' }
+const channelIdentityTestID = { wecom: 'notify-wecom-select', feishu: 'notify-feishu-select', telegram: 'notify-telegram-select' }
+const channelIdentityPlaceholder = {
+  wecom: 'systemUser.wecomPlaceholder',
+  feishu: 'systemUser.feishuPlaceholder',
+  telegram: 'systemUser.telegramPlaceholder'
+}
 const overview = ref([])
 const notifyForm = reactive({
   channels: [],
@@ -839,12 +821,6 @@ const senderOptionLabel = (option) => {
   const parts = [`${option.name || ('#' + option.id)} · #${option.id}`]
   if (!option.ready) parts.push(option.reason || t('employeeNotify.senderUnavailable'))
   return parts.join(' — ')
-}
-
-const senderOverrideLabel = (channel) => {
-  if (channel === 'wecom') return t('employeeNotify.senderOverrideWeCom')
-  if (channel === 'feishu') return t('employeeNotify.senderOverrideFeishu')
-  return t('employeeNotify.senderOverrideTelegram')
 }
 
 const inheritSenderLabel = (channel) => {
@@ -1122,4 +1098,15 @@ onMounted(() => refreshData())
 .notify-tag { margin-right: 4px; }
 .notify-empty { color: #909399; font-size: 12px; }
 .notify-hint { margin: 0 0 12px; color: #909399; font-size: 12px; line-height: 1.6; }
+.notify-channel-list { display: block; width: 100%; }
+.notify-channel-card {
+  margin-bottom: 12px;
+  padding: 12px 14px 4px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-extra-light);
+}
+.notify-channel-head { margin-bottom: 8px; }
+.notify-channel-card :deep(.el-form-item:last-child) { margin-bottom: 8px; }
+.notify-channel-card :deep(.notify-identity-select) { width: 100%; }
 </style>

@@ -28,6 +28,7 @@
         :is="activeTab.component"
         v-if="activeTab"
         :key="activeTab.path"
+        v-bind="activeTabProps"
       />
     </el-tabs>
   </section>
@@ -56,6 +57,9 @@ const tabs = [
 const visibleTabs = computed(() => tabs.filter(tab => (!tab.adminOnly || permission.isAdmin) && permission.hasGrantedMenuPath(tab.grantPath || tab.path)))
 // 页面内容仍由原路由守卫授权；投影菜单不参与扩大权限。
 const activeTab = computed(() => visibleTabs.value.find(tab => tab.path === route.path))
+const activeTabProps = computed(() => activeTab.value?.path === '/channels/accounts'
+  ? { focusAccountId: route.query.channel_account_id }
+  : {})
 function openTab(path) {
   if (path !== route.path && visibleTabs.value.some(tab => tab.path === path)) router.push(path)
 }

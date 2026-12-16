@@ -13,6 +13,8 @@ import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
 import { settle } from './settle-helper'
 
+const routerPush = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 vi.mock('@/api/channelAccount', () => ({ default: {
   listChannels: vi.fn(), getAccount: vi.fn(), listLeadMiningAgents: vi.fn(),
   updateAccount: vi.fn(), createAccount: vi.fn(), deleteAccount: vi.fn(), conversationContext: vi.fn()
@@ -39,10 +41,10 @@ const application = {
 }
 let wrapper
 
-async function mountPage(component, role = 'admin') {
+async function mountPage(component, role = 'admin', props = {}) {
   const pinia = createPinia()
   useUserStore(pinia).userInfo.role = role
-  wrapper = mount(component, { global: { plugins: [pinia, ElementPlus, i18n] } })
+  wrapper = mount(component, { props, global: { plugins: [pinia, ElementPlus, i18n] } })
   await settle(wrapper)
 }
 
@@ -140,14 +142,11 @@ describe('企业微信自建应用页面', () => {
     })
   })
 
-  it('打开成员与群聊回复策略并保存关联渠道账号', async () => {
+  it('前往渠道账号完整配置页面并携带关联账号 ID', async () => {
     await mountPage(WeComApplications)
     await click('[data-testid="wecom-policy-23"]')
-    expect(channelAccountApi.getAccount).toHaveBeenCalledWith(81)
-    expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(true)
-    expect(wrapper.get('.el-dialog .el-form').text()).toContain('成员/群聊回复策略')
-    await click('[data-testid="account-save"]')
-    expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(81, expect.objectContaining({ private_reply_enabled: true, auto_reply_agent_id: 41 }))
+    expect(routerPush).toHaveBeenCalledWith({ path: '/channels/accounts', query: { channel_account_id: '81' } })
+    expect(channelAccountApi.getAccount).not.toHaveBeenCalled()
   })
 
   it('确认后删除应用并从列表移除', async () => {
@@ -231,40 +230,61 @@ describe('微信客服账号页面', () => {
     expect(wrapper.find('[data-testid="wecomcs-delete-9"]').exists()).toBe(false)
   })
 
-  it('按关联账号加载和保存私聊策略，不显示群聊字段', async () => {
+  it('前往渠道账号完整配置页面并携带关联私聊账号 ID', async () => {
     await mountPage(WeComCSAccounts)
     await click('[data-testid="wecomcs-policy-9"]')
-    expect(channelAccountApi.getAccount).toHaveBeenCalledWith(67)
-    expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(false)
-    expect(wrapper.get('.el-dialog .el-form').text()).not.toContain('群聊')
-    expect(wrapper.get('[data-testid="private-reply-threshold"] input').element.value).toBe('1')
-    await click('[data-testid="account-save"]')
-    expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(67, expect.objectContaining({
-      name: '售后', channel_id: 2, status: 1, auto_reply_agent_id: 41, private_reply_enabled: true,
-      private_reply_message_threshold: 1, owner_user_ids: ['11'], data_scope: '{}'
-    }))
-  })
-
-  it('关闭首个策略后，迟到的详情不能覆盖另一个账号的策略和授权', async () => {
-    let finishFirst
-    channelAccountApi.getAccount.mockReturnValueOnce(new Promise(resolve => { finishFirst = resolve }))
-      .mockResolvedValueOnce({ ...linked, id: 68, name: '售前', owner_user_ids: ['12'], private_reply_message_threshold: 3 })
-    http.get.mockResolvedValue([account, { ...account, id: 10, channel_account_id: 68, account_name: '售前' }])
-    await mountPage(WeComCSAccounts)
-    await click('[data-testid="wecomcs-policy-9"]')
-    expect(wrapper.get('[data-testid="account-save"]').attributes('disabled')).toBeDefined()
-    await click('.el-dialog__footer button:first-child')
-    await click('[data-testid="wecomcs-policy-10"]')
-    finishFirst({ ...linked, owner_user_ids: ['11'] })
-    await settle(wrapper)
-    await click('[data-testid="account-save"]')
-    expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(68, expect.objectContaining({
-      name: '售前', owner_user_ids: ['12'], private_reply_message_threshold: 3
-    }))
+    expect(routerPush).toHaveBeenCalledWith({ path: '/channels/accounts', query: { channel_account_id: '67' } })
+    expect(channelAccountApi.getAccount).not.toHaveBeenCalled()
   })
 })
 
 describe('渠道账号管理只显示渠道账号', () => {
+  it('按关联账号 ID 打开完整渠道账号配置并保存', async () => {
+    const detail = {
+      ...linked,
+      self_identify_name: '售后',
+      owner_user_ids: ['11'],
+      data_scope: '{}',
+      group_reply_enabled: false,
+      group_reply_message_threshold: 20
+    }
+    channelAccountApi.getAccount.mockResolvedValue(detail)
+    await mountPage(AccountManage, 'admin', { focusAccountId: '67' })
+    expect(channelAccountApi.getAccount).toHaveBeenCalledWith(67)
+    expect(wrapper.get('.el-dialog__title').text()).toBe('编辑渠道账号')
+    expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="private-reply-threshold"] input').element.value).toBe('1')
+    expect(wrapper.get('.el-dialog .el-form').text()).toContain('账号状态')
+    expect(wrapper.get('.el-dialog .el-form').text()).toContain('负责人')
+    await click('[data-testid="account-save"]')
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(67, expect.objectContaining({
+      name: '售后',
+      channel_id: 2,
+      status: 1,
+      auto_reply_agent_id: 41,
+      private_reply_enabled: true,
+      private_reply_message_threshold: 1,
+      owner_user_ids: ['11'],
+      data_scope: '{}'
+    }))
+  })
+
+  it('深链请求的迟到详情不能覆盖已关闭并重新打开的弹窗', async () => {
+    let finishFirst
+    const firstDetail = { ...linked, owner_user_ids: ['11'], data_scope: '{}' }
+    const secondDetail = { ...linked, id: 68, name: '售前', owner_user_ids: ['12'], data_scope: '{}', private_reply_message_threshold: 3 }
+    channelAccountApi.getAccount.mockReturnValueOnce(new Promise(resolve => { finishFirst = resolve }))
+      .mockResolvedValueOnce(secondDetail)
+    await mountPage(AccountManage, 'admin', { focusAccountId: '67' })
+    expect(wrapper.get('[data-testid="account-save"]').attributes('disabled')).toBeDefined()
+    await click('.el-dialog__footer button:first-child')
+    await click('[data-testid="account-create"]')
+    finishFirst(firstDetail)
+    await settle(wrapper)
+    expect(wrapper.get('.el-dialog__title').text()).toBe('新增渠道账号')
+    expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+  })
+
   it('不加载平台配置，不显示平台关联列和平台操作', async () => {
     await mountPage(AccountManage)
     expect(http.get).not.toHaveBeenCalledWith(applications)
