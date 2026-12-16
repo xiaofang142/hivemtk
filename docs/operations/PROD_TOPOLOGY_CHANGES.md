@@ -2185,3 +2185,13 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 商户自有模式回归：`POST /api/ai-agents/69/test` 使用真实客户 `3fbdcfdd-9b92-4152-9937-7ee54683948a` 返回 HTTP 200、25.2s、`测试成功`，`llm_provider=merchant-sensenova-t18`、`llm_model=sensenova-6.8-flash-lite`、回复 128 字；Embedding/Rerank 租户配置 API 均返回 2 个账号、商户直连模式。
   - 线上数据：`llm_routing_logs.billing_source` 现为 `self` 240059、`platform` 59396；真实流量 `model_dispatch_outcomes` 线索智能体（agent 63）最新成功记录 id 2526（07:31:31，`sensenova-6.8-flash-lite`）及 2524（07:15:04）；平台管理前端公网产物含 capability 过滤字段。
 - **遗留说明**：平台 DashScope 上游欠费 400、公网 rerank Cloudflare 530/1033、公网 embedding 上游返回 0 token、本机 DB 测试缺少 `POSTGRES_TEST_PASSWORD` 与上一轮一致；平台发布脚本目录约定不匹配，仍按实际生产目录手工执行等价部署。
+
+## 2026-12-17 · LLM 报表过滤器一致性复核与修复（链 A）
+
+- **审核发现**：
+  - `llm_usage_report.go` 的 `LatencyPercentiles`、`ErrorClassAgg`、`FailedCalls` 仅按时间（及错误类）过滤，忽略 `model/scenario/channel/source`；`Totals` 忽略了 `model/scenario`；总览 KPI 与过滤后的序列/分解口径不一致。
+  - `ReportController.GetOverview` 未传入 `model/scenario`，`GetErrors` 未解析 `model/scenario/channel/source`。
+- **修复内容**：仓储新增明细表统一过滤器，按 `llm_routing_logs` 的模型/场景/渠道及计费来源表达式（`billing_source` 优先，兼容历史 `source` 与 `platform-` provider 前缀）过滤；`Totals` 补齐模型/场景过滤；日表 `source` 过滤同样兼容历史日聚合行（`self/platform` 归一化）；服务与控制器透传全部过滤参数。
+- **提交与发布**：提交 `3fb4aac50 fix(reports): apply all filters to latency, error and total metrics`、`3e1b36451 fix(reports): normalize historical daily billing source filters`，合入 master `805a2ac33` 并推送 `upstream`/`gitee-upstream`。用户后端 07:50 CST 发布 `805a2ac33`，二进制 sha256 `cd2ddb17512c56ed…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-075028`，schema 保持 `f587c2eebcb56fc6…`，健康检查正常。本轮无前端代码变更。
+- **验证**：`go build ./...`、相关包 `go vet`、`gofmt` 通过；本地数据库相关 Go 测试仍受缺少 `POSTGRES_TEST_PASSWORD` 阻塞。线上 API 验证：`/api/reports/llm/overview` 按 `source=platform` 返回 22→41 次调用、错误 4→12、P95 17700ms；`/api/reports/llm/errors?source=platform&model=sensenova-6.8-flash-lite` total 12 与明细一致；`breakdown?by=channel&source=self`、`by=model`、`by=provider` 均 200 且历史日聚合来源过滤生效。ego-browser `hivemtk-online` 新页逐元素选择「计费来源=平台垫资」并点击查询：调用量 41、错误率 29.27%、Token 81,586、成本 0.75 元、P95 17700ms，错误明细 12 行且列含厂商/场景。
+- **遗留**：平台 DashScope 上游欠费、公网 rerank Cloudflare 530/1033、本机 DB 测试缺少测试库口令与上一轮一致。
