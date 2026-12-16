@@ -2171,3 +2171,17 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 商户自有模式：Embedding/Rerank 均保存 2 账号直连配置（BaseURL/模型/协议一致，密钥经页面密码框写入），LLM 启用 `merchant-sensenova-t18`（2 账号）并禁用平台 wrappper，保存/启停均 toast 成功；API 回读 `source=""`、账号数 2、`api_key_set=true`。测试智能体 69 HTTP 200、5.7s，响应 `llm_provider=merchant-sensenova-t18`；RAG 查询 HTTP 200、4.3s、3 条引用；平台 embedding 记录保持 49 条且最大时间未变，证明 RAG/全局 FAQ 向量调用未漏走平台代理；路由日志 `billing_source=self`。公网 rerank 530 仍由用户端降级融合，本地 8209 服务正常但 SSRF 校验拒绝私网地址，本轮未改生产网络。
   - 数据与统计核对：`llm_routing_logs.billing_source` 历史回填后 `self` 240360、`platform` 60683；`llm_usage_daily` 2026-12-17 已出现 `self` 162 次 / 322992 tokens、`platform` 19 次 / 25062 tokens 分桶。真实流量 `model_dispatch_outcomes` 中线索智能体（agent 63）与画像智能体（agent 67）在本轮发布前后均有 `sensenova-6.8-flash-lite` 成功记录（如 01:11:25 lead、00:48:21 profile，以及前一轮商户模式 23:05 的 lead/profile 成功），调度路径未因本轮改动变化。
 - **遗留说明**：平台 DashScope 上游欠费、公网 rerank Cloudflare 530 属外部平台/网络问题；平台 embedding 上游未返回 token 用量，当前按 0 记录但请求计数与能力归因已入库；本机缺 `POSTGRES_TEST_PASSWORD` 导致涉及数据库的 Go 测试无法在本地执行。
+
+### 2026-12-17 07:20–07:40 LLM 全链路二次审核三轮修复、发布与线上回归（链 A + 平台）
+
+- **三轮头脑风暴复核发现与修复**：
+  - 平台 Embedding/Rerank 计量请求号复用：未带 `Idempotency-Key` 时原确定性哈希会因相同请求体/场景生成相同 `request_id`，`InsertUsageIfAbsent` 去重导致重复调用漏记用量。新增 `buildInferenceRequestID`：显式幂等键仍生成确定性请求号，普通推理调用生成随机 `llm:<hex>` 请求号；补充单测覆盖唯一性与幂等确定性。提交 `4a2b266 fix(llm-billing): assign unique request ids for inference usage`，并移除误入提交的 `platform-web/node_modules` 符号链接（`1a171cd`）。
+  - 平台管理端用量页：`Usage.vue` 代理用量标签新增能力筛选（chat/embedding/rerank）与「能力」列，中英文文案同步；平台后端 `GET /api/platform/llm/usage` 已支持 `capability` 过滤。
+  - 用户端 LLM 用量报表：错误明细表补齐「厂商」「场景」列；模型筛选选项改为独立无过滤加载，避免筛选后选项坍缩。提交 `c994a67a7 fix(reports): show provider and scenario in usage error details`。
+- **合并与发布**：用户端分支 `fix/llm-chain-review-20261217` 合入 master，合并提交 `0e7c7e9fa` 已推送 `upstream`/`gitee-upstream`；平台分支合入 `origin/master` 至 `1a171cd`。用户前端从主仓 master 重新构建并部署（公网入口 `assets/index-CWcL1eas.js`）；平台后端 linux/amd64 二进制 sha256 `c673790ddf7d5866…`，备份 `/www/wwwroot/hivemtk/platform-server/platform-server.bak-20261217-0730`，`docker compose up -d --build platform-server` 后 `/health` 返回 alive；平台管理前端部署后公网入口 `assets/index-CCVQAi4_.js`，产物含 `capability`。用户后端本轮无后端代码变更，沿用 `a1218e2ee`（二进制 sha256 `79bcfe442f82fd5c…`）。
+- **测试**：平台 `go test ./internal/service -run TestBuildInferenceRequestID` 通过、`go build ./...` 通过、gofmt 通过；平台前端 Vitest 16 文件 56 用例通过、`vite build` 通过；用户前端 `rag_product_management.test.js` 8 用例通过、`vite build` 通过。本地数据库相关 Go 测试仍因缺少 `POSTGRES_TEST_PASSWORD` 无法执行。
+- **线上逐元素回归（ego-browser TaskSpace `hivemtk-online`）**：
+  - 用户端 `https://work.xapptool.cn/#/reports/llm`（新页 p13）：错误明细列显示「时间/TraceID/厂商/场景/模型/错误类型/错误消息」，20 行；显式选择「计费来源 = 平台垫资」并点击「查询」，调用量 19、错误率 42.11%、Token 25,062、成本 0.20 元，过滤生效。
+  - 商户自有模式回归：`POST /api/ai-agents/69/test` 使用真实客户 `3fbdcfdd-9b92-4152-9937-7ee54683948a` 返回 HTTP 200、25.2s、`测试成功`，`llm_provider=merchant-sensenova-t18`、`llm_model=sensenova-6.8-flash-lite`、回复 128 字；Embedding/Rerank 租户配置 API 均返回 2 个账号、商户直连模式。
+  - 线上数据：`llm_routing_logs.billing_source` 现为 `self` 240059、`platform` 59396；真实流量 `model_dispatch_outcomes` 线索智能体（agent 63）最新成功记录 id 2526（07:31:31，`sensenova-6.8-flash-lite`）及 2524（07:15:04）；平台管理前端公网产物含 capability 过滤字段。
+- **遗留说明**：平台 DashScope 上游欠费 400、公网 rerank Cloudflare 530/1033、公网 embedding 上游返回 0 token、本机 DB 测试缺少 `POSTGRES_TEST_PASSWORD` 与上一轮一致；平台发布脚本目录约定不匹配，仍按实际生产目录手工执行等价部署。
