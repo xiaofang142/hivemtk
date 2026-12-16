@@ -1967,3 +1967,27 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/profile`：出现「通知设置」卡片，通知身份已回填企微 `XiaoHuangPei`、飞书 `ou_9438a6fae88861988d4fede0b554b538`、Telegram 为空；渠道勾选站内/企微/飞书，就绪标签显示站内就绪、企微就绪、飞书就绪、Telegram 未配置（停用该渠道）；点击「保存配置」提示「保存配置成功」。
   - `/channels/access`：底部说明已改为「接入配置与员工通知分开管理…在人员管理中统一配置，员工也可在个人资料自行修改」，按钮「前往人员管理配置员工通知」；访问旧路径 `/#/leads/notify-routes` 已重定向到 `/#/system/users`。
 - **说明与边界**：旧 `lead_mining_notify_routes` 表与历史投递记录、旧 `NotifyRoutes.vue`/API 保留用于兼容历史测试，不再作为入口；本轮未发送真实外部通知消息（遵循不发真实消息红线），运行时/持久化投递逻辑由定向 Go 测试覆盖，线上通过页面与接口数据完成验证；邮件/短信等其他外部通道不在本次员工线索通知范围。
+
+### 2026-12-16 18:16–19:10 租户 146 微信客服收不到消息全链路排查与修复（链 A + 链 D）
+
+- **客户与现象**：租户 146（北京星星科技公司，`tw4n9sc`，管理员 `XingChen`，用户 163）于 16:16 创建微信客服账号「客服-小花」（`wecom_cs_accounts#2`，企业 ID `wwa758515a72144870`）。外部微信用户发送「你好」「123」后平台无入站记录、无 AI 回复。
+- **全链路根因**：
+  1. 创建的客服账号 `open_kfid` 填成了 `kfcb2266e4c27b99f31`（形如微信客服链接 kfid），并非企业微信 `kf/account/list` 返回的 `open_kfid`；企业真实客服账号为 `wkyKtQQAAA08C6vquTtulNT7SKGemjOw`（名称「小助理」）。企业 ID/Secret 可正常换取 token，但 `sync_msg` 持续报 `retcode=95000 invalid open_kfid`，服务日志每 60 秒出现 `[WeComCS] sweep account=2 failed`，客户消息因此从未被拉取，`webhook_events` 与 `message_hub` 均为空。
+  2. 账号创建接口只校验 `open_kfid` 长度/格式，未向企业微信校验归属，错误 ID 被静默接受；更新接口与前端编辑弹窗不支持修改 `open_kfid`，客户无法自助纠正。
+  3. 租户 146 尚未配置任何 AI 智能体，`wecom_cs_accounts#2.ai_agent_enabled=false`；关联渠道账号 `channel_accounts#29` 未绑定 `auto_reply_agent_id` 且 `private_reply_enabled=false`；租户 146 LLM 钱包已存在（`llm_wallets#156`，20M/4M tokens），平台共享模型 `deepseek/deepseek-v4.1-flash-1017-free` 可用。
+  4. 微信客服回调 URL 未在企业微信后台实际验证/配置：服务器日志与 nginx 访问日志均无微信客服回调请求；服务端 60 秒轮询拉取可独立同步消息，但实时性依赖轮询。
+- **代码修复**：提交 `77690427e fix(wecomcs): 校验客服账号 ID 并支持纠正配置`，已推送 `upstream` 与 `gitee-upstream`：
+  - `wecomcs.Client` 新增 `ListAccounts`（`POST /cgi-bin/kf/account/list`），校验 `errcode`、HTTP 状态与 `account_list` 完整性；`WeComCSAccountService` 创建账号时先以 `corp_id + secret` 换取 token 并核对 `open_kfid` 确实属于该企业，不属于或接口失败返回明确错误；更新支持 `open_kfid` 字段，修改前同样验证，变更时清空旧 `sync_cursor`/`cursor_updated_at`，仅换 Secret 不改游标。
+  - 控制器验证失败返回 400 与提示「无法验证微信客服账号，请核对微信客服企业 ID、Secret 和客服账号 ID」并记录验证日志。
+  - 前端 `WeComCSAccounts.vue` 编辑弹窗新增客服账号 ID 输入框，允许修正；同步 9 语种 `rotateHint` 文案；同步更新单测与全链路测试 fixture（补齐 `newIMPlatformEnv` 缺失的 `AgentQualityPolicy/AgentQualityReceipt/ReplyDispatchDecision/ReplyGroupGrant` 模型）。
+  - 验证：`gofmt`、`eslint` 通过；带测试库环境执行 `TestClientTokenCacheAndSyncCursor|TestWeComCSRejectsUnconfirmedResponses|TestWeComCSAccountConfiguration|TestWeComCSFullChain`，`wecomcs`/`router`/`controller` 三包全部通过。
+- **线上数据与配置修复（通过产品接口 + 最小 SQL）**：
+  - 使用 `XingChen` 登录后创建智能体 `ai_agents#70`（`tenant146-wecomcs-service`，微信客服助手，`customer_service/passive`，模型 `deepseek/deepseek-v4.1-flash-1017-free`，状态 1）；`POST /api/ai-agents/70/test` 返回 code 0 与正常回复，LLM 路由 `tokenrouter-free-primary` 生效。
+  - `PUT /api/channel-accounts/29` 绑定 `auto_reply_agent_id=70`、`private_reply_enabled=true`、`private_reply_message_threshold=2`；`PUT /api/wecom/cs-accounts/2` 开启 `ai_agent_enabled=true`。修正前用 SQL 将 `wecom_cs_accounts#2.open_kfid` 更正为 `wkyKtQQAAA08C6vquTtulNT7SKGemjOw`。
+  - 修复后 60 秒轮询成功：`sync_cursor=4gw7MepFLfgF2VC5nou`，`cursor_updated_at=2026-12-16 18:46:32.53203+08`；平台 `message_hub` 新增 2 条历史入站：`#99438`「你好」（16:35:00）与 `#99439`「123」（17:22:44），会话 `wmyKtQQAAADcuGYfMmLQWJ1J80EwC1jg`。因超过 5 分钟历史消息防重放窗口，日志 `[Inbox] 钩子3：最后一条 inbound 超过 5 分钟，历史消息不触发 AI`，未对历史消息补发回复；后续新客户消息将在 60 秒内拉取并触发 AI。
+- **链 A（user-server）**：`./deploy/deploy-api.sh --skip-tests` 部署 `77690427e`；容器启动 `2026-12-16T11:03:35.975378108Z`（+08 19:03:35）；二进制本地/远端 sha256 `982bf70484fbad5e…`；image `sha256:8fedff29256ea8967a1f3fa965d25ad19e0919516c9d271c87c84aa5e15c578c`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-190224`；schema 指纹 `f587c2eebcb56fc6…` 未变；容器内/公网 health 正常、默认口令探针 GREEN、部署 state JSON 校验通过（部署时工作树存在其他会话前端未提交改动，日志 `vcs.modified=true`，内嵌 revision 为 `77690427e`）。
+- **链 D（user-web SPA，干净 worktree `/Users/xiaofang/worktrees/wecomcs-ui-deploy-20261216`，排除其他会话未提交文件）**：`npm run build` 通过，buildId `77690427e-1797419067235`、buildTime `2026-12-16T11:04:31.704Z`；备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261216-190446.tgz`；rsync 至 `/www/wwwroot/hivemtk/user-web/`（跳过 `.user.ini`）。本地/远端/公网三方 sha256 一致：`index.html` `0edac5e9b701896a74691d5c47bc3e89c5d34294a0756b245b8f4a2f0c2e31c8`、`version.json` `c09c076bab3dfb1baf22e6b57a1b7f218bb6c2658891054e2b5bafaa6c853012`、`assets/i18n-tr63AiCH.js` `fec5e6a3f4784a0a115e6f2f5f1d2e830177ea165a4d14f1b8082700b5ce29de`（含新文案「可修正客服账号 ID」）、`assets/channels-Dv7l3PRu.js` `dc672cedc0b6a9e3e9a5089f9b2ef00d5f428eb8ad302c5d28bc29ae89992de8`。
+- **发布后线上接口与日志验收（租户 146）**：
+  - `PUT /api/wecom/cs-accounts/2 {"open_kfid":"kfcb2266e4c27b99f31"}` 返回 HTTP 400 `INVALID_PARAM_1001` 与验证失败提示；`PUT /api/wecom/cs-accounts/2 {"open_kfid":"wkyKtQQAAA08C6vquTtulNT7SKGemjOw","status":1}` 返回 code 0，游标仍为 `2026-12-16T18:46:32.53203+08:00` 未被重置；匿名 `GET /api/wecom/cs-accounts` 返回 401。
+  - 复核数据库：账号 `#2` open_kfid/ai_agent_enabled/status/cursor 正确；`channel_accounts#29` 绑定智能体 70、私聊开启、阈值 2；`ai_agents#70` 状态 1；`message_hub` 两条入站无异常删除；重启后日志无 `sweep account=2 failed` 或 `invalid open_kfid`。
+- **待客户在企微后台完成的动作**：将微信客服回调 URL 配置为企业微信后台可用地址 `https://work.xapptool.cn/api/webhook/wecomcs/2?identify_code=cid_ea2ca62d3469453e8ab11ff2c46143a5`（GET 校验与消息推送）。当前未收到任何企微回调请求，服务端已通过 60 秒轮询持续拉取消息。
