@@ -162,6 +162,11 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		updates["type"] = typ
 		accountType = &typ
 	}
+	if existing.ChannelID != channelID {
+		if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, existing.ID); err != nil {
+			return err
+		}
+	}
 	if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, channelID, accountType); err != nil {
 		return err
 	}

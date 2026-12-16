@@ -64,6 +64,43 @@ func TestPlatformAccountLinkerSurvivesEditionGate(t *testing.T) {
 	}
 }
 
+func TestPlatformAccountLinkerHealsDanglingMapping(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
+	db.SetTestDB(database)
+	t.Cleanup(func() { db.SetTestDB(nil) })
+
+	previous := edition.Current()
+	edition.SetCurrent(edition.TypeCustom)
+	t.Cleanup(func() { edition.SetCurrent(previous) })
+
+	system := database.WithContext(tenant.WithSystemScope(context.Background()))
+	if err := system.Create(&model.Channel{TenantID: 0, Code: "feishu", Name: "飞书", Type: "group", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	linker := NewPlatformAccountLinker()
+	ctx := tenant.WithTenantID(context.Background(), 3)
+	if err := linker.mappings.EnsureMapping(ctx, 3, "feishu", 88, 999); err != nil {
+		t.Fatal(err)
+	}
+	if accountID, code := linker.IdentityFor(ctx, 3, "feishu", 88); accountID != 0 || code != "" {
+		t.Fatalf("悬空映射不应返回伪造身份: %d %q", accountID, code)
+	}
+	result, err := linker.LinkOnCreate(ctx, 3, "feishu", "飞书应用", 88)
+	if err != nil {
+		t.Fatalf("悬空映射应可自愈: %v", err)
+	}
+	if result.ChannelAccountID == 0 || result.ChannelAccountID == 999 || result.IdentifyCode == "" {
+		t.Fatalf("自愈结果异常: %+v", result)
+	}
+	var mapping model.PlatformChannelAccount
+	if err := system.Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", 3, "feishu", 88).Take(&mapping).Error; err != nil {
+		t.Fatal(err)
+	}
+	if mapping.ChannelAccountID != result.ChannelAccountID {
+		t.Fatalf("映射未指向新账号: %+v", mapping)
+	}
+}
+
 // TestPlatformAccountLinkerIsIdempotent 同一平台账号重复关联只复用，不重复建。
 func TestPlatformAccountLinkerIsIdempotent(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})

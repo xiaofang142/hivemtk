@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -94,6 +95,9 @@ func (r *profileRepo) EmailExistsGlobal(context.Context, string) (bool, error) {
 	return false, nil
 }
 func (r *profileRepo) GetEmailByID(context.Context, uint) (string, error) { return "", nil }
+func (r *profileRepo) Stats(context.Context) (*repository.SystemUserStats, error) {
+	return &repository.SystemUserStats{}, nil
+}
 
 // TestAuthProfileController_UsesTokenUserAndWhitelist 验证 controller：
 //   - user_id 只从 gin.Context（JWT 注入）取，body 里的 id/role 等字段被忽略；

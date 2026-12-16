@@ -98,3 +98,67 @@ func TestSystemUserService_GetUsersAdminPageBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestSystemUserService_GetStatsAdminScopesByTenant(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.SystemUser{})
+	ctx := tenant.WithTenantID(t.Context(), 42)
+	users := []model.SystemUser{
+		{ID: 1, TenantID: 42, Username: "stats-admin", Role: model.SystemRoleCodeAdmin, Status: 1, Enabled: true},
+		{ID: 2, TenantID: 42, Username: "stats-service", Role: model.SystemRoleCodeCustomerService, Status: 1, Enabled: true},
+		{ID: 3, TenantID: 42, Username: "stats-staff", Role: model.SystemRoleCodeStaff, Status: 1, Enabled: true},
+		{ID: 4, TenantID: 42, Username: "stats-legacy-disabled", Role: model.SystemUserRoleUser, Status: 0, Enabled: false},
+		{ID: 5, TenantID: 42, Username: "stats-legacy-active", Role: model.SystemUserRoleUser, Status: 1, Enabled: true},
+		{ID: 6, TenantID: 77, Username: "stats-other-tenant", Role: model.SystemRoleCodeAdmin, Status: 1, Enabled: true},
+	}
+	if err := database.WithContext(tenant.WithSystemScope(t.Context())).Session(&gorm.Session{SkipHooks: true}).Create(&users).Error; err != nil {
+		t.Fatalf("创建统计测试用户失败：%v", err)
+	}
+	if err := database.WithContext(tenant.WithSystemScope(t.Context())).Model(&model.SystemUser{}).Where("id = ?", 4).Updates(map[string]any{"status": 0, "enabled": false}).Error; err != nil {
+		t.Fatalf("设置禁用统计测试用户失败：%v", err)
+	}
+	usersService := service.NewSystemUserService()
+	stats, err := usersService.GetStatsAdmin(ctx)
+	if err != nil {
+		t.Fatalf("查询账号统计失败：%v", err)
+	}
+	if stats.Total != 5 || stats.Admins != 1 || stats.CustomerService != 1 || stats.Staff != 3 || stats.Disabled != 1 {
+		t.Fatalf("统计口径错误：%+v", stats)
+	}
+}
+
+func TestSystemUserService_AdminRoleValidationAndNormalization(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.SystemUser{})
+	ctx := tenant.WithTenantID(t.Context(), 42)
+	actor := model.SystemUser{ID: 900, TenantID: 42, Username: "role-admin", Role: model.SystemRoleCodeAdmin, Status: 1, Enabled: true}
+	legacy := model.SystemUser{ID: 901, TenantID: 42, Username: "legacy-user", Email: "legacy@example.test", Role: model.SystemUserRoleUser, Status: 1, Enabled: true}
+	if err := database.WithContext(tenant.WithSystemScope(t.Context())).Session(&gorm.Session{SkipHooks: true}).Create(&[]model.SystemUser{actor, legacy}).Error; err != nil {
+		t.Fatalf("创建角色测试用户失败：%v", err)
+	}
+	usersService := service.NewSystemUserService()
+	created, err := usersService.CreateByAdmin(ctx, actor.ID, &service.CreateUserByAdminRequest{
+		Username: "legacy-created", Password: "ValidPass123", Email: "legacy-created@example.test", Role: model.SystemUserRoleUser,
+	})
+	if err != nil {
+		t.Fatalf("兼容历史角色创建失败：%v", err)
+	}
+	if created.Role != model.SystemRoleCodeStaff {
+		t.Fatalf("历史 user 角色创建后应归一为 staff，实际 %q", created.Role)
+	}
+	if _, err := usersService.CreateByAdmin(ctx, actor.ID, &service.CreateUserByAdminRequest{
+		Username: "bad-role", Password: "ValidPass123", Email: "bad-role@example.test", Role: "root",
+	}); err == nil {
+		t.Fatal("非法角色不应创建成功")
+	}
+	invalidRole := "root"
+	if _, err := usersService.UpdateByAdmin(ctx, actor.ID, legacy.ID, &service.UpdateUserByAdminRequest{Role: &invalidRole}); err == nil {
+		t.Fatal("非法角色不应更新成功")
+	}
+	name := "Legacy Renamed"
+	updated, err := usersService.UpdateByAdmin(ctx, actor.ID, legacy.ID, &service.UpdateUserByAdminRequest{Name: &name})
+	if err != nil {
+		t.Fatalf("仅改姓名不应破坏历史角色：%v", err)
+	}
+	if updated.Role != model.SystemUserRoleUser || updated.RealName != name {
+		t.Fatalf("历史账号更新结果异常：%+v", updated)
+	}
+}

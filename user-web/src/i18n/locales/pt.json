@@ -43,6 +43,9 @@
     "platformLink": "平台关联",
     "platformAccountRef": "平台账号 #{id}",
     "platformUnlinked": "未关联平台账号",
+    "platformAccountChannelLocked": "This channel account is created from platform configuration; its channel cannot be changed",
+    "platformConfigAdminOnly": "Only administrators can open platform account configuration to create this channel account",
+    "platformConfigRedirect": "Create it in platform account configuration; the system will generate the identify code and account mapping automatically",
     "credentialReady": "就绪",
     "credentialPending": "待配置"
   },
@@ -1558,6 +1561,17 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
+    "notifyChannelColumn": "Notification channels",
+    "wecomShort": "WeCom",
+    "feishuShort": "Feishu",
+    "telegramShort": "TG",
+    "notConfigured": "Not configured",
+    "nameLengthError": "Name must be 2-32 characters",
+    "phoneRequired": "Please enter phone number",
+    "phoneInvalid": "Invalid phone number (mainland China numbers, +86 optional)",
+    "telegramChatId": "TG chat_id",
+    "passwordRequirement": "Password must be 8–64 characters with uppercase, lowercase, and a number",
+    "legacyUserRoleOption": "Legacy role: user",
     "resetPasswordPlaceholder": "Digite uma nova senha de 8–64 caracteres, com letras maiúsculas, minúsculas e um número"
   },
   "roleName": {

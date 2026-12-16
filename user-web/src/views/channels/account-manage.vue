@@ -242,7 +242,7 @@
               {{ row.status === 1 ? '停用' : '启用' }}
             </el-button>
             <el-button
-              v-if="catalog.channelById[row.channel_id] && !managedChannel(row)"
+              v-if="catalog.channelById[row.channel_id] && !managedChannel(row) && !catalogAccount(row)?.platform"
               link
               type="danger"
               size="small"
@@ -274,7 +274,7 @@
           <ChannelSelect
             :model-value="form.channel_id"
             value-key="id"
-            :disabled="!!editingManagedChannel"
+            :disabled="!!editingManagedChannel || editingPlatformAccount"
             placeholder="请选择渠道"
             style="width: 100%"
             @change="selectAccountChannel"
@@ -672,6 +672,7 @@
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import channelAccountApi from '@/api/channelAccount.js'
@@ -698,7 +699,13 @@ const managedChannels = new Map([
   ['wecom', { keyPrefix: 'wecomApplication.', dialog: applicationDialog, requiresWebhook: true }],
   ['wecomcs', { keyPrefix: 'wecomcs.', dialog: serviceDialog }]
 ])
+const platformChannelRoutes = new Map([
+  ['telegram', '/telegram/account'],
+  ['feishu', '/feishu/account']
+])
+const trackedPlatformCodes = new Set(['telegram', 'feishu', 'wecom', 'wecomcs'])
 const { t } = useI18n()
+const router = useRouter()
 const loading = ref(false)
 const saving = ref(false)
 const rotatingId = ref(null)
@@ -785,12 +792,27 @@ function managedChannel(row) {
 }
 
 const editingManagedChannel = computed(() => managedChannel({ id: editingId.value, channel_id: form.channel_id }))
+const editingPlatformAccount = computed(() => {
+  if (!editingId.value) return false
+  if (catalog.accountById[editingId.value]?.platform) return true
+  return trackedPlatformCodes.has(catalog.channelById[form.channel_id]?.code)
+})
 const supportsGroupPolicy = computed(() => !editingManagedChannel.value || editingManagedChannel.value.keyPrefix === 'wecomApplication.')
 
 function selectAccountChannel(channelID) {
-  if (editingManagedChannel.value) return
-  const managed = managedChannels.get(catalog.channelById[channelID]?.code)
+  if (editingManagedChannel.value || editingPlatformAccount.value) return
+  const code = catalog.channelById[channelID]?.code
+  const managed = managedChannels.get(code)
   if (!managed) {
+    if (platformChannelRoutes.has(code)) {
+      form.channel_id = null
+      if (editingId.value) return ElMessage.warning(t('channels.platformAccountChannelLocked'))
+      if (!permission.isAdmin) return ElMessage.warning(t('channels.platformConfigAdminOnly'))
+      dialogVisible.value = false
+      ElMessage.info(t('channels.platformConfigRedirect'))
+      router?.push(platformChannelRoutes.get(code))
+      return
+    }
     form.channel_id = channelID
     return
   }
@@ -950,6 +972,10 @@ async function onSave() {
   if (!detailReady.value || saving.value) return
   if (!form.channel_id || !form.name) {
     ElMessage.warning('渠道与账号名称必填')
+    return
+  }
+  if (!editingId.value && trackedPlatformCodes.has(catalog.channelById[form.channel_id]?.code)) {
+    ElMessage.warning(t('channels.platformConfigRedirect'))
     return
   }
   if (!editingManagedChannel.value && !form.self_identify_name.trim()) {

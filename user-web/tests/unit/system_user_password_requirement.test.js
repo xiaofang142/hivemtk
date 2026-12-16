@@ -12,6 +12,7 @@ const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus')
 
 const accounts = vi.hoisted(() => ({
   listSystemUsers: vi.fn(),
+  getSystemUserStats: vi.fn(),
   createSystemUser: vi.fn(),
   updateSystemUser: vi.fn(),
   deleteSystemUser: vi.fn(),
@@ -25,6 +26,7 @@ let translations
 beforeEach(() => {
   vi.clearAllMocks()
   accounts.listSystemUsers.mockResolvedValue({ list: [], total: 0 })
+  accounts.getSystemUserStats.mockResolvedValue({ total: 0, admins: 0, customer_service: 0, staff: 0, disabled: 0 })
 })
 
 afterEach(() => {
@@ -145,5 +147,50 @@ describe('系统账号初始密码要求', () => {
     expect(config.inputPattern.test('ValidPass123')).toBe(true)
     expect(config.inputPattern.test(`Aa1${'x'.repeat(61)}`)).toBe(true)
     expect(config.inputPattern.test(`Aa1${'x'.repeat(62)}`)).toBe(false)
+  })
+})
+
+describe('人员管理列表与统计口径', () => {
+  it('显示真实姓名与最后登录时间，并使用租户级统计', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [
+        { id: 18, username: 'admin', real_name: 'Hivemtk Admin', role: 'admin', status: 1, last_login: '2026-12-15T23:18:30.931997+08:00' },
+        { id: 155, username: 'legacy-user', real_name: '历史员工', role: 'user', status: 0 }
+      ],
+      total: 2
+    })
+    accounts.getSystemUserStats.mockResolvedValue({ total: 7, admins: 2, customer_service: 3, staff: 2, disabled: 1 })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+
+    expect(accounts.getSystemUserStats).toHaveBeenCalled()
+    const stats = wrapper.findAll('.stat-value').map(node => node.text().trim())
+    expect(stats).toEqual(['7', '2', '3', '1'])
+    const tableText = wrapper.get('.el-table').text()
+    expect(tableText).toContain('Hivemtk Admin')
+    expect(tableText).toContain('历史员工')
+    const firstRow = wrapper.findAll('.el-table__body tbody tr')[0].text()
+    expect(firstRow).toContain('2026/12/15 23:18:30')
+  })
+
+  it('编辑历史 user 角色时保留角色并展示兼容选项', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{ id: 155, username: 'legacy-user', real_name: '历史员工', role: 'user', status: 1 }],
+      total: 1
+    })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+    expect(document.body.textContent).toContain(translations.global.t('systemUser.legacyUserRoleOption'))
   })
 })

@@ -125,6 +125,15 @@ func (c *SystemUserAdminController) GetUsers(ctx *gin.Context) {
 	response.SuccessWithPage(ctx, resp.List, int64(p), int64(s), resp.Total)
 }
 
+func (c *SystemUserAdminController) GetStats(ctx *gin.Context) {
+	stats, err := c.svc.GetStatsAdmin(ctx.Request.Context())
+	if err != nil {
+		writeServiceError(ctx, err)
+		return
+	}
+	response.Success(ctx, stats, "获取账号统计成功")
+}
+
 // @Summary GET /api/system/users/:id
 // @Tags      system-user-admin
 // @Router    /api/system/users/{id} [get]

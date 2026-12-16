@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
 import i18n from '@/i18n'
 import AccountManage from '@/views/channels/account-manage.vue'
@@ -219,5 +219,43 @@ describe('渠道账号消息策略', () => {
       expect(channels, `${language}.${key}`).toHaveProperty(key)
       expect(i18n.global.t(`channels.${key}`, {}, { locale: language })).not.toBe(`channels.${key}`)
     }
+  })
+})
+
+describe('渠道账号平台配置引导', () => {
+  it('新增账号选择 Telegram 时阻止通用创建并引导平台配置', async () => {
+    const ChannelSelect = (await import('@/components/ChannelSelect.vue')).default
+    channelCatalogApi.catalog.mockResolvedValue({
+      channels: [
+        { id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true },
+        { id: 3, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true }
+      ],
+      accounts: []
+    })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => ({}))
+      await clickButton(wrapper, '新增账号')
+      wrapper.findAllComponents(ChannelSelect)[1].vm.$emit('change', 3)
+      await settle(wrapper)
+      expect(channelAccountApi.createAccount).not.toHaveBeenCalled()
+      expect(warning).toHaveBeenCalled()
+      warning.mockRestore()
+    } finally { wrapper.unmount() }
+  })
+
+  it('平台映射账号隐藏删除按钮', async () => {
+    channelCatalogApi.catalog.mockResolvedValue({
+      channels: [{ id: 2, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true }],
+      accounts: [{ id: 1, channel_id: 2, name: 'TG 账号', platform: 'telegram', platform_account_id: 9, identify_code: 'cid_tg' }]
+    })
+    channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, channel_id: 2, name: 'TG 账号' }] })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      const deleteButton = wrapper.findAll('button').find(button => button.text().trim() === '删除')
+      expect(deleteButton).toBeUndefined()
+    } finally { wrapper.unmount() }
   })
 })

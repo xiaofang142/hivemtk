@@ -134,3 +134,23 @@ func TestChannelAccountPolicy_ManagedUpdateUsesSamePolicy(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"PrivateLeadMessageThreshold":0}`), &input))
 	require.ErrorIs(t, svc.UpdateManaged(ctx, 7, 41, &input), ErrChannelAccountInvalid)
 }
+
+type policyMappedPlatformAccounts struct {
+	repository.PlatformChannelAccountRepository
+	mapped bool
+}
+
+func (f policyMappedPlatformAccounts) ChannelAccountMapped(context.Context, uint) (bool, error) {
+	return f.mapped, nil
+}
+
+func TestChannelAccountPolicy_PlatformLinkedAccountProtection(t *testing.T) {
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 3}}
+	svc := &channelAccountService{repo: repo, platformMappings: policyMappedPlatformAccounts{mapped: true}}
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	require.ErrorIs(t, svc.Delete(ctx, 7, 41), ErrChannelAccountInvalid)
+	require.ErrorIs(t, svc.Update(ctx, 7, 41, &dto.ChannelAccountSave{ChannelID: 4, Name: "account"}), ErrChannelAccountInvalid)
+	managed := &channelAccountManageService{repo: repo, platformMappings: policyMappedPlatformAccounts{mapped: true}}
+	newChannelID := uint(4)
+	require.ErrorIs(t, managed.UpdateManaged(ctx, 7, 41, &ChannelAccountManagedSave{ChannelID: &newChannelID}), ErrChannelAccountInvalid)
+}

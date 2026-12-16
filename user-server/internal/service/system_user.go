@@ -383,6 +383,15 @@ type GetUsersResponse struct {
 	List  []*model.SystemUser `json:"list"`
 }
 
+func (s *SystemUserService) GetStatsAdmin(ctx context.Context) (*repository.SystemUserStats, error) {
+	stats, err := s.repo.Stats(ctx)
+	if err != nil {
+		logger.Error(err, "GetStatsAdmin 查询失败")
+		return nil, err
+	}
+	return stats, nil
+}
+
 func (s *SystemUserService) GetUsersAdmin(ctx context.Context, req *GetUsersRequest) (*GetUsersResponse, error) {
 	page := req.Page
 	if page < 1 {
@@ -458,7 +467,14 @@ func validateTelegramChatID(value string) error {
 //   - 密码 bcrypt 加密（BeforeCreate 钩子自动处理）
 //   - 默认 status=1，enabled=true
 func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req *CreateUserByAdminRequest) (*model.SystemUser, error) {
-	if req.Role == "admin" {
+	if !model.IsValidSystemUserRole(req.Role) {
+		return nil, fmt.Errorf("角色非法: %w", ErrInvalidInput)
+	}
+	role := model.NormalizeRole(req.Role)
+	if role == "" {
+		return nil, fmt.Errorf("角色非法: %w", ErrInvalidInput)
+	}
+	if role == model.SystemRoleCodeAdmin {
 		actor, err := s.repo.GetByID(ctx, actorID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -467,7 +483,7 @@ func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req
 			logger.Error(err, "CreateByAdmin 查询 actor 失败")
 			return nil, err
 		}
-		if actor.Role != "admin" {
+		if actor.Role != model.SystemRoleCodeAdmin {
 			return nil, fmt.Errorf("仅超管可创建超管账号: %w", ErrInvalidInput)
 		}
 	}
@@ -510,7 +526,7 @@ func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req
 		Email:          req.Email,
 		Phone:          req.Phone,
 		RealName:       realName,
-		Role:           req.Role,
+		Role:           role,
 		Status:         status,
 		Enabled:        status == 1,
 		WeComUserID:    strings.TrimSpace(req.WeComUserID),
@@ -566,6 +582,9 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 	}
 
 	if req.Role != nil && *req.Role != target.Role {
+		if !model.IsValidSystemUserRole(*req.Role) {
+			return nil, fmt.Errorf("角色非法: %w", ErrInvalidInput)
+		}
 		if actorID == targetID {
 			return nil, fmt.Errorf("不能修改自己的角色: %w", ErrInvalidInput)
 		}

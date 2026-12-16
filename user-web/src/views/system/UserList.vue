@@ -101,7 +101,7 @@
               <el-option
                 v-for="opt in filterRoleOptions"
                 :key="opt.value"
-                :label="getRoleLabel(opt.value)"
+                :label="opt.label"
                 :value="opt.value"
               />
             </el-select>
@@ -130,9 +130,13 @@
         />
         <el-table-column
           :label="t('systemUser.name')"
-          prop="name"
+          prop="real_name"
           width="120"
-        />
+        >
+          <template #default="{ row }">
+            {{ row.real_name || row.name || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column
           :label="t('systemUser.email')"
           prop="email"
@@ -155,7 +159,7 @@
           min-width="120"
         />
         <el-table-column
-          label="通知渠道"
+          :label="t('systemUser.notifyChannelColumn')"
           min-width="180"
         >
           <template #default="{ row }">
@@ -165,7 +169,7 @@
               class="notify-tag"
               type="success"
             >
-              企微
+              {{ t('systemUser.wecomShort') }}
             </el-tag>
             <el-tag
               v-if="row.feishu_open_id"
@@ -173,7 +177,7 @@
               class="notify-tag"
               type="primary"
             >
-              飞书
+              {{ t('systemUser.feishuShort') }}
             </el-tag>
             <el-tag
               v-if="row.telegram_chat_id"
@@ -181,13 +185,13 @@
               class="notify-tag"
               type="info"
             >
-              TG
+              {{ t('systemUser.telegramShort') }}
             </el-tag>
             <span
               v-if="!row.wecom_user_id && !row.feishu_open_id && !row.telegram_chat_id"
               class="notify-empty"
             >
-              未配置
+              {{ t('systemUser.notConfigured') }}
             </span>
           </template>
         </el-table-column>
@@ -204,11 +208,11 @@
         </el-table-column>
         <el-table-column
           :label="t('systemUser.lastLogin')"
-          prop="last_login_at"
+          prop="last_login"
           width="180"
         >
           <template #default="{ row }">
-            {{ formatTime(row.last_login_at) }}
+            {{ formatTime(row.last_login || row.last_login_at) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -301,7 +305,7 @@
             style="width: 100%"
           >
             <el-option
-              v-for="opt in editableRoleOptions"
+              v-for="opt in dialogRoleOptions"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"
@@ -365,7 +369,7 @@
           />
         </el-form-item>
         <el-form-item
-          label="TG chat_id"
+          :label="t('systemUser.telegramChatId')"
           prop="telegram_chat_id"
         >
           <el-input
@@ -397,6 +401,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import {
   listSystemUsers,
+  getSystemUserStats,
   createSystemUser,
   updateSystemUser,
   deleteSystemUser,
@@ -412,9 +417,14 @@ const editableRoleOptions = ['admin', 'customer_service', 'staff'].map((v) => ({
   value: v,
   label: getRoleLabel(v)
 }));
-const filterRoleOptions = editableRoleOptions.filter((o) =>
-  ['admin', 'customer_service', 'staff'].includes(o.value)
-);
+const filterRoleOptions = [
+  ...editableRoleOptions,
+  { value: 'user', label: t('systemUser.legacyUserRoleOption') }
+];
+const dialogRoleOptions = computed(() => {
+  if (form.value.role !== 'user') return editableRoleOptions
+  return [...editableRoleOptions, { value: 'user', label: t('systemUser.legacyUserRoleOption') }]
+});
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -457,14 +467,14 @@ const formRules = computed(() => ({
   ],
   name: [
     { required: true, message: t('systemUser.namePlaceholder'), trigger: 'blur' },
-    { min: 2, max: 32, message: '姓名长度需为 2-32 个字符', trigger: 'blur' }
+    { min: 2, max: 32, message: t('systemUser.nameLengthError'), trigger: 'blur' }
   ],
   email: [
     { required: true, type: 'email', message: t('systemUser.validEmail'), trigger: 'blur' }
   ],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
-    { pattern: /^(?:\+?86)?1[3-9]\d{9}$/, message: '手机号格式不正确（中国大陆手机号，兼容 +86）', trigger: 'blur' }
+    { required: true, message: t('systemUser.phoneRequired'), trigger: 'blur' },
+    { pattern: /^(?:\+?86)?1[3-9]\d{9}$/, message: t('systemUser.phoneInvalid'), trigger: 'blur' }
   ],
   role: [{ required: true, message: t('systemUser.rolePlaceholder'), trigger: 'change' }],
   telegram_chat_id: [{
@@ -502,16 +512,22 @@ const refreshData = async () => {
     }
     if (searchKeyword.value) params.keyword = searchKeyword.value
     if (roleFilter.value) params.role = roleFilter.value
-    const res = await listSystemUsers(params)
+    const [res, statsRes] = await Promise.all([
+      listSystemUsers(params),
+      typeof getSystemUserStats === 'function' ? getSystemUserStats().catch(() => null) : Promise.resolve(null)
+    ])
     const list = res?.list || res?.data?.list || res?.items || []
     users.value = list
     pagination.total = res?.total ?? res?.data?.total ?? list.length
-    stats.value = {
-      total: pagination.total,
-      admins: list.filter((u) => u.role === 'admin').length,
-      agents: list.filter((u) => u.role === 'customer_service').length,
-      disabled: list.filter((u) => Number(u.status) === 0).length
-    };
+    const accountStats = statsRes?.data || statsRes
+    if (accountStats && typeof accountStats === 'object') {
+      stats.value = {
+        total: Number(accountStats.total || 0),
+        admins: Number(accountStats.admins || 0),
+        agents: Number(accountStats.customer_service ?? accountStats.agents ?? 0),
+        disabled: Number(accountStats.disabled || 0)
+      }
+    }
   } catch (e) {
     error.value = t('systemUser.loadFailed')
     users.value = []
@@ -598,9 +614,9 @@ const resetPassword = async (row) => {
       {
         type: 'warning',
         inputType: 'password',
-        inputPlaceholder: t('systemUser.resetPasswordPlaceholder') || '请输入新密码（8–64 位，含大小写字母和数字）',
+        inputPlaceholder: t('systemUser.resetPasswordPlaceholder') || t('systemUser.passwordRequirement'),
         inputPattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,64}$/,
-        inputErrorMessage: t('systemUser.resetPasswordPlaceholder') || '密码须为 8–64 位，并包含大小写字母和数字'
+        inputErrorMessage: t('systemUser.passwordRequirement')
       }
     )
     await resetSystemUserPassword(row.id, value)

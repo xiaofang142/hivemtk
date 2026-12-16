@@ -43,6 +43,7 @@ type PlatformChannelAccountRepository interface {
 	// DeleteMapping 删除某平台账号的映射行（平台账号删除时级联清理）。
 	DeleteMapping(ctx context.Context, tenantID uint, platform string, platformAccountID uint) error
 	ListMappings(ctx context.Context, platform string) ([]model.PlatformChannelAccount, error)
+	ChannelAccountMapped(ctx context.Context, channelAccountID uint) (bool, error)
 }
 
 type platformChannelAccountRepo struct{ db *gorm.DB }
@@ -125,30 +126,40 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 			return ErrChannelAccountChannelUnavailable
 		}
 		var mapping model.PlatformChannelAccount
-		err := tx.Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tid, platform, id).Take(&mapping).Error
-		if err == nil {
-			if err := tx.Where("tenant_id = ? AND id = ? AND channel_id = ?", tid, mapping.ChannelAccountID, ch.ID).Take(&account).Error; err != nil {
-				return fmt.Errorf("%w: %v", ErrPlatformAccountIdentity, err)
+		mappingErr := tx.Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tid, platform, id).Take(&mapping).Error
+		if mappingErr != nil && !errors.Is(mappingErr, gorm.ErrRecordNotFound) {
+			return mappingErr
+		}
+		if mappingErr == nil {
+			accountErr := tx.Where("tenant_id = ? AND id = ? AND channel_id = ?", tid, mapping.ChannelAccountID, ch.ID).Take(&account).Error
+			if accountErr == nil {
+				if external.Status != "1" && external.Status != "active" {
+					account.Status = 0
+				}
+				return nil
 			}
-		} else if errors.Is(err, gorm.ErrRecordNotFound) {
-			name := strings.TrimSpace(external.Name)
-			if name == "" {
-				name = platform + " " + strconv.FormatUint(id, 10)
+			if !errors.Is(accountErr, gorm.ErrRecordNotFound) {
+				return accountErr
 			}
-			account = model.ChannelAccount{
-				TenantID: tid, ChannelID: ch.ID, Name: name, Status: 1, Type: "dm",
-				IdentifyCode: "cid_" + strings.ReplaceAll(uuid.NewString(), "-", ""), DataScope: "{}",
-				GroupReplyMessageThreshold: 20, PrivateReplyMessageThreshold: 2,
-				GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2,
-			}
-			if err := tx.Create(&account).Error; err != nil {
-				return err
-			}
-			mapping = model.PlatformChannelAccount{TenantID: tid, Platform: platform, PlatformAccountID: uint(id), ChannelAccountID: account.ID}
-			if err := tx.Create(&mapping).Error; err != nil {
-				return err
-			}
-		} else {
+		}
+		name := strings.TrimSpace(external.Name)
+		if name == "" {
+			name = platform + " " + strconv.FormatUint(id, 10)
+		}
+		account = model.ChannelAccount{
+			TenantID: tid, ChannelID: ch.ID, Name: name, Status: 1, Type: "dm",
+			IdentifyCode: "cid_" + strings.ReplaceAll(uuid.NewString(), "-", ""), DataScope: "{}",
+			GroupReplyMessageThreshold: 20, PrivateReplyMessageThreshold: 2,
+			GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2,
+		}
+		if err := tx.Create(&account).Error; err != nil {
+			return err
+		}
+		mapping = model.PlatformChannelAccount{TenantID: tid, Platform: platform, PlatformAccountID: uint(id), ChannelAccountID: account.ID}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "platform_account_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"channel_account_id"}),
+		}).Create(&mapping).Error; err != nil {
 			return err
 		}
 		if external.Status != "1" && external.Status != "active" {
@@ -184,6 +195,18 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		}
 		if channelCount != 1 {
 			continue
+		}
+		var enabledChannel model.Channel
+		if err := r.db.WithContext(tenant.WithSystemScope(ctx)).
+			Where("code = ? AND tenant_id IN ? AND enabled = ?", platform, []uint{0, tid}, true).
+			Take(&enabledChannel).Error; err != nil {
+			return err
+		}
+		if err := r.db.WithContext(ctx).
+			Where("tenant_id = ? AND platform = ?", tid, platform).
+			Where("NOT EXISTS (SELECT 1 FROM channel_accounts ca WHERE ca.tenant_id = platform_channel_accounts.tenant_id AND ca.id = platform_channel_accounts.channel_account_id AND ca.channel_id = ?)", enabledChannel.ID).
+			Delete(&model.PlatformChannelAccount{}).Error; err != nil {
+			return err
 		}
 		var after uint
 		for {
@@ -331,4 +354,27 @@ func (r *platformChannelAccountRepo) ListMappings(ctx context.Context, platform 
 	var mappings []model.PlatformChannelAccount
 	err = r.db.WithContext(ctx).Where("tenant_id = ? AND platform = ?", tid, platform).Find(&mappings).Error
 	return mappings, err
+}
+
+func (r *platformChannelAccountRepo) ChannelAccountMapped(ctx context.Context, channelAccountID uint) (bool, error) {
+	if r == nil || r.db == nil {
+		return false, ErrChannelStoreUnavailable
+	}
+	if channelAccountID == 0 {
+		return false, nil
+	}
+	tid, err := platformAccountTenant(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !r.db.WithContext(ctx).Migrator().HasTable(&model.PlatformChannelAccount{}) {
+		return false, nil
+	}
+	var count int64
+	if err := r.db.WithContext(ctx).Model(&model.PlatformChannelAccount{}).
+		Where("tenant_id = ? AND channel_account_id = ?", tid, channelAccountID).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }

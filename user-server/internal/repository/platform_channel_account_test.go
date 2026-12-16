@@ -64,3 +64,32 @@ func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.QQAccount{})
+	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	if err := database.WithContext(ctx).Create(&model.Channel{ID: 3, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.QQAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 7, Platform: "qq", PlatformAccountID: 41, ChannelAccountID: 999}).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPlatformChannelAccountRepositoryWithDB(database)
+	if err := repo.Synchronize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var mapping model.PlatformChannelAccount
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", 7, "qq", 41).Take(&mapping).Error; err != nil {
+		t.Fatal(err)
+	}
+	if mapping.ChannelAccountID == 999 || mapping.ChannelAccountID == 0 {
+		t.Fatalf("悬空映射未自愈: %+v", mapping)
+	}
+	var account model.ChannelAccount
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ? AND channel_id = ?", 7, mapping.ChannelAccountID, 3).Take(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+}

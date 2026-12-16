@@ -21,6 +21,14 @@ import (
 // 返回该错误供上层转换为 4xx 响应。
 var ErrLastAdmin = errors.New("system: cannot delete the last admin")
 
+type SystemUserStats struct {
+	Total           int64 `json:"total"`
+	Admins          int64 `json:"admins"`
+	CustomerService int64 `json:"customer_service"`
+	Staff           int64 `json:"staff"`
+	Disabled        int64 `json:"disabled"`
+}
+
 // SystemUserRepository 系统用户仓储接口
 //
 // 提供对 model.SystemUser 的完整 CRUD 与查询。
@@ -33,6 +41,7 @@ type SystemUserRepository interface {
 	GetByEmail(ctx context.Context, email string) (*model.SystemUser, error)
 	List(ctx context.Context, page, pageSize int) ([]*model.SystemUser, int64, error)
 	ListFiltered(ctx context.Context, role, keyword string, page, pageSize int) ([]*model.SystemUser, int64, error)
+	Stats(ctx context.Context) (*SystemUserStats, error)
 	SearchUsers(ctx context.Context, keyword string, offset, limit int) ([]*model.SystemUser, int64, error)
 	Count(ctx context.Context) (int64, error)
 	UsernameExists(ctx context.Context, username string, excludeID uint) (bool, error)
@@ -168,6 +177,33 @@ func (r *systemUserRepo) ListFiltered(ctx context.Context, role, keyword string,
 		return nil, 0, err
 	}
 	return list, total, nil
+}
+
+func (r *systemUserRepo) Stats(ctx context.Context) (*SystemUserStats, error) {
+	var row struct {
+		Total           int64
+		Admins          int64
+		CustomerService int64
+		Staff           int64
+		Disabled        int64
+	}
+	if err := r.db.WithContext(ctx).Model(&model.SystemUser{}).
+		Select(`COUNT(*) AS total,
+			COALESCE(SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END), 0) AS admins,
+			COALESCE(SUM(CASE WHEN role = 'customer_service' THEN 1 ELSE 0 END), 0) AS customer_service,
+			COALESCE(SUM(CASE WHEN role IN ('staff', 'user') THEN 1 ELSE 0 END), 0) AS staff,
+			COALESCE(SUM(CASE WHEN status = 0 OR enabled = false THEN 1 ELSE 0 END), 0) AS disabled`).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Scan(&row).Error; err != nil {
+		return nil, err
+	}
+	return &SystemUserStats{
+		Total:           row.Total,
+		Admins:          row.Admins,
+		CustomerService: row.CustomerService,
+		Staff:           row.Staff,
+		Disabled:        row.Disabled,
+	}, nil
 }
 
 func (r *systemUserRepo) Count(ctx context.Context) (int64, error) {

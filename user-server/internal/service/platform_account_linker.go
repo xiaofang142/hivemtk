@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,6 +10,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 // PlatformAccountLinker 把「平台专用页建的账号」与「渠道账号 + 识别码」绑成一体。
@@ -81,7 +84,7 @@ func (l *PlatformAccountLinker) LinkOnCreate(ctx context.Context, tenantID uint,
 	// 幂等：同一平台账号已关联过渠道账号时直接复用，不重复建。
 	if existing, err := l.mappings.ChannelAccountIDFor(linkCtx, platform, platformAccountID); err == nil && existing != 0 {
 		account, getErr := l.accounts.GetByID(linkCtx, tenantID, existing)
-		if getErr != nil {
+		if getErr != nil && !errors.Is(getErr, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("%w: 读取已关联渠道账号: %v", ErrPlatformAccountLink, getErr)
 		}
 		if account != nil {
@@ -220,7 +223,7 @@ func (l *PlatformAccountLinker) IdentityFor(ctx context.Context, tenantID uint, 
 	}
 	account, err := l.accounts.GetByID(linkCtx, tenantID, channelAccountID)
 	if err != nil || account == nil {
-		return channelAccountID, ""
+		return 0, ""
 	}
 	return channelAccountID, account.IdentifyCode
 }

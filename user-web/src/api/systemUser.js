@@ -8,6 +8,10 @@ export function getSystemUser(id) {
   return http.get(`/api/system/users/${id}`)
 }
 
+export function getSystemUserStats() {
+  return http.get('/api/system/users/stats')
+}
+
 export function createSystemUser(data) {
   return http.post('/api/system/users', data)
 }
@@ -31,6 +35,7 @@ export function resetSystemUserPassword(id, password) {
 export const systemUserApi = {
   list: listSystemUsers,
   get: getSystemUser,
+  getSystemUserStats,
   create: createSystemUser,
   update: updateSystemUser,
   remove: deleteSystemUser,

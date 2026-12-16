@@ -184,10 +184,11 @@ type ChannelAccountService interface {
 }
 
 type channelAccountService struct {
-	repo     repository.ChannelAccountRepository
-	channels ChannelMasterService
-	identify ChannelIdentifyService
-	agents   accountBindingStore
+	repo             repository.ChannelAccountRepository
+	channels         ChannelMasterService
+	identify         ChannelIdentifyService
+	agents           accountBindingStore
+	platformMappings repository.PlatformChannelAccountRepository
 }
 
 // NewChannelAccountService 创建渠道账号服务。
@@ -201,10 +202,29 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	return &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents}
+	return &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
 }
 
 var errPlatformAccountIdentity = fmt.Errorf("%w：该渠道账号请在对应的平台账号配置中创建，以自动生成识别码与账号映射", ErrChannelAccountInvalid)
+
+var errPlatformLinkedChannelAccount = fmt.Errorf("%w：该渠道账号已关联平台账号，请在对应的平台账号配置中停用或删除", ErrChannelAccountInvalid)
+
+func ensureChannelAccountNotPlatformMapped(ctx context.Context, mappings repository.PlatformChannelAccountRepository, channelAccountID uint) error {
+	if mappings == nil || channelAccountID == 0 {
+		return nil
+	}
+	mapped, err := mappings.ChannelAccountMapped(ctx, channelAccountID)
+	if err != nil {
+		if errors.Is(err, repository.ErrChannelStoreUnavailable) || errors.Is(err, repository.ErrPlatformAccountIdentity) {
+			return nil
+		}
+		return err
+	}
+	if mapped {
+		return errPlatformLinkedChannelAccount
+	}
+	return nil
+}
 
 func validateChannelAccountProvisioning(ctx context.Context, channels ChannelMasterService, tenantID, channelID uint) error {
 	if channels == nil {
@@ -478,6 +498,11 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	if typ != "" {
 		accountType = &typ
 	}
+	if existing.ChannelID != in.ChannelID {
+		if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, existing.ID); err != nil {
+			return err
+		}
+	}
 	if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, in.ChannelID, accountType); err != nil {
 		return err
 	}
@@ -531,6 +556,9 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 func (s *channelAccountService) Delete(ctx context.Context, tenantID, id uint) error {
 	account, err := s.Get(ctx, tenantID, id)
 	if err != nil {
+		return err
+	}
+	if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, account.ID); err != nil {
 		return err
 	}
 	if err := validateAccountChannelChange(ctx, s.channels, tenantID, account.ChannelID, 0, nil); err != nil {

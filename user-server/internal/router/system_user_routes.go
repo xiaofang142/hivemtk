@@ -12,6 +12,7 @@ func setupSystemUserRoutes(auth *gin.RouterGroup) {
 	admin := auth.Group("/system/users", middleware.RequireAdminMiddleware())
 	{
 		admin.GET("", ctrl.GetUsers)
+		admin.GET("/stats", ctrl.GetStats)
 		admin.GET("/:id", ctrl.GetByID)
 		admin.POST("", ctrl.Create)
 		admin.PUT("/:id", ctrl.Update)

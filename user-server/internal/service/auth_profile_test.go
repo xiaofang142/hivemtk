@@ -102,6 +102,9 @@ func (f *profileFakeRepo) EmailExistsGlobal(context.Context, string) (bool, erro
 	return false, nil
 }
 func (f *profileFakeRepo) GetEmailByID(context.Context, uint) (string, error) { return "", nil }
+func (f *profileFakeRepo) Stats(context.Context) (*repository.SystemUserStats, error) {
+	return &repository.SystemUserStats{}, nil
+}
 
 func TestAuthProfile_OnlyWhitelistedFields(t *testing.T) {
 	current := &model.SystemUser{
