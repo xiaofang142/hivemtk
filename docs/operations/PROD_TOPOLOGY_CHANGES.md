@@ -1857,3 +1857,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/channels/accounts`：id28 行平台关联显示「平台账号 #5 就绪」、识别码 `cid_t18_wecom_hivemtk`；已关联平台的 id4/21/22/23/27/28 行均无「删除」按钮，未关联的 id10–13 保留「删除」按钮；编辑 id28 时「所属渠道」下拉输入为禁用状态（`inputDisabled=true`）；新增账号选择 Telegram 后跳转 `/telegram/account`，选择飞书后跳转 `/feishu/account`，均弹出「请前往平台账号配置中创建，系统会自动生成识别码与账号映射」，未进入通用创建提交。
   - `/channels/access`：四类入口统计 Telegram 1/1、飞书 2/2、企业微信 2/2、微信客服 1/1；企业微信应用弹窗第二应用（AgentID `1000004`）显示回调路径 `/api/webhook/wecom/5?identify_code=cid_t18_wecom_hivemtk`，第一应用 `1000003` 回调 `/api/webhook/wecom/4?identify_code=cid_8pWPgW-irHuVZ5SZU4oUS7N3`；微信客服弹窗显示账号「青白江胖小胖礼品店客服」与回调 `/api/webhook/wecomcs/1?identify_code=cid_14628a8e4b6f4881b75ec6ccbee3bafb`；飞书按钮进入 `/feishu/account` 页面，两个账号状态正常且无历史探测错误。
 - **收尾说明**：本轮仅发布 `user-server`（链 A）与 `user-web`（链 D），未改 `embed-sdk`；线上数据修复均限定租户 18 的本次账号映射与历史探测错误字段，命令与前后值已记录。
+
+### 2026-12-16 16:23–17:21 磁盘满处置、三智能体真实数据修复与两次链 A 发布
+
+- **磁盘满事件（16:23–16:28）**：生产 `mtk-postgres` 报 `No space left on device (SQLSTATE 53100)`（`/dev/vda1` 79G 用满，含旧 `user-server.bak-*` 51 个、Docker build cache 4.18G 与 Postgres 数据 7.2G）。执行 `docker builder prune -f` 释放 4.18G、保留最近 5 个备份并删除更旧 `user-server.bak-*` 释放约 4G、`docker image prune -f` 清理 dangling 镜像；未删除 Postgres 业务数据与最终回滚点。16:25:08 后无 `No space left` 日志，入站/线索/画像写入恢复；17:10 复查 `/dev/vda1` 可用 6.7–7.5G（约 92% used），持续监测。
+- **代码提交（master，已 push gitee-upstream + upstream）**：
+  - `b30957479 fix(ai): 收口终态回复补偿并清理线索周期失败残留`：NO_REPLY/no_answer/群策略拦截/handoff/人工接管/投递成功等终态出口统一关闭 replies batch 冻结收据并终止 batch、按 origin_key 收口 `ai_reply_recovery`；worker 兜底识别入站 `conversation_message_dispositions` 的终态（skipped/replied/merged）不再重复触发生成；`lead_analysis_cycles.CompleteAt/FinishEffects` 成功时清理 `failure_reason/first_failure_at/block_deadline`。回归测试覆盖 Skip/MarkOriginDelivered/HasTerminalInboundDisposition/SkipTerminalInboundDisposition/SuccessClearsFailureState 及既有 SafeExit 用例，全部通过。
+  - `3ce68eaca fix(lead): 跳过非法发送者身份并防止污染线索快照`：定位生产 `identity_conflict` 隔离全部源于 `sender_id` 含控制字符/首尾空白的消息（如 `[$ÿĀ\u0011\"]糕手`、`你见过我的脑花吗`），`leadAnalysisIdentifier` 正确拒绝但被整个周期放大；入站准入（`markTrustedLeadAnalysis`）、线索恢复查询与周期快照均跳过非法 sender 身份，避免污染历史背景与卡住周期；新单测覆盖控制字符/首尾空白 sender 不进入线索分析、快照背景排除非法 sender，现有线索/上下文测试全部通过。
+- **链 A 发布**：
+  - `b30957479`：17:09:40 +08 容器启动；二进制 sha256 `64ab9dac0b1accac0a4c97e134a2d1077070c1737817fe9947f20de769c4da76`；回滚点 `user-server.bak-20261216-170753`（前版本 `039de86e3`）。`go vet`、定向测试通过；`make test-go` 因本机未设 `POSTGRES_TEST_PASSWORD` 仅 DB 门禁失败记 UNVERIFIED。容器内/公网 `/api/health`、默认口令探针 GREEN、部署 state JSON 校验通过。
+  - `3ce68eaca`：17:20:55 +08 容器启动（当前线上）；二进制 sha256 `2666e365cc13cf4b463ba955db80167dee05f450d3c9aad45fbe448686388537`；回滚点 `user-server.bak-20261216-171937`（前版本 `b30957479`）；schema sha256 `f587c2eebcb56fc6…` 未变；健康检查/口令探针/state JSON 校验通过，构建来源 `/Users/xiaofang/worktrees/three-agents-reply-lead-fixes-20261216` 与内嵌 VCS revision 一致。
+- **发布后观测（17:10–17:21 只读生产）**：
+  - AI 回答：`ai_reply_recovery` 发布后 `reply_message_threshold_wait` 1 条、`debounce_window` 7 条均 `delivered` 且 attempts=1；历史 NO_REPLY 循环样本 `id=7708`（96191）保持 delivered attempts=8；无新增重复 NO_REPLY 循环；历史 96191 handoff outbound pending 属出站链路不处理。
+  - AI 线索：发布后新增 completed 59+、identity_conflict 0、completed 残留 `failure_reason` 0；生产非法 sender 消息 83 条（50 条 receipt 已 review、无 pending）被过滤；1 条 17:17:51 `block_budget_exceeded` 隔离来自 17:07–17:17 `tool_unavailable/invalid_response`（ReAct degraded）连续 4 次重试耗尽 14 分钟预算，后续继续调查；其余周期正常产出。
+  - AI 画像：pending/processing 0、近期 runs 无 failed/review（除既有 legacy 归档），无敏感标签命中；线索待处理收据 221 条均在 7 天分析窗口内（最老约 5.2 天）。
+- **说明**：本轮仍不处理出站/补投链路；17:21 时生产 `master` 远端为 `3ce68eaca`，另有并行工作树本地提交未随本次发布。证据目录 `docs/audits/2026-12-13-three-agents/round2-evidence-20261216/` 与交叉检查/实施报告。
