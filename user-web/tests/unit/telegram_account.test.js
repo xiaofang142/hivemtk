@@ -4,17 +4,15 @@ import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
 import TelegramAccount from '@/views/telegram/account.vue'
-import channelAccountApi from '@/api/channelAccount'
 import { listAccounts } from '@/api/telegram'
 import { settleBody } from './settle-helper'
 
+const routerPush = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 vi.mock('@/api/telegram', () => ({
   listAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
   deleteAccount: vi.fn(), registerWebhook: vi.fn(), testSend: vi.fn()
 }))
-vi.mock('@/api/channelAccount', () => ({ default: {
-  getAccount: vi.fn(), updateAccount: vi.fn()
-} }))
 
 const account = {
   id: 9, channel_account_id: 68, account_name: '通知Bot', bot_username: 'notice_bot',
@@ -28,12 +26,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'zh'
   listAccounts.mockResolvedValue({ list: [account] })
-  channelAccountApi.getAccount.mockResolvedValue({
-    id: 68, channel_id: 31, name: '通知Bot', status: 1, auto_reply_agent_id: 41,
-    owner_user_ids: [], data_scope: '{}', group_reply_enabled: false,
-    private_reply_enabled: false, private_lead_enabled: false, private_profile_enabled: false
-  })
-  channelAccountApi.updateAccount.mockResolvedValue({})
   wrapper = mount(TelegramAccount, {
     attachTo: document.body,
     global: { plugins: [createPinia(), ElementPlus, i18n], stubs: { AgentBindingDialog: true } }
@@ -47,17 +39,15 @@ afterEach(() => {
 })
 
 describe('Telegram 机器人账号', () => {
-  it('策略按钮按关联渠道账号打开并保存回复策略', async () => {
+  it('策略按钮跳转到关联渠道账号的完整配置页', async () => {
     const policy = wrapper.get('[data-testid="telegram-policy-9"]')
     expect(policy.attributes('disabled')).toBeUndefined()
     await policy.trigger('click')
     await settleBody()
-    expect(channelAccountApi.getAccount).toHaveBeenCalledExactlyOnceWith(68)
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="account-save"]')).toBeTruthy())
-    document.body.querySelector('[data-testid="account-save"]').click()
-    await vi.waitFor(() => expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(68, expect.objectContaining({
-      name: '通知Bot', channel_id: 31, status: 1, auto_reply_agent_id: 41
-    })))
+    expect(routerPush).toHaveBeenCalledExactlyOnceWith({
+      path: '/channels/accounts',
+      query: { channel_account_id: '68' }
+    })
   })
 
   it('未关联渠道账号时禁用策略按钮', async () => {

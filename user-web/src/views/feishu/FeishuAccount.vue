@@ -387,7 +387,6 @@
         </el-button>
       </template>
     </el-dialog>
-    <ChannelAccountPolicyDialog ref="policyDialog" />
   </div>
 </template>
 
@@ -395,6 +394,7 @@
 import i18n from '@/i18n'
 
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { Refresh } from '@element-plus/icons-vue'
@@ -407,7 +407,7 @@ import {
   testSend,
   refreshToken
 } from '@/api/feishu'
-import ChannelAccountPolicyDialog from '@/views/channels/ChannelAccountPolicyDialog.vue'
+const router = useRouter()
 
 const loading = ref(false);
 const submitting = ref(false)
@@ -435,11 +435,9 @@ const bindingForm = ref({
   ai_agent_enabled: false,
   webhook_enabled: false
 })
-const policyDialog = ref(null)
-
 function openPolicy(row) {
   if (!row.channel_account_id) return
-  policyDialog.value?.open(row.channel_account_id, { supportsGroup: true, platform: 'feishu' })
+  router.push({ path: '/channels/accounts', query: { channel_account_id: String(row.channel_account_id) } })
 }
 
 const rules = computed(() => {

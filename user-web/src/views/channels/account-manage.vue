@@ -634,6 +634,7 @@ const { t } = useI18n()
 const props = defineProps({
   focusAccountId: { type: [String, Number], default: '' }
 })
+const emit = defineEmits(['focusConsumed'])
 const loading = ref(false)
 const saving = ref(false)
 const rotatingId = ref(null)
@@ -841,12 +842,18 @@ async function openEditByID(rawID) {
 let focusedAccountId = ''
 watch(() => props.focusAccountId, (value) => {
   const raw = String(value ?? '').trim()
+  if (!raw) {
+    focusedAccountId = ''
+    return
+  }
   if (!/^[1-9]\d*$/.test(raw)) {
     focusedAccountId = ''
+    emit('focusConsumed')
     return
   }
   if (raw === focusedAccountId) return
   focusedAccountId = raw
+  emit('focusConsumed')
   openEditByID(raw)
 }, { immediate: true })
 

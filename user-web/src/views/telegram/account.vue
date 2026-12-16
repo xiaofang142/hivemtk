@@ -554,7 +554,6 @@
       :account-label="bindingAccountLabel"
       :account-enabled="bindingAccountEnabled"
     />
-    <ChannelAccountPolicyDialog ref="policyDialog" />
   </div>
 </template>
 
@@ -562,6 +561,7 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { copyToClipboard } from '@/utils/clipboard'
 import {
@@ -573,7 +573,7 @@ import {
   testSend
 } from '@/api/telegram'
 import AgentBindingDialog from '@/components/AgentBindingDialog.vue'
-import ChannelAccountPolicyDialog from '@/views/channels/ChannelAccountPolicyDialog.vue'
+const router = useRouter()
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -587,11 +587,10 @@ const bindingDialogVisible = ref(false);
 const bindingAccountId = ref('')
 const bindingAccountLabel = ref('')
 const bindingAccountEnabled = ref(true)
-const policyDialog = ref(null)
 
 function openPolicy(row) {
   if (!row.channel_account_id) return
-  policyDialog.value?.open(row.channel_account_id, { supportsGroup: true, platform: 'telegram' })
+  router.push({ path: '/channels/accounts', query: { channel_account_id: String(row.channel_account_id) } })
 }
 
 const openBindingDialog = (row) => {

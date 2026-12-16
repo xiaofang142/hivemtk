@@ -63,6 +63,8 @@
 2. 多语言质量：上一轮为补齐覆盖率，7 个非中英语种的 `channels.accessConfig` 与 `employeeNotify.configTitle/configHint/senderLabel/receiverLabel` 暂用英文占位；本次补齐对应语种翻译，保留 `identityTitle` 等 `Profile.vue` 仍在使用的键。
 3. 后端术语一致性：自助接口 `UpdateSelfSettings` 拒绝修改发送应用时的错误仍写「线索接收平台账号」，与现界面「通知发送应用」不一致；核对 `EmployeeNotifyService`、权限校验、租户发送账号回退、身份选项查询及保存载荷契约后，除文案外未发现需要改动的逻辑。
 4. 测试基线：主干 `5fd21145a` 新增员工统计卡片后，旧用例仍断言 4 个统计值，已同步为 5 个；全量 Vitest 中 14 个失败文件在未改动的 master 上同样失败（如 `workflowOrchestrator_contract.test.js`、`i18n_code_keys_exist.test.js` 的 strict 提取缺失 6 个既有键），属于当前主干基线问题，非本轮引入。
+5. 策略入口一致性：飞书 `/feishu/account` 与 Telegram `/telegram/account` 策略按钮仍打开局部 `ChannelAccountPolicyDialog.vue`，缺少账号状态、智能体绑定、负责人和数据范围，且不展示群聊线索发现与群聊/私聊客户画像开关；后端 `AccountMessageGate` 要求账号启用且绑定智能体，用户可能在局部弹窗保存成功但策略不生效，与已统一的企微自建应用/微信客服入口形成两套配置方式。
+6. 深链参数残留：`/channels/accounts?channel_account_id={id}` 自动打开弹窗后地址栏仍保留查询参数；刷新页面、离开后返回或切换页内页签再回到账号页时会重复自动打开同一账号弹窗。
 
 ### 整改内容
 
@@ -72,6 +74,10 @@
 - `user-web/src/i18n/locales/{ja,ar,es,fr,de,pt,ru}.json`：以对应语种翻译替换 5 个占位键。
 - `user-server/internal/service/employee_notify.go`：自助修改发送应用的拒绝文案改为「仅管理员可修改通知发送应用」；`employee_notify_sender_binding_test.go` 补充错误文案断言。
 - `docs/verification/2026-12-16-lead-receive-platform-account-selection.md`：补充后续统一为「通知接收配置」的说明。
+- `user-web/src/views/telegram/account.vue`、`FeishuAccount.vue`：策略按钮改为与企微/微信客服一致的跳转 `/channels/accounts?channel_account_id={id}`，移除 `ChannelAccountPolicyDialog` 引用与局部加载保存逻辑。
+- 删除 `user-web/src/views/channels/ChannelAccountPolicyDialog.vue`（仓库内已无源码引用）。
+- `user-web/src/views/channels/account-manage.vue`：消费 `focusAccountId` 时触发 `focusConsumed` 事件（无效参数同样通知调用方但不加载详情，参数清空后重置消费标记）；`views/channels/index.vue` 监听 `focus-consumed`，使用 `router.replace` 从当前路由查询参数中移除 `channel_account_id`。
+- 测试：`telegram_account.test.js`、`feishu_account.test.js` 改为断言跳转参数且不调用局部详情/保存接口；`channels_module.test.js` 新增消费后清除查询参数用例；`wecom_channel_accounts.test.js` 新增无效关联参数仍触发清理且不加载详情用例。
 
 ### 二次审核本地验证
 

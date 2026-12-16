@@ -250,6 +250,7 @@ describe('渠道账号管理只显示渠道账号', () => {
     }
     channelAccountApi.getAccount.mockResolvedValue(detail)
     await mountPage(AccountManage, 'admin', { focusAccountId: '67' })
+    expect(wrapper.emitted('focusConsumed')).toHaveLength(1)
     expect(channelAccountApi.getAccount).toHaveBeenCalledWith(67)
     expect(wrapper.get('.el-dialog__title').text()).toBe('编辑渠道账号')
     expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(true)
@@ -291,6 +292,13 @@ describe('渠道账号管理只显示渠道账号', () => {
     await settle(wrapper)
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('加载账号完整信息失败'))
     expect(wrapper.find('.el-dialog').isVisible()).toBe(false)
+  })
+
+  it('无效关联账号参数不加载详情并通知调用方清理地址参数', async () => {
+    await mountPage(AccountManage, 'admin', { focusAccountId: 'not-an-id' })
+    expect(wrapper.emitted('focusConsumed')).toHaveLength(1)
+    expect(channelAccountApi.getAccount).not.toHaveBeenCalled()
+    expect(wrapper.find('.el-dialog').exists()).toBe(false)
   })
 
   it('深链请求的迟到详情不能覆盖已关闭并重新打开的弹窗', async () => {

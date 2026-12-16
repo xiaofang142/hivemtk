@@ -11,7 +11,7 @@ import { settle } from './settle-helper'
 
 vi.mock('@/views/channels/ChannelAccess.vue', () => ({ default: { template: '<div data-testid="access-content">渠道接入配置</div>' } }))
 vi.mock('@/views/channels/channel-manage.vue', () => ({ default: { template: '<div data-testid="catalog-content">渠道列表</div>' } }))
-vi.mock('@/views/channels/account-manage.vue', () => ({ default: { props: ['focusAccountId'], template: '<div data-testid="accounts-content" :data-focus="focusAccountId">示例公司客服账号</div>' } }))
+vi.mock('@/views/channels/account-manage.vue', () => ({ default: { props: ['focusAccountId'], emits: ['focusConsumed'], template: '<div data-testid="accounts-content" :data-focus="focusAccountId">示例公司客服账号<button data-testid="consume-focus" @click="$emit(\'focusConsumed\')">consume</button></div>' } }))
 vi.mock('@/views/channels/identify-code-manage.vue', () => ({ default: { template: '<div data-testid="codes-content">识别码列表</div>' } }))
 
 let wrapper
@@ -65,6 +65,16 @@ describe('独立渠道模块', () => {
     await router.push({ path: '/channels/accounts', query: { channel_account_id: '67' } })
     await settle(wrapper)
     expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-focus')).toBe('67')
+  })
+
+  it('关联账号参数消费后从地址栏清除，避免重复打开弹窗', async () => {
+    const router = await openModule(['/channels/accounts'], '/channels/accounts')
+    await router.push({ path: '/channels/accounts', query: { channel_account_id: '67' } })
+    await settle(wrapper)
+    await wrapper.get('[data-testid="consume-focus"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.query.channel_account_id).toBeUndefined()
+    expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-focus')).toBeUndefined()
   })
 
   it('T08：渠道模块为左侧导航 + 右侧内容的左右分栏', async () => {

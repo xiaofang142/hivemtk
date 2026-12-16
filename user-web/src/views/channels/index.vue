@@ -29,6 +29,7 @@
         v-if="activeTab"
         :key="activeTab.path"
         v-bind="activeTabProps"
+        @focus-consumed="clearFocusQuery"
       />
     </el-tabs>
   </section>
@@ -62,6 +63,12 @@ const activeTabProps = computed(() => activeTab.value?.path === '/channels/accou
   : {})
 function openTab(path) {
   if (path !== route.path && visibleTabs.value.some(tab => tab.path === path)) router.push(path)
+}
+function clearFocusQuery() {
+  if (route.query.channel_account_id === undefined) return
+  const nextQuery = { ...route.query }
+  delete nextQuery.channel_account_id
+  router.replace({ path: route.path, query: nextQuery })
 }
 </script>
 

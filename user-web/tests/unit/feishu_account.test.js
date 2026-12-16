@@ -5,15 +5,13 @@ import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import FeishuAccount from '@/views/feishu/FeishuAccount.vue'
-import channelAccountApi from '@/api/channelAccount'
 import { settleBody } from './settle-helper'
 
 const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus')
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+const routerPush = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 vi.mock('@/utils/request', () => ({ http }))
-vi.mock('@/api/channelAccount', () => ({ default: {
-  getAccount: vi.fn(), updateAccount: vi.fn()
-} }))
 
 const account = {
   id: 23, channel_account_id: 67, account_name: '售后', app_id: 'app-demo', status: 1,
@@ -37,12 +35,6 @@ beforeEach(async () => {
   previousLocale = i18n.global.locale.value
   i18n.global.locale.value = 'zh'
   http.get.mockResolvedValue([account])
-  channelAccountApi.getAccount.mockResolvedValue({
-    id: 67, channel_id: 77, name: '售后', status: 1, auto_reply_agent_id: 41,
-    owner_user_ids: [], data_scope: '{}', group_reply_enabled: false,
-    private_reply_enabled: false, private_lead_enabled: false, private_profile_enabled: false
-  })
-  channelAccountApi.updateAccount.mockResolvedValue({})
   wrapper = mount(FeishuAccount, {
     attachTo: document.body,
     global: { plugins: [createPinia(), ElementPlus, i18n], stubs: { ElForm, ElFormItem } }
@@ -124,14 +116,12 @@ describe('飞书账号', () => {
     })
   })
 
-  it('策略按钮按关联渠道账号打开并保存回复策略', async () => {
+  it('策略按钮跳转到关联渠道账号的完整配置页', async () => {
     await clickButton('策略')
-    expect(channelAccountApi.getAccount).toHaveBeenCalledExactlyOnceWith(67)
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="account-save"]')).toBeTruthy())
-    document.body.querySelector('[data-testid="account-save"]').click()
-    await vi.waitFor(() => expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(67, expect.objectContaining({
-      name: '售后', channel_id: 77, status: 1, auto_reply_agent_id: 41
-    })))
+    expect(routerPush).toHaveBeenCalledExactlyOnceWith({
+      path: '/channels/accounts',
+      query: { channel_account_id: '67' }
+    })
   })
 
   it('刷新失败只提示一次摘要，避免请求拦截器显示原始响应', async () => {
