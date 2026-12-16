@@ -39,9 +39,9 @@ func (m *CustomerProfileAgentMigration) Up(ctx context.Context) error {
 		}{
 			{"customer_profile_agent_id", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS customer_profile_agent_id BIGINT"},
 			{"group_profile_enabled", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS group_profile_enabled BOOLEAN NOT NULL DEFAULT false"},
-			{"group_profile_message_threshold", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS group_profile_message_threshold INTEGER NOT NULL DEFAULT 500"},
+			{"group_profile_message_threshold", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS group_profile_message_threshold INTEGER NOT NULL DEFAULT 100"},
 			{"private_profile_enabled", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS private_profile_enabled BOOLEAN NOT NULL DEFAULT false"},
-			{"private_profile_message_threshold", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS private_profile_message_threshold INTEGER NOT NULL DEFAULT 50"},
+			{"private_profile_message_threshold", "ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS private_profile_message_threshold INTEGER NOT NULL DEFAULT 1"},
 		}
 		for _, column := range columnDDL {
 			if db.Migrator().HasColumn(channelAccountProfileColumnProbe{}, column.name) {

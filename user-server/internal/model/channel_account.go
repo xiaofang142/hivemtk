@@ -25,9 +25,9 @@ type ChannelAccount struct {
 	PrivateLeadEnabled             bool  `gorm:"not null;default:false" json:"private_lead_enabled"`
 	PrivateLeadMessageThreshold    int   `gorm:"not null;default:2" json:"private_lead_message_threshold"`
 	GroupProfileEnabled            bool  `gorm:"not null;default:false" json:"group_profile_enabled"`
-	GroupProfileMessageThreshold   int   `gorm:"not null;default:500" json:"group_profile_message_threshold"`
+	GroupProfileMessageThreshold   int   `gorm:"not null;default:100" json:"group_profile_message_threshold"`
 	PrivateProfileEnabled          bool  `gorm:"not null;default:false" json:"private_profile_enabled"`
-	PrivateProfileMessageThreshold int   `gorm:"not null;default:50" json:"private_profile_message_threshold"`
+	PrivateProfileMessageThreshold int   `gorm:"not null;default:1" json:"private_profile_message_threshold"`
 
 	OwnerUserIDs JSONStrings `gorm:"type:jsonb" json:"owner_user_ids"`
 	DataScope    string      `gorm:"type:jsonb" json:"data_scope"`

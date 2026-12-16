@@ -445,4 +445,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewLLMRouteDropInvalidDeepSeekFallbackMigration(db))
 	register(NewRemoveServerQuietHoursMigration(db))
 	register(NewSupersedeQuietHoursDelayedMigration(db))
+	register(NewProfileThresholdDefaultsMigration(db))
 }

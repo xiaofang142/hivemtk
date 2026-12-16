@@ -369,8 +369,8 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 		GroupLeadMessageThreshold:      20,
 		PrivateReplyMessageThreshold:   2,
 		PrivateLeadMessageThreshold:    2,
-		GroupProfileMessageThreshold:   500,
-		PrivateProfileMessageThreshold: 50,
+		GroupProfileMessageThreshold:   100,
+		PrivateProfileMessageThreshold: 1,
 	}
 	if in.GroupReplyEnabled != nil {
 		acc.GroupReplyEnabled = *in.GroupReplyEnabled
