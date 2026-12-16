@@ -1,5 +1,18 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-16 · 画像敏感属性过滤与线索过期收据回收（链 A）
+
+- 15:57–16:10 连续发布 `e983a0de4`（过期线索 pending 收据回收 + 画像敏感标签过滤 + 敏感摘要过滤）、`9b2345d10`（画像敏感摘要过滤）、`3a13339ee`/`7c7e00749`（收敛中医药敏感词避免误过滤医药行业求职）；最终线上代码 `7c7e00749`，二进制 sha256 `2cf7104dc3509060…`，容器启动 `2026-12-16T08:09:50.839769457Z`（+08 16:09:50），回滚点 `user-server.bak-20261216-160833`，schema `f587c2eebcb56fc6…` 不变；每次健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
+- 设计调整：
+  1. 画像 `sanitizeProfileTags` 新增健康/医疗/用药/宗教/政治/收入等敏感词过滤，敏感摘要替换为固定脱敏文案；若输出仅为敏感标签则按合法空结果处理为 `no_signal`（不报失败）；新增敏感标签单元测试。
+  2. `lead_analysis_receipts` 新增回收：恢复循环每分钟调用 `ExpireStalePendingReceipts`，将超过 `InboxAnalysisWindow`（7 天，已超出准入窗口）的 pending 收据标记 `review/pending_expired`，避免低活跃会话永久 pending；新增 repository 单测。
+- 生产存量清理（只针对 tenant 18，先备份 `round2-evidence-20261216/sensitive-profile-tags-before.tsv`）：
+  - 删除 `customer_tag_assignments` 中 `source=ai_profile` 的敏感标签 824 行；
+  - 更新 `customers.tags` 去除敏感标签 216 个客户（保留其他标签）；
+  - 清理 `customer_profile_runs` 14 条敏感 run（筛除敏感标签，清空敏感摘要，若剩余空则 `no_signal`）。
+- 验证（16:10:28）：tenant 18 的敏感标签命中 assignments=0、customers=0、runs=0；lead pending >7d=0、当前 pending 267 均在窗口内；新过滤代码已上线；证据文件 `sensitive-profile-tags-before.tsv`、`sensitive-profile-tags-cleanup*.txt`、`safety-fixes-final-verify.txt`、`deploy-api-safety-fixes-*.log`。
+
+
 ## 2026-12-16 · 三类智能体剩余问题修复：本地生活回复智能体、线索模型降级与画像复核重放（链 A）
 
 - 15:42:10 API 重新发布（`deploy-api.sh --force`，代码 `5d88c49c6`，0 个 user-server 新提交，二进制 sha256 `d76b0323a1e923b2…`，回滚点 `user-server.bak-20261216-154139`，schema `f587c2eebcb56fc6…`），健康检查、公网 `/api/health`、默认口令探针、state JSON 均通过。
