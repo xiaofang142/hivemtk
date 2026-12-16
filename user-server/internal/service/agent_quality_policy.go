@@ -35,7 +35,14 @@ type AgentQualityPolicyChange struct {
 }
 
 func NewAgentQualityPolicyService(policies *repository.AgentQualityPolicyRepository, resolve func(context.Context, uint) (CustomerDataScope, error)) *AgentQualityPolicyService {
-	return &AgentQualityPolicyService{policies: policies, resolve: resolve}
+	svc := &AgentQualityPolicyService{policies: policies, resolve: resolve}
+	svc.readyForCutover = func(_ context.Context, policy model.AgentQualityPolicy) error {
+		if policy.AccountID == 0 || policy.AgentID == 0 {
+			return ErrAgentQualityNotReady
+		}
+		return nil
+	}
+	return svc
 }
 
 func (s *AgentQualityPolicyService) authorize(ctx context.Context, userID, accountID uint, write bool) error {

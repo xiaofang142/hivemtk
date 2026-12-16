@@ -568,7 +568,7 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 	if salesResp != nil && salesResp.Intent != nil {
 		result.IntentType = salesResp.Intent.IntentType
 	}
-	conf, confDec := o.extractConfidenceWithTopK(ctx, salesResp, session.SessionID, in.Content, ragTopKOf(finalAgentCtx))
+	conf, confDec := o.extractConfidenceWithIncoming(ctx, salesResp, session.SessionID, in.Content, in, ragTopKOf(finalAgentCtx))
 	result.Confidence = conf
 	result.Cards = RichCardsFromDTO(salesResp.Cards)
 	result.Citations = salesResp.Citations
@@ -605,7 +605,17 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		return result, nil
 	}
 
-	if groupDecision := CheckGroupReplyGate(in.IsGroup, in.ContextView, in.SenderID, salesResp.Reply); !groupDecision.Allowed {
+	privacyTexts := make([]string, 0, len(salesResp.Cards)*3)
+	for _, card := range salesResp.Cards {
+		privacyTexts = append(privacyTexts, card.Title, card.Subtitle, card.Description, card.ImageURL, card.ThumbURL)
+		for _, value := range card.Fields {
+			privacyTexts = append(privacyTexts, value)
+		}
+		for _, button := range card.Buttons {
+			privacyTexts = append(privacyTexts, button.Text, button.URL)
+		}
+	}
+	if groupDecision := CheckGroupReplyGateTexts(in.IsGroup, in.ContextView, in.SenderID, salesResp.Reply, privacyTexts...); !groupDecision.Allowed {
 		result.HandlerType = model.HandlerTypeAI
 		result.AIReplied = false
 		result.Reply = ""
@@ -1230,6 +1240,10 @@ func (o *SmartCSOrchestrator) extractConfidence(ctx context.Context, resp *Sales
 }
 
 func (o *SmartCSOrchestrator) extractConfidenceWithTopK(ctx context.Context, resp *SalesResponse, sessionID, userText string, ragTopK int) (float64, *dto.ConfidenceDecision) {
+	return o.extractConfidenceWithIncoming(ctx, resp, sessionID, userText, nil, ragTopK)
+}
+
+func (o *SmartCSOrchestrator) extractConfidenceWithIncoming(ctx context.Context, resp *SalesResponse, sessionID, userText string, incoming *IncomingContext, ragTopK int) (float64, *dto.ConfidenceDecision) {
 	if resp == nil {
 		return 0, nil
 	}
@@ -1240,6 +1254,25 @@ func (o *SmartCSOrchestrator) extractConfidenceWithTopK(ctx context.Context, res
 			RAGExecuted: len(resp.RAGChunks) > 0,
 			RAGChunks:   resp.RAGChunks,
 			RAGTopK:     ragTopK,
+		}
+		if incoming != nil {
+			in.CustomerID = incoming.OneID
+			in.MessageID = incoming.MessageID
+			if incoming.ContextView != nil {
+				for _, recent := range incoming.ContextView.Recent {
+					if strings.TrimSpace(recent.Content) != "" {
+						in.LastTurns = append(in.LastTurns, strings.TrimSpace(recent.Content))
+					}
+				}
+				if len(in.LastTurns) > 6 {
+					in.LastTurns = in.LastTurns[len(in.LastTurns)-6:]
+				}
+			}
+		}
+		if resp.Memory != nil && len(in.LastTurns) == 0 {
+			if strings.TrimSpace(resp.Memory.Summary) != "" {
+				in.LastTurns = []string{strings.TrimSpace(resp.Memory.Summary)}
+			}
 		}
 		if resp.Intent != nil {
 			in.IntentType = resp.Intent.IntentType

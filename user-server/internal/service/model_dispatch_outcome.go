@@ -63,7 +63,7 @@ func (s *ModelDispatchOutcomeService) Dispatch(ctx context.Context, meta ModelDi
 	req.Model = strings.TrimSpace(req.Model)
 	req.Trace = &llm.ModelDispatchTrace{
 		AllowedFallbacks:    meta.authorizedFallbacks(),
-		AllowRouteFallbacks: meta.PolicyVersion == 0 && len(meta.AllowedFallbacks) == 0,
+		AllowRouteFallbacks: len(meta.AllowedFallbacks) == 0,
 	}
 	outcome := model.ModelDispatchOutcome{TenantID: tenantID, RequestID: meta.RequestID, AccountID: meta.AccountID,
 		AgentID: meta.AgentID, Module: meta.Module, TaskID: meta.TaskID, Stage: meta.Stage, PolicyVersion: meta.PolicyVersion,

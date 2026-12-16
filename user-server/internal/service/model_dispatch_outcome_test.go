@@ -301,14 +301,14 @@ func TestModelDispatchOutcome_LeadVerdictAndReplyGeneration(t *testing.T) {
 	fallbackReq := *replyReq
 	fallbackReq.MessageID = "msg-2"
 	fallbackReq.AgentContext = &AgentContext{AgentID: 42, LLMModel: "absent"}
-	if _, _, _, err := engine.generateCandidate(ctx, &fallbackReq, nil, nil, nil, "", nil, nil, nil); err == nil {
-		t.Fatal("未授权回退不得生成回复")
+	if _, _, _, err := engine.generateCandidate(ctx, &fallbackReq, nil, nil, nil, "", nil, nil, nil); err != nil {
+		t.Fatalf("无显式策略时配置路由回退应可生成回复: %v", err)
 	}
 	var fallbackOutcome model.ModelDispatchOutcome
 	if err := database.WithContext(ctx).Where("tenant_id = ? AND module = ? AND task_id = ?", 7, "reply", "msg-2").Take(&fallbackOutcome).Error; err != nil {
 		t.Fatal(err)
 	}
-	if fallbackOutcome.RequestedModel != "absent" || fallbackOutcome.RequestedSuccess || fallbackOutcome.Effective || fallbackOutcome.Failure == "" || fallbackOutcome.FinishedAt == nil {
-		t.Fatalf("未授权回退必须结算为失败: %+v", fallbackOutcome)
+	if fallbackOutcome.RequestedModel != "absent" || fallbackOutcome.RequestedSuccess || !fallbackOutcome.Effective || fallbackOutcome.FinishedAt == nil {
+		t.Fatalf("配置路由回退应记录为有效降级: %+v", fallbackOutcome)
 	}
 }

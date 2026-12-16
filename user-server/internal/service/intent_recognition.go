@@ -19,6 +19,7 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
+	"hivemtk-user/internal/service/confidence"
 )
 
 // IntentEnabled 意图识别总开关（内存态）
@@ -644,11 +645,19 @@ func (s *IntentRecognizer) Recognize(ctx context.Context, sessionID, customerID,
 	return s.RecognizeWithContext(ctx, sessionID, customerID, text, nil)
 }
 
+func (s *IntentRecognizer) sopIntentThreshold(ctx context.Context, intentType string) float64 {
+	engine := confidence.NewThresholdPolicyEngine(nil)
+	if policy := engine.GetPolicy(ctx, intentType); policy != nil && policy.BaseThreshold > 0 {
+		return policy.BaseThreshold
+	}
+	return 0.7
+}
+
 func (s *IntentRecognizer) triggerSOPByIntent(ctx context.Context, customerID, sessionID, intentType string, confidence float64) {
 	if s.sopService == nil {
 		return
 	}
-	if confidence < 0.7 {
+	if confidence < s.sopIntentThreshold(ctx, intentType) {
 		return
 	}
 

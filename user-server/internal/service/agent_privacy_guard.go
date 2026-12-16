@@ -14,7 +14,7 @@ const (
 )
 
 var (
-	phonePattern = regexp.MustCompile(`1[3-9][0-9]{9}`)
+	phonePattern = regexp.MustCompile(`(?:\+?86[\s-]?)?1[3-9](?:[\s-]?[0-9]){9}`)
 	emailPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	orderPattern = regexp.MustCompile(`ORD-[0-9]{4,}-[0-9]{2,}|订单号[:：]?[0-9]{6,}`)
 )
@@ -54,9 +54,10 @@ func (g *GroupOutputPrivacyGuard) Check(text string, policy GroupOutputPolicy) P
 	if orderPattern.MatchString(sanitized) {
 		reasons = append(reasons, PrivacyReasonOrderID)
 	}
+	lowerSanitized := strings.ToLower(sanitized)
 	for _, fact := range policy.PrivateFacts {
 		fact = strings.TrimSpace(fact)
-		if fact != "" && strings.Contains(text, fact) {
+		if fact != "" && strings.Contains(lowerSanitized, strings.ToLower(fact)) {
 			reasons = append(reasons, PrivacyReasonPrivateFact)
 			break
 		}

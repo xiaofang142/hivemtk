@@ -22,6 +22,16 @@ func CheckGroupReplyGate(
 	currentSenderID string,
 	reply string,
 ) GroupReplyDecision {
+	return CheckGroupReplyGateTexts(isGroup, view, currentSenderID, reply)
+}
+
+func CheckGroupReplyGateTexts(
+	isGroup bool,
+	view *agentcontext.AgentConversationContext,
+	currentSenderID string,
+	reply string,
+	extraTexts ...string,
+) GroupReplyDecision {
 	if !isGroup {
 		return GroupReplyDecision{Allowed: true}
 	}
@@ -57,9 +67,23 @@ func CheckGroupReplyGate(
 	}
 	policy.PrivateFacts = privateFacts
 
-	decision := NewGroupOutputPrivacyGuard().Check(reply, policy)
-	if decision.Allowed {
+	guard := NewGroupOutputPrivacyGuard()
+	checkReasons := make([]string, 0)
+	seen := map[string]bool{}
+	for _, text := range append([]string{reply}, extraTexts...) {
+		decision := guard.Check(text, policy)
+		if decision.Allowed {
+			continue
+		}
+		for _, reason := range decision.Reasons {
+			if !seen[reason] {
+				seen[reason] = true
+				checkReasons = append(checkReasons, reason)
+			}
+		}
+	}
+	if len(checkReasons) == 0 {
 		return GroupReplyDecision{Allowed: true}
 	}
-	return GroupReplyDecision{Reasons: decision.Reasons}
+	return GroupReplyDecision{Reasons: checkReasons}
 }

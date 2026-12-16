@@ -284,7 +284,7 @@ func (s *CustomerProfileService) processLegacyProfileBatch(ctx context.Context, 
 			continue
 		}
 		task := taskByHub[member.HubID]
-		completed, retryAt, err := s.processProfileHub(ctx, hub, task, false)
+		completed, retryAt, err := s.processProfileHub(ctx, hub, task, !hub.IsGroup)
 		if err != nil {
 			if errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) || errors.Is(err, repository.ErrProfileBatchClaimLost) {
 				return
@@ -657,7 +657,9 @@ func (s *CustomerProfileService) processEvidenceProfileMember(ctx context.Contex
 		SystemPrompt: systemPrompt, Transcript: transcript,
 		RequestID: profileBatchRequestID(hub.TenantID, hub.ID),
 	}
-	output, err := s.evidenceJudge.JudgeEvidence(ctx, request)
+	judgeCtx, cancelJudge := context.WithTimeout(ctx, customerProfileInferenceTimeout)
+	output, err := s.evidenceJudge.JudgeEvidence(judgeCtx, request)
+	cancelJudge()
 	modelResult := model.ProfileBatchMemberResult{InputDigest: digest, RequestedModel: request.Model}
 	if output != nil {
 		if output.RequestedModel != "" {
