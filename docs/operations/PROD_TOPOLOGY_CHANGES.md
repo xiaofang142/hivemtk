@@ -15,6 +15,10 @@
 
 - 08:02:18 API 发布 `c2c0795f0`（二进制 sha256 `3dcbbf3d192b29cf…`，回滚点 `user-server.bak-20261216-080218`，schema `f587c2eebcb56fc6…`）。画像处理在统计窗口消息数后严格按 `AccountMessageGate` 返回的 `PrivateProfileMessageThreshold`/`GroupProfileMessageThreshold` 判断：未达阈值直接返回，不调用模型、不推进画像游标；达到阈值才调用模型生成摘要与标签并推进游标。更新 `customer_profile_processing_test.go` 为严格阈值用例（单聊 20/群聊 50 阈值前零模型调用、达标一次），`TestCustomerProfile/TestProfileBatchService/TestProfileTagEvidence` 定向测试通过。
 
+## 2026-12-16 · AI 客户画像默认阈值调整（链 A）
+
+- 提交 `06e928261` 于 08:09:31 发布 `v3.158.0`（迁移 `profile_threshold_defaults`）：`channel_accounts.private_profile_message_threshold` 默认值改为 1、`group_profile_message_threshold` 默认值改为 100，并将存量 14 个渠道账号统一更新为单聊 1 条/群聊 100 条；模型标签、新建账号默认值与初始迁移定义同步更新。线上二进制 sha256 `aed3c9bb2d3f112a…`，回滚点 `user-server.bak-20261216-080805`；健康检查、口令探针、state 校验通过，`v3.158.0` completed。
+
 ## 2026-12-16 · 移除服务端安静时段逻辑（链 A + 链 D）
 
 - 最终 API 发布 `422009731`：07:26:11 发布（二进制 sha256 `c58041d14e002f45…`，回滚点 `user-server.bak-20261216-072513`，容器启动 `2026-12-15T23:26:11.278394385Z`）；此前 07:19:10 发布 `def4d8383`（sha256 `b4d9b08963c7107c…`，回滚 `bak-20261216-071751`）。`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
