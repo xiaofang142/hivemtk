@@ -1776,3 +1776,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **代码**：`6d2fb99f1 fix(service): 画像模型请求关闭思考并启用严格 JSON 输出`（master，已 push gitee-upstream + upstream）；发布时 master 为 `c08488d4d`（4 个 user-server 提交，包含并行会话渠道修复）。
 - **发布**：二进制 sha256 `8c13396866e0a16efa5e9ce5685ecef700595a92fa085f1288f0d48bb4deb364`；容器启动 `2026-12-16T06:47:48.267978655Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-144546`；schema sha256 `f587c2eebcb56fc6…`（未变）；健康检查、公网 `/api/health`、默认口令探针、state JSON 校验通过；本地 8217 测试库 `TestCustomerProfile|TestProfileBatch` 通过。
 - **上线后验证（14:47:48–14:51:05）**：画像 2 次请求全部成功（平均约 4.8s、`requested_success=true`、`available`、无 invalid_response/timeout），runs `completed=1/no_signal=1`，pending/processing=0；账号 10–13 触发 `auto_reply_disabled`，AI 出站 0；线索保持 261/200/61；容器 Up、公网健康 ok。证据：审计目录 `round2-evidence-20261216/monitor-after-thinking-fix.txt`、`deploy-api-4.log`。
+
+### 2026-12-16 14:48 渠道配置统一二次审核修复与线上验收（链 A + 链 D）
+
+- **范围**：二次审核渠道统一改造（286123546）后修复：全局预设渠道（tenant_id=0）在 TENANT_MODE=on 下创建账号级通知路由时 `WithSystemScope` 查询；省略 `scope` 保持历史 `tenant` 默认语义；渠道目录仅对 telegram/feishu/wecom/wecomcs 回填平台映射与就绪状态（QQ/微信等不再误标 platform/待配置）；账号管理页未关联平台展示与 i18n；接入配置 tab 仅管理员可见并刷新共享目录；`/channels/access` 面包屑/侧栏归属映射。
+- **代码提交**：`dc30fa019 fix(channels): 修复预设渠道路由校验与平台关联展示`、`c08488d4d fix(channels): 保持空白选路范围兼容并补接入页导航归属`（master，已 push gitee-upstream + upstream）。
+- **链 A**：由并行会话 14:48 的链 A 发布覆盖，`deploy/.api-deploy-state.json` deployed_sha=`c08488d4d5b48afcf322c35053259a46c5f131f8`，容器启动 `2026-12-16T06:47:48.267978655Z`，schema 未变；发布后线上 `/api/channels/catalog` 与前端账号页确认 QQ 不再标记平台关联、id28 展示「未关联平台账号/待配置」。
+- **链 D（user-web SPA）**：`npm run build` 后备份 `user-web.snapshot-20261216-144840.tgz` 并 rsync 至 `/www/wwwroot/hivemtk/user-web/`；线上入口 `assets/index-CBhk_VZV.js` 本地/线上 sha256 一致（`426a210d…`），channels chunk `assets/channels-CllbVVch.js` sha256 一致（`a4156991…`）。
+- **线上真人验收（ego-browser TaskSpace hivemtk-online / p3，逐元素操作）**：
+  - 渠道接入配置页四卡片统计：Telegram 1/1、飞书 2/2、企业微信 2/2、微信客服 1/1；`/telegram/account` 编辑机器人名称保存并恢复；`/feishu/account` 编辑飞书账号名称保存并恢复；企业微信应用弹窗读取旧应用（wwba7af46c2a6d0162·1000003）、编辑企业 Secret 字段并切换应用 AI 启停保存恢复；`/channels/accounts` 平台关联列显示旧数据映射（#4/#21/#22/#23/#27 就绪，#28 未关联待配置，QQ 不再误报）。
+  - 线索通知路由页读取旧路由（tenant 18），新增 Telegram（账号 #21）、飞书（账号 #22）、企业微信（账号 #4）三条测试路由均保存成功，发送应用下拉展示统一格式（如「hivemtk · 渠道账号 #22」「wwba7af46c2a6d0162 / 应用 1000003 · 渠道账号 #4」）并显示「已关联渠道账号 #N」提示；验证后逐条删除三条测试路由，列表恢复原旧数据。
+- **遗留说明**：微信客服仅作消息来源、禁止外部线索通知；其 `credential_ready` 目前以平台映射存在为准，尚未单独校验 `wecom_cs_accounts.status`，不影响通知发送（后续可补）。
