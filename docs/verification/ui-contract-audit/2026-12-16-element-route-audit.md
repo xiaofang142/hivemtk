@@ -219,3 +219,35 @@ CA-11 终局：代码正确（纯前端 Set 过滤），r6 复测 PASS，r6-CLIC
 V2 保存防重复（两轮各仅 1 次 PUT）、V3 连接器空名拦截（toast+零 POST）、V4 计费周期「—」、V5 使用次数 6→7 即时生效零 API、
 V6 churn_risk 全「低」、V7 动作列全中文、V8 一键导入确认框（取消零导入）、V9 标题 38==行数 38、V10 staff 卡「员工数1」==stats.staff=1。
 净零完整（V1 关键词还原并 GET 复核、V3/V8 取消未创建、V5 纯前端）。
+
+## 7. r10 遗留问题论证处理轮（2026-12-17）
+
+> 用户指令：「1遗留问题全部论证处理，2代码合并主分支，3发布线上，4 线上回归测试」。
+
+### 7.1 遗留清点与定性
+
+| 遗留项 | 论证结论 |
+|---|---|
+| kb_connector.go 后端 binding:required 未走链 A | 已由 2026-12-17 07:17 链 A 发布补上线（image sha256:9ebfa1ba…，回滚点 user-server.bak-20261217-071637，PROD_TOPOLOGY_CHANGES.md 已登记 commit 85edf9c67） |
+| EC-07 Guide.vue NavigationFailure 误报 | 已被其他会话修复（commit 26ad8aca4：goTo 正确区分 duplicated，仅真实 failure 弹错），master 已含，仅记录 |
+| B-05 客服会话 4 候选 URL 试错降级 | 已被其他会话重构消除（commit 8f9b17424：唯一端点 /api/customer-sessions，sessionPages.js readPage 严格信封校验），仅记录 |
+| C-01 brand-config 域名无校验 | 主体已被 26ad8aca4 改善（空默认+配置回填）；本轮补齐剩余：非法域名格式前置 warning |
+| C-04 platform-publish 空 token 前端不拦 | 本轮修复：saveAccount 前按平台必填项前置 warning（github=Secret/Token、wordpress=extra endpoint+AppKey/Secret、webhook=extra url），避免一次往返 |
+| EC-06 monitor.go 无索引子查询慢查询 | 后端性能债，涉 schema 需谨慎，仅记录（前端四态机已兜底） |
+| D8A-04 流失预测 >20s | 性能 backlog，仅记录 |
+| D8A-06 LLM 免费模型空返回 | provider 侧观察项，仅记录 |
+| D8B-03 GEO 站点 Domain 未配置 | 配置项（在 GEO 站点配置里填官网域即恢复自有域统计），仅记录 |
+| D8B-04 群卡折叠口径差 | 设计语义，可选优化仅记录 |
+| no-record 行 / 环境 502 / i18n-hardcode 基线债 / 非本任务域 | 仅记录 |
+
+### 7.2 本轮修复（commit f24c3ea82，4 文件 +70/-3）
+
+- C-01 BrandConfig.vue：DOMAIN_PATTERN 正则 + isValidDomain()，loadLlms 非法域名 ElMessage.warning('请输入有效域名，例如 example.com') 后 return，零请求；navigationContent.{zh,en}.json +domainInvalid。
+- C-04 PlatformPublish.vue：parseExtraCredentials()（JSON 容错）+ validateAccountForm()——extra 非 JSON 对象/github 空 token/wordpress 三段缺项/webhook 缺 url 均前置 warning（文案与后端 validateAccount 对齐），硬编码中文风格一致。
+- 门禁：eslint rc=0；npm run build 通过（buildId f24c3ea82-1797463599859）；双远端推送 85edf9c67..f24c3ea82；发布三步链完成（快照 user-web.snapshot-20261217-072702.tgz → rsync → version.json 验证）。
+
+### 7.3 线上回归（主会话亲测，PASS）
+
+线上 buildId 已被另一会话前移至 0e7c7e9fa-1797463646765（f24c3ea82 为其祖先，修复在线上；关键 chunk BrandConfig-CrOgw7zI.js / PlatformPublish-OKOhf6aL.js 线上与本地 md5 MATCH，含修复文案与正则）：
+- C-01 PASS：brand-config 输「not a domain」→点生成预览→warning toast + apis=[]（零请求）；恢复合法域名正常生成预览。
+- C-04 PASS：platform-publish GitHub 行配置账号全空保存→warning「GitHub 平台需要在 Secret/Token 填写 access_token」+ 零请求；WordPress 行全空保存→三段式 warning + 零请求。全程未写入生产数据。
