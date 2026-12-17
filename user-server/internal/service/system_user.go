@@ -35,7 +35,9 @@ var ErrLastAdmin = repository.ErrLastAdmin
 type CreateUserRequest struct {
 	Username string `json:"username" binding:"required"`
 	Password string `json:"password" binding:"required"`
-	Email    string `json:"email"`
+	// Email r11：管理员创建员工必填（登录支持邮箱通道），格式由服务层
+	// validateEmail 统一校验（错误文案与注册/开户一致）。
+	Email string `json:"email" binding:"required"`
 	// Phone 任务五A：管理员创建用户表单已收集手机号，此前结构体无此字段、
 	// 表单值被静默丢弃——补上并在服务层做格式校验。
 	Phone    string `json:"phone"`
@@ -149,10 +151,9 @@ func (s *SystemUserService) CreateUser(ctx context.Context, req *CreateUserReque
 			return nil, err
 		}
 	}
-	if req.Email != "" {
-		if err := validateEmail(req.Email); err != nil {
-			return nil, err
-		}
+	// r11：邮箱必填（结构体 binding 已拦空值，服务层再兜底保证直调也拦）
+	if err := validateEmail(req.Email); err != nil {
+		return nil, err
 	}
 	if req.Role == "" {
 		req.Role = "user"
@@ -172,15 +173,14 @@ func (s *SystemUserService) CreateUser(ctx context.Context, req *CreateUserReque
 		return nil, errors.New("用户名已存在")
 	}
 
-	if req.Email != "" {
-		exists, err := s.repo.EmailExists(ctx, req.Email, 0)
-		if err != nil {
-			logger.Error(err, "检查邮箱失败")
-			return nil, errors.New("创建用户失败")
-		}
-		if exists {
-			return nil, errors.New("邮箱已被使用")
-		}
+	// r11：邮箱已必填，查重无条件执行
+	emailExists, err := s.repo.EmailExists(ctx, req.Email, 0)
+	if err != nil {
+		logger.Error(err, "检查邮箱失败")
+		return nil, errors.New("创建用户失败")
+	}
+	if emailExists {
+		return nil, errors.New("邮箱已被使用")
 	}
 
 	user := model.SystemUser{

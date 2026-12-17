@@ -726,7 +726,12 @@ const formRules = computed(() => ({
     { min: 2, max: 32, message: t('systemUser.nameLengthError'), trigger: 'blur' }
   ],
   email: [
-    { required: true, type: 'email', message: t('systemUser.validEmail'), trigger: 'blur' }
+    { required: true, message: t('systemUser.validEmail'), trigger: 'blur' },
+    {
+      pattern: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/,
+      message: t('systemUser.validEmail'),
+      trigger: 'blur'
+    }
   ],
   phone: [
     { required: true, message: t('systemUser.phoneRequired'), trigger: 'blur' },

@@ -305,14 +305,15 @@ func validateRegisterReq(req RegisterTenantRequest) error {
 			return bizerr.New(bizerr.CodeTenantParamInvalid, "用户名只能包含字母、数字、下划线、点与短横线")
 		}
 	}
-	// 003 T012：邮箱选填（登录仍有 username 通道；系统邮箱唯一索引为部分
-	// 索引，已排除空值，见 tenant_global_email_unique_migration）。
-	// 任务五A：选填保持，但格式收紧为 emailRegex（与 init-admin/register 同源口径），
-	// 替换原先"含 @ 且 ≤100"的极宽松检查。
-	if email != "" {
-		if !emailRegex.MatchString(email) || len(email) > 100 {
-			return bizerr.New(bizerr.CodeTenantParamInvalid, "邮箱格式不正确")
-		}
+	// r11：注册邮箱必填（用户要求开户时账号必须留有效邮箱；登录仍有
+	// username 通道；系统邮箱唯一索引为部分索引，已排除空值，见
+	// tenant_global_email_unique_migration）。格式沿用 emailRegex（与
+	// init-admin/register/员工管理同源口径），替换原先"含 @ 且 ≤100"的极宽松检查。
+	if err := validateEmail(email); err != nil {
+		return bizerr.New(bizerr.CodeTenantParamInvalid, err.Error())
+	}
+	if len(email) > 100 {
+		return bizerr.New(bizerr.CodeTenantParamInvalid, "邮箱格式不正确")
 	}
 	if l := len(req.Password); l < 8 || l > 64 {
 		return bizerr.New(bizerr.CodeTenantParamInvalid, "密码长度需为 8-64 个字符")

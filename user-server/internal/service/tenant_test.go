@@ -149,6 +149,7 @@ func TestTenantService_Register_ParamInvalid(t *testing.T) {
 		"用户名字符非法": func(r *RegisterTenantRequest) { r.Username = "bad user!" },
 		"用户名过短":   func(r *RegisterTenantRequest) { r.Username = "ab" },
 		"邮箱格式错误":  func(r *RegisterTenantRequest) { r.Email = "not-an-email" },
+		"邮箱为空":     func(r *RegisterTenantRequest) { r.Email = "" },
 		"密码过短":    func(r *RegisterTenantRequest) { r.Password = "shor" + "t" },
 		"密码超长":    func(r *RegisterTenantRequest) { r.Password = strings.Repeat("x", 65) },
 	}
