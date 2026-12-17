@@ -20,8 +20,8 @@ func NewMerchantCallbackController(svc service.MerchantCallbackService) *Merchan
 	return &MerchantCallbackController{svc: svc}
 }
 
-// Ingest 仅在持久提交后发送提供方成功响应；未注册验证器返回 503。
-// @Router /api/v1/integrations/merchant-callbacks/*delivery [post]
+// @Param delivery path string true "提供方标识"
+// @Router /api/v1/integrations/merchant-callbacks/{delivery} [post]
 func (c *MerchantCallbackController) Ingest(ctx *gin.Context) {
 	merchantConnectionResponseHeaders(ctx)
 	if ctx.Request.Method != http.MethodPost {

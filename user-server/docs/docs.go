@@ -15,6 +15,381 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/account/list": {
+            "get": {
+                "tags": [
+                    "account"
+                ],
+                "summary": "查询 TG 账户列表（bot token 掩码）",
+                "responses": {}
+            }
+        },
+        "/api/account/{id}": {
+            "get": {
+                "tags": [
+                    "account"
+                ],
+                "summary": "GET /api/account/{id}",
+                "responses": {}
+            }
+        },
+        "/api/admin/config": {
+            "get": {
+                "tags": [
+                    "admin-config"
+                ],
+                "summary": "获取管理员配置",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/bandit/arms": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "臂列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/confidence/calibrations": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "校准记录列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/confidence/policies": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "策略列表",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "创建/更新策略",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/confidence/signals": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "信号列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/confidence/signals/stats": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "聚合统计",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/confidence/signals/{id}": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "信号详情",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/feedback/dialogues": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "销冠对话列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/feedback/events": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "事件列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/feedback/events/stats": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "反馈事件统计",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/humanize/baselines": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "基线列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/humanize/low-quality": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "低质样本列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/humanize/scores": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "评分列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/humanize/scores/stats": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "拟人度统计",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/prompt/candidates": {
+            "get": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "候选列表",
+                "responses": {}
+            }
+        },
+        "/api/admin/tuning/prompt/candidates/{id}/status": {
+            "put": {
+                "tags": [
+                    "tuning"
+                ],
+                "summary": "更新候选状态",
+                "responses": {}
+            }
+        },
+        "/api/agent-attribution/performance": {
+            "get": {
+                "tags": [
+                    "agent-attribution"
+                ],
+                "summary": "智能体成单归因绩效（按周期/智能体）",
+                "responses": {}
+            }
+        },
+        "/api/agent-kb-bindings": {
+            "post": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "单个绑定 (重复自动覆盖)",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "单个解绑",
+                "responses": {}
+            }
+        },
+        "/api/agent-kb-bindings/batch": {
+            "post": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "批量绑定 (事务, 任一失败整体回滚)",
+                "responses": {}
+            }
+        },
+        "/api/agent-kb-bindings/by-agent/{agentId}": {
+            "get": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "查询智能体绑定的知识库列表",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "整体替换智能体的知识库绑定",
+                "responses": {}
+            }
+        },
+        "/api/agent-kb-bindings/by-kb/{kbId}": {
+            "get": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "查询知识库绑定的智能体列表",
+                "responses": {}
+            }
+        },
+        "/api/agent-kb-bindings/{agentId}/{kbId}": {
+            "delete": {
+                "tags": [
+                    "agent-k-b-binding"
+                ],
+                "summary": "按路径参数解绑（兼容前端 DELETE /:agentId/:kbId）",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses": {
+            "get": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "获取在线客服列表",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses/list": {
+            "get": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "列出全部客服（监管控制台）",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses/{id}": {
+            "get": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "获取客服状态",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses/{id}/offline": {
+            "post": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "客服下线",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses/{id}/online": {
+            "post": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "客服上线",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses/{id}/sessions": {
+            "get": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "获取客服的会话",
+                "responses": {}
+            }
+        },
+        "/api/agent-statuses/{id}/status": {
+            "put": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "更新客服状态",
+                "responses": {}
+            }
+        },
+        "/api/agent/co-pilot/config": {
+            "get": {
+                "tags": [
+                    "agent-co-pilot"
+                ],
+                "summary": "查询副驾驶自动执行配置",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "agent-co-pilot"
+                ],
+                "summary": "保存副驾驶自动执行配置",
+                "responses": {}
+            }
+        },
+        "/api/agent/co-pilot/evaluate": {
+            "post": {
+                "tags": [
+                    "agent-co-pilot"
+                ],
+                "summary": "POST /api/agent/co-pilot/evaluate",
+                "responses": {}
+            }
+        },
+        "/api/agent/settings": {
+            "get": {
+                "tags": [
+                    "agent-settings"
+                ],
+                "summary": "读取 Agent Loop 运行期调参（GET /api/agent/settings）",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "agent-settings"
+                ],
+                "summary": "保存 Agent Loop 运行期调参（PUT /api/agent/settings）",
+                "responses": {}
+            }
+        },
+        "/api/agent/tool-integrations": {
+            "get": {
+                "tags": [
+                    "tool-integration-config"
+                ],
+                "summary": "读取工具集成配置（GET /api/agent/tool-integrations）",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "tool-integration-config"
+                ],
+                "summary": "保存工具集成配置（PUT /api/agent/tool-integrations）",
+                "responses": {}
+            }
+        },
+        "/api/agents": {
+            "post": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "创建客服",
+                "responses": {}
+            }
+        },
+        "/api/agents/me": {
+            "get": {
+                "tags": [
+                    "agent-status"
+                ],
+                "summary": "获取当前登录用户的坐席身份",
+                "responses": {}
+            }
+        },
         "/api/ai-agents": {
             "get": {
                 "security": [
@@ -57,10 +432,17 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            },
+            "post": {
+                "tags": [
+                    "a-i-agent"
+                ],
+                "summary": "创建 AI 智能体",
+                "responses": {}
             }
         },
         "/api/ai-agents-enabled": {
@@ -77,7 +459,37 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/ai-agents/by-code": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "AI Agent"
+                ],
+                "summary": "精确查询智能体编码",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "智能体唯一编码",
+                        "name": "agent_code",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -111,16 +523,136 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            },
+            "put": {
+                "tags": [
+                    "a-i-agent"
+                ],
+                "summary": "更新 AI 智能体",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "a-i-agent"
+                ],
+                "summary": "删除 AI 智能体",
+                "responses": {}
+            }
+        },
+        "/api/ai-agents/{id}/context": {
+            "get": {
+                "tags": [
+                    "a-i-agent"
+                ],
+                "summary": "加载 AI 智能体运行上下文",
+                "responses": {}
+            }
+        },
+        "/api/ai-agents/{id}/test": {
+            "post": {
+                "tags": [
+                    "a-i-agent"
+                ],
+                "summary": "POST /api/ai-agents/{id}/test",
+                "responses": {}
+            }
+        },
+        "/api/ai-agents/{id}/toggle": {
+            "post": {
+                "tags": [
+                    "a-i-agent"
+                ],
+                "summary": "POST /api/ai-agents/{id}/toggle",
+                "responses": {}
+            }
+        },
+        "/api/ai-suggestions/{id}/use": {
+            "post": {
+                "tags": [
+                    "a-i-suggestion"
+                ],
+                "summary": "使用AI建议",
+                "responses": {}
+            }
+        },
+        "/api/ai-tools": {
+            "get": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "获取工具列表",
+                "responses": {}
+            }
+        },
+        "/api/ai-tools/batch-status": {
+            "post": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "批量更新工具状态",
+                "responses": {}
+            }
+        },
+        "/api/ai-tools/{name}": {
+            "get": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "获取工具详情",
+                "responses": {}
+            }
+        },
+        "/api/ai-tools/{name}/accounts": {
+            "get": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "获取工具绑定的账号",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "绑定账号到工具",
+                "responses": {}
+            }
+        },
+        "/api/ai-tools/{name}/accounts/{account_type}/{account_id}": {
+            "delete": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "解绑账号",
+                "responses": {}
+            }
+        },
+        "/api/ai-tools/{name}/status": {
+            "put": {
+                "tags": [
+                    "a-i-tool-config"
+                ],
+                "summary": "更新工具状态",
+                "responses": {}
+            }
+        },
+        "/api/ai/sales-cockpit": {
+            "get": {
+                "tags": [
+                    "sales-cockpit"
+                ],
+                "summary": "获取销售驾驶舱数据",
+                "responses": {}
             }
         },
         "/api/alerts/histories": {
@@ -164,7 +696,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -205,7 +737,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -233,10 +765,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/analytics/ai-performance": {
+            "get": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "AI 性能分析（按天窗口）",
+                "responses": {}
+            }
+        },
+        "/api/analytics/cohort": {
+            "get": {
+                "tags": [
+                    "analytics-gap"
+                ],
+                "summary": "查询用户留存队列（cohort）分析",
+                "responses": {}
+            }
+        },
+        "/api/analytics/path": {
+            "get": {
+                "tags": [
+                    "analytics-gap"
+                ],
+                "summary": "查询用户行为路径分析",
+                "responses": {}
             }
         },
         "/api/analytics/persona/staffs": {
@@ -258,7 +817,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -292,16 +851,192 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/app-config/health": {
+            "get": {
+                "tags": [
+                    "app-config"
+                ],
+                "summary": "健康检查",
+                "responses": {}
+            }
+        },
+        "/api/approvals/{id}": {
+            "get": {
+                "tags": [
+                    "approval"
+                ],
+                "summary": "读不到",
+                "responses": {}
+            }
+        },
+        "/api/approvals/{id}/decide": {
+            "post": {
+                "tags": [
+                    "approval"
+                ],
+                "summary": "裁决必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "创建资产包",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/by-aid/{aid}": {
+            "get": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "按业务键查",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/enabled/list": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "查询已热启用的资产包列表",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/list": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "分页",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/merchant-parse/{aid}": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "解析 messages 数组为商户表单（前端回显用）",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/merchant-save": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "商户低代码表单保存（把表单反向翻译成标准 messages 数组）",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/weave": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "织布算法",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}": {
+            "get": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "按 ID 查",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "更新资产包",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "软删",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/archive": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "归档",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/disable": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "热禁用资产包（方向 D1，立即生效，无需重启）",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/enable": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "热启用资产包（方向 D1，立即生效，无需重启）",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/publish": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "启用",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/rate": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "资产包评分（1-5 分，一人一包一票）",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/submit-platform": {
+            "post": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "已提交平台审核",
+                "responses": {}
+            }
+        },
+        "/api/asset-bundle/{id}/versions": {
+            "get": {
+                "tags": [
+                    "asset-bundle"
+                ],
+                "summary": "版本轨迹",
+                "responses": {}
             }
         },
         "/api/auth/anomaly/alerts": {
@@ -341,13 +1076,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -392,13 +1127,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -443,13 +1178,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -486,13 +1221,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -523,7 +1258,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.ChangePasswordRequest"
+                            "$ref": "#/definitions/service.ChangePasswordRequest"
                         }
                     }
                 ],
@@ -531,13 +1266,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -565,13 +1300,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
                         "description": "未登录",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -597,7 +1332,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.LoginRequest"
+                            "$ref": "#/definitions/service.LoginRequest"
                         }
                     }
                 ],
@@ -605,22 +1340,31 @@ const docTemplate = `{
                     "200": {
                         "description": "登录成功，返回 token",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
                         "description": "认证失败",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/auth/login-events": {
+            "get": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "查询登录事件记录",
+                "responses": {}
             }
         },
         "/api/auth/logout": {
@@ -639,7 +1383,164 @@ const docTemplate = `{
                     "200": {
                         "description": "登出成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/auth/mfa/backup-codes": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "恢复码已生成，旧码已失效。请立即保存，此页面关闭后将无法再次查看明文码。",
+                "responses": {}
+            }
+        },
+        "/api/auth/mfa/confirm": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "MFA 启用成功，下次登录需输入验证码",
+                "responses": {}
+            }
+        },
+        "/api/auth/mfa/disable": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "MFA 已禁用",
+                "responses": {}
+            }
+        },
+        "/api/auth/mfa/setup": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "请使用 Google Authenticator 扫描二维码",
+                "responses": {}
+            }
+        },
+        "/api/auth/mfa/status": {
+            "get": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "查询当前用户的 MFA 启用状态",
+                "responses": {}
+            }
+        },
+        "/api/auth/mfa/verify": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "MFA 登录验证（登录第二步）",
+                "responses": {}
+            }
+        },
+        "/api/auth/notifications": {
+            "get": {
+                "tags": [
+                    "notification"
+                ],
+                "summary": "拉取通知列表",
+                "responses": {}
+            }
+        },
+        "/api/auth/notifications/read-all": {
+            "post": {
+                "tags": [
+                    "notification"
+                ],
+                "summary": "已全部标记为已读",
+                "responses": {}
+            }
+        },
+        "/api/auth/notifications/unread-count": {
+            "get": {
+                "tags": [
+                    "notification"
+                ],
+                "summary": "未读数（顶部铃铛 badge）",
+                "responses": {}
+            }
+        },
+        "/api/auth/notifications/{id}/read": {
+            "post": {
+                "tags": [
+                    "notification"
+                ],
+                "summary": "已标记为已读",
+                "responses": {}
+            }
+        },
+        "/api/auth/password-policy": {
+            "get": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "获取密码策略配置",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "密码策略已更新",
+                "responses": {}
+            }
+        },
+        "/api/auth/profile": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "仅允许修改 real_name/email/phone；user_id 从 JWT token 取，不接受 body 传入",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "修改当前登录用户资料",
+                "parameters": [
+                    {
+                        "description": "修改资料请求",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UpdateProfileRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -667,13 +1568,13 @@ const docTemplate = `{
                     "200": {
                         "description": "刷新成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
                         "description": "认证失败",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -699,7 +1600,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RegisterRequest"
+                            "$ref": "#/definitions/service.RegisterRequest"
                         }
                     }
                 ],
@@ -707,22 +1608,205 @@ const docTemplate = `{
                     "200": {
                         "description": "注册成功，返回 token",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "用户名/邮箱已存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/auth/security-alerts": {
+            "get": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "查询安全告警列表",
+                "responses": {}
+            }
+        },
+        "/api/auth/security-alerts/{id}/resolve": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "告警已处理",
+                "responses": {}
+            }
+        },
+        "/api/backup/create": {
+            "post": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "备份已启动",
+                "responses": {}
+            }
+        },
+        "/api/backup/list": {
+            "get": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "查询备份列表（id/大小/校验和/状态）",
+                "responses": {}
+            }
+        },
+        "/api/backup/stats": {
+            "get": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "查询备份统计（数量与总大小）",
+                "responses": {}
+            }
+        },
+        "/api/backup/strategy": {
+            "put": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "策略已保存",
+                "responses": {}
+            }
+        },
+        "/api/backup/{id}": {
+            "delete": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "已删除",
+                "responses": {}
+            }
+        },
+        "/api/backup/{id}/preview": {
+            "get": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "恢复将覆盖上述表现有数据（备份",
+                "responses": {}
+            }
+        },
+        "/api/backup/{id}/restore": {
+            "post": {
+                "tags": [
+                    "backup-gap"
+                ],
+                "summary": "恢复指令已下发",
+                "responses": {}
+            }
+        },
+        "/api/backups": {
+            "get": {
+                "tags": [
+                    "backup"
+                ],
+                "summary": "查询备份列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "backup"
+                ],
+                "summary": "创建备份",
+                "responses": {}
+            }
+        },
+        "/api/backups/{id}": {
+            "get": {
+                "tags": [
+                    "backup"
+                ],
+                "summary": "按 ID 查询备份详情",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "backup"
+                ],
+                "summary": "删除备份",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases": {
+            "get": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "查询坏例队列列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "补录必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases/export": {
+            "post": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "全选导出",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases/stats": {
+            "get": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "坏例队列读数统计（已判率为北极星）",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases/taxonomy": {
+            "get": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "查询坏例来源/状态/类目/责任层值域",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases/{id}": {
+            "get": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "读不到",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases/{id}/dismiss": {
+            "post": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "撤销必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
+            }
+        },
+        "/api/bad-cases/{id}/label": {
+            "post": {
+                "tags": [
+                    "bad-case"
+                ],
+                "summary": "打标必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
             }
         },
         "/api/bill": {
@@ -750,7 +1834,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.billDeriveBody"
+                            "$ref": "#/definitions/controller.billDeriveBody"
                         }
                     }
                 ],
@@ -758,37 +1842,37 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为账单视图，reused 区分新开与复用）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "入参不合法（含未知字段：金额、状态、币种都不是入参；账期形状不对也落这一档）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
                         "description": "会话里没有操作者身份",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "该版报价不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "该版未发出 / 不是链上最新 / 该链已有一次成交 / 无行项目 / 状态写不动",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -822,31 +1906,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data.list 为对账视图数组，data.count 与其同长）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "路径上的报价号为空或超宽",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
                         "description": "未鉴权",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "500": {
                         "description": "底座或数据异常",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "对账腿未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -880,40 +1964,67 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为对账视图，payments 恒为数组）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "路径上的账单号为空或超宽",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
-                        "description": "未鉴权（本表没有租户列，读单必须落在鉴权链内）",
+                        "description": "未鉴权（读单必须落在鉴权链内，租户由 JWT 中间件绑定）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "该账单号没有对应的应收",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "500": {
                         "description": "底座或数据异常（不透出底层错误串）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "对账腿未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/bridge/accounts": {
+            "get": {
+                "tags": [
+                    "bridge-account"
+                ],
+                "summary": "列出当前用户的全部桥接账号",
+                "responses": {}
+            }
+        },
+        "/api/bridge/extension/package": {
+            "get": {
+                "tags": [
+                    "bridge-extension"
+                ],
+                "summary": "当前部署未接入平台，或平台尚未上架桥接扩展包",
+                "responses": {}
+            }
+        },
+        "/api/bridge/send": {
+            "post": {
+                "tags": [
+                    "bridge-account"
+                ],
+                "summary": "桥接账号手动发送消息",
+                "responses": {}
             }
         },
         "/api/bridge/token/reset": {
@@ -932,7 +2043,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -954,7 +2065,458 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/card-stats/{platform}/overall": {
+            "get": {
+                "tags": [
+                    "card-stats-factory"
+                ],
+                "summary": "统一获取全部卡片总体统计（按平台）",
+                "responses": {}
+            }
+        },
+        "/api/card-stats/{platform}/stats/{id}": {
+            "get": {
+                "tags": [
+                    "card-stats-factory"
+                ],
+                "summary": "统一获取单卡片统计（按平台）",
+                "responses": {}
+            }
+        },
+        "/api/channel-accounts": {
+            "get": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "渠道账号列表",
+                "responses": {}
+            }
+        },
+        "/api/channel-accounts/authorization-options": {
+            "get": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "账号授权可选账号（当前租户）",
+                "responses": {}
+            }
+        },
+        "/api/channel-accounts/managed": {
+            "get": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "管理面账号列表（含停用账号）",
+                "responses": {}
+            }
+        },
+        "/api/channel-accounts/options": {
+            "get": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "渠道账号下拉（统一选择入口）",
+                "responses": {}
+            }
+        },
+        "/api/channel-accounts/{id}/authorizations": {
+            "get": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "读取某员工的账号授权配对",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "覆盖式保存某员工的账号授权",
+                "responses": {}
+            }
+        },
+        "/api/channel-accounts/{id}/authorizations/{account_id}": {
+            "delete": {
+                "tags": [
+                    "channel-account"
+                ],
+                "summary": "撤销某员工的单条账号授权",
+                "responses": {}
+            }
+        },
+        "/api/channel-agent-bindings": {
+            "get": {
+                "tags": [
+                    "channel-agent-binding"
+                ],
+                "summary": "参数缺失",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "channel-agent-binding"
+                ],
+                "summary": "创建渠道-智能体绑定",
+                "responses": {}
+            }
+        },
+        "/api/channel-agent-bindings/by-agent/{agent_id}": {
+            "get": {
+                "tags": [
+                    "channel-agent-binding"
+                ],
+                "summary": "无效的智能体ID",
+                "responses": {}
+            }
+        },
+        "/api/channel-agent-bindings/{id}": {
+            "put": {
+                "tags": [
+                    "channel-agent-binding"
+                ],
+                "summary": "更新渠道-智能体绑定",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "channel-agent-binding"
+                ],
+                "summary": "删除渠道-智能体绑定",
+                "responses": {}
+            }
+        },
+        "/api/channelbus/capabilities": {
+            "get": {
+                "tags": [
+                    "bridge-capabilities"
+                ],
+                "summary": "查询桥接通道能力清单",
+                "responses": {}
+            }
+        },
+        "/api/channelbus/outbox/ack": {
+            "post": {
+                "tags": [
+                    "bridge-ingest-handler"
+                ],
+                "summary": "欠交付",
+                "responses": {}
+            }
+        },
+        "/api/channelbus/selector-health": {
+            "get": {
+                "tags": [
+                    "bridge-selector-health"
+                ],
+                "summary": "查询桥接选择器健康读数（按渠道+字段）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "bridge-selector-health"
+                ],
+                "summary": "上报桥接选择器健康数据（扩展侧打点）",
+                "responses": {}
+            }
+        },
+        "/api/channels": {
+            "get": {
+                "tags": [
+                    "channel"
+                ],
+                "summary": "渠道列表",
+                "responses": {}
+            }
+        },
+        "/api/channels/catalog": {
+            "get": {
+                "tags": [
+                    "channel"
+                ],
+                "summary": "统一渠道目录（已启用渠道 + 渠道下已启用账号）",
+                "responses": {}
+            }
+        },
+        "/api/channels/customer/{customer_id}": {
+            "get": {
+                "tags": [
+                    "channel-overview"
+                ],
+                "summary": "列出客户的所有渠道绑定",
+                "responses": {}
+            }
+        },
+        "/api/channels/options": {
+            "get": {
+                "tags": [
+                    "channel"
+                ],
+                "summary": "渠道下拉（预设渠道表驱动，仅启用中）",
+                "responses": {}
+            }
+        },
+        "/api/channels/overview": {
+            "get": {
+                "tags": [
+                    "channel-overview"
+                ],
+                "summary": "列出全部 13 个渠道的当前状态",
+                "responses": {}
+            }
+        },
+        "/api/channels/{id}/tenant-enabled": {
+            "put": {
+                "tags": [
+                    "channel"
+                ],
+                "summary": "租户级渠道开关",
+                "responses": {}
+            }
+        },
+        "/api/chat-channels": {
+            "get": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "列出渠道",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "渠道已创建",
+                "responses": {}
+            }
+        },
+        "/api/chat-channels/{channel_id}": {
+            "get": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "查询单个渠道",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "已更新",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "已禁用",
+                "responses": {}
+            }
+        },
+        "/api/chat-channels/{channel_id}/reset-secret": {
+            "post": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "AppSecret 已重置（仅返回一次）",
+                "responses": {}
+            }
+        },
+        "/api/chat-channels/{channel_id}/rotate-key": {
+            "post": {
+                "tags": [
+                    "chat-channel"
+                ],
+                "summary": "AppKey 已轮换",
+                "responses": {}
+            }
+        },
+        "/api/chat/ingress": {
+            "post": {
+                "tags": [
+                    "inbox-ingress"
+                ],
+                "summary": "渠道消息统一入口",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/agents/available": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "公开可用坐席数（用于显示\"当前 X 位客服在线\"）",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/channel/{app_key}/info": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "根据 app_key 查询渠道公开信息（用于 widget 安装引导的连通性测试）",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions": {
+            "post": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "会话已打开",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/active": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "无活跃会话",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/recent-closed": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "获取最近 7 天已结束会话",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/{session_id}/close": {
+            "post": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "会话已关闭",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/{session_id}/messages": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "获取历史消息",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "消息已发送",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/{session_id}/offline-messages": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "拉取访客离线期间的坐席/AI 回复消息",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/{session_id}/rate": {
+            "post": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "感谢您的评价",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/{session_id}/token": {
+            "post": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "访客为历史会话列表里的某一条会话换回 visitor_token",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/sessions/{session_id}/transfer": {
+            "post": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "已为您转接人工客服",
+                "responses": {}
+            }
+        },
+        "/api/chat/public/upload-token": {
+            "get": {
+                "tags": [
+                    "chat-public"
+                ],
+                "summary": "生成七牛上传凭证",
+                "responses": {}
+            }
+        },
+        "/api/chat/typing-predict/predict": {
+            "post": {
+                "tags": [
+                    "typing-predict"
+                ],
+                "summary": "同步预测接口（最简化）",
+                "responses": {}
+            }
+        },
+        "/api/chat/typing-predict/sse": {
+            "get": {
+                "tags": [
+                    "typing-predict"
+                ],
+                "summary": "SSE 推送模式（可选，用于高实时性场景）",
+                "responses": {}
+            }
+        },
+        "/api/client-device/report": {
+            "post": {
+                "description": "SaaS 形态下 user-web 登录态上报浏览器设备快照（屏幕/时区/语言），\n服务端采集请求出口 IP 与 User-Agent；心跳协程取最近一帧随帧上报平台。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "设备信标"
+                ],
+                "summary": "商户电脑设备信标",
+                "parameters": [
+                    {
+                        "description": "设备信息",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "data": {
+                                    "type": "object",
+                                    "properties": {
+                                        "recorded": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -979,7 +2541,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.ClueEngagementRequest"
+                            "$ref": "#/definitions/dto.ClueEngagementRequest"
                         }
                     }
                 ],
@@ -1017,7 +2579,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreRequest"
+                            "$ref": "#/definitions/dto.ClueScoreRequest"
                         }
                     }
                 ],
@@ -1028,7 +2590,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreResponse"
+                                    "$ref": "#/definitions/dto.ClueScoreResponse"
                                 }
                             }
                         }
@@ -1063,7 +2625,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ScoreAllResponse"
+                                    "$ref": "#/definitions/dto.ScoreAllResponse"
                                 }
                             }
                         }
@@ -1104,7 +2666,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreListResponse"
+                                    "$ref": "#/definitions/dto.ClueScoreListResponse"
                                 }
                             }
                         }
@@ -1134,7 +2696,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreResponse"
+                                    "$ref": "#/definitions/dto.ClueScoreResponse"
                                 }
                             }
                         }
@@ -1149,7 +2711,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "分页查询线索池，支持按来源/状态筛选",
+                "description": "分页查询线索池，筛选条件在 DB 侧生效并与 total 同口径",
                 "consumes": [
                     "application/json"
                 ],
@@ -1172,19 +2734,37 @@ const docTemplate = `{
                         "type": "integer",
                         "default": 20,
                         "description": "每页数量",
-                        "name": "page_size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "名称/账号/城市/地址模糊匹配",
+                        "name": "keyword",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "来源 ID",
-                        "name": "source",
+                        "description": "线索类型（见 /api/clues/type）",
+                        "name": "type",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "状态",
-                        "name": "status",
+                        "description": "验证状态：0 未验证 / 1 已验证",
+                        "name": "is_verify",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "创建时间下界（unix 秒）",
+                        "name": "start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "创建时间上界（unix 秒）",
+                        "name": "end",
                         "in": "query"
                     }
                 ],
@@ -1192,7 +2772,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1229,16 +2809,43 @@ const docTemplate = `{
                     "200": {
                         "description": "删除成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/clues/force-create": {
+            "post": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "已强制创建",
+                "responses": {}
+            }
+        },
+        "/api/clues/import": {
+            "post": {
+                "tags": [
+                    "clue"
+                ],
+                "summary": "POST /api/clues/import",
+                "responses": {}
+            }
+        },
+        "/api/clues/import/apply-suggestions": {
+            "post": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "POST /api/clues/import/apply-suggestions",
+                "responses": {}
             }
         },
         "/api/clues/statistics": {
@@ -1263,10 +2870,336 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/clues/statistics/range": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "返回 by_type / by_lead_role / by_status / by_channel / by_conversation 六维聚合，",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Clue"
+                ],
+                "summary": "获取线索统计（带时间窗与多维聚合）",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "创建时间下界（unix 秒，0=不限）",
+                        "name": "start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "创建时间上界（unix 秒，0=不限）",
+                        "name": "end",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "时间窗参数非法",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/clues/type": {
+            "get": {
+                "tags": [
+                    "clue"
+                ],
+                "summary": "获取线索类型列表",
+                "responses": {}
+            }
+        },
+        "/api/clues/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按白名单字段更新单条线索（name/city/address/desc/owner_account）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Clue"
+                ],
+                "summary": "编辑线索",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "线索 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "更新字段（指针语义：null=不改）",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.UpdateClueRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "线索已更新",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误 / 没有需要更新的字段",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "线索不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/clues/{id}/merge": {
+            "post": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "已合并",
+                "responses": {}
+            }
+        },
+        "/api/community/export": {
+            "post": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "导出社群数据",
+                "responses": {}
+            }
+        },
+        "/api/community/groups": {
+            "get": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "获取社群列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "创建社群",
+                "responses": {}
+            }
+        },
+        "/api/community/groups/{id}": {
+            "get": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "获取社群详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "更新社群",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "删除社群",
+                "responses": {}
+            }
+        },
+        "/api/community/import": {
+            "post": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "导入社群数据",
+                "responses": {}
+            }
+        },
+        "/api/community/members": {
+            "get": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "获取社群成员列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "添加社群成员",
+                "responses": {}
+            }
+        },
+        "/api/community/members/{id}": {
+            "get": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "获取社群成员详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "更新社群成员",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "移除社群成员",
+                "responses": {}
+            }
+        },
+        "/api/community/messages": {
+            "get": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "获取社群消息",
+                "responses": {}
+            }
+        },
+        "/api/community/stats": {
+            "get": {
+                "tags": [
+                    "community"
+                ],
+                "summary": "获取社群统计",
+                "responses": {}
+            }
+        },
+        "/api/config/dictionaries/{parent}": {
+            "get": {
+                "tags": [
+                    "dictionary"
+                ],
+                "summary": "字典服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/config/runtime": {
+            "get": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "查询运行时配置（按分组）",
+                "responses": {}
+            }
+        },
+        "/api/csat/negative": {
+            "get": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "查询差评会话列表",
+                "responses": {}
+            }
+        },
+        "/api/csat/stats": {
+            "get": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "CSAT 满意度统计（可按时间窗）",
+                "responses": {}
+            }
+        },
+        "/api/csat/template": {
+            "get": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "获取 CSAT 评价模板",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "模板已保存",
+                "responses": {}
+            }
+        },
+        "/api/csat/trend": {
+            "get": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "CSAT 满意度趋势（按天）",
+                "responses": {}
+            }
+        },
+        "/api/custom-tools": {
+            "get": {
+                "tags": [
+                    "custom-tool"
+                ],
+                "summary": "自定义工具列表",
+                "responses": {}
+            }
+        },
+        "/api/custom-tools/import": {
+            "post": {
+                "tags": [
+                    "custom-tool"
+                ],
+                "summary": "导入自定义工具",
+                "responses": {}
+            }
+        },
+        "/api/custom-tools/{id}": {
+            "delete": {
+                "tags": [
+                    "custom-tool"
+                ],
+                "summary": "删除自定义工具",
+                "responses": {}
             }
         },
         "/api/customer": {
@@ -1289,7 +3222,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.CustomerDTO"
+                            "$ref": "#/definitions/service.CustomerDTO"
                         }
                     }
                 ],
@@ -1320,6 +3253,223 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/customer-360": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户 360° 视图",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/basic": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户基本信息与用户画像（快速接口）",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/events": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户行为事件流水",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/list": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "分页查询客户列表（支持平台/活跃度/购买力筛选）",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/messages": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户消息记录",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/orders": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户订单列表",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/sessions": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户会话历史",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/stats": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户会话与互动统计",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/tag-rules": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取自动标签规则列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "创建或更新自动标签规则",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/tag-rules/{id}": {
+            "put": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "更新指定自动标签规则",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "删除自动标签规则",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/tag-stats": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取标签统计",
+                "responses": {}
+            }
+        },
+        "/api/customer-360/tags": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户标签列表",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "整体替换客户标签集",
+                "responses": {}
+            }
+        },
+        "/api/customer-events": {
+            "get": {
+                "tags": [
+                    "customer-event"
+                ],
+                "summary": "客户事件统计（按时间范围聚合）",
+                "responses": {}
+            }
+        },
+        "/api/customer-events/batch": {
+            "post": {
+                "tags": [
+                    "customer-event-batch"
+                ],
+                "summary": "批量事件已入库",
+                "responses": {}
+            }
+        },
+        "/api/customer-events/list": {
+            "get": {
+                "tags": [
+                    "customer-event"
+                ],
+                "summary": "分页查询全局客户事件列表",
+                "responses": {}
+            }
+        },
+        "/api/customer-journey/by-stage": {
+            "get": {
+                "tags": [
+                    "customer-journey"
+                ],
+                "summary": "按阶段查询客户旅程",
+                "responses": {}
+            }
+        },
+        "/api/customer-journey/overview": {
+            "get": {
+                "tags": [
+                    "customer-journey"
+                ],
+                "summary": "客户旅程总览",
+                "responses": {}
+            }
+        },
+        "/api/customer-journey/stages": {
+            "get": {
+                "tags": [
+                    "customer-journey"
+                ],
+                "summary": "查询客户旅程阶段清单",
+                "responses": {}
+            }
+        },
+        "/api/customer-journey/touch": {
+            "post": {
+                "tags": [
+                    "customer-journey"
+                ],
+                "summary": "互动已记录",
+                "responses": {}
+            }
+        },
+        "/api/customer-journey/transition": {
+            "post": {
+                "tags": [
+                    "customer-journey"
+                ],
+                "summary": "手动迁移阶段",
+                "responses": {}
+            }
+        },
+        "/api/customer-oneid/{customer_id}/identities": {
+            "get": {
+                "tags": [
+                    "customer-one-i-d"
+                ],
+                "summary": "查询客户身份映射列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-one-i-d"
+                ],
+                "summary": "链接新身份到指定客户",
+                "responses": {}
+            }
+        },
         "/api/customer-rfm/compute": {
             "post": {
                 "consumes": [
@@ -1339,7 +3489,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.RFMComputeRequest"
+                            "$ref": "#/definitions/dto.RFMComputeRequest"
                         }
                     }
                 ],
@@ -1350,7 +3500,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse"
+                                    "$ref": "#/definitions/dto.CustomerRFMResponse"
                                 }
                             }
                         }
@@ -1385,7 +3535,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RFMComputeAllResponse"
+                                    "$ref": "#/definitions/dto.RFMComputeAllResponse"
                                 }
                             }
                         }
@@ -1406,7 +3556,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RFMDistributionResponse"
+                                    "$ref": "#/definitions/dto.RFMDistributionResponse"
                                 }
                             }
                         }
@@ -1447,7 +3597,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMListResponse"
+                                    "$ref": "#/definitions/dto.CustomerRFMListResponse"
                                 }
                             }
                         }
@@ -1477,12 +3627,442 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse"
+                                    "$ref": "#/definitions/dto.CustomerRFMResponse"
                                 }
                             }
                         }
                     }
                 }
+            }
+        },
+        "/api/customer-service-agents": {
+            "get": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "参数缺失",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "创建客服智能体挂载",
+                "responses": {}
+            }
+        },
+        "/api/customer-service-agents/by-ai-agent/{ai_agent_id}": {
+            "get": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "无效的智能体ID",
+                "responses": {}
+            }
+        },
+        "/api/customer-service-agents/by-user/{user_id}": {
+            "get": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "按用户ID查询挂载（团队成员即座席）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "按用户 ID 创建座席挂载（自动创建座席状态）",
+                "responses": {}
+            }
+        },
+        "/api/customer-service-agents/{id}": {
+            "put": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "更新客服智能体挂载",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "customer-service-agent"
+                ],
+                "summary": "删除客服智能体挂载",
+                "responses": {}
+            }
+        },
+        "/api/customer-service/agent-status-board": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询客服座席状态看板",
+                "responses": {}
+            }
+        },
+        "/api/customer-service/agents": {
+            "get": {
+                "tags": [
+                    "customer-service"
+                ],
+                "summary": "获取所有坐席的实时状态列表",
+                "responses": {}
+            }
+        },
+        "/api/customer-service/ai-suggestions": {
+            "get": {
+                "tags": [
+                    "a-i-suggestion"
+                ],
+                "summary": "获取会话的 AI 建议（支持路径参数与 query 两种路由）",
+                "responses": {}
+            }
+        },
+        "/api/customer-service/capacity": {
+            "get": {
+                "tags": [
+                    "customer-service"
+                ],
+                "summary": "获取坐席容量聚合视图",
+                "responses": {}
+            }
+        },
+        "/api/customer-service/queue": {
+            "get": {
+                "tags": [
+                    "customer-service"
+                ],
+                "summary": "获取客服队列长度（等待中的会话数）",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions": {
+            "get": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "获取会话列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "创建会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/assign": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "分配会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/blacklist": {
+            "get": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "分页查询生效中的会话黑名单",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/blacklist/check": {
+            "get": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "判断访客是否在会话黑名单",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/blacklist/remove": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "解除拉黑",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/pending": {
+            "get": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "获取待处理会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}": {
+            "get": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "获取会话详情",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/ai-summary": {
+            "get": {
+                "tags": [
+                    "session-a-i"
+                ],
+                "summary": "尚未生成摘要",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "session-a-i"
+                ],
+                "summary": "摘要已生成",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/apply-tag-rule": {
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "标签规则已执行",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/auto-assign": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "自动分配会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/blacklist": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "拉黑当前会话对应的访客",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/close": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "关闭会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/csat": {
+            "post": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "评分已提交",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/csat/trigger": {
+            "post": {
+                "tags": [
+                    "c-s-a-t"
+                ],
+                "summary": "调查已触发",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/edit-lock": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询会话编辑锁状态",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "编辑锁已获取",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "编辑锁已释放",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/internal-notes": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询会话内部备注列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "内部备注已保存",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/messages": {
+            "get": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "获取会话消息",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "发送消息",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/priority": {
+            "put": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "优先级已更新",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/rate": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "评价会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/release": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "坐席释放会话回 AI",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/reply": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "坐席人工回复",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/snooze": {
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "会话已暂缓",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "已恢复活跃",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/status": {
+            "put": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "更新会话状态",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/switch-handler": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "统一 AI/人工切换接口",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/tags": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "标记会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/takeover": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "坐席接管 AI 会话",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/transcript": {
+            "get": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "导出会话转写文本（txt/csv 附件下载）",
+                "responses": {}
+            }
+        },
+        "/api/customer-sessions/{id}/transfer": {
+            "post": {
+                "tags": [
+                    "customer-session"
+                ],
+                "summary": "转接会话",
+                "responses": {}
+            }
+        },
+        "/api/customer/360/{id}": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "按客户 ID 获取 360° 视图（路径参数版）",
+                "responses": {}
+            }
+        },
+        "/api/customer/oneid/conflicts": {
+            "get": {
+                "tags": [
+                    "customer-one-i-d"
+                ],
+                "summary": "查询 OneID 身份冲突列表",
+                "responses": {}
+            }
+        },
+        "/api/customer/oneid/conflicts/{id}/resolve": {
+            "post": {
+                "tags": [
+                    "customer-one-i-d"
+                ],
+                "summary": "已忽略冲突",
+                "responses": {}
             }
         },
         "/api/customer/oneid/list": {
@@ -1526,7 +4106,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1557,7 +4137,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.mergeRequest"
+                            "$ref": "#/definitions/controller.mergeRequest"
                         }
                     }
                 ],
@@ -1565,16 +4145,25 @@ const docTemplate = `{
                     "200": {
                         "description": "合并成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/customer/oneid/resolve": {
+            "post": {
+                "tags": [
+                    "customer-one-i-d"
+                ],
+                "summary": "未找到匹配客户",
+                "responses": {}
             }
         },
         "/api/customer/oneid/stats": {
@@ -1596,7 +4185,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1633,7 +4222,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_service.Customer360DTO"
+                                    "$ref": "#/definitions/service.Customer360DTO"
                                 }
                             }
                         }
@@ -1653,6 +4242,31 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "put": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "更新客户资料（姓名/邮箱/电话/状态）",
+                "responses": {}
+            }
+        },
+        "/api/customer/{id}/behaviors": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户行为记录（会话史+互动统计）",
+                "responses": {}
+            }
+        },
+        "/api/customer/{id}/communications": {
+            "get": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "获取客户沟通记录（消息史）",
+                "responses": {}
             }
         },
         "/api/customer/{id}/tags": {
@@ -1706,6 +4320,153 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/customer/{id}/tags/{tag}": {
+            "delete": {
+                "tags": [
+                    "customer360"
+                ],
+                "summary": "移除客户标签（兼容前端 DELETE /api/customer/:id/tags/:tag）",
+                "responses": {}
+            }
+        },
+        "/api/customers/{id}/custom-attributes": {
+            "put": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "自定义属性已更新",
+                "responses": {}
+            }
+        },
+        "/api/dashboard-templates": {
+            "get": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "查询大屏模板列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "创建大屏模板",
+                "responses": {}
+            }
+        },
+        "/api/dashboard-templates/publish-from-screen": {
+            "post": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "从既有大屏发布模板",
+                "responses": {}
+            }
+        },
+        "/api/dashboard-templates/{id}": {
+            "get": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "查询大屏模板详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "更新大屏模板",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "删除大屏模板",
+                "responses": {}
+            }
+        },
+        "/api/dashboard-templates/{id}/clone": {
+            "post": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "一键克隆大屏模板",
+                "responses": {}
+            }
+        },
+        "/api/dashboard-templates/{id}/publish": {
+            "post": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "发布大屏模板",
+                "responses": {}
+            }
+        },
+        "/api/dashboard-templates/{id}/rate": {
+            "post": {
+                "tags": [
+                    "dashboard-templates"
+                ],
+                "summary": "大屏模板评分",
+                "responses": {}
+            }
+        },
+        "/api/dashboard/clients": {
+            "get": {
+                "tags": [
+                    "s-s-e-dashboard"
+                ],
+                "summary": "列出所有 SSE 客户端",
+                "responses": {}
+            }
+        },
+        "/api/dashboard/sse": {
+            "get": {
+                "tags": [
+                    "s-s-e-dashboard"
+                ],
+                "summary": "SSE 流连接",
+                "responses": {}
+            }
+        },
+        "/api/dashboard/stats": {
+            "get": {
+                "tags": [
+                    "s-s-e-dashboard"
+                ],
+                "summary": "SSE Hub 统计",
+                "responses": {}
+            }
+        },
+        "/api/dashboard/topics": {
+            "get": {
+                "tags": [
+                    "s-s-e-dashboard"
+                ],
+                "summary": "返回可用的 SSE topic 列表",
+                "responses": {}
+            }
+        },
+        "/api/dashboards/metrics": {
+            "get": {
+                "tags": [
+                    "dashboard-s-s-e"
+                ],
+                "summary": "完整指标（含历史趋势）",
+                "responses": {}
+            }
+        },
+        "/api/dashboards/snapshot": {
+            "get": {
+                "tags": [
+                    "dashboard-s-s-e"
+                ],
+                "summary": "返回当前快照（一次性 JSON）",
+                "responses": {}
+            }
+        },
         "/api/dashboards/stream": {
             "get": {
                 "security": [
@@ -1729,6 +4490,117 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/api/dialogue-eval/run": {
+            "post": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "运行对话级 gold 评测（基线+退化双相）",
+                "responses": {}
+            }
+        },
+        "/api/dialogue-eval/runs": {
+            "get": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "查询对话评测运行列表",
+                "responses": {}
+            }
+        },
+        "/api/dialogue-eval/runs/{id}": {
+            "get": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "按 ID 查询对话评测运行详情",
+                "responses": {}
+            }
+        },
+        "/api/dialogue-eval/sets": {
+            "get": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "评测集列表",
+                "responses": {}
+            }
+        },
+        "/api/dialogue-eval/sets/import": {
+            "post": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "导入对话评测集 CSV",
+                "responses": {}
+            }
+        },
+        "/api/dialogue-eval/sets/template": {
+            "get": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "CSV 模板下载",
+                "responses": {}
+            }
+        },
+        "/api/dialogue-eval/sets/{id}/export": {
+            "get": {
+                "tags": [
+                    "dialogue-eval"
+                ],
+                "summary": "导出评测集 CSV",
+                "responses": {}
+            }
+        },
+        "/api/dingtalk-app/accounts": {
+            "get": {
+                "tags": [
+                    "ding-talk-app-account"
+                ],
+                "summary": "查询钉钉应用账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "ding-talk-app-account"
+                ],
+                "summary": "创建钉钉应用账号",
+                "responses": {}
+            }
+        },
+        "/api/dingtalk-app/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "ding-talk-app-account"
+                ],
+                "summary": "按 ID 查询钉钉应用账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "ding-talk-app-account"
+                ],
+                "summary": "更新钉钉应用账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "ding-talk-app-account"
+                ],
+                "summary": "删除钉钉应用账号",
+                "responses": {}
+            }
+        },
+        "/api/dingtalk-app/accounts/{id}/test": {
+            "post": {
+                "tags": [
+                    "ding-talk-app-account"
+                ],
+                "summary": "配置校验通过",
+                "responses": {}
             }
         },
         "/api/domain-pool": {
@@ -1767,7 +4639,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1790,7 +4662,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.DomainPoolCreateRequest"
+                            "$ref": "#/definitions/dto.DomainPoolCreateRequest"
                         }
                     }
                 ],
@@ -1798,7 +4670,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1817,7 +4689,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1846,7 +4718,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1865,7 +4737,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1886,7 +4758,7 @@ const docTemplate = `{
                                 "data": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/definitions/hivemtk-user_internal_service.HealthCheckResult"
+                                        "$ref": "#/definitions/service.HealthCheckResult"
                                     }
                                 }
                             }
@@ -1917,7 +4789,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1940,7 +4812,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.DomainPoolUpdateRequest"
+                            "$ref": "#/definitions/dto.DomainPoolUpdateRequest"
                         }
                     }
                 ],
@@ -1948,7 +4820,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -1975,7 +4847,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2004,7 +4876,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2032,7 +4904,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2060,7 +4932,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2088,10 +4960,214 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/douyin-card/list": {
+            "get": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "获取抖音卡片列表",
+                "responses": {}
+            }
+        },
+        "/api/douyin-card/overall-stats": {
+            "get": {
+                "tags": [
+                    "douyin-card-stats"
+                ],
+                "summary": "获取所有抖音卡片的总体统计",
+                "responses": {}
+            }
+        },
+        "/api/douyin-card/stats/{id}": {
+            "get": {
+                "tags": [
+                    "douyin-card-stats"
+                ],
+                "summary": "获取单个抖音卡片的统计数据",
+                "responses": {}
+            }
+        },
+        "/api/douyin-card/{id}": {
+            "get": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "根据 ID 获取抖音卡片",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "更新抖音卡片",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "删除抖音卡片",
+                "responses": {}
+            }
+        },
+        "/api/douyin/create": {
+            "post": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "创建抖音卡片",
+                "responses": {}
+            }
+        },
+        "/api/douyin/{id}/generate-short-link": {
+            "post": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "为抖音卡片生成短链",
+                "responses": {}
+            }
+        },
+        "/api/email/bounces/breakdown": {
+            "get": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "查询邮件退信原因分布",
+                "responses": {}
+            }
+        },
+        "/api/email/deliverability": {
+            "get": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "查询邮件送达率统计（按天窗口）",
+                "responses": {}
+            }
+        },
+        "/api/email/domain-reputation": {
+            "get": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "查询发信域名信誉",
+                "responses": {}
+            }
+        },
+        "/api/email/domains/{id}/suspend": {
+            "post": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "已暂停",
+                "responses": {}
+            }
+        },
+        "/api/email/drafts": {
+            "get": {
+                "tags": [
+                    "email-draft"
+                ],
+                "summary": "查询邮件草稿列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "email-draft"
+                ],
+                "summary": "创建邮件草稿",
+                "responses": {}
+            }
+        },
+        "/api/email/drafts/{id}": {
+            "get": {
+                "tags": [
+                    "email-draft"
+                ],
+                "summary": "查询邮件草稿详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "email-draft"
+                ],
+                "summary": "更新邮件草稿",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "email-draft"
+                ],
+                "summary": "删除邮件草稿",
+                "responses": {}
+            }
+        },
+        "/api/email/jobs": {
+            "get": {
+                "tags": [
+                    "email-jobs"
+                ],
+                "summary": "查询邮件任务列表",
+                "responses": {}
+            }
+        },
+        "/api/email/jobs/{id}": {
+            "get": {
+                "tags": [
+                    "email-jobs"
+                ],
+                "summary": "查询邮件任务详情",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "email-jobs"
+                ],
+                "summary": "删除邮件任务",
+                "responses": {}
+            }
+        },
+        "/api/email/list": {
+            "get": {
+                "tags": [
+                    "email-list"
+                ],
+                "summary": "获取列表列表",
+                "responses": {}
+            }
+        },
+        "/api/email/list/{id}": {
+            "delete": {
+                "tags": [
+                    "email-list"
+                ],
+                "summary": "删除列表",
+                "responses": {}
+            }
+        },
+        "/api/email/lists/{id}": {
+            "get": {
+                "tags": [
+                    "email-list"
+                ],
+                "summary": "获取列表详情",
+                "responses": {}
+            }
+        },
+        "/api/email/lists/{id}/tracking": {
+            "get": {
+                "tags": [
+                    "email-list"
+                ],
+                "summary": "获取邮件列表关联的追踪事件（基于 JobsID 查询，返回 JSON）",
+                "responses": {}
             }
         },
         "/api/email/send": {
@@ -2119,7 +5195,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.SendEmailRequest"
+                            "$ref": "#/definitions/dto.SendEmailRequest"
                         }
                     }
                 ],
@@ -2127,16 +5203,183 @@ const docTemplate = `{
                     "200": {
                         "description": "提交成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/email/smtp": {
+            "get": {
+                "tags": [
+                    "email-smtp"
+                ],
+                "summary": "查询 SMTP 发信配置列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "email-smtp"
+                ],
+                "summary": "创建 SMTP 发信配置",
+                "responses": {}
+            }
+        },
+        "/api/email/smtp/{id}": {
+            "put": {
+                "tags": [
+                    "email-smtp"
+                ],
+                "summary": "更新 SMTP 发信配置",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "email-smtp"
+                ],
+                "summary": "删除 SMTP 发信配置",
+                "responses": {}
+            }
+        },
+        "/api/email/smtps/{id}": {
+            "get": {
+                "tags": [
+                    "email-smtp"
+                ],
+                "summary": "按 ID 查询 SMTP 配置详情",
+                "responses": {}
+            }
+        },
+        "/api/email/test-send": {
+            "post": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "POST /api/email/test-send {subject, html, to[]}",
+                "responses": {}
+            }
+        },
+        "/api/email/track/click/{token}": {
+            "get": {
+                "tags": [
+                    "email-tracking"
+                ],
+                "summary": "缺少 token 参数",
+                "responses": {}
+            }
+        },
+        "/api/email/track/jobs/{id}/events": {
+            "get": {
+                "tags": [
+                    "email-tracking"
+                ],
+                "summary": "缺少 job_id",
+                "responses": {}
+            }
+        },
+        "/api/email/track/jobs/{id}/metrics": {
+            "get": {
+                "tags": [
+                    "email-tracking"
+                ],
+                "summary": "缺少 job_id",
+                "responses": {}
+            }
+        },
+        "/api/email/track/metrics": {
+            "get": {
+                "tags": [
+                    "email-tracking"
+                ],
+                "summary": "GET /api/email/track/metrics?start=...\u0026end=...",
+                "responses": {}
+            }
+        },
+        "/api/email/track/open-metrics": {
+            "get": {
+                "tags": [
+                    "email-open-tracker"
+                ],
+                "summary": "邮件打开追踪服务未初始化",
+                "responses": {}
+            }
+        },
+        "/api/email/track/open/{token}": {
+            "get": {
+                "tags": [
+                    "email-tracking"
+                ],
+                "summary": "邮件打开追踪像素（1x1 PNG，记开信）",
+                "responses": {}
+            }
+        },
+        "/api/email/track/webhook/postmark": {
+            "post": {
+                "tags": [
+                    "email-open-tracker"
+                ],
+                "summary": "邮件打开追踪服务未初始化",
+                "responses": {}
+            }
+        },
+        "/api/email/track/webhook/sendcloud": {
+            "post": {
+                "tags": [
+                    "email-open-tracker"
+                ],
+                "summary": "邮件打开追踪服务未初始化",
+                "responses": {}
+            }
+        },
+        "/api/email/unsubscribe": {
+            "get": {
+                "tags": [
+                    "email-unsubscribe"
+                ],
+                "summary": "缺少 token 参数",
+                "responses": {}
+            }
+        },
+        "/api/email/unsubscribe/confirm": {
+            "post": {
+                "tags": [
+                    "email-unsubscribe"
+                ],
+                "summary": "POST /api/email/unsubscribe/confirm",
+                "responses": {}
+            }
+        },
+        "/api/email/unsubscribe/export": {
+            "get": {
+                "tags": [
+                    "email-unsubscribe"
+                ],
+                "summary": "GET /api/email/unsubscribe/export",
+                "responses": {}
+            }
+        },
+        "/api/email/unsubscribe/list": {
+            "get": {
+                "tags": [
+                    "email-unsubscribe"
+                ],
+                "summary": "GET /api/email/unsubscribe/list",
+                "responses": {}
+            }
+        },
+        "/api/email/unsubscribe/resubscribe": {
+            "post": {
+                "tags": [
+                    "email-unsubscribe"
+                ],
+                "summary": "POST /api/email/unsubscribe/resubscribe",
+                "responses": {}
             }
         },
         "/api/events/add-to-cart": {
@@ -2283,7 +5526,7 @@ const docTemplate = `{
                                 "data": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/definitions/hivemtk-user_internal_model.CustomerEvent"
+                                        "$ref": "#/definitions/model.CustomerEvent"
                                     }
                                 }
                             }
@@ -2641,7 +5884,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2670,7 +5913,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.faqCreateReq"
+                            "$ref": "#/definitions/controller.faqCreateReq"
                         }
                     }
                 ],
@@ -2678,10 +5921,37 @@ const docTemplate = `{
                     "200": {
                         "description": "创建成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/faqs/annotate": {
+            "post": {
+                "tags": [
+                    "f-a-q"
+                ],
+                "summary": "已更新既有标注（下次 Layer1 命中将直接返回标准答案）",
+                "responses": {}
+            }
+        },
+        "/api/faqs/match": {
+            "post": {
+                "tags": [
+                    "f-a-q"
+                ],
+                "summary": "关键词匹配 (调试接口 + 未来 RAG 引擎调用)",
+                "responses": {}
+            }
+        },
+        "/api/faqs/stats": {
+            "get": {
+                "tags": [
+                    "f-a-q"
+                ],
+                "summary": "FAQ 统计",
+                "responses": {}
             }
         },
         "/api/faqs/{id}": {
@@ -2712,13 +5982,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2754,7 +6024,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.faqCreateReq"
+                            "$ref": "#/definitions/controller.faqCreateReq"
                         }
                     }
                 ],
@@ -2762,10 +6032,273 @@ const docTemplate = `{
                     "200": {
                         "description": "更新成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            },
+            "delete": {
+                "tags": [
+                    "f-a-q"
+                ],
+                "summary": "删除 FAQ 条目",
+                "responses": {}
+            }
+        },
+        "/api/faqs/{id}/toggle": {
+            "patch": {
+                "tags": [
+                    "f-a-q"
+                ],
+                "summary": "状态已更新",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags": {
+            "get": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "分页查询功能旗标列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "创建功能旗标",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/evaluate": {
+            "post": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "POST /api/feature-flags/evaluate {key, attributes}",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/evaluate-batch": {
+            "post": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "POST /api/feature-flags/evaluate-batch {keys[], attributes}",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/stale": {
+            "get": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "查询长期未更新的过期旗标",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/{id}": {
+            "get": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "按 ID 或 key 查询功能旗标",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "更新功能旗标",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "删除功能旗标",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/{id}/audit": {
+            "get": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "查询功能旗标变更审计日志",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/{id}/disable": {
+            "post": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "已禁用",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/{id}/enable": {
+            "post": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "已启用",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/{id}/eval-log": {
+            "get": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "查询功能旗标求值日志",
+                "responses": {}
+            }
+        },
+        "/api/feature-flags/{id}/rollout": {
+            "post": {
+                "tags": [
+                    "feature-flag"
+                ],
+                "summary": "灰度已更新",
+                "responses": {}
+            }
+        },
+        "/api/feishu/accounts": {
+            "get": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "查询飞书账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "创建飞书账号",
+                "responses": {}
+            }
+        },
+        "/api/feishu/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "按 ID 查询飞书账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "更新飞书账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "删除飞书账号",
+                "responses": {}
+            }
+        },
+        "/api/feishu/accounts/{id}/refresh-token": {
+            "get": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "刷新 access_token",
+                "responses": {}
+            }
+        },
+        "/api/feishu/accounts/{id}/test-send": {
+            "get": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "测试发送参数缺失，账号校验通过",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "feishu-account"
+                ],
+                "summary": "飞书账号测试发送",
+                "responses": {}
+            }
+        },
+        "/api/followups/overdue": {
+            "get": {
+                "tags": [
+                    "follow-up"
+                ],
+                "summary": "跟进服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/followups/pending": {
+            "get": {
+                "tags": [
+                    "follow-up"
+                ],
+                "summary": "跟进服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/followups/today": {
+            "get": {
+                "tags": [
+                    "follow-up"
+                ],
+                "summary": "跟进服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/followups/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "follow-up"
+                ],
+                "summary": "跟进服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/followups/{id}/complete": {
+            "post": {
+                "tags": [
+                    "follow-up"
+                ],
+                "summary": "跟进服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/gdpr/export/{customer_id}": {
+            "get": {
+                "tags": [
+                    "data-export"
+                ],
+                "summary": "GET /api/gdpr/export/:customer_id",
+                "responses": {}
+            }
+        },
+        "/api/geo/alerts": {
+            "get": {
+                "tags": [
+                    "alert"
+                ],
+                "summary": "GET /geo/alerts?type=\u0026level=\u0026page=\u0026limit=",
+                "responses": {}
+            }
+        },
+        "/api/geo/alerts/unread-count": {
+            "get": {
+                "tags": [
+                    "alert"
+                ],
+                "summary": "GET /geo/alerts/unread-count",
+                "responses": {}
             }
         },
         "/api/geo/alerts/{id}": {
@@ -2796,16 +6329,1812 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "告警不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/geo/alerts/{id}/ack": {
+            "post": {
+                "tags": [
+                    "alert"
+                ],
+                "summary": "已确认",
+                "responses": {}
+            }
+        },
+        "/api/geo/audit/compare": {
+            "get": {
+                "tags": [
+                    "geo-audit"
+                ],
+                "summary": "两次审计对比",
+                "responses": {}
+            }
+        },
+        "/api/geo/audit/content": {
+            "post": {
+                "tags": [
+                    "geo-audit"
+                ],
+                "summary": "内容体检（25 因子；给 URL 自动抓正文）",
+                "responses": {}
+            }
+        },
+        "/api/geo/audit/runs": {
+            "get": {
+                "tags": [
+                    "geo-audit"
+                ],
+                "summary": "审计历史",
+                "responses": {}
+            }
+        },
+        "/api/geo/audit/runs/{id}": {
+            "get": {
+                "tags": [
+                    "geo-audit"
+                ],
+                "summary": "审计详情",
+                "responses": {}
+            }
+        },
+        "/api/geo/audit/runs/{id}/report": {
+            "get": {
+                "tags": [
+                    "geo-audit"
+                ],
+                "summary": "审计报告（html/csv）",
+                "responses": {}
+            }
+        },
+        "/api/geo/audit/site": {
+            "post": {
+                "tags": [
+                    "geo-audit"
+                ],
+                "summary": "站点体检（rubric v3；scope=site 时按 sitemap 逐页审计）",
+                "responses": {}
+            }
+        },
+        "/api/geo/citations/domains": {
+            "get": {
+                "tags": [
+                    "citation"
+                ],
+                "summary": "引用域名聚合（自有/竞品/earned 分类）",
+                "responses": {}
+            }
+        },
+        "/api/geo/citations/drift": {
+            "get": {
+                "tags": [
+                    "citation"
+                ],
+                "summary": "引用漂移 diff",
+                "responses": {}
+            }
+        },
+        "/api/geo/citations/matrix": {
+            "get": {
+                "tags": [
+                    "citation"
+                ],
+                "summary": "keyword×domain 矩阵",
+                "responses": {}
+            }
+        },
+        "/api/geo/competitors": {
+            "get": {
+                "tags": [
+                    "competitor"
+                ],
+                "summary": "GET /geo/competitors?status=active",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "competitor"
+                ],
+                "summary": "新增竞品",
+                "responses": {}
+            }
+        },
+        "/api/geo/competitors/{id}": {
+            "get": {
+                "tags": [
+                    "competitor"
+                ],
+                "summary": "GET /geo/competitors/:id",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "competitor"
+                ],
+                "summary": "更新竞品",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "competitor"
+                ],
+                "summary": "删除竞品",
+                "responses": {}
+            }
+        },
+        "/api/geo/config": {
+            "get": {
+                "tags": [
+                    "config"
+                ],
+                "summary": "获取 GEO 配置",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "config"
+                ],
+                "summary": "更新 GEO 配置（管理员）",
+                "responses": {}
+            }
+        },
+        "/api/geo/config/optimize": {
+            "post": {
+                "tags": [
+                    "config"
+                ],
+                "summary": "优化 GEO 配置（管理员）",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/batch-generate": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "批量生成",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/eeat": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "增强 E-E-A-T",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/generate": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "生成 GEO 内容",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/list": {
+            "get": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "获取文章列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/optimize": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "优化内容",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/schema": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "生成结构化数据 Schema",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/score": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "内容评分",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/uniqueness": {
+            "post": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "内容查重",
+                "responses": {}
+            }
+        },
+        "/api/geo/content/{id}": {
+            "get": {
+                "tags": [
+                    "content"
+                ],
+                "summary": "获取文章详情",
+                "responses": {}
+            }
+        },
+        "/api/geo/crawler-stats": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "主动 UA 探测成功统计（不证明外部抓取或收录）",
+                "responses": {}
+            }
+        },
+        "/api/geo/crawler/run": {
+            "post": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "受理主动 UA 探测（不触发外部 AI 引擎抓取）",
+                "responses": {}
+            }
+        },
+        "/api/geo/decision/report": {
+            "get": {
+                "tags": [
+                    "geo-decision"
+                ],
+                "summary": "L4 决策链总览",
+                "responses": {}
+            }
+        },
+        "/api/geo/decision/tasks": {
+            "get": {
+                "tags": [
+                    "geo-decision"
+                ],
+                "summary": "待处理补位任务列表（内容生产管线消费入口）",
+                "responses": {}
+            }
+        },
+        "/api/geo/decision/tasks/{id}/done": {
+            "post": {
+                "tags": [
+                    "geo-decision"
+                ],
+                "summary": "POST /api/geo/decision/tasks/{id}/done",
+                "responses": {}
+            }
+        },
+        "/api/geo/dicts": {
+            "get": {
+                "tags": [
+                    "dict"
+                ],
+                "summary": "category 必填",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "dict"
+                ],
+                "summary": "幂等写入 GEO 字典",
+                "responses": {}
+            }
+        },
+        "/api/geo/dicts/{category}/{key}": {
+            "delete": {
+                "tags": [
+                    "dict"
+                ],
+                "summary": "category/key 必填",
+                "responses": {}
+            }
+        },
+        "/api/geo/entities/extract": {
+            "post": {
+                "tags": [
+                    "entity"
+                ],
+                "summary": "从指定文档抽取实体",
+                "responses": {}
+            }
+        },
+        "/api/geo/entity/list": {
+            "get": {
+                "tags": [
+                    "entity"
+                ],
+                "summary": "查询实体列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/entity/{id}/graph": {
+            "get": {
+                "tags": [
+                    "entity"
+                ],
+                "summary": "查询实体关系子图",
+                "responses": {}
+            }
+        },
+        "/api/geo/inaccurate-claims": {
+            "post": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "不准确声明检测",
+                "responses": {}
+            }
+        },
+        "/api/geo/index-tracking/funnel": {
+            "get": {
+                "tags": [
+                    "index-tracker"
+                ],
+                "summary": "查询收录追踪漏斗统计",
+                "responses": {}
+            }
+        },
+        "/api/geo/index-tracking/verify-all": {
+            "post": {
+                "tags": [
+                    "index-tracker"
+                ],
+                "summary": "手动触发全量收录核验（cron）",
+                "responses": {}
+            }
+        },
+        "/api/geo/index-tracking/verify/{article_id}": {
+            "post": {
+                "tags": [
+                    "index-tracker"
+                ],
+                "summary": "POST /geo/index-tracking/verify/:article_id",
+                "responses": {}
+            }
+        },
+        "/api/geo/jobs": {
+            "get": {
+                "tags": [
+                    "job"
+                ],
+                "summary": "任务列表（含调度配置/运行中状态/最近一次运行）",
+                "responses": {}
+            }
+        },
+        "/api/geo/jobs/runs": {
+            "get": {
+                "tags": [
+                    "job"
+                ],
+                "summary": "运行历史分页",
+                "responses": {}
+            }
+        },
+        "/api/geo/jobs/{name}/schedule": {
+            "put": {
+                "tags": [
+                    "job"
+                ],
+                "summary": "调度已更新",
+                "responses": {}
+            }
+        },
+        "/api/geo/jobs/{name}/trigger": {
+            "post": {
+                "tags": [
+                    "job"
+                ],
+                "summary": "任务已启动，可在 /geo/jobs/runs 查看执行历史",
+                "responses": {}
+            }
+        },
+        "/api/geo/kb/ask": {
+            "post": {
+                "tags": [
+                    "k-b"
+                ],
+                "summary": "知识库问答",
+                "responses": {}
+            }
+        },
+        "/api/geo/kb/documents": {
+            "get": {
+                "tags": [
+                    "k-b"
+                ],
+                "summary": "文档列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "k-b"
+                ],
+                "summary": "新增/更新文档",
+                "responses": {}
+            }
+        },
+        "/api/geo/kb/documents/{id}": {
+            "get": {
+                "tags": [
+                    "k-b"
+                ],
+                "summary": "文档详情",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "k-b"
+                ],
+                "summary": "删除文档",
+                "responses": {}
+            }
+        },
+        "/api/geo/kb/search": {
+            "get": {
+                "tags": [
+                    "k-b"
+                ],
+                "summary": "关键词检索",
+                "responses": {}
+            }
+        },
+        "/api/geo/keyword-enhance/analyze": {
+            "get": {
+                "tags": [
+                    "keyword-enhance"
+                ],
+                "summary": "分析历史关键词表现",
+                "responses": {}
+            }
+        },
+        "/api/geo/keyword-enhance/enhance": {
+            "post": {
+                "tags": [
+                    "keyword-enhance"
+                ],
+                "summary": "用历史数据增强现有关键词",
+                "responses": {}
+            }
+        },
+        "/api/geo/keyword-mining/crawl-suggest": {
+            "post": {
+                "tags": [
+                    "keyword-mining"
+                ],
+                "summary": "POST /geo/keyword-mining/crawl-suggest",
+                "responses": {}
+            }
+        },
+        "/api/geo/keyword-mining/funnel": {
+            "get": {
+                "tags": [
+                    "keyword-mining"
+                ],
+                "summary": "构建关键词挖掘漏斗",
+                "responses": {}
+            }
+        },
+        "/api/geo/keyword-mining/longtail": {
+            "post": {
+                "tags": [
+                    "keyword-mining"
+                ],
+                "summary": "POST /geo/keyword-mining/longtail",
+                "responses": {}
+            }
+        },
+        "/api/geo/keyword-mining/pipeline": {
+            "post": {
+                "tags": [
+                    "keyword-mining"
+                ],
+                "summary": "管线上一轮仍在运行，已跳过",
+                "responses": {}
+            }
+        },
+        "/api/geo/keywords/cluster": {
+            "post": {
+                "tags": [
+                    "keyword"
+                ],
+                "summary": "关键词话题集群",
+                "responses": {}
+            }
+        },
+        "/api/geo/keywords/expand": {
+            "post": {
+                "tags": [
+                    "keyword"
+                ],
+                "summary": "语义扩展关键词",
+                "responses": {}
+            }
+        },
+        "/api/geo/keywords/list": {
+            "get": {
+                "tags": [
+                    "keyword"
+                ],
+                "summary": "获取关键词列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/keywords/mine": {
+            "post": {
+                "tags": [
+                    "keyword"
+                ],
+                "summary": "挖掘关键词",
+                "responses": {}
+            }
+        },
+        "/api/geo/keywords/{id}": {
+            "delete": {
+                "tags": [
+                    "keyword"
+                ],
+                "summary": "删除关键词",
+                "responses": {}
+            }
+        },
+        "/api/geo/metrics/analyze": {
+            "post": {
+                "tags": [
+                    "tech-metrics"
+                ],
+                "summary": "分析内容质量指标",
+                "responses": {}
+            }
+        },
+        "/api/geo/opportunities": {
+            "get": {
+                "tags": [
+                    "opportunity"
+                ],
+                "summary": "数据驱动的优先级行动清单",
+                "responses": {}
+            }
+        },
+        "/api/geo/platform/accounts": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "新增平台账号",
+                "responses": {}
+            }
+        },
+        "/api/geo/platform/accounts/{id}": {
+            "delete": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "删除平台账号",
+                "responses": {}
+            }
+        },
+        "/api/geo/platform/platforms": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "获取支持的平台列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/platform/publish": {
+            "post": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "发布请求已处理",
+                "responses": {}
+            }
+        },
+        "/api/geo/platform/records": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "发布记录列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/all": {
+            "post": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "触发所有引擎探针",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/engines": {
+            "get": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "返回当前装配的所有引擎名",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/engines/meta": {
+            "get": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "引擎数据来源（simulated/real/manual）",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/import": {
+            "post": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "导入真实探针结果",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/run-negative": {
+            "post": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "已启动负面监控任务",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/run-source-sync": {
+            "post": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "已启动信源同步任务",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/run-sov": {
+            "post": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "已启动 SOV 刷新任务",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/runs": {
+            "get": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "最近探针运行记录（支持引擎过滤）",
+                "responses": {}
+            }
+        },
+        "/api/geo/probe/test": {
+            "post": {
+                "tags": [
+                    "probe"
+                ],
+                "summary": "调试单引擎探针",
+                "responses": {}
+            }
+        },
+        "/api/geo/prompt/fanout": {
+            "post": {
+                "tags": [
+                    "visibility"
+                ],
+                "summary": "POST /geo/prompt/fanout",
+                "responses": {}
+            }
+        },
+        "/api/geo/push/quota": {
+            "get": {
+                "tags": [
+                    "push"
+                ],
+                "summary": "查询推送配额状态",
+                "responses": {}
+            }
+        },
+        "/api/geo/push/sitemap": {
+            "get": {
+                "tags": [
+                    "push"
+                ],
+                "summary": "生成并提交站点 sitemap",
+                "responses": {}
+            }
+        },
+        "/api/geo/push/urls": {
+            "post": {
+                "tags": [
+                    "push"
+                ],
+                "summary": "推送 URL 到各搜索引擎平台",
+                "responses": {}
+            }
+        },
+        "/api/geo/pushers": {
+            "get": {
+                "tags": [
+                    "geo-pusher-config"
+                ],
+                "summary": "查询 GEO 推送平台配置列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "geo-pusher-config"
+                ],
+                "summary": "新增 GEO 推送平台配置",
+                "responses": {}
+            }
+        },
+        "/api/geo/pushers/{id}": {
+            "get": {
+                "tags": [
+                    "geo-pusher-config"
+                ],
+                "summary": "GET /api/geo/pushers/{id}",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "geo-pusher-config"
+                ],
+                "summary": "PUT /api/geo/pushers/{id}",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "geo-pusher-config"
+                ],
+                "summary": "DELETE /api/geo/pushers/{id}",
+                "responses": {}
+            }
+        },
+        "/api/geo/reports/api-costs": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "获取 API 调用成本",
+                "responses": {}
+            }
+        },
+        "/api/geo/reports/content-format": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "内容类型归因",
+                "responses": {}
+            }
+        },
+        "/api/geo/reports/dual-engine": {
+            "get": {
+                "tags": [
+                    "geo-search-console"
+                ],
+                "summary": "双端监测报表（AI 引用 + Google 点击/展现）",
+                "responses": {}
+            }
+        },
+        "/api/geo/reports/roi": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "获取 ROI 分析",
+                "responses": {}
+            }
+        },
+        "/api/geo/reports/summary": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "获取 GEO 汇总报表",
+                "responses": {}
+            }
+        },
+        "/api/geo/schema-templates": {
+            "get": {
+                "tags": [
+                    "geo-schema-template"
+                ],
+                "summary": "查询 Schema 模板列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "geo-schema-template"
+                ],
+                "summary": "创建 Schema 模板",
+                "responses": {}
+            }
+        },
+        "/api/geo/schema-templates/{id}": {
+            "get": {
+                "tags": [
+                    "geo-schema-template"
+                ],
+                "summary": "GET /api/geo/schema-templates/{id}",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "geo-schema-template"
+                ],
+                "summary": "PUT /api/geo/schema-templates/{id}",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "geo-schema-template"
+                ],
+                "summary": "DELETE /api/geo/schema-templates/{id}",
+                "responses": {}
+            }
+        },
+        "/api/geo/search-console/import": {
+            "post": {
+                "tags": [
+                    "geo-search-console"
+                ],
+                "summary": "导入 GSC 性能数据",
+                "responses": {}
+            }
+        },
+        "/api/geo/seed-terms": {
+            "get": {
+                "tags": [
+                    "seed-term"
+                ],
+                "summary": "查询 GEO 种子词条列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/seed-terms/reseed": {
+            "post": {
+                "tags": [
+                    "seed-term"
+                ],
+                "summary": "幂等重播内置缺省种子词包",
+                "responses": {}
+            }
+        },
+        "/api/geo/site/deploy": {
+            "post": {
+                "tags": [
+                    "site"
+                ],
+                "summary": "触发站点部署",
+                "responses": {}
+            }
+        },
+        "/api/geo/site/export": {
+            "post": {
+                "tags": [
+                    "site"
+                ],
+                "summary": "导出站点为 Hugo 静态站",
+                "responses": {}
+            }
+        },
+        "/api/geo/site/full-pipeline": {
+            "post": {
+                "tags": [
+                    "site"
+                ],
+                "summary": "一键全链路：导出→部署→推送",
+                "responses": {}
+            }
+        },
+        "/api/geo/site/llms-txt-preview": {
+            "get": {
+                "tags": [
+                    "site"
+                ],
+                "summary": "预览 llms.txt 内容",
+                "responses": {}
+            }
+        },
+        "/api/geo/site/robots-preview": {
+            "get": {
+                "tags": [
+                    "site"
+                ],
+                "summary": "预览 robots.txt 内容",
+                "responses": {}
+            }
+        },
+        "/api/geo/sites": {
+            "get": {
+                "tags": [
+                    "geo-site"
+                ],
+                "summary": "查询 GEO 站点列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "geo-site"
+                ],
+                "summary": "创建 GEO 站点",
+                "responses": {}
+            }
+        },
+        "/api/geo/sites/{id}": {
+            "get": {
+                "tags": [
+                    "geo-site"
+                ],
+                "summary": "GET /api/geo/sites/{id}",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "geo-site"
+                ],
+                "summary": "PUT /api/geo/sites/{id}",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "geo-site"
+                ],
+                "summary": "DELETE /api/geo/sites/{id}",
+                "responses": {}
+            }
+        },
+        "/api/geo/source-catalog/levels": {
+            "get": {
+                "tags": [
+                    "source-catalog"
+                ],
+                "summary": "url 必填",
+                "responses": {}
+            }
+        },
+        "/api/geo/sov": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "SOV 竞品率分析",
+                "responses": {}
+            }
+        },
+        "/api/geo/sov/trend": {
+            "get": {
+                "tags": [
+                    "report"
+                ],
+                "summary": "SOV 趋势环比：当前窗口 vs 上一窗口",
+                "responses": {}
+            }
+        },
+        "/api/geo/techconfig/audit": {
+            "post": {
+                "tags": [
+                    "tech-metrics"
+                ],
+                "summary": "审计完成（含真实技术检查）",
+                "responses": {}
+            }
+        },
+        "/api/geo/techconfig/llms-txt": {
+            "post": {
+                "tags": [
+                    "tech-metrics"
+                ],
+                "summary": "生成 llms.txt（AI 引擎知识索引）",
+                "responses": {}
+            }
+        },
+        "/api/geo/techconfig/robots": {
+            "post": {
+                "tags": [
+                    "tech-metrics"
+                ],
+                "summary": "生成 robots.txt",
+                "responses": {}
+            }
+        },
+        "/api/geo/techconfig/site-audit": {
+            "post": {
+                "tags": [
+                    "tech-metrics"
+                ],
+                "summary": "站点审计完成（rubric v2 九类百分制）",
+                "responses": {}
+            }
+        },
+        "/api/geo/techconfig/sitemap": {
+            "post": {
+                "tags": [
+                    "tech-metrics"
+                ],
+                "summary": "生成 sitemap.xml",
+                "responses": {}
+            }
+        },
+        "/api/geo/verification/negative": {
+            "post": {
+                "tags": [
+                    "verification"
+                ],
+                "summary": "负面提及监控",
+                "responses": {}
+            }
+        },
+        "/api/geo/verification/results/{article_id}": {
+            "get": {
+                "tags": [
+                    "verification"
+                ],
+                "summary": "获取验证结果",
+                "responses": {}
+            }
+        },
+        "/api/geo/verification/verify": {
+            "post": {
+                "tags": [
+                    "verification"
+                ],
+                "summary": "执行 AI 搜索验证",
+                "responses": {}
+            }
+        },
+        "/api/geo/visibility/engine-compare": {
+            "get": {
+                "tags": [
+                    "visibility"
+                ],
+                "summary": "GET /geo/visibility/engine-compare?intent=\u0026days=",
+                "responses": {}
+            }
+        },
+        "/api/geo/visibility/trend": {
+            "get": {
+                "tags": [
+                    "visibility"
+                ],
+                "summary": "GET /geo/visibility/trend?engine=\u0026intent=\u0026days=",
+                "responses": {}
+            }
+        },
+        "/api/geo/workflow/templates": {
+            "get": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "模板列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "创建模板",
+                "responses": {}
+            }
+        },
+        "/api/geo/workflow/workflows": {
+            "get": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "工作流列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "创建工作流",
+                "responses": {}
+            }
+        },
+        "/api/geo/workflow/workflows/{id}": {
+            "get": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "工作流详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "更新工作流",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "删除工作流",
+                "responses": {}
+            }
+        },
+        "/api/geo/workflow/workflows/{id}/executions": {
+            "get": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "执行记录列表",
+                "responses": {}
+            }
+        },
+        "/api/geo/workflow/workflows/{id}/run": {
+            "post": {
+                "tags": [
+                    "workflow"
+                ],
+                "summary": "执行工作流",
+                "responses": {}
+            }
+        },
+        "/api/glossaries": {
+            "get": {
+                "tags": [
+                    "glossary"
+                ],
+                "summary": "列表查询（支持 category/status/keyword 过滤 + 分页）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "glossary"
+                ],
+                "summary": "创建术语表词条",
+                "responses": {}
+            }
+        },
+        "/api/glossaries/validate": {
+            "post": {
+                "tags": [
+                    "glossary"
+                ],
+                "summary": "预览某段文本的术语校验结果",
+                "responses": {}
+            }
+        },
+        "/api/glossaries/{term_id}": {
+            "get": {
+                "tags": [
+                    "glossary"
+                ],
+                "summary": "按词条 ID 查询术语",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "glossary"
+                ],
+                "summary": "更新术语表词条",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "glossary"
+                ],
+                "summary": "删除术语表词条",
+                "responses": {}
+            }
+        },
+        "/api/health": {
+            "get": {
+                "tags": [
+                    "system-info"
+                ],
+                "summary": "健康检查探针",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks": {
+            "get": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "查询统一待办列表",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks/counts": {
+            "get": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "待办未读数与每类逾期数聚合",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks/{id}": {
+            "get": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "读不到",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "撤销必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks/{id}/claim": {
+            "post": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "认领",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks/{id}/complete": {
+            "post": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "POST /api/human-tasks/{id}/complete",
+                "responses": {}
+            }
+        },
+        "/api/human-tasks/{id}/release": {
+            "post": {
+                "tags": [
+                    "human-task"
+                ],
+                "summary": "释放",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "i18n 翻译统计总览",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats/cache": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "i18n 缓存命中率统计",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats/fallback": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "i18n 回退率统计",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats/glossary": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "术语覆盖率",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats/lang-dist": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "语言分布",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats/latency": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "延迟统计",
+                "responses": {}
+            }
+        },
+        "/api/i18n/stats/quality": {
+            "get": {
+                "tags": [
+                    "i18n-stats"
+                ],
+                "summary": "质量趋势",
+                "responses": {}
+            }
+        },
+        "/api/identify-codes": {
+            "get": {
+                "tags": [
+                    "identify-code"
+                ],
+                "summary": "识别码列表",
+                "responses": {}
+            }
+        },
+        "/api/inbox/agents": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "可分配坐席名单（脱敏四列）",
+                "responses": {}
+            }
+        },
+        "/api/inbox/assign": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "分配会话给客服",
+                "responses": {}
+            }
+        },
+        "/api/inbox/assign/auto": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "自动分配",
+                "responses": {}
+            }
+        },
+        "/api/inbox/assignments": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "分配历史",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "列表",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "查询收件箱会话详情",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/messages": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "拉取会话下的消息",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/messages/{mid}": {
+            "delete": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "删除收件箱会话中的单条消息",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/mute": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "静音收件箱会话",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/pin": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "置顶收件箱会话",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/read": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "标记已读",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/snooze": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "稍后处理",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/star": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "标星收件箱会话",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/tags": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "添加标签",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/tags/{tag}": {
+            "delete": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "移除标签",
+                "responses": {}
+            }
+        },
+        "/api/inbox/conversations/{id}/unsnooze": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "取消稍后处理",
+                "responses": {}
+            }
+        },
+        "/api/inbox/group-thread": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "群聊合并消息线程（T10）",
+                "responses": {}
+            }
+        },
+        "/api/inbox/lock-human": {
+            "post": {
+                "tags": [
+                    "inbox-ingress"
+                ],
+                "summary": "锁定会话为人工接管（内部 API，由转人工硬闸调用）",
+                "responses": {}
+            }
+        },
+        "/api/inbox/metrics/first-reply": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "首响时长指标",
+                "responses": {}
+            }
+        },
+        "/api/inbox/outbound-unknown": {
+            "get": {
+                "tags": [
+                    "inbox-ingress"
+                ],
+                "summary": "出站结果不明（unknown）清单",
+                "responses": {}
+            }
+        },
+        "/api/inbox/outbound-unknown/count": {
+            "get": {
+                "tags": [
+                    "inbox-ingress"
+                ],
+                "summary": "出站结果不明（unknown）计数",
+                "responses": {}
+            }
+        },
+        "/api/inbox/outbound-unknown/reconcile": {
+            "post": {
+                "tags": [
+                    "inbox-ingress"
+                ],
+                "summary": "出站结果不明（unknown）对账迁移",
+                "responses": {}
+            }
+        },
+        "/api/inbox/purge": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "按客户或会话清理消息",
+                "responses": {}
+            }
+        },
+        "/api/inbox/reconcile": {
+            "post": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "收件箱对账 / 治理",
+                "responses": {}
+            }
+        },
+        "/api/inbox/staff/{staff}/load": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "查询客服负载",
+                "responses": {}
+            }
+        },
+        "/api/inbox/stats": {
+            "get": {
+                "tags": [
+                    "inbox"
+                ],
+                "summary": "统计",
+                "responses": {}
+            }
+        },
+        "/api/inbox/unlock-human/{session_id}": {
+            "post": {
+                "tags": [
+                    "inbox-ingress"
+                ],
+                "summary": "解除人工接管",
+                "responses": {}
+            }
+        },
+        "/api/integration/external-customers": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台外部客户列表",
+                "responses": {}
+            }
+        },
+        "/api/integration/external-orders": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台外部订单列表",
+                "responses": {}
+            }
+        },
+        "/api/integration/external-orders-by-customer": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "按客户获取平台外部订单",
+                "responses": {}
+            }
+        },
+        "/api/integration/external-products": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台外部商品列表",
+                "responses": {}
+            }
+        },
+        "/api/integration/sync-logs": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台同步日志",
+                "responses": {}
+            }
+        },
+        "/api/integration/webhook/order/{platform}": {
+            "post": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "已接收并处理",
+                "responses": {}
+            }
+        },
+        "/api/integrations": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台集成账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "创建平台集成账号",
+                "responses": {}
+            }
+        },
+        "/api/integrations/categories": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台商品类目",
+                "responses": {}
+            }
+        },
+        "/api/integrations/templates": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "第三方对接模板列表（integration_templates 表）",
+                "responses": {}
+            }
+        },
+        "/api/integrations/{id}": {
+            "get": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "获取平台集成账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "更新平台集成账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "删除平台集成账号",
+                "responses": {}
+            }
+        },
+        "/api/integrations/{id}/sync-customers": {
+            "post": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "同步平台外部客户",
+                "responses": {}
+            }
+        },
+        "/api/integrations/{id}/sync-products": {
+            "post": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "同步平台商品数据",
+                "responses": {}
+            }
+        },
+        "/api/integrations/{id}/test": {
+            "post": {
+                "tags": [
+                    "integration"
+                ],
+                "summary": "测试对接账号连接",
+                "responses": {}
+            }
+        },
+        "/api/intent-records/keywords-override": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "获取意图关键词覆盖词表",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "词表已更新并热生效",
+                "responses": {}
+            }
+        },
+        "/api/intent/config": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "获取意图识别配置（enabled/更新人）",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "更新意图识别配置（热生效不重启）",
+                "responses": {}
+            }
+        },
+        "/api/intent/dict": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "意图词典",
+                "responses": {}
+            }
+        },
+        "/api/intent/logs": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "查询意图识别日志",
+                "responses": {}
+            }
+        },
+        "/api/intent/recent": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "客户近期意图列表（分页+意图筛选）",
+                "responses": {}
             }
         },
         "/api/intent/recognize": {
@@ -2833,7 +8162,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.RecognizeRequest"
+                            "$ref": "#/definitions/controller.RecognizeRequest"
                         }
                     }
                 ],
@@ -2841,7 +8170,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -2872,7 +8201,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.BatchRecognizeRequest"
+                            "$ref": "#/definitions/controller.BatchRecognizeRequest"
                         }
                     }
                 ],
@@ -2880,10 +8209,227 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/intent/recognize/fine": {
+            "post": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "精细意图识别",
+                "responses": {}
+            }
+        },
+        "/api/intent/stats": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "意图识别统计",
+                "responses": {}
+            }
+        },
+        "/api/intent/stats/fine": {
+            "get": {
+                "tags": [
+                    "intent"
+                ],
+                "summary": "精细意图统计",
+                "responses": {}
+            }
+        },
+        "/api/kb-changes": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "空列表是一句业务结论",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "提交变更必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
+            }
+        },
+        "/api/kb-changes/taxonomy": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "查询知识库变更动作与状态的值域",
+                "responses": {}
+            }
+        },
+        "/api/kb-changes/{id}": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "读不到",
+                "responses": {}
+            }
+        },
+        "/api/kb-changes/{id}/audit": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "查询一条知识库变更的全部审核动作",
+                "responses": {}
+            }
+        },
+        "/api/kb-changes/{id}/withdraw": {
+            "post": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "撤回变更必须带操作者身份（未登录或会话里没有 user id）",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "还没有库进发布制",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/gate": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "变更底座未装配（无 DB 句柄）⇒ 受治理库名单读不出来，上面三项仍为进程真实档位",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "没有行",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}/audit": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "查询知识库发布指针的全部移动记录",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}/governed": {
+            "patch": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "启停发布制必须带操作者身份（governed 翻转是治理动作，要落到人）",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}/publish": {
+            "post": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "发布必须带操作者身份（留痕里的 changed_by 是追责依据）",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}/restore": {
+            "post": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "把刚回滚掉的知识库版本放回去",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}/rollback": {
+            "post": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "知识库发布指针回拨一格（不碰语料）",
+                "responses": {}
+            }
+        },
+        "/api/kb-releases/{product}/stats": {
+            "get": {
+                "tags": [
+                    "k-b-release"
+                ],
+                "summary": "知识库发布统计（分条数/在服数/待办数/闸门档位）",
+                "responses": {}
+            }
+        },
+        "/api/kb-templates": {
+            "get": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "查询知识库模板列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "创建知识库模板",
+                "responses": {}
+            }
+        },
+        "/api/kb-templates/{id}": {
+            "get": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "查询知识库模板详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "更新知识库模板",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "删除知识库模板",
+                "responses": {}
+            }
+        },
+        "/api/kb-templates/{id}/apply": {
+            "post": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "一键从模板创建知识库",
+                "responses": {}
+            }
+        },
+        "/api/kb-templates/{id}/rate": {
+            "post": {
+                "tags": [
+                    "kb-templates"
+                ],
+                "summary": "知识库模板评分",
+                "responses": {}
             }
         },
         "/api/knowledge-bases": {
@@ -2934,10 +8480,35 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            },
+            "post": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "新增知识库",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/by-agent/{aid}": {
+            "get": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "查询指定智能体可用的知识库",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/by-type/{type}": {
+            "get": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "按类型查询知识库",
+                "responses": {}
             }
         },
         "/api/knowledge-bases/{id}": {
@@ -2971,16 +8542,555 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            },
+            "put": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "更新知识库",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "删除知识库（级联删 agent_kb_bindings）",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/{id}/bind": {
+            "post": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "绑定到智能体",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/{id}/canary": {
+            "put": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "灰度配置已更新",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/{id}/items": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按 item_type 过滤分页列出某知识库绑定的内容（faq|sop|rag），附内容标题",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Knowledge Base"
+                ],
+                "summary": "知识库成员列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "知识库 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "内容类型：faq/sop/rag，空为全部",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码（默认 1）",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页大小（默认 50，上限 200）",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "list + total",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "把 faq/sop/rag 内容批量绑定到知识库；同租户校验 + 内容存在校验，重复绑定幂等",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Knowledge Base"
+                ],
+                "summary": "批量绑定内容进知识库",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "知识库 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "items: [{type, item_id}]",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controller.bindItemReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按查询参数 type+item_id 解绑；未绑定时同样返回成功（幂等）",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Knowledge Base"
+                ],
+                "summary": "解绑知识库成员",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "知识库 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "内容类型：faq/sop/rag",
+                        "name": "type",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "内容 ID",
+                        "name": "item_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/knowledge-bases/{id}/stats": {
+            "get": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "知识库统计（条数/分段等）",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/{id}/unbind": {
+            "post": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "从智能体解绑",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/{id}/version": {
+            "post": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "版本已切换",
+                "responses": {}
+            }
+        },
+        "/api/knowledge-bases/{id}/versions": {
+            "get": {
+                "tags": [
+                    "knowledge-base"
+                ],
+                "summary": "读取知识库版本与灰度现状及缓存行数",
+                "responses": {}
+            }
+        },
+        "/api/knowledge/documents/{id}/help-center-status": {
+            "patch": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "状态已更新",
+                "responses": {}
+            }
+        },
+        "/api/knowledge/documents/{id}/public-visibility": {
+            "patch": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "发布状态已更新",
+                "responses": {}
+            }
+        },
+        "/api/knowledge/help-center/retrieval-test": {
+            "post": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "query 必填",
+                "responses": {}
+            }
+        },
+        "/api/knowledge/help-center/top": {
+            "get": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "帮助中心热门文章排行（效果统计）",
+                "responses": {}
+            }
+        },
+        "/api/knowledge/playground/presets": {
+            "get": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "精确匹配",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou-card/list": {
+            "get": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "获取快手卡片列表",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou-card/overall-stats": {
+            "get": {
+                "tags": [
+                    "kuaishou-card-stats"
+                ],
+                "summary": "获取快手卡片总体统计数据",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou-card/stats/{id}": {
+            "get": {
+                "tags": [
+                    "kuaishou-card-stats"
+                ],
+                "summary": "获取单个快手卡片的统计数据",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou-card/{id}": {
+            "get": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "根据ID获取快手卡片",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "更新快手卡片",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "删除快手卡片",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou/create": {
+            "post": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "创建快手卡片",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou/like/{id}": {
+            "post": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "点赞卡片",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou/share/{id}": {
+            "post": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "分享卡片",
+                "responses": {}
+            }
+        },
+        "/api/kuaishou/{id}/generate-short-link": {
+            "post": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "生成短链接",
+                "responses": {}
+            }
+        },
+        "/api/l/{code}": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "活码短链重定向",
+                "responses": {}
+            }
+        },
+        "/api/lead-mining/status": {
+            "get": {
+                "tags": [
+                    "lead-mining"
+                ],
+                "summary": "获取线索挖掘运行状态",
+                "responses": {}
+            }
+        },
+        "/api/live-codes": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "分页查询活码列表（名称/状态筛选）",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/create": {
+            "post": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "创建活码",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/qrcodes/{qr_id}/delete": {
+            "delete": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "删除活码二维码",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/qrcodes/{qr_id}/stats": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "获取活码二维码扫码统计",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/qrcodes/{qr_id}/update": {
+            "put": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "更新活码二维码",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "按 ID 获取活码详情",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}/delete": {
+            "delete": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "删除活码",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}/qrcodes": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "获取活码二维码列表",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}/qrcodes/create": {
+            "post": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "生成活码二维码",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}/share": {
+            "post": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "分享活码",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}/stats": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "获取活码统计（浏览/点击等）",
+                "responses": {}
+            }
+        },
+        "/api/live-codes/{id}/update": {
+            "put": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "更新活码",
+                "responses": {}
+            }
+        },
+        "/api/livecode/asset/live_code.js": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "获取活码落地页同源静态脚本",
+                "responses": {}
+            }
+        },
+        "/api/livecode/{id}": {
+            "get": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "渲染活码页面",
+                "responses": {}
+            }
+        },
+        "/api/livecode/{id}/click": {
+            "post": {
+                "tags": [
+                    "live-code"
+                ],
+                "summary": "记录点击统计",
+                "responses": {}
+            }
+        },
+        "/api/llm-routings/resolve": {
+            "post": {
+                "tags": [
+                    "l-l-m-provider"
+                ],
+                "summary": "根据 scenario + canary key 决定走哪个 provider（决策可观测）",
+                "responses": {}
+            }
+        },
+        "/api/llm/audit": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "列出路由变更审计历史",
+                "responses": {}
+            }
+        },
+        "/api/llm/cost-stats": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "用量 + 成本统计（前端 cost-stats tab 使用）",
+                "responses": {}
+            }
+        },
+        "/api/llm/egress-alerts": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "出域告警（\"应该本地推理但出域到云端\"）",
+                "responses": {}
+            }
+        },
+        "/api/llm/egress-audit": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "出域审计（同 EgressAlerts，别名）",
+                "responses": {}
             }
         },
         "/api/llm/embedding-config": {
@@ -3003,7 +9113,7 @@ const docTemplate = `{
                 "summary": "保存全局 Embedding 提供商手动配置",
                 "parameters": [
                     {
-                        "description": "enabled/base_url/api_key/model（启用时 base_url 与 model 必填）",
+                        "description": "enabled/base_url/api_key/model/protocol（启用时 base_url 与 model 必填；protocol 空或 openai=OpenAI 兼容，tei=TEI 原生）",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -3016,22 +9126,482 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "body 形状不对，或启用时缺 base_url/model",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "500": {
                         "description": "保存失败（含参数中心写口未注入）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/llm/fallback": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "兜底配置查询（兼容旧前端）",
+                "responses": {}
+            }
+        },
+        "/api/llm/health": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "整体健康度",
+                "responses": {}
+            }
+        },
+        "/api/llm/llm-config": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "整份 JSON 落参数中心 llm.global_override，api_key 加密后入库；保存即让本进程的读取缓存失效",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "LLM"
+                ],
+                "summary": "保存全局 LLM 提供商手动配置",
+                "parameters": [
+                    {
+                        "description": "enabled/base_url/api_key/model/api_type（启用时 base_url 与 model 必填；api_type 空或 openai/azure/anthropic）",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "body 形状不对，或启用时缺 base_url/model",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "保存失败（含参数中心写口未注入）",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/llm/model-type-stats": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "模型类型聚合（local / cloud）",
+                "responses": {}
+            }
+        },
+        "/api/llm/models": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "列出租户管理的服务商或智能体可选模型",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "agent 返回智能体可选模型",
+                        "name": "purpose",
+                        "in": "query"
+                    }
+                ],
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "注册新 provider",
+                "responses": {}
+            }
+        },
+        "/api/llm/models/{name}": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "获取单个 provider",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "更新 provider",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "删除 provider",
+                "responses": {}
+            }
+        },
+        "/api/llm/models/{name}/test": {
+            "post": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "测试 provider 连通性（独立路径，不污染全局路由/告警/熔断）",
+                "responses": {}
+            }
+        },
+        "/api/llm/plans": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "平台未连接，无法查看 LLM 套餐",
+                "responses": {}
+            }
+        },
+        "/api/llm/platform-usage": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "平台垫资用量明细",
+                "responses": {}
+            }
+        },
+        "/api/llm/providers/health": {
+            "get": {
+                "tags": [
+                    "l-l-m-provider"
+                ],
+                "summary": "查询所有 provider 健康度",
+                "responses": {}
+            }
+        },
+        "/api/llm/providers/health/{provider}": {
+            "get": {
+                "tags": [
+                    "l-l-m-provider"
+                ],
+                "summary": "查询单个 provider 健康度",
+                "responses": {}
+            }
+        },
+        "/api/llm/providers/policy": {
+            "get": {
+                "tags": [
+                    "l-l-m-provider"
+                ],
+                "summary": "查询降级策略",
+                "responses": {}
+            }
+        },
+        "/api/llm/recharge": {
+            "post": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "订单已提交，请完成支付；支付成功后余额自动入账",
+                "responses": {}
+            }
+        },
+        "/api/llm/rerank-config": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "整份 JSON 落参数中心 rerank.global_override，api_key 加密后入库；保存即让本进程的读取缓存失效",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "LLM"
+                ],
+                "summary": "保存全局 Rerank 提供商手动配置",
+                "parameters": [
+                    {
+                        "description": "enabled/base_url/api_key/model/protocol（启用时 base_url 与 model 必填；protocol 空/openai/tei/dashscope）",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "body 形状不对，或启用时缺 base_url/model",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "保存失败（含参数中心写口未注入）",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/llm/scenario-stats": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "场景聚合统计（Usage 别名）",
+                "responses": {}
+            }
+        },
+        "/api/llm/scenarios": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "场景列表（与 strategies 同义）",
+                "responses": {}
+            }
+        },
+        "/api/llm/scene-routing": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "列出所有场景路由",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "兼容旧接口（PUT /api/llm/scene-routing）",
+                "responses": {}
+            }
+        },
+        "/api/llm/stats": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "进程内实时 provider 维度统计",
+                "responses": {}
+            }
+        },
+        "/api/llm/strategies": {
+            "post": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "批量更新场景路由",
+                "responses": {}
+            }
+        },
+        "/api/llm/usage": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "跨进程历史统计（按 window）",
+                "responses": {}
+            }
+        },
+        "/api/llm/usage/daily": {
+            "get": {
+                "tags": [
+                    "l-l-m-routing"
+                ],
+                "summary": "按日用量聚合（P1-4 模型管理面看板）",
+                "responses": {}
+            }
+        },
+        "/api/llm/wallet": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "平台未连接，无法查询 LLM 余额",
+                "responses": {}
+            }
+        },
+        "/api/llm/wallet/txns": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "平台未连接，无法查询 LLM 流水",
+                "responses": {}
+            }
+        },
+        "/api/macros": {
+            "get": {
+                "tags": [
+                    "macro"
+                ],
+                "summary": "查询宏（快捷话术）列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "macro"
+                ],
+                "summary": "宏已创建",
+                "responses": {}
+            }
+        },
+        "/api/macros/{id}": {
+            "delete": {
+                "tags": [
+                    "macro"
+                ],
+                "summary": "已删除",
+                "responses": {}
+            }
+        },
+        "/api/manage/co-pilot/config": {
+            "get": {
+                "tags": [
+                    "manage-co-pilot"
+                ],
+                "summary": "查询副驾驶配置（管理端）",
+                "responses": {}
+            }
+        },
+        "/api/manage/config-params": {
+            "get": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "查询配置参数列表（可按分组/含已下架）",
+                "responses": {}
+            }
+        },
+        "/api/manage/config-params/audit-logs": {
+            "get": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "查询配置参数变更日志（审计回溯）",
+                "responses": {}
+            }
+        },
+        "/api/manage/config-params/groups": {
+            "get": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "查询配置分组元数据（唯一事实源）",
+                "responses": {}
+            }
+        },
+        "/api/manage/config-params/{group}/reset": {
+            "post": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "整组重置配置参数为默认值",
+                "responses": {}
+            }
+        },
+        "/api/manage/config-params/{group}/{key}": {
+            "put": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "PUT /api/manage/config-params/:group/:key",
+                "responses": {}
+            }
+        },
+        "/api/manage/config-params/{group}/{key}/reset": {
+            "post": {
+                "tags": [
+                    "config-param"
+                ],
+                "summary": "重置单条配置参数为默认值",
+                "responses": {}
+            }
+        },
+        "/api/manage/data-export/{customer_id}": {
+            "get": {
+                "tags": [
+                    "manage-data-export"
+                ],
+                "summary": "GET /api/manage/data-export/:customer_id",
+                "responses": {}
+            }
+        },
+        "/api/manage/dictionaries": {
+            "get": {
+                "tags": [
+                    "dictionary"
+                ],
+                "summary": "字典服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/manage/dictionaries/{parent}": {
+            "get": {
+                "tags": [
+                    "dictionary"
+                ],
+                "summary": "字典服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/manage/dictionaries/{parent}/items": {
+            "put": {
+                "tags": [
+                    "dictionary"
+                ],
+                "summary": "PUT /api/manage/dictionaries/:parent/items",
+                "responses": {}
+            }
+        },
+        "/api/manage/dictionaries/{parent}/transitions": {
+            "put": {
+                "tags": [
+                    "dictionary"
+                ],
+                "summary": "PUT /api/manage/dictionaries/:parent/transitions",
+                "responses": {}
             }
         },
         "/api/manage/ltc/collection": {
@@ -3048,13 +9618,621 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 },
                 "x-Permissions": [
                     "admin"
                 ]
+            }
+        },
+        "/api/manage/order-drafts": {
+            "get": {
+                "tags": [
+                    "order-draft"
+                ],
+                "summary": "本次返回了几条",
+                "responses": {}
+            }
+        },
+        "/api/manage/order-drafts/{id}": {
+            "get": {
+                "tags": [
+                    "order-draft"
+                ],
+                "summary": "查看草稿",
+                "responses": {}
+            },
+            "patch": {
+                "tags": [
+                    "order-draft"
+                ],
+                "summary": "编辑草稿",
+                "responses": {}
+            }
+        },
+        "/api/manage/order-drafts/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "order-draft"
+                ],
+                "summary": "取消草稿",
+                "responses": {}
+            }
+        },
+        "/api/manage/order-drafts/{id}/confirm": {
+            "post": {
+                "tags": [
+                    "order-draft"
+                ],
+                "summary": "确认草稿",
+                "responses": {}
+            }
+        },
+        "/api/manage/platform-host": {
+            "put": {
+                "tags": [
+                    "platform-connectivity"
+                ],
+                "summary": "PUT /api/manage/platform-host",
+                "responses": {}
+            }
+        },
+        "/api/manage/platform-host/connectivity": {
+            "post": {
+                "tags": [
+                    "platform-connectivity"
+                ],
+                "summary": "POST /api/manage/platform-host/connectivity",
+                "responses": {}
+            }
+        },
+        "/api/manage/rag-eval/runs": {
+            "get": {
+                "tags": [
+                    "manage-rag-eval"
+                ],
+                "summary": "查询 RAG 评测运行列表（管理端）",
+                "responses": {}
+            }
+        },
+        "/api/manage/rag-eval/runs/{id}": {
+            "get": {
+                "tags": [
+                    "manage-rag-eval"
+                ],
+                "summary": "无效的 id",
+                "responses": {}
+            }
+        },
+        "/api/manage/rules": {
+            "get": {
+                "tags": [
+                    "handoff-chain"
+                ],
+                "summary": "查询转人工规则列表（按事件筛选）",
+                "responses": {}
+            }
+        },
+        "/api/manage/session-chain/sla-config": {
+            "get": {
+                "tags": [
+                    "handoff-chain"
+                ],
+                "summary": "获取转人工自动解决 SLA 配置",
+                "responses": {}
+            }
+        },
+        "/api/manage/slo": {
+            "get": {
+                "tags": [
+                    "s-l-o"
+                ],
+                "summary": "获取所有 SLO 状态",
+                "responses": {}
+            }
+        },
+        "/api/manage/tenants": {
+            "get": {
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "租户运营清单（分页 + 状态/关键词过滤）",
+                "responses": {}
+            }
+        },
+        "/api/manage/tenants/{id}/retry-registration-sync": {
+            "post": {
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "已触发补同步",
+                "responses": {}
+            }
+        },
+        "/api/manage/tenants/{id}/status": {
+            "patch": {
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "租户停用/启用",
+                "responses": {}
+            }
+        },
+        "/api/manage/typing-predict": {
+            "get": {
+                "tags": [
+                    "manage-typing-predict"
+                ],
+                "summary": "GET /api/manage/typing-predict?text=\u0026session_id=",
+                "responses": {}
+            }
+        },
+        "/api/marketing-flows/{id}/sync-ab-results": {
+            "post": {
+                "tags": [
+                    "marketing-flow-sync"
+                ],
+                "summary": "流程未绑定实验",
+                "responses": {}
+            }
+        },
+        "/api/mcp": {
+            "post": {
+                "tags": [
+                    "m-c-p"
+                ],
+                "summary": "MCP JSON-RPC 请求处理入口",
+                "responses": {}
+            }
+        },
+        "/api/mcp-servers": {
+            "get": {
+                "tags": [
+                    "mcp-client"
+                ],
+                "summary": "MCP 服务列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "mcp-client"
+                ],
+                "summary": "注册 MCP 服务",
+                "responses": {}
+            }
+        },
+        "/api/mcp-servers/{id}": {
+            "delete": {
+                "tags": [
+                    "mcp-client"
+                ],
+                "summary": "删除 MCP 服务",
+                "responses": {}
+            }
+        },
+        "/api/mcp-servers/{id}/enabled": {
+            "put": {
+                "tags": [
+                    "mcp-client"
+                ],
+                "summary": "启停 MCP 服务",
+                "responses": {}
+            }
+        },
+        "/api/mcp-servers/{id}/test": {
+            "get": {
+                "tags": [
+                    "mcp-client"
+                ],
+                "summary": "测试 MCP 服务连通性",
+                "responses": {}
+            }
+        },
+        "/api/memory/context": {
+            "get": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "构建对话记忆上下文",
+                "responses": {}
+            }
+        },
+        "/api/memory/facts": {
+            "post": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "更新客户关键事实",
+                "responses": {}
+            }
+        },
+        "/api/memory/intent-trail": {
+            "post": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "记录意图",
+                "responses": {}
+            }
+        },
+        "/api/memory/list": {
+            "get": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "客户会话列表",
+                "responses": {}
+            }
+        },
+        "/api/memory/long": {
+            "get": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "查询客户长期记忆",
+                "responses": {}
+            }
+        },
+        "/api/memory/messages": {
+            "post": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "追加消息",
+                "responses": {}
+            }
+        },
+        "/api/memory/objections": {
+            "post": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "记录异议",
+                "responses": {}
+            }
+        },
+        "/api/memory/purchase-intent": {
+            "post": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "更新客户购买意向",
+                "responses": {}
+            }
+        },
+        "/api/memory/short": {
+            "get": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "查询会话短期记忆",
+                "responses": {}
+            }
+        },
+        "/api/memory/sop-history": {
+            "post": {
+                "tags": [
+                    "dialogue-memory"
+                ],
+                "summary": "记录 SOP",
+                "responses": {}
+            }
+        },
+        "/api/menus": {
+            "get": {
+                "tags": [
+                    "menu"
+                ],
+                "summary": "GET /api/menus",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/dlq": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询消息中心死信队列列表",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/dlq/batch-retry": {
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "POST /api/message-hub/dlq/batch-retry（真实数量返回）",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/dlq/{id}": {
+            "delete": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "已丢弃",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/dlq/{id}/retry": {
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "已重新入队",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/list": {
+            "get": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "列表",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/platforms": {
+            "get": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "列出消息中心支持的平台",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/push": {
+            "post": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "消息已存在(幂等)",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/push-batch": {
+            "post": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "批量推送",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/push-from-channel": {
+            "post": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "消息已存在(幂等)",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/stats": {
+            "get": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "统计",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/{id}": {
+            "get": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "按 ID 查询消息中台详情",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/{id}/read": {
+            "post": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "标记已读",
+                "responses": {}
+            }
+        },
+        "/api/message-hub/{id}/recall": {
+            "post": {
+                "tags": [
+                    "message-hub"
+                ],
+                "summary": "撤回已发出的消息",
+                "responses": {}
+            }
+        },
+        "/api/message-journey": {
+            "get": {
+                "tags": [
+                    "message-journey"
+                ],
+                "summary": "消息旅程全链路读数",
+                "responses": {}
+            }
+        },
+        "/api/metrics/support": {
+            "get": {
+                "tags": [
+                    "support-metrics"
+                ],
+                "summary": "GET /api/metrics/support?days=30",
+                "responses": {}
+            }
+        },
+        "/api/migration/available": {
+            "get": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "获取可执行的迁移列表",
+                "responses": {}
+            }
+        },
+        "/api/migration/current-version": {
+            "get": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "获取当前数据库版本",
+                "responses": {}
+            }
+        },
+        "/api/migration/history": {
+            "get": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "查询升级历史记录",
+                "responses": {}
+            }
+        },
+        "/api/migration/records": {
+            "get": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "查询迁移执行记录",
+                "responses": {}
+            }
+        },
+        "/api/migration/rollback": {
+            "post": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "回滚到指定版本",
+                "responses": {}
+            }
+        },
+        "/api/migration/task": {
+            "post": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "迁移任务已创建",
+                "responses": {}
+            }
+        },
+        "/api/migration/task/{id}": {
+            "get": {
+                "tags": [
+                    "migration"
+                ],
+                "summary": "查询升级任务状态",
+                "responses": {}
+            }
+        },
+        "/api/module-market/detail/{key}": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "GET /api/module-market/detail/:key",
+                "responses": {}
+            }
+        },
+        "/api/module-market/list": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "分页查询模块市场列表（平台未连接返回空列表）",
+                "responses": {}
+            }
+        },
+        "/api/module-market/order": {
+            "post": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "订单已提交，请完成支付",
+                "responses": {}
+            }
+        },
+        "/api/module-market/orders": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "分页查询模块购买订单列表",
+                "responses": {}
+            }
+        },
+        "/api/module-market/orders/{order_no}": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "按订单号查询订单详情",
+                "responses": {}
+            }
+        },
+        "/api/module-market/orders/{order_no}/pay": {
+            "post": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "在线支付暂不可用，请稍后重试或联系平台运营",
+                "responses": {}
+            }
+        },
+        "/api/module-market/orders/{order_no}/pay-status": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "查询订单支付状态（支付后前端轮询）",
+                "responses": {}
+            }
+        },
+        "/api/module-market/payment-guide": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "获取模块付费引导文案（平台配置）",
+                "responses": {}
+            }
+        },
+        "/api/modules/my": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "查询我方已购/可用模块清单",
+                "responses": {}
+            }
+        },
+        "/api/modules/sync": {
+            "post": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "手动触发模块下发同步",
+                "responses": {}
+            }
+        },
+        "/api/modules/sync-logs": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "查询模块同步日志",
+                "responses": {}
+            }
+        },
+        "/api/modules/uncovered-routes": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "查询未挂模块覆盖的接口路径（补漏发现手段）",
+                "responses": {}
             }
         },
         "/api/monitor/alerts/unread": {
@@ -3080,10 +10258,177 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/monitor/knowledge-weights": {
+            "get": {
+                "tags": [
+                    "trace-learning"
+                ],
+                "summary": "查询知识库权重排行（自学习影响）",
+                "responses": {}
+            }
+        },
+        "/api/monitor/trace-eval/logs": {
+            "get": {
+                "tags": [
+                    "trace-learning"
+                ],
+                "summary": "查询自学习打分审计记录",
+                "responses": {}
+            }
+        },
+        "/api/monitor/trace-eval/trigger": {
+            "post": {
+                "tags": [
+                    "trace-learning"
+                ],
+                "summary": "手动触发 trace 自学习评估（调知识库权重）",
+                "responses": {}
+            }
+        },
+        "/api/monitor/web-vitals": {
+            "post": {
+                "tags": [
+                    "web-vitals"
+                ],
+                "summary": "POST /api/monitor/web-vitals",
+                "responses": {}
+            }
+        },
+        "/api/objection-templates": {
+            "get": {
+                "tags": [
+                    "objection-handler"
+                ],
+                "summary": "列出类别",
+                "responses": {}
+            }
+        },
+        "/api/objection/classify": {
+            "post": {
+                "tags": [
+                    "objection-handler"
+                ],
+                "summary": "分类",
+                "responses": {}
+            }
+        },
+        "/api/objection/handle": {
+            "post": {
+                "tags": [
+                    "objection-handler"
+                ],
+                "summary": "处理客户异议（生成应对话术）",
+                "responses": {}
+            }
+        },
+        "/api/objection/usage": {
+            "post": {
+                "tags": [
+                    "objection-handler"
+                ],
+                "summary": "记录使用（需登录，与同目录其他 controller 鉴权惯例对齐）",
+                "responses": {}
+            }
+        },
+        "/api/obs-configs": {
+            "get": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "查询 OBS 存储配置列表",
+                "responses": {}
+            }
+        },
+        "/api/obs-configs/default": {
+            "get": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "暂无默认配置",
+                "responses": {}
+            }
+        },
+        "/api/obs-configs/{id}": {
+            "get": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "按 ID 查询 OBS 存储配置",
+                "responses": {}
+            }
+        },
+        "/api/obs/config": {
+            "post": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "创建 OBS 存储配置",
+                "responses": {}
+            }
+        },
+        "/api/obs/config/{id}": {
+            "put": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "更新 OBS 存储配置",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "删除 OBS 存储配置",
+                "responses": {}
+            }
+        },
+        "/api/obs/config/{id}/default": {
+            "post": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "设为默认配置（开源版：全局唯一默认）",
+                "responses": {}
+            }
+        },
+        "/api/obs/config/{id}/test": {
+            "post": {
+                "tags": [
+                    "obs-config"
+                ],
+                "summary": "测试连接",
+                "responses": {}
+            }
+        },
+        "/api/observability/dashboard": {
+            "get": {
+                "tags": [
+                    "observability-dashboard"
+                ],
+                "summary": "可观测性仪表盘快照（按时间窗）",
+                "responses": {}
+            }
+        },
+        "/api/office-hours": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询办公时间策略配置",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "办公时间策略已保存",
+                "responses": {}
             }
         },
         "/api/oneid/merge-rules": {
@@ -3108,7 +10453,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_service.MergeRuleSet"
+                                    "$ref": "#/definitions/service.MergeRuleSet"
                                 }
                             }
                         }
@@ -3139,7 +10484,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.MergeRuleSet"
+                            "$ref": "#/definitions/service.MergeRuleSet"
                         }
                     }
                 ],
@@ -3147,13 +10492,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.MergeRuleSet"
+                            "$ref": "#/definitions/service.MergeRuleSet"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3186,7 +10531,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/hivemtk-user_internal_service.MergePreviewRule"
+                                "$ref": "#/definitions/service.MergePreviewRule"
                             }
                         }
                     }
@@ -3195,16 +10540,79 @@ const docTemplate = `{
                     "200": {
                         "description": "data: {candidateCount, samples:[{from,to,score}]}",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/oneid/merge-rules/{id}": {
+            "delete": {
+                "tags": [
+                    "customer-one-i-d"
+                ],
+                "summary": "删除 OneID 合并规则",
+                "responses": {}
+            }
+        },
+        "/api/operation-logs": {
+            "get": {
+                "tags": [
+                    "operation-log"
+                ],
+                "summary": "获取操作日志列表",
+                "responses": {}
+            }
+        },
+        "/api/operation-logs/clean": {
+            "post": {
+                "tags": [
+                    "operation-log"
+                ],
+                "summary": "清理指定日期之前的操作日志",
+                "responses": {}
+            }
+        },
+        "/api/operation-logs/export": {
+            "get": {
+                "tags": [
+                    "operation-log"
+                ],
+                "summary": "导出操作日志(返回 CSV 文件流)",
+                "responses": {}
+            }
+        },
+        "/api/operation-logs/statistics": {
+            "get": {
+                "tags": [
+                    "operation-log"
+                ],
+                "summary": "获取操作日志统计",
+                "responses": {}
+            }
+        },
+        "/api/operation-logs/{id}": {
+            "get": {
+                "tags": [
+                    "operation-log"
+                ],
+                "summary": "获取操作日志详情",
+                "responses": {}
+            }
+        },
+        "/api/operation-logs/{id}/rollback": {
+            "post": {
+                "tags": [
+                    "operation-log"
+                ],
+                "summary": "已回滚",
+                "responses": {}
             }
         },
         "/api/opportunity/rules": {
@@ -3226,7 +10634,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3259,25 +10667,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "id 形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3313,7 +10721,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.opportunityEditBody"
+                            "$ref": "#/definitions/controller.opportunityEditBody"
                         }
                     }
                 ],
@@ -3321,31 +10729,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "入参不合法（含未知字段、缺 version）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "版本过期 / 已收口 / 这一行本身越界",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3382,7 +10790,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.opportunityVersionBody"
+                            "$ref": "#/definitions/controller.opportunityVersionBody"
                         }
                     }
                 ],
@@ -3390,31 +10798,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "缺 version",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "已收口 / 版本过期 / 这一行越界",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3452,7 +10860,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.opportunityLostBody"
+                            "$ref": "#/definitions/controller.opportunityLostBody"
                         }
                     }
                 ],
@@ -3460,31 +10868,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "原因为空或超长 / 缺 version",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "已收口 / 版本过期 / 这一行越界",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3518,19 +10926,19 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3567,7 +10975,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.opportunityVersionBody"
+                            "$ref": "#/definitions/controller.opportunityVersionBody"
                         }
                     }
                 ],
@@ -3575,31 +10983,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "缺 version",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "这一行不是输单态 / 版本过期 / 越界",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3637,7 +11045,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.opportunityStageBody"
+                            "$ref": "#/definitions/controller.opportunityStageBody"
                         }
                     }
                 ],
@@ -3645,39 +11053,199 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "阶段字面值不在值域里 / 缺 version",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "状态机不允许 / 已收口 / 版本过期 / 这一行越界",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
             }
         },
+        "/api/platform/dashboard": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 驾驶舱 - GET /platform/dashboard",
+                "responses": {}
+            }
+        },
+        "/api/platform/merchant/list": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "GET /api/platform/merchant/list",
+                "responses": {}
+            }
+        },
+        "/api/platform/merchant/{id}/stats": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "GET /api/platform/merchant/{id}/stats",
+                "responses": {}
+            }
+        },
+        "/api/platform/message/latest": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "轮询平台最新站内信（不可达静默返回 null）",
+                "responses": {}
+            }
+        },
+        "/api/platform/message/list": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 站内信列表 - GET /platform/message/list",
+                "responses": {}
+            }
+        },
+        "/api/platform/message/send": {
+            "post": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 发送站内信 - POST /platform/message/send",
+                "responses": {}
+            }
+        },
+        "/api/platform/message/{id}/read": {
+            "post": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 标记站内信已读 - POST /platform/message/{id}/read",
+                "responses": {}
+            }
+        },
+        "/api/platform/stats/merchant": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "GET /api/platform/stats/merchant",
+                "responses": {}
+            }
+        },
+        "/api/platform/stats/overview": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 平台总览统计 - GET /platform/stats/overview",
+                "responses": {}
+            }
+        },
+        "/api/platform/stats/system": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 系统统计 - GET /platform/stats/system",
+                "responses": {}
+            }
+        },
+        "/api/platform/user": {
+            "post": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 创建用户 - POST /platform/user/create",
+                "responses": {}
+            }
+        },
+        "/api/platform/user/list": {
+            "get": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 用户管理 - GET /platform/user/list",
+                "responses": {}
+            }
+        },
+        "/api/platform/user/{id}": {
+            "delete": {
+                "tags": [
+                    "platform"
+                ],
+                "summary": "平台端方法 - 删除用户 - DELETE /platform/user/{id}",
+                "responses": {}
+            }
+        },
+        "/api/prompts": {
+            "get": {
+                "tags": [
+                    "prompt"
+                ],
+                "summary": "分页查询 Prompt 候选（可按 sop_node_id / sop_id / status 过滤）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "prompt"
+                ],
+                "summary": "创建 Prompt 候选（模板）",
+                "responses": {}
+            }
+        },
+        "/api/prompts/ab-experiments": {
+            "get": {
+                "tags": [
+                    "prompt"
+                ],
+                "summary": "获取所有 Prompt A/B 实验列表",
+                "responses": {}
+            }
+        },
+        "/api/prompts/{id}": {
+            "get": {
+                "tags": [
+                    "prompt"
+                ],
+                "summary": "按 ID 查询 Prompt 候选",
+                "responses": {}
+            }
+        },
+        "/api/prompts/{id}/versions": {
+            "get": {
+                "tags": [
+                    "prompt"
+                ],
+                "summary": "获取某个 SOP Node / Prompt ID 的所有旧版本（prompt_candidates）",
+                "responses": {}
+            }
+        },
         "/api/public/config": {
             "get": {
-                "description": "仅暴露站点名与注册开关，不含任何敏感字段",
+                "description": "仅暴露站点名、注册开关、租户模式与云端版入口，不含任何敏感字段",
                 "produces": [
                     "application/json"
                 ],
@@ -3708,7 +11276,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RequestPasswordResetRequest"
+                            "$ref": "#/definitions/service.RequestPasswordResetRequest"
                         }
                     }
                 ],
@@ -3716,16 +11284,52 @@ const docTemplate = `{
                     "200": {
                         "description": "邮件已发送",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/public/help-center/articles": {
+            "get": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "无法确定租户",
+                "responses": {}
+            }
+        },
+        "/api/public/help-center/articles/{id}": {
+            "get": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "无效的文章 ID",
+                "responses": {}
+            }
+        },
+        "/api/public/help-center/categories": {
+            "get": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "无法确定租户",
+                "responses": {}
+            }
+        },
+        "/api/public/help-center/search": {
+            "get": {
+                "tags": [
+                    "help-center"
+                ],
+                "summary": "无法确定租户",
+                "responses": {}
             }
         },
         "/api/public/reset-password": {
@@ -3748,7 +11352,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.ResetPasswordRequest"
+                            "$ref": "#/definitions/service.ResetPasswordRequest"
                         }
                     }
                 ],
@@ -3756,16 +11360,148 @@ const docTemplate = `{
                     "200": {
                         "description": "密码重置成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误或令牌无效",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/qq/accounts": {
+            "get": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "创建 QQ 账号",
+                "responses": {}
+            }
+        },
+        "/api/qq/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "按 ID 查询 QQ 账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "更新 QQ 账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "删除 QQ 账号",
+                "responses": {}
+            }
+        },
+        "/api/qq/accounts/{id}/test-send": {
+            "post": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "QQ 账号测试发送",
+                "responses": {}
+            }
+        },
+        "/api/qq/accounts/{id}/verify-callback": {
+            "post": {
+                "tags": [
+                    "q-q-account"
+                ],
+                "summary": "本地签名链路连通。将上方回调地址粘贴到 q.qq.com → 开发者 → 回调配置，平台将发起真实 op13 验证以确认 BotSecret 正确。",
+                "responses": {}
+            }
+        },
+        "/api/quick-replies": {
+            "get": {
+                "tags": [
+                    "quick-reply"
+                ],
+                "summary": "查询快捷回复列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "quick-reply"
+                ],
+                "summary": "创建快捷回复",
+                "responses": {}
+            }
+        },
+        "/api/quick-replies/categories": {
+            "get": {
+                "tags": [
+                    "quick-reply"
+                ],
+                "summary": "查询快捷回复分类列表",
+                "responses": {}
+            }
+        },
+        "/api/quick-replies/{id}": {
+            "put": {
+                "tags": [
+                    "quick-reply"
+                ],
+                "summary": "更新快捷回复",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "quick-reply"
+                ],
+                "summary": "删除快捷回复",
+                "responses": {}
+            }
+        },
+        "/api/quick-reply/folders": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询快捷回复文件夹列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "文件夹已创建",
+                "responses": {}
+            }
+        },
+        "/api/quick-reply/folders/{id}": {
+            "delete": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "文件夹已删除",
+                "responses": {}
+            }
+        },
+        "/api/quick-reply/folders/{id}/reorder": {
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "顺序已更新",
+                "responses": {}
             }
         },
         "/api/quote": {
@@ -3793,7 +11529,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.QuoteGenerateInput"
+                            "$ref": "#/definitions/service.QuoteGenerateInput"
                         }
                     }
                 ],
@@ -3801,31 +11537,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为报价视图，id 是版本行键）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "入参不合法（含未知字段：正文与收件人不是入参）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "来源商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "闸门未开 / 模板未配或读不出 / 话术无生效版本",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3858,25 +11594,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "编号形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "报价链不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3913,7 +11649,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.quoteReviseBody"
+                            "$ref": "#/definitions/controller.quoteReviseBody"
                         }
                     }
                 ],
@@ -3921,31 +11657,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为新版视图，version 已递增）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "编号形状不合法 / 体形状不对 / 试图改商机归属或换模板",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "链上一版都没有（先走生成）/ 基准版没有可继承的行项目",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "闸门未开 / 版本号已被占用（有人先一步追加）/ 话术失效",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -3985,25 +11721,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "编号形状不合法 / 版本号不是正整数",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "那一版不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4036,25 +11772,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "id 形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "报价版本不存在",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4091,7 +11827,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.quoteSendBody"
+                            "$ref": "#/definitions/controller.quoteSendBody"
                         }
                     }
                 ],
@@ -4099,52 +11835,151 @@ const docTemplate = `{
                     "200": {
                         "description": "已发送",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "202": {
                         "description": "已开待办，等待裁决（data.disposition=awaiting）",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "id 或请求体形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "401": {
                         "description": "会话里没有操作者身份",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "报价版本不存在 / 审批号查无此号",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "409": {
                         "description": "闸门未开 / 非草稿 / 审批与对象不符 / 无收件人 / 无行项目 / 话术失效 / 状态写不动",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "502": {
                         "description": "外发失败且状态已退回草稿",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/rag-eval/run": {
+            "post": {
+                "tags": [
+                    "rag-eval"
+                ],
+                "summary": "POST /api/rag-eval/run",
+                "responses": {}
+            }
+        },
+        "/api/rag-eval/runs": {
+            "get": {
+                "tags": [
+                    "rag-eval"
+                ],
+                "summary": "查询 RAG 评测运行列表",
+                "responses": {}
+            }
+        },
+        "/api/rag-eval/runs/{id}": {
+            "get": {
+                "tags": [
+                    "rag-eval"
+                ],
+                "summary": "按 ID 查询 RAG 评测运行详情",
+                "responses": {}
+            }
+        },
+        "/api/rag-product-configs": {
+            "get": {
+                "tags": [
+                    "rag-product"
+                ],
+                "summary": "查询 RAG 产品配置列表",
+                "responses": {}
+            }
+        },
+        "/api/rag-product-configs/stats": {
+            "get": {
+                "tags": [
+                    "rag-product"
+                ],
+                "summary": "RAG 产品配置统计",
+                "responses": {}
+            }
+        },
+        "/api/rag-product-configs/{id}": {
+            "get": {
+                "tags": [
+                    "rag-product"
+                ],
+                "summary": "按 ID 查询 RAG 产品配置",
+                "responses": {}
+            }
+        },
+        "/api/rag/eval/diff": {
+            "get": {
+                "tags": [
+                    "rag-eval-gap"
+                ],
+                "summary": "baseline 必填（run id）",
+                "responses": {}
+            }
+        },
+        "/api/rag/eval/latest": {
+            "get": {
+                "tags": [
+                    "rag-eval-gap"
+                ],
+                "summary": "查询最近一次 RAG 评测结果",
+                "responses": {}
+            }
+        },
+        "/api/rag/eval/run": {
+            "post": {
+                "tags": [
+                    "rag-eval-gap"
+                ],
+                "summary": "评测已启动（后台执行，稍后刷新查看结果）",
+                "responses": {}
+            }
+        },
+        "/api/rag/eval/runs": {
+            "get": {
+                "tags": [
+                    "rag-eval-gap"
+                ],
+                "summary": "查询 RAG 评测历史记录",
+                "responses": {}
+            }
+        },
+        "/api/rag/eval/upload": {
+            "post": {
+                "tags": [
+                    "rag-eval-gap"
+                ],
+                "summary": "评估集已上传",
+                "responses": {}
             }
         },
         "/api/rag/health": {
@@ -4169,7 +12004,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RagHealthReport"
+                            "$ref": "#/definitions/service.RagHealthReport"
                         }
                     }
                 }
@@ -4197,7 +12032,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RagHealthReport"
+                            "$ref": "#/definitions/service.RagHealthReport"
                         }
                     }
                 }
@@ -4222,7 +12057,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.CollectRequest"
+                            "$ref": "#/definitions/controller.CollectRequest"
                         }
                     }
                 ],
@@ -4230,7 +12065,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RagRecallMetricsSummary"
+                            "$ref": "#/definitions/service.RagRecallMetricsSummary"
                         }
                     }
                 }
@@ -4266,7 +12101,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/hivemtk-user_internal_service.LowRecallQuery"
+                                "$ref": "#/definitions/service.LowRecallQuery"
                             }
                         }
                     }
@@ -4303,7 +12138,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RecallMetrics"
+                            "$ref": "#/definitions/service.RecallMetrics"
                         }
                     }
                 }
@@ -4323,7 +12158,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.RagRecallMetricsSummary"
+                            "$ref": "#/definitions/service.RagRecallMetricsSummary"
                         }
                     }
                 }
@@ -4401,6 +12236,205 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/reach/jobs": {
+            "get": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "任务列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "入队任务",
+                "responses": {}
+            }
+        },
+        "/api/reach/jobs/with-experiment": {
+            "get": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "GET /api/reach/jobs/with-experiment?experiment_id=xxx",
+                "responses": {}
+            }
+        },
+        "/api/reach/jobs/{id}": {
+            "get": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "查询触达任务详情",
+                "responses": {}
+            }
+        },
+        "/api/reach/jobs/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "取消任务",
+                "responses": {}
+            }
+        },
+        "/api/reach/jobs/{id}/execute": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "任务被限流",
+                "responses": {}
+            }
+        },
+        "/api/reach/jobs/{id}/retry": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "重试任务",
+                "responses": {}
+            }
+        },
+        "/api/reach/pipelines": {
+            "get": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "创建触达管道",
+                "responses": {}
+            }
+        },
+        "/api/reach/pipelines/{id}": {
+            "get": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "查询触达管道详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "更新触达管道",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "删除触达管道",
+                "responses": {}
+            }
+        },
+        "/api/reach/pipelines/{id}/archive": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "归档",
+                "responses": {}
+            }
+        },
+        "/api/reach/pipelines/{id}/pause": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "暂停",
+                "responses": {}
+            }
+        },
+        "/api/reach/pipelines/{id}/resume": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "恢复",
+                "responses": {}
+            }
+        },
+        "/api/reach/proactive/batch": {
+            "post": {
+                "tags": [
+                    "proactive-reach"
+                ],
+                "summary": "批量触达（兼容性保留）",
+                "responses": {}
+            }
+        },
+        "/api/reach/proactive/customer/{customer_id}": {
+            "post": {
+                "tags": [
+                    "proactive-reach"
+                ],
+                "summary": "从客户 ID 发起触达（v2 智能选渠道）",
+                "responses": {}
+            }
+        },
+        "/api/reach/proactive/customer/{customer_id}/channels": {
+            "get": {
+                "tags": [
+                    "proactive-reach"
+                ],
+                "summary": "列出客户的可用触达渠道（按 OneID 完整身份）",
+                "responses": {}
+            }
+        },
+        "/api/reach/proactive/quick": {
+            "post": {
+                "tags": [
+                    "proactive-reach"
+                ],
+                "summary": "主动触达快速发送（指定渠道+接收方）",
+                "responses": {}
+            }
+        },
+        "/api/reach/proactive/send": {
+            "post": {
+                "tags": [
+                    "proactive-reach"
+                ],
+                "summary": "主动发送消息",
+                "responses": {}
+            }
+        },
+        "/api/reach/proactive/validate": {
+            "post": {
+                "tags": [
+                    "proactive-reach"
+                ],
+                "summary": "验证触达条件（兼容性保留）",
+                "responses": {}
+            }
+        },
+        "/api/reach/rate-limit/reset": {
+            "post": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "重置限流",
+                "responses": {}
+            }
+        },
+        "/api/reach/stats": {
+            "get": {
+                "tags": [
+                    "reach-pipeline"
+                ],
+                "summary": "触达统计",
+                "responses": {}
+            }
+        },
         "/api/recovery-queue/distribution": {
             "get": {
                 "tags": [
@@ -4414,7 +12448,45 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryDistributionResponse"
+                                    "$ref": "#/definitions/dto.RecoveryDistributionResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/recovery-queue/enqueue": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挽回队列"
+                ],
+                "summary": "手动入队",
+                "parameters": [
+                    {
+                        "description": "入队参数",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.RecoveryEnqueueRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "data": {
+                                    "$ref": "#/definitions/dto.RecoveryQueueResponse"
                                 }
                             }
                         }
@@ -4455,7 +12527,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueListResponse"
+                                    "$ref": "#/definitions/dto.RecoveryQueueListResponse"
                                 }
                             }
                         }
@@ -4486,13 +12558,490 @@ const docTemplate = `{
                                 "data": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse"
+                                        "$ref": "#/definitions/dto.RecoveryQueueResponse"
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
+        },
+        "/api/recovery-queue/{id}/attempt": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挽回队列"
+                ],
+                "summary": "记录触达尝试",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "队列 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "尝试参数",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.RecoveryMarkAttemptRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/recovery-queue/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "挽回队列"
+                ],
+                "summary": "取消入队",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "队列 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/recovery-queue/{id}/recovered": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挽回队列"
+                ],
+                "summary": "POST /api/recovery-queue/{id}/recovered",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "队列 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "挽回金额",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.RecoveryMarkRecoveredRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/report-subscriptions": {
+            "get": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "查询报表订阅列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "POST /api/report-subscriptions {email, schedule}",
+                "responses": {}
+            }
+        },
+        "/api/report-subscriptions/send-now": {
+            "post": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "报表已发送",
+                "responses": {}
+            }
+        },
+        "/api/report-subscriptions/{id}": {
+            "delete": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "已退订",
+                "responses": {}
+            }
+        },
+        "/api/reports/llm/breakdown": {
+            "get": {
+                "tags": [
+                    "reports"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/reports/llm/errors": {
+            "get": {
+                "tags": [
+                    "reports"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/reports/llm/overview": {
+            "get": {
+                "tags": [
+                    "reports"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/reports/llm/timeseries": {
+            "get": {
+                "tags": [
+                    "reports"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/restore": {
+            "post": {
+                "tags": [
+                    "restore"
+                ],
+                "summary": "恢复备份",
+                "responses": {}
+            }
+        },
+        "/api/restore/last": {
+            "get": {
+                "tags": [
+                    "restore"
+                ],
+                "summary": "暂无恢复记录",
+                "responses": {}
+            }
+        },
+        "/api/restore/list": {
+            "get": {
+                "tags": [
+                    "restore"
+                ],
+                "summary": "查询恢复任务列表",
+                "responses": {}
+            }
+        },
+        "/api/s/{code}": {
+            "get": {
+                "tags": [
+                    "redirect"
+                ],
+                "summary": "重定向短链",
+                "responses": {}
+            }
+        },
+        "/api/sales-workbench/champion": {
+            "get": {
+                "tags": [
+                    "sales-workbench"
+                ],
+                "summary": "工作台服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/sales-workbench/overview": {
+            "get": {
+                "tags": [
+                    "sales-workbench"
+                ],
+                "summary": "工作台服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/sales-workbench/quick-actions": {
+            "get": {
+                "tags": [
+                    "sales-workbench"
+                ],
+                "summary": "工作台服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/sales-workbench/team-dashboard": {
+            "get": {
+                "tags": [
+                    "sales-workbench"
+                ],
+                "summary": "工作台服务未装配",
+                "responses": {}
+            }
+        },
+        "/api/saved-views": {
+            "get": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "查询已保存的分析视图（按路由）",
+                "responses": {}
+            }
+        },
+        "/api/script-ab/conversion": {
+            "post": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "POST /api/script-ab/conversion",
+                "responses": {}
+            }
+        },
+        "/api/script-library/{id}/ab-config": {
+            "put": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "AB 配置已保存",
+                "responses": {}
+            }
+        },
+        "/api/script-library/{id}/ab-stats": {
+            "get": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "查询话术库 A/B 测试统计",
+                "responses": {}
+            }
+        },
+        "/api/script-library/{id}/expire": {
+            "post": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "话术已过期下线",
+                "responses": {}
+            }
+        },
+        "/api/script-library/{id}/versions": {
+            "get": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "查询话术库版本列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "新版本已发布并激活",
+                "responses": {}
+            }
+        },
+        "/api/script-library/{id}/versions/{vid}/activate": {
+            "put": {
+                "tags": [
+                    "script-library"
+                ],
+                "summary": "版本已激活",
+                "responses": {}
+            }
+        },
+        "/api/security/audit": {
+            "post": {
+                "tags": [
+                    "security-audit"
+                ],
+                "summary": "POST /api/security/audit",
+                "responses": {}
+            }
+        },
+        "/api/security/audit/list": {
+            "get": {
+                "tags": [
+                    "security-audit"
+                ],
+                "summary": "GET /api/security/audit/list",
+                "responses": {}
+            }
+        },
+        "/api/security/audit/{id}": {
+            "get": {
+                "tags": [
+                    "security-audit"
+                ],
+                "summary": "无效的审计ID",
+                "responses": {}
+            }
+        },
+        "/api/security/overview": {
+            "get": {
+                "description": "聚合登录事件(24h)/open 告警分布/最近审计成绩与弱密码结论/JWT 401 聚合(近7天)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Security"
+                ],
+                "summary": "安全总览",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.SecurityOverview"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/security/rules": {
+            "get": {
+                "tags": [
+                    "security-rules"
+                ],
+                "summary": "GET /api/security/rules",
+                "responses": {}
+            }
+        },
+        "/api/session-tag/rules": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询会话标签规则列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "规则已保存",
+                "responses": {}
+            }
+        },
+        "/api/session-tags": {
+            "get": {
+                "tags": [
+                    "session-tag"
+                ],
+                "summary": "查询会话标签列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "session-tag"
+                ],
+                "summary": "创建会话标签",
+                "responses": {}
+            }
+        },
+        "/api/session-tags/{id}": {
+            "put": {
+                "tags": [
+                    "session-tag"
+                ],
+                "summary": "更新会话标签",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "session-tag"
+                ],
+                "summary": "删除会话标签",
+                "responses": {}
+            }
+        },
+        "/api/short-link/all-stats": {
+            "get": {
+                "tags": [
+                    "short-link-stats"
+                ],
+                "summary": "获取所有短链统计",
+                "responses": {}
+            }
+        },
+        "/api/short-link/list": {
+            "get": {
+                "tags": [
+                    "short-link"
+                ],
+                "summary": "查询短链接列表",
+                "responses": {}
+            }
+        },
+        "/api/short-link/{id}": {
+            "get": {
+                "tags": [
+                    "short-link"
+                ],
+                "summary": "按 ID 查询短链接详情",
+                "responses": {}
+            }
+        },
+        "/api/short-link/{id}/stats": {
+            "get": {
+                "tags": [
+                    "short-link-stats"
+                ],
+                "summary": "获取短链统计",
+                "responses": {}
+            }
+        },
+        "/api/shortlink/access": {
+            "post": {
+                "tags": [
+                    "short-link"
+                ],
+                "summary": "访问短链",
+                "responses": {}
             }
         },
         "/api/shortlink/create": {
@@ -4520,7 +13069,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.CreateShortLinkRequest"
+                            "$ref": "#/definitions/dto.CreateShortLinkRequest"
                         }
                     }
                 ],
@@ -4528,10 +13077,19 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/shortlink/delete/{id}": {
+            "delete": {
+                "tags": [
+                    "short-link"
+                ],
+                "summary": "删除短链接",
+                "responses": {}
             }
         },
         "/api/shortlink/update": {
@@ -4566,7 +13124,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.UpdateShortLinkRequest"
+                            "$ref": "#/definitions/dto.UpdateShortLinkRequest"
                         }
                     }
                 ],
@@ -4574,10 +13132,28 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/shortlink/{id}/share": {
+            "post": {
+                "tags": [
+                    "short-link-stats"
+                ],
+                "summary": "分享短链",
+                "responses": {}
+            }
+        },
+        "/api/smart-router/select": {
+            "post": {
+                "tags": [
+                    "smart-router"
+                ],
+                "summary": "无可用坐席，请降级到 round-robin",
+                "responses": {}
             }
         },
         "/api/sms/config": {
@@ -4599,7 +13175,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4628,7 +13204,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.SmsConfigRequest"
+                            "$ref": "#/definitions/dto.SmsConfigRequest"
                         }
                     }
                 ],
@@ -4636,7 +13212,7 @@ const docTemplate = `{
                     "200": {
                         "description": "保存成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4699,7 +13275,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.DeliveryRateMetrics"
+                            "$ref": "#/definitions/sms.DeliveryRateMetrics"
                         }
                     }
                 }
@@ -4781,7 +13357,7 @@ const docTemplate = `{
         },
         "/api/sms/delivery/webhook": {
             "post": {
-                "description": "接收阿里云/腾讯云/华为云短信回执；自动检测携号转网 + 记录黑名单",
+                "description": "接收阿里云/腾讯云/华为云短信回执；要求 X-Webhook-Signature HMAC 签名；自动检测携号转网 + 记录黑名单",
                 "consumes": [
                     "application/json"
                 ],
@@ -4799,7 +13375,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_controller.WebhookRequest"
+                            "$ref": "#/definitions/controller.WebhookRequest"
                         }
                     }
                 ],
@@ -4814,7 +13390,118 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/sms/detail/{id}": {
+            "get": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "获取短信详情",
+                "responses": {}
+            }
+        },
+        "/api/sms/draft": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "创建草稿",
+                "responses": {}
+            }
+        },
+        "/api/sms/draft/list": {
+            "get": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "获取草稿列表",
+                "responses": {}
+            }
+        },
+        "/api/sms/draft/send/{id}": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "发送草稿",
+                "responses": {}
+            }
+        },
+        "/api/sms/draft/{id}": {
+            "get": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "获取草稿详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "更新草稿",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "删除草稿",
+                "responses": {}
+            }
+        },
+        "/api/sms/job": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "创建任务",
+                "responses": {}
+            }
+        },
+        "/api/sms/job/list": {
+            "get": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "获取任务列表",
+                "responses": {}
+            }
+        },
+        "/api/sms/job/pause/{id}": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "暂停任务",
+                "responses": {}
+            }
+        },
+        "/api/sms/job/resume/{id}": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "继续任务",
+                "responses": {}
+            }
+        },
+        "/api/sms/job/stop/{id}": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "停止任务",
+                "responses": {}
+            }
+        },
         "/api/sms/job/{id}": {
+            "get": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "获取任务详情",
+                "responses": {}
+            },
             "delete": {
                 "security": [
                     {
@@ -4842,7 +13529,7 @@ const docTemplate = `{
                     "200": {
                         "description": "删除成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4890,10 +13577,82 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/sms/records": {
+            "get": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "获取短信列表",
+                "responses": {}
+            }
+        },
+        "/api/sms/resend/{id}": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "重发短信",
+                "responses": {}
+            }
+        },
+        "/api/sms/send": {
+            "post": {
+                "tags": [
+                    "sms"
+                ],
+                "summary": "发送短信",
+                "responses": {}
+            }
+        },
+        "/api/sms/unsubscribe/export": {
+            "get": {
+                "tags": [
+                    "sms-unsubscribe"
+                ],
+                "summary": "GET /api/sms/unsubscribe/export",
+                "responses": {}
+            }
+        },
+        "/api/sms/unsubscribe/list": {
+            "get": {
+                "tags": [
+                    "sms-unsubscribe"
+                ],
+                "summary": "GET /api/sms/unsubscribe/list",
+                "responses": {}
+            }
+        },
+        "/api/sms/unsubscribe/manual-add": {
+            "post": {
+                "tags": [
+                    "sms-unsubscribe"
+                ],
+                "summary": "POST /api/sms/unsubscribe/manual-add",
+                "responses": {}
+            }
+        },
+        "/api/sms/unsubscribe/{phone}": {
+            "delete": {
+                "tags": [
+                    "sms-unsubscribe"
+                ],
+                "summary": "删除短信退订号码（重新订阅时用）",
+                "responses": {}
+            }
+        },
+        "/api/sms/webhook/inbound": {
+            "post": {
+                "tags": [
+                    "sms-unsubscribe"
+                ],
+                "summary": "上行短信已接收，未命中退订关键词",
+                "responses": {}
             }
         },
         "/api/sop": {
@@ -4940,7 +13699,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4969,7 +13728,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.CreateRequest"
+                            "$ref": "#/definitions/service.CreateRequest"
                         }
                     }
                 ],
@@ -4977,16 +13736,154 @@ const docTemplate = `{
                     "200": {
                         "description": "创建成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/sop-templates": {
+            "get": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "列表查询",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "创建 SOP 模板",
+                "responses": {}
+            }
+        },
+        "/api/sop-templates/match": {
+            "post": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "按 (agent_id, intent, stage) 匹配 (Task 16 强 1对1 改造后)",
+                "responses": {}
+            }
+        },
+        "/api/sop-templates/{id}": {
+            "get": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "按 ID 查询 SOP 模板",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "更新 SOP 模板",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "删除 SOP 模板",
+                "responses": {}
+            }
+        },
+        "/api/sop-templates/{id}/toggle": {
+            "patch": {
+                "tags": [
+                    "s-o-p-template"
+                ],
+                "summary": "状态已更新",
+                "responses": {}
+            }
+        },
+        "/api/sop/execute": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "启动执行 SOP",
+                "responses": {}
+            }
+        },
+        "/api/sop/executions": {
+            "get": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "列表",
+                "responses": {}
+            }
+        },
+        "/api/sop/executions/{id}": {
+            "get": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "查询 SOP 执行详情",
+                "responses": {}
+            }
+        },
+        "/api/sop/executions/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "取消",
+                "responses": {}
+            }
+        },
+        "/api/sop/executions/{id}/pause": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "暂停",
+                "responses": {}
+            }
+        },
+        "/api/sop/executions/{id}/resume": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "恢复",
+                "responses": {}
+            }
+        },
+        "/api/sop/match": {
+            "get": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "按意图匹配 SOP",
+                "responses": {}
+            }
+        },
+        "/api/sop/stats": {
+            "get": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "SOP 统计",
+                "responses": {}
+            }
+        },
+        "/api/sop/step": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "单步推进",
+                "responses": {}
             }
         },
         "/api/sop/{id}": {
@@ -5020,13 +13917,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5062,7 +13959,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_service.CreateRequest"
+                            "$ref": "#/definitions/service.CreateRequest"
                         }
                     }
                 ],
@@ -5070,10 +13967,53 @@ const docTemplate = `{
                     "200": {
                         "description": "更新成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            },
+            "delete": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "删除 SOP",
+                "responses": {}
+            }
+        },
+        "/api/sop/{id}/abtest/config": {
+            "put": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "更新 SOP 的 A/B 测试配置",
+                "responses": {}
+            }
+        },
+        "/api/sop/{id}/abtest/stats": {
+            "get": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "查询 SOP 的 A/B 测试 variant 统计",
+                "responses": {}
+            }
+        },
+        "/api/sop/{id}/activate": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "启用",
+                "responses": {}
+            }
+        },
+        "/api/sop/{id}/deactivate": {
+            "post": {
+                "tags": [
+                    "s-o-p"
+                ],
+                "summary": "停用",
+                "responses": {}
             }
         },
         "/api/sop/{id}/heatmap": {
@@ -5118,13 +14058,13 @@ const docTemplate = `{
                         "schema": {
                             "allOf": [
                                 {
-                                    "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                                    "$ref": "#/definitions/response.Response"
                                 },
                                 {
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/hivemtk-user_internal_service.SopHeatmapReport"
+                                            "$ref": "#/definitions/service.SopHeatmapReport"
                                         }
                                     }
                                 }
@@ -5134,10 +14074,130 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/sso/callback/{provider}": {
+            "get": {
+                "tags": [
+                    "s-s-o"
+                ],
+                "summary": "处理 IdP 回调",
+                "responses": {}
+            }
+        },
+        "/api/sso/config": {
+            "get": {
+                "tags": [
+                    "s-s-o"
+                ],
+                "summary": "回显本租户自配的 IdP（client_secret 打码）",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "s-s-o"
+                ],
+                "summary": "保存本租户自配的 IdP（*** 沿用旧密钥）",
+                "responses": {}
+            }
+        },
+        "/api/sso/login/{provider}": {
+            "get": {
+                "tags": [
+                    "s-s-o"
+                ],
+                "summary": "发起 SSO 登录：生成 state + nonce + PKCE verifier，重定向到 IdP",
+                "responses": {}
+            }
+        },
+        "/api/sso/providers": {
+            "get": {
+                "tags": [
+                    "s-s-o"
+                ],
+                "summary": "未启用企业登录",
+                "responses": {}
+            }
+        },
+        "/api/subscription/renew": {
+            "post": {
+                "tags": [
+                    "subscription"
+                ],
+                "summary": "POST /api/subscription/renew",
+                "responses": {}
+            }
+        },
+        "/api/subscription/status": {
+            "get": {
+                "tags": [
+                    "subscription"
+                ],
+                "summary": "查询订阅状态（先回源刷新镜像，失败回落本地镜像）",
+                "responses": {}
+            }
+        },
+        "/api/system-monitor/health": {
+            "get": {
+                "tags": [
+                    "system-monitor"
+                ],
+                "summary": "查询系统健康详情",
+                "responses": {}
+            }
+        },
+        "/api/system-monitor/metrics": {
+            "get": {
+                "tags": [
+                    "system-monitor"
+                ],
+                "summary": "查询系统运行指标",
+                "responses": {}
+            }
+        },
+        "/api/system/backup": {
+            "get": {
+                "tags": [
+                    "system-ops"
+                ],
+                "summary": "查询系统备份列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "system-ops"
+                ],
+                "summary": "创建备份",
+                "responses": {}
+            }
+        },
+        "/api/system/config": {
+            "get": {
+                "tags": [
+                    "system-config"
+                ],
+                "summary": "获取系统配置",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "system-config"
+                ],
+                "summary": "保存系统配置",
+                "responses": {}
+            }
+        },
+        "/api/system/create-default-admin": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "创建默认管理员（兼容旧路由）",
+                "responses": {}
             }
         },
         "/api/system/info": {
@@ -5157,12 +14217,21 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/hivemtk-user_internal_pkg_shared_service.SystemInfo"
+                                    "$ref": "#/definitions/service.SystemInfo"
                                 }
                             }
                         }
                     }
                 }
+            }
+        },
+        "/api/system/init-admin": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "超管创建成功，请使用此账号登录",
+                "responses": {}
             }
         },
         "/api/system/init-complete": {
@@ -5222,6 +14291,1139 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/system/logs": {
+            "get": {
+                "tags": [
+                    "system-ops"
+                ],
+                "summary": "查询系统日志",
+                "responses": {}
+            }
+        },
+        "/api/system/menus": {
+            "get": {
+                "tags": [
+                    "menu"
+                ],
+                "summary": "GET /api/system/menus",
+                "responses": {}
+            }
+        },
+        "/api/system/permissions/audit-logs": {
+            "get": {
+                "tags": [
+                    "permission"
+                ],
+                "summary": "查询权限变更审计日志（按人/动作筛选）",
+                "responses": {}
+            }
+        },
+        "/api/system/rate-quota": {
+            "get": {
+                "tags": [
+                    "rate-quota"
+                ],
+                "summary": "获取全局限流配额与当前用量",
+                "responses": {}
+            }
+        },
+        "/api/system/restart": {
+            "post": {
+                "tags": [
+                    "system-ops"
+                ],
+                "summary": "重启指令已下发，服务即将重启",
+                "responses": {}
+            }
+        },
+        "/api/system/restore": {
+            "post": {
+                "tags": [
+                    "system-ops"
+                ],
+                "summary": "恢复备份",
+                "responses": {}
+            }
+        },
+        "/api/system/roles": {
+            "get": {
+                "tags": [
+                    "role"
+                ],
+                "summary": "GET /api/system/roles",
+                "responses": {}
+            }
+        },
+        "/api/system/roles/{code}": {
+            "get": {
+                "tags": [
+                    "role"
+                ],
+                "summary": "GET /api/system/roles/:code",
+                "responses": {}
+            }
+        },
+        "/api/system/roles/{code}/members": {
+            "get": {
+                "tags": [
+                    "role"
+                ],
+                "summary": "GET /api/system/roles/:code/members",
+                "responses": {}
+            }
+        },
+        "/api/system/roles/{code}/menus": {
+            "get": {
+                "tags": [
+                    "menu"
+                ],
+                "summary": "GET /api/system/roles/:code/menus",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "menu"
+                ],
+                "summary": "PUT /api/system/roles/:code/menus",
+                "responses": {}
+            }
+        },
+        "/api/system/stats": {
+            "get": {
+                "tags": [
+                    "system-ops"
+                ],
+                "summary": "查询系统运行统计",
+                "responses": {}
+            }
+        },
+        "/api/system/users": {
+            "get": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "分页查询系统用户（关键字/角色筛选）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "POST /api/system/users",
+                "responses": {}
+            }
+        },
+        "/api/system/users/{id}": {
+            "get": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "GET /api/system/users/:id",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "PUT /api/system/users/:id",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "DELETE /api/system/users/:id",
+                "responses": {}
+            }
+        },
+        "/api/system/users/{id}/enabled": {
+            "put": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "启用或禁用账号",
+                "responses": {}
+            }
+        },
+        "/api/system/users/{id}/password": {
+            "put": {
+                "tags": [
+                    "system-user-admin"
+                ],
+                "summary": "重置账号密码",
+                "responses": {}
+            }
+        },
+        "/api/telegram/accounts": {
+            "get": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）",
+                "responses": {}
+            }
+        },
+        "/api/telegram/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "按 ID 查询 Telegram 账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "更新 Telegram 账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "删除 Telegram 账号",
+                "responses": {}
+            }
+        },
+        "/api/telegram/accounts/{id}/register-webhook": {
+            "post": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "调用 Telegram setWebhook 接口注册 webhook",
+                "responses": {}
+            }
+        },
+        "/api/telegram/accounts/{id}/status": {
+            "get": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "校验 Bot Token 与 webhook 注册状态（无需改动账号）",
+                "responses": {}
+            }
+        },
+        "/api/telegram/accounts/{id}/test-send": {
+            "post": {
+                "tags": [
+                    "telegram-account"
+                ],
+                "summary": "Telegram 账号测试发送",
+                "responses": {}
+            }
+        },
+        "/api/telegram/gates": {
+            "get": {
+                "tags": [
+                    "telegram-gate"
+                ],
+                "summary": "网关列表（?account_id= 过滤）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "telegram-gate"
+                ],
+                "summary": "创建网关配置",
+                "responses": {}
+            }
+        },
+        "/api/telegram/gates/{id}": {
+            "put": {
+                "tags": [
+                    "telegram-gate"
+                ],
+                "summary": "更新网关配置",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "telegram-gate"
+                ],
+                "summary": "删除网关配置",
+                "responses": {}
+            }
+        },
+        "/api/telegram/gates/{id}/members": {
+            "get": {
+                "tags": [
+                    "telegram-gate"
+                ],
+                "summary": "成员验证台账（?status=）",
+                "responses": {}
+            }
+        },
+        "/api/telegram/gates/{id}/members/{member_id}/authorize": {
+            "post": {
+                "tags": [
+                    "telegram-gate"
+                ],
+                "summary": "人工放行兜底（管理员手动验证通过）",
+                "responses": {}
+            }
+        },
+        "/api/template-market/categories": {
+            "get": {
+                "tags": [
+                    "template-market"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/template-market/detail/{id}": {
+            "get": {
+                "tags": [
+                    "template-market"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/template-market/list": {
+            "get": {
+                "tags": [
+                    "template-market"
+                ],
+                "responses": {}
+            }
+        },
+        "/api/tenant/info": {
+            "get": {
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "当前租户信息",
+                "responses": {}
+            }
+        },
+        "/api/tenant/register": {
+            "post": {
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "自助开户",
+                "responses": {}
+            }
+        },
+        "/api/tenant/registration": {
+            "get": {
+                "tags": [
+                    "tenant"
+                ],
+                "summary": "登记状态（登录后查：是否已上报平台 / 失败原因）",
+                "responses": {}
+            }
+        },
+        "/api/tenant/regulatory-notice": {
+            "get": {
+                "tags": [
+                    "module-market"
+                ],
+                "summary": "获取开户注册监管告知与协议版本",
+                "responses": {}
+            }
+        },
+        "/api/tiktok-card": {
+            "post": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "创建 TikTok 卡片",
+                "responses": {}
+            }
+        },
+        "/api/tiktok-card/generate-short-link": {
+            "post": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "POST /api/tiktok-card/generate-short-link",
+                "responses": {}
+            }
+        },
+        "/api/tiktok-card/list": {
+            "get": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "查询 TikTok 卡片列表",
+                "responses": {}
+            }
+        },
+        "/api/tiktok-card/stats/overall": {
+            "get": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "查询 TikTok 卡片整体统计",
+                "responses": {}
+            }
+        },
+        "/api/tiktok-card/{id}": {
+            "get": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "按 ID 获取 TikTok 卡片详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "更新 TikTok 卡片",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "删除 TikTok 卡片",
+                "responses": {}
+            }
+        },
+        "/api/tiktok-card/{id}/stats": {
+            "get": {
+                "tags": [
+                    "tik-tok-card"
+                ],
+                "summary": "查询指定 TikTok 卡片统计",
+                "responses": {}
+            }
+        },
+        "/api/trace/{traceId}": {
+            "get": {
+                "tags": [
+                    "trace"
+                ],
+                "summary": "查询 trace 详情",
+                "responses": {}
+            }
+        },
+        "/api/traces/recent": {
+            "get": {
+                "tags": [
+                    "trace"
+                ],
+                "summary": "查询最近 N 条 trace 概要（limit 可选，默认 50，上限 500）",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions": {
+            "get": {
+                "tags": [
+                    "unknown-questions"
+                ],
+                "summary": "未知问题分页列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "状态 draft|pending_review|adopted|ignored|merged",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "来源 low_confidence|handoff|bad_case|csat_negative|no_match",
+                        "name": "source",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "问句模糊",
+                        "name": "keyword",
+                        "in": "query"
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/clusters": {
+            "get": {
+                "summary": "聚类簇分页（按 total_frequency 降序）",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/clusters/{id}": {
+            "get": {
+                "summary": "簇详情（成员 + 样本 + 流水）",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/clusters/{id}/review": {
+            "post": {
+                "summary": "簇级审核 adopt|ignore（adopt 对全簇生效生成一条 FAQ）",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/stats": {
+            "get": {
+                "summary": "未知问题统计",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/{id}": {
+            "get": {
+                "summary": "未知问题详情（含审核流水）",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/{id}/review": {
+            "post": {
+                "summary": "单条审核 adopt|ignore|merge",
+                "responses": {}
+            }
+        },
+        "/api/unknown-questions/{id}/submit": {
+            "post": {
+                "summary": "提交审核 draft→pending_review",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/layers": {
+            "get": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "获取客户分层说明（segment 五档）",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/calculate": {
+            "post": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "手动触发 RFM 全量计算（CustomerRFMService.ComputeAll，含挽回队列联动）",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/list": {
+            "get": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "分页获取客户 RFM 列表（按 segment 筛选）",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/rule": {
+            "get": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "RFM 规则未配置，将使用系统默认",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "保存 RFM 规则（创建或更新）",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/rule/{id}": {
+            "put": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "更新指定 RFM 规则",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "删除 RFM 规则",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/rules": {
+            "get": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "分页列出 RFM 规则",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/stats": {
+            "get": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "获取 RFM 统计（segment 分布）",
+                "responses": {}
+            }
+        },
+        "/api/user-segment/rfm/user": {
+            "get": {
+                "tags": [
+                    "user-segment"
+                ],
+                "summary": "获取单个客户的 RFM 分层",
+                "responses": {}
+            }
+        },
+        "/api/user-segments": {
+            "get": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "查询用户分群列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "customer-service-plus"
+                ],
+                "summary": "分群已保存",
+                "responses": {}
+            }
+        },
+        "/api/user-segments/rfm": {
+            "get": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "查询 RFM 用户分层矩阵",
+                "responses": {}
+            }
+        },
+        "/api/user-segments/rfm/stats": {
+            "get": {
+                "tags": [
+                    "email-gap"
+                ],
+                "summary": "查询 RFM 分层汇总统计",
+                "responses": {}
+            }
+        },
+        "/api/users": {
+            "get": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "获取用户列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "创建用户",
+                "responses": {}
+            }
+        },
+        "/api/users/search": {
+            "get": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "GET /api/users/search?keyword=xxx",
+                "responses": {}
+            }
+        },
+        "/api/users/{id}": {
+            "get": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "获取用户详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "更新用户",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "删除用户",
+                "responses": {}
+            }
+        },
+        "/api/users/{id}/password": {
+            "put": {
+                "tags": [
+                    "system-user"
+                ],
+                "summary": "重置用户密码",
+                "responses": {}
+            }
+        },
+        "/api/v1/agent/inference/deliveries/{key}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "智能体推理"
+                ],
+                "summary": "查询推理交付状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "交付幂等键",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/delivery.Record"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/agent/inference/deliveries/{key}/retry": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "智能体推理"
+                ],
+                "summary": "查证并重试推理交付",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "交付幂等键",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/delivery.Record"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/delivery.Record"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/asset-admin/attribution": {
+            "get": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "资产归因报表",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-admin/listings/{id}/approve": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "审核通过并发布资产",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-admin/listings/{id}/reject": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "审核驳回资产上架（须填理由）",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-admin/listings/{id}/suspend": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "下架已发布资产",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-admin/reports": {
+            "get": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "资产举报列表",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-admin/reports/{id}/handle": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "处理资产举报",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-admin/review-queue": {
+            "get": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "资产审核队列",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/bind": {
+            "post": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "POST /api/v1/asset-market/bind",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/credits": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "GET /api/v1/asset-market/credits",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/detail/{asset_id}": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "按资产 ID 查询市场详情",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/list": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "查询资产市场列表",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/my-purchases": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "查询我的资产购买记录",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/purchase": {
+            "post": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "POST /api/v1/asset-market/purchase",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/report-usage": {
+            "post": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "POST /api/asset-market/report-usage",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-market/sync": {
+            "post": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "POST /api/v1/asset-market/sync",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/listings": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "创建资产上架条目",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/listings/{id}/status": {
+            "get": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "查询上架资产状态",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/listings/{id}/submit": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "提交资产上架审核",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/listings/{id}/transition": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "资产上架状态流转",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/listings/{id}/versions": {
+            "get": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "查询上架资产版本列表",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/rate": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "对已购资产评分",
+                "responses": {}
+            }
+        },
+        "/api/v1/asset-store/report": {
+            "post": {
+                "tags": [
+                    "asset-store"
+                ],
+                "summary": "提交资产举报",
+                "responses": {}
+            }
+        },
+        "/api/v1/integrations/merchant-callbacks/{delivery}": {
+            "post": {
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "提供方标识",
+                        "name": "delivery",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/api/v1/integrations/merchant-connections": {
+            "get": {
+                "responses": {}
+            }
+        },
+        "/api/v1/integrations/merchant-connections/complete": {
+            "post": {
+                "responses": {}
+            }
+        },
+        "/api/v1/integrations/merchant-connections/refresh": {
+            "post": {
+                "responses": {}
+            }
+        },
+        "/api/v1/integrations/merchant-connections/revoke": {
+            "post": {
+                "responses": {}
+            }
+        },
+        "/api/v1/integrations/merchant-connections/start": {
+            "post": {
+                "responses": {}
+            }
+        },
+        "/api/v1/local-assets": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "查询本地资产列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "POST /api/v1/local-assets",
+                "responses": {}
+            }
+        },
+        "/api/v1/local-assets/sync-log": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "查询本地资产同步日志",
+                "responses": {}
+            }
+        },
+        "/api/v1/local-assets/{id}": {
+            "get": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "按 ID 查询本地资产",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "PUT /api/v1/local-assets/:id",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "删除本地资产",
+                "responses": {}
+            }
+        },
+        "/api/v1/local-assets/{id}/toggle-active": {
+            "put": {
+                "tags": [
+                    "asset-market"
+                ],
+                "summary": "PUT /api/v1/local-assets/:id/toggle-active",
+                "responses": {}
+            }
+        },
+        "/api/webhook-subscriptions": {
+            "get": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "secret 只给看一次",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "订阅已创建（请保存 secret，用于签名校验）",
+                "responses": {}
+            }
+        },
+        "/api/webhook-subscriptions/{id}": {
+            "delete": {
+                "tags": [
+                    "growth"
+                ],
+                "summary": "已删除",
+                "responses": {}
+            }
+        },
+        "/api/webhook/dingtalk/{account_id}": {
+            "get": {
+                "tags": [
+                    "webhook"
+                ],
+                "summary": "钉钉回调 URL 验证（GET）",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "webhook"
+                ],
+                "summary": "钉钉回调收消息（POST）",
+                "responses": {}
+            }
+        },
         "/api/webhook/feishu/{account_id}": {
             "get": {
                 "description": "飞书事件订阅 URL 配置时调用，回显 challenge 完成验证",
@@ -5266,6 +15468,49 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/api/webhook/health": {
+            "get": {
+                "tags": [
+                    "webhook"
+                ],
+                "summary": "健康检查",
+                "responses": {}
+            }
+        },
+        "/api/webhook/stats": {
+            "get": {
+                "tags": [
+                    "webhook"
+                ],
+                "summary": "Webhook 队列统计（待处理/队列长度）",
+                "responses": {}
+            }
+        },
+        "/api/webhook/wechat/{account_id}": {
+            "get": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "微信服务器配置验证",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "接收微信消息",
+                "responses": {}
+            }
+        },
+        "/api/webhook/wecom/{account_id}": {
+            "get": {
+                "tags": [
+                    "webhook"
+                ],
+                "summary": "企微 URL 验证（GET 挑战）",
+                "responses": {}
             }
         },
         "/api/webhook/whatsapp/{account_id}": {
@@ -5353,7 +15598,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5401,16 +15646,540 @@ const docTemplate = `{
                     "200": {
                         "description": "处理成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
+            }
+        },
+        "/api/wechat/accounts": {
+            "get": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "查询微信账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "创建微信账号",
+                "responses": {}
+            }
+        },
+        "/api/wechat/accounts/{id}": {
+            "put": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "更新微信账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "删除微信账号",
+                "responses": {}
+            }
+        },
+        "/api/wechat/send": {
+            "post": {
+                "tags": [
+                    "wechat"
+                ],
+                "summary": "发送微信消息",
+                "responses": {}
+            }
+        },
+        "/api/wecom/accounts": {
+            "get": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "获取企业微信账号列表",
+                "responses": {}
+            }
+        },
+        "/api/wecom/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "获取企业微信账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "更新企业微信账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "删除企业微信账号",
+                "responses": {}
+            }
+        },
+        "/api/wecom/accounts/{id}/send-message": {
+            "post": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "发送企业微信消息",
+                "responses": {}
+            }
+        },
+        "/api/wecom/accounts/{id}/sync-customers": {
+            "post": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "同步企业微信客户",
+                "responses": {}
+            }
+        },
+        "/api/wecom/accounts/{id}/sync-groups": {
+            "post": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "同步企业微信客户群",
+                "responses": {}
+            }
+        },
+        "/api/wecom/accounts/{id}/sync-tags": {
+            "post": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "同步企业微信标签",
+                "responses": {}
+            }
+        },
+        "/api/wecom/customers": {
+            "get": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "获取企业微信客户列表",
+                "responses": {}
+            }
+        },
+        "/api/wecom/groups": {
+            "get": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "获取企业微信客户群列表",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts": {
+            "get": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "列出企微账号与最新健康度（出参脱敏）",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/quota/reset": {
+            "post": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "重置日配额",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/risks": {
+            "get": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "查询企微风险账号列表",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/select": {
+            "get": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "无可用账号，请先在系统中配置企业微信账号",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/summary": {
+            "get": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "查询企微健康度概览",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "拉取企微账号最新健康度",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "上报健康度",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/{id}/history": {
+            "get": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "健康度历史",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/{id}/quota/consume": {
+            "post": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "消耗配额",
+                "responses": {}
+            }
+        },
+        "/api/wecom/health/accounts/{id}/status": {
+            "post": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "更新企微账号登录状态",
+                "responses": {}
+            }
+        },
+        "/api/wecom/messages": {
+            "get": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "获取企业微信消息列表",
+                "responses": {}
+            }
+        },
+        "/api/wecom/messages/ingest": {
+            "post": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "接入企微消息",
+                "responses": {}
+            }
+        },
+        "/api/wecom/messages/send": {
+            "post": {
+                "tags": [
+                    "we-com-health"
+                ],
+                "summary": "发送企业微信消息",
+                "responses": {}
+            }
+        },
+        "/api/wecom/tags": {
+            "get": {
+                "tags": [
+                    "we-com"
+                ],
+                "summary": "获取企业微信标签列表",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp-cloud/accounts": {
+            "get": {
+                "tags": [
+                    "whats-app-cloud-account"
+                ],
+                "summary": "查询 WhatsApp Cloud 账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "whats-app-cloud-account"
+                ],
+                "summary": "创建 WhatsApp Cloud 账号",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp-cloud/accounts/{id}": {
+            "get": {
+                "tags": [
+                    "whats-app-cloud-account"
+                ],
+                "summary": "按 ID 查询 WhatsApp Cloud 账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "whats-app-cloud-account"
+                ],
+                "summary": "更新 WhatsApp Cloud 账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "whats-app-cloud-account"
+                ],
+                "summary": "删除 WhatsApp Cloud 账号",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp-cloud/accounts/{id}/test-send": {
+            "post": {
+                "tags": [
+                    "whats-app-cloud-account"
+                ],
+                "summary": "WhatsApp Cloud 账号测试发送",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/accounts": {
+            "get": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "GET /api/whatsapp/accounts",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "POST /api/whatsapp/accounts",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/accounts/{id}": {
+            "put": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "更新账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "删除账号",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/accounts/{id}/login/start": {
+            "post": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "POST /api/whatsapp/accounts/{id}/login/start",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/accounts/{id}/login/status": {
+            "get": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "GET /api/whatsapp/accounts/{id}/login/status",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/bulk-send": {
+            "post": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "批量发送任务已启动",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/drafts": {
+            "get": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "GET /api/whatsapp/drafts",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "POST /api/whatsapp/drafts",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/drafts/{id}": {
+            "put": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "更新草稿",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "删除草稿",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/group-messaging/records": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "获取发送记录",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/group-messaging/send": {
+            "post": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "消息已添加到发送队列",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/group-messaging/send-confirmed": {
+            "post": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "按已核对的账号和完整收件人名单受理即时群发",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/group-messaging/senders": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "查询可核对的 WhatsApp 发送账号",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/group-messaging/status/{queue_id}": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "获取发送状态",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/jobs": {
+            "get": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "列出群发任务",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "群发任务已创建",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/jobs/{id}": {
+            "get": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "获取群发任务详情",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "whatsapp"
+                ],
+                "summary": "删除群发任务",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/jobs/{id}/progress": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "批量发送进度（BulkMatrix.vue 轮询依赖）",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/lead-groups": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "获取线索库中的群体",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/templates": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "获取消息模板列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "创建消息模板",
+                "responses": {}
+            }
+        },
+        "/api/whatsapp/templates/{id}": {
+            "get": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "获取消息模板详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "更新消息模板",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "group-messaging"
+                ],
+                "summary": "删除消息模板",
+                "responses": {}
             }
         },
         "/api/workflows/execute": {
@@ -5438,7 +16207,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowExecuteRequest"
+                            "$ref": "#/definitions/dto.WorkflowExecuteRequest"
                         }
                     }
                 ],
@@ -5446,13 +16215,13 @@ const docTemplate = `{
                     "200": {
                         "description": "执行成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5508,7 +16277,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5545,7 +16314,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5582,7 +16351,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5619,7 +16388,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5656,7 +16425,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5685,7 +16454,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowVersionCreateRequest"
+                            "$ref": "#/definitions/dto.WorkflowVersionCreateRequest"
                         }
                     }
                 ],
@@ -5693,13 +16462,13 @@ const docTemplate = `{
                     "200": {
                         "description": "创建成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5736,13 +16505,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5778,7 +16547,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowVersionUpdateRequest"
+                            "$ref": "#/definitions/dto.WorkflowVersionUpdateRequest"
                         }
                     }
                 ],
@@ -5786,7 +16555,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "工作流修订或状态冲突",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5821,7 +16596,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5858,7 +16633,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -5889,21 +16664,643 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "发布修订",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.WorkflowVersionPublishRequest"
+                        }
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "工作流修订或状态冲突",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
             }
+        },
+        "/api/ws/ticket": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "坐席/管理端 WS 连接用：JWT 在 Authorization 头里换一个 60s 单次消费\n的一次性 ticket，连接 /api/ws/* 时 URL 只带 ticket，长期凭据不进 access log",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "铸造 WebSocket 一次性 ticket",
+                "responses": {
+                    "200": {
+                        "description": "ticket + expires_in",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "未认证",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/xianyu-card/list": {
+            "get": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "获取闲鱼卡片列表",
+                "responses": {}
+            }
+        },
+        "/api/xianyu-card/overall-stats": {
+            "get": {
+                "tags": [
+                    "xianyu-card-stats"
+                ],
+                "summary": "获取闲鱼卡片整体统计",
+                "responses": {}
+            }
+        },
+        "/api/xianyu-card/stats/{id}": {
+            "get": {
+                "tags": [
+                    "xianyu-card-stats"
+                ],
+                "summary": "获取闲鱼卡片统计数据",
+                "responses": {}
+            }
+        },
+        "/api/xianyu-card/{id}": {
+            "get": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "根据ID获取闲鱼卡片",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "更新闲鱼卡片",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "删除闲鱼卡片",
+                "responses": {}
+            }
+        },
+        "/api/xianyu/create": {
+            "post": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "创建闲鱼卡片",
+                "responses": {}
+            }
+        },
+        "/api/xianyu/{id}/click": {
+            "post": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "记录闲鱼卡片点击",
+                "responses": {}
+            }
+        },
+        "/api/xianyu/{id}/generate-short-link": {
+            "post": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "生成短链",
+                "responses": {}
+            }
+        },
+        "/api/xianyu/{id}/share": {
+            "post": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "记录闲鱼卡片分享",
+                "responses": {}
+            }
+        },
+        "/api/xianyu/{id}/view": {
+            "post": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "记录闲鱼卡片浏览",
+                "responses": {}
+            }
+        },
+        "/api/xiaohongshu-card/list": {
+            "get": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "获取小红书卡片列表",
+                "responses": {}
+            }
+        },
+        "/api/xiaohongshu-card/overall-stats": {
+            "get": {
+                "tags": [
+                    "xiaohongshu-card-stats"
+                ],
+                "summary": "获取小红书卡片的总体统计数据",
+                "responses": {}
+            }
+        },
+        "/api/xiaohongshu-card/stats/{id}": {
+            "get": {
+                "tags": [
+                    "xiaohongshu-card-stats"
+                ],
+                "summary": "获取单个小红书卡片的统计数据",
+                "responses": {}
+            }
+        },
+        "/api/xiaohongshu-card/{id}": {
+            "get": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "根据ID获取小红书卡片",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "更新小红书卡片",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "删除小红书卡片",
+                "responses": {}
+            }
+        },
+        "/api/xiaohongshu/create": {
+            "post": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "创建小红书卡片",
+                "responses": {}
+            }
+        },
+        "/api/xiaohongshu/{id}/generate-short-link": {
+            "post": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "为小红书卡片生成短链",
+                "responses": {}
+            }
+        },
+        "/share/douyin/{id}": {
+            "get": {
+                "tags": [
+                    "douyin-card"
+                ],
+                "summary": "渲染卡片分享页面（统一卡片聊天页，含联系客服按钮）",
+                "responses": {}
+            }
+        },
+        "/share/kuaishou/{id}": {
+            "get": {
+                "tags": [
+                    "kuaishou-card"
+                ],
+                "summary": "渲染卡片分享页面（统一卡片聊天页，含联系客服按钮）",
+                "responses": {}
+            }
+        },
+        "/share/xianyu/{id}": {
+            "get": {
+                "tags": [
+                    "xianyu-card"
+                ],
+                "summary": "渲染卡片分享页面（统一卡片聊天页，含联系客服按钮）",
+                "responses": {}
+            }
+        },
+        "/share/xiaohongshu/{id}": {
+            "get": {
+                "tags": [
+                    "xiaohongshu-card"
+                ],
+                "summary": "渲染卡片分享页面（统一卡片聊天页，含联系客服按钮）",
+                "responses": {}
+            }
         }
     },
     "definitions": {
-        "hivemtk-user_internal_dto.ClueEngagementRequest": {
+        "contract.Status": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count 累计被拒次数（同一原因会累加；用于判断\"是不是一直在打\"）",
+                    "type": "integer"
+                },
+                "declared": {
+                    "description": "Declared / Required 两侧版本，排障时第一眼要看的两格",
+                    "type": "integer"
+                },
+                "message": {
+                    "description": "Message 平台给出的原因（可为空 = 没被拒过）",
+                    "type": "string"
+                },
+                "required": {
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "Since 最近一次被拒的时间（RFC3339，空 = 没被拒过）",
+                    "type": "string"
+                }
+            }
+        },
+        "controller.AddBlacklistRequest": {
+            "type": "object",
+            "required": [
+                "domain"
+            ],
+            "properties": {
+                "domain": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "ttl_hours": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controller.BatchRecognizeRequest": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/controller.RecognizeRequest"
+                    }
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "controller.CollectRequest": {
+            "type": "object",
+            "properties": {
+                "window_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controller.RecognizeRequest": {
+            "type": "object",
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "session_id": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.WebhookRequest": {
+            "type": "object",
+            "required": [
+                "messageId",
+                "phone"
+            ],
+            "properties": {
+                "carrier": {
+                    "type": "string"
+                },
+                "deliveredAt": {
+                    "type": "string"
+                },
+                "errorCode": {
+                    "type": "string"
+                },
+                "errorMsg": {
+                    "type": "string"
+                },
+                "jobId": {
+                    "type": "string"
+                },
+                "messageId": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "sentAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.billDeriveBody": {
+            "type": "object",
+            "properties": {
+                "due_at": {
+                    "type": "string"
+                },
+                "quote_row_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.bindItemReq": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "item_id": {
+                                "type": "integer"
+                            },
+                            "type": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "controller.faqCreateReq": {
+            "type": "object",
+            "required": [
+                "agent_id",
+                "answer",
+                "question"
+            ],
+            "properties": {
+                "agent_id": {
+                    "type": "integer"
+                },
+                "answer": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "confidence": {
+                    "type": "number"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "intent": {
+                    "type": "string"
+                },
+                "keywords": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "question": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.mergeRequest": {
+            "type": "object",
+            "required": [
+                "primary_id",
+                "secondary_id"
+            ],
+            "properties": {
+                "primary_id": {
+                    "type": "string"
+                },
+                "secondary_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "controller.opportunityEditBody": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "expected_close_at": {
+                    "description": "nil = 没有关单日目标（常态）",
+                    "type": "string"
+                },
+                "owner_user_id": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controller.opportunityLostBody": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controller.opportunityStageBody": {
+            "type": "object",
+            "properties": {
+                "to_stage": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controller.opportunityVersionBody": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controller.quoteReviseBody": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "description": "空 = 沿用基准版",
+                    "type": "string"
+                },
+                "lines": {
+                    "description": "对基准行的覆盖与追加，可空",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.QuoteLineInput"
+                    }
+                },
+                "opportunity_id": {
+                    "description": "留空 = 继承基准版的归属；给了别的号会被服务层拒",
+                    "type": "string"
+                },
+                "valid_until": {
+                    "description": "nil = 沿用基准版",
+                    "type": "string"
+                }
+            }
+        },
+        "controller.quoteSendBody": {
+            "type": "object",
+            "properties": {
+                "approval_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "delivery.Record": {
+            "type": "object",
+            "properties": {
+                "accepted_at": {
+                    "type": "string"
+                },
+                "accepted_count": {
+                    "type": "integer"
+                },
+                "confirmed_at": {
+                    "type": "string"
+                },
+                "confirmed_count": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "error_code": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "receipt_id": {
+                    "type": "string"
+                },
+                "send_attempts": {
+                    "description": "持久化发送尝试；外部受理次数以回执为准。",
+                    "type": "integer"
+                },
+                "state": {
+                    "$ref": "#/definitions/delivery.State"
+                }
+            }
+        },
+        "delivery.State": {
+            "type": "string",
+            "enum": [
+                "intended",
+                "blocked",
+                "sending",
+                "unknown",
+                "accepted",
+                "confirmed",
+                "rejected",
+                "absent"
+            ],
+            "x-enum-comments": {
+                "Absent": "仅外部查询结果，不是账本状态。"
+            },
+            "x-enum-descriptions": [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "仅外部查询结果，不是账本状态。"
+            ],
+            "x-enum-varnames": [
+                "Intended",
+                "Blocked",
+                "Sending",
+                "Unknown",
+                "Accepted",
+                "Confirmed",
+                "Rejected",
+                "Absent"
+            ]
+        },
+        "dto.ClueEngagementRequest": {
             "type": "object",
             "required": [
                 "clue_id",
@@ -5922,13 +17319,13 @@ const docTemplate = `{
                 "payload": {}
             }
         },
-        "hivemtk-user_internal_dto.ClueScoreListResponse": {
+        "dto.ClueScoreListResponse": {
             "type": "object",
             "properties": {
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreResponse"
+                        "$ref": "#/definitions/dto.ClueScoreResponse"
                     }
                 },
                 "page": {
@@ -5942,7 +17339,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.ClueScoreRequest": {
+        "dto.ClueScoreRequest": {
             "type": "object",
             "required": [
                 "clue_id"
@@ -5953,7 +17350,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.ClueScoreResponse": {
+        "dto.ClueScoreResponse": {
             "type": "object",
             "properties": {
                 "account": {
@@ -5997,7 +17394,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.CreateShortLinkRequest": {
+        "dto.CreateShortLinkRequest": {
             "type": "object",
             "required": [
                 "original_url",
@@ -6036,13 +17433,13 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.CustomerRFMListResponse": {
+        "dto.CustomerRFMListResponse": {
             "type": "object",
             "properties": {
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse"
+                        "$ref": "#/definitions/dto.CustomerRFMResponse"
                     }
                 },
                 "page": {
@@ -6056,7 +17453,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.CustomerRFMResponse": {
+        "dto.CustomerRFMResponse": {
             "type": "object",
             "properties": {
                 "avg_order_value": {
@@ -6109,7 +17506,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.DomainPoolCreateRequest": {
+        "dto.DomainPoolCreateRequest": {
             "type": "object",
             "required": [
                 "domain"
@@ -6126,7 +17523,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.DomainPoolUpdateRequest": {
+        "dto.DomainPoolUpdateRequest": {
             "type": "object",
             "required": [
                 "domain",
@@ -6153,7 +17550,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RFMComputeAllResponse": {
+        "dto.RFMComputeAllResponse": {
             "type": "object",
             "properties": {
                 "computed": {
@@ -6164,7 +17561,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RFMComputeRequest": {
+        "dto.RFMComputeRequest": {
             "type": "object",
             "properties": {
                 "customer_id": {
@@ -6172,7 +17569,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RFMDistributionResponse": {
+        "dto.RFMDistributionResponse": {
             "type": "object",
             "properties": {
                 "distribution": {
@@ -6187,7 +17584,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RecoveryDistributionResponse": {
+        "dto.RecoveryDistributionResponse": {
             "type": "object",
             "properties": {
                 "distribution": {
@@ -6202,7 +17599,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RecoveryEnqueueRequest": {
+        "dto.RecoveryEnqueueRequest": {
             "type": "object",
             "required": [
                 "customer_id"
@@ -6258,7 +17655,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RecoveryMarkAttemptRequest": {
+        "dto.RecoveryMarkAttemptRequest": {
             "type": "object",
             "required": [
                 "channel",
@@ -6279,7 +17676,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RecoveryMarkRecoveredRequest": {
+        "dto.RecoveryMarkRecoveredRequest": {
             "type": "object",
             "properties": {
                 "recovery_value": {
@@ -6287,13 +17684,13 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RecoveryQueueListResponse": {
+        "dto.RecoveryQueueListResponse": {
             "type": "object",
             "properties": {
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse"
+                        "$ref": "#/definitions/dto.RecoveryQueueResponse"
                     }
                 },
                 "page": {
@@ -6307,7 +17704,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.RecoveryQueueResponse": {
+        "dto.RecoveryQueueResponse": {
             "type": "object",
             "properties": {
                 "account": {
@@ -6369,7 +17766,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPABTestConfig": {
+        "dto.SOPABTestConfig": {
             "type": "object",
             "properties": {
                 "enabled": {
@@ -6381,12 +17778,12 @@ const docTemplate = `{
                 "variants": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPABTestVariant"
+                        "$ref": "#/definitions/dto.SOPABTestVariant"
                     }
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPABTestVariant": {
+        "dto.SOPABTestVariant": {
             "type": "object",
             "properties": {
                 "name": {
@@ -6400,7 +17797,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPConditionBranch": {
+        "dto.SOPConditionBranch": {
             "type": "object",
             "properties": {
                 "condition": {
@@ -6417,7 +17814,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPEdge": {
+        "dto.SOPEdge": {
             "type": "object",
             "properties": {
                 "from": {
@@ -6431,13 +17828,13 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPGraph": {
+        "dto.SOPGraph": {
             "type": "object",
             "properties": {
                 "edges": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPEdge"
+                        "$ref": "#/definitions/dto.SOPEdge"
                     }
                 },
                 "entry": {
@@ -6455,7 +17852,7 @@ const docTemplate = `{
                 "nodes": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPNode"
+                        "$ref": "#/definitions/dto.SOPNode"
                     }
                 },
                 "scenario": {
@@ -6470,7 +17867,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPNode": {
+        "dto.SOPNode": {
             "type": "object",
             "properties": {
                 "condition": {
@@ -6479,7 +17876,7 @@ const docTemplate = `{
                 "conditions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPConditionBranch"
+                        "$ref": "#/definitions/dto.SOPConditionBranch"
                     }
                 },
                 "config": {
@@ -6506,7 +17903,7 @@ const docTemplate = `{
                     }
                 },
                 "position": {
-                    "$ref": "#/definitions/hivemtk-user_internal_dto.SOPPosition"
+                    "$ref": "#/definitions/dto.SOPPosition"
                 },
                 "prompt": {
                     "type": "string"
@@ -6522,7 +17919,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SOPPosition": {
+        "dto.SOPPosition": {
             "type": "object",
             "properties": {
                 "x": {
@@ -6533,7 +17930,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.ScoreAllResponse": {
+        "dto.ScoreAllResponse": {
             "type": "object",
             "properties": {
                 "limit": {
@@ -6544,7 +17941,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SendEmailRequest": {
+        "dto.SendEmailRequest": {
             "type": "object",
             "required": [
                 "content",
@@ -6582,7 +17979,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SmsAliyunConfig": {
+        "dto.SmsAliyunConfig": {
             "type": "object",
             "properties": {
                 "accessKeyId": {
@@ -6596,14 +17993,14 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SmsConfigRequest": {
+        "dto.SmsConfigRequest": {
             "type": "object",
             "required": [
                 "defaultProvider"
             ],
             "properties": {
                 "aliyun": {
-                    "$ref": "#/definitions/hivemtk-user_internal_dto.SmsAliyunConfig"
+                    "$ref": "#/definitions/dto.SmsAliyunConfig"
                 },
                 "dailyLimit": {
                     "type": "integer",
@@ -6619,7 +18016,7 @@ const docTemplate = `{
                     ]
                 },
                 "huawei": {
-                    "$ref": "#/definitions/hivemtk-user_internal_dto.SmsHuaweiConfig"
+                    "$ref": "#/definitions/dto.SmsHuaweiConfig"
                 },
                 "rateLimit": {
                     "type": "integer",
@@ -6632,11 +18029,11 @@ const docTemplate = `{
                     "minimum": 0
                 },
                 "tencent": {
-                    "$ref": "#/definitions/hivemtk-user_internal_dto.SmsTencentConfig"
+                    "$ref": "#/definitions/dto.SmsTencentConfig"
                 }
             }
         },
-        "hivemtk-user_internal_dto.SmsHuaweiConfig": {
+        "dto.SmsHuaweiConfig": {
             "type": "object",
             "properties": {
                 "appKey": {
@@ -6653,7 +18050,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.SmsTencentConfig": {
+        "dto.SmsTencentConfig": {
             "type": "object",
             "properties": {
                 "appId": {
@@ -6670,13 +18067,37 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.UpdateShortLinkRequest": {
+        "dto.UpdateClueRequest": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "city": {
+                    "type": "string"
+                },
+                "desc": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner_account": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.UpdateShortLinkRequest": {
             "type": "object",
             "required": [
                 "id",
                 "original_url"
             ],
             "properties": {
+                "clear_password": {
+                    "description": "ClearPassword 显式清空访问密码。空密码请求的语义是\"保留旧密码\"\n（前端不再拿得到明文，编辑时留空不应静默清掉访问控制）。",
+                    "type": "boolean"
+                },
                 "description": {
                     "type": "string"
                 },
@@ -6715,7 +18136,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.WorkflowExecuteRequest": {
+        "dto.WorkflowExecuteRequest": {
             "type": "object",
             "required": [
                 "workflow_id"
@@ -6730,7 +18151,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.WorkflowVersionCreateRequest": {
+        "dto.WorkflowVersionCreateRequest": {
             "type": "object",
             "required": [
                 "definition",
@@ -6759,10 +18180,23 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_dto.WorkflowVersionUpdateRequest": {
+        "dto.WorkflowVersionPublishRequest": {
+            "type": "object",
+            "required": [
+                "expected_revision"
+            ],
+            "properties": {
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "dto.WorkflowVersionUpdateRequest": {
             "type": "object",
             "required": [
                 "definition",
+                "expected_revision",
                 "name"
             ],
             "properties": {
@@ -6776,12 +18210,16 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "name": {
                     "type": "string"
                 }
             }
         },
-        "hivemtk-user_internal_model.CustomerEvent": {
+        "model.CustomerEvent": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -6794,20 +18232,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "event_source": {
-                    "$ref": "#/definitions/hivemtk-user_internal_model.EventSource"
+                    "$ref": "#/definitions/model.EventSource"
                 },
                 "event_type": {
-                    "$ref": "#/definitions/hivemtk-user_internal_model.EventType"
+                    "$ref": "#/definitions/model.EventType"
                 },
                 "id": {
                     "type": "string"
                 },
                 "occurred_at": {
                     "type": "string"
+                },
+                "tenant_id": {
+                    "type": "integer"
                 }
             }
         },
-        "hivemtk-user_internal_model.DomainBlacklist": {
+        "model.DomainBlacklist": {
             "type": "object",
             "properties": {
                 "active": {
@@ -6834,12 +18275,15 @@ const docTemplate = `{
                 "source": {
                     "type": "string"
                 },
+                "tenant_id": {
+                    "type": "integer"
+                },
                 "updated_at": {
                     "type": "string"
                 }
             }
         },
-        "hivemtk-user_internal_model.DomainHealthLog": {
+        "model.DomainHealthLog": {
             "type": "object",
             "properties": {
                 "action_taken": {
@@ -6886,10 +18330,13 @@ const docTemplate = `{
                 },
                 "on_blacklist": {
                     "type": "boolean"
+                },
+                "tenant_id": {
+                    "type": "integer"
                 }
             }
         },
-        "hivemtk-user_internal_model.DomainPool": {
+        "model.DomainPool": {
             "type": "object",
             "properties": {
                 "auto_switch_enabled": {
@@ -6952,12 +18399,15 @@ const docTemplate = `{
                 "switched_from_id": {
                     "type": "integer"
                 },
+                "tenant_id": {
+                    "type": "integer"
+                },
                 "updated_at": {
                     "type": "string"
                 }
             }
         },
-        "hivemtk-user_internal_model.EventSource": {
+        "model.EventSource": {
             "type": "string",
             "enum": [
                 "wechat",
@@ -6974,7 +18424,7 @@ const docTemplate = `{
                 "EventSourceApp"
             ]
         },
-        "hivemtk-user_internal_model.EventType": {
+        "model.EventType": {
             "type": "string",
             "enum": [
                 "page_view",
@@ -6993,49 +18443,39 @@ const docTemplate = `{
                 "EventTypeLogin"
             ]
         },
-        "hivemtk-user_internal_pkg_shared_service.SystemInfo": {
+        "model.SecurityAuditItem": {
             "type": "object",
             "properties": {
-                "alloc_memory": {
+                "audit_id": {
                     "type": "integer"
                 },
-                "cpu_usage": {
-                    "type": "number"
-                },
-                "disk_usage": {
-                    "type": "number"
-                },
-                "go_version": {
+                "category": {
                     "type": "string"
                 },
-                "hostname": {
+                "created_at": {
                     "type": "string"
                 },
-                "memory_usage": {
-                    "type": "number"
-                },
-                "num_cpu": {
+                "id": {
                     "type": "integer"
                 },
-                "num_goroutine": {
-                    "type": "integer"
-                },
-                "platform_enabled": {
-                    "description": "PlatformEnabled 平台集成是否启用（PLATFORM_ENABLED）。/api/system/info 是 public 端点，\n前端启动即可拿到，用来隐藏那些\"点了必然 403\"的上架入口。",
-                    "type": "boolean"
-                },
-                "server_time": {
+                "level": {
                     "type": "string"
                 },
-                "sys_memory": {
-                    "type": "integer"
+                "message": {
+                    "type": "string"
                 },
-                "uptime": {
+                "name": {
+                    "type": "string"
+                },
+                "result": {
+                    "type": "string"
+                },
+                "tenant_id": {
                     "type": "integer"
                 }
             }
         },
-        "hivemtk-user_internal_pkg_utils_response.Response": {
+        "response.Response": {
             "type": "object",
             "properties": {
                 "code": {},
@@ -7045,7 +18485,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.AlertRuleRequest": {
+        "service.AlertRuleRequest": {
             "type": "object",
             "required": [
                 "name",
@@ -7094,24 +18534,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.CarrierStat": {
-            "type": "object",
-            "properties": {
-                "delivered": {
-                    "type": "integer"
-                },
-                "delivery_rate": {
-                    "type": "number"
-                },
-                "failed": {
-                    "type": "integer"
-                },
-                "total": {
-                    "type": "integer"
-                }
-            }
-        },
-        "hivemtk-user_internal_service.ChangePasswordRequest": {
+        "service.ChangePasswordRequest": {
             "type": "object",
             "required": [
                 "new_password",
@@ -7127,7 +18550,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.ClueInfo": {
+        "service.ClueInfo": {
             "type": "object",
             "properties": {
                 "clue_id": {
@@ -7159,7 +18582,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.CreateRequest": {
+        "service.CreateRequest": {
             "type": "object",
             "required": [
                 "name",
@@ -7168,7 +18591,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "ab_test_config": {
-                    "$ref": "#/definitions/hivemtk-user_internal_dto.SOPABTestConfig"
+                    "$ref": "#/definitions/dto.SOPABTestConfig"
                 },
                 "created_by": {
                     "type": "integer"
@@ -7186,7 +18609,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "sop_graph": {
-                    "$ref": "#/definitions/hivemtk-user_internal_dto.SOPGraph"
+                    "$ref": "#/definitions/dto.SOPGraph"
                 },
                 "trigger_config": {
                     "type": "object",
@@ -7197,52 +18620,97 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.Customer360DTO": {
+        "service.Customer360DTO": {
             "type": "object",
             "properties": {
                 "basic_info": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.CustomerBasicInfo"
+                    "$ref": "#/definitions/service.CustomerBasicInfo"
                 },
                 "clue_info": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.ClueInfo"
+                    "$ref": "#/definitions/service.ClueInfo"
+                },
+                "company_relations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.CustomerCompanyRelationDTO"
+                    }
                 },
                 "interaction_stats": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.InteractionStats"
+                    "$ref": "#/definitions/service.InteractionStats"
                 },
                 "message_history": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.MessageHistoryItem"
+                        "$ref": "#/definitions/service.MessageHistoryItem"
                     }
                 },
                 "order_info": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.OrderInfo"
+                    "$ref": "#/definitions/service.OrderInfo"
                 },
                 "session_history": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.SessionHistoryItem"
+                        "$ref": "#/definitions/service.SessionHistoryItem"
                     }
                 },
                 "session_stats": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.SessionStatistics"
+                    "$ref": "#/definitions/service.SessionStatistics"
                 },
                 "user_profile": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.UserProfile"
+                    "$ref": "#/definitions/service.UserProfile"
                 }
             }
         },
-        "hivemtk-user_internal_service.CustomerBasicInfo": {
+        "service.CustomerBasicInfo": {
             "type": "object",
             "properties": {
+                "business_type": {
+                    "type": "string"
+                },
+                "company_id": {
+                    "type": "integer"
+                },
                 "first_seen_at": {
+                    "type": "string"
+                },
+                "first_touch_at": {
+                    "type": "string"
+                },
+                "industry": {
                     "type": "string"
                 },
                 "last_seen_at": {
                     "type": "string"
                 },
+                "last_touch_at": {
+                    "type": "string"
+                },
+                "owner_user_id": {
+                    "type": "integer"
+                },
+                "requirement_category": {
+                    "type": "string"
+                },
+                "source_account_id": {
+                    "type": "string"
+                },
+                "source_channel": {
+                    "type": "string"
+                },
+                "source_conversation_id": {
+                    "type": "string"
+                },
+                "source_message_id": {
+                    "type": "string"
+                },
                 "source_platform": {
                     "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "user_avatar": {
                     "type": "string"
@@ -7261,7 +18729,39 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.CustomerDTO": {
+        "service.CustomerCompanyRelationDTO": {
+            "type": "object",
+            "properties": {
+                "company_id": {
+                    "type": "integer"
+                },
+                "company_name": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "industry": {
+                    "type": "string"
+                },
+                "is_primary": {
+                    "type": "boolean"
+                },
+                "relation_type": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "source_ref": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.CustomerDTO": {
             "type": "object",
             "properties": {
                 "douyin_open_id": {
@@ -7281,48 +18781,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.DeliveryRateMetrics": {
-            "type": "object",
-            "properties": {
-                "blacklisted": {
-                    "type": "integer"
-                },
-                "by_carrier": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.CarrierStat"
-                    }
-                },
-                "delivered": {
-                    "type": "integer"
-                },
-                "delivery_rate": {
-                    "type": "number"
-                },
-                "failed": {
-                    "type": "integer"
-                },
-                "failure_rate": {
-                    "type": "number"
-                },
-                "portability": {
-                    "type": "integer"
-                },
-                "retryable": {
-                    "type": "integer"
-                },
-                "total_sent": {
-                    "type": "integer"
-                },
-                "window_end": {
-                    "type": "string"
-                },
-                "window_start": {
-                    "type": "string"
-                }
-            }
-        },
-        "hivemtk-user_internal_service.HealthCheckResult": {
+        "service.HealthCheckResult": {
             "type": "object",
             "properties": {
                 "action_taken": {
@@ -7369,7 +18828,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.InteractionStats": {
+        "service.InteractionStats": {
             "type": "object",
             "properties": {
                 "avg_messages_per_session": {
@@ -7404,14 +18863,20 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.LoginRequest": {
+        "service.LoginRequest": {
             "type": "object",
             "required": [
-                "password",
-                "username"
+                "password"
             ],
             "properties": {
+                "email": {
+                    "type": "string"
+                },
                 "password": {
+                    "type": "string"
+                },
+                "tenant_code": {
+                    "description": "租户短码（on 模式可选，提供则按租户 scope 查用户名）",
                     "type": "string"
                 },
                 "username": {
@@ -7419,7 +18884,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.LowRecallQuery": {
+        "service.LowRecallQuery": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -7454,35 +18919,12 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.MergePreviewRule": {
+        "service.MergePreviewRule": {
             "type": "object",
             "properties": {
-                "enabled": {
-                    "type": "boolean"
-                },
-                "field": {
+                "action": {
                     "type": "string"
                 },
-                "fields": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "name": {
-                    "type": "string"
-                },
-                "op": {
-                    "type": "string"
-                },
-                "threshold": {
-                    "type": "integer"
-                }
-            }
-        },
-        "hivemtk-user_internal_service.MergeRule": {
-            "type": "object",
-            "properties": {
                 "built_in": {
                     "type": "boolean"
                 },
@@ -7498,6 +18940,12 @@ const docTemplate = `{
                 "field": {
                     "type": "string"
                 },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -7510,6 +18958,12 @@ const docTemplate = `{
                 "priority": {
                     "type": "integer"
                 },
+                "threshold": {
+                    "type": "integer"
+                },
+                "type": {
+                    "type": "string"
+                },
                 "updated_at": {
                     "type": "string"
                 },
@@ -7518,32 +18972,93 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.MergeRuleSet": {
+        "service.MergeRule": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "auto|review",
+                    "type": "string"
+                },
+                "built_in": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "example": {
+                    "type": "string"
+                },
+                "field": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "op": {
+                    "type": "string"
+                },
+                "priority": {
+                    "type": "integer"
+                },
+                "threshold": {
+                    "type": "integer"
+                },
+                "type": {
+                    "description": "deterministic|probabilistic",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.MergeRuleSet": {
             "type": "object",
             "properties": {
                 "built_in": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.MergeRule"
+                        "$ref": "#/definitions/service.MergeRule"
                     }
                 },
                 "custom": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.MergeRule"
+                        "$ref": "#/definitions/service.MergeRule"
                     }
                 },
                 "strategy": {
-                    "$ref": "#/definitions/hivemtk-user_internal_service.MergeStrategy"
+                    "$ref": "#/definitions/service.MergeStrategy"
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "version": {
+                    "type": "integer"
                 }
             }
         },
-        "hivemtk-user_internal_service.MergeStrategy": {
+        "service.MergeStrategy": {
             "type": "object",
             "properties": {
+                "auto_merge_enabled": {
+                    "type": "boolean"
+                },
                 "conflict_behavior": {
                     "type": "string"
                 },
@@ -7564,9 +19079,12 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.MessageHistoryItem": {
+        "service.MessageHistoryItem": {
             "type": "object",
             "properties": {
+                "account_id": {
+                    "type": "string"
+                },
                 "ai_confidence": {
                     "type": "number"
                 },
@@ -7576,7 +19094,46 @@ const docTemplate = `{
                 "content_type": {
                     "type": "string"
                 },
+                "conversation_id": {
+                    "type": "string"
+                },
                 "created_at": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "group_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_group": {
+                    "type": "boolean"
+                },
+                "is_origin": {
+                    "type": "boolean"
+                },
+                "message_id": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "quote_author_id": {
+                    "type": "string"
+                },
+                "quote_author_name": {
+                    "type": "string"
+                },
+                "reply_to_event_id": {
+                    "type": "string"
+                },
+                "reply_to_seq": {
+                    "type": "integer"
+                },
+                "sender_id": {
                     "type": "string"
                 },
                 "sender_name": {
@@ -7590,36 +19147,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.NodeHeatmapEntry": {
-            "type": "object",
-            "properties": {
-                "avg_duration_ms": {
-                    "type": "number"
-                },
-                "completed": {
-                    "type": "integer"
-                },
-                "drop_rate": {
-                    "type": "number"
-                },
-                "entered": {
-                    "type": "integer"
-                },
-                "node_id": {
-                    "type": "string"
-                },
-                "node_type": {
-                    "type": "string"
-                },
-                "status_dist": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "integer"
-                    }
-                }
-            }
-        },
-        "hivemtk-user_internal_service.OrderInfo": {
+        "service.OrderInfo": {
             "type": "object",
             "properties": {
                 "last_order_amount": {
@@ -7634,7 +19162,7 @@ const docTemplate = `{
                 "orders": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.OrderItem"
+                        "$ref": "#/definitions/service.OrderItem"
                     }
                 },
                 "total_amount": {
@@ -7645,7 +19173,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.OrderItem": {
+        "service.OrderItem": {
             "type": "object",
             "properties": {
                 "amount": {
@@ -7654,18 +19182,33 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "match_basis": {
+                    "type": "string"
+                },
                 "order_id": {
+                    "type": "string"
+                },
+                "pay_time": {
+                    "type": "string"
+                },
+                "platform": {
                     "type": "string"
                 },
                 "product_name": {
                     "type": "string"
                 },
+                "source_account_id": {
+                    "type": "string"
+                },
                 "status": {
                     "type": "string"
+                },
+                "total_amount": {
+                    "type": "integer"
                 }
             }
         },
-        "hivemtk-user_internal_service.QuoteGenerateInput": {
+        "service.QuoteGenerateInput": {
             "type": "object",
             "properties": {
                 "currency": {
@@ -7676,7 +19219,7 @@ const docTemplate = `{
                     "description": "对模板/基准行的覆盖与追加，可空",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.QuoteLineInput"
+                        "$ref": "#/definitions/service.QuoteLineInput"
                     }
                 },
                 "opportunity_id": {
@@ -7693,7 +19236,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.QuoteLineInput": {
+        "service.QuoteLineInput": {
             "type": "object",
             "properties": {
                 "discount_percent": {
@@ -7713,7 +19256,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.RagHealthDimension": {
+        "service.RagHealthDimension": {
             "type": "object",
             "properties": {
                 "key": {
@@ -7742,7 +19285,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.RagHealthReport": {
+        "service.RagHealthReport": {
             "type": "object",
             "properties": {
                 "checked_at": {
@@ -7751,7 +19294,7 @@ const docTemplate = `{
                 "dimensions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.RagHealthDimension"
+                        "$ref": "#/definitions/service.RagHealthDimension"
                     }
                 },
                 "grade": {
@@ -7771,7 +19314,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.RagRecallMetricsSummary": {
+        "service.RagRecallMetricsSummary": {
             "type": "object",
             "properties": {
                 "avg_latency_ms": {
@@ -7812,7 +19355,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.RecallMetrics": {
+        "service.RecallMetrics": {
             "type": "object",
             "properties": {
                 "avg_latency_ms": {
@@ -7844,7 +19387,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.RegisterRequest": {
+        "service.RegisterRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -7852,7 +19395,21 @@ const docTemplate = `{
                 "username"
             ],
             "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "agreement_version": {
+                    "description": "AgreementVersion 用户同意的协议版本",
+                    "type": "string"
+                },
+                "company_name": {
+                    "description": "---- 开户登记（平台监管责任）----\n需求原文：租户开户必须收集「电话，邮箱，公司名称，负责人等」。\n走 /api/auth/register 这条路（单机部署的默认注册入口）时同样必须收 ——\n否则用户从自助注册进来的商户在平台端就是一条查不到人的记录。",
+                    "type": "string"
+                },
                 "email": {
+                    "type": "string"
+                },
+                "license_no": {
                     "type": "string"
                 },
                 "password": {
@@ -7866,6 +19423,14 @@ const docTemplate = `{
                 "real_name": {
                     "type": "string"
                 },
+                "regulatory_ack": {
+                    "description": "RegulatoryAck 用户已勾选监管告知",
+                    "type": "boolean"
+                },
+                "tenant_code": {
+                    "description": "TenantCode 加入哪个租户（on 模式必填：自助注册只在租户内加人，\n不创建新租户；开户走 /api/tenant/register）",
+                    "type": "string"
+                },
                 "username": {
                     "type": "string",
                     "maxLength": 32,
@@ -7873,7 +19438,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.RequestPasswordResetRequest": {
+        "service.RequestPasswordResetRequest": {
             "type": "object",
             "required": [
                 "email"
@@ -7884,7 +19449,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.ResetPasswordRequest": {
+        "service.ResetPasswordRequest": {
             "type": "object",
             "required": [
                 "new_password",
@@ -7900,7 +19465,107 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.SessionHistoryItem": {
+        "service.SecurityLastAudit": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "passed": {
+                    "type": "integer"
+                },
+                "risk_level": {
+                    "type": "string"
+                },
+                "score": {
+                    "type": "integer"
+                },
+                "warnings": {
+                    "type": "integer"
+                },
+                "weak_password": {
+                    "description": "WeakPassword 弱密码抽样项的结论（result + message）；从未跑过含该项的审计时为 nil。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.SecurityAuditItem"
+                        }
+                    ]
+                }
+            }
+        },
+        "service.SecurityOverview": {
+            "type": "object",
+            "properties": {
+                "generated_at": {
+                    "type": "string"
+                },
+                "high_risk_login_events_24h": {
+                    "type": "integer"
+                },
+                "last_audit": {
+                    "$ref": "#/definitions/service.SecurityLastAudit"
+                },
+                "login_events_24h": {
+                    "type": "integer"
+                },
+                "open_alerts": {
+                    "description": "风险级 → open 数",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
+                "open_alerts_total": {
+                    "type": "integer"
+                },
+                "unauthorized_access": {
+                    "$ref": "#/definitions/service.SecurityUnauthorizedAccess"
+                }
+            }
+        },
+        "service.SecurityUnauthorizedAccess": {
+            "type": "object",
+            "properties": {
+                "installed": {
+                    "description": "recorder 是否装配过（有 kv 行即视为装配）",
+                    "type": "boolean"
+                },
+                "note": {
+                    "description": "not_installed / no_data 时的说明",
+                    "type": "string"
+                },
+                "today": {
+                    "description": "今日按失败形态计数",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
+                "top_paths": {
+                    "description": "近 7 天被打最多的路径前缀（≤5）",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "week_total": {
+                    "description": "近 7 天总数",
+                    "type": "integer"
+                }
+            }
+        },
+        "service.SessionHistoryItem": {
             "type": "object",
             "properties": {
                 "agent_name": {
@@ -7932,7 +19597,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.SessionStatistics": {
+        "service.SessionStatistics": {
             "type": "object",
             "properties": {
                 "active_sessions": {
@@ -7964,7 +19629,7 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.SopHeatmapReport": {
+        "service.SopHeatmapReport": {
             "type": "object",
             "properties": {
                 "generated_at": {
@@ -7973,7 +19638,7 @@ const docTemplate = `{
                 "nodes": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.NodeHeatmapEntry"
+                        "$ref": "#/definitions/sop.NodeHeatmapEntry"
                     }
                 },
                 "sop_id": {
@@ -7990,7 +19655,79 @@ const docTemplate = `{
                 }
             }
         },
-        "hivemtk-user_internal_service.UserProfile": {
+        "service.SystemInfo": {
+            "type": "object",
+            "properties": {
+                "alloc_memory": {
+                    "type": "integer"
+                },
+                "cpu_usage": {
+                    "type": "number"
+                },
+                "disk_usage": {
+                    "type": "number"
+                },
+                "go_version": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "memory_usage": {
+                    "type": "number"
+                },
+                "num_cpu": {
+                    "type": "integer"
+                },
+                "num_goroutine": {
+                    "type": "integer"
+                },
+                "platform_contract": {
+                    "description": "PlatformContract 平台最近一次以 **426** 拒绝本机的契约版本状态。\n\n为什么必须出现在响应里而不只写日志：失败若只进日志，运维无从得知\"平台在要求\n本机升级\"。用指针 + ` + "`" + `omitempty` + "`" + `：从未被拒过时整个字段不出现，off 模式（无平台）\n的响应体与改造前逐字节等价——这是硬约束。只进管理员视图：publicSystemInfo\n是白名单裁剪，不列此字段则不泄露平台契约版本。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/contract.Status"
+                        }
+                    ]
+                },
+                "platform_enabled": {
+                    "description": "PlatformEnabled 平台集成是否启用（PLATFORM_ENABLED）。/api/system/info 是 public 端点，\n前端启动即可拿到，用来隐藏那些\"点了必然 403\"的上架入口。",
+                    "type": "boolean"
+                },
+                "server_time": {
+                    "type": "string"
+                },
+                "sys_memory": {
+                    "type": "integer"
+                },
+                "uptime": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.UpdateProfileRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "phone",
+                "real_name"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "phone": {
+                    "type": "string",
+                    "maxLength": 20
+                },
+                "real_name": {
+                    "type": "string",
+                    "maxLength": 50
+                }
+            }
+        },
+        "service.UserProfile": {
             "type": "object",
             "properties": {
                 "activity_level": {
@@ -8022,259 +19759,90 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_controller.AddBlacklistRequest": {
-            "type": "object",
-            "required": [
-                "domain"
-            ],
-            "properties": {
-                "domain": {
-                    "type": "string"
-                },
-                "platform": {
-                    "type": "string"
-                },
-                "reason": {
-                    "type": "string"
-                },
-                "source": {
-                    "type": "string"
-                },
-                "ttl_hours": {
-                    "type": "integer"
-                }
-            }
-        },
-        "internal_controller.BatchRecognizeRequest": {
+        "sms.CarrierStat": {
             "type": "object",
             "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/internal_controller.RecognizeRequest"
-                    }
-                },
-                "messages": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
-        "internal_controller.CollectRequest": {
-            "type": "object",
-            "properties": {
-                "window_seconds": {
-                    "type": "integer"
-                }
-            }
-        },
-        "internal_controller.RecognizeRequest": {
-            "type": "object",
-            "properties": {
-                "context": {
-                    "type": "string"
-                },
-                "customer_id": {
-                    "type": "string"
-                },
-                "message": {
-                    "type": "string"
-                },
-                "platform": {
-                    "type": "string"
-                },
-                "session_id": {
-                    "type": "string"
-                },
-                "text": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_controller.WebhookRequest": {
-            "type": "object",
-            "required": [
-                "messageId",
-                "phone"
-            ],
-            "properties": {
-                "carrier": {
-                    "type": "string"
-                },
-                "deliveredAt": {
-                    "type": "string"
-                },
-                "errorCode": {
-                    "type": "string"
-                },
-                "errorMsg": {
-                    "type": "string"
-                },
-                "jobId": {
-                    "type": "string"
-                },
-                "messageId": {
-                    "type": "string"
-                },
-                "phone": {
-                    "type": "string"
-                },
-                "provider": {
-                    "type": "string"
-                },
-                "sentAt": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_controller.billDeriveBody": {
-            "type": "object",
-            "properties": {
-                "due_at": {
-                    "type": "string"
-                },
-                "quote_row_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_controller.faqCreateReq": {
-            "type": "object",
-            "required": [
-                "agent_id",
-                "answer",
-                "question"
-            ],
-            "properties": {
-                "agent_id": {
+                "delivered": {
                     "type": "integer"
                 },
-                "answer": {
-                    "type": "string"
-                },
-                "category": {
-                    "type": "string"
-                },
-                "confidence": {
+                "delivery_rate": {
                     "type": "number"
                 },
-                "enabled": {
-                    "type": "boolean"
+                "failed": {
+                    "type": "integer"
                 },
-                "intent": {
-                    "type": "string"
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sms.DeliveryRateMetrics": {
+            "type": "object",
+            "properties": {
+                "blacklisted": {
+                    "type": "integer"
                 },
-                "keywords": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
+                "by_carrier": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/sms.CarrierStat"
                     }
                 },
-                "question": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_controller.mergeRequest": {
-            "type": "object",
-            "required": [
-                "primary_id",
-                "secondary_id"
-            ],
-            "properties": {
-                "primary_id": {
-                    "type": "string"
+                "delivered": {
+                    "type": "integer"
                 },
-                "secondary_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_controller.opportunityEditBody": {
-            "type": "object",
-            "properties": {
-                "amount": {
+                "delivery_rate": {
                     "type": "number"
                 },
-                "currency": {
-                    "type": "string"
-                },
-                "expected_close_at": {
-                    "description": "nil = 没有关单日目标（常态）",
-                    "type": "string"
-                },
-                "owner_user_id": {
-                    "type": "string"
-                },
-                "version": {
+                "failed": {
                     "type": "integer"
+                },
+                "failure_rate": {
+                    "type": "number"
+                },
+                "portability": {
+                    "type": "integer"
+                },
+                "retryable": {
+                    "type": "integer"
+                },
+                "total_sent": {
+                    "type": "integer"
+                },
+                "window_end": {
+                    "type": "string"
+                },
+                "window_start": {
+                    "type": "string"
                 }
             }
         },
-        "internal_controller.opportunityLostBody": {
+        "sop.NodeHeatmapEntry": {
             "type": "object",
             "properties": {
-                "reason": {
+                "avg_duration_ms": {
+                    "type": "number"
+                },
+                "completed": {
+                    "type": "integer"
+                },
+                "drop_rate": {
+                    "type": "number"
+                },
+                "entered": {
+                    "type": "integer"
+                },
+                "node_id": {
                     "type": "string"
                 },
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "internal_controller.opportunityStageBody": {
-            "type": "object",
-            "properties": {
-                "to_stage": {
+                "node_type": {
                     "type": "string"
                 },
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "internal_controller.opportunityVersionBody": {
-            "type": "object",
-            "properties": {
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "internal_controller.quoteReviseBody": {
-            "type": "object",
-            "properties": {
-                "currency": {
-                    "description": "空 = 沿用基准版",
-                    "type": "string"
-                },
-                "lines": {
-                    "description": "对基准行的覆盖与追加，可空",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/hivemtk-user_internal_service.QuoteLineInput"
+                "status_dist": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
                     }
-                },
-                "opportunity_id": {
-                    "description": "留空 = 继承基准版的归属；给了别的号会被服务层拒",
-                    "type": "string"
-                },
-                "valid_until": {
-                    "description": "nil = 沿用基准版",
-                    "type": "string"
-                }
-            }
-        },
-        "internal_controller.quoteSendBody": {
-            "type": "object",
-            "properties": {
-                "approval_id": {
-                    "type": "string"
                 }
             }
         }
