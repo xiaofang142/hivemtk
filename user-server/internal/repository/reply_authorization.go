@@ -147,7 +147,10 @@ func (r *ReplyAuthorizationRepository) ClarificationPending(ctx context.Context,
 		return false, err
 	}
 	var count int64
-	err = query.Model(&model.ReplyDispatchDecision{}).Where("tenant_id = ? AND clarification_key = ? AND decision IN ('handed_off', 'confirmed')", tid, key).Count(&count).Error
+	since := time.Now().Add(-30 * time.Minute)
+	err = query.Model(&model.ReplyDispatchDecision{}).
+		Where("tenant_id = ? AND clarification_key = ? AND decision IN ('handed_off', 'confirmed') AND COALESCE(confirmed_at, handoff_at, created_at) >= ?", tid, key, since).
+		Count(&count).Error
 	return count != 0, err
 }
 
@@ -174,6 +177,11 @@ func (r *MessageHubRepository) RecordReplyDispatch(ctx context.Context, outbound
 			decision.GrantVersion = grantVersion
 		}
 		if key := replyMetadataString(outbound.Extra, "reply_authorization_clarification_key"); key != "" && replyMetadataTrue(outbound.Extra, "reply_authorization_clarification") {
+			if err := tx.Model(&model.ReplyDispatchDecision{}).
+				Where("tenant_id = ? AND clarification_key = ? AND outbound_hub_id <> ?", tid, key, outbound.ID).
+				Update("clarification_key", nil).Error; err != nil {
+				return err
+			}
 			decision.ClarificationKey = &key
 		}
 		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "outbound_hub_id"}}, DoNothing: true}).Create(&decision).Error; err != nil {

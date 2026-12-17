@@ -60,12 +60,14 @@ func newDurableLeadNotifyFixture(t *testing.T) *durableLeadNotifyFixture {
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.LeadMiningNotifyRoute{},
 		&model.SystemUser{}, &model.ChannelAccount{}, &model.Channel{},
 		&model.TelegramAccount{}, &model.FeishuAccount{}, &model.WeComAccount{},
+		&model.LeadNoticeEvent{},
 	)
 	outbox := repository.NewLeadNotifyRepository(db)
 	users := repository.NewLeadNotifyUserRepository(db)
 	accounts := repository.NewChannelAccountRepositoryWithDB(db)
 	sender := &durableLeadNotifySender{}
 	svc := NewLeadNotifyServiceWithDeps(repository.NewLeadMiningNotifyRouteRepository(), accounts, users, outbox, sender)
+	svc.SetNoticeEventRepository(repository.NewLeadNoticeEventRepositoryWithDB(db))
 	return &durableLeadNotifyFixture{
 		ctx: ctx, db: db, outbox: outbox, users: users, accounts: accounts,
 		sender: sender, svc: svc, worker: NewLeadNotifyWorker(svc),

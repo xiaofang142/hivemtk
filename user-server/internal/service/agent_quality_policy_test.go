@@ -73,6 +73,89 @@ func TestAgentQualityPolicyVersionAndScope(t *testing.T) {
 	}
 }
 
+func TestAgentQualityPolicyCutoverRequiresDrainedWork(t *testing.T) {
+	ctx := tenant.OnlyTenant(context.Background(), 9)
+	database := testutil.NewTestDB(t,
+		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.AgentQualityPolicy{},
+		&model.LeadAnalysisScope{}, &model.ProfileBatch{}, &model.ReplyMessageScope{},
+	).WithContext(ctx)
+	channel := model.Channel{TenantID: 9, Code: "qq", Name: "qq", Enabled: true}
+	if err := database.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	agentID := uint(91)
+	account := model.ChannelAccount{TenantID: 9, ChannelID: channel.ID, Name: "account", IdentifyCode: "cid_test", Status: 1, DataScope: "{}",
+		GroupReplyEnabled: true, AutoReplyAgentID: &agentID,
+		GroupLeadEnabled: true, LeadMiningAgentID: &agentID,
+		GroupProfileEnabled: true, CustomerProfileAgentID: &agentID}
+	if err := database.Create(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	service := NewAgentQualityPolicyService(repository.NewAgentQualityPolicyRepository(database), func(_ context.Context, userID uint) (CustomerDataScope, error) {
+		return CustomerDataScope{UserID: userID, AllAccounts: true}, nil
+	})
+	toPaused := func(module string) model.AgentQualityPolicy {
+		t.Helper()
+		policy, err := service.Update(ctx, 1, account.ID, AgentQualityPolicyChange{Module: module, AgentID: agentID, Mode: "observe"})
+		if err != nil {
+			t.Fatalf("observe %s: %v", module, err)
+		}
+		policy, err = service.Update(ctx, 1, account.ID, AgentQualityPolicyChange{Module: module, AgentID: agentID, ExpectedVersion: policy.Version, Mode: "paused"})
+		if err != nil {
+			t.Fatalf("paused %s: %v", module, err)
+		}
+		return policy
+	}
+	enforce := func(module string, policy model.AgentQualityPolicy) error {
+		_, err := service.Update(ctx, 1, account.ID, AgentQualityPolicyChange{Module: module, AgentID: agentID, ExpectedVersion: policy.Version, Mode: "enforce"})
+		return err
+	}
+
+	lead := toPaused("lead")
+	if err := database.Create(&model.LeadAnalysisScope{TenantID: 9, ScopeID: "scope-1", CanonicalAccountID: account.ID, Platform: "qq", Module: "lead", ConversationID: "c1", ActiveCycleID: "cycle-1"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := enforce("lead", lead); !errors.Is(err, ErrAgentQualityNotReady) {
+		t.Fatalf("active lead cycle must block cutover, got %v", err)
+	}
+	if err := database.Model(&model.LeadAnalysisScope{}).Where("tenant_id = ? AND scope_id = ?", 9, "scope-1").Update("active_cycle_id", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	enforced, err := service.Update(ctx, 1, account.ID, AgentQualityPolicyChange{Module: "lead", AgentID: agentID, ExpectedVersion: lead.Version, Mode: "enforce"})
+	if err != nil || enforced.Mode != "enforce" || enforced.CutoverAt == nil {
+		t.Fatalf("drained lead cutover: %+v err=%v", enforced, err)
+	}
+
+	profile := toPaused("profile")
+	lease := time.Now().Add(time.Minute)
+	if err := database.Create(&model.ProfileBatch{TenantID: 9, Platform: "qq", AccountRef: "cid_test", Status: model.ProfileBatchStatusProcessing, ClaimToken: "token", LeaseUntil: &lease, WindowStart: time.Now(), WindowEnd: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := enforce("profile", profile); !errors.Is(err, ErrAgentQualityNotReady) {
+		t.Fatalf("active profile batch must block cutover, got %v", err)
+	}
+	if err := database.Model(&model.ProfileBatch{}).Where("tenant_id = ?", 9).Update("lease_until", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Update(ctx, 1, account.ID, AgentQualityPolicyChange{Module: "profile", AgentID: agentID, ExpectedVersion: profile.Version, Mode: "enforce"}); err != nil {
+		t.Fatalf("expired profile lease should not block cutover: %v", err)
+	}
+
+	reply := toPaused("reply")
+	if err := database.Create(&model.ReplyMessageScope{TenantID: 9, ScopeID: "reply-scope", CanonicalAccountID: account.ID, Platform: "qq", Namespace: "channel", AccountID: "cid_test", ActiveBatchID: "batch-1"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := enforce("reply", reply); !errors.Is(err, ErrAgentQualityNotReady) {
+		t.Fatalf("active reply batch must block cutover, got %v", err)
+	}
+	if err := database.Model(&model.ReplyMessageScope{}).Where("tenant_id = ? AND scope_id = ?", 9, "reply-scope").Update("active_batch_id", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Update(ctx, 1, account.ID, AgentQualityPolicyChange{Module: "reply", AgentID: agentID, ExpectedVersion: reply.Version, Mode: "enforce"}); err != nil {
+		t.Fatalf("drained reply cutover: %v", err)
+	}
+}
+
 func TestAgentQualityReceiptWatermarkAndFrozenEligibility(t *testing.T) {
 	cutover := time.Unix(1700000000, 0).UTC()
 	agentID := uint(63)

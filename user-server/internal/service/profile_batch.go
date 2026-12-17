@@ -393,9 +393,12 @@ func (s *CustomerProfileService) processEvidenceProfileBatch(ctx context.Context
 	for index := range members {
 		membersByHub[members[index].HubID] = &members[index]
 	}
+	now := time.Now()
 	progress, err := s.profileBatchRepository().SubjectProgressRepository().Get(ctx, claim.Batch.SubjectKey)
 	if err != nil {
 		logger.Errorf("[customer-profile] 读取画像主体进度失败 batch=%d: %v", claim.Batch.ID, err)
+		s.scheduleProfileBatchRetry(ctx, claim, claim.Members, now.Add(profileBatchRetryDelay(1)), "画像主体进度不可读")
+		return
 	}
 	var latestHub *model.MessageHub
 	for _, member := range members {
@@ -415,7 +418,6 @@ func (s *CustomerProfileService) processEvidenceProfileBatch(ctx context.Context
 			logger.Warnf("[customer-profile] 读取画像批次证据历史失败 batch=%d: %v", claim.Batch.ID, err)
 		}
 	}
-	now := time.Now()
 	for index := range members {
 		member := &members[index]
 		hub := hubs[member.HubID]
@@ -497,6 +499,7 @@ func (s *CustomerProfileService) processEvidenceProfileBatch(ctx context.Context
 	if s.beforeProfileBatchCommit != nil {
 		if hookErr := s.beforeProfileBatchCommit(ctx); hookErr != nil {
 			logger.Warnf("[customer-profile] 画像批次提交前检查失败 batch=%d: %v", claim.Batch.ID, hookErr)
+			s.scheduleProfileBatchRetry(ctx, claim, members, time.Now().Add(profileBatchRetryDelay(1)), "画像批次提交前检查失败")
 			return
 		}
 	}
@@ -511,6 +514,7 @@ func (s *CustomerProfileService) processEvidenceProfileBatch(ctx context.Context
 			return
 		}
 		logger.Errorf("[customer-profile] 提交画像批次失败 batch=%d: %v", claim.Batch.ID, err)
+		s.scheduleProfileBatchRetry(ctx, claim, members, time.Now().Add(profileBatchRetryDelay(1)), "画像批次提交失败")
 	}
 }
 

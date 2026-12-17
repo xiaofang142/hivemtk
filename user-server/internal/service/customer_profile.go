@@ -830,14 +830,11 @@ func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint
 }
 
 func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
-	header := ""
-	if hub != nil && hub.IsGroup {
-		if name := strings.TrimSpace(profileExtraString(hub.Extra, "group_name")); name != "" {
-			header = "群聊名称：" + name
-		}
-	}
 	lines := make([]string, 0, len(messages))
 	for _, m := range messages {
+		if hub != nil && hub.IsGroup && (m.Direction == "" || m.Direction == "inbound") && strings.TrimSpace(m.SenderID) != strings.TrimSpace(hub.SenderID) {
+			continue
+		}
 		content := strings.TrimSpace(m.Content)
 		if content == "" {
 			continue
@@ -862,12 +859,7 @@ func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) st
 		lines = append(lines, speaker+"："+strings.TrimSpace(hub.Content))
 	}
 	lines = trimProfileLines(lines, customerProfileTotalRunes)
-	parts := make([]string, 0, 3)
-	if header != "" {
-		parts = append(parts, header)
-	}
-	parts = append(parts, "对话记录：")
-	parts = append(parts, strings.Join(lines, "\n"))
+	parts := []string{"对话记录：", strings.Join(lines, "\n")}
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
@@ -1236,67 +1228,6 @@ func profileExtraString(extra model.JSONMap, key string) string {
 	}
 	value, _ := extra[key].(string)
 	return value
-}
-
-func (s *CustomerProfileService) findGroupMemberCustomer(ctx context.Context, tid uint, hub *model.MessageHub, senderID string) (*model.Customer, error) {
-	if isPersonalWechatPlatform(hub.Platform) {
-		if tid != hub.TenantID {
-			return nil, ErrChannelTenantUnresolved
-		}
-		identity, err := newPersonalWechatIdentity(ctx, tid, hub.Platform, hub.AccountID, senderID)
-		if err != nil {
-			return nil, err
-		}
-		return identity.find(ctx, s.custRepo)
-	}
-	unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, senderID)
-	if unifiedID == "" {
-		return nil, ErrChannelIdentityInvalid
-	}
-	return s.custRepo.GetByUnifiedID(ctx, unifiedID)
-}
-
-func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid uint, hub *model.MessageHub, ownerCustomerID string) {
-	if s == nil || hub == nil || !hub.IsGroup || s.assignmentRepo == nil {
-		return
-	}
-	groupName := ""
-	if hub.Extra != nil {
-		groupName, _ = hub.Extra["group_name"].(string)
-	}
-	groupName = strings.TrimSpace(groupName)
-	if groupName == "" {
-		return
-	}
-	groupTags := inboundGroupContextTags(groupName)
-	if len(groupTags) == 0 {
-		return
-	}
-	groupID := strings.TrimSpace(hub.GroupID)
-	if groupID == "" {
-		groupID = strings.TrimSpace(hub.ConversationID)
-	}
-	if groupID == "" {
-		return
-	}
-	memberIDs, err := s.hubRepo.DistinctInboundSenders(ctx, hub.Platform, hub.AccountID, groupID, hub.SenderID)
-	if err != nil {
-		logger.Warnf("[customer-profile] 读取群成员失败 group=%s: %v", groupID, err)
-		return
-	}
-	profileTags := make([]customerProfileTag, 0, len(groupTags))
-	for _, tag := range groupTags {
-		profileTags = append(profileTags, customerProfileTag{Tag: tag, Category: "group", Confidence: 0.6})
-	}
-	for _, senderID := range memberIDs {
-		member, gerr := s.findGroupMemberCustomer(ctx, tid, hub, senderID)
-		if gerr != nil || member == nil || member.ID == ownerCustomerID {
-			continue
-		}
-		if err := s.persistTags(ctx, member, profileTags); err != nil {
-			logger.Warnf("[customer-profile] 群语境标签合并失败 customer=%s: %v", member.ID, err)
-		}
-	}
 }
 
 func (s *CustomerProfileService) persistTags(ctx context.Context, customer *model.Customer, tags []customerProfileTag) error {

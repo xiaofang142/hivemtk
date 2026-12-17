@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -82,6 +83,57 @@ func loadQualityChannel(database *gorm.DB, ctx context.Context, tenantID, channe
 
 func (r *AgentQualityPolicyRepository) Get(ctx context.Context, accountID uint, module string) (AgentQualityPolicyScope, error) {
 	return r.load(ctx, accountID, module, "")
+}
+
+func (r *AgentQualityPolicyRepository) CutoverBlockers(ctx context.Context, accountID uint, module string) ([]string, error) {
+	scope, err := r.load(ctx, accountID, module, "")
+	if err != nil {
+		return nil, err
+	}
+	tid := scope.Account.TenantID
+	now := time.Now()
+	var blockers []string
+	switch module {
+	case "lead":
+		var activeScopes int64
+		if err := r.db.WithContext(ctx).Model(&model.LeadAnalysisScope{}).
+			Where("tenant_id = ? AND canonical_account_id = ? AND module = ? AND active_cycle_id <> ''", tid, accountID, "lead").
+			Count(&activeScopes).Error; err != nil {
+			return nil, err
+		}
+		if activeScopes > 0 {
+			blockers = append(blockers, "lead_active_cycles="+strconv.FormatInt(activeScopes, 10))
+		}
+	case "profile":
+		refs := []string{strconv.FormatUint(uint64(accountID), 10)}
+		if value := scope.Account.IdentifyCode; value != "" {
+			refs = append(refs, value)
+		}
+		if value := scope.Account.Name; value != "" {
+			refs = append(refs, value)
+		}
+		var processing int64
+		if err := r.db.WithContext(ctx).Model(&model.ProfileBatch{}).
+			Where("tenant_id = ? AND platform = ? AND account_ref IN ? AND status = ? AND lease_until IS NOT NULL AND lease_until > ?",
+				tid, scope.Channel.Code, refs, model.ProfileBatchStatusProcessing, now).
+			Count(&processing).Error; err != nil {
+			return nil, err
+		}
+		if processing > 0 {
+			blockers = append(blockers, "profile_processing_batches="+strconv.FormatInt(processing, 10))
+		}
+	case "reply":
+		var active int64
+		if err := r.db.WithContext(ctx).Model(&model.ReplyMessageScope{}).
+			Where("tenant_id = ? AND canonical_account_id = ? AND active_batch_id <> ''", tid, accountID).
+			Count(&active).Error; err != nil {
+			return nil, err
+		}
+		if active > 0 {
+			blockers = append(blockers, "reply_active_batches="+strconv.FormatInt(active, 10))
+		}
+	}
+	return blockers, nil
 }
 
 func (r *AgentQualityPolicyRepository) Revise(ctx context.Context, accountID uint, module string, revise func(AgentQualityPolicyScope) (model.AgentQualityPolicy, bool, error)) (model.AgentQualityPolicy, error) {
