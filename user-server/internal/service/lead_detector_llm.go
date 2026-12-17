@@ -154,6 +154,10 @@ func isRetryableUpstreamError(err error) bool {
 			return false
 		}
 	}
+	var dnsFailure *net.DNSError
+	if errors.As(err, &dnsFailure) && dnsFailure.IsNotFound {
+		return true
+	}
 	var networkFailure net.Error
 	if errors.As(err, &networkFailure) && (networkFailure.Timeout() || networkFailure.Temporary()) {
 		return true
