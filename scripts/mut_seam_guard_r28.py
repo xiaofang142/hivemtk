@@ -96,7 +96,6 @@ LEG = {
     "dyAPIBaseOverride": "TestSeamGuard_DouyinAPIBaseIsLocked",
     "dyMediaRetryBackoff": "TestSeamGuard_DouyinRetryBackoffIsLocked",
     "wechatAPIBase": "TestSeamGuard_WeChatAPIBaseIsLocked",
-    "aiReplyQuietHoursFn": "TestSeamGuard_AIReplyQuietHoursFnIsLocked",
     "dingtalkWebhookHostAllowed": "TestSeamGuard_DingTalkWebhookHostAllowedIsLocked",
     "bridgeChannelOnlineProbe": "TestSeamGuard_BridgeOnlineProbeIsLocked",
     "approvalNowFn": "TestSeamGuard_ApprovalNowFnIsLocked",

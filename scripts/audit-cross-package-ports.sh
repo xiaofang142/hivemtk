@@ -1,42 +1,29 @@
 #!/usr/bin/env bash
-# =============================================================
-# 跨包端口/URL 一致性审计脚本
-# -------------------------------------------------------------
-# 目的：禁止"软启动"——确保所有端口字面量集中于 ports.go / constants.js
-#       等单一源，配置文件 / vite.config.js / 测试脚本 / 文档必须从
-#       单一源派生或与单一源字面一致。
-#
-# 文档源：
-#   - user-server/docs/dev/DEVELOPMENT.md §2.4 端口对照表
-#   - hivemtk-platform/platform-server/docs/dev/DEVELOPMENT.md §1.5 端口对照表
-#   - hivemtk-bridge/docs/dev/DEVELOPMENT.md §3 端口对照表
-#   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port
-#
-# 调整流程（必须严格遵循）：
-#   1) 先改 ports.go / constants.js 常量
-#   2) 再改各文档 DEVELOPMENT.md 端口对照表
-#   3) 最后改跨包字面量（vite.config.js / config.yaml 等）
-#   4) 跑本脚本验证字面一致
-#
-# 退出码：
-#   0 - 所有审计通过
-#   1 - 存在不一致或硬编码违规
-# =============================================================
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORKSPACE_ROOT="$(cd "$ROOT/.." && pwd)"
+WORKSPACE_EXPLICIT=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --workspace)
+      if [[ $# -lt 2 || ! -d "$2" ]]; then
+        echo "--workspace 必须指定存在的目录" >&2
+        exit 2
+      fi
+      WORKSPACE_ROOT="$(cd -- "$2" && pwd)"
+      WORKSPACE_EXPLICIT=1
+      shift 2
+      ;;
+    *)
+      echo "用法：audit-cross-package-ports.sh [--workspace <目录>]" >&2
+      exit 2
+      ;;
+  esac
+done
 
-# 仓库根目录：脚本位于 hivemtk/scripts/，hivemtk/ 是子目录
-# ROOT = hivemtk/, REPO_ROOT = hivemtk/ 的上一层（真正的仓库根）
-REPO_ROOT="$(cd "$ROOT/.." && pwd)"
-# 本仓在工作区里的目录名不写死："hivemtk" 只是本机布局与 GitHub runner
-# （work/hivemtk/hivemtk 双层同名）两个巧合的交集。写死会让脚本在任意别的
-# checkout 路径下 Step 1 就 grep 不到 ports.go（2026-09-20 影子克隆实测）。
-SELF_NAME="$(basename "$ROOT")"
+cd "$ROOT"
 
-cd "$REPO_ROOT"
-
-# 颜色
 RED='\033[0;31m'
 YELLOW='\033[0;33m'
 GREEN='\033[0;32m'
@@ -45,22 +32,24 @@ NC='\033[0m'
 ERRORS=0
 WARNS=0
 
-# helper
 err() { echo -e "${RED}✗ $1${NC}"; ERRORS=$((ERRORS+1)); }
 warn() { echo -e "${YELLOW}⚠ $1${NC}"; WARNS=$((WARNS+1)); }
 ok() { echo -e "${GREEN}✓ $1${NC}"; }
 
-# 提取的"已声明单一源"
-# 1) user-server ports.go（位于 hivemtk/ 子目录下）
-USER_SERVER_PORTS_FILE="$REPO_ROOT/$SELF_NAME/user-server/internal/config/ports.go"
-# 2) platform-server ports.go（位于 hivemtk-platform/ 子目录下）
-PLATFORM_PORTS_FILE="$REPO_ROOT/hivemtk-platform/platform-server/internal/config/ports.go"
-# 3) bridge constants.js
-BRIDGE_CONST_FILE="$REPO_ROOT/hivemtk-bridge/src/core/constants.js"
+USER_SERVER_PORTS_FILE="$ROOT/user-server/internal/config/ports.go"
+PLATFORM_ROOT="$WORKSPACE_ROOT/hivemtk-platform"
+PLATFORM_PORTS_FILE="$PLATFORM_ROOT/platform-server/internal/config/ports.go"
+BRIDGE_CONST_FILE="$WORKSPACE_ROOT/hivemtk-bridge/src/core/constants.js"
 
-# =============================================================
-# Step 1: 提取 user-server 端口单一源
-# =============================================================
+if [[ "$WORKSPACE_EXPLICIT" == 1 && ! -f "$PLATFORM_PORTS_FILE" ]]; then
+  echo "指定工作区缺少 $PLATFORM_PORTS_FILE" >&2
+  exit 1
+fi
+if [[ ! -f "$BRIDGE_CONST_FILE" ]]; then
+  echo "缺少 ${BRIDGE_CONST_FILE}；可用 --workspace 指定实际工作区" >&2
+  exit 1
+fi
+
 echo "============================================================"
 echo "Step 1: 提取 user-server ports.go 单一源"
 echo "============================================================"
@@ -85,8 +74,6 @@ echo "  DefaultLLMPort         = $US_LLM_PORT"
 echo "  DefaultEmbeddingPort   = $US_EMB_PORT"
 echo "  DefaultRerankPort      = $US_RERANK_PORT"
 echo
-# 提取为空 = 单一源里那个常量没了（被改名/被删）。必须判红：否则 Step 4/5 会拿
-# "" == "" 比出个「一致」的绿，把最要命的「单一源丢失」判成通过。
 for pair in "DefaultListenPort=$US_LISTEN_PORT" "DefaultDBPortDev=$US_DB_PORT_DEV" \
             "DefaultDBPortDocker=$US_DB_PORT_DOCKER" "DefaultRedisPort=$US_REDIS_PORT" \
             "DefaultPlatformPort=$US_PLATFORM_PORT" "DefaultChromiumCDPPort=$US_CDP_PORT" \
@@ -96,22 +83,15 @@ for pair in "DefaultListenPort=$US_LISTEN_PORT" "DefaultDBPortDev=$US_DB_PORT_DE
 done
 echo
 
-# =============================================================
-# Step 2: 提取 platform-server 端口单一源
-# =============================================================
 echo "============================================================"
 echo "Step 2: 提取 platform-server ports.go 单一源"
 echo "============================================================"
 
-# 对端仓是「可选输入」：单仓 CI（GitHub runner 只 checkout 本仓）永远拿不到它。
-# 旧写法在 set -e 下直接 grep 不存在的文件 ⇒ 脚本死在 Step 2，整个 api-contract
-# 工作流常年红（Step 4/6/7 这些本仓能查的项也跟着查不到）。
 if [[ -f "$PLATFORM_PORTS_FILE" ]]; then
   PS_SERVER_PORT=$(grep -E 'DefaultServerPort[[:space:]]*=[[:space:]]*"' "$PLATFORM_PORTS_FILE" | head -1 | sed -E 's/.*"([0-9]+)".*/\1/') || true
   PS_DB_PORT=$(grep -E 'DefaultDBPortDev[[:space:]]*=[[:space:]]*[0-9]+' "$PLATFORM_PORTS_FILE" | head -1 | grep -oE '[0-9]+$') || true
   PS_REDIS=$(grep -E 'DefaultRedisAddr[[:space:]]*=[[:space:]]*"' "$PLATFORM_PORTS_FILE" | head -1 | sed -E 's/.*"([^"]+)".*/\1/') || true
   PS_OLLAMA=$(grep -E 'DefaultOllamaBaseURL[[:space:]]*=[[:space:]]*"' "$PLATFORM_PORTS_FILE" | head -1 | sed -E 's/.*"([^"]+)".*/\1/') || true
-  # 同上：对端在但常量被改名/删掉 ⇒ 提取为空必须判红，不能让 "" == "" 蒙成一致
   for pair in "DefaultServerPort=$PS_SERVER_PORT" "DefaultDBPortDev=$PS_DB_PORT" \
               "DefaultRedisAddr=$PS_REDIS" "DefaultOllamaBaseURL=$PS_OLLAMA"; do
     [[ -n "${pair#*=}" ]] || err "platform-server ports.go 提取不到 ${pair%%=*}（单一源缺该常量或被改名）"
@@ -128,9 +108,6 @@ echo "  DefaultRedisAddr     = $PS_REDIS"
 echo "  DefaultOllamaBaseURL = $PS_OLLAMA"
 echo
 
-# =============================================================
-# Step 3: 提取 bridge constants.js 单一源
-# =============================================================
 echo "============================================================"
 echo "Step 3: 提取 bridge constants.js 单一源"
 echo "============================================================"
@@ -139,9 +116,6 @@ BRIDGE_US_PORT=$(grep -E "port:[[:space:]]*[0-9]+" "$BRIDGE_CONST_FILE" | head -
 echo "  DEFAULT_USER_SERVER.port = $BRIDGE_US_PORT"
 echo
 
-# =============================================================
-# Step 4: 验证 user-server <-> bridge 对齐
-# =============================================================
 echo "============================================================"
 echo "Step 4: 验证 user-server <-> bridge 端口对齐"
 echo "============================================================"
@@ -152,9 +126,6 @@ else
 fi
 echo
 
-# =============================================================
-# Step 5: 验证 user-server <-> platform-server 对齐
-# =============================================================
 echo "============================================================"
 echo "Step 5: 验证 user-server <-> platform-server 端口对齐"
 echo "============================================================"
@@ -167,32 +138,17 @@ else
 fi
 echo
 
-# =============================================================
-# Step 6: 审计 .yaml 配置文件的 base_url 硬编码
-# =============================================================
 echo "============================================================"
 echo "Step 6: 审计 .yaml 配置文件 base_url 端口字面量"
 echo "============================================================"
 
-# 扫描所有 .yaml 文件中的 base_url 含端口字面量
-# 已声明的允许项（作为单一源的"派生"）：
-#   - ports.go / constants.js
-#   - ports_test.go
-#   - DEVELOPMENT.md 文档
-#   - swagger 注解
-#   - .env.example / docker-compose.yml 模板
-# 其它位置若出现 :8204 / :8205 / :8207 / :8208 / :8209 字面量必须 env 变量覆盖
-
 check_yaml_hardcode() {
-  local file="$REPO_ROOT/$1"
+  local file="$1"
   local label="$2"
   if [[ ! -f "$file" ]]; then
     warn "$label: $file 不存在，跳过"
     return
   fi
-  # 仅检查非注释值行中的端口字面量；注释行（示例说明）不算违规
-  # 宿主机单机部署：127.0.0.1:82xx 私域字面量是合法真相源（与 inference_load_test.go 契约一致）
-  # 仅当出现非 127.0.0.1/localhost 的 host:port 字面量时才告警（疑似跨机硬编码）
   local value_hits
   value_hits=$(grep -nE "^[[:space:]]*[^[:space:]#]" "$file" 2>/dev/null \
     | sed -E 's/\$\{[^}]+\}//g' \
@@ -208,27 +164,24 @@ check_yaml_hardcode() {
   fi
 }
 
-check_yaml_hardcode "$SELF_NAME/user-server/config.yaml" "user-server config"
-check_yaml_hardcode "$SELF_NAME/user-server/config/platform.yaml" "user-server config/platform"
-check_yaml_hardcode "hivemtk-platform/platform-server/config.yaml" "platform-server config"
+check_yaml_hardcode "$ROOT/user-server/config.yaml" "user-server config"
+check_yaml_hardcode "$ROOT/user-server/config/platform.yaml" "user-server config/platform"
+check_yaml_hardcode "$PLATFORM_ROOT/platform-server/config.yaml" "platform-server config"
 echo
 
-# =============================================================
-# Step 7: 审计 vite.config.js 端口字面量是否在注释中标注单一源
-# =============================================================
 echo "============================================================"
 echo "Step 7: 审计 vite.config.js 单一源约束注释"
 echo "============================================================"
 
 for f in \
-  "$SELF_NAME/user-web/vite.config.js" \
-  "hivemtk-platform/platform-web/vite.config.js" \
-  "hivemtk-platform/platform-contributor/vite.config.js" \
-  "$SELF_NAME/website/vite.config.js" \
-  "$SELF_NAME/website/dev-server.cjs"
+  "$ROOT/user-web/vite.config.js" \
+  "$PLATFORM_ROOT/platform-web/vite.config.js" \
+  "$PLATFORM_ROOT/platform-contributor/vite.config.js" \
+  "$ROOT/website/vite.config.js" \
+  "$ROOT/website/dev-server.cjs"
 do
-  if [[ -f "$REPO_ROOT/$f" ]]; then
-    if grep -qE "单一源约束|单一文档源|单一代码源" "$REPO_ROOT/$f"; then
+  if [[ -f "$f" ]]; then
+    if grep -qE "单一源约束|单一文档源|单一代码源" "$f"; then
       ok "$f 包含单一源约束注释"
     else
       warn "$f 缺少单一源约束注释（建议添加 ports.go 引用注释）"
@@ -239,9 +192,6 @@ do
 done
 echo
 
-# =============================================================
-# 总结
-# =============================================================
 echo "============================================================"
 echo "审计总结"
 echo "============================================================"

@@ -26,6 +26,11 @@ ALLOWLIST = {
 
 SKIP_DIRS = {'vendor', 'node_modules', '.git', 'dist', 'build'}
 
+MODEL_TABLE_VIEWS = {
+    'ProfileEvidencePolicy': 'AgentQualityPolicy',
+    'ProfileTagReceipt': 'AgentQualityReceipt',
+}
+
 TYPE_STRUCT = re.compile(r'^type\s+(\w+)\s+struct\s*\{', re.M)
 TABLE_NAME = re.compile(r'func\s+\(\s*(?:\w+|\*?\w+)\s*\*?(\w+)\s*\)\s*TableName\s*\(')
 REGISTERED_QUALIFIED = re.compile(r'&(\w+)\.(\w+)\{\}')
@@ -61,7 +66,8 @@ def collect_models():
         if path.endswith('_test.go'):
             continue
         try:
-            text = open(path, encoding='utf-8').read()
+            with open(path, encoding='utf-8') as source:
+                text = source.read()
         except (OSError, UnicodeDecodeError):
             continue
         if 'gorm:"' not in text and 'TableName(' not in text:
@@ -74,6 +80,28 @@ def collect_models():
                 continue
             out.setdefault(name, os.path.relpath(path, ROOT))
     return out
+
+
+def literal_table_name(name, path):
+    try:
+        with open(os.path.join(ROOT, path), encoding='utf-8') as source:
+            text = source.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    declaration = re.search(
+        r'func\s+\(\s*(?:\w+\s+)?\*?' + re.escape(name)
+        + r'\s*\)\s*TableName\s*\(\s*\)\s+string\s*\{\s*return\s+"([^"]+)"\s*\}',
+        text,
+    )
+    return declaration.group(1) if declaration else None
+
+
+def has_registered_table_owner(name, models, registered):
+    owner = MODEL_TABLE_VIEWS.get(name)
+    if owner not in registered or owner not in models:
+        return False
+    table = literal_table_name(name, models[name])
+    return table is not None and table == literal_table_name(owner, models[owner])
 
 
 def _names_in(text):
@@ -89,19 +117,22 @@ def _names_in(text):
 def collect_registered():
     names = set()
     if os.path.isfile(MIGRATE):
-        names |= _names_in(open(MIGRATE, encoding='utf-8').read())
+        with open(MIGRATE, encoding='utf-8') as source:
+            names |= _names_in(source.read())
 
     mig_dir = os.path.join(USER_SERVER, 'internal', 'migration', 'migrations')
     if os.path.isdir(mig_dir):
         for fn in sorted(os.listdir(mig_dir)):
             if fn.endswith('.go'):
-                names |= _names_in(open(os.path.join(mig_dir, fn), encoding='utf-8').read())
+                with open(os.path.join(mig_dir, fn), encoding='utf-8') as source:
+                    names |= _names_in(source.read())
 
     for path in iter_go_files(USER_SERVER):
         if path.endswith('_test.go'):
             continue
         try:
-            text = open(path, encoding='utf-8').read()
+            with open(path, encoding='utf-8') as source:
+                text = source.read()
         except (OSError, UnicodeDecodeError):
             continue
         if 'RegisterExtraModels' in text:
@@ -117,7 +148,8 @@ def main():
     models = collect_models()
     registered = collect_registered()
     missing = {k: v for k, v in models.items()
-               if k not in registered and k not in ALLOWLIST}
+               if k not in registered and k not in ALLOWLIST
+               and not has_registered_table_owner(k, models, registered)}
 
     print("GORM 模型候选：%d    已注册 AutoMigrate：%d" % (len(models), len(registered)))
 

@@ -89,7 +89,7 @@ BODY=$(printf '%s\n' "$CREATE_RESP" | sed '$d')
 if [ "$HTTP_CODE" = "200" ] && VERSION_SNAPSHOT=$(printf '%s\n' "$BODY" | workflow_version_snapshot); then
     read -r WF_VERSION_ID WF_EXPECTED_REVISION <<< "$VERSION_SNAPSHOT"
     log_success "创建版本成功 (HTTP $HTTP_CODE)"
-    log_info "   workflow_id: $WF_WORKFLOW_ID，版本 ID: $WF_VERSION_ID，revision: $WF_EXPECTED_REVISION"
+    log_info "   workflow_id: ${WF_WORKFLOW_ID}，版本 ID: ${WF_VERSION_ID}，revision: $WF_EXPECTED_REVISION"
     PASSED=$((PASSED + 1))
 else
     log_fail "创建版本失败 (HTTP $HTTP_CODE)"
@@ -300,7 +300,7 @@ if [ -n "$WF_VERSION_ID" ]; then
             log_fail "待删除草稿不能复用执行版本 ID"
             exit 1
         fi
-        log_info "   删除本次合成未引用草稿 ID: $DELETE_VERSION_ID，revision: $DELETE_REVISION"
+        log_info "   删除本次合成未引用草稿 ID: ${DELETE_VERSION_ID}，revision: $DELETE_REVISION"
         DELETE_RESP=$(curl -s -w "\n%{http_code}" -X DELETE "$BASE_URL/api/workflows/versions/$DELETE_VERSION_ID" \
             "${AUTH_HEADERS[@]}")
         HTTP_CODE=$(printf '%s\n' "$DELETE_RESP" | tail -n1)
