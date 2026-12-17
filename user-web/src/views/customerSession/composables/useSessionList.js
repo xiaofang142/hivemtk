@@ -50,6 +50,11 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   const knownCorrelations = new Set()
   const messageArrivals = new Map()
   let messageTotalKnown = false
+  let messageReadTotal = 0
+  let messageArrivalVersion = 0
+  let messageStateVersion = 0
+  let messageCountNeedsReconciliation = false
+  let messageCountReconciliation = null
   const replySending = computed(() => pendingReplies.has(currentSession.value?.id))
   const isSessionClosed = computed(() => ['closed', 'resolved'].includes(currentSession.value?.status))
 
@@ -115,7 +120,10 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     const previous = messageArrivals.get(key)
     if (!added && !previous) return messages.value.some(item => item.id === message.id ||
       (message.correlationId && item.correlationId === message.correlationId && item.senderType === message.senderType))
-    if (added) messagePagination.total++
+    if (added) {
+      messagePagination.total++
+      messageArrivalVersion++
+    }
     const position = previous?.position ?? (added && messageTotalKnown ? messagePagination.total : undefined)
     messageArrivals.set(key, {
       message,
@@ -134,7 +142,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     if (!isCurrent) ElMessage.info(`新会话接入：${session.customerName || '访客'}`)
   }
 
-  const onAgentNewMessage = (payload) => {
+  const onAgentNewMessage = async (payload) => {
     const sid = payload.session_id
     const session = findSession(sid)
     const raw = payload.message
@@ -145,7 +153,9 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     }
     const isCurrent = currentSession.value && currentSession.value.sessionId === sid
     if (isCurrent && msg) {
-      const currentMessage = recordArrival(msg)
+      const state = messageStateVersion
+      const currentMessage = messageCountNeedsReconciliation ? await reconcileMessageArrival(msg) : recordArrival(msg)
+      if (state !== messageStateVersion) return
       const lastPage = Math.max(1, Math.ceil(messagePagination.total / messagePagination.pageSize))
       if (currentMessage && messagePagination.page === lastPage) {
         addMessage(msg)
@@ -217,6 +227,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       const arrivals = [...messageArrivals.values()]
       const missing = arrivals.filter(({ message }) => !messages.value.some(row => row.id === message.id ||
         (message.correlationId && row.correlationId === message.correlationId && row.senderType === message.senderType)))
+      if (messageTotalKnown && total > messageReadTotal && total > messagePagination.total) messageCountNeedsReconciliation = true
+      messageReadTotal = Math.max(messageReadTotal, total)
       if (!messageTotalKnown && messagePagination.page === Math.max(1, Math.ceil(total / pageSize))) {
         total += missing.length
       }
@@ -240,6 +252,59 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     }
   }
 
+  const reconcileMessageArrival = async (message) => {
+    const key = message.id == null ? `${message.senderType}:${message.correlationId}` : String(message.id)
+    const added = rememberMessage(message)
+    const previous = messageArrivals.get(key)
+    if (added) messageArrivalVersion++
+    if (added || previous) messageArrivals.set(key, {
+      message,
+      position: previous?.position
+    })
+    messageCountNeedsReconciliation = true
+    if (!messageCountReconciliation) {
+      const sid = currentSession.value.id
+      const state = messageStateVersion
+      const inScope = () => state === messageStateVersion && currentSession.value?.id === sid
+      messageCountReconciliation = (async () => {
+        let page = Math.max(1, Math.ceil(messageReadTotal / messagePagination.pageSize))
+        while (inScope()) {
+          const watermark = messageArrivalVersion
+          const response = await getSessionMessages(sid, { page, page_size: messagePagination.pageSize })
+          if (!inScope()) return
+          const total = Array.isArray(response) ? response.length : Number(response?.total || 0)
+          const pageSize = Number(response?.page_size) || messagePagination.pageSize
+          const lastPage = Math.max(1, Math.ceil(total / pageSize))
+          if (page !== lastPage || watermark !== messageArrivalVersion) {
+            page = lastPage
+            continue
+          }
+          const rows = (Array.isArray(response) ? response : response?.list || []).map(mapMessage)
+          rows.forEach(rememberMessage)
+          for (const [arrivalKey, arrival] of messageArrivals) {
+            const index = rows.findIndex(row => row.id === arrival.message.id ||
+              (row.correlationId && row.correlationId === arrival.message.correlationId && row.senderType === arrival.message.senderType))
+            if (index < 0) messageArrivals.delete(arrivalKey)
+            else arrival.position = (page - 1) * pageSize + index + 1
+          }
+          messageReadTotal = total
+          messageTotalKnown = true
+          messagePagination.total = total
+          messagePagination.pageSize = pageSize
+          messageCountNeedsReconciliation = false
+          return
+        }
+      })().catch(error => {
+        if (inScope() && !isUserReportedError(error)) ElMessage.error(i18n.global.t('加载会话消息失败'))
+      }).finally(() => {
+        if (inScope()) messageCountReconciliation = null
+      })
+    }
+    await messageCountReconciliation
+    const arrival = messageArrivals.get(key)
+    return arrival != null && arrival.position > (messagePagination.page - 1) * messagePagination.pageSize
+  }
+
   const changeMessagePage = async (page) => {
     messagePagination.page = page
     messages.value = []
@@ -258,6 +323,11 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     knownCorrelations.clear()
     messageArrivals.clear()
     messageTotalKnown = false
+    messageReadTotal = 0
+    messageArrivalVersion = 0
+    messageStateVersion++
+    messageCountNeedsReconciliation = false
+    messageCountReconciliation = null
     messages.value = []
     aiSuggestions.value = []
     sessionTags.value = []
@@ -284,6 +354,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     }
     const sessionId = currentSession.value.sessionId
     const scope = scopeVersion
+    const messageVersion = messageRequestVersion
     const isCurrent = () => scope === scopeVersion && currentSession.value?.id === sid && currentSession.value.sessionId === sessionId
     const restoreDraft = () => {
       if (scope !== scopeVersion) return
@@ -307,7 +378,10 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       reportDelivery(status)
       if (mismatch || !message?.id || status === 'failed' || status === 'no_route') return
       const mappedMessage = { ...mapMessage(message), deliveryStatus: status }
-      recordArrival(mappedMessage)
+      const currentMessage = messageVersion !== messageRequestVersion || messageCountNeedsReconciliation
+        ? await reconcileMessageArrival(mappedMessage)
+        : recordArrival(mappedMessage)
+      if (!isCurrent()) return
       let latestPageRequest
       const lastPage = Math.max(1, Math.ceil(messagePagination.total / messagePagination.pageSize))
       if (messagePagination.page < lastPage) {
@@ -315,7 +389,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
         messages.value = []
         latestPageRequest = loadMessages(true)
       }
-      if (!latestPageRequest) addMessage(mappedMessage)
+      if (!latestPageRequest && currentMessage) addMessage(mappedMessage)
       await latestPageRequest
       await nextTick()
       if (isCurrent()) scrollToBottom()
@@ -516,6 +590,11 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     knownCorrelations.clear()
     messageArrivals.clear()
     messageTotalKnown = false
+    messageReadTotal = 0
+    messageArrivalVersion = 0
+    messageStateVersion++
+    messageCountNeedsReconciliation = false
+    messageCountReconciliation = null
     Object.assign(messagePagination, { page: 1, pageSize: 50, total: 0 })
     aiSuggestions.value = []
     sessionTags.value = []

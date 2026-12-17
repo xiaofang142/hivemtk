@@ -203,6 +203,72 @@ describe('客服消息分页与实时总数', () => {
     expect(list.messagePagination.total).toBe(101)
   })
 
+  it('核对尾页请求开始后新推送到达，旧计数响应不能吃掉新消息', async () => {
+    let total = 99
+    const sent = { id: 'opaque-reply', session_id: session(11).sessionId, sender_type: 'agent', content: replyText }
+    const incoming = { id: 'opaque-visitor', session_id: session(11).sessionId, sender_type: 'user', content: '核对期间新消息' }
+    const readPage = (count, page) => {
+      const response = messagePage(count, page)
+      response.list = response.list.map((row, index) => {
+        const position = (page - 1) * 50 + index + 1
+        return position === 100 ? sent : position === 101 ? incoming : row
+      })
+      return response
+    }
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? readPage(total, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    const pendingReply = Promise.withResolvers()
+    const pendingRead = Promise.withResolvers()
+    http.post.mockReturnValueOnce(pendingReply.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    total = 100
+    await list.changeMessagePage(1)
+    http.get.mockReturnValueOnce(pendingRead.promise)
+    pendingReply.resolve({ session_id: 11, message: sent, delivery: { delivery_status: 'delivered' } })
+    await settle(wrapper)
+    total = 101
+    const receiving = socket.onNewMessage({ session_id: session(11).sessionId, message: incoming })
+    pendingRead.resolve(readPage(100, 2))
+    await Promise.all([sending, receiving])
+    await settle(wrapper)
+    expect(list.messagePagination).toMatchObject({ total: 101, page: 3 })
+    expect(list.messages.value.map(message => message.id)).toEqual([incoming.id])
+    await list.changeMessagePage(2)
+    expect(list.messages.value.filter(message => message.id === sent.id)).toHaveLength(1)
+    expect(list.messagePagination.total).toBe(101)
+  })
+
+  it('发送已送达后核对读取失败只报加载错误，不把已送达回执改成未知', async () => {
+    let total = 99
+    const sent = { id: 'confirmed-reply', session_id: session(11).sessionId, sender_type: 'agent', content: replyText }
+    http.get.mockImplementation(async (url, params) => {
+      if (url !== messagesPath) return []
+      const response = messagePage(total, params.page)
+      if (total === 100 && params.page === 2) response.list[49] = sent
+      return response
+    })
+    await list.selectSession(session(11))
+    const pendingReply = Promise.withResolvers()
+    http.post.mockReturnValueOnce(pendingReply.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    total = 100
+    await list.changeMessagePage(1)
+    http.get.mockRejectedValueOnce(new Error('读取失败'))
+    pendingReply.resolve({ session_id: 11, message: sent, delivery: { delivery_status: 'delivered' } })
+    await sending
+    await settle(wrapper)
+    expect(feedback.success).toHaveBeenCalledWith('sessionReply.delivered')
+    expect(feedback.warning).not.toHaveBeenCalledWith('sessionReply.unknown')
+    expect(feedback.error).toHaveBeenCalledWith('加载会话消息失败')
+    expect(list.messagePagination.total).toBe(100)
+    await list.changeMessagePage(2)
+    expect(list.messages.value.map(message => message.id)).toEqual([...Array.from({ length: 49 }, (_, index) => index + 51), sent.id])
+    expect(http.post).toHaveBeenCalledTimes(1)
+  })
+
   it('旧分页响应晚于实时事件返回时不回退总数，也不把新消息塞进旧页', async () => {
     http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(50, params.page) : [])
     await list.selectSession(session(11))
