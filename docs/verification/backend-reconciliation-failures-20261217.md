@@ -299,3 +299,13 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWeComApplicationMemberRe
 ```
 
 第五段静态检查：`gofmt -l user-server/internal/service/wecom_application_test.go` 无输出，`git diff --cached --check` 退出 0；文档门扫描 400 个 Markdown、断链 0。暂存范围仅该测试与本报告；8 个原 Test 入口保留，只有成员回复／接管函数体改变，其他函数逐字不变，无新增 skip。schema／eventRepo、原租户／权限／接管负例与新增签名／错账号／撤权／人工期零收据反例已静态核对；graphify 重建仍因缺模块在导入阶段失败。没有执行 Go／DB，运行时结果等主协调统一组合验证。
+
+## 媒体契约与唯一入箱触发：测试先行续修
+
+用户明确采用只读调查结论，授权本树修改原媒体／BatchK 测试、本报告及 `webhook.go`、`webhook_ai.go`、`webhook_channel_feishu.go`、`webhook_channel_douyin.go`。来源、回复结果、恢复、模型配置、前端及其他 owner 文件不改；Go／DB／build／vet、生产、真实消息、秘密配置、推送部署及监测仍不执行。旧候选 SHA 全部保留，不 merge／rebase／fetch 主干。
+
+媒体权威依据是 [官方媒体留存评估](../../.specify/bugs/official-media-placeholder-loss-20261202/assessment.md) 与现行 `replyMessageEventEligible`：官方非文本保留原始引用供异步下载，不恢复非文本推理；空正文不具备回复收据资格。`v3.128.0` 建立收据／冻结批次，`9a83010db` 引入资格函数时已排除空正文、非文本和占位；[12 月 16 日发布记录](../operations/PROD_TOPOLOGY_CHANGES.md) 继续补批量非文本门禁。旧 MediaExempt 实际是空正文 text 和无租户直接调用，不能作为媒体豁免依据。
+
+第一段先新增 `TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold`，完整阅读防抖、公共回复夹具、canonical 策略／映射夹具、入站表集合及来源持久化后复用现有真实 Telegram 账号 41、租户、agent、enforce 策略、独立缓存；阈值设 2，显式即时防抖。四条非候选分别为空 text、blank 原文、无 URL 且带 file_id 的官方图片、带说明和 URL 的图片，逐条核对持久原文／类型／资源／零收据／零触发。后续两条文本仅第二条触发一次，批次来源精确为两条文本；六条重放后仍六行、两收据、一批次、一次触发。旧 MediaExempt 在测试提交中保留，下一适配提交单独退役；不修改生产资格或共享夹具，不用零 trigger 单断言替换旧契约。运行时由主协调统一执行，本树 **not-run**。
+
+归属方案比较：channel-owned 标记可阻止入箱那一臂，却把生成留给 `handleJob → triggerSalesEngine → ensureReplyMessageBatch`；回调不接收 ingress 的人工锁、媒体、去重等完整退出结果，还能绕过入站资格自行 Register，并跳过入箱防抖。选择飞书、抖音及共用 TikTok 官方／generic 分支统一入箱生成，回调只保留独立通知；不扩域接口，不复制销售触发业务。必要通知复用现有 `PublishCustomerMessage` 边界，保留内容审查、GEO 及已有订阅字段；通知不得调用 ensure／Claim 或启动生成，同一权威入站仅一次。TG／WA 的 channel-owned 门控／元数据／合并，QQ／WeCom 的入箱归属保持原状。

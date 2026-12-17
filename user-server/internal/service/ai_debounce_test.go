@@ -219,6 +219,87 @@ func TestAIDebounce_MediaExempt(t *testing.T) {
 	}
 }
 
+func TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold(t *testing.T) {
+	fixture := newAuthorizedReplyIngressFixture(t, model.ChannelTelegram, "41")
+	ctx, svc, trigger := fixture.ctx, fixture.svc, fixture.trigger
+	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
+		Namespace: AccountNamespacePlatform, Platform: model.ChannelTelegram, AccountID: "41",
+	}, AccountMessageReply)
+	if err != nil || !decision.Enabled || decision.Account == nil {
+		t.Fatalf("媒体对照必须使用真实启用账号，实际 %+v，错误 %v", decision, err)
+	}
+	updated := fixture.database.WithContext(ctx).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id = ?", tenant.WriteTenantID(ctx), decision.Account.ID).Update("private_reply_message_threshold", 2)
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("回复阈值必须更新一个真实账号，实际 %d 行，错误 %v", updated.RowsAffected, updated.Error)
+	}
+	const conversation = "media-text-threshold"
+	makeEvent := func(id, kind, content, mediaURL string) *model.MessageEvent {
+		event := fixture.inbound(id, conversation, content, time.Now())
+		event.MsgType, event.MediaURL = kind, mediaURL
+		event.Extra["ai_debounce_seconds"] = 0
+		return event
+	}
+	excluded := []*model.MessageEvent{
+		makeEvent("media-empty-text", "text", "", ""),
+		makeEvent("media-blank-text", "text", " \t\n ", ""),
+		makeEvent("media-pending-image", "image", "[图片]", ""),
+		makeEvent("media-caption-image", "image", "这张图片的产品多少钱", "https://media.invalid/caption.png"),
+	}
+	excluded[2].Extra["file_id"] = "official-pending-file"
+	for _, event := range excluded {
+		result, err := svc.HandleIngressMessage(ctx, event)
+		if err != nil || result == nil || !result.Accepted || result.Duplicate {
+			t.Fatalf("非候选消息仍必须入箱，事件 %s，结果 %+v，错误 %v", event.EventID, result, err)
+		}
+		source, err := svc.hubRepo.GetByEventIDInScope(ctx, event.Channel, "41", conversation, event.EventID)
+		if err != nil || source == nil || source.TenantID != tenant.WriteTenantID(ctx) || source.Direction != "inbound" ||
+			source.Content != event.Content || source.MsgType != event.MsgType || source.MediaURL != event.MediaURL {
+			t.Fatalf("必须保留消息原文、类型与资源，事件 %s，实际 %+v，错误 %v", event.EventID, source, err)
+		}
+		if event.EventID == "media-pending-image" && source.Extra["file_id"] != "official-pending-file" {
+			t.Fatalf("官方图片尚无 URL 时必须保留下载引用，实际 %+v", source.Extra)
+		}
+		var receipts int64
+		if err := fixture.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
+			Where("tenant_id = ? AND hub_id = ?", source.TenantID, source.ID).Count(&receipts).Error; err != nil || receipts != 0 || trigger.called != 0 {
+			t.Fatalf("空正文和非文本不得贡献回复阈值，事件 %s，收据 %d，触发 %d，错误 %v", event.EventID, receipts, trigger.called, err)
+		}
+	}
+	texts := []*model.MessageEvent{
+		makeEvent("media-valid-text-one", "text", "请介绍产品", ""),
+		makeEvent("media-valid-text-two", "text", "也想了解交付方式", ""),
+	}
+	for index, event := range texts {
+		result, err := svc.HandleIngressMessage(ctx, event)
+		if err != nil || result == nil || !result.Accepted || result.Duplicate || trigger.called != index {
+			t.Fatalf("仅两条有效文本达到阈值后触发一次，第 %d 条，结果 %+v，次数 %d，错误 %v", index+1, result, trigger.called, err)
+		}
+	}
+	requireBatchMergeSources(t, fixture, texts, 1)
+	if fixture.claim == nil || fixture.claim.batch == nil || len(fixture.claim.batch.MessageIDs) != 2 {
+		t.Fatalf("触发必须携带仅含两条文本的批次，实际 %+v", fixture.claim)
+	}
+	for _, event := range append(excluded, texts...) {
+		result, err := svc.HandleIngressMessage(ctx, event)
+		if err != nil || result == nil || !result.Accepted || !result.Duplicate || trigger.called != 1 {
+			t.Fatalf("重复事件不得增加触发，事件 %s，结果 %+v，次数 %d，错误 %v", event.EventID, result, trigger.called, err)
+		}
+	}
+	var messages, receipts, batches int64
+	if err := fixture.database.WithContext(ctx).Model(&model.MessageHub{}).
+		Where("platform = ? AND account_id = ? AND conversation_id = ?", model.ChannelTelegram, "41", conversation).Count(&messages).Error; err != nil || messages != 6 {
+		t.Fatalf("重放后必须只有六条原始消息，实际 %d，错误 %v", messages, err)
+	}
+	if err := fixture.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).Count(&receipts).Error; err != nil || receipts != 2 {
+		t.Fatalf("重放后必须只有两条文本收据，实际 %d，错误 %v", receipts, err)
+	}
+	if err := fixture.database.WithContext(ctx).Model(&model.ReplyMessageBatch{}).Count(&batches).Error; err != nil || batches != 1 {
+		t.Fatalf("重放不得新增批次，实际 %d，错误 %v", batches, err)
+	}
+	requireBatchMergeSources(t, fixture, texts, 1)
+}
+
 func TestAIDebounce_DisabledByEnv(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	fixture, stub, session := newAuthorizedDebounceFixture(t, 0)
