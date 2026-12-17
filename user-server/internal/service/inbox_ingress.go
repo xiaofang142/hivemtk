@@ -1227,6 +1227,28 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		return
 	}
 
+	var last *model.MessageHub
+	var err error
+	if len(scopes) > 0 {
+		last, err = s.hubRepo.GetLastInboundInScope(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+	} else {
+		last, err = s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
+	}
+	if err != nil || last == nil {
+		logger.Ctx(ctx).Warn().Err(err).
+			Str("conv_id", conversationID).
+			Msg("[Inbox][Recheck] 获取最后一条客户消息失败，跳过补触发")
+		return
+	}
+	if allowed, guardError := s.hubRepo.GuardReplyRecheckHistorySource(ctx, last, time.Now()); guardError != nil || !allowed {
+		if guardError != nil {
+			logger.Ctx(ctx).Warn().Err(guardError).
+				Str("conv_id", conversationID).
+				Msg("[Inbox][Recheck] 历史来源边界检查未通过，停止补触发")
+		}
+		return
+	}
+
 	if s.pendingOutbound != nil {
 		var pending bool
 		var perr error
@@ -1273,18 +1295,6 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
-	var last *model.MessageHub
-	if len(scopes) > 0 {
-		last, err = s.hubRepo.GetLastInboundInScope(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
-	} else {
-		last, err = s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
-	}
-	if err != nil || last == nil {
-		logger.Ctx(ctx).Warn().Err(err).
-			Str("conv_id", conversationID).
-			Msg("[Inbox][Recheck] 获取最后一条客户消息失败，跳过补触发")
-		return
-	}
 	if hubDirectionUnverified(last) {
 		logger.Ctx(ctx).Info().
 			Str("conv_id", conversationID).

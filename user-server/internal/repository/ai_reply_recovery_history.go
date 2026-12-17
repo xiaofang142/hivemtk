@@ -18,6 +18,39 @@ const replyRecoveryHistoryReason = "legacy_delivery_unknown"
 
 var ErrReplyRecoverySourceChanged = errors.New("reply recovery source or claim changed")
 
+func (r *MessageHubRepository) GuardReplyRecheckHistorySource(ctx context.Context, source *model.MessageHub, now time.Time) (bool, error) {
+	if r == nil || r.db == nil || source == nil {
+		return false, ErrAIReplyRecoveryStoreUnavailable
+	}
+	boundary, err := NewTenantConfigParamRepository(r.db).ReadReplyRecoveryHistoryBoundary(ctx, source.TenantID)
+	if err != nil {
+		return false, err
+	}
+	if boundary == nil {
+		return true, nil
+	}
+	if boundary.Phase != "frozen" {
+		return false, ErrReplyRecoveryHistoryBoundary
+	}
+	store := NewAIReplyRecoveryRepository(r.db)
+	terminal, terminalError := store.HasTerminalReplySource(ctx, source)
+	if terminalError != nil && !errors.Is(terminalError, ErrReplyRecoveryTerminalResultInvalid) {
+		return false, terminalError
+	}
+	if terminal {
+		_, err := store.SkipTerminalReplyReceipt(ctx, source.ID)
+		return false, err
+	}
+	isolated, err := store.IsolateHistoryReplySource(ctx, nil, source, now)
+	if err != nil || isolated {
+		return false, err
+	}
+	if terminalError != nil {
+		return false, terminalError
+	}
+	return true, nil
+}
+
 func (r *AIReplyRecoveryRepository) HasTerminalReplySource(ctx context.Context, source *model.MessageHub) (bool, error) {
 	if err := r.ready(); err != nil {
 		return false, err
