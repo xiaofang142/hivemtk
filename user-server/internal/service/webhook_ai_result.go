@@ -50,6 +50,7 @@ func (s *WebhookService) resolveTerminalAIReply(ctx context.Context, req webhook
 	if claim := replyMessageBatchClaimFromContext(ctx); claim != nil {
 		if err := claim.skip(tenant.BackgroundWithTenant(ctx)); err != nil {
 			logger.Ctx(ctx).Warn().Err(err).Str("outcome", outcome).Msg("[Webhook] 关闭已终态回复批次失败")
+			return
 		}
 	}
 	if s == nil || s.ingressSvc == nil {
@@ -97,18 +98,17 @@ func (s *WebhookService) deliverAIResult(
 	result *HandleResult,
 	generate webhookResultGenerator,
 ) {
+	provenance := captureWebhookAIResultProvenance(ctx, req)
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx = tracing.WithCarrier(ctx, tracing.CarrierFromContext(ctx).WithAnswerAttempt(attempt+1))
 		decisionStarted := time.Now()
+		attemptProvenance := provenance
+		if result != nil && result.EffectiveAgentID > 0 {
+			attemptProvenance.AgentID, attemptProvenance.AgentIDSource = result.EffectiveAgentID, "result.effective_agent_id"
+		}
 		var evidence outboundEvidence
 		recordDecision := func(outcome, status string, accepted bool, decisionErr error) {
-			completed := time.Now()
-			tracing.RecordNode(ctx, tracing.NodeSpan{Node: tracing.NodeAIResult, Status: status,
-				StartedAt: &decisionStarted, CompletedAt: &completed, DurationMeasured: true,
-				DurationMs: completed.Sub(decisionStarted).Milliseconds(), Error: tracing.ErrStr(decisionErr),
-				Output: map[string]any{"outcome": outcome, "send_accepted": accepted, "enqueued": evidence.enqueued,
-					"quiet_hours_deferred": evidence.quietHoursDeferred, "platform_delivery_confirmed": false},
-				Expected: "每次生成都明确安全出口；决策与平台交付分离"})
+			recordWebhookAIResult(ctx, attemptProvenance, decisionStarted, outcome, status, accepted, evidence, decisionErr)
 		}
 		if result == nil {
 			recordDecision("nil_result", tracing.StatusAbnormal, false, nil)
@@ -273,9 +273,7 @@ func (s *WebhookService) deliverAIResult(
 		rerunSpan.End(output, generateErr)
 		if generateErr != nil {
 			failedAt := time.Now()
-			tracing.RecordNode(rerunCtx, tracing.NodeSpan{Node: tracing.NodeAIResult, Status: tracing.StatusAbnormal,
-				StartedAt: &failedAt, CompletedAt: &failedAt, DurationMeasured: true, Error: tracing.ErrStr(generateErr),
-				Output: map[string]any{"outcome": "generation_failed", "send_accepted": false, "enqueued": false, "quiet_hours_deferred": false, "platform_delivery_confirmed": false}})
+			recordWebhookAIResult(rerunCtx, provenance, failedAt, "generation_failed", tracing.StatusAbnormal, false, outboundEvidence{}, generateErr)
 			logger.Ctx(ctx).Error().Err(generateErr).Int("answer_attempt", attempt+2).
 				Str("event_id", req.payload.EventID).Msg("AI result exit: regeneration failed; duplicate audit retained")
 			return

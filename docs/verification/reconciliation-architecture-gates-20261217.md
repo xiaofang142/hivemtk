@@ -102,6 +102,27 @@ repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository(
 
 由一个 record helper 同时承接普通决策与 generation_failed。证据白名单分别记录租户、canonical account、namespace、platform/account/conversation/group scope、scope ID、batch ID 和 counted hub IDs，以及 generation hub ID/msg ID、agent ID/来源、trigger SHA-256/来源、选定规则证据可用性。只从匹配租户和业务范围的既有 claim/账号上下文取关联，不以 generation hub ID 必须属于 counted IDs 作为条件。进入 deliverAIResult 时保存证据副本，后续发送前复核当前配置不能冒充生成时快照。
 
-`HandleResult` 未暴露当次选定规则快照；AgentContext 的 FAQ/SOP/脚本配置不能证明当次选中内容，因此规则证据固定为 `not_captured / selected_rule_snapshot_unavailable`。触发正文只取 SHA-256 并标明来源，命名为 trigger hash，不称为模型完整输入 hash；不序列化原文、prompt、凭证、leaseToken、配置或任意 Extra。outcome/send_accepted/enqueued/quiet_hours_deferred/platform_delivery_confirmed 的现有含义保持，受理不等于平台送达。
+`HandleResult` 未提供统一、完整的当次选定规则快照；嵌套 SalesResponse 的局部 MatchedSOP/Citations/ScriptTemplate 不能代表完整规则选择，AgentContext 的 FAQ/SOP/脚本配置也不能证明当次选中内容，因此本轮不捕获规则快照，规则证据为 `not_captured / selected_rule_snapshot_unavailable`。触发正文只取 SHA-256 并标明来源，命名为 trigger hash，不称为模型完整输入 hash；不序列化原文、prompt、凭证、leaseToken、配置或任意 Extra。若结果明确提供 EffectiveAgentID，则以该实际执行 agent ID 覆盖请求 agent ID 并标明来源；没有时只声明 `generation_request`。outcome/send_accepted/enqueued/quiet_hours_deferred/platform_delivery_confirmed 的现有含义保持，受理不等于平台送达。
 
 终态修复仅在 skip 错误的既有 Warn 后 return；成功路径继续原收口。测试直接执行真实 resolveTerminalAIReply，通过故障 stub 核实 skip 被实际调用、错误后不得调用 MarkOriginDelivered，并设成功对照验证批次 flags 和租户/范围。来源测试使用真实 MessageTrace 与 testutil DB、真实批次 Claim 和 tracing carrier；批次两条计数消息与第三条生成消息故意不同。不会 Init/Stop 全局 tracing collector，不创建历史来源，不补造此前 42 条缺口，不回填或重放。
+
+### 两段提交与主会话红绿
+
+测试提交 `7d50dfc41` 仅新增 `webhook_ai_result_provenance_test.go` 与本文。全部测试调用既有 API，没有引用尚未新增的类型或函数；可在此提交实跑断言红。预期现有普通/重生成结果因缺 Input provenance 断言失败；终态故障对照因 MarkOriginDelivered 被调用 1 次而失败。这里的“预期”来自控制流审查，不是已执行的测试结果。
+
+主会话在授权的测试环境和单槽中先对测试提交，再对实现提交执行：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWebhookAIResultProvenance_' -count=1
+```
+
+需复用现有桥接/安全出口回归：`TestWebhookAIResult_`、`TestBridgeObservation_`、`TestDeliverAIResult_DuplicateRegenerationRechecksReplyPolicy`，以及主会话持有的完整候选验证。终态故障测试不连接 DB；来源/批次与真实 pending 行的测试需要 testutil 专用测试库。测试只构造合成入站、重复记录及桥接 outbox，不触发外部发送。
+
+| 检查 | 本子任务状态 | 证据/边界 |
+| --- | --- | --- |
+| gofmt 与 diff | 通过 | 改动 Go 文件格式输出为空，git diff --check 无输出 |
+| 文档链接 | 通过 | 测试与实现各自暂存后均扫描 402 个 Markdown，断链 0 |
+| Go test/build/vet、DB | not-run | 用户明确由主会话独占；无运行时通过声明 |
+| 所有权 | 定向检查 | 两段提交只触及上述四文件，测试正文自测试提交后保持不变 |
+
+此方案沿用现有 trace best-effort 落库、容量及 8192 字节 JSON 上限，写入失败/截断不能当作证据完整；大批次可能只留下共享序列化器的整体摘要，不能据此声称 counted IDs 已完整捕获。本轮不修改 shared tracing 或扩大门禁豁免。选定规则快照、模型完整输入及此前历史缺口仍未捕获，后续若要求这些完整性保证，应由主会话另行定义跨层证据协议和容量方案。
