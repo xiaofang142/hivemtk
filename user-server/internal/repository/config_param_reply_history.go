@@ -90,6 +90,9 @@ func (r *TenantConfigParamRepository) HoldReplyRecoveryHistory(ctx context.Conte
 		boundary, err = NewTenantConfigParamRepository(tx).ReadReplyRecoveryHistoryBoundary(ctx, tenantID)
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
 	return boundary, err
 }
 
@@ -131,5 +134,8 @@ func (r *TenantConfigParamRepository) FreezeReplyRecoveryHistory(ctx context.Con
 		}
 		return auditReplyRecoveryBoundary(tx, tenantID, actorID, row.Value, string(encoded), "history_freeze")
 	})
+	if err != nil {
+		return nil, err
+	}
 	return boundary, err
 }

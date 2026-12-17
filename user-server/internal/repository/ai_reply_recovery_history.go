@@ -123,11 +123,11 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 		if scope.ActiveBatchID != "" {
 			return ErrReplyMessageBatchBusy
 		}
+		var current model.AIReplyRecovery
 		if claimed != nil {
 			if claimed.TenantID != tenantID || claimed.ClaimToken == "" || claimed.Platform != source.Platform || claimed.AccountID != source.AccountID || claimed.ConversationID != source.ConversationID {
 				return ErrReplyRecoverySourceChanged
 			}
-			var current model.AIReplyRecovery
 			if err := tx.Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND revision = ? AND lease_until > ?",
 				tenantID, claimed.ID, model.AIReplyRecoveryRunning, claimed.ClaimToken, claimed.Revision, now).
 				Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current).Error; err != nil {
@@ -135,6 +135,21 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 					return ErrReplyRecoverySourceChanged
 				}
 				return err
+			}
+		} else {
+			row := model.AIReplyRecovery{TenantID: tenantID, Platform: source.Platform, AccountID: source.AccountID,
+				ConversationID: source.ConversationID, OriginKey: source.MsgID, Reason: replyRecoveryHistoryReason,
+				Status: model.AIReplyRecoveryPending, NextAttemptAt: now}
+			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "conversation_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
+				tenantID, source.Platform, source.AccountID, source.ConversationID).
+				Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current).Error; err != nil {
+				return err
+			}
+			if current.Status == model.AIReplyRecoveryRunning {
+				return ErrReplyRecoverySourceChanged
 			}
 		}
 		latest, err := latestReplyRecoverySource(tx, tenantID, source.Platform, source.AccountID, source.ConversationID)
@@ -180,13 +195,9 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 		if traceResult.Error != nil {
 			return traceResult.Error
 		}
-		var revision int64
-		if claimed != nil {
-			revision = claimed.Revision
-		}
 		checkpoint, err := json.Marshal(map[string]any{"hub_id": strconv.FormatUint(uint64(source.ID), 10), "scope_id": scope.ScopeID,
 			"platform": source.Platform, "account_id": source.AccountID, "conversation_id": source.ConversationID,
-			"message_id": source.MsgID, "boundary": boundary, "latest_trace_id": latestTrace.ID, "recovery_revision": revision})
+			"message_id": source.MsgID, "boundary": boundary, "latest_trace_id": latestTrace.ID, "recovery_revision": current.Revision})
 		if err != nil {
 			return err
 		}
@@ -204,27 +215,18 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 		if err := dbutil.EnsureAffected(updated); err != nil {
 			return err
 		}
-		if claimed == nil {
-			row := model.AIReplyRecovery{TenantID: tenantID, Platform: source.Platform, AccountID: source.AccountID,
-				ConversationID: source.ConversationID, OriginKey: source.MsgID, Reason: replyRecoveryHistoryReason,
-				Status: model.AIReplyRecoveryReview, LastError: replyRecoveryHistoryReason, NextAttemptAt: now}
-			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "conversation_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
-				return err
-			}
-		}
-		query := tx.Model(&model.AIReplyRecovery{}).Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
-			tenantID, source.Platform, source.AccountID, source.ConversationID)
+		query := tx.Model(&model.AIReplyRecovery{}).Where("tenant_id = ? AND id = ? AND status = ? AND revision = ?",
+			tenantID, current.ID, current.Status, current.Revision)
 		if claimed != nil {
-			query = query.Where("id = ? AND status = ? AND claim_token = ? AND revision = ?", claimed.ID, model.AIReplyRecoveryRunning, claimed.ClaimToken, claimed.Revision)
-		} else {
-			query = query.Where("status IN ?", []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry})
+			query = query.Where("claim_token = ? AND lease_until > ?", claimed.ClaimToken, now)
 		}
 		updated = query.Updates(map[string]any{"status": model.AIReplyRecoveryReview, "last_error": replyRecoveryHistoryReason,
+			"origin_key": source.MsgID, "reason": replyRecoveryHistoryReason,
 			"claim_token": "", "lease_until": nil, "delivered_at": nil})
 		if updated.Error != nil {
 			return updated.Error
 		}
-		if claimed != nil && updated.RowsAffected != 1 {
+		if updated.RowsAffected != 1 {
 			return ErrReplyRecoverySourceChanged
 		}
 		latest, err = latestReplyRecoverySource(tx, tenantID, source.Platform, source.AccountID, source.ConversationID)
@@ -271,10 +273,27 @@ func (r *AIReplyRecoveryRepository) wakeReviewedReplyRecovery(ctx context.Contex
 	if scope.ActiveBatchID != "" {
 		return true, ErrReplyMessageBatchBusy
 	}
+	latest, err := latestReplyRecoverySource(tx, tenantID, task.Platform, task.AccountID, task.ConversationID)
+	if err != nil {
+		return true, err
+	}
+	if latest.ID != source.ID {
+		return true, ErrReplyRecoverySourceChanged
+	}
 	updated := tx.Model(&model.AIReplyRecovery{}).Where("tenant_id = ? AND id = ? AND status = ? AND revision = ?",
 		tenantID, row.ID, model.AIReplyRecoveryReview, row.Revision).
 		Updates(map[string]any{"status": model.AIReplyRecoveryPending, "origin_key": source.MsgID, "reason": task.Reason,
 			"revision": gorm.Expr("revision + 1"), "attempts": 0, "max_attempts": maximumAttempts,
 			"next_attempt_at": next, "last_error": "", "claim_token": "", "lease_until": nil, "delivered_at": nil})
-	return true, dbutil.EnsureAffected(updated)
+	if err := dbutil.EnsureAffected(updated); err != nil {
+		return true, err
+	}
+	latest, err = latestReplyRecoverySource(tx, tenantID, task.Platform, task.AccountID, task.ConversationID)
+	if err != nil {
+		return true, err
+	}
+	if latest.ID != source.ID {
+		return true, ErrReplyRecoverySourceChanged
+	}
+	return true, nil
 }

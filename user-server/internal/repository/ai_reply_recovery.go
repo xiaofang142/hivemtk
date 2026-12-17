@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +72,8 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 		maxAttempts = model.AIReplyRecoveryDefaultMaxAttempts
 	}
 
-	return r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	wakeAfterConflict := false
+	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.AIReplyRecovery{}).
 			Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
 				tenantID, task.Platform, task.AccountID, task.ConversationID).
@@ -136,10 +138,16 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 			return inserted.Error
 		}
 		if inserted.RowsAffected == 0 {
-			_, err := r.wakeReviewedReplyRecovery(ctx, tx, tenantID, task, nextAttemptAt, maxAttempts)
-			return err
+			wakeAfterConflict = true
 		}
 		return nil
+	})
+	if err != nil || !wakeAfterConflict {
+		return err
+	}
+	return r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, err := r.wakeReviewedReplyRecovery(ctx, tx, tenantID, task, nextAttemptAt, maxAttempts)
+		return err
 	})
 }
 
@@ -359,12 +367,29 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 	if limit > 100 {
 		limit = 100
 	}
-	if err := r.CheckReplyRecoveryHistoryBoundary(ctx); err != nil {
+	boundary, err := NewTenantConfigParamRepository(r.database).ReadReplyRecoveryHistoryBoundary(ctx, tenantID)
+	if err != nil {
 		return 0, err
 	}
+	if boundary != nil && boundary.Phase != "frozen" {
+		return 0, ErrReplyRecoveryHistoryBoundary
+	}
+	query := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
+		Where("tenant_id = ? AND state = ? AND batch_id = ? AND created_at <= ?", tenantID, "pending", "", now.Add(-olderThan))
+	if boundary != nil {
+		maximum, _ := strconv.ParseUint(boundary.MaxHubID, 10, 63)
+		latest := r.database.WithContext(ctx).Table("message_hub AS history_source").Select("history_source.id").
+			Where("history_source.tenant_id = s.tenant_id AND history_source.platform = s.platform AND history_source.account_id = s.account_id AND history_source.conversation_id = s.conversation_id").
+			Where("history_source.direction = ? AND history_source.deleted_at IS NULL", "inbound").
+			Where(notSystemEventCond, notSystemEventArgs...).Order(hubNaturalOrder).Limit(1)
+		held := r.database.WithContext(ctx).Table("ai_reply_recovery AS recovery").Select("1").
+			Joins("JOIN reply_message_scopes s ON s.tenant_id = recovery.tenant_id AND s.platform = recovery.platform AND s.account_id = recovery.account_id AND s.conversation_id = recovery.conversation_id").
+			Where("recovery.tenant_id = ? AND recovery.status = ? AND s.scope_id = reply_message_receipts.scope_id AND s.tenant_id = reply_message_receipts.tenant_id", tenantID, model.AIReplyRecoveryReview).
+			Where("(?) <= ?", latest, maximum)
+		query = query.Where("NOT EXISTS (?)", held)
+	}
 	var receipts []model.ReplyMessageReceipt
-	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
-		Where("tenant_id = ? AND state = ? AND batch_id = ? AND created_at <= ?", tenantID, "pending", "", now.Add(-olderThan)).
+	if err := query.
 		Order("created_at DESC, hub_id DESC").Limit(limit).Find(&receipts).Error; err != nil {
 		return 0, err
 	}
@@ -412,6 +437,9 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 			continue
 		}
 		if isolated, err := r.IsolateHistoryReplySource(ctx, nil, latest, now); err != nil {
+			if errors.Is(err, ErrReplyMessageBatchBusy) || errors.Is(err, ErrReplyRecoverySourceChanged) {
+				continue
+			}
 			return enqueued, err
 		} else if isolated {
 			continue
