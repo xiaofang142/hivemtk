@@ -1,5 +1,11 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-17 · 跨工作区集成代码 API 发布（链 A）
+
+- 21:22:26 链 A 发布 `13ab0d5a7`（66 个 `user-server` 提交）；`go vet`、DB 认证预检、全包禁缓存串行 `go test ./... -count=1 -p 1 -timeout 3000s` 均通过。Linux amd64 二进制内嵌 revision 与 HEAD 一致，双端 SHA-256 为 `1d97d5378bd3958d7c1f0d1cb7f04e646329478ab6122ce600c73769e8fe3081`。
+- 容器镜像 `sha256:ff63a44c3df1c3195242de8ada1e59dacffd196df27dd4a3537da170471cfc5`，容器启动 `2026-12-17T13:22:10.408993259Z`；部署前后 `message_hub` schema SHA-256 均为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-204830`，部署状态文件记录 `failure_action=rollback`。
+- 容器内健康检查通过；公网 `https://workapi.xapptool.cn/api/health` 未取到 `ok`，脚本记录可能受 CDN/缓存影响；默认口令探针未得结论（`inconclusive`，不阻断发布）。部署脚本最终报告发布完成。部署状态：`deploy/.api-deploy-state.json`。
+
 ## 2026-12-17 · LLM/Embedding/Rerank 配置列表与修改审计修复（链 A + 链 D）
 
 - 13:04 链 A 发布 `8afd7ef00`（含本轮修复 `a6f9aada6`：LLM 详情 `include_api_key=1` 仅管理员可读、Embedding/Rerank/全局 LLM 的 API Key 仅同端点继承且不跨端点回退旧顶层 Key、逐账号必填/协议/维度/URL 与平台目录校验、LLM 账号合并端点变化不继承旧 Key、`NoFC` 支持显式关闭；合并提交 `37b61f515`/`8afd7ef00`）。二进制 sha256 `1f78ecc7b791cd0f…`，内嵌 revision `8afd7ef00`，上传双端 sha256 一致；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-130433`；schema `f587c2eebcb56fc6…` 不变；容器启动 `2026-12-17T05:05:39Z`；容器内健康、公网 `/api/health`、默认口令探针 GREEN、state JSON 均通过。发布使用 `--skip-tests`：本机全包 DB 测试受缺 `POSTGRES_TEST_PASSWORD` 与基线旧断言阻塞；此前 controller/service 定向测试、`go vet ./...`、`go build ./...` 均通过。
