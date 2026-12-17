@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"hivemtk-user/internal/dto"
@@ -50,7 +51,27 @@ func (a *leadNotifyShortLinkAdapter) Ensure(ctx context.Context, targetURL, shor
 	existing, err := a.svc.GetByShortCode(ctx, shortCode)
 	switch {
 	case err == nil && existing != nil:
-		if strings.TrimSpace(existing.OriginalURL) == targetURL {
+		existingURL := strings.TrimSpace(existing.OriginalURL)
+		if existingURL == targetURL {
+			return shortCode, nil
+		}
+		if existingClueID := leadNotifyClueIDFromTargetURL(existingURL); existingClueID != "" && existingClueID == leadNotifyClueIDFromTargetURL(targetURL) {
+			status := existing.Status
+			if status == 0 {
+				status = 1
+			}
+			if _, err := a.svc.Update(ctx, &dto.UpdateShortLinkRequest{
+				ID:          existing.ID,
+				ShortCode:   shortCode,
+				OriginalURL: targetURL,
+				Title:       title,
+				Description: existing.Description,
+				DomainID:    existing.DomainID,
+				ExpireTime:  existing.ExpireTime,
+				Status:      status,
+			}); err != nil {
+				return "", err
+			}
 			return shortCode, nil
 		}
 		return "", fmt.Errorf("短码 %s 已指向其他目标，拒绝改指向", shortCode)
@@ -75,6 +96,23 @@ func (a *leadNotifyShortLinkAdapter) Ensure(ctx context.Context, targetURL, shor
 }
 
 // isShortLinkNotFound 短链服务的「不存在」有包装错误，按文案兜底识别。
+func leadNotifyClueIDFromTargetURL(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	if id := strings.TrimSpace(parsed.Query().Get("clue_id")); id != "" {
+		return id
+	}
+	fragment := parsed.Fragment
+	if idx := strings.Index(fragment, "?"); idx >= 0 {
+		if values, err := url.ParseQuery(fragment[idx+1:]); err == nil {
+			return strings.TrimSpace(values.Get("clue_id"))
+		}
+	}
+	return ""
+}
+
 func isShortLinkNotFound(err error) bool {
 	if err == nil {
 		return false

@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 
-	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -327,13 +326,12 @@ func (s *LeadNotifyService) buildLeadNotifyShortLink(ctx context.Context, clueID
 	if clueID == "" {
 		return ""
 	}
-	base := strings.TrimRight(strings.TrimSpace(config.GetPublicBaseURLFor(ctx)), "/")
+	base := frontendBaseURL(ctx)
 	if base == "" {
-		logger.Ctx(ctx).Warn().Msg("[lead-notify] PUBLIC_BASE_URL 未配置，线索通知不带详情链接")
+		logger.Ctx(ctx).Warn().Msg("[lead-notify] FRONTEND_URL 未配置，线索通知不带详情链接")
 		return ""
 	}
-	// 前端线索列表页：/clue/list?clue_id=xxx（页面据此自动打开详情弹窗）。
-	target := base + "/clue/list?clue_id=" + url.QueryEscape(clueID)
+	target := base + "/#/clue/list?clue_id=" + url.QueryEscape(clueID)
 	code := leadNotifyShortCode(clueID)
 	link, err := s.shortLinks.Ensure(ctx, target, code, "线索详情通知")
 	if err != nil {

@@ -22,7 +22,7 @@ func TestBuildLeadNotifyCardUsesHumanValuesOnly(t *testing.T) {
 		Status:    clueStatusDisplayName("new"),
 		Score:     55,
 		Summary:   "群成员在成都本地群中询问推荐一家烧鸟店，表达本地餐饮到店消费需求。",
-		DetailURL: "https://workapi.xapptool.cn/api/s/cabc1234567",
+		DetailURL: "https://app.example.com/api/s/cabc1234567",
 	}
 	title, content := buildLeadNotifyCard(names)
 
@@ -40,7 +40,7 @@ func TestBuildLeadNotifyCardUsesHumanValuesOnly(t *testing.T) {
 			t.Fatalf("正文缺少实际值 %q：\n%s", want, content)
 		}
 	}
-	if !strings.Contains(content, "https://workapi.xapptool.cn/api/s/") {
+	if !strings.Contains(content, "https://app.example.com/api/s/") {
 		t.Fatalf("正文缺少详情短链：\n%s", content)
 	}
 	if !strings.Contains(title, "微信") {

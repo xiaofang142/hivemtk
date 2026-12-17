@@ -203,12 +203,18 @@ func (s *PasswordResetService) CleanupExpiredTokens(ctx context.Context) error {
 //
 // ctx 必须带重置用户所属租户（RequestPasswordReset 经 resolveResetUser 绑定）：
 // SaaS 模式按租户读覆盖值；无绑定（off 模式或平台级调用）时读平台默认值。
-func getFrontendBaseURL(ctx context.Context) string {
-	// 读取点形状：GetString( 与 group/key 字面量同一行，满足读取点硬闸。
-	if url := GlobalConfigParam().GetString(ctx, "urls", "frontend_url", ""); url != "" {
-		return url
+func frontendBaseURL(ctx context.Context) string {
+	if url := strings.TrimSpace(GlobalConfigParam().GetString(ctx, "urls", "frontend_url", "")); url != "" {
+		return strings.TrimRight(url, "/")
 	}
 	if url := strings.TrimSpace(os.Getenv("FRONTEND_URL")); url != "" {
+		return strings.TrimRight(url, "/")
+	}
+	return ""
+}
+
+func getFrontendBaseURL(ctx context.Context) string {
+	if url := frontendBaseURL(ctx); url != "" {
 		return url
 	}
 	return "http://localhost:3000"

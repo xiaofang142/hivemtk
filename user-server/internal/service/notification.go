@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
+	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
@@ -76,6 +78,8 @@ func (s *NotificationService) List(ctx context.Context, req NotificationListRequ
 		return nil, err
 	}
 
+	normalizeNotificationLinkHosts(ctx, res.List)
+
 	return &NotificationListResponse{
 		List:  res.List,
 		Total: res.Total,
@@ -92,6 +96,20 @@ func (s *NotificationService) List(ctx context.Context, req NotificationListRequ
 // 这里把行上的默认值换成"当前用户视角"的真值。
 //
 // 本地业务通知不动：它们的受众是管理员/审核人，任一人读过即算。
+func normalizeNotificationLinkHosts(ctx context.Context, list []model.Notification) {
+	apiBase := strings.TrimRight(strings.TrimSpace(config.GetPublicBaseURLFor(ctx)), "/")
+	frontendBase := frontendBaseURL(ctx)
+	if apiBase == "" || frontendBase == "" || apiBase == frontendBase {
+		return
+	}
+	for i := range list {
+		link := strings.TrimSpace(list[i].Link)
+		if link == apiBase || strings.HasPrefix(link, apiBase+"/") {
+			list[i].Link = frontendBase + strings.TrimPrefix(link, apiBase)
+		}
+	}
+}
+
 func (s *NotificationService) applyReadState(ctx context.Context, userID uint, list []model.Notification) error {
 	if len(list) == 0 {
 		return nil

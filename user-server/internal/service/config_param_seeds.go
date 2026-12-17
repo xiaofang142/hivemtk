@@ -917,7 +917,7 @@ func DefaultParamDefs() []ParamDef {
 			ValueType:   "json", Risk: "danger", DefaultValue: `{"/api/integrations/external-orders-by-customer":{"rps":5,"bucket_size":20},"/api/ai-suggestions":{"rps":3,"bucket_size":10},"/api/monitor/trace-eval/trigger":{"rps":1,"bucket_size":5},"/api/reach":{"rps":50,"bucket_size":500}}`, Category: "限流"},
 
 		{Group: "urls", Key: "frontend_url", Name: "前端站点基址",
-			Description: "密码重置邮件里拼接 reset 链接用的前端站点基址。优先级 本参数（按租户）> env FRONTEND_URL > 代码兜底 http://localhost:3000；默认空串=未设（B19 翻转后 env/兜底仍生效）。SaaS 模式按租户覆盖（读取点透传重置用户所属租户 ctx；未绑定读平台默认）。读取点 service/password_reset.go 的 getFrontendBaseURL（发信时读，非高频）。默认与接线前代码兜底一致",
+			Description: "站内通知详情链接与密码重置邮件 reset 链接使用的前端站点基址。优先级 本参数（按租户）> env FRONTEND_URL > 密码重置兜底 http://localhost:3000（通知链接不兜底）。SaaS 模式按租户覆盖（未绑定读平台默认）。读取点 service/frontendBaseURL",
 			ValueType:   "string", DefaultValue: "", Restart: false},
 		{Group: "urls", Key: "cloud_url", Name: "云端版对外地址",
 			Description: "public config 里展示给前端的云端版对外地址。优先级 平台配置 cloud_url > env PLATFORM_CLOUD_URL > 本参数 > 代码常量 https://work.xapptool.cn。SaaS 模式按租户覆盖（读取点透传请求 ctx；未绑定读平台默认）。读取点 internal/config/platform.go 的 CloudURLFor（provider 注入，60s TTL 缓存）。默认与代码常量一致；参数缺省（空）时回落常量，行为零变更",
