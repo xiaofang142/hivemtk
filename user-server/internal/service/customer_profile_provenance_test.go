@@ -123,7 +123,7 @@ func TestCustomerProfileProvenance_PersistsRequestsAndOutcomeCorrelation(t *test
 	}}
 	fixture := newProfileTaskFixture(t, false, &dispatcherCustomerProfileJudge{dispatcher: capture})
 	fixture.account.PrivateProfileMessageThreshold = 1
-	if err := fixture.database.AutoMigrate(&model.ModelDispatchOutcome{}, &model.ModelDispatchAttempt{}); err != nil {
+	if err := fixture.database.WithContext(fixture.ctx).AutoMigrate(&model.ModelDispatchOutcome{}, &model.ModelDispatchAttempt{}); err != nil {
 		t.Fatal(err)
 	}
 	fixture.service.outcomeService = NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepositoryWithDB(fixture.database))
