@@ -10,13 +10,13 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-func providerAccountsForInfo(accounts []llm.LLMProviderAccount) []LLMProviderAccountInfo {
+func providerAccountsForInfo(accounts []llm.LLMProviderAccount, includeSecrets bool) []LLMProviderAccountInfo {
 	if len(accounts) == 0 {
 		return nil
 	}
 	out := make([]LLMProviderAccountInfo, 0, len(accounts))
 	for _, account := range accounts {
-		out = append(out, LLMProviderAccountInfo{
+		info := LLMProviderAccountInfo{
 			BaseURL:        account.BaseURL,
 			APIKeySet:      account.APIKey != "",
 			Model:          account.Model,
@@ -25,7 +25,11 @@ func providerAccountsForInfo(accounts []llm.LLMProviderAccount) []LLMProviderAcc
 			Burst:          account.Burst,
 			MaxConcurrency: account.MaxConcurrency,
 			Weight:         account.Weight,
-		})
+		}
+		if includeSecrets {
+			info.APIKey = account.APIKey
+		}
+		out = append(out, info)
 	}
 	return out
 }

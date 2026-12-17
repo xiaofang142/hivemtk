@@ -14,26 +14,45 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/api/llmRouting.js', () => ({ LlmRoutingApi: api }))
 
+const sanitizedConfig = () => ({
+  enabled: true,
+  source: '',
+  model: '',
+  protocol: '',
+  base_url: 'https://embed.example/v1',
+  accounts: [
+    {
+      base_url: 'https://embed.example/v1',
+      api_key_set: true,
+      model: 'bge-large',
+      protocol: 'openai',
+      dimensions: 1024,
+      qps: 0
+    },
+    {
+      base_url: 'https://embed.example/v2',
+      api_key_set: true,
+      model: 'bge-large-2',
+      protocol: 'openai',
+      dimensions: 1024,
+      qps: 0
+    }
+  ]
+})
+
+const revealedConfig = () => {
+  const data = sanitizedConfig()
+  data.accounts[0].api_key = 'sk-saved-1'
+  data.accounts[1].api_key = 'sk-saved-2'
+  return data
+}
+
 let wrapper
 
 beforeEach(() => {
-  api.getTenantEmbeddingConfig.mockResolvedValue({
-    data: {
-      enabled: true,
-      source: '',
-      model: '',
-      protocol: '',
-      base_url: 'https://embed.example/v1',
-      accounts: [{
-        base_url: 'https://embed.example/v1',
-        api_key_set: true,
-        model: 'bge-large',
-        protocol: 'openai',
-        dimensions: 1024,
-        qps: 0
-      }]
-    }
-  })
+  api.getTenantEmbeddingConfig.mockImplementation(async (params) => ({
+    data: params?.include_api_key === 1 ? revealedConfig() : sanitizedConfig()
+  }))
   api.getEmbeddingPlatformProviders.mockResolvedValue([])
   api.updateTenantEmbeddingConfig.mockResolvedValue({ message: '保存成功' })
 })
@@ -50,45 +69,47 @@ const findButton = (label) =>
 const findInput = (placeholder) =>
   Array.from(document.body.querySelectorAll('.el-dialog input')).find(input => (input.getAttribute('placeholder') || '').includes(placeholder))
 
-const openDialog = async () => {
-  await wrapper.find('.el-table__row button').trigger('click')
+const clickRowEdit = async (rowIndex) => {
+  await wrapper.findAll('.el-table__row')[rowIndex].find('button').trigger('click')
   await settleBody()
 }
 
 describe('InferenceConfigPanel 列表与编辑弹窗', () => {
-  it('未保存编辑不影响列表，取消后再次编辑恢复已保存配置并清空未保存密钥', async () => {
+  it('按行编辑只展示选中账号并回显已保存 API Key，取消后恢复原值', async () => {
     wrapper = mount(InferenceConfigPanel, {
       props: { kind: 'embedding' },
       attachTo: document.body,
       global: { plugins: [ElementPlus] }
     })
     await settle(wrapper)
+    await settleBody()
 
     expect(wrapper.find('.config-form').exists()).toBe(false)
-    expect(wrapper.findAll('.el-table__row')).toHaveLength(1)
-    expect(wrapper.find('.el-table__row').text()).toContain('bge-large')
-    expect(wrapper.find('.el-table__row').text()).toContain('已设置')
+    expect(wrapper.findAll('.el-table__row')).toHaveLength(2)
+    expect(wrapper.findAll('.el-table__row')[1].text()).toContain('bge-large-2')
 
-    await openDialog()
+    await clickRowEdit(1)
+    expect(api.getTenantEmbeddingConfig).toHaveBeenLastCalledWith({ include_api_key: 1 })
+    expect(document.body.querySelectorAll('.el-dialog .account-card')).toHaveLength(1)
+    expect(document.body.textContent).toContain('账号 2')
+    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
     const modelInput = findInput('如 text-embedding')
-    const apiKeyInput = findInput('留空保持不变')
-    expect(modelInput).toBeTruthy()
-    expect(apiKeyInput).toBeTruthy()
+    expect(modelInput.value).toBe('bge-large-2')
 
     modelInput.value = 'unsaved-model'
     modelInput.dispatchEvent(new Event('input', { bubbles: true }))
-    apiKeyInput.value = 'sk-unsaved'
-    apiKeyInput.dispatchEvent(new Event('input', { bubbles: true }))
+    findInput('请输入 API Key').value = 'sk-unsaved'
+    findInput('请输入 API Key').dispatchEvent(new Event('input', { bubbles: true }))
     await settleBody()
 
-    expect(wrapper.find('.el-table__row').text()).toContain('bge-large')
-    expect(wrapper.find('.el-table__row').text()).not.toContain('unsaved-model')
+    expect(wrapper.findAll('.el-table__row')[1].text()).toContain('bge-large-2')
+    expect(wrapper.findAll('.el-table__row')[1].text()).not.toContain('unsaved-model')
 
     findButton('取消').click()
     await settleBody()
 
-    await openDialog()
-    expect(findInput('如 text-embedding').value).toBe('bge-large')
-    expect(findInput('留空保持不变').value).toBe('')
+    await clickRowEdit(1)
+    expect(findInput('如 text-embedding').value).toBe('bge-large-2')
+    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
   })
 })

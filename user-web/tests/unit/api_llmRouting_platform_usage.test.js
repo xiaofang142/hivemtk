@@ -34,4 +34,9 @@ describe('平台垫资用量明细 API', () => {
     await LlmRoutingApi.getPlatformUsage()
     expect(http.get).toHaveBeenCalledWith('/api/llm/platform-usage', undefined)
   })
+
+  it('getModelDetail 透传 include_api_key 参数', async () => {
+    await LlmRoutingApi.getModelDetail('merchant-sensenova-t18', { include_api_key: 1 })
+    expect(http.get).toHaveBeenCalledWith('/api/llm/models/merchant-sensenova-t18', { include_api_key: 1 })
+  })
 })

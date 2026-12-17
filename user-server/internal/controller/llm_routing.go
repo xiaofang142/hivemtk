@@ -97,6 +97,9 @@ func (c *LLMRoutingController) GetModel(ctx *gin.Context) {
 		return
 	}
 	models := c.routingService.ListModels(ctx.Request.Context())
+	if ctx.Query("include_api_key") == "1" {
+		models = c.routingService.ListModelsWithSecrets(ctx.Request.Context())
+	}
 	for _, m := range models {
 		if m.Name == name || m.Model == name {
 			response.Envelope(ctx, http.StatusOK, gin.H{"code": 0, "data": m})

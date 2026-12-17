@@ -340,3 +340,46 @@ func TestLLMRouting_ManageEntriesSingleTenantUnchanged(t *testing.T) {
 		t.Fatalf("单租户模式写口不得被租户判定拦截：%v", err)
 	}
 }
+
+func TestLLMRouting_ListModelsWithSecrets_OnlyExplicitReveal(t *testing.T) {
+	setMultiTenantForTest(t)
+	d := newRoutingTestDispatcher(t)
+	d.AddProvider(llm.ProviderConfig{
+		Name: "av04a-platform", DisplayName: "Platform", BaseURL: "https://platform.example.com/v1",
+		Model: "shared-model", APIKey: "sk-platform-secret", Source: llm.LLMProviderSourcePlatform, Enabled: true,
+		Accounts: []llm.LLMProviderAccount{{
+			BaseURL: "https://platform.example.com/v1", Model: "shared-model", APIKey: "sk-platform-account",
+		}},
+	})
+	lookup := &fakeProviderLookup{names: []string{"av04a-a1", "av04a-platform"}}
+	svc := NewLLMRoutingService(d, lookup)
+
+	sanitized := svc.ListModels(tenant.WithTenantID(context.Background(), 901))
+	for _, model := range sanitized {
+		if model.APIKey != "" {
+			t.Fatalf("default response leaked provider key for %s", model.Name)
+		}
+		for _, account := range model.Accounts {
+			if account.APIKey != "" {
+				t.Fatalf("default response leaked account key for %s", model.Name)
+			}
+		}
+	}
+
+	revealed := svc.ListModelsWithSecrets(tenant.WithTenantID(context.Background(), 901))
+	byName := map[string]LLMProviderInfo{}
+	for _, model := range revealed {
+		byName[model.Name] = model
+	}
+	if byName["av04a-a1"].APIKey != "sk-secret-a1" {
+		t.Fatalf("merchant provider key not revealed")
+	}
+	if byName["av04a-platform"].APIKey != "" {
+		t.Fatalf("platform provider key must stay hidden")
+	}
+	for _, account := range byName["av04a-platform"].Accounts {
+		if account.APIKey != "" {
+			t.Fatalf("platform account key must stay hidden")
+		}
+	}
+}
