@@ -2242,3 +2242,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/profile`：无「发送应用」文案，仅通知渠道/事件/接收身份与就绪状态，符合后台 `UpdateSelfSettings` 禁止修改发送应用的约束。
   - 证据目录 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/second-review-fix-20261217/`（`feishu-policy-8-dialog.{txt,json,png}`、`feishu-reload-clean.txt`、`wecom-app-policy-dialog.{txt,png}`、`wecomcs-policy-dialog.{txt,png}`、`telegram-policy-dialog.{txt,png}`、`users-sender-switch.{txt,png}`）；发布校验证据 `.../opencode/public-version-fix.json`、`public-index-fix.html`。
 - **多角度审核观察（评估后未改）**：切换发送应用仅重载接收身份选项、不清空手填/已存身份（后端只校验发送应用有效性且组件支持 `allow-create`，避免误清手工值）；`editUser` 可能发两次 `identity-options` 请求但有 `identityOptionsRevision` 防迟到；`Profile.vue` `loadIdentityOptions` 无 revision 防迟到（页面简单低风险）；`account-manage.vue` 停用账号开启策略仍可保存（`AccountMessageGate` 会不生效，页面已展示账号状态并校验智能体绑定）；既有全量 Vitest（`onboarding_pageTours`、`i18n_code_keys_exist`、`workflowOrchestrator_contract` 等）与 Go 全量测试基线失败与本轮无关。
+
+## 2026-12-17 · Embedding/Rerank 列表与编辑弹窗状态隔离复核
+
+- **反复检查发现**：编辑弹窗直接绑定列表展示状态，未保存的模型/来源/密钥修改会即时反映到列表；点击取消、右上角关闭或 ESC 后未恢复已保存配置，再次打开仍残留未保存值，手填密钥也留在内存中。
+- **修复**：`InferenceConfigPanel.vue` 将列表/头部标签的数据来源拆为独立的已保存状态 `persisted`，仅在加载/保存成功后更新；编辑表单 `form` 每次打开时从 `persisted` 重置，关闭弹窗（取消/右上角/ESC）统一触发重置，清空未保存的密钥输入；列表 API Key 列仅按后端已保存的 `api_key_set` 展示，不再因临时输入变为「已设置」。新增 Vitest 用例 `tests/unit/inference_config_panel_dialog.test.js` 覆盖列表与弹窗隔离、取消恢复与密钥清空。
+- **提交与发布**：提交 `7b2a81552 fix(llm-routing): isolate persisted inference list from unsaved edits`，合并 `upstream/master` 后为 `56808347c`，已推送 `upstream`/`gitee-upstream`。用户前端重新构建部署，公网入口 `assets/index-DYo36NF7.js`。
+- **验证**：定向 Vitest 3 文件 11 用例通过（含新增弹窗状态用例）、`vite build` 通过。ego-browser `hivemtk-online` 线上逐元素验证：
+  - Embedding 配置默认仅列表（2 个商户自有账号 `bge-large-zh-v1.5`/1024），无内联表单；编辑时填入未保存模型与密钥，列表仍保持 `bge-large-zh-v1.5`/已设置；取消后再次打开恢复 `bge-large-zh-v1.5`，密钥输入为空。
+  - Rerank 配置同样验证：编辑填写未保存模型与密钥后取消，列表保持 `bge-reranker-v2-m3`，再次打开模型恢复 `bge-reranker-v2-m3`、密钥为空；右上角关闭按钮关闭后重新打开同样恢复已保存模型。
+  - 关联检查 `#/system/rag-product` 编辑弹窗下拉仍显示「跟随统一配置（当前：商户自有 bge-large-zh-v1.5 / bge-reranker-v2-m3）」，无 BaseURL/API Key 手填字段；API 回读 Embedding/Rerank 均为商户直连 2 账号且 `api_key_set=true`。
+- **说明**：验证过程未保存任何生产配置变更；仓库中其他会话未提交文件未纳入本次提交。
