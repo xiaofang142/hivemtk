@@ -181,3 +181,23 @@ GOMAXPROCS=2 go test -p 1 ./internal/channelgw ./internal/controller ./internal/
 C1/C2 是本候选的首要运行时验收；C3–C9 是其他所有者的归因复现入口，不表示其修复已包含在本分支。C10 只覆盖本候选直接包面，最终完整验收由主协调按 [测试规范](../standards/TESTING-STANDARDS.md) §1 选择。`-run` 不缩小 service 包的编译范围，不得占用第二个重型槽。
 
 图谱辅助检查发现当前 Python 无 `graphify` 模块，且本任务工作树无 `graphify-out`；不安装依赖、不扩大修改范围。静态报告不能替代运行时验证；在上述检查及共享问题验收前，本候选不作为主干绿灯。
+
+## R2/R3/R11/R12/R13 有限续修评估
+
+本段从 `003689d4edc2c3293dd62ebbc811cff7d61b450f` 继续，仅处理用户指定的 service 测试夹具及本报告，生产实现和明确排除的共享文件保持只读。Go／DB、外网模型、真实渠道、监测、部署和推送均不执行；运行时状态仍为 **not-run**。
+
+逐文件核实后的实施方案：
+
+| R 项 | 实际文件 | 原因与最小方案 |
+| --- | --- | --- |
+| R2 | `ai_agent_direct_binding_test.go` | 历史错绑准备必须先有可见渠道。为异租户创建独立 enabled 渠道，保留 agent 的跨租户错绑及删除隔离断言。 |
+| R3 | `ai_debounce_test.go`, `ai_debounce_tenant_test.go` | 裸服务只有缓存和 trigger；回调现要求真实账号、授权与已登记收据。复用现有入站夹具；多租户分别准备主数据和来源，保留取消、版本、追踪及内容隔离。 |
+| R3 | `cs01_douyin_samples_test.go` | 重放正例只替换 autoReply gate，授权仍读真实主数据；替换为真实渠道账号和完整回复夹具，保留首帧一次、重放零增量。 |
+| R3 | `inbox_ingress_test.go`, `inbox_ingress_channel_owned_ai_test.go`, `inbox_ingress_repro_test.go`, `lead_shared_business_input_test.go` | 触发正例没有可解析账号和批次来源；补齐合法上下文、账号、时间、收据，保留参数与非触发断言。 |
+| R11 | `webhook_ai_handoff_test.go` | 原授权服务和来源仓储均未装，空 eventID 也无法查来源。真实授权、持久来源和批次先就绪，再验证一次入口检查、排队后重验、请求取消与锁释放。此文件是 rg 定位的实际名称。 |
+| R12 | `webhook_batchk_qq_dual_trigger_test.go`, `webhook_batchk_nonqq_trigger_test.go`, `webhook_tg_group_quiet_test.go` | 总线发布前已要求授权及完整 inbound hub；控制腿补持久来源、账号策略、必要群授权，继续断控制恰一次、QQ 回调零次和未验证 TG 零次。TG 文件是 rg 定位的实际名称。 |
+| R13 | `wecom_application_test.go` | 手工 WebhookService 缺 eventRepo，connected() 必定 false。显式补连接仓储，不为测试启动新后台循环，保留跨租户、幂等和接管断言。 |
+
+另经 rg 确认：`TestInbox_NewMessageTriggersAI_HistoryDoesNot`、`TestInbox_GroupMessage_TriggersAI_WithMeta` 实际在 `inbox_ingress_ai_test.go`；`TestInboxIngress_BatchMerge_Scenarios` 实际在 `inbox_ingress_dedup_test.go`。这两者不匹配本轮明确文件清单，先保留只读证据交主协调；`inbox_ingress_batch_echo_test.go` 确实存在，但它覆盖回声／内容重复留痕，不是历史合并失败的文件，不为凑文件名修改。若需改动共享基建或产品契约，保留失败断言并交主协调。
+
+第一段实施：R2 创建对照租户自己的 Telegram 渠道，避免原国内渠道在未携带 custom edition 的上下文中不可见；账号仍引用待删除的本租户 agent，不放宽生产校验。R13 给手工服务补 `WebhookEventRepository` 并将 `WebhookEvent` 纳入夹具迁移，不调用带后台循环的构造器。两文件逐页完整审核，原测试入口和断言保留。只执行 gofmt 和 diff 静态检查；**尚未运行 Go／DB**。R13 的人工锁期收据／解锁语义若仍受 R6 影响，交主协调裁决，不改断言通绿。

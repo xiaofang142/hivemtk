@@ -56,12 +56,14 @@ func TestWeComApplicationTokenScopeAndRotation(t *testing.T) {
 
 func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.WeComAccount{}, &model.ChannelRouteRule{}, &model.CustomerSession{})
+	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.WeComAccount{}, &model.WebhookEvent{}, &model.ChannelRouteRule{}, &model.CustomerSession{})
 	account, key := n08Seed(t, f.database, 41)
 	if err := f.database.Model(account).Update("ai_agent_enabled", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	ws := &WebhookService{wecomRepo: repository.NewWeComAccountRepository(), ingressSvc: f.svc}
+	ws := &WebhookService{
+		eventRepo: repository.NewWebhookEventRepository(), wecomRepo: repository.NewWeComAccountRepository(), ingressSvc: f.svc,
+	}
 	dispatch := func(id, member, kind, extra string) *model.MessageHub {
 		t.Helper()
 		plain := fmt.Sprintf(`{"ToUserName":"%s","AgentID":%d,"CreateTime":%d,"FromUserName":"%s","MsgType":"%s","MsgId":%s,"Content":"咨询试用"%s}`, account.CorpID, account.AgentID, time.Now().Unix(), member, kind, id, extra)
