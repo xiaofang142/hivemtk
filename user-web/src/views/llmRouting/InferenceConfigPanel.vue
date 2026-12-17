@@ -179,165 +179,165 @@
           label-width="150px"
           class="config-form"
         >
-        <el-form-item label="启用">
-          <el-switch v-model="form.enabled" />
-        </el-form-item>
-
-        <el-form-item label="配置来源">
-          <el-radio-group v-model="form.source">
-            <el-radio value="direct">
-              商户自有配置
-            </el-radio>
-            <el-radio value="platform">
-              平台下发配置
-            </el-radio>
-          </el-radio-group>
-        </el-form-item>
-
-        <template v-if="form.source === 'platform'">
-          <el-form-item label="平台供应商">
-            <el-select
-              v-model="selectedPlatformProvider"
-              placeholder="请选择平台下发的供应商"
-              style="width: 100%;"
-            >
-              <el-option
-                v-for="option in platformOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
+          <el-form-item label="启用">
+            <el-switch v-model="form.enabled" />
           </el-form-item>
-          <el-form-item label="模型">
-            <el-input
-              v-model="form.model"
-              placeholder="由平台供应商自动带出"
-              disabled
-            />
-          </el-form-item>
-          <el-form-item label="协议">
-            <el-select
-              v-model="form.protocol"
-              clearable
-              placeholder="默认协议"
-              style="width: 100%;"
-            >
-              <el-option
-                v-for="option in protocolOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </el-form-item>
-        </template>
 
-        <template v-else>
-          <el-form-item
-            v-for="entry in visibleAccounts"
-            :key="entry.account._key"
-            :label="`账号 ${entry.index + 1}`"
-          >
-            <div class="account-card">
-              <div class="account-grid">
-                <el-input
-                  v-model="entry.account.base_url"
-                  placeholder="API BaseURL，如 https://api.openai.com/v1"
-                />
-                <el-input
-                  v-model="entry.account.api_key"
-                  type="text"
-                  autocomplete="off"
-                  placeholder="请输入 API Key"
-                />
-                <el-input
-                  v-model="entry.account.model"
-                  :placeholder="kind === 'embedding' ? '如 text-embedding-3-small' : '如 rerank-model'"
-                />
-                <el-select
-                  v-model="entry.account.protocol"
-                  clearable
-                  placeholder="默认协议"
-                >
-                  <el-option
-                    v-for="option in protocolOptions"
-                    :key="option.value"
-                    :label="option.label"
-                    :value="option.value"
-                  />
-                </el-select>
-                <el-select
-                  v-if="kind === 'embedding'"
-                  v-model="entry.account.dimensions"
-                  placeholder="向量维度"
-                >
-                  <el-option
-                    label="1024（pgvector 兼容）"
-                    :value="1024"
-                  />
-                  <el-option
-                    label="0（不指定）"
-                    :value="0"
-                  />
-                </el-select>
-                <el-input-number
-                  v-model="entry.account.qps"
-                  :min="0"
-                  :step="1"
-                  controls-position="right"
-                  placeholder="QPS"
-                />
-                <el-input-number
-                  v-model="entry.account.burst"
-                  :min="0"
-                  :step="1"
-                  controls-position="right"
-                  placeholder="Burst"
-                />
-                <el-input-number
-                  v-model="entry.account.max_concurrency"
-                  :min="0"
-                  :step="1"
-                  controls-position="right"
-                  placeholder="最大并发"
-                />
-                <el-input-number
-                  v-model="entry.account.weight"
-                  :min="0"
-                  :step="1"
-                  controls-position="right"
-                  placeholder="权重"
-                />
-              </div>
-              <div
-                v-if="dialogMode === 'edit' && dialogAccountIndex !== null && form.accounts.length > 1"
-                class="account-actions"
+          <el-form-item label="配置来源">
+            <el-radio-group v-model="form.source">
+              <el-radio value="direct">
+                商户自有配置
+              </el-radio>
+              <el-radio value="platform">
+                平台下发配置
+              </el-radio>
+            </el-radio-group>
+          </el-form-item>
+
+          <template v-if="form.source === 'platform'">
+            <el-form-item label="平台供应商">
+              <el-select
+                v-model="selectedPlatformProvider"
+                placeholder="请选择平台下发的供应商"
+                style="width: 100%;"
               >
-                <el-button
-                  type="danger"
-                  link
-                  @click="removeSelectedAccount"
-                >
-                  移除账号
-                </el-button>
-              </div>
-            </div>
-          </el-form-item>
-        </template>
+                <el-option
+                  v-for="option in platformOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="模型">
+              <el-input
+                v-model="form.model"
+                placeholder="由平台供应商自动带出"
+                disabled
+              />
+            </el-form-item>
+            <el-form-item label="协议">
+              <el-select
+                v-model="form.protocol"
+                clearable
+                placeholder="默认协议"
+                style="width: 100%;"
+              >
+                <el-option
+                  v-for="option in protocolOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </el-form-item>
+          </template>
 
-        <el-form-item>
-          <el-button @click="cancelEdit">
-            取消
-          </el-button>
-          <el-button
-            type="primary"
-            :loading="saving"
-            @click="save"
-          >
-            保存配置
-          </el-button>
-        </el-form-item>
+          <template v-else>
+            <el-form-item
+              v-for="entry in visibleAccounts"
+              :key="entry.account._key"
+              :label="`账号 ${entry.index + 1}`"
+            >
+              <div class="account-card">
+                <div class="account-grid">
+                  <el-input
+                    v-model="entry.account.base_url"
+                    placeholder="API BaseURL，如 https://api.openai.com/v1"
+                  />
+                  <el-input
+                    v-model="entry.account.api_key"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="请输入 API Key"
+                  />
+                  <el-input
+                    v-model="entry.account.model"
+                    :placeholder="kind === 'embedding' ? '如 text-embedding-3-small' : '如 rerank-model'"
+                  />
+                  <el-select
+                    v-model="entry.account.protocol"
+                    clearable
+                    placeholder="默认协议"
+                  >
+                    <el-option
+                      v-for="option in protocolOptions"
+                      :key="option.value"
+                      :label="option.label"
+                      :value="option.value"
+                    />
+                  </el-select>
+                  <el-select
+                    v-if="kind === 'embedding'"
+                    v-model="entry.account.dimensions"
+                    placeholder="向量维度"
+                  >
+                    <el-option
+                      label="1024（pgvector 兼容）"
+                      :value="1024"
+                    />
+                    <el-option
+                      label="0（不指定）"
+                      :value="0"
+                    />
+                  </el-select>
+                  <el-input-number
+                    v-model="entry.account.qps"
+                    :min="0"
+                    :step="1"
+                    controls-position="right"
+                    placeholder="QPS"
+                  />
+                  <el-input-number
+                    v-model="entry.account.burst"
+                    :min="0"
+                    :step="1"
+                    controls-position="right"
+                    placeholder="Burst"
+                  />
+                  <el-input-number
+                    v-model="entry.account.max_concurrency"
+                    :min="0"
+                    :step="1"
+                    controls-position="right"
+                    placeholder="最大并发"
+                  />
+                  <el-input-number
+                    v-model="entry.account.weight"
+                    :min="0"
+                    :step="1"
+                    controls-position="right"
+                    placeholder="权重"
+                  />
+                </div>
+                <div
+                  v-if="dialogMode === 'edit' && dialogAccountIndex !== null && form.accounts.length > 1"
+                  class="account-actions"
+                >
+                  <el-button
+                    type="danger"
+                    link
+                    @click="removeSelectedAccount"
+                  >
+                    移除账号
+                  </el-button>
+                </div>
+              </div>
+            </el-form-item>
+          </template>
+
+          <el-form-item>
+            <el-button @click="cancelEdit">
+              取消
+            </el-button>
+            <el-button
+              type="primary"
+              :loading="saving"
+              @click="save"
+            >
+              保存配置
+            </el-button>
+          </el-form-item>
         </el-form>
       </el-dialog>
     </el-card>

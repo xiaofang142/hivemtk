@@ -15,7 +15,9 @@
           :disabled="!!openingModelKey"
           @click="showModelDialog()"
         >
-          <el-icon v-if="!openingModelKey"><Plus /></el-icon>
+          <el-icon v-if="!openingModelKey">
+            <Plus />
+          </el-icon>
           新增模型
         </el-button>
         <el-button @click="$router.push('/llmRouting/cost')">
@@ -1426,7 +1428,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="savingModel" @click="modelDialogVisible = false">
+        <el-button
+          :disabled="savingModel"
+          @click="modelDialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
