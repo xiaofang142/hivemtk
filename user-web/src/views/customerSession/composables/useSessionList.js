@@ -51,6 +51,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   const messageArrivals = new Map()
   let messageTotalKnown = false
   let messageReadTotal = 0
+  let messageReadVersion = 0
   let messageArrivalVersion = 0
   let messageStateVersion = 0
   let messageCountNeedsReconciliation = false
@@ -225,9 +226,15 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       messages.value = rows.map(mapMessage)
       messages.value.forEach(rememberMessage)
       const arrivals = [...messageArrivals.values()]
+      for (const arrival of arrivals) {
+        const index = messages.value.findIndex(row => row.id === arrival.message.id ||
+          (row.correlationId && row.correlationId === arrival.message.correlationId && row.senderType === arrival.message.senderType))
+        if (index >= 0) arrival.position = (messagePagination.page - 1) * pageSize + index + 1
+      }
       const missing = arrivals.filter(({ message }) => !messages.value.some(row => row.id === message.id ||
         (message.correlationId && row.correlationId === message.correlationId && row.senderType === message.senderType)))
       if (messageTotalKnown && total > messageReadTotal && total > messagePagination.total) messageCountNeedsReconciliation = true
+      messageReadVersion++
       messageReadTotal = Math.max(messageReadTotal, total)
       if (!messageTotalKnown && messagePagination.page === Math.max(1, Math.ceil(total / pageSize))) {
         total += missing.length
@@ -270,13 +277,14 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
         let page = Math.max(1, Math.ceil(messageReadTotal / messagePagination.pageSize))
         while (inScope()) {
           const watermark = messageArrivalVersion
+          const readWatermark = messageReadVersion
           const response = await getSessionMessages(sid, { page, page_size: messagePagination.pageSize })
           if (!inScope()) return
           const total = Array.isArray(response) ? response.length : Number(response?.total || 0)
           const pageSize = Number(response?.page_size) || messagePagination.pageSize
           const lastPage = Math.max(1, Math.ceil(total / pageSize))
-          if (page !== lastPage || watermark !== messageArrivalVersion) {
-            page = lastPage
+          if (page !== lastPage || watermark !== messageArrivalVersion || readWatermark !== messageReadVersion) {
+            page = Math.max(lastPage, Math.ceil(messageReadTotal / pageSize))
             continue
           }
           const rows = (Array.isArray(response) ? response : response?.list || []).map(mapMessage)
@@ -324,6 +332,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     messageArrivals.clear()
     messageTotalKnown = false
     messageReadTotal = 0
+    messageReadVersion = 0
     messageArrivalVersion = 0
     messageStateVersion++
     messageCountNeedsReconciliation = false
@@ -591,6 +600,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     messageArrivals.clear()
     messageTotalKnown = false
     messageReadTotal = 0
+    messageReadVersion = 0
     messageArrivalVersion = 0
     messageStateVersion++
     messageCountNeedsReconciliation = false
