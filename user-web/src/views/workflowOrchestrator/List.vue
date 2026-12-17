@@ -440,14 +440,16 @@ const openEditor = (row) => {
 };
 
 const handlePublish = async (row) => {
+  const expectedRevision = row.revision
   try {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error('草稿修订号无效，请重新加载版本')
     await ElMessageBox.confirm(`确认发布版本 ${row.version}v？`, '发布确认', { type: 'warning' })
     const result = await workflowOrchestratorApi.getVersion(row.id)
     const draft = result?.data ?? result
-    if (draft?.id !== row.id || draft.status !== 'draft' || draft.revision !== row.revision) {
+    if (draft?.id !== row.id || draft.status !== 'draft' || draft.revision !== expectedRevision) {
       throw new Error('草稿已变更，请核对后重新发布')
     }
-    await workflowOrchestratorApi.publishVersion(row.id)
+    await workflowOrchestratorApi.publishVersion(row.id, { expected_revision: expectedRevision })
     ElMessage.success('发布成功')
     loadData()
   } catch (e) {

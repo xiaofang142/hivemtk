@@ -708,8 +708,10 @@ const saveDraft = async (publish) => {
   if (saving.value || version?.status !== 'draft') return
   saving.value = true
   const canvas = definitionJson.value
+  const expectedRevision = version.revision
   let publishing = false
   try {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error('草稿修订号无效，请重新加载版本')
     const payloadDefinition = serializeCanvas()
     if (publish) {
       const action = hasChanges.value ? '保存修改并发布' : '发布'
@@ -720,16 +722,17 @@ const saveDraft = async (publish) => {
         throw e
       }
     }
-    await checkDraft(version, version.revision)
+    await checkDraft(version, expectedRevision)
     if (canvas !== definitionJson.value) throw new Error('画布已变更，请重新确认')
     if (!publish || hasChanges.value) {
       await workflowOrchestratorApi.updateVersion(version.id, {
         name: version.name,
         description: version.description,
         changelog: version.changelog,
-        definition: payloadDefinition
+        definition: payloadDefinition,
+        expected_revision: expectedRevision
       })
-      version.revision++
+      version.revision = expectedRevision + 1
       if (publish) await checkDraft(version, version.revision)
       savedCanvas.value = canvas
     }
@@ -739,10 +742,12 @@ const saveDraft = async (publish) => {
     }
     if (hasChanges.value) throw new Error('画布已变更，请重新确认')
     publishing = true
-    await workflowOrchestratorApi.publishVersion(version.id)
+    await workflowOrchestratorApi.publishVersion(version.id, { expected_revision: version.revision })
     version.status = 'published'
+    version.revision++
     ElMessage.success('发布成功')
   } catch (e) {
+    if ((e?.status ?? e?.response?.status) === 409 || e?.bizCode === 'WORKFLOW_STATE_CONFLICT_8301') savedCanvas.value = null
     ElMessage.error(actionErrorMessage(publish ? '发布' : '保存', e))
     if (publishing) {
       try {

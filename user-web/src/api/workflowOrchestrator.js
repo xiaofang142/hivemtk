@@ -34,8 +34,8 @@ export const workflowOrchestratorApi = {
     return http.delete(`/api/workflows/versions/${id}`)
   },
 
-  publishVersion(id) {
-    return http.post(`/api/workflows/versions/${id}/publish`)
+  publishVersion(id, body) {
+    return http.post(`/api/workflows/versions/${id}/publish`, body)
   },
 
   archiveVersion(id) {

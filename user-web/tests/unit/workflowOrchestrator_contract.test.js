@@ -46,13 +46,22 @@ beforeEach(() => {
   })
   http.put.mockImplementation(async (url, payload) => {
     if (url !== `${versionsPath}/11`) throw new Error(`未预期的 PUT ${url}`)
-    Object.assign(draft, payload)
+    if (payload.expected_revision !== draft.revision || draft.status !== 'draft') {
+      throw Object.assign(new Error('草稿已变更'), { status: 409, bizCode: 'WORKFLOW_STATE_CONFLICT_8301' })
+    }
+    const { expected_revision: _expectedRevision, ...changes } = payload
+    Object.assign(draft, changes)
     draft.revision++
+    return null
   })
   http.post.mockImplementation(async (url, payload) => {
     if (url === `${versionsPath}/11/publish`) {
+      if (payload?.expected_revision !== draft.revision || draft.status !== 'draft') {
+        throw Object.assign(new Error('草稿已变更'), { status: 409, bizCode: 'WORKFLOW_STATE_CONFLICT_8301' })
+      }
       draft.status = 'published'
-      return
+      draft.revision++
+      return null
     }
     if (url === versionsPath) {
       const created = { ...payload, id: 73, version: 3, status: 'draft', revision: 0 }
@@ -185,7 +194,7 @@ describe('工作流版本与画布', () => {
     versions.unshift(published)
     update.resolve()
     await settle(wrapper)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 5 })
     expect(wrapper.get('.node-label').text()).toBe('草稿入口')
     expect(button('发布此版本')).toBeUndefined()
   })
@@ -210,6 +219,116 @@ describe('工作流版本与画布', () => {
     expect(http.post).not.toHaveBeenCalled()
     expect(ElMessage.error).toHaveBeenCalledWith(expect.stringContaining('写入失败'))
     expect(wrapper.get('.node-label').text()).toBe('待重试')
+  })
+
+  it('每次保存都携带已读取的修订号，连续保存使用上次成功后的修订号', async () => {
+    await openDraft()
+    await wrapper.get('.properties input').setValue('第一稿')
+    await button('保存').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('.properties input').setValue('第二稿')
+    await button('保存').trigger('click')
+    await settle(wrapper)
+    expect(http.put.mock.calls.map(([, payload]) => payload.expected_revision)).toEqual([4, 5])
+  })
+
+  it('初始修订0合法，空成功响应后以本次保存的1发布', async () => {
+    draft.revision = 0
+    await openDraft()
+    await wrapper.get('.properties input').setValue('初版内容')
+    await button('发布此版本').trigger('click')
+    await settle(wrapper)
+    expect(http.put.mock.calls[0][1].expected_revision).toBe(0)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 1 })
+    expect(draft.revision).toBe(2)
+    expect(draft.status).toBe('published')
+  })
+
+  it.each([undefined, null, -1, '0', 1.5])('修订号%s无效时不把缺失值当0保存或发布，保留编辑', async revision => {
+    draft.revision = revision
+    await openDraft()
+    await wrapper.get('.properties input').setValue('缺少可信修订号的稿件')
+    await button('保存').trigger('click')
+    await settle(wrapper)
+    await button('发布此版本').trigger('click')
+    await settle(wrapper)
+    expect(http.put).not.toHaveBeenCalled()
+    expect(http.post).not.toHaveBeenCalled()
+    expect(wrapper.get('.node-label').text()).toBe('缺少可信修订号的稿件')
+    expect(ElMessage.error).toHaveBeenCalledWith(expect.stringContaining('修订号无效'))
+  })
+
+  it('未修改画布直接发布也携带当前修订号，不以预检代替原子比较', async () => {
+    await openDraft()
+    await button('发布此版本').trigger('click')
+    await settle(wrapper)
+    expect(http.put).not.toHaveBeenCalled()
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 4 })
+  })
+
+  it('保存原子比较返回409时不发布、不重试，保留本地画布与离开保护', async () => {
+    await openDraft()
+    await wrapper.get('.properties input').setValue('冲突时保留的本地稿')
+    http.put.mockImplementationOnce(async (_url, payload) => {
+      draft.revision = 5
+      if (payload.expected_revision !== draft.revision) {
+        throw Object.assign(new Error('草稿已变更'), { status: 409, bizCode: 'WORKFLOW_STATE_CONFLICT_8301' })
+      }
+      throw new Error('不应覆盖并发稿件')
+    })
+    await button('发布此版本').trigger('click')
+    await settle(wrapper)
+    expect(http.put).toHaveBeenCalledTimes(1)
+    expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ expected_revision: 4 }))
+    expect(http.post).not.toHaveBeenCalled()
+    expect(wrapper.get('.node-label').text()).toBe('冲突时保留的本地稿')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(button('保存为新版本').element.disabled).toBe(false)
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+  })
+
+  it('保存后的发布原子比较返回409时不重新保存或重试发布，保留当前画布供另存', async () => {
+    await openDraft()
+    await wrapper.get('.properties input').setValue('我确认的稿件')
+    http.post.mockImplementationOnce(async (_url, payload) => {
+      draft.revision = 6
+      draft.definition.nodes[0].label = '并发的新稿件'
+      if (payload.expected_revision !== draft.revision) {
+        throw Object.assign(new Error('草稿已变更'), { status: 409, bizCode: 'WORKFLOW_STATE_CONFLICT_8301' })
+      }
+      throw new Error('不应发布并发稿件')
+    })
+    await button('发布此版本').trigger('click')
+    await settle(wrapper)
+    expect(http.put).toHaveBeenCalledTimes(1)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 5 })
+    expect(wrapper.get('.node-label').text()).toBe('我确认的稿件')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(button('保存为新版本').element.disabled).toBe(false)
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+  })
+
+  it('列表发布也传行修订号，最后预检后的并发修改以409终止发布', async () => {
+    await openPage(listPath)
+    http.post.mockRejectedValueOnce(Object.assign(new Error('草稿已变更'), { status: 409 }))
+    await button('发布', wrapper.get('.el-table__row')).trigger('click')
+    await settle(wrapper)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 4 })
+    expect(draft.status).toBe('draft')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+  })
+
+  it('列表发布初始修订0时保留显式0请求体', async () => {
+    draft.revision = 0
+    await openPage(listPath)
+    await button('发布', wrapper.get('.el-table__row')).trigger('click')
+    await settle(wrapper)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 0 })
+    expect(draft.status).toBe('published')
   })
 
   it('服务端草稿修订已变化时拒绝覆盖或发布，当前画布仍可另存', async () => {
