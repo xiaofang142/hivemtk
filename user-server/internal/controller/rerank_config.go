@@ -33,13 +33,14 @@ func GetTenantRerankConfig(ctx *gin.Context) {
 }
 
 func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
+	includeKey := ctx.Query("include_api_key") == "1"
 	if o == nil {
 		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "source": "", "provider_name": "", "accounts": []interface{}{}}, "ok")
 		return
 	}
 	accounts := make([]gin.H, 0, len(o.Accounts))
 	for _, a := range o.Accounts {
-		accounts = append(accounts, gin.H{
+		account := gin.H{
 			"base_url":        a.BaseURL,
 			"model":           a.Model,
 			"protocol":        a.Protocol,
@@ -48,9 +49,13 @@ func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 			"max_concurrency": a.MaxConcurrency,
 			"weight":          a.Weight,
 			"api_key_set":     a.APIKey != "",
-		})
+		}
+		if includeKey {
+			account["api_key"] = a.APIKey
+		}
+		accounts = append(accounts, account)
 	}
-	response.Success(ctx, gin.H{
+	body := gin.H{
 		"enabled":       o.Enabled,
 		"base_url":      o.BaseURL,
 		"model":         o.Model,
@@ -59,7 +64,11 @@ func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 		"provider_name": o.ProviderName,
 		"api_key_set":   o.APIKey != "",
 		"accounts":      accounts,
-	}, "ok")
+	}
+	if includeKey {
+		body["api_key"] = o.APIKey
+	}
+	response.Success(ctx, body, "ok")
 }
 
 // UpdateRerankConfig PUT /api/llm/rerank-config

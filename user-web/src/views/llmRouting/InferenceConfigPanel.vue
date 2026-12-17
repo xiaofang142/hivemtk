@@ -25,6 +25,13 @@
               未启用
             </el-tag>
             <el-button
+              v-if="persisted.source !== 'platform'"
+              size="small"
+              @click="openAddAccountDialog"
+            >
+              新增账号
+            </el-button>
+            <el-button
               size="small"
               :loading="loading"
               @click="load"
@@ -139,11 +146,11 @@
           width="100"
           fixed="right"
         >
-          <template #default>
+          <template #default="{ row, $index }">
             <el-button
               link
               type="primary"
-              @click="openEditDialog"
+              @click="openEditDialog(row, $index)"
             >
               编辑
             </el-button>
@@ -153,7 +160,7 @@
 
       <el-dialog
         v-model="editDialogVisible"
-        :title="`编辑${title}`"
+        :title="dialogMode === 'add' ? `新增${title}账号` : `编辑${title}`"
         width="900px"
         append-to-body
         destroy-on-close
@@ -227,28 +234,28 @@
 
         <template v-else>
           <el-form-item
-            v-for="(account, index) in form.accounts"
-            :key="account._key"
-            :label="`账号 ${index + 1}`"
+            v-for="entry in visibleAccounts"
+            :key="entry.account._key"
+            :label="`账号 ${entry.index + 1}`"
           >
             <div class="account-card">
               <div class="account-grid">
                 <el-input
-                  v-model="account.base_url"
+                  v-model="entry.account.base_url"
                   placeholder="API BaseURL，如 https://api.openai.com/v1"
                 />
                 <el-input
-                  v-model="account.api_key"
-                  type="password"
-                  show-password
-                  :placeholder="account.api_key_set ? '已配置，留空保持不变' : '请输入 API Key'"
+                  v-model="entry.account.api_key"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="请输入 API Key"
                 />
                 <el-input
-                  v-model="account.model"
+                  v-model="entry.account.model"
                   :placeholder="kind === 'embedding' ? '如 text-embedding-3-small' : '如 rerank-model'"
                 />
                 <el-select
-                  v-model="account.protocol"
+                  v-model="entry.account.protocol"
                   clearable
                   placeholder="默认协议"
                 >
@@ -261,7 +268,7 @@
                 </el-select>
                 <el-select
                   v-if="kind === 'embedding'"
-                  v-model="account.dimensions"
+                  v-model="entry.account.dimensions"
                   placeholder="向量维度"
                 >
                   <el-option
@@ -274,54 +281,47 @@
                   />
                 </el-select>
                 <el-input-number
-                  v-model="account.qps"
+                  v-model="entry.account.qps"
                   :min="0"
                   :step="1"
                   controls-position="right"
                   placeholder="QPS"
                 />
                 <el-input-number
-                  v-model="account.burst"
+                  v-model="entry.account.burst"
                   :min="0"
                   :step="1"
                   controls-position="right"
                   placeholder="Burst"
                 />
                 <el-input-number
-                  v-model="account.max_concurrency"
+                  v-model="entry.account.max_concurrency"
                   :min="0"
                   :step="1"
                   controls-position="right"
                   placeholder="最大并发"
                 />
                 <el-input-number
-                  v-model="account.weight"
+                  v-model="entry.account.weight"
                   :min="0"
                   :step="1"
                   controls-position="right"
                   placeholder="权重"
                 />
               </div>
-              <div class="account-actions">
+              <div
+                v-if="dialogMode === 'edit' && dialogAccountIndex !== null && form.accounts.length > 1"
+                class="account-actions"
+              >
                 <el-button
-                  v-if="form.accounts.length > 1"
                   type="danger"
                   link
-                  @click="removeAccount(index)"
+                  @click="removeSelectedAccount"
                 >
                   移除账号
                 </el-button>
               </div>
             </div>
-          </el-form-item>
-          <el-form-item>
-            <el-button
-              type="primary"
-              link
-              @click="addAccount"
-            >
-              新增账号
-            </el-button>
           </el-form-item>
         </template>
 
@@ -410,6 +410,15 @@ const form = reactive({
 
 const isEmbedding = computed(() => props.kind === 'embedding')
 const editDialogVisible = ref(false)
+const dialogMode = ref('edit')
+const dialogAccountIndex = ref(null)
+const visibleAccounts = computed(() => {
+  if (dialogAccountIndex.value === null) {
+    return form.accounts.map((account, index) => ({ account, index }))
+  }
+  const account = form.accounts[dialogAccountIndex.value]
+  return account ? [{ account, index: dialogAccountIndex.value }] : []
+})
 
 const resetFormFromPersisted = () => {
   form.enabled = persisted.enabled
@@ -450,9 +459,41 @@ const configList = computed(() => {
   }))
 })
 
-const openEditDialog = () => {
+const openAddAccountDialog = () => {
   resetFormFromPersisted()
+  form.accounts.push(emptyAccount(isEmbedding.value ? 1024 : 0))
+  dialogMode.value = 'add'
+  dialogAccountIndex.value = form.accounts.length - 1
   editDialogVisible.value = true
+}
+
+const removeSelectedAccount = () => {
+  if (dialogAccountIndex.value === null || form.accounts.length <= 1) return
+  form.accounts.splice(dialogAccountIndex.value, 1)
+  editDialogVisible.value = false
+}
+
+const openEditDialog = async (row, index) => {
+  resetFormFromPersisted()
+  dialogMode.value = 'edit'
+  dialogAccountIndex.value = row && row.source === 'direct' ? index : null
+  editDialogVisible.value = true
+  if (dialogAccountIndex.value === null) return
+  try {
+    const params = { include_api_key: 1 }
+    const response = isEmbedding.value
+      ? await LlmRoutingApi.getTenantEmbeddingConfig(params)
+      : await LlmRoutingApi.getTenantRerankConfig(params)
+    const data = normalizeConfig(response) || {}
+    const revealed = Array.isArray(data.accounts) ? data.accounts[index] : null
+    const target = form.accounts[index]
+    if (revealed && target && editDialogVisible.value && dialogAccountIndex.value === index) {
+      target.api_key = revealed.api_key || ''
+      target.api_key_set = Boolean(revealed.api_key_set || revealed.api_key)
+    }
+  } catch {
+    return
+  }
 }
 
 const cancelEdit = () => {
@@ -460,7 +501,10 @@ const cancelEdit = () => {
 }
 
 watch(editDialogVisible, (visible) => {
-  if (!visible) resetFormFromPersisted()
+  if (!visible) {
+    dialogAccountIndex.value = null
+    resetFormFromPersisted()
+  }
 })
 const title = computed(() => (isEmbedding.value ? 'Embedding 配置' : 'Rerank 配置'))
 const subtitle = computed(() => (isEmbedding.value
@@ -518,16 +562,6 @@ const selectedPlatformProvider = computed({
     form.model = model || ''
   }
 })
-
-const addAccount = () => {
-  form.accounts.push(emptyAccount(isEmbedding.value ? 1024 : 0))
-}
-
-const removeAccount = (index) => {
-  if (form.accounts.length > 1) {
-    form.accounts.splice(index, 1)
-  }
-}
 
 const normalizeConfig = (response) => {
   if (!response) return null

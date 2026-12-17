@@ -11,8 +11,8 @@ export const LlmRoutingApi = {
     return http.get('/api/llm/models', params)
   },
 
-  getModelDetail: (name) => {
-    return http.get(`/api/llm/models/${encodeURIComponent(name)}`)
+  getModelDetail: (name, params) => {
+    return http.get(`/api/llm/models/${encodeURIComponent(name)}`, params)
   },
 
   createModel: (data) => {
@@ -92,16 +92,16 @@ export const LlmRoutingApi = {
     return http.get('/api/llm/egress-alerts', params)
   },
 
-  getTenantEmbeddingConfig: () => {
-    return http.get('/api/llm/embedding-config/tenant')
+  getTenantEmbeddingConfig: (params) => {
+    return http.get('/api/llm/embedding-config/tenant', params)
   },
 
   updateTenantEmbeddingConfig: (data) => {
     return http.put('/api/llm/embedding-config/tenant', data)
   },
 
-  getTenantRerankConfig: () => {
-    return http.get('/api/llm/rerank-config/tenant')
+  getTenantRerankConfig: (params) => {
+    return http.get('/api/llm/rerank-config/tenant', params)
   },
 
   updateTenantRerankConfig: (data) => {

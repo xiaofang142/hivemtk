@@ -158,3 +158,40 @@
   - **实际保存与回滚验证（用户授权测试保存并恢复）**：在线上 `/system/users` 管理员「编辑账号」弹窗显式将企业微信发送应用从 `#4` 改为 `#5`，点击「确认」后弹窗关闭并提示「账号更新成功」；刷新页面重新打开编辑弹窗，通知区显示发送应用 `wwba7af46c2a6d0162 / 应用 1000004 · #5`（控件值为 `5`），确认保存已持久化。随后再次打开企业微信发送应用下拉，显式选择 `wwba7af46c2a6d0162 / 应用 1000003 · #4`（显式 #4 选项而非沿用租户默认），点击「确认」提示「账号更新成功」；刷新并重新打开弹窗后确认发送应用恢复为 `wwba7af46c2a6d0162 / 应用 1000003 · #4`，接收身份仍为 `XiaoHuangPei`、飞书发送应用 `#8`/接收身份 `ou_9438a6fae88861988d4fede0b554b538`、Telegram 发送应用 `#2` 均与基线一致。证据：`.../save-test-baseline-dialog.json`、`save-test-after-save.{json,png}`、`save-test-persisted-and-options.json`、`save-test-restore.json`、`save-test-restored.png`。测试后生产数据已恢复原状。
   - 导航导览文案更新由 `onboarding_pageTours.test.js` 断言覆盖（修改后的字段断言通过，剩余 2 个失败为既有基线）。
 - 基线说明：全量 Vitest 14 个既有失败文件（`i18n_code_keys_exist` strict 缺 6 个既有键、`workflowOrchestrator_contract`、`onboarding_pageTours` 的既有步数/命名空间断言等）在未改动主干同样失败；本轮未修改这些无关模块；Go 数据库测试仍受本机缺少 `POSTGRES_TEST_PASSWORD` 门禁阻塞。
+
+## 四次审核与遗留问题专项整改（2026-12-17）
+
+### 多轮头脑风暴与审核发现
+
+1. 员工通知详情加载失败时虽然会抛出提示，但 `UserList.vue` 在失败后仍执行 `notifyBaseline` 重置并继续展示默认值，保存时会调用 `updateUserNotifySettings` 覆盖员工已有通知偏好；且缺少失败后的可恢复入口。整改：失败且无概览兜底时设置 `notifySettingsLoadFailed`、隐藏配置区并展示内联告警与重试按钮，保存跳过通知偏好写入并提示 `employeeNotify.accountSavedNotifySkipped`；重试成功后重新加载并恢复保存。
+2. 详情接口成功但返回空数据（如 `{code:0,data:null}`）时，原逻辑把它当成有效配置并保存默认值。整改：校验 payload 形状（必须为对象且含 `user_id`/`channels`/`configured` 之一），无有效数据时按失败降级。
+3. `Profile.vue` 通知设置初始加载失败时只有 toast，保存按钮永久禁用且页面无内联提示/重试入口；保存中重复点击也没有防重。整改：新增 `notifySettingsLoadFailed` 内联告警与重试按钮，失败时禁用保存，`notifySaving` 防重复提交，保存中禁用重置按钮；身份选项与通知设置加载均加请求版本号防迟到响应，身份加载失败展示可手动输入的失败原因。
+4. 通知就绪标签未区分「未启用」与「未就绪」，编辑后旧的 `readiness_gaps` 仍显示导致误导。整改：新增 `notEnabled`/`notReady` 文案与标签状态，基于基线快照 `notifyBaseline`/`notifyDirty` 在用户修改配置后隐藏过时检查项；个人资料保存成功改用本地化 `employeeNotify.selfSaveSuccess`。
+5. 渠道账号停用但已开启自动回复/线索发现/客户画像或群聊/单聊策略时缺少显式提醒。整改：`account-manage.vue` 增加 `disabledAccountWithActiveFeatures` 计算属性与 `data-testid="account-disabled-policy-warning"` 告警，账号状态开关补 `data-testid="account-status-enabled"`，9 语种新增 `channels.disabledWithPolicyWarning`。
+6. 渠道账号页导览原第 4 步指向编辑弹窗内的 `.reply-group-grants-guide`，正常未打开弹窗时无法定位。整改：账号页增加常驻 `.account-group-grants-guide` 提示并让导览指向该元素，`pageTours.ts` 改用 `navigationGuide.pages.channelAccount.groupGrantsTitle/groupGrants`（zh/en 补齐），`/channels/accounts` 导览为 5 步。
+7. 深链边界：重复/数字类型 `channel_account_id` 不重复加载，无效 ID（`0`/`001`/`-67`/`not-an-id`）不加载详情并清理地址栏；切换页签后 query 不再保留、不重复打开；原 `editUser` 冗余的首次 `loadIdentityOptions` 调用已移除。
+8. 基线 i18n 清理：`replyAuthorization.{zh,en}.json` 补 `agent`/`version`/`none`；9 语种 `employeeNotify` 补 `detailLoadFailed`、`identityLoadFailed`、`accountSavedNotifySkipped`、`selfSaveSuccess`、`notEnabled`、`notReady`、`retry` 等键，顶层补工作流编辑器提示键；`employeeNotify.retry` 替换了 Profile 新增的硬编码中文重试行，保持硬编码中文基线 11432 不变。
+
+### 本地验证
+
+- 代码提交：`6029a35db fix(user-web): 补齐通知配置异常兜底与渠道深链边界`、`b48f30a77 fix(user-web): 补齐通知设置加载失败重试与保存防重`，均已合入 master 并推送 `upstream/master` 与 `gitee-upstream/master`（pre-push 密钥闸通过）。
+- 定向 Vitest：`system_user_password_requirement.test.js`、`profile_self_service_update.test.js`、`channel_account_policy.test.js`、`wecom_channel_accounts.test.js`、`channels_module.test.js`、`onboarding_pageTours.test.js`、`i18n_code_keys_exist.test.js`、`i18n_messages_compile.test.js`、`i18n_resources.test.js`、`reply_group_grants.test.js` 共 10 文件 136 用例通过；关联的 `channel_account_agent_types.test.js`、`channel_semantics.test.js`、`profile_tenant_code_render.test.js`、`merchantConnectionWizard.test.js` 4 文件 92 用例通过。
+- ESLint：`Profile.vue`、`UserList.vue`、`account-manage.vue`、`pageTours.ts`（配置忽略提示）及 6 个测试文件 0 错误；全量 `npm run lint:check` 0 错误、164 个 warning 均为既有 `ReplyGroupGrants.vue` 与 `llmRouting/InferenceConfigPanel.vue`。
+- i18n 门：`check-i18n-coverage.cjs` 100% 覆盖、`i18n-extract.cjs --strict` 0 缺失、`check-i18n-hardcode.cjs` 11432 行与基线一致。
+- 构建：`npm run build` 通过（worktree HEAD `b48f30a77`，buildId `b48f30a77-1797471223995`、buildTime `2026-12-17T01:33:48.609Z`，入口 `assets/index-BKl35Nta.js`，日志 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/legacy-review-20261217/build-b48f30a77.log`）；`git diff --check` 无障碍，新增行无说明性注释/TODO。
+
+### 链 D 发布指纹
+
+- 本轮仅改前端源码/语言资源与测试，无后端改动，无需链 A。
+- 部署前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261217-093404.tgz`；`rsync -avz --delete --exclude='.user.ini' dist/ mtk-prod:/www/wwwroot/hivemtk/user-web/` 成功（日志 `.../legacy-review-20261217/rsync-b48f30a77.log`）；按「线上快照只保留最新 1 份」删除旧快照 `user-web.snapshot-20261217-090950.tgz`。
+- 本地/宿主机/公网一致：`index.html` sha256 `defabbfc64aed8cd942f07be2ac3ad610e5951393fd470cb22c44df537bf2cd4`、`version.json` sha256 `c2038610bdb511db6ae4c746935744babeb73507fcfa48d045e76cb9904fbf19`、入口 `assets/index-BKl35Nta.js` sha256 `2691eb885433a4f80514d813877b3798356c8cf944ee7bc9fa27b5d85c4b1ac5`；`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；公网 `version.json` buildId 一致，`/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`，入口 HTTP 200。
+
+### 线上多轮逐元素回归（ego-browser TaskSpace `hivemtk-online`）
+
+- 声明：全部为显式单元素操作，未保存任何生产数据、未发送真实通知、未新建/清理浏览器 profile 或 cookie；最后的综合回归证据落盘于 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/legacy-review-20261217/online-final-verification.txt`。
+- `/profile`（新构建 `index-BKl35Nta.js`）：加载完成保存按钮可用、无加载失败告警；就绪标签为 `站内：就绪 / 企业微信：就绪 / 飞书：就绪 / Telegram：未启用`。此前在同一 TaskSpace 显式勾选 Telegram 后标签变为 `Telegram：未就绪`，点击重置恢复 `Telegram：未启用`，服务端 `GET /api/auth/notify-settings` 仍为 `["in_app","wecom","feishu"]`（未保存）。
+- `/channels/accounts?channel_account_id=10`：取消 query 清理后等待详情加载完成（保存按钮解除禁用），弹窗标题「编辑渠道账号」、账号「蜜语-微信」；显式停用状态开关后出现告警 `账号当前停用，但已开启自动回复、线索发现、客户画像或群聊/单聊策略；停用账号不会执行这些功能，请确认是否继续保存。`；恢复启用告警消失；点击取消关闭后 `GET /api/channel-accounts/10` 的 `status` 仍为 1，未写入生产数据。
+- 无效深链 `?channel_account_id=abc`：不弹出对话框且 URL query 已清理；有效深链 `?channel_account_id=11` 打开「蜜语-QQ」编辑弹窗后取消；再次无参数进入 `/channels/accounts` 刷新页面不再自动弹窗。
+- 导览：用户菜单点击「重看本页引导」，显示 `1 of 5`，逐步点击下一步到 `4 of 5`（标题「配置客服群授权」），关闭后正常退出；账号页常驻群授权提示文本可见。
+- `/system/users` 管理员「编辑账号」：`notify-config-section` 加载完成无失败告警，`notify-channel-in_app/wecom/feishu/telegram` 四张渠道卡片存在，取消后弹窗关闭，无保存请求。
+- 基线说明：全量 Vitest 14 个既有失败文件及 Go 本机数据库测试缺少 `POSTGRES_TEST_PASSWORD` 均在未改动主干同样存在，非本轮引入；本轮未改无关模块。

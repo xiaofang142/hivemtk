@@ -276,6 +276,14 @@ func (s *LLMRoutingService) resolveTenantProviderScope(ctx context.Context) tena
 }
 
 func (s *LLMRoutingService) ListModels(ctx context.Context) []LLMProviderInfo {
+	return s.listModels(ctx, false)
+}
+
+func (s *LLMRoutingService) ListModelsWithSecrets(ctx context.Context) []LLMProviderInfo {
+	return s.listModels(ctx, true)
+}
+
+func (s *LLMRoutingService) listModels(ctx context.Context, includeSecrets bool) []LLMProviderInfo {
 	if s.dispatcher == nil {
 		return nil
 	}
@@ -293,7 +301,7 @@ func (s *LLMRoutingService) ListModels(ctx context.Context) []LLMProviderInfo {
 	out := make([]LLMProviderInfo, 0, len(providers))
 	for _, p := range providers {
 		keyInvalidReason, keyInvalid := llm.KeyInvalidReason(p.Name)
-		out = append(out, LLMProviderInfo{
+		providerInfo := LLMProviderInfo{
 			Name:             p.Name,
 			DisplayName:      p.DisplayName,
 			BaseURL:          p.BaseURL,
@@ -318,8 +326,12 @@ func (s *LLMRoutingService) ListModels(ctx context.Context) []LLMProviderInfo {
 			CostPer1kOutput:      p.EffectiveOutputCostPer1k(),
 			SeparatePricing:      p.HasSeparatePricing(),
 			PlatformProviderName: p.PlatformProviderName,
-			Accounts:             providerAccountsForInfo(p.Accounts),
-		})
+			Accounts:             providerAccountsForInfo(p.Accounts, includeSecrets && !p.IsPlatformProvider()),
+		}
+		if includeSecrets && !p.IsPlatformProvider() {
+			providerInfo.APIKey = p.APIKey
+		}
+		out = append(out, providerInfo)
 	}
 	// 按名称稳定排序：模型来自 map，不排序时每次刷新行序随机，
 	// 用户勾选/比对同名行时会点错（审计实测同一页面三次首行都不同）。

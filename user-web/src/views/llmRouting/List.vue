@@ -1306,9 +1306,9 @@
                 >
                   <el-input
                     v-model="account.api_key"
-                    type="password"
-                    show-password
-                    :placeholder="account.api_key_set ? '已设置，留空保持不变' : '请输入 API Key'"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="请输入 API Key"
                   />
                 </el-form-item>
                 <el-form-item
@@ -1855,46 +1855,60 @@ const refreshAll = () => {
   rerankPanelRef.value?.load?.()
 }
 
-const showModelDialog = (row) => {
+const showModelDialog = async (row) => {
   loadPlatformLlmProviders()
   if (row) {
-    const accounts = Array.isArray(row.accounts) && row.accounts.length > 0
-      ? row.accounts.map(account => ({
-        ...emptyModelAccount(),
-        base_url: account.base_url || '',
-        api_key: '',
-        api_key_set: !!account.api_key_set,
-        model: account.model || row.model || '',
-        api_type: account.api_type || 'openai',
-        qps: Number(account.qps || 0),
-        burst: Number(account.burst || 0),
-        max_concurrency: Number(account.max_concurrency || 0),
-        weight: Number(account.weight || 1),
-      }))
+    let revealed = row
+    if (row.source !== 'platform') {
+      try {
+        const detail = await LlmRoutingApi.getModelDetail(row.name, { include_api_key: 1 })
+        const data = detail && typeof detail === 'object' && detail.data && typeof detail.data === 'object'
+          ? detail.data
+          : detail
+        if (data && typeof data === 'object') {
+          revealed = { ...row, ...data }
+        }
+      } catch {
+        revealed = row
+      }
+    }
+    const rawAccounts = Array.isArray(revealed.accounts) && revealed.accounts.length > 0
+      ? revealed.accounts
       : [{
-        ...emptyModelAccount(),
-        base_url: row.base_url || '',
-        api_key: '',
-        api_key_set: !!row.api_key_set,
-        model: row.model || '',
-        api_type: row.api_type || 'openai',
+        base_url: revealed.base_url || '',
+        api_key: revealed.api_key || '',
+        api_key_set: !!revealed.api_key_set,
+        model: revealed.model || '',
+        api_type: revealed.api_type || 'openai',
       }]
+    const accounts = rawAccounts.map(account => ({
+      ...emptyModelAccount(),
+      base_url: account.base_url || '',
+      api_key: account.api_key || revealed.api_key || '',
+      api_key_set: !!(account.api_key_set || account.api_key || revealed.api_key),
+      model: account.model || revealed.model || '',
+      api_type: account.api_type || 'openai',
+      qps: Number(account.qps || 0),
+      burst: Number(account.burst || 0),
+      max_concurrency: Number(account.max_concurrency || 0),
+      weight: Number(account.weight || 1),
+    }))
     modelForm.value = {
       ...emptyModelForm(),
-      source: row.source === 'platform' ? 'platform' : 'self',
-      platform_provider_name: row.platform_provider_name || (row.source === 'platform' ? row.name : ''),
-      name: row.name,
-      model: row.model,
-      base_url: row.base_url,
-      api_key: '',
+      source: revealed.source === 'platform' ? 'platform' : 'self',
+      platform_provider_name: revealed.platform_provider_name || (revealed.source === 'platform' ? revealed.name : ''),
+      name: revealed.name,
+      model: revealed.model,
+      base_url: revealed.base_url,
+      api_key: revealed.api_key || accounts[0]?.api_key || '',
       accounts,
-      quality_score: row.quality_score,
-      max_rpm: row.max_rpm,
-      cost_per_1k: row.cost_per_1k,
-      enabled: row.enabled,
-      no_fc: row.no_fc,
+      quality_score: revealed.quality_score,
+      max_rpm: revealed.max_rpm,
+      cost_per_1k: revealed.cost_per_1k,
+      enabled: revealed.enabled,
+      no_fc: revealed.no_fc,
       _isEdit: true,
-      _originalSource: row.source || 'self',
+      _originalSource: revealed.source || 'self',
     }
     modelDialogTitle.value = '编辑模型'
   } else {

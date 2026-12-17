@@ -26,7 +26,10 @@ const api = vi.hoisted(() => ({
   getStats: vi.fn(),
   getUsage: vi.fn(),
   getCostStatsLegacy: vi.fn(),
-  getPlatformUsage: vi.fn()
+  getPlatformUsage: vi.fn(),
+  getModelDetail: vi.fn(),
+  getPlatformLlmProviders: vi.fn(),
+  updateModel: vi.fn()
 }))
 
 vi.mock('@/api/llmRouting.js', () => ({
@@ -42,12 +45,15 @@ vi.mock('@/api/llmRouting.js', () => ({
     getEgressAlerts: api.getEgressAlerts,
     getStats: api.getStats,
     getUsage: api.getUsage,
-    getPlatformUsage: api.getPlatformUsage
+    getPlatformUsage: api.getPlatformUsage,
+    getModelDetail: api.getModelDetail,
+    getPlatformLlmProviders: api.getPlatformLlmProviders,
+    updateModel: api.updateModel
   }
 }))
 
 import List from '@/views/llmRouting/List.vue'
-import { settle } from './settle-helper'
+import { settle, settleBody } from './settle-helper'
 
 const mounted = []
 
@@ -73,6 +79,9 @@ beforeEach(() => {
   api.getStats.mockReset()
   api.getUsage.mockReset()
   api.getPlatformUsage.mockReset()
+  api.getModelDetail.mockReset()
+  api.getPlatformLlmProviders.mockReset()
+  api.getPlatformLlmProviders.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -136,5 +145,49 @@ describe('LLM 路由页 · 平台用量 Tab', () => {
     const w = mountPage()
     await settle(w)
     expect(w.text()).toContain('暂无平台用量明细')
+  })
+
+  it('编辑商户自有 LLM 配置时回显已保存 API Key', async () => {
+    const row = {
+      name: 'merchant-sensenova-t18',
+      source: 'self',
+      vendor: '其它',
+      model: 'sensenova-6.8-flash-lite',
+      enabled: true,
+      max_rpm: 60,
+      cost_per_1k: 0,
+      base_url: 'https://token.sensenova.cn/v1',
+      api_key_set: true,
+      quality_score: 0.95,
+      no_fc: false,
+      accounts: [{
+        base_url: 'https://token.sensenova.cn/v1',
+        model: 'sensenova-6.8-flash-lite',
+        api_key_set: true,
+        api_type: 'openai',
+        qps: 5,
+        burst: 10,
+        max_concurrency: 0,
+        weight: 1
+      }]
+    }
+    api.getModelList.mockResolvedValue([row])
+    api.getModelDetail.mockResolvedValue({
+      ...row,
+      api_key: 'sk-llm-saved',
+      accounts: [{ ...row.accounts[0], api_key: 'sk-llm-saved' }]
+    })
+    const w = mountPage()
+    await settle(w)
+    const editButton = w.findAll('.el-table__row')[0].findAll('button').find(b => b.text().trim() === '编辑')
+    expect(editButton).toBeTruthy()
+    await editButton.trigger('click')
+    await settleBody()
+    expect(api.getModelDetail).toHaveBeenCalledWith('merchant-sensenova-t18', { include_api_key: 1 })
+    const apiKeyInput = Array.from(w.element.querySelectorAll('.el-dialog input')).find(
+      input => input.getAttribute('placeholder') === '请输入 API Key'
+    )
+    expect(apiKeyInput).toBeTruthy()
+    expect(apiKeyInput.value).toBe('sk-llm-saved')
   })
 })
