@@ -76,7 +76,7 @@
 - `docs/verification/2026-12-16-lead-receive-platform-account-selection.md`：补充后续统一为「通知接收配置」的说明。
 - `user-web/src/views/telegram/account.vue`、`FeishuAccount.vue`：策略按钮改为与企微/微信客服一致的跳转 `/channels/accounts?channel_account_id={id}`，移除 `ChannelAccountPolicyDialog` 引用与局部加载保存逻辑。
 - 删除 `user-web/src/views/channels/ChannelAccountPolicyDialog.vue`（仓库内已无源码引用）。
-- `user-web/src/views/channels/account-manage.vue`：消费 `focusAccountId` 时触发 `focusConsumed` 事件（无效参数同样通知调用方但不加载详情，参数清空后重置消费标记）；`views/channels/index.vue` 监听 `focus-consumed`，使用 `router.replace` 从当前路由查询参数中移除 `channel_account_id`。
+- `user-web/src/views/channels/account-manage.vue`：消费 `focusAccountId` 时触发 `focusConsumed` 事件（无效参数同样通知调用方但不加载详情，参数清空后重置消费标记）；`views/channels/index.vue` 监听 `focus-consumed` 清理地址栏中的 `channel_account_id`（二次回归修复后改为原地替换地址，见下节）。
 - 测试：`telegram_account.test.js`、`feishu_account.test.js` 改为断言跳转参数且不调用局部详情/保存接口；`channels_module.test.js` 新增消费后清除查询参数用例；`wecom_channel_accounts.test.js` 新增无效关联参数仍触发清理且不加载详情用例。
 
 ### 二次审核本地验证
@@ -97,3 +97,25 @@
   - `/wecomcs/account`：点击 `青白江胖小胖礼品店客服`「配置私聊策略」跳转 `/#/channels/accounts?channel_account_id=27`，自动打开完整弹窗，展示渠道 88、负责人/账号状态/智能体绑定与群聊/单聊策略开关阈值；`GET /api/wecom/cs-accounts` 与 `GET /api/channel-accounts/27` 返回 HTTP 200。弹窗中线索/画像智能体显示原始 ID 63/67，因该租户 `/api/ai-agents` 当前列表未返回这两个智能体，属既有数据状态。证据：`.../online-review2-wecomcs.{txt,json,png}`、`online-review2-wecomcs-detail.json`。
   - `/system/users`（在当前线上构建 `0906e55a5` 复验）：管理员「编辑账号」弹窗仅显示单一「通知接收配置」分组，不存在「线索接收配置」；`站内/企业微信/飞书/Telegram` 四张渠道卡片 testid 完整，三个外部渠道卡片同时含发送应用与接收身份。企业微信发送应用下拉选项含租户默认/应用 `#4`/应用 `#5`，显式选择 `#5` 后发送应用文本变为 `wwba7af46c2a6d0162 / 应用 1000004 · #5`，性能资源出现 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，接收身份重新加载为 `HiveMtk（XiaoHuangPei）`；随后点击「取消」未保存。证据：`.../online-review2-user-sender-switch.{json,txt,png}`、`online-review2-users-list.txt`、`online-review2-user-edit-dialog.{txt,png,summary.json}`。
   - 基线既有问题（与本轮改动无关）：全量 Vitest 14 个失败文件在 master 同样失败，典型为 `i18n_code_keys_exist.test.js` strict 提取缺失 6 个既有键（`replyAuthorization.*` 等）与 `workflowOrchestrator_contract.test.js`；本地数据库相关 Go 测试缺少 `POSTGRES_TEST_PASSWORD`。本轮未修改这些无关模块。
+
+### 二次回归修复与最终发布（2026-12-17 08:00–08:15）
+
+- **线上回归发现**：以 `0906e55a5` 构建首次验证时，点击飞书/企微/微信客服/Telegram 策略按钮后 `router.replace` 清除 `channel_account_id` 会改变 `route.fullPath`；`user-web/src/layout/ListEditorOutlet.vue` 的非嵌入页面以 `route.fullPath` 作为组件 `:key`，导致整页重挂载，`account-manage.vue` 刚打开的「编辑渠道账号」弹窗约 300ms 即被销毁（直接访问深链时表现为弹窗闪现后关闭、无错误提示）。
+- **修复**：提交 `18f2f41de fix(user-web): 深链参数清理改为原地替换地址避免重挂载`。`views/channels/index.vue` 的 `clearFocusQuery()` 不再触发 Vue Router 导航，改为 `router.resolve({ path: route.path, query: nextQuery })` 后用 `window.history.replaceState({ ...(window.history.state || {}), current: resolved.fullPath }, '', resolved.href)` 原地清理地址栏；保留弹窗不重挂载，刷新或重新进入时 URL 不再带 `channel_account_id`。
+- **测试**：`channels_module.test.js` 用「关联账号参数消费后原地清理地址栏，不触发渠道页重挂载」替换原断言，spy `window.history.replaceState` 校验仅调用一次、URL 为 `/channels/accounts`、`state.current` 为 `/channels/accounts` 且账号内容组件仍挂载，测试结束恢复 spy。
+- **最终验证**：定向 Vitest 7 文件 75 用例通过（`channels_module`、`telegram_account`、`feishu_account`、`wecom_channel_accounts`、`channel_account_policy`、`system_user_password_requirement`、`profile_self_service_update`）；`npx eslint src/views/channels/index.vue tests/unit/channels_module.test.js` 通过；`node scripts/check-i18n-coverage.cjs` 9 语种 2707 键 100%；`npm run build` 通过，buildId `d125a0d43-1797465964405`、buildTime `2026-12-17T00:06:08.640Z`，公网入口 `assets/index-m9B45ufa.js`。
+- **链 D 发布**：远端备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261217-080620.tgz`；`rsync -avz --delete --exclude='.user.ini' dist/ mtk-prod:/www/wwwroot/hivemtk/user-web/`，`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；本次部署后本地、宿主机、公网 `index.html` sha256 均为 `8f03783d9aa3714af53883d946d6370892c497f14233b621456425289956672a`，`version.json` sha256 均为 `08e0fe5b2364821d3b30eeff69ff8b9c33ff7f2742f5a4e95c346194b3124ad7`；`https://work.xapptool.cn/version.json` 返回 buildId `d125a0d43-1797465964405`，`/api/health` 正常。随后并行会话发布其主干后继提交 `acc882911 fix(llm-routing): move inference config form into edit dialog`（包含 `18f2f41de` 与本轮全部前端修复），当前公网 buildId `acc882911-1797466488120`、buildTime `2026-12-17T00:14:52.955Z`、入口 `assets/index-CpQXIXUG.js`，公网与宿主机 `index.html` sha256 `401ae4419b39e2e6cf3f50e48daffcff236eac1decec06968b7ddab6b8a432ba`、`version.json` sha256 `290cb51725f75fa4a5a4d58efc83a4ad238ec75b35172b37d148d5083148ae5a`；`/api/health` 正常。本轮无后端代码改动，无需链 A；后端沿用并行会话已上线的 `97bed3511`。
+- **线上逐元素回归（ego-browser TaskSpace `hivemtk-online`，显式单元素操作，未保存生产数据、未发送真实通知；在 `d125a0d43` 构建部署后验证，后继 `acc882911` 包含相同前端修复）**：
+  - `/feishu/account`：点击首行「策略」跳转 `/#/channels/accounts`，query 已清理；等待 1.8s 后「编辑渠道账号」弹窗保持打开，含渠道 32、负责人 `hivemtk（#18）`、账号状态、自动回复/线索发现/客户画像智能体及群聊/单聊策略；取消关闭后刷新页面 URL 为 `/#/channels/accounts` 且弹窗不再自动打开。
+  - `/wecom/application`：点击应用 `#4`「配置成员/群聊策略」跳转 `/#/channels/accounts`，1.8s 后完整弹窗保持（渠道 26、状态、负责人、智能体绑定、六项策略及群授权），取消关闭未保存。
+  - `/wecomcs/account`：点击 `青白江胖小胖礼品店客服`「配置私聊策略」跳转 `/#/channels/accounts`，1.8s 后完整弹窗保持（渠道 88、群聊/单聊策略），取消关闭未保存。
+  - `/telegram/account`：点击机器人行「策略」跳转 `/#/channels/accounts`，1.8s 后完整弹窗保持（渠道 31、群聊自动回复等策略），取消关闭未保存。
+  - `/system/users`：管理员「编辑账号」仅单一「通知接收配置」分组；显式把企业微信发送应用从 `#4` 切到 `#5`，值更新为 `wwba7af46c2a6d0162 / 应用 1000004 · #5`，接收身份重载为 `HiveMtk（XiaoHuangPei）`，性能资源记录 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，取消未保存。
+  - `/profile`：页面无「发送应用」文案，仅通知渠道/事件/接收身份与就绪状态，符合后台 `UpdateSelfSettings` 禁止修改发送应用的约束。
+  - 证据保存于 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/second-review-fix-20261217/`（`feishu-policy-8-dialog.{txt,json,png}`、`feishu-reload-clean.txt`、`wecom-app-policy-dialog.{txt,png}`、`wecomcs-policy-dialog.{txt,png}`、`telegram-policy-dialog.{txt,png}`、`users-sender-switch.{txt,png}`）。
+- **多角度审核观察（评估后未改）**：
+  - 人员管理切换发送应用仅重新加载接收身份选项，不清空已保存或手填身份：后端只校验发送应用有效性，`EmployeeNotifyIdentitySelect` 支持 `allow-create` 保留通讯录外身份，避免误清用户手工配置，保留现状。
+  - `editUser` 打开时可能触发两次 `identity-options` 请求：`identityOptionsRevision` 已保证迟到响应被丢弃，属冗余请求而非功能缺陷。
+  - `Profile.vue` 自助页 `loadIdentityOptions` 无 revision 防迟到：页面仅挂载/手动刷新触发且后端只读偏好发送应用，风险低，未改动。
+  - `account-manage.vue` 账号停用但开启策略仍允许保存：后端 `AccountMessageGate` 会因账号停用不生效，页面已展示账号状态并在启用策略时校验智能体绑定；本轮未新增阻断或额外文案。
+  - 既有基线失败：全量 Vitest 的 `onboarding_pageTours`、`i18n_code_keys_exist`、`workflowOrchestrator_contract` 等及 Go 全量测试部分失败在 master 同样存在，不在本轮整改范围。
