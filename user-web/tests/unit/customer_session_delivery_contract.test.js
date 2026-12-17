@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref, watch } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { useUserStore } from '@/stores/user'
@@ -111,6 +111,96 @@ describe('客服消息分页与实时总数', () => {
     expect(list.messagePagination.page).toBe(2)
     expect(http.get).toHaveBeenCalledWith(messagesPath, { page: 2, page_size: 50 })
     expect(list.messages.value.map(message => message.id)).toEqual([51])
+  })
+
+  it.each(['无推送', '回执前推送', '回执后推送', '旧GET迟到'])('GET已计入第100条后发送回执不能制造第3页：%s', async timing => {
+    let total = 99
+    const sent = { id: 'reply-with-opaque-id', session_id: session(11).sessionId, sender_type: 'agent', content: replyText }
+    const readPage = page => {
+      const response = messagePage(total, page)
+      response.list = response.list.map((row, index) => (page - 1) * 50 + index === 99 ? sent : row)
+      return response
+    }
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? readPage(params.page) : [])
+    await list.selectSession(session(11))
+    expect(list.messagePagination).toMatchObject({ total: 99, page: 2 })
+    const socket = connectSocket()
+    const visitedPages = []
+    const stopWatching = watch(() => list.messagePagination.page, page => visitedPages.push(page), { flush: 'sync' })
+    const pendingReply = Promise.withResolvers()
+    const pendingHistory = Promise.withResolvers()
+    http.post.mockReturnValueOnce(pendingReply.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    total = 100
+    await list.changeMessagePage(1)
+    expect(list.messages.value.some(message => message.id === sent.id)).toBe(false)
+    expect(list.messagePagination.total).toBe(100)
+    let loadingHistory
+    if (timing === '旧GET迟到') {
+      http.get.mockImplementationOnce(() => pendingHistory.promise)
+      loadingHistory = list.changeMessagePage(1)
+    }
+    if (timing === '回执前推送') socket.onNewMessage({ session_id: session(11).sessionId, message: sent })
+    pendingReply.resolve({ session_id: 11, message: sent, delivery: { delivery_status: 'delivered' } })
+    await sending
+    if (timing === '回执后推送') socket.onNewMessage({ session_id: session(11).sessionId, message: sent })
+    if (loadingHistory) {
+      pendingHistory.resolve(readPage(1))
+      await loadingHistory
+    }
+    await settle(wrapper)
+    stopWatching()
+    expect(list.messagePagination).toMatchObject({ total: 100, page: 2 })
+    expect(visitedPages).not.toContain(3)
+    expect(http.get.mock.calls.filter(([url]) => url === messagesPath).map(([, params]) => params.page)).not.toContain(3)
+    expect(list.messages.value.map(message => message.id)).toEqual(readPage(2).list.map(message => message.id))
+    expect(wrapper.findAll('p').filter(message => message.text() === replyText)).toHaveLength(1)
+  })
+
+  it.each(['GET先返回', 'GET晚于新推送'])('第100条已进入GET计数时仍保留独立第101条，不用计数增长吞掉并发消息：%s', async timing => {
+    let total = 99
+    const sent = { id: 'reply-z', session_id: session(11).sessionId, sender_type: 'agent', content: replyText }
+    const incoming = { id: 'incoming-a', session_id: session(11).sessionId, sender_type: 'user', content: '独立新消息' }
+    const readPage = (count, page) => {
+      const response = messagePage(count, page)
+      response.list = response.list.map((row, index) => {
+        const position = (page - 1) * 50 + index + 1
+        return position === 100 ? sent : position === 101 ? incoming : row
+      })
+      return response
+    }
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? readPage(total, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    const pendingReply = Promise.withResolvers()
+    const pendingHistory = Promise.withResolvers()
+    http.post.mockReturnValueOnce(pendingReply.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    total = 100
+    if (timing === 'GET晚于新推送') http.get.mockImplementationOnce(() => pendingHistory.promise)
+    const loadingHistory = list.changeMessagePage(1)
+    if (timing === 'GET先返回') await loadingHistory
+    total = 101
+    socket.onNewMessage({ session_id: session(11).sessionId, message: incoming })
+    if (timing === 'GET晚于新推送') {
+      pendingHistory.resolve(readPage(100, 1))
+      await loadingHistory
+    }
+    pendingReply.resolve({ session_id: 11, message: sent, delivery: { delivery_status: 'delivered' } })
+    await sending
+    socket.onNewMessage({ session_id: session(11).sessionId, message: sent })
+    socket.onNewMessage({ session_id: session(11).sessionId, message: incoming })
+    await settle(wrapper)
+    expect(list.messagePagination).toMatchObject({ total: 101, page: 3 })
+    expect(list.messages.value.map(message => message.id)).toEqual([incoming.id])
+    await list.changeMessagePage(2)
+    expect(list.messages.value.map(message => message.id)).toEqual(readPage(101, 2).list.map(message => message.id))
+    expect(wrapper.findAll('p').filter(message => message.text() === replyText)).toHaveLength(1)
+    await list.changeMessagePage(3)
+    expect(list.messages.value.map(message => message.id)).toEqual([incoming.id])
+    expect(list.messagePagination.total).toBe(101)
   })
 
   it('旧分页响应晚于实时事件返回时不回退总数，也不把新消息塞进旧页', async () => {
