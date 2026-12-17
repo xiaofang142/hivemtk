@@ -151,3 +151,17 @@ func TestRecheckHistory_RunningRecoveryIsPreservedWithoutClaim(t *testing.T) {
 	requireRecheckHistoryReceipt(t, f, old, "pending")
 	requireRecheckHistoryReceipt(t, f, latest, "pending")
 }
+
+func TestRecheckHistory_UnscopedFailedOutboundPathKeepsReview(t *testing.T) {
+	f, old, latest := newRecheckHistoryFixture(t)
+	setRecheckHistoryBoundary(t, f, fmt.Sprintf(`{"version":1,"phase":"frozen","max_hub_id":"%d"}`, latest.ID))
+	if isolated, err := repository.NewAIReplyRecoveryRepository(f.database).IsolateHistoryReplySource(f.ctx, nil, latest, time.Now()); err != nil || !isolated {
+		t.Fatalf("预置实际来源复核失败：%v %v", isolated, err)
+	}
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, latest.ConversationID, "")
+	if f.trigger.called != 0 {
+		t.Fatal("最终失败出站的无 scope 补触发路径不能绕过历史隔离")
+	}
+	requireRecheckHistoryReceipt(t, f, old, "pending")
+	requireRecheckHistoryReceipt(t, f, latest, "review")
+}
