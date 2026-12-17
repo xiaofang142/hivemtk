@@ -30,7 +30,8 @@ func (r *ModelDispatchOutcomeRepository) Ready(ctx context.Context) bool {
 	if _, ok := tenant.FromContext(ctx); !ok {
 		return false
 	}
-	return r.db.Migrator().HasTable(&model.ModelDispatchOutcome{}) && r.db.Migrator().HasTable(&model.ModelDispatchAttempt{})
+	return r.db.Migrator().HasTable(&model.ModelDispatchOutcome{}) && r.db.Migrator().HasTable(&model.ModelDispatchAttempt{}) &&
+		r.db.Migrator().HasColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON")
 }
 
 func (r *ModelDispatchOutcomeRepository) tenantDB(ctx context.Context) (*gorm.DB, uint, error) {
@@ -78,7 +79,7 @@ func (r *ModelDispatchOutcomeRepository) Finish(ctx context.Context, outcome *mo
 	return db.Transaction(func(tx *gorm.DB) error {
 		update := tx.Model(&model.ModelDispatchOutcome{}).
 			Where("tenant_id = ? AND id = ? AND request_id = ? AND finished_at IS NULL", tenantID, outcome.ID, outcome.RequestID).
-			Select("FinishedAt", "DurationMS", "ActualModel", "SelectionReason", "ModelFallbackReason", "Failure", "IsFallback", "Overridden", "NoResponse", "StructureValid", "RequestedSuccess", "Effective", "AttemptCount", "Cost").
+			Select("FinishedAt", "DurationMS", "ActualModel", "SelectionReason", "ModelFallbackReason", "Failure", "IsFallback", "Overridden", "NoResponse", "StructureValid", "RequestedSuccess", "Effective", "AttemptCount", "Cost", "EvidenceJSON").
 			Updates(outcome)
 		if update.Error != nil {
 			return update.Error

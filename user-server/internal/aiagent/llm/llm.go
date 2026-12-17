@@ -344,7 +344,7 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 	}
 
 	if len(resp.Choices) == 0 {
-		return nil, fmt.Errorf("empty response from LLM: model=%s", config.Model)
+		return nil, modelOutputFailure("response_choices_missing", "local_protocol_validator", "response_envelope", nil)
 	}
 
 	choice := resp.Choices[0]
@@ -445,14 +445,6 @@ func shouldUsePlatformProxy(config *LLMConfig) bool {
 	return config != nil && (config.Source == LLMProviderSourcePlatform || strings.TrimSpace(config.RouteMode) == RouteModeProxy)
 }
 
-// supportsThinkingSwitch 判断模型是否接受 OpenAI 兼容的 thinking 开关。
-//
-// 只对 DeepSeek 系列开放：thinking 是厂商扩展字段，对不认识它的上游发出去
-// 可能直接被拒（400 unknown field），所以不能按协议族（openai）一刀切。
-//
-// 早先这里写死 model == "deepseek-flash"，线上实际模型是 deepseek-v4.1-flash-1017
-// 这类带版本与渠道前缀的名字，条件恒不成立 → 关思考静默失效 → 推理文本吃满
-// 输出预算 → finish_reason=length → 结构化 JSON 永远拿不到。
 func supportsThinkingSwitch(model, apiType string) bool {
 	switch strings.ToLower(strings.TrimSpace(apiType)) {
 	case "", "openai", "deepseek":
@@ -462,9 +454,6 @@ func supportsThinkingSwitch(model, apiType string) bool {
 	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "deepseek")
 }
 
-// isRejectedUnknownField 判断 4xx 是否因为请求体里有上游不认识的字段。
-// 只看 400/422：这两种是"参数不合法"的语义；401/403 是鉴权、429 是限流，
-// 都不能当成字段问题，否则会把鉴权失败误判成"去掉 thinking 就能过"。
 func isRejectedUnknownField(status int, body []byte) bool {
 	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
 		return false
@@ -481,7 +470,6 @@ func isRejectedUnknownField(status int, body []byte) bool {
 	return false
 }
 
-// withoutThinkingField 从已序列化的请求体里去掉 thinking 键，其余字段原样保留。
 func withoutThinkingField(body []byte) []byte {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -514,7 +502,8 @@ func chatCompletionsEndpoint(baseURL, apiType, model string) string {
 	return base + "/v1/chat/completions"
 }
 
-func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body []byte) (*chatResponse, error) {
+func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body []byte) (response *chatResponse, responseErr error) {
+	defer func() { responseErr = RedactModelDispatchError(responseErr) }()
 	if shouldUsePlatformProxy(config) {
 		return s.callPlatformProxy(ctx, config, body)
 	}
@@ -580,8 +569,8 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 
 		resp, err := client.Do(req)
 		if err != nil {
-			lastErr = fmt.Errorf("HTTP request failed: %w", err)
-			logger.Errorf("[LLM] request error (attempt %d/%d): %v", attempt+1, maxRetries, err)
+			lastErr = modelFailure(ModelDispatchFailure(err), "transport", "http_request", ModelDispatchFailure(err), err)
+			logger.Errorf("[LLM] request error (attempt %d/%d): %v", attempt+1, maxRetries, lastErr)
 			if isUnreachable(err) {
 				return nil, lastErr
 			}
@@ -596,24 +585,19 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		}
 
 		if resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
-			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, truncateLLMBody(respBody))
+			lastErr = modelHTTPFailure(resp.StatusCode, nil)
+			logger.Errorf("[LLM] server error (attempt %d/%d): %v", attempt+1, maxRetries, lastErr)
 			continue
 		}
 
 		if resp.StatusCode != http.StatusOK {
 
 			if resp.StatusCode == http.StatusTooManyRequests {
-				return nil, &RateLimitError{
+				return nil, modelHTTPFailure(resp.StatusCode, &RateLimitError{
 					StatusCode: resp.StatusCode,
 					RetryAfter: parseRetryAfterSeconds(resp.Header.Get("Retry-After")),
-					Body:       truncateLLMBody(respBody),
-				}
+				})
 			}
-			// thinking 是厂商扩展字段：上游若不认识它，会以 4xx 明确拒绝整个请求。
-			// 这时去掉该字段重试一次，把"关思考失败"降级成"这次没关成"，
-			// 而不是因一个可选优化就把整条业务请求判死。
-			// 去字段重试单独占一次尝试（attempt--），否则 maxRetries=1 时没有第二次机会。
 			if thinkingAttempted && isRejectedUnknownField(resp.StatusCode, respBody) {
 				logger.Warnf("[LLM] 上游拒绝 thinking 字段（status=%d），去掉该字段重试 model=%s",
 					resp.StatusCode, config.Model)
@@ -622,16 +606,16 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 				attempt--
 				continue
 			}
-			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+			return nil, modelHTTPFailure(resp.StatusCode, nil)
 		}
 
 		var chatResp chatResponse
 		if err := json.Unmarshal(respBody, &chatResp); err != nil {
-			return nil, fmt.Errorf("decode response: %w (body=%s)", err, truncateLLMBody(respBody))
+			return nil, modelOutputFailure("response_envelope_decode_failed", "local_json_decoder", "response_envelope", err)
 		}
 
 		if chatResp.Error != nil {
-			return nil, fmt.Errorf("LLM API error: %s", truncateBody([]byte(chatResp.Error.Message), 500))
+			return nil, modelFailure("response_error_present", "upstream_envelope", "response_envelope", "call_failed", nil)
 		}
 		applyNormalizedProviderUsage(&chatResp, respBody, config)
 

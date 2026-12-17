@@ -452,4 +452,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewMessageTraceConversationIndexMigration(db))
 	register(NewRetentionFiveTablesIndexMigration(db))
 	register(NewWeComChannelSplitMigration(db))
+	register(NewModelDispatchEvidenceMigration(db))
 }

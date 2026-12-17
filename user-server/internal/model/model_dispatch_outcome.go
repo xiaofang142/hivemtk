@@ -28,6 +28,7 @@ type ModelDispatchOutcome struct {
 	Effective           bool
 	AttemptCount        int
 	Cost                float64
+	EvidenceJSON        string `gorm:"type:text;not null;default:''"`
 }
 
 type ModelDispatchAttempt struct {

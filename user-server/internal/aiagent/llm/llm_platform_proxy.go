@@ -82,7 +82,7 @@ func (s *LLMService) callPlatformProxy(ctx context.Context, config *LLMConfig, b
 	}
 	resp, err := client.ChatCompletions(ctx, config.ProviderName, body, meta)
 	if err != nil {
-		return nil, fmt.Errorf("调用平台模型失败: %w", err)
+		return nil, RedactModelDispatchError(err)
 	}
 
 	switch resp.StatusCode {
@@ -107,20 +107,20 @@ func (s *LLMService) callPlatformProxy(ctx context.Context, config *LLMConfig, b
 		return nil, ErrInsufficientLLMBalance
 
 	case http.StatusServiceUnavailable:
-		return nil, fmt.Errorf("平台模型未启用: %s", truncateForError(resp.Body))
+		return nil, modelHTTPFailure(resp.StatusCode, nil)
 
 	case http.StatusUnauthorized:
-		return nil, fmt.Errorf("平台鉴权失败（商户密钥无效）: %s", truncateForError(resp.Body))
+		return nil, modelHTTPFailure(resp.StatusCode, nil)
 
 	default:
-		return nil, fmt.Errorf("平台代理返回 status=%d: %s", resp.StatusCode, truncateForError(resp.Body))
+		return nil, modelHTTPFailure(resp.StatusCode, nil)
 	}
 }
 
 func parseChatResponse(body []byte) (*chatResponse, error) {
 	var out chatResponse
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("解析平台模型响应失败: %w", err)
+		return nil, modelOutputFailure("response_envelope_decode_failed", "local_json_decoder", "response_envelope", err)
 	}
 	return &out, nil
 }

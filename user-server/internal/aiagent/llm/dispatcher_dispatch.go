@@ -17,7 +17,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
-	textutil "hivemtk-user/internal/pkg/utils/text"
 	"hivemtk-user/internal/platform"
 )
 
@@ -173,7 +172,8 @@ func degradedReply(req DispatchRequest) *DispatchResult {
 	}
 }
 
-func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig, req DispatchRequest, route *ScenarioRoute) (*DispatchResult, error) {
+func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig, req DispatchRequest, route *ScenarioRoute) (dispatchResult *DispatchResult, dispatchErr error) {
+	defer func() { dispatchErr = RedactModelDispatchError(dispatchErr) }()
 	provider = d.providerWithNextAccount(provider)
 
 	if provider.KeyInvalid {
@@ -298,9 +298,7 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 		var checked GenerateResult
 		checked, err = CheckGenerateResult(*result)
 		if err == nil && req.JSONMode {
-			if err = ValidateJSONOutput(extractJSON(checked.Content)); err != nil {
-				err = fmt.Errorf("%w: JSON 解析失败", ErrLLMOutputInvalid)
-			}
+			err = ValidateJSONOutput(extractJSON(checked.Content))
 		}
 		if err == nil {
 			result = &checked
@@ -311,7 +309,7 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 	llmErrMsg := ""
 	if err != nil {
 		llmStatus = "error"
-		llmErrMsg = err.Error()
+		llmErrMsg = RedactModelDispatchError(err).Error()
 	}
 	finishReason := ""
 	if result != nil {
@@ -376,7 +374,7 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 			CacheCreationTokens: result.Usage.CacheCreationTokens,
 		}
 	}
-	dispatchResult := &DispatchResult{
+	dispatchResult = &DispatchResult{
 		Provider:       provider.Name,
 		Model:          provider.Model,
 		Content:        result.Content,
@@ -450,7 +448,7 @@ func (d *Dispatcher) DispatchStructured(ctx context.Context, req DispatchRequest
 
 	jsonStr := extractJSONForSchema(result.Content, schema)
 	if jsonStr == "" {
-		req.Trace.markInvalidResponse()
+		req.Trace.markInvalidResponse(modelOutputFailure("json_not_found", "local_json_extractor", "structured_extract", nil))
 		retryReq := req
 		retryReq.CacheKey = ""
 		retryReq.Messages = appendJSONRetryMessage(req.Messages, req.Prompt)
@@ -464,12 +462,18 @@ func (d *Dispatcher) DispatchStructured(ctx context.Context, req DispatchRequest
 		jsonStr = extractJSONForSchema(result.Content, schema)
 	}
 	if jsonStr == "" {
-		req.Trace.markInvalidResponse()
-		return result, fmt.Errorf("%w: no JSON content in response: %s", ErrLLMOutputInvalid, textutil.Truncate(result.Content, 200))
+		failure := modelOutputFailure("json_not_found", "local_json_extractor", "structured_extract", nil)
+		req.Trace.markInvalidResponse(failure)
+		return result, failure
 	}
 	if err := json.Unmarshal([]byte(jsonStr), schema); err != nil {
-		req.Trace.markInvalidResponse()
-		return result, fmt.Errorf("%w: parse JSON: %w", ErrLLMOutputInvalid, err)
+		category := "schema_decode_failed"
+		if !json.Valid([]byte(jsonStr)) {
+			category = "json_syntax_invalid"
+		}
+		failure := modelOutputFailure(category, "local_json_decoder", "structured_decode", err)
+		req.Trace.markInvalidResponse(failure)
+		return result, failure
 	}
 	result.Content = jsonStr
 	return result, nil

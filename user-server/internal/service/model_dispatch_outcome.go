@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -64,6 +65,7 @@ func (s *ModelDispatchOutcomeService) Dispatch(ctx context.Context, meta ModelDi
 	req.Trace = &llm.ModelDispatchTrace{
 		AllowedFallbacks:    meta.authorizedFallbacks(),
 		AllowRouteFallbacks: len(meta.AllowedFallbacks) == 0,
+		PolicyVersion:       meta.PolicyVersion,
 	}
 	outcome := model.ModelDispatchOutcome{TenantID: tenantID, RequestID: meta.RequestID, AccountID: meta.AccountID,
 		AgentID: meta.AgentID, Module: meta.Module, TaskID: meta.TaskID, Stage: meta.Stage, PolicyVersion: meta.PolicyVersion,
@@ -79,7 +81,19 @@ func (s *ModelDispatchOutcomeService) Dispatch(ctx context.Context, meta ModelDi
 	finished := time.Now()
 	outcome.FinishedAt = &finished
 	outcome.DurationMS = finished.Sub(outcome.StartedAt).Milliseconds()
+	if outcome.Failure == "invalid_response" && len(req.Trace.Attempts) > 0 {
+		last := &req.Trace.Attempts[len(req.Trace.Attempts)-1]
+		if last.Failure == "" {
+			last.Failure = outcome.Failure
+			last.FailureEvidence = req.Trace.FinalFailure
+		}
+	}
 	attempts := modelAttempts(&outcome, req.Trace.Attempts)
+	evidence, encodeErr := json.Marshal(req.Trace.Evidence(outcome.RequestID))
+	if encodeErr != nil {
+		return nil, errors.New("模型调度证据无法编码")
+	}
+	outcome.EvidenceJSON = string(evidence)
 	settleCtx, cancel := context.WithTimeout(tenant.BackgroundWithTenant(ctx), 5*time.Second)
 	defer cancel()
 	if outcome.SelectionReason == "unregistered" || outcome.SelectionReason == "disabled" || (outcome.SelectionReason == "unselectable" && len(attempts) == 0) {
@@ -98,15 +112,21 @@ func (s *ModelDispatchOutcomeService) Dispatch(ctx context.Context, meta ModelDi
 		outcome.Failure = outcome.SelectionReason
 	}
 	if err := s.repo.Finish(settleCtx, &outcome, attempts); err != nil {
-		return nil, errors.Join(err, decisionErr)
+		return nil, llm.RedactModelDispatchError(errors.Join(err, decisionErr))
 	}
 	if decisionErr != nil {
-		return nil, decisionErr
+		return nil, llm.RedactModelDispatchError(decisionErr)
 	}
 	return result, nil
 }
 
-func evaluateModelResponse(outcome *model.ModelDispatchOutcome, trace *llm.ModelDispatchTrace, result *llm.DispatchResult, callErr error, validate func(*llm.DispatchResult) error) error {
+func evaluateModelResponse(outcome *model.ModelDispatchOutcome, trace *llm.ModelDispatchTrace, result *llm.DispatchResult, callErr error, validate func(*llm.DispatchResult) error) (decisionErr error) {
+	trace.FinalFailure = llm.ModelFailureEvidence{}
+	defer func() {
+		if trace.FinalFailure.Category == "" {
+			trace.FinalFailure = llm.DispatchFailureEvidence(decisionErr)
+		}
+	}()
 	outcome.SelectionReason = trace.SelectionReason
 	outcome.Overridden = trace.Overridden
 	outcome.NoResponse = result == nil
@@ -142,6 +162,7 @@ func evaluateModelResponse(outcome *model.ModelDispatchOutcome, trace *llm.Model
 	}
 	if result == nil || outcome.ActualModel == "" || result.FromCache || result.FinishReason == "degraded" || result.Provider == "degraded" {
 		outcome.Failure = "invalid_response"
+		trace.FinalFailure = llm.ModelFailureEvidence{Category: "response_unusable", Source: "local_outcome_validator", Stage: "outcome_validation"}
 		return llm.ErrLLMOutputInvalid
 	}
 	if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
@@ -160,6 +181,7 @@ func evaluateModelResponse(outcome *model.ModelDispatchOutcome, trace *llm.Model
 	}
 	if err := validate(result); err != nil {
 		outcome.Failure = "invalid_response"
+		trace.FinalFailure = llm.ModelFailureEvidence{Category: "response_validation_failed", Source: "local_business_validator", Stage: "business_validation"}
 		return err
 	}
 	outcome.StructureValid = true

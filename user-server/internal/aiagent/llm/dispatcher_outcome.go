@@ -30,24 +30,35 @@ type ModelDispatchTrace struct {
 	Overridden          bool
 	RetryProvider       string
 	Attempts            []ModelAttempt
+	PolicyVersion       uint64
+	Selections          []ModelRouteSelection
+	FinalFailure        ModelFailureEvidence
 }
 
 type ModelAttempt struct {
-	Provider   string
-	Model      string
-	StartedAt  time.Time
-	DurationMS int64
-	Failure    string
-	Fallback   bool
-	Overridden bool
-	Cost       float64
+	Provider          string
+	Model             string
+	StartedAt         time.Time
+	DurationMS        int64
+	Failure           string
+	Fallback          bool
+	Overridden        bool
+	Cost              float64
+	SelectionSequence int
+	ProviderSHA256    string
+	FallbackSource    string
+	FallbackPermitted bool
+	FailureEvidence   ModelFailureEvidence
 }
 
 func ModelDispatchFailure(err error) string {
 	var limited *RateLimitError
+	var classified *modelDispatchError
 	switch {
 	case err == nil:
 		return ""
+	case errors.As(err, &classified):
+		return classified.failure
 	case errors.Is(err, ErrModelNoRoute):
 		return "no_route"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -70,24 +81,45 @@ func (trace *ModelDispatchTrace) permits(model string, fallback bool) bool {
 	return trace == nil || !fallback || trace.AllowRouteFallbacks || slices.Contains(trace.AllowedFallbacks, model)
 }
 
-func (trace *ModelDispatchTrace) markInvalidResponse() {
+func (trace *ModelDispatchTrace) markInvalidResponse(err error) {
 	if trace != nil && len(trace.Attempts) > 0 {
 		last := &trace.Attempts[len(trace.Attempts)-1]
 		last.Failure = "invalid_response"
+		last.FailureEvidence = DispatchFailureEvidence(err)
 		trace.RetryProvider = last.Provider
 	}
 }
 
-func (trace *ModelDispatchTrace) record(provider *ProviderConfig, started time.Time, fallback, overridden bool, result *DispatchResult, err error) {
+func (trace *ModelDispatchTrace) startAttempt(selection int, provider *ProviderConfig, started time.Time, fallback, overridden bool) int {
 	if trace == nil {
-		return
+		return -1
 	}
 	attempt := ModelAttempt{Provider: provider.Name, Model: provider.Model, StartedAt: started,
-		DurationMS: time.Since(started).Milliseconds(), Failure: ModelDispatchFailure(err), Fallback: fallback, Overridden: overridden}
+		Fallback: fallback, Overridden: overridden,
+		SelectionSequence: selection, ProviderSHA256: providerConfigEvidenceSHA256(provider),
+		FallbackPermitted: !overridden && trace.selectionPermits(selection, provider.Model, fallback), FallbackSource: "requested_model"}
+	if overridden {
+		attempt.FallbackSource = "global_override_bypass"
+	} else if fallback && selection > 0 {
+		attempt.FallbackSource = trace.Selections[selection-1].FallbackSource
+	} else if selection > 0 && trace.Selections[selection-1].RequestedModel == "" {
+		attempt.FallbackSource = "primary_route"
+	}
+	trace.Attempts = append(trace.Attempts, attempt)
+	return len(trace.Attempts) - 1
+}
+
+func (trace *ModelDispatchTrace) finishAttempt(index int, result *DispatchResult, err error) {
+	if trace == nil || index < 0 {
+		return
+	}
+	attempt := &trace.Attempts[index]
+	attempt.DurationMS = time.Since(attempt.StartedAt).Milliseconds()
+	attempt.Failure = ModelDispatchFailure(err)
+	attempt.FailureEvidence = DispatchFailureEvidence(err)
 	if result != nil {
 		attempt.Cost = result.Cost
 	}
-	trace.Attempts = append(trace.Attempts, attempt)
 }
 
 type ModelRuntimeStatus struct {

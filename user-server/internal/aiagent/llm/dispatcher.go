@@ -184,9 +184,9 @@ func (d *Dispatcher) SetRoute(r ScenarioRoute) ScenarioRoute {
 			r.Version = 1
 		}
 	}
-	cp := r
-	d.routes[r.Scenario] = &cp
-	return cp
+	stored := cloneDispatchRoute(&r)
+	d.routes[r.Scenario] = stored
+	return *cloneDispatchRoute(stored)
 }
 
 func providerWithGlobalOverride(registered *ProviderConfig) *ProviderConfig {
@@ -219,6 +219,7 @@ func providerWithLLMOverride(registered *ProviderConfig, o *GlobalLLMOverride) *
 }
 
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result *DispatchResult, err error) {
+	defer func() { err = RedactModelDispatchError(err) }()
 	if d == nil {
 		return nil, errors.New("llm dispatcher is nil")
 	}
@@ -248,8 +249,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	}
 	d.mu.RLock()
 	route, ok := d.routes[req.Scenario]
+	route = cloneDispatchRoute(route)
+	persisted := d.persistedRoutes[req.Scenario]
 	if !ok {
 		d.mu.RUnlock()
+		req.Trace.selectRoute(req, nil, nil, override, false)
 		return nil, fmt.Errorf("%w: %s", ErrModelNoRoute, req.Scenario)
 	}
 	d.mu.RUnlock()
@@ -258,6 +262,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	if canary := DecideCanaryRoute(route, req.CanaryKey); canary != nil {
 		activeRoute = canary
 	}
+	selectionSequence := req.Trace.selectRoute(req, route, activeRoute, override, persisted)
 	fillLegacyExecutionScenario(&req)
 	cacheRequest := req
 	responseCacheKey := d.scopedResponseCacheKey(ctx, cacheRequest)
@@ -307,6 +312,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	if req.Trace != nil && !overridden && req.Trace.RetryProvider != "" {
 		candidates = d.preferOtherSameModelProviders(ctx, req.Model, req.Trace.RetryProvider, candidates)
 	}
+	req.Trace.selectCandidates(selectionSequence, candidates)
 	if selectionReason == "available" {
 		selectionReason = "unselectable"
 	}
@@ -350,7 +356,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 		provider := providerWithLLMOverride(registered, override)
 		provider.Model = strings.TrimSpace(provider.Model)
 		fallback := overridden || (req.Model != "" && req.Model != provider.Model) || (req.Model == "" && providerName != activeRoute.Provider)
-		if req.Trace != nil && !overridden && !req.Trace.permits(provider.Model, fallback) {
+		if !overridden && !req.Trace.selectionPermits(selectionSequence, provider.Model, fallback) {
 			continue
 		}
 		if !provider.Enabled {
@@ -403,10 +409,18 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 		if req.Trace != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		provider = d.providerWithNextAccount(provider)
+		provider.Accounts = nil
+		provider.Model = strings.TrimSpace(provider.Model)
+		fallback = overridden || (req.Model != "" && req.Model != provider.Model) || (req.Model == "" && providerName != activeRoute.Provider)
+		if !overridden && !req.Trace.selectionPermits(selectionSequence, provider.Model, fallback) {
+			continue
+		}
 		attempted++
 		started := time.Now()
+		attemptIndex := req.Trace.startAttempt(selectionSequence, provider, started, fallback, overridden)
 		result, err := d.callProvider(ctx, provider, req, activeRoute)
-		req.Trace.record(provider, started, fallback, overridden, result, err)
+		req.Trace.finishAttempt(attemptIndex, result, err)
 		if err != nil {
 			lastErr = err
 			if !fallback {

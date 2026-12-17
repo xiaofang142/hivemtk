@@ -1,0 +1,51 @@
+package migrations
+
+import (
+	"testing"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+)
+
+func TestModelDispatchEvidenceMigration_PreservesUnknownHistoryAndIsIdempotent(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ModelDispatchOutcome{}, &model.ModelDispatchAttempt{})
+	ctx := tenant.WithTenantID(t.Context(), 7)
+	schema := database.WithContext(tenant.WithSystemScope(ctx)).Migrator()
+	if err := schema.DropColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if !schema.HasColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON") {
+			if err := schema.AddColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON"); err != nil {
+				t.Errorf("恢复测试表形状失败: %v", err)
+			}
+		}
+	})
+	legacy := model.ModelDispatchOutcome{TenantID: 7, RequestID: "historical-unresolved"}
+	if err := database.WithContext(ctx).Omit("EvidenceJSON").Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	migration := NewModelDispatchEvidenceMigration(database)
+	for index := 0; index < 2; index++ {
+		if err := migration.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !database.Migrator().HasColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON") {
+		t.Fatal("应增加证据列")
+	}
+	var stored model.ModelDispatchOutcome
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 7, legacy.ID).Take(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.RequestID != legacy.RequestID || stored.EvidenceJSON != "" {
+		t.Fatalf("历史授权必须仍为未知，实际 %+v", stored)
+	}
+	if err := migration.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !database.Migrator().HasColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON") {
+		t.Fatal("回退不得删除审计列")
+	}
+}
