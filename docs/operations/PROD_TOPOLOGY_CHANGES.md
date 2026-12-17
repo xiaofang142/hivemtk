@@ -1,5 +1,11 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-17 · 三类智能体质量整改合并上线（链 A + 链 D）
+
+- 12:50 链 A 发布 `88703c42a`（合并 `feat/agent-quality-implementation-20261217`：画像批次失败重试与切流阻塞校验、前端策略控制面、线索需求事件通知去重与收件人冻结、回复澄清窗口收紧、旧画像群名/跨成员发言隔离、线索归档事务化），二进制 sha256 `72afdddc9226ab2a…`，容器启动 `2026-12-17T04:52:03Z`（+08 12:52），回滚点 `user-server.bak-20261217-125036`，schema `f587c2eebcb56fc6…` 不变；go vet/go build/定向 Go 测试通过，发布使用 `--skip-tests`（基线已有 `MinIntentScore` 旧断言失败），健康检查/公网 `/api/health`/默认口令探针 GREEN/state JSON 通过。
+- 12:52 链 D 前端发布 buildId `88703c42a-1797483145588`，入口 `assets/index-DCgWVHk8.js`，快照 `user-web.snapshot-20261217-125247.tgz`（保留该份，旧快照已清理）；公网 `version.json` 与 `index.html` 入口一致，HTTP 200，`.user.ini` 保留。
+- 线上 ego-browser 验证（TaskSpace `hivemtk-online`，复用已登录 admin）：渠道账号管理 → 编辑 `蜜语-微信`（账号 10）显示「智能体质量策略」面板，三模块默认 `observe`（版本 0）；将客户画像批次窗口 `30→31` 保存，卡片变为版本 1 并提示「智能体质量策略已更新」；再 `31→30` 保存，版本 2，字段值 30；`fetch /api/agent-quality/accounts/10/policy?module=profile` 返回 HTTP 200，`mode=observe`、`batch_window_seconds=30`、`version=2`，确认 UI→API→落库闭环且已恢复默认窗口值。
+
 ## 2026-12-17 · r11 注册/员工邮箱严格校验（链 A + 链 D）
 
 - 08:31 链 A 发布 `6f7ea4f4a`（1 个 user-server 提交：`validateRegisterReq` 租户开户 email 必填——空/非法均 `validateEmail` 拦截「邮箱不能为空/邮箱格式不正确」；`CreateUserRequest.Email` 加 `binding:"required"` 且服务层去掉条件判空直接 `validateEmail`，员工创建邮箱必填；UpdateUser 保持选填条件校验不动），image sha256 `175e449c…`，容器启动 `2026-12-17T00:31:25Z`（+08 08:31），回滚点 `user-server.bak-20261217-083053`，schema `f587c2ee…` 不变，健康检查/公网 /api/health/默认口令探针 GREEN/state JSON 通过。
