@@ -304,6 +304,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 						AccountID: accountID, Title: title, Content: externalContent, Link: names.DetailURL,
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
+					applyLeadNotifyEventIdentity(item, tid, in)
 					ok, err := s.enqueueNotification(ctx, item, attempt)
 					if ok {
 						succeeded++
@@ -338,6 +339,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 						AccountID: sendAccountID, Title: title, Content: externalContent, Link: names.DetailURL, MaskPolicy: maskPolicy,
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
+					applyLeadNotifyEventIdentity(item, tid, in)
 					ok, err := s.enqueueNotification(ctx, item, attempt)
 					if ok {
 						succeeded++
@@ -524,6 +526,7 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 					AccountID: accountID, Title: title, Content: externalContent, Link: names.DetailURL,
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 				}
+				applyLeadNotifyEventIdentity(item, tid, in)
 				ok, err := s.enqueueNotification(ctx, item, attempt)
 				if ok {
 					succeeded++
@@ -567,6 +570,7 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 					AccountID: sendAccountID, Title: title, Content: externalContent, Link: names.DetailURL, MaskPolicy: maskPolicy,
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 				}
+				applyLeadNotifyEventIdentity(item, tid, in)
 				ok, err := s.enqueueNotification(ctx, item, attempt)
 				if ok {
 					succeeded++
@@ -596,11 +600,47 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 }
 
 func (s *LeadNotifyService) enqueueNotification(ctx context.Context, item *model.LeadNotifyOutbox, attempt bool) (bool, error) {
+	if s.legacyLeadNotificationExists(ctx, item) {
+		return false, nil
+	}
 	if attempt {
 		return s.enqueueAndAttempt(ctx, item)
 	}
 	_, err := s.outbox.Enqueue(ctx, item)
 	return err == nil, err
+}
+
+func (s *LeadNotifyService) legacyLeadNotificationExists(ctx context.Context, item *model.LeadNotifyOutbox) bool {
+	if item == nil || item.NoticeEventID == "" || item.ClueID == "" || s == nil || s.outbox == nil {
+		return false
+	}
+	rows, err := s.outbox.ListOutboxByEvent(ctx, item.TenantID, item.ClueID)
+	if err != nil {
+		return false
+	}
+	for _, row := range rows {
+		if row.NoticeEventID == "" && row.DemandID == "" && row.Channel == item.Channel && row.Recipient == item.Recipient {
+			return true
+		}
+	}
+	return false
+}
+
+func applyLeadNotifyEventIdentity(item *model.LeadNotifyOutbox, tenantID uint, in ArchiveClueInput) {
+	if item == nil {
+		return
+	}
+	demandID := strings.TrimSpace(in.DemandID)
+	if demandID == "" {
+		return
+	}
+	eventID := leadNoticeEventID(tenantID, demandID, model.LeadNoticeEventFirstQualified, item.Channel)
+	item.DemandID = demandID
+	item.NoticeEventID = eventID
+	item.PolicyVersion = in.PolicyVersion
+	item.Qualification = strings.TrimSpace(in.Qualification)
+	item.RecipientDigest = leadNoticeRecipientDigest(tenantID, demandID, eventID, item.Channel, item.Recipient)
+	item.IdempotencyKey = leadNoticeIdempotencyKey(tenantID, demandID, eventID, item.Recipient, item.Channel)
 }
 
 func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *model.Clue) error {
