@@ -4,6 +4,8 @@
 
 本批仅认领 `user-server/internal/{controller,dto,service,repository}/workflow_orchestrator.go`、对应工作流测试及本文。前端由原作者同步；主会话统一运行 Go、DB、build、vet 并决定集成。本会话没有运行这些命令，没有生产、真实消息、历史重放、浏览器、automation、推送或部署操作。
 
+主会话接收 `67442b2ed` 后追加授权本分支认领下述两个验证脚本；本次追加仅修改两个脚本与本文，单独提交，不改写原提交。追加验证限制为 bash 语法、差异与离线链接检查，不运行 curl、API、DB、Go 或生成 Swagger。
+
 ## 根因与决策
 
 旧更新在收到请求后读取数据库，将最新 revision 当作用户的预期，再做 CAS。两名编辑者都检查过 revision 0，B 保存到 1 后，A 的旧内容仍可按服务端新读到的 1 写入。旧发布校验读取到的定义后，只按 draft 状态转换，定义在校验与转换之间改变仍可能被发布。
@@ -36,12 +38,26 @@
 - [api/workflowOrchestrator.js](../../user-web/src/api/workflowOrchestrator.js)：`updateVersion(id, body)` 传字段；`publishVersion(id, body)` 新增请求体。
 - [Editor.vue](../../user-web/src/views/workflowOrchestrator/Editor.vue)：保存用加载画布的 revision；发布用所确认内容对应的 revision；确认期间或请求期间本地画布变更继续由原作者保护。
 
-共享脚本只报告，不覆盖：
+追加认领的共享脚本（已完整读取真实文件后修改）：
 
-- [test_workflow_api.sh](../../user-server/scripts/test_workflow_api.sh)：更新请求及发布请求均缺字段，适配时由主会话从合成版本的读取/成功写证据维护 revision。
-- [regression/workflowOrchestrator.sh](regression/workflowOrchestrator.sh)：`case_1125_publish_missing_version_404` 要发送合法 `{"expected_revision":0}` 才能继续验证 404；空 body 现在先返回 400。
+- [test_workflow_api.sh](../../user-server/scripts/test_workflow_api.sh)：每次生成带时间与 PID 的合成 workflow ID。创建响应须为 HTTP 200、整数 `code:0`，解析并校验本次 workflow_id、正整数版本 ID 与非负 revision；GET 同一版本后须确认 ID/revision 与创建响应一致。PUT 携带该修订，仅在 HTTP 200 且 `code:0` 后加 1；发布 POST 携带成功写入后的修订，成功后再加 1。GET 漂移或 PUT 失败阻止发布，不重新获取最新修订重试；发布未确认成功则不执行流程。
+- 同一主脚本的鉴权头改用 Bash 参数数组，避免原字符串中的单引号被传给 curl 并拆词。合成图使用合法的 source/target 边和 log action 配置；执行与列表不再引用固定历史 workflow ID。删除检查另建本次流程下未被执行引用的草稿，避免删除执行绑定的原版本；这里未改后端删除保护。
+- [regression/workflowOrchestrator.sh](regression/workflowOrchestrator.sh)：`case_1125_publish_missing_version_404` 发送 JSON `{"expected_revision":0}` 及 Content-Type，保留原不存在目标与用例入口，继续让有效请求走资源不存在分支。DELETE/archive 用例行为不变。
+- 两个脚本的普通说明性注释均逐文件人工移除，保留 shebang、shell 选项、source 与用例执行入口。新增控制流用名称与日志表达。
 
-Controller 保留并更新 Swagger 工具消费的 `@Param` / `@Failure` 指令。预生成的 `user-server/docs/{docs.go,swagger.json,swagger.yaml}` 未认领且未重新生成，主集成者若发布这些文档须统一生成，不能据旧 schema 判断字段可省略。
+## Swagger 刷新交给主会话
+
+Controller 保留并更新 Swagger 工具消费的 `@Param` / `@Failure` 指令。生成入口声明在 [internal/router/swagger.go](../../user-server/internal/router/swagger.go)，命令工作目录是 `user-server/`：
+
+```sh
+swag init -g cmd/api/main.go -o ./docs --parseDependency --parseInternal
+```
+
+输出为 `user-server/docs/docs.go`、`swagger.json`、`swagger.yaml`；[go.mod](../../user-server/go.mod) 声明 swag 库版本为 v1.16.6。[SwaggerController](../../user-server/internal/controller/swagger.go) blank-import docs 包以注册 Go 内嵌规范，UI 读取该注册内容，Spec 端点读取 `./docs/swagger.json`；路由由 `ENABLE_SWAGGER=true` 开启并限制本机访问。
+
+只读搜索了仓内 `.github/`、Makefile 与脚本的生成调用；没有发现 CI 执行 swag 生成或对三份产物做新鲜度 diff 的必需步骤。[user-server-ci.yml](../../.github/workflows/user-server-ci.yml) 运行 build/vet/tests 并消费现有 Go 文件；[API Contract](../../.github/workflows/api-contract.yml) 检查前后端路由等契约。[路由注解一致性测试](../../user-server/internal/router/route_surface_consistency_test.go) 扫描源码注解并显式跳过 docs 目录，[quote 路由测试](../../user-server/internal/router/quote_routes_test.go) 同样检查源码注解，不证明预生成 schema 最新。结论仅针对仓内 CI 定义，未查询外部分支保护设置。
+
+三份预生成物本次保持不变，也未运行生成器。由主会话在最终组合统一刷新，并核对 update/publish 的 required expected_revision、合法 0 与 409 契约，不能依据旧 schema 判断字段可省略。
 
 ## 回归用例与确定性交错
 
@@ -65,7 +81,7 @@ GOMAXPROCS=2 go test -p 1 -count=1 ./internal/service ./internal/controller -run
 
 命令工作目录为 `user-server/`。第一条覆盖本批新回归，第二条覆盖适配调用及原定义/状态契约；之后由主会话根据最终组合完成 build、vet、Go/DB 和前后端契约验证。未运行或跳过不得记为通过。
 
-## 本会话检查与阻断归属
+## 原后端批次检查与阻断归属
 
 已执行 `git diff --check`，无空白错误；Go 文件用 gofmt 格式化和解析。这些检查不证明类型检查、编译或运行通过。
 
@@ -79,4 +95,10 @@ GOMAXPROCS=2 go test -p 1 -count=1 ./internal/service ./internal/controller -run
 - Graphify 指定更新命令退出 1：`ModuleNotFoundError: No module named 'graphify'`；工作树无 graphify-out 报告，未安装依赖或生成额外图文件。解除条件是主会话环境提供既有 graphify 包后重建。
 - Go/test/DB/build/vet、API/浏览器及红绿运行均为 **not-run（用户明确分工）**，本报告不据静态检查宣称运行已修复。
 
-当前交付状态为本地候选、待主会话组合验证。主会话还须按测试规范运行 `python3 scripts/api_verify_full.py`（涉及 API/DB，本会话未运行），补齐上述运行验证与前端/共享脚本适配后决定集成；未推送、未合并、未部署。
+原后端批次交付状态为本地候选、待主会话组合验证。主会话还须按测试规范运行 `python3 scripts/api_verify_full.py`（涉及 API/DB，本会话未运行），补齐运行验证与前端适配后决定集成；未推送、未合并、未部署。
+
+## 追加脚本批次验证
+
+`bash -n user-server/scripts/test_workflow_api.sh`、`bash -n docs/verification/regression/workflowOrchestrator.sh`、`git diff --check` 与 `git diff --cached --check` 均退出 0。定向暂存后运行 `python3 scripts/check-md-links-offline.py .` 退出 0，扫描 402 份 Markdown，断链 0 处。最终差异只含两个脚本及本文，两个脚本中的注释仅剩 shebang，生成物无变更。
+
+本次没有执行两个脚本，没有发出 curl/API 请求，没有连接 DB、运行 Go、生成 Swagger 或更改生成物。脚本语法通过与静态维护 revision 的控制流不等于动态验证通过；实际接口响应、revision 递增、冲突和 404 均等待主会话运行验证。
