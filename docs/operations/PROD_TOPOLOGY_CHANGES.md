@@ -2277,3 +2277,19 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - **实际保存与回滚验证（用户授权测试保存并恢复）**：线上显式把管理员发送应用 `#4` 改为 `#5` 并点击「确认」，提示「账号更新成功」；刷新重开弹窗确认持久化为 `#5`，随后显式选回 `#4` 并保存，刷新重开确认恢复为 `#4`，其余通知配置与基线一致；生产数据已恢复原状。证据：`.../save-test-baseline-dialog.json`、`save-test-after-save.{json,png}`、`save-test-persisted-and-options.json`、`save-test-restore.json`、`save-test-restored.png`。
   - 证据：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/online-third-user-edit.{txt,png}`、`online-third-user-sender-switch-p4.{txt,png}`、`online-third-user-cancel-p4.{txt,json,png}`、`online-third-channels-p4.txt`。
 - **基线说明**：全量 Vitest 14 个既有失败文件、Go 本机数据库测试缺少 `POSTGRES_TEST_PASSWORD` 与前述轮次一致，非本轮引入。
+
+## 2026-12-17 09:00–09:40 · 渠道策略与员工通知配置四次审核/遗留问题专项整改及链 D 发布
+
+- **多轮审核与整改**：
+  - 通知详情失败/空数据兜底：`UserList.vue` 失败且无概览时展示内联告警+重试、保存跳过通知偏好写入并警告；接口成功但 payload 为空（`{code:0,data:null}`）同样按失败降级，防止默认值覆盖。
+  - 个人资料页通知加载失败展示内联告警+重试并禁用保存；`notifySaving` 防重复提交、保存中禁用重置；身份/通知设置请求版本防迟到覆盖；就绪标签区分「未启用/未就绪」，编辑后隐藏过时配置检查。
+  - 渠道账号停用但开启自动回复/线索发现/客户画像或群聊/单聊策略时显示警告；导览第 4 步改为账号页常驻 `.account-group-grants-guide`，`/channels/accounts` 为 5 步；深链重复/无效 ID/切换页签边界补测。
+  - i18n 9 语种补齐 `employeeNotify.*`、`channels.disabledWithPolicyWarning`、`employeeNotify.retry` 等键；`replyAuthorization` 补齐 `agent`/`version`/`none`；`navigationGuide` 补群授权导览键；硬编码中文保持基线 11432。
+- **提交**：`6029a35db fix(user-web): 补齐通知配置异常兜底与渠道深链边界`、`b48f30a77 fix(user-web): 补齐通知设置加载失败重试与保存防重`，合入 master 并推送 `upstream`/`gitee-upstream`；详述见 `docs/verification/2026-12-17-channel-policy-entry-and-employee-notify-unification.md`。
+- **验证**：定向 Vitest 10 文件 136 用例、关联 4 文件 92 用例通过；触及文件 ESLint 0 错误；`npm run lint:check` 0 错误 164 个既有 warning；i18n 覆盖率 100%、strict 提取 0 缺失、硬编码 11432 与基线一致；worktree 构建通过，buildId `b48f30a77-1797471223995`、buildTime `2026-12-17T01:33:48.609Z`、入口 `assets/index-BKl35Nta.js`。
+- **链 D 发布**：快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261217-093404.tgz`，`rsync -avz --delete --exclude='.user.ini'` 成功，按仅保留最新快照规则删除 `user-web.snapshot-20261217-090950.tgz`；本地/宿主机/公网 `index.html` sha256 `defabbfc64aed8cd942f07be2ac3ad610e5951393fd470cb22c44df537bf2cd4`、`version.json` sha256 `c2038610bdb511db6ae4c746935744babeb73507fcfa48d045e76cb9904fbf19`、入口脚本 sha256 `2691eb885433a4f80514d813877b3798356c8cf944ee7bc9fa27b5d85c4b1ac5`；`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；公网 `version.json` buildId 一致、`/api/health` ok、入口 HTTP 200。本轮无后端改动，无需链 A。
+- **线上逐元素回归（ego-browser `hivemtk-online`，显式单元素操作，不保存生产数据、不发真实通知）**：
+  - `/profile` 新入口脚本 `assets/index-BKl35Nta.js`，保存按钮加载后可用、就绪标签正确显示 `Telegram：未启用`；勾选 Telegram 显示 `未就绪`，重置后恢复 `未启用` 且服务端未变。
+  - `/channels/accounts?channel_account_id=10` 深链清理 query 并保持弹窗；停用开关显示策略告警、恢复启用告警消失，取消后服务端 `status=1` 未变；`?channel_account_id=abc` 不弹窗并清理 query；`11` 弹窗正常；无参重载不复弹；导览显示 `1 of 5` 至 `4 of 5`（配置客服群授权）正常关闭；账号页常驻群授权提示存在。
+  - `/system/users` 管理员编辑弹窗通知区加载完成无失败告警、四渠道卡片齐全，取消关闭无保存请求。
+  - 证据：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/legacy-review-20261217/online-final-verification.txt`、`build-b48f30a77.log`、`rsync-b48f30a77.log`。
