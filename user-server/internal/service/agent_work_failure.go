@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -36,13 +37,25 @@ const (
 var (
 	leadAnalysisInferenceTimeout    = 2 * time.Minute
 	customerProfileInferenceTimeout = 2 * time.Minute
+	agentWorkHTTPRateLimitStatus    = regexp.MustCompile(`(^|[^a-z0-9_])(status([ _]code)?[[:space:]]*[:=][[:space:]]*|http(/[0-9.]+)?[[:space:]]*:?[[:space:]]*)429($|[^a-z0-9_])`)
 )
+
+type AgentWorkFailureService interface {
+	now() time.Time
+	planFailure(ctx context.Context, event repository.AgentWorkFailureEvent, retryHint time.Duration) (agentWorkFailurePlan, error)
+	recordFailure(ctx context.Context, event repository.AgentWorkFailureEvent, plan agentWorkFailurePlan) (*model.AgentWorkFailure, error)
+	resolveFailure(ctx context.Context, workType, workID, memberID, stage string) error
+	resolveWork(ctx context.Context, workType, workID string) error
+	directReviewClass(err error, defaultClass, defaultReason string) (string, string)
+}
 
 type agentWorkFailureService struct {
 	failures repository.AgentWorkFailureRepository
 	reviews  repository.AgentQualityReviewRepository
 	clock    func() time.Time
 }
+
+var _ AgentWorkFailureService = (*agentWorkFailureService)(nil)
 
 func newAgentWorkFailureService() *agentWorkFailureService {
 	return &agentWorkFailureService{
@@ -115,16 +128,30 @@ func extractAgentWorkRetryAfter(err error) time.Duration {
 	return 0
 }
 
+func agentWorkStructuredToolFailureClass(err error) string {
+	if err == nil {
+		return ""
+	}
+	var limited *llm.RateLimitError
+	if errors.As(err, &limited) {
+		return model.AgentFailureClassRateLimited
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return model.AgentFailureClassTimeout
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return model.AgentFailureClassTimeout
+	}
+	return ""
+}
+
 func isAgentWorkTimeout(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return true
+	if class := agentWorkStructuredToolFailureClass(err); class != "" {
+		return class == model.AgentFailureClassTimeout
 	}
 	lower := strings.ToLower(err.Error())
 	return strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out") || strings.Contains(lower, "deadline exceeded")
@@ -134,16 +161,12 @@ func isAgentWorkRateLimited(err error) bool {
 	if err == nil {
 		return false
 	}
-	var limited *llm.RateLimitError
-	if errors.As(err, &limited) {
-		return true
-	}
-	if llm.ModelDispatchFailure(err) == "rate_limit" {
-		return true
+	if class := agentWorkStructuredToolFailureClass(err); class != "" {
+		return class == model.AgentFailureClassRateLimited
 	}
 	lower := strings.ToLower(err.Error())
 	return strings.Contains(lower, "rate limit") || strings.Contains(lower, "rate_limit") ||
-		strings.Contains(lower, "too many requests") || strings.Contains(lower, "status=429") || strings.Contains(lower, "429")
+		strings.Contains(lower, "too many requests") || agentWorkHTTPRateLimitStatus.MatchString(lower)
 }
 
 func isAgentWorkToolUnavailable(err error) bool {

@@ -14,7 +14,7 @@ import (
 
 func TestAgentWorkFailureClassification_StructuredErrorsAndHTTPRateLimitEvidence(t *testing.T) {
 	limited := &llm.RateLimitError{StatusCode: 429, RetryAfter: 45 * time.Second, Body: "upstream timeout"}
-	classifier := &agentWorkFailureService{}
+	var classifier AgentWorkFailureService = &agentWorkFailureService{}
 	for _, scenario := range []struct {
 		name string
 		err  error

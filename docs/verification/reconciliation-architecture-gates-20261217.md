@@ -1,0 +1,73 @@
+# 2026-12-17 组合候选架构门禁与失败分类修复
+
+## 范围与归属
+
+基线为 `40b8d5536059a9b5672de77a6ecaead24771dfbb`；本子任务分支为 `fix/reconciliation-architecture-gates-20261217`，工作树为 `/Users/xiaofang/worktrees/hivemtk-reconciliation-architecture-gates-20261217`。主会话独占组合候选、重型 Go 单槽、集成与发布。本子任务仅修改门禁问题涉及的报表边界、文件命名、入站装配、失败分类与两处协程入口，不操作主工作树、master、数据库、外发消息、历史重放或监测配置，不读取 secret 或完整 env。
+
+逐文件阅读全文后才修改；不修改门禁脚本、基线或豁免。`service/profile_batch.go`、`service/profile_tag_evidence.go` 的主体进度工厂调用涉及画像任务所有权，本子任务保留原 API，具体原子替换建议见下文。
+
+## 原始证据
+
+以下命令在基线实际执行：
+
+| 命令 | 退出码 | 结果 |
+| --- | --- | --- |
+| `python3 scripts/check-layer-boundary.py` | 1 | 扫描 2041 个生产文件；新增 Controller → Repository import 1，基线豁免 0 |
+| `bash scripts/check-architecture.sh` | 1 | 错误 5：Controller import、两份画像报告文件后缀、入站配置方法与主体进度工厂缺 ctx；Service interface warning 1 |
+| `bash user-server/scripts/check_naked_goroutine.sh` | 1 | 扫描 2939 个文件；入站回复批次续租与平台推理目录刷新两处裸协程 |
+
+本子任务没有运行 Go 测试、build、vet 或数据库。分类缺陷的运行时复现与回归红绿由主会话执行，不能将静态检查视为 Go 编译或行为通过。
+
+## 逐问题论证
+
+### 1. Controller 引用 Repository 筛选类型
+
+根因是 `ReportService.ErrorReport` 的参数暴露 `repository.LLMUsageReportFilter`，Controller 为构造值而跨层。候选方案为 Service 类型 alias、扩大分层豁免、独立 DTO 并由 Service 转换。Alias 会继续暴露仓储契约，豁免会降低门禁；选择独立 DTO，四项筛选值由 Service 显式映射到仓储。模型、场景、渠道、来源的 AND 筛选和错误类筛选、分页、响应字段均保持。
+
+### 2–3. 画像报告文件冗余后缀
+
+根因是文件名带与 service 包重复的 `_service`。选择源文件与测试分别改名为 `profile_report.go`、`profile_report_test.go`；不改类型、调用、测试断言或业务逻辑。原源文件存在字段对齐差异，允许 gofmt 仅重排空白。
+
+### 4. WithInboundReceipts 是装配而非即时 I/O
+
+此方法只复制 MessageHubRepository 并安装 afterInboundCreate 回调。SQL 在之后的 Create/CreateWithStatus 事务中执行，使用回调参数的 ctx 和 tx。添加一个不参与查询的 ctx 会造成误导，捕获装配时 ctx 会错误绑定请求生命周期。选择包级 `MessageHubWithInboundReceipts(repository, builder, history)`，保留 nil 行为、浅复制与回调逻辑；两个调用点只改装配写法。租户核验、账号判定、收据生成、事务与回填标记保持。
+
+### 5. SubjectProgressRepository 是同数据库的仓储工厂
+
+此方法只用批次仓储 database 构造主体进度仓储，不执行查询；真正查询为 `ProfileSubjectProgressRepository.Get(ctx, streamKey)`，包含租户核验与 WithContext。添加无用 ctx 或列入门禁白名单均不选。
+
+正确修复应由画像文件所有者或主集成一次性完成：将 repository/profile_batch.go 的原方法改为包级 `NewProfileSubjectProgressRepositoryForBatch(batchRepository *ProfileBatchRepository) *ProfileSubjectProgressRepository`，保持 nil 时原构造和非 nil 时传同一个 database。然后同步替换两个调用：
+
+```go
+repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository()).Get(ctx, claim.Batch.SubjectKey)
+repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository()).Get(ctx, customerProfileSubjectKey(hub))
+```
+
+前者位于 service/profile_batch.go 的 processEvidenceProfileBatch，后者位于 service/profile_tag_evidence.go 的画像进度读取。此组需要原子修改，避免仅改工厂留下悬空方法调用。本子任务不动这些其他任务文件，原门禁失败继续如实保留；主集成完成三文件替换后重新执行架构门与画像回归。
+
+### 6. 失败服务缺 interface warning
+
+内部失败组件同时负责计划、记录、解决与分类。改成导出具体 struct 或添加不表达行为的空 interface 只能隐藏结构问题；全量修改消费者会撞 customer_profile、recovery 和线索任务。选择声明完整的 `AgentWorkFailureService` 操作契约及编译期实现断言；独立分类回归实际以该契约消费分类操作。接口保留当前包内方法与失败计划类型，作为包内使用的封闭契约；现有具体类型、仓储注入、字段读取与构造函数保持。静态实测 `[7/10]` 已输出所有 service 遵循 interface+struct，warning 消失。
+
+### 7–8. 两处裸协程
+
+续租与目录同步原来直接 go func，panic 会越过 HTTP recovery 导致进程退出。选择现有 utils.SafeGo；保持续租 45 秒 tick/3 分钟租期和 stopCh、ctx、consumed/released 判断，保持目录刷新 10 分钟周期、runCtx 取消、done 关闭与 Stop 等待。只增加 panic 保护与现有日志，不改变授权阈值、投递动作或刷新目标。
+
+### R1. 任意 429 子串误判限流
+
+原限流判断既依赖另一层文本分类器，又接受任意 `429`，而工具分类先检查限流。`fmt.Errorf("chunk 429abc judgement: %w", context.DeadlineExceeded)` 因标识符被归为 rate_limited。仅将 timeout 调到 rate 前面不能阻止普通随机 429 误判，还可能把 RateLimitError 中描述 timeout 的正文当作超时。
+
+选择共享结构化分类：errors.As 的 RateLimitError、errors.Is 的 DeadlineExceeded、errors.As 的 net.Error.Timeout 先确定类别，两个文本判断入口均先服从该类别。RateLimitError 优先于其正文；结构化超时优先于外围限流文本。没有这些结构时，保留 rate limit、rate_limit、too many requests，HTTP 状态需要 status/status code 或 HTTP 前缀，以及完整 429 状态码边界。取消直接依赖 ModelDispatchFailure 的文本回退，避免把同样宽泛的匹配重新引入。
+
+独立确定性回归 `TestAgentWorkFailureClassification_StructuredErrorsAndHTTPRateLimitEvidence` 覆盖 20 个分类场景，两条分类入口及限流谓词，并验证 wrapped RetryAfter 仍为 45 秒。原大型 agent_work_failure_test.go 未改。重试延迟、RetryAfter 提取、jitter、FirstFailureAt 与预算算法未改。
+
+## 提交与验证记录
+
+`d3d781434` 只新增独立分类回归，gofmt 与差异检查通过，Go 未运行。其后的实现提交加入结构化分类和完整接口契约；gofmt 与差异检查通过，架构门 `[7/10]` warning 消失，其他五项在该提交时仍为原始失败。最终静态结果在本任务其余门禁修复后补充。
+
+## 主集成需要执行的验证
+
+1. 在单槽执行新增分类回归，再执行现有 AgentWorkFailure 测试，重点核对 LeadToolBackoffJitterDistinctClassesAndPreservedFirstFailure、LeadToolRetryHintBeyondBudgetIsolatesImmediately、ProfileToolHintAndScannerIsolateReleaseSameSession。
+2. 编译检查 Controller/Service/DTO/Repository 依赖，运行 LLM 报表筛选与错误明细相关测试、TestProfileReportServiceScopedDataTasksAndDownloads。
+3. 运行入站收据/历史落库回归、回复批次续租取消回归与 PlatformInferenceSyncRunner 停止回归。使用现有测试替身，不真实投递消息。
+4. 主集成完成主体进度工厂与两个调用点原子替换后，运行画像批次与证据任务回归，重跑 layer、architecture 和裸协程门，再纳入最终完整门禁。此项未解除前不宣称架构全绿或候选可发布。
