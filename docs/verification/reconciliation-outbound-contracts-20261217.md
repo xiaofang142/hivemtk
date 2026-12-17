@@ -39,3 +39,44 @@ R6 显式配置参数中心的 `bridge.ai_debounce_seconds=0`，替换已退役�
 R14 追加静态隔离修正：原测试只 AutoMigrate WhatsApp 账号表，不清理前序用例数据；现将 `WhatsAppCloudAccount` 纳入已认领的 `outboundParityDB`，避免正式租约准备后插入本地凭据账号时主键碰撞。保持租户、channel 命名空间、渠道账号、回复策略、来源与批次的一致性；真实 sender 只读取同租户、同数值账号的合成 WhatsApp 凭据，所有 HTTP 仍由本地 transport 截获。
 
 实际检查：本段四个 Go 测试文件 `gofmt -l` 退出 0、无输出；`git diff --check` 退出 0。逐文件静态复核后未修改生产入站、来源守卫或共享入站夹具。Go/DB/build/vet 未执行，运行时仍 not-run。
+
+### 第三段：R10 成员应用路由
+
+删除 `outbound_impl_wecom.go` 中成员应用发送确定失败后的 externalcontact 二次发送，仍按原有群聊、明确外部联系人、成员顺序分路由。`wecom_outbound_routing_test.go` 使用本地 goldenRouter，九个场景覆盖成员成功、API 明确拒绝、无效成员、缺回执、无效 JSON、HTTP 故障和三种明确外部联系人身份；每次恰一条 token 请求和一条选定路由发送，检查正文收件人类型，成员使用 touser 字符串，外部联系人使用 external_userid 数组。日用量从 3、累计量从 9 开始，确定失败净增 0，成功及未知净增 1，防止零值掩盖多次退款。
+
+主协调提供的新基线日志 `contact-action-combination-full-go-20261217.log:7489` 再次记录 golden 期望 2 次、实际 3 次，第三次为将 `staff` 放入 external_userid 的 externalcontact 发送。本段未更新 golden；主协调复验时须继续核对原冻结序列。按用户限制没有执行先红后绿或任何 Go/DB，生产修复仍是待运行时验证的最小候选。
+
+实际检查：两个 Go 文件 `gofmt -l` 退出 0、无输出；`git diff --check` 退出 0。生产差异仅删除五行后置回退。运行时仍 not-run。
+
+## 新基线日志的只读追加归因
+
+主协调报告基线 `40b8d5536` 完整 Go 退出 2。仅按批准路径读取 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/contact-action-combination-full-go-20261217.log`，SHA-256 为 `9ff74dcbac0eaa11f3ee814e618e5cd477b289b841d6c8bbf8dabfa85dd6a9a1`。该日志不含本分支候选，不是候选运行时结果。
+
+### 提交许可与许可失联两项
+
+两项均位于 `inbox_outbound_commit_test.go`。日志 2442–2447 行分别出现 `correlation_id=reply-quiet_hours`、随后报“未生成同一身份、范围和正文的待处理任务，错误 <nil>”。测试入口是第 47、116 行，均先调用 `queuedBridgeReplyForTest`；基线该函数第 38 行请求 quiet_hours，但 `delayed_reply_fixture_test.go` 固定 `quiet := false`，注入可重试错误后实际形成 send_retry，第 111 行按请求类别校验时终止。因 t.Helper，上报的是两条顶层调用位置。两项本次均未走到认领、授权撤销、提交许可或恢复断言。
+
+只读核对下游未发现本日志能证明的新生产缺陷：`inbox_outbound_commit.go:33` 在当前栅栏查行后重新核对 capability；`message_hub_outbound_commit.go:58` 只允许当前 inflight 租约原子转 committing，重复许可应拒绝。`outbound_delivery.go:136` 对 Reclaim 页的 committing 行直接进入安全收口，`message_hub_delivery.go:45` 允许其独立于已撤销授权进入过期回收；`message_hub_inbox_outbound.go:99` 调用 `ReclaimCommittingOutbound`，写 unknown/outbound_commit_expired，后续认领资格和 ACK 条件均排除该终态。因此本次首因仍归 R5 夹具冲突；下游契约是否通过须先准备合法 send_retry 后实跑两项，不能根据准备阶段失败放宽授权或恢复逻辑。
+
+所有权说明：用户追加只读要求前，第一段 `a9d7bde4a` 已将该文件共享 helper 的类别一行改为 send_retry，两条测试体未改；追加指令后不再编辑该文件，也未修改提交、ACK、恢复生产实现。主协调可先审核这笔已有的一行差异，再选择是否纳入组合验证。
+
+### WeComApplicationMemberReplyAndTakeover
+
+新日志 10180–10181 行仍在首次 dispatch（`wecom_application_test.go:85`）报配置无效。测试第 64 行的手工 WebhookService 仅有 wecomRepo/ingressSvc；`webhook.go:374` 的 connected 要求 eventRepo 已装配且 Connected，`webhook_channel_wecom.go:433` 在验签前检查该条件，第 485 行统一返回配置无效。故尚未触及成员入站、回复批次和接管断言，此为原报告 R13 的独立装配缺口，不属于 R10 后置出站路由回退。
+
+建议 R13/主协调在自己的文件内显式装配连接的 eventRepo 并补 WebhookEvent 测试表，使用参数中心显式关闭测试 debounce；不需放宽生产 connected/验签。随后仍须核对 platform 账号映射和人工期非候选与后续 recheck 的契约，当前日志尚不能给出这些后续断言的结论。本分支未编辑 `wecom_application_test.go` 或 recovery 实现。
+
+## 主协调运行时验收入口
+
+基线 `40b8d5536`，按本分支提交顺序应用候选。以下命令仅供主协调在 `user-server/`、既有安全测试库与本地 HTTP 替身环境、唯一 Go 槽内执行；本会话未执行这些命令。
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestFlushConversationBacklog_|TestOfflineReplayService_|TestDelayedReplayPermission_|TestReplayDelayedOutbound_|TestOutboundLifecycleParity_|TestNewWebhookService_(DrainsDueDelayed|ExpiresStaleDelayed)|TestEnqueueDelayedOutbound|TestDispatchDueDelayedOutbound|TestSendRetry_|TestQuietReplay_|TestReplayLease_)' -count=1
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestCS04_TakeoverStateChain_FullJourney|TestWhatsAppMissingReceiptStopsDelayedReplay|TestWeComOutboundRouting_MemberFailureCannotBecomeExternalContact|TestOutboundBehaviorFreezeGolden)$' -count=1
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestInboxOutboundCommit_GrantRechecksAuthorization|TestInboxOutboundRecovery_LostPermissionResponseCannotRedispatch|TestInboxOutboundAck_)' -count=1
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestWecomSender_|TestWeComApplication|TestWhatsApp)' -count=1
+GOMAXPROCS=2 go build -p 1 ./internal/service
+GOMAXPROCS=2 go vet -p 1 ./internal/service
+```
+
+第一条已补入改名后的 `TestSendRetry_`，不能只沿用旧 C5 的 `TestQuietReplay_`。第二条保留冻结 golden；第三条为追加只读两项与同文件 ACK 消费者；第四条覆盖发送器、R13 装配与 WhatsApp 同表消费者，其中 R13 仍由主协调负责。编译范围仍为整个 service 包；未完成相应运行时验证前不集成、不发布。

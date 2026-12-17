@@ -75,11 +75,6 @@ func (s *WebhookService) outboundWeCom(ctx context.Context, req *OutboundRequest
 		msgID, err = s.integration.wecom.SendMessage(ctx, account, &WeComSendMessageRequest{ToUser: member, MsgType: "text", Content: req.Content})
 	} else {
 		msgID, err = s.integration.wecom.SendAppMessage(ctx, account, &WeComSendMessageRequest{ToUser: member, MsgType: "text", Content: req.Content})
-		if err != nil && !errors.Is(err, errWeComReceiptUnknown) {
-			if externalMsgID, externalErr := s.integration.wecom.SendMessage(ctx, account, &WeComSendMessageRequest{ToUser: member, MsgType: "text", Content: req.Content}); externalErr == nil {
-				msgID, err = externalMsgID, nil
-			}
-		}
 	}
 	if err != nil {
 		if errors.Is(err, errWeComReceiptUnknown) {
