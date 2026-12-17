@@ -126,7 +126,7 @@
               :data-testid="`reply-state-${row.id}`"
               size="small"
             >
-              {{ t(`wecomcs.${replyState(row)}`) }}
+              {{ replyStateLabels[replyState(row)] }}
             </el-tag>
           </template>
         </el-table-column>
@@ -748,6 +748,12 @@ const disabledAccountWithActiveFeatures = computed(() => {
     .some((key) => !!form[key])
   return moduleEnabled || policyEnabled
 })
+
+const replyStateLabels = computed(() => ({
+  enabled: t('wecomcs.enabled'),
+  disabled: t('wecomcs.disabled'),
+  unknown: t('wecomcs.unknown')
+}))
 
 function replyState(row) {
   if (!catalog.channelById[row.channel_id]) return 'unknown'

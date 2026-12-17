@@ -176,16 +176,16 @@
         <div class="diagnostics-grid">
           <span>{{ t('agentModelStatus.requested') }}：{{ modelStatus.requested_model || '—' }}</span>
           <span>{{ t('agentModelStatus.reason') }}：{{ statusLabel(modelStatus.reason) }}</span>
-          <span>{{ t('agentModelStatus.registered') }} {{ modelStatus.registered }}</span>
-          <span>{{ t('agentModelStatus.enabled') }} {{ modelStatus.enabled }}</span>
-          <span>{{ t('agentModelStatus.loaded') }} {{ modelStatus.loaded }}</span>
-          <span>{{ t('agentModelStatus.matching') }} {{ modelStatus.matching }}</span>
+          <span>{{ t('agentModelStatus.registered') }} {{ diagnosticValueLabel(modelStatus.registered) }}</span>
+          <span>{{ t('agentModelStatus.enabled') }} {{ diagnosticValueLabel(modelStatus.enabled) }}</span>
+          <span>{{ t('agentModelStatus.loaded') }} {{ diagnosticValueLabel(modelStatus.loaded) }}</span>
+          <span>{{ t('agentModelStatus.matching') }} {{ diagnosticValueLabel(modelStatus.matching) }}</span>
           <span>{{ t('agentModelStatus.instance') }}：{{ modelStatus.instance_id || '—' }}</span>
           <span>{{ t('agentModelStatus.version') }}：{{ modelStatus.load_version || '—' }}</span>
           <span>{{ t('agentModelStatus.lastFailure') }}：{{ failureLabel(modelStatus.last_failure) }}</span>
         </div>
         <div class="diagnostics-metrics">
-          <span>{{ t('agentModelStatus.specifiedRate') }} {{ formatRate(modelStatus.rate_pct) }}</span>
+          <span>{{ t('agentModelStatus.specifiedRate') }} {{ modelStatus.denominator === 0 ? t('agentModelStatus.insufficient') : formatRate(modelStatus.rate_pct) }}</span>
           <span>{{ t('agentModelStatus.numerator') }} / {{ t('agentModelStatus.denominator') }}：{{ modelStatus.numerator }} / {{ modelStatus.denominator }}</span>
           <span>{{ t('agentModelStatus.targetRate') }} {{ modelStatus.target_numerator }} / {{ modelStatus.target_denominator }}</span>
           <span>{{ t('agentModelStatus.unspecified') }} {{ modelStatus.unspecified }}</span>
@@ -402,12 +402,36 @@ function matchingAccounts(agentID) {
   return boundAccounts.value.filter((account) => Number(account.customer_profile_agent_id) === Number(agentID))
 }
 
+const modelStatusLabels = computed(() => ({
+  available: t('agentModelStatus.available'),
+  unregistered: t('agentModelStatus.unregistered'),
+  disabled: t('agentModelStatus.disabled'),
+  unselectable: t('agentModelStatus.unselectable'),
+  not_loaded: t('agentModelStatus.not_loaded'),
+  no_route: t('agentModelStatus.no_route'),
+  global_override: t('agentModelStatus.global_override'),
+  rate_limit: t('agentModelStatus.rate_limit'),
+  timeout: t('agentModelStatus.timeout'),
+  cancelled: t('agentModelStatus.cancelled'),
+  call_failed: t('agentModelStatus.call_failed'),
+  invalid_response: t('agentModelStatus.invalid_response'),
+  unauthorized_fallback: t('agentModelStatus.unauthorized_fallback'),
+  requested_model_unavailable: t('agentModelStatus.requested_model_unavailable'),
+  unspecified: t('agentModelStatus.unspecified')
+}))
+
 function statusLabel(reason) {
-  return reason ? t(`agentModelStatus.${reason}`) : '—'
+  return typeof reason === 'string' && Object.hasOwn(modelStatusLabels.value, reason) ? modelStatusLabels.value[reason] : '—'
 }
 
 function failureLabel(reason) {
-  return reason ? t(`agentModelStatus.${reason}`) : '—'
+  return statusLabel(reason)
+}
+
+function diagnosticValueLabel(value) {
+  if (value === true) return t('agentModelStatus.yes')
+  if (value === false) return t('agentModelStatus.no')
+  return Number.isSafeInteger(value) && value >= 0 ? value : '—'
 }
 
 function formatRate(rate) {

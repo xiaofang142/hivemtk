@@ -171,3 +171,69 @@ npm run build
 ```
 
 主会话负责其 checker 修复、模板族 37 项和 frontend 作者提交的组合验证。本任务不以 175 项定向通过替代全量门禁，也不声称最终候选已通过 fullfront。
+
+## 追加：候选 73bf69d93 的剩余 18 项（2026-12-17）
+
+### 基线与归属
+
+上一批测试／实现已由主会话采纳为 `0ae0beb0f`／`d1a643ce8`。本轮按用户指定从 `73bf69d9323bbc100fa6aeac01a85ae6e12a152f` 创建任务分支 `fix/i18n-remaining-status-20261217`，继续复用原任务工作树，没有更改主树。前文证据属于上一批；本节记录本轮输入及结果。
+
+本轮仅修改 `ProfileAgents.vue`、`account-manage.vue` 的回复状态翻译小段、新增 `tests/unit/agent_model_status_i18n.test.js` 及本报告。没有修改 locale、resources、checker、baseline、`useSessionList`、user store 或其他会话文件，也未新增产品功能、API 或 JS 映射文件。
+
+独立红测提交：`dc434e1e915a63d1100473054e7b0c050c8f3271`。本轮实现 SHA 以交接回执为准。
+
+本轮已测 `user-web` 子树为 `25abba28fa7d57f81a3326e52103315dadd2c74d`，提交后按 `git rev-parse HEAD:user-web` 核验。
+
+### 后端只读核对与有限集合
+
+在写消费者测试前完整读取以下后端来源，未执行 Go、数据库或真实 API：
+
+- `internal/controller/agent_model_status.go`：现有只读诊断接口返回 service 的状态对象。
+- `internal/service/model_dispatch_outcome.go`：`AgentModelStatus` 的四项诊断为 `int`；加载状态重分类、请求结果分类及回退标记均在此定义。
+- `internal/aiagent/llm/dispatcher_outcome.go`：`ModelRuntimeStatus` 和 `ModelDispatchFailure` 的返回分支。
+- `internal/aiagent/llm/dispatcher_failure.go`、`dispatcher_agent_model.go`：结构化失败分类和模型回退标记。
+- `internal/repository/model_dispatch_outcome.go`：`last_failure` 优先取最近的非空 `failure`，否则取 `selection_reason`。
+
+当前 `reason` 集合为 `available`、`unregistered`、`disabled`、`unselectable`、`not_loaded`、`no_route`、`global_override`、`rate_limit`、`unspecified`。后端失败分类增加 `timeout`、`cancelled`、`call_failed`、`invalid_response`、`unauthorized_fallback`；`last_failure` 也可能携带上述选择失败原因或为空。
+
+`requested_model_unavailable` 当前是模型回退标记，不是当前 `Status` 方法直接设置的 reason。旧动态展示能翻译该既有分类，本轮有限映射继续兼容它；未修改后端以制造返回值，也未将其宣称为当前 reason 的实际分支。
+
+另两类资源不应伪装成后端 reason：`insufficient` 由现有统计的严格 `denominator === 0` 显示“暂无样本”；`yes/no` 仅由严格布尔值 `true/false` 消费。当前后端实际返回的四项整数计数（含零）保持数字，缺失、空值或不符合计数／布尔类型的值显示 `—`。不会把 `0/1` 或字符串 `"false"` 强制转成布尔。
+
+### 根因与最小实现
+
+原来的 ``t(`agentModelStatus.${reason}`)`` 将任意 API 文本拼成翻译 key，已知分类虽可展示，静态资源核对却无法得到精确引用，未知分类还会泄露 `agentModelStatus.future_reason` 等不存在的 key。现改为组件内响应式有限映射，每项通过完整字面量调用 `t`，状态与失败共用该映射；非字符串或不在映射自身属性内的分类统一显示 `—`，`constructor`／`__proto__` 不会命中原型属性。
+
+17 项模型资源均保留原值并接入对应展示：14 个状态／失败／兼容分类，1 个零样本说明，2 个严格布尔译文。另有已在统计区消费的 `unspecified` 同样列入有限分类映射。
+
+账号页仍由原 `replyState` 判定 `enabled/disabled/unknown`，只把动态前缀消费替换成这三个状态的明确翻译映射。渠道目录缺项仍显示“待确认／Unconfirmed”，停用账号、缺少智能体绑定或关闭自动回复仍显示“关闭／Off”，启用判据及标签类型未改。
+
+### 真实消费者红绿验证
+
+新文件以真实组件、Element Plus 和全局 i18n 挂载，通过已存在的账号诊断入口触发请求替身，断言诊断面板文本与账号回复标签；不以测试内直接调用翻译代替产品消费。覆盖 `zh/en/fr` 三语言，法语沿既有分包装配回落中文；包含已知分类、严格布尔、缺失或非法值、零计数、零样本、未知分类、账号回复三态，以及管理员点击后才读取、员工／客服角色无诊断入口的控制。
+
+最终红测命令在任何本轮产品修改之前执行：
+
+```bash
+npm run test -- tests/unit/agent_model_status_i18n.test.js --maxWorkers=1 --no-file-parallelism --reporter=json --outputFile=/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/agent-model-status-red-20261217.json
+```
+
+退出码 `1`，`30 failed / 90 passed / 120 total`；JSON 报告记录开始到测试完成 `7.596s`。每语言失败十项：严格布尔一项、缺失或非法值五项、未知分类三项、零样本一项。其余消费、整数计数和可见控制按原行为通过。红测文件单独定向 ESLint 退出码 `0`。
+
+实现后定向命令：
+
+```bash
+npm run test -- tests/unit/agent_model_status_i18n.test.js tests/unit/agent_model_status.test.js tests/unit/customer_profile_agent_list.test.js tests/unit/i18n_resource_consumers.test.js tests/unit/i18n_resources.test.js tests/unit/channel_account_policy.test.js --maxWorkers=1 --no-file-parallelism
+
+./node_modules/.bin/eslint src/views/customer360/ProfileAgents.vue src/views/channels/account-manage.vue tests/unit/agent_model_status_i18n.test.js --max-warnings=0
+```
+
+实跑结果：`6 files / 178 tests passed`，退出码 `0`，耗时 `18.10s`；ESLint 退出码 `0`，零错误零告警。现存测试同时覆盖模型计数、切换账号后忽略迟到响应、打开面板后切换英文、账号策略及上一批企微重置／九语言分类消费。资源装配测试亦通过。
+
+只读 Python 定向核对确认：17 个指定模型 label 和 3 个回复状态都有完整字面量翻译引用；所有引用的模型键均存在于现有中英文资源；两个目标位置不再拼接动态翻译前缀。此核对未调用或改造仓库 checker，不代表真实孤儿门已完成 `18 → 0` 验证。
+
+文档具名暂存后，在仓根执行 `python3 scripts/check-md-links-offline.py .`：扫描 `409` 个 Markdown，断链 `0`，退出码 `0`；`git diff --cached --check` 退出码 `0`。相对本轮基线的差异仅含上述四个授权文件。
+
+### 交付边界与主会话待验
+
+本任务未执行 full npm、构建、i18n checker、Go、数据库、真实 API、浏览器、LLM、消息、生产、secret 读取、监测、push 或 deploy。主会话负责将两次本轮提交组合到最新候选，运行真实 i18n 孤儿门确认 18 项归零，再集中运行最终组合全 npm／lint／build；上述未执行项不计为通过。
