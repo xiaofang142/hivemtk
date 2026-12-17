@@ -11,9 +11,11 @@
         <el-button
           v-if="activeTab === 'models'"
           type="primary"
+          :loading="openingModelKey === 'new'"
+          :disabled="!!openingModelKey"
           @click="showModelDialog()"
         >
-          <el-icon><Plus /></el-icon>
+          <el-icon v-if="!openingModelKey"><Plus /></el-icon>
           新增模型
         </el-button>
         <el-button @click="$router.push('/llmRouting/cost')">
@@ -234,6 +236,8 @@
               <el-button
                 link
                 type="primary"
+                :loading="openingModelKey === row.name"
+                :disabled="!!openingModelKey && openingModelKey !== row.name"
                 @click="showModelDialog(row)"
               >
                 编辑
@@ -1262,12 +1266,13 @@
           />
         </el-form-item>
         <el-form-item
+          v-if="modelForm.source === 'platform'"
           label="模型标识"
           prop="model"
         >
           <el-input
             v-model="modelForm.model"
-            :disabled="modelForm.source === 'platform'"
+            disabled
             placeholder="如 deepseek-chat / Qwen2.5-3B-Instruct"
           />
         </el-form-item>
@@ -1421,11 +1426,13 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="modelDialogVisible = false">
+        <el-button :disabled="savingModel" @click="modelDialogVisible = false">
           取消
         </el-button>
         <el-button
           type="primary"
+          :loading="savingModel"
+          :disabled="savingModel"
           @click="submitModel"
         >
           确定
@@ -1593,6 +1600,8 @@ const modelDialogVisible = ref(false);
 const modelDialogTitle = ref('新增模型')
 const modelFormRef = ref()
 const platformLlmProviders = ref([])
+const openingModelKey = ref('')
+const savingModel = ref(false)
 let modelAccountKeySeed = 0
 const emptyModelAccount = () => ({
   _key: ++modelAccountKeySeed,
@@ -1856,21 +1865,29 @@ const refreshAll = () => {
 }
 
 const showModelDialog = async (row) => {
-  loadPlatformLlmProviders()
-  if (row) {
+  if (openingModelKey.value) return
+  openingModelKey.value = row ? row.name : 'new'
+  const revealSecrets = Boolean(row && row.source !== 'platform')
+  try {
+    const detailPromise = revealSecrets
+      ? LlmRoutingApi.getModelDetail(row.name, { include_api_key: 1 })
+      : Promise.resolve(null)
+    const [, detail] = await Promise.all([loadPlatformLlmProviders(), detailPromise])
+    if (!row) {
+      modelForm.value = emptyModelForm()
+      modelDialogTitle.value = '新增模型'
+      modelDialogVisible.value = true
+      return
+    }
     let revealed = row
-    if (row.source !== 'platform') {
-      try {
-        const detail = await LlmRoutingApi.getModelDetail(row.name, { include_api_key: 1 })
-        const data = detail && typeof detail === 'object' && detail.data && typeof detail.data === 'object'
-          ? detail.data
-          : detail
-        if (data && typeof data === 'object') {
-          revealed = { ...row, ...data }
-        }
-      } catch {
-        revealed = row
+    if (revealSecrets) {
+      const data = detail && typeof detail === 'object' && detail.data && typeof detail.data === 'object'
+        ? detail.data
+        : detail
+      if (!data || typeof data !== 'object') {
+        throw new Error('empty model detail')
       }
+      revealed = { ...row, ...data }
     }
     const rawAccounts = Array.isArray(revealed.accounts) && revealed.accounts.length > 0
       ? revealed.accounts
@@ -1898,7 +1915,7 @@ const showModelDialog = async (row) => {
       source: revealed.source === 'platform' ? 'platform' : 'self',
       platform_provider_name: revealed.platform_provider_name || (revealed.source === 'platform' ? revealed.name : ''),
       name: revealed.name,
-      model: revealed.model,
+      model: revealed.source === 'platform' ? revealed.model : (accounts[0]?.model || revealed.model),
       base_url: revealed.base_url,
       api_key: revealed.api_key || accounts[0]?.api_key || '',
       accounts,
@@ -1906,79 +1923,89 @@ const showModelDialog = async (row) => {
       max_rpm: revealed.max_rpm,
       cost_per_1k: revealed.cost_per_1k,
       enabled: revealed.enabled,
-      no_fc: revealed.no_fc,
+      no_fc: Boolean(revealed.no_fc),
       _isEdit: true,
       _originalSource: revealed.source || 'self',
     }
     modelDialogTitle.value = '编辑模型'
-  } else {
-    modelForm.value = emptyModelForm()
-    modelDialogTitle.value = '新增模型'
+    modelDialogVisible.value = true
+  } catch (e) {
+    if (revealSecrets) {
+      ElMessage.warning('API Key 读取失败，请稍后重试')
+    } else {
+      ElMessage.error(e?.message || '加载模型配置失败')
+    }
+  } finally {
+    openingModelKey.value = ''
   }
-  modelDialogVisible.value = true
 };
 
 const submitModel = async () => {
-  if (!modelFormRef.value) return
-  await modelFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    const form = modelForm.value
-    const payload = { ...modelForm.value }
-    delete payload._isEdit
-    delete payload._originalSource
-    if (form.source === 'platform') {
-      if (!form.platform_provider_name) {
-        ElMessage.error('请选择平台下发的模型')
-        return
-      }
-      const provider = platformLlmProviders.value.find(p => p.provider_name === form.platform_provider_name)
-      payload.source = 'platform'
-      payload.platform_provider_name = form.platform_provider_name
-      payload.base_url = ''
-      payload.api_key = ''
-      payload.accounts = []
-      if (provider) {
-        payload.model = provider.model
-        payload.api_type = provider.api_type || 'openai'
-      }
+  if (!modelFormRef.value || savingModel.value) return
+  try {
+    await modelFormRef.value.validate()
+  } catch {
+    return
+  }
+  const form = modelForm.value
+  const payload = { ...modelForm.value }
+  delete payload._isEdit
+  delete payload._originalSource
+  if (form.source === 'platform') {
+    if (!form.platform_provider_name) {
+      ElMessage.error('请选择平台下发的模型')
+      return
+    }
+    const provider = platformLlmProviders.value.find(p => p.provider_name === form.platform_provider_name)
+    payload.source = 'platform'
+    payload.platform_provider_name = form.platform_provider_name
+    payload.base_url = ''
+    payload.api_key = ''
+    payload.accounts = []
+    if (provider) {
+      payload.model = provider.model
+      payload.api_type = provider.api_type || 'openai'
+    }
+  } else {
+    const accounts = (form.accounts || []).map(account => ({
+      base_url: String(account.base_url || '').trim(),
+      api_key: account.api_key || '',
+      model: String(account.model || '').trim(),
+      api_type: account.api_type || 'openai',
+      qps: Number(account.qps || 0),
+      burst: Number(account.burst || 0),
+      max_concurrency: Number(account.max_concurrency || 0),
+      weight: Number(account.weight || 0),
+    }))
+    if (accounts.length === 0 || accounts.some(account => !account.base_url || !account.model)) {
+      ElMessage.error('请填写每个商户账号的接入地址和模型标识')
+      return
+    }
+    const first = accounts[0]
+    payload.source = 'self'
+    payload.platform_provider_name = ''
+    payload.accounts = accounts
+    payload.base_url = first.base_url
+    payload.api_key = first.api_key
+    payload.model = first.model
+    payload.api_type = first.api_type
+  }
+  savingModel.value = true
+  try {
+    if (form._isEdit) {
+      await LlmRoutingApi.updateModel(form.name, payload);
+      ElMessage.success('更新成功')
     } else {
-      const accounts = (form.accounts || []).map(account => ({
-        base_url: String(account.base_url || '').trim(),
-        api_key: account.api_key || '',
-        model: String(account.model || '').trim(),
-        api_type: account.api_type || 'openai',
-        qps: Number(account.qps || 0),
-        burst: Number(account.burst || 0),
-        max_concurrency: Number(account.max_concurrency || 0),
-        weight: Number(account.weight || 0),
-      }))
-      if (accounts.length === 0 || accounts.some(account => !account.base_url || !account.model)) {
-        ElMessage.error('请填写每个商户账号的接入地址和模型标识')
-        return
-      }
-      const first = accounts[0]
-      payload.source = 'self'
-      payload.platform_provider_name = ''
-      payload.accounts = accounts
-      payload.base_url = first.base_url
-      payload.api_key = first.api_key
-      payload.model = first.model
-      payload.api_type = first.api_type
+      await LlmRoutingApi.createModel(payload)
+      ElMessage.success('新增成功')
     }
-    try {
-      if (form._isEdit) {
-        await LlmRoutingApi.updateModel(form.name, payload);
-        ElMessage.success('更新成功')
-      } else {
-        await LlmRoutingApi.createModel(payload)
-        ElMessage.success('新增成功')
-      }
-      modelDialogVisible.value = false
-      loadModels()
-    } catch (e) {
-      if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
-    }
-  })
+    modelDialogVisible.value = false
+    loadModels()
+  } catch (e) {
+    if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
+  } finally {
+    savingModel.value = false
+  }
 }
 
 const deleteModel = async (row) => {

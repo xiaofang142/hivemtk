@@ -135,57 +135,47 @@ func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, sav
 	}
 	req.ProviderName = strings.TrimSpace(req.ProviderName)
 	platformSource := req.Source == "platform"
-	if req.Enabled && platformSource && (req.ProviderName == "" || req.Model == "") {
-		response.Error(ctx, http.StatusBadRequest, "平台代理模式启用时 provider_name 与 model 必填")
+	if platformSource && (req.ProviderName == "" || strings.TrimSpace(req.Model) == "") {
+		response.Error(ctx, http.StatusBadRequest, "平台代理模式 provider_name 与 model 必填")
 		return
 	}
-	if req.Enabled && platformSource {
+	if platformSource {
 		if _, ok := llm.MatchPlatformInferenceProvider(llm.PlatformCatalogCapabilityRerank, req.ProviderName, req.Model); !ok {
 			response.Error(ctx, http.StatusBadRequest, "所选平台 rerank 模型不在平台下发目录中")
 			return
 		}
 	}
-	if req.Enabled && !platformSource && (req.BaseURL == "" || req.Model == "") {
-		response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填")
-		return
-	}
-	if validateBaseURL != nil && req.Enabled && !platformSource {
-		if err := validateBaseURL(req.BaseURL); err != nil {
-			response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+	if !platformSource {
+		if req.Enabled && (strings.TrimSpace(req.BaseURL) == "" || strings.TrimSpace(req.Model) == "") {
+			response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填")
 			return
 		}
-		for _, account := range req.Accounts {
-			if account.BaseURL == "" {
-				continue
-			}
-			if err := validateBaseURL(account.BaseURL); err != nil {
-				response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+		for i := range req.Accounts {
+			account := &req.Accounts[i]
+			account.BaseURL = strings.TrimSpace(account.BaseURL)
+			account.Model = strings.TrimSpace(account.Model)
+			account.Protocol = strings.ToLower(strings.TrimSpace(account.Protocol))
+			if account.BaseURL == "" || account.Model == "" {
+				response.Error(ctx, http.StatusBadRequest, "accounts["+strconv.Itoa(i)+"] 缺少 base_url 或 model")
 				return
 			}
+			switch account.Protocol {
+			case "", "openai", "tei", "dashscope":
+			default:
+				response.Error(ctx, http.StatusBadRequest, "accounts["+strconv.Itoa(i)+"] protocol 仅支持 openai / tei / dashscope")
+				return
+			}
+			if validateBaseURL != nil {
+				if err := validateBaseURL(account.BaseURL); err != nil {
+					response.Error(ctx, http.StatusBadRequest, "accounts["+strconv.Itoa(i)+"] base_url 不合规")
+					return
+				}
+			}
 		}
-	}
-	if req.APIKey == "" && cur != nil {
-		req.APIKey = cur.APIKey // 未传 key 视为沿用已存 key
-	}
-	if req.Accounts == nil && cur != nil {
-		req.Accounts = cur.Accounts
-	}
-	if cur != nil {
-		for i := range req.Accounts {
-			if req.Accounts[i].APIKey == "" {
-				if i < len(cur.Accounts) && cur.Accounts[i].BaseURL == req.Accounts[i].BaseURL && cur.Accounts[i].Model == req.Accounts[i].Model {
-					req.Accounts[i].APIKey = cur.Accounts[i].APIKey
-				} else {
-					for _, c := range cur.Accounts {
-						if c.BaseURL == req.Accounts[i].BaseURL && c.Model == req.Accounts[i].Model {
-							req.Accounts[i].APIKey = c.APIKey
-							break
-						}
-					}
-				}
-				if req.Accounts[i].APIKey == "" {
-					req.Accounts[i].APIKey = req.APIKey
-				}
+		if validateBaseURL != nil && strings.TrimSpace(req.BaseURL) != "" {
+			if err := validateBaseURL(req.BaseURL); err != nil {
+				response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+				return
 			}
 		}
 	}
@@ -193,6 +183,27 @@ func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, sav
 		req.APIKey = ""
 		req.Accounts = nil
 		req.BaseURL = ""
+	} else if cur != nil {
+		if req.Accounts == nil {
+			req.Accounts = append([]llm.RerankProviderAccount(nil), cur.Accounts...)
+		}
+		req.APIKey = inheritTopLevelInferenceKey(req.APIKey, req.BaseURL, req.Model, cur.BaseURL, cur.Model, cur.APIKey)
+		oldAccounts := make([]inferenceEndpointAccount, 0, len(cur.Accounts))
+		for _, account := range cur.Accounts {
+			oldAccounts = append(oldAccounts, inferenceEndpointAccount{baseURL: account.BaseURL, model: account.Model, apiKey: account.APIKey})
+		}
+		baseURLs := make([]string, len(req.Accounts))
+		models := make([]string, len(req.Accounts))
+		requestedKeys := make([]string, len(req.Accounts))
+		for i, account := range req.Accounts {
+			baseURLs[i] = account.BaseURL
+			models[i] = account.Model
+			requestedKeys[i] = account.APIKey
+		}
+		keys := preserveInferenceAccountKeys(baseURLs, models, requestedKeys, oldAccounts)
+		for i := range req.Accounts {
+			req.Accounts[i].APIKey = keys[i]
+		}
 	}
 	// 操作者来自会话：参数中心的变更审计按 user_id 记，谁把重排服务指到外部端点要查得到。
 	// 取不到会话不拦这次写入（装配期自检也要能写），但那条审计会记成系统来路。

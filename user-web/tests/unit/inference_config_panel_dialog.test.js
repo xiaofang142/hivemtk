@@ -139,4 +139,55 @@ describe('InferenceConfigPanel 列表与编辑弹窗', () => {
     expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
     expect(wrapper.findAll('.el-table__row')[1].find('button').classes()).not.toContain('is-loading')
   })
+
+  it('行编辑移除当前账号后保持弹窗展示剩余账号，并可保存移除结果', async () => {
+    wrapper = mount(InferenceConfigPanel, {
+      props: { kind: 'embedding' },
+      attachTo: document.body,
+      global: { plugins: [ElementPlus] }
+    })
+    await settle(wrapper)
+    await settleBody()
+
+    await clickRowEdit(0)
+    expect(document.body.textContent).toContain('账号 1')
+    expect(findInput('请输入 API Key').value).toBe('sk-saved-1')
+
+    findButton('移除账号').click()
+    await settleBody()
+    const dialog = document.body.querySelector('.el-dialog')
+    expect(dialog).not.toBeNull()
+    expect(findInput('如 text-embedding').value).toBe('bge-large-2')
+    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
+
+    findButton('保存配置').click()
+    await settleBody()
+    expect(api.updateTenantEmbeddingConfig).toHaveBeenCalledTimes(1)
+    const payload = api.updateTenantEmbeddingConfig.mock.calls[0][0]
+    expect(payload.accounts).toHaveLength(1)
+    expect(payload.accounts[0].base_url).toBe('https://embed.example/v2')
+    expect(payload.accounts[0].model).toBe('bge-large-2')
+    expect(payload.accounts[0].api_key).toBe('sk-saved-2')
+  })
+
+  it('API Key 读取失败时提示重试且不打开空白弹窗', async () => {
+    api.getTenantEmbeddingConfig.mockImplementation((params) => {
+      if (params?.include_api_key === 1) return Promise.reject(new Error('boom'))
+      return Promise.resolve({ data: sanitizedConfig() })
+    })
+    wrapper = mount(InferenceConfigPanel, {
+      props: { kind: 'embedding' },
+      attachTo: document.body,
+      global: { plugins: [ElementPlus] }
+    })
+    await settle(wrapper)
+    await settleBody()
+
+    const editButton = wrapper.findAll('.el-table__row')[1].find('button')
+    await editButton.trigger('click')
+    await settleBody()
+    expect(document.body.querySelector('.el-dialog')).toBeNull()
+    expect(editButton.classes()).not.toContain('is-loading')
+    expect(document.body.textContent).toContain('API Key 读取失败，请稍后重试')
+  })
 })

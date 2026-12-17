@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/aiagent/llm"
@@ -21,6 +22,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/utils"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -158,6 +160,70 @@ func TestLLMRoutes_TenantScopedThroughAuthContext(t *testing.T) {
 			if m.APIKey != "" {
 				t.Errorf("别名入口 provider %s 的 api_key 出现在响应体: %q", m.Name, m.APIKey)
 			}
+		}
+	})
+
+	type llmRtDetailEnvelope struct {
+		Code int `json:"code"`
+		Data struct {
+			Name   string `json:"name"`
+			APIKey string `json:"api_key"`
+		} `json:"data"`
+	}
+	staffToken, err := utils.NewJWTUtils(utils.DefaultJWTConfig).GenerateTokenForTenant(7, "llm-rt-staff", "staff", "self", 0, 0, llmRtTenantA)
+	if err != nil {
+		t.Fatalf("生成 staff 令牌失败: %v", err)
+	}
+	secretKey := "sk-" + "sec" + "ret-a1"
+
+	t.Run("员工令牌读取详情密钥被拒绝", func(t *testing.T) {
+		code, body := a16Get(t, engine, "/api/llm/models/pg04a-a1?include_api_key=1", staffToken)
+		if code != http.StatusForbidden {
+			t.Fatalf("staff 请求 include_api_key=1 应 403，实际 %d body=%s", code, body)
+		}
+		if strings.Contains(body, secretKey) {
+			t.Fatalf("staff 越权响应泄漏了 api_key")
+		}
+	})
+
+	t.Run("员工令牌读取脱敏详情允许", func(t *testing.T) {
+		code, body := a16Get(t, engine, "/api/llm/models/pg04a-a1", staffToken)
+		if code != http.StatusOK {
+			t.Fatalf("staff 读取脱敏详情应 200，实际 %d body=%s", code, body)
+		}
+		if strings.Contains(body, secretKey) {
+			t.Fatalf("脱敏详情泄漏了 api_key")
+		}
+		var env llmRtDetailEnvelope
+		if err := json.Unmarshal([]byte(body), &env); err != nil {
+			t.Fatalf("详情响应不是约定信封: %v body=%s", err, body)
+		}
+		if env.Data.Name != "pg04a-a1" || env.Data.APIKey != "" {
+			t.Fatalf("脱敏详情应仅含 provider 名且无密钥，实际 name=%q", env.Data.Name)
+		}
+	})
+
+	t.Run("管理员令牌读取详情密钥允许", func(t *testing.T) {
+		code, body := a16Get(t, engine, "/api/llm/models/pg04a-a1?include_api_key=1", tokA)
+		if code != http.StatusOK {
+			t.Fatalf("管理员请求 include_api_key=1 应 200，实际 %d body=%s", code, body)
+		}
+		var env llmRtDetailEnvelope
+		if err := json.Unmarshal([]byte(body), &env); err != nil {
+			t.Fatalf("详情响应不是约定信封: %v body=%s", err, body)
+		}
+		if env.Data.Name != "pg04a-a1" || env.Data.APIKey != secretKey {
+			t.Fatalf("管理员详情应返回租户 provider 密钥")
+		}
+	})
+
+	t.Run("员工令牌列表仍可访问", func(t *testing.T) {
+		code, body := a16Get(t, engine, "/api/llm-routing/models", staffToken)
+		if code != http.StatusOK {
+			t.Fatalf("staff 读取脱敏列表应 200，实际 %d body=%s", code, body)
+		}
+		if strings.Contains(body, secretKey) {
+			t.Fatalf("列表响应泄漏了 api_key")
 		}
 	})
 }

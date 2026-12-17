@@ -84,29 +84,26 @@ func UpdateLLMConfig(ctx *gin.Context) {
 		return
 	}
 	cur := llm.GetGlobalLLMOverride()
-	if req.APIKey == "" && cur != nil {
-		req.APIKey = cur.APIKey // 未传 key 视为沿用已存 key
-	}
 	if req.Accounts == nil && cur != nil {
-		req.Accounts = cur.Accounts
+		req.Accounts = append([]llm.LLMProviderAccount(nil), cur.Accounts...)
 	}
 	if cur != nil {
+		req.APIKey = inheritTopLevelInferenceKey(req.APIKey, req.BaseURL, req.Model, cur.BaseURL, cur.Model, cur.APIKey)
+		oldAccounts := make([]inferenceEndpointAccount, 0, len(cur.Accounts))
+		for _, account := range cur.Accounts {
+			oldAccounts = append(oldAccounts, inferenceEndpointAccount{baseURL: account.BaseURL, model: account.Model, apiKey: account.APIKey})
+		}
+		baseURLs := make([]string, len(req.Accounts))
+		models := make([]string, len(req.Accounts))
+		requestedKeys := make([]string, len(req.Accounts))
+		for i, account := range req.Accounts {
+			baseURLs[i] = account.BaseURL
+			models[i] = account.Model
+			requestedKeys[i] = account.APIKey
+		}
+		keys := preserveInferenceAccountKeys(baseURLs, models, requestedKeys, oldAccounts)
 		for i := range req.Accounts {
-			if req.Accounts[i].APIKey == "" {
-				if i < len(cur.Accounts) && cur.Accounts[i].BaseURL == req.Accounts[i].BaseURL && cur.Accounts[i].Model == req.Accounts[i].Model {
-					req.Accounts[i].APIKey = cur.Accounts[i].APIKey
-				} else {
-					for _, c := range cur.Accounts {
-						if c.BaseURL == req.Accounts[i].BaseURL && c.Model == req.Accounts[i].Model {
-							req.Accounts[i].APIKey = c.APIKey
-							break
-						}
-					}
-				}
-				if req.Accounts[i].APIKey == "" {
-					req.Accounts[i].APIKey = req.APIKey
-				}
-			}
+			req.Accounts[i].APIKey = keys[i]
 		}
 	}
 	// 操作者来自会话：参数中心的变更审计按 user_id 记，谁把 LLM 指到外部端点要查得到。

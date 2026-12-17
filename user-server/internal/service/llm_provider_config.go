@@ -42,6 +42,7 @@ func normalizeProviderAccounts(input []LLMProviderAccountInfo, existing []llm.LL
 		return nil, nil
 	}
 	out := make([]llm.LLMProviderAccount, 0, len(input))
+	usedExisting := make([]bool, len(existing))
 	for index, account := range input {
 		baseURL := strings.TrimSpace(account.BaseURL)
 		model := strings.TrimSpace(account.Model)
@@ -55,12 +56,20 @@ func normalizeProviderAccounts(input []LLMProviderAccountInfo, existing []llm.LL
 		switch {
 		case apiKey == APIKeyClearSentinel:
 			apiKey = ""
-		case apiKey == "" && index < len(existing) && existing[index].APIKey != "":
-			apiKey = existing[index].APIKey
 		case apiKey == "":
-			for _, old := range existing {
-				if strings.TrimSpace(old.BaseURL) == baseURL && strings.TrimSpace(old.Model) == model && old.APIKey != "" {
+			if index < len(existing) && !usedExisting[index] && existing[index].APIKey != "" &&
+				strings.TrimSpace(existing[index].BaseURL) == baseURL && strings.TrimSpace(existing[index].Model) == model {
+				apiKey = existing[index].APIKey
+				usedExisting[index] = true
+				break
+			}
+			for oldIndex, old := range existing {
+				if usedExisting[oldIndex] || old.APIKey == "" {
+					continue
+				}
+				if strings.TrimSpace(old.BaseURL) == baseURL && strings.TrimSpace(old.Model) == model {
 					apiKey = old.APIKey
+					usedExisting[oldIndex] = true
 					break
 				}
 			}
@@ -154,20 +163,29 @@ func directAccountsFromInfo(info LLMProviderInfo, existing []llm.LLMProviderAcco
 	if len(existing) > 0 {
 		accounts := make([]llm.LLMProviderAccount, len(existing))
 		copy(accounts, existing)
-		if strings.TrimSpace(info.BaseURL) != "" {
-			if err := llm.ValidateProviderBaseURL(info.BaseURL); err != nil {
+		endpointChanged := false
+		if trimmedBaseURL := strings.TrimSpace(info.BaseURL); trimmedBaseURL != "" {
+			if err := llm.ValidateProviderBaseURL(trimmedBaseURL); err != nil {
 				return nil, err
 			}
-			accounts[0].BaseURL = strings.TrimSpace(info.BaseURL)
+			if trimmedBaseURL != strings.TrimSpace(accounts[0].BaseURL) {
+				endpointChanged = true
+			}
+			accounts[0].BaseURL = trimmedBaseURL
 		}
-		if strings.TrimSpace(info.Model) != "" {
-			accounts[0].Model = strings.TrimSpace(info.Model)
+		if trimmedModel := strings.TrimSpace(info.Model); trimmedModel != "" {
+			if trimmedModel != strings.TrimSpace(accounts[0].Model) {
+				endpointChanged = true
+			}
+			accounts[0].Model = trimmedModel
 		}
 		switch {
 		case info.APIKey == APIKeyClearSentinel:
 			accounts[0].APIKey = ""
 		case strings.TrimSpace(info.APIKey) != "":
 			accounts[0].APIKey = strings.TrimSpace(info.APIKey)
+		case endpointChanged:
+			accounts[0].APIKey = ""
 		}
 		return accounts, nil
 	}

@@ -470,9 +470,10 @@ const openAddAccountDialog = () => {
 }
 
 const removeSelectedAccount = () => {
-  if (dialogAccountIndex.value === null || form.accounts.length <= 1) return
-  form.accounts.splice(dialogAccountIndex.value, 1)
-  editDialogVisible.value = false
+  const removedIndex = dialogAccountIndex.value
+  if (removedIndex === null || form.accounts.length <= 1) return
+  form.accounts.splice(removedIndex, 1)
+  dialogAccountIndex.value = Math.min(removedIndex, form.accounts.length - 1)
 }
 
 const openEditDialog = async (row, index) => {
@@ -486,24 +487,34 @@ const openEditDialog = async (row, index) => {
     return
   }
   openingAccountIndex.value = index
+  let opened = false
   try {
     const params = { include_api_key: 1 }
     const response = isEmbedding.value
       ? await LlmRoutingApi.getTenantEmbeddingConfig(params)
       : await LlmRoutingApi.getTenantRerankConfig(params)
     const data = normalizeConfig(response) || {}
-    const revealed = Array.isArray(data.accounts) ? data.accounts[index] : null
-    const target = form.accounts[index]
-    if (revealed && target) {
-      target.api_key = revealed.api_key || ''
-      target.api_key_set = Boolean(revealed.api_key_set || revealed.api_key)
+    const revealedAccounts = Array.isArray(data.accounts) ? data.accounts : []
+    if (revealedAccounts.length) {
+      form.accounts.forEach((account, accountIndex) => {
+        const revealed = revealedAccounts[accountIndex]
+        if (!revealed) return
+        account.api_key = revealed.api_key || ''
+        account.api_key_set = Boolean(revealed.api_key_set || revealed.api_key)
+      })
+    } else if (data.api_key && form.accounts[index]) {
+      form.accounts[index].api_key = data.api_key
+      form.accounts[index].api_key_set = true
     }
+    opened = true
   } catch {
-    ElMessage.warning('API Key 读取失败，可重试或直接保存以保留原密钥')
+    ElMessage.warning('API Key 读取失败，请稍后重试')
   } finally {
     openingAccountIndex.value = null
-    dialogAccountIndex.value = selectedIndex
-    editDialogVisible.value = true
+    if (opened) {
+      dialogAccountIndex.value = selectedIndex
+      editDialogVisible.value = true
+    }
   }
 }
 
@@ -653,6 +664,10 @@ const validateDirectAccounts = (accounts) => {
 
 const save = async () => {
   const platformSource = form.source === 'platform'
+  if (platformSource && (!String(form.provider_name || '').trim() || !String(form.model || '').trim())) {
+    ElMessage.warning('平台代理模式需要选择 provider_name 与 model')
+    return
+  }
   const accounts = platformSource ? [] : buildAccounts()
   if (!platformSource) {
     const directError = validateDirectAccounts(accounts)

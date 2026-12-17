@@ -101,6 +101,43 @@ function mountPage() {
   return w
 }
 
+function selfModelRow() {
+  return {
+    name: 'merchant-sensenova-t18',
+    source: 'self',
+    vendor: '其它',
+    model: 'sensenova-6.8-flash-lite',
+    enabled: true,
+    max_rpm: 60,
+    cost_per_1k: 0,
+    base_url: 'https://token.sensenova.cn/v1',
+    api_key_set: true,
+    quality_score: 0.95,
+    no_fc: false,
+    accounts: [{
+      base_url: 'https://token.sensenova.cn/v1',
+      model: 'sensenova-6.8-flash-lite',
+      api_key_set: true,
+      api_type: 'openai',
+      qps: 5,
+      burst: 10,
+      max_concurrency: 0,
+      weight: 1
+    }]
+  }
+}
+
+function findSelfEditButton(w) {
+  return w.findAll('.el-table__row')[0].findAll('button').find(b => b.text().trim() === '编辑')
+}
+
+function findApiKeyInput(w) {
+  const scope = w?.element || document.body
+  return Array.from(scope.querySelectorAll('.el-dialog input')).find(
+    input => input.getAttribute('placeholder') === '请输入 API Key'
+  )
+}
+
 describe('LLM 路由页 · 平台用量 Tab', () => {
   it('挂载即分页拉取明细（page/page_size 透传），行成本按分→元两位小数渲染', async () => {
     api.getPlatformUsage.mockResolvedValue({
@@ -189,5 +226,46 @@ describe('LLM 路由页 · 平台用量 Tab', () => {
     )
     expect(apiKeyInput).toBeTruthy()
     expect(apiKeyInput.value).toBe('sk-llm-saved')
+  })
+
+  it('编辑详情返回前保持按钮 loading 且不先打开空白弹窗', async () => {
+    const row = selfModelRow()
+    api.getModelList.mockResolvedValue([row])
+    let resolveDetail
+    const detailPromise = new Promise(resolve => { resolveDetail = resolve })
+    api.getModelDetail.mockReturnValue(detailPromise)
+    const w = mountPage()
+    await settle(w)
+    const editButton = findSelfEditButton(w)
+    expect(editButton).toBeTruthy()
+    await editButton.trigger('click')
+    await settleBody()
+    expect(document.body.querySelector('.el-dialog')).toBeNull()
+    expect(w.element.querySelector('.el-dialog')).toBeNull()
+    expect(editButton.classes()).toContain('is-loading')
+
+    resolveDetail({
+      ...row,
+      api_key: 'sk-llm-saved',
+      accounts: [{ ...row.accounts[0], api_key: 'sk-llm-saved' }]
+    })
+    await settleBody()
+    expect(findApiKeyInput(w).value).toBe('sk-llm-saved')
+    expect(editButton.classes()).not.toContain('is-loading')
+  })
+
+  it('编辑详情读取失败时提示重试且不打开空白弹窗', async () => {
+    const row = selfModelRow()
+    api.getModelList.mockResolvedValue([row])
+    api.getModelDetail.mockRejectedValue(new Error('boom'))
+    const w = mountPage()
+    await settle(w)
+    const editButton = findSelfEditButton(w)
+    await editButton.trigger('click')
+    await settleBody()
+    expect(document.body.querySelector('.el-dialog')).toBeNull()
+    expect(w.element.querySelector('.el-dialog')).toBeNull()
+    expect(editButton.classes()).not.toContain('is-loading')
+    expect(document.body.textContent).toContain('API Key 读取失败，请稍后重试')
   })
 })

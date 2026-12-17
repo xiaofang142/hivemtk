@@ -109,3 +109,124 @@ func TestDirectAccountsMergeExistingKeys(t *testing.T) {
 		t.Fatalf("account fields mismatch: %+v", accounts[0])
 	}
 }
+
+func TestNormalizeProviderAccountsOnlyInheritsSameEndpoint(t *testing.T) {
+	existing := []llm.LLMProviderAccount{
+		{BaseURL: "https://api.example.com/v1", Model: "m1", APIKey: "sk-first", APIType: "openai"},
+	}
+
+	accounts, err := normalizeProviderAccounts([]LLMProviderAccountInfo{
+		{BaseURL: "https://api2.example.com/v1", Model: "m2"},
+	}, existing)
+	if err != nil {
+		t.Fatalf("normalize changed endpoint: %v", err)
+	}
+	if accounts[0].APIKey != "" {
+		t.Fatalf("changed endpoint inherited old key by index: %+v", accounts[0])
+	}
+
+	accounts, err = normalizeProviderAccounts([]LLMProviderAccountInfo{
+		{BaseURL: "https://api.example.com/v1", Model: "m2"},
+	}, existing)
+	if err != nil {
+		t.Fatalf("normalize changed model: %v", err)
+	}
+	if accounts[0].APIKey != "" {
+		t.Fatalf("changed model inherited old key: %+v", accounts[0])
+	}
+
+	accounts, err = normalizeProviderAccounts([]LLMProviderAccountInfo{
+		{BaseURL: "https://api.example.com/v1", Model: "m1"},
+		{BaseURL: "https://api.example.com/v1", Model: "m1"},
+	}, existing)
+	if err != nil {
+		t.Fatalf("normalize same endpoint: %v", err)
+	}
+	if accounts[0].APIKey != "sk-first" || accounts[1].APIKey != "" {
+		t.Fatalf("same endpoint key should be assigned once: %+v", accounts)
+	}
+
+	accounts, err = normalizeProviderAccounts([]LLMProviderAccountInfo{
+		{BaseURL: "https://api2.example.com/v1", Model: "m2"},
+		{BaseURL: "https://api.example.com/v1", Model: "m1"},
+	}, existing)
+	if err != nil {
+		t.Fatalf("normalize reordered accounts: %v", err)
+	}
+	if accounts[0].APIKey != "" || accounts[1].APIKey != "sk-first" {
+		t.Fatalf("reordered accounts mismatch: %+v", accounts)
+	}
+
+	accounts, err = normalizeProviderAccounts([]LLMProviderAccountInfo{
+		{BaseURL: "https://api.example.com/v1", Model: "m1", APIKey: APIKeyClearSentinel},
+	}, existing)
+	if err != nil {
+		t.Fatalf("normalize clear sentinel: %v", err)
+	}
+	if accounts[0].APIKey != "" {
+		t.Fatalf("clear sentinel did not clear key: %+v", accounts[0])
+	}
+}
+
+func TestDirectAccountsLegacyEndpointChangeClearsKey(t *testing.T) {
+	existing := []llm.LLMProviderAccount{
+		{BaseURL: "https://api.example.com/v1", Model: "m1", APIKey: "sk-first", APIType: "openai"},
+	}
+
+	accounts, err := directAccountsFromInfo(LLMProviderInfo{
+		BaseURL: "https://api2.example.com/v1",
+		Model:   "m2",
+		APIType: "openai",
+	}, existing)
+	if err != nil {
+		t.Fatalf("legacy endpoint change: %v", err)
+	}
+	if accounts[0].BaseURL != "https://api2.example.com/v1" || accounts[0].Model != "m2" || accounts[0].APIKey != "" {
+		t.Fatalf("legacy endpoint change leaked key: %+v", accounts[0])
+	}
+
+	accounts, err = directAccountsFromInfo(LLMProviderInfo{
+		BaseURL: "https://api.example.com/v1",
+		Model:   "m1",
+		APIType: "openai",
+	}, existing)
+	if err != nil {
+		t.Fatalf("legacy same endpoint: %v", err)
+	}
+	if accounts[0].APIKey != "sk-first" {
+		t.Fatalf("legacy same endpoint should preserve key: %+v", accounts[0])
+	}
+}
+
+func TestUpdateModelNoFCUsesPointerPresence(t *testing.T) {
+	d := llm.NewDispatcher(llm.NewLLMService())
+	d.AddProvider(llm.ProviderConfig{
+		Name:    "plat",
+		Model:   "gpt-4o",
+		Source:  "platform",
+		Enabled: true,
+		NoFC:    true,
+	})
+	svc := &LLMRoutingService{dispatcher: d}
+	boolean := func(value bool) *bool { return &value }
+
+	if err := svc.UpdateModel(context.Background(), "plat", LLMProviderInfo{Enabled: true, NoFC: boolean(false)}); err != nil {
+		t.Logf("UpdateModel returned without database: %v", err)
+	}
+	for _, provider := range d.GetAllProviders() {
+		if provider.Name == "plat" && provider.NoFC {
+			t.Fatalf("explicit false did not disable NoFC: %+v", provider)
+		}
+	}
+	if err := svc.UpdateModel(context.Background(), "plat", LLMProviderInfo{Enabled: true, NoFC: boolean(true)}); err != nil {
+		t.Logf("UpdateModel returned without database: %v", err)
+	}
+	if err := svc.UpdateModel(context.Background(), "plat", LLMProviderInfo{Enabled: true}); err != nil {
+		t.Logf("UpdateModel returned without database: %v", err)
+	}
+	for _, provider := range d.GetAllProviders() {
+		if provider.Name == "plat" && !provider.NoFC {
+			t.Fatalf("omitted NoFC did not preserve old value: %+v", provider)
+		}
+	}
+}

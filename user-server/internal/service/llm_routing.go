@@ -48,7 +48,7 @@ type LLMProviderInfo struct {
 	MaxRPM           int      `json:"max_rpm"`
 	CostPer1k        float64  `json:"cost_per_1k"`
 	AvgLatencyMs     int      `json:"avg_latency_ms"`
-	NoFC             bool     `json:"no_fc"`
+	NoFC             *bool    `json:"no_fc,omitempty"`
 	Vendor           string   `json:"vendor"`
 	Tags             []string `json:"tags,omitempty"`
 
@@ -301,6 +301,7 @@ func (s *LLMRoutingService) listModels(ctx context.Context, includeSecrets bool)
 	out := make([]LLMProviderInfo, 0, len(providers))
 	for _, p := range providers {
 		keyInvalidReason, keyInvalid := llm.KeyInvalidReason(p.Name)
+		noFC := p.NoFC
 		providerInfo := LLMProviderInfo{
 			Name:             p.Name,
 			DisplayName:      p.DisplayName,
@@ -315,7 +316,7 @@ func (s *LLMRoutingService) listModels(ctx context.Context, includeSecrets bool)
 			MaxRPM:           p.MaxRPM,
 			CostPer1k:        p.CostPer1k,
 			AvgLatencyMs:     p.AvgLatencyMs,
-			NoFC:             p.NoFC,
+			NoFC:             &noFC,
 			Vendor:           vendorOf(p),
 			Tags:             p.Tags,
 
@@ -403,6 +404,10 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 	}
 	primary := accounts[0]
 	writeTenant := providerWriteTenant(ctx)
+	noFC := false
+	if info.NoFC != nil {
+		noFC = *info.NoFC
+	}
 	pc := llm.ProviderConfig{
 		Name:            info.Name,
 		DisplayName:     info.DisplayName,
@@ -416,7 +421,7 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 		CostPer1k:       info.CostPer1k,
 		CostPer1kInput:  info.CostPer1kInput,
 		CostPer1kOutput: info.CostPer1kOutput,
-		NoFC:            info.NoFC,
+		NoFC:            noFC,
 		Vendor:          info.Vendor,
 		Tags:            info.Tags,
 		TenantID:        writeTenant,
@@ -452,6 +457,10 @@ func (s *LLMRoutingService) createPlatformModel(ctx context.Context, info LLMPro
 	if info.MaxRPM <= 0 {
 		info.MaxRPM = 60
 	}
+	noFC := false
+	if info.NoFC != nil {
+		noFC = *info.NoFC
+	}
 	pc := llm.ProviderConfig{
 		Name:                 name,
 		DisplayName:          orDefault(info.DisplayName, catalog.DisplayName),
@@ -467,7 +476,7 @@ func (s *LLMRoutingService) createPlatformModel(ctx context.Context, info LLMPro
 		CostPer1k:            info.CostPer1k,
 		CostPer1kInput:       info.CostPer1kInput,
 		CostPer1kOutput:      info.CostPer1kOutput,
-		NoFC:                 info.NoFC,
+		NoFC:                 noFC,
 		Tags:                 info.Tags,
 		TenantID:             writeTenant,
 	}
@@ -602,7 +611,9 @@ func (s *LLMRoutingService) UpdateModel(ctx context.Context, identifier string, 
 	updated.CostPer1k = nonZero(info.CostPer1k, old.CostPer1k)
 	updated.CostPer1kInput = nonZero(info.CostPer1kInput, old.CostPer1kInput)
 	updated.CostPer1kOutput = nonZero(info.CostPer1kOutput, old.CostPer1kOutput)
-	updated.NoFC = info.NoFC || old.NoFC
+	if info.NoFC != nil {
+		updated.NoFC = *info.NoFC
+	}
 	updated.Tags = nonEmptyTags(info.Tags, old.Tags)
 	if info.APIType != "" && source == "self" {
 		updated.APIType = strings.ToLower(strings.TrimSpace(info.APIType))

@@ -98,6 +98,10 @@ func (c *LLMRoutingController) GetModel(ctx *gin.Context) {
 	}
 	models := c.routingService.ListModels(ctx.Request.Context())
 	if ctx.Query("include_api_key") == "1" {
+		if ctx.GetString("role") != "admin" {
+			response.Error(ctx, http.StatusForbidden, "权限不足，需要管理员权限")
+			return
+		}
 		models = c.routingService.ListModelsWithSecrets(ctx.Request.Context())
 	}
 	for _, m := range models {
