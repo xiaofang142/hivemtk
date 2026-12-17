@@ -1,5 +1,10 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-17 · LLM/Embedding/Rerank 配置列表与修改审计修复（链 A + 链 D）
+
+- 13:04 链 A 发布 `8afd7ef00`（含本轮修复 `a6f9aada6`：LLM 详情 `include_api_key=1` 仅管理员可读、Embedding/Rerank/全局 LLM 的 API Key 仅同端点继承且不跨端点回退旧顶层 Key、逐账号必填/协议/维度/URL 与平台目录校验、LLM 账号合并端点变化不继承旧 Key、`NoFC` 支持显式关闭；合并提交 `37b61f515`/`8afd7ef00`）。二进制 sha256 `1f78ecc7b791cd0f…`，内嵌 revision `8afd7ef00`，上传双端 sha256 一致；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-130433`；schema `f587c2eebcb56fc6…` 不变；容器启动 `2026-12-17T05:05:39Z`；容器内健康、公网 `/api/health`、默认口令探针 GREEN、state JSON 均通过。发布使用 `--skip-tests`：本机全包 DB 测试受缺 `POSTGRES_TEST_PASSWORD` 与基线旧断言阻塞；此前 controller/service 定向测试、`go vet ./...`、`go build ./...` 均通过。
+- 13:08 链 D 前端发布 buildId `8afd7ef00-1797483978685`，入口 `assets/index-C_EWrHdg.js`，快照 `user-web.snapshot-20261217-130819.tgz`；`user-web/dist/` 经 rsync 同步至 `/www/wwwroot/hivemtk/user-web/`，公网 `version.json` 与 `index.html` 入口一致，入口 JS/version.json HTTP 200；`.user.ini` 保留（sha256 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`）。
+
 ## 2026-12-17 · 三类智能体质量整改合并上线（链 A + 链 D）
 
 - 12:50 链 A 发布 `88703c42a`（合并 `feat/agent-quality-implementation-20261217`：画像批次失败重试与切流阻塞校验、前端策略控制面、线索需求事件通知去重与收件人冻结、回复澄清窗口收紧、旧画像群名/跨成员发言隔离、线索归档事务化），二进制 sha256 `72afdddc9226ab2a…`，容器启动 `2026-12-17T04:52:03Z`（+08 12:52），回滚点 `user-server.bak-20261217-125036`，schema `f587c2eebcb56fc6…` 不变；go vet/go build/定向 Go 测试通过，发布使用 `--skip-tests`（基线已有 `MinIntentScore` 旧断言失败），健康检查/公网 `/api/health`/默认口令探针 GREEN/state JSON 通过。
