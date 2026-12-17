@@ -240,6 +240,53 @@ describe('客服消息分页与实时总数', () => {
     expect(list.messagePagination.total).toBe(101)
   })
 
+  it.each(['重新核对成功', '重新核对失败'])('普通GET先读到第101条时，迟到的第100条核对不能回退总数或移除第三页：%s', async outcome => {
+    let total = 99
+    const sent = { id: 'read-race-reply', session_id: session(11).sessionId, sender_type: 'agent', content: replyText }
+    const incoming = { id: 'read-race-incoming', session_id: session(11).sessionId, sender_type: 'user', content: '尚未推送的新消息' }
+    const readPage = (count, page) => {
+      const response = messagePage(count, page)
+      response.list = response.list.map((row, index) => {
+        const position = (page - 1) * 50 + index + 1
+        return position === 100 ? sent : position === 101 ? incoming : row
+      })
+      return response
+    }
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? readPage(total, params.page) : [])
+    await list.selectSession(session(11))
+    const pendingReply = Promise.withResolvers()
+    const pendingReconciliation = Promise.withResolvers()
+    http.post.mockReturnValueOnce(pendingReply.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    total = 100
+    await list.changeMessagePage(1)
+    http.get.mockReturnValueOnce(pendingReconciliation.promise)
+    pendingReply.resolve({ session_id: 11, message: sent, delivery: { delivery_status: 'delivered' } })
+    await settle(wrapper)
+    expect(http.get).toHaveBeenLastCalledWith(messagesPath, { page: 2, page_size: 50 })
+    total = 101
+    await list.changeMessagePage(2)
+    expect(list.messagePagination).toMatchObject({ total: 101, page: 2 })
+    expect(list.messages.value.filter(message => message.id === sent.id)).toHaveLength(1)
+    const observedTotals = []
+    const stopWatching = watch(() => list.messagePagination.total, count => observedTotals.push(count), { flush: 'sync' })
+    if (outcome === '重新核对失败') http.get.mockRejectedValueOnce(new Error('后续读取失败'))
+    pendingReconciliation.resolve(readPage(100, 2))
+    await sending
+    await settle(wrapper)
+    stopWatching()
+    expect(list.messagePagination).toMatchObject({ total: 101, page: 3 })
+    expect(observedTotals).not.toContain(100)
+    expect(list.messages.value.map(message => message.id)).toEqual([incoming.id])
+    expect(feedback.warning).not.toHaveBeenCalledWith('sessionReply.unknown')
+    if (outcome === '重新核对失败') expect(feedback.error).toHaveBeenCalledWith('加载会话消息失败')
+    await list.changeMessagePage(2)
+    expect(list.messages.value.map(message => message.id)).toEqual(readPage(101, 2).list.map(message => message.id))
+    expect(list.messagePagination.total).toBe(101)
+    expect(http.post).toHaveBeenCalledTimes(1)
+  })
+
   it('发送已送达后核对读取失败只报加载错误，不把已送达回执改成未知', async () => {
     let total = 99
     const sent = { id: 'confirmed-reply', session_id: session(11).sessionId, sender_type: 'agent', content: replyText }
