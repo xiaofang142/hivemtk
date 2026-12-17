@@ -164,7 +164,7 @@ describe('深链命中日常那一页：直接选中，不额外捞宽列表', (
     expect(active.length).toBe(1)
     expect(active[0].find('.name').text()).toBe('近期客户3')
     expect(wrapper.find('.chat-header h3').text()).toBe('近期客户3')
-    expect(http.get).toHaveBeenCalledWith('/api/customer-sessions/43/messages', undefined)
+    expect(http.get).toHaveBeenCalledWith('/api/customer-sessions/43/messages', { page: 1, page_size: 50 })
   })
 
   it('命中首页时不该多发一次宽列表请求（日常路径不许被这个入口带跑）', async () => {
@@ -202,7 +202,7 @@ describe('跨页会话深链', () => {
     expect(active.length).toBe(1)
     expect(active[0].find('.name').text()).toBe('差评客户癸')
     expect(wrapper.find('.chat-header h3').text()).toBe('差评客户癸')
-    expect(http.get).toHaveBeenCalledWith('/api/customer-sessions/310/messages', undefined)
+    expect(http.get).toHaveBeenCalledWith('/api/customer-sessions/310/messages', { page: 1, page_size: 50 })
     expect(sessionRows(wrapper).map((n) => n.find('.name').text())).toContain('差评客户癸')
     expect(warningToasts()).toEqual([])
   })
@@ -281,7 +281,7 @@ describe('跨页会话深链', () => {
     stubEndpoints([...HISTORY, row(311, '42', '业务号客户')])
     const wrapper = await mountPage()
     expect(wrapper.get('.chat-header h3').text()).toBe('业务号客户')
-    expect(http.get).not.toHaveBeenCalledWith('/api/customer-sessions/42/messages', undefined)
+    expect(http.get.mock.calls.some(([url]) => url === '/api/customer-sessions/42/messages')).toBe(false)
   })
 
   it('从已筛选的列表切换到新深链，只重读一次全部会话首页', async () => {
@@ -504,7 +504,7 @@ describe('会话身份边界', () => {
     expect(pagination(wrapper).props('total')).toBe(104)
     await wrapper.get('.session-item').trigger('click')
     await settle(wrapper)
-    expect(http.get).toHaveBeenCalledWith('/api/customer-sessions/200/messages', undefined)
+    expect(http.get).toHaveBeenCalledWith('/api/customer-sessions/200/messages', { page: 1, page_size: 50 })
     expect(http.get).toHaveBeenCalledWith('/api/customer-360/stats?user_id=new-customer')
   })
 })

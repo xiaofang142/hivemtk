@@ -18,8 +18,9 @@ const session = (id, status = 'human_handling') => ({
   id, session_id: `session-${id}`, user_name: `客户${id}`, user_id: `user-${id}`,
   status, handler_type: status === 'ai_handling' ? 'ai' : 'human'
 })
-const firstPage = { list: [session(1), session(2), session(3, 'resolved'), session(4, 'ai_handling')], total: 41, page: 1, page_size: 20 }
+const firstPage = { list: [session(1), session(2), session(3, 'resolved'), session(4, 'ai_handling'), ...Array.from({ length: 16 }, (_, index) => session(index + 5))], total: 41, page: 1, page_size: 20 }
 const reply = { id: 11, session_id: 'session-1', sender_type: 'agent', content: '甲的答复', sender_name: '客服甲' }
+const deliveredReply = { session_id: 1, message: reply, delivery: { delivery_status: 'delivered' } }
 const getSessions = '/api/customer-sessions'
 const getMessages = '/api/customer-sessions/1/messages'
 let wrapper
@@ -79,14 +80,14 @@ describe('客服会话草稿与消息归属', () => {
 
   it('甲发送失败时不覆盖乙的草稿，回到甲后可以修改并重试', async () => {
     const pending = Promise.withResolvers()
-    http.post.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(reply)
+    http.post.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(deliveredReply)
     await openPage()
     await selectCustomer(0)
     await draft().setValue(' 甲的答复 ')
     await send()
     await selectCustomer(1)
     await draft().setValue('乙的答复')
-    pending.reject(new Error('失败'))
+    pending.reject(Object.assign(new Error('失败'), { status: 400 }))
     await settle(wrapper)
     expect(draft().element.value).toBe('乙的答复')
     await selectCustomer(0)
@@ -108,7 +109,7 @@ describe('客服会话草稿与消息归属', () => {
     await draft().setValue('新的输入')
     await send()
     expect(http.post).toHaveBeenCalledTimes(1)
-    pending.resolve(reply)
+    pending.resolve(deliveredReply)
     await settle(wrapper)
     expect(draft().element.value).toBe('新的输入')
     expect(wrapper.get('.message.mine').text()).toContain('甲的答复')
@@ -171,21 +172,21 @@ describe('客服会话草稿与消息归属', () => {
 
   it('接管甲期间切到另一 AI 会话，不能替后者开启人工发送', async () => {
     const pending = Promise.withResolvers()
-    http.get.mockResolvedValueOnce({ list: [session(1, 'ai_handling'), session(2, 'ai_handling')] })
+    http.get.mockResolvedValueOnce({ list: [session(1, 'ai_handling'), session(2, 'ai_handling')], total: 2, page: 1, page_size: 20 })
     http.post.mockReturnValueOnce(pending.promise)
     await openPage()
     await selectCustomer(0)
     await wrapper.get('.chat-header .header-actions button').trigger('click')
     expect(http.post).toHaveBeenCalledWith('/api/customer-sessions/1/switch-handler', expect.objectContaining({ handler_type: 'human' }))
     await selectCustomer(1)
-    pending.resolve(null)
+    pending.resolve({ session_id: 1, handler_type: 'human' })
     await settle(wrapper)
     expect(draft().element.disabled).toBe(true)
     await selectCustomer(0)
     expect(draft().element.disabled).toBe(false)
   })
 
-  it('结束甲的确认及请求都绑定甲，不能关闭乙或清除乙的输入', async () => {
+  it('结束甲的确认期间切换到乙会取消关闭，保留乙的输入', async () => {
     const confirmation = Promise.withResolvers()
     vi.spyOn(ElMessageBox, 'confirm').mockReturnValueOnce(confirmation.promise)
     http.post.mockResolvedValueOnce(null)
@@ -196,7 +197,7 @@ describe('客服会话草稿与消息归属', () => {
     await draft().setValue('只给乙')
     confirmation.resolve('confirm')
     await settle(wrapper)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/customer-sessions/1/close')
+    expect(http.post).not.toHaveBeenCalled()
     expect(draft().element.value).toBe('只给乙')
   })
 
@@ -226,7 +227,7 @@ describe('客服会话草稿与消息归属', () => {
     await openPage()
     const normalGet = http.get.getMockImplementation()
     http.get.mockImplementation((url, params) => url === getMessages ? pending.promise : normalGet(url, params))
-    http.post.mockResolvedValueOnce(reply)
+    http.post.mockResolvedValueOnce(deliveredReply)
     await selectCustomer(0)
     await draft().setValue(reply.content)
     await send()
@@ -243,14 +244,14 @@ describe('客服会话草稿与消息归属', () => {
     await openPage()
     await selectCustomer(0)
     await draft().setValue('私密内容')
-    http.get.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ list: [session(8, 'closed')], total: 1 })
+    http.get.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ list: [session(8, 'closed')], total: 1, page: 1, page_size: 20 })
     wrapper.get('.session-list').getComponent(ElPagination).vm.$emit('current-change', 2)
     await settle(wrapper)
     expect(http.get).toHaveBeenCalledWith(getSessions, { page: 2, page_size: 20 })
     wrapper.get('.session-list').getComponent(ElSelect).vm.$emit('update:modelValue', 'closed')
     await settle(wrapper)
     expect(http.get).toHaveBeenLastCalledWith(getSessions, { page: 1, page_size: 20, status: 'closed' })
-    pending.resolve({ list: [session(9, 'closed')], total: 41 })
+    pending.resolve({ list: Array.from({ length: 20 }, (_, index) => session(index + 21)), total: 41, page: 2, page_size: 20 })
     await settle(wrapper)
     expect(wrapper.get('.session-item').text()).toContain('客户8')
     expect(wrapper.find('.input-area').exists()).toBe(false)
@@ -259,9 +260,12 @@ describe('客服会话草稿与消息归属', () => {
   it('深链宽查询被服务端截为 100 条后，按实际页长继续查找', async () => {
     route.query = { session_id: 'session-121' }
     const capped = Array.from({ length: 100 }, (_, index) => session(index + 1))
-    http.get.mockResolvedValueOnce({ ...firstPage, total: 121 })
-      .mockResolvedValueOnce({ list: capped, total: 121, page: 1, page_size: 100 })
-      .mockResolvedValueOnce({ list: [session(121)], total: 121, page: 2, page_size: 100 })
+    const normalGet = http.get.getMockImplementation()
+    http.get.mockImplementation(async (url, params) => {
+      if (url !== getSessions) return normalGet(url, params)
+      if (!params) return { ...firstPage, total: 121 }
+      return { list: params.page === 1 ? capped : Array.from({ length: 21 }, (_, index) => session(index + 101)), total: 121, page: params.page, page_size: 100 }
+    })
     await openPage()
     expect(http.get).toHaveBeenCalledWith(getSessions, { page: 2, page_size: 100 })
     expect(wrapper.get('.chat-header h3').text()).toBe('客户121')
@@ -286,5 +290,50 @@ describe('客服会话草稿与消息归属', () => {
     pending.resolve({ list: [reply], total: 101, page_size: 50 })
     await settle(wrapper)
     expect(wrapper.get('.messages').text()).not.toContain('甲的答复')
+  })
+
+  it('同会话快速翻页时迟到的旧页不能覆盖已选消息页', async () => {
+    const pending = Promise.withResolvers()
+    const normalGet = http.get.getMockImplementation()
+    http.get.mockImplementation((url, params) => {
+      if (url !== getMessages) return normalGet(url, params)
+      if (params.page === 2) return pending.promise
+      return Promise.resolve({ list: [{ id: params.page, content: `第${params.page}页留言`, sender_type: 'user' }], total: 101, page_size: 50 })
+    })
+    await openPage()
+    await selectCustomer(0)
+    const pagination = wrapper.get('.chat-area').getComponent(ElPagination)
+    pagination.vm.$emit('current-change', 2)
+    await settle(wrapper)
+    pagination.vm.$emit('current-change', 1)
+    await settle(wrapper)
+    pending.resolve({ list: [{ id: 2, content: '过期第二页', sender_type: 'user' }], total: 101, page_size: 50 })
+    await settle(wrapper)
+    expect(pagination.props('currentPage')).toBe(1)
+    expect(wrapper.get('.messages').text()).toContain('第1页留言')
+    expect(wrapper.get('.messages').text()).not.toContain('过期第二页')
+  })
+
+  it('从历史页发送后返回最新页并保留回执，不混入旧页留言', async () => {
+    const normalGet = http.get.getMockImplementation()
+    http.get.mockImplementation((url, params) => {
+      if (url !== getMessages) return normalGet(url, params)
+      return Promise.resolve({ list: [{ id: params.page, content: `第${params.page}页留言`, sender_type: 'user' }], total: 101, page_size: 50 })
+    })
+    http.post.mockResolvedValueOnce(deliveredReply)
+    await openPage()
+    await selectCustomer(0)
+    const pagination = wrapper.get('.chat-area').getComponent(ElPagination)
+    pagination.vm.$emit('current-change', 1)
+    await settle(wrapper)
+    expect(wrapper.get('.messages').text()).toContain('第1页留言')
+    await draft().setValue(reply.content)
+    await send()
+    await settle(wrapper)
+    expect(pagination.props('currentPage')).toBe(3)
+    expect(wrapper.get('.messages').text()).toContain('第3页留言')
+    expect(wrapper.get('.messages').text()).toContain('甲的答复')
+    expect(wrapper.get('.messages').text()).not.toContain('第1页留言')
+    expect(http.post).toHaveBeenCalledTimes(1)
   })
 })

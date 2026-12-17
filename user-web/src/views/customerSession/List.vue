@@ -392,6 +392,16 @@
           </div>
 
 
+          <el-pagination
+            v-if="messagePagination.total > messagePagination.pageSize"
+            size="small"
+            layout="total, prev, pager, next"
+            :current-page="messagePagination.page"
+            :page-size="messagePagination.pageSize"
+            :total="messagePagination.total"
+            @current-change="changeMessagePage"
+          />
+
           <div class="input-area">
             <div
               v-if="quickReplies.length > 0"
@@ -538,7 +548,7 @@ const { filterStatus, filteredSessions, findSession } = useSessionFilters(sessio
 
 const list = useSessionList({ sessions, inputMsg, findSession, upsertSession: () => loadSessions() })
 const {
-  currentSession, messages, messagesRef, currentHandler, isSessionClosed, replySending, switchingSessions,
+  currentSession, messages, messagesRef, messagePagination, changeMessagePage, currentHandler, isSessionClosed, replySending, switchingSessions,
   allTags, sessionTags, tagToAdd,
   quickReplies, quickReplySearch,
   aiSuggestions, myAgentId, profileStats, profileTags,
@@ -549,7 +559,6 @@ const {
   loadAiSuggestions, useAiSuggestion, loadCustomerProfile
 } = list
 
-// —— 操作类逻辑(接管/释放/结束/拉黑/黑名单/坐席状态/SOP/话术) ——
 const actions = useSessionActions({ currentSession, inputMsg, myAgentId, replySending, switchingSessions })
 const {
   myStatus, sopStage, handlerSwitching, blacklistedSessionIds,
@@ -570,7 +579,6 @@ const { page, total, loading, locating, failed, loadSessions, changeFilter, chan
 })
 setReload(loadSessions)
 
-// 话术模板:填充输入框(原实现保留在容器层)
 const insertTemplate = () => {
   inputMsg.value = '您好，请问有什么可以帮您？'
 }
@@ -627,7 +635,6 @@ onUnmounted(() => { disposed = true })
 .main-content {
   flex: 1;
   display: grid;
-  /* 方向10：三栏布局：左 320 / 中 1fr / 右 320 */
   grid-template-columns: 320px 1fr 320px;
   gap: 16px;
   min-height: 0;
@@ -675,7 +682,6 @@ onUnmounted(() => { disposed = true })
   cursor: pointer;
   &:hover { background: #f5f7fa; }
   &.active { background: #ecf5ff; }
-  /* C2：已拉黑会话项视觉降级（灰化 + 左侧红线） */
   &.blacklisted {
     opacity: 0.7;
     border-left: 3px solid #F56C6C;
@@ -722,7 +728,6 @@ onUnmounted(() => { disposed = true })
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    /* 状态点指示灯：AI 托管=绿灯脉冲 / 人工接管=蓝灯（对应设计文档"顶栏绿灯"） */
     .status-dot {
       display: inline-block;
       width: 8px;

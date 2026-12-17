@@ -37,10 +37,12 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   const currentSession = ref(null)
   const messages = ref([])
   const messagesRef = ref()
+  const messagePagination = reactive({ page: 1, pageSize: 50, total: 0 })
   const drafts = new Map()
   const pendingReplies = reactive(new Set())
   const switchingSessions = reactive(new Set())
   const awaitingConfirmation = new Map()
+  const adoptingSuggestions = new Set()
   const replySending = computed(() => pendingReplies.has(currentSession.value?.id))
   const isSessionClosed = computed(() => ['closed', 'resolved'].includes(currentSession.value?.status))
 
@@ -60,10 +62,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
 
   const myAgentId = ref(null)
 
-  // 客户画像状态(由 selectSession/watch 联动加载,UI 在 CustomerProfilePanel)
   const profileStats = ref({ messageCount: 0, sessionCount: 0, aiReplyCount: 0 });
   const profileTags = ref([])
-  // 由容器注入:选中会话后加载客户画像(避免循环依赖,语义不变)
   let loadCustomerProfileHook = () => {}
   const setActions = ({ loadCustomerProfile: lcp }) => {
     if (lcp) loadCustomerProfileHook = lcp
@@ -155,6 +155,41 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   let suggestionsRequestVersion = 0
   let messageRequestVersion = 0
 
+  const loadMessages = async (latest = false) => {
+    const sid = currentSession.value?.id
+    if (!sid) return
+    const version = ++messageRequestVersion
+    const isCurrent = () => currentSession.value?.id === sid && version === messageRequestVersion
+    try {
+      let response = await getSessionMessages(sid, { page: messagePagination.page, page_size: messagePagination.pageSize })
+      if (!isCurrent()) return
+      const total = Array.isArray(response) ? response.length : Number(response?.total || 0)
+      const pageSize = Number(response?.page_size) || messagePagination.pageSize
+      const lastPage = Math.max(1, Math.ceil(total / pageSize))
+      if (latest && lastPage > messagePagination.page) {
+        messagePagination.page = lastPage
+        response = await getSessionMessages(sid, { page: lastPage, page_size: pageSize })
+        if (!isCurrent()) return
+      }
+      messagePagination.total = total
+      messagePagination.pageSize = pageSize
+      const rows = Array.isArray(response) ? response : response?.list || []
+      const arrivedWhileLoading = messages.value
+      messages.value = rows.map(mapMessage)
+      if (messagePagination.page === lastPage) arrivedWhileLoading.forEach(addMessage)
+      await nextTick()
+      if (isCurrent()) scrollToBottom()
+    } catch (error) {
+      if (isCurrent() && !isUserReportedError(error)) ElMessage.error(i18n.global.t('加载会话消息失败'))
+    }
+  }
+
+  const changeMessagePage = async (page) => {
+    messagePagination.page = page
+    messages.value = []
+    await loadMessages()
+  }
+
   const selectSession = async (session) => {
     const previous = currentSession.value
     if (previous?.id !== session.id) {
@@ -168,28 +203,13 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     sessionTags.value = []
     profileStats.value = { messageCount: 0, sessionCount: 0, aiReplyCount: 0 }
     profileTags.value = []
-    const sid = session.id
-    const messageVersion = ++messageRequestVersion
+    Object.assign(messagePagination, { page: 1, pageSize: 50, total: 0 })
     const sidebar = Promise.allSettled([loadSessionTags(), loadAiSuggestions(), loadCustomerProfileHook()])
-    try {
-      const res = await getSessionMessages(session.id)
-      // 竞态守卫：快速连点会话时，先点会话的慢响应不得覆盖当前会话的消息区
-      if (currentSession.value?.id !== sid || messageVersion !== messageRequestVersion) return
-      const list = Array.isArray(res) ? res : (res?.list || [])
-      const arrivedWhileLoading = messages.value
-      messages.value = list.map(mapMessage)
-      arrivedWhileLoading.forEach(addMessage)
-      await sidebar
-      await nextTick()
-      scrollToBottom()
-    } catch (e) {
-      if (currentSession.value?.id !== sid || messageVersion !== messageRequestVersion) return
-      console.error('加载会话消息失败:', e)
-      ElMessage.error(i18n.global.t('加载会话消息失败'))
-    }
+    await Promise.all([loadMessages(true), sidebar])
   }
 
   const sendMessage = async () => {
+    const originalDraft = inputMsg.value
     const content = inputMsg.value.trim()
     const sid = currentSession.value?.id
     if (!content || !sid || replySending.value || switchingSessions.has(sid) || isSessionClosed.value) return
@@ -206,8 +226,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     const isCurrent = () => currentSession.value?.id === sid && currentSession.value.sessionId === sessionId
     const restoreDraft = () => {
       if (isCurrent()) {
-        if (!inputMsg.value) inputMsg.value = content
-      } else if (!drafts.has(sid)) drafts.set(sid, content)
+        if (!inputMsg.value) inputMsg.value = originalDraft
+      } else if (!drafts.has(sid)) drafts.set(sid, originalDraft)
     }
     pendingReplies.add(sid)
     inputMsg.value = ''
@@ -223,7 +243,15 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       if (!isCurrent()) return
       reportDelivery(status)
       if (mismatch || !message?.id || status === 'failed' || status === 'no_route') return
+      let latestPageRequest
+      const lastPage = Math.max(1, Math.ceil(messagePagination.total / messagePagination.pageSize))
+      if (messagePagination.page < lastPage) {
+        messagePagination.page = lastPage
+        messages.value = []
+        latestPageRequest = loadMessages(true)
+      }
       addMessage({ ...mapMessage(message), deliveryStatus: status })
+      await latestPageRequest
       await nextTick()
       if (isCurrent()) scrollToBottom()
     } catch (e) {
@@ -265,8 +293,6 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     } catch {
       ids = []
     }
-    // DB 里 tags 存的是 JSON 字符串数组（["17"]），JSON.parse 后是 string，
-    // 而 allTags.id 是 number——两边统一 String 化比对，否则刷新后标签会"丢"。
     const idSet = new Set((Array.isArray(ids) ? ids : []).map((x) => String(x)))
     sessionTags.value = (allTags.value || []).filter((t) => idSet.has(String(t.id)))
   };
@@ -358,9 +384,10 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   };
 
   const useAiSuggestion = async (suggestion) => {
-    if (!suggestion || suggestion.is_used || !currentSession.value) return
+    if (!suggestion || suggestion.is_used || !currentSession.value || adoptingSuggestions.has(suggestion.id)) return
     const version = messageRequestVersion
     const initialDraft = inputMsg.value
+    adoptingSuggestions.add(suggestion.id)
     try {
       if (useAISuggestion) {
         await useAISuggestion(suggestion.id)
@@ -371,6 +398,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       ElMessage.success(i18n.global.t('已采纳，可直接发送'))
     } catch (e) {
       if (!isUserReportedError(e)) ElMessage.error(i18n.global.t('采纳失败'))
+    } finally {
+      adoptingSuggestions.delete(suggestion.id)
     }
   }
 
@@ -414,6 +443,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     currentSession,
     messages,
     messagesRef,
+    messagePagination,
+    changeMessagePage,
     currentHandler,
     replySending,
     switchingSessions,
