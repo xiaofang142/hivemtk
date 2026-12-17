@@ -68,7 +68,8 @@ function clearFocusQuery() {
   if (route.query.channel_account_id === undefined) return
   const nextQuery = { ...route.query }
   delete nextQuery.channel_account_id
-  router.replace({ path: route.path, query: nextQuery })
+  const resolved = router.resolve({ path: route.path, query: nextQuery })
+  window.history.replaceState({ ...(window.history.state || {}), current: resolved.fullPath }, '', resolved.href)
 }
 </script>
 

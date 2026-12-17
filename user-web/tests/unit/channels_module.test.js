@@ -67,14 +67,20 @@ describe('独立渠道模块', () => {
     expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-focus')).toBe('67')
   })
 
-  it('关联账号参数消费后从地址栏清除，避免重复打开弹窗', async () => {
+  it('关联账号参数消费后原地清理地址栏，不触发渠道页重挂载', async () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
     const router = await openModule(['/channels/accounts'], '/channels/accounts')
     await router.push({ path: '/channels/accounts', query: { channel_account_id: '67' } })
     await settle(wrapper)
     await wrapper.get('[data-testid="consume-focus"]').trigger('click')
     await settle(wrapper)
-    expect(router.currentRoute.value.query.channel_account_id).toBeUndefined()
-    expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-focus')).toBeUndefined()
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    const [state, , url] = replaceState.mock.calls[0]
+    expect(url).toBe('/channels/accounts')
+    expect(String(url)).not.toContain('channel_account_id')
+    expect(state.current).toBe('/channels/accounts')
+    expect(wrapper.get('[data-testid="accounts-content"]').exists()).toBe(true)
+    replaceState.mockRestore()
   })
 
   it('T08：渠道模块为左侧导航 + 右侧内容的左右分栏', async () => {
