@@ -262,6 +262,117 @@ describe('系统账号初始密码要求', () => {
     }))
   })
 
+  it('编辑员工时等待通知配置详情再允许保存，避免默认值覆盖', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+      }],
+      total: 1
+    })
+    accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
+    let resolveSettings
+    accounts.getUserNotifySettings.mockImplementation(() => new Promise((resolve) => { resolveSettings = resolve }))
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+    expect(wrapper.get('[data-testid="notify-config-section"]').exists()).toBe(true)
+    const disabledConfirm = wrapper.get('.el-dialog__footer .el-button--primary')
+    expect(disabledConfirm.attributes('disabled')).toBeDefined()
+    await disabledConfirm.trigger('click')
+    await settleBody()
+    expect(accounts.updateSystemUser).not.toHaveBeenCalled()
+    expect(accounts.updateUserNotifySettings).not.toHaveBeenCalled()
+
+    resolveSettings({
+      data: {
+        configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
+        wecom_user_id: 'zhangsan', feishu_open_id: '', telegram_chat_id: '',
+        wecom_sender_id: 4, feishu_sender_id: 0, telegram_sender_id: 0
+      }
+    })
+    await settleBody()
+    const enabledConfirm = wrapper.get('.el-dialog__footer .el-button--primary')
+    expect(enabledConfirm.attributes('disabled')).toBeUndefined()
+    await enabledConfirm.trigger('click')
+    await settleBody()
+    expect(accounts.updateSystemUser).toHaveBeenCalled()
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
+      channels: ['in_app', 'wecom'], wecom_user_id: 'zhangsan', wecom_sender_id: 4
+    }))
+  })
+
+  it('重新打开新增弹窗时清空员工通知身份并忽略迟到响应', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+      }],
+      total: 1
+    })
+    accounts.getUserNotifySettings.mockResolvedValue({
+      data: {
+        configured: true, channels: ['wecom'], event_types: ['lead_discovery'],
+        wecom_user_id: 'XiaoHuangPei', feishu_open_id: '', telegram_chat_id: '',
+        wecom_sender_id: 0, feishu_sender_id: 0, telegram_sender_id: 0
+      }
+    })
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    const identityPayload = (value, label) => ({
+      data: {
+        wecom: { options: [{ value, label }], available: true, reason: '' },
+        feishu: { options: [], available: false, reason: '' },
+        telegram: { options: [], available: false, reason: '' }
+      }
+    })
+    let resolveStale
+    let resolveFresh
+    accounts.getNotifyIdentityOptions
+      .mockResolvedValueOnce(identityPayload('zhangsan', '张三'))
+      .mockResolvedValueOnce(identityPayload('zhangsan', '张三'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve }))
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+    expect(wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect).props('options'))
+      .toEqual([{ value: 'zhangsan', label: '张三' }])
+
+    const cancel = wrapper.findAll('.el-dialog__footer button').find(button => button.text().trim() === translations.global.t('systemUser.cancel'))
+    await cancel.trigger('click')
+    await settleBody()
+    await wrapper.get('.header-card button').trigger('click')
+    await settleBody()
+    const createSelect = wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect)
+    expect(createSelect.props('options')).toEqual([])
+    expect(createSelect.props('loading')).toBe(true)
+
+    await wrapper.get('.header-card button').trigger('click')
+    await settleBody()
+    resolveStale(identityPayload('stale_member', '旧员工').data)
+    await settleBody()
+    expect(wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect).props('options'))
+      .toEqual([])
+    resolveFresh(identityPayload('fresh_member', '新员工').data)
+    await settleBody()
+    expect(wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect).props('options'))
+      .toEqual([{ value: 'fresh_member', label: '新员工' }])
+  })
+
   it('按渠道合并展示通知开关、发送应用和接收身份', async () => {
     accounts.getTenantNotifySettings.mockResolvedValue({
       data: {
