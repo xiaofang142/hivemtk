@@ -388,15 +388,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			continue
 		}
 
-		if !d.allowRequest(providerName, provider.MaxRPM) {
-			if !fallback && attempted == 0 {
-				selectionReason = "rate_limit"
-			}
-			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=rpm_limit max_rpm=%d",
-				req.Scenario, providerName, provider.MaxRPM)
-			continue
-		}
-
 		if provider.ContextWindow > 0 {
 			estimatedTokens := estimateRequestTokens(req)
 			if estimatedTokens > provider.ContextWindow {
@@ -406,7 +397,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			}
 		}
 
-		if req.Trace != nil && ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		provider = d.providerWithNextAccount(provider)
@@ -414,6 +405,17 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 		provider.Model = strings.TrimSpace(provider.Model)
 		fallback = overridden || (req.Model != "" && req.Model != provider.Model) || (req.Model == "" && providerName != activeRoute.Provider)
 		if !overridden && !req.Trace.selectionPermits(selectionSequence, provider.Model, fallback) {
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if !d.allowRequest(providerName, provider.MaxRPM) {
+			if !fallback && attempted == 0 {
+				selectionReason = "rate_limit"
+			}
+			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=rpm_limit max_rpm=%d",
+				req.Scenario, providerName, provider.MaxRPM)
 			continue
 		}
 		attempted++
@@ -443,6 +445,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			isFallback := attempted > 1
 			failEntry := NewLogEntry(req.Scenario, provider, provider.Model,
 				0, 0, 0, 0, 0, false, err.Error(), false, isFallback, traceID, "", SourceFallback)
+			failEntry.FailureEvidence = DispatchFailureEvidence(err)
 			failEntry.InternalLang = req.InternalLang
 			failEntry.TargetLang = req.TargetLang
 			failEntry.CrossLingual = req.CrossLingual

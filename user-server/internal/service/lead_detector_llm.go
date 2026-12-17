@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -15,22 +17,14 @@ import (
 
 const leadLLMDetectDefaultTimeout = 20 * time.Second
 
-// leadLLMDetectResult LLM 单路检测结果（结构化输出）。
 type leadLLMDetectResult struct {
 	IsLead             bool     `json:"is_lead"`
 	Score              int      `json:"score"`
-	Role               string   `json:"role"` // demand/supply/resource/broker/unknown
+	Role               string   `json:"role"`
 	Reasons            []string `json:"reasons"`
 	EvidenceMessageIDs []string `json:"evidence_message_ids"`
 }
 
-// LeadLLMDetector LLM 检测（FR-012）。
-//
-// 与 Phase 3 customer_ai.go、既有 dispatcherJudge 走同一个
-// llm.GetGlobalDispatcher() + DispatchStructured 路径，不新建 LLM 客户端。
-// 异步由 LeadDetectionService 的 errgroup 编排；本检测器自身用 context.WithTimeout
-// 限时，超时/未初始化一律返回 Complete=false + Degraded=true 的降级证据并写明原因，
-// 绝不静默出结论（宪法 III）。
 type LeadLLMDetector struct{}
 
 func NewLeadLLMDetector() *LeadLLMDetector { return &LeadLLMDetector{} }
@@ -88,8 +82,6 @@ func (d *LeadLLMDetector) Detect(ctx context.Context, in DetectionInput) Detecti
 		hit.Degraded = true
 		hit.Reason = fmt.Sprintf("LLM 检测超时或失败（%s）: %v", timeout, err)
 		hit.Payload["error"] = err.Error()
-		// 记不完整证据：把本次attempt覆盖的消息全部标为"未得到LLM结论"，
-		// 二次汇总判断据此判定证据完整度，而不是把它当普通未命中。
 		hit.EvidenceMessageIDs = allIDs
 		return hit
 	}
@@ -147,6 +139,31 @@ func isRetryableUpstreamError(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
 	}
+	failure := llm.DispatchFailureEvidence(err)
+	status := failure.HTTPStatus
+	var httpFailure interface{ StatusCode() int }
+	if status == 0 && errors.As(err, &httpFailure) {
+		status = httpFailure.StatusCode()
+	}
+	if status != 0 {
+		switch status {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+			http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		default:
+			return false
+		}
+	}
+	var networkFailure net.Error
+	if errors.As(err, &networkFailure) && (networkFailure.Timeout() || networkFailure.Temporary()) {
+		return true
+	}
+	switch failure.Category {
+	case "rate_limit", "timeout", "http_timeout", "cancelled":
+		return true
+	case "authentication_failed":
+		return false
+	}
 	msg := strings.ToLower(err.Error())
 	for _, marker := range []string{
 		"status=429", "status=500", "status=502", "status=503", "status=504",
@@ -159,11 +176,6 @@ func isRetryableUpstreamError(err error) bool {
 	return false
 }
 
-// leadLLMDetectTimeout 超时可配置（env 仅作配置入口，不含密钥）。
-//
-// 默认 20s：推理型模型处理一批消息的单路检测常要十几秒，原 8s 默认值在线上
-// 直接表现为每路都超时。上限放到 60s 是为了给慢上游留空间，但仍远小于
-// 2 分钟的周期租约，避免单个周期在收尾前被恢复扫描抢走。
 func leadLLMDetectTimeout() time.Duration {
 	ms := leadLLMDetectDefaultTimeout.Milliseconds()
 	if v := os.Getenv("LEAD_LLM_DETECT_TIMEOUT_MS"); v != "" {
