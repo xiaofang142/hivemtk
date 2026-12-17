@@ -406,3 +406,21 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestBatchG_DispatchDouyin_Ms
 独立选择用于确认夹具不依赖此前测试残留表；按既有测试规范由主协调持有 Go 槽、测试数据库配置和候选组合验收。本树不运行 Go／DB／build／vet，不操作生产、API、秘密、主工作树、监测、推送或发布。
 
 夹具段静态证据：三个改动 Go 文件 `gofmt -w` 退出 0，随后 `gofmt -l` 无输出；`git diff --check` 退出 0。只读范围与 Test 入口检查确认仅上述四文件有差异，原 27 个 Test 入口全部保留，新增两项，无新增 skip／说明性注释／构造器后台任务。代码改动后执行要求的 graphify 重建命令，在导入阶段退出 1：`ModuleNotFoundError: No module named 'graphify'`；未安装依赖或生成产物，解除条件仍为主协调补齐既有工具环境后重建。
+
+## 2ecf9cf50 后续：合成正文排除的最小生产修复
+
+夹具／测试已先独立提交为 `2ecf9cf50`；该段具名暂存四文件 `git diff --cached --check` 退出 0，Markdown 门扫描 400 个文件、断链 0。之后的生产修改仅落在已全文审核的 [webhook_channel_douyin.go](../../user-server/internal/service/webhook_channel_douyin.go)、[message_kind.go](../../user-server/internal/service/message_kind.go)、[agent_quality_receipt.go](../../user-server/internal/service/agent_quality_receipt.go)；本段不再调整测试期望或夹具。
+
+通用适配器按原始 `ParsedPayload.Content` 的 TrimSpace 结果判断是否真正需要合成正文；仅此时沿用 `[douyin generic event]`／`[tiktok generic event]` 原占位文案、既有平台／账号／sender 内容哈希键和 text 类型，并向返回 hub 及入站 event 写入布尔 `synthetic_content=true`。真实非空文本（包括与占位完全相同的用户原文）不带该标记。空内容的原稳定键不变，仅空白输入归入同一空内容路径；未改官方信封解析、媒体词表、账号隔离、时间和资源下载逻辑。
+
+共享 `isNonTextMessage` 增加该来源标记判据，使既有 `replyMessageEventEligible` 在首次及 duplicate 分支均拒绝登记 reply receipt／scope，且单条与批量 ingress 在持久化之后即停止回复触发，不进入防抖／认领／生成。`isPlaceholderOnlyMessage` 和其字面集合原样保留，因此合成占位不会在持久化前被丢弃；消息的展示 text 类型也不被伪装成 image 等媒体。持久资格构建只在 reply 模块明确将该来源保留为 `excluded/synthetic_content`，继续保存三模块审计快照及账号／agent／策略信息；未更改其他模块资格、账户开关、阈值或历史数据。回调继续只保留原授权通知边界，首条新占位可通知、duplicate nil 不再通知，不恢复回调生成。
+
+上述是静态调用链与代码差异结论，尚无本候选的运行时 GREEN。主协调需按上节命令验证实际 RED 转绿，再覆盖共享谓词、归属、防抖和通知链路（本会话 **not-run**）：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestIsNonText|TestIsPlaceholder|TestNormalizeEventRewritesPlaceholderMsgType|TestBatchK_IngressOwned|TestAIDebounce_)' -count=1
+```
+
+实现段三个 Go 文件 `gofmt -l` 无输出、`git diff --check` 退出 0。代码修改后再次尝试 graphify 重建，仍在导入阶段因缺少模块退出 1；无依赖安装或生成物。完整编译、Go／DB／build／vet、API、生产、秘密、主树、监测、推送和发布继续未执行；对应验收与工具环境解除条件由主协调持有，不能据此静态证据直接集成或发布。
+
+额外静态范围检查确认只修改上述三个生产文件与本报告，imports 全部不变，无新增 SQL／goroutine／说明性注释；官方分支、`isPlaceholderOnlyMessage`／占位字面集合和已提交测试逐字不变。分层门再次扫描 2039 个非测试 Go 文件，退出 1，仍仅命中 `controller/report.go` 的 repository import。`git diff 63d7b7b5f6b8e9e0175e6f2e265700ea2ffe656d -- user-server/internal/controller/report.go` 无输出，最近提交仍是 `3fb4aac50a294878040369ce6f2ef7a555b7516e`；确认是原基线、对应 owner 未收口的范围外阻塞，未接管其文件。主协调需先处理该分层门，并在最终候选组合执行上文动态验证，才可解除集成阻塞。

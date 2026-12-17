@@ -6,6 +6,8 @@ import (
 	"hivemtk-user/internal/model"
 )
 
+const syntheticContentExtraKey = "synthetic_content"
+
 var placeholderOnlyContents = map[string]struct{}{
 	"[图片]": {}, "[表情]": {}, "[动画表情]": {}, "[语音]": {}, "[视频]": {},
 	"[文件]": {}, "[撤回]": {}, "[位置]": {}, "[链接]": {}, "[音乐]": {},
@@ -35,6 +37,9 @@ func isPlaceholderOnlyMessage(event *model.MessageEvent) bool {
 func isNonTextMessage(event *model.MessageEvent) bool {
 	if event == nil {
 		return false
+	}
+	if event.Extra[syntheticContentExtraKey] == true {
+		return true
 	}
 	if event.Channel == model.ChannelWeComCS || event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener {
 		return event.MsgType != model.MsgTypeText

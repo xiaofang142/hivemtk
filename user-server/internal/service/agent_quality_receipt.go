@@ -64,6 +64,10 @@ func agentQualityReceipt(hub *model.MessageHub, account *model.ChannelAccount, p
 		receipt.Reason = "message_ineligible"
 		return receipt
 	}
+	if policy.Module == "reply" && hub.Extra[syntheticContentExtraKey] == true {
+		receipt.Reason = "synthetic_content"
+		return receipt
+	}
 	if policy.Module == "lead" {
 		if hub.Extra == nil || hub.Extra["analysis_eligible"] != true || hub.Extra["analysis_account_id"] != strconv.FormatUint(uint64(policy.AccountID), 10) {
 			receipt.Reason = "trusted_lead_marker_missing"

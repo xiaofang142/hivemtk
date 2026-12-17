@@ -415,7 +415,8 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 	groupID := p.ChatID
 
 	content := p.Content
-	if content == "" {
+	syntheticContent := strings.TrimSpace(content) == ""
+	if syntheticContent {
 		content = "[" + platform + " generic event]"
 	}
 
@@ -433,8 +434,8 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 		GroupID:        groupID,
 	}
 
-	if hub.Content == "" {
-		hub.Content = "[" + platform + " generic event]"
+	if syntheticContent {
+		hub.Extra = model.JSONMap{syntheticContentExtraKey: true}
 	}
 
 	event := &model.MessageEvent{
@@ -450,6 +451,9 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 		GroupID:        groupID,
 		Timestamp:      time.Now(),
 		Extra:          map[string]any{"account_id": accountID},
+	}
+	if syntheticContent {
+		event.Extra[syntheticContentExtraKey] = true
 	}
 	result, err := s.ingressHandler(ctx).handleIngressMessageWithResult(ctx, event)
 	if err != nil {
