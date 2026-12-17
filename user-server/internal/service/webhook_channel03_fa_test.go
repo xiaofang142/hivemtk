@@ -36,7 +36,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	}
 	svc := &WebhookService{
 		eventRepo:      repository.NewWebhookEventRepository(),
-		messageHubRepo: repository.NewMessageHubRepository().WithInboundReceipts(buildAgentQualityReceipts, false),
+		messageHubRepo: repository.NewMessageHubRepositoryWithInboundReceipts(repository.NewMessageHubRepository(), buildAgentQualityReceipts, false),
 		inboxConvRepo:  repository.NewInboxConversationRepository(), replyAuthorization: NewReplyAuthorizationServiceDefault(),
 		agentBindingSvc: NewChannelAgentBindingService(), salesEngine: &SalesEngine{},
 	}
@@ -148,7 +148,10 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	if pending := svc.PendingCount(ctx); pending != 0 {
 		t.Fatalf("恢复后不应遗留未处理事件，实际 %d", pending)
 	}
-	if recoveredSource == nil || recoveredSource.ID == 0 || recoveredSource.Extra["reply_auth_enforced"] != true {
+	if recoveredSource == nil || recoveredSource.ID == 0 || !replyMetadataBool(recoveredSource.Extra, "reply_authorization_checked") ||
+		replyMetadataUint(recoveredSource.Extra, "reply_authorization_account_id") != decision.Account.ID ||
+		replyMetadataUint(recoveredSource.Extra, "reply_authorization_agent_id") != agent.AgentID ||
+		replyMetadataUint(recoveredSource.Extra, "reply_authorization_policy_version") != 1 {
 		t.Fatalf("恢复来源必须经过真实强制授权，实际 %+v", recoveredSource)
 	}
 	var quality model.AgentQualityReceipt

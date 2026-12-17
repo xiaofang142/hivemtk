@@ -302,6 +302,12 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWeComApplicationMemberRe
 
 ## 媒体契约与唯一入箱触发：测试先行续修
 
+协调端组合已纳入归属实现和恢复夹具；恢复夹具的收据装配等价改用已合架构构造器 `NewMessageHubRepositoryWithInboundReceipts`，不改变 builder、history、来源或任何业务断言。新媒体契约、回调归属及 FA 恢复待本次组合运行时验证；以下独立分支 not-run 记录保留原时点。
+
+协调端首次组合定向日志 `contact-action-ingress-owner-green-3e76422dc-20261217.log` 实际执行 Service 22.424 秒，唯一失败为 FA 恢复测试读取从未写入的 `reply_auth_enforced` 字段。该次已到达恢复后的生成一次、通知一次及所有持久计数检查，但未运行失败断言之后的快照和重复投递检查，不能记 FA 通过。现按生产 `writeReplyAuthorizationMetadata` 和既有 QQ 控制腿核对正式 `reply_authorization_checked`，并进一步核对 canonical 账号、agent 与策略版本；后续 enforce 资格快照、批次、事件重复投递与未读计数断言全部保留。该变化仅纠正测试字段，不向生产添加标记或放宽授权。
+
+协调端以 `3e76422dc` 加上述两文件修正实跑同一入站组合，日志 `contact-action-ingress-owner-green-corrected-20261217.log`：安全配置预检通过 0.030 秒，Service 定向通过 17.799 秒，退出 0。命令为 `LC_ALL=C GOCACHE=<批准临时目录>/contact-action-go-cache GOFLAGS='-p=1 -run=TestAIDebounce_|TestBatchK_|TestFAChannel03_|TestWeComApplicationMemberReplyAndTakeover|TestQQ_|TestWebhook.*Telegram|TestWebhook.*WhatsApp' GOMAXPROCS=2 make test-service-fast`。这次包含 FA 后半 enforce 资格快照、重复 Receive 零增量与批次／lease／未读保护，以及媒体、五渠道入箱归属、人工期、防抖和 QQ／TG／WA 控制腿；没有 skip，不代表完整 Service 或全 Go 已通过。下文各独立分支 not-run 保留原时点。
+
 用户明确采用只读调查结论，授权本树修改原媒体／BatchK 测试、本报告及 `webhook.go`、`webhook_ai.go`、`webhook_channel_feishu.go`、`webhook_channel_douyin.go`。来源、回复结果、恢复、模型配置、前端及其他 owner 文件不改；Go／DB／build／vet、生产、真实消息、秘密配置、推送部署及监测仍不执行。旧候选 SHA 全部保留，不 merge／rebase／fetch 主干。
 
 媒体权威依据是 [官方媒体留存评估](../../.specify/bugs/official-media-placeholder-loss-20261202/assessment.md) 与现行 `replyMessageEventEligible`：官方非文本保留原始引用供异步下载，不恢复非文本推理；空正文不具备回复收据资格。`v3.128.0` 建立收据／冻结批次，`9a83010db` 引入资格函数时已排除空正文、非文本和占位；[12 月 16 日发布记录](../operations/PROD_TOPOLOGY_CHANGES.md) 继续补批量非文本门禁。旧 MediaExempt 实际是空正文 text 和无租户直接调用，不能作为媒体豁免依据。
