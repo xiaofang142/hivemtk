@@ -288,7 +288,14 @@ func (s *CustomerProfileService) processLegacyProfileBatch(ctx context.Context, 
 			continue
 		}
 		task := taskByHub[member.HubID]
-		completed, retryAt, err := s.processProfileHub(ctx, hub, task, true)
+		journal, err := loadCustomerProfileInferenceJournal(member)
+		if err != nil {
+			profileBatchMarkReview(member, "invalid_checkpoint", now, nil)
+			continue
+		}
+		memberCtx := context.WithValue(ctx, customerProfileInferenceJournalKey{}, journal)
+		completed, retryAt, err := s.processProfileHub(memberCtx, hub, task, true)
+		journal.checkpoint(member)
 		if err != nil {
 			if errors.Is(err, repository.ErrCustomerProfileTaskClaimLost) || errors.Is(err, repository.ErrProfileBatchClaimLost) {
 				return

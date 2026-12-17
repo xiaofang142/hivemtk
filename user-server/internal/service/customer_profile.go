@@ -211,6 +211,8 @@ type customerProfileJudgeRequest struct {
 	Transcript   string
 	Retry        bool
 	RequestID    string
+	RuleID       int64
+	RuleSHA256   string
 }
 
 type customerProfileJudge interface {
@@ -264,10 +266,10 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 		out.RequestedModel = dispatchReq.Model
 	}
 	if err != nil {
-		return &out, err
+		return &out, redactCustomerProfileDispatchError(err)
 	}
 	if len(out.Tags) == 0 && result != nil {
-		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d content=%s", req.AgentID, clipProfileRunes(result.Content, 400))
+		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d request=%s explicit_empty=%t", req.AgentID, req.RequestID, out.ValidEmptyTags)
 	}
 	return &out, nil
 }
@@ -549,6 +551,9 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		}
 		return true, time.Time{}, nil
 	}
+	if journal := customerProfileJournalFromContext(ctx); journal != nil {
+		journal.accountID = decision.Account.ID
+	}
 	historyConversationID := hub.ConversationID
 	if hub.IsGroup {
 		historyConversationID = hub.GroupID
@@ -826,11 +831,21 @@ func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint
 	if err != nil {
 		return "", err
 	}
-	return buildProfileTranscript(messages, hub), nil
+	transcript, sources := buildProfileTranscriptWithSources(messages, hub)
+	if journal := customerProfileJournalFromContext(ctx); journal != nil {
+		journal.sources = sources
+	}
+	return transcript, nil
 }
 
 func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
+	transcript, _ := buildProfileTranscriptWithSources(messages, hub)
+	return transcript
+}
+
+func buildProfileTranscriptWithSources(messages []HistoryMessage, hub *model.MessageHub) (string, []customerProfileInputSource) {
 	lines := make([]string, 0, len(messages))
+	sources := make([]customerProfileInputSource, 0, len(messages))
 	for _, m := range messages {
 		if hub != nil && hub.IsGroup && (m.Direction == "" || m.Direction == "inbound") && strings.TrimSpace(m.SenderID) != strings.TrimSpace(hub.SenderID) {
 			continue
@@ -849,18 +864,31 @@ func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) st
 		if m.Direction != "" && m.Direction != "inbound" {
 			speaker += "（我方）"
 		}
-		lines = append(lines, speaker+"："+clipProfileRunes(content, customerProfileMessageRunes))
+		line := speaker + "：" + clipProfileRunes(content, customerProfileMessageRunes)
+		lines = append(lines, line)
+		sources = append(sources, customerProfileInputSource{
+			MessageID: m.MessageID, ContentSHA256: customerProfileTextSHA256(m.Content), InputLineSHA256: customerProfileTextSHA256(line),
+		})
 	}
 	if len(lines) == 0 && hub != nil {
 		speaker := strings.TrimSpace(hub.SenderName)
 		if speaker == "" {
 			speaker = hub.SenderID
 		}
-		lines = append(lines, speaker+"："+strings.TrimSpace(hub.Content))
+		line := speaker + "：" + strings.TrimSpace(hub.Content)
+		lines = append(lines, line)
+		messageID := ""
+		if hub.ID != 0 {
+			messageID = fmt.Sprintf("hub:%d", hub.ID)
+		}
+		sources = append(sources, customerProfileInputSource{
+			MessageID: messageID, ContentSHA256: customerProfileTextSHA256(hub.Content), InputLineSHA256: customerProfileTextSHA256(line),
+		})
 	}
 	lines = trimProfileLines(lines, customerProfileTotalRunes)
+	sources = sources[len(sources)-len(lines):]
 	parts := []string{"对话记录：", strings.Join(lines, "\n")}
-	return strings.TrimSpace(strings.Join(parts, "\n"))
+	return strings.TrimSpace(strings.Join(parts, "\n")), sources
 }
 
 func clipProfileRunes(text string, limit int) string {
@@ -902,6 +930,10 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	judgeRequest := customerProfileJudgeRequest{
 		AgentID: agent.ID, Model: strings.TrimSpace(agent.LLMModel),
 		SystemPrompt: systemPrompt, Transcript: transcript,
+		RuleSHA256: customerProfileValueSHA256(rule),
+	}
+	if rule != nil {
+		judgeRequest.RuleID = rule.ID
 	}
 	judgement, err := s.judgeProfileWithOutcome(ctx, agent, hub, judgeRequest)
 	if err != nil {
@@ -965,7 +997,14 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	return judgement, tags, nil
 }
 
-func (s *CustomerProfileService) judgeProfileWithOutcome(ctx context.Context, agent *model.AIAgent, hub *model.MessageHub, request customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+func (s *CustomerProfileService) judgeProfileWithOutcome(ctx context.Context, agent *model.AIAgent, hub *model.MessageHub, request customerProfileJudgeRequest) (judgement *customerProfileJudgement, dispatchErr error) {
+	if request.RequestID == "" {
+		request.RequestID = customerProfileRequestID()
+	}
+	if journal := customerProfileJournalFromContext(ctx); journal != nil {
+		index := journal.start(request, hub)
+		defer func() { journal.finish(index, judgement, dispatchErr) }()
+	}
 	judge, ok := s.judge.(*dispatcherCustomerProfileJudge)
 	if !ok || s.outcomeService == nil || s.outcomeService.repo == nil || !s.outcomeService.repo.Ready(ctx) || agent == nil || hub == nil {
 		return s.judgeProfile(ctx, request)
@@ -989,7 +1028,7 @@ func (s *CustomerProfileService) judgeProfileWithOutcome(ctx context.Context, ag
 	if hub.MsgID != "" {
 		taskID = fmt.Sprintf("profile-hub-%d-%s", hub.ID, hub.MsgID)
 	}
-	meta := ModelDispatchMeta{AccountID: accountID, AgentID: agent.ID, Module: "profile", TaskID: taskID, Stage: "profile_legacy"}
+	meta := ModelDispatchMeta{AccountID: accountID, AgentID: agent.ID, Module: "profile", TaskID: taskID, Stage: "profile_legacy", RequestID: request.RequestID}
 	var out customerProfileJudgement
 	dispatchReq := request.dispatchRequest()
 	judgeCtx, cancel := context.WithTimeout(ctx, customerProfileInferenceTimeout)
@@ -1011,10 +1050,10 @@ func (s *CustomerProfileService) judgeProfileWithOutcome(ctx context.Context, ag
 		out.RequestedModel = dispatchReq.Model
 	}
 	if err != nil {
-		return &out, err
+		return &out, redactCustomerProfileDispatchError(err)
 	}
 	if len(out.Tags) == 0 && result != nil {
-		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d content=%s", request.AgentID, clipProfileRunes(result.Content, 400))
+		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d request=%s explicit_empty=%t", request.AgentID, request.RequestID, out.ValidEmptyTags)
 	}
 	return &out, nil
 }
