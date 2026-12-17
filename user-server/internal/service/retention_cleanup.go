@@ -37,9 +37,13 @@ type RetentionCleaner struct {
 	specs      []RetentionSpec
 	nowFn      func() time.Time
 	batchLimit int
+	maxRows    int
 }
 
-const retentionBatchLimit = 1000
+const (
+	retentionBatchLimit    = 1000
+	retentionMaxRowsPerRun = 50000
+)
 
 func NewRetentionCleaner(repo *repository.RetentionCleanupRepo, specs []RetentionSpec) *RetentionCleaner {
 	return &RetentionCleaner{
@@ -47,6 +51,7 @@ func NewRetentionCleaner(repo *repository.RetentionCleanupRepo, specs []Retentio
 		specs:      specs,
 		nowFn:      time.Now,
 		batchLimit: retentionBatchLimit,
+		maxRows:    retentionMaxRowsPerRun,
 	}
 }
 
@@ -79,6 +84,7 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 		res.Skipped = "spec 缺删除实现，跳过"
 		return res
 	}
+	budget := c.maxRows
 	_, err := tenant.Fanout(ctx, nil, func(tenantCtx context.Context, tenantID uint) (total int64, tenantErr error) {
 		dryRun := false
 		defer func() {
@@ -119,22 +125,27 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 			}
 			return spec.Count(tenantCtx, cutoff)
 		}
-		for {
+		for budget > 0 {
 			if err := tenantCtx.Err(); err != nil {
 				return total, err
+			}
+			batch := c.batchLimit
+			if c.maxRows > 0 && batch > budget {
+				batch = budget
 			}
 			var n int64
 			var derr error
 			if spec.Delete != nil {
-				n, derr = spec.Delete(tenantCtx, cutoff, c.batchLimit)
+				n, derr = spec.Delete(tenantCtx, cutoff, batch)
 			} else {
-				n, derr = c.repo.DeleteBeforeBatch(tenantCtx, spec.Model, spec.TimeCol, cutoff, c.batchLimit)
+				n, derr = c.repo.DeleteBeforeBatch(tenantCtx, spec.Model, spec.TimeCol, cutoff, batch)
 			}
 			if derr != nil {
 				return total, derr
 			}
 			total += n
-			if n < int64(c.batchLimit) {
+			budget -= int(n)
+			if n < int64(batch) {
 				break
 			}
 		}

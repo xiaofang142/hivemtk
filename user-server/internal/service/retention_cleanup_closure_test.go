@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	geomodel "hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -32,13 +33,15 @@ func retentionClosureDatabase(t *testing.T, models ...any) *gorm.DB {
 	return database
 }
 
-func TestRetentionClosure_DefaultNineTablesPreserveExpiredRecords(t *testing.T) {
+func TestRetentionClosure_OnlyApprovedTablesDeleteExpiredRecords(t *testing.T) {
 	retentionTenantMode(t, tenant.ModeOff, nil)
 	database := retentionClosureDatabase(t,
 		&model.APILog{}, &model.LLMRoutingLog{}, &model.ToolCallAudit{},
 		&model.FeatureFlagEvalLog{}, &model.LayerDecisionLog{},
 		&model.HandoffDecisionRecord{}, &model.TraceEvent{},
-		&model.PlatformLLMUsageRecord{}, &model.OperationLog{})
+		&model.PlatformLLMUsageRecord{}, &model.OperationLog{},
+		&geomodel.GeoCrawlerVisit{}, &model.LeadAnalysisCycle{},
+		&model.MessageTrace{}, &model.LeadMiningJudgement{})
 	specs := retentionTableSpecs()
 	expiredAt := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
 	for index, spec := range specs {
@@ -46,10 +49,23 @@ func TestRetentionClosure_DefaultNineTablesPreserveExpiredRecords(t *testing.T) 
 	}
 	results := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), specs).RunOnce(context.Background())
 	if len(results) != len(specs) {
-		t.Fatalf("九表默认保留结果缺失: %+v", results)
+		t.Fatalf("保留结果缺失: %+v", results)
+	}
+	approved := map[string]bool{
+		"trace_events": true, "geo_crawler_visits": true, "lead_analysis_cycles": true,
+		"message_trace": true, "lead_mining_judgements": true,
 	}
 	for index, spec := range specs {
 		result := results[index]
+		if approved[spec.Table] {
+			if result.Deleted != 1 || result.Err != nil || result.Skipped != "" {
+				t.Errorf("表 %s 已批准七天自动清理应删除过期行，结果=%+v", spec.Table, result)
+			}
+			if remaining := retentionCountAt(t, database, spec, tenant.DefaultTenantID, expiredAt); remaining != 0 {
+				t.Errorf("表 %s 已批准自动清理但过期行仍残留=%d", spec.Table, remaining)
+			}
+			continue
+		}
 		if result.Deleted != 0 || result.Err != nil || result.Skipped == "" {
 			t.Errorf("表 %s 未获明确业务准删契约时必须保留且说明原因，结果=%+v", spec.Table, result)
 		}

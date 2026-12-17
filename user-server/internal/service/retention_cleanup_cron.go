@@ -12,21 +12,25 @@ import (
 )
 
 type RetentionCleanupTask struct {
-	cleaner     *RetentionCleaner
-	stopContext context.Context
-	cancelStop  context.CancelFunc
-	stopCh      chan struct{}
-	stopOnce    sync.Once
-	wg          sync.WaitGroup
+	cleaner      *RetentionCleaner
+	initialDelay time.Duration
+	runInterval  time.Duration
+	stopContext  context.Context
+	cancelStop   context.CancelFunc
+	stopCh       chan struct{}
+	stopOnce     sync.Once
+	wg           sync.WaitGroup
 }
 
 func NewRetentionCleanupTask(cleaner *RetentionCleaner) *RetentionCleanupTask {
 	stopContext, cancelStop := context.WithCancel(context.Background())
 	return &RetentionCleanupTask{
-		cleaner:     cleaner,
-		stopContext: stopContext,
-		cancelStop:  cancelStop,
-		stopCh:      make(chan struct{}),
+		cleaner:      cleaner,
+		initialDelay: 2 * time.Minute,
+		runInterval:  time.Hour,
+		stopContext:  stopContext,
+		cancelStop:   cancelStop,
+		stopCh:       make(chan struct{}),
 	}
 }
 
@@ -54,17 +58,29 @@ func (t *RetentionCleanupTask) Start(ctx context.Context) {
 
 func (t *RetentionCleanupTask) run(ctx context.Context) {
 	defer t.wg.Done()
-	ticker := time.NewTicker(24 * time.Hour)
-	defer ticker.Stop()
+	delay := t.initialDelay
+	if delay < 0 {
+		delay = 0
+	}
+	interval := t.runInterval
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.stopCh:
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			t.trigger(ctx)
 		}
+		if ctx.Err() != nil || t.stopContext.Err() != nil {
+			return
+		}
+		timer.Reset(interval)
 	}
 }
 

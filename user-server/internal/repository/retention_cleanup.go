@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	geomodel "hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
@@ -43,6 +44,7 @@ func (r *RetentionCleanupRepo) DeleteBeforeBatch(ctx context.Context, m any, tim
 		return 0, errors.New("retention: model must not be nil")
 	}
 	allowedTimeCol := "created_at"
+	primaryKeyCol := "id"
 	switch m.(type) {
 	case model.APILog, *model.APILog,
 		model.LLMRoutingLog, *model.LLMRoutingLog,
@@ -51,11 +53,16 @@ func (r *RetentionCleanupRepo) DeleteBeforeBatch(ctx context.Context, m any, tim
 		model.LayerDecisionLog, *model.LayerDecisionLog,
 		model.HandoffDecisionRecord, *model.HandoffDecisionRecord,
 		model.PlatformLLMUsageRecord, *model.PlatformLLMUsageRecord,
-		model.OperationLog, *model.OperationLog:
+		model.OperationLog, *model.OperationLog,
+		model.MessageTrace, *model.MessageTrace,
+		model.LeadMiningJudgement, *model.LeadMiningJudgement,
+		geomodel.GeoCrawlerVisit, *geomodel.GeoCrawlerVisit:
 	case model.TraceEvent, *model.TraceEvent:
 		allowedTimeCol = "timestamp"
 	case model.RetentionArchive, *model.RetentionArchive:
 		allowedTimeCol = "archived_at"
+	case model.LeadAnalysisCycle, *model.LeadAnalysisCycle:
+		primaryKeyCol = "cycle_id"
 	default:
 		return 0, errors.New("retention: model is not approved for cleanup")
 	}
@@ -76,14 +83,14 @@ func (r *RetentionCleanupRepo) DeleteBeforeBatch(ctx context.Context, m any, tim
 	if err != nil {
 		return 0, err
 	}
-	batch := db.WithContext(ctx).Model(m).
-		Select("id").
+	batch := db.WithContext(ctx).Unscoped().Model(m).
+		Select(primaryKeyCol).
 		Where("tenant_id = ?", tenantID).
 		Where(timeCol+" < ?", before).
 		Limit(batchLimit)
 	res := db.WithContext(ctx).Unscoped().Model(m).
 		Where("tenant_id = ?", tenantID).
-		Where("id IN (?)", batch).
+		Where(primaryKeyCol+" IN (?)", batch).
 		Delete(m)
 	return res.RowsAffected, res.Error
 }

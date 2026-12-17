@@ -26,6 +26,7 @@ package service
 import (
 	"context"
 
+	geomodel "hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/model"
 )
 
@@ -74,11 +75,38 @@ func retentionTableSpecs() []RetentionSpec {
 			},
 		},
 		{
-			// trace_events 无 CreatedAt 字段，度量列是事件时刻 timestamp。
 			Table: model.TraceEvent{}.TableName(), Model: model.TraceEvent{}, TimeCol: "timestamp",
-			DefaultDays: 30,
+			DefaultDays: 7, AutomaticDeletionApproved: true,
 			Days: func(ctx context.Context) int {
-				return GlobalConfigParam().GetInt(ctx, "retention", "trace_events_days", 30)
+				return GlobalConfigParam().GetInt(ctx, "retention", "trace_events_days", 7)
+			},
+		},
+		{
+			Table: geomodel.GeoCrawlerVisit{}.TableName(), Model: geomodel.GeoCrawlerVisit{}, TimeCol: "created_at",
+			DefaultDays: 7, AutomaticDeletionApproved: true,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "geo_crawler_visits_days", 7)
+			},
+		},
+		{
+			Table: model.LeadAnalysisCycle{}.TableName(), Model: model.LeadAnalysisCycle{}, TimeCol: "created_at",
+			DefaultDays: 7, AutomaticDeletionApproved: true,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "lead_analysis_cycles_days", 7)
+			},
+		},
+		{
+			Table: model.MessageTrace{}.TableName(), Model: model.MessageTrace{}, TimeCol: "created_at",
+			DefaultDays: 7, AutomaticDeletionApproved: true,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "message_trace_days", 7)
+			},
+		},
+		{
+			Table: model.LeadMiningJudgement{}.TableName(), Model: model.LeadMiningJudgement{}, TimeCol: "created_at",
+			DefaultDays: 7, AutomaticDeletionApproved: true,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "lead_mining_judgements_days", 7)
 			},
 		},
 		{

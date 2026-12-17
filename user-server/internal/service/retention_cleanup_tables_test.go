@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	geomodel "hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -48,6 +50,26 @@ func retentionSeedRow(t *testing.T, db *gorm.DB, ctx context.Context, table stri
 		err = db.WithContext(ctx).Create(&model.OperationLog{
 			UserID: 1, Username: "u", Action: "a", Module: "m", CreatedAt: ts,
 		}).Error
+	case (geomodel.GeoCrawlerVisit{}).TableName():
+		err = db.WithContext(ctx).Create(&geomodel.GeoCrawlerVisit{
+			TenantID: tenant.WriteTenantID(ctx),
+			Keyword:  fmt.Sprintf("k-%d", n), Source: geomodel.CrawlerSourceActiveUAProbe, CreatedAt: ts,
+		}).Error
+	case (model.LeadAnalysisCycle{}).TableName():
+		err = db.WithContext(ctx).Create(&model.LeadAnalysisCycle{
+			CycleID: fmt.Sprintf("cy-%d", n), TenantID: tenant.WriteTenantID(ctx), ScopeID: "scope", Status: "completed",
+			LeaseToken: "lease", LeaseUntil: ts, DueAt: ts, CreatedAt: ts, UpdatedAt: ts,
+		}).Error
+	case (model.MessageTrace{}).TableName():
+		err = db.WithContext(ctx).Create(&model.MessageTrace{
+			TenantID: tenant.WriteTenantID(ctx),
+			TraceID:  fmt.Sprintf("mt-%d", n), Node: "node", CreatedAt: ts,
+		}).Error
+	case (model.LeadMiningJudgement{}).TableName():
+		err = db.WithContext(ctx).Create(&model.LeadMiningJudgement{
+			TenantID:    tenant.WriteTenantID(ctx),
+			JudgementID: fmt.Sprintf("jm-%d", n), CreatedAt: ts,
+		}).Error
 	default:
 		t.Fatalf("未登记表 %s", table)
 	}
@@ -70,8 +92,8 @@ func retentionCountAt(t *testing.T, db *gorm.DB, spec RetentionSpec, tenantID ui
 
 func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 	specs := retentionTableSpecs()
-	if len(specs) != 9 {
-		t.Fatalf("规格数 = %d, want 9（八表 + operation_logs）", len(specs))
+	if len(specs) != 13 {
+		t.Fatalf("规格数 = %d, want 13", len(specs))
 	}
 	seen := map[string]bool{}
 	for _, s := range specs {
@@ -87,10 +109,15 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 		"api_logs", "llm_routing_logs", "tool_call_audits", "feature_flag_eval_logs",
 		"layer_decision_logs", "handoff_decisions", "trace_events",
 		"platform_llm_usage_records", "operation_logs",
+		"geo_crawler_visits", "lead_analysis_cycles", "message_trace", "lead_mining_judgements",
 	} {
 		if !seen[want] {
 			t.Errorf("表 %s 未接入", want)
 		}
+	}
+	sevenDayTables := map[string]bool{
+		"trace_events": true, "geo_crawler_visits": true, "lead_analysis_cycles": true,
+		"message_trace": true, "lead_mining_judgements": true,
 	}
 	for _, s := range specs {
 		if s.Table == "trace_events" && s.TimeCol != "timestamp" {
@@ -98,6 +125,11 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 		}
 		if s.Table == "platform_llm_usage_records" && s.DefaultDays != 180 {
 			t.Errorf("platform_llm_usage_records 兜底窗口 = %d, want 180（PLT-01 读端已上线仍从宽）", s.DefaultDays)
+		}
+		if sevenDayTables[s.Table] {
+			if s.DefaultDays != 7 || !s.AutomaticDeletionApproved {
+				t.Errorf("表 %s 七天保留配置不完整: DefaultDays=%d Approved=%v", s.Table, s.DefaultDays, s.AutomaticDeletionApproved)
+			}
 		}
 	}
 }
@@ -107,8 +139,8 @@ func TestRetentionCleanupCron_WiredWithNineSpecs(t *testing.T) {
 		t.Fatal("init() 未装配 retentionCleanupCron")
 	}
 	specs := retentionCleanupCron.cleaner.specs
-	if len(specs) != 9 {
-		t.Fatalf("cron 规格数 = %d, want 9", len(specs))
+	if len(specs) != 13 {
+		t.Fatalf("cron 规格数 = %d, want 13", len(specs))
 	}
 	hasOpLog := false
 	for _, s := range specs {
@@ -126,7 +158,9 @@ func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
 		&model.APILog{}, &model.LLMRoutingLog{}, &model.ToolCallAudit{},
 		&model.FeatureFlagEvalLog{}, &model.LayerDecisionLog{},
 		&model.HandoffDecisionRecord{}, &model.TraceEvent{},
-		&model.PlatformLLMUsageRecord{}, &model.OperationLog{})
+		&model.PlatformLLMUsageRecord{}, &model.OperationLog{},
+		&geomodel.GeoCrawlerVisit{}, &model.LeadAnalysisCycle{},
+		&model.MessageTrace{}, &model.LeadMiningJudgement{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -146,8 +180,8 @@ func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
 	}
 
 	results := cleaner.RunOnce(context.Background())
-	if len(results) != 9 {
-		t.Fatalf("结果数 = %d, want 9", len(results))
+	if len(results) != 13 {
+		t.Fatalf("结果数 = %d, want 13", len(results))
 	}
 	for _, r := range results {
 		if r.Err != nil || r.Skipped != "" {
@@ -179,7 +213,9 @@ func TestRetentionCleaner_NineTables_TenantScopeNegative(t *testing.T) {
 		&model.APILog{}, &model.LLMRoutingLog{}, &model.ToolCallAudit{},
 		&model.FeatureFlagEvalLog{}, &model.LayerDecisionLog{},
 		&model.HandoffDecisionRecord{}, &model.TraceEvent{},
-		&model.PlatformLLMUsageRecord{}, &model.OperationLog{})
+		&model.PlatformLLMUsageRecord{}, &model.OperationLog{},
+		&geomodel.GeoCrawlerVisit{}, &model.LeadAnalysisCycle{},
+		&model.MessageTrace{}, &model.LeadMiningJudgement{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -208,8 +244,8 @@ func TestRetentionCleaner_NineTables_TenantScopeNegative(t *testing.T) {
 	}
 
 	results := cleaner.RunOnce(context.Background())
-	if len(results) != 9 {
-		t.Fatalf("结果数 = %d, want 9", len(results))
+	if len(results) != 13 {
+		t.Fatalf("结果数 = %d, want 13", len(results))
 	}
 	for _, r := range results {
 		if r.Err != nil || r.Skipped != "" {
@@ -280,7 +316,11 @@ func TestRetentionSeeds_MatchSpecsParity(t *testing.T) {
 		"feature_flag_eval_logs_days":     "30",
 		"layer_decision_logs_days":        "30",
 		"handoff_decisions_days":          "90",
-		"trace_events_days":               "30",
+		"trace_events_days":               "7",
+		"geo_crawler_visits_days":         "7",
+		"lead_analysis_cycles_days":       "7",
+		"message_trace_days":              "7",
+		"lead_mining_judgements_days":     "7",
 		"platform_llm_usage_records_days": "180",
 		"operation_logs_days":             "90",
 		"message_retention_enabled":       "false",
@@ -312,5 +352,116 @@ func TestRetentionSeeds_MatchSpecsParity(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("retention.%s DefaultValue = %q, want %q", k, got[k], v)
 		}
+	}
+}
+
+func TestRetentionCleaner_GeoSoftDeletedRowsArePhysicallyDeleted(t *testing.T) {
+	db := testutil.NewTestDB(t, &geomodel.GeoCrawlerVisit{})
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	now := time.Now()
+	outAt := now.Add(-8 * 24 * time.Hour)
+	inAt := now.Add(-1 * time.Hour)
+	active := geomodel.GeoCrawlerVisit{Source: geomodel.CrawlerSourceActiveUAProbe, CreatedAt: outAt}
+	deleted := geomodel.GeoCrawlerVisit{Source: geomodel.CrawlerSourceActiveUAProbe, CreatedAt: outAt}
+	recent := geomodel.GeoCrawlerVisit{Source: geomodel.CrawlerSourceActiveUAProbe, CreatedAt: inAt}
+	for _, row := range []*geomodel.GeoCrawlerVisit{&active, &deleted, &recent} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatalf("seed geo row: %v", err)
+		}
+	}
+	if err := db.Delete(&deleted).Error; err != nil {
+		t.Fatalf("soft delete geo row: %v", err)
+	}
+	specs := retentionTableSpecs()
+	var geoSpecs []RetentionSpec
+	for _, s := range specs {
+		if s.Table == (geomodel.GeoCrawlerVisit{}).TableName() {
+			geoSpecs = append(geoSpecs, s)
+		}
+	}
+	results := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), geoSpecs).RunOnce(context.Background())
+	if len(results) != 1 || results[0].Err != nil || results[0].Deleted != 2 {
+		t.Fatalf("geo 清理应物理删除活跃与已软删的过期行共 2 行，结果=%+v", results)
+	}
+	var left int64
+	if err := db.Unscoped().Model(&geomodel.GeoCrawlerVisit{}).Count(&left).Error; err != nil {
+		t.Fatal(err)
+	}
+	if left != 1 {
+		t.Fatalf("剩余 geo 行数 = %d, want 1（窗内行保留）", left)
+	}
+}
+
+func TestRetentionCleaner_MaxRowsPerRunBudget(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.APILog{})
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	now := time.Now()
+	for i := 0; i < 5; i++ {
+		if err := db.Create(&model.APILog{CreatedAt: now.Add(-400 * 24 * time.Hour)}).Error; err != nil {
+			t.Fatalf("seed row %d: %v", i, err)
+		}
+	}
+	specs := retentionTableSpecs()
+	specs[0].AutomaticDeletionApproved = true
+	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs[:1])
+	cleaner.batchLimit = 2
+	cleaner.maxRows = 3
+	first := cleaner.RunOnce(context.Background())
+	if len(first) != 1 || first[0].Err != nil || first[0].Deleted != 3 {
+		t.Fatalf("单轮上限应截断到 3 行，结果=%+v", first)
+	}
+	second := cleaner.RunOnce(context.Background())
+	if len(second) != 1 || second[0].Err != nil || second[0].Deleted != 2 {
+		t.Fatalf("下一轮应续删剩余 2 行，结果=%+v", second)
+	}
+	var left int64
+	if err := db.Model(&model.APILog{}).Count(&left).Error; err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("残留行数 = %d, want 0", left)
+	}
+}
+
+func TestRetentionCleanupTask_InitialDelayThenIntervalAndStop(t *testing.T) {
+	var runs atomic.Int32
+	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(nil), []RetentionSpec{{
+		Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 7,
+		AutomaticDeletionApproved: true,
+		Days:                      func(context.Context) int { return 7 },
+		Delete: func(context.Context, time.Time, int) (int64, error) {
+			runs.Add(1)
+			return 0, nil
+		},
+	}})
+	task := NewRetentionCleanupTask(cleaner)
+	task.initialDelay = 80 * time.Millisecond
+	task.runInterval = 60 * time.Millisecond
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	defer cancelRun()
+	task.Start(runCtx)
+	time.Sleep(30 * time.Millisecond)
+	if runs.Load() != 0 {
+		t.Fatalf("启动延迟未生效，30ms 时已执行 %d 次", runs.Load())
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for runs.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if runs.Load() < 2 {
+		t.Fatalf("首次补跑与周期触发未完成，当前执行 %d 次", runs.Load())
+	}
+	cancelRun()
+	stopCtx, cancelStop := context.WithTimeout(context.Background(), time.Second)
+	defer cancelStop()
+	task.Stop(stopCtx)
+	stoppedAt := runs.Load()
+	time.Sleep(150 * time.Millisecond)
+	if runs.Load() != stoppedAt {
+		t.Fatalf("Stop 后任务仍在执行：%d -> %d", stoppedAt, runs.Load())
 	}
 }
