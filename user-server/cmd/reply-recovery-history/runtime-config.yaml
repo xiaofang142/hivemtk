@@ -1,0 +1,13 @@
+database:
+  type: postgres
+  postgres:
+    host: "${DB_HOST:}"
+    port: ${DB_PORT:0}
+    user: "${DB_USER:admin}"
+    dbname: "${DB_NAME:user_db}"
+    sslmode: "${DB_SSLMODE:disable}"
+  pool:
+    max_idle_conns: 1
+    max_open_conns: 2
+    conn_max_idle_time: 30
+    conn_max_lifetime: 60
