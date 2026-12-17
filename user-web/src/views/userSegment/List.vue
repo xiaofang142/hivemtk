@@ -18,8 +18,9 @@
           {{ $t('规则构建器') }}
         </el-button>
         <el-button
+          class="rfm-refresh"
           :icon="Refresh"
-          :loading="statistics.loading || segments.loading || rules.loading"
+          :aria-busy="statistics.loading || segments.loading || rules.loading"
           @click="refreshData"
         >
           {{ $t('刷新') }}
@@ -34,26 +35,37 @@
       <template #header>
         {{ label('distribution') }}
       </template>
+      <div class="summary-metrics">
+        <div
+          v-for="metric in metrics"
+          :key="metric.label"
+          class="stat-card"
+        >
+          <div class="stat-label">
+            {{ $t(metric.label) }}
+          </div>
+          <div class="stat-value">
+            {{ metric.count ?? '-' }}
+          </div>
+        </div>
+      </div>
       <el-alert
         v-if="statistics.failed"
         type="error"
-        :title="$t('加载失败')"
+        :title="`${$t('加载失败')} · ${$t('获取统计数据失败')}`"
         :closable="false"
       />
       <div
-        v-else-if="statistics.result"
+        v-else-if="statistics.result?.counts"
         class="layer-counts"
       >
-        <el-statistic
-          :title="$t('总用户数')"
-          :value="statistics.result.total_users"
-        />
         <el-button
           v-for="layer in rfmLayers"
           :key="layer"
           :data-segment="layer"
           type="primary"
           plain
+          :disabled="!statistics.result.counts[layer]"
           @click="showMembers(layer)"
         >
           {{ label(layer) }} ({{ statistics.result.counts[layer] ?? 0 }})
@@ -351,6 +363,7 @@
 
     <el-dialog
       v-model="membersVisible"
+      class="rfm-users"
       :title="selectedLayer ? label(selectedLayer) : ''"
       width="min(850px, 94%)"
       destroy-on-close
@@ -374,6 +387,11 @@
           :label="axis"
           width="65"
           align="center"
+        />
+        <el-table-column
+          prop="composite_score"
+          :label="`RFM ${$t('评分')}`"
+          width="100"
         />
         <el-table-column
           prop="last_active_at"
@@ -419,7 +437,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -485,14 +503,19 @@ function useQuery(fetchResult) {
       const result = await fetchResult(...args)
       if (requestVersion !== version) return
       query.result = result
-      query.failed = !result
+      query.failed = !result || result.invalid === true
     } catch {
       if (requestVersion === version) query.failed = true
     } finally {
       if (requestVersion === version) query.loading = false
     }
   }
-  return { query, load }
+  const invalidate = () => {
+    version++
+    Object.assign(query, { loading: false, failed: false, result: null })
+  }
+  onBeforeUnmount(invalidate)
+  return { query, load, invalidate }
 }
 
 function validPage(response, validRow) {
@@ -505,10 +528,23 @@ function validPage(response, validRow) {
 const { query: statistics, load: loadStats } = useQuery(async () => {
   const result = await getRFMStats()
   const counts = result?.segment_count ?? result?.layer_count
-  if (!counts || typeof counts !== 'object' || Array.isArray(counts) || !Number.isSafeInteger(result.total_users)) return null
-  if (!Object.values(counts).every(count => Number.isSafeInteger(count) && count >= 0)) return null
-  if (rfmLayers.reduce((total, layer) => total + (counts[layer] ?? 0), 0) !== result.total_users) return null
+  const invalid = { total_users: Number.isSafeInteger(result?.total_users) && result.total_users >= 0 ? result.total_users : null, counts: null, invalid: true }
+  if (!counts || typeof counts !== 'object' || Array.isArray(counts) || invalid.total_users === null) return invalid
+  if (Object.keys(counts).some(layer => !rfmLayers.includes(layer))) return invalid
+  if (!Object.values(counts).every(count => Number.isSafeInteger(count) && count >= 0)) return invalid
+  if (rfmLayers.reduce((total, layer) => total + (counts[layer] ?? 0), 0) !== result.total_users) return invalid
   return { counts, total_users: result.total_users }
+})
+
+const metrics = computed(() => {
+  const counts = statistics.result?.counts
+  const highValue = counts && (counts.champion ?? 0) + (counts.loyal ?? 0)
+  return [
+    { label: '总用户数', count: statistics.result?.total_users },
+    { label: '高价值客户', count: highValue },
+    { label: '活跃客户', count: counts && highValue + (counts.potential ?? 0) },
+    { label: '流失风险', count: counts && (counts.at_risk ?? 0) + (counts.churn ?? 0) }
+  ]
 })
 
 const { query: segments, load: loadSegments } = useQuery(async () =>
@@ -651,13 +687,18 @@ async function removeRule(rule) {
 const membersVisible = ref(false)
 const selectedLayer = ref('')
 const memberPage = ref(1)
-const { query: members, load: loadMembers } = useQuery(async page => {
+const { query: members, load: loadMembers, invalidate: invalidateMembers } = useQuery(async page => {
   const segment = selectedLayer.value
   if (!rfmLayers.includes(segment)) return null
   memberPage.value = page
   const result = await getRFMList({ segment, page, page_size: pageSize })
+  if ((result?.page != null && result.page !== page) || (result?.page_size != null && result.page_size !== pageSize)) return null
   return validPage(result, row => row.segment === segment && typeof row.customer_id === 'string' && row.customer_id.trim())
 })
+
+watch(membersVisible, visible => {
+  if (!visible) invalidateMembers()
+}, { flush: 'sync' })
 
 function showMembers(layer) {
   selectedLayer.value = layer
@@ -666,6 +707,8 @@ function showMembers(layer) {
 }
 
 function refreshData() {
+  membersVisible.value = false
+  invalidateMembers()
   loadStats()
   loadSegments()
   loadRules(rulePage.value)
@@ -692,6 +735,13 @@ onMounted(refreshData)
   .el-button { margin: 0; }
 }
 .header-card h2 { margin: 0; }
+.summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat-value { font-size: 28px; font-weight: 600; }
 .hint {
   color: var(--el-text-color-regular);
   line-height: 1.6;

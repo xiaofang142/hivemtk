@@ -37,3 +37,16 @@ export function getUserSegments(params) {
 export function createUserSegment(segment) {
   return http.post('/api/user-segments', segment)
 }
+
+export function getSegmentUsers(segment, { page = 1, page_size = 20 } = {}) {
+  return getRFMList({ segment, page, page_size })
+}
+export function getRFMMatrix() {
+  return http.get('/api/user-segments/rfm')
+}
+export function getRFMMatrixStats() {
+  return http.get('/api/user-segments/rfm/stats')
+}
+export function saveRFMMatrixSnapshot(snapshot) {
+  return http.post('/api/user-segments', snapshot)
+}

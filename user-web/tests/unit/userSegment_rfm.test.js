@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createPinia } from 'pinia'
+import { useUserStore } from '@/stores/user'
 import i18n from '@/i18n'
 import { getSegmentUsers } from '@/api/userSegment'
 import SegmentList from '@/views/userSegment/List.vue'
@@ -38,7 +40,8 @@ beforeEach(() => {
   originalLocale = i18n.global.locale.value
   i18n.global.locale.value = 'zh'
   responses = {
-    '/api/user-segments': { list: [{ id: 17, name: '手动分群', rules_json: '{"kind":"saved"}', created_at: customer.last_active_at }] },
+    '/api/user-segments': { list: [{ id: 17, name: '手动分群', rules_json: '{"kind":"saved"}', created_at: customer.last_active_at }], total: 1 },
+    '/api/user-segment/rfm/rules': { list: [], total: 0 },
     '/api/user-segment/layers': layers,
     [statsPath]: { total_users: 2626, segment_count: { churn: 2626 } },
     [listPath]: detailPage,
@@ -59,7 +62,9 @@ afterEach(() => {
 })
 
 async function render(page) {
-  wrapper = mount(page, { global: { plugins: [ElementPlus, i18n], mocks: { $router: router } } })
+  const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ id: 'alice', tenant_id: 1, role: 'admin' })
+  wrapper = mount(page, { global: { plugins: [pinia, ElementPlus, i18n], mocks: { $router: router } } })
   await settle(wrapper)
 }
 
@@ -92,12 +97,13 @@ describe('用户分层', () => {
     expect(stats()).toEqual(['2626', '0', '0', '2626'])
     expect(wrapper.text()).not.toContain('重要价值客户')
     expect(wrapper.findAll('[data-segment]')).toHaveLength(5)
-    expect(wrapper.get('[data-segment="churn"]').text()).toMatch(/已流失客户\s*2626/)
+    expect(wrapper.get('[data-segment="churn"]').text()).toBe('已流失客户 (2626)')
     expect(wrapper.get('[data-segment="champion"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.segments-card').text()).toContain('手动分群')
     expect(wrapper.get('.segments-card').text()).toContain('saved')
     expect(wrapper.get('.segments-card').text()).toContain(fmtTime(customer.last_active_at))
-    expect(wrapper.get('.segments-card').text()).not.toMatch(/查看用户|编辑|删除/)
+    expect(wrapper.get('.segments-card .el-table__row').text()).not.toMatch(/查看用户|编辑|删除/)
+    expect(wrapper.find('.segments-card .el-table__row button').exists()).toBe(false)
     expect(http.get).not.toHaveBeenCalledWith(matrixPath)
   })
 
