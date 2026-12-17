@@ -150,6 +150,7 @@
             <el-button
               link
               type="primary"
+              :loading="openingAccountIndex === $index"
               @click="openEditDialog(row, $index)"
             >
               编辑
@@ -412,6 +413,7 @@ const isEmbedding = computed(() => props.kind === 'embedding')
 const editDialogVisible = ref(false)
 const dialogMode = ref('edit')
 const dialogAccountIndex = ref(null)
+const openingAccountIndex = ref(null)
 const visibleAccounts = computed(() => {
   if (dialogAccountIndex.value === null) {
     return form.accounts.map((account, index) => ({ account, index }))
@@ -474,11 +476,16 @@ const removeSelectedAccount = () => {
 }
 
 const openEditDialog = async (row, index) => {
+  if (openingAccountIndex.value !== null) return
   resetFormFromPersisted()
   dialogMode.value = 'edit'
-  dialogAccountIndex.value = row && row.source === 'direct' ? index : null
-  editDialogVisible.value = true
-  if (dialogAccountIndex.value === null) return
+  const selectedIndex = row && row.source === 'direct' ? index : null
+  if (selectedIndex === null) {
+    dialogAccountIndex.value = null
+    editDialogVisible.value = true
+    return
+  }
+  openingAccountIndex.value = index
   try {
     const params = { include_api_key: 1 }
     const response = isEmbedding.value
@@ -487,12 +494,16 @@ const openEditDialog = async (row, index) => {
     const data = normalizeConfig(response) || {}
     const revealed = Array.isArray(data.accounts) ? data.accounts[index] : null
     const target = form.accounts[index]
-    if (revealed && target && editDialogVisible.value && dialogAccountIndex.value === index) {
+    if (revealed && target) {
       target.api_key = revealed.api_key || ''
       target.api_key_set = Boolean(revealed.api_key_set || revealed.api_key)
     }
   } catch {
-    return
+    ElMessage.warning('API Key 读取失败，可重试或直接保存以保留原密钥')
+  } finally {
+    openingAccountIndex.value = null
+    dialogAccountIndex.value = selectedIndex
+    editDialogVisible.value = true
   }
 }
 

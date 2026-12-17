@@ -112,4 +112,31 @@ describe('InferenceConfigPanel 列表与编辑弹窗', () => {
     expect(findInput('如 text-embedding').value).toBe('bge-large-2')
     expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
   })
+
+  it('弹窗等待 API Key 读取完成后再打开，避免先展示空白密钥', async () => {
+    let resolveReveal
+    const revealPromise = new Promise(resolve => { resolveReveal = resolve })
+    api.getTenantEmbeddingConfig.mockImplementation((params) => {
+      if (params?.include_api_key === 1) return revealPromise
+      return Promise.resolve({ data: sanitizedConfig() })
+    })
+    wrapper = mount(InferenceConfigPanel, {
+      props: { kind: 'embedding' },
+      attachTo: document.body,
+      global: { plugins: [ElementPlus] }
+    })
+    await settle(wrapper)
+    await settleBody()
+
+    const editButton = wrapper.findAll('.el-table__row')[1].find('button')
+    await editButton.trigger('click')
+    await settleBody()
+    expect(document.body.querySelector('.el-dialog')).toBeNull()
+    expect(editButton.classes()).toContain('is-loading')
+
+    resolveReveal({ data: revealedConfig() })
+    await settleBody()
+    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
+    expect(wrapper.findAll('.el-table__row')[1].find('button').classes()).not.toContain('is-loading')
+  })
 })
