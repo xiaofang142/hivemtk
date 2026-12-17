@@ -112,3 +112,41 @@ GOMAXPROCS=2 go test -p 1 ./internal/model -run '^TestCustomerOriginRepairItem_'
 ```
 
 追加后的静态证据：目标测试文件 `gofmt -l` 无输出，`git diff --check` 退出码 0；只读字段比较核对旧映射 13 个字段、与当前模型唯一 GORM 差异为 CustomerID varchar64→128、BatchID 保持 varchar64。原 `TestCustomerOriginRepairItem_CustomerID128RoundTrip` 函数与 `6376117eb` 逐字一致；目标文件原生 SQL／Exec／Raw／DropTable／ResetSchema 调用为 0，说明性注释为 0。具名暂存后 `git diff --cached --check` 退出码 0；离线文档门扫描 402 个 Markdown 文件、断链 0 处。
+
+## 追加：存量升级测试的连接生命周期
+
+主会话反馈组合 `eba5292ca` 的完整 Go 检查仅此 Model 用例失败：`TestCustomerOriginRepairItem_UpgradePreservesExistingRecords` 在原第 129 行回读升级前记录时报 `ERROR: cached plan must not change result type (SQLSTATE 0A000)`。这是本次调查输入；本子会话不运行 Go／DB／build／vet，不将源码推断记为动态复现或通过。
+
+实施前完整重读目标测试、当前模型、`testutil/testdb.go` 与 `testdb_config.go`，以及 `pkg/db/wecomcs_columns_test.go`、`repository/lead_mining_hit_completeness_test.go`、`router/xcrm_http_acceptance_test.go` 三份相邻升级测试；只读核对本机依赖缓存中与 `go.mod` 对应的 PostgreSQL 驱动、GORM 和 pgx 实现。源码证据如下：
+
+| 证据位置 | 核实结果与影响 |
+|---|---|
+| `user-server/internal/pkg/testutil/testdb.go:298–408,417–488,510–573` | 每次 `NewTestDB` 都经安全配置门打开独立 `sql.DB`，共享的是进程槽位库和模型登记；没有 models 的调用不迁移、不清空模型表。连接池由各自 cleanup 关闭。 |
+| `user-server/internal/pkg/testutil/testdb_config.go:24–119` | 测试入口限定本地专用实例和测试库基名；本次继续复用入口，不读取 secret 或另拼 DSN。 |
+| `gorm.io/gorm@v1.31.2/gorm.go:229–244,261–365` | GORM `PrepareStmt` 默认为 false，但 `WithContext` 和 `Session(NewDB)` 仍共享底层连接池，不能借此隔离驱动缓存。 |
+| `gorm.io/driver/postgres@v1.6.3/postgres.go:77–123`；`pgx/v5@v5.11.0/conn.go:166–240,258–295,654–708,760–929` | 未指定 `PreferSimpleProtocol` 时 pgx 默认为 `QueryExecModeCacheStatement`、每条物理连接默认缓存 512 条查询。同一 SQL 在 DDL 前后复用可能失败；原测试的两次完整记录查询条件与投影相同。 |
+| `gorm.io/driver/postgres@v1.6.3/migrator.go:340–448,491–653,813–820` | `ColumnTypes` 的表数据探测 `GetRows` 在当前默认配置下显式走 simple protocol；`AlterColumn` 后的 `resetPreparedStmts` 仅重置已启用的 GORM `PreparedStmtDB`，不回收 pgx 的普通查询缓存。 |
+| `pgx/v5@v5.11.0/stdlib/sql.go:241–244,268–317,519–542`；`conn_test.go:1356–1416` | 独立 `OpenDB` 建立独立物理连接；`QueryContext` 将首行错误原样返回，不自动重试 `0A000`。pgx 自身的缓存失效测试明确要求首次旧查询失败，由调用方决定恢复。这里只读该测试，没有执行。 |
+| `user-server/internal/pkg/db/db.go:28–89`；`pkg/db/migrate.go:190–191,765–850`；`cmd/api/main.go:204–205,835` | 正式启动先建立新池，再同步 `AutoMigrate`（包含当前修复明细模型），之后装配业务与路由；来源修复仓库的读写方法没有迁移调用。当前失败形状额外在升级前用同一池读取旧表完整记录。 |
+
+根因判断为：原 fixture 把旧版本查询连接保留到改变结果列描述的 DDL 之后，pgx 命中旧 prepared plan；这与主会话报告的失败位置及 `0A000` 一致。正常单进程启动的新池没有该旧记录查询计划，现有证据支持在测试连接生命周期内修正，无需改产品代码。这个判断不代表在线 DDL 对已有连接池安全：若其他仍运行的实例或外部迁移保留旧 prepared plan，同类首次查询仍可能失败；本用例不验证热迁移或多实例升级，也没有访问线上来推断其部署形态。若主会话发现正式路径存在该触发条件，应另行界定产品修复，不在本次两文件范围内关闭缓存或加入重试。
+
+方案比较：`WithContext`／`Session(NewDB)` 无法切换真实连接；关闭共享缓存或清理其他池越界；仅为 fixture 改 `PreferSimpleProtocol` 虽可避免旧计划，但会改变普通读写所用协议。选用两个独立 `NewTestDB` 连接池，保留默认驱动缓存：旧池只准备并回读旧记录，迁移池负责 schema 与升级后读写，在升级前显式关闭旧池。迁移池不在 DDL 前执行该完整记录查询；两池都在 schema 恢复 cleanup 之前创建，保证 LIFO cleanup 先恢复 128 列宽，再关闭仍有效的迁移池。
+
+实现仅修改目标测试与本文：两个池均复用安全测试入口，旧池在完整回读基线后显式关闭，当前模型迁移和后续验证使用另一池。旧映射全部 13 字段、PG 64／64 前提、真实旧行、当前模型原地 `AutoMigrate` 至 128／64、完整旧记录无损、新 128 字符 ID 往返、自增 ID 与总数 2 断言及失败路径 cleanup 全部保留。
+
+已执行 `gofmt -w`、`gofmt -l` 和 `git diff --check`，均退出 0，后两项无输出。只读 Python 与父提交 `3c2f44a0a` 比较，确认原往返用例及完整旧模型映射逐字一致，主迁移调用至用例末尾的所有断言逐字一致；同时核对两池创建、cleanup 注册、旧宽度前提、旧记录读写、关闭旧池及升级的源码顺序。检查输出为：
+
+```text
+roundtrip_and_legacy_model=byte_identical
+legacy_fields=13
+migration_and_all_post_upgrade_assertions=byte_identical
+separate_pools_and_cleanup_order=source_checked
+legacy_pool_closed_before_upgrade=true
+raw_sql_drop_skip_cache_or_global_options=0
+explanatory_comments=0
+changed_files=2
+go_db_build_vet=not-run
+```
+
+离线文档门 `python3 scripts/check-md-links-offline.py .` 扫描 402 个 Markdown 文件、断链 0 处、退出 0。以上仅为静态证据；Go／DB／build／vet 动态结果保持 `not-run`。主会话需针对最终组合，在唯一重型槽执行上节两个来源修复用例的选择命令及 `GOMAXPROCS=2 go test -p 1 ./internal/model -count=1` 完整包，确认真实 PG 未跳过、升级后旧记录回读和全部断言通过后才能关闭此失败项。本子会话不推送、不部署、不访问生产或监测。

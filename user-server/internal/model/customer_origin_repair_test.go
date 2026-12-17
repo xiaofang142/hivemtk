@@ -70,10 +70,11 @@ func (customerOriginRepairItemBeforeCustomerIDWiden) TableName() string {
 }
 
 func TestCustomerOriginRepairItem_UpgradePreservesExistingRecords(t *testing.T) {
-	database := testutil.NewTestDB(t, &CustomerOriginRepairBatch{}, &customerOriginRepairItemBeforeCustomerIDWiden{})
-	if database.Dialector.Name() != "postgres" {
+	legacyDatabase := testutil.NewTestDB(t, &CustomerOriginRepairBatch{}, &customerOriginRepairItemBeforeCustomerIDWiden{})
+	if legacyDatabase.Dialector.Name() != "postgres" {
 		t.Fatal("客户来源修复存量升级必须使用真实 PostgreSQL")
 	}
+	database := testutil.NewTestDB(t)
 	schema := database.WithContext(tenant.WithSystemScope(context.Background()))
 	t.Cleanup(func() {
 		if err := schema.AutoMigrate(&CustomerOriginRepairItem{}); err != nil {
@@ -102,7 +103,7 @@ func TestCustomerOriginRepairItem_UpgradePreservesExistingRecords(t *testing.T) 
 	requireColumnWidths(64)
 	ctx := tenant.WithTenantID(context.Background(), 7301)
 	batch := &CustomerOriginRepairBatch{TenantID: 7301, ID: strings.Repeat("b", 64)}
-	if err := database.WithContext(ctx).Create(batch).Error; err != nil {
+	if err := legacyDatabase.WithContext(ctx).Create(batch).Error; err != nil {
 		t.Fatalf("创建旧修复批次失败: %v", err)
 	}
 	createdAt := time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC)
@@ -113,12 +114,19 @@ func TestCustomerOriginRepairItem_UpgradePreservesExistingRecords(t *testing.T) 
 		AppliedSnapshot: `{"source_channel":"wechat","source_account_id":"42"}`, EvidenceJSON: `{"hub_id":17}`,
 		RollbackReason: "合成回滚", CreatedAt: createdAt, UpdatedAt: rolledBackAt, RolledBackAt: &rolledBackAt,
 	}
-	if err := database.WithContext(ctx).Create(existing).Error; err != nil {
+	if err := legacyDatabase.WithContext(ctx).Create(existing).Error; err != nil {
 		t.Fatalf("写入升级前修复记录失败: %v", err)
 	}
 	var before CustomerOriginRepairItem
-	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 7301, existing.ID).Take(&before).Error; err != nil {
+	if err := legacyDatabase.WithContext(ctx).Where("tenant_id = ? AND id = ?", 7301, existing.ID).Take(&before).Error; err != nil {
 		t.Fatalf("读取升级前修复记录失败: %v", err)
+	}
+	legacyPool, err := legacyDatabase.DB()
+	if err != nil {
+		t.Fatalf("获取升级前连接池失败: %v", err)
+	}
+	if err := legacyPool.Close(); err != nil {
+		t.Fatalf("关闭升级前连接池失败: %v", err)
 	}
 	if err := schema.AutoMigrate(&CustomerOriginRepairItem{}); err != nil {
 		t.Fatalf("原地升级 CustomerID 至 128 失败: %v", err)
