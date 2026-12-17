@@ -55,8 +55,19 @@ func TestWeComApplicationTokenScopeAndRotation(t *testing.T) {
 }
 
 func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
-	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	t.Setenv("AI_DEBOUNCE_SECONDS", "")
 	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.WeComAccount{}, &model.WebhookEvent{}, &model.ChannelRouteRule{}, &model.CustomerSession{}, &model.AIAgent{})
+	globalConfigParamMu.RLock()
+	previousParams := globalConfigParam
+	globalConfigParamMu.RUnlock()
+	t.Cleanup(func() { SetGlobalForTest(previousParams) })
+	paramTenantID, _ := tenantParamScope(f.ctx)
+	SetGlobalForTest(&ConfigParamService{cache: map[string]paramEntry{
+		tenantCachePrefix(paramTenantID) + "bridge." + BridgeAIDebounceParam: {value: "0", expiresAt: time.Now().Add(time.Hour)},
+	}, loaded: make(map[string]bool)})
+	if seconds := BridgeAIDebounceSeconds(f.ctx); seconds != 0 {
+		t.Fatalf("成员回复夹具必须通过参数中心显式关闭防抖，实际 %d 秒", seconds)
+	}
 	account, key := n08Seed(t, f.database, 41)
 	if err := f.database.WithContext(f.ctx).Model(&model.ChannelAccount{}).Where("name = ?", "41").Update("group_reply_enabled", false).Error; err != nil {
 		t.Fatal(err)
@@ -79,6 +90,9 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	ws := &WebhookService{
 		eventRepo: repository.NewWebhookEventRepository(), wecomRepo: repository.NewWeComAccountRepository(), ingressSvc: f.svc,
 	}
+	if !ws.connected() {
+		t.Fatal("企微回调夹具必须装配真实连接的事件仓储")
+	}
 	dispatch := func(id, member, kind, extra string) *model.MessageHub {
 		t.Helper()
 		plain := fmt.Sprintf(`{"ToUserName":"%s","AgentID":%d,"CreateTime":%d,"FromUserName":"%s","MsgType":"%s","MsgId":%s,"Content":"咨询试用"%s}`, account.CorpID, account.AgentID, time.Now().Unix(), member, kind, id, extra)
@@ -87,6 +101,16 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 		request := &ReceiveRequest{AccountID: "41", Channel: ChannelWeCom, Body: raw, Query: n08Query(account.CallbackToken, enc)}
 		if _, err := ws.verifiedWeComPayload(tenant.WithTenantID(f.ctx, 9), request); err == nil {
 			t.Fatal("跨租户回调被接收")
+		}
+		badSignature := *request
+		badSignature.Query = map[string]string{"timestamp": request.Query["timestamp"], "nonce": request.Query["nonce"], "msg_signature": "invalid"}
+		if _, err := ws.verifiedWeComPayload(f.ctx, &badSignature); err == nil {
+			t.Fatal("错误签名不得通过企微应用验证")
+		}
+		wrongAccount := *request
+		wrongAccount.AccountID = "42"
+		if _, err := ws.verifiedWeComPayload(f.ctx, &wrongAccount); err == nil {
+			t.Fatal("有效签名不得借用不存在的应用账号")
 		}
 		payload, err := ws.verifiedWeComPayload(f.ctx, request)
 		if err != nil {
@@ -113,7 +137,7 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 		t.Fatal("成员私聊正例必须经过强制回复授权")
 	}
 	var receipts int64
-	if err := f.database.Model(&model.ReplyMessageReceipt{}).Count(&receipts).Error; err != nil || receipts != 1 {
+	if err := f.database.WithContext(f.ctx).Model(&model.ReplyMessageReceipt{}).Count(&receipts).Error; err != nil || receipts != 1 {
 		t.Errorf("仅私聊文本可注册批次，收据 %d，错误 %v", receipts, err)
 	}
 	const lockedSession = "sess_wecom_41_second"
@@ -124,6 +148,19 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	if last == nil {
 		t.Fatal("人工接管期间也必须入箱")
 	}
+	lockedSource, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, model.ChannelWeCom, "41", last.ConversationID, "5")
+	if err != nil || lockedSource == nil || lockedSource.Direction != "inbound" {
+		t.Fatalf("人工期消息必须真实持久化，实际 %+v，错误 %v", lockedSource, err)
+	}
+	requireNoLockedReceipt := func() {
+		t.Helper()
+		var count int64
+		if err := f.database.WithContext(f.ctx).Model(&model.ReplyMessageReceipt{}).
+			Where("tenant_id = ? AND hub_id = ?", lockedSource.TenantID, lockedSource.ID).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("人工期消息不得成为回复候选，收据 %d，错误 %v", count, err)
+		}
+	}
+	requireNoLockedReceipt()
 	worker := NewAIReplyRecoveryWorker(nil, f.svc)
 	if !worker.sessionHumanLocked(f.ctx, last) || aiReplyRecoveryEvent(last).SessionID != lockedSession || f.trigger.called != 1 {
 		t.Errorf("接管应阻止实时及恢复触发，实际触发 %d 次", f.trigger.called)
@@ -144,10 +181,29 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.svc.RecheckUnrepliedAndTrigger(f.ctx, last.ConversationID, lockedSession, f.scope)
-	if f.trigger.called != 2 || f.trigger.lastMeta.WeComMemberID != "second" {
-		t.Fatalf("解除接管未恢复 %+v", f.trigger)
+	if f.trigger.called != 1 {
+		t.Fatalf("释放人工接管不得自动重放人工期消息，实际触发 %d 次", f.trigger.called)
 	}
-	f.requireClaim(t, "5")
+	requireNoLockedReceipt()
+	if future := dispatch("6", "second", "text", ""); future == nil {
+		t.Fatal("释放接管后的新消息必须入箱")
+	}
+	if f.trigger.called != 2 || f.trigger.lastMeta.WeComMemberID != "second" {
+		t.Fatalf("解除接管后只有新消息可以恢复触发，实际 %+v", f.trigger)
+	}
+	f.requireClaim(t, "6")
+	requireNoLockedReceipt()
+	updated := f.database.WithContext(f.ctx).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id = ?", account.TenantID, decision.Account.ID).Update("private_reply_enabled", false)
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("撤销私聊回复权限必须更新一个真实账号，实际 %d 行，错误 %v", updated.RowsAffected, updated.Error)
+	}
+	if blocked := dispatch("7", "third", "text", ""); blocked == nil || f.trigger.called != 2 {
+		t.Fatalf("撤权后的新消息仍须入箱且不得触发，实际 %+v，次数 %d", blocked, f.trigger.called)
+	}
+	if err := f.database.WithContext(f.ctx).Model(&model.ReplyMessageReceipt{}).Count(&receipts).Error; err != nil || receipts != 2 {
+		t.Fatalf("仅两条有权限的新私聊可注册回复收据，实际 %d，错误 %v", receipts, err)
+	}
 }
 
 func TestWeComApplicationSessionsAreAccountScoped(t *testing.T) {

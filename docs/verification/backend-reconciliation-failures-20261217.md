@@ -273,3 +273,29 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestInbox_NewMessageTrigger
 随后由主协调合并选择 C11／C12 及最终 service 组合。空正文媒体、人工锁期追补、飞书／抖音触发归属依旧是保留原断言的产品／共享路径阻塞，第四段没有用测试改写消除。Go build／vet／test、DB 及外部请求均 **not-run**；没有占用 Go 槽。
 
 第四段静态检查：15 个续修测试文件的 `gofmt -l` 无输出，`git diff --cached --check` 退出 0；400 个 Markdown 扫描断链 0。相对 `003689d4e` 只改 15 个授权 service 测试及本报告，65 个原顶层 Test 全部保留，新增 1 个顶层方向／历史对照；本段保留 7 个原合并子场景并增加 1 个负控制场景，无新增 skip。graphify 重建仍在导入阶段失败：`ModuleNotFoundError: No module named 'graphify'`，未安装依赖或生成产物。运行时验证仍未执行。
+
+## R13 人工接管契约明确后的独立候选
+
+主协调再次明确 `wecom_application_test.go` 归本会话，只改测试夹具；其他候选保持原 SHA 可取。第四段已提交为 `0f073c369`（新消息／群聊和批量合并两个测试 + 本报告）。本段在全文阅读企微测试 328 行后最小修改 `TestWeComApplicationMemberReplyAndTakeover`，其他测试函数不变。
+
+新组合日志 10180–10181 行在原 `wecom_application_test.go:85` 报“企业微信应用配置无效”。只读调用链与发送域提供的归因一致：`verifiedWeComPayload` 先调用 `weComCallbackAccount`，后者在 `!connected()` 时失败；手工服务原本缺少 `eventRepo`，因此尚未验证签名和成员入站。`9474bd8d3` 已将 `model.WebhookEvent` 纳入真实测试 schema 并装入 `repository.NewWebhookEventRepository()`；本段保留该装配，增加 `connected()` 前提断言，不用 nil 仓储或假连接代替。
+
+本段把参数中心的 `bridge.ai_debounce_seconds` 显式设为 0，通过现有 `SetGlobalForTest` 注入带当前参数租户前缀的缓存，并断言 `BridgeAIDebounceSeconds` 返回 0；清空本测试的环境覆盖并在 cleanup 恢复原参数实例。没有改生产默认值，也不以休眠等待窗口回避即时次数断言。
+
+用户给定的当前契约是“人工期非候选按现行入口无 receipt，释放不自动重放，只允许未来新消息”。据此替换旧的解锁后追补人工期 MsgID 5 的正例：
+
+- 原成员私聊文本／重复帧仍只触发一次，保持 group／image／event 不能新增回复、真实 enforce 授权及一条来源批次的断言。
+- 人工期 MsgID 5 必须真实入箱、无回复收据；原实时／恢复／延迟／recheck 禁止触发和其他应用隔离断言保留。
+- 解锁后 recheck 触发总数仍为 1，MsgID 5 仍无 receipt；随后未来 MsgID 6 必须使总数恰为 2，且新批次只认领 MsgID 6，不能混入人工期消息。
+- 新增错误签名与不存在的应用账号拒绝，保留逐次跨租户拒绝，再以同一合法回调继续证明验证入口有效。
+- 撤销真实 canonical 账号的私聊回复开关后，未来 MsgID 7 仍入箱但不能触发；全程回复收据只能是两条获准的新私聊。
+
+R13 的旧解锁追补冲突已按用户明确契约在本测试闭环，不再要求共享生产入口登记人工期 receipt；本段没有修改 `ai_reply_recovery*`、`inbox_ingress_recheck_test.go`、其他 R6 用例、发送域或生产实现。空正文媒体与飞书／抖音归属仍交主协调处理；R13 本身的运行时状态仍为 **not-run**。
+
+主协调追加验证命令（本会话未执行，使用既有 Go 槽和安全测试库）：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWeComApplicationMemberReplyAndTakeover$' -count=1
+```
+
+第五段静态检查：`gofmt -l user-server/internal/service/wecom_application_test.go` 无输出，`git diff --cached --check` 退出 0；文档门扫描 400 个 Markdown、断链 0。暂存范围仅该测试与本报告；8 个原 Test 入口保留，只有成员回复／接管函数体改变，其他函数逐字不变，无新增 skip。schema／eventRepo、原租户／权限／接管负例与新增签名／错账号／撤权／人工期零收据反例已静态核对；graphify 重建仍因缺模块在导入阶段失败。没有执行 Go／DB，运行时结果等主协调统一组合验证。
