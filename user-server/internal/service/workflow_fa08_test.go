@@ -23,7 +23,7 @@ func TestFAWF08_EmptyDraftAllowedStrictPublishRejects(t *testing.T) {
 	if err != nil || created == nil {
 		t.Fatalf("空 definition 应能存为 draft: err=%v created=%+v", err, created)
 	}
-	if err := svc.PublishVersion(ctx, created.ID); !errors.Is(err, utils.ErrInvalidInput) {
+	if err := svc.PublishVersion(ctx, created.ID, &dto.WorkflowVersionPublishRequest{ExpectedRevision: &created.Revision}); !errors.Is(err, utils.ErrInvalidInput) {
 		t.Fatalf("空定义发布应被严格校验拒绝 ErrInvalidInput, 实际 %v", err)
 	}
 }
@@ -69,7 +69,7 @@ func TestFAWF08_NormalDefinitionStillWorks(t *testing.T) {
 	if err != nil || created == nil {
 		t.Fatalf("正常定义应能创建: err=%v created=%+v", err, created)
 	}
-	if err := svc.PublishVersion(ctx, created.ID); err != nil {
+	if err := svc.PublishVersion(ctx, created.ID, &dto.WorkflowVersionPublishRequest{ExpectedRevision: &created.Revision}); err != nil {
 		t.Fatalf("正常定义应能发布: %v", err)
 	}
 }

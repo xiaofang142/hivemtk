@@ -23,7 +23,6 @@ func NewWorkflowOrchestratorController(svc *service.WorkflowOrchestratorService)
 	return &WorkflowOrchestratorController{svc: svc}
 }
 
-// CreateVersion godoc
 // @Summary      创建工作流版本
 // @Description  创建一个新的工作流版本
 // @Tags         Workflow
@@ -54,7 +53,6 @@ func (c *WorkflowOrchestratorController) CreateVersion(ctx *gin.Context) {
 	response.Success(ctx, version, "创建成功")
 }
 
-// GetVersion godoc
 // @Summary      获取工作流版本详情
 // @Description  根据 ID 返回工作流版本详情
 // @Tags         Workflow
@@ -81,7 +79,6 @@ func (c *WorkflowOrchestratorController) GetVersion(ctx *gin.Context) {
 	response.Success(ctx, version, "查询成功")
 }
 
-// ListVersions godoc
 // @Summary      工作流版本列表
 // @Description  按 workflow_id 查询工作流版本
 // @Tags         Workflow
@@ -120,7 +117,6 @@ func (c *WorkflowOrchestratorController) ListVersions(ctx *gin.Context) {
 	response.Success(ctx, versions, "查询成功")
 }
 
-// UpdateVersion godoc
 // @Summary      更新工作流版本
 // @Description  更新工作流版本信息
 // @Tags         Workflow
@@ -130,6 +126,7 @@ func (c *WorkflowOrchestratorController) ListVersions(ctx *gin.Context) {
 // @Param        id    path  int                           true  "版本 ID"
 // @Param        body  body  dto.WorkflowVersionUpdateRequest  true  "更新参数"
 // @Success      200  {object}  response.Response  "成功"
+// @Failure      409  {object}  response.Response  "工作流修订或状态冲突"
 // @Router       /api/workflows/versions/{id} [put]
 func (c *WorkflowOrchestratorController) UpdateVersion(ctx *gin.Context) {
 	id, err := strconv.ParseUint(ctx.Param("id"), 10, 32)
@@ -145,6 +142,10 @@ func (c *WorkflowOrchestratorController) UpdateVersion(ctx *gin.Context) {
 	}
 
 	if err := c.svc.UpdateVersion(ctx.Request.Context(), uint(id), &req); err != nil {
+		if errors.Is(err, service.ErrVersionConflict) || errors.Is(err, service.ErrPublishedVersionImmutable) {
+			response.Error(ctx, utils.ErrorCodeWorkflowStateConflict, "")
+			return
+		}
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
@@ -152,7 +153,6 @@ func (c *WorkflowOrchestratorController) UpdateVersion(ctx *gin.Context) {
 	response.Success(ctx, nil, "更新成功")
 }
 
-// PublishVersion godoc
 // @Summary      发布工作流版本
 // @Description  将工作流版本状态设置为已发布
 // @Tags         Workflow
@@ -160,7 +160,9 @@ func (c *WorkflowOrchestratorController) UpdateVersion(ctx *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id  path  int  true  "版本 ID"
+// @Param        body  body  dto.WorkflowVersionPublishRequest  true  "发布修订"
 // @Success      200  {object}  response.Response  "成功"
+// @Failure      409  {object}  response.Response  "工作流修订或状态冲突"
 // @Router       /api/workflows/versions/{id}/publish [post]
 func (c *WorkflowOrchestratorController) PublishVersion(ctx *gin.Context) {
 	id, err := strconv.ParseUint(ctx.Param("id"), 10, 32)
@@ -169,8 +171,17 @@ func (c *WorkflowOrchestratorController) PublishVersion(ctx *gin.Context) {
 		return
 	}
 
-	if err := c.svc.PublishVersion(ctx.Request.Context(), uint(id)); err != nil {
-		// D-43：不存在的版本曾回 200「发布成功」（更新 0 行不报错）。
+	var req dto.WorkflowVersionPublishRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误：请检查字段类型与必填项")
+		return
+	}
+
+	if err := c.svc.PublishVersion(ctx.Request.Context(), uint(id), &req); err != nil {
+		if errors.Is(err, service.ErrVersionConflict) {
+			response.Error(ctx, utils.ErrorCodeWorkflowStateConflict, "")
+			return
+		}
 		if errhttp.IsNotFoundError(err) {
 			response.Error(ctx, http.StatusNotFound, "工作流版本不存在")
 			return
@@ -182,7 +193,6 @@ func (c *WorkflowOrchestratorController) PublishVersion(ctx *gin.Context) {
 	response.Success(ctx, nil, "发布成功")
 }
 
-// ArchiveVersion godoc
 // @Summary      归档工作流版本
 // @Description  将工作流版本状态设置为已归档
 // @Tags         Workflow
@@ -200,7 +210,6 @@ func (c *WorkflowOrchestratorController) ArchiveVersion(ctx *gin.Context) {
 	}
 
 	if err := c.svc.ArchiveVersion(ctx.Request.Context(), uint(id)); err != nil {
-		// D-43：不存在的版本曾回 200「归档成功」（更新 0 行不报错）。
 		if errhttp.IsNotFoundError(err) {
 			response.Error(ctx, http.StatusNotFound, "工作流版本不存在")
 			return
@@ -212,7 +221,6 @@ func (c *WorkflowOrchestratorController) ArchiveVersion(ctx *gin.Context) {
 	response.Success(ctx, nil, "归档成功")
 }
 
-// DeleteVersion godoc
 // @Summary      删除工作流版本
 // @Description  删除指定的工作流版本
 // @Tags         Workflow
@@ -230,7 +238,6 @@ func (c *WorkflowOrchestratorController) DeleteVersion(ctx *gin.Context) {
 	}
 
 	if err := c.svc.DeleteVersion(ctx.Request.Context(), uint(id)); err != nil {
-		// D-43：不存在的版本曾回 200「删除成功」（更新 0 行不报错）。
 		if errhttp.IsNotFoundError(err) {
 			response.Error(ctx, http.StatusNotFound, "工作流版本不存在")
 			return
@@ -242,7 +249,6 @@ func (c *WorkflowOrchestratorController) DeleteVersion(ctx *gin.Context) {
 	response.Success(ctx, nil, "删除成功")
 }
 
-// Execute godoc
 // @Summary      执行工作流
 // @Description  触发工作流执行
 // @Tags         Workflow
@@ -269,7 +275,6 @@ func (c *WorkflowOrchestratorController) Execute(ctx *gin.Context) {
 	response.Success(ctx, exec, "执行成功")
 }
 
-// GetExecution godoc
 // @Summary      获取执行详情
 // @Description  根据执行 ID 查询执行详情
 // @Tags         Workflow
@@ -295,7 +300,6 @@ func (c *WorkflowOrchestratorController) GetExecution(ctx *gin.Context) {
 	response.Success(ctx, exec, "查询成功")
 }
 
-// ListExecutions godoc
 // @Summary      执行实例列表
 // @Description  按 workflow_id 分页查询执行实例
 // @Tags         Workflow
@@ -326,7 +330,6 @@ func (c *WorkflowOrchestratorController) ListExecutions(ctx *gin.Context) {
 	response.SuccessWithPage(ctx, list, int64(page), int64(pageSize), total)
 }
 
-// GetNodeExecutions godoc
 // @Summary      获取节点执行明细
 // @Description  获取指定执行的所有节点执行记录
 // @Tags         Workflow
@@ -352,7 +355,6 @@ func (c *WorkflowOrchestratorController) GetNodeExecutions(ctx *gin.Context) {
 	response.Success(ctx, nodes, "查询成功")
 }
 
-// StopExecution godoc
 // @Summary      停止执行
 // @Description  手动停止正在运行的工作流执行
 // @Tags         Workflow
@@ -376,7 +378,6 @@ func (c *WorkflowOrchestratorController) StopExecution(ctx *gin.Context) {
 		}
 
 		if errors.Is(err, service.ErrExecutionNotRunning) {
-			// 409 的专属码：再 stop 一次不是"重复提交"，是"这条已经结束了"。
 			response.ErrorWithCode(ctx, utils.ErrorCodeWorkflowStateConflict, http.StatusConflict, err.Error())
 			return
 		}

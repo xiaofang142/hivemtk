@@ -8,12 +8,12 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
 )
 
-// newValidationRegistry 返回装配了标准执行器的注册表（与路由装配点同口径）。
 func newValidationRegistry() *WorkflowNodeExecutorRegistry {
 	r := NewWorkflowNodeExecutorRegistry()
 	RegisterWorkflowNodeExecutors(r, nil)
@@ -113,8 +113,6 @@ func TestActionNodeExecutor_UnknownActionZeroSideEffects(t *testing.T) {
 	}
 }
 
-// —— DB 闸测试：三道闸 + 在途实例快照 ——
-
 func setupWorkflowValidateSvc(t *testing.T) (*WorkflowOrchestratorService, *gorm.DB) {
 	t.Helper()
 	db := setupWorkflowServiceTestDB(t)
@@ -130,15 +128,12 @@ func setupWorkflowValidateSvc(t *testing.T) (*WorkflowOrchestratorService, *gorm
 }
 
 func TestWO_CreateVersion_AllowsEmptyDraftRejectsMalformed(t *testing.T) {
-	// FA-WF-08：创建闸允许"空草稿"（仅 nodes=[]/无 trigger），完整性校验后移到发布闸；
-	// 但未知节点类型/未知动作/非法图仍必须在入口拒绝（FA-02 结构约束不变）。
 	svc, _ := setupWorkflowValidateSvc(t)
 	if svc == nil {
 		return
 	}
 	ctx := context.Background()
 
-	// 空定义草稿：允许创建（生命周期由发布闸把关）。
 	if _, err := svc.CreateVersion(ctx, &dto.WorkflowVersionCreateRequest{
 		WorkflowID: "wf-fa08-empty-draft",
 		Name:       "empty draft",
@@ -147,7 +142,6 @@ func TestWO_CreateVersion_AllowsEmptyDraftRejectsMalformed(t *testing.T) {
 		t.Fatalf("空定义草稿应允许创建: %v", err)
 	}
 
-	// 真·畸形定义（未知节点类型）：创建闸仍须拒绝。
 	_, err := svc.CreateVersion(ctx, &dto.WorkflowVersionCreateRequest{
 		WorkflowID: "wf-fa02-create",
 		Name:       "bad",
@@ -165,15 +159,14 @@ func TestWO_PublishVersion_RejectsInvalidDefinition(t *testing.T) {
 	if svc == nil {
 		return
 	}
-	// 直接落库脏定义（模拟历史数据/绕过 API 的路径），发布闸必须拦截。
 	v := &model.WorkflowVersion{WorkflowID: "wf-fa02-pub", Version: 1, Name: "dirty",
 		Definition: model.JSONMap{"nodes": []any{}}, Status: model.WorkflowStatusDraft}
 	if err := db.Create(v).Error; err != nil {
 		t.Fatalf("seed 失败: %v", err)
 	}
-	err := svc.PublishVersion(context.Background(), v.ID)
-	if err == nil {
-		t.Fatal("脏定义必须被发布闸拒绝")
+	err := svc.PublishVersion(context.Background(), v.ID, &dto.WorkflowVersionPublishRequest{ExpectedRevision: &v.Revision})
+	if !errors.Is(err, utils.ErrInvalidInput) {
+		t.Fatalf("脏定义必须被发布闸以无效输入拒绝，实际 %v", err)
 	}
 	db.First(v, v.ID)
 	if v.Status != model.WorkflowStatusDraft {
@@ -192,7 +185,7 @@ func TestWO_UpdateVersion_PublishedDefinitionImmutable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	if err := svc.PublishVersion(ctx, v.ID); err != nil {
+	if err := svc.PublishVersion(ctx, v.ID, &dto.WorkflowVersionPublishRequest{ExpectedRevision: &v.Revision}); err != nil {
 		t.Fatalf("发布失败: %v", err)
 	}
 
@@ -201,7 +194,8 @@ func TestWO_UpdateVersion_PublishedDefinitionImmutable(t *testing.T) {
 		map[string]any{"id": "n1", "type": "trigger", "config": map[string]any{}},
 		map[string]any{"id": "n9", "type": "action", "name": "evil", "config": map[string]any{"action_type": "log"}},
 	}
-	err = svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "v1-evil", Definition: changed})
+	publishedRevision := v.Revision + 1
+	err = svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "v1-evil", Definition: changed, ExpectedRevision: &publishedRevision})
 	if !errors.Is(err, ErrPublishedVersionImmutable) {
 		t.Fatalf("已发布版本改 definition 必须返回 ErrPublishedVersionImmutable，得到 %v", err)
 	}
@@ -215,9 +209,8 @@ func TestWO_UpdateVersion_PublishedDefinitionImmutable(t *testing.T) {
 		t.Fatalf("definition 快照被原位覆盖：%v", stored.Definition)
 	}
 
-	// 同内容 definition 的更新（幂等改元数据）允许。
 	err = svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "v1-meta",
-		Description: "meta only", Definition: workflowTestDefinition()})
+		Description: "meta only", Definition: workflowTestDefinition(), ExpectedRevision: &stored.Revision})
 	if err != nil {
 		t.Fatalf("同内容 definition+元数据更新不应被拒: %v", err)
 	}
@@ -240,7 +233,7 @@ func TestWO_UpdateVersion_DraftValidatedButMutable(t *testing.T) {
 	}
 
 	bad := map[string]any{"nodes": []any{}}
-	if err := svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "x", Definition: bad}); err == nil {
+	if err := svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "x", Definition: bad, ExpectedRevision: &v.Revision}); !errors.Is(err, utils.ErrInvalidInput) {
 		t.Fatal("draft 改稿也必须过校验闸")
 	}
 
@@ -254,7 +247,7 @@ func TestWO_UpdateVersion_DraftValidatedButMutable(t *testing.T) {
 		map[string]any{"source": "n1", "target": "n2", "label": ""},
 		map[string]any{"source": "n2", "target": "n3", "label": ""},
 	}
-	if err := svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "v2", Definition: changed}); err != nil {
+	if err := svc.UpdateVersion(ctx, v.ID, &dto.WorkflowVersionUpdateRequest{Name: "v2", Definition: changed, ExpectedRevision: &v.Revision}); err != nil {
 		t.Fatalf("draft 合法改稿应通过: %v", err)
 	}
 }
@@ -264,7 +257,6 @@ func TestWorkflowDispatcher_UnknownNodeTypeFailsExecution(t *testing.T) {
 	if db == nil {
 		return
 	}
-	// 直落库含未知节点类型的版本（等价历史脏数据绕过校验闸），运行时必须失败而非跳过。
 	v := &model.WorkflowVersion{WorkflowID: "wf-fa02-exec", Version: 1, Name: "ghost",
 		Definition: model.JSONMap{"nodes": []any{
 			map[string]any{"id": "n1", "type": "trigger", "config": map[string]any{}},
@@ -325,5 +317,5 @@ func TestTriggerAndActionAdvanceAlongDefaultEdge(t *testing.T) {
 	if err != nil || res2.Status != NodeStatusCompleted {
 		t.Fatalf("action 执行失败: %v %s", err, res2.Status)
 	}
-	_ = res2 // n2 无出边，推进到空串收口
+	_ = res2
 }

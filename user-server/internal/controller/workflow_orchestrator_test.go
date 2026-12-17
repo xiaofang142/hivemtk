@@ -286,10 +286,11 @@ func TestWorkflowOrchestratorController_UpdateVersion(t *testing.T) {
 	router.PUT("/workflows/versions/:id", ctrl.UpdateVersion)
 
 	req := dto.WorkflowVersionUpdateRequest{
-		Name:        "Updated Name",
-		Description: "Updated description",
-		Definition:  map[string]any{"nodes": []any{map[string]any{"id": "updated", "type": "trigger"}}},
-		Changelog:   "Updated",
+		Name:             "Updated Name",
+		Description:      "Updated description",
+		Definition:       map[string]any{"nodes": []any{map[string]any{"id": "updated", "type": "trigger"}}},
+		Changelog:        "Updated",
+		ExpectedRevision: &version.Revision,
 	}
 	body, _ := json.Marshal(req)
 
@@ -328,7 +329,12 @@ func TestWorkflowOrchestratorController_PublishVersion(t *testing.T) {
 	router := setupWorkflowGinEngine()
 	router.POST("/workflows/versions/:id/publish", ctrl.PublishVersion)
 
-	httpReq, _ := http.NewRequest("POST", fmt.Sprintf("/workflows/versions/%d/publish", version.ID), nil)
+	requestBody, err := json.Marshal(dto.WorkflowVersionPublishRequest{ExpectedRevision: &version.Revision})
+	if err != nil {
+		t.Fatalf("序列化发布修订失败: %v", err)
+	}
+	httpReq, _ := http.NewRequest("POST", fmt.Sprintf("/workflows/versions/%d/publish", version.ID), bytes.NewReader(requestBody))
+	httpReq.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httpReq)
 
@@ -687,6 +693,7 @@ func TestWorkflowOrchestratorController_CRUD_FullFlow(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &createResp)
 	data := createResp["data"].(map[string]any)
 	versionID := uint(data["id"].(float64))
+	expectedRevision := int(data["revision"].(float64))
 
 	req, _ = http.NewRequest("GET", "/workflows/versions?workflow_id=wf-e2e-test", nil)
 	w = httptest.NewRecorder()
@@ -703,8 +710,9 @@ func TestWorkflowOrchestratorController_CRUD_FullFlow(t *testing.T) {
 	}
 
 	updateReq := dto.WorkflowVersionUpdateRequest{
-		Name:       "Updated E2E",
-		Definition: map[string]any{"nodes": []any{map[string]any{"id": "updated", "type": "trigger"}}},
+		Name:             "Updated E2E",
+		Definition:       map[string]any{"nodes": []any{map[string]any{"id": "updated", "type": "trigger"}}},
+		ExpectedRevision: &expectedRevision,
 	}
 	updateBody, _ := json.Marshal(updateReq)
 	req, _ = http.NewRequest("PUT", fmt.Sprintf("/workflows/versions/%d", versionID), bytes.NewReader(updateBody))
@@ -715,7 +723,13 @@ func TestWorkflowOrchestratorController_CRUD_FullFlow(t *testing.T) {
 		t.Fatalf("更新失败: %d %s", w.Code, w.Body.String())
 	}
 
-	req, _ = http.NewRequest("POST", fmt.Sprintf("/workflows/versions/%d/publish", versionID), nil)
+	expectedRevision++
+	publishBody, err := json.Marshal(dto.WorkflowVersionPublishRequest{ExpectedRevision: &expectedRevision})
+	if err != nil {
+		t.Fatalf("序列化发布修订失败: %v", err)
+	}
+	req, _ = http.NewRequest("POST", fmt.Sprintf("/workflows/versions/%d/publish", versionID), bytes.NewReader(publishBody))
+	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -786,7 +800,13 @@ func TestWorkflowOrchestratorController_ExecuteFlow(t *testing.T) {
 	}
 	versionID := uint(data["id"].(float64))
 
-	req, _ = http.NewRequest("POST", fmt.Sprintf("/workflows/versions/%d/publish", versionID), nil)
+	expectedRevision := int(data["revision"].(float64))
+	publishBody, err := json.Marshal(dto.WorkflowVersionPublishRequest{ExpectedRevision: &expectedRevision})
+	if err != nil {
+		t.Fatalf("序列化发布修订失败: %v", err)
+	}
+	req, _ = http.NewRequest("POST", fmt.Sprintf("/workflows/versions/%d/publish", versionID), bytes.NewReader(publishBody))
+	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -834,9 +854,6 @@ func TestWorkflowOrchestratorController_ExecuteFlow(t *testing.T) {
 	t.Log("执行流程测试通过")
 }
 
-// FA-WF-08 二次审核修复：空草稿（nodes=[]）现在是合法草稿，创建闸放过、发布闸才严格校验。
-// 故从"非法图"表移除 empty case，另加 TestCreateVersion_AllowsEmptyDraft 验证空草稿可创建。
-// 其余畸形图（string-node/missing-action 等）仍须在 API 边界拒绝且不入库。
 func TestWorkflowOrchestratorController_CreateVersion_InvalidDefinition(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -885,7 +902,6 @@ func TestWorkflowOrchestratorController_CreateVersion_InvalidDefinition(t *testi
 	}
 }
 
-// FA-WF-08 判据：服务端允许"仅空节点"的草稿创建，完整性校验后移到发布闸。
 func TestWorkflowOrchestratorController_CreateVersion_AllowsEmptyDraft(t *testing.T) {
 	database := setupWorkflowTestDB(t)
 	ctrl := setupWorkflowOrchestratorController(database)

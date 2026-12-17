@@ -25,7 +25,6 @@ func setupWorkflowDeepService(t *testing.T) (*WorkflowOrchestratorService, *gorm
 	return NewWorkflowOrchestratorService(versionRepo, execRepo, nodeExecRepo), database
 }
 
-// TestWO_CreateVersion_DuplicateWorkflowID 验证同一 workflow_id 可创建多个版本，version 自增
 func TestWO_CreateVersion_DuplicateWorkflowID(t *testing.T) {
 	svc, _ := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -82,7 +81,6 @@ func TestWO_CreateVersion_DuplicateWorkflowID(t *testing.T) {
 	}
 }
 
-// TestWO_GetLatestPublished_NoPublished 未发布时返回 service.ErrNoPublishedVersion sentinel error
 func TestWO_GetLatestPublished_NoPublished(t *testing.T) {
 	svc, _ := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -109,7 +107,6 @@ func TestWO_GetLatestPublished_NoPublished(t *testing.T) {
 	}
 }
 
-// TestWO_Execute_NoPublishedVersion 无已发布版本时 Execute 失败
 func TestWO_Execute_NoPublishedVersion(t *testing.T) {
 	svc, _ := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -133,7 +130,6 @@ func TestWO_Execute_NoPublishedVersion(t *testing.T) {
 	}
 }
 
-// TestWO_StopExecution_NotRunning 对已终止/已完成的执行 StopExecution 应返回 error
 func TestWO_StopExecution_NotRunning(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -170,7 +166,6 @@ func TestWO_StopExecution_NotRunning(t *testing.T) {
 	}
 }
 
-// TestWO_StopExecution_AlreadyTerminatedByPreviousStop 连续两次停止应第二次失败
 func TestWO_StopExecution_AlreadyTerminatedByPreviousStop(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -196,10 +191,6 @@ func TestWO_StopExecution_AlreadyTerminatedByPreviousStop(t *testing.T) {
 	}
 }
 
-// TestWO_FindStuckExecutions 验证 FindStuck 查询条件：-running 状态
-// - started_at < threshold 的应被查出
-// - completed/failed/terminated 不应被查出
-// - running 但 started_at > threshold 不应被查出
 func TestWO_FindStuckExecutions(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -267,8 +258,6 @@ func TestWO_FindStuckExecutions(t *testing.T) {
 	}
 }
 
-// TestWO_ListAll_PaginationBoundary 验证 page=0, pageSize=0, pageSize=201 的边界值
-// repository 对 page<1 默认 1，pageSize<1 或 >200 默认 20，预期都不报错
 func TestWO_ListAll_PaginationBoundary(t *testing.T) {
 	svc, _ := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -314,7 +303,6 @@ func TestWO_ListAll_PaginationBoundary(t *testing.T) {
 	}
 }
 
-// TestWO_UpdateVersion_NotExist 更新不存在的版本应返回 error
 func TestWO_UpdateVersion_NotExist(t *testing.T) {
 	svc, _ := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -322,16 +310,17 @@ func TestWO_UpdateVersion_NotExist(t *testing.T) {
 	}
 	ctx := context.Background()
 
+	expectedRevision := 0
 	err := svc.UpdateVersion(ctx, 888888, &dto.WorkflowVersionUpdateRequest{
-		Name:       "not exist",
-		Definition: workflowTestDefinition(),
+		Name:             "not exist",
+		Definition:       workflowTestDefinition(),
+		ExpectedRevision: &expectedRevision,
 	})
 	if err == nil {
 		t.Fatal("更新不存在的版本期望返回 error，但成功")
 	}
 }
 
-// TestWO_ArchiveVersion_StatusTransition draft→published→archived 状态转换验证
 func TestWO_ArchiveVersion_StatusTransition(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil {
@@ -351,7 +340,7 @@ func TestWO_ArchiveVersion_StatusTransition(t *testing.T) {
 		t.Fatalf("初始状态期望 draft，得到 %s", v.Status)
 	}
 
-	if err := svc.PublishVersion(ctx, v.ID); err != nil {
+	if err := svc.PublishVersion(ctx, v.ID, &dto.WorkflowVersionPublishRequest{ExpectedRevision: &v.Revision}); err != nil {
 		t.Fatalf("PublishVersion 失败: %v", err)
 	}
 	var pub model.WorkflowVersion
