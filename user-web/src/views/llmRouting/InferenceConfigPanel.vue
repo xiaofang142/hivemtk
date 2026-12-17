@@ -143,7 +143,7 @@
             <el-button
               link
               type="primary"
-              @click="focusConfigForm"
+              @click="openEditDialog"
             >
               编辑
             </el-button>
@@ -151,20 +151,26 @@
         </el-table-column>
       </el-table>
 
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        class="panel-hint"
-        title="此处为商户统一推理配置，RAG 产品等其他页面通过下拉直接引用；保存后立即生效。"
-      />
-
-      <el-form
-        ref="configFormRef"
-        :model="form"
-        label-width="150px"
-        class="config-form"
+      <el-dialog
+        v-model="editDialogVisible"
+        :title="`编辑${title}`"
+        width="900px"
+        append-to-body
+        destroy-on-close
       >
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          class="panel-hint"
+          title="此处为商户统一推理配置，RAG 产品等其他页面通过下拉直接引用；保存后立即生效。"
+        />
+
+        <el-form
+          :model="form"
+          label-width="150px"
+          class="config-form"
+        >
         <el-form-item label="启用">
           <el-switch v-model="form.enabled" />
         </el-form-item>
@@ -320,6 +326,9 @@
         </template>
 
         <el-form-item>
+          <el-button @click="editDialogVisible = false">
+            取消
+          </el-button>
           <el-button
             type="primary"
             :loading="saving"
@@ -328,7 +337,8 @@
             保存配置
           </el-button>
         </el-form-item>
-      </el-form>
+        </el-form>
+      </el-dialog>
     </el-card>
   </div>
 </template>
@@ -390,7 +400,7 @@ const form = reactive({
 })
 
 const isEmbedding = computed(() => props.kind === 'embedding')
-const configFormRef = ref(null)
+const editDialogVisible = ref(false)
 
 const configList = computed(() => {
   if (form.source === 'platform') {
@@ -420,11 +430,8 @@ const configList = computed(() => {
   }))
 })
 
-const focusConfigForm = () => {
-  const el = configFormRef.value?.$el
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+const openEditDialog = () => {
+  editDialogVisible.value = true
 }
 const title = computed(() => (isEmbedding.value ? 'Embedding 配置' : 'Rerank 配置'))
 const subtitle = computed(() => (isEmbedding.value
@@ -602,6 +609,7 @@ const save = async () => {
       : await LlmRoutingApi.updateTenantRerankConfig(payload)
     ElMessage.success(res?.message || '保存成功')
     await load()
+    editDialogVisible.value = false
   } catch (error) {
     ElMessage.error(`保存失败: ${error?.message || '请稍后重试'}`)
   } finally {
