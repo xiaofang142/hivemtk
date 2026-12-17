@@ -20,7 +20,7 @@ func setupMessagePurgeServiceTestDB(t *testing.T) *gorm.DB {
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	db := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.SessionMessage{}, &model.InboxConversation{},
+		&model.MessageHub{}, &model.SessionMessage{}, &model.InboxConversation{}, &model.CustomerSession{},
 		&model.RetentionArchive{}, &model.OperationLog{})
 	if db == nil {
 		t.Fatal("测试库不可达")
