@@ -93,3 +93,22 @@ GOMAXPROCS=2 go test -p 1 ./internal/model -run 'TestCustomerIDGuard|TestEveryMo
 ```
 
 动态验证必须由主会话针对最终组合串行执行；不得把本文、gofmt 或静态扫描记为 Go／PG 通过。`customer_import_job_contract_test.go` 的 SingleWinner 实现保持不变，本轮仅复用它的合成写入失败计数替身，保留既有并发竞争覆盖。
+
+## 追加：PostgreSQL 存量升级兼容测试
+
+主会话已反馈 `6376117eb` 纳入主候选 `6cacd234b`，Model 完整包真实通过，耗时 3.086s，证据位置为 `temp/contact-action-model-full-20261217.log`。该反馈只覆盖追加前版本；本子会话没有将其作为新增升级测试的通过证据。Service 仍由主会话等待唯一重型槽，原监测保持 paused，无生产写。
+
+在原独立候选 `6376117eb` 上，仅追加 `customer_origin_repair_test.go` 与本文。完整重读测试和生产模型后，比较了新建空表往返、在独立命名表迁移、以及同名真实旧表原地升级三种方案，采用第三种：旧版完整 GORM 模型映射到 `customer_origin_repair_items`，CustomerID 和 BatchID 均为 varchar(64)，其余列与旧模型一致。
+
+`NewTestDB` 用旧映射准备表；因同进程 schema 缓存可能已见当前映射，在写入合成记录前用 GORM `AlterColumn` 明确恢复旧 CustomerID=64，并读取 PG 列元信息确认 64／64。随后插入含非空原始／应用快照、证据、原因、回滚原因及固定创建／更新／回滚时间的旧记录，回读完整基线，再仅调用当前 `CustomerOriginRepairItem` 的 `AutoMigrate`。升级后核对列宽为 128／64、旧记录所有字段逐项值保持一致；继续写入并回读新的 128 字符 CustomerID，检查自增 ID 递增且新旧记录共两条。
+
+整个升级用例没有 DropTable、ResetSchema、原生 SQL、Exec 或 Raw，不通过重新建表完成升级。清理仅调用当前模型 `AutoMigrate`，使早期断言失败时也能恢复共享测试表的当前列宽，不删除数据。原新建表往返测试保持原样，生产模型、生产 migration 与其他 owner 文件不改。
+
+新增用例名为 `TestCustomerOriginRepairItem_UpgradePreservesExistingRecords`。本轮不执行 Go／DB／build／vet，动态结果为 `not-run`；主会话需在最终组合上统一运行该用例及 Model 包。下面命令只作交接，未执行：
+
+```bash
+cd user-server
+GOMAXPROCS=2 go test -p 1 ./internal/model -run '^TestCustomerOriginRepairItem_' -count=1
+```
+
+追加后的静态证据：目标测试文件 `gofmt -l` 无输出，`git diff --check` 退出码 0；只读字段比较核对旧映射 13 个字段、与当前模型唯一 GORM 差异为 CustomerID varchar64→128、BatchID 保持 varchar64。原 `TestCustomerOriginRepairItem_CustomerID128RoundTrip` 函数与 `6376117eb` 逐字一致；目标文件原生 SQL／Exec／Raw／DropTable／ResetSchema 调用为 0，说明性注释为 0。具名暂存后 `git diff --cached --check` 退出码 0；离线文档门扫描 402 个 Markdown 文件、断链 0 处。
