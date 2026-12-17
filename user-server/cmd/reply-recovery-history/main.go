@@ -103,32 +103,51 @@ func sameHistoryBoundary(first, second *repository.ReplyRecoveryHistoryBoundary)
 	return first != nil && second != nil && *first == *second
 }
 
+func reportHistoryFailure(stderr io.Writer, message string, code int) int {
+	if _, err := fmt.Fprintln(stderr, message); err != nil {
+		return 1
+	}
+	return code
+}
+
 func runHistoryCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer, open func(context.Context) (historyRuntime, error)) (code int) {
+	var runtime historyRuntime
+	runtimeOpened := false
+	var successfulOutput *historyCommandOutput
 	defer func() {
-		if recover() != nil {
-			fmt.Fprintln(stderr, "历史边界命令失败；底层错误已脱敏，写入结果须用 read 复核")
-			code = 1
+		panicValue := recover()
+		if runtimeOpened && runtime.close != nil {
+			closeError := runtime.close()
+			runtime.close = nil
+			if closeError != nil && code == 0 {
+				code = reportHistoryFailure(stderr, "数据库连接关闭失败；结果未确认，使用 read 复核", 1)
+				successfulOutput = nil
+			}
+		}
+		if panicValue != nil {
+			code = reportHistoryFailure(stderr, "历史边界命令失败；底层错误已脱敏，写入结果须用 read 复核", 1)
+			successfulOutput = nil
+		}
+		if code == 0 && successfulOutput != nil {
+			if err := json.NewEncoder(stdout).Encode(successfulOutput); err != nil {
+				code = reportHistoryFailure(stderr, "历史边界结果输出失败；使用 read 复核", 1)
+			}
 		}
 	}()
 	options, err := parseHistoryArguments(arguments)
 	if err != nil {
-		fmt.Fprintln(stderr, errHistoryArguments)
-		return 2
+		return reportHistoryFailure(stderr, errHistoryArguments.Error(), 2)
 	}
 	ctx, cancel := context.WithTimeout(tenant.OnlyTenant(ctx, options.tenant), 30*time.Second)
 	defer cancel()
-	runtime, err := open(ctx)
-	if runtime.close != nil {
-		defer runtime.close()
-	}
+	runtime, err = open(ctx)
+	runtimeOpened = true
 	if err != nil || runtime.repository == nil {
-		fmt.Fprintln(stderr, "配置或数据库初始化失败；仅使用受信运行时配置，底层错误已脱敏")
-		return 1
+		return reportHistoryFailure(stderr, "配置或数据库初始化失败；仅使用受信运行时配置，底层错误已脱敏", 1)
 	}
 	boundary, err := runtime.repository.ReadReplyRecoveryHistoryBoundary(ctx, options.tenant)
 	if err != nil {
-		fmt.Fprintln(stderr, "历史边界读取失败；未执行写动作，底层错误已脱敏")
-		return 1
+		return reportHistoryFailure(stderr, "历史边界读取失败；未执行写动作，底层错误已脱敏", 1)
 	}
 	output := historyCommandOutput{Instance: runtime.instance, Database: runtime.database, Tenant: options.tenant, Phase: "absent"}
 	if options.action != "read" {
@@ -139,13 +158,11 @@ func runHistoryCommand(ctx context.Context, arguments []string, stdout, stderr i
 			boundary, err = runtime.repository.FreezeReplyRecoveryHistory(ctx, options.tenant, options.actor)
 		}
 		if err != nil || boundary == nil {
-			fmt.Fprintln(stderr, "历史边界写入未确认；保留服务停止，使用 read 复核，底层错误已脱敏")
-			return 1
+			return reportHistoryFailure(stderr, "历史边界写入未确认；保留服务停止，使用 read 复核，底层错误已脱敏", 1)
 		}
 		readback, err := runtime.repository.ReadReplyRecoveryHistoryBoundary(ctx, options.tenant)
 		if err != nil || !sameHistoryBoundary(boundary, readback) {
-			fmt.Fprintln(stderr, "历史边界写入后读回不符；保留服务停止并重新 read")
-			return 1
+			return reportHistoryFailure(stderr, "历史边界写入后读回不符；保留服务停止并重新 read", 1)
 		}
 		repeated := sameHistoryBoundary(before, readback)
 		auditActor := options.actor
@@ -153,8 +170,7 @@ func runHistoryCommand(ctx context.Context, arguments []string, stdout, stderr i
 			auditActor = 0
 		}
 		if err := runtime.repository.CheckReplyRecoveryHistoryAudit(ctx, options.tenant, readback, auditActor); err != nil {
-			fmt.Fprintln(stderr, "历史边界审计读回未确认；保留服务停止，不得删除或重设边界")
-			return 1
+			return reportHistoryFailure(stderr, "历史边界审计读回未确认；保留服务停止，不得删除或重设边界", 1)
 		}
 		boundary = readback
 		output.RepeatedSame = &repeated
@@ -163,10 +179,7 @@ func runHistoryCommand(ctx context.Context, arguments []string, stdout, stderr i
 		output.Phase = boundary.Phase
 		output.MaxHubID = boundary.MaxHubID
 	}
-	if err := json.NewEncoder(stdout).Encode(output); err != nil {
-		fmt.Fprintln(stderr, "历史边界结果输出失败；使用 read 复核")
-		return 1
-	}
+	successfulOutput = &output
 	return 0
 }
 
@@ -231,14 +244,18 @@ func safeHistoryTarget(value string, host bool) bool {
 	return true
 }
 
-func runHistoryProcess(arguments []string) int {
+func runHistoryProcess(arguments []string) (code int) {
 	stdout, stderr := os.Stdout, os.Stderr
 	sink, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
-		fmt.Fprintln(stderr, "无法初始化安全输出，未连接数据库")
-		return 1
+		return reportHistoryFailure(stderr, "无法初始化安全输出，未连接数据库", 1)
 	}
-	defer sink.Close()
+	defer func() {
+		closeError := sink.Close()
+		if closeError != nil && code == 0 {
+			code = reportHistoryFailure(stderr, "安全输出通道关闭失败", 1)
+		}
+	}()
 	os.Stdout, os.Stderr = sink, sink
 	defer func() { os.Stdout, os.Stderr = stdout, stderr }()
 	log.SetOutput(sink)

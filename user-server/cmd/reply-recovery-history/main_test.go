@@ -163,6 +163,20 @@ func TestReplyRecoveryHistoryCommand_DispatchesAndReadsBackWithoutImplementingBo
 	}
 }
 
+func TestReplyRecoveryHistoryCommand_CloseFailureSuppressesSuccessfulOutput(t *testing.T) {
+	responses := &historyRepositoryResponses{testing: t, reads: []*repository.ReplyRecoveryHistoryBoundary{nil}}
+	open := func(context.Context) (historyRuntime, error) {
+		return historyRuntime{
+			repository: responses,
+			close:      func() error { return errors.New("connection close failed") },
+		}, nil
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runHistoryCommand(context.Background(), []string{"--action=read", "--tenant=18"}, &stdout, &stderr, open); code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "关闭") || strings.Contains(stderr.String(), "connection") {
+		t.Fatalf("连接关闭失败不得输出成功或底层错误：code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestReplyRecoveryHistoryCommand_RedactsErrorsAndPanics(t *testing.T) {
 	for _, panicRuntime := range []bool{false, true} {
 		var stdout, stderr bytes.Buffer
