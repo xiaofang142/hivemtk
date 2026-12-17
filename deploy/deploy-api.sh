@@ -19,21 +19,24 @@ FORCE=0
 DRY_RUN=0
 SKIP_TESTS=0
 HEALTH_ONLY=0
+FAILURE_ACTION=rollback
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --skip-tests) SKIP_TESTS=1 ;;
     --health-only) HEALTH_ONLY=1 ;;
+    --fail-stop) FAILURE_ACTION=stop ;;
     -h|--help)
       cat <<'EOF'
 链 A：API 发布线上（user-server → mtk-prod）
-用法：deploy/deploy-api.sh [--force] [--dry-run] [--skip-tests] [--health-only]
+用法：deploy/deploy-api.sh [--force] [--dry-run] [--skip-tests] [--health-only] [--fail-stop]
   默认            变更驱动，执行 go vet 和完整 make test-go 后发布
   --force         跳过变更门
   --dry-run       执行预检与构建，不上传或重建生产容器
   --skip-tests    跳过测试，不用于正常完整发布验收
   --health-only   发布后仅发起健康检查，默认口令检查记为未判定
+  --fail-stop     新版启动或健康检查失败后停止服务，不恢复或启动旧二进制
 前置：mtk-prod SSH 免密、本机 Go 与 make、真实 PostgreSQL 测试凭证。
 发布流程与回滚说明：docs/operations/RELEASE-PIPELINE.md
 EOF
@@ -203,6 +206,9 @@ ok "二进制 user-server.bak-${STAMP} 与部署前 schema 身份均已留证"
 rollback() {
   warn "触发回滚（${1:-未知原因}）"
   rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || die "回滚拒绝：无法停止目标服务；未恢复或启动旧二进制"
+  if [ "${FAILURE_ACTION}" = stop ]; then
+    die "部署失败停机：${1:-未知原因}；目标服务已停止，未恢复或启动旧二进制，须使用兼容历史隔离边界的版本修复"
+  fi
   sleep 5
   local current_schema_identity current_schema_fingerprint current_binary_sha rollback_health rollback_schema_identity
   current_schema_identity="$(message_hub_schema_read "${SSH_HOST}" "${SCRIPT_DIR}/message_hub_schema.sql" 2>/dev/null)" || die "回滚拒绝：无法读取当前 message_hub schema；目标服务保持停止且数据不变"
@@ -306,6 +312,7 @@ cat > "${STATE_FILE}" <<EOF
   "container_started_at": "${STARTED_AT:-unknown}",
   "verify_note": "$({ [ -s "${READ_FALLBACKS_FILE}" ] && printf 'fallback: %s（ssh 读数失败，值来源见 RELEASE-PIPELINE.md）' "$(paste -sd, "${READ_FALLBACKS_FILE}")"; } || true)",
   "rollback_binary": "${REMOTE_DIR}/user-server.bak-${STAMP}",
+  "failure_action": "${FAILURE_ACTION}",
   "message_hub_schema_identity": ${ROLLBACK_SCHEMA_IDENTITY_JSON},
   "message_hub_schema_sha256": "${ROLLBACK_SCHEMA_FINGERPRINT}",
   "default_credential_probe": "${PROBE_STATUS}",
@@ -324,7 +331,7 @@ ok "================ 发布完成 ================"
 log "代码：${HEAD_SHORT}（${CHANGED_COUNT} 个 user-server 提交）"
 log "线上二进制 sha256=${REMOTE_SHA_AFTER:0:16}…"
 log "容器启动=${STARTED_AT}"
-log "回滚点：二进制 ${REMOTE_DIR}/user-server.bak-${STAMP} / schema sha256=${ROLLBACK_SCHEMA_FINGERPRINT:0:16}…（自动回滚只允许 schema 精确匹配）"
+log "回滚点：二进制 ${REMOTE_DIR}/user-server.bak-${STAMP} / schema sha256=${ROLLBACK_SCHEMA_FINGERPRINT:0:16}…（failure_action=${FAILURE_ACTION}；自动回滚只允许 schema 精确匹配）"
 log "台账：${STATE_FILE}"
 echo
 log "待办：把本次发布登记进 docs/operations/PROD_TOPOLOGY_CHANGES.md（版本/buildId/时间/回滚点）"

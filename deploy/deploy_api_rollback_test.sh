@@ -87,7 +87,7 @@ case "$1" in
             altered_backup) printf 'synthetic-altered-backup\n' > "${REMOTE_DIR}"/user-server.bak-* ;;
           esac
           case "${SCENARIO}" in
-            initial_health_failure) exit 71 ;;
+            initial_health_failure) exit 0 ;;
             successful_deploy) exit 0 ;;
             *) exit 71 ;;
           esac
@@ -167,8 +167,12 @@ STUB
 chmod +x "${TEST_ROOT}"/bin/*
 
 run_case() {
-  local scenario="$1" case_root case_repo exit_code
-  case_root="${TEST_ROOT}/${scenario}"
+  local scenario="$1" failure_action="${2:-rollback}" case_root case_repo exit_code
+  local deployment_arguments=(--skip-tests --health-only)
+  if [ "${failure_action}" = stop ]; then
+    deployment_arguments+=(--fail-stop)
+  fi
+  case_root="${TEST_ROOT}/${scenario}-${failure_action}"
   case_repo="${case_root}/repo"
   mkdir -p "${case_repo}/deploy" "${case_repo}/user-server" "${case_root}/remote" "${case_root}/temp"
   cp "${SCRIPT_DIR}/deploy-api.sh" "${SCRIPT_DIR}/test_gate.sh" "${case_repo}/deploy/"
@@ -183,13 +187,14 @@ run_case() {
   exit_code=0
   PATH="${TEST_ROOT}/bin:${PATH}" CASE_ROOT="${case_root}" SCENARIO="${scenario}" \
     REMOTE_DIR="${case_root}/remote" HIVE_REMOTE_DIR="${case_root}/remote" HIVE_SSH_HOST=fixture \
-    TMPDIR="${case_root}/temp" bash "${case_repo}/deploy/deploy-api.sh" --skip-tests --health-only \
+    TMPDIR="${case_root}/temp" bash "${case_repo}/deploy/deploy-api.sh" "${deployment_arguments[@]}" \
     > "${case_root}/output.log" 2>&1 || exit_code=$?
-  if ! python3 - "${case_root}" "${scenario}" "${exit_code}" <<'PY'
+  if ! python3 - "${case_root}" "${scenario}" "${exit_code}" "${failure_action}" <<'PY'
 from pathlib import Path
 import sys
 
 root, scenario, exit_code = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+failure_action = sys.argv[4]
 events = (root / 'events.log').read_text().splitlines()
 output = (root / 'output.log').read_text()
 query_file = root / 'query-before.sql'
@@ -201,6 +206,8 @@ if scenario == 'successful_deploy':
     assert 'message_hub_schema_identity' in state and 'message_hub_schema_sha256' in state
     assert 'message-hub-v2|' in state
     assert '"default_credential_probe": "inconclusive"' in state
+    if failure_action == 'stop':
+        assert '"failure_action": "stop"' in state
     assert not (root / 'probe-invoked').exists()
     assert not any(event.startswith('tag|docker tag mtk-user-server:rollback-') for event in events)
     raise SystemExit(0)
@@ -214,6 +221,19 @@ else:
         assert 'upload' in events and 'new-start' in events, f'known legacy shape was rejected before upload: {scenario}'
     assert events.index('schema-before') < events.index('upload') < events.index('new-start')
     assert 'stop' in events, 'rollback did not stop the target service'
+    if failure_action == 'stop':
+        assert 'restore' not in events and 'old-start' not in events, 'fail-stop restored or started an incompatible old worker'
+        assert events.count('stop') == 1, 'fail-stop did not make exactly one stop attempt'
+        assert 'schema-after' not in events, 'fail-stop entered the binary rollback path'
+        assert (root / 'remote/user-server').read_text() == 'synthetic-new-binary\n'
+        if scenario == 'stop_failure':
+            assert '无法停止目标服务' in output, 'a failed stop must be reported explicitly'
+        else:
+            assert (root / 'stopped').exists(), 'fail-stop did not leave the service stopped'
+            assert '失败停机' in output
+        assert '2222222222222222222222222222222222222222' not in (root / 'repo/deploy/.api-deploy-state.json').read_text(), 'failed deployment was recorded as successful'
+        assert not (root / 'probe-invoked').exists()
+        raise SystemExit(0)
     if scenario == 'stop_failure':
         assert 'restore' not in events and 'old-start' not in events
     else:
@@ -240,7 +260,7 @@ PY
     cat "${case_root}/events.log" "${case_root}/output.log" >&2
     return 1
   fi
-  printf 'PASS %s\n' "${scenario}"
+  printf 'PASS %s %s\n' "${scenario}" "${failure_action}"
 }
 
 run_case compatible_five
@@ -270,3 +290,7 @@ run_case rollback_build_failure
 run_case rollback_health_failure
 run_case initial_health_failure
 run_case successful_deploy
+run_case compatible_five stop
+run_case initial_health_failure stop
+run_case stop_failure stop
+run_case successful_deploy stop

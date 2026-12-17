@@ -70,7 +70,7 @@ git add -A && git commit && git push gitee-upstream master && git push upstream 
 
 | 链 | 执行器 | 内部机制 | 依赖的既有通道 |
 |---|---|---|---|
-| A | `deploy/deploy-api.sh` | 变更门（对比 `deploy/.api-deploy-state.json` 的 `deployed_sha` 与 `git log <基线>..HEAD -- user-server/`）→ 质量门 → `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译 → scp + 双端 sha256 → 镜像/二进制双备份 → `docker compose up -d --build` → 容器内 + 公网双健康检查 → 失败自动回滚 → 写台账 | SSH `mtk-prod` 免密（`~/.ssh/config`） |
+| A | `deploy/deploy-api.sh` | 变更门（对比 `deploy/.api-deploy-state.json` 的 `deployed_sha` 与 `git log <基线>..HEAD -- user-server/`）→ 质量门 → `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译 → scp + 双端 sha256 → 备份二进制并记录 schema 身份 → `docker compose up -d --build` → 容器内 + 公网双健康检查 → 失败后按模式停机或校验后恢复二进制 → 写台账 | SSH `mtk-prod` 免密（`~/.ssh/config`） |
 | B | `scripts/publish.mjs` | 版本一致性门 → 发行口径门（缺 `BRIDGE_ONLINE_SERVER` 拒绝构建）→ `npm run release` + 产物校验 → 备份旧加载目录（保留 5 份）→ `rsync -a --delete` → ego-browser 打开 `chrome://extensions`、搜索框过滤到唯一卡片、点「重新加载」、快照读回版本号回验 | ego-browser（复用登录态，独立 Space 不抢标签页） |
 | C | `scripts/upload-platform-asset.mjs` | ego-browser 打开平台后台（复用运营登录态）→ 页面上下文 `fetch` 直调 `POST /platform/asset-market/file-assets`（zip 由父进程读成 base64 经 evaluate argument 传入）→ 调 `batch-publish` 留痕 → 回验租户端页面 | ego-browser + 平台后台登录态 |
 
@@ -116,15 +116,20 @@ deploy/deploy-api.sh              # 变更驱动：检测到未发布提交才�
 deploy/deploy-api.sh --dry-run    # 只预检+编译，不碰线上
 deploy/deploy-api.sh --force      # 跳过变更门（首次/台账失效时）
 deploy/deploy-api.sh --skip-tests # 跳过 go test
+deploy/deploy-api.sh --fail-stop  # 失败后停止服务，不恢复或启动旧二进制
 ```
 
 需要仅做发布后健康检查时，使用 `deploy/deploy-api.sh --health-only`。该选项保留发布前测试、上次失败阻断、构建校验和回滚流程，发布后不会尝试登录。台账中的 `default_credential_probe` 记为 `inconclusive`，表示本次未判定。
 
 流程：预检（master / 无未提交 / 已 push / 变更门）→ `go vet` + `go test`
 （DB 门禁失败单独识别）→ `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译 →
-scp + **双端 sha256 校验** → 镜像打 `rollback-<时间戳>` 标签 + 二进制 `.bak` 备份 →
+scp + **双端 sha256 校验** → 二进制 `.bak` 备份并记录 message_hub schema 身份与指纹 →
 `docker compose up -d --build user-server` → 容器内与公网双健康检查 →
-失败**自动回滚**（二进制 → 镜像标签两级）→ 写台账。
+失败时先停止目标服务；默认模式仅在 schema 精确兼容、指纹未变且备份 hash 一致时恢复二进制，启动后再核健康、schema 和二进制 hash。没有镜像回退。成功才写台账。
+
+`--fail-stop` 用于旧版无法识别新持久状态的发布。新版就位、启动或容器内健康检查失败后，脚本尝试停止目标服务；停止成功则退出非零，保留新版二进制和备份，不进入旧版恢复流程。停止失败会明确报错，不声称服务已经停止，也不启动旧版。成功部署的台账写入 `failure_action=stop`；该选项保留发布前全部测试与校验。
+
+首次启用回复历史隔离时，先完成本地验收和产物准备，再停止旧 API 并确认旧在途 worker 已结束；使用不启动 worker 的初始化命令，对指定租户读取边界、写入 hold、原子冻结实际 hub 上界并重复读取核对。随后只启动识别该边界的新版本，发布必须携带 `--fail-stop`。初始化命令及其具体操作记录须随隔离实现一并验收，当前脚本仅提供发布失败后的停机保障。初始化失败时保持旧 API 停止；不得删除边界、扩大已冻结上界、将 review 收据恢复 pending，或直接启动不识别边界的备份版本。业务恢复须由兼容该持久状态的修复版本完成。
 
 前置：本机 `~/.ssh/config` 有 `mtk-prod` 且 BatchMode 免密可用（已具备）。
 
