@@ -377,8 +377,12 @@ func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChan
 		event.Extra[k] = v
 	}
 	event.Extra["account_id"] = accountID
-	if err := s.ingressHandler(ctx).HandleIngressMessage(ctx, event); err != nil {
+	result, err := s.ingressHandler(ctx).handleIngressMessageWithResult(ctx, event)
+	if err != nil {
 		return nil, &tgDispatchExtra{NewOpportunity: false}, err
+	}
+	if result != nil && (!result.Accepted || result.Duplicate) {
+		return nil, nil, nil
 	}
 
 	// 官方对这两类只给 ID、不给正文也不给直链：占位符之上必须当场换一次资源链接并转存，
@@ -447,8 +451,12 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 		Timestamp:      time.Now(),
 		Extra:          map[string]any{"account_id": accountID},
 	}
-	if err := s.ingressHandler(ctx).HandleIngressMessage(ctx, event); err != nil {
+	result, err := s.ingressHandler(ctx).handleIngressMessageWithResult(ctx, event)
+	if err != nil {
 		return nil, &tgDispatchExtra{NewOpportunity: false}, err
+	}
+	if result != nil && (!result.Accepted || result.Duplicate) {
+		return nil, nil, nil
 	}
 
 	return hub, &tgDispatchExtra{NewOpportunity: false}, nil

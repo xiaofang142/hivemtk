@@ -128,35 +128,40 @@ func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 	}
 }
 
-func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
+func (s *WebhookService) publishAuthorizedCustomerMessage(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) (context.Context, bool) {
 	ctx, err := s.accountReplyContextForEntry(ctx, webhookMessagePolicyScope(channel, accountID, p, hubMsg))
 	if err != nil {
-		return
+		return ctx, false
 	}
 	var authorized bool
 	ctx, authorized = s.authorizeGroupReply(ctx, channel, accountID, p, hubMsg)
 	if !authorized {
-		return
+		return ctx, false
 	}
 
-	{
-		customerID := ""
-		sessionID := ""
-		if hubMsg != nil {
-			customerID = hubMsg.SenderID
-			if hubMsg.ConversationID != "" {
-				sessionID = hubMsg.ConversationID
-			}
+	customerID := ""
+	sessionID := ""
+	if hubMsg != nil {
+		customerID = hubMsg.SenderID
+		if hubMsg.ConversationID != "" {
+			sessionID = hubMsg.ConversationID
 		}
-		agent_runtime.PublishCustomerMessage(ctx, string(channel), accountID, customerID, sessionID, p.Content, p.EventID)
+	}
+	agent_runtime.PublishCustomerMessage(ctx, string(channel), accountID, customerID, sessionID, p.Content, p.EventID)
+	return ctx, true
+}
+
+func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
+	ctx, authorized := s.publishAuthorizedCustomerMessage(ctx, channel, accountID, p, hubMsg)
+	if !authorized {
+		return
 	}
 
 	if s.smartOrchestrator != nil {
 		s.triggerSmartOrchestrator(ctx, channel, accountID, p, hubMsg)
 		return
 	}
-	var batch *replyMessageBatchClaim
-	ctx, batch, err = s.ensureReplyMessageBatch(ctx, hubMsg)
+	ctx, batch, err := s.ensureReplyMessageBatch(ctx, hubMsg)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("channel", string(channel)).Str("account_id", accountID).Msg("客服入站消息无法绑定回复批次")
 		return

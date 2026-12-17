@@ -83,16 +83,6 @@ func batchKReplySource(t *testing.T, ctx context.Context, ws *WebhookService, pl
 	return payload, source
 }
 
-// 批K：QQ 入站的 AI 触发归属只有一处——dispatchQQ → 中台 Ingress（aiTrigger=TriggerInboundAI），
-// handleJob 里 `if triggerAI && channel != ChannelQQ` 是「同一条消息只回一次」的承重守卫。
-//
-// 它此前零生产路径用例：唯一相关的一条 TestQQ_TriggerSalesEngineGuard 打的是生产里没人调的
-// triggerQQSalesEngine，两次调用都没有任何断言。本用例把守卫两侧各钉一行：
-//   - 中台那一臂必须恰好 1 次（有人把守卫扩成「QQ 连 Ingress 也不触发」就红：消息没人回）
-//   - handleJob 那一臂 QQ 必须 0 次（删掉或反向 channel != ChannelQQ 就红：同一条消息两份回复）
-//   - 同一臂的非 QQ 渠道（抖音）必须恰好 1 次（整段触发被删/写反就红：那才是"其余渠道零回复"）
-//
-// batchKSalesEngineEntryCounter 挂上全局事件总线并订阅 TopicCustomerMessageReceived，返回读计数的函数。
 func batchKSalesEngineEntryCounter(t *testing.T) func() int {
 	t.Helper()
 	var mu sync.Mutex
@@ -225,10 +215,6 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 		t.Fatalf("同一条 QQ 消息在 handleJob 里被二次触发 AI（就是双重回复那个老病），多打 %d 次；承重守卫是 webhook.go 的 channel != ChannelQQ", got)
 	}
 
-	// 反向一臂：守卫的 else 侧（非 QQ 渠道）必须在 handleJob 里恰好触发一次。
-	// 只钉 QQ 那一臂，等于允许有人把整段触发删掉或把条件写反而全绿——那时 QQ 仍能经中台收到回复，
-	// 抖音/企微/飞书却一条都收不到（§17.7 处置② 要求的"其余渠道恰好一次"就是这一格）。
-	// 抖音走 default 分支（无账号级 AI 开关，shouldTriggerAI 直接放行），不碰任何家账号表。
 	dyEvtID := fmt.Sprintf("k-dy-%d", time.Now().UnixNano())
 	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, tenant.DefaultTenantID, "douyin", "batchk-douyin")
 	seedCanonicalAccountReplyPolicy(t, db, tenant.DefaultTenantID, dyAccountID, agent.AgentID)
@@ -259,10 +245,10 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	}
 	event.StopGlobal()
 	if got := douyinSalesEntry(); got != 1 {
-		t.Fatalf("非 QQ 渠道的 AI 触发归属在 handleJob，期望恰好 1 次，实际 %d 次（0＝触发被删掉/条件写反，客户收不到回复）", got)
+		t.Fatalf("抖音入箱生成仍应保留一次客户消息通知，实际 %d 次", got)
 	}
-	if tr.called != 1 {
-		t.Fatalf("抖音回调控制腿不得另经中台触发，QQ 加抖音的中台累计应仍为 1 次，实际 %d 次", tr.called)
+	if tr.called != 2 || tr.lastChannel != "douyin" || tr.lastAccount != dyAccountID || tr.lastEventID != dySource.MsgID {
+		t.Fatalf("QQ 加抖音应各经入箱触发一次，实际累计 %d 次，渠道 %q，账号 %q，事件 %q", tr.called, tr.lastChannel, tr.lastAccount, tr.lastEventID)
 	}
 	batchKRequireReplyBatch(t, ctx, db, "douyin", dyAccountID, dySource.MsgID)
 }

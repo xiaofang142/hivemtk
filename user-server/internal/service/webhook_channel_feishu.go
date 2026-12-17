@@ -265,8 +265,12 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 			event.Extra["file_name"] = mediaName
 		}
 	}
-	if err := s.ingressHandler(ctx).HandleIngressMessage(ctx, event); err != nil {
+	result, err := s.ingressHandler(ctx).handleIngressMessageWithResult(ctx, event)
+	if err != nil {
 		return nil, err
+	}
+	if result != nil && (!result.Accepted || result.Duplicate) {
+		return nil, nil
 	}
 
 	// 媒体转存（best-effort）：异步下载飞书资源并回填长期 URL。

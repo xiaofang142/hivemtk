@@ -1,6 +1,6 @@
 # 后端完整回归失败归因与最小修复（2026-12-17）
 
-首段交付三个测试文件的夹具／协议修复及 56 个顶层失败的静态归因；后续有限续修见末节。运行时验证状态为 **partial / not-run**：本会话未执行 Go build、vet、test 或数据库操作，不能据此声称这 56 项已通过。model、共享生产实现及所有运行时验收由主协调接手。
+首段交付三个测试文件的夹具／协议修复及 56 个顶层失败的静态归因；后续有限续修和四个获准 webhook 文件的归属修复见末节。运行时验证状态为 **partial / not-run**：本会话未执行 Go build、vet、test 或数据库操作，不能据此声称这 56 项已通过。model、其他共享生产实现及所有运行时验收由主协调接手。
 
 ## 范围与原始证据
 
@@ -10,7 +10,7 @@
 - 日志：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/contact-action-full-tests-20261216.log`。
 - 日志 SHA-256：`72e0f5252359d12375d847d55890d183ffd5550eab1cc7c7da514a95681868bb`。
 - 按行首 `--- FAIL:` 计数：channelgw 1、controller 4、model 2、service 49，共 56；不重复计算缩进的子用例。
-- 首段没有修改 service；续修仅修改末节列明的 service 测试。协调工作树、CRM、customer_profile、ai_reply_recovery、reply_authorization、message_hub_inbox_ctx 及所有生产文件保持只读；没有推送、部署、浏览器操作、发送真实消息或恢复循环监测。
+- 首段没有修改 service；续修修改末节列明的 service 测试及四个获准 webhook 文件。协调工作树、CRM、customer_profile、ai_reply_recovery、reply_authorization、message_hub_inbox_ctx 及其他生产文件保持只读；没有推送、部署、浏览器操作、发送真实消息或恢复循环监测。
 
 实施前已写 `.specify/bugs/backend-reconciliation-failures-20261217/assessment.md`，比较过复用真实夹具、放宽生产验证、跳过失败、跨领域修复四个选项。选择复用既有夹具和合法协议输入；其余选项会削弱安全断言或越过文件所有权。该目录被 Git 忽略，提交内的本文件保留评估、变更、证据和交接信息。
 
@@ -322,3 +322,9 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce_|TestBatchK_
 ```
 
 媒体测试提交 `40a696499` 保留旧 MediaExempt，可独立取测；随后适配仅删除该无租户、空 text 冒充媒体的陈旧测试，所有有效文本防抖正例与共享 `newDebounceFixture` 签名／实现不变。替代用例具备两条文本正控制和真实冻结来源，并非把旧断言改成 0；无需改变已符合契约的生产媒体门禁。gofmt／暂存差异检查通过，文档门 400 文件零断链；Go／DB 状态仍为 **not-run**。
+
+归属测试提交为 `06b9ea522`，保留旧 BatchK 断言供协调端独立 RED；实现／适配从该提交继续。`webhook_ai.go` 把原销售入口的账号策略、群授权和 Publish 原样抽到 `publishAuthorizedCustomerMessage`，返回原授权上下文供 TG／WA 等既有入口继续使用，业务代码不复制。`webhook.go` 对 Feishu／Douyin／TikTok 只调用该边界并结束回调，完全不进入 ensure／Claim／生成。三个 dispatch 分支改用既有带结果适配器，拒绝或重复即不返回 hub，从而不通知、不重复下载；仍保留原媒体引用和入箱后的首次异步下载。未扩展 IngressPipeline 接口；error-only 管线继续沿用成功即返回 nil result 的既有兼容语义，生产当前使用可返回结果的 concrete ingress。
+
+旧 NonQQ 断言适配为 WeCom 入箱一次／通知零、Feishu 入箱一次／通知一次、WA 入箱零／通知一次；通知通过总线排空后检查。QQ 的原入箱／回调隔离腿保留，Douyin 对照改为两渠道累计入箱两次并保留一次通知和精确来源批次；新归属测试的断言及夹具不因实现改变。四个生产文件的改动只涉及上述控制流与抽取，TG 专用门控／元数据、WA 多消息合并、QQ／WeCom 分发、回复资格、结果和恢复 owner 文件未修改。
+
+实现段静态检查：七个本轮 Go 文件 `gofmt -l` 无输出，`git diff --check` 退出 0。额外运行 `python3 scripts/check-layer-boundary.py` 扫描 2039 个非测试 Go 文件，退出 1，唯一命中 `controller/report.go` 的 repository import；该文件从起始基线 `63d7b7b5f6b8e9e0175e6f2e265700ea2ffe656d` 至本轮无差异，最近来源为 `3fb4aac50a294878040369ce6f2ef7a555b7516e`，不在当前 owner 范围，未改写。协调端需由该领域 owner 修复并重跑此门后才可集成，不能把本段视为候选组合绿灯。Graphify 重建仍在导入阶段报 `ModuleNotFoundError: No module named 'graphify'`，无依赖安装或生成物；补齐既有工具环境后再执行仓内重建命令。本会话 Go／DB／build／vet 仍为 **not-run**，RED／GREEN 和 TG／WA 等运行时回归均由主协调统一执行。

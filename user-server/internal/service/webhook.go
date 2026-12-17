@@ -998,8 +998,14 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 
 	identityVerified := establishWebhookAccountNamespace(channel, payload, hubMsg)
 	triggerAI := identityVerified && s.shouldTriggerAI(ctx, channel, job.account)
-	// QQ 渠道 AI 触发已由 dispatchQQ → Ingress（aiTrigger=webhookSvc.TriggerInboundAI）
-	// 完成，这里不再走 triggerSalesEngine，避免同一事件双触发 AI（双重回复）。
+	switch channel {
+	case ChannelFeishu, ChannelDouyin, ChannelTiktok:
+		if triggerAI {
+			s.publishAuthorizedCustomerMessage(ctx, channel, job.account, payload, hubMsg)
+		}
+		s.markProcessed(ctx, job.event)
+		return
+	}
 	if channel == ChannelTelegram && tgExtra != nil && tgExtra.GateHandled {
 		if tgExtra.GateMuted {
 			logger.Infof("[Webhook] TG 群门控互锁：发言人未通过验证，不触发 AI event=%s chat=%s sender=%s",
