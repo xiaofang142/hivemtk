@@ -308,6 +308,59 @@ func TestProfileBatchServiceEmitsIndependentRequestsAndCommitsAtomically(t *test
 	}
 }
 
+func TestProfileBatchServiceReschedulesCommitHookFailure(t *testing.T) {
+	dispatcher := newProfileBatchStubDispatcher(func(_ context.Context, hubID uint, _ int, _ string) (string, error) {
+		return profileBatchSupportedOutput(101, "游泳意向", "interest", 0.8, 101), nil
+	})
+	fixture := newProfileBatchTestFixture(t, 20, dispatcher)
+	fixture.addVocabulary(t, 1, "游泳意向", "interest")
+	now := time.Now().UTC()
+	hub := fixture.addGroupHub(t, 101, "g-hook", "甲", "想学游泳", now.Add(-2*time.Minute), now.Add(-2*time.Minute))
+	hookCalls := 0
+	fixture.service.beforeProfileBatchCommit = func(context.Context) error {
+		hookCalls++
+		if hookCalls == 1 {
+			return errors.New("temporary commit check failure")
+		}
+		return nil
+	}
+	fixture.enqueue(hub)
+	fixture.recoverNow(t)
+
+	var batch model.ProfileBatch
+	if err := fixture.database.WithContext(fixture.ctx).Where("tenant_id = ?", 20).First(&batch).Error; err != nil {
+		t.Fatal(err)
+	}
+	if batch.Status != model.ProfileBatchStatusRetry || batch.ClaimToken != "" || batch.LeaseUntil != nil {
+		t.Fatalf("commit hook failure must release batch for retry, batch=%+v", batch)
+	}
+	var member model.ProfileBatchMember
+	if err := fixture.database.WithContext(fixture.ctx).Where("tenant_id = ?", 20).First(&member).Error; err != nil {
+		t.Fatal(err)
+	}
+	if member.State != model.ProfileBatchMemberValidated || member.ResultJSON == "" {
+		t.Fatalf("validated member must be retained across commit retry, member=%+v", member)
+	}
+	var assignmentCount int64
+	fixture.database.WithContext(fixture.ctx).Model(&model.CustomerTagAssignment{}).Where("tenant_id = ?", 20).Count(&assignmentCount)
+	if assignmentCount != 0 {
+		t.Fatalf("failed hook must not write tags, assignments=%d", assignmentCount)
+	}
+
+	fixture.retryDueNow()
+	fixture.recoverNow(t)
+	if dispatcher.callCount(101) != 1 {
+		t.Fatalf("retry must reuse validated result without re-inference, calls=%d", dispatcher.callCount(101))
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", 20, batch.ID).First(&batch).Error; err != nil || batch.Status != model.ProfileBatchStatusCompleted {
+		t.Fatalf("retry must complete batch, batch=%+v err=%v", batch, err)
+	}
+	fixture.database.WithContext(fixture.ctx).Model(&model.CustomerTagAssignment{}).Where("tenant_id = ?", 20).Count(&assignmentCount)
+	if assignmentCount != 1 {
+		t.Fatalf("successful retry must commit one tag, assignments=%d", assignmentCount)
+	}
+}
+
 func TestProfileBatchServiceRetriesFailedMemberAndReusesValidatedIntermediate(t *testing.T) {
 	dispatcher := newProfileBatchStubDispatcher(func(_ context.Context, hubID uint, _ int, _ string) (string, error) {
 		if hubID == 101 {

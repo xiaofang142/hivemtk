@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -36,9 +38,16 @@ type AgentQualityPolicyChange struct {
 
 func NewAgentQualityPolicyService(policies *repository.AgentQualityPolicyRepository, resolve func(context.Context, uint) (CustomerDataScope, error)) *AgentQualityPolicyService {
 	svc := &AgentQualityPolicyService{policies: policies, resolve: resolve}
-	svc.readyForCutover = func(_ context.Context, policy model.AgentQualityPolicy) error {
+	svc.readyForCutover = func(ctx context.Context, policy model.AgentQualityPolicy) error {
 		if policy.AccountID == 0 || policy.AgentID == 0 {
 			return ErrAgentQualityNotReady
+		}
+		blockers, err := policies.CutoverBlockers(ctx, policy.AccountID, policy.Module)
+		if err != nil {
+			return errors.Join(ErrAgentQualityNotReady, err)
+		}
+		if len(blockers) > 0 {
+			return fmt.Errorf("%w: %s", ErrAgentQualityNotReady, strings.Join(blockers, ", "))
 		}
 		return nil
 	}
