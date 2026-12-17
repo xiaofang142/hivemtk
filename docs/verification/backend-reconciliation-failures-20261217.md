@@ -309,3 +309,14 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWeComApplicationMemberRe
 第一段先新增 `TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold`，完整阅读防抖、公共回复夹具、canonical 策略／映射夹具、入站表集合及来源持久化后复用现有真实 Telegram 账号 41、租户、agent、enforce 策略、独立缓存；阈值设 2，显式即时防抖。四条非候选分别为空 text、blank 原文、无 URL 且带 file_id 的官方图片、带说明和 URL 的图片，逐条核对持久原文／类型／资源／零收据／零触发。后续两条文本仅第二条触发一次，批次来源精确为两条文本；六条重放后仍六行、两收据、一批次、一次触发。旧 MediaExempt 在测试提交中保留，下一适配提交单独退役；不修改生产资格或共享夹具，不用零 trigger 单断言替换旧契约。运行时由主协调统一执行，本树 **not-run**。
 
 归属方案比较：channel-owned 标记可阻止入箱那一臂，却把生成留给 `handleJob → triggerSalesEngine → ensureReplyMessageBatch`；回调不接收 ingress 的人工锁、媒体、去重等完整退出结果，还能绕过入站资格自行 Register，并跳过入箱防抖。选择飞书、抖音及共用 TikTok 官方／generic 分支统一入箱生成，回调只保留独立通知；不扩域接口，不复制销售触发业务。必要通知复用现有 `PublishCustomerMessage` 边界，保留内容审查、GEO 及已有订阅字段；通知不得调用 ensure／Claim 或启动生成，同一权威入站仅一次。TG／WA 的 channel-owned 门控／元数据／合并，QQ／WeCom 的入箱归属保持原状。
+
+归属测试先行段只新增于原 `webhook_batchk_nonqq_trigger_test.go`，旧 BatchK 归属断言留到后续适配。五条真实分发路径为 Feishu、Douyin 官方／generic、TikTok 官方／generic。使用真实渠道账号／映射、agent、enforce 策略、群 grant、持久 webhook 事件及收据批次；零值 WebhookService 仅装配本测试所需仓储，避免构造器后台恢复／投递循环。回调生成计数由既有 SalesEngine 故障注入点记录，先经真实账号授权和单来源批次命中一次证明计数器有效；不把总线计数当作生成次数。
+
+正例核对入箱一次、回调生成零、真实批次精确一条、群／会话／消息／方向／时间／飞书引用及抖音官方信封元数据完整。总线订阅在 `bus.Stop()` 排空后核对一次通知及原租户／账号／客户／会话／正文／事件字段；同一 job 重放后零通知增量，消息／收据／批次／触发不增加。人工锁、撤权、媒体、异租户各自核对零收据／零生成；人工解锁后仅未来文本入批次。人工／媒体保留原账号及私聊授权下的通知，撤权／异租户保持零通知。generic 无媒体类型字段，以真实占位正文验证其归一为非文本。
+
+防抖和阈值均设真实账号阈值 2；首条收据必须 pending 且零批次，第二条仅由入箱冻结精确两来源。防抖对真实缓存 `PopAll` 加同步屏障，仅控制窗口回调放行时刻；不伪造账号 gate、来源或归属标记，放行后等待触发完成并在清理阶段回收回调。等待期间每条新入站仍各通知一次。静态预期 RED 位于重复通知、人工／媒体被回调补登记、窗口关闭前 callback 认领；尚未运行，不声称已观察 RED。主协调负责运行时 RED／GREEN，命令从 `user-server/` 执行：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestBatchK_IngressOwned' -count=1
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce_|TestBatchK_|TestWeComApplicationMemberReplyAndTakeover$|TestQQ_|TestWebhook.*Telegram|TestWebhook.*WhatsApp)' -count=1
+```
