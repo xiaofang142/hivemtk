@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
@@ -17,6 +18,15 @@ func historyRecoveryFixture(t *testing.T, conversation string, age time.Duration
 		&model.TenantConfigParam{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{})
 	store := repository.NewAIReplyRecoveryRepository(ingress.database)
 	f := &aiReplyRecoveryFixture{replyIngressFixture: ingress, worker: NewAIReplyRecoveryWorker(store, ingress.svc), store: store}
+	t.Cleanup(func() {
+		for _, tenantID := range []uint{1, 2} {
+			for _, record := range []any{&model.TenantConfigParam{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}} {
+				if err := f.database.WithContext(tenant.OnlyTenant(context.Background(), tenantID)).Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
+					t.Errorf("清理历史专项合成租户 %d 的 %T 失败：%v", tenantID, record, err)
+				}
+			}
+		}
+	})
 	f.seedInbound(t, conversation, time.Now().Add(-age), nil)
 	var source model.MessageHub
 	if err := f.database.Where("conversation_id = ? AND direction = ?", conversation, "inbound").Take(&source).Error; err != nil {
