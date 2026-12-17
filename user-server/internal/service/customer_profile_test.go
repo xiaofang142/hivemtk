@@ -127,15 +127,21 @@ func TestCustomerProfileTranscript(t *testing.T) {
 		IsGroup: true, Extra: model.JSONMap{"group_name": "甲乙交流群"},
 	}
 	messages := []HistoryMessage{
-		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderName: "张三", Content: "这个多少钱"}},
+		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderID: "u1", SenderName: "张三", Content: "这个多少钱"}},
 		{ContextMessage: agentcontext.ContextMessage{Role: "assistant", Direction: "outbound", SenderName: "客服小王", Content: "99 元"}},
-		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderID: "u2", Content: "我也想问"}},
+		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderID: "u2", SenderName: "u2", Content: "我也想问"}},
 	}
 	got := buildProfileTranscript(messages, hub)
-	for _, want := range []string{"群聊名称：甲乙交流群", "张三：这个多少钱", "客服小王（我方）：99 元", "u2：我也想问"} {
+	for _, want := range []string{"张三：这个多少钱", "客服小王（我方）：99 元"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("transcript missing %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "甲乙交流群") {
+		t.Errorf("画像对话上下文不得携带群名推断线索:\n%s", got)
+	}
+	if strings.Contains(got, "我也想问") {
+		t.Errorf("群画像不得把其他群成员发言归因给当前客户:\n%s", got)
 	}
 	fallback := buildProfileTranscript(nil, &model.MessageHub{SenderName: "张三", Content: "在吗"})
 	if fallback != "对话记录：\n张三：在吗" {

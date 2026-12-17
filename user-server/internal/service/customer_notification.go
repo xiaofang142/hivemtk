@@ -98,6 +98,35 @@ func leadNotifyIdempotencyKey(tenantID uint, clueID, eventID, recipient, channel
 	return hex.EncodeToString(h[:])[:24]
 }
 
+func leadNoticeEventID(tenantID uint, demandID, eventType, channel string) string {
+	raw := fmt.Sprintf("%d|%s|%s|%s", tenantID, strings.TrimSpace(demandID), eventType, strings.ToLower(strings.TrimSpace(channel)))
+	h := sha256.Sum256([]byte(raw))
+	return eventType + ":" + hex.EncodeToString(h[:])[:24]
+}
+
+func leadNoticeRecipientDigest(tenantID uint, demandID, eventID, channel, recipient string) string {
+	raw := fmt.Sprintf("%d|%s|%s|%s|%s", tenantID, strings.TrimSpace(demandID), eventID, strings.ToLower(strings.TrimSpace(channel)), recipient)
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])
+}
+
+func leadNoticeRecipientSetDigest(tenantID uint, demandID, eventID, channel string, recipients []string) string {
+	sorted := append([]string(nil), recipients...)
+	sort.Strings(sorted)
+	raw := fmt.Sprintf("%d|%s|%s|%s|%s", tenantID, strings.TrimSpace(demandID), eventID, strings.ToLower(strings.TrimSpace(channel)), strings.Join(sorted, "\x00"))
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])
+}
+
+func leadNoticeIdempotencyKey(tenantID uint, demandID, eventID, recipient, channel string) string {
+	if strings.TrimSpace(demandID) == "" || strings.TrimSpace(eventID) == "" {
+		return leadNotifyIdempotencyKey(tenantID, "", "", recipient, channel)
+	}
+	raw := fmt.Sprintf("%d|%s|%s|%s|%s", tenantID, strings.TrimSpace(demandID), eventID, recipient, strings.ToLower(strings.TrimSpace(channel)))
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])[:24]
+}
+
 type leadNotifyOutboxItem struct { //nolint:unused // CRM-16 内存原型记录，不宣称耐久投递。
 	Key           string    `json:"key"`
 	TenantID      uint      `json:"tenant_id"`

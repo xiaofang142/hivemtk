@@ -56,6 +56,10 @@ func (r *leadMiningTenantCustomerRepo) scoped(ctx context.Context) (uint, *fakeC
 	return tenantID, r.byTenant[tenantID]
 }
 
+func (r *leadMiningTenantCustomerRepo) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func (r *leadMiningTenantCustomerRepo) GetByUnifiedID(ctx context.Context, id string) (*model.Customer, error) {
 	_, repo := r.scoped(ctx)
 	if repo == nil {
