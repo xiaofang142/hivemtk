@@ -96,7 +96,7 @@ func TestReplayDelayedOutbound_TenantLookupFailureAbandons(t *testing.T) {
 		{name: "ambiguous", err: tenant.ErrAmbiguousTenantKey},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindSendRetry)
 			lookup := &replayTenantRepoStub{err: tc.err}
 			fixture.service.bridgeAccountTenantRepo = lookup
 			fixture.service.replayDelayedOutbound(context.Background(), fixture.claim)

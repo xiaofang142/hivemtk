@@ -39,6 +39,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 		&model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{},
 	)
 }
 
@@ -215,8 +216,21 @@ func TestOutboundLifecycleParity_RetryAndReplayKeepIdentity(t *testing.T) {
 	verifyDirectReplayIdentity(t, model.DelayedKindSendRetry)
 }
 
-func TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity(t *testing.T) {
-	verifyDirectReplayIdentity(t, model.DelayedKindQuietHours)
+func TestOutboundLifecycleParity_RetiredQuietHoursPreservesIdentityWithoutReplay(t *testing.T) {
+	database := delayedReplayTestDB(t)
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	original, task := seedRetiredQuietHoursReply(t, database, ctx, ChannelCustom, "parity-retired-quiet", time.Now().Add(-time.Minute))
+	service := newOutboundParityService(t, database)
+	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true, PlatformMsgID: "must-not-send"}}
+	service.senders[ChannelCustom] = sender
+	service.replayDelayedOutbound(ctx, task)
+	after := readOutboundParityRow(t, database, ChannelCustom, task.CorrelationID)
+	if after.ID != original.ID || after.MsgID != original.MsgID || after.Content != original.Content || after.Status != original.Status || after.PlatformMsgID != "" || sender.calls != 0 {
+		t.Fatal("退役静默只能保留原出站身份，不得重放或结算成功")
+	}
+	if stored := readDelayed(t, database, task.ID); stored.Status != model.DelayedStatusPending || stored.SentAt != nil || stored.Attempts != 0 {
+		t.Fatal("退役静默不得自动重放")
+	}
 }
 
 func verifyDirectReplayIdentity(t *testing.T, kind string) {

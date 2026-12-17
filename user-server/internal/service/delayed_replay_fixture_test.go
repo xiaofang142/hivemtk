@@ -23,6 +23,7 @@ func delayedReplayTestDB(t *testing.T) *gorm.DB {
 		&model.Channel{}, &model.ChannelAccount{}, &model.BridgeAccount{}, &model.CapabilitySourceBinding{},
 		&model.MessageHub{}, &model.SessionMessage{}, &model.CustomerSession{}, &model.InboxConversation{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.DelayedOutboundReply{},
+		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{},
 	)
 }
 
@@ -93,22 +94,29 @@ func seedDelayedAIOutbound(t *testing.T, database *gorm.DB, ctx context.Context,
 
 func seedPendingAIReplay(t *testing.T, database *gorm.DB, ctx context.Context, conversationID, content, kind string, sendAt time.Time, cards ...model.RichCard) (*model.MessageHub, *model.DelayedOutboundReply) {
 	t.Helper()
+	if kind != model.DelayedKindSendRetry {
+		t.Fatalf("可执行延迟回复必须为 send_retry，收到 %q", kind)
+	}
 	original := seedDelayedAIOutbound(t, database, ctx, ChannelDouyin, conversationID, content, kind, cards...)
 	ctx = OutboundCorrelationToContext(ctx, hubCorrelationID(original.Extra))
 	task := newDelayedOutboundRecord(ctx, ChannelDouyin, original.AccountID, nil, original.Content, original, cards, kind)
-	task.SendAt = sendAt
+	task.SendAt = sendAt.Truncate(time.Microsecond)
 	tasks := repository.NewDelayedOutboundRepositoryWithDB(database)
-	var err error
-	switch kind {
-	case model.DelayedKindQuietHours:
-		err = tasks.StageQuietHoursReply(ctx, original.ID, task)
-	case model.DelayedKindSendRetry:
-		err = tasks.CreatePending(ctx, task)
-	default:
-		t.Fatalf("未知延迟任务类型 %q", kind)
-	}
+	err := tasks.CreatePending(ctx, task)
 	if err != nil || task.ID == 0 {
 		t.Fatalf("未能暂存延迟回复，错误 %v", err)
+	}
+	return original, task
+}
+
+func seedRetiredQuietHoursReply(t *testing.T, database *gorm.DB, ctx context.Context, channel WebhookChannel, conversationID string, sendAt time.Time) (*model.MessageHub, *model.DelayedOutboundReply) {
+	t.Helper()
+	original := seedDelayedAIOutbound(t, database, ctx, channel, conversationID, "已退役静默回复不得补投", model.DelayedKindQuietHours)
+	ctx = OutboundCorrelationToContext(ctx, hubCorrelationID(original.Extra))
+	task := newDelayedOutboundRecord(ctx, channel, original.AccountID, nil, original.Content, original, nil, model.DelayedKindQuietHours)
+	task.SendAt = sendAt.Truncate(time.Microsecond)
+	if err := repository.NewDelayedOutboundRepositoryWithDB(database).CreatePending(ctx, task); err != nil {
+		t.Fatalf("构造历史静默记录失败：%v", err)
 	}
 	return original, task
 }

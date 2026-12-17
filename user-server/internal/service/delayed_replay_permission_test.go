@@ -37,10 +37,7 @@ func TestDelayedReplayPermission_BothPathsRespectHumanAndNewReply(t *testing.T) 
 				svc := newOutboundParityService(t, database)
 				svc.ingressSvc = GlobalInboxIngressService()
 				ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-				kind := model.DelayedKindQuietHours
-				if path == "离线回扫" {
-					kind = model.DelayedKindSendRetry
-				}
+				kind := model.DelayedKindSendRetry
 				ctx = OutboundSessionIDToContext(ctx, "permission-original-session")
 				original, rec := seedPendingAIReplay(t, database, ctx, "permission-conversation", "合成待投答案", kind, time.Now().Add(-time.Second))
 				ctx = localBridgeSubmitContextCustomEdition(t, ctx, rec.Platform, rec.AccountID, "text")

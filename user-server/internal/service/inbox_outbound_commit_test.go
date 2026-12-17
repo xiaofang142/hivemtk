@@ -35,7 +35,7 @@ func commitOutboundAckItems(t *testing.T, svc *InboxIngressService, ctx context.
 
 func queuedBridgeReplyForTest(t *testing.T) claimedReplyFixture {
 	t.Helper()
-	fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+	fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindSendRetry)
 	fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
 	if task := fixture.storedTask(t); task.Status != model.DelayedStatusSent || fixture.sender.calls != 1 {
 		t.Fatalf("桥接应只受理一次，状态 %s，调用 %d", task.Status, fixture.sender.calls)

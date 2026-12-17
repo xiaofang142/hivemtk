@@ -230,20 +230,17 @@ func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
 		}
 	})
 
-	t.Run("免打扰首发保持一次性投递", func(t *testing.T) {
-		fixture := claimDelayedReplyForTest(t, ChannelCustom, model.DelayedKindQuietHours)
-		fixture.sender.err, fixture.sender.result = retryableSendErr(), nil
+	t.Run("已认领任务改为退役静默也不得执行", func(t *testing.T) {
+		fixture := claimDelayedReplyForTest(t, ChannelCustom, model.DelayedKindSendRetry)
+		if err := fixture.database.WithContext(fixture.ctx).Model(fixture.claim).Update("kind", model.DelayedKindQuietHours).Error; err != nil {
+			t.Fatal(err)
+		}
+		fixture.claim.Kind = model.DelayedKindQuietHours
 		fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
 		fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
 		got := fixture.storedTask(t)
-		if got.Status != model.DelayedStatusFailed || fixture.sender.calls != 1 || got.SentAt != nil {
-			t.Fatalf("quiet hours 首发失败应如实收口(failed)，got %q", got.Status)
-		}
-		if got.LastError == "" {
-			t.Error("首发失败必须保留失败原因")
-		}
-		if got.Attempts != 0 {
-			t.Errorf("quiet hours 首发不该占用重试次数，got attempts=%d", got.Attempts)
+		if got.Status != model.DelayedStatusSending || fixture.sender.calls != 0 || got.SentAt != nil || got.Attempts != 0 || got.ClaimToken != fixture.claim.ClaimToken {
+			t.Fatalf("退役静默不得沿旧租约发送或改写当前持有者，状态 %q，调用 %d", got.Status, fixture.sender.calls)
 		}
 	})
 }

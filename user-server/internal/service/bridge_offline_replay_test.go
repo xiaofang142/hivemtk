@@ -133,12 +133,12 @@ func TestOfflineReplayService_SkipsCardsAndClaimed(t *testing.T) {
 	assertDelayedBridgeClaim(t, db, ctx, original, false)
 	due := time.Now().Add(-time.Second)
 	cardRow, card := seedPendingAIReplay(t, db, ctx, "conv_card", "带卡片的回复", model.DelayedKindSendRetry, due, model.RichCard{Title: "商品 A"})
-	quietRow, quiet := seedPendingAIReplay(t, db, ctx, "conv_quiet", "静默首发", model.DelayedKindQuietHours, due)
+	quietRow, quiet := seedRetiredQuietHoursReply(t, db, ctx, ChannelDouyin, "conv_quiet", due)
 	for _, task := range []*model.DelayedOutboundReply{card, quiet} {
 		seedReplayAISession(t, db, ctx, task)
 		authorized := localBridgeSubmitContextCustomEdition(t, ctx, task.Platform, task.AccountID, "text")
 		if replayed, failed := svc.ReplayDelayedOutbound(authorized, task.Platform, task.AccountID, 50); replayed != 0 || failed != 0 {
-			t.Fatalf("%s 应留给主链路，成功 %d，失败 %d", task.ConversationID, replayed, failed)
+			t.Fatalf("%s 不得由离线回扫投递，成功 %d，失败 %d", task.ConversationID, replayed, failed)
 		}
 		if got := readDelayed(t, db, task.ID); got.Status != model.DelayedStatusPending || got.Attempts != 0 || got.ClaimToken != "" {
 			t.Fatalf("%s 被回扫改写，状态 %q，次数 %d", task.ConversationID, got.Status, got.Attempts)
@@ -150,8 +150,8 @@ func TestOfflineReplayService_SkipsCardsAndClaimed(t *testing.T) {
 	assertDelayedBridgeClaim(t, db, ctx, cardRow, false)
 	assertDelayedBridgeClaim(t, db, ctx, quietRow, false)
 	claims, err = main.delayedRepo.PickDueForUpdate(ctx, time.Now(), 2)
-	if err != nil || len(claims) != 2 {
-		t.Fatalf("富卡和静默任务都应可由主链路认领，数量 %d，错误 %v", len(claims), err)
+	if err != nil || len(claims) != 1 || claims[0].ID != card.ID {
+		t.Fatalf("主链路只能认领合法富卡重试，退役静默不得认领，数量 %d，错误 %v", len(claims), err)
 	}
 }
 
@@ -340,13 +340,6 @@ func TestOfflineReplayService_RunOnce_ActuallyReplays(t *testing.T) {
 	assertDelayedBridgeClaim(t, db, ctx, original, true)
 }
 
-// TestOfflineReplayService_DetectPartitionsByReachability 在线/离线两侧必须互斥且各归其位：
-// 两侧同源于同一份 bridge_accounts 快照，旧实现里"在线"这一侧根本不存在（只有恒报错的检测）。
-//
-// 判据是"此刻收得到"（grace 窗口内的最后同步时间），不是 status 列：status='online' 只在
-// SSE 正常收尾时才被改回 offline，扩展被杀/断网都留着 online —— 实测 164 台里 159 台标在线
-// 而真值是 0 台。回扫报告读粘住的列就等于给运维一屏假绿，而它和渠道总览、主动触达必须是
-// 同一个数（三处共用 repository.bridgeOnlineSQLPredicate）。
 func TestOfflineReplayService_DetectPartitionsByReachability(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.BridgeAccount{})
 	svc := NewBridgeOfflineReplayService().WithDB(db)
@@ -356,7 +349,6 @@ func TestOfflineReplayService_DetectPartitionsByReachability(t *testing.T) {
 	stale := now.Add(-time.Hour)
 	seedSvcBridgeAccount(t, db, "douyin", "acc-on", "online", &now)
 	seedSvcBridgeAccount(t, db, "xiaohongshu", "acc-off", "offline", &stale)
-	// 粘住的在线位：同步时间早出窗口、status 却还标着 online ⇒ 必须落到离线侧。
 	seedSvcBridgeAccount(t, db, "tiktok", "acc-stale-online", "online", &stale)
 
 	on, err := svc.DetectOnlineChannels(ctx)
@@ -390,8 +382,6 @@ func TestOfflineReplayService_DetectPartitionsByReachability(t *testing.T) {
 	if _, ok := offIDs["acc-off"]; !ok {
 		t.Errorf("显式离线渠道没落进离线侧: %+v", off)
 	}
-	// 掉线时刻取最后同步时间：TouchLastSync 会连 updated_at 一起刷，
-	// 用它就把"一小时没回来"报成"刚刚才掉线"，运维会再等一轮而不是去查扩展。
 	if since, ok := offIDs["acc-stale-online"]; !ok || since.After(now.Add(-30*time.Minute)) {
 		t.Errorf("acc-stale-online 的掉线时刻=%v，应≈造出的 1 小时前而非刚写过的 updated_at", since)
 	}

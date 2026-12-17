@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/httpclient"
-	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 )
 
 func mockEmptyWhatsAppReceipt(t *testing.T) *int {
@@ -65,42 +66,42 @@ func TestWhatsAppMissingReceiptSettlesUnknown(t *testing.T) {
 }
 
 func TestWhatsAppMissingReceiptStopsDelayedReplay(t *testing.T) {
-	for _, kind := range []string{model.DelayedKindQuietHours, model.DelayedKindSendRetry} {
-		t.Run(kind, func(t *testing.T) {
-			svc, _ := newBridgeSentTestService(t)
-			ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-			defer svc.Stop(ctx)
-			database := svc.eventRepo.GetDB()
-			if err := database.AutoMigrate(&model.WhatsAppCloudAccount{}); err != nil {
-				t.Fatal(err)
-			}
-			account := &model.WhatsAppCloudAccount{AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock", Status: 1}
-			if err := database.WithContext(ctx).Create(account).Error; err != nil {
-				t.Fatal(err)
-			}
-			calls := mockEmptyWhatsAppReceipt(t)
-			now := time.Now()
-			expires := now.Add(time.Minute)
-			reply := &DelayedOutboundReply{
-				TenantID: tenant.DefaultTenantID, Platform: "whatsapp", AccountID: fmt.Sprint(account.ID),
-				SenderID: "15550001001", ConversationID: "15550001001", Content: "模拟延迟回答",
-				Kind: kind, Status: model.DelayedStatusSending, SendAt: now, CreatedAt: now,
-				ClaimToken: "mock-" + kind, ClaimedAt: &now, LeaseUntil: &expires,
-			}
-			if err := database.WithContext(ctx).Create(reply).Error; err != nil {
-				t.Fatal(err)
-			}
-			seedReplayAISession(t, database, ctx, reply)
-			releaseReplyClaimForTest(t, fmt.Sprintf("delayed-%d-%s", reply.ID, reply.ClaimToken))
-			svc.replayDelayedOutbound(ctx, reply)
-			var updated DelayedOutboundReply
-			if err := database.WithContext(ctx).First(&updated, reply.ID).Error; err != nil {
-				t.Fatal(err)
-			}
-			if *calls != 1 || updated.Status != model.DelayedStatusUnknown || updated.LastError == "" || updated.Attempts != 0 || updated.SentAt != nil {
-				t.Errorf("calls=%d status=%s reason=%q attempts=%d sent=%v", *calls, updated.Status, updated.LastError, updated.Attempts, updated.SentAt)
-			}
-		})
+	fixture := claimDelayedReplyForTest(t, ChannelWhatsapp, model.DelayedKindSendRetry)
+	database, ctx, reply := fixture.database, fixture.ctx, fixture.claim
+	if err := database.AutoMigrate(&model.WhatsAppCloudAccount{}); err != nil {
+		t.Fatal(err)
+	}
+	accountID, err := strconv.ParseUint(reply.AccountID, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := &model.WhatsAppCloudAccount{ID: uint(accountID), TenantID: reply.TenantID, AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock", Status: 1}
+	if err := database.WithContext(ctx).Create(account).Error; err != nil {
+		t.Fatal(err)
+	}
+	calls := mockEmptyWhatsAppReceipt(t)
+	fixture.service.waIntegration = NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(database))
+	fixture.service.senders[ChannelWhatsapp] = &WhatsappOutboundSender{svc: fixture.service}
+	fixture.service.replayDelayedOutbound(ctx, reply)
+	updated := fixture.storedTask(t)
+	original := readOutboundParityRow(t, database, ChannelWhatsapp, reply.CorrelationID)
+	if *calls != 1 || updated.Status != model.DelayedStatusUnknown || updated.LastError == "" || updated.Attempts != 0 || updated.SentAt != nil || original.ID != fixture.outbound.ID || original.Status != OutboundStatusUnknown || original.Extra["retryable"] != false {
+		t.Fatalf("缺回执必须隔离原任务及原出站，调用 %d，任务 %s，出站 %s", *calls, updated.Status, original.Status)
+	}
+	fixture.service.replayDelayedOutbound(ctx, reply)
+	claim, err := fixture.service.delayedRepo.ClaimForReplay(ctx, reply.ID, reply.Platform, reply.AccountID)
+	if err != nil || claim != nil || *calls != 1 {
+		t.Fatalf("缺回执后不得再发送或认领，调用 %d，租约 %+v，错误 %v", *calls, claim, err)
+	}
+	var outboundCount, taskCount int64
+	if err := database.WithContext(ctx).Model(&model.MessageHub{}).Where("direction = ?", "outbound").Count(&outboundCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.DelayedOutboundReply{}).Count(&taskCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if outboundCount != 1 || taskCount != 1 {
+		t.Fatalf("缺回执后只能保留原出站和任务，实际 %d/%d", outboundCount, taskCount)
 	}
 }
 

@@ -14,7 +14,7 @@ func TestNewWebhookService_ExpiresStaleDelayedOnBoot(t *testing.T) {
 	database := delayedReplayTestDB(t)
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	original, fresh := seedPendingAIReplay(t, database, ctx, "conv-ttl-fresh-"+suffix, "正常到期的合成回复", model.DelayedKindQuietHours, time.Now().Add(-time.Minute))
+	original, fresh := seedPendingAIReplay(t, database, ctx, "conv-ttl-fresh-"+suffix, "正常到期的合成回复", model.DelayedKindSendRetry, time.Now().Add(-time.Minute))
 	seedReplayAISession(t, database, ctx, fresh)
 	installDelayedBridgeAuthorization(t, fresh)
 	stale := &DelayedOutboundReply{

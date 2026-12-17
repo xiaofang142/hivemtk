@@ -31,7 +31,7 @@ func TestReplayLease_InvalidExecutionCannotCreateOutbound(t *testing.T) {
 		{name: "陈旧载荷", changeCopy: func(r *DelayedOutboundReply) { r.Content = "陈旧副本，不应发送" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindSendRetry)
 			database, ctx := fixture.database, fixture.ctx
 			stored, snapshot := *fixture.claim, *fixture.claim
 			if tc.changeStored != nil {
@@ -58,7 +58,7 @@ func TestReplayLease_InvalidExecutionCannotCreateOutbound(t *testing.T) {
 					t.Fatalf("有效租约应交接原正文一次，实际状态 %s，调用 %d", got.Status, fixture.sender.calls)
 				}
 			} else {
-				if fixture.sender.calls != 0 || !quietHoursHeld(&out[0]) || out[0].Status != OutboundStatusPending {
+				if fixture.sender.calls != 0 || quietHoursHeld(&out[0]) || out[0].Status != OutboundStatusPending {
 					t.Fatal("无效执行不得发送或解除隔离")
 				}
 				if got.Status != stored.Status || got.ClaimToken != stored.ClaimToken || got.Attempts != stored.Attempts || got.SentAt != nil {
@@ -69,8 +69,8 @@ func TestReplayLease_InvalidExecutionCannotCreateOutbound(t *testing.T) {
 			if err := database.WithContext(ctx).Model(&DelayedOutboundReply{}).Where("kind = ?", model.DelayedKindSendRetry).Count(&retries).Error; err != nil {
 				t.Fatal(err)
 			}
-			if retries != 0 {
-				t.Fatal("拒绝租约不得启动新的自动重试")
+			if retries != 1 {
+				t.Fatal("执行或拒绝租约只能保留原重试任务")
 			}
 		})
 	}
@@ -83,7 +83,7 @@ func TestReplayLease_ReadMustRemainValidAtExecution(t *testing.T) {
 			name = "租约查询故障"
 		}
 		t.Run(name, func(t *testing.T) {
-			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindSendRetry)
 			database, ctx, rec := fixture.database, fixture.ctx, fixture.claim
 			calls := 0
 			callbackName := "test:replay-lease-read"
@@ -114,7 +114,7 @@ func TestReplayLease_ReadMustRemainValidAtExecution(t *testing.T) {
 				t.Fatal(err)
 			}
 			row := readOutboundParityRow(t, database, ChannelDouyin, rec.CorrelationID)
-			if count != 1 || row.ID != fixture.outbound.ID || !quietHoursHeld(row) || fixture.sender.calls != 0 {
+			if count != 1 || row.ID != fixture.outbound.ID || quietHoursHeld(row) || fixture.sender.calls != 0 {
 				t.Fatal("读取失败或返回时失效的租约应保留原隔离行且不发送")
 			}
 			var stored DelayedOutboundReply

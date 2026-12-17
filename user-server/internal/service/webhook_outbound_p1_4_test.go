@@ -12,7 +12,6 @@ import (
 
 func TestSendOutbound_BridgeChannel_ExtraMetadata_P1_4(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.Channel{}, &model.ChannelAccount{})
-	// -count=N 隔离：释放上一轮固定 EventID 的出站认领
 	releaseReplyClaimForTest(t, "evt-p14-1")
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -49,8 +48,7 @@ func TestSendOutbound_BridgeChannel_ExtraMetadata_P1_4(t *testing.T) {
 		AIReplied:   true,
 		Confidence:  0.86,
 		Reply:       "您好，关于代码二开请查看 Gitee AGPL-3.0 协议。",
-		// MD-05：意图类型走批准输出字段（出站侧不再拆 SalesResponse 嵌套 nil 链）。
-		IntentType: "inquiry",
+		IntentType:  "inquiry",
 	}
 	ctx := AgentIDToContext(HandleResultToContext(context.Background(), result), "sales-prod-v1")
 	useLegacyBridgeFixture(t)
@@ -90,11 +88,8 @@ func TestSendOutbound_BridgeChannel_ExtraMetadata_P1_4(t *testing.T) {
 	}
 }
 
-// 占位账号（前端 getAccountId DOM 兜底失败 → account_id=*-unknown）必须被识别为
-// 非法显式账号，在出站入库前拒绝，避免污染出库队列。
 func TestSendOutbound_PlaceholderAccount_Undeliverable_P1_4(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{})
-	// -count=N 隔离：释放上一轮固定 EventID 的出站认领
 	releaseReplyClaimForTest(t, "evt-p14-undel")
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -142,12 +137,8 @@ func TestSendOutbound_PlaceholderAccount_Undeliverable_P1_4(t *testing.T) {
 	}
 }
 
-// ctx 没有 HandleResult（异常路径,如 runAIGeneration panic 后兜底）时,Extra 仍要
-// 有稳定的 dm_target/scenario/triggered_by，但 confidence/intent/handler_type 缺省
-// 显式填空为 "unknown"（不允许 nil，否则 trace_learning group by key 漂移）。
 func TestSendOutbound_NoCtxResult_StillFillsStableFields_P1_4(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.Channel{}, &model.ChannelAccount{})
-	// -count=N 隔离：释放上一轮固定 EventID 的出站认领
 	releaseReplyClaimForTest(t, "evt-p14-noctx")
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -205,31 +196,16 @@ func TestEnqueueDelayedOutbound(t *testing.T) {
 	ctx = OutboundCorrelationToContext(ctx, hubCorrelationID(hub.Extra))
 	p := &ParsedPayload{EventID: "evt-h3-1", Sender: hub.ReceiverID, Content: "原始消息"}
 	ok := svc.enqueueDelayedOutbound(ctx, ChannelXiaohongshu, hub.AccountID, p, hub.Content, hub, nil)
-	if !ok {
-		t.Fatal("入队应成功")
+	if ok {
+		t.Fatal("退役静默入口必须拒绝入队")
 	}
-	var rec DelayedOutboundReply
-	if err := db.WithContext(ctx).First(&rec).Error; err != nil {
-		t.Fatalf("查询延迟记录失败: %v", err)
+	var taskCount int64
+	if err := db.WithContext(ctx).Model(&DelayedOutboundReply{}).Count(&taskCount).Error; err != nil || taskCount != 0 {
+		t.Fatalf("退役静默暂存必须回滚，不得留下可投递任务，数量 %d，错误 %v", taskCount, err)
 	}
-	if rec.Status != "pending" {
-		t.Errorf("status 应为 pending，got %q", rec.Status)
-	}
-	if rec.Platform != string(ChannelXiaohongshu) || rec.ConversationID != "conv-h3-1" || rec.Content != "延迟回复内容" {
-		t.Errorf("字段不符: %+v", rec)
-	}
-	if rec.Kind != model.DelayedKindQuietHours || rec.TenantID != hub.TenantID || rec.AccountID != hub.AccountID || rec.SenderID != hub.ReceiverID ||
-		rec.CorrelationID != hubCorrelationID(hub.Extra) || rec.HubExtra["quiet_hours_hold"] != true || rec.HubExtra["reply_message_batch_id"] != hub.Extra["reply_message_batch_id"] {
-		t.Fatal("静默入队必须继承正式出站的租户、账号、接收人、关联键和批次")
-	}
-	assertDelayedBridgeClaim(t, db, ctx, hub, false)
-
-	sendAtCST := rec.SendAt.In(cstZone)
-	if !rec.SendAt.After(time.Now()) {
-		t.Errorf("SendAt 应在未来，got %s", rec.SendAt)
-	}
-	if sendAtCST.Hour() != 7 || sendAtCST.Minute() != 0 {
-		t.Errorf("SendAt 应为 07:00 CST 首发点，got %s", sendAtCST)
+	stored := readOutboundParityRow(t, db, ChannelXiaohongshu, hubCorrelationID(hub.Extra))
+	if stored.ID != hub.ID || stored.MsgID != hub.MsgID || stored.Content != hub.Content || stored.Status != OutboundStatusPending || stored.Extra["quiet_hours_hold"] != true || stored.PushAttempts != 0 {
+		t.Fatal("拒绝退役静默入队不得篡改正式出站身份、隔离标记或投递预算")
 	}
 }
 
@@ -238,8 +214,8 @@ func TestDispatchDueDelayedOutbound(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	svc := NewWebhookService()
 	defer svc.Stop(ctx)
-	original, due := seedPendingAIReplay(t, db, ctx, "conv-h3-d", "due", model.DelayedKindQuietHours, time.Now().Add(-time.Minute))
-	futureOriginal, future := seedPendingAIReplay(t, db, ctx, "conv-h3-f", "future", model.DelayedKindQuietHours, time.Now().Add(time.Hour))
+	original, due := seedPendingAIReplay(t, db, ctx, "conv-h3-d", "due", model.DelayedKindSendRetry, time.Now().Add(-time.Minute))
+	futureOriginal, future := seedPendingAIReplay(t, db, ctx, "conv-h3-f", "future", model.DelayedKindSendRetry, time.Now().Add(time.Hour))
 	seedReplayAISession(t, db, ctx, due)
 	seedReplayAISession(t, db, ctx, future)
 	installDelayedBridgeAuthorization(t, due)
@@ -260,5 +236,3 @@ func TestDispatchDueDelayedOutbound(t *testing.T) {
 	assertDelayedBridgeClaim(t, db, ctx, original, true)
 	assertDelayedBridgeClaim(t, db, ctx, futureOriginal, false)
 }
-
-// TestDelayedReplayContext 重放标记 ctx 生效（防循环入队）

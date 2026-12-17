@@ -30,14 +30,23 @@ func persistReplyBatchSource(t *testing.T, database *gorm.DB, service *WebhookSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: uint(account), Platform: string(channel), Namespace: AccountNamespaceChannel, AccountID: accountID, IsGroup: true, ConversationID: "reply-group"}
+	isGroup := channel != ChannelWhatsapp
+	conversationID, groupID, senderID := "reply-conversation", "reply-group", "reply-customer"
+	if !isGroup {
+		conversationID, groupID, senderID = "15550001001", "", "15550001001"
+	}
+	batchConversation := conversationID
+	if isGroup {
+		batchConversation = groupID
+	}
+	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: uint(account), Platform: string(channel), Namespace: AccountNamespaceChannel, AccountID: accountID, IsGroup: isGroup, ConversationID: batchConversation}
 	batches := repository.NewReplyMessageBatchRepositoryWithDB(database)
 	ingress := &InboxIngressService{hubRepo: service.messageHubRepo, cache: service.ingressSvc.cache}
 	persist := func(eventID, content string) *model.MessageHub {
 		t.Helper()
 		event := &model.MessageEvent{
-			Channel: identity.Platform, EventID: eventID, ConversationID: "reply-conversation", GroupID: identity.ConversationID, IsGroup: true,
-			SenderID: "reply-customer", SenderType: "customer", MsgType: "text", Content: content, Timestamp: time.Now(),
+			Channel: identity.Platform, EventID: eventID, ConversationID: conversationID, GroupID: groupID, IsGroup: isGroup,
+			SenderID: senderID, SenderType: "customer", MsgType: "text", Content: content, Timestamp: time.Now(),
 			Extra: model.JSONMap{"account_id": accountID, "account_namespace": identity.Namespace, "custom_extra": "preserve"},
 		}
 		if err := ingress.persistMessage(ctx, event); err != nil {
@@ -67,6 +76,9 @@ func persistReplyBatchSource(t *testing.T, database *gorm.DB, service *WebhookSe
 
 func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string) claimedReplyFixture {
 	t.Helper()
+	if kind != model.DelayedKindSendRetry {
+		t.Fatalf("执行租约夹具只接受合法 send_retry，收到 %q", kind)
+	}
 	if bridgeOutboxCapable(channel) {
 		useLegacyBridgeFixture(t)
 	}
@@ -78,7 +90,7 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	correlationID := "reply-" + kind
 	ctx := OutboundCorrelationToContext(outboundParityContext(t, tenant.DefaultTenantID, channel, accountID), correlationID)
 	source, batch := persistReplyBatchSource(t, database, service, ctx, channel, accountID)
-	staging, err := service.accountReplyContext(ctx, messagePolicyScope(source.Platform, accountID, true, source.Extra))
+	staging, err := service.accountReplyContext(ctx, messagePolicyScope(source.Platform, accountID, source.IsGroup, source.Extra))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,38 +99,26 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	releaseReplyClaimForTest(t, payload.EventID)
 	sender := &lifecycleSenderStub{}
 	service.senders[channel] = sender
-	quiet := false
-	if !quiet {
-		sender.err = retryableSendErr()
-	}
+	sender.err = retryableSendErr()
 	accepted, sendErr := service.sendOutbound(staging, channel, accountID, payload, "合成回复", source, nil)
-	if quiet && (!accepted || sendErr != nil || sender.calls != 0) || !quiet && (accepted || sendErr == nil || sender.calls != 1) || !batch.consumed.Load() {
+	if accepted || sendErr == nil || sender.calls != 1 || !batch.consumed.Load() {
 		t.Fatalf("首次处理异常，类别 %s，受理 %v，错误 %v，调用 %d，批次消费 %v", kind, accepted, sendErr, sender.calls, batch.consumed.Load())
 	}
 	row := readOutboundParityRow(t, database, channel, correlationID)
-	if row.Status != OutboundStatusPending || quietHoursHeld(row) != quiet || row.Extra["source_message_id"] != source.MsgID || row.Extra["turn_id"] != source.Extra["turn_id"] || row.Extra["reply_message_batch_id"] != batch.batch.BatchID {
+	if row.Status != OutboundStatusPending || quietHoursHeld(row) || row.Extra["source_message_id"] != source.MsgID || row.Extra["turn_id"] != source.Extra["turn_id"] || row.Extra["reply_message_batch_id"] != batch.batch.BatchID {
 		t.Fatal("正式出站未保留生成来源、批次或隔离状态")
 	}
 	task, err := service.delayedRepo.FindByCorrelationID(ctx, source.TenantID, correlationID)
-	if err != nil || task == nil || task.Kind != kind || task.Status != model.DelayedStatusPending || task.Origin != string(OutboundOriginAI) || !task.IsGroup || task.GroupID != source.GroupID || task.HubExtra["custom_extra"] != "preserve" || task.Content != row.Content {
+	if err != nil || task == nil || task.Kind != kind || task.Status != model.DelayedStatusPending || task.Origin != string(OutboundOriginAI) || task.IsGroup != source.IsGroup || task.GroupID != source.GroupID || task.HubExtra["custom_extra"] != "preserve" || task.Content != row.Content {
 		t.Fatalf("未生成同一身份、范围和正文的待处理任务，错误 %v", err)
 	}
 	seedReplayAISession(t, database, ctx, task)
 	if err := database.WithContext(ctx).Model(task).Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
-	var claimed *model.DelayedOutboundReply
-	if quiet {
-		claims, err := service.delayedRepo.PickDueForUpdate(ctx, time.Now(), 1)
-		if err != nil || len(claims) != 1 {
-			t.Fatalf("到期静默任务应可认领，取得 %d 条，错误 %v", len(claims), err)
-		}
-		claimed = &claims[0]
-	} else {
-		claimed, err = service.delayedRepo.ClaimForReplay(ctx, task.ID, task.Platform, accountID)
-		if err != nil {
-			t.Fatal(err)
-		}
+	claimed, err := service.delayedRepo.ClaimForReplay(ctx, task.ID, task.Platform, accountID)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if claimed == nil || claimed.ID != task.ID || claimed.ClaimToken == "" || claimed.Status != model.DelayedStatusSending {
 		t.Fatal("未取得原任务的执行租约")

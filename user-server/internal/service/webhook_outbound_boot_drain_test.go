@@ -24,7 +24,7 @@ func TestNewWebhookService_DrainsDueDelayedOnBootWithoutShopAuthorization(t *tes
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	conv := "conv-boot-" + suffix
-	original, rec := seedPendingAIReplay(t, db, ctx, conv, "合成到期回复 "+suffix, model.DelayedKindQuietHours, time.Now().Add(-time.Minute))
+	original, rec := seedPendingAIReplay(t, db, ctx, conv, "合成到期回复 "+suffix, model.DelayedKindSendRetry, time.Now().Add(-time.Minute))
 	seedReplayAISession(t, db, ctx, rec)
 	assertDelayedBridgeClaim(t, db, ctx, original, false)
 
@@ -39,7 +39,7 @@ func TestNewWebhookService_DrainsDueDelayedOnBootWithoutShopAuthorization(t *tes
 		t.Fatalf("缺店铺授权应留下不可重试拒绝且无成功时间，reason=%q attempts=%d sent_at=%v", after.LastError, after.Attempts, after.SentAt)
 	}
 	rows := hubOutbound(t, db, conv)
-	if len(rows) != 1 || rows[0].ID != original.ID || !quietHoursHeld(&rows[0]) || rows[0].PushAttempts != 0 {
+	if len(rows) != 1 || rows[0].ID != original.ID || quietHoursHeld(&rows[0]) || rows[0].PushAttempts != 0 {
 		t.Fatalf("缺店铺授权时只能保留原隔离行，实际出站 %d 条", len(rows))
 	}
 	assertDelayedBridgeClaim(t, db, ctx, original, false)
