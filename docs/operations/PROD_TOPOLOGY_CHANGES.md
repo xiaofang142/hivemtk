@@ -5,6 +5,7 @@
 - 21:22:26 链 A 发布 `13ab0d5a7`（66 个 `user-server` 提交）；`go vet`、DB 认证预检、全包禁缓存串行 `go test ./... -count=1 -p 1 -timeout 3000s` 均通过。Linux amd64 二进制内嵌 revision 与 HEAD 一致，双端 SHA-256 为 `1d97d5378bd3958d7c1f0d1cb7f04e646329478ab6122ce600c73769e8fe3081`。
 - 容器镜像 `sha256:ff63a44c3df1c3195242de8ada1e59dacffd196df27dd4a3537da170471cfc5`，容器启动 `2026-12-17T13:22:10.408993259Z`；部署前后 `message_hub` schema SHA-256 均为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-204830`，部署状态文件记录 `failure_action=rollback`。
 - 容器内健康检查通过；公网 `https://workapi.xapptool.cn/api/health` 未取到 `ok`，脚本记录可能受 CDN/缓存影响；默认口令探针未得结论（`inconclusive`，不阻断发布）。部署脚本最终报告发布完成。部署状态：`deploy/.api-deploy-state.json`。
+- 21:24 后续回验：公网健康接口 HTTP 200，`code=0`、`status=ok`；部署状态文件随后记录默认口令探针 `ok`。
 
 ## 2026-12-17 · LLM/Embedding/Rerank 配置列表与修改审计修复（链 A + 链 D）
 
