@@ -2,21 +2,25 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/repository"
 )
 
-func seedFollowFlushAIReply(t *testing.T, ctx context.Context, svc *InboxIngressService, conversation, correlationID, content, status string, quietHours bool) *model.MessageHub {
+func seedFollowFlushAIReply(t *testing.T, ctx context.Context, svc *InboxIngressService, accountID, conversation, correlationID, content, status string, quietHours bool) *model.MessageHub {
 	t.Helper()
+	canonicalAccountID, err := strconv.ParseUint(accountID, 10, 64)
+	if err != nil || canonicalAccountID == 0 {
+		t.Fatalf("关注补发需要真实账号，实际 %q，错误 %v", accountID, err)
+	}
 	identity := repository.ReplyMessageBatchIdentity{
-		CanonicalAccountID: 41, Platform: string(ChannelXiaohongshu), Namespace: AccountNamespaceChannel,
-		AccountID: "41", ConversationID: conversation,
+		CanonicalAccountID: uint(canonicalAccountID), Platform: string(ChannelXiaohongshu), Namespace: AccountNamespaceChannel,
+		AccountID: accountID, ConversationID: conversation,
 	}
 	source := &model.MessageHub{
 		TenantID: tenant.WriteTenantID(ctx), Platform: identity.Platform, AccountID: identity.AccountID, ConversationID: conversation,
@@ -62,22 +66,33 @@ func seedFollowFlushAIReply(t *testing.T, ctx context.Context, svc *InboxIngress
 }
 
 func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
-	testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.SessionMessage{},
-		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
+	database := delayedReplayTestDB(t)
+	previousConfig := GlobalConfigParam()
+	config := &ConfigParamService{cache: map[string]paramEntry{}, loaded: map[string]bool{}, nowFn: time.Now}
+	for _, prefix := range []string{"", tenantCachePrefix(18)} {
+		config.cache[prefix+"bridge."+FollowFlushBacklogParam] = paramEntry{value: "true", expiresAt: time.Now().Add(time.Hour)}
+	}
+	SetGlobalForTest(config)
+	t.Cleanup(func() { SetGlobalForTest(previousConfig) })
 	svc := NewInboxIngressService()
-	ctx := tenant.WithTenantID(context.Background(), 18)
+	ctx := customEditionContext(tenant.WithTenantID(context.Background(), 18))
+	accountID := seedCanonicalOutboundAccount(t, database, 18, string(ChannelXiaohongshu), "follow-flush")
+	seedCanonicalAccountReplyPolicy(t, database, 18, accountID, 71)
+	if !FollowFlushBacklogEnabled(ctx) {
+		t.Fatal("本用例必须显式开启关注补发")
+	}
 	const conv = "conv-flush"
-	failed := seedFollowFlushAIReply(t, ctx, svc, conv, "flush-sf", "被限额阻塞的回复", OutboundStatusSendFailed, false)
-	delivered := seedFollowFlushAIReply(t, ctx, svc, conv, "flush-done", "已投递", model.BridgeAckStatusDelivered, false)
-	unrelated := seedFollowFlushAIReply(t, ctx, svc, "conv-other", "flush-other", "无关会话", OutboundStatusSendFailed, false)
-	history := seedFollowFlushAIReply(t, ctx, svc, conv, "flush-history", "历史回复", OutboundStatusSendFailed, false)
+	failed := seedFollowFlushAIReply(t, ctx, svc, accountID, conv, "flush-sf", "被限额阻塞的回复", OutboundStatusSendFailed, false)
+	delivered := seedFollowFlushAIReply(t, ctx, svc, accountID, conv, "flush-done", "已投递", model.BridgeAckStatusDelivered, false)
+	unrelated := seedFollowFlushAIReply(t, ctx, svc, accountID, "conv-other", "flush-other", "无关会话", OutboundStatusSendFailed, false)
+	history := seedFollowFlushAIReply(t, ctx, svc, accountID, conv, "flush-history", "历史回复", OutboundStatusSendFailed, false)
 	history.Extra["history_only"] = true
 	if err := svc.hubRepo.Update(ctx, history); err != nil {
 		t.Fatalf("标记历史回复失败: %v", err)
 	}
 	future := time.Now().Add(2 * time.Hour).Truncate(time.Microsecond)
 	for _, kind := range []string{model.DelayedKindSendRetry, model.DelayedKindQuietHours} {
-		reply := seedFollowFlushAIReply(t, ctx, svc, conv, kind, "延后回复-"+kind, OutboundStatusPending, kind == model.DelayedKindQuietHours)
+		reply := seedFollowFlushAIReply(t, ctx, svc, accountID, conv, kind, "延后回复-"+kind, OutboundStatusPending, kind == model.DelayedKindQuietHours)
 		task := newDelayedOutboundRecord(ctx, ChannelXiaohongshu, reply.AccountID, nil, reply.Content, reply, nil, kind)
 		task.SendAt = future
 		if err := svc.pendingOutbound.CreatePending(ctx, task); err != nil {
@@ -123,6 +138,13 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	held, err := svc.pendingOutbound.FindByCorrelationID(ctx, failed.TenantID, model.DelayedKindQuietHours)
 	if err != nil || held == nil || !held.SendAt.Equal(future) || held.Status != model.DelayedStatusPending {
 		t.Fatalf("免打扰任务应保留原定时间 %v，实际 %+v，错误 %v", future, held, err)
+	}
+	deniedAccountID := seedCanonicalOutboundAccount(t, database, 18, string(ChannelXiaohongshu), "follow-flush-without-policy")
+	denied := seedFollowFlushAIReply(t, ctx, svc, deniedAccountID, conv, "flush-denied", "未授权不得补发", OutboundStatusSendFailed, false)
+	svc.FlushConversationBacklog(ctx, denied.Platform, denied.AccountID, denied.ConversationID)
+	storedDenied, err := svc.hubRepo.GetByID(ctx, denied.ID)
+	if err != nil || storedDenied.Status != OutboundStatusSendFailed || storedDenied.PushAttempts != 9 || storedDenied.PushError != "platform_limit" {
+		t.Fatalf("来源完整但未授权的出站不得恢复或重置预算，实际 %+v，错误 %v", storedDenied, err)
 	}
 }
 

@@ -29,3 +29,13 @@ R5 产品裁决来源为 [线上拓扑台账](../operations/PROD_TOPOLOGY_CHANGE
 `TestSendRetry_OnlyConfirmedHandoffIsSent` 保留旧确认/确定失败/空类别/重复/旧令牌分支，并增加 unknown 与部分回执均不重发；retryable 错误只在原任务增加一次退避预算。`TestSendRetry_BridgeClaimsGeneratedSourceWithSeparateFIFOReceipt` 保留来源收据与计数收据不同的 FIFO 保护。R14 使用完整租约的 WhatsApp 正式出站，HTTP 替身返回空 messages，再断言两端 unknown、同租约不重复、不可再认领且仅原任务/原出站各一条。共享延迟 DB 夹具显式清理被授权谓词读取的 AgentQualityPolicy/ReplyGroupGrant，避免前序策略污染。
 
 实际检查：14 个修改 Go 测试文件 `gofmt -w` 退出 0；`git diff --check` 退出 0。graphify 命令在导入时退出 1（`ModuleNotFoundError: No module named 'graphify'`），未开始重建；遵守不安装依赖限制。Go/DB/build/vet 未执行，运行时仍 not-run。
+
+### 第二段：R4/R6 与 R14 夹具复核
+
+R4 复用延迟测试库，创建 enabled 渠道、真实账号与回复策略，以 custom edition 和显式 `bridge.follow_flush_backlog_enabled=true` 进入生产刷新入口。保留历史、已投递、其他会话及 9 次已用预算断言；新增来源与批次完整但未开启回复策略的账号，刷新后仍须 send_failed，预算及失败原因不变。未修改任何来源、授权或认领谓词。
+
+R6 显式配置参数中心的 `bridge.ai_debounce_seconds=0`，替换已退役的环境变量输入。人工期入站通过真实入口持久化，分别在人工回复前、释放后、新消息批次消费后验证它的回复收据始终为零；释放后触发总数仍为 1，只有新消息将其增至 2。复用 `requireClaim` 确认新批次恰含新入站一条，与首轮批次不同。保持接管、释放、人工回复及坐席计数的原断言；未编辑入站实现或共享入站夹具。
+
+R14 追加静态隔离修正：原测试只 AutoMigrate WhatsApp 账号表，不清理前序用例数据；现将 `WhatsAppCloudAccount` 纳入已认领的 `outboundParityDB`，避免正式租约准备后插入本地凭据账号时主键碰撞。保持租户、channel 命名空间、渠道账号、回复策略、来源与批次的一致性；真实 sender 只读取同租户、同数值账号的合成 WhatsApp 凭据，所有 HTTP 仍由本地 transport 截获。
+
+实际检查：本段四个 Go 测试文件 `gofmt -l` 退出 0、无输出；`git diff --check` 退出 0。逐文件静态复核后未修改生产入站、来源守卫或共享入站夹具。Go/DB/build/vet 未执行，运行时仍 not-run。

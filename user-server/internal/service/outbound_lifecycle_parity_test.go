@@ -40,6 +40,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{},
+		&model.WhatsAppCloudAccount{},
 	)
 }
 

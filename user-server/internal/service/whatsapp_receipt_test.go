@@ -68,9 +68,6 @@ func TestWhatsAppMissingReceiptSettlesUnknown(t *testing.T) {
 func TestWhatsAppMissingReceiptStopsDelayedReplay(t *testing.T) {
 	fixture := claimDelayedReplyForTest(t, ChannelWhatsapp, model.DelayedKindSendRetry)
 	database, ctx, reply := fixture.database, fixture.ctx, fixture.claim
-	if err := database.AutoMigrate(&model.WhatsAppCloudAccount{}); err != nil {
-		t.Fatal(err)
-	}
 	accountID, err := strconv.ParseUint(reply.AccountID, 10, 64)
 	if err != nil {
 		t.Fatal(err)
