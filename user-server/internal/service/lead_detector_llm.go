@@ -145,6 +145,20 @@ func isRetryableUpstreamError(err error) bool {
 	if status == 0 && errors.As(err, &httpFailure) {
 		status = httpFailure.StatusCode()
 	}
+	for cause := err; status == 0 && cause != nil; cause = errors.Unwrap(cause) {
+		response, matched := strings.CutPrefix(strings.ToLower(cause.Error()), "llm api error: status=")
+		if !matched {
+			continue
+		}
+		code, _, hasBody := strings.Cut(response, " body=")
+		if !hasBody || len(code) != 3 {
+			continue
+		}
+		parsed, parseErr := strconv.Atoi(code)
+		if parseErr == nil && parsed >= 100 && parsed <= 599 {
+			status = parsed
+		}
+	}
 	if status != 0 {
 		switch status {
 		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
@@ -162,15 +176,16 @@ func isRetryableUpstreamError(err error) bool {
 	if errors.As(err, &networkFailure) && (networkFailure.Timeout() || networkFailure.Temporary()) {
 		return true
 	}
-	switch failure.Category {
-	case "rate_limit", "timeout", "http_timeout", "cancelled":
-		return true
-	case "authentication_failed":
-		return false
+	if failure.Source != "unknown" {
+		switch failure.Category {
+		case "rate_limit", "timeout", "http_timeout", "cancelled":
+			return true
+		case "authentication_failed":
+			return false
+		}
 	}
 	msg := strings.ToLower(err.Error())
 	for _, marker := range []string{
-		"status=429", "status=500", "status=502", "status=503", "status=504",
 		"temporarily unavailable", "connection reset", "no such host",
 	} {
 		if strings.Contains(msg, marker) {

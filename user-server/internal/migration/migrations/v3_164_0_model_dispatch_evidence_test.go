@@ -1,7 +1,9 @@
 package migrations
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
@@ -39,8 +41,11 @@ func TestModelDispatchEvidenceMigration_PreservesUnknownHistoryAndIsIdempotent(t
 			if ctx.Err() == nil {
 				t.Error("回归必须覆盖子测试上下文已取消的 cleanup 阶段")
 			}
-			if !schema.HasColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON") {
-				if err := schema.AddColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON"); err != nil {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			cleanupSchema := database.WithContext(tenant.WithSystemScope(cleanupCtx)).Migrator()
+			if !cleanupSchema.HasColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON") {
+				if err := cleanupSchema.AddColumn(&model.ModelDispatchOutcome{}, "EvidenceJSON"); err != nil {
 					t.Errorf("恢复测试表形状失败: %v", err)
 				}
 			}

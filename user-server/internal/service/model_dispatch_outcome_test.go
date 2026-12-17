@@ -21,7 +21,7 @@ import (
 
 func TestModelDispatchOutcome_LogicalRequestsAndVersionedAuthorization(t *testing.T) {
 	withTenantMode(t, tenant.ModeOn)
-	database := testutil.NewTestDB(t, &model.LLMProvider{})
+	database := testutil.NewTestDB(t, &model.LLMProvider{}, &model.ModelDispatchOutcome{}, &model.ModelDispatchAttempt{})
 	ctx := tenant.WithTenantID(t.Context(), 7)
 	migration := migrations.NewModelDispatchOutcomesMigration(database)
 	if err := migration.Up(ctx); err != nil {
@@ -249,7 +249,7 @@ func TestModelDispatchOutcome_StatusIsScopedAndReadOnly(t *testing.T) {
 
 func TestModelDispatchOutcome_LeadVerdictAndReplyGeneration(t *testing.T) {
 	withTenantMode(t, tenant.ModeOn)
-	database := testutil.NewTestDB(t, &model.LLMProvider{})
+	database := testutil.NewTestDB(t, &model.LLMProvider{}, &model.ModelDispatchOutcome{}, &model.ModelDispatchAttempt{})
 	ctx := tenant.WithTenantID(t.Context(), 7)
 	if err := migrations.NewModelDispatchOutcomesMigration(database).Up(ctx); err != nil {
 		t.Fatal(err)
