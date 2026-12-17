@@ -757,12 +757,27 @@
               type="primary"
               size="small"
               :loading="replySending"
-              :disabled="!currentConv.id || !replyDraft.trim() || replySending"
+              :disabled="!currentConv.id || !replyDraft.trim() || replySending || !!unconfirmedReply"
               @click="sendAgentReply"
             >
               {{ $t('回复访客') }}
             </el-button>
           </div>
+          <el-alert
+            v-if="unconfirmedReply && !replySending"
+            class="reply-pending"
+            :title="deliveryText('unknown')"
+            type="warning"
+            :closable="false"
+          >
+            <el-button
+              class="reply-check"
+              size="small"
+              @click="checkAgentReply"
+            >
+              {{ deliveryText('check') }}
+            </el-button>
+          </el-alert>
         </div>
         <div
           v-if="currentConv"
@@ -977,12 +992,20 @@ const { t: deliveryText } = useI18n({
     zh: {
       platform_confirmed: () => '平台已受理，等待送达回执',
       delayed: () => '回复已进入延迟队列，稍后重试发送',
-      no_route: () => '回复已记录，但当前平台无出站发送器'
+      no_route: () => '回复已记录，但当前平台无出站发送器',
+      local: () => '回复已保存，等待访客确认',
+      queued: () => '回复已排队，等待渠道发送',
+      unknown: () => '送达结果未知，请核对会话记录',
+      check: () => '核对回复状态'
     },
     en: {
       platform_confirmed: () => 'The platform accepted your reply. Delivery is still pending.',
       delayed: () => 'Your reply is queued for a later delivery attempt.',
-      no_route: () => 'Your reply was saved. This platform has no outbound sender.'
+      no_route: () => 'Your reply was saved. This platform has no outbound sender.',
+      local: () => 'Your reply was saved. Visitor confirmation is still pending.',
+      queued: () => 'Your reply is queued and waiting for the channel to send it.',
+      unknown: () => 'Delivery is unknown. Check the conversation record.',
+      check: () => 'Check reply status'
     }
   }
 })
@@ -1024,6 +1047,9 @@ const replyKey = computed(() => currentGroup.value
   : currentConv.value?.id)
 const drafts = reactive(new Map())
 const sending = reactive(new Set())
+const unconfirmedReplies = reactive(new Map())
+const unconfirmedReply = computed(() => unconfirmedReplies.get(replyKey.value))
+let replyGeneration = 0
 const replyDraft = computed({
   get: () => drafts.get(replyKey.value)?.text || '',
   set(text) {
@@ -1033,29 +1059,49 @@ const replyDraft = computed({
   }
 })
 const replySending = computed(() => sending.has(replyKey.value))
-const sendAgentReply = async () => {
+const submitAgentReply = async (checking) => {
   const conversation = currentConv.value
   if (!conversation?.id || replySending.value) return
   const key = replyKey.value
-  const draft = drafts.get(key)
-  const content = draft?.text.trim()
-  if (!content) return
+  const generation = replyGeneration
+  let attempt = unconfirmedReplies.get(key)
+  if (attempt && !checking) {
+    ElMessage.warning(deliveryText('unknown'))
+    return
+  }
+  if (!attempt) {
+    if (checking) return
+    const draft = drafts.get(key)
+    const content = draft?.text.trim()
+    if (!content) return
+    const requestId = globalThis.crypto.randomUUID?.() || Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4))).join('-')
+    unconfirmedReplies.set(key, { draft, content, requestId })
+    attempt = unconfirmedReplies.get(key)
+  }
   sending.add(key)
   const feedback = text => replyKey.value === key ? text : `${conversation.customer_name || conversation.id} · ${text}`
   try {
-    const response = await http.post(`/api/inbox/conversations/${conversation.id}/reply`, { content })
+    const response = await http.post(`/api/inbox/conversations/${conversation.id}/reply`, {
+      content: attempt.content, request_id: attempt.requestId
+    })
+    if (generation !== replyGeneration) return
     const result = response?.data ?? response
     const status = result?.delivery?.delivery_status
-    if (!['delivered', 'platform_confirmed', 'accepted', 'delayed', 'failed', 'no_route'].includes(status) ||
+    if (!['delivered', 'platform_confirmed', 'accepted', 'delayed', 'local', 'queued', 'unknown', 'failed', 'no_route'].includes(status) ||
         (result.conversation_id != null && String(result.conversation_id) !== String(conversation.id))) {
-      ElMessage.warning(feedback(t('commerce.actionError')))
+      ElMessage.warning(feedback(deliveryText('unknown')))
       return
     }
+    if (status === 'unknown') {
+      ElMessage.warning(feedback(deliveryText('unknown')))
+      return
+    }
+    unconfirmedReplies.delete(key)
     if (status === 'failed' || status === 'no_route') {
       ElMessage.error(feedback(status === 'no_route' ? deliveryText(status) : t('回复未送达')))
       return
     }
-    if (drafts.get(key) === draft) drafts.delete(key)
+    if (drafts.get(key) === attempt.draft) drafts.delete(key)
     if (status === 'delivered') ElMessage.success(feedback(t('回复已发送')))
     else ElMessage.warning(feedback(status === 'accepted' ? t('已受理') : deliveryText(status)))
 
@@ -1072,11 +1118,18 @@ const sendAgentReply = async () => {
     await nextTick()
     if (replyKey.value === key && threadPagination.page === 1) scrollThreadToBottom()
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(feedback(t('发送失败')))
+    if (generation !== replyGeneration) return
+    const rejected = error?.status >= 400 && error.status < 500 && error.status !== 408
+    if (rejected && !checking) {
+      unconfirmedReplies.delete(key)
+      if (!isUserReportedError(error)) ElMessage.error(feedback(t('发送失败')))
+    } else ElMessage.warning(feedback(deliveryText('unknown')))
   } finally {
-    sending.delete(key)
+    if (generation === replyGeneration) sending.delete(key)
   }
 }
+const sendAgentReply = () => submitAgentReply(false)
+const checkAgentReply = () => submitAgentReply(true)
 
 const tagDialogVisible = ref(false)
 const newTag = ref('')
@@ -1086,6 +1139,17 @@ const historyLoading = ref(false)
 const assignmentHistory = ref([])
 
 const userStore = useUserStore()
+watch(() => [userStore.userInfo?.tenant_id, userStore.userInfo?.id], () => {
+  replyGeneration++
+  drafts.clear()
+  unconfirmedReplies.clear()
+  sending.clear()
+  listVersion++
+  selectConversation(null)
+  conversations.value = []
+  groupCards.value = []
+  stats.value = null
+}, { flush: 'sync' })
 const catalog = useChannelCatalogStore()
 let refreshTimer = null
 
@@ -1501,7 +1565,10 @@ onMounted(() => {
   startPolling()
 })
 
-onUnmounted(stopPolling)
+onUnmounted(() => {
+  replyGeneration++
+  stopPolling()
+})
 </script>
 
 <style scoped>
