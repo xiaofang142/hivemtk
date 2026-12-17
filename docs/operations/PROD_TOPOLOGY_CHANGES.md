@@ -2219,3 +2219,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **改动**：`InferenceConfigPanel.vue` 在编辑表单上方新增与 LLM 配置同风格的 `el-table` 列表，按账号/配置来源展示「模型名称、来源、模型标识、状态、接入地址、API Key、协议、维度（Embedding）、限流(QPS)、操作（编辑）」；平台模式展示一行平台代理配置，商户自有模式按账号逐行展示；点击「编辑」滚动定位到原配置表单，原保存/多账号/平台供应商配置逻辑保持不变。
 - **提交与发布**：提交 `9dc7d29aa feat(llm-routing): render embedding and rerank config table list`，合入 master `ce28612ea` 并推送 `upstream`/`gitee-upstream`；用户前端重新构建部署，公网入口 `assets/index-_zzAsyEj.js`。
 - **验证**：定向 Vitest 2 文件 10 用例通过、`vite build` 通过；ego-browser `hivemtk-online` 线上逐元素切到 Embedding 配置/Rerank 配置标签页，Embedding 列表列 10 项、显示 2 个商户自有账号（bge-large-zh-v1.5、已设置、openai、维度 1024）；Rerank 列表列 9 项、显示 2 个商户自有账号（bge-reranker-v2-m3、已设置、openai）；原编辑表单仍正常展示。
+
+## 2026-12-17 · Embedding/Rerank 配置页收拢编辑表单为弹窗
+
+- **线上论证**：Embedding/Rerank 页已具备与 LLM 配置一致的列表，原内联编辑表单在列表下方常驻导致同页重复展示，默认视图只需保留列表；编辑时再弹出表单，避免与 LLM 配置页展示形态不一致。
+- **改动**：`InferenceConfigPanel.vue` 移除默认内联表单，将配置来源、平台/商户账号编辑卡片与提示包入 `el-dialog`（标题「编辑Embedding 配置」/「编辑Rerank 配置」）；列表行「编辑」按钮打开弹窗，弹窗内提供「取消」「保存配置」，保存成功后自动关闭；保持原有加载、保存、多账号与平台供应商逻辑不变。
+- **提交与发布**：提交 `acc882911 fix(llm-routing): move inference config form into edit dialog`，合入 master 并推送 `upstream`/`gitee-upstream`；前端重新构建部署，公网入口 `assets/index-CpQXIXUG.js`。
+- **验证**：定向 Vitest 2 文件 10 用例通过、`vite build` 通过。ego-browser `hivemtk-online` 逐元素线上验证：Embedding/Rerank 标签页默认仅展示列表（`inlineForm:false`、无弹窗），Embedding 两行商户自有账号（`bge-large-zh-v1.5`/1024）、Rerank 两行（`bge-reranker-v2-m3`）；点击行内「编辑」打开对应弹窗，包含配置来源/账号卡片/取消/保存配置，取消后关闭；关联检查 `#/system/rag-product` 编辑弹窗仍展示「跟随统一配置（当前：商户自有 bge-large-zh-v1.5）」与「跟随统一配置（当前：商户自有 bge-reranker-v2-m3）」，无 BaseURL/API Key 手填字段。
