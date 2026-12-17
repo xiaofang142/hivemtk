@@ -2,12 +2,55 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 )
+
+func newAuthorizedReplyIngressFixture(t *testing.T, platform, accountID string, models ...any) *replyIngressFixture {
+	t.Helper()
+	models = append(models, &model.AIAgent{}, &model.ChannelRouteRule{})
+	if platform == model.ChannelWhatsApp {
+		models = append(models, &model.WhatsAppCloudAccount{})
+	}
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, platform, accountID, models...)
+	if platform == model.ChannelWhatsApp {
+		id, err := strconv.ParseUint(accountID, 10, 64)
+		if err != nil || id == 0 {
+			t.Fatalf("WhatsApp 平台账号必须为有效主键，实际 %q", accountID)
+		}
+		account := model.WhatsAppCloudAccount{ID: uint(id), TenantID: tenant.WriteTenantID(fixture.ctx), AccountName: accountID, Status: 1}
+		if err := fixture.database.WithContext(fixture.ctx).Create(&account).Error; err != nil {
+			t.Fatalf("创建 WhatsApp 平台账号失败，错误 %v", err)
+		}
+	}
+	decision, err := NewAccountMessageGate().Decide(fixture.ctx, AccountMessageScope{
+		Namespace: defaultAccountNamespace(platform), Platform: platform, AccountID: accountID,
+	}, AccountMessageReply)
+	if err != nil || !decision.Enabled || decision.Account == nil {
+		t.Fatalf("回复夹具必须解析到启用的真实账号，实际 %+v，错误 %v", decision, err)
+	}
+	agent := model.AIAgent{
+		ID: decision.AgentID, TenantID: tenant.WriteTenantID(fixture.ctx), AgentCode: "authorized-ingress-reply",
+		Name: "入站回复测试", Persona: "处理测试咨询", Status: 1,
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Create(&agent).Error; err != nil {
+		t.Fatalf("创建真实回复智能体失败，错误 %v", err)
+	}
+	policy := model.AgentQualityPolicy{
+		TenantID: agent.TenantID, Platform: platform, AccountID: decision.Account.ID, Module: "reply",
+		AgentID: agent.ID, Version: 1, Mode: "enforce", IsCurrent: true,
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Create(&policy).Error; err != nil {
+		t.Fatalf("创建强制回复授权策略失败，错误 %v", err)
+	}
+	return fixture
+}
 
 func TestInboxIngress_NormalizeEvent_Defaults(t *testing.T) {
 	_mc1 := cache.NewMemoryCache()
@@ -193,14 +236,8 @@ func TestInboxIngress_HandleIngressMessage_HumanLockedBypassesAI(t *testing.T) {
 
 func TestInboxIngress_HandleIngressMessage_TriggersAITrigger(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	ctx := context.Background()
-	c := cache.NewMemoryCache()
-	defer c.Close()
-	svc := NewInboxIngressService()
-	svc.cache = c
-
-	trigger := &fakeAITrigger{}
-	svc.SetAITrigger(trigger)
+	fixture := newAuthorizedReplyIngressFixture(t, model.ChannelWhatsApp, "41")
+	ctx, svc, trigger := fixture.ctx, fixture.svc, fixture.trigger
 
 	event := &model.MessageEvent{
 		Channel:    model.ChannelWhatsApp,
@@ -208,7 +245,8 @@ func TestInboxIngress_HandleIngressMessage_TriggersAITrigger(t *testing.T) {
 		SenderType: "customer",
 		Content:    "hi",
 		EventID:    "evt-test-1",
-		Extra:      map[string]interface{}{"account_id": "wa-acct-1"},
+		Timestamp:  time.Now(),
+		Extra:      map[string]interface{}{"account_id": "41"},
 	}
 	result, err := svc.HandleIngressMessage(ctx, event)
 	if err != nil {
@@ -226,7 +264,7 @@ func TestInboxIngress_HandleIngressMessage_TriggersAITrigger(t *testing.T) {
 	if trigger.lastChannel != model.ChannelWhatsApp {
 		t.Fatalf("channel mismatch: got %q", trigger.lastChannel)
 	}
-	if trigger.lastAccount != "wa-acct-1" {
+	if trigger.lastAccount != "41" {
 		t.Fatalf("account mismatch: got %q", trigger.lastAccount)
 	}
 	if trigger.lastContent != "hi" {
@@ -235,6 +273,30 @@ func TestInboxIngress_HandleIngressMessage_TriggersAITrigger(t *testing.T) {
 	if trigger.lastEventID != "evt-test-1" {
 		t.Fatalf("eventID mismatch: got %q", trigger.lastEventID)
 	}
+	fixture.requireClaim(t, event.EventID)
+	if trigger.lastMeta.ReplyAuthorization == nil || !trigger.lastMeta.ReplyAuthorization.Enforced || !trigger.lastMeta.ReplyAuthorization.Allowed {
+		t.Fatalf("有效入站必须经过强制授权，实际 %+v", trigger.lastMeta)
+	}
+}
+
+func TestInboxIngress_AuthorizedAccountStillRejectsUnknownDirectionAndHistory(t *testing.T) {
+	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	fixture := newAuthorizedReplyIngressFixture(t, "douyin", "direction-history")
+	unknown := fixture.inbound("unknown-direction", "unknown-conversation", "未确认方向的消息", time.Now())
+	unknown.SenderType = "unknown"
+	history := fixture.inbound("old-inbound", "history-conversation", "超过回复期的消息", time.Now().Add(-time.Hour))
+	for _, event := range []*model.MessageEvent{unknown, history} {
+		result, err := fixture.svc.HandleIngressMessage(fixture.ctx, event)
+		if err != nil || result == nil || !result.Accepted || result.QueuedForAI || fixture.trigger.called != 0 {
+			t.Fatalf("授权账号的未知方向及历史消息仍不得触发，实际 %+v，次数 %d，错误 %v", result, fixture.trigger.called, err)
+		}
+	}
+	live := fixture.inbound("known-live", "live-conversation", "可信的新咨询", time.Now())
+	result, err := fixture.svc.HandleIngressMessage(fixture.ctx, live)
+	if err != nil || result == nil || !result.QueuedForAI || fixture.trigger.called != 1 {
+		t.Fatalf("同账号合法新消息必须触发一次，实际 %+v，次数 %d，错误 %v", result, fixture.trigger.called, err)
+	}
+	fixture.requireClaim(t, live.EventID)
 }
 
 func TestInboxIngress_HandleIngressMessage_QueuesWhileAIBusy(t *testing.T) {

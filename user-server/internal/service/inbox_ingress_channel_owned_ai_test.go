@@ -1,24 +1,15 @@
 package service
 
 import (
-	"context"
 	"testing"
 	"time"
 
-	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
-	db := inboundfixture.NewTestDBOrSkip(t)
-	mc := cache.NewMemoryCache()
-	defer mc.Close()
-
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	fixture := newAuthorizedReplyIngressFixture(t, "telegram", "5")
+	db, svc, tr, mc := fixture.database, fixture.svc, fixture.trigger, fixture.svc.cache
 
 	ev := &model.MessageEvent{
 		EventID:        "tg_upd_suppress_1",
@@ -30,7 +21,7 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 		Extra:          map[string]any{"account_id": "5"},
 		Timestamp:      time.Now(),
 	}
-	res, err := svc.HandleIngressMessage(WithChannelOwnedAITrigger(context.Background()), ev)
+	res, err := svc.HandleIngressMessage(WithChannelOwnedAITrigger(fixture.ctx), ev)
 	if err != nil {
 		t.Fatalf("HandleIngressMessage error: %v", err)
 	}
@@ -49,7 +40,7 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 		t.Fatalf("抑制 AI 触发不能影响落库，期望 message_hub 1 行，实际 %d", count)
 	}
 
-	ctx := context.Background()
+	ctx := fixture.ctx
 	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, ev.ConversationID, inboxScopeForEvent(ev))
 	if exists, _ := mc.Exists(ctx, aiKey); !exists {
 		t.Fatal("渠道自管触发分支应设置 ai_processing 标记，实际未设置")
@@ -58,9 +49,8 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 
 func TestIngress_WithoutMarker_StillTriggersAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	svc := NewInboxIngressService()
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	fixture := newAuthorizedReplyIngressFixture(t, "telegram", "5")
+	svc, tr := fixture.svc, fixture.trigger
 
 	ev := &model.MessageEvent{
 		EventID:        "bridge_no_marker_1",
@@ -72,10 +62,11 @@ func TestIngress_WithoutMarker_StillTriggersAI(t *testing.T) {
 		Extra:          map[string]any{"account_id": "5"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), ev); err != nil {
+	if _, err := svc.HandleIngressMessage(fixture.ctx, ev); err != nil {
 		t.Fatalf("HandleIngressMessage error: %v", err)
 	}
 	if tr.called != 1 {
 		t.Fatalf("无标记时应触发 AI 1 次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, ev.EventID)
 }

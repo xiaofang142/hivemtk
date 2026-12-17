@@ -2,22 +2,27 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/cache"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/tracing"
 )
 
 type debounceTenantCall struct {
-	tenantID uint
-	version  string
-	content  string
-	carrier  *tracing.Carrier
-	canceled bool
-	system   bool
+	tenantID      uint
+	version       string
+	content       string
+	carrier       *tracing.Carrier
+	claim         *replyMessageBatchClaim
+	authorization *ReplyAuthorizationDecision
+	canceled      bool
+	system        bool
 }
 
 type debounceTenantTrigger struct{ calls chan debounceTenantCall }
@@ -25,9 +30,15 @@ type debounceTenantTrigger struct{ calls chan debounceTenantCall }
 func (s *debounceTenantTrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
 	id, _ := tenant.FromContext(ctx)
 	version, _ := edition.FromContext(ctx)
+	var meta TriggerInboundMeta
+	for _, option := range opts {
+		option(&meta)
+	}
 	s.calls <- debounceTenantCall{
 		tenantID: id, version: version, content: content, carrier: tracing.CarrierFromContext(ctx),
 		canceled: ctx.Err() != nil, system: tenant.IsSystemScope(ctx),
+		claim:         replyMessageBatchClaimFromContext(ctx),
+		authorization: meta.ReplyAuthorization,
 	}
 }
 
@@ -35,22 +46,50 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
+	database := inboundfixture.NewTestDB(t, &model.AIAgent{}, &model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
+	system := tenant.WithSystemScope(context.Background())
+	if err := database.WithContext(system).Model(&model.Channel{}).Create(map[string]any{
+		"tenant_id": uint(0), "code": "telegram", "name": "共享 Telegram 模板", "type": "dm", "enabled": true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var channel model.Channel
+	if err := database.WithContext(system).Where("code = ? AND tenant_id = 0", "telegram").Take(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
 	mem := cache.NewMemoryCache()
 	t.Cleanup(mem.Close)
 	svc := NewInboxIngressService()
 	svc.cache = mem
-	svc.hubRepo = nil
 	trigger := &debounceTenantTrigger{calls: make(chan debounceTenantCall, 2)}
 	svc.aiTrigger = trigger
 	parents := make(map[uint]*tracing.Carrier)
 	versions := map[uint]string{18: edition.TypeCustom, 19: edition.TypeOpensource}
 	for _, id := range []uint{18, 19} {
-		parent := &tracing.Carrier{TenantID: id, TraceID: "debounce-trace-" + string(rune('a'+id)), Channel: "xiaohongshu", AccountID: "acc-1", ConversationID: "shared-session-conv", MsgID: "first", Direction: "inbound", AnswerAttempt: 1}
+		parent := &tracing.Carrier{TenantID: id, TraceID: "debounce-trace-" + string(rune('a'+id)), Channel: "telegram", AccountID: "acc-1", ConversationID: "shared-session-conv", MsgID: "first", Direction: "inbound", AnswerAttempt: 1}
 		parents[id] = parent
 		scope := edition.WithContext(tenant.OnlyTenant(context.Background(), id), versions[id])
+		agent := model.AIAgent{ID: id, TenantID: id, AgentCode: fmt.Sprintf("debounce-tenant-%d", id), Name: "隔离回复测试", Persona: "处理本租户咨询", Status: 1}
+		if err := database.WithContext(scope).Create(&agent).Error; err != nil {
+			t.Fatal(err)
+		}
+		account := model.ChannelAccount{TenantID: id, ChannelID: channel.ID, Name: "acc-1", IdentifyCode: fmt.Sprintf("cid_debounce_%d", id), DataScope: "{}", Status: 1,
+			AutoReplyAgentID: &agent.ID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 2}
+		if err := database.WithContext(scope).Create(&account).Error; err != nil {
+			t.Fatal(err)
+		}
+		policy := model.AgentQualityPolicy{TenantID: id, Platform: "telegram", AccountID: account.ID, Module: "reply", AgentID: agent.ID, Mode: "enforce", Version: 1, IsCurrent: true}
+		if err := database.WithContext(scope).Create(&policy).Error; err != nil {
+			t.Fatal(err)
+		}
 		ctx, cancel := context.WithCancel(tracing.WithCarrier(scope, parent))
-		svc.triggerAIWithDebounce(ctx, debounceEvent("shared-session", "第一条", 1))
-		svc.triggerAIWithDebounce(ctx, debounceEvent("shared-session", "第二条", 1))
+		fixture := &replyIngressFixture{ctx: ctx, database: database, svc: svc}
+		first := debounceEvent("shared-session", "第一条", 1)
+		first.Channel, first.Extra["account_namespace"] = "telegram", AccountNamespaceChannel
+		second := debounceEvent("shared-session", "第二条", 1)
+		second.Channel, second.Extra["account_namespace"] = "telegram", AccountNamespaceChannel
+		triggerRegisteredDebounceEvent(t, fixture, first)
+		triggerRegisteredDebounceEvent(t, fixture, second)
 		cancel()
 	}
 	seen := make(map[uint]bool)
@@ -84,6 +123,12 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 			}
 			if call.canceled || call.system {
 				t.Fatal("已入窗处理不继承请求取消或系统豁免")
+			}
+			if call.claim == nil || call.claim.batch == nil || call.claim.batch.TenantID != call.tenantID || len(call.claim.batch.MessageIDs) != 2 {
+				t.Fatalf("回调必须认领本租户的两条持久来源，实际 %+v", call.claim)
+			}
+			if call.authorization == nil || !call.authorization.Enforced || !call.authorization.Allowed || call.authorization.TenantID != call.tenantID {
+				t.Fatalf("回调必须经过本租户的强制回复授权，实际 %+v", call.authorization)
 			}
 		case <-deadline.C:
 			t.Fatal("两个租户各自的合并回调应在窗口后执行")

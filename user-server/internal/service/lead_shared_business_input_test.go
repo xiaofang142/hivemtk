@@ -95,9 +95,8 @@ func (r *sharedContextRepoStub) List(_ context.Context, _ uint, _ int) ([]model.
 
 func TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	svc := NewInboxIngressService()
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	fixture := newAuthorizedReplyIngressFixture(t, "douyin", "acc-shared")
+	svc, tr := fixture.svc, fixture.trigger
 	sharedConv := &model.ConversationContext{
 		Tags: model.JSONStrings{
 			"note:lead_mining:fact|1|线索侧刚判定为采购需求",
@@ -114,12 +113,13 @@ func TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent(t *testing.T) {
 		Content: "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
 		SenderType: "customer",
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), ev); err != nil {
+	if _, err := svc.HandleIngressMessage(fixture.ctx, ev); err != nil {
 		t.Fatalf("入站处理失败: %v", err)
 	}
 	if tr.called != 1 {
 		t.Fatalf("期望触发 AI 一次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, ev.EventID)
 	for _, excluded := range []string{"线索侧刚判定为采购需求", "重点客户", "双方已交换名片", "自己刚写的建议"} {
 		if strings.Contains(tr.lastContent, excluded) {
 			t.Fatalf("共享业务信息不得拼进用户当前消息 %q: %s", excluded, tr.lastContent)

@@ -1,6 +1,6 @@
 # 后端完整回归失败归因与最小修复（2026-12-17）
 
-本轮交付三个测试文件的夹具／协议修复及 56 个顶层失败的静态归因。运行时验证状态为 **partial / not-run**：本会话未执行 Go build、vet、test 或数据库操作，不能据此声称这 56 项已通过。service 与 model 的问题由主协调接手。
+首段交付三个测试文件的夹具／协议修复及 56 个顶层失败的静态归因；后续有限续修见末节。运行时验证状态为 **partial / not-run**：本会话未执行 Go build、vet、test 或数据库操作，不能据此声称这 56 项已通过。model、共享生产实现及所有运行时验收由主协调接手。
 
 ## 范围与原始证据
 
@@ -10,7 +10,7 @@
 - 日志：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/contact-action-full-tests-20261216.log`。
 - 日志 SHA-256：`72e0f5252359d12375d847d55890d183ffd5550eab1cc7c7da514a95681868bb`。
 - 按行首 `--- FAIL:` 计数：channelgw 1、controller 4、model 2、service 49，共 56；不重复计算缩进的子用例。
-- 没有修改协调工作树、service、CRM、customer_profile、ai_reply_recovery、reply_authorization 或 message_hub_inbox_ctx 文件；没有推送、部署、浏览器操作、发送真实消息或恢复循环监测。
+- 首段没有修改 service；续修仅修改末节列明的 service 测试。协调工作树、CRM、customer_profile、ai_reply_recovery、reply_authorization、message_hub_inbox_ctx 及所有生产文件保持只读；没有推送、部署、浏览器操作、发送真实消息或恢复循环监测。
 
 实施前已写 `.specify/bugs/backend-reconciliation-failures-20261217/assessment.md`，比较过复用真实夹具、放宽生产验证、跳过失败、跨领域修复四个选项。选择复用既有夹具和合法协议输入；其余选项会削弱安全断言或越过文件所有权。该目录被 Git 忽略，提交内的本文件保留评估、变更、证据和交接信息。
 
@@ -51,9 +51,9 @@
 | `profile_batch_members`, `profile_batches`, `profile_subject_progress`, `profile_tag_evidence`, `profile_tag_suggestions`, `profile_tag_vocabulary` | customer；与既有画像规则、任务、执行记录同域，由画像负责人复核。 |
 | `reply_dispatch_decisions`, `reply_group_grants` | inbox 候选；回复裁决与群授权。若入站审计在 inbox 停用后仍写入，则应按消息基座归 core，由生命周期证据确定。 |
 
-## service：49 项只读调查
+## service：49 项初始只读调查
 
-以下每项均为历史失败与基线代码对照，**没有运行时复现，没有修改 service**。表中的 R 编号对应下一节的具体建议；C4–C9 是主协调待执行的定向命令。路径均相对 `user-server/internal/service/`。
+以下每项均为首段的历史失败与基线代码对照，**没有运行时复现**；后续授权范围内的测试修改见末节。表中的 R 编号对应下一节的具体建议；C4–C9 是主协调待执行的定向命令。路径均相对 `user-server/internal/service/`。
 
 | # | 日志行 | 顶层失败 | 现象／当前代码结论 | 建议／命令 |
 | --- | --- | --- | --- | --- |
@@ -109,7 +109,7 @@
 
 ## service 的可执行建议与边界
 
-所有 R 项交给主协调；R7 明确归 CRM，涉及画像／回复授权／恢复链的共享文件继续由已认领负责人处理。本轮未尝试通过修改这些文件换取测试通过。
+首段将所有 R 项交给主协调；续修承接 R2/R3/R11/R12/R13 的限定测试夹具。R7 明确归 CRM，涉及画像／回复授权／恢复链的共享文件继续由已认领负责人处理。本轮未尝试通过修改这些文件换取测试通过。
 
 - **R1：收窄错误分类证据。** `ModelDispatchFailure` 对 DeadlineExceeded 本身返回 timeout；但 `classifyAgentToolFailure` 在它之前检查整个错误字符串中的任意 `429`。`lead_analysis_budget.go:461` 又把 chunk.JudgementID 包进错误。建议增加确定性用例：`fmt.Errorf("chunk 429abc judgement: %w", context.DeadlineExceeded)`；先识别结构化错误／真正 HTTP 状态，禁止随机业务 ID 决定错误类别。保留 RateLimitError 与超时、退避抖动、FirstFailureAt 断言。此为静态可构造路径，尚未重现原次随机 ID。
 - **R2：为历史错绑准备合法的异租户渠道。** 在租户 12 建 enabled Channel，再创建引用本租户渠道、却引用另一租户 agent 的历史账号；这样隔离删除测试才真正到达删除逻辑。不得放开生产 ChannelAccount 的渠道归属检查。
@@ -178,7 +178,7 @@ GOMAXPROCS=2 go vet -p 1 ./internal/channelgw ./internal/controller ./internal/m
 GOMAXPROCS=2 go test -p 1 ./internal/channelgw ./internal/controller ./internal/model -count=1
 ```
 
-C1/C2 是本候选的首要运行时验收；C3–C9 是其他所有者的归因复现入口，不表示其修复已包含在本分支。C10 只覆盖本候选直接包面，最终完整验收由主协调按 [测试规范](../standards/TESTING-STANDARDS.md) §1 选择。`-run` 不缩小 service 包的编译范围，不得占用第二个重型槽。
+C1/C2 是首段候选的首要运行时验收；C3–C9 是初始归因复现入口，续修的范围与限制见末节。C10 只覆盖首段直接包面，最终完整验收由主协调按 [测试规范](../standards/TESTING-STANDARDS.md) §1 选择。`-run` 不缩小 service 包的编译范围，不得占用第二个重型槽。
 
 图谱辅助检查发现当前 Python 无 `graphify` 模块，且本任务工作树无 `graphify-out`；不安装依赖、不扩大修改范围。静态报告不能替代运行时验证；在上述检查及共享问题验收前，本候选不作为主干绿灯。
 
@@ -201,3 +201,18 @@ C1/C2 是本候选的首要运行时验收；C3–C9 是其他所有者的归因
 另经 rg 确认：`TestInbox_NewMessageTriggersAI_HistoryDoesNot`、`TestInbox_GroupMessage_TriggersAI_WithMeta` 实际在 `inbox_ingress_ai_test.go`；`TestInboxIngress_BatchMerge_Scenarios` 实际在 `inbox_ingress_dedup_test.go`。这两者不匹配本轮明确文件清单，先保留只读证据交主协调；`inbox_ingress_batch_echo_test.go` 确实存在，但它覆盖回声／内容重复留痕，不是历史合并失败的文件，不为凑文件名修改。若需改动共享基建或产品契约，保留失败断言并交主协调。
 
 第一段实施：R2 创建对照租户自己的 Telegram 渠道，避免原国内渠道在未携带 custom edition 的上下文中不可见；账号仍引用待删除的本租户 agent，不放宽生产校验。R13 给手工服务补 `WebhookEventRepository` 并将 `WebhookEvent` 纳入夹具迁移，不调用带后台循环的构造器。两文件逐页完整审核，原测试入口和断言保留。只执行 gofmt 和 diff 静态检查；**尚未运行 Go／DB**。R13 的人工锁期收据／解锁语义若仍受 R6 影响，交主协调裁决，不改断言通绿。
+
+第二段 R3 实施：
+
+- `inbox_ingress_test.go` 内新增限定于已认领文件消费者的 `newAuthorizedReplyIngressFixture`，包装只读公共夹具，补真实 agent 与 enforce 策略。WhatsApp 正例改用数值平台账号主键 41 并创建对应平台行，保留渠道／账号／正文／eventID 断言，新增强制授权与真实批次认领断言。新增同一合法账号下未知方向、过期入站不触发，并以可信实时消息恰一次作为正控制。
+- `inbox_ingress_channel_owned_ai_test.go` 两臂共用同等真实账号／策略：有标记仍仅持久化并占 AI 标记，无标记仍恰一次；不再依赖前序用例数据库和全局缓存。
+- `inbox_ingress_repro_test.go`、`lead_shared_business_input_test.go` 保留原消息身份／业务事实断言，改接真实账号、隔离缓存、租户和 custom edition，并核对实际认领来源。
+- `cs01_douyin_samples_test.go` 仅调整重放测试的准备：canonical 账号、真实 agent、单条阈值、enforce 策略及隔离缓存，删除原 autoReply gate 替身；首帧一次、重复帧零增量及原消息行幂等断言均保留。
+- `ai_debounce_test.go` 的文本正例先持久化并登记 pending receipt，再直接调用被测防抖入口；三条合并场景配置阈值 3，核对批次恰包含三条来源。两窗口／禁用窗场景先 consume 已完成的第一批，再释放处理中标记，保留第二次触发必须为 2。`newDebounceFixture` 原签名和旧接缝保留，避免要求编辑 recovery 的调用方。
+- `ai_debounce_tenant_test.go` 用共同的全局 Telegram 模板、channel namespace 下各租户自己的账号／agent／enforce 策略及两条来源。选择非国内渠道使 custom／opensource 两种真实 edition 均可见；保留同名账号／同会话／共享缓存下的版本、追踪、取消和内容隔离，并要求批次归属本租户且恰两条。
+
+R3 契约阻塞：`TestAIDebounce_MediaExempt` 原空正文正例要求一次 trigger，但 `inbox_reply_message_batch.go:54–58` 明确排除空正文／非文本，且 `attemptAITrigger` 要求存在可认领的持久来源。无法用合法空正文收据到达原正例；保留该用例和原 `count != 1` 断言，交主协调决定媒体只入箱规则与旧防抖豁免测试的边界。不得通过伪造不相符的来源、设授权／批次仓储为 nil、改期望 0 或 skip 来通绿。该项 **未修复、未复验**。
+
+R13 补充核实：当前 `weComApplicationReplyEligible` 支持群文本，公共夹具默认同时打开群回复，而成员私聊测试要求群文本不回复且只一条收据。将该测试账号明确配置为仅私聊回复，并补真实 agent、enforce 策略及强制授权断言，使控制与输入策略一致；不修改全局群能力或授权验证。解锁后重查人工锁期消息的旧断言仍依赖 R6／recovery 的最终裁决。
+
+第二段静态检查：上述 8 个测试文件 `gofmt -l` 无输出，暂存差异检查退出 0；保留 43 个原 Test 入口，新增 1 个方向／历史对照，无新增 skip。文档门扫描 400 个 Markdown，断链 0。重试 graphify 重建仍在导入阶段报 `ModuleNotFoundError: No module named 'graphify'`，未安装依赖、未生成产物。Go build／vet／test、数据库重现均 **未运行**；不能据此标记 R3 或 R13 运行时通过。

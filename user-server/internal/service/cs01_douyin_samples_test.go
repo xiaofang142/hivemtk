@@ -558,14 +558,25 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 // AI 触发仍 1 次、库内同 msg_id 行仍 1 条。
 func TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	database := inboundfixture.NewTestDB(t, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
+	database := inboundfixture.NewTestDB(t, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.AIAgent{}, &model.ChannelRouteRule{})
+	ctx := customEditionContext(tenant.WithTenantID(context.Background(), c01TenantA))
+	accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs01-replay")
+	if accountID != c01AccountA1 {
+		t.Fatalf("重放样本账号应为 %q，实际 %q", c01AccountA1, accountID)
+	}
+	agent := seedCanonicalReplyPolicy(t, database, c01TenantA, accountID, true, false)
+	policy := model.AgentQualityPolicy{TenantID: c01TenantA, Platform: c01Channel, AccountID: 1, Module: "reply", AgentID: agent.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
+	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.ChannelAccount{}).Where("id = ?", accountID).Update("private_reply_message_threshold", 1).Error; err != nil {
+		t.Fatal(err)
+	}
 	svc := NewInboxIngressService()
-	svc.autoReplySvc = &AutoReplyService{gate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-		return &model.ChannelAccount{ID: 1, TenantID: c01TenantA, Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1}, nil
-	}}}
+	svc.cache = newIsolatedCacheForTest(t)
 	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-	ctx := tenant.WithTenantID(context.Background(), c01TenantA)
+	fixture := &replyIngressFixture{ctx: ctx, database: database, svc: svc, trigger: tr, scope: inboxScopeForChannelAccount(c01Channel, accountID)}
+	svc.SetAITrigger(fixture)
 
 	// 专用 conv/sender/content：内容窗口去重键在进程级缓存里，与其他样本隔离
 	// （同 event_id 原帧重放的判定对象是 hook2 的 msg_id 幂等，不得被别格的键提前命中）。
@@ -607,6 +618,7 @@ func TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound(t *testing.
 	if tr.lastEventID != c01EventA || tr.lastAccount != c01AccountA1 || tr.lastConv != replayConv {
 		t.Errorf("触发身份元组不符: %+v", tr)
 	}
+	fixture.requireClaim(t, c01EventA)
 }
 
 // —— 样本③：明确必需审批且被拒 → sender 0、无 delivered、拒绝原因可查 ————

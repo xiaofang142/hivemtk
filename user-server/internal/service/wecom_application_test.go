@@ -56,9 +56,24 @@ func TestWeComApplicationTokenScopeAndRotation(t *testing.T) {
 
 func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.WeComAccount{}, &model.WebhookEvent{}, &model.ChannelRouteRule{}, &model.CustomerSession{})
+	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.WeComAccount{}, &model.WebhookEvent{}, &model.ChannelRouteRule{}, &model.CustomerSession{}, &model.AIAgent{})
 	account, key := n08Seed(t, f.database, 41)
+	if err := f.database.WithContext(f.ctx).Model(&model.ChannelAccount{}).Where("name = ?", "41").Update("group_reply_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := f.database.Model(account).Update("ai_agent_enabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	decision, err := NewAccountMessageGate().Decide(f.ctx, AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: model.ChannelWeCom, AccountID: "41"}, AccountMessageReply)
+	if err != nil || !decision.Enabled || decision.Account == nil {
+		t.Fatalf("企微成员回复必须绑定真实账号，实际 %+v，错误 %v", decision, err)
+	}
+	agent := model.AIAgent{ID: decision.AgentID, TenantID: account.TenantID, AgentCode: "wecom-member-reply", Name: "企微成员回复", Persona: "处理成员咨询", Status: 1}
+	if err := f.database.WithContext(f.ctx).Create(&agent).Error; err != nil {
+		t.Fatal(err)
+	}
+	policy := model.AgentQualityPolicy{TenantID: account.TenantID, AccountID: decision.Account.ID, Platform: model.ChannelWeCom, Module: "reply", AgentID: agent.ID, Mode: "enforce", Version: 1, IsCurrent: true}
+	if err := f.database.WithContext(f.ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
 	ws := &WebhookService{
@@ -94,6 +109,9 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 		t.Fatalf("只有成员私聊文本能触发一次，实际 %+v", f.trigger)
 	}
 	f.requireClaim(t, original)
+	if f.trigger.lastMeta.ReplyAuthorization == nil || !f.trigger.lastMeta.ReplyAuthorization.Enforced || !f.trigger.lastMeta.ReplyAuthorization.Allowed {
+		t.Fatal("成员私聊正例必须经过强制回复授权")
+	}
 	var receipts int64
 	if err := f.database.Model(&model.ReplyMessageReceipt{}).Count(&receipts).Error; err != nil || receipts != 1 {
 		t.Errorf("仅私聊文本可注册批次，收据 %d，错误 %v", receipts, err)

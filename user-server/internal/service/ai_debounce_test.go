@@ -26,6 +26,7 @@ type stubAICall struct {
 	content        string
 	eventID        string
 	meta           TriggerInboundMeta
+	claim          *replyMessageBatchClaim
 }
 
 func (s *stubAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
@@ -35,7 +36,7 @@ func (s *stubAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.calls = append(s.calls, stubAICall{conversationID: conversationID, content: content, eventID: eventID, meta: meta})
+	s.calls = append(s.calls, stubAICall{conversationID: conversationID, content: content, eventID: eventID, meta: meta, claim: replyMessageBatchClaimFromContext(ctx)})
 }
 
 func (s *stubAITrigger) count() int {
@@ -74,6 +75,31 @@ func newDebounceFixture(t *testing.T, seconds int) (*InboxIngressService, *stubA
 	return svc, stub, fmt.Sprintf("debounce-test-%s-%d-%d", t.Name(), seq, seconds)
 }
 
+func newAuthorizedDebounceFixture(t *testing.T, seconds int) (*replyIngressFixture, *stubAITrigger, string) {
+	t.Helper()
+	fixture := newAuthorizedReplyIngressFixture(t, "xiaohongshu", "acc-1")
+	stub := &stubAITrigger{}
+	fixture.svc.SetAITrigger(stub)
+	seq := debounceFixtureSeq.Add(1)
+	return fixture, stub, fmt.Sprintf("debounce-test-%s-%d-%d", t.Name(), seq, seconds)
+}
+
+func triggerRegisteredDebounceEvent(t *testing.T, fixture *replyIngressFixture, event *model.MessageEvent) {
+	t.Helper()
+	fixture.registerInbound(t, event)
+	fixture.requirePendingReceipt(t, event)
+	fixture.svc.triggerAIWithDebounce(fixture.ctx, event)
+}
+
+func requireDebounceClaim(t *testing.T, call stubAICall, messages int) *replyMessageBatchClaim {
+	t.Helper()
+	if call.claim == nil || call.claim.batch == nil || len(call.claim.batch.MessageIDs) != messages || call.meta.ReplyAuthorization == nil ||
+		!call.meta.ReplyAuthorization.Enforced || !call.meta.ReplyAuthorization.Allowed {
+		t.Fatalf("防抖触发必须经强制授权并认领 %d 条来源，实际 %+v", messages, call)
+	}
+	return call.claim
+}
+
 func debounceEvent(sessionID, content string, seconds int) *model.MessageEvent {
 	conv := sessionID + "-conv"
 	return &model.MessageEvent{
@@ -81,6 +107,9 @@ func debounceEvent(sessionID, content string, seconds int) *model.MessageEvent {
 		SessionID:      sessionID,
 		Channel:        "xiaohongshu",
 		SenderID:       conv,
+		SenderType:     "customer",
+		MsgType:        "text",
+		Timestamp:      time.Now(),
 		Content:        content,
 		ConversationID: conv,
 		Extra: map[string]any{
@@ -91,12 +120,14 @@ func debounceEvent(sessionID, content string, seconds int) *model.MessageEvent {
 }
 
 func TestAIDebounce_CoalesceWindow(t *testing.T) {
-	svc, stub, session := newDebounceFixture(t, 1)
-	ctx := context.Background()
+	fixture, stub, session := newAuthorizedDebounceFixture(t, 1)
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).Where("name = ?", "acc-1").Update("private_reply_message_threshold", 3).Error; err != nil {
+		t.Fatal(err)
+	}
 
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "在吗", 1))
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "有个问题", 1))
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "就是那个订单", 1))
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "在吗", 1))
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "有个问题", 1))
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "就是那个订单", 1))
 
 	if got := stub.count(); got != 0 {
 		t.Fatalf("窗口内不应触发 AI, got %d calls", got)
@@ -110,6 +141,7 @@ func TestAIDebounce_CoalesceWindow(t *testing.T) {
 		t.Fatalf("窗口关闭后应恰好触发 1 次 AI, got %d", stub.count())
 	}
 	last := stub.last()
+	requireDebounceClaim(t, last, 3)
 	for _, want := range []string{"在吗", "有个问题", "就是那个订单"} {
 		if !strings.Contains(last.content, want) {
 			t.Fatalf("合并内容应包含 %q, got %q", want, last.content)
@@ -124,8 +156,10 @@ func TestAIDebounce_CoalesceWindow(t *testing.T) {
 // TestAIDebounce_NaturalOrder 带客户端序号的补报/重试必须按 (seq,content) 升序合并，
 // 回复锚点取最大序号；不能沿用旧路径的「到达顺序反转」。
 func TestAIDebounce_NaturalOrder(t *testing.T) {
-	svc, stub, session := newDebounceFixture(t, 1)
-	ctx := context.Background()
+	fixture, stub, session := newAuthorizedDebounceFixture(t, 1)
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).Where("name = ?", "acc-1").Update("private_reply_message_threshold", 3).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	arrivals := []struct {
 		seq     int64
@@ -139,7 +173,7 @@ func TestAIDebounce_NaturalOrder(t *testing.T) {
 		if a.seq == 3 {
 			wantEventID = ev.EventID
 		}
-		svc.triggerAIWithDebounce(ctx, ev)
+		triggerRegisteredDebounceEvent(t, fixture, ev)
 	}
 
 	deadline := time.Now().Add(4 * time.Second)
@@ -150,6 +184,7 @@ func TestAIDebounce_NaturalOrder(t *testing.T) {
 		t.Fatalf("窗口关闭后应恰好触发 1 次 AI, got %d", stub.count())
 	}
 	last := stub.last()
+	requireDebounceClaim(t, last, 3)
 	for i, want := range []string{"第一条", "第二条", "第三条"} {
 		got := strings.Index(last.content, want)
 		if got < 0 {
@@ -165,14 +200,15 @@ func TestAIDebounce_NaturalOrder(t *testing.T) {
 }
 
 func TestAIDebounce_TransferKeywordExempt(t *testing.T) {
-	svc, stub, session := newDebounceFixture(t, 3)
-	svc.triggerAIWithDebounce(context.Background(), debounceEvent(session, "我要转人工客服", 3))
+	fixture, stub, session := newAuthorizedDebounceFixture(t, 3)
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "我要转人工客服", 3))
 	if stub.count() != 1 {
 		t.Fatalf("转人工关键词应立即触发 1 次, got %d", stub.count())
 	}
 	if stub.last().content != "我要转人工客服" {
 		t.Fatalf("豁免路径内容不应被合并改写, got %q", stub.last().content)
 	}
+	requireDebounceClaim(t, stub.last(), 1)
 }
 
 func TestAIDebounce_MediaExempt(t *testing.T) {
@@ -185,17 +221,21 @@ func TestAIDebounce_MediaExempt(t *testing.T) {
 
 func TestAIDebounce_DisabledByEnv(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	svc, stub, session := newDebounceFixture(t, 0)
-	ctx := context.Background()
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "第一条", 0))
+	fixture, stub, session := newAuthorizedDebounceFixture(t, 0)
+	svc, ctx := fixture.svc, fixture.ctx
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "第一条", 0))
 	if stub.count() != 1 {
 		t.Fatalf("禁用防抖应立即触发第 1 次, got %d", stub.count())
 	}
+	if err := requireDebounceClaim(t, stub.last(), 1).consume(ctx); err != nil {
+		t.Fatalf("完成首批次失败，错误 %v", err)
+	}
 	svc.ReleaseAIProcessingFlag(ctx, session+"-conv", inboxScopeForEvent(debounceEvent(session, "", 0)))
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "第二条", 0))
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "第二条", 0))
 	if stub.count() != 2 {
 		t.Fatalf("释放锁后第二条应立即触发, got %d", stub.count())
 	}
+	requireDebounceClaim(t, stub.last(), 1)
 }
 
 func TestCoalescePending(t *testing.T) {
@@ -214,9 +254,9 @@ func TestCoalescePending(t *testing.T) {
 }
 
 func TestAIDebounce_NewWindowAfterClose(t *testing.T) {
-	svc, stub, session := newDebounceFixture(t, 1)
-	ctx := context.Background()
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "第一窗口", 1))
+	fixture, stub, session := newAuthorizedDebounceFixture(t, 1)
+	svc, ctx := fixture.svc, fixture.ctx
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "第一窗口", 1))
 	deadline := time.Now().Add(4 * time.Second)
 	for stub.count() == 0 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -224,10 +264,13 @@ func TestAIDebounce_NewWindowAfterClose(t *testing.T) {
 	if stub.count() != 1 {
 		t.Fatalf("第一窗口应触发, got %d", stub.count())
 	}
+	if err := requireDebounceClaim(t, stub.last(), 1).consume(ctx); err != nil {
+		t.Fatalf("完成首窗口批次失败，错误 %v", err)
+	}
 
 	svc.ReleaseAIProcessingFlag(ctx, session+"-conv", inboxScopeForEvent(debounceEvent(session, "", 1)))
 
-	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "第二窗口", 1))
+	triggerRegisteredDebounceEvent(t, fixture, debounceEvent(session, "第二窗口", 1))
 	deadline = time.Now().Add(4 * time.Second)
 	for stub.count() < 2 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -238,6 +281,7 @@ func TestAIDebounce_NewWindowAfterClose(t *testing.T) {
 	if !strings.Contains(stub.last().content, "第二窗口") {
 		t.Fatalf("第二窗口内容错误: %q", stub.last().content)
 	}
+	requireDebounceClaim(t, stub.last(), 1)
 }
 
 func TestAIDebounce_AdaptiveSilentFirstMessageImmediate(t *testing.T) {
