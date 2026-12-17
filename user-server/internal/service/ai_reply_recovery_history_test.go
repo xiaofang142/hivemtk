@@ -21,7 +21,7 @@ func historyRecoveryFixture(t *testing.T, conversation string, age time.Duration
 	t.Cleanup(func() {
 		for _, tenantID := range []uint{1, 2} {
 			for _, record := range []any{&model.TenantConfigParam{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}} {
-				if err := f.database.WithContext(tenant.OnlyTenant(context.Background(), tenantID)).Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
+				if err := f.database.WithContext(tenant.OnlyTenant(f.ctx, tenantID)).Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
 					t.Errorf("清理历史专项合成租户 %d 的 %T 失败：%v", tenantID, record, err)
 				}
 			}
