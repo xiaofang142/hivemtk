@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 
@@ -17,6 +18,13 @@ func newRecheckHistoryFixture(t *testing.T) (*replyIngressFixture, *model.Messag
 	t.Helper()
 	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "douyin", "acc1", &model.TenantConfigParam{}, &model.AIReplyRecovery{},
 		&model.MessageTrace{}, &model.ConversationMessageDisposition{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{})
+	t.Cleanup(func() {
+		for _, record := range []any{&model.TenantConfigParam{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}} {
+			if err := f.database.WithContext(tenant.OnlyTenant(f.ctx, 1)).Where("tenant_id = ?", 1).Delete(record).Error; err != nil {
+				t.Errorf("清理 recheck 合成租户的 %T 失败：%v", record, err)
+			}
+		}
+	})
 	conversation := "recheck-history"
 	f.registerInbound(t, f.inbound("fifo-count", conversation, "较早计数消息", time.Now().Add(-time.Minute)))
 	f.registerInbound(t, f.inbound("actual-source", conversation, "实际最新来源", time.Now().Add(-time.Second)))
