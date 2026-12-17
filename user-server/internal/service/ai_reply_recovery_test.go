@@ -130,7 +130,7 @@ type aiReplyRecoveryFixture struct {
 
 func newAIReplyRecoveryFixture(t *testing.T) *aiReplyRecoveryFixture {
 	t.Helper()
-	ingress := newReplyIngressFixture(t, "douyin", "acc-1", &model.AIReplyRecovery{}, &model.CustomerSession{}, &model.ConversationMessageDisposition{})
+	ingress := newReplyIngressFixture(t, "douyin", "acc-1", &model.AIReplyRecovery{}, &model.CustomerSession{}, &model.ConversationMessageDisposition{}, &model.MessageTrace{})
 	store := repository.NewAIReplyRecoveryRepository(ingress.database)
 	return &aiReplyRecoveryFixture{
 		replyIngressFixture: ingress,

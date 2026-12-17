@@ -61,6 +61,10 @@ type terminalInboundDispositionChecker interface {
 	HasTerminalInboundDisposition(ctx context.Context, platform, conversationID, groupID, senderID, messageID string) (bool, error)
 }
 
+type terminalAIResultChecker interface {
+	HasTerminalAIResult(ctx context.Context, platform, accountID, conversationID, messageID string) (bool, error)
+}
+
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
 	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
@@ -196,13 +200,17 @@ type unconditionalPendingReplyReceiptSkipper interface {
 	SkipPendingReplyReceiptsForScope(ctx context.Context, platform, accountID, conversationID string, isGroup bool, groupID string) (int64, error)
 }
 
-func (w *AIReplyRecoveryWorker) skipPendingReceipts(ctx context.Context, row *model.AIReplyRecovery, last *model.MessageHub) {
+type terminalReplyReceiptSkipper interface {
+	SkipTerminalReplyReceipt(ctx context.Context, hubID uint) (int64, error)
+}
+
+func (w *AIReplyRecoveryWorker) skipPendingReceipts(ctx context.Context, row *model.AIReplyRecovery, last *model.MessageHub) error {
 	if w == nil || row == nil || last == nil {
-		return
+		return errors.New("recovery receipt identity unavailable")
 	}
 	skipper, ok := w.store.(unconditionalPendingReplyReceiptSkipper)
 	if !ok {
-		return
+		return errors.New("recovery receipt store unavailable")
 	}
 	conversationID, groupID, isGroup := last.ConversationID, last.GroupID, last.IsGroup
 	if strings.TrimSpace(conversationID) == "" {
@@ -210,10 +218,11 @@ func (w *AIReplyRecoveryWorker) skipPendingReceipts(ctx context.Context, row *mo
 	}
 	closed, err := skipper.SkipPendingReplyReceiptsForScope(ctx, row.Platform, row.AccountID, conversationID, isGroup, groupID)
 	if err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("conv_id", row.ConversationID).Msg("[AIReplyRecovery] 关闭 pending 收据失败")
+		return err
 	} else if closed > 0 {
 		logger.Ctx(ctx).Info().Str("conv_id", row.ConversationID).Int64("closed", closed).Msg("[AIReplyRecovery] 关闭无需再处理的 pending 收据")
 	}
+	return nil
 }
 
 func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyRecovery) error {
@@ -240,7 +249,7 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		if lastInbound, lastErr := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID); lastErr == nil && lastInbound != nil {
 			if skipper, ok := w.store.(pendingReplyReceiptSkipper); ok {
 				if closed, skipErr := skipper.SkipPendingReplyReceipts(ctx, row.Platform, row.AccountID, lastInbound.ConversationID); skipErr != nil {
-					logger.Ctx(ctx).Warn().Err(skipErr).Str("conv_id", row.ConversationID).Msg("[AIReplyRecovery] 关闭已覆盖的 pending 收据失败")
+					return w.scheduleBackoff(ctx, row, skipErr)
 				} else if closed > 0 {
 					logger.Ctx(ctx).Info().Str("conv_id", row.ConversationID).Int64("closed", closed).Msg("[AIReplyRecovery] 已有回复覆盖，关闭 pending 收据")
 				}
@@ -258,16 +267,30 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if last == nil {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
-	if w.inboundDispositionTerminal(ctx, last) {
-		w.skipPendingReceipts(ctx, row, last)
+	terminal, err := w.inboundDispositionTerminal(ctx, last)
+	if err != nil {
+		return w.scheduleBackoff(ctx, row, err)
+	}
+	if terminal {
+		skipper, ok := w.store.(terminalReplyReceiptSkipper)
+		if !ok {
+			return w.scheduleBackoff(ctx, row, errors.New("recovery terminal receipt store unavailable"))
+		}
+		if _, err := skipper.SkipTerminalReplyReceipt(ctx, last.ID); err != nil {
+			return w.scheduleBackoff(ctx, row, err)
+		}
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	if hubDirectionUnverified(last) || hubIsBridgeHistoryRow(last) {
-		w.skipPendingReceipts(ctx, row, last)
+		if err := w.skipPendingReceipts(ctx, row, last); err != nil {
+			return w.scheduleBackoff(ctx, row, err)
+		}
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	if w.sessionHumanLocked(ctx, last) {
-		w.skipPendingReceipts(ctx, row, last)
+		if err := w.skipPendingReceipts(ctx, row, last); err != nil {
+			return w.scheduleBackoff(ctx, row, err)
+		}
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	outcome := ingress.attemptAITrigger(ctx, aiReplyRecoveryEvent(last), uuid.NewString())
@@ -282,7 +305,9 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	}
 	switch outcome {
 	case aiTriggerPolicyDenied:
-		w.skipPendingReceipts(ctx, row, last)
+		if err := w.skipPendingReceipts(ctx, row, last); err != nil {
+			return w.scheduleBackoff(ctx, row, err)
+		}
 		return w.store.MarkDelivered(ctx, row, now)
 	case aiTriggerThresholdPending:
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "reply_message_threshold_pending")
@@ -293,20 +318,22 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	}
 }
 
-func (w *AIReplyRecoveryWorker) inboundDispositionTerminal(ctx context.Context, last *model.MessageHub) bool {
+func (w *AIReplyRecoveryWorker) inboundDispositionTerminal(ctx context.Context, last *model.MessageHub) (bool, error) {
 	if w == nil || last == nil {
-		return false
+		return false, nil
 	}
 	checker, ok := w.store.(terminalInboundDispositionChecker)
+	if ok {
+		terminal, err := checker.HasTerminalInboundDisposition(ctx, last.Platform, last.ConversationID, last.GroupID, last.SenderID, last.MsgID)
+		if err != nil || terminal {
+			return terminal, err
+		}
+	}
+	legacy, ok := w.store.(terminalAIResultChecker)
 	if !ok {
-		return false
+		return false, nil
 	}
-	terminal, err := checker.HasTerminalInboundDisposition(ctx, last.Platform, last.ConversationID, last.GroupID, last.SenderID, last.MsgID)
-	if err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("conv_id", last.ConversationID).Msg("[AIReplyRecovery] 查询入站处置终态失败，按未处置继续")
-		return false
-	}
-	return terminal
+	return legacy.HasTerminalAIResult(ctx, last.Platform, last.AccountID, last.ConversationID, last.MsgID)
 }
 
 func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *model.MessageHub) bool {

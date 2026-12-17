@@ -375,6 +375,13 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 		if strings.TrimSpace(row.ConversationID) == "" || strings.TrimSpace(row.Platform) == "" || strings.TrimSpace(row.AccountID) == "" {
 			continue
 		}
+		terminal, err := r.closeStaleTerminalReceipt(ctx, &scope, &receipt, &hub)
+		if err != nil {
+			return enqueued, err
+		}
+		if terminal {
+			continue
+		}
 		if err := r.Enqueue(ctx, &model.AIReplyRecovery{
 			Platform:       row.Platform,
 			AccountID:      row.AccountID,

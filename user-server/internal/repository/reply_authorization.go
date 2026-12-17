@@ -281,7 +281,10 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 		return nil, 0, 0, 0, 0, 0, err
 	}
 	var complete bool
-	if err := tx.Raw("SELECT count(*) = jsonb_array_length(?::jsonb) AND jsonb_agg(hub_id::text) <@ ?::jsonb FROM reply_message_receipts WHERE tenant_id = ? AND scope_id = ? AND batch_id = ? AND state = 'consumed'", batch.MessageIDs, batch.MessageIDs, tenantID, batch.ScopeID, batchID).Scan(&complete).Error; err != nil {
+	if err := tx.Model(&model.ReplyMessageReceipt{}).
+		Select("count(*) = jsonb_array_length(?::jsonb) AND jsonb_agg(hub_id::text) <@ ?::jsonb", batch.MessageIDs, batch.MessageIDs).
+		Where("tenant_id = ? AND scope_id = ? AND batch_id = ? AND state = ?", tenantID, batch.ScopeID, batchID, "consumed").
+		Scan(&complete).Error; err != nil {
 		return nil, 0, 0, 0, 0, 0, err
 	}
 	if !complete || len(batch.MessageIDs) == 0 {
