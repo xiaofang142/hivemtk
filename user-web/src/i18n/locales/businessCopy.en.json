@@ -44,9 +44,6 @@
     "existingRecordsSource": "Generated from existing customer records (no AI model)",
     "confirmDescription": "Confirming executes the suggested actions and updates records. Review the evidence and actions first."
   },
-  "guide": {
-    "support": "After completing these five steps, you can start your marketing activities. For help, contact your site administrator."
-  },
   "email": {
     "addSender": "Add sender account",
     "editSender": "Edit sender account",

@@ -332,7 +332,7 @@
           link
           @click="handleAddCategory"
         >
-          + 新增分类
+          + {{ $t('materialLibrary.createCategory') }}
         </el-button>
       </div>
     </el-dialog>

@@ -1000,15 +1000,17 @@ async function onToggleStatus(row) {
 async function onRotateCode(row) {
   if (rotatingId.value != null) return
   rotatingId.value = row.id
+  const wecomApplication = catalog.channelById[row.channel_id]?.code === 'wecom'
   try {
     await ElMessageBox.confirm(
-      `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
+      wecomApplication ? t('wecomApplication.confirmRotation', { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
       '提示',
       { type: 'warning' }
     )
     const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id, row.id)
     const code = res?.code || res?.data?.code || ''
-    ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
+    const message = code ? `已重置，新识别码：${code}` : '已重置识别码'
+    ElMessage.success(wecomApplication ? t('wecomApplication.rotated') : message)
     await refreshAccounts()
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error('重置失败：' + (e.message || '未知错误'))

@@ -44,9 +44,6 @@
     "existingRecordsSource": "根据已有客户资料生成（未使用 AI 模型）",
     "confirmDescription": "确认后将执行建议动作并更新资料。请先核对证据和动作内容。"
   },
-  "guide": {
-    "support": "完成上述 5 步后，即可开始正式营销活动。如需帮助，请联系站点管理员。"
-  },
   "email": {
     "addSender": "新增发件账号",
     "editSender": "编辑发件账号",
