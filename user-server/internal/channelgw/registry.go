@@ -142,7 +142,7 @@ func (r *Registry) MineModeOf(name string) string {
 // 与注册表的 ChannelSpec.MineMode=direct 同一语义，统一由 LeadMiningChannels 投影。
 var DirectMineChannels = []string{
 	"wecom", "feishu", "telegram", "whatsapp", "qq", "wechat", "weixin",
-	"personal_wx", "dingtalk", "sms", "email", "wecomcs", "onebot", "slack", "wecombot", "custom", "web_embed",
+	"personal_wx", "dingtalk", "sms", "email", "wecomcs", "wecom_listener", "onebot", "slack", "wecombot", "custom", "web_embed",
 }
 
 // LeadMiningChannels 返回参与线索发掘的渠道名（MineMode != none + 直连渠道，排序去重）。

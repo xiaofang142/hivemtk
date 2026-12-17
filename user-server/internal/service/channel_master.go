@@ -128,7 +128,7 @@ func (s *channelMasterService) Get(ctx context.Context, tenantID, id uint) (*dto
 	return &opt, nil
 }
 
-var errWeComManagedIdentity = fmt.Errorf("%w：请在对应的企业微信应用或微信客服配置中添加或停用账号，保留原私聊渠道及关联", ErrChannelAccountInvalid)
+var errWeComManagedIdentity = fmt.Errorf("%w：请在对应的企业微信自建应用或企业微信客服配置中添加或停用账号，保留原私聊渠道及关联", ErrChannelAccountInvalid)
 
 func IsWeComManagedChannel(code string) bool {
 	code = strings.ToLower(strings.TrimSpace(code))

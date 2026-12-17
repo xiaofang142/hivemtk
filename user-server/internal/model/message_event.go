@@ -3,15 +3,16 @@ package model
 import "time"
 
 const (
-	ChannelWeb      = "web"
-	ChannelTelegram = "telegram"
-	ChannelWhatsApp = "whatsapp"
-	ChannelXHS      = "xiaohongshu"
-	ChannelWeCom    = "wecom"
-	ChannelXianyu   = "xianyu"
-	ChannelDouyin   = "douyin"
-	ChannelKuaishou = "kuaishou"
-	ChannelTikTok   = "tiktok"
+	ChannelWeb           = "web"
+	ChannelTelegram      = "telegram"
+	ChannelWhatsApp      = "whatsapp"
+	ChannelXHS           = "xiaohongshu"
+	ChannelWeCom         = "wecom"
+	ChannelWeComListener = "wecom_listener"
+	ChannelXianyu        = "xianyu"
+	ChannelDouyin        = "douyin"
+	ChannelKuaishou      = "kuaishou"
+	ChannelTikTok        = "tiktok"
 	// 2026-11 六渠道统一接待：京东/B站/微博走蜂桥网页私信；个人微信走桌面伴生
 	// （服务端协议同蜂桥，伴生为外部工程）。
 	ChannelJD         = "jd"

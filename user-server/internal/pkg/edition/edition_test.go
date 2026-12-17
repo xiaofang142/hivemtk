@@ -8,7 +8,7 @@ func TestDomesticChannelCodes_CoverHiddenChinaMarketChannels(t *testing.T) {
 		"douyin", "xiaohongshu", "kuaishou", "xianyu",
 		"weixin", "personal_wx", "qq", "dingtalk",
 		"jd", "bilibili", "weibo", "pdd", "taobao",
-		"douyin_shop", "kuaishou_shop",
+		"douyin_shop", "kuaishou_shop", "wecom_listener",
 	}
 	for _, code := range hidden {
 		if !IsDomesticChannel(code) {

@@ -27,7 +27,7 @@ func (r *WeComCSAccountRepository) CreateLinked(ctx context.Context, account *mo
 		catalog := tx.WithContext(tenant.WithSystemScope(ctx))
 		now := time.Now()
 		if err := catalog.Model(&model.Channel{}).Clauses(clause.OnConflict{DoNothing: true}).Create(map[string]any{
-			"tenant_id": ChannelGlobalTenantID, "code": model.ChannelWeComCS, "type": "dm", "enabled": true, "name": "微信客服", "created_at": now, "updated_at": now,
+			"tenant_id": ChannelGlobalTenantID, "code": model.ChannelWeComCS, "type": "dm", "enabled": true, "name": "企业微信客服", "created_at": now, "updated_at": now,
 		}).Error; err != nil {
 			return err
 		}

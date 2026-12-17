@@ -30,8 +30,12 @@ func channelDisplayName(code string) string {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "personal_wx", "weixin", "wx":
 		return "微信"
-	case "wecom", "work_weixin":
+	case "wecom":
+		return "企业微信自建应用"
+	case "wecom_listener":
 		return "企业微信"
+	case "wecomcs":
+		return "企业微信客服"
 	case "qq":
 		return "QQ"
 	case "douyin", "douyin_web":

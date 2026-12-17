@@ -30,7 +30,8 @@ var PresetChannelCodes = []struct {
 	{"telegram", "Telegram", "group", false},
 	{"whatsapp", "WhatsApp", "dm", false},
 	{"feishu", "飞书", "group", true},
-	{"wecom", "企业微信", "group", true},
+	{"wecom", "企业微信自建应用", "group", true},
+	{model.ChannelWeComListener, "企业微信", "dm", true},
 	{"qq", "QQ", "dm", true},
 	{model.ChannelPersonalWX, "个人微信", "dm", true},
 }

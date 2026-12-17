@@ -23,6 +23,7 @@ func TestValidateChannelAccountProvisioningRejectsPlatformAccountChannels(t *tes
 		{code: "feishu", want: errPlatformAccountIdentity},
 		{code: "wecom", want: errWeComManagedIdentity},
 		{code: "wecomcs", want: errWeComManagedIdentity},
+		{code: "wecom_listener", want: nil},
 		{code: "douyin", want: nil},
 	} {
 		t.Run(scenario.code, func(t *testing.T) {

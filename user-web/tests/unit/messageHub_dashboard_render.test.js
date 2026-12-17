@@ -191,7 +191,7 @@ describe('渠道词表：canonical / alias / 显示三层职责分离', () => {
   it('canonical 落库 ID 显示中文名；公众号两种写法同标签，个人微信独立不混标', () => {
     expect(getChannelLabel('weixin')).toBe('微信公众号')
     expect(getChannelLabel('wechat')).toBe('微信公众号')
-    expect(getChannelLabel('wecom')).toBe('企业微信')
+    expect(getChannelLabel('wecom')).toBe('企业微信自建应用')
     expect(getChannelLabel('xiaohongshu')).toBe('小红书')
     expect(getChannelLabel('douyin')).toBe('抖音')
     expect(getChannelLabel('personal_wx')).toBe('个人微信')
@@ -208,7 +208,7 @@ describe('渠道词表：canonical / alias / 显示三层职责分离', () => {
   })
 
   it('显示别名映射到所属渠道标签，tag 颜色也跟随 canonical（同名同色）', () => {
-    expect(getChannelLabel('企微')).toBe('企业微信')
+    expect(getChannelLabel('企微')).toBe('企业微信自建应用')
     expect(getChannelLabel('微信')).toBe('微信公众号')
     expect(getChannelTagType('wechat')).toBe(getChannelTagType('weixin'))
     expect(getChannelTagType('wx_personal')).toBe(getChannelTagType('personal_wx'))
@@ -268,7 +268,7 @@ describe('混合公众号写法：仪表盘分组不丢行、不双计', () => {
     const option = chart.setOption.mock.calls[0][0]
     // 按数量降序：wecom(4) > wechat(3) > weixin(2) > personal_wx(1)。
     // 两个公众号桶没被合并成一条（两个独立柱），也没把同一行算两遍（计数 3+2 原样）。
-    expect(option.xAxis.data).toEqual(['企业微信', '微信公众号', '微信公众号', '个人微信'])
+    expect(option.xAxis.data).toEqual(['企业微信自建应用', '微信公众号', '微信公众号', '个人微信'])
     expect(option.series[0].data).toEqual([4, 3, 2, 1])
     // 行数守恒：各桶计数之和 = total，没有一行在归一显示中蒸发或翻倍
     expect(option.series[0].data.reduce((a, b) => a + b, 0)).toBe(MIXED_STATS.total)

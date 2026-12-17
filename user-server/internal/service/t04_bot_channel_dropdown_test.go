@@ -6,11 +6,12 @@ import (
 
 func TestT04BotChannelsAreInUnifiedDropdownSource(t *testing.T) {
 	want := map[string]string{
-		"telegram": "Telegram",
-		"qq":       "QQ",
-		"whatsapp": "WhatsApp",
-		"feishu":   "飞书",
-		"wecom":    "企业微信",
+		"telegram":       "Telegram",
+		"qq":             "QQ",
+		"whatsapp":       "WhatsApp",
+		"feishu":         "飞书",
+		"wecom":          "企业微信自建应用",
+		"wecom_listener": "企业微信",
 	}
 	got := make(map[string]string, len(PresetChannelCodes))
 	for _, c := range PresetChannelCodes {

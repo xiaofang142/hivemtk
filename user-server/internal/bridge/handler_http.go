@@ -785,7 +785,7 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 
 func trustedGatewayInstallationID(channel, raw string, identity *BridgeResolvedIdentity) (string, error) {
 	if identity == nil || identity.ClientSource != "sagex" ||
-		(channel != model.ChannelQQ && channel != model.ChannelPersonalWX) {
+		(channel != model.ChannelQQ && channel != model.ChannelPersonalWX && channel != model.ChannelWeComListener) {
 		return "", nil
 	}
 	installationID := strings.TrimSpace(raw)
@@ -805,7 +805,7 @@ func applyGatewaySageXSource(ev *model.MessageEvent, m *channelgw.IngestMessage,
 	if ev == nil || m == nil || identity == nil || identity.TenantID == 0 || identity.AccountID == "" {
 		return
 	}
-	if ev.Channel != model.ChannelQQ && ev.Channel != model.ChannelPersonalWX {
+	if ev.Channel != model.ChannelQQ && ev.Channel != model.ChannelPersonalWX && ev.Channel != model.ChannelWeComListener {
 		return
 	}
 	if identity.ClientSource != "sagex" && !strings.EqualFold(strings.TrimSpace(m.ClientSource), "sagex") {

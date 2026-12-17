@@ -80,7 +80,7 @@ func init() {
 	})
 	Register(Manifest{
 		Channel:            model.ChannelWeCom,
-		Label:              "企业微信（自建应用）",
+		Label:              "企业微信自建应用",
 		Via:                "webhook",
 		Inbound:            []string{model.MsgTypeText, model.MsgTypeImage, model.MsgTypeFile, model.MsgTypeAudio, model.MsgTypeVideo, model.MsgTypeLink, model.MsgTypeLocation},
 		Outbound:           []string{model.MsgTypeText},
@@ -126,6 +126,18 @@ func init() {
 	})
 
 	// ── 025 平台批：企业微信客服 / OneBot / Slack / 企微群机器人 ─────────
+	Register(Manifest{
+		Channel:            model.ChannelWeComListener,
+		Label:              "企业微信",
+		Via:                "bridge",
+		Inbound:            []string{model.MsgTypeText},
+		Note:               "SageX 企业微信监听上报，仅入站",
+		OutboundFormat:     OutboundFormatPlain,
+		FormatEvidence:     "SageX 企业微信监听仅入站上报，不支持出站渲染",
+		MaxAttachments:     0,
+		MaxAttachmentBytes: 0,
+		AttachmentEvidence: "仅文本通知上报，无附件通道",
+	})
 	Register(Manifest{
 		Channel:  model.ChannelWeComCS,
 		Label:    "企业微信客服",

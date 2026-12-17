@@ -27,7 +27,7 @@ vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue(
 
 const endpoint = '/api/wecom/cs-accounts'
 const applications = '/api/wecom/accounts'
-const channel = { id: 2, code: 'wecomcs', name: '微信客服', enabled: true }
+const channel = { id: 2, code: 'wecomcs', name: '企业微信客服', enabled: true }
 const applicationChannel = { id: 4, code: 'wecom', name: '企业微信', enabled: true }
 const linked = { id: 67, channel_id: 2, name: '售后', status: 1, private_reply_enabled: true, private_reply_message_threshold: 1, auto_reply_agent_id: 41 }
 const policy = { ...linked, id: 81, channel_id: 4, name: '团队助手' }
@@ -167,7 +167,7 @@ describe('企业微信自建应用页面', () => {
   })
 })
 
-describe('微信客服账号页面', () => {
+describe('企业微信客服账号页面', () => {
   beforeEach(() => {
     channelAccountApi.getAccount.mockResolvedValue({ ...linked, owner_user_ids: ['11'], data_scope: '{}' })
     http.put.mockResolvedValue({ ...account, ai_agent_enabled: true })
@@ -176,9 +176,9 @@ describe('微信客服账号页面', () => {
   it('配置加载失败时提示，刷新成功后恢复列表', async () => {
     http.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([{ ...account, ai_agent_enabled: true }])
     await mountPage(WeComCSAccounts)
-    expect(wrapper.text()).toContain('微信客服配置加载失败')
+    expect(wrapper.text()).toContain('企业微信客服配置加载失败')
     await click('[data-testid="wecomcs-refresh"]')
-    expect(wrapper.text()).not.toContain('微信客服配置加载失败')
+    expect(wrapper.text()).not.toContain('企业微信客服配置加载失败')
     expect(wrapper.text()).toContain('售后')
   })
 

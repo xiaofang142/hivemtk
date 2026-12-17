@@ -343,7 +343,7 @@ var domesticChannelCodes = []string{
 	"douyin", "xiaohongshu", "kuaishou", "xianyu",
 	"weixin", "personal_wx", "wechat", "qq", "onebot", "dingtalk",
 	"jd", "bilibili", "weibo", "pdd", "taobao",
-	"douyin_shop", "kuaishou_shop",
+	"douyin_shop", "kuaishou_shop", "wecom_listener",
 }
 
 // DomesticChannelCodes 返回国内渠道码集合的副本，供 repository 构造参数化

@@ -51,13 +51,15 @@ func TestBuildLeadNotifyCardUsesHumanValuesOnly(t *testing.T) {
 // 渠道代码必须翻成运营认得的名字，未知代码原样保留（不猜）。
 func TestChannelDisplayName(t *testing.T) {
 	cases := map[string]string{
-		"personal_wx": "微信",
-		"wecom":       "企业微信",
-		"douyin":      "抖音",
-		"xiaohongshu": "小红书",
-		"qq":          "QQ",
-		"":            "未知渠道",
-		"some_new":    "some_new",
+		"personal_wx":    "微信",
+		"wecom":          "企业微信自建应用",
+		"wecom_listener": "企业微信",
+		"wecomcs":        "企业微信客服",
+		"douyin":         "抖音",
+		"xiaohongshu":    "小红书",
+		"qq":             "QQ",
+		"":               "未知渠道",
+		"some_new":       "some_new",
 	}
 	for in, want := range cases {
 		if got := channelDisplayName(in); got != want {

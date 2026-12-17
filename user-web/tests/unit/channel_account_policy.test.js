@@ -253,23 +253,27 @@ describe('渠道账号消息策略', () => {
 })
 
 describe('渠道账号平台隔离', () => {
-  it('渠道账号筛选和新增表单都排除平台渠道', async () => {
+  it('渠道账号筛选和新增表单都排除旧平台渠道但保留企业微信监听渠道', async () => {
     const ChannelSelect = (await import('@/components/ChannelSelect.vue')).default
-    channelCatalogApi.catalog.mockResolvedValue({
-      channels: [
-        { id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true },
-        { id: 3, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true }
-      ],
-      accounts: []
-    })
+    const channels = [
+      { id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true },
+      { id: 3, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true },
+      { id: 4, code: 'wecom', name: '企业微信自建应用', label: '企业微信自建应用', enabled: true },
+      { id: 5, code: 'wecomcs', name: '企业微信客服', label: '企业微信客服', enabled: true },
+      { id: 6, code: 'wecom_listener', name: '企业微信', label: '企业微信', enabled: true }
+    ]
+    channelCatalogApi.catalog.mockResolvedValue({ channels, accounts: [] })
+    channelAccountApi.listChannels.mockResolvedValue({ list: channels })
     const wrapper = mountPage()
     try {
       await settle(wrapper)
       const selects = wrapper.findAllComponents(ChannelSelect)
       expect(selects.length).toBeGreaterThanOrEqual(1)
       expect(selects[0].props('excludePlatform')).toBe(true)
+      expect(selects[0].vm.options.map((option) => option.code)).toEqual(['qq', 'wecom_listener'])
       await clickButton(wrapper, '新增账号')
       expect(wrapper.findAllComponents(ChannelSelect)[1].props('excludePlatform')).toBe(true)
+      expect(wrapper.findAllComponents(ChannelSelect)[1].vm.options.map((option) => option.code)).toEqual(['qq', 'wecom_listener'])
     } finally { wrapper.unmount() }
   })
 

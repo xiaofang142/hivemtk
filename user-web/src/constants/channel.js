@@ -8,7 +8,9 @@ export const CHANNEL_GROUP = Object.freeze({
 });
 
 export const CHANNEL_OPTIONS = Object.freeze([
-  { value: 'wecom',         label: '企业微信', tagType: 'success', group: CHANNEL_GROUP.IM,     icon: 'OfficeBuilding', description: '企业微信（外部联系人）', alias: ['企微'] },
+  { value: 'wecom',         label: '企业微信自建应用', tagType: 'success', group: CHANNEL_GROUP.IM, icon: 'OfficeBuilding', description: '企业微信自建应用（外部联系人）', alias: ['企微'] },
+  { value: 'wecomcs',       label: '企业微信客服', tagType: 'success', group: CHANNEL_GROUP.IM, icon: 'ChatDotRound', description: '企业微信客服（微信客服）' },
+  { value: 'wecom_listener', label: '企业微信',   tagType: 'success', group: CHANNEL_GROUP.IM, icon: 'ChatDotRound', description: '企业微信（SageX 监听上报）' },
   { value: 'weixin',        label: '微信公众号', tagType: 'success', group: CHANNEL_GROUP.IM,   icon: 'ChatDotRound',    description: '微信公众号（客服消息）', alias: ['微信', 'wechat'] },
   { value: 'personal_wx',   label: '个人微信',   tagType: 'success', group: CHANNEL_GROUP.IM, icon: 'ChatDotRound', description: '个人微信（SageX 接入，支持单聊与群聊消息）' },
   { value: 'qq',            label: 'QQ',        tagType: 'primary', group: CHANNEL_GROUP.IM, icon: 'ChatDotRound', description: 'QQ（SageX 接入，支持单聊与群聊消息）' },
