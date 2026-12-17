@@ -1,5 +1,11 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-17 · r11 注册/员工邮箱严格校验（链 A + 链 D）
+
+- 08:31 链 A 发布 `6f7ea4f4a`（1 个 user-server 提交：`validateRegisterReq` 租户开户 email 必填——空/非法均 `validateEmail` 拦截「邮箱不能为空/邮箱格式不正确」；`CreateUserRequest.Email` 加 `binding:"required"` 且服务层去掉条件判空直接 `validateEmail`，员工创建邮箱必填；UpdateUser 保持选填条件校验不动），image sha256 `175e449c…`，容器启动 `2026-12-17T00:31:25Z`（+08 08:31），回滚点 `user-server.bak-20261217-083053`，schema `f587c2ee…` 不变，健康检查/公网 /api/health/默认口令探针 GREEN/state JSON 通过。
+- 08:33 链 D 前端发布 buildId `6f7ea4f4a-1797467509838`（tar 快照 `user-web.snapshot-20261217-083355.tgz` → rsync dist/）：员工表单邮箱规则由宽松 `type:'email'` 改为严格 pattern（与后端 emailRegex 同源）。
+- 线上回归全 PASS（证据 `r11-email-verify.txt`）：tenant/register 空 email→「邮箱不能为空」、非法→「邮箱格式不正确」（4101 零写入）；员工创建空邮箱→required 拦截、bad-email→格式拦截（零写入）；注册页空/非法/合法邮箱三态与员工表单严格正则逐元素验证通过，取消路径净零，probe 用户 0 泄漏。tenant.go 全局邮箱唯一查重保留 `if email != ""` 条件（必填后恒真，行为等价）。
+
 ## 2026-12-17 · r8-DEEP 后端校验补上线（链 A）
 
 - 07:16 发布 `a14de99e3`（1 个 user-server 提交 5fd21145a：kb_connector.go CreateKBConnector req.Name `binding:"required"`——r8-DEEP D8B-05 后端校验此前未走链 A，本次随链补上线；前端判空 warning 已在前一版发布并经 r9 回归 V3 验证），二进制 sha256 `bd254bd14f67ac10…`，容器启动 `2026-12-16T23:17:04Z`（+08 07:17:04），回滚点 `user-server.bak-20261217-071637`，schema `f587c2eebcb56fc6…` 不变；go vet 通过、make test-go 仅 DB 环境门禁失败（缺 POSTGRES_TEST_PASSWORD，rc=2 fail-closed，与既往定性一致）、交叉编译产物内嵌 revision 与 HEAD 一致、健康检查/公网 /api/health/默认口令探针（GREEN，1 次公开口令尝试全 401）/state JSON 均通过。
