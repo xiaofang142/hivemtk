@@ -16,7 +16,6 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -882,8 +881,4 @@ func (s *CustomerProfileService) processProfileEvidencePolicy(ctx context.Contex
 	default:
 		return false, time.Time{}, true, fmt.Errorf("画像策略模式无效")
 	}
-}
-
-func logProfileEvidenceFailure(hubID uint, err error) {
-	logger.Warnf("[customer-profile] 画像证据处理失败 hub=%d: %v", hubID, err)
 }

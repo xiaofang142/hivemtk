@@ -215,5 +215,7 @@ func refreshPlatformInference(ctx context.Context) {
 			logger.Warnf("[platform-inference] 周期刷新后重载 LLM provider 失败: %v", loadErr)
 		}
 	}
-	SyncPlatformInferenceCatalogs(ctx)
+	if _, _, err := SyncPlatformInferenceCatalogs(ctx); err != nil {
+		logger.Warnf("[platform-inference] 周期刷新平台推理目录失败: %v", err)
+	}
 }

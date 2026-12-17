@@ -216,7 +216,7 @@ func TestCustomerProfileRecovery_RestartAfterRunKeepsModelSelection(t *testing.T
 	if err != nil || task == nil {
 		t.Fatalf("应能领取已受理任务，任务 %+v，错误 %v", task, err)
 	}
-	completed, _, err := service.processWithDisposition(fixture.ctx, hub, task)
+	completed, _, err := service.processProfileHub(fixture.ctx, hub, task, true)
 	if err != nil || !completed || task.LeaseUntil == nil {
 		t.Fatalf("中断前应已保存画像，任务 %+v，错误 %v", task, err)
 	}

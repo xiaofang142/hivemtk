@@ -274,14 +274,6 @@ func (r *leadAnalysisCycleRepo) ClaimAt(ctx context.Context, identity LeadAnalys
 	return r.claimLegacyAt(ctx, identity, threshold, lease, policyJSON, now)
 }
 
-func (r *leadAnalysisCycleRepo) claimSubjectStream(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error) {
-	return r.claimSubjectStreamAt(ctx, identity, threshold, lease, policyJSON, r.now())
-}
-
-func (r *leadAnalysisCycleRepo) claimLegacy(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error) {
-	return r.claimLegacyAt(ctx, identity, threshold, lease, policyJSON, r.now())
-}
-
 func (r *leadAnalysisCycleRepo) claimSubjectStreamAt(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string, now time.Time) (*model.LeadAnalysisCycle, error) {
 	scope, err := leadAnalysisScope(ctx, identity)
 	if err != nil {
@@ -723,10 +715,6 @@ func (r *leadAnalysisCycleRepo) FinishEffects(ctx context.Context, identity Lead
 
 func leadAnalysisFenceAt(tx *gorm.DB, scope model.LeadAnalysisScope, cycleID, token string, now time.Time) *gorm.DB {
 	return tx.Model(&model.LeadAnalysisCycle{}).Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND lease_token = ? AND status = ? AND lease_until > ?", scope.TenantID, scope.ScopeID, cycleID, token, "running", now)
-}
-
-func leadAnalysisFence(tx *gorm.DB, scope model.LeadAnalysisScope, cycleID, token string) *gorm.DB {
-	return leadAnalysisFenceAt(tx, scope, cycleID, token, time.Now())
 }
 
 func (r *leadAnalysisCycleRepo) Renew(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, lease time.Duration) error {

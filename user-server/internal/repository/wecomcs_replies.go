@@ -40,7 +40,7 @@ func (r *MessageHubRepository) ReserveWeComCSReply(ctx context.Context, row *mod
 		return ErrPlatformAccountIdentity
 	}
 	lockKey := fnv.New64a()
-	fmt.Fprintf(lockKey, "wecomcs:reply:%d:%s:%s", tenantID, row.AccountID, row.ConversationID)
+	_, _ = fmt.Fprintf(lockKey, "wecomcs:reply:%d:%s:%s", tenantID, row.AccountID, row.ConversationID)
 	reservation := uuid.NewString()
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := dbutil.AcquireAdvisoryXactLock(ctx, tx, int64(lockKey.Sum64()), 5*time.Second); err != nil {

@@ -3204,6 +3204,5 @@
     "notReady": "Not ready",
     "retry": "Retry"
   },
-  "提示": "Notice",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tip: drag the dots on both sides of a node to create a connection; double-click a connection to edit its label."
+  "提示": "Notice"
 }

@@ -31,7 +31,6 @@ const (
 	agentWorkToolRetrySecond      = 120 * time.Second
 	agentWorkToolRetryThird       = 300 * time.Second
 	leadAnalysisStructureVersion  = "lead-analysis-v1"
-	profileTaskStructureVersion   = "profile-task-v1"
 )
 
 var (
@@ -63,13 +62,6 @@ func newAgentWorkFailureService() *agentWorkFailureService {
 		reviews:  repository.NewAgentQualityReviewRepository(),
 		clock:    time.Now,
 	}
-}
-
-func newAgentWorkFailureServiceWithRepositories(failures repository.AgentWorkFailureRepository, reviews repository.AgentQualityReviewRepository, clock func() time.Time) *agentWorkFailureService {
-	if clock == nil {
-		clock = time.Now
-	}
-	return &agentWorkFailureService{failures: failures, reviews: reviews, clock: clock}
 }
 
 func (w *agentWorkFailureService) now() time.Time {
@@ -285,22 +277,6 @@ func leadAnalysisCycleDigest(cycle *model.LeadAnalysisCycle) string {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(canonicalAgentWorkJSON(cycle.SnapshotJSON) + "\x00" + canonicalAgentWorkJSON(cycle.PolicyJSON)))
-	return hex.EncodeToString(sum[:])
-}
-
-func profileTaskInputDigest(hub *model.MessageHub) string {
-	if hub == nil {
-		return ""
-	}
-	payload := strings.Join([]string{
-		strconv.FormatUint(uint64(hub.TenantID), 10),
-		hub.Platform,
-		hub.AccountID,
-		hub.SenderID,
-		strconv.FormatUint(uint64(hub.ID), 10),
-		hub.Content,
-	}, "\x00")
-	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:])
 }
 

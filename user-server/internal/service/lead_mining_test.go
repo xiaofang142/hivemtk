@@ -96,8 +96,8 @@ func (f *fakeCustRepo) ListByIDs(context.Context, []string) (map[string]*model.C
 func (f *fakeCustRepo) SearchByFilter(context.Context, repository.CustomerSearchFilter) ([]*model.Customer, int64, error) {
 	return nil, 0, nil
 }
-func (f *fakeCustRepo) WithTransaction(_ context.Context, fn func(ctx context.Context) error) error {
-	return fn(context.Background())
+func (f *fakeCustRepo) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+	return fn(ctx)
 }
 
 func (f *fakeCustRepo) LockMergeCustomers(context.Context, string, string) (*model.Customer, *model.Customer, error) {

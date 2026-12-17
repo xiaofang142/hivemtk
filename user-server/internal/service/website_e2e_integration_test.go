@@ -124,8 +124,8 @@ func TestWebsiteE2E_ProductQuestionAnsweredByFAQ(t *testing.T) {
 	// 5) 编排器层：确定答案不因低置信被推翻去转人工。
 	//    这里 intent 为空（线上 FAQ 的 intent 字段多为空），
 	//    旧判据会把空串当"已知意图" ⇒ 仍被低置信判据转人工。
-	if isKnownIntent(resp.Intent) {
-		t.Error("空 intent 不应算已知意图")
+	if resp.Intent != nil && resp.Intent.IntentType != "" {
+		t.Errorf("FAQ 直答 intent 应为空，实际 %q", resp.Intent.IntentType)
 	}
 	if !isDefiniteAnswer(resp) {
 		t.Error("确定答案应跳过置信度判据")

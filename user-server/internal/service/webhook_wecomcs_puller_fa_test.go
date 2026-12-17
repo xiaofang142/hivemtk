@@ -94,7 +94,7 @@ func TestFAWecomCS_CursorOnlyPastDurablePages(t *testing.T) {
 		func(_ context.Context, _ uint, _ string) error { return nil },
 	)
 	acc := faWecomCSAcc("")
-	if err := w.pullAccount(context.Background(), acc, client); err != nil {
+	if err := w.pullPages(context.Background(), acc, client, ""); err != nil {
 		t.Fatalf("pullAccount: %v", err)
 	}
 	if strings.Join(ingested, ",") != "m1,m2,m3,m4" {
@@ -127,7 +127,7 @@ func TestFAWecomCS_MiddleIngressFailureKeepsCursor(t *testing.T) {
 		},
 	)
 	acc := faWecomCSAcc("")
-	err := w.pullAccount(context.Background(), acc, client)
+	err := w.pullPages(context.Background(), acc, client, "")
 	if err == nil {
 		t.Fatal("第二页入站失败应返回错误")
 	}
@@ -149,7 +149,7 @@ func TestFAWecomCS_MiddleIngressFailureKeepsCursor(t *testing.T) {
 		},
 	)
 	acc2 := faWecomCSAcc("c1")
-	if err := w2.pullAccount(context.Background(), acc2, client2); err != nil {
+	if err := w2.pullPages(context.Background(), acc2, client2, ""); err != nil {
 		t.Fatalf("重拉: %v", err)
 	}
 	if acc2.SyncCursor != "c2" || strings.Join(saved, ",") != "c2" {
@@ -174,7 +174,7 @@ func TestFAWecomCS_CursorWriteFailureKeepsOldCursor(t *testing.T) {
 		},
 	)
 	acc := faWecomCSAcc("")
-	if err := w.pullAccount(context.Background(), acc, client); err == nil {
+	if err := w.pullPages(context.Background(), acc, client, ""); err == nil {
 		t.Fatal("游标写失败应返回错误")
 	}
 	if acc.SyncCursor != "" {

@@ -1034,22 +1034,6 @@ func customerOriginRepositoryValues(snapshot CustomerOriginSnapshot) repository.
 	return values
 }
 
-func customerOriginSnapshotFromRepositoryValues(values repository.CustomerOriginValues) CustomerOriginSnapshot {
-	snapshot := CustomerOriginSnapshot{
-		SourceChannel: values.SourceChannel, SourceAccountID: values.SourceAccountID,
-		SourceConversationID: values.SourceConversationID, SourceMessageID: values.SourceMessageID,
-	}
-	if values.FirstTouchAt != nil {
-		value := *values.FirstTouchAt
-		snapshot.FirstTouchAt = &value
-	}
-	if values.LastTouchAt != nil {
-		value := *values.LastTouchAt
-		snapshot.LastTouchAt = &value
-	}
-	return snapshot
-}
-
 func customerOriginStoredSnapshots(stored *model.CustomerOriginRepairItem) (CustomerOriginSnapshot, CustomerOriginSnapshot, error) {
 	var original, applied CustomerOriginSnapshot
 	if err := json.Unmarshal([]byte(stored.OriginalSnapshot), &original); err != nil {

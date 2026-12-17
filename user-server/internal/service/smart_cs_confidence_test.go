@@ -10,7 +10,7 @@ import (
 func TestT07_ExtractConfidenceNilAgg(t *testing.T) {
 	o := NewSmartCSOrchestrator(nil, nil, nil)
 	resp := &SalesResponse{Reply: "您好", Polished: true, Audited: true}
-	got, dec := o.extractConfidence(context.Background(), resp, "s1", "在吗")
+	got, dec := o.extractConfidenceWithIncoming(context.Background(), resp, "s1", "在吗", nil, 0)
 
 	if got < 0.74 || got > 0.76 {
 		t.Errorf("nil agg 应回退启发式 0.75, got %v", got)

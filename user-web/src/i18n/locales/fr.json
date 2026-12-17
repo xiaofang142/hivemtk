@@ -3204,6 +3204,5 @@
     "notReady": "Pas prêt",
     "retry": "Réessayer"
   },
-  "提示": "Remarque",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Astuce : faites glisser les petits points de chaque côté d'un nœud pour créer une liaison ; double-cliquez sur la liaison pour modifier son libellé."
+  "提示": "Remarque"
 }

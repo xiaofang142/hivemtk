@@ -66,13 +66,6 @@ type scheduledStream struct {
 	firstHubID    uint
 }
 
-func (r *leadAnalysisCycleRepo) schedulerNow() time.Time {
-	if r != nil && r.clock != nil {
-		return r.clock()
-	}
-	return time.Now()
-}
-
 func (r *leadAnalysisCycleRepo) ensureRotationTx(tx *gorm.DB, module string) (model.AgentSchedulerSlot, error) {
 	row := model.AgentSchedulerSlot{Module: module, ResourceScope: AgentSchedulerRotationScope, SlotNo: 0}
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {

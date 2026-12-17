@@ -131,7 +131,7 @@ func TestCustomerProfileTranscript(t *testing.T) {
 		{ContextMessage: agentcontext.ContextMessage{Role: "assistant", Direction: "outbound", SenderName: "客服小王", Content: "99 元"}},
 		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderID: "u2", SenderName: "u2", Content: "我也想问"}},
 	}
-	got := buildProfileTranscript(messages, hub)
+	got, _ := buildProfileTranscriptWithSources(messages, hub)
 	for _, want := range []string{"张三：这个多少钱", "客服小王（我方）：99 元"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("transcript missing %q:\n%s", want, got)
@@ -143,7 +143,7 @@ func TestCustomerProfileTranscript(t *testing.T) {
 	if strings.Contains(got, "我也想问") {
 		t.Errorf("群画像不得把其他群成员发言归因给当前客户:\n%s", got)
 	}
-	fallback := buildProfileTranscript(nil, &model.MessageHub{SenderName: "张三", Content: "在吗"})
+	fallback, _ := buildProfileTranscriptWithSources(nil, &model.MessageHub{SenderName: "张三", Content: "在吗"})
 	if fallback != "对话记录：\n张三：在吗" {
 		t.Errorf("fallback transcript=%q", fallback)
 	}
@@ -173,19 +173,6 @@ func TestCustomerProfileMergeTagsJSON(t *testing.T) {
 				t.Errorf("merged=%q want=%q profile=%q err=%v", got, c.want, view.ProfileTags, err)
 			}
 		})
-	}
-}
-
-func TestCustomerProfileExtraString(t *testing.T) {
-	extra := model.JSONMap{"group_name": "群名", "count": 3}
-	if got := profileExtraString(extra, "group_name"); got != "群名" {
-		t.Errorf("string value=%q", got)
-	}
-	if got := profileExtraString(extra, "count"); got != "" {
-		t.Errorf("non-string value=%q", got)
-	}
-	if got := profileExtraString(nil, "group_name"); got != "" {
-		t.Errorf("nil map=%q", got)
 	}
 }
 

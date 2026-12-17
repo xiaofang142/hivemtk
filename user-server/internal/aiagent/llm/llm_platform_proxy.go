@@ -125,15 +125,6 @@ func parseChatResponse(body []byte) (*chatResponse, error) {
 	return &out, nil
 }
 
-func truncateForError(body []byte) string {
-	const max = 300
-	s := string(body)
-	if len(s) > max {
-		return s[:max] + "…(truncated)"
-	}
-	return s
-}
-
 var ErrInsufficientLLMBalance = errors.New("平台模型余额不足，请购买 LLM 套餐后重试")
 
 func IsBalanceInsufficient(err error) bool { return errors.Is(err, ErrInsufficientLLMBalance) }

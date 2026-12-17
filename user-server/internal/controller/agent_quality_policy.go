@@ -75,13 +75,16 @@ func validAgentQualityModule(module string) bool {
 }
 
 func writeAgentQualityPolicyError(ctx *gin.Context, err error) {
+	var blocked *service.AgentQualityPolicyBlockedError
 	switch {
 	case errors.Is(err, service.ErrAgentQualityForbidden):
 		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
 	case errors.Is(err, service.ErrAgentQualityConflict):
 		response.Error(ctx, http.StatusConflict, response.ErrBusinessError)
+	case errors.As(err, &blocked):
+		response.Error(ctx, http.StatusConflict, blocked.UserMessage())
 	case errors.Is(err, service.ErrAgentQualityNotReady):
-		response.Error(ctx, http.StatusConflict, err.Error())
+		response.Error(ctx, http.StatusConflict, service.AgentQualityNotReadyMessage)
 	case errors.Is(err, service.ErrAgentQualityInvalid):
 		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
 	default:

@@ -169,10 +169,6 @@ func (w *wecomCSMessagePuller) pullNotification(ctx context.Context, id uint, no
 	return w.pullPages(ctx, acc, w.clientFor(id), notificationToken)
 }
 
-func (w *wecomCSMessagePuller) pullAccount(ctx context.Context, acc *model.WeComCSAccount, client *wecomcs.Client) error {
-	return w.pullPages(ctx, acc, client, "")
-}
-
 func (w *wecomCSMessagePuller) pullPages(ctx context.Context, acc *model.WeComCSAccount, client *wecomcs.Client, notificationToken string) error {
 	if acc == nil || client == nil {
 		return errors.New("wecomcs 账号或客户端为空")

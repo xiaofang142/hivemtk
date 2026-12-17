@@ -516,10 +516,6 @@ func profileHistoryWindow(hub *model.MessageHub, conversationID string) reposito
 	return repository.MessageHubHistoryWindow{ConversationID: conversationID}
 }
 
-func (s *CustomerProfileService) processWithDisposition(ctx context.Context, hub *model.MessageHub, task *model.CustomerProfileTask) (bool, time.Time, error) {
-	return s.processProfileHub(ctx, hub, task, true)
-}
-
 func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *model.MessageHub, task *model.CustomerProfileTask, useRunCursor bool) (bool, time.Time, error) {
 	if s == nil || !customerProfileMessageEligible(hub) {
 		return true, time.Time{}, nil
@@ -836,11 +832,6 @@ func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint
 		journal.sources = sources
 	}
 	return transcript, nil
-}
-
-func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
-	transcript, _ := buildProfileTranscriptWithSources(messages, hub)
-	return transcript
 }
 
 func buildProfileTranscriptWithSources(messages []HistoryMessage, hub *model.MessageHub) (string, []customerProfileInputSource) {
@@ -1259,14 +1250,6 @@ func normalizeProfileConfidence(v float64) float64 {
 		return 1
 	}
 	return v
-}
-
-func profileExtraString(extra model.JSONMap, key string) string {
-	if extra == nil {
-		return ""
-	}
-	value, _ := extra[key].(string)
-	return value
 }
 
 func (s *CustomerProfileService) persistTags(ctx context.Context, customer *model.Customer, tags []customerProfileTag) error {

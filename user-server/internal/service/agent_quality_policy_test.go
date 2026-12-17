@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,6 +119,11 @@ func TestAgentQualityPolicyCutoverRequiresDrainedWork(t *testing.T) {
 	}
 	if err := enforce("lead", lead); !errors.Is(err, ErrAgentQualityNotReady) {
 		t.Fatalf("active lead cycle must block cutover, got %v", err)
+	} else {
+		var blocked *AgentQualityPolicyBlockedError
+		if !errors.As(err, &blocked) || !slices.Equal(blocked.Blockers, []string{"lead_active_cycles=1"}) || !strings.Contains(blocked.UserMessage(), "lead_active_cycles=1") {
+			t.Fatalf("lead cutover blocker details must be preserved safely, got %#v", err)
+		}
 	}
 	if err := database.Model(&model.LeadAnalysisScope{}).Where("tenant_id = ? AND scope_id = ?", 9, "scope-1").Update("active_cycle_id", "").Error; err != nil {
 		t.Fatal(err)

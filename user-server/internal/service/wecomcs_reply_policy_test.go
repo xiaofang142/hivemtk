@@ -365,7 +365,7 @@ func TestWeComCSInvalidCustomerPageKeepsCursor(t *testing.T) {
 			return nil, nil
 		}, nil)
 		account := faWecomCSAcc("saved")
-		err := puller.pullAccount(outboundTestContext(), account, client)
+		err := puller.pullPages(outboundTestContext(), account, client, "")
 		server.Close()
 		if err == nil || account.SyncCursor != "saved" {
 			t.Errorf("不完整的消息不能推进游标 %q", account.SyncCursor)

@@ -167,7 +167,11 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 		return
 	}
 	if batch != nil {
-		defer batch.release(tenant.BackgroundWithTenant(ctx))
+		defer func() {
+			if err := batch.release(tenant.BackgroundWithTenant(ctx)); err != nil {
+				logger.Ctx(ctx).Warn().Err(err).Str("channel", string(channel)).Str("account_id", accountID).Msg("release reply message batch after dispatch failure")
+			}
+		}()
 	}
 
 	if s.salesEngine == nil {

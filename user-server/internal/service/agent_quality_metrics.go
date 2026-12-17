@@ -190,7 +190,6 @@ type leadRecallStratumState struct {
 	rawRecognized   int64
 	rawFormal       int64
 	rawMissed       int64
-	rawFormalMissed int64
 	estimated       float64
 	estimatedFormal float64
 }

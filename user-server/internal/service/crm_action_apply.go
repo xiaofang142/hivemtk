@@ -77,10 +77,6 @@ func applyCRMFollowupAction(ctx context.Context, scope CustomerDataScope, actorI
 	if title == "" {
 		title = "AI跟进建议"
 	}
-	content = strings.TrimSpace(content)
-	if content == "" {
-		content = "来自已确认的客户行动清单"
-	}
 	runtime := NewFollowUpServiceWithStore(nil, repository.NewFollowUpReminderRepository())
 	records := NewFollowupRecordService(runtime)
 	reminder, err := records.ScheduleScopedAction(ctx, scope, customer.ID, customer.SourceAccountID, ownerID, title, due, actionKey)

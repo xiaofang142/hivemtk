@@ -52,27 +52,6 @@ func TestShouldTransfer_UnknownBandFallsBackToThresholdCheck(t *testing.T) {
 	}
 }
 
-// TestKnownIntent_EmptyIntentIsNotKnown 空意图不是"已知意图"。
-//
-// 线上 FAQ 的 intent 字段大多为空（只有后补的 4 条填了），而 FAQ 直答会把
-// entry.Intent 原样带进 salesResp.Intent.IntentType —— 空串。
-// 旧判据 `IntentType != IntentUnknown` 把空串也算成"已知意图"，
-// 于是 FAQ 已经用标准答案答出来了，仍被低置信判据推翻去转人工。
-func TestKnownIntent_EmptyIntentIsNotKnown(t *testing.T) {
-	if isKnownIntent(&dto.RecognizeResult{IntentType: ""}) {
-		t.Error("空意图不应算已知意图（FAQ 直答的 intent 字段线上多为空）")
-	}
-	if !isKnownIntent(&dto.RecognizeResult{IntentType: "ask_product"}) {
-		t.Error("ask_product 应算已知意图")
-	}
-	if isKnownIntent(&dto.RecognizeResult{IntentType: IntentUnknown}) {
-		t.Error("unknown 不应算已知意图")
-	}
-	if isKnownIntent(nil) {
-		t.Error("nil 意图不应算已知意图")
-	}
-}
-
 // TestIsDefiniteAnswer_ConfidenceOverride FAQ 直答有确定答案，不适用置信度判据。
 func TestIsDefiniteAnswer_ConfidenceOverride(t *testing.T) {
 	// FAQ 直答的响应：带一个标记，编排器据此跳过置信度判据。

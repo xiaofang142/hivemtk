@@ -1240,14 +1240,6 @@ func ragTopKOf(agentCtx *AgentContext) int {
 	return agentCtx.RAGTopK
 }
 
-func isKnownIntent(intent *dto.RecognizeResult) bool {
-	if intent == nil {
-		return false
-	}
-	t := strings.TrimSpace(intent.IntentType)
-	return t != "" && t != IntentUnknown
-}
-
 func isDefiniteAnswer(resp *SalesResponse) bool {
 	return resp != nil && resp.DefiniteAnswer
 }
@@ -1257,14 +1249,6 @@ func shouldTransferOnLowConfidence(band string, conf, threshold float64) bool {
 		return false
 	}
 	return band == "" || band == dto.BandHandoff || band == dto.BandReview || band == dto.BandLLMFallback || band == dto.BandAuto
-}
-
-func (o *SmartCSOrchestrator) extractConfidence(ctx context.Context, resp *SalesResponse, sessionID, userText string) (float64, *dto.ConfidenceDecision) { //nolint:unused
-	return o.extractConfidenceWithTopK(ctx, resp, sessionID, userText, 0)
-}
-
-func (o *SmartCSOrchestrator) extractConfidenceWithTopK(ctx context.Context, resp *SalesResponse, sessionID, userText string, ragTopK int) (float64, *dto.ConfidenceDecision) {
-	return o.extractConfidenceWithIncoming(ctx, resp, sessionID, userText, nil, ragTopK)
 }
 
 func (o *SmartCSOrchestrator) extractConfidenceWithIncoming(ctx context.Context, resp *SalesResponse, sessionID, userText string, incoming *IncomingContext, ragTopK int) (float64, *dto.ConfidenceDecision) {

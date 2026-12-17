@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,12 +12,33 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
+const AgentQualityNotReadyMessage = "尚未核实旧任务停止领取及交接状态"
+
 var (
 	ErrAgentQualityConflict  = errors.New("策略版本已更新，请重新加载")
 	ErrAgentQualityInvalid   = errors.New("策略参数或状态不允许")
 	ErrAgentQualityForbidden = errors.New("无权访问该账号的策略")
-	ErrAgentQualityNotReady  = errors.New("尚未核实旧任务停止领取及交接状态")
+	ErrAgentQualityNotReady  = errors.New(AgentQualityNotReadyMessage)
 )
+
+type AgentQualityPolicyBlockedError struct {
+	Blockers []string
+}
+
+func (e *AgentQualityPolicyBlockedError) Error() string {
+	return e.UserMessage()
+}
+
+func (e *AgentQualityPolicyBlockedError) UserMessage() string {
+	if e == nil || len(e.Blockers) == 0 {
+		return AgentQualityNotReadyMessage
+	}
+	return AgentQualityNotReadyMessage + ": " + strings.Join(e.Blockers, ", ")
+}
+
+func (e *AgentQualityPolicyBlockedError) Unwrap() error {
+	return ErrAgentQualityNotReady
+}
 
 type AgentQualityPolicyService struct {
 	policies        *repository.AgentQualityPolicyRepository
@@ -47,7 +67,7 @@ func NewAgentQualityPolicyService(policies *repository.AgentQualityPolicyReposit
 			return errors.Join(ErrAgentQualityNotReady, err)
 		}
 		if len(blockers) > 0 {
-			return fmt.Errorf("%w: %s", ErrAgentQualityNotReady, strings.Join(blockers, ", "))
+			return &AgentQualityPolicyBlockedError{Blockers: blockers}
 		}
 		return nil
 	}

@@ -157,7 +157,7 @@ func TestCustomerProfileProcess_RetryFailurePreservesCursorUntilRecovery(t *test
 	if err := service.runRepo.Upsert(ctx, previous); err != nil {
 		t.Fatalf("写入上次成功游标失败 %v", err)
 	}
-	complete, _, err := service.processWithDisposition(ctx, &messages[1], nil)
+	complete, _, err := service.processProfileHub(ctx, &messages[1], nil, true)
 	failed := fixture.latestRun(t)
 	if complete || !errors.Is(err, retryError) || failed.Status != "failed" || !strings.Contains(failed.Error, retryError.Error()) ||
 		failed.LastMessageID != previous.LastMessageID || failed.LastRunAt == nil || failed.MessageCount != 1 {
@@ -169,7 +169,7 @@ func TestCustomerProfileProcess_RetryFailurePreservesCursorUntilRecovery(t *test
 	}
 	recovered := &stubCustomerProfileJudge{results: []*customerProfileJudgement{{Tags: []customerProfileTag{{Tag: "关注价格"}}}}}
 	service.judge = recovered
-	if complete, retryAt, err := service.processWithDisposition(ctx, &messages[1], nil); err != nil || complete || !retryAt.Equal(failed.LastRunAt.Add(customerProfileRetryBackoff)) || recovered.calls != 0 {
+	if complete, retryAt, err := service.processProfileHub(ctx, &messages[1], nil, true); err != nil || complete || !retryAt.Equal(failed.LastRunAt.Add(customerProfileRetryBackoff)) || recovered.calls != 0 {
 		t.Fatalf("退避期内应延后判定，实际完成 %t，重试时间 %v，调用 %d 次，错误 %v", complete, retryAt, recovered.calls, err)
 	}
 	backoffElapsed := time.Now().Add(-customerProfileRetryBackoff - time.Minute)
@@ -178,7 +178,7 @@ func TestCustomerProfileProcess_RetryFailurePreservesCursorUntilRecovery(t *test
 	if err := service.runRepo.Upsert(ctx, failed); err != nil {
 		t.Fatalf("设置已过退避期的失败记录出错 %v", err)
 	}
-	if complete, _, err := service.processWithDisposition(ctx, &messages[1], nil); err != nil || !complete {
+	if complete, _, err := service.processProfileHub(ctx, &messages[1], nil, true); err != nil || !complete {
 		t.Fatalf("恢复后处理同一批消息失败 %v", err)
 	}
 	completed := fixture.latestRun(t)
@@ -213,7 +213,7 @@ func TestCustomerProfileProcess_StrictThresholdBeforeLLM(t *testing.T) {
 			fixture := newProfileProcessingFixture(t, scenario.group, judge)
 			below := fixture.inbound(t, scenario.threshold-1)
 			latest := &below[len(below)-1]
-			if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete {
+			if complete, _, err := fixture.service.processProfileHub(fixture.ctx, latest, nil, true); err != nil || !complete {
 				t.Fatalf("阈值前消息应正常消费，错误 %v", err)
 			}
 			if judge.calls != 0 {
@@ -224,7 +224,7 @@ func TestCustomerProfileProcess_StrictThresholdBeforeLLM(t *testing.T) {
 			}
 			reaching := fixture.inbound(t, 1)
 			latest = &reaching[0]
-			if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete {
+			if complete, _, err := fixture.service.processProfileHub(fixture.ctx, latest, nil, true); err != nil || !complete {
 				t.Fatalf("达到阈值应完成画像，错误 %v", err)
 			}
 			if judge.calls != 1 {
@@ -234,7 +234,7 @@ func TestCustomerProfileProcess_StrictThresholdBeforeLLM(t *testing.T) {
 			if run.MessageCount != scenario.threshold || run.LastMessageID != latest.ID || run.Status != "completed" {
 				t.Fatalf("应消化 %d 条消息并推进到 %d，实际记录 %+v", scenario.threshold, latest.ID, run)
 			}
-			if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, latest, nil); err != nil || !complete || judge.calls != 1 {
+			if complete, _, err := fixture.service.processProfileHub(fixture.ctx, latest, nil, true); err != nil || !complete || judge.calls != 1 {
 				t.Fatalf("没有新增消息时不应重复调用，实际累计 %d 次，错误 %v", judge.calls, err)
 			}
 		})
@@ -257,7 +257,7 @@ func TestCustomerProfileProcess_DoesNotShareGroupNameAsMemberProfile(t *testing.
 	}
 	messages := fixture.inbound(t, 1)
 	messages[0].Extra["group_name"] = "年末成都催婚交友群"
-	if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, &messages[0], nil); err != nil || !complete {
+	if complete, _, err := fixture.service.processProfileHub(fixture.ctx, &messages[0], nil, true); err != nil || !complete {
 		t.Fatalf("处理触发者画像失败，完成=%t，错误=%v", complete, err)
 	}
 	assignments, err := fixture.service.assignmentRepo.ListByCustomerID(fixture.ctx, other.ID)
@@ -273,12 +273,12 @@ func TestCustomerProfileProcess_StaleTaskCannotRewindCursor(t *testing.T) {
 	fixture.account.GroupProfileMessageThreshold = 1
 	service, ctx := fixture.service, fixture.ctx
 	messages := fixture.inbound(t, 2)
-	if complete, _, err := service.processWithDisposition(ctx, &messages[1], nil); err != nil || !complete {
+	if complete, _, err := service.processProfileHub(ctx, &messages[1], nil, true); err != nil || !complete {
 		t.Fatalf("处理首批消息失败 %v", err)
 	}
 	newer := fixture.inbound(t, 1)
 	for _, stale := range messages {
-		if complete, _, err := service.processWithDisposition(ctx, &stale, nil); err != nil || !complete {
+		if complete, _, err := service.processProfileHub(ctx, &stale, nil, true); err != nil || !complete {
 			t.Fatalf("跳过旧任务失败 %v", err)
 		}
 		run := fixture.latestRun(t)
@@ -286,7 +286,7 @@ func TestCustomerProfileProcess_StaleTaskCannotRewindCursor(t *testing.T) {
 			t.Fatalf("有更新消息时旧任务仍应跳过，预期累计判定一次且游标保持 %d，实际 %d 次，游标 %d", messages[1].ID, judge.calls, run.LastMessageID)
 		}
 	}
-	if complete, _, err := service.processWithDisposition(ctx, &newer[0], nil); err != nil || !complete {
+	if complete, _, err := service.processProfileHub(ctx, &newer[0], nil, true); err != nil || !complete {
 		t.Fatalf("旧任务之后处理新消息失败 %v", err)
 	}
 	run := fixture.latestRun(t)

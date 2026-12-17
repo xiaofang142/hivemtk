@@ -456,7 +456,7 @@ func (s *EmployeeNotifyService) validateTenantSenderAccount(ctx context.Context,
 		for i := range accounts {
 			if accounts[i].ID == id {
 				if !leadNotifyTelegramCredentialReady(&accounts[i]) {
-					return fmt.Errorf("Telegram 发送应用不可用，请检查启用状态和 Token: %w", ErrInvalidInput)
+					return fmt.Errorf("telegram 发送应用不可用，请检查启用状态和 Token: %w", ErrInvalidInput)
 				}
 				return nil
 			}

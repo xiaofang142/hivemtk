@@ -19,6 +19,5 @@
   "enforceAction": "Switch to enforce",
   "retryObserveAction": "Pause again",
   "saveParams": "Save parameters",
-  "cutoverBlocked": "Cutover is blocked; drain in-flight work or wait for leases to expire",
   "observeWarning": "Observe mode: new quality gates are not active"
 }

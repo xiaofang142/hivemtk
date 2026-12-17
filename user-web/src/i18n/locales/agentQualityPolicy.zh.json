@@ -19,6 +19,5 @@
   "enforceAction": "切换到强制",
   "retryObserveAction": "重新暂停",
   "saveParams": "保存参数",
-  "cutoverBlocked": "切流被阻塞，请先处理在途任务或等待租约过期",
   "observeWarning": "观察模式：新质量门尚未接管"
 }

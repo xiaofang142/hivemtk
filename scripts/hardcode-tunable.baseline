@@ -389,3 +389,15 @@ MaxCrawlSuggestSeeds
 # gateway 三层限制，并验证恰好上限/超限与未知或谎报 Content-Length 的实际流。
 # 本次只用同值常量替换现行字面量，不恢复死参数，不扩大扫描器豁免或刷新基线。
 HTTPIngestMaxBodySize
+
+# ── 2026-12-17 跨会话集成：调度与回复批次固定不变量，刻意**不入库** ─────────────
+# AgentSchedulerLeadWindow 是线索批次截止时间的缺省窗口，实际按版本化策略的
+# batch_window_seconds 下发；全局参数中心覆盖会绕过策略版本，造成同一批线索
+# 在不同实例按不同窗口切批。仅在调用方未传窗口时用于保持既有缺省语义。
+# AgentSchedulerQuotaInterval 是 fresh/history 分区轮转的固定模数；各实例必须
+# 用同一模数推导分区，改成可热改的全局值会导致同一 ClaimSequence 选中不同分区。
+# ReplyBatchPendingTimeout 同时约束批次待确认超时与失联回复收据的恢复阈值，
+# 二者必须共享同一固定边界，避免恢复扫描在批次仍持有租约时提前冻结或补发。
+AgentSchedulerLeadWindow
+AgentSchedulerQuotaInterval
+ReplyBatchPendingTimeout

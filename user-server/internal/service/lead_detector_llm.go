@@ -173,7 +173,7 @@ func isRetryableUpstreamError(err error) bool {
 		return true
 	}
 	var networkFailure net.Error
-	if errors.As(err, &networkFailure) && (networkFailure.Timeout() || networkFailure.Temporary()) {
+	if errors.As(err, &networkFailure) && networkFailure.Timeout() {
 		return true
 	}
 	if failure.Source != "unknown" {
