@@ -328,3 +328,23 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce_|TestBatchK_
 旧 NonQQ 断言适配为 WeCom 入箱一次／通知零、Feishu 入箱一次／通知一次、WA 入箱零／通知一次；通知通过总线排空后检查。QQ 的原入箱／回调隔离腿保留，Douyin 对照改为两渠道累计入箱两次并保留一次通知和精确来源批次；新归属测试的断言及夹具不因实现改变。四个生产文件的改动只涉及上述控制流与抽取，TG 专用门控／元数据、WA 多消息合并、QQ／WeCom 分发、回复资格、结果和恢复 owner 文件未修改。
 
 实现段静态检查：七个本轮 Go 文件 `gofmt -l` 无输出，`git diff --check` 退出 0。额外运行 `python3 scripts/check-layer-boundary.py` 扫描 2039 个非测试 Go 文件，退出 1，唯一命中 `controller/report.go` 的 repository import；该文件从起始基线 `63d7b7b5f6b8e9e0175e6f2e265700ea2ffe656d` 至本轮无差异，最近来源为 `3fb4aac50a294878040369ce6f2ef7a555b7516e`，不在当前 owner 范围，未改写。协调端需由该领域 owner 修复并重跑此门后才可集成，不能把本段视为候选组合绿灯。Graphify 重建仍在导入阶段报 `ModuleNotFoundError: No module named 'graphify'`，无依赖安装或生成物；补齐既有工具环境后再执行仓内重建命令。本会话 Go／DB／build／vet 仍为 **not-run**，RED／GREEN 和 TG／WA 等运行时回归均由主协调统一执行。
+
+## 70fb 组合新增 FA-CHANNEL-03 夹具续修
+
+主协调报告完整 Service 用时 706.357 秒，原 49 项降为 5 项，并追加授权本会话修改 [webhook_channel03_fa_test.go](../../user-server/internal/service/webhook_channel03_fa_test.go)。本次只读证据为批准临时目录中的 `contact-action-service-combination-70fb68144-final-20261217.log`，SHA-256 `1331616662c8f562a34b0d782de322a559fe14d36652a2cc1b7cd202cfdab664`。第 9507 行故障注入后保持未处理，第 9508 行恢复被 `reply_binding_changed` 拒绝，第 9509–9510 行原测试报生成入口 0。该日志来自协调端运行，本会话没有重跑，也不据此判定后续候选已绿。
+
+全文审核原 152 行测试及授权、策略、入站收据、批次、会话事务和事件去重调用链：原 `NewTestDB` 未包含 `AgentQualityPolicy` 等共享入站表，清理账号却保留按 canonical ID 查询的旧 current policy，存在绑定不同 agent／platform 的残留策略被正确拒绝的路径；日志仅证明拒绝原因，不声称已查 DB 确认残留行。原正文为空，修好策略后也无法证明生成正例；总线通知发生在批次和引擎之前，其计数不能代替 AI 入口计数。生产 guard、来源资格与公共夹具全部保持原样。
+
+本段最小夹具改用已有 `inboundfixture.NewTestDB` 入站表集合，加本测试所需事件、Custom 账号、agent、会话及回复批次三表；真实 platform→canonical 映射、私聊绑定、单条阈值和当前 enforce 策略由既有只读夹具建立。手工装配真实仓储／授权／绑定服务，不启动构造器的恢复或投递后台任务。保持 `dispatchChannelFn` 故障注入，成功分支调用现有 `WithInboundReceipts(buildAgentQualityReceipts, false).CreateWithInboxTx` 事务，一次持久化权威 hub、资格快照和收件箱会话；回调自行经过真实授权、Register 和 Claim，不伪造批次或放松入箱标准。
+
+首次事件通过真实 `Receive` 持久接受；分发失败后，同一个事件仍 `processed=false`／无 processed_at／待恢复数 1，权威消息、会话、回复收据／批次和回复资格快照均 0，通知与引擎入口均 0。解除故障后重用同一事件 ID 与原始正文，要求 processed=true、待恢复数 0、权威 hub／会话／回复收据／批次各 1，当前租户、canonical 账号、agent、enforce/version 1 资格快照匹配；通知恰一次，既有 SalesEngine fault 接缝必须真实命中一次并核对请求身份和精确单来源 frozen 收据／running 批次，再终止推理，避免模型或真实出站。通过 `Receive` 再投同一事件必须 accepted+duplicate，分发、通知、生成和各持久计数无增量，批次 ID／lease token 及会话未读数保持原值。此处只覆盖正式 admission 的重放，不冒充恢复扫描器或出站投递验收。
+
+协调端可在已纳入 `06b9ea522`／`962e96978` 的候选组合中追加（本会话 **not-run**）：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers$' -count=1
+```
+
+仅修改该独立测试及本报告；媒体测试 `40a696499`／适配 `ecd97c0ef`、归属测试 `06b9ea522`／实现 `962e96978` 保持可分别取测。另复核 Douyin 的无 peer／self 证据路径：`ApplyInboundDirection` 对 unknown 只降级 self／agent，保留官方／generic 的 customer，不会阻断本轮正例；未修改方向门或插入测试归属标记。graphify 在本段代码修改后仍因缺模块于导入阶段失败，解除条件沿用上节；不安装依赖、不生成产物。Go／DB／build／vet、生产与外部消息仍未执行，运行时验证由主协调统一安排。
+
+本段静态证据：`gofmt -l user-server/internal/service/webhook_channel03_fa_test.go` 无输出；`git diff --cached --check` 退出 0，具名暂存仅上述两文件；`python3 scripts/check-md-links-offline.py .` 扫描 400 个 Markdown、断链 0。唯一原 Test 入口保留，无新增 skip、说明性注释、生产改动或公共夹具变更；尚不具备运行时通过结论。

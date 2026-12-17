@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -9,144 +10,178 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
+	"hivemtk-user/internal/repository"
 )
 
-// FA-CHANNEL-03：统一 webhook 分发持久化失败不得降级后标处理成功。
-//
-// 原缺陷：handleJob 在 dispatchToChannel 返回错误（适配器/入站仓储失败）时只记日志，
-// 仍写一条 message_hub 留痕，随后照常 markProcessed —— 事件进入"已处理"，
-// message_hub/AI 链却没完成，恢复扫描器不再重投，客户消息永久丢失。
-//
-// 关闭判据：分发失败保持可恢复（processed=false）；恢复重投后权威消息/会话/AI 派工
-// 各恰好一次，不能仅检查旧留痕行。本用例用 dispatchChannelFn 假分发 + newD03DispatchDB
-// 隔离库注入失败，不连任何真实渠道。
 func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.WebhookEvent{}, &model.IntegrationAccount{}, &model.MessageHub{},
-		&model.InboxConversation{}, &model.CustomAccount{}, &model.Channel{}, &model.ChannelAccount{},
-		&model.PlatformChannelAccount{}, &model.AIAgent{})
 	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+	database := inboundfixture.NewTestDB(t, &model.WebhookEvent{}, &model.InboxConversation{},
+		&model.CustomAccount{}, &model.AIAgent{}, &model.ReplyMessageScope{},
+		&model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}).WithContext(ctx)
 	account := &model.CustomAccount{
 		TenantID: tenant.DefaultTenantID, AccountName: "fa-c03-recovery", AIAgentEnabled: true, Status: 1,
 	}
-	if err := db.Create(account).Error; err != nil {
-		t.Fatalf("seed custom recovery account: %v", err)
+	if err := database.Create(account).Error; err != nil {
+		t.Fatalf("创建恢复测试账号失败，错误 %v", err)
 	}
 	accountID := fmt.Sprintf("%d", account.ID)
-	seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, string(ChannelCustom), accountID, true, false)
-	svc := NewWebhookService()
-	svc.SetAgentBindingService(ctx, NewChannelAgentBindingService())
-	t.Cleanup(func() { svc.Stop(context.Background()) })
-
-	// AI 派工计数钉在全局总线上：triggerSalesEngine 第一句就是 PublishCustomerMessage，
-	// 位置在 salesEngine 判空之前 ⇒「总线收到一条」等价于「handleJob 真进了触发分支」。
-	aiEntry := batchKSalesEngineEntryCounter(t)
-	svc.SetSalesEngine(context.Background(), &SalesEngine{})
-
+	agent := seedPlatformReplyPolicy(t, database, tenant.DefaultTenantID, string(ChannelCustom), accountID, true, false)
+	batchKEnforceReplyPolicy(t, ctx, database, string(ChannelCustom), accountID)
+	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: string(ChannelCustom), AccountID: accountID}
+	decision, err := NewAccountMessageGate().Decide(ctx, scope, AccountMessageReply)
+	if err != nil || !decision.Enabled || decision.Account == nil || decision.Account.TenantID != tenant.DefaultTenantID ||
+		decision.AgentID != agent.AgentID || decision.Threshold != 1 {
+		t.Fatalf("恢复正例必须绑定本租户真实账号、agent 和单条阈值，实际 %+v，错误 %v", decision, err)
+	}
+	svc := &WebhookService{
+		eventRepo:      repository.NewWebhookEventRepository(),
+		messageHubRepo: repository.NewMessageHubRepository().WithInboundReceipts(buildAgentQualityReceipts, false),
+		inboxConvRepo:  repository.NewInboxConversationRepository(), replyAuthorization: NewReplyAuthorizationServiceDefault(),
+		agentBindingSvc: NewChannelAgentBindingService(), salesEngine: &SalesEngine{},
+	}
 	eventID := fmt.Sprintf("fa-c03-%d", time.Now().UnixNano())
-	payload := &ParsedPayload{EventID: eventID, EventType: "message", Content: "", Sender: "fa-c03-sender"}
-
-	// 假分发：fail=true 模拟入站仓储失败（不写权威 hub）；fail=false 模拟恢复后
-	// 权威入站成功（写一行 message_hub，作为权威入站耐久凭据）并返回 hubMsg。
-	var fail = true
-	svc.dispatchChannelFn = func(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, raw []byte, headers map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
-		if fail {
+	conversationID := eventID + ":conv"
+	const content = "请介绍恢复后的产品服务"
+	raw, err := json.Marshal(map[string]any{"event_id": eventID, "conversation_id": conversationID,
+		"sender": map[string]any{"id": "fa-c03-sender"}, "msg_type": "text", "content": content, "timestamp": time.Now().Unix()})
+	if err != nil {
+		t.Fatalf("编码恢复事件失败，错误 %v", err)
+	}
+	payload, err := svc.ParsePayload(ctx, ChannelCustom, raw)
+	if err != nil || payload.Content != content || payload.ChatID != conversationID || payload.EventID != eventID {
+		t.Fatalf("恢复事件必须包含稳定身份和有效正文，实际 %+v，错误 %v", payload, err)
+	}
+	engineCalls := 0
+	SetSalesEngineHandleFault(func(request *SalesRequest) error {
+		engineCalls++
+		if request.Platform != string(ChannelCustom) || request.AccountID != account.ID || request.SessionID != conversationID ||
+			request.CustomerID != payload.Sender || request.UserMessage != content || request.AgentContext == nil || request.AgentContext.AgentID != agent.AgentID {
+			t.Fatalf("恢复后的生成请求必须保留真实账号、绑定及消息，实际 %+v", request)
+		}
+		batchKRequireReplyBatch(t, ctx, database, string(ChannelCustom), accountID, eventID+":hub")
+		return errors.New("FA 恢复测试只计数生成入口")
+	})
+	t.Cleanup(func() { SetSalesEngineHandleFault(nil) })
+	dispatchFails, dispatchCalls := true, 0
+	var recoveredSource *model.MessageHub
+	svc.dispatchChannelFn = func(dispatchCtx context.Context, channel WebhookChannel, callbackAccount string, parsed *ParsedPayload, _ []byte, _ map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
+		dispatchCalls++
+		if dispatchFails {
 			return nil, nil, errors.New("injected inbound repo failure")
 		}
+		messageTime := time.Now()
 		hub := &model.MessageHub{
-			TenantID:       tenant.DefaultTenantID,
-			Platform:       string(channel),
-			MsgID:          eventID + ":hub",
-			Direction:      "inbound",
-			AccountID:      accountID,
-			MsgType:        "text",
-			SenderID:       p.Sender,
-			Content:        p.Content,
-			ConversationID: eventID + ":conv",
-			SentAt:         time.Now(),
-			Extra:          model.JSONMap{"account_namespace": AccountNamespacePlatform},
+			TenantID: tenant.WriteTenantID(dispatchCtx), Platform: string(channel), AccountID: callbackAccount,
+			MsgID: parsed.EventID + ":hub", Direction: "inbound", MsgType: "text", Status: "received",
+			SenderID: parsed.Sender, Content: parsed.Content, ConversationID: parsed.ChatID, SentAt: messageTime,
+			Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "sender_type": "customer"},
 		}
-		if err := db.Create(hub).Error; err != nil {
+		if err := svc.messageHubRepo.CreateWithInboxTx(dispatchCtx, hub, svc.inboxConvRepo, repository.UpsertFromMessageInput{
+			Platform: hub.Platform, AccountID: hub.AccountID, CustomerID: hub.SenderID, ConversationID: hub.ConversationID,
+			LastMessagePreview: hub.Content, LastMessageAt: messageTime, LastMessageFrom: InboxFromCustomer,
+		}); err != nil {
 			return nil, nil, err
 		}
+		recoveredSource = hub
 		return hub, nil, nil
 	}
-
-	evt := &model.WebhookEvent{
-		TenantID: tenant.DefaultTenantID,
-		Platform: string(ChannelCustom), EventID: eventID, EventType: "message",
-		AccountID: accountID, RawData: "{}", Processed: false,
+	request := &ReceiveRequest{Channel: ChannelCustom, AccountID: accountID, Body: raw}
+	admitted, err := svc.Receive(ctx, request)
+	if err != nil || admitted == nil || !admitted.Accepted || admitted.Duplicate || admitted.EventID != eventID {
+		t.Fatalf("首次投递必须持久接受，实际 %+v，错误 %v", admitted, err)
 	}
-	if err := db.Create(evt).Error; err != nil {
-		t.Fatalf("seed event: %v", err)
+	var storedEvent model.WebhookEvent
+	if err := database.Where("platform = ? AND account_id = ? AND event_id = ?", string(ChannelCustom), accountID, eventID).Take(&storedEvent).Error; err != nil {
+		t.Fatalf("读取持久事件失败，错误 %v", err)
 	}
-	job := &webhookJob{
-		event:   evt,
-		raw:     []byte("{}"),
-		channel: ChannelCustom,
-		account: accountID,
-		payload: payload,
+	originalEventID := storedEvent.ID
+	requireStoredState := func(processed bool, expectedRows int64) {
+		t.Helper()
+		if err := database.Where("id = ?", originalEventID).Take(&storedEvent).Error; err != nil ||
+			storedEvent.ID != originalEventID || storedEvent.Processed != processed || (storedEvent.ProcessedAt != nil) != processed ||
+			storedEvent.EventID != eventID || storedEvent.RawData != string(raw) {
+			t.Fatalf("同一事件处理状态应为 %t，实际 %+v，错误 %v", processed, storedEvent, err)
+		}
+		for _, table := range []struct {
+			name  string
+			model any
+		}{
+			{name: "权威消息", model: &model.MessageHub{}},
+			{name: "收件箱会话", model: &model.InboxConversation{}},
+			{name: "回复作用域", model: &model.ReplyMessageScope{}},
+			{name: "回复收据", model: &model.ReplyMessageReceipt{}},
+			{name: "回复批次", model: &model.ReplyMessageBatch{}},
+		} {
+			var count int64
+			if err := database.Model(table.model).Where("tenant_id = ?", tenant.DefaultTenantID).Count(&count).Error; err != nil || count != expectedRows {
+				t.Fatalf("%s 应有 %d 行，实际 %d 行，错误 %v", table.name, expectedRows, count, err)
+			}
+		}
+		var qualityReceipts int64
+		if err := database.Model(&model.AgentQualityReceipt{}).Where("tenant_id = ? AND module = ?", tenant.DefaultTenantID, "reply").Count(&qualityReceipts).Error; err != nil || qualityReceipts != expectedRows {
+			t.Fatalf("回复资格快照应有 %d 行，实际 %d 行，错误 %v", expectedRows, qualityReceipts, err)
+		}
+		var events int64
+		if err := database.Model(&model.WebhookEvent{}).Where("tenant_id = ?", tenant.DefaultTenantID).Count(&events).Error; err != nil || events != 1 {
+			t.Fatalf("同一投递始终只能有一个持久事件，实际 %d 行，错误 %v", events, err)
+		}
 	}
-
-	// ---- 阶段 1：分发失败 ----
+	job := &webhookJob{event: &storedEvent, raw: raw, channel: ChannelCustom, account: accountID, payload: payload}
+	drainFailed := batchKCaptureCustomerMessages(t)
 	svc.handleJob(ctx, job)
-
-	// 必须保持未处理（可恢复），留给恢复扫描器重投。
-	fresh := model.WebhookEvent{}
-	if err := db.Where("event_id = ?", eventID).First(&fresh).Error; err != nil {
-		t.Fatalf("读回事件: %v", err)
+	requireStoredState(false, 0)
+	if engineCalls != 0 || dispatchCalls != 1 || len(drainFailed()) != 0 {
+		t.Fatalf("分发失败只能尝试一次分发且不得通知或生成，实际分发 %d 次、生成 %d 次", dispatchCalls, engineCalls)
 	}
-	if fresh.Processed {
-		t.Fatal("分发失败不得 markProcessed：事件进入已处理后 message_hub/AI 链未完成，恢复扫描不再重投")
+	if pending := svc.PendingCount(ctx); pending != 1 {
+		t.Fatalf("分发失败必须保留一个可恢复事件，实际 %d", pending)
 	}
-	// 不得触发 AI 派工。
-	if got := aiEntry(); got != 0 {
-		t.Fatalf("分发失败不得触发 AI 派工，实际 %d 次", got)
+	dispatchFails = false
+	drainRecovered := batchKCaptureCustomerMessages(t)
+	svc.handleJob(ctx, job)
+	requireStoredState(true, 1)
+	notifications := drainRecovered()
+	if engineCalls != 1 || dispatchCalls != 2 || len(notifications) != 1 {
+		t.Fatalf("同一事件恢复后必须恰生成一次、通知一次，实际分发 %d 次、生成 %d 次、通知 %d 次", dispatchCalls, engineCalls, len(notifications))
 	}
-	// 权威消息不许存在（fake 失败时未写）——legacy 行不能冒充权威入站。
-	var hubs int64
-	if err := db.Model(&model.MessageHub{}).Where("msg_id = ?", eventID+":hub").Count(&hubs).Error; err != nil {
-		t.Fatalf("count hub: %v", err)
+	if pending := svc.PendingCount(ctx); pending != 0 {
+		t.Fatalf("恢复后不应遗留未处理事件，实际 %d", pending)
 	}
-	if hubs != 0 {
-		t.Fatalf("分发失败不应有权威 hub 行，实际 %d", hubs)
+	if recoveredSource == nil || recoveredSource.ID == 0 || recoveredSource.Extra["reply_auth_enforced"] != true {
+		t.Fatalf("恢复来源必须经过真实强制授权，实际 %+v", recoveredSource)
 	}
-	// legacy 留痕允许存在，但它不是完成凭据（上面已断言 processed=false）。
-	// 留痕按 sender_id 归属；它存在也不改变"未处理"结论。
-	var legacy int64
-	if err := db.Model(&model.MessageHub{}).Where("sender_id = ?", payload.Sender).Count(&legacy).Error; err != nil {
-		t.Fatalf("count legacy: %v", err)
+	var quality model.AgentQualityReceipt
+	if err := database.Where("tenant_id = ? AND hub_id = ? AND module = ?", tenant.DefaultTenantID, recoveredSource.ID, "reply").Take(&quality).Error; err != nil ||
+		quality.AccountID != decision.Account.ID || quality.Platform != string(ChannelCustom) || quality.AgentID != agent.AgentID ||
+		quality.PolicyVersion != 1 || quality.Mode != "enforce" || quality.Eligibility != "eligible" || quality.Partition != "fresh" ||
+		!quality.ReceivedAt.Equal(recoveredSource.CreatedAt) {
+		t.Fatalf("恢复来源必须有匹配真实账号及当前策略的资格快照，实际 %+v，错误 %v", quality, err)
 	}
-
-	// ---- 阶段 2：恢复重投，分发成功 ----
-	fail = false
-	svc.handleJob(ctx, &webhookJob{
-		event:   &fresh,
-		raw:     []byte("{}"),
-		channel: ChannelCustom,
-		account: accountID,
-		payload: payload,
-	})
-
-	if err := db.Where("event_id = ?", eventID).First(&fresh).Error; err != nil {
-		t.Fatalf("读回事件(恢复后): %v", err)
+	var conversation model.InboxConversation
+	if err := database.Where("platform = ? AND account_id = ? AND customer_id = ?", string(ChannelCustom), accountID, payload.Sender).Take(&conversation).Error; err != nil ||
+		conversation.ConversationID != conversationID || conversation.LastMessageID != recoveredSource.ID || conversation.TotalCount != 1 || conversation.UnreadCount != 1 {
+		t.Fatalf("恢复必须仅一次推进权威会话，实际 %+v，错误 %v", conversation, err)
 	}
-	if !fresh.Processed {
-		t.Fatal("恢复重投成功后必须 markProcessed")
+	var batch model.ReplyMessageBatch
+	if err := database.Where("tenant_id = ?", tenant.DefaultTenantID).Take(&batch).Error; err != nil {
+		t.Fatalf("读取恢复批次失败，错误 %v", err)
 	}
-	// 权威消息恰好一次。
-	if err := db.Model(&model.MessageHub{}).Where("msg_id = ?", eventID+":hub").Count(&hubs).Error; err != nil {
-		t.Fatalf("count hub(恢复后): %v", err)
+	drainReplay := batchKCaptureCustomerMessages(t)
+	replayed, err := svc.Receive(ctx, request)
+	if err != nil || replayed == nil || !replayed.Accepted || !replayed.Duplicate || replayed.EventID != eventID {
+		t.Fatalf("同一恢复事件再次投递必须持久去重，实际 %+v，错误 %v", replayed, err)
 	}
-	if hubs != 1 {
-		t.Fatalf("恢复后权威 hub 应恰好 1 行，实际 %d", hubs)
+	requireStoredState(true, 1)
+	if engineCalls != 1 || dispatchCalls != 2 || len(drainReplay()) != 0 {
+		t.Fatalf("恢复后的重放不得重新分发、通知或生成，实际分发 %d 次、生成 %d 次", dispatchCalls, engineCalls)
 	}
-	// AI 派工恰好一次（等总线异步投递）。
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && aiEntry() < 1 {
-		time.Sleep(20 * time.Millisecond)
+	batchKRequireReplyBatch(t, ctx, database, string(ChannelCustom), accountID, recoveredSource.MsgID)
+	var replayBatch model.ReplyMessageBatch
+	if err := database.Where("tenant_id = ?", tenant.DefaultTenantID).Take(&replayBatch).Error; err != nil || replayBatch.BatchID != batch.BatchID || replayBatch.LeaseToken != batch.LeaseToken {
+		t.Fatalf("重放不得创建或重新认领回复批次，实际 %+v，错误 %v", replayBatch, err)
 	}
-	if got := aiEntry(); got != 1 {
-		t.Fatalf("恢复后 AI 派工应恰好 1 次，实际 %d 次", got)
+	if err := database.Where("id = ?", conversation.ID).Take(&conversation).Error; err != nil || conversation.TotalCount != 1 || conversation.UnreadCount != 1 {
+		t.Fatalf("重放不得重复推进会话计数，实际 %+v，错误 %v", conversation, err)
 	}
 }
