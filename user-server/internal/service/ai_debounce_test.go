@@ -211,14 +211,6 @@ func TestAIDebounce_TransferKeywordExempt(t *testing.T) {
 	requireDebounceClaim(t, stub.last(), 1)
 }
 
-func TestAIDebounce_MediaExempt(t *testing.T) {
-	svc, stub, session := newDebounceFixture(t, 3)
-	svc.triggerAIWithDebounce(context.Background(), debounceEvent(session, "", 3))
-	if stub.count() != 1 {
-		t.Fatalf("媒体消息应立即触发 1 次, got %d", stub.count())
-	}
-}
-
 func TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold(t *testing.T) {
 	fixture := newAuthorizedReplyIngressFixture(t, model.ChannelTelegram, "41")
 	ctx, svc, trigger := fixture.ctx, fixture.svc, fixture.trigger

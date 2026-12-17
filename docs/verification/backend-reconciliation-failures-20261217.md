@@ -320,3 +320,5 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWeComApplicationMemberRe
 GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestBatchK_IngressOwned' -count=1
 GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce_|TestBatchK_|TestWeComApplicationMemberReplyAndTakeover$|TestQQ_|TestWebhook.*Telegram|TestWebhook.*WhatsApp)' -count=1
 ```
+
+媒体测试提交 `40a696499` 保留旧 MediaExempt，可独立取测；随后适配仅删除该无租户、空 text 冒充媒体的陈旧测试，所有有效文本防抖正例与共享 `newDebounceFixture` 签名／实现不变。替代用例具备两条文本正控制和真实冻结来源，并非把旧断言改成 0；无需改变已符合契约的生产媒体门禁。gofmt／暂存差异检查通过，文档门 400 文件零断链；Go／DB 状态仍为 **not-run**。
