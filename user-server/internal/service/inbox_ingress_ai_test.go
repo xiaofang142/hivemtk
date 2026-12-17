@@ -38,9 +38,8 @@ func (f *fakeAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID
 
 func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	svc := NewInboxIngressService()
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	fixture := newAuthorizedReplyIngressFixture(t, "douyin", "acc1")
+	svc, tr := fixture.svc, fixture.trigger
 
 	inEv := &model.MessageEvent{
 		EventID:        "e1",
@@ -52,7 +51,7 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), inEv); err != nil {
+	if _, err := svc.HandleIngressMessage(fixture.ctx, inEv); err != nil {
 		t.Fatalf("HandleIngressMessage(inbound) error: %v", err)
 	}
 	if tr.called != 1 {
@@ -60,6 +59,10 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 	}
 	if tr.lastContent != "你好，我要咨询" || tr.lastConv != "conv1" || tr.lastAccount != "acc1" || tr.lastEventID != "e1" {
 		t.Fatalf("AI 触发参数错误: %+v", tr)
+	}
+	fixture.requireClaim(t, inEv.EventID)
+	if tr.lastMeta == nil || tr.lastMeta.ReplyAuthorization == nil || !tr.lastMeta.ReplyAuthorization.Enforced || !tr.lastMeta.ReplyAuthorization.Allowed {
+		t.Fatal("新消息正例必须经过强制回复授权")
 	}
 
 	histEv := &model.MessageEvent{
@@ -71,19 +74,29 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if err := svc.PersistBridgeHistory(context.Background(), histEv, "inbound"); err != nil {
+	if err := svc.PersistBridgeHistory(fixture.ctx, histEv, "inbound"); err != nil {
 		t.Fatalf("PersistBridgeHistory error: %v", err)
 	}
 	if tr.called != 1 {
 		t.Fatalf("历史消息不应触发 AI；期望调用次数仍为 1，实际 %d", tr.called)
 	}
+	historySource, err := svc.hubRepo.GetByEventIDInScope(fixture.ctx, histEv.Channel, "acc1", histEv.ConversationID, histEv.EventID)
+	if err != nil || historySource == nil || historySource.Direction != "inbound" || historySource.Content != histEv.Content {
+		t.Fatalf("历史对照必须真实入库，实际 %+v，错误 %v", historySource, err)
+	}
+	var historyReceipts int64
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.ReplyMessageReceipt{}).
+		Where("tenant_id = ? AND hub_id = ?", historySource.TenantID, historySource.ID).
+		Count(&historyReceipts).Error; err != nil || historyReceipts != 0 {
+		t.Fatalf("历史入站不得注册待回复收据，实际 %d，错误 %v", historyReceipts, err)
+	}
 }
 
 func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	svc := NewInboxIngressService()
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	fixture := newAuthorizedReplyIngressFixture(t, "xiaohongshu", "acc1")
+	svc, tr := fixture.svc, fixture.trigger
+	batchKGrantReplyGroup(t, fixture.ctx, "xiaohongshu", "acc1", "group-1", model.JSONStrings{"订单"}, model.JSONStrings{"帮我查"})
 
 	groupEv := &model.MessageEvent{
 		EventID:        "g1",
@@ -98,7 +111,7 @@ func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1", "group_name": "产品交流群", "sender_type": "customer"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), groupEv); err != nil {
+	if _, err := svc.HandleIngressMessage(fixture.ctx, groupEv); err != nil {
 		t.Fatalf("HandleIngressMessage(group) error: %v", err)
 	}
 	if tr.called != 1 {
@@ -116,8 +129,19 @@ func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 	if tr.lastMeta.GroupID != "group-1" || tr.lastMeta.GroupName != "产品交流群" {
 		t.Fatalf("群元数据透传错误: %+v", tr.lastMeta)
 	}
-	tr.called = 0
-	tr.lastMeta = nil
+	fixture.requireClaim(t, groupEv.EventID)
+	if tr.lastMeta.ReplyAuthorization == nil || !tr.lastMeta.ReplyAuthorization.Enforced || !tr.lastMeta.ReplyAuthorization.Allowed || tr.lastMeta.ReplyAuthorization.GrantID == 0 {
+		t.Fatal("群正例必须经过有效群授权")
+	}
+	unauthorized := *groupEv
+	unauthorized.EventID, unauthorized.ConversationID, unauthorized.GroupID = "g-ungranted", "group-ungranted", "group-ungranted"
+	unauthorized.SenderID, unauthorized.SessionID = unauthorized.GroupID, ""
+	unauthorized.Extra = map[string]any{"account_id": "acc1", "sender_type": "customer"}
+	if result, err := svc.HandleIngressMessage(fixture.ctx, &unauthorized); err != nil || result == nil || !result.Accepted || tr.called != 1 {
+		t.Fatalf("相同账号的未授权群不得触发，实际 %+v，次数 %d，错误 %v", result, tr.called, err)
+	}
+	privateFixture := newAuthorizedReplyIngressFixture(t, "douyin", "acc1")
+	svc, tr = privateFixture.svc, privateFixture.trigger
 	oneEv := &model.MessageEvent{
 		EventID:        "o1",
 		Channel:        "douyin",
@@ -128,10 +152,14 @@ func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), oneEv); err != nil {
+	if _, err := svc.HandleIngressMessage(privateFixture.ctx, oneEv); err != nil {
 		t.Fatalf("HandleIngressMessage(1:1) error: %v", err)
+	}
+	if tr.called != 1 {
+		t.Fatalf("私聊元数据对照必须真实触发一次，实际 %d", tr.called)
 	}
 	if tr.lastMeta != nil && (tr.lastMeta.IsGroup || tr.lastMeta.GroupID != "") {
 		t.Fatalf("1:1 消息不应带群元数据: %+v", tr.lastMeta)
 	}
+	privateFixture.requireClaim(t, oneEv.EventID)
 }

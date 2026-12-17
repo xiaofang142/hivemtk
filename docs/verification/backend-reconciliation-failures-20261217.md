@@ -198,7 +198,7 @@ C1/C2 是首段候选的首要运行时验收；C3–C9 是初始归因复现入
 | R12 | `webhook_batchk_qq_dual_trigger_test.go`, `webhook_batchk_nonqq_trigger_test.go`, `webhook_tg_group_quiet_test.go` | 总线发布前已要求授权及完整 inbound hub；控制腿补持久来源、账号策略、必要群授权，继续断控制恰一次、QQ 回调零次和未验证 TG 零次。TG 文件是 rg 定位的实际名称。 |
 | R13 | `wecom_application_test.go` | 手工 WebhookService 缺 eventRepo，connected() 必定 false。显式补连接仓储，不为测试启动新后台循环，保留跨租户、幂等和接管断言。 |
 
-另经 rg 确认：`TestInbox_NewMessageTriggersAI_HistoryDoesNot`、`TestInbox_GroupMessage_TriggersAI_WithMeta` 实际在 `inbox_ingress_ai_test.go`；`TestInboxIngress_BatchMerge_Scenarios` 实际在 `inbox_ingress_dedup_test.go`。这两者不匹配本轮明确文件清单，先保留只读证据交主协调；`inbox_ingress_batch_echo_test.go` 确实存在，但它覆盖回声／内容重复留痕，不是历史合并失败的文件，不为凑文件名修改。若需改动共享基建或产品契约，保留失败断言并交主协调。
+另经 rg 确认：`TestInbox_NewMessageTriggersAI_HistoryDoesNot`、`TestInbox_GroupMessage_TriggersAI_WithMeta` 实际在 `inbox_ingress_ai_test.go`；`TestInboxIngress_BatchMerge_Scenarios` 实际在 `inbox_ingress_dedup_test.go`。这两者最初不匹配明确文件清单，前三段保持只读；收到主协调的 40b8 组合日志与这三项点名续修后，第四段补齐其夹具，见末节。`inbox_ingress_batch_echo_test.go` 覆盖回声／内容重复留痕，不是历史合并失败的文件，仍不修改。若需改动共享基建或产品契约，保留失败断言并交主协调。
 
 第一段实施：R2 创建对照租户自己的 Telegram 渠道，避免原国内渠道在未携带 custom edition 的上下文中不可见；账号仍引用待删除的本租户 agent，不放宽生产校验。R13 给手工服务补 `WebhookEventRepository` 并将 `WebhookEvent` 纳入夹具迁移，不调用带后台循环的构造器。两文件逐页完整审核，原测试入口和断言保留。只执行 gofmt 和 diff 静态检查；**尚未运行 Go／DB**。R13 的人工锁期收据／解锁语义若仍受 R6 影响，交主协调裁决，不改断言通绿。
 
@@ -236,8 +236,40 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce|TestIngress_
 GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete|TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation|TestRunAIGeneration_RejectsChangedCanonicalAgentBeforeInference|TestBatchK_|TestTGGroupSpeakerVerifiedTransportAtHandleJob|TestWeComApplicationMemberReplyAndTakeover)' -count=1
 ```
 
-交接状态：R2、R3 文本／身份控制及 R11 的夹具补充已提交，运行时全部 **not-run**。待主协调处理或明确裁决的仍有空正文媒体正例、人工锁期消息的解锁追补、飞书／抖音唯一触发归属，以及清单外的 `inbox_ingress_ai_test.go`／`inbox_ingress_dedup_test.go` 三项历史失败。没有修改共享授权／恢复基建、生产实现、主运维报告或其他工作树；本分支不作为可直接集成的绿色候选。
+前三段交接状态：R2、R3 文本／身份控制及 R11 的夹具补充已提交，运行时全部 **not-run**。待主协调处理或明确裁决的仍有空正文媒体正例、人工锁期消息的解锁追补、飞书／抖音唯一触发归属。当时清单外的 `inbox_ingress_ai_test.go`／`inbox_ingress_dedup_test.go` 三项历史失败转入第四段授权续修。没有修改共享授权／恢复基建、生产实现、主运维报告或其他工作树；本分支不作为可直接集成的绿色候选。
 
-分段范围：`9474bd8d3` 为 R2 与 R13 连接装配（2 个测试 + 本报告），`9dd5cc6f6` 为 R3 与 R13 策略补充（8 个测试 + 本报告）；第三段为 R11/R12（上述 4 个测试 + 本报告）。最初 `003689d4e` 的渠道／控制器修复保留，未 merge／rebase／fetch，未推送或部署。
+分段范围：`9474bd8d3` 为 R2 与 R13 连接装配（2 个测试 + 本报告），`9dd5cc6f6` 为 R3 与 R13 策略补充（8 个测试 + 本报告）；`dc049dd86` 为 R11/R12（上述 4 个测试 + 本报告）。最初 `003689d4e` 的渠道／控制器修复保留，未 merge／rebase／fetch，未推送或部署。
 
 第三段静态检查：4 个测试的 `gofmt -l` 无输出，`git diff --cached --check` 退出 0；14 个原 Test 入口全部保留，无新增 skip；文档门扫描 400 个 Markdown、断链 0。只核对过源码和暂存差异，未执行 Go 编译、vet、测试或 DB。主协调应先完成上述产品／共享契约裁决，再验证最终组合，不能把本报告的静态通过当作运行时验收。
+
+## 40b8 组合日志续修与发送域只读归因
+
+证据输入是主协调提供的 `contact-action-combination-full-go-20261217.log`，位于同一批准临时目录；SHA-256 为 `9ff74dcbac0eaa11f3ee814e618e5cd477b289b841d6c8bbf8dabfa85dd6a9a1`。主协调报告其基线为 40b8；日志没有本分支候选 SHA，不能把它作为 `9474bd8d3`、`9dd5cc6f6`、`dc049dd86` 的复验结果。其失败位置仍与续修前夹具一致，例如 R2 报 `ai_agent_direct_binding_test.go:240` 创建账号失败，而候选已在创建账号前增加独立渠道。
+
+本会话只读核对日志：第 73／89／201 行分别为 channelgw、controller、repository 的 `ok`；第 140 行 model 失败，第 10302 行 service 失败。行首顶层失败共 51 项，其中 model 2 项、service 49 项。这是主协调已执行的结果，本会话没有重跑。
+
+第四段仅修改以下两个测试文件及本报告，保留原来的 3 个顶层 Test 和 7 个合并子场景：
+
+- [inbox_ingress_ai_test.go](../../user-server/internal/service/inbox_ingress_ai_test.go)：两项失败分别在新日志 2078–2079、2081–2082 行，原正例为无租户／真实账号／策略的裸服务。复用已提交的授权入站夹具，仍要求新消息／群消息各触发一次、参数和群元数据一致；核对原来源的真实批次与 enforce 授权。历史对照必须实际入库且零回复收据；群正例通过真实内容匹配 grant，并增加同账号未授权群零增量；私聊对照也必须真实触发且无群元数据。共享 `fakeAITrigger` 的实现及字段不变。
+- [inbox_ingress_dedup_test.go](../../user-server/internal/service/inbox_ingress_dedup_test.go)：新日志 2116–2126 行中五个正例都在触发计数 0 处失败。补单租户 custom edition、隔离缓存、真实小红书／抖音账号、agent、enforce 策略和可信发生时间；三条／两条合并场景分别配置阈值 3／2，独立会话用阈值 1。保留原 1／2 次触发、原顺序正文与各渠道内容隔离断言，逐来源核对冻结收据、命名空间／账号／会话作用域及 running 批次恰含对应来源。`customer` 与 `user` 按既有入站契约作为合法客户类型对照，新增独立 `self`／未知方向／过期消息零触发、零收据与同账号实时正控制；同批次重放仍必须零新增触发且返回 duplicate。
+
+过期帧的负控制不依赖 `QueuedForAI` 文案：`handleIngressSingleForBatch` 对文本可能返回 queued，但 `registerReplyMessage` 的时间门拒绝收据，批尾无法认领。因此检查实际触发、持久来源与收据是否为零，不修改生产返回值，也不将历史帧伪装为实时帧。未知方向和 self 仍要求不入队。
+
+发送授权两项只读结论：
+
+| 新日志行 | 失败与实际停点 | 归因／交接边界 |
+| --- | --- | --- |
+| 2443–2444 | `TestInboxOutboundCommit_GrantRechecksAuthorization` 在 `inbox_outbound_commit_test.go:47` 的 `queuedBridgeReplyForTest` 失败 | 该包装器第 38 行请求 `DelayedKindQuietHours`，而 `claimDelayedReplyForTest` 第 90 行固定 `quiet := false` 并注入可重试发送错误。第 103–104 行校验任务 kind 与请求不一致而 Fatal；尚未执行第 60 行认领或第 67 行撤权重验。 |
+| 2446–2447 | `TestInboxOutboundRecovery_LostPermissionResponseCannotRedispatch` 在同文件第 116 行相同准备过程失败 | 同一静默／send_retry 夹具冲突；尚未执行第 136 行首次提交、第 140 行重启重复许可拒绝、第 151 行 unknown 收敛及之后轮询／推送不得重发。不能据此判定提交授权栅栏退化。 |
+
+两项归发送域／共享延迟夹具负责人，关联 R5。当前 `delayedOutboundIntentPredicate` 第 50 行仍将 quiet_hours 固定 FALSE，仅把 `quiet` 改回 true 不能证明安全契约成立。主协调按最终静默退役／允许的产品契约处理，继续保留撤权重验、不可重复许可、unknown 不重发及迟到 ACK 不覆写断言；此处不恢复旧重放、不改上述共享或 outbound 文件。解除条件是合法来源与授权能够准备出当前支持类别的正式待发记录，然后运行既有 C5。
+
+第四段交给主协调的最小追加命令（未执行）：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestInbox_NewMessageTriggersAI_HistoryDoesNot|TestInbox_GroupMessage_TriggersAI_WithMeta|TestInboxIngress_BatchMerge_Scenarios)$' -count=1
+```
+
+随后由主协调合并选择 C11／C12 及最终 service 组合。空正文媒体、人工锁期追补、飞书／抖音触发归属依旧是保留原断言的产品／共享路径阻塞，第四段没有用测试改写消除。Go build／vet／test、DB 及外部请求均 **not-run**；没有占用 Go 槽。
+
+第四段静态检查：15 个续修测试文件的 `gofmt -l` 无输出，`git diff --cached --check` 退出 0；400 个 Markdown 扫描断链 0。相对 `003689d4e` 只改 15 个授权 service 测试及本报告，65 个原顶层 Test 全部保留，新增 1 个顶层方向／历史对照；本段保留 7 个原合并子场景并增加 1 个负控制场景，无新增 skip。graphify 重建仍在导入阶段失败：`ModuleNotFoundError: No module named 'graphify'`，未安装依赖或生成产物。运行时验证仍未执行。
