@@ -2253,3 +2253,20 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - Rerank 配置同样验证：编辑填写未保存模型与密钥后取消，列表保持 `bge-reranker-v2-m3`，再次打开模型恢复 `bge-reranker-v2-m3`、密钥为空；右上角关闭按钮关闭后重新打开同样恢复已保存模型。
   - 关联检查 `#/system/rag-product` 编辑弹窗下拉仍显示「跟随统一配置（当前：商户自有 bge-large-zh-v1.5 / bge-reranker-v2-m3）」，无 BaseURL/API Key 手填字段；API 回读 Embedding/Rerank 均为商户直连 2 账号且 `api_key_set=true`。
 - **说明**：验证过程未保存任何生产配置变更；仓库中其他会话未提交文件未纳入本次提交。
+
+## 2026-12-17 08:20–08:35 · 渠道策略与员工通知配置三次审核整改及链 D 发布
+
+- **三次审核发现与整改**：详述见 `docs/verification/2026-12-17-channel-policy-entry-and-employee-notify-unification.md`。
+  - `UserList.vue` 员工编辑弹窗先展示总览/默认值再异步拉详情，详情未返回时保存可能以默认通知配置覆盖员工已有设置；新增 `notifySettingsLoading`、通知区 `v-loading` 与 `data-testid="notify-config-section"`、确认按钮禁用并在 `submitForm` 提前返回，`loadUserNotifySettings`/`loadTenantSenderSettings` 增加请求版本防迟到响应。
+  - `resetForm` 递增请求版本、重置加载状态并清空外部渠道身份选项，避免关闭弹窗后在途响应或上一员工身份选项泄漏到新建弹窗。
+  - `navigationGuide.{zh,en}.json` 渠道账号绑定导览更新为各平台账号页策略入口统一跳转渠道账号完整编辑，并保留客户画像触发说明；验证文档修正首轮「保留 ChannelAccountPolicyDialog.vue」过时矛盾表述。
+  - 新增回归用例「编辑员工时等待通知配置详情再允许保存，避免默认值覆盖」「重新打开新增弹窗时清空员工通知身份并忽略迟到响应」。
+- **提交与主干**：提交 `274ebf9ff fix(user-web): 三次审核整改通知配置加载与引导文案`，合入 master `593506eeb..274ebf9ff` 并推送 `upstream`/`gitee-upstream`；并行会话后续提交推进主干至 `6f7ea4f4a`，`274ebf9ff` 为其祖先。
+- **验证**：定向 Vitest 3 文件 46 用例通过；关联 8 文件仅 `onboarding_pageTours.test.js` 剩 2 个既有基线失败（本轮文案断言通过）；触及文件 ESLint 通过，全量 `npm run lint:check` 0 错误 2 个既有警告；`node scripts/check-i18n-coverage.cjs` 9 语种 2707 键 100%；worktree 构建通过，buildId `d125a0d43-1797466623877`。未触碰后端，无需链 A。
+- **链 D（user-web）**：以 `274ebf9ff` 在主仓构建通过，buildId `274ebf9ff-1797467029980`、入口 `assets/index-Cmv7ERDw.js`（日志 `.../opencode/build-third-review-20261217.log`）；部署前并行会话已发布同一提交产物（buildId `274ebf9ff-1797466979268`），本地/宿主机/公网 `index.html` sha256 均为 `bf1dcb52411fdba72813fa8688f6487859e737f98a2122ec709089d5f823001c`，宿主机/公网 `version.json` sha256 均为 `cbbc088d707c66c7bd7de0afec524a001cca77070c312d462e504bf77cd720df`，无需重复 rsync。当前公网随并行后继构建为 buildId `56808347c-1797467070129`、buildTime `2026-12-17T00:24:50.045Z`、入口 `assets/index-DYo36NF7.js`，`index.html` sha256 `e80ac27f189ea7059c86330e857bd2b476cf5b2ee68e47a7ef4782271b82b647`、`version.json` sha256 `778cda0199ab16b20f50bb51030ea1f64817a4451bf242e403361b132a332671`，包含 `274ebf9ff`。旧快照按规则清理，仅保留最新 `/www/wwwroot/hivemtk/user-web.snapshot-20261217-080620.tgz`；`/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`。
+- **线上逐元素回归（ego-browser TaskSpace `hivemtk-online`，显式操作，未保存生产数据、未发送真实通知）**：
+  - `/system/users` 管理员「编辑账号」：通知配置区 `data-testid="notify-config-section"` 存在且加载完成无 `is-loading`；单一「通知接收配置」分组、旧「线索接收配置」不存在；`notify-channel-*`、`notify-sender-*`、`notify-*-select` 均存在；性能资源含 `GET /api/system/users/18/notify-settings`。
+  - 显式把企业微信发送应用 `#4` 切到 `#5`：发送应用更新为 `wwba7af46c2a6d0162 / 应用 1000004 · #5`，性能资源出现 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，接收身份重载为 `HiveMtk（XiaoHuangPei）`。
+  - 点击「取消」后通知配置区隐藏、`dialogVisible=false`，过程仅见只读 GET 请求，无保存请求。
+  - 证据：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/online-third-user-edit.{txt,png}`、`online-third-user-sender-switch-p4.{txt,png}`、`online-third-user-cancel-p4.{txt,json,png}`、`online-third-channels-p4.txt`。
+- **基线说明**：全量 Vitest 14 个既有失败文件、Go 本机数据库测试缺少 `POSTGRES_TEST_PASSWORD` 与前述轮次一致，非本轮引入。
