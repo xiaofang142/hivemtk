@@ -211,11 +211,41 @@ describe('渠道账号消息策略', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('停用账号但仍有启用的模块或消息策略时显示告警', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      expect(wrapper.find('[data-testid="account-disabled-policy-warning"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="account-status-enabled"]').trigger('click')
+      await settle(wrapper)
+      const warning = wrapper.get('[data-testid="account-disabled-policy-warning"]')
+      expect(warning.text()).toContain(i18n.global.t('channels.disabledWithPolicyWarning'))
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({ status: 0 }))
+    } finally { wrapper.unmount() }
+  })
+
+  it('新增停用账号未开启任何模块或策略时不显示告警，开启策略后才显示', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      await wrapper.get('[data-testid="account-status-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="account-disabled-policy-warning"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.get('[data-testid="account-disabled-policy-warning"]').text())
+        .toContain(i18n.global.t('channels.disabledWithPolicyWarning'))
+    } finally { wrapper.unmount() }
+  })
+
   it.each(['zh', 'en', 'ja', 'de', 'ru', 'pt', 'fr', 'es', 'ar'])('%s 包含全部策略文案', language => {
     const channels = i18n.global.getLocaleMessage(language).channels
     for (const key of ['messagePolicyTitle', 'messagePolicyHint', 'groupReplyEnabled', 'groupReplyThreshold', 'groupLeadEnabled',
       'groupLeadThreshold', 'privateReplyEnabled', 'privateLeadEnabled', 'privateLeadThreshold',
-      'privateReplyThreshold', 'replyThresholdHint', 'messageThresholdHint', 'accountsEmptyHint']) {
+      'privateReplyThreshold', 'replyThresholdHint', 'messageThresholdHint', 'accountsEmptyHint', 'disabledWithPolicyWarning']) {
       expect(channels, `${language}.${key}`).toHaveProperty(key)
       expect(i18n.global.t(`channels.${key}`, {}, { locale: language })).not.toBe(`channels.${key}`)
     }

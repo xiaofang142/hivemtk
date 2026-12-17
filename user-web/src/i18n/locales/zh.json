@@ -40,7 +40,8 @@
     "senderNameMarkColumn": "发送者标记",
     "toggleOnlyHint": "渠道由系统统一维护，此处仅控制本租户启停。",
     "accountIdentifyCode": "账号识别码",
-    "resetAccountCode": "重置账号识别码"
+    "resetAccountCode": "重置账号识别码",
+    "disabledWithPolicyWarning": "账号当前停用，但已开启自动回复、线索发现、客户画像或群聊/单聊策略；停用账号不会执行这些功能，请确认是否继续保存。"
   },
   "clue": {
     "updated": "线索已更新",
@@ -3193,6 +3194,14 @@
     "senderLabel": "发送应用",
     "receiverLabel": "接收身份",
     "inheritTenantSender": "沿用租户默认",
-    "inheritTenantSenderWithDefault": "沿用租户默认（{name}）"
-  }
+    "inheritTenantSenderWithDefault": "沿用租户默认（{name}）",
+    "detailLoadFailed": "通知接收配置加载失败，请重试后再保存通知偏好。",
+    "identityLoadFailed": "加载通知接收身份失败，可直接输入 ID。",
+    "accountSavedNotifySkipped": "员工账号已保存，但通知接收配置未加载，已保留原有通知偏好。",
+    "selfSaveSuccess": "通知设置已保存",
+    "notEnabled": "未启用",
+    "notReady": "未就绪"
+  },
+  "提示": "提示",
+  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。"
 }

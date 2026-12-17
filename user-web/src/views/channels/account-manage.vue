@@ -23,6 +23,12 @@
       >
         {{ messagePolicyHint }}
       </p>
+      <p
+        class="hint account-group-grants-guide"
+        data-testid="account-group-grants-guide"
+      >
+        {{ $t('navigationGuide.pages.channelAccount.groupGrants') }}
+      </p>
       <el-form
         :inline="true"
         :model="filter"
@@ -296,8 +302,19 @@
             v-model="form.statusOn"
             active-text="启用"
             inactive-text="停用"
+            data-testid="account-status-enabled"
           />
         </el-form-item>
+        <el-alert
+          v-if="disabledAccountWithActiveFeatures"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="account-disabled-warning"
+          data-testid="account-disabled-policy-warning"
+        >
+          {{ $t('channels.disabledWithPolicyWarning') }}
+        </el-alert>
 
         <el-divider content-position="left">
           自动回复智能体
@@ -709,6 +726,15 @@ const form = reactive({
   ownerUserIDs: [],
   dataScope: ''
 })
+const disabledAccountWithActiveFeatures = computed(() => {
+  if (form.statusOn) return false
+  const moduleEnabled = form.autoReplyOn || form.leadMiningOn || form.profileAgentOn ||
+    !!form.auto_reply_agent_id || !!form.lead_mining_agent_id || !!form.customer_profile_agent_id
+  const policyEnabled = Object.keys(defaultMessagePolicy)
+    .filter((key) => key.endsWith('_enabled'))
+    .some((key) => !!form[key])
+  return moduleEnabled || policyEnabled
+})
 
 function replyState(row) {
   if (!catalog.channelById[row.channel_id]) return 'unknown'
@@ -1039,4 +1065,6 @@ onMounted(() => {
 .account-actions .el-button { margin: 0; }
 .hint { margin-left: 12px; color: #909399; font-size: 12px; }
 .note-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+.account-disabled-warning { margin: 0 0 12px 130px; }
+.account-group-grants-guide { margin: 0 0 8px 12px; }
 </style>

@@ -40,7 +40,8 @@
     "personalWechat": "WeChat pessoal",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "disabledWithPolicyWarning": "Esta conta está desativada, mas resposta automática, descoberta de leads, perfil de cliente ou políticas de grupo/chat direto estão ativadas. Contas desativadas não executam esses recursos. Confirme se deseja salvar."
   },
   "clue": {
     "updated": "Lead atualizado",
@@ -3216,6 +3217,14 @@
     "senderLabel": "Aplicativo de envio",
     "receiverLabel": "Identidade do destinatário",
     "inheritTenantSender": "Use tenant default",
-    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
-  }
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})",
+    "detailLoadFailed": "Não foi possível carregar as preferências de notificação. Tente novamente antes de salvar.",
+    "identityLoadFailed": "Não foi possível carregar as identidades de notificação. Você pode digitar um ID manualmente.",
+    "accountSavedNotifySkipped": "A conta do funcionário foi salva, mas as preferências de notificação não puderam ser carregadas, então as preferências existentes foram mantidas.",
+    "selfSaveSuccess": "Configurações de notificação salvas",
+    "notEnabled": "Desativado",
+    "notReady": "Não pronto"
+  },
+  "提示": "Aviso",
+  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Dica: arraste os pequenos pontos nos dois lados de um nó para criar uma conexão; clique duas vezes na conexão para editar o rótulo."
 }

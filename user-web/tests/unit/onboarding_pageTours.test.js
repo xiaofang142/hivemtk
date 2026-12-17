@@ -64,7 +64,7 @@ function conditionalClasses(relPath) {
 
 describe('智能体配置与渠道绑定导览', () => {
   it.each(['/aiAgent/list', '/leads/mining-agents', '/customer360/profile-agents', '/channels/accounts'])(
-    '%s 空列表且未打开表单时，四步导览都能定位到页面内容', async (route) => {
+    '%s 空列表且未打开表单时，导览都能定位到页面内容', async (route) => {
       const router = createRouter({
         history: createMemoryHistory(),
         routes: [...agentRoutes, ...leadRoutes, ...customerRoutes, ...channelRoutes]
@@ -78,7 +78,7 @@ describe('智能体配置与渠道绑定导览', () => {
       const i18n = createI18n({ legacy: false, locale: 'zh', messages })
       const tour = createPageTours(i18n.global.t)[route]
       expect(tour, route).toBeDefined()
-      expect(tour.steps).toHaveLength(4)
+      expect(tour.steps).toHaveLength(route === '/channels/accounts' ? 5 : 4)
       const wrapper = mount(page, { global: { plugins: [pinia, router, ElementPlus, i18n] } })
       try {
         await settle(wrapper)

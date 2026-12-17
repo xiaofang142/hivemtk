@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
+import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import { settle } from './settle-helper'
 
 const httpMock = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
@@ -22,6 +23,33 @@ vi.mock('@/stores/permission', () => ({
 
 import Profile from '@/views/Profile.vue'
 import i18n from '@/i18n'
+
+const currentUser = {
+  id: 26,
+  username: 'staff_user',
+  real_name: '旧姓名',
+  email: 'old@example.com',
+  phone: '13800138000',
+  role: 'staff',
+  status: 1
+}
+
+const emptyIdentityOptions = {
+  data: {
+    wecom: { options: [], available: false, reason: '' },
+    feishu: { options: [], available: false, reason: '' },
+    telegram: { options: [], available: false, reason: '' }
+  }
+}
+
+const mockNotifyHttp = ({ notifySettings, identityOptions = emptyIdentityOptions, currentUserOverride = currentUser }) => {
+  httpMock.get.mockImplementation(async (url) => {
+    if (url === '/api/auth/current-user') return currentUserOverride
+    if (url === '/api/auth/notify-settings') return notifySettings
+    if (url === '/api/auth/notify-settings/identity-options') return identityOptions
+    return {}
+  })
+}
 
 const mountProfile = async () => {
   const wrapper = mount(Profile, {
@@ -94,5 +122,220 @@ describe('Profile.vue 自助资料更新', () => {
     expect(onSaveBody).toContain("http.put('/api/auth/profile'")
     expect(onSaveBody).not.toContain('/api/users/')
     expect(onSaveBody).not.toMatch(/http\.put\([^\n]*\$\{form\.id\}/)
+  })
+
+  it('通知就绪标签区分未启用与未就绪，保存成功使用本地化文案', async () => {
+    i18n.global.locale.value = 'zh'
+    const success = vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
+    const settings = {
+      channels: ['wecom'],
+      event_types: ['lead_discovery'],
+      wecom_user_id: 'zhangsan',
+      feishu_open_id: '',
+      telegram_chat_id: '',
+      readiness_gaps: [],
+      configured: true,
+      in_app_ready: false,
+      wecom_ready: false,
+      feishu_ready: true,
+      telegram_ready: false
+    }
+    mockNotifyHttp({ notifySettings: settings })
+    httpMock.put.mockResolvedValue(settings)
+    const wrapper = await mountProfile()
+    try {
+      const text = wrapper.text()
+      expect(text).toContain('站内：未启用')
+      expect(text).toContain('企业微信：未就绪')
+      expect(text).toContain('飞书：未启用')
+      expect(text).toContain('Telegram：未启用')
+      expect(text).not.toContain(i18n.global.t('employeeNotify.senderNotConfigured'))
+      await wrapper.get('[data-testid="self-notify-save"]').trigger('click')
+      await settle(wrapper)
+      expect(httpMock.put).toHaveBeenCalledWith('/api/auth/notify-settings', expect.objectContaining({
+        channels: ['wecom'],
+        wecom_user_id: 'zhangsan'
+      }))
+      expect(success).toHaveBeenCalledWith(i18n.global.t('employeeNotify.selfSaveSuccess'))
+      expect(success).not.toHaveBeenCalledWith('保存配置成功')
+    } finally {
+      success.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it('通知身份选项加载失败时展示失败原因并允许手动输入', async () => {
+    i18n.global.locale.value = 'zh'
+    httpMock.get.mockImplementation(async (url) => {
+      if (url === '/api/auth/current-user') return currentUser
+      if (url === '/api/auth/notify-settings') {
+        return {
+          channels: ['wecom'],
+          event_types: ['lead_discovery'],
+          wecom_user_id: '',
+          feishu_open_id: '',
+          telegram_chat_id: '',
+          readiness_gaps: [],
+          configured: true,
+          in_app_ready: true,
+          wecom_ready: false,
+          feishu_ready: false,
+          telegram_ready: false
+        }
+      }
+      if (url === '/api/auth/notify-settings/identity-options') throw new Error('offline')
+      return {}
+    })
+    const wrapper = await mountProfile()
+    try {
+      const selects = wrapper.findAllComponents(EmployeeNotifyIdentitySelect)
+      expect(selects).toHaveLength(3)
+      const expectedReason = i18n.global.t('employeeNotify.identityLoadFailed')
+      expect(selects[0].props('reason')).toBe(expectedReason)
+      expect(wrapper.text()).toContain(expectedReason)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('编辑通知偏好后隐藏过时的配置检查', async () => {
+    i18n.global.locale.value = 'zh'
+    mockNotifyHttp({
+      notifySettings: {
+        channels: ['wecom'],
+        event_types: ['lead_discovery'],
+        wecom_user_id: '',
+        feishu_open_id: '',
+        telegram_chat_id: '',
+        readiness_gaps: ['未配置企业微信发送应用'],
+        configured: true,
+        in_app_ready: true,
+        wecom_ready: false,
+        feishu_ready: false,
+        telegram_ready: false
+      }
+    })
+    const wrapper = await mountProfile()
+    try {
+      expect(wrapper.text()).toContain('未配置企业微信发送应用')
+      wrapper.vm.notifyForm.wecom_user_id = 'zhangsan'
+      await settle(wrapper)
+      expect(wrapper.text()).not.toContain('未配置企业微信发送应用')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('通知设置加载完成前禁止保存，避免默认值覆盖', async () => {
+    let resolveSettings
+    httpMock.get.mockImplementation((url) => {
+      if (url === '/api/auth/current-user') return Promise.resolve(currentUser)
+      if (url === '/api/auth/notify-settings') return new Promise((resolve) => { resolveSettings = resolve })
+      if (url === '/api/auth/notify-settings/identity-options') return Promise.resolve(emptyIdentityOptions)
+      return Promise.resolve({})
+    })
+    const wrapper = await mountProfile()
+    try {
+      const save = wrapper.get('[data-testid="self-notify-save"]')
+      expect(save.attributes('disabled')).toBeDefined()
+      await wrapper.vm.onSaveNotifySettings()
+      expect(httpMock.put).not.toHaveBeenCalled()
+      resolveSettings({
+        channels: ['in_app'],
+        event_types: ['lead_discovery'],
+        wecom_user_id: '',
+        feishu_open_id: '',
+        telegram_chat_id: '',
+        readiness_gaps: [],
+        configured: true,
+        in_app_ready: true,
+        wecom_ready: false,
+        feishu_ready: false,
+        telegram_ready: false
+      })
+      await settle(wrapper)
+      expect(save.attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('通知设置与身份选项的迟到响应不覆盖最新结果', async () => {
+    let resolveSettingsFirst
+    let resolveSettingsSecond
+    let resolveIdentityFirst
+    let resolveIdentitySecond
+    let settingsCalls = 0
+    let identityCalls = 0
+    httpMock.get.mockImplementation((url) => {
+      if (url === '/api/auth/current-user') return Promise.resolve(currentUser)
+      if (url === '/api/auth/notify-settings') {
+        settingsCalls += 1
+        if (settingsCalls === 1) return new Promise((resolve) => { resolveSettingsFirst = resolve })
+        return new Promise((resolve) => { resolveSettingsSecond = resolve })
+      }
+      if (url === '/api/auth/notify-settings/identity-options') {
+        identityCalls += 1
+        if (identityCalls === 1) return new Promise((resolve) => { resolveIdentityFirst = resolve })
+        return new Promise((resolve) => { resolveIdentitySecond = resolve })
+      }
+      return Promise.resolve({})
+    })
+    const wrapper = await mountProfile()
+    try {
+      wrapper.vm.loadNotifySettings()
+      await settle(wrapper)
+      resolveSettingsSecond({
+        channels: ['feishu'],
+        event_types: ['lead_discovery'],
+        wecom_user_id: '',
+        feishu_open_id: '',
+        telegram_chat_id: '',
+        readiness_gaps: [],
+        configured: true,
+        in_app_ready: false,
+        wecom_ready: false,
+        feishu_ready: true,
+        telegram_ready: false
+      })
+      resolveIdentitySecond({
+        data: {
+          wecom: { options: [{ value: 'second', label: '新成员' }], available: true, reason: '' },
+          feishu: { options: [], available: false, reason: '' },
+          telegram: { options: [], available: false, reason: '' }
+        }
+      })
+      await settle(wrapper)
+      expect(wrapper.vm.notifyForm.channels).toEqual(['feishu'])
+      expect(wrapper.findAllComponents(EmployeeNotifyIdentitySelect)[0].props('options'))
+        .toEqual([{ value: 'second', label: '新成员' }])
+
+      resolveSettingsFirst({
+        channels: ['in_app'],
+        event_types: ['lead_discovery'],
+        wecom_user_id: '',
+        feishu_open_id: '',
+        telegram_chat_id: '',
+        readiness_gaps: [],
+        configured: true,
+        in_app_ready: true,
+        wecom_ready: false,
+        feishu_ready: false,
+        telegram_ready: false
+      })
+      resolveIdentityFirst({
+        data: {
+          wecom: { options: [{ value: 'stale', label: '旧成员' }], available: true, reason: '' },
+          feishu: { options: [], available: false, reason: '' },
+          telegram: { options: [], available: false, reason: '' }
+        }
+      })
+      await settle(wrapper)
+      expect(wrapper.vm.notifyForm.channels).toEqual(['feishu'])
+      expect(wrapper.findAllComponents(EmployeeNotifyIdentitySelect)[0].props('options'))
+        .toEqual([{ value: 'second', label: '新成员' }])
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

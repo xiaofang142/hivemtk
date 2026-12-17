@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import UserList from '@/views/system/UserList.vue'
 import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import zh from '@/i18n/locales/zh.json'
@@ -337,7 +337,6 @@ describe('系统账号初始密码要求', () => {
     let resolveFresh
     accounts.getNotifyIdentityOptions
       .mockResolvedValueOnce(identityPayload('zhangsan', '张三'))
-      .mockResolvedValueOnce(identityPayload('zhangsan', '张三'))
       .mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve }))
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve }))
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
@@ -396,6 +395,147 @@ describe('系统账号初始密码要求', () => {
     const inAppCard = wrapper.get('[data-testid="notify-channel-in_app"]')
     expect(inAppCard.findComponent({ name: 'ElCheckbox' }).exists()).toBe(true)
     expect(inAppCard.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
+  })
+
+  it('通知详情加载失败且无概览兜底时显示告警，重试成功后恢复保存通知配置', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1
+      }],
+      total: 1
+    })
+    accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
+    accounts.getUserNotifySettings
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        data: {
+          configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
+          wecom_user_id: 'zhangsan', feishu_open_id: '', telegram_chat_id: '',
+          wecom_sender_id: 4, feishu_sender_id: 0, telegram_sender_id: 0
+        }
+      })
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+
+    expect(wrapper.get('[data-testid="notify-detail-load-failed"]').text())
+      .toContain(translations.global.t('employeeNotify.detailLoadFailed'))
+    expect(wrapper.find('[data-testid="notify-channel-wecom"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="notify-detail-retry"]').trigger('click')
+    await settleBody()
+    expect(accounts.getUserNotifySettings).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="notify-detail-load-failed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="notify-channel-wecom"]').exists()).toBe(true)
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
+      channels: ['in_app', 'wecom'], wecom_user_id: 'zhangsan', wecom_sender_id: 4
+    }))
+  })
+
+  it('通知详情加载失败且无概览兜底时保存跳过通知偏好写入', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1
+      }],
+      total: 1
+    })
+    accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
+    accounts.getUserNotifySettings.mockRejectedValue(new Error('offline'))
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
+    const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+
+    expect(accounts.updateSystemUser).toHaveBeenCalledWith(18, expect.any(Object))
+    expect(accounts.updateUserNotifySettings).not.toHaveBeenCalled()
+    expect(warning).toHaveBeenCalledWith(translations.global.t('employeeNotify.accountSavedNotifySkipped'))
+    warning.mockRestore()
+  })
+
+  it('通知身份选项加载失败时提示可直接输入 ID', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1
+      }],
+      total: 1
+    })
+    accounts.getUserNotifySettings.mockResolvedValue({
+      data: {
+        configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
+        wecom_user_id: '', feishu_open_id: '', telegram_chat_id: ''
+      }
+    })
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    accounts.getNotifyIdentityOptions.mockRejectedValueOnce(new Error('offline'))
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+
+    const select = wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect)
+    expect(select.props('reason')).toBe(translations.global.t('employeeNotify.identityLoadFailed'))
+    expect(select.text()).toContain(translations.global.t('employeeNotify.identityLoadFailed'))
+  })
+
+  it('编辑通知偏好后隐藏概览返回的过时配置检查', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1
+      }],
+      total: 1
+    })
+    const gaps = ['尚未配置通知接收身份']
+    accounts.getEmployeeNotifyOverview.mockResolvedValue({
+      data: [{ user_id: 18, configured: true, channels: ['in_app'], readiness_gaps: gaps }]
+    })
+    accounts.getUserNotifySettings.mockResolvedValue({
+      data: {
+        configured: true, channels: ['in_app'], event_types: ['lead_discovery'],
+        readiness_gaps: gaps, wecom_user_id: '', feishu_open_id: '', telegram_chat_id: ''
+      }
+    })
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+
+    expect(wrapper.text()).toContain('尚未配置通知接收身份')
+    await setIdentity('notify-wecom-select', 'zhangsan')
+    expect(wrapper.text()).not.toContain('尚未配置通知接收身份')
   })
 
   it('重置密码对话框使用密码输入并校验密码复杂度', async () => {

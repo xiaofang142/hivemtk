@@ -14,9 +14,12 @@
   "revoked": "已撤销",
   "revoke": "撤销",
   "save": "保存群授权",
-  "emptyHint": "尚无群授权。填写稳定群 ID、业务主题和求助表达后保存。"
-  ,"groupGrants": "客服群授权"
-  ,"loadFailed": "加载客服群授权失败，请重试。"
-  ,"saveFailed": "保存客服群授权失败，请重试。"
-  ,"revokeFailed": "撤销客服群授权失败，请重试。"
+  "emptyHint": "尚无群授权。填写稳定群 ID、业务主题和求助表达后保存。",
+  "groupGrants": "客服群授权",
+  "loadFailed": "加载客服群授权失败，请重试。",
+  "saveFailed": "保存客服群授权失败，请重试。",
+  "revokeFailed": "撤销客服群授权失败，请重试。",
+  "agent": "当前客服智能体",
+  "version": "授权版本",
+  "none": "无"
 }

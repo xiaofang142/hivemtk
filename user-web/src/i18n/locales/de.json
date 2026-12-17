@@ -40,7 +40,8 @@
     "personalWechat": "Persönliches WeChat",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "disabledWithPolicyWarning": "Dieses Konto ist deaktiviert, aber automatische Antworten, Lead-Erkennung, Kundenprofilierung oder Gruppen-/Einzelchat-Regeln sind aktiviert. Deaktivierte Konten führen diese Funktionen nicht aus. Bestätigen Sie, ob Sie speichern möchten."
   },
   "clue": {
     "updated": "Lead aktualisiert",
@@ -3216,6 +3217,14 @@
     "senderLabel": "Sende-App",
     "receiverLabel": "Empfängeridentität",
     "inheritTenantSender": "Use tenant default",
-    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
-  }
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})",
+    "detailLoadFailed": "Benachrichtigungseinstellungen konnten nicht geladen werden. Versuchen Sie es vor dem Speichern erneut.",
+    "identityLoadFailed": "Benachrichtigungsidentitäten konnten nicht geladen werden. Sie können eine ID manuell eingeben.",
+    "accountSavedNotifySkipped": "Das Mitarbeiterkonto wurde gespeichert, aber die Benachrichtigungseinstellungen konnten nicht geladen werden; die vorhandenen Einstellungen wurden beibehalten.",
+    "selfSaveSuccess": "Benachrichtigungseinstellungen gespeichert",
+    "notEnabled": "Deaktiviert",
+    "notReady": "Nicht bereit"
+  },
+  "提示": "Hinweis",
+  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tipp: Ziehen Sie die kleinen Punkte an beiden Seiten eines Knotens, um eine Verbindung zu erstellen; doppelklicken Sie auf die Verbindung, um ihre Beschriftung zu bearbeiten."
 }

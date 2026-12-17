@@ -40,7 +40,8 @@
     "personalWechat": "個人用 WeChat",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "disabledWithPolicyWarning": "アカウントは無効ですが、自動返信・商談発見・顧客プロフィール・グループ/個別チャット設定が有効です。無効なアカウントでは実行されません。保存してよろしいですか。"
   },
   "clue": {
     "updated": "リードを更新しました",
@@ -3216,6 +3217,14 @@
     "senderLabel": "送信アプリ",
     "receiverLabel": "受信ID",
     "inheritTenantSender": "Use tenant default",
-    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
-  }
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})",
+    "detailLoadFailed": "通知設定の読み込みに失敗しました。再試行してから保存してください。",
+    "identityLoadFailed": "通知先の選択肢を読み込めませんでした。ID を直接入力できます。",
+    "accountSavedNotifySkipped": "従業員アカウントは保存されましたが、通知設定を読み込めなかったため既存の設定を保持しました。",
+    "selfSaveSuccess": "通知設定を保存しました",
+    "notEnabled": "無効",
+    "notReady": "未準備"
+  },
+  "提示": "ヒント",
+  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "ヒント：ノード両側の小さな円をドラッグして接続を作成し、接続をダブルクリックしてラベルを編集します。"
 }

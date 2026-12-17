@@ -40,7 +40,8 @@
     "personalWechat": "WeChat personnel",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "disabledWithPolicyWarning": "Ce compte est désactivé, mais la réponse automatique, la détection des opportunités, le profilage client ou les règles de groupe/chat privé sont activés. Les comptes désactivés n'exécutent pas ces fonctions. Confirmez si vous voulez enregistrer."
   },
   "clue": {
     "updated": "Lead mis à jour",
@@ -3216,6 +3217,14 @@
     "senderLabel": "Application d'envoi",
     "receiverLabel": "Identité du destinataire",
     "inheritTenantSender": "Use tenant default",
-    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
-  }
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})",
+    "detailLoadFailed": "Impossible de charger les préférences de notification. Réessayez avant d'enregistrer.",
+    "identityLoadFailed": "Impossible de charger les identités de notification. Vous pouvez saisir un ID manuellement.",
+    "accountSavedNotifySkipped": "Le compte de l'employé a été enregistré, mais les préférences de notification n'ont pas pu être chargées ; les préférences existantes ont été conservées.",
+    "selfSaveSuccess": "Paramètres de notification enregistrés",
+    "notEnabled": "Désactivé",
+    "notReady": "Pas prêt"
+  },
+  "提示": "Remarque",
+  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Astuce : faites glisser les petits points de chaque côté d'un nœud pour créer une liaison ; double-cliquez sur la liaison pour modifier son libellé."
 }

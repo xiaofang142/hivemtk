@@ -294,8 +294,20 @@ describe('渠道账号管理只显示渠道账号', () => {
     expect(wrapper.find('.el-dialog').isVisible()).toBe(false)
   })
 
-  it('无效关联账号参数不加载详情并通知调用方清理地址参数', async () => {
-    await mountPage(AccountManage, 'admin', { focusAccountId: 'not-an-id' })
+  it('重复传入同一关联账号 ID 不重复加载详情', async () => {
+    channelAccountApi.getAccount.mockResolvedValue({ ...linked, owner_user_ids: ['11'], data_scope: '{}' })
+    await mountPage(AccountManage, 'admin', { focusAccountId: '67' })
+    expect(channelAccountApi.getAccount).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ focusAccountId: '67' })
+    await settle(wrapper)
+    await wrapper.setProps({ focusAccountId: 67 })
+    await settle(wrapper)
+    expect(channelAccountApi.getAccount).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('focusConsumed')).toHaveLength(1)
+  })
+
+  it.each(['0', '001', '-67', 'not-an-id'])('无效关联账号参数 %s 不加载详情并通知调用方清理地址参数', async (invalid) => {
+    await mountPage(AccountManage, 'admin', { focusAccountId: invalid })
     expect(wrapper.emitted('focusConsumed')).toHaveLength(1)
     expect(channelAccountApi.getAccount).not.toHaveBeenCalled()
     expect(wrapper.find('.el-dialog').exists()).toBe(false)

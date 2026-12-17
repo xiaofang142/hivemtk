@@ -40,7 +40,8 @@
     "personalWechat": "Личный WeChat",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "disabledWithPolicyWarning": "Учётная запись отключена, но включены автоответ, поиск лидов, профилирование клиентов или правила групповых/личных чатов. Отключённая учётная запись не выполняет эти функции. Подтвердите, сохранить ли изменения."
   },
   "clue": {
     "updated": "Лид обновлён",
@@ -3216,6 +3217,14 @@
     "senderLabel": "Приложение-отправитель",
     "receiverLabel": "Идентификатор получателя",
     "inheritTenantSender": "Use tenant default",
-    "inheritTenantSenderWithDefault": "Use tenant default ({name})"
-  }
+    "inheritTenantSenderWithDefault": "Use tenant default ({name})",
+    "detailLoadFailed": "Не удалось загрузить настройки уведомлений. Повторите попытку перед сохранением.",
+    "identityLoadFailed": "Не удалось загрузить идентификаторы уведомлений. Можно ввести ID вручную.",
+    "accountSavedNotifySkipped": "Учётная запись сотрудника сохранена, но настройки уведомлений не загрузились, поэтому прежние настройки сохранены.",
+    "selfSaveSuccess": "Настройки уведомлений сохранены",
+    "notEnabled": "Отключено",
+    "notReady": "Не готово"
+  },
+  "提示": "Подсказка",
+  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Подсказка: перетащите маленькие точки по обе стороны узла, чтобы создать связь; дважды щёлкните связь, чтобы изменить её подпись."
 }

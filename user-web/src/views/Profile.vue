@@ -262,7 +262,7 @@
             {{ $t('employeeNotify.hint') }}
           </el-alert>
           <el-alert
-            v-if="notifyForm.readiness_gaps.length"
+            v-if="notifyForm.readiness_gaps.length && !notifyDirty"
             type="warning"
             :closable="false"
             show-icon
@@ -339,33 +339,20 @@
             </el-form-item>
             <el-form-item>
               <el-tag
-                :type="notifyForm.in_app_ready ? 'success' : 'info'"
-              >
-                {{ $t('employeeNotify.channelInApp') }}：{{ notifyForm.in_app_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
-              </el-tag>
-              <el-tag
-                :type="notifyForm.wecom_ready ? 'success' : 'info'"
+                v-for="tag in notifyChannelTags"
+                :key="tag.value"
+                :type="tag.type"
                 style="margin-left: 8px"
               >
-                {{ $t('employeeNotify.channelWeCom') }}：{{ notifyForm.wecom_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
-              </el-tag>
-              <el-tag
-                :type="notifyForm.feishu_ready ? 'success' : 'info'"
-                style="margin-left: 8px"
-              >
-                {{ $t('employeeNotify.channelFeishu') }}：{{ notifyForm.feishu_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
-              </el-tag>
-              <el-tag
-                :type="notifyForm.telegram_ready ? 'success' : 'info'"
-                style="margin-left: 8px"
-              >
-                {{ $t('employeeNotify.channelTelegram') }}：{{ notifyForm.telegram_ready ? $t('employeeNotify.ready') : $t('employeeNotify.senderNotConfigured') }}
+                {{ $t(tag.channelKey) }}：{{ $t(tag.labelKey) }}
               </el-tag>
             </el-form-item>
             <el-form-item>
               <el-button
                 type="primary"
                 :loading="notifySaving"
+                :disabled="notifyLoading || !notifyLoaded"
+                data-testid="self-notify-save"
                 @click="onSaveNotifySettings"
               >
                 {{ $t('保存配置') }}
@@ -429,6 +416,7 @@ const pwdForm = reactive({
 
 const notifyLoading = ref(false)
 const notifySaving = ref(false)
+const notifyLoaded = ref(false)
 const identityOptionsLoading = ref(false)
 const emptyIdentityChannel = () => ({ options: [], available: false, reason: '' })
 const normalizeIdentityChannel = (raw) => ({
@@ -461,6 +449,29 @@ const notifyForm = reactive({
   feishu_ready: false,
   telegram_ready: false
 })
+const notifyChannelDefinitions = [
+  { value: 'in_app', channelKey: 'employeeNotify.channelInApp', readyKey: 'in_app_ready' },
+  { value: 'wecom', channelKey: 'employeeNotify.channelWeCom', readyKey: 'wecom_ready' },
+  { value: 'feishu', channelKey: 'employeeNotify.channelFeishu', readyKey: 'feishu_ready' },
+  { value: 'telegram', channelKey: 'employeeNotify.channelTelegram', readyKey: 'telegram_ready' }
+]
+const notifyBaseline = ref('')
+const notifySnapshot = () => JSON.stringify({
+  channels: [...(notifyForm.channels || [])].sort(),
+  wecom_user_id: String(notifyForm.wecom_user_id || '').trim(),
+  feishu_open_id: String(notifyForm.feishu_open_id || '').trim(),
+  telegram_chat_id: String(notifyForm.telegram_chat_id || '').trim()
+})
+const notifyDirty = computed(() => !!notifyBaseline.value && notifySnapshot() !== notifyBaseline.value)
+const notifyChannelTags = computed(() => notifyChannelDefinitions.map((channel) => {
+  const selected = notifyForm.channels.includes(channel.value)
+  const ready = Boolean(notifyForm[channel.readyKey])
+  if (!selected) return { ...channel, type: 'info', labelKey: 'employeeNotify.notEnabled' }
+  if (ready) return { ...channel, type: 'success', labelKey: 'employeeNotify.ready' }
+  return { ...channel, type: 'warning', labelKey: 'employeeNotify.notReady' }
+}))
+let identityOptionsRevision = 0
+let notifySettingsRevision = 0
 
 const isValidTelegramChatID = (value) => {
   const trimmed = String(value || '').trim()
@@ -491,39 +502,51 @@ const applyNotifySettings = (raw) => {
   notifyForm.wecom_ready = Boolean(data.wecom_ready)
   notifyForm.feishu_ready = Boolean(data.feishu_ready)
   notifyForm.telegram_ready = Boolean(data.telegram_ready)
+  notifyLoaded.value = true
+  notifyBaseline.value = notifySnapshot()
 }
 
 const loadIdentityOptions = async () => {
+  const revision = ++identityOptionsRevision
   identityOptionsLoading.value = true
   try {
     const res = typeof getSelfNotifyIdentityOptions === 'function' ? await getSelfNotifyIdentityOptions() : null
+    if (revision !== identityOptionsRevision) return
     const data = res?.data ?? res ?? {}
     for (const channel of ['wecom', 'feishu', 'telegram']) {
       identityOptions[channel] = normalizeIdentityChannel(data[channel])
     }
   } catch {
+    if (revision !== identityOptionsRevision) return
     for (const channel of ['wecom', 'feishu', 'telegram']) {
-      identityOptions[channel] = emptyIdentityChannel()
+      identityOptions[channel] = {
+        ...emptyIdentityChannel(),
+        reason: i18n.global.t('employeeNotify.identityLoadFailed')
+      }
     }
   } finally {
-    identityOptionsLoading.value = false
+    if (revision === identityOptionsRevision) identityOptionsLoading.value = false
   }
 }
 
 const loadNotifySettings = async () => {
+  const revision = ++notifySettingsRevision
   notifyLoading.value = true
   loadIdentityOptions()
   try {
     const res = await getSelfNotifySettings()
+    if (revision !== notifySettingsRevision) return
     applyNotifySettings(res)
   } catch (err) {
+    if (revision !== notifySettingsRevision) return
     ElMessage.error((err?.message || '') || i18n.global.t('employeeNotify.senderLoadFailed'))
   } finally {
-    notifyLoading.value = false
+    if (revision === notifySettingsRevision) notifyLoading.value = false
   }
 }
 
 const onSaveNotifySettings = async () => {
+  if (notifyLoading.value || !notifyLoaded.value) return
   const wecomUserID = String(notifyForm.wecom_user_id || '').trim()
   const feishuOpenID = String(notifyForm.feishu_open_id || '').trim()
   const telegramChatID = String(notifyForm.telegram_chat_id || '').trim()
@@ -541,7 +564,7 @@ const onSaveNotifySettings = async () => {
       telegram_chat_id: telegramChatID
     })
     applyNotifySettings(res)
-    ElMessage.success(i18n.global.t('保存配置成功'))
+    ElMessage.success(i18n.global.t('employeeNotify.selfSaveSuccess'))
   } catch (err) {
     ElMessage.error((err?.message || '') || i18n.global.t('保存配置失败'))
   } finally {

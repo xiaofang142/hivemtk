@@ -60,11 +60,18 @@ describe('独立渠道模块', () => {
     expect(wrapper.find('[data-testid="access-content"]').exists()).toBe(false)
   })
 
-  it('将关联账号查询参数传给渠道账号页', async () => {
-    const router = await openModule(['/channels/accounts'], '/channels/accounts')
+  it('将关联账号查询参数传给渠道账号页，切换页签后参数不再保留', async () => {
+    const router = await openModule(['/channels/accounts', '/channels/manage'], '/channels/accounts')
     await router.push({ path: '/channels/accounts', query: { channel_account_id: '67' } })
     await settle(wrapper)
     expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-focus')).toBe('67')
+    await wrapper.get('#tab-\\/channels\\/manage').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/channels/manage')
+    expect(router.currentRoute.value.query.channel_account_id).toBeUndefined()
+    await wrapper.get('#tab-\\/channels\\/accounts').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-focus')).toBeUndefined()
   })
 
   it('关联账号参数消费后原地清理地址栏，不触发渠道页重挂载', async () => {

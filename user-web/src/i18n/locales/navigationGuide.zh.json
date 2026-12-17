@@ -78,6 +78,8 @@
       "profileTrigger": "按下方群聊和单聊开关，有新消息时异步整理画像。",
       "groupProfile": "群聊客户画像",
       "privateProfile": "单聊客户画像",
+      "groupGrantsTitle": "配置客服群授权",
+      "groupGrants": "在编辑客服账号时按稳定群 ID 配置允许的业务主题、求助表达和明确排除项；撤销授权后会阻止新的回复派发。",
       "replyLoadFailed": "自动回复智能体列表加载失败，请刷新后重试。",
       "leadLoadFailed": "线索发现智能体列表加载失败，请刷新后重试。",
       "profileLoadFailed": "客户画像智能体列表加载失败，请刷新后重试。"

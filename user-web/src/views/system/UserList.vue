@@ -388,117 +388,139 @@
           v-loading="notifySettingsLoading"
           data-testid="notify-config-section"
         >
-          <el-divider content-position="left">
-            {{ t('employeeNotify.configTitle') }}
-          </el-divider>
-          <p class="notify-hint">
-            {{ t('employeeNotify.configHint') }}
-          </p>
-          <el-checkbox-group
-            v-model="notifyForm.channels"
-            class="notify-channel-list"
+          <el-alert
+            v-if="notifySettingsLoadFailed"
+            type="warning"
+            :closable="false"
+            show-icon
+            data-testid="notify-detail-load-failed"
           >
-            <div
-              v-for="channel in notifyChannels"
-              :key="channel"
-              class="notify-channel-card"
-              :data-testid="`notify-channel-${channel}`"
-            >
-              <div class="notify-channel-head">
-                <el-checkbox :value="channel">
-                  {{ channelLabel(channel) }}
-                </el-checkbox>
-              </div>
-              <template v-if="channel !== 'in_app'">
-                <el-form-item
-                  :label="t('employeeNotify.senderLabel')"
-                  label-width="88px"
-                >
-                  <el-select
-                    v-model="form[`${channel}_sender_id`]"
-                    :loading="senderOptionsLoading"
-                    :data-testid="`notify-sender-${channel}`"
-                    style="width: 100%"
-                    @change="onSenderOverrideChange"
-                  >
-                    <el-option
-                      :value="0"
-                      :label="inheritSenderLabel(channel)"
-                    />
-                    <el-option
-                      v-for="option in senderOptions(channel)"
-                      :key="option.id"
-                      :label="senderOptionLabel(option)"
-                      :value="option.id"
-                      :disabled="!option.ready"
-                    >
-                      <span>{{ option.name }} · #{{ option.id }}</span>
-                      <span
-                        v-if="!option.ready"
-                        class="option-reason"
-                      >
-                        {{ option.reason || t('employeeNotify.senderUnavailable') }}
-                      </span>
-                      <el-tag
-                        v-else
-                        size="small"
-                        type="success"
-                        style="margin-left: 8px"
-                      >
-                        {{ t('employeeNotify.ready') }}
-                      </el-tag>
-                    </el-option>
-                  </el-select>
-                </el-form-item>
-                <el-form-item
-                  :label="t('employeeNotify.receiverLabel')"
-                  label-width="88px"
-                  :prop="channelIdentityField[channel]"
-                >
-                  <EmployeeNotifyIdentitySelect
-                    v-model="form[channelIdentityField[channel]]"
-                    :options="identityOptions[channel].options"
-                    :loading="identityOptionsLoading"
-                    :reason="identityOptions[channel].reason"
-                    :placeholder="t(channelIdentityPlaceholder[channel])"
-                    :test-id="channelIdentityTestID[channel]"
-                  />
-                </el-form-item>
-              </template>
+            <div class="notify-detail-failed">
+              <span>{{ t('employeeNotify.detailLoadFailed') }}</span>
+              <el-button
+                link
+                type="primary"
+                :loading="notifySettingsLoading"
+                data-testid="notify-detail-retry"
+                @click="retryLoadUserNotifySettings"
+              >
+                {{ t('重试') }}
+              </el-button>
             </div>
-          </el-checkbox-group>
-
-          <el-divider content-position="left">
-            {{ t('employeeNotify.preferenceTitle') }}
-          </el-divider>
-          <el-form-item :label="t('employeeNotify.eventsLabel')">
-            <el-checkbox
-              :model-value="true"
-              disabled
-            >
-              {{ t('employeeNotify.eventLeadDiscovery') }}
-            </el-checkbox>
-            <div class="notify-hint">
-              {{ t('employeeNotify.eventHint') }}
-            </div>
-          </el-form-item>
-          <el-form-item
-            v-if="notifyForm.configured && notifyForm.readiness_gaps.length"
-            :label="t('employeeNotify.readinessLabel')"
-          >
-            <el-alert
-              type="warning"
-              :closable="false"
-              show-icon
+          </el-alert>
+          <template v-else>
+            <el-divider content-position="left">
+              {{ t('employeeNotify.configTitle') }}
+            </el-divider>
+            <p class="notify-hint">
+              {{ t('employeeNotify.configHint') }}
+            </p>
+            <el-checkbox-group
+              v-model="notifyForm.channels"
+              class="notify-channel-list"
             >
               <div
-                v-for="gap in notifyForm.readiness_gaps"
-                :key="gap"
+                v-for="channel in notifyChannels"
+                :key="channel"
+                class="notify-channel-card"
+                :data-testid="`notify-channel-${channel}`"
               >
-                {{ gap }}
+                <div class="notify-channel-head">
+                  <el-checkbox :value="channel">
+                    {{ channelLabel(channel) }}
+                  </el-checkbox>
+                </div>
+                <template v-if="channel !== 'in_app'">
+                  <el-form-item
+                    :label="t('employeeNotify.senderLabel')"
+                    label-width="88px"
+                  >
+                    <el-select
+                      v-model="form[`${channel}_sender_id`]"
+                      :loading="senderOptionsLoading"
+                      :data-testid="`notify-sender-${channel}`"
+                      style="width: 100%"
+                      @change="onSenderOverrideChange"
+                    >
+                      <el-option
+                        :value="0"
+                        :label="inheritSenderLabel(channel)"
+                      />
+                      <el-option
+                        v-for="option in senderOptions(channel)"
+                        :key="option.id"
+                        :label="senderOptionLabel(option)"
+                        :value="option.id"
+                        :disabled="!option.ready"
+                      >
+                        <span>{{ option.name }} · #{{ option.id }}</span>
+                        <span
+                          v-if="!option.ready"
+                          class="option-reason"
+                        >
+                          {{ option.reason || t('employeeNotify.senderUnavailable') }}
+                        </span>
+                        <el-tag
+                          v-else
+                          size="small"
+                          type="success"
+                          style="margin-left: 8px"
+                        >
+                          {{ t('employeeNotify.ready') }}
+                        </el-tag>
+                      </el-option>
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item
+                    :label="t('employeeNotify.receiverLabel')"
+                    label-width="88px"
+                    :prop="channelIdentityField[channel]"
+                  >
+                    <EmployeeNotifyIdentitySelect
+                      v-model="form[channelIdentityField[channel]]"
+                      :options="identityOptions[channel].options"
+                      :loading="identityOptionsLoading"
+                      :reason="identityOptions[channel].reason"
+                      :placeholder="t(channelIdentityPlaceholder[channel])"
+                      :test-id="channelIdentityTestID[channel]"
+                    />
+                  </el-form-item>
+                </template>
               </div>
-            </el-alert>
-          </el-form-item>
+            </el-checkbox-group>
+
+            <el-divider content-position="left">
+              {{ t('employeeNotify.preferenceTitle') }}
+            </el-divider>
+            <el-form-item :label="t('employeeNotify.eventsLabel')">
+              <el-checkbox
+                :model-value="true"
+                disabled
+              >
+                {{ t('employeeNotify.eventLeadDiscovery') }}
+              </el-checkbox>
+              <div class="notify-hint">
+                {{ t('employeeNotify.eventHint') }}
+              </div>
+            </el-form-item>
+            <el-form-item
+              v-if="notifyForm.configured && notifyForm.readiness_gaps.length && !notifyDirty"
+              :label="t('employeeNotify.readinessLabel')"
+            >
+              <el-alert
+                type="warning"
+                :closable="false"
+                show-icon
+              >
+                <div
+                  v-for="gap in notifyForm.readiness_gaps"
+                  :key="gap"
+                >
+                  {{ gap }}
+                </div>
+              </el-alert>
+            </el-form-item>
+          </template>
         </div>
       </el-form>
       <template #footer>
@@ -661,6 +683,7 @@ const notifyForm = reactive({
 })
 const identityOptionsLoading = ref(false)
 const notifySettingsLoading = ref(false)
+const notifySettingsLoadFailed = ref(false)
 const emptyIdentityChannel = () => ({ options: [], available: false, reason: '' })
 const normalizeIdentityChannel = (raw) => ({
   options: Array.isArray(raw?.options)
@@ -707,6 +730,17 @@ const form = ref({
   telegram_chat_id: '',
   ...defaultSenderIDs()
 })
+const notifyBaseline = ref('')
+const notifySnapshot = () => JSON.stringify({
+  channels: [...(notifyForm.channels || [])].sort(),
+  wecom_user_id: String(form.value.wecom_user_id || '').trim(),
+  feishu_open_id: String(form.value.feishu_open_id || '').trim(),
+  telegram_chat_id: String(form.value.telegram_chat_id || '').trim(),
+  wecom_sender_id: Number(form.value.wecom_sender_id) || 0,
+  feishu_sender_id: Number(form.value.feishu_sender_id) || 0,
+  telegram_sender_id: Number(form.value.telegram_sender_id) || 0
+})
+const notifyDirty = computed(() => !!notifyBaseline.value && notifySnapshot() !== notifyBaseline.value)
 
 function validTelegramChatId(value) {
   const chatId = String(value || '').trim()
@@ -812,7 +846,10 @@ const loadIdentityOptions = async () => {
   } catch {
     if (revision !== identityOptionsRevision) return
     for (const channel of externalChannels) {
-      identityOptions[channel] = emptyIdentityChannel()
+      identityOptions[channel] = {
+        ...emptyIdentityChannel(),
+        reason: t('employeeNotify.identityLoadFailed')
+      }
     }
   } finally {
     if (revision === identityOptionsRevision) identityOptionsLoading.value = false
@@ -844,24 +881,36 @@ const applyUserNotifySettings = (settings) => {
 const loadUserNotifySettings = async (userId) => {
   const revision = ++userNotifySettingsRevision
   notifySettingsLoading.value = true
+  notifySettingsLoadFailed.value = false
   try {
     const res = await getUserNotifySettings(userId)
     if (revision !== userNotifySettingsRevision || form.value.id !== userId) return
-    const data = extractPayload(res)
+    const data = extractPayload(res) || notifySettingsByUser.value[userId]
     if (data) {
       applyUserNotifySettings(data)
       applyNotifyIdentityFields(data)
-      loadIdentityOptions()
     }
+    notifyBaseline.value = notifySnapshot()
+    loadIdentityOptions()
   } catch {
     if (revision !== userNotifySettingsRevision || form.value.id !== userId) return
     const fallback = notifySettingsByUser.value[userId]
-    applyUserNotifySettings(fallback)
-    applyNotifyIdentityFields(fallback)
-    if (fallback) loadIdentityOptions()
+    if (fallback) {
+      applyUserNotifySettings(fallback)
+      applyNotifyIdentityFields(fallback)
+      notifyBaseline.value = notifySnapshot()
+      loadIdentityOptions()
+    } else {
+      notifySettingsLoadFailed.value = true
+    }
   } finally {
     if (revision === userNotifySettingsRevision) notifySettingsLoading.value = false
   }
+}
+
+const retryLoadUserNotifySettings = async () => {
+  if (!form.value.id) return
+  await loadUserNotifySettings(form.value.id)
 }
 
 const senderOptions = (channel) => (senderSettings.value?.options || []).filter((option) => option.channel === channel)
@@ -968,10 +1017,11 @@ const editUser = (row) => {
   }
   applyUserNotifySettings(notifySettingsByUser.value[row.id])
   applyNotifyIdentityFields(notifySettingsByUser.value[row.id])
+  notifyBaseline.value = notifySnapshot()
+  notifySettingsLoadFailed.value = false
   dialogVisible.value = true
   loadTenantSenderSettings()
   loadUserNotifySettings(row.id)
-  loadIdentityOptions()
 }
 
 const resetForm = () => {
@@ -979,6 +1029,8 @@ const resetForm = () => {
   identityOptionsRevision++
   senderSettingsRevision++
   notifySettingsLoading.value = false
+  notifySettingsLoadFailed.value = false
+  notifyBaseline.value = ''
   identityOptionsLoading.value = false
   senderOptionsLoading.value = false
   for (const channel of externalChannels) {
@@ -1024,6 +1076,12 @@ const submitForm = async () => {
       const savedId = form.value.id || savedPayload?.id || savedPayload?.user?.id
       if (!savedId) {
         throw new Error(t('employeeNotify.saveMissingUser'))
+      }
+      if (notifySettingsLoadFailed.value) {
+        ElMessage.warning(t('employeeNotify.accountSavedNotifySkipped'))
+        dialogVisible.value = false
+        await refreshData()
+        return
       }
       try {
         await updateUserNotifySettings(savedId, {

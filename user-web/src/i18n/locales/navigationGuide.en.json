@@ -78,6 +78,8 @@
       "profileTrigger": "New messages in enabled group or direct chats trigger background profiling.",
       "groupProfile": "Group chat profiling",
       "privateProfile": "Direct chat profiling",
+      "groupGrantsTitle": "Configure support group grants",
+      "groupGrants": "When editing a support account, grant stable group IDs with allowed business topics, help expressions, and explicit exclusions. Revoking a grant blocks new reply dispatches.",
       "replyLoadFailed": "Could not load reply agents. Refresh to try again.",
       "leadLoadFailed": "Could not load lead discovery agents. Refresh to try again.",
       "profileLoadFailed": "Could not load profiling agents. Refresh to try again."
