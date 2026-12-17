@@ -36,6 +36,121 @@
         </div>
       </template>
 
+      <el-table
+        :data="configList"
+        stripe
+        class="config-list-table"
+      >
+        <template #empty>
+          <el-empty description="暂无配置数据" />
+        </template>
+        <el-table-column
+          prop="name"
+          label="模型名称"
+          min-width="140"
+          show-overflow-tooltip
+        />
+        <el-table-column
+          label="来源"
+          width="130"
+        >
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.source === 'platform' ? 'warning' : 'success'"
+            >
+              {{ row.source === 'platform' ? '平台下发配置' : '商户自有配置' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="model"
+          label="模型标识"
+          min-width="160"
+          show-overflow-tooltip
+        />
+        <el-table-column
+          label="状态"
+          width="90"
+        >
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.enabled ? 'success' : 'info'"
+            >
+              {{ row.enabled ? '启用' : '禁用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="base_url"
+          label="接入地址"
+          min-width="200"
+          show-overflow-tooltip
+        />
+        <el-table-column
+          label="API Key"
+          width="110"
+        >
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.source === 'platform'"
+              type="info"
+              size="small"
+            >
+              平台代理
+            </el-tag>
+            <el-tag
+              v-else-if="row.api_key_set"
+              type="success"
+              size="small"
+            >
+              已设置
+            </el-tag>
+            <el-tag
+              v-else
+              type="info"
+              size="small"
+            >
+              未设置
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="protocol"
+          label="协议"
+          width="110"
+        />
+        <el-table-column
+          v-if="isEmbedding"
+          prop="dimensions"
+          label="维度"
+          width="90"
+          align="center"
+        />
+        <el-table-column
+          prop="qps"
+          label="限流(QPS)"
+          width="110"
+          align="center"
+        />
+        <el-table-column
+          label="操作"
+          width="100"
+          fixed="right"
+        >
+          <template #default>
+            <el-button
+              link
+              type="primary"
+              @click="focusConfigForm"
+            >
+              编辑
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
       <el-alert
         type="info"
         :closable="false"
@@ -45,6 +160,7 @@
       />
 
       <el-form
+        ref="configFormRef"
         :model="form"
         label-width="150px"
         class="config-form"
@@ -274,6 +390,42 @@ const form = reactive({
 })
 
 const isEmbedding = computed(() => props.kind === 'embedding')
+const configFormRef = ref(null)
+
+const configList = computed(() => {
+  if (form.source === 'platform') {
+    if (!form.provider_name && !form.model) return []
+    return [{
+      name: form.provider_name || '平台下发配置',
+      source: 'platform',
+      model: form.model || '-',
+      enabled: form.enabled,
+      base_url: form.provider_name ? `${form.provider_name}（平台代理）` : '平台代理',
+      protocol: form.protocol || 'openai',
+      dimensions: 1024,
+      qps: 0,
+      api_key_set: false
+    }]
+  }
+  return form.accounts.map((account, index) => ({
+    name: `账号 ${index + 1}`,
+    source: 'direct',
+    model: account.model || '-',
+    enabled: form.enabled,
+    base_url: account.base_url || '-',
+    protocol: account.protocol || 'openai',
+    dimensions: Number(account.dimensions) || 0,
+    qps: Number(account.qps) || 0,
+    api_key_set: Boolean(account.api_key_set || account.api_key)
+  }))
+})
+
+const focusConfigForm = () => {
+  const el = configFormRef.value?.$el
+  if (el && typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
 const title = computed(() => (isEmbedding.value ? 'Embedding 配置' : 'Rerank 配置'))
 const subtitle = computed(() => (isEmbedding.value
   ? '管理商户统一使用的文本向量模型配置，供 RAG 产品与知识库检索引用'
@@ -475,6 +627,7 @@ defineExpose({ load })
 }
 .panel-subtitle { margin: 0; color: #909399; font-size: 13px; }
 .panel-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.config-list-table { margin-bottom: 18px; }
 .panel-hint { margin-bottom: 18px; }
 .config-form { max-width: 920px; }
 .account-card { width: 100%; border: 1px solid #ebeef5; border-radius: 6px; padding: 12px; background: #fafafa; }
