@@ -43,7 +43,7 @@ func TestImportScopePagination(t *testing.T) {
 		{false, 7, 1, 20, 22, 23}, {false, 7, 2, 3, 2, 23}, {false, 7, 3, 0, 0, 23},
 		{false, 8, 2, 4, 26, 24}, {true, 7, 3, 7, 6, 47}, {false, 0, 1, 0, 0, 0},
 	} {
-		jobs, total, err := svc.ListScoped(ctx, CustomerDataScope{AllAccounts: check.all}, check.actor, check.page, 20)
+		jobs, total, err := svc.ListScoped(ctx, CustomerDataScope{UserID: check.actor, AllAccounts: check.all}, check.actor, check.page, 20)
 		if err != nil || total != check.total || len(jobs) != check.length {
 			t.Errorf("%+v: total=%d rows=%d err=%v", check, total, len(jobs), err)
 			continue
@@ -66,24 +66,36 @@ func (r importJobPreviousRead) GetByJobID(context.Context, string) (*model.Custo
 }
 
 func TestImportJobConcurrentExecutionKeepsFirstResult(t *testing.T) {
-	svc, ctx, dir := setupImportScopeFixture(t)
-	jobID := importScopeCreateJob(t, svc, ctx, dir, "phone,name\n,invalid\n", 7)
+	svc, ctx, _ := setupImportScopeFixture(t)
+	preview, err := svc.PrecheckScoped(ctx, 7, "scope.csv", strings.NewReader("phone,name\n123,合成客户\n"), "customer", "skip", "{}")
+	if err != nil || preview.ValidRows != 1 || preview.InvalidRows != 0 {
+		t.Fatalf("应生成合法预检报告: preview=%+v err=%v", preview, err)
+	}
+	jobID := preview.JobID
 	snapshot, err := svc.Get(ctx, jobID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := &CustomerImportJobService{repo: importJobPreviousRead{svc.repo, *snapshot}, readCSVFileFn: func(string) ([][]string, error) {
+	scope := CustomerDataScope{UserID: 7, AllAccounts: true}
+	confirmation := ImportExecutionConfirmation{Action: "execute", ExpectedUpdatedAt: snapshot.UpdatedAt}
+	other := *svc
+	other.repo = importJobPreviousRead{svc.repo, *snapshot}
+	other.readCSVFileFn = func(string) ([][]string, error) {
 		t.Fatal("重复执行已经处理的任务")
 		return nil, nil
-	}}
+	}
 	for _, status := range []string{"running", "completed", "failed"} {
 		if err := svc.UpdateStatus(ctx, jobID, status, 1, 0, 1, 0, 0, "first result"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := other.Execute(ctx, jobID); err == nil {
-			t.Fatal("旧预检状态不应覆盖后续结果")
+		latest, err := svc.Get(ctx, jobID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if stored, err := svc.Get(ctx, jobID); err != nil || stored.Status != status || stored.ErrorReport != "first result" {
+		if _, err := other.ExecuteScoped(ctx, scope, 7, jobID, confirmation); !errors.Is(err, ErrImportJobChanged) {
+			t.Fatalf("旧预检状态不应覆盖后续结果: status=%s err=%v", status, err)
+		}
+		if stored, err := svc.Get(ctx, jobID); err != nil || stored.Status != status || stored.ErrorReport != "first result" || !stored.UpdatedAt.Equal(latest.UpdatedAt) {
 			t.Fatalf("status=%s stored=%+v err=%v", status, stored, err)
 		}
 	}
@@ -91,12 +103,32 @@ func TestImportJobConcurrentExecutionKeepsFirstResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other.repo = importJobPreviousRead{svc.repo, *failed}
-	if _, err := svc.Execute(ctx, jobID); err != nil {
-		t.Fatal(err)
+	if _, err := svc.ExecuteScoped(ctx, scope, 7, jobID); !errors.Is(err, ErrImportJobChanged) {
+		t.Fatalf("失败重试必须提供确认: err=%v", err)
 	}
-	if _, err := other.Execute(ctx, jobID); err == nil {
-		t.Fatal("重试需要读取上一次执行的最新失败记录")
+	if _, err := svc.ExecuteScoped(ctx, scope, 7, jobID, confirmation); !errors.Is(err, ErrImportJobChanged) {
+		t.Fatalf("失败重试不得接受旧执行确认: err=%v", err)
+	}
+	other.repo = importJobPreviousRead{svc.repo, *failed}
+	counter := &importCustomerCounter{CustomerRepository: svc.custRepo}
+	svc.custRepo = counter
+	retry := ImportExecutionConfirmation{Action: "retry", ExpectedUpdatedAt: failed.UpdatedAt}
+	report, err := svc.ExecuteScoped(ctx, scope, 7, jobID, retry)
+	if err != nil || report.Status != "failed" || report.FailedRows != 1 || report.SuccessRows != 0 || counter.writes.Load() != 1 {
+		t.Fatalf("最新确认应执行一次重试并保存合成失败: report=%+v err=%v writes=%d", report, err, counter.writes.Load())
+	}
+	after, err := svc.Get(ctx, jobID)
+	if err != nil || after.Status != "failed" || !after.UpdatedAt.After(failed.UpdatedAt) || after.ErrorReport == "first result" {
+		t.Fatalf("重试应产生新失败版本: job=%+v err=%v", after, err)
+	}
+	if _, err := other.ExecuteScoped(ctx, scope, 7, jobID, retry); !errors.Is(err, ErrImportJobChanged) {
+		t.Fatalf("重试需要读取最新失败记录，旧快照不得抢占: err=%v", err)
+	}
+	if _, err := svc.ExecuteScoped(ctx, scope, 7, jobID, retry); !errors.Is(err, ErrImportJobChanged) {
+		t.Fatalf("迟到的重试确认必须拒绝: err=%v", err)
+	}
+	if stored, err := svc.Get(ctx, jobID); err != nil || stored.Status != after.Status || stored.ErrorReport != after.ErrorReport || !stored.UpdatedAt.Equal(after.UpdatedAt) || counter.writes.Load() != 1 {
+		t.Fatalf("旧快照和旧确认不得覆盖重试结果: job=%+v err=%v writes=%d", stored, err, counter.writes.Load())
 	}
 }
 

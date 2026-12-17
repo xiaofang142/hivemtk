@@ -34,7 +34,7 @@ type CustomerOriginRepairItem struct {
 
 	ID               uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	BatchID          string     `gorm:"type:varchar(64);not null;index" json:"batch_id"`
-	CustomerID       string     `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID       string     `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	Status           string     `gorm:"type:varchar(32);not null;index" json:"status"`
 	Reason           string     `gorm:"type:text;not null;default:''" json:"reason,omitempty"`
 	OriginalSnapshot string     `gorm:"type:jsonb;not null;default:'{}'" json:"original_snapshot"`
