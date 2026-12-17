@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -21,13 +21,10 @@ import (
 )
 
 func setupTelegramControllerTestDB(t *testing.T) *gorm.DB {
-	database := testutil.NewTestDB(t,
-		&model.Channel{},
-		&model.ChannelAccount{},
-		&model.PlatformChannelAccount{},
+	database := inboundfixture.NewTestDB(t,
 		&model.TelegramAccount{},
-		&model.MessageHub{},
 		&model.InboxConversation{},
+		&model.ChannelEventAudit{},
 		&model.WebhookEvent{},
 		&model.Customer{},
 		&model.IntegrationAccount{},
@@ -64,7 +61,6 @@ func waitForWorker(t *testing.T, database *gorm.DB, query string, args ...any) {
 	t.Logf("⚠️ worker 处理超时，查询: %s args: %v", query, args)
 }
 
-// TestTelegramAccountController_CreateAndList 创建账号并列表查询
 func TestTelegramAccountController_CreateAndList(t *testing.T) {
 	setupTelegramControllerTestDB(t)
 	ctrl := NewTelegramAccountController(nil)
@@ -141,7 +137,6 @@ func TestTelegramAccountController_CreateAndList(t *testing.T) {
 	t.Logf("✅ 列表查询成功: %d 条记录", len(list))
 }
 
-// TestTelegramAccountController_GetAndGetByID 创建后按 ID 查询
 func TestTelegramAccountController_GetAndGetByID(t *testing.T) {
 	setupTelegramControllerTestDB(t)
 	ctrl := NewTelegramAccountController(nil)
@@ -183,7 +178,6 @@ func TestTelegramAccountController_GetAndGetByID(t *testing.T) {
 	t.Logf("✅ 按 ID 查询成功: %s", w.Body.String()[:min(80, len(w.Body.String()))])
 }
 
-// TestTelegramAccountController_Update 更新账号
 func TestTelegramAccountController_Update(t *testing.T) {
 	setupTelegramControllerTestDB(t)
 	ctrl := NewTelegramAccountController(nil)
@@ -232,7 +226,6 @@ func TestTelegramAccountController_Update(t *testing.T) {
 	t.Logf("✅ 更新成功: name=%s, ai=%v, token=%s", updated.AccountName, updated.AIAgentEnabled, updated.BotToken)
 }
 
-// TestTelegramAccountController_Delete 删除账号
 func TestTelegramAccountController_Delete(t *testing.T) {
 	setupTelegramControllerTestDB(t)
 	ctrl := NewTelegramAccountController(nil)
@@ -268,8 +261,6 @@ func TestTelegramAccountController_Delete(t *testing.T) {
 	t.Logf("✅ 删除成功")
 }
 
-// TestTelegramWebhook_JoinEvent_E2E 完整链路：
-// HTTP POST /api/webhook/telegram/:account_id → dispatchTelegram → MessageHub
 func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
@@ -341,7 +332,6 @@ func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 	t.Logf("✅ MessageHub 入群事件记录: msg_id=%s, content=%s", hub.MsgID, hub.Content)
 }
 
-// TestTelegramWebhook_RegularMessage_E2E 普通消息端到端
 func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
@@ -403,7 +393,6 @@ func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 	t.Logf("✅ 普通消息记录: content=%s", hub.Content)
 }
 
-// TestTelegramWebhook_LeftEvent_E2E 退群事件端到端
 func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
@@ -449,7 +438,6 @@ func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 	t.Logf("✅ 退群事件记录: %d 条", count)
 }
 
-// TestTelegramWebhook_BotMembersSkipped 仅 bot 成员入群不产生 event 记录
 func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
@@ -498,7 +486,6 @@ func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 	t.Logf("✅ 仅 bot 入群正确跳过: event 记录 %d 条", eventCount)
 }
 
-// TestTelegramWebhook_Idempotent 相同 update_id 重复请求应被去重
 func TestTelegramWebhook_Idempotent(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 

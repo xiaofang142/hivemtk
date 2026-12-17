@@ -1,0 +1,183 @@
+# 后端完整回归失败归因与最小修复（2026-12-17）
+
+本轮交付三个测试文件的夹具／协议修复及 56 个顶层失败的静态归因。运行时验证状态为 **partial / not-run**：本会话未执行 Go build、vet、test 或数据库操作，不能据此声称这 56 项已通过。service 与 model 的问题由主协调接手。
+
+## 范围与原始证据
+
+- 基线：`63d7b7b5f6b8e9e0175e6f2e265700ea2ffe656d`。
+- 工作树：`/Users/xiaofang/worktrees/hivemtk-backend-reconciliation-failures-20261217`。
+- 分支：`fix/backend-reconciliation-failures-20261217`。
+- 日志：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/contact-action-full-tests-20261216.log`。
+- 日志 SHA-256：`72e0f5252359d12375d847d55890d183ffd5550eab1cc7c7da514a95681868bb`。
+- 按行首 `--- FAIL:` 计数：channelgw 1、controller 4、model 2、service 49，共 56；不重复计算缩进的子用例。
+- 没有修改协调工作树、service、CRM、customer_profile、ai_reply_recovery、reply_authorization 或 message_hub_inbox_ctx 文件；没有推送、部署、浏览器操作、发送真实消息或恢复循环监测。
+
+实施前已写 `.specify/bugs/backend-reconciliation-failures-20261217/assessment.md`，比较过复用真实夹具、放宽生产验证、跳过失败、跨领域修复四个选项。选择复用既有夹具和合法协议输入；其余选项会削弱安全断言或越过文件所有权。该目录被 Git 忽略，提交内的本文件保留评估、变更、证据和交接信息。
+
+## 已实施的测试修复
+
+| 历史日志行 | 失败 | 静态证据与改动 | 运行时状态 |
+| --- | --- | --- | --- |
+| 122–123 | `TestIngressPipeline_Contract_RealAdapter` | 原夹具只准备出站认领，事件缺 `SenderType`；`NormalizeInboundContract` 会将空类型写成 `unknown`，批次入站随后拒绝排入 AI。改为明确客户消息，并复用 `newChannelReplyPipeline` 的真实账号、回复策略、trigger 和 custom edition 上下文；继续迁移可信人工出站夹具所需表。 | 未运行 C1 |
+| 883–885 | `TestTelegramWebhook_RegularMessage_E2E` | 日志 882 的 `agent_quality_receipts` 缺表使入站事务回滚。Telegram 公共夹具改用 `inboundfixture.NewTestDB`。 | 未运行 C2 |
+| 891–893 | `TestTelegramWebhook_BotMembersSkipped` | 同一入站表缺失，另有日志 879/887 的 `channel_event_audits` 缺表。增加事件审计模型；保留消息数量与 bot 事件不落库断言。 | 未运行 C2 |
+| 923–925 | `TestWebhookRoute_AdaptedChannelsNotCaughtByGate` | wecom/wecomcs 的无签名普通 JSON 被正确拒绝为 401；成功回执现为纯文本 `success`。改为真实账号、AES 加密 XML、SHA-1 平台签名。新增缺签／错签 401 和事件零写入断言；成功后检查事件落库及 worker 完成。wecomcs 仅使用本地 httptest 的取 token／同步接口，并断言同步一次。 | 未运行 C2 |
+| 970–971 | `TestWebhookRoute_Douyin_MessageEventNotSwallowedByChallengeBranch` | 日志 968 同样缺 `agent_quality_receipts`，导致消息未落库。它复用 `newWebhookRouteEnv`；该公共夹具改用 `inboundfixture.NewTestDB`，无需修改抖音用例。 | 未运行 C2 |
+
+改动文件：
+
+- [pipeline_contract_test.go](../../user-server/internal/channelgw/pipeline_contract_test.go)：保留空批次、新帧／重复帧、错误返回、认领租约、提交与 ACK 幂等断言；契约调用显式传入夹具上下文。
+- [telegram_account_test.go](../../user-server/internal/controller/telegram_account_test.go)：集中补齐入站事务表和事件审计表。
+- [webhook_batchc_d03_http_test.go](../../user-server/internal/controller/webhook_batchc_d03_http_test.go)：补齐公共入站夹具与企微平台账号表，更新安全回调探针。
+
+逐文件移除了这三个文件中的普通说明性注释，未批量处理其他源码。相对最初 assessment 的补充发现是空 `SenderType` 的明确拒绝链；修复仍在原定三个文件内，不放宽方向验证。未修改生产实现、增加 skip 或删去安全断言。
+
+## model：交给主协调的两项
+
+| 日志行 | 失败 | 证据／建议 | 归属 |
+| --- | --- | --- | --- |
+| 1192–1194 | `TestCustomerIDGuard` | `customer_origin_repair.go:37` 的 `CustomerOriginRepairItem.CustomerID` 仍为 `varchar(64)`，守卫要求 `varchar(128)`。由 CRM 负责人核对模型与迁移后收敛，保留守卫。 | CRM，禁止本轮修改；C3 |
+| 1195–1217 | `TestEveryModelTableHasModuleOwner` | `module_tables.go` 未登记以下 21 张表。不能靠降低完整性检查或统一随意归 core 解决；共享登记由主协调一次集成。 | 共享基础／各域；C3 |
+
+归属建议只作为集成输入，须核对模块停用后的实际读写生命周期：
+
+| 表 | 建议归属与依据 |
+| --- | --- |
+| `agent_quality_policies`, `agent_quality_receipts`, `agent_quality_reviews`, `agent_quality_samples`, `agent_review_verdicts` | core 候选；reply、lead、profile 共用治理和审计，单一业务模块停用不应丢失裁决证据。 |
+| `agent_scheduler_slots`, `agent_work_failures` | core 候选；跨智能体资源协调和失败结算。 |
+| `customer_origin_repair_batches`, `customer_origin_repair_items` | customer；CRM 来源修复。 |
+| `employee_notify_preferences`, `tenant_notify_senders` | core 候选；租户通知发送配置与员工偏好跨业务域。 |
+| `lead_demand_evidence`, `lead_notice_events` | customer；与既有 `lead_analysis_*`、`lead_notify_*` 同域。 |
+| `profile_batch_members`, `profile_batches`, `profile_subject_progress`, `profile_tag_evidence`, `profile_tag_suggestions`, `profile_tag_vocabulary` | customer；与既有画像规则、任务、执行记录同域，由画像负责人复核。 |
+| `reply_dispatch_decisions`, `reply_group_grants` | inbox 候选；回复裁决与群授权。若入站审计在 inbox 停用后仍写入，则应按消息基座归 core，由生命周期证据确定。 |
+
+## service：49 项只读调查
+
+以下每项均为历史失败与基线代码对照，**没有运行时复现，没有修改 service**。表中的 R 编号对应下一节的具体建议；C4–C9 是主协调待执行的定向命令。路径均相对 `user-server/internal/service/`。
+
+| # | 日志行 | 顶层失败 | 现象／当前代码结论 | 建议／命令 |
+| --- | --- | --- | --- | --- |
+| 1 | 1296–1309 | `TestAgentWorkFailure_LeadToolBackoffJitterDistinctClassesAndPreservedFirstFailure` | 注入 DeadlineExceeded 却记为 rate_limited；`agent_work_failure.go` 先限流后超时，且匹配任意 `429`；错误包装包含 chunk ID。存在随机 ID 误命中的明确路径，实际该次 ID 未在断言中输出。 | R1 / C8 |
+| 2 | 1330–1331 | `TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete` | `ai_agent_direct_binding_test.go:235–240` 只在租户 12 创建账号、未建其渠道；新增主数据检查在准备错绑前就拒绝，不是删除隔离断言失败。 | R2 / C8 |
+| 3 | 1338–1339 | `TestAIDebounceTenant_CallbackRetainsIsolatedScope` | 日志 1334–1337 两租户窗口均关闭，但授权为 group_not_authorized；尚不能归因为 tenant 丢失。 | R3 / C4 |
+| 4 | 1346–1347 | `TestAIDebounce_CoalesceWindow` | 窗口关闭后授权拒绝，trigger 0；`newDebounceFixture` 只注入缓存和 trigger。 | R3 / C4 |
+| 5 | 1352–1353 | `TestAIDebounce_NaturalOrder` | 同一裸夹具，合并后授权拒绝。保留顺序内容断言。 | R3 / C4 |
+| 6 | 1355–1356 | `TestAIDebounce_TransferKeywordExempt` | 立即触发路径仍须经过授权；日志 1354 拒绝。 | R3 / C4 |
+| 7 | 1358–1359 | `TestAIDebounce_MediaExempt` | 日志 1357 授权拒绝，尚未走到媒体触发断言。 | R3 / C4 |
+| 8 | 1361–1362 | `TestAIDebounce_DisabledByEnv` | 日志 1360 授权拒绝；不能通过关闭授权证明 debounce 开关。 | R3 / C4 |
+| 9 | 1365–1366 | `TestAIDebounce_NewWindowAfterClose` | 首窗口已关闭但授权拒绝；新窗口断言尚未执行。 | R3 / C4 |
+| 10 | 1509–1510 | `TestFlushConversationBacklog_RevivesAndMatures` | `bridge_follow_flush_test.go` 未准备真实账号／回复策略；复活 SQL 现要求 `outboundDeliveryEligibilityPredicate`，包括账号、渠道及批次授权。 | R4 / C5 |
+| 11 | 1556–1557 | `TestOfflineReplayService_SkipsCardsAndClaimed` | `seedPendingAIReplay` 静默暂存即 record not found，未进入卡片／已认领分支。 | R5 / C5 |
+| 12 | 2174–2175 | `TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound` | queued=true 而 called=0；`cs01_douyin_samples_test.go:561–568` 只替换 autoReply gate，真实授权仍从主数据解析。 | R3 / C4 |
+| 13 | 2593–2594 | `TestCS04_TakeoverStateChain_FullJourney` | 人工锁期消息无 pending receipt；`inbox_ingress.go:677–687` 此分支只持久化并提前返回，不调用注册批次。 | R6 / C8 |
+| 14 | 2645–2657 | `TestDelayedReplayPermission_BothPathsRespectHumanAndNewReply` | 主重放多子用例在 `seedPendingAIReplay` 暂存即失败，未触及人工锁／新回复检查。 | R5 / C5 |
+| 15 | 2660–2664 | `TestReplayDelayedOutbound_TenantLookupFailureAbandons` | 两子用例都在 `claimDelayedReplyForTest` 准备任务时失败，不能据此判断租户故障是否安全 abandon。 | R5 / C5 |
+| 16 | 3151–3156 | `TestImportScopePagination` | `import_job_scope_test.go:46` 未设置 scope.UserID；`ListScoped` 要求其等于 actor，正例被安全拒绝。 | R7 / C9，CRM |
+| 17 | 3157–3158 | `TestImportJobConcurrentExecutionKeepsFirstResult` | `import_job_scope_test.go:95` 对 failed 作业裸 Execute；`validateImportConfirmation` 明确要求 retry 动作和最新 UpdatedAt。 | R7 / C9，CRM |
+| 18 | 3160–3161 | `TestInbox_NewMessageTriggersAI_HistoryDoesNot` | 裸 NewInboxIngressService、假账号 acc1、无真实回复策略／批次；日志触发 0。 | R3 / C4 |
+| 19 | 3163–3164 | `TestInbox_GroupMessage_TriggersAI_WithMeta` | 同裸夹具；群授权和回复批次前提未成立。 | R3 / C4 |
+| 20 | 3180–3181 | `TestIngress_WithoutMarker_StillTriggersAI` | `inbox_ingress_channel_owned_ai_test.go` 只证明无 channel-owned 标记，不能代替权威账号和授权。 | R3 / C4 |
+| 21 | 3198–3208 | `TestInboxIngress_BatchMerge_Scenarios` | 多个合并场景均 trigger 0；当前批尾触发经过授权与批次认领，旧夹具不满足。另需显式区分 customer/user 与未知方向，不能把未知方向改成可触发。 | R3 / C4 |
+| 22 | 3446–3447 | `TestReproduce_XhsWeb_NoAITrigger` | `inbox_ingress_repro_test.go` 裸构造服务与触发器；须先满足当前渠道身份、授权和方向契约。 | R3 / C4 |
+| 23 | 3467–3468 | `TestInboxIngress_HandleIngressMessage_TriggersAITrigger` | `inbox_ingress_test.go` 旧触发正例没有完整授权／回复批次前提。 | R3 / C4 |
+| 24 | 3525–3526 | `TestInboxOutboundCommit_GrantRechecksAuthorization` | 共享延迟夹具准备阶段找不到期望类别，未进入 grant 重验。 | R5 / C5 |
+| 25 | 3528–3529 | `TestInboxOutboundRecovery_LostPermissionResponseCannotRedispatch` | 同夹具失败，未进入丢失许可响应的负例；不能删去不可重发断言。 | R5 / C5 |
+| 26 | 7187–7188 | `TestLeadMiningConfigFromSnapshot_PreservesExplicitAnalysisFields` | 执行配置保留 77；`lead_mining_config.go:19` 明确复制旧 MinIntentScore，测试要求 0。 | R8 / C6 |
+| 27 | 7217–7218 | `TestLeadMiningConfigFromSnapshot_OnlyUsesExplicitExecutionFields` | 同复制路径保留 99；Requirement 已为空。 | R8 / C6 |
+| 28 | 7221–7222 | `TestP1ConfigSnapshotAppliedToConfig` | 同配置转换，测试要求移除历史阈值。 | R8 / C6 |
+| 29 | 7226–7227 | `TestLeadMiningTenant_DurableCyclesIgnoreLegacyConfigAndRemainIsolated` | 两租户已执行，但执行配置仍含历史阈值；日志未报跨租户串读。 | R8 / C6 |
+| 30 | 7269–7274 | `TestLeadQualification_CandidateHasNoBusinessEffects` | 无 judgement；enforce 模式按发言人分流，`cycleServiceMessage` 的前两条 SenderID 是 member-1/member-2，各不足阈值 2。 | R9 / C7 |
+| 31 | 7423–7424 | `TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent` | `lead_shared_business_input_test.go` 的入站触发前提不完整，0 次时尚无法判断共享事实／AI 内容是否分离。 | R3 / C4 |
+| 32 | 7425–7429 | `TestLeadAnalysisProcess_StaleFrozenPolicyAbandonsInsteadOfRetryingForever` | 首个正常周期没有触发，尚未准备到 stale cycle；公共周期夹具不清质量策略，可能受前序 enforce 策略影响后按 sender 分流。 | R9 / C7 |
+| 33 | 7430–7434 | `TestLeadMining_CompletedCycleIsNotReplayed` | judge.contexts 为 0；同公共夹具／策略残留路径，尚未证明是已完成周期重放错误。 | R9 / C7 |
+| 34 | 8565–8568 | `TestOutboundBehaviorFreezeGolden` | wecom/api_err 比 golden 多一次 externalcontact 发送；`outbound_impl_wecom.go:78–81` 在应用接口确定失败后尝试外部联系人接口。 | R10 / C8 |
+| 35 | 8572–8573 | `TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity` | `claimDelayedReplyForTest` 未得到所请求静默类别，身份／重放断言尚未执行。 | R5 / C5 |
+| 36 | 10153–10154 | `TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation` | 入口策略查 1 次、队列 0；手工 WebhookService 没有 replyAuthorization、消息仓储／已登记来源；`triggerSmartOrchestrator` 在队列前会授权和绑定批次。 | R11 / C8 |
+| 37 | 10771–10772 | `TestBatchK_QQHandleJobDoesNotDoubleTriggerAI` | 正例计数器为 0；控制腿 hub 缺 Direction/MsgID，`authorizeGroupReply` 提前拒绝，发布事件已不再是函数第一步。 | R12 / C8 |
+| 38 | 10882–10883 | `TestNewWebhookService_DrainsDueDelayedOnBootWithoutShopAuthorization` | boot 前静默夹具暂存失败。 | R5 / C5 |
+| 39 | 10922–10923 | `TestEnqueueDelayedOutbound` | 入队返回 false；同静默任务契约冲突，不宜只改成忽略错误。 | R5 / C5 |
+| 40 | 10925–10926 | `TestDispatchDueDelayedOutbound` | seedPendingAIReplay 暂存失败，尚未进入到期派发。 | R5 / C5 |
+| 41 | 10933–10945 | `TestQuietReplay_OnlyConfirmedHandoffIsSent` | 全部子用例在共享夹具的任务类别检查失败。 | R5 / C5 |
+| 42 | 10947–10948 | `TestQuietReplay_BridgeClaimsGeneratedSourceWithSeparateFIFOReceipt` | 同夹具，未进入来源／FIFO 收据检查。 | R5 / C5 |
+| 43 | 11000–11028 | `TestReplayLease_InvalidExecutionCannotCreateOutbound` | 合法及篡改租约子用例均未通过共享夹具准备；这些失败不能证明租约校验退化。 | R5 / C5 |
+| 44 | 11035–11039 | `TestReplayLease_ReadMustRemainValidAtExecution` | 同共享夹具失败，尚未进入查询中到期／查询错误场景。 | R5 / C5 |
+| 45 | 11073–11075 | `TestReplayDelayedOutbound_Outcomes` | 仅静默首发子用例在共享夹具准备阶段失败。 | R5 / C5 |
+| 46 | 11076–11077 | `TestNewWebhookService_ExpiresStaleDelayedOnBoot` | boot TTL 前静默暂存失败。 | R5 / C5 |
+| 47 | 11195–11205 | `TestTGGroupSpeakerVerifiedTransportAtHandleJob` | 各正例控制腿和未安装门控控制腿计数器均为 0；控制 hub 同样缺 Direction/MsgID，在授权前提处失败。 | R12 / C8 |
+| 48 | 11253–11254 | `TestWeComApplicationMemberReplyAndTakeover` | `wecom_application_test.go:64` 手工服务只装 wecomRepo/ingressSvc，未装 eventRepo；`connected()` 为 false，合法回调也被配置检查拒绝。 | R13 / C8 |
+| 49 | 11323–11327 | `TestWhatsAppMissingReceiptStopsDelayedReplay` | 手工建 sending 行但缺 correlation、origin、HubExtra、正式来源等；ConfirmReplayLease 在发送前正确拒绝，calls=0，尚未进入缺回执判断。 | R14 / C8 |
+
+## service 的可执行建议与边界
+
+所有 R 项交给主协调；R7 明确归 CRM，涉及画像／回复授权／恢复链的共享文件继续由已认领负责人处理。本轮未尝试通过修改这些文件换取测试通过。
+
+- **R1：收窄错误分类证据。** `ModelDispatchFailure` 对 DeadlineExceeded 本身返回 timeout；但 `classifyAgentToolFailure` 在它之前检查整个错误字符串中的任意 `429`。`lead_analysis_budget.go:461` 又把 chunk.JudgementID 包进错误。建议增加确定性用例：`fmt.Errorf("chunk 429abc judgement: %w", context.DeadlineExceeded)`；先识别结构化错误／真正 HTTP 状态，禁止随机业务 ID 决定错误类别。保留 RateLimitError 与超时、退避抖动、FirstFailureAt 断言。此为静态可构造路径，尚未重现原次随机 ID。
+- **R2：为历史错绑准备合法的异租户渠道。** 在租户 12 建 enabled Channel，再创建引用本租户渠道、却引用另一租户 agent 的历史账号；这样隔离删除测试才真正到达删除逻辑。不得放开生产 ChannelAccount 的渠道归属检查。
+- **R3：集中补正真实入站前提。** 优先复用 `inbox_ingress_recheck_test.go` 的 `newReplyIngressFixtureWithDB(t, testutil.NewTestDB, ...)`，保留真实渠道账号、custom edition、入站表、回复策略与批次。跨租户场景为每个租户分别准备主数据；群正例需满足群授权，未知方向负例仍必须拒绝。单条即时触发应显式配置 debounce，而非依赖已退役环境回退。不得把 replyAuthorization 设 nil、接受 0 次或删除历史不触发／幂等断言。
+- **R4：补出站账号、授权与隔离。** `ReviveSendFailedByConversation` 现在复用认领资格 SQL；旧夹具只有 hub/batch 表，固定账号 41 没有可信账号策略。补齐入站／出站夹具与账号策略，显式设置 follow_flush 开关；保留已投递、历史、其他会话、重试预算均不变的断言。若仍失败，逐条件核对 SQL 资格，不能删除来源验证。
+- **R5：先统一静默任务的最终契约。** `delayed_reply_fixture_test.go:90` 是 `quiet := false`，无论请求 kind 都生成 send_retry，所以要求 quiet_hours 的用例在准备阶段就失败。另一个独立冲突是 `repository/delayed_outbound_delivery_policy.go:50` 将静默意图条件固定为 FALSE；`StageQuietHoursReply` 随后按该条件读回，因此事务报 record not found。主协调须按正在集成的产品裁决决定：若静默补投已退役，更新这些测试为拒绝／保留原记录的断言；若仍支持，修复暂存／派发契约，并保留租户、来源、完整租约、一次投递、unknown 不重发与 ACK 栅栏。不能只把 quiet 改回来，或恢复旧自动重放来通绿。
+- **R6：确认人工锁期收据语义。** 当前人工锁分支落库即返回，既不触发 AI 也不登记 pending receipt；用例却要求登记，后续还期望人工回复使其消费。由主协调确定人工期消息应为非回复候选还是应留下可终结收据，并让实现与断言一致；无论选择哪项都须保持人工锁期 AI 0 次、释放后只处理新消息、不追补人工已答内容。
+- **R7：仅由 CRM 负责人更新导入夹具。** 分页正例补 scope.UserID=actor；异 actor 负例继续拒绝。并发重试使用新预检报告、最新 UpdatedAt 和明确 retry confirmation，仍证明旧快照不能覆盖首次结果；不得放宽 actor 绑定或 failed 状态确认检查。
+- **R8：区分历史配置与质量策略。** 四项失败可静态定位到 `leadMiningConfigFromSnapshot` 复制旧 MinIntentScore。既有 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 的 2026-12-13 记录明确清理该无效传参。建议先对齐该裁决，删除执行配置中的历史复制，保留独立质量策略的有效阈值、冻结规则身份与关键词复制断言；不要为了通绿把测试期望改为 77/99。
+- **R9：修夹具隔离与主体阈值。** `cycleServiceFixture` 初始化 qualificationRepo 却未登记清理 AgentQualityPolicy；`testutil.NewTestDB` 只 TRUNCATE 显式模型，`CurrentPolicy` 会读取旧表当前策略。先把质量策略／收据纳入公共夹具。enforce candidate 用例将两条消息设为同一真实发言人，或显式推进 180 秒窗口；保留跨发言人不能拼成同一主体证据、candidate 零业务副作用、完成不重放和 stale abandon 的断言。以 C7 组合证明是否存在顺序依赖。
+- **R10：审核新增外部联系人回退。** 当前应用接口确定错误会再调用 externalcontact，golden 与代码可静态确认不一致。先判断成员应用回复是否允许这种额外副作用；如不允许，限制到已证实的外部联系人路由。只有产品明确批准回退时才更新 golden，并必须保留 unknown／缺回执不回退、配额只结算一次等断言。
+- **R11：完整装配顺序队列控制腿。** 手工服务缺 replyAuthorization，`authorizeGroupReply` 必然在调度前返回；入口虽验证一次，也尚未到第二次策略检查。装配真实授权、持久来源／回复批次及隔离缓存，再验证队列交接、取消不丢任务、执行时重验关闭策略并释放锁。
+- **R12：修正总线计数器的前置假设。** `triggerSalesEngine` 先检查账号策略和 `authorizeGroupReply`，之后才 PublishCustomerMessage；QQ/TG 控制 hub 缺 inbound Direction 与 MsgID，必然提前返回。准备合法控制入站／持久来源与群授权后，继续要求控制腿恰 1、QQ handleJob 腿 0、非 QQ 腿 1，以及 TG 未验证成员 0。不能删掉“计数器必须活着”的保护。
+- **R13：补企微服务装配。** 使用 `NewWebhookService` 并通过 setter 装 ingress，或显式装连接的 WebhookEventRepository；当前 `weComCallbackAccount` 依赖 `connected()`，不是仅有 wecomRepo 即就绪。随后保留跨租户回调拒绝、私聊文本一次触发、重复消息幂等和人工接管断言。
+- **R14：从可信延迟夹具进入缺回执测试。** 使用完整正式出站、入站来源、batch、metadata、租约及 AI 会话，然后让本地 WhatsApp sender 返回无 message ID，才能验证 unknown 且不可自动再发。quiet_hours 分支先按 R5 最终契约处理。禁止从缺身份的 sending 行绕过 ConfirmReplayLease。
+
+## 验证结果与主协调命令
+
+遵循 `verification-before-completion` 的证据口径。已执行 `gofmt -w`（三个改动测试文件）和 `git diff --check`，退出均为 0。运行时检查因用户明确禁止而未执行，不将格式检查当作 Go 编译／测试通过。
+
+| 本会话检查 | 实际结果 |
+| --- | --- |
+| 三个改动测试的 `gofmt -l` | 退出 0，无输出 |
+| `git diff --check`、`git diff --cached --check` | 退出 0 |
+| `python3 scripts/check-md-links-offline.py .` | 退出 0；扫描 400 个 md，断链 0 |
+| 历史失败与报告逐名核对 | 56 项全部覆盖，service 49 行无缺项、无重复 |
+| 暂存范围与测试入口核对 | 仅 4 个认领文件，原有 Test 函数全部保留；三个测试文件无普通说明性注释 |
+| `python3 scripts/check-layer-boundary.py` | 退出 1；扫描 2039 个非测试 Go 文件，命中 controller/report.go 的既有 repository import |
+| graphify 重建命令 | 退出 1；`ModuleNotFoundError: No module named 'graphify'`，未开始重建 |
+
+架构门阻塞与本候选无关：`git diff --exit-code 63d7b7b5f6b8e9e0175e6f2e265700ea2ffe656d -- user-server/internal/controller/report.go scripts/check-layer-boundary.py scripts/layer-boundary.baseline` 退出 0，证明违规源文件、检查器和豁免基线均未变化。具体是 `controller/report.go:19` 导入 repository，并在第 153 行构造 `LLMUsageReportFilter`；后续由报表／共享分层负责人把入参类型移到合适边界，保持 Controller→Service→Repository。本轮不扩大到报表接口重构。主协调处理该所有权后重新运行架构门；在此之前不集成本候选。
+
+以下命令全部由主协调在 `user-server/`、既有安全测试库环境、唯一重型 Go 槽空闲后顺序执行。不要打印环境变量或在此工作树恢复监测；仍须遵守测试库安全门和现有外发替身配置。
+
+```bash
+# C1：契约及复用夹具的直接回归
+GOMAXPROCS=2 go test -p 1 ./internal/channelgw -run '^(TestIngressPipeline_Contract_|TestIngressCS01_PipelineDouyinSampleA_BatchPerEventContract|TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation)' -count=1
+
+# C2：共享控制器夹具的消费者与平台签名回调
+GOMAXPROCS=2 go test -p 1 ./internal/controller -run '^(TestTelegram|TestWebhookRoute_|TestWeCom|TestOneBot|TestSlack)' -count=1
+
+# C3：共享模型／CRM 负责人完成修改后
+GOMAXPROCS=2 go test -p 1 ./internal/model -run '^(TestCustomerIDGuard|TestEveryModelTableHasModuleOwner)$' -count=1
+
+# C4：授权、方向、合并与消息重放
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce|TestInbox_NewMessageTriggersAI_HistoryDoesNot|TestInbox_GroupMessage_TriggersAI_WithMeta|TestIngress_WithoutMarker_StillTriggersAI|TestInboxIngress_BatchMerge_Scenarios|TestReproduce_XhsWeb_NoAITrigger|TestInboxIngress_HandleIngressMessage_TriggersAITrigger|TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound|TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent)' -count=1
+
+# C5：静默契约、延迟夹具及租约安全
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestFlushConversationBacklog_|TestOfflineReplayService_|TestDelayedReplayPermission_|TestReplayDelayedOutbound_|TestInboxOutboundCommit_|TestInboxOutboundRecovery_|TestOutboundLifecycleParity_|TestNewWebhookService_(DrainsDueDelayed|ExpiresStaleDelayed)|TestEnqueueDelayedOutbound|TestDispatchDueDelayedOutbound|TestQuietReplay_|TestReplayLease_)' -count=1
+
+# C6：历史配置阈值不进入执行配置
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestLeadMiningConfigFromSnapshot_|TestP1ConfigSnapshotAppliedToConfig|TestLeadMiningTenant_DurableCyclesIgnoreLegacyConfigAndRemainIsolated)' -count=1
+
+# C7：包含质量策略前序用例，核对污染与主体流阈值
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestLeadQualification_|TestLeadAnalysisProcess_|TestLeadMining_CompletedCycleIsNotReplayed|TestLeadSubject)' -count=1
+
+# C8：其余服务单项与安全控制腿
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAgentWorkFailure_LeadToolBackoffJitterDistinctClassesAndPreservedFirstFailure|TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete|TestCS04_TakeoverStateChain_FullJourney|TestOutboundBehaviorFreezeGolden|TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation|TestBatchK_QQHandleJobDoesNotDoubleTriggerAI|TestTGGroupSpeakerVerifiedTransportAtHandleJob|TestWeComApplicationMemberReplyAndTakeover|TestWhatsAppMissingReceiptStopsDelayedReplay)$' -count=1
+
+# C9：CRM 负责人处理后
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestImportScopePagination|TestImportJobConcurrentExecutionKeepsFirstResult)$' -count=1
+
+# C10：三个改动包的构建／vet，以及夹具消费者的包级组合
+GOMAXPROCS=2 go build -p 1 ./internal/channelgw ./internal/controller ./internal/model
+GOMAXPROCS=2 go vet -p 1 ./internal/channelgw ./internal/controller ./internal/model
+GOMAXPROCS=2 go test -p 1 ./internal/channelgw ./internal/controller ./internal/model -count=1
+```
+
+C1/C2 是本候选的首要运行时验收；C3–C9 是其他所有者的归因复现入口，不表示其修复已包含在本分支。C10 只覆盖本候选直接包面，最终完整验收由主协调按 [测试规范](../standards/TESTING-STANDARDS.md) §1 选择。`-run` 不缩小 service 包的编译范围，不得占用第二个重型槽。
+
+图谱辅助检查发现当前 Python 无 `graphify` 模块，且本任务工作树无 `graphify-out`；不安装依赖、不扩大修改范围。静态报告不能替代运行时验证；在上述检查及共享问题验收前，本候选不作为主干绿灯。

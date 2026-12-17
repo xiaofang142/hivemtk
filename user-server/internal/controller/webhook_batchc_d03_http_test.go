@@ -1,49 +1,50 @@
 package controller
 
-// 审计 D-03 的 HTTP 层收口。service 包内的用例只能证明 Receive 会拒，
-// 这里补上真正对外的那一段：路由是否存在、状态码是不是 400、有没有把"下一步该用哪个入口"
-// 带给渠道方；顺带坐实一件读码定不了的事——/api/webhook/dingtalk/:account_id 与
-// 通用通配 /:channel/:account_id 在同一棵路由树上共存，谁拿到请求由静态段优先级决定。
-
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"hivemtk-user/internal/channelbot/core"
+	"hivemtk-user/internal/channelbot/wecombot"
+	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-// gateRejectMarker 通用路由能力闸的拒绝文案指纹。
 const gateRejectMarker = "通用 webhook"
 
 func newWebhookRouteEnv(t *testing.T) (*gin.Engine, *service.WebhookService, *gorm.DB) {
 	t.Helper()
 	useWebhookCustomEdition(t)
-	// 不依赖退役验签豁免；真实身份必须由 channels/channel_accounts 提供。
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
-	database := testutil.NewTestDB(t,
-		&model.Channel{},
-		&model.ChannelAccount{},
-		&model.PlatformChannelAccount{},
+	database := inboundfixture.NewTestDB(t,
 		&model.WebhookEvent{},
-		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.IntegrationAccount{},
 		&model.DingTalkAppAccount{},
 		&model.WhatsAppCloudAccount{},
 		&model.SlackAccount{},
+		&model.WeComAccount{},
+		&model.WeComCSAccount{},
+		&model.WeCombBotAccount{},
 	)
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
@@ -68,9 +69,6 @@ func postWebhook(t *testing.T, g *gin.Engine, path string, body []byte) *httptes
 	return rec
 }
 
-// TestWebhookRoute_NoAdapterChannelsGet400WithGuidance 无适配器渠道必须 400 且给出正确入口。
-// 状态码是这里唯一的对外契约：回 200 就等于告诉渠道方"推送成功、不必重投"，
-// 而消息既没进收件箱也不会被回复（这正是 D-03 的现场）。
 func TestWebhookRoute_NoAdapterChannelsGet400WithGuidance(t *testing.T) {
 	g, _, db := newWebhookRouteEnv(t)
 
@@ -105,17 +103,72 @@ func TestWebhookRoute_NoAdapterChannelsGet400WithGuidance(t *testing.T) {
 	}
 }
 
-// TestWebhookRoute_AdaptedChannelsNotCaughtByGate 反向闸：有适配器的渠道不能被能力闸一起拒了。
-// 带有效识别码时必须实际受理非消息事件，不能用缺码 401 假证明能力闸放行。
 func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
-	g, _, database := newWebhookRouteEnv(t)
+	g, svc, database := newWebhookRouteEnv(t)
+	var pulls atomic.Int32
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cgi-bin/gettoken":
+			fmt.Fprint(w, `{"errcode":0,"access_token":"d03-token","expires_in":7200}`)
+		case "/cgi-bin/kf/sync_msg":
+			pulls.Add(1)
+			var request wecomcs.SyncMsgReq
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.OpenKfID != "d03-kf" || request.Token != "d03-notice" {
+				t.Error("微信客服探针必须使用对应客服号和通知令牌")
+			}
+			fmt.Fprint(w, `{"errcode":0,"next_cursor":"d03-cursor","has_more":0,"msg_list":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(platform.Close)
+	svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client {
+		return wecomcs.NewClient(core.WithBaseURL(platform.URL))
+	})
 
 	for i, ch := range []string{"wecom", "whatsapp", "telegram", "qq", "feishu", "douyin", "tiktok",
 		"wecomcs", "onebot", "slack", "wecombot", "custom"} {
 		identity := seedWebhookIdentifyAccount(t, database, ch, uint(i+21))
+		path := webhookIdentifyPath(ch, identity)
 		body := []byte(fmt.Sprintf(`{"event_id":"d03-ok-%s","event_type":"identity_probe","post_type":"meta_event"}`, ch))
 		accountDB := database.WithContext(tenant.WithTenantID(context.Background(), identity.TenantID))
 		switch ch {
+		case "wecom", "wecomcs":
+			key := base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
+			plain := fmt.Sprintf(`<xml><ToUserName>d03-corp</ToUserName><AgentID>42</AgentID><FromUserName>member42</FromUserName><CreateTime>%d</CreateTime><MsgType>event</MsgType><Event>identity_probe</Event></xml>`, time.Now().Unix())
+			if ch == "wecom" {
+				account := &model.WeComAccount{ID: identity.ID, TenantID: identity.TenantID, CorpID: "d03-corp", CorpSecret: "d03-secret", AgentID: 42, CallbackToken: "d03-callback", EncodingAESKey: key, WebhookEnabled: true, Status: 1}
+				if err := accountDB.Create(account).Error; err != nil {
+					t.Fatalf("创建企微应用回调夹具失败: %v", err)
+				}
+			} else {
+				account := &model.WeComCSAccount{ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-wecomcs", CorpID: "d03-corp", Secret: "d03-secret", OpenKfID: "d03-kf", Token: "d03-callback", AESKey: key, Status: 1}
+				if err := accountDB.Create(account).Error; err != nil {
+					t.Fatalf("创建微信客服回调夹具失败: %v", err)
+				}
+				plain = `<xml><ToUserName>d03-corp</ToUserName><MsgType>event</MsgType><Event>kf_msg_or_event</Event><Token>d03-notice</Token><OpenKfId>d03-kf</OpenKfId></xml>`
+			}
+			ciphertext, err := wecombot.Encrypt(key, "d03-corp", []byte(plain))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = []byte(`<xml><Encrypt><![CDATA[` + ciphertext + `]]></Encrypt></xml>`)
+			unsigned := postWebhook(t, g, path, body)
+			if unsigned.Code != http.StatusUnauthorized {
+				t.Fatalf("渠道 %s 缺少签名必须拒绝，实际 %d %s", ch, unsigned.Code, unsigned.Body.String())
+			}
+			timestamp, nonce := strconv.FormatInt(time.Now().Unix(), 10), "d03-nonce"
+			invalid := postWebhook(t, g, path+"&timestamp="+timestamp+"&nonce="+nonce+"&msg_signature=invalid", body)
+			if invalid.Code != http.StatusUnauthorized {
+				t.Fatalf("渠道 %s 错误签名必须拒绝，实际 %d %s", ch, invalid.Code, invalid.Body.String())
+			}
+			var rejectedEvents int64
+			if err := accountDB.Model(&model.WebhookEvent{}).Where("platform = ? AND account_id = ?", ch, strconv.FormatUint(uint64(identity.ID), 10)).Count(&rejectedEvents).Error; err != nil || rejectedEvents != 0 {
+				t.Fatalf("渠道 %s 无效回调不得留下事件，实际 %d，错误 %v", ch, rejectedEvents, err)
+			}
+			parts := []string{"d03-callback", timestamp, nonce, ciphertext}
+			sort.Strings(parts)
+			path += fmt.Sprintf("&timestamp=%s&nonce=%s&msg_signature=%x", timestamp, nonce, sha1.Sum([]byte(strings.Join(parts, ""))))
 		case "whatsapp":
 			account := &model.WhatsAppCloudAccount{
 				ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-whatsapp",
@@ -136,15 +189,27 @@ func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
 			}
 			body = []byte(fmt.Sprintf(`{"type":"event_callback","event_id":"d03-ok-slack","team_id":%q,"event":{"type":"identity_probe"}}`, account.TeamID))
 		}
-		rec := postWebhook(t, g, webhookIdentifyPath(ch, identity), body)
+		rec := postWebhook(t, g, path, body)
+		if ch == "wecom" || ch == "wecomcs" {
+			if rec.Code != http.StatusOK || rec.Body.String() != "success" {
+				t.Fatalf("渠道 %s 的有效加密回调必须实际受理，实际 %d %s", ch, rec.Code, rec.Body.String())
+			}
+			var event model.WebhookEvent
+			if err := accountDB.Where("platform = ? AND account_id = ?", ch, strconv.FormatUint(uint64(identity.ID), 10)).Take(&event).Error; err != nil || event.EventID == "" {
+				t.Fatalf("渠道 %s 受理后必须留下事件，错误 %v", ch, err)
+			}
+			waitWebhookEventProcessed(t, database, event.EventID)
+			if ch == "wecomcs" && pulls.Load() != 1 {
+				t.Fatalf("微信客服通知必须实际拉取一次，实际 %d 次", pulls.Load())
+			}
+			continue
+		}
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"accepted":true`) {
 			t.Errorf("渠道 %s 有入站适配器且身份有效，应实际受理：%d %s", ch, rec.Code, rec.Body.String())
 		}
 	}
 }
 
-// TestWebhookRoute_RejectsCrossAccountPayload 有效识别码不能接收另一个真实账号的载荷。
-// 必须在事件写入/排队前拒绝，不能靠异步派发失败或退役签名检查挡住串账号。
 func TestWebhookRoute_RejectsCrossAccountPayload(t *testing.T) {
 	for _, channel := range []string{"whatsapp", "slack"} {
 		t.Run(channel, func(t *testing.T) {
@@ -196,9 +261,6 @@ func TestWebhookRoute_RejectsCrossAccountPayload(t *testing.T) {
 	}
 }
 
-// TestWebhookRoute_DingTalkStaticRouteBeatsGenericWildcard 证明钉钉专用回调没被通用通配截走：
-// RegisterRoutes 里 `/:channel/:account_id` 先注册，`/dingtalk/:account_id` 后注册，
-// 谁赢取决于 gin 的静态段优先级。若通用路由赢了，钉钉入站会整渠道被能力闸拒（400 + 指路文案）。
 func TestWebhookRoute_DingTalkStaticRouteBeatsGenericWildcard(t *testing.T) {
 	g, _, _ := newWebhookRouteEnv(t)
 
@@ -206,7 +268,6 @@ func TestWebhookRoute_DingTalkStaticRouteBeatsGenericWildcard(t *testing.T) {
 	if strings.Contains(rec.Body.String(), gateRejectMarker) {
 		t.Fatalf("钉钉专用路由被通用通配截走了：响应来自能力闸而不是 DingTalkReceive → %d %s", rec.Code, rec.Body.String())
 	}
-	// 账号未创建，专用 service 必须明确报 account not found；通用入口的缺码 401 不能假通过。
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "account not found") {
 		t.Errorf("应命中 DingTalkAppService 的账号查询分支，got %d %s", rec.Code, rec.Body.String())
 	}

@@ -9,7 +9,9 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -100,9 +102,9 @@ type contractHooks struct {
 
 const contractAccountID = "acc-contract"
 
-func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks) {
+func runIngressPipelineContract(t *testing.T, ctx context.Context, p IngressPipeline, h contractHooks) {
 	t.Helper()
-	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 1), model.ChannelDouyin, contractAccountID)
+	ctx = localBridgeSubmitContext(t, ctx, model.ChannelDouyin, contractAccountID)
 
 	res, err := p.IngestBatch(ctx, nil)
 	if err != nil {
@@ -193,11 +195,12 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 }
 
 func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
-	p, ingress := newOutboundClaimPipeline(t)
+	ctx, p, _, ingress := newChannelReplyPipeline(t, model.ChannelDouyin, contractAccountID)
+	outboundfixture.Migrate(t, db.GetDB())
 
 	const conv = "conv-contract-real"
 
-	runIngressPipelineContract(t, p, contractHooks{
+	runIngressPipelineContract(t, ctx, p, contractHooks{
 		commitAndAck: func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error) {
 			t.Helper()
 			item := deliveredOutboundClaim(t, row)
@@ -218,12 +221,13 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 				SessionID:      "sess-contract-pre",
 				Channel:        model.ChannelDouyin,
 				SenderID:       "cust-contract",
+				SenderType:     "customer",
 				MsgType:        "text",
 				Content:        "contract 去重锚点 " + t.Name(),
 				ConversationID: conv,
 				Timestamp:      time.Now(),
 			}
-			seedCtx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 1), model.ChannelDouyin, contractAccountID)
+			seedCtx := localBridgeSubmitContext(t, ctx, model.ChannelDouyin, contractAccountID)
 			if _, err := p.IngestBatch(seedCtx, []*model.MessageEvent{pre}); err != nil {
 				t.Fatalf("锚点帧入站失败: %v", err)
 			}
@@ -233,6 +237,7 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 				SessionID:      "sess-contract-mix",
 				Channel:        model.ChannelDouyin,
 				SenderID:       "cust-contract",
+				SenderType:     "customer",
 				MsgType:        "text",
 				Content:        "contract 混合结果专用内容 " + t.Name(),
 				ConversationID: conv,
@@ -268,7 +273,7 @@ func evDupOf(ev *model.MessageEvent) *model.MessageEvent {
 
 func TestIngressPipeline_Contract_FakeAdapter(t *testing.T) {
 	f := newContractFakePipeline()
-	runIngressPipelineContract(t, f, contractHooks{
+	runIngressPipelineContract(t, tenant.WithTenantID(context.Background(), 1), f, contractHooks{
 		commitAndAck: func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error) {
 			t.Helper()
 			return f.AckOutbound(ctx, row.Platform, row.AccountID, []string{row.MsgID})
