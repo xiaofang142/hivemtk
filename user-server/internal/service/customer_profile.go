@@ -832,6 +832,9 @@ func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint
 func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
 	lines := make([]string, 0, len(messages))
 	for _, m := range messages {
+		if hub != nil && hub.IsGroup && (m.Direction == "" || m.Direction == "inbound") && strings.TrimSpace(m.SenderID) != strings.TrimSpace(hub.SenderID) {
+			continue
+		}
 		content := strings.TrimSpace(m.Content)
 		if content == "" {
 			continue

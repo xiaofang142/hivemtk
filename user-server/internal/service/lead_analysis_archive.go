@@ -42,78 +42,90 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if hub == nil {
 		return repository.ErrLeadAnalysisIdentity
 	}
-	customer, err := s.resolveLeadCycleCustomer(ctx, identity, hub)
-	if err != nil {
-		return err
-	}
-	s.attachGroupContextToCustomer(ctx, customer, hub)
-	var expectedTags []string
-	if result.Context.AgentSnapshot != nil {
-		expectedTags = result.Context.AgentSnapshot.Tags
-	}
-	if tags := mergeTags(expectedTags, judgement.MatchedTags); len(tags) > 0 {
-		if err := s.tagCustomer(ctx, customer, tags); err != nil {
-			return err
-		}
-	}
+	var clue *model.Clue
+	var customer *model.Customer
+	var demandID string
+	var evidenceJSON string
+	notify := false
 	account := leadCycleArchiveAccount(identity, hub, judgement)
-	demandID := leadDemandIDFor(*hub, hub.SenderID, judgement.EarliestEvidenceHubID)
-	if demandID == "" && judgement.Qualification == "qualified" {
-		return repository.ErrLeadAnalysisIdentity
-	}
-	existing, err := s.clueRepo.FindByTypeAndAccount(ctx, ClueTypeLeadMining, account)
-	if err != nil {
-		return err
-	}
-	now := time.Now().Unix()
-	status := classifyLeadStatus(judgement)
-	conversationType := "private"
-	if hub.IsGroup {
-		conversationType = "group"
-	}
-	groupName, _ := hub.Extra["group_name"].(string)
-	evidenceJSON := leadMiningEvidenceJSON(hub, judgement, result.Context)
-	clue := &model.Clue{TenantID: tid, Type: ClueTypeLeadMining, Account: account, Name: displayName(customer, hub),
-		Desc: judgement.Summary, IntentScore: int64(judgement.IntentScore), IsOpportunity: boolToInt(judgement.IsLead),
-		ConversationID: hub.ConversationID, OneID: customer.UnifiedID, SourceID: "lead_mining", MessageID: strconv.FormatUint(uint64(hub.ID), 10),
-		OwnerAccount: hub.AccountID, IsGroup: hub.IsGroup, GroupID: hub.GroupID, GroupName: groupName,
-		LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
-		FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.Platform, SourceAccountID: hub.AccountID,
-		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfoWithKeywords(customer, hub, judgement.MatchedKeywords),
-		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now, DemandID: demandID}
-	if result.Judgement.Qualification != "" {
-		evidence, evidenceErr := leadDemandEvidenceJSON(result)
-		if evidenceErr != nil {
-			return evidenceErr
+	err := s.custRepo.WithTransaction(ctx, func(txCtx context.Context) error {
+		var txErr error
+		customer, txErr = s.resolveLeadCycleCustomer(txCtx, identity, hub)
+		if txErr != nil {
+			return txErr
 		}
-		clue.EvidenceJSON = evidence
-	}
-	notify := clue.Status == "new"
-	if existing == nil {
-		if err := s.clueRepo.Create(ctx, clue); err != nil {
-			return err
+		s.attachGroupContextToCustomer(txCtx, customer, hub)
+		var expectedTags []string
+		if result.Context.AgentSnapshot != nil {
+			expectedTags = result.Context.AgentSnapshot.Tags
 		}
-	} else {
-		if existing.DemandID != "" && demandID != "" && existing.DemandID != demandID {
+		if tags := mergeTags(expectedTags, judgement.MatchedTags); len(tags) > 0 {
+			if txErr := s.tagCustomer(txCtx, customer, tags); txErr != nil {
+				return txErr
+			}
+		}
+		demandID = leadDemandIDFor(*hub, hub.SenderID, judgement.EarliestEvidenceHubID)
+		if demandID == "" && judgement.Qualification == "qualified" {
 			return repository.ErrLeadAnalysisIdentity
 		}
-		if demandID == "" {
-			demandID = existing.DemandID
-			clue.DemandID = demandID
+		existing, txErr := s.clueRepo.FindByTypeAndAccount(txCtx, ClueTypeLeadMining, account)
+		if txErr != nil {
+			return txErr
 		}
-		clue.ID = existing.ID
-		clue.Status = promoteStatus(existing.Status, judgement)
-		notify = existing.Status == "candidate" && clue.Status != "candidate"
-		updates := map[string]any{"status": clue.Status, "intent_score": clue.IntentScore, "desc": clue.Desc,
-			"is_opportunity": clue.IsOpportunity, "conversation_id": clue.ConversationID, "message_id": clue.MessageID,
-			"is_group": clue.IsGroup, "group_id": clue.GroupID, "group_name": clue.GroupName, "lead_role": clue.LeadRole,
-			"evidence_json": clue.EvidenceJSON, "summary": clue.Summary, "followup_suggestion": clue.FollowupSuggestion,
-			"last_judged_at": now, "source_channel": clue.SourceChannel, "source_account_id": clue.SourceAccountID,
-			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo, "demand_id": clue.DemandID,
-			"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
-		if err := s.clueRepo.UpdateByID(ctx, clue.ID, updates); err != nil {
-			return err
+		now := time.Now().Unix()
+		status := classifyLeadStatus(judgement)
+		conversationType := "private"
+		if hub.IsGroup {
+			conversationType = "group"
 		}
+		groupName, _ := hub.Extra["group_name"].(string)
+		evidenceJSON = leadMiningEvidenceJSON(hub, judgement, result.Context)
+		clue = &model.Clue{TenantID: tid, Type: ClueTypeLeadMining, Account: account, Name: displayName(customer, hub),
+			Desc: judgement.Summary, IntentScore: int64(judgement.IntentScore), IsOpportunity: boolToInt(judgement.IsLead),
+			ConversationID: hub.ConversationID, OneID: customer.UnifiedID, SourceID: "lead_mining", MessageID: strconv.FormatUint(uint64(hub.ID), 10),
+			OwnerAccount: hub.AccountID, IsGroup: hub.IsGroup, GroupID: hub.GroupID, GroupName: groupName,
+			LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
+			FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.Platform, SourceAccountID: hub.AccountID,
+			ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfoWithKeywords(customer, hub, judgement.MatchedKeywords),
+			SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now, DemandID: demandID}
+		if result.Judgement.Qualification != "" {
+			evidence, evidenceErr := leadDemandEvidenceJSON(result)
+			if evidenceErr != nil {
+				return evidenceErr
+			}
+			clue.EvidenceJSON = evidence
+		}
+		notify = clue.Status == "new"
+		if existing == nil {
+			if txErr := s.clueRepo.Create(txCtx, clue); txErr != nil {
+				return txErr
+			}
+		} else {
+			if existing.DemandID != "" && demandID != "" && existing.DemandID != demandID {
+				return repository.ErrLeadAnalysisIdentity
+			}
+			if demandID == "" {
+				demandID = existing.DemandID
+				clue.DemandID = demandID
+			}
+			clue.ID = existing.ID
+			clue.Status = promoteStatus(existing.Status, judgement)
+			notify = existing.Status == "candidate" && clue.Status != "candidate"
+			updates := map[string]any{"status": clue.Status, "intent_score": clue.IntentScore, "desc": clue.Desc,
+				"is_opportunity": clue.IsOpportunity, "conversation_id": clue.ConversationID, "message_id": clue.MessageID,
+				"is_group": clue.IsGroup, "group_id": clue.GroupID, "group_name": clue.GroupName, "lead_role": clue.LeadRole,
+				"evidence_json": clue.EvidenceJSON, "summary": clue.Summary, "followup_suggestion": clue.FollowupSuggestion,
+				"last_judged_at": now, "source_channel": clue.SourceChannel, "source_account_id": clue.SourceAccountID,
+				"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo, "demand_id": clue.DemandID,
+				"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
+			if txErr := s.clueRepo.UpdateByID(txCtx, clue.ID, updates); txErr != nil {
+				return txErr
+			}
+		}
+		return s.persistLeadDemandEvidence(txCtx, result, demandID)
+	})
+	if err != nil {
+		return err
 	}
 	if s.cycleRepo != nil {
 		if err := s.cycleRepo.UpdateJudgementClueID(ctx, identity, cycleID, clue.ID); err != nil {
@@ -121,13 +133,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		}
 	}
 	if !notify {
-		if err := s.persistLeadDemandEvidence(ctx, result, demandID); err != nil {
-			return err
-		}
 		return nil
-	}
-	if err := s.persistLeadDemandEvidence(ctx, result, demandID); err != nil {
-		return err
 	}
 	notifier, ok := s.notifier.(interface {
 		EnqueueOwner(context.Context, ArchiveClueInput, string) error
