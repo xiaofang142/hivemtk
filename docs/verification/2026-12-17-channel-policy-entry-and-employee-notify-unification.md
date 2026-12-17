@@ -15,7 +15,7 @@
 - 唯一权威配置入口保持为 `系统管理 → 渠道 → 渠道账号`（`/channels/accounts`）完整编辑，统一配置账号状态、负责人、数据范围、智能体绑定、群聊与私聊策略以及群聊授权。
 - 触达运营页保留显式跳转入口，文案改为「配置成员/群聊策略」「配置私聊策略」；点击后携带 `channel_account_id` 跳转 `/channels/accounts?channel_account_id={id}`。
 - 渠道模块 `views/channels/index.vue` 把查询参数传给渠道账号页；`account-manage.vue` 新增 `focusAccountId` 属性，监听有效正整数 ID 后自动加载详情并打开完整编辑弹窗，同时复用 `editRevision` 防止关闭/新建后迟到详情覆盖当前弹窗。
-- 飞书与 Telegram 独立页面当前由仓库主干保留原 `ChannelAccountPolicyDialog.vue` 入口，本次不删除该共享组件，仅解除企业微信自建应用与微信客服两页的引用。
+- 飞书与 Telegram 独立页面在首轮保留原 `ChannelAccountPolicyDialog.vue` 入口；二次审核已统一为同样的渠道账号跳转入口，并删除该共享组件（仓库内无引用）。
 
 ### 2. 人员管理中「线索接收配置」与「通知接收身份」
 
@@ -119,3 +119,33 @@
   - `Profile.vue` 自助页 `loadIdentityOptions` 无 revision 防迟到：页面仅挂载/手动刷新触发且后端只读偏好发送应用，风险低，未改动。
   - `account-manage.vue` 账号停用但开启策略仍允许保存：后端 `AccountMessageGate` 会因账号停用不生效，页面已展示账号状态并在启用策略时校验智能体绑定；本轮未新增阻断或额外文案。
   - 既有基线失败：全量 Vitest 的 `onboarding_pageTours`、`i18n_code_keys_exist`、`workflowOrchestrator_contract` 等及 Go 全量测试部分失败在 master 同样存在，不在本轮整改范围。
+
+## 三次审核与整改（2026-12-17）
+
+### 审核范围与发现
+
+1. 员工通知详情加载竞态：`editUser` 打开弹窗时先使用总览缓存/默认值，再异步请求 `getUserNotifySettings`。若总览缺失（如超过总览上限或请求失败）或详情尚未返回，通知区默认只有站内渠道，此时点击保存会用默认值覆盖员工已有通知配置。
+2. 弹窗关闭后残留与迟到响应：`resetForm` 未清空 `identityOptions` 也未递增身份选项请求版本，关闭上一个员工弹窗时在途的身份选项或租户发送设置响应可能落到下一次新增弹窗；旧员工身份选项会在新弹窗短暂可见。
+3. 导航导览文案过时：`navigationGuide.pages.channelAccount.bind`（中/英）仍描述在企微应用「打开成员私聊策略」、在微信客服「设置私聊策略」，与当前统一跳转渠道账号完整编辑及飞书/Telegram 也走同一入口不一致。
+4. 文档自相矛盾：验证文档首轮结论仍写保留 `ChannelAccountPolicyDialog.vue`，与二次审核已统一入口并删除组件的记录冲突。
+5. 基线问题记录：7 个非中英语种 `employeeNotify` 仍有 27 个既有英文占位键，属于前序基线而非本轮引入；`onboarding_pageTours.test.js` 中 `/channels/accounts` 期望 4 步实际 5 步、`replyAuthorization.groupGrants` 未注册导览命名空间同样在未改动主干存在。
+
+### 整改内容
+
+- `user-web/src/views/system/UserList.vue`：新增 `notifySettingsLoading`，通知配置区包裹 `v-loading` 与 `data-testid="notify-config-section"`，确认按钮在加载期间禁用且 `submitForm` 提前返回；`loadUserNotifySettings`、`loadTenantSenderSettings` 增加请求版本防迟到响应；`resetForm` 递增三个请求版本、重置加载状态并清空外部渠道身份选项。
+- `user-web/tests/unit/system_user_password_requirement.test.js`：新增「编辑员工时等待通知配置详情再允许保存，避免默认值覆盖」与「重新打开新增弹窗时清空员工通知身份并忽略迟到响应」两个回归用例。
+- `user-web/src/i18n/locales/navigationGuide.{zh,en}.json`：更新渠道账号绑定导览，说明各平台账号页策略入口跳转渠道账号完整编辑并统一配置状态/负责人/数据范围/群聊与单聊策略，同时保留「客户画像有新消息」/`new messages trigger profiling` 触发说明。
+- `docs/verification/2026-12-17-channel-policy-entry-and-employee-notify-unification.md`：修正首轮关于飞书/Telegram 保留局部弹窗的过时表述，并记录三次审核内容。
+
+### 三次审核本地验证
+
+- 定向 Vitest（`system_user_password_requirement.test.js`、`channels_module.test.js`、`wecom_channel_accounts.test.js`）：3 文件 46 用例通过。
+- 关联回归 Vitest 8 个文件：7 文件通过；`onboarding_pageTours.test.js` 仅剩上述 2 个既有基线失败，本轮修改的 zh/en 引导文案断言通过。
+- 触及文件 ESLint 通过；`npm run lint:check` 0 错误、2 个既有警告（`ReplyGroupGrants.vue`）。
+- `node scripts/check-i18n-coverage.cjs`：9 语种 2707 键全部 100%，缺失 0、空值 0。
+- `npm run build` 通过（worktree 基线 `d125a0d43`，buildId `d125a0d43-1797466623877`）。
+- 未触碰后端接口与 Go 代码；未新增说明性注释，`git diff --check` 无输出。
+
+### 提交、发布与线上回归
+
+待合并发布后补充最终提交、部署指纹与线上逐元素回归证据。
