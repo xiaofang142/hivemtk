@@ -116,7 +116,10 @@
       >
         <template #default="{ row }">
           <div class="reply-grant-status">
-            <el-tag :type="row.revoked_at ? 'info' : 'success'" size="small">
+            <el-tag
+              :type="row.revoked_at ? 'info' : 'success'"
+              size="small"
+            >
               {{ row.revoked_at ? $t('replyAuthorization.revoked') : $t('replyAuthorization.active') }}
             </el-tag>
             <time>{{ row.revoked_at || row.created_at }}</time>
@@ -141,7 +144,10 @@
         </template>
       </el-table-column>
       <template #empty>
-        <el-empty :description="$t('replyAuthorization.emptyHint')" :image-size="56" />
+        <el-empty
+          :description="$t('replyAuthorization.emptyHint')"
+          :image-size="56"
+        />
       </template>
     </el-table>
   </section>
