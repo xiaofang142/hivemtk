@@ -31,6 +31,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -407,23 +409,14 @@ func TestBatchG_DispatchDouyin_SameServerMsgIDAcrossAccountsBothLand(t *testing.
 	}
 }
 
-// TestBatchG_DispatchDouyin_MsgIDDeterministicAndWithinColumnLimit 同一条消息重投要得到同一个
-// MsgID（幂等），不同消息要不同；且官方 server_message_id 是 88 字符的 base64（含 + / =），
-// 加上前缀与账号后仍要容得下 msg_id varchar(100) —— 超列宽会让插入直接失败，而失败是被吞掉的。
 func TestBatchG_DispatchDouyin_MsgIDDeterministicAndWithinColumnLimit(t *testing.T) {
-	svc, ctx, _ := gDySetup(t)
-
 	longAccount := "dy-account-with-a-very-long-identifier-0123456789"
-	first, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, longAccount, &ParsedPayload{EventID: "gdy-d1"}, []byte(gDyTextEventRaw))
-	if err != nil || first == nil {
-		t.Fatalf("dispatch1: hub=%v err=%v", first, err)
-	}
-	second, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, longAccount, &ParsedPayload{EventID: "gdy-d2"}, []byte(gDyTextEventRaw))
-	if err != nil || second == nil {
-		t.Fatalf("dispatch2: hub=%v err=%v", second, err)
-	}
-	if first.MsgID != second.MsgID {
-		t.Errorf("同一条官方消息两次投递 MsgID 必须一致，got %q vs %q", first.MsgID, second.MsgID)
+	fixture := newDouyinReplayFixture(t, longAccount)
+	messageTime := time.Now().Truncate(time.Millisecond)
+	raw := strings.Replace(gDyTextEventRaw, strconv.FormatInt(gDyCreateTimeMS, 10), strconv.FormatInt(messageTime.UnixMilli(), 10), 1)
+	first, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "gdy-d1"}, []byte(raw))
+	if first == nil || len(notices) != 0 {
+		t.Fatalf("长账号来源必须首次入箱且遵守数值账号通知门，实际 hub=%+v，通知 %+v", first, notices)
 	}
 	if n := len(first.MsgID); n > 100 {
 		t.Errorf("MsgID 长度 %d 超出 msg_id varchar(100)：插入会失败且错误被吞掉（值=%q）", n, first.MsgID)
@@ -434,48 +427,66 @@ func TestBatchG_DispatchDouyin_MsgIDDeterministicAndWithinColumnLimit(t *testing
 	if !strings.Contains(first.MsgID, longAccount) {
 		t.Errorf("MsgID 要含账号作用域段，got %q", first.MsgID)
 	}
-
-	// 不同 server_message_id → 不同键。
-	other := strings.Replace(gDyTextEventRaw, "PPyAPpF2rgykLFgbafb560zdRmYqig357zEBmWXVPshhwyd", "PPyAPpF2rgykLFgbafb560zdRmYqig99999BmWXVPshhwyd", 1)
-	third, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, longAccount, &ParsedPayload{EventID: "gdy-d3"}, []byte(other))
-	if err != nil || third == nil {
-		t.Fatalf("dispatch3: hub=%v err=%v", third, err)
+	before := fixture.requireState(t, 1, 1, 1, 1)
+	source := before.Sources[0]
+	if source.MsgID != first.MsgID || !source.SentAt.Equal(messageTime) || source.SenderID != gDySenderOpenID ||
+		source.ConversationID != gDyConvShortID || source.Content != "捷途70" || source.Extra["server_message_id"] != gDyServerMsgID ||
+		source.Extra["log_id"] != "2023429834752345783" {
+		t.Fatalf("官方身份、时间与信封必须保留在唯一持久来源，实际 %+v", source)
 	}
-	if third.MsgID == first.MsgID {
-		t.Errorf("不同 server_message_id 不得共用 MsgID：%s", first.MsgID)
+	fixture.requireClaim(t, source)
+	second, extra2, notices := fixture.dispatch(t, &ParsedPayload{EventID: "gdy-d2"}, []byte(raw))
+	if second != nil || extra2 != nil || len(notices) != 0 {
+		t.Fatalf("同一官方消息重推必须返回 nil 且不重复通知，实际 hub=%+v extra=%+v 通知 %+v", second, extra2, notices)
 	}
-
-	// 官方 ID 原文要留在 Extra，便于按抖音侧 ID 回查。
+	fixture.requireUnchanged(t, before)
+	other := strings.Replace(raw, "PPyAPpF2rgykLFgbafb560zdRmYqig357zEBmWXVPshhwyd", "PPyAPpF2rgykLFgbafb560zdRmYqig99999BmWXVPshhwyd", 1)
+	third, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "gdy-d3"}, []byte(other))
+	if third == nil || third.MsgID == first.MsgID || len(third.MsgID) > 100 || len(notices) != 0 {
+		t.Fatalf("不同官方消息应新增独立限长键，实际 hub=%+v，通知 %+v", third, notices)
+	}
+	after := fixture.requireState(t, 2, 2, 1, 1)
+	if !reflect.DeepEqual(source, after.Sources[0]) || after.Sources[1].MsgID != third.MsgID || after.Sources[1].ID == source.ID ||
+		after.Sources[1].Extra["server_message_id"] == source.Extra["server_message_id"] {
+		t.Fatalf("第三个事件必须有独立持久来源且保留首条来源，实际 %+v", after.Sources)
+	}
 	if got, _ := first.Extra["server_message_id"].(string); got != gDyServerMsgID {
 		t.Errorf("Extra.server_message_id 应为官方原文，got %q", got)
 	}
 }
 
-// TestBatchG_DispatchDouyin_MissingServerMessageIDFallsBackToContentKey server_message_id
-// 缺失（官方表格标的是「必填」，但取不到时不能整条丢，也不能恒定撞同一个键）。
 func TestBatchG_DispatchDouyin_MissingServerMessageIDFallsBackToContentKey(t *testing.T) {
-	svc, ctx, _ := gDySetup(t)
-
+	fixture := newDouyinReplayFixture(t, "7")
+	messageTime := time.Now().Truncate(time.Millisecond)
 	mk := func(text string) []byte {
-		return []byte(`{"event":"im_receive_msg","from_user_id":"u-noid","content":{"conversation_short_id":"@c-noid","create_time":1681303285997,"message_type":"text","text":"` + text + `"}}`)
+		return []byte(`{"event":"im_receive_msg","from_user_id":"u-noid","content":{"conversation_short_id":"@c-noid","create_time":` +
+			strconv.FormatInt(messageTime.UnixMilli(), 10) + `,"message_type":"text","text":"` + text + `"}}`)
 	}
-	h1, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, "gdy-noid", &ParsedPayload{EventID: "n1"}, mk("同内容"))
-	if err != nil || h1 == nil {
-		t.Fatalf("缺官方 ID 也必须落库: hub=%v err=%v", h1, err)
+	h1, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "n1"}, mk("同内容"))
+	if h1 == nil || len(notices) != 1 {
+		t.Fatalf("缺官方 ID 的首次消息仍必须入箱并通知，实际 hub=%+v，通知 %+v", h1, notices)
 	}
-	h2, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, "gdy-noid", &ParsedPayload{EventID: "n2"}, mk("同内容"))
-	if err != nil || h2 == nil {
-		t.Fatalf("第二次投递: hub=%v err=%v", h2, err)
+	if expected := "dy_7_" + ContentHashMsgID("douyin", "u-noid", "同内容"); h1.MsgID != expected {
+		t.Fatalf("缺官方 ID 必须使用账号作用域内容键，应为 %q，实际 %q", expected, h1.MsgID)
 	}
-	if h1.MsgID != h2.MsgID {
-		t.Errorf("同一条重投的兜底键要稳定，got %q vs %q", h1.MsgID, h2.MsgID)
+	before := fixture.requireState(t, 1, 1, 1, 1)
+	if source := before.Sources[0]; source.MsgID != h1.MsgID || !source.SentAt.Equal(messageTime) ||
+		source.Content != "同内容" || source.Extra["server_message_id"] != "" || source.Extra["conversation_short_id"] != "@c-noid" {
+		t.Fatalf("缺 ID 来源仍必须保留正文、时间与信封，实际 %+v", source)
 	}
-	h3, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, "gdy-noid", &ParsedPayload{EventID: "n3"}, mk("另一条内容"))
-	if err != nil || h3 == nil {
-		t.Fatalf("第三次投递: hub=%v err=%v", h3, err)
+	fixture.requireClaim(t, before.Sources[0])
+	h2, extra2, notices := fixture.dispatch(t, &ParsedPayload{EventID: "n2"}, mk("同内容"))
+	if h2 != nil || extra2 != nil || len(notices) != 0 {
+		t.Fatalf("内容键重推必须返回 nil 且不通知，实际 hub=%+v extra=%+v 通知 %+v", h2, extra2, notices)
 	}
-	if h3.MsgID == h1.MsgID {
-		t.Error("不同内容不得共用兜底键（否则第二条被唯一键吞掉）")
+	fixture.requireUnchanged(t, before)
+	h3, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "n3"}, mk("另一条内容"))
+	if h3 == nil || h3.MsgID == h1.MsgID || len(notices) != 1 {
+		t.Fatalf("第三条不同内容必须有独立新键并通知，实际 hub=%+v，通知 %+v", h3, notices)
+	}
+	after := fixture.requireState(t, 2, 2, 1, 1)
+	if !reflect.DeepEqual(before.Sources[0], after.Sources[0]) || after.Sources[1].MsgID != h3.MsgID || after.Sources[1].ID == before.Sources[0].ID {
+		t.Fatalf("不同内容必须新增来源且不得改写首条，实际 %+v", after.Sources)
 	}
 }
 

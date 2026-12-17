@@ -354,3 +354,29 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestFAChannel03_DispatchFail
 仅修改该独立测试及本报告；媒体测试 `40a696499`／适配 `ecd97c0ef`、归属测试 `06b9ea522`／实现 `962e96978` 保持可分别取测。另复核 Douyin 的无 peer／self 证据路径：`ApplyInboundDirection` 对 unknown 只降级 self／agent，保留官方／generic 的 customer，不会阻断本轮正例；未修改方向门或插入测试归属标记。graphify 在本段代码修改后仍因缺模块于导入阶段失败，解除条件沿用上节；不安装依赖、不生成产物。Go／DB／build／vet、生产与外部消息仍未执行，运行时验证由主协调统一安排。
 
 本段静态证据：`gofmt -l user-server/internal/service/webhook_channel03_fa_test.go` 无输出；`git diff --cached --check` 退出 0，具名暂存仅上述两文件；`python3 scripts/check-md-links-offline.py .` 扫描 400 个 Markdown、断链 0。唯一原 Test 入口保留，无新增 skip、说明性注释、生产改动或公共夹具变更；尚不具备运行时通过结论。
+
+## eba5292ca 组合：抖音重复分发旧断言适配
+
+主协调报告原 BatchK／AIDebounce／FA／QQ／TG／WA 定向组合实跑 17.799 秒通过，随后完整 Go `eba5292ca` 结束 exit 2。本会话只读批准日志 `contact-action-full-go-eba5292ca-20261217.log`，SHA-256 `20afc5724de7f3e0766cc855eb39090c1b24758aa48deeb0aff9d60d7de9891d`：25903–25904、25908–25909、26065–26066、26080–26081 行分别为两条 BatchG 和 generic 的稳定键／空内容测试，均停在重复分发要求第二个 hub 非 nil 的旧断言。主协调的定向结果不覆盖本段新文件树，本会话不重跑、不将其记作本候选 GREEN。
+
+获准范围仅 [webhook_batchg_douyin_test.go](../../user-server/internal/service/webhook_batchg_douyin_test.go)、[webhook_channel_douyin_test.go](../../user-server/internal/service/webhook_channel_douyin_test.go) 和本报告；原两个文件分别 574／104 行已全文阅读。调用链核实：`962e96978` 已使官方／generic dispatch 读取 concrete ingress 的 duplicate 结果，并返回 `(nil, nil, nil)`，`handleJob` 因无 hub 不再通知；这是既定控制流。真正稳定的对象是同一租户／账号／会话／消息 ID 的持久来源，不能再通过返回第二个内存 hub 来验键稳定。`InboxIngressService` 在重复退出前会尝试幂等 Register，因此同时核对 receipt、scope、batch 和 lease，避免只验 hub 数量造成假绿。
+
+四项测试改用两文件内新增的 `douyinReplayFixture`，复用只读的真实授权入箱夹具，具备 custom edition、租户、真实 canonical 账号／agent、current enforce 策略、单条阈值和独立内存缓存。显式防抖 0；会话写入走真实 InboxService＋仓储事务，客户档案增强未装配；WebhookService 手工装配，不启动 worker、恢复扫描或投递循环。既有 `dispatchChannelFn` 只包裹实际 `dispatchDouyin` 来读取返回值，真实 `handleJob` 负责授权通知；不伪造入箱结果、guard 或归属标记。原 `gDySetup`、`newDouyinGenericTestService` 和未点名的其他 17 项原测试体保持原样，其他文件 owner 不改。
+
+文本正例首次必须真实入箱、认领精确单来源 frozen receipt／running batch、只入箱触发一次；官方样本保留原报文形态并将发生时间明确更新为实时，避免以 2023 年历史消息冒充生成正控制。长账号用真实账号名称解析，仍验证键包含原长账号、无官方 base64 特殊字符、长度 ≤100 及原官方 ID 留在 extra；沿用现有数值账号通知门，其通知计数 0，其他数值账号正例各通知 1。首次保存整个持久状态，重复消息必须返回 nil hub／extra、零通知，并逐字段比较原 hub（包括 ID、MsgID、source／sender、时间、extra）、三模块 quality receipts、会话未读／总数、reply scope／receipt／batch、lease token／until 以及入箱／回调生成次数，必须完全不变。
+
+四项均有第三个不同来源的正控制：官方 ID 测试仅替换 server_message_id，缺 ID 与 generic 按不同正文生成独立内容键；必须真实新增第二条 hub、会话未读累计到 2，且不改写原来源。前三项保留首批活动 lease，此后的新来源只增加 pending receipt，仍一批次／一次入箱触发，不通过手动结束批次改变被测状态。空内容后则投递有效新文本，要求新批次仅包含该文本，原占位来源不得计入。
+
+空内容还有一个独立的静态产品缺口，不能用旧的无账号夹具掩盖：本树 `dispatchDouyinGeneric` 先把空正文转换成 `[douyin generic event]`，将该占位文案作为 `text` 传给 ingress；它不在现有 `PlaceholderMsgType`／`isPlaceholderOnlyMessage`／平台系统通知词表中，且没有保留原空正文标记。当前有效账号、实时来源和阈值 1 下，现行 `replyMessageEventEligible` 会把它视为文本并登记收据，随后可能认领／触发。因此 `TestDispatchDouyinGeneric_EmptyContentStable` 保留“首条占位来源持久化、重放 nil／零增量、空内容零 reply receipt／scope／batch／生成、未来新文本正常”的强断言；预计会暴露该缺口，尚未运行，不能声称已观察 RED。没有将期望放宽为生成 1、删除空内容断言、关闭 AI、抬高阈值、加人工锁、伪造媒体或缺失仓储来获得表面通过。
+
+本次授权明确禁止改生产 dispatch 或其他 owner 文件，因此本段只提交可复验测试与证据，不修上述产品缺口；也不将此候选标记为可直接集成的绿色结果。闭环触发条件：主协调在候选组合中运行下列命令确认实际空内容行为，再由其指定生产 owner 保留原占位来源并确保原始空正文不能登记回复收据／触发生成；仍须保留新文本正例和唯一入箱生成边界后复验。
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestBatchG_DispatchDouyin_(MsgIDDeterministicAndWithinColumnLimit|MissingServerMessageIDFallsBackToContentKey)|TestDispatchDouyinGeneric_(MsgIDStable|EmptyContentStable))$' -count=1
+```
+
+本段 Go／DB／build／vet、真实消息、生产配置、主工作树、监测与推送均 **not-run／未操作**。已交付候选链至 `81a5b0c92` 保留原提交，不重写历史；本段验证命令仅供主协调使用。
+
+收尾静态核对：两个改动测试文件 `gofmt -l` 无输出，`git diff --check` 退出 0；只读范围检查确认仅三个授权文件、21 个原 Test 入口全部保留，17 个未点名 Test 与原共享 helper 逐字不变，无新增 skip 或说明性注释。所有持久来源增加非空／≤100 字符消息键检查，已有 running 批次必须有非空 lease token 且到期时间晚于创建时间；重放前后继续比较整个 lease。代码修改后再次执行 graphify 重建命令，仍在导入阶段退出 1：`ModuleNotFoundError: No module named 'graphify'`，未安装依赖或生成产物；由主协调补齐既有工具环境后再重建。
+
+具名暂存后三文件 `git diff --cached --check` 退出 0，工作区与暂存内容一致；`python3 scripts/check-md-links-offline.py .` 按 Git 索引扫描 400 个 Markdown，断链 0，退出 0。以上均为静态证据，不替代主协调的 Go 编译及运行时验收。
