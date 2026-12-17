@@ -203,8 +203,8 @@ async function submitPolicy(item, mode) {
     const index = policies.value.findIndex(policy => policy.module === item.module)
     if (index >= 0) policies.value[index] = updated
     ElMessage.success(t('agentQualityPolicy.saved'))
-  } catch {
-    ElMessage.error(t('agentQualityPolicy.saveFailed'))
+  } catch (error) {
+    ElMessage.error(error?.message || t('agentQualityPolicy.saveFailed'))
   } finally {
     saving.value = ''
   }
