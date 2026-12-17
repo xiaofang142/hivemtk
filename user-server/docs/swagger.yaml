@@ -12050,6 +12050,7 @@ paths:
         required: true
         type: string
       responses: {}
+      x-gin-route: /api/v1/integrations/merchant-callbacks/*delivery
   /api/v1/integrations/merchant-connections:
     get:
       responses: {}

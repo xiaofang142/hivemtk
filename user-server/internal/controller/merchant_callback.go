@@ -22,6 +22,7 @@ func NewMerchantCallbackController(svc service.MerchantCallbackService) *Merchan
 
 // @Param delivery path string true "提供方标识"
 // @Router /api/v1/integrations/merchant-callbacks/{delivery} [post]
+// @x-gin-route "/api/v1/integrations/merchant-callbacks/*delivery"
 func (c *MerchantCallbackController) Ingest(ctx *gin.Context) {
 	merchantConnectionResponseHeaders(ctx)
 	if ctx.Request.Method != http.MethodPost {

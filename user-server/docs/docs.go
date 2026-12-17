@@ -15298,7 +15298,8 @@ const docTemplate = `{
                         "required": true
                     }
                 ],
-                "responses": {}
+                "responses": {},
+                "x-gin-route": "/api/v1/integrations/merchant-callbacks/*delivery"
             }
         },
         "/api/v1/integrations/merchant-connections": {
