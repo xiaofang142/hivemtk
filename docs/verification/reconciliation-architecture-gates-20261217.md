@@ -86,3 +86,22 @@ repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository(
 2. 编译检查 Controller/Service/DTO/Repository 依赖，运行 LLM 报表筛选与错误明细相关测试、TestProfileReportServiceScopedDataTasksAndDownloads。
 3. 运行入站收据/历史落库回归、回复批次续租取消回归与 PlatformInferenceSyncRunner 停止回归。使用现有测试替身，不真实投递消息。
 4. 主集成完成主体进度工厂与两个调用点原子替换后，运行画像批次与证据任务回归，重跑 layer、architecture 和裸协程门，再纳入最终完整门禁。此项未解除前不宣称架构全绿或候选可发布。
+
+## 后续子任务：未来 ai_result 来源证据与终态收口
+
+本轮从 `c58bf6775` 继续，仅拥有 `service/webhook_ai_result.go`、新增 `webhook_ai_result_provenance*.go`/测试及本文。先提交仅依赖既有 API 的合成回归，再提交实现；不改批次 claim、shared tracing、recovery、画像、LLM、前端或其他测试。不操作主树、发布、数据库、真实消息或监测；监测保持 paused。用户明确禁止本子任务启动任何 Go test/build/vet，红绿由主会话统一运行，未执行结果一律记 not-run。
+
+### 评估与方案决策
+
+完整阅读 `webhook_ai_result.go`、批次 claim、批次模型与仓储契约、`MessageTrace`、tracing carrier/序列化、testutil DB 入口及既有观察/重复生成夹具，并对照后端、测试和 Git 规范。当前普通结果仅写 outcome/受理状态，generation_failed 又独立拼 trace，两条路径均缺少来源关联。`resolveTerminalAIReply` 在 claim.skip 错误后继续 MarkOriginDelivered，可能把未成功关闭的批次对应补偿任务标完成。
+
+| 方案 | 影响与取舍 |
+| --- | --- |
+| 扩充现有 ai_result 的 Input JSON | 复用既有租户、turn、answer_attempt、计时和查询链路；无 schema/迁移/共享基础改动，选用 |
+| 新建决策证据表 | 需跨 Model/Repository/迁移/写入事务，超出所有权且与 trace 重复；本轮不选 |
+
+由一个 record helper 同时承接普通决策与 generation_failed。证据白名单分别记录租户、canonical account、namespace、platform/account/conversation/group scope、scope ID、batch ID 和 counted hub IDs，以及 generation hub ID/msg ID、agent ID/来源、trigger SHA-256/来源、选定规则证据可用性。只从匹配租户和业务范围的既有 claim/账号上下文取关联，不以 generation hub ID 必须属于 counted IDs 作为条件。进入 deliverAIResult 时保存证据副本，后续发送前复核当前配置不能冒充生成时快照。
+
+`HandleResult` 未暴露当次选定规则快照；AgentContext 的 FAQ/SOP/脚本配置不能证明当次选中内容，因此规则证据固定为 `not_captured / selected_rule_snapshot_unavailable`。触发正文只取 SHA-256 并标明来源，命名为 trigger hash，不称为模型完整输入 hash；不序列化原文、prompt、凭证、leaseToken、配置或任意 Extra。outcome/send_accepted/enqueued/quiet_hours_deferred/platform_delivery_confirmed 的现有含义保持，受理不等于平台送达。
+
+终态修复仅在 skip 错误的既有 Warn 后 return；成功路径继续原收口。测试直接执行真实 resolveTerminalAIReply，通过故障 stub 核实 skip 被实际调用、错误后不得调用 MarkOriginDelivered，并设成功对照验证批次 flags 和租户/范围。来源测试使用真实 MessageTrace 与 testutil DB、真实批次 Claim 和 tracing carrier；批次两条计数消息与第三条生成消息故意不同。不会 Init/Stop 全局 tracing collector，不创建历史来源，不补造此前 42 条缺口，不回填或重放。
