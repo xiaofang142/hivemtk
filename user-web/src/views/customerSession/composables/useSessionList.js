@@ -1,4 +1,4 @@
-import { ref, computed, nextTick, onUnmounted, reactive } from 'vue'
+import { ref, computed, nextTick, onUnmounted, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import { isUserReportedError } from '@/utils/errorReporting'
@@ -17,6 +17,7 @@ import {
 } from '@/api/customerService.js'
 import AgentSocket from '@/utils/agentSocket'
 import { formatTime, mapSession } from './useSessionFilters'
+import { useUserStore } from '@/stores/user'
 
 const replyStatuses = new Set(['local', 'queued', 'delayed', 'platform_confirmed', 'delivered', 'failed', 'no_route'])
 
@@ -34,6 +35,8 @@ function reportDelivery(status) {
 }
 
 export function useSessionList({ sessions: _sessions, inputMsg, findSession, upsertSession }) {
+  const userStore = useUserStore()
+  let scopeVersion = 0
   const currentSession = ref(null)
   const messages = ref([])
   const messagesRef = ref()
@@ -43,6 +46,10 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   const switchingSessions = reactive(new Set())
   const awaitingConfirmation = new Map()
   const adoptingSuggestions = new Set()
+  const knownMessageIds = new Set()
+  const knownCorrelations = new Set()
+  const messageArrivals = new Map()
+  let messageTotalKnown = false
   const replySending = computed(() => pendingReplies.has(currentSession.value?.id))
   const isSessionClosed = computed(() => ['closed', 'resolved'].includes(currentSession.value?.status))
 
@@ -93,6 +100,29 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     else if (message.deliveryStatus !== 'unknown' && existing.deliveryStatus !== 'delivered') Object.assign(existing, message)
   }
 
+  const rememberMessage = (message) => {
+    const id = message.id == null ? '' : String(message.id)
+    const correlation = message.correlationId ? `${message.senderType}:${message.correlationId}` : ''
+    const known = (id && knownMessageIds.has(id)) || (correlation && knownCorrelations.has(correlation))
+    if (id) knownMessageIds.add(id)
+    if (correlation) knownCorrelations.add(correlation)
+    return !!(id || correlation) && !known
+  }
+
+  const recordArrival = (message) => {
+    const added = rememberMessage(message)
+    if (!added && !messages.value.some(item => item.id === message.id ||
+      (message.correlationId && item.correlationId === message.correlationId && item.senderType === message.senderType))) return false
+    if (added) messagePagination.total++
+    const key = message.id == null ? `${message.senderType}:${message.correlationId}` : String(message.id)
+    const previous = messageArrivals.get(key)
+    messageArrivals.set(key, {
+      message,
+      position: previous?.position ?? (added && messageTotalKnown ? messagePagination.total : undefined)
+    })
+    return true
+  }
+
   let agentSocketInst = null;
 
   const onAgentNewSession = (payload) => {
@@ -114,8 +144,12 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     }
     const isCurrent = currentSession.value && currentSession.value.sessionId === sid
     if (isCurrent && msg) {
-      addMessage(msg)
-      nextTick(scrollToBottom)
+      const currentMessage = recordArrival(msg)
+      const lastPage = Math.max(1, Math.ceil(messagePagination.total / messagePagination.pageSize))
+      if (currentMessage && messagePagination.page === lastPage) {
+        addMessage(msg)
+        nextTick(scrollToBottom)
+      }
     } else if (session) {
       session.unread = (session.unread || 0) + 1
     }
@@ -141,11 +175,15 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
 
   const setupAgentSocket = () => {
     if (!myAgentId.value || agentSocketInst) return
+    const scope = scopeVersion
+    const inScope = callback => payload => {
+      if (scope === scopeVersion) callback(payload)
+    }
     agentSocketInst = new AgentSocket(myAgentId.value, undefined, {
-      onNewSession: onAgentNewSession,
-      onNewMessage: onAgentNewMessage,
-      onSessionUpdate: onAgentSessionUpdate,
-      onAISuggestion: onAgentAISuggestion,
+      onNewSession: inScope(onAgentNewSession),
+      onNewMessage: inScope(onAgentNewMessage),
+      onSessionUpdate: inScope(onAgentSessionUpdate),
+      onAISuggestion: inScope(onAgentAISuggestion),
       onError: (e) => { console.warn('[agentSocket]', e) }
     })
     agentSocketInst.connect()
@@ -163,20 +201,37 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     try {
       let response = await getSessionMessages(sid, { page: messagePagination.page, page_size: messagePagination.pageSize })
       if (!isCurrent()) return
-      const total = Array.isArray(response) ? response.length : Number(response?.total || 0)
+      let total = Array.isArray(response) ? response.length : Number(response?.total || 0)
       const pageSize = Number(response?.page_size) || messagePagination.pageSize
-      const lastPage = Math.max(1, Math.ceil(total / pageSize))
+      const lastPage = Math.max(1, Math.ceil(Math.max(total, messagePagination.total) / pageSize))
       if (latest && lastPage > messagePagination.page) {
         messagePagination.page = lastPage
         response = await getSessionMessages(sid, { page: lastPage, page_size: pageSize })
         if (!isCurrent()) return
+        total = Array.isArray(response) ? response.length : Number(response?.total || 0)
       }
-      messagePagination.total = total
-      messagePagination.pageSize = pageSize
       const rows = Array.isArray(response) ? response : response?.list || []
-      const arrivedWhileLoading = messages.value
       messages.value = rows.map(mapMessage)
-      if (messagePagination.page === lastPage) arrivedWhileLoading.forEach(addMessage)
+      messages.value.forEach(rememberMessage)
+      const arrivals = [...messageArrivals.values()]
+      const missing = arrivals.filter(({ message }) => !messages.value.some(row => row.id === message.id ||
+        (message.correlationId && row.correlationId === message.correlationId && row.senderType === message.senderType)))
+      if (!messageTotalKnown && messagePagination.page === Math.max(1, Math.ceil(total / pageSize))) {
+        total += missing.length
+      }
+      messageTotalKnown = true
+      messagePagination.total = Math.max(total, messagePagination.total)
+      messagePagination.pageSize = pageSize
+      const currentLastPage = Math.max(1, Math.ceil(messagePagination.total / pageSize))
+      if (latest && messagePagination.page < currentLastPage) {
+        await loadMessages(true)
+        return
+      }
+      if (messagePagination.page === currentLastPage) {
+        const offset = (messagePagination.page - 1) * pageSize
+        arrivals.filter(arrival => arrival.position == null || arrival.position > offset).forEach(({ message }) => addMessage(message))
+        messages.value = messages.value.slice(-(messagePagination.total - offset || pageSize))
+      }
       await nextTick()
       if (isCurrent()) scrollToBottom()
     } catch (error) {
@@ -198,6 +253,10 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       drafts.delete(session.id)
     }
     currentSession.value = session
+    knownMessageIds.clear()
+    knownCorrelations.clear()
+    messageArrivals.clear()
+    messageTotalKnown = false
     messages.value = []
     aiSuggestions.value = []
     sessionTags.value = []
@@ -223,8 +282,10 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       return
     }
     const sessionId = currentSession.value.sessionId
-    const isCurrent = () => currentSession.value?.id === sid && currentSession.value.sessionId === sessionId
+    const scope = scopeVersion
+    const isCurrent = () => scope === scopeVersion && currentSession.value?.id === sid && currentSession.value.sessionId === sessionId
     const restoreDraft = () => {
+      if (scope !== scopeVersion) return
       if (isCurrent()) {
         if (!inputMsg.value) inputMsg.value = originalDraft
       } else if (!drafts.has(sid)) drafts.set(sid, originalDraft)
@@ -234,6 +295,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     try {
       const requestId = globalThis.crypto.randomUUID?.() || Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4))).join('-')
       const result = await sendMsg({ sessionId: sid, content, requestId })
+      if (scope !== scopeVersion) return
       const message = result?.message ?? result
       const mismatch = (result?.message && result.session_id != null && String(result.session_id) !== String(sid)) ||
         (message?.session_id && sessionId && message.session_id !== sessionId)
@@ -243,6 +305,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       if (!isCurrent()) return
       reportDelivery(status)
       if (mismatch || !message?.id || status === 'failed' || status === 'no_route') return
+      const mappedMessage = { ...mapMessage(message), deliveryStatus: status }
+      recordArrival(mappedMessage)
       let latestPageRequest
       const lastPage = Math.max(1, Math.ceil(messagePagination.total / messagePagination.pageSize))
       if (messagePagination.page < lastPage) {
@@ -250,17 +314,18 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
         messages.value = []
         latestPageRequest = loadMessages(true)
       }
-      addMessage({ ...mapMessage(message), deliveryStatus: status })
+      if (!latestPageRequest) addMessage(mappedMessage)
       await latestPageRequest
       await nextTick()
       if (isCurrent()) scrollToBottom()
     } catch (e) {
+      if (scope !== scopeVersion) return
       const rejected = e?.status >= 400 && e.status < 500 && e.status !== 408
       if (rejected) restoreDraft()
       else awaitingConfirmation.set(sid, { content, status: 'unknown' })
       if (isCurrent() && (!rejected || !isUserReportedError(e))) reportDelivery(rejected ? 'failed' : 'unknown')
     } finally {
-      pendingReplies.delete(sid)
+      if (scope === scopeVersion) pendingReplies.delete(sid)
     }
   }
 
@@ -433,11 +498,33 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     }
   };
 
-  onUnmounted(() => {
+  const clearScope = () => {
+    scopeVersion++
     currentSession.value = null
     messageRequestVersion++
+    profileRequestVersion++
+    suggestionsRequestVersion++
+    inputMsg.value = ''
+    messages.value = []
+    drafts.clear()
+    pendingReplies.clear()
+    switchingSessions.clear()
+    awaitingConfirmation.clear()
+    adoptingSuggestions.clear()
+    knownMessageIds.clear()
+    knownCorrelations.clear()
+    messageArrivals.clear()
+    messageTotalKnown = false
+    Object.assign(messagePagination, { page: 1, pageSize: 50, total: 0 })
+    aiSuggestions.value = []
+    sessionTags.value = []
+    profileTags.value = []
+    profileStats.value = { messageCount: 0, sessionCount: 0, aiReplyCount: 0 }
+    myAgentId.value = null
     if (agentSocketInst) { agentSocketInst.close(); agentSocketInst = null }
-  })
+  }
+  watch(() => JSON.stringify([userStore.userInfo.tenant_id, userStore.userInfo.id]), clearScope, { flush: 'sync' })
+  onUnmounted(clearScope)
 
   return {
     currentSession,

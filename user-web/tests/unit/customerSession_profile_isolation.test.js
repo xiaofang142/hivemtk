@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { settle } from './settle-helper'
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/utils/request', () => ({ http: api }))
@@ -11,7 +12,7 @@ function mountPanel() {
   wrapper = mount(defineComponent({ setup() {
     list = useSessionList({ sessions: ref([]), inputMsg: ref(''), findSession: () => null, upsertSession: () => {} })
     return () => h('div', `${list.profileStats.value.messageCount}|${list.profileStats.value.sessionCount}|${list.profileStats.value.aiReplyCount}|${list.profileTags.value.join(',')}|${list.messages.value.map(m => m.content).join(',')}|${list.aiSuggestions.value.map(s => s.suggestion).join(',')}`)
-  } }))
+  } }), { global: { plugins: [createPinia()] } })
 }
 beforeEach(() => {
   api.get.mockReset()

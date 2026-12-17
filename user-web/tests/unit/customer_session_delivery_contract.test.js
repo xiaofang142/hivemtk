@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { useUserStore } from '@/stores/user'
 import { settle } from './settle-helper'
 import { useSessionList } from '@/views/customerSession/composables/useSessionList'
 import { useSessionActions } from '@/views/customerSession/composables/useSessionActions'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 const feedback = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), info: vi.fn(), success: vi.fn() }))
+const sockets = vi.hoisted(() => [])
 vi.mock('@/utils/request', () => ({ http }))
-vi.mock('@/utils/agentSocket', () => ({ default: class {} }))
+vi.mock('@/utils/agentSocket', () => ({ default: class {
+  constructor(_id, _url, options) { this.options = options; sockets.push(this) }
+  connect() {}
+  close() { this.closed = true }
+} }))
 vi.mock('@/i18n', () => ({ default: { global: { t: key => key } } }))
 vi.mock('element-plus', () => ({ ElMessage: feedback, ElMessageBox: {} }))
 
@@ -30,12 +37,16 @@ function replyResponse(status) {
   }
 }
 
-let wrapper, list, actions, draft
+let wrapper, list, actions, draft, userStore
 
 beforeEach(() => {
   vi.resetAllMocks()
+  sockets.length = 0
   http.get.mockResolvedValue([])
   draft = ref('')
+  const pinia = createPinia()
+  userStore = useUserStore(pinia)
+  userStore.setUserInfo({ id: 'agent-a', tenant_id: 1 })
   wrapper = mount(defineComponent({
     setup() {
       list = useSessionList({ sessions: ref([]), inputMsg: draft, findSession: () => null, upsertSession: () => {} })
@@ -45,7 +56,155 @@ beforeEach(() => {
         ...list.messages.value.map(message => h('p', { key: message.id }, message.content))
       ])
     }
-  }))
+  }), { global: { plugins: [pinia] } })
+})
+
+const messagesPath = '/api/customer-sessions/11/messages'
+function messagePage(total, page) {
+  const start = (page - 1) * 50
+  return {
+    list: Array.from({ length: Math.max(0, Math.min(50, total - start)) }, (_, index) => ({
+      id: start + index + 1, session_id: session(11).sessionId, sender_type: 'user', content: `消息${start + index + 1}`
+    })), total, page, page_size: 50
+  }
+}
+function connectSocket() {
+  list.myAgentId.value = 7
+  list.setupAgentSocket()
+  return sockets.at(-1).options
+}
+const liveMessage = (id, content = `实时消息${id}`) => ({ session_id: session(11).sessionId, message: { id, session_id: session(11).sessionId, sender_type: 'user', content } })
+
+describe('客服消息分页与实时总数', () => {
+  it('历史阅读不混入实时消息，重复事件只增加一次总数，翻页后仍去重', async () => {
+    let total = 101
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(total, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    await list.changeMessagePage(1)
+    total = 102
+    socket.onNewMessage(liveMessage(102))
+    socket.onNewMessage(liveMessage(102))
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(102)
+    expect(list.messagePagination.page).toBe(1)
+    expect(list.messages.value.map(message => message.id)).toEqual(Array.from({ length: 50 }, (_, index) => index + 1))
+    await list.changeMessagePage(3)
+    socket.onNewMessage(liveMessage(102))
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(102)
+    expect(list.messages.value.map(message => message.id)).toEqual([101, 102])
+  })
+
+  it('第50条后发送第51条时增加总数并读取最新第二页，只显示新页回执', async () => {
+    let total = 50
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(total, params.page) : [])
+    await list.selectSession(session(11))
+    http.post.mockImplementationOnce(async () => {
+      total = 51
+      return { session_id: 11, message: { id: 51, session_id: session(11).sessionId, sender_type: 'agent', content: replyText }, delivery: { delivery_status: 'local' } }
+    })
+    draft.value = replyText
+    await list.sendMessage()
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(51)
+    expect(list.messagePagination.page).toBe(2)
+    expect(http.get).toHaveBeenCalledWith(messagesPath, { page: 2, page_size: 50 })
+    expect(list.messages.value.map(message => message.id)).toEqual([51])
+  })
+
+  it('旧分页响应晚于实时事件返回时不回退总数，也不把新消息塞进旧页', async () => {
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(50, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    const pending = Promise.withResolvers()
+    http.get.mockImplementationOnce(() => pending.promise)
+    const loading = list.changeMessagePage(1)
+    socket.onNewMessage(liveMessage(51))
+    pending.resolve(messagePage(50, 1))
+    await loading
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(51)
+    expect(list.messages.value.map(message => message.id)).toEqual(Array.from({ length: 50 }, (_, index) => index + 1))
+  })
+
+  it('首次历史加载期间新消息跨过第50条边界，仍追到最新第二页且只计一次', async () => {
+    const pending = Promise.withResolvers()
+    let total = 50
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(total, params.page) : [])
+    http.get.mockImplementationOnce(() => pending.promise)
+    const socket = connectSocket()
+    const selecting = list.selectSession(session(11))
+    total = 51
+    socket.onNewMessage(liveMessage(51))
+    socket.onNewMessage(liveMessage(51))
+    pending.resolve(messagePage(50, 1))
+    await selecting
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(51)
+    expect(list.messagePagination.page).toBe(2)
+    expect(list.messages.value.map(message => message.id)).toEqual([51])
+  })
+
+  it('实时事件先于发送回执到达时按相同消息ID只计一次，仍打开最新页', async () => {
+    let total = 50
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(total, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    const pending = Promise.withResolvers()
+    http.post.mockReturnValueOnce(pending.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    total = 51
+    socket.onNewMessage(liveMessage(51, replyText))
+    pending.resolve({ session_id: 11, message: { ...liveMessage(51).message, sender_type: 'agent', content: replyText }, delivery: { delivery_status: 'delivered' } })
+    await sending
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(51)
+    expect(list.messagePagination.page).toBe(2)
+    expect(list.messages.value.map(message => message.id)).toEqual([51])
+  })
+
+  it('看过的历史消息重复事件不能追加到最新页或增加总数', async () => {
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(101, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    await list.changeMessagePage(1)
+    await list.changeMessagePage(3)
+    socket.onNewMessage(liveMessage(10, '重复的旧消息'))
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(101)
+    expect(list.messages.value.map(message => message.id)).toEqual([101])
+    await list.changeMessagePage(3)
+    expect(list.messages.value.map(message => message.id)).toEqual([101])
+  })
+
+  it('租户切换使在途发送、旧分页及旧socket失效，不恢复旧草稿和总数', async () => {
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(1, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    const pendingPage = Promise.withResolvers()
+    const pendingReply = Promise.withResolvers()
+    http.get.mockImplementationOnce(() => pendingPage.promise)
+    const loading = list.changeMessagePage(1)
+    http.post.mockReturnValueOnce(pendingReply.promise)
+    draft.value = replyText
+    const sending = list.sendMessage()
+    userStore.setUserInfo({ id: 'agent-b', tenant_id: 2 })
+    await settle(wrapper)
+    expect(list.currentSession.value).toBe(null)
+    expect(sockets[0].closed).toBe(true)
+    await list.selectSession(session(11))
+    socket.onNewMessage(liveMessage(92, '旧租户实时消息'))
+    pendingPage.resolve(messagePage(99, 1))
+    pendingReply.resolve(replyResponse('delivered'))
+    await Promise.all([loading, sending])
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(1)
+    expect(list.messages.value.map(message => message.id)).toEqual([1])
+    expect(draft.value).toBe('')
+    expect(feedback.success).not.toHaveBeenCalled()
+  })
 })
 
 afterEach(() => wrapper.unmount())
