@@ -368,10 +368,10 @@ describe('执行详情的节点记录', () => {
   it('直接读取数组，跳过和失败计入已结束记录，等待中的执行不能停止', async () => {
     execution.status = 'waiting'
     nodes = [
-      { id: 1, node_id: 'start', status: 'completed', duration_ms: 0 },
-      { id: 2, node_id: 'choice', status: 'skipped' },
-      { id: 3, node_id: 'job', status: 'failed', error: '节点失败原因' },
-      { id: 4, node_id: 'job', status: 'running' }
+      { id: 1, execution_id: 96, node_id: 'start', status: 'completed', duration_ms: 0 },
+      { id: 2, execution_id: 96, node_id: 'choice', status: 'skipped' },
+      { id: 3, execution_id: 96, node_id: 'job', status: 'failed', error: '节点失败原因' },
+      { id: 4, execution_id: 96, node_id: 'job', status: 'running' }
     ]
     await openPage(executionPath)
     expect(wrapper.get('.overview-row').text()).toContain('3 / 4')
@@ -384,12 +384,48 @@ describe('执行详情的节点记录', () => {
   })
 
   it('兼容列表包装和旧错误字段，优先展示节点 error', async () => {
-    nodes = { list: [{ id: 1, node_id: 'job', status: 'failed', error: '实际错误', error_message: '旧字段' }] }
+    nodes = { list: [{ id: 1, execution_id: 96, node_id: 'job', status: 'failed', error: '实际错误', error_message: '旧字段' }] }
     await openPage(executionPath)
     expect(wrapper.get('.node-error').text()).toBe('实际错误')
-    nodes = { data: [{ id: 1, node_id: 'job', status: 'failed', error_message: '旧字段' }] }
+    nodes = { data: [{ id: 1, execution_id: 96, node_id: 'job', status: 'failed', error_message: '旧字段' }] }
     await button('刷新').trigger('click')
     await settle(wrapper)
     expect(wrapper.get('.node-error').text()).toBe('旧字段')
+  })
+
+  it('节点明确属于另一执行时拒绝显示且禁止停止', async () => {
+    nodes = [{ id: 1, execution_id: 97, node_id: '其他执行节点', status: 'running' }]
+    await openPage(executionPath)
+    expect(wrapper.get('.el-alert').text()).toContain('执行记录与节点不匹配')
+    expect(wrapper.find('.timeline-card').exists()).toBe(false)
+    expect(button('停止执行').element.disabled).toBe(true)
+  })
+
+  it('刷新期间迟到的旧结果不覆盖已刷新的执行记录', async () => {
+    await openPage(executionPath)
+    const pending = Promise.withResolvers()
+    http.get.mockImplementationOnce(() => pending.promise)
+    await button('刷新').trigger('click')
+    await settle(wrapper)
+    execution = { ...execution, status: 'completed' }
+    await button('刷新').trigger('click')
+    await settle(wrapper)
+    pending.resolve({ ...execution, status: 'running' })
+    await settle(wrapper)
+    expect(wrapper.get('.overview-row').text()).toContain('已完成')
+    expect(button('停止执行').element.disabled).toBe(true)
+  })
+
+  it('停止确认期间重复点击只发一个停止请求', async () => {
+    const confirmation = Promise.withResolvers()
+    ElMessageBox.confirm.mockReturnValueOnce(confirmation.promise)
+    http.post.mockResolvedValue(null)
+    await openPage(executionPath)
+    await button('停止执行').trigger('click')
+    await button('停止执行').trigger('click')
+    expect(http.post).not.toHaveBeenCalled()
+    confirmation.resolve('confirm')
+    await settle(wrapper)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/workflows/executions/96/stop')
   })
 })

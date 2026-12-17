@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import WorkflowEditor from '@/views/workflowOrchestrator/Editor.vue'
 import { settle } from './settle-helper'
+import { createRouter, createMemoryHistory } from 'vue-router'
 
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { workflow_id: 'editor-test' } }) }))
 vi.mock('@/api/workflowOrchestrator.js', () => ({
   workflowOrchestratorApi: {
     listVersions: async () => [{
@@ -30,7 +30,9 @@ beforeEach(async () => {
   document.elementFromPoint = vi.fn()
   vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
   vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
-  editor = mount(WorkflowEditor, { global: { plugins: [ElementPlus], mocks: { $t: key => key } } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:workflow_id', component: WorkflowEditor }] })
+  await router.push('/editor-test')
+  editor = mount(WorkflowEditor, { global: { plugins: [ElementPlus, router], mocks: { $t: key => key } } })
   await settle(editor)
   vi.spyOn(editor.get('.canvas-body').element, 'getBoundingClientRect').mockReturnValue({
     left: 100, top: 60, width: 800, height: 500
@@ -128,28 +130,30 @@ describe('工作流编辑器指针交互', () => {
 })
 
 describe('工作流编辑器连线操作', () => {
-  it('双击的两次 click 不删除连线，编辑后保留去掉首尾空格的标签', async () => {
+  it('双击的两次 click 不删除连线，属性面板编辑后保留去掉首尾空格的标签', async () => {
     vi.useFakeTimers()
-    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '  条件成立  ' })
     const edge = editor.get('.edge-path')
     await dispatchPointer(edge, 'click', { detail: 1 })
     await vi.advanceTimersByTimeAsync(180)
     await dispatchPointer(edge, 'click', { detail: 2 })
     await edge.trigger('dblclick')
+    await editor.get('.properties input').setValue('  条件成立  ')
     await vi.advanceTimersByTimeAsync(1000)
     await settle(editor)
     expect(preview().edges).toEqual([{ source: 'start', target: 'wait', label: '条件成立' }])
     expect(editor.get('.edge-label').text()).toBe('条件成立')
   })
 
-  it('单击仍可删除连线', async () => {
+  it('单击选中后明确删除连线', async () => {
     vi.useFakeTimers()
     await dispatchPointer(editor.get('.edge-path'), 'click', { detail: 1 })
     await vi.advanceTimersByTimeAsync(1000)
+    expect(preview().edges).toHaveLength(1)
+    await editor.get('.properties button').trigger('click')
     expect(preview().edges).toEqual([])
   })
 
-  it('单击后又按键删除同一条边不会误删移到原位置的下一条边', async () => {
+  it('单击后按键选择同一条边，明确删除不会误删下一条边', async () => {
     const handle = await startLink()
     document.elementFromPoint.mockReturnValue(editor.get('.node-condition').element)
     await dispatchPointer(handle, 'pointerup', releasePoint)
@@ -157,12 +161,16 @@ describe('工作流编辑器连线操作', () => {
     const firstEdge = editor.get('.edge-path')
     await dispatchPointer(firstEdge, 'click', { detail: 1 })
     await firstEdge.trigger('keydown', { key: 'Enter' })
+    expect(preview().edges).toHaveLength(2)
+    await editor.get('.properties button').trigger('click')
     await vi.advanceTimersByTimeAsync(1000)
     expect(preview().edges).toEqual([{ source: 'wait', target: 'branch', label: '' }])
   })
 
-  it.each(['Enter', ' '])('键盘 %s 即时删除连线', async key => {
+  it.each(['Enter', ' '])('键盘 %s 选中后明确删除连线', async key => {
     await editor.get('.edge-path').trigger('keydown', { key })
+    expect(preview().edges).toHaveLength(1)
+    await editor.get('.properties button').trigger('click')
     expect(preview().edges).toEqual([])
   })
 })

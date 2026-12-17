@@ -11,7 +11,8 @@
           <span>{{ $t('流程定义') }}</span>
           <div class="header-actions">
             <el-select
-              v-model="currentVersion"
+              :model-value="currentVersion?.id"
+              :disabled="saving"
               style="width: 140px"
               :placeholder="$t('选择版本')"
               @change="onVersionChange"
@@ -20,30 +21,39 @@
                 v-for="v in versions"
                 :key="v.id"
                 :label="`${v.version}v - ${statusText(v.status)}`"
-                :value="v"
+                :value="v.id"
               />
             </el-select>
             <el-button
               v-if="currentVersion && currentVersion.status === 'draft'"
               type="success"
+              :disabled="saving"
               @click="publishCurrent"
             >
               {{ $t('发布此版本') }}
             </el-button>
             <el-button
               type="primary"
+              :disabled="saving || currentVersion?.status !== 'draft'"
               @click="save"
             >
               {{ $t('保存') }}
             </el-button>
-            <el-button @click="saveAsNew">
+            <el-button
+              :disabled="saving || !currentVersion"
+              @click="saveAsNew"
+            >
               {{ $t('保存为新版本') }}
             </el-button>
           </div>
         </div>
       </template>
 
-      <div class="editor-body">
+      <div
+        v-if="currentVersion"
+        class="editor-body"
+        :inert="saving"
+      >
         <div class="palette">
           <h4>{{ $t('节点类型') }}</h4>
           <div
@@ -89,7 +99,7 @@
 
           <el-divider />
           <div class="palette-tip">
-            <p>{{ $t('提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。') }}</p>
+            <p>{{ $t('从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。') }}</p>
           </div>
         </div>
 
@@ -102,9 +112,9 @@
             ref="canvasBodyRef"
             class="canvas-body"
             @pointermove="onPointerMove"
-            @pointerup="onPointerEnd"
-            @pointercancel="onPointerEnd"
-            @lostpointercapture="onPointerEnd"
+            @pointerup="onPointerUp"
+            @pointercancel="cancelPointer"
+            @lostpointercapture="cancelPointer"
           >
             <svg class="edge-svg">
               <defs>
@@ -131,11 +141,11 @@
                 marker-end="url(#wf-arrow)"
                 role="button"
                 tabindex="0"
-                aria-label="删除连线"
-                @click="scheduleEdgeRemoval(edges[idx])"
-                @keydown.enter.prevent="removeEdge(edges[idx])"
-                @keydown.space.prevent="removeEdge(edges[idx])"
-                @dblclick.stop="editEdgeLabel(edges[idx])"
+                :aria-label="`${$t('连线标签')} ${edges[idx].source} → ${edges[idx].target} ${edge.label}`"
+                :aria-pressed="selectedEdge === edges[idx]"
+                @click="selectEdge(idx)"
+                @keydown.enter.prevent="selectEdge(idx)"
+                @keydown.space.prevent="selectEdge(idx)"
               />
               <text
                 v-for="(edge, idx) in edgePaths"
@@ -161,9 +171,9 @@
               tabindex="0"
               :style="{ left: node.x + 'px', top: node.y + 'px' }"
               :class="[`node-${node.type}`, { selected: idx === selectedNodeIdx, 'link-target': linking.active && linking.sourceIdx !== idx && !isLinkedFromSource(idx) }]"
-              @click="selectedNodeIdx = idx"
-              @keydown.enter.prevent="selectedNodeIdx = idx"
-              @keydown.space.prevent="selectedNodeIdx = idx"
+              @click="selectNode(idx)"
+              @keydown.enter.self.prevent="selectNode(idx)"
+              @keydown.space.self.prevent="selectNode(idx)"
               @pointerdown.stop="onPointerDown(idx, $event)"
             >
               <div class="node-type-tag">
@@ -177,6 +187,7 @@
                 type="danger"
                 size="small"
                 circle
+                @pointerdown.stop
                 @click.stop="removeNode(idx)"
               >
                 <el-icon><Delete /></el-icon>
@@ -198,8 +209,22 @@
 
         
         <div class="properties">
-          <h4>{{ $t('节点属性') }}</h4>
-          <template v-if="selectedNodeIdx >= 0 && nodes[selectedNodeIdx]">
+          <h4>{{ selectedEdge ? $t('连线标签') : $t('节点属性') }}</h4>
+          <template v-if="selectedEdge">
+            <p>{{ selectedEdge.source }} → {{ selectedEdge.target }}</p>
+            <el-input
+              v-model.trim="selectedEdge.label"
+              :aria-label="$t('连线标签')"
+            />
+            <el-button
+              type="danger"
+              plain
+              @click="removeSelectedEdge"
+            >
+              {{ $t('删除连线') }}
+            </el-button>
+          </template>
+          <template v-else-if="selectedNodeIdx >= 0 && nodes[selectedNodeIdx]">
             <el-form
               :model="nodes[selectedNodeIdx]"
               label-width="90px"
@@ -262,16 +287,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch as _watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Lightning, Operation, Share, ForkSpoon, VideoPlay } from '@element-plus/icons-vue'
 import { workflowOrchestratorApi } from '@/api/workflowOrchestrator.js'
-// FA-WF-09：普通保存与另存共用同一确定性序列化函数（config_text → config）
 import { buildPayloadDefinition } from '../../utils/workflowDefinition.js'
 import { isConfirmCancel, actionErrorMessage } from '../../utils/workflowAction.js'
 
 const route = useRoute()
+const router = useRouter()
 const workflowId = computed(() => route.params.workflow_id || '')
 
 const nodeTypes = [
@@ -285,9 +310,21 @@ const nodeTypes = [
 const nodeTypeLabel = (v) => nodeTypes.find(t => t.value === v)?.label || v
 const selectedNodeType = ref('trigger')
 const selectedNodeIdx = ref(-1)
+const selectedEdge = ref(null)
+
+const selectNode = (idx) => {
+  selectedEdge.value = null
+  selectedNodeIdx.value = idx
+}
+
+const selectEdge = (idx) => {
+  selectedNodeIdx.value = -1
+  selectedEdge.value = definition.edges[idx]
+}
 
 const versions = ref([])
 const currentVersion = ref(null)
+const saving = ref(false)
 const definition = reactive({ nodes: [], edges: [] })
 
 const NODE_W = 140;
@@ -322,6 +359,28 @@ const edges = computed({
 })
 
 const definitionJson = computed(() => JSON.stringify(definition, null, 2))
+const savedCanvas = ref(definitionJson.value)
+const hasChanges = computed(() => savedCanvas.value !== definitionJson.value)
+
+const confirmDiscard = async () => {
+  if (saving.value) return false
+  if (!hasChanges.value) return true
+  try {
+    await ElMessageBox.confirm('画布有未保存的修改，确认放弃？', '放弃修改', { type: 'warning' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const warnBeforeUnload = (event) => {
+  if (!hasChanges.value && !saving.value) return
+  event.preventDefault()
+  event.returnValue = true
+}
+
+onBeforeRouteLeave(confirmDiscard)
+onBeforeRouteUpdate(confirmDiscard)
 
 const edgePaths = computed(() => {
   return definition.edges.map((edge) => {
@@ -355,11 +414,11 @@ const onPointerDown = (idx, ev) => {
   const canvasTop = canvasRect ? canvasRect.top : 0
   dragging.offsetX = ev.clientX - canvasLeft - (node.x || 0);
   dragging.offsetY = ev.clientY - canvasTop - (node.y || 0)
-  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { cancelPointer(ev) }
 };
 
 const onPointerMove = (ev) => {
-  if (dragging.active && dragging.pointerId === ev.pointerId) {
+  if (dragging.active && dragging.pointerId === ev.pointerId && dragging.idx >= 0) {
     const node = definition.nodes[dragging.idx]
     if (!node) { dragging.active = false; dragging.idx = -1; return }
     const canvasRect = canvasBodyRef.value?.getBoundingClientRect()
@@ -380,45 +439,48 @@ const onPointerMove = (ev) => {
   }
 }
 
-const completeLink = (ev) => {
-  const targetBox = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.node-box')
-  if (!targetBox || targetBox.parentElement !== canvasBodyRef.value) return
-  const targetIdx = Number(targetBox.dataset.nodeIndex)
-  const targetId = definition.nodes[targetIdx]?.id
-  const sourceId = linking.sourceId
-  if (!sourceId || !targetId || sourceId === targetId) return
-  if (definition.nodes[linking.sourceIdx]?.id !== sourceId) return
-  if (isLinkedFromSource(targetIdx)) {
-    ElMessage.warning('已存在相同连线')
-    return
-  }
-  definition.edges.push({ source: sourceId, target: targetId, label: '' })
-  ElMessage.success('已添加连线')
+const releasePointer = (target, pointerId) => {
+  try { target?.releasePointerCapture?.(pointerId) } catch { return }
 }
 
-const onPointerEnd = (ev) => {
+const cancelPointer = (ev) => {
   if (dragging.active && dragging.pointerId === ev.pointerId) {
     dragging.active = false
     dragging.idx = -1
-    dragging.pointerId = -1
+    releasePointer(ev.target, dragging.pointerId)
   }
   if (linking.active && linking.pointerId === ev.pointerId) {
-    if (ev.type === 'pointerup') completeLink(ev)
     linking.active = false
     linking.sourceIdx = -1
     linking.sourceId = ''
+    releasePointer(ev.target, linking.pointerId)
     linking.pointerId = -1
   }
 }
 
-const EDGE_DOUBLE_CLICK_MS = 500
-const edgeRemovalTimers = new Map()
+const onPointerUp = (ev) => {
+  try {
+    if (!linking.active || linking.pointerId !== ev.pointerId) return
+    const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.node-box')
+    if (!target || !canvasBodyRef.value?.contains(target)) return
+    const targetIdx = Number(target.dataset.nodeIndex)
+    const targetId = definition.nodes[targetIdx]?.id
+    if (!targetId || !linking.sourceId || linking.sourceId === targetId) return
+    if (isLinkedFromSource(targetIdx)) {
+      ElMessage.warning('已存在相同连线')
+      return
+    }
+    definition.edges.push({ source: linking.sourceId, target: targetId, label: '' })
+    ElMessage.success('已添加连线')
+  } finally {
+    cancelPointer(ev)
+  }
+}
 
 onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', warnBeforeUnload)
   dragging.active = false
   linking.active = false
-  for (const timer of edgeRemovalTimers.values()) clearTimeout(timer)
-  edgeRemovalTimers.clear()
 })
 
 const onLinkStart = (idx, ev) => {
@@ -431,7 +493,7 @@ const onLinkStart = (idx, ev) => {
   const canvasRect = canvasBodyRef.value?.getBoundingClientRect()
   linking.curX = ev.clientX - (canvasRect?.left || 0)
   linking.curY = ev.clientY - (canvasRect?.top || 0)
-  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { cancelPointer(ev) }
 };
 
 const isLinkedFromSource = (idx) => {
@@ -457,29 +519,6 @@ const tempEdgePath = computed(() => {
   return `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ty}, ${tx} ${ty}`
 });
 
-const cancelEdgeRemoval = (edge) => {
-  clearTimeout(edgeRemovalTimers.get(edge))
-  edgeRemovalTimers.delete(edge)
-}
-
-const scheduleEdgeRemoval = (edge) => {
-  cancelEdgeRemoval(edge)
-  edgeRemovalTimers.set(edge, setTimeout(() => removeEdge(edge), EDGE_DOUBLE_CLICK_MS))
-}
-
-const editEdgeLabel = async (edge) => {
-  if (!edge) return
-  cancelEdgeRemoval(edge)
-  try {
-    const { value } = await ElMessageBox.prompt('请输入连线标签（可选，用于条件分支）', '连线标签', {
-      inputPlaceholder: '留空表示默认分支',
-      inputValue: edge.label || '',
-      inputValidator: () => true
-    })
-    edge.label = (value || '').trim()
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-}
-
 let idCounter = 1;
 const addNode = () => {
   const type = selectedNodeType.value
@@ -492,7 +531,7 @@ const addNode = () => {
     config_text: ''
   }
   definition.nodes.push(newNode)
-  selectedNodeIdx.value = definition.nodes.length - 1
+  selectNode(definition.nodes.length - 1)
 }
 
 const removeNode = (idx) => {
@@ -501,13 +540,15 @@ const removeNode = (idx) => {
   if (removedId) {
     definition.edges = definition.edges.filter(e => (e.source || e.from) !== removedId && (e.target || e.to) !== removedId)
   }
-  if (selectedNodeIdx.value >= definition.nodes.length) selectedNodeIdx.value = definition.nodes.length - 1
+  if (!definition.edges.includes(selectedEdge.value)) selectedEdge.value = null
+  if (selectedNodeIdx.value === idx) selectedNodeIdx.value = -1
+  else if (selectedNodeIdx.value > idx) selectedNodeIdx.value--
 }
 
-const removeEdge = (edge) => {
-  cancelEdgeRemoval(edge)
-  const idx = definition.edges.indexOf(edge)
-  if (idx >= 0) definition.edges.splice(idx, 1)
+const removeSelectedEdge = () => {
+  const index = definition.edges.indexOf(selectedEdge.value)
+  if (index >= 0) definition.edges.splice(index, 1)
+  selectedEdge.value = null
 }
 
 const clearAll = async () => {
@@ -515,8 +556,8 @@ const clearAll = async () => {
     await ElMessageBox.confirm('确认清空所有节点？', '确认', { type: 'warning' })
     definition.nodes = []
     definition.edges = []
-    selectedNodeIdx.value = -1
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+    selectNode(-1)
+  } catch { return }
 }
 
 const autoLayout = () => {
@@ -576,25 +617,20 @@ const autoLayout = () => {
 const loadVersions = async () => {
   try {
     const result = await workflowOrchestratorApi.listVersions(workflowId.value)
-    versions.value = Array.isArray(result)
-      ? result
-      : (Array.isArray(result?.list) ? result.list
-        : (Array.isArray(result?.data) ? result.data : []));
-    if (versions.value.length > 0) {
-      // 优先打开有内容的版本：草稿可能是「另存为空」留下的空壳（definition.nodes
-      // 为空），直接选中它会让画布空无一物，接着「保存为新版本」又把空定义写成
-      // 新版本，看起来像「一保存就把节点弄丢了」。按「已激活 → 有节点 → 最新」排序。
-      const nodeCount = (v) => ((v.definition && Array.isArray(v.definition.nodes)) ? v.definition.nodes.length : 0)
-      const sorted = [...versions.value].sort((a, b) => {
-        const activeDiff = (b.status === 'active' ? 1 : 0) - (a.status === 'active' ? 1 : 0)
-        if (activeDiff) return activeDiff
-        const nodeDiff = nodeCount(b) - nodeCount(a)
-        if (nodeDiff) return nodeDiff
-        return (b.version || 0) - (a.version || 0)
-      })
-      currentVersion.value = sorted[0]
-      loadDefinition()
+    const records = result?.data ?? result
+    versions.value = Array.isArray(records) ? records : (Array.isArray(records?.list) ? records.list : [])
+    const requestedId = route.query.version_id
+    if (requestedId !== undefined) {
+      currentVersion.value = versions.value.find(version => String(version.id) === requestedId)
+    } else {
+      currentVersion.value = versions.value.find(version => version.definition?.nodes?.length) || versions.value[0]
     }
+    if (!currentVersion.value) {
+      ElMessage.error('工作流版本不存在，请重新选择')
+      return
+    }
+    loadDefinition()
+    savedCanvas.value = definitionJson.value
   } catch (e) {
     ElMessage.error('加载版本失败: ' + (e?.message || ''))
   }
@@ -602,6 +638,7 @@ const loadVersions = async () => {
 
 const loadDefinition = () => {
   if (!currentVersion.value) return
+  selectNode(-1)
   const def = currentVersion.value.definition || {}
   const rawNodes = Array.isArray(def.nodes) ? def.nodes : []
   const rawEdges = Array.isArray(def.edges) ? def.edges : []
@@ -611,7 +648,6 @@ const loadDefinition = () => {
     try {
       configText = Object.keys(cfg).length ? JSON.stringify(cfg) : (n.config_text || '')
     } catch {
-      // 序列化失败时回退到原始 config_text
       configText = n.config_text || ''
     }
     return {
@@ -628,8 +664,8 @@ const loadDefinition = () => {
   }))
 }
 
-const onVersionChange = () => {
-  loadDefinition()
+const onVersionChange = (id) => {
+  return router.replace({ query: { ...route.query, version_id: String(id) } })
 }
 
 const statusText = (s) => ({ draft: '草稿', published: '已发布', archived: '已归档' }[s] || s)
@@ -653,85 +689,110 @@ const validateDefinition = () => {
   return ''
 };
 
-const save = async () => {
-  if (!currentVersion.value) {
-    ElMessage.warning('没有版本可保存')
-    return
-  }
+const serializeCanvas = () => {
   const err = validateDefinition()
-  if (err) {
-    ElMessage.error(err)
-    return
-  }
-  let payloadDefinition
-  try {
-    payloadDefinition = buildPayloadDefinition(definition)
-  } catch (e) {
-    ElMessage.error(e?.message || '配置序列化失败')
-    return
-  }
-  try {
-    await workflowOrchestratorApi.updateVersion(currentVersion.value.id, {
-      name: currentVersion.value.name,
-      description: currentVersion.value.description,
-      definition: payloadDefinition
-    })
-    ElMessage.success('保存成功')
-    loadVersions()
-  } catch (e) {
-    ElMessage.error('保存失败: ' + (e?.message || ''))
+  if (err) throw new Error(err)
+  return buildPayloadDefinition(definition)
+}
+
+const checkDraft = async (version, expectedRevision) => {
+  const result = await workflowOrchestratorApi.getVersion(version.id)
+  const latest = result?.data ?? result
+  if (latest?.id !== version.id || latest.status !== 'draft' || latest.revision !== expectedRevision) {
+    throw new Error('草稿已变更，请另存当前修改或重新加载版本')
   }
 }
 
-const saveAsNew = async () => {
-  const err = validateDefinition()
-  if (err) {
-    ElMessage.error(err)
-    return
-  }
-  // FA-WF-09：另存同样经确定性序列化，确保 config_text → config，失败不显示成功
-  let payloadDefinition
+const saveDraft = async (publish) => {
+  const version = currentVersion.value
+  if (saving.value || version?.status !== 'draft') return
+  saving.value = true
+  const canvas = definitionJson.value
+  let publishing = false
   try {
-    payloadDefinition = buildPayloadDefinition(definition)
+    const payloadDefinition = serializeCanvas()
+    if (publish) {
+      const action = hasChanges.value ? '保存修改并发布' : '发布'
+      try {
+        await ElMessageBox.confirm(`确认${action}版本 ${version.version}v？`, '发布确认', { type: 'warning' })
+      } catch (e) {
+        if (isConfirmCancel(e)) return
+        throw e
+      }
+    }
+    await checkDraft(version, version.revision)
+    if (canvas !== definitionJson.value) throw new Error('画布已变更，请重新确认')
+    if (!publish || hasChanges.value) {
+      await workflowOrchestratorApi.updateVersion(version.id, {
+        name: version.name,
+        description: version.description,
+        changelog: version.changelog,
+        definition: payloadDefinition
+      })
+      version.revision++
+      if (publish) await checkDraft(version, version.revision)
+      savedCanvas.value = canvas
+    }
+    if (!publish) {
+      ElMessage.success('保存成功')
+      return
+    }
+    if (hasChanges.value) throw new Error('画布已变更，请重新确认')
+    publishing = true
+    await workflowOrchestratorApi.publishVersion(version.id)
+    version.status = 'published'
+    ElMessage.success('发布成功')
   } catch (e) {
-    ElMessage.error(e?.message || '配置序列化失败')
-    return
+    ElMessage.error(actionErrorMessage(publish ? '发布' : '保存', e))
+    if (publishing) {
+      try {
+        const result = await workflowOrchestratorApi.getVersion(version.id)
+        const latest = result?.data ?? result
+        version.status = latest.status
+        if (version.revision !== latest.revision) savedCanvas.value = null
+      } catch (readError) {
+        ElMessage.error(actionErrorMessage('核对发布状态', readError))
+      }
+    }
+  } finally {
+    saving.value = false
   }
-  // 空画布另存会把「节点丢失」固化成一个新版本：先拦住，避免成功提示掩盖问题。
-  if (!Array.isArray(payloadDefinition.nodes) || payloadDefinition.nodes.length === 0) {
-    ElMessage.error('画布为空，无法另存为新版本；请先添加节点')
-    return
-  }
+}
+
+const save = () => saveDraft(false)
+const publishCurrent = () => saveDraft(true)
+
+const saveAsNew = async () => {
+  if (saving.value || !currentVersion.value) return
+  saving.value = true
+  const canvas = definitionJson.value
+  let created
   try {
-    const _result = await workflowOrchestratorApi.createVersion({
+    const payloadDefinition = serializeCanvas()
+    if (!payloadDefinition.nodes.length) throw new Error('画布为空，无法另存为新版本；请先添加节点')
+    const result = await workflowOrchestratorApi.createVersion({
       workflow_id: workflowId.value,
       name: `${workflowId.value}_v${versions.value.length + 1}`,
       description: currentVersion.value?.description || '',
       definition: payloadDefinition
     })
+    created = result?.data ?? result
+    if (!created?.id) throw new Error('未返回新版本 ID，请刷新列表核对')
+    savedCanvas.value = canvas
     ElMessage.success('新版本创建成功')
-    loadVersions()
   } catch (e) {
     ElMessage.error('创建失败: ' + (e?.message || ''))
+    return
+  } finally {
+    saving.value = false
   }
+  await onVersionChange(created.id)
 }
 
-const publishCurrent = async () => {
-  if (!currentVersion.value) return
-  try {
-    await ElMessageBox.confirm('确认发布此版本？', '发布确认', { type: 'warning' })
-    await workflowOrchestratorApi.publishVersion(currentVersion.value.id)
-    ElMessage.success('发布成功')
-    loadVersions()
-  } catch (e) {
-    // FA-WF-11：用户取消安静返回；API/网络失败显式报错并回读版本列表。
-    if (isConfirmCancel(e)) return
-    ElMessage.error(actionErrorMessage('发布', e))
-    loadVersions()
-  }
-}
-
-onMounted(loadVersions)
+onMounted(() => {
+  window.addEventListener('beforeunload', warnBeforeUnload)
+  loadVersions()
+})
 </script>
 
 <style scoped>
@@ -817,8 +878,9 @@ onMounted(loadVersions)
   pointer-events: stroke;
   cursor: pointer;
 }
-.edge-path:hover {
-  stroke: #f56c6c;
+.edge-path:hover, .edge-path:focus-visible, .edge-path[aria-pressed="true"] {
+  stroke: var(--el-color-primary);
+  stroke-width: 4;
 }
 .edge-label {
   font-size: 11px;
@@ -826,6 +888,7 @@ onMounted(loadVersions)
   pointer-events: none;
 }
 .node-box {
+  touch-action: none;
   position: absolute;
   width: 140px;
   padding: 10px 12px;
@@ -920,6 +983,7 @@ onMounted(loadVersions)
   box-shadow: 0 0 0 2px var(--el-color-primary-light-9);
 }
 .edge-path.temp-edge {
+  pointer-events: none;
   stroke: var(--el-color-primary);
   stroke-dasharray: 6 4;
   stroke-width: 2;

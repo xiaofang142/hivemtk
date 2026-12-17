@@ -156,11 +156,11 @@
                 </span>
               </div>
               <div
-                v-if="node.error"
+                v-if="node.error || node.error_message"
                 class="node-error"
               >
                 <el-icon><WarningFilled /></el-icon>
-                {{ node.error }}
+                {{ node.error || node.error_message }}
               </div>
               <div
                 v-if="node.output_data"
@@ -199,9 +199,8 @@ let requestVersion = 0
 const execution = ref({})
 const nodeExecutions = ref([])
 
-const completedCount = computed(() =>
-  nodeExecutions.value.filter(n => ['completed', 'failed', 'skipped', 'terminated'].includes(n.status)).length
-)
+const isFinished = node => ['completed', 'failed', 'skipped', 'terminated'].includes(node.status)
+const completedCount = computed(() => nodeExecutions.value.filter(isFinished).length)
 const progressPercent = computed(() => {
   if (nodeExecutions.value.length === 0) return 0
   return Math.round((completedCount.value / nodeExecutions.value.length) * 100)
@@ -243,11 +242,14 @@ const loadData = async () => {
   loading.value = true
   try {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('执行编号无效')
-    const [record, nodes] = await Promise.all([
+    const [execResult, nodesResult] = await Promise.all([
       workflowOrchestratorApi.getExecution(id),
       workflowOrchestratorApi.getNodeExecutions(id)
     ])
     if (version !== requestVersion) return
+    const record = execResult?.data ?? execResult
+    const records = nodesResult?.data ?? nodesResult
+    const nodes = Array.isArray(records) ? records : records?.list
     if (record?.id !== id || !Array.isArray(nodes) || nodes.some(node => node.execution_id !== id)) {
       throw new Error('执行记录与节点不匹配')
     }
@@ -281,7 +283,7 @@ const handleStop = async () => {
 };
 
 const statusType = (s) => ({ running: 'primary', completed: 'success', failed: 'danger', terminated: 'warning', pending: 'info' }[s] || 'info');
-const statusText = (s) => ({ running: '运行中', completed: '已完成', failed: '失败', terminated: '已终止', skipped: '已跳过', pending: '等待中' }[s] || s)
+const statusText = (s) => ({ running: '运行中', completed: '已完成', failed: '失败', terminated: '已终止', pending: '等待中', waiting: '等待中', skipped: '已跳过' }[s] || s)
 const formatTime = (t) => {
   if (!t) return ''
   return new Date(t).toLocaleString('zh-CN', { hour12: false })
