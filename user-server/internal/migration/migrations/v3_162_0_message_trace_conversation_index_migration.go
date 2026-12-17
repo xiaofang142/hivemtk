@@ -21,7 +21,9 @@ func NewMessageTraceConversationIndexMigration(db *gorm.DB) *MessageTraceConvers
 
 func (*MessageTraceConversationIndexMigration) Version() string { return "v3.162.0" }
 
-func (*MessageTraceConversationIndexMigration) Name() string { return "message_trace_conversation_id_desc_index" }
+func (*MessageTraceConversationIndexMigration) Name() string {
+	return "message_trace_conversation_id_desc_index"
+}
 
 func (*MessageTraceConversationIndexMigration) Description() string {
 	return "message_trace 增加 (conversation_id, id DESC) 复合索引，消除监控链路相关子查询逐行回表"

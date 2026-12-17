@@ -177,7 +177,7 @@ func DefaultParamDefs() []ParamDef {
 
 		{Group: "smart_cs", Key: "reply_recovery_history_boundary", Name: "回复补偿历史边界",
 			Description: "仅本租户覆盖行生效；由专用运维入口 hold 后冻结真实 hub 上界，冻结后不可更新或重置。未配置保持原行为；hold、无效值或读取失败暂停补偿。",
-			ValueType: "json", DefaultValue: "{}", ReadOnly: true, Restart: false, Risk: "danger"},
+			ValueType:   "json", DefaultValue: "{}", ReadOnly: true, Restart: false, Risk: "danger"},
 		{Group: "smart_cs", Key: "confidence_threshold", Name: "智能客服置信度阈值",
 			Description: "置信度高于此值才走自动 AI 回复，否则转人工",
 			ValueType:   "float", Risk: "warning", DefaultValue: "0.7", Min: strPtr("0.3"), Max: strPtr("0.99"), Step: strPtr("0.05")},

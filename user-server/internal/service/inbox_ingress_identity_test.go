@@ -186,9 +186,6 @@ func TestIngressIdentity_InstallationSequencePersistence(t *testing.T) {
 				if err := database.Where("msg_id = ?", id).First(&stored).Error; err != nil || stored.InstallationID != install || stored.ClientSeq == nil || *stored.ClientSeq != 17 {
 					t.Errorf("安装身份应完整落库，期望 %q 实际 %q err=%v", install, stored.InstallationID, err)
 				}
-				// 同一安装内序号被重用时，后到的不同事件必须顺延落库：
-				// SageX 的本地计数器会因清空/重装/迁移重新从低位分配，把序号
-				// 当硬唯一键会让这些客户消息永久丢失（实测 6 小时丢 145 条）。
 				collisionID := id + "-collision"
 				if err := persist(collisionID, install, 17); err != nil {
 					t.Errorf("同安装 %q 序号重用时必须顺延落库而非报错，实际 %v", install, err)
@@ -323,7 +320,7 @@ func TestIngressIdentity_RecheckScopeIsolation(t *testing.T) {
 		{"异租户", 502, model.ChannelPersonalWX, "account-A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{})
+			database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.TenantConfigParam{})
 			ctx := tenant.WithTenantID(context.Background(), 501)
 			otherCtx := tenant.WithTenantID(context.Background(), tc.tenant)
 			scope := repository.MessageHubConversationScope{Platform: model.ChannelPersonalWX, AccountID: "account-A"}
@@ -373,7 +370,7 @@ func TestIngressIdentity_RecheckScopeIsolation(t *testing.T) {
 }
 
 func TestIngressIdentity_RecheckPendingInSameScope(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.TenantConfigParam{})
 	ctx := tenant.WithTenantID(context.Background(), 501)
 	scope := repository.MessageHubConversationScope{Platform: model.ChannelPersonalWX, AccountID: "account-A"}
 	const conv = "shared-peer"
