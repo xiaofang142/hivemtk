@@ -54,10 +54,12 @@ func aiResultProvenanceFixture(t *testing.T, database *gorm.DB, base context.Con
 		accountID = "platform-provenance-account"
 	}
 	ctx := tenant.WithTenantID(base, c01TenantA)
+	conversationID := "ai-result-provenance-conversation"
+	traceID := tracing.GenerateTraceID()
 	hubs := make([]model.MessageHub, 3)
 	for index := range hubs {
 		hubs[index] = model.MessageHub{TenantID: c01TenantA, Platform: "douyin", AccountID: accountID,
-			ConversationID: "ai-result-provenance-conversation", MsgID: fmt.Sprintf("ai-result-provenance-%d", index),
+			ConversationID: conversationID, TraceID: traceID, MsgID: fmt.Sprintf("ai-result-provenance-%d", index),
 			Direction: "inbound", MsgType: "text", SenderID: "synthetic-customer", Content: "合成私密触发正文",
 			SentAt: time.Now(), IsGroup: group, Extra: model.JSONMap{"account_namespace": namespace, "secret": "synthetic-extra-secret"}}
 		if group {
@@ -92,7 +94,7 @@ func aiResultProvenanceFixture(t *testing.T, database *gorm.DB, base context.Con
 		decision: AccountMessageDecision{Account: account, Enabled: true, Threshold: 2, AgentID: agentID}})
 	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, claim)
 	turn := tracing.BusinessTurnID(c01TenantA, "douyin", accountID, hubs[2].ConversationID, hubs[2].MsgID)
-	ctx = tracing.WithCarrier(ctx, &tracing.Carrier{TenantID: c01TenantA, TraceID: "ai-result-provenance-trace", TurnID: turn,
+	ctx = tracing.WithCarrier(ctx, &tracing.Carrier{TenantID: c01TenantA, TraceID: hubs[2].TraceID, TurnID: turn,
 		Channel: "douyin", AccountID: accountID, ConversationID: hubs[2].ConversationID, MsgID: hubs[2].MsgID, Direction: "inbound"})
 	req := webhookReplyRequest{channel: ChannelDouyin, accountID: accountID, hub: &hubs[2],
 		payload: &ParsedPayload{EventID: "ai-result-provenance-event", ChatID: hubs[2].ConversationID, Sender: hubs[2].SenderID,
@@ -253,7 +255,15 @@ func TestWebhookAIResultProvenance_AcceptedIsNotPlatformDelivery(t *testing.T) {
 	service.ingressSvc.cache = newAIResultProvenanceCache(t)
 	seedCanonicalAccountReplyPolicy(t, database, c01TenantA, req.accountID, req.agent.AgentID)
 	useLegacyBridgeFixture(t)
+	carrier := tracing.CarrierFromContext(ctx)
+	if carrier == nil || carrier.TraceID == "" || carrier.TraceID != req.hub.TraceID {
+		t.Fatalf("入站 hub 与生成载体必须共享已持久化追踪：carrier=%+v hub_trace=%q", carrier, req.hub.TraceID)
+	}
+	expectedCarrier := *carrier
 	ctx = localBridgeSubmitContextCustomEdition(t, ctx, req.hub.Platform, req.accountID, "text")
+	if actualCarrier := tracing.CarrierFromContext(ctx); actualCarrier == nil || *actualCarrier != expectedCarrier {
+		t.Fatalf("桥接授权上下文必须保留生成前载体：实际=%+v 预期=%+v", actualCarrier, expectedCarrier)
+	}
 	releaseReplyClaimForTest(t, req.payload.EventID)
 	service.deliverAIResult(ctx, req, &HandleResult{SessionID: "ai-result-provenance-accepted", AIReplied: true, Reply: "合成待出库答案"}, nil)
 	row := aiResultProvenanceRows(t, database, ctx, 1)[0]
@@ -269,7 +279,7 @@ func TestWebhookAIResultProvenance_AcceptedIsNotPlatformDelivery(t *testing.T) {
 	if err := database.WithContext(ctx).Where("tenant_id = ? AND direction = ? AND conversation_id = ?", c01TenantA, "outbound", req.hub.ConversationID).Find(&outbound).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(outbound) != 1 || outbound[0].Status != "pending" || !claim.consumed.Load() {
+	if len(outbound) != 1 || outbound[0].Status != "pending" || outbound[0].TraceID != expectedCarrier.TraceID || !claim.consumed.Load() {
 		t.Fatalf("必须真实写入一个 pending 出站并消费计数批次：rows=%+v consumed=%t", outbound, claim.consumed.Load())
 	}
 }

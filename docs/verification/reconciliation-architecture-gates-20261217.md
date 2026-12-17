@@ -134,3 +134,13 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWebhookAIResultProvenanc
 根因回溯为发送收尾 `sendOutboundWithEvidence` 调用 `ReleaseAIProcessingFlag`，后者必需 `cache.Delete(ctx, key)`；原共享 stub 只覆盖 Get。本次仅在自有 `webhook_ai_result_provenance_test.go` 定义专用 `aiResultProvenanceCache`，显式 Get 返回 `"false", nil`、Delete 返回 nil，嵌入每例新建的非 nil `cache.MemoryCache` 承接 Set/SetNX/Exists/Incr 等其他完整缓存契约，通过 t.Cleanup 关闭其清理协程。GenerationFailed 与 Accepted 两处改用该专用夹具，不修改共享 stub、测试断言或任何生产实现。
 
 此补丁基于 `457cf5e72` 单独追加，仅包含测试和本文，可在主会话尚未纳入实现时单独 cherry-pick，先消除夹具 panic 再验证 TerminalSkip 的真实红。`7d50dfc41` 和 `457cf5e72` 不 amend、不重写。实测 gofmt 无格式输出、git diff --check 与暂存差异检查通过，定向暂存后文档链接门扫描 402 个 Markdown、断链 0。Go test/build/vet、DB 仍为 not-run，运行时结果由主会话单槽重跑确认。既有 graphify 后台任务等待完成通知，不启动重复重建；监测保持 paused，未操作主树、发布或消息。
+
+### Accepted 载体断言失败：入站追踪夹具不完整
+
+主会话报告完整 Service 耗时 706.357 秒，原 49 个失败降至 5 个，其余来源测试与 TerminalSkip 均未见 FAIL。本子任务只读用户批准的临时日志 `contact-action-service-combination-70fb68144-final-20261217.log`，第 8963–8964 行确认 AcceptedIsNotPlatformDelivery 在载体断言处失败：tenant=501、生成 msg ID 准确、DurationMeasured=true，Input provenance 完整，输出为 answer_accepted/send_accepted=true/enqueued=true/platform_delivery_confirmed=false，但 TraceID 从夹具的任意字符串变为 `tr-21555208d38d474fdb386bf822048c40158f64cc`。这条日志在断言处终止，不能据此声称后面的 pending 行与批次消费断言已动态通过。
+
+逐层只读结论：`localBridgeSubmitContextCustomEdition` 仅调用 `edition.WithContext` 和 `localBridgeSubmitContext`；后者通过 `capregistry.WithSubmissionBinding/WithCellEvidence` 在原 ctx 上添加不同 key 的值，不重置 Carrier。`deliverAIResult` 的 WithAnswerAttempt 复制父 Carrier，HandleResultToContext 保留该副本；发送进入 `outboundLifecycle.prepare` 时发现夹具的 Source.TraceID 为空，调用 `LinkOutboundTraceID`。测试没有 ingest trace，因此该函数使用 `NodeTraceID(conversationID, "")` 并修改当前生成尝试的 Carrier.TraceID，记录结果时得到日志中的会话回退值；原测试断言使用的外层父 Carrier 仍是任意字符串。TurnID 按准确消息身份派生，未在该路径丢失。日志的 Direction 为空来自 recordWebhookAIResult 未设置 NodeSpan.Direction，而 nodeToPending 不从 Carrier 补 Direction，是既有节点口径，不能据此推断授权 helper 清空了 Carrier。
+
+生产 `inbox_ingress_persist.go` 在入站落库前通过 LinkInboundTraceID 设置 hub.TraceID，`webhook_ai.go` 再以 CarrierForHub 构造生成载体。本次测试直接写 hub，遗漏了这一真实入站前提；没有证据支持为本次失败修改生产载体逻辑。最小修正仅在自有测试夹具中通过 GenerateTraceID 创建并持久化三条同会话入站 hub 共享的 TraceID，生成 Carrier 从第三条 hub.TraceID 取值。该已持久化值独立于会话回退值，若发送错误地重建 TraceID，原载体相等断言仍会报红。Accepted 用例在授权 helper 之前保存非空且与 hub 一致的完整 Carrier 副本，helper 之后逐字段核实不变；原载体/计时/来源白名单/accepted 与平台交付分离/pending/批次消费断言全部保留，并要求 pending 出站行继续使用该 TraceID。没有把期望值改为发送之后的可变 Carrier 或实际结果行。
+
+仅追加独立测试与本文提交，不改生产文件、共享 helper 或其他测试，不 amend 既有提交，不操作主工作树、prod、秘密、DB 或监测。实测 gofmt -l 无输出、git diff --check 与暂存差异检查通过，文档链接门扫描 402 个 Markdown、断链 0；源文本核对确认来源/载体/计时断言 helper、accepted 输出断言与其余后续用例逐字不变，独立哈希核对也确认既有会话回退算法得到日志中的 TraceID。Go test/build/vet、DB 和所有动态回归仍为 not-run，需由主会话按既有单槽重跑 `TestWebhookAIResultProvenance_` 后确认。graphify 仍复用已启动的后台任务，未重复启动或查询主进度。
