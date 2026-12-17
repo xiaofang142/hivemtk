@@ -111,16 +111,17 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
 
   const recordArrival = (message) => {
     const added = rememberMessage(message)
-    if (!added && !messages.value.some(item => item.id === message.id ||
-      (message.correlationId && item.correlationId === message.correlationId && item.senderType === message.senderType))) return false
-    if (added) messagePagination.total++
     const key = message.id == null ? `${message.senderType}:${message.correlationId}` : String(message.id)
     const previous = messageArrivals.get(key)
+    if (!added && !previous) return messages.value.some(item => item.id === message.id ||
+      (message.correlationId && item.correlationId === message.correlationId && item.senderType === message.senderType))
+    if (added) messagePagination.total++
+    const position = previous?.position ?? (added && messageTotalKnown ? messagePagination.total : undefined)
     messageArrivals.set(key, {
       message,
-      position: previous?.position ?? (added && messageTotalKnown ? messagePagination.total : undefined)
+      position
     })
-    return true
+    return position == null || position > (messagePagination.page - 1) * messagePagination.pageSize
   }
 
   let agentSocketInst = null;

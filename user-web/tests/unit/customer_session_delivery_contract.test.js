@@ -179,6 +179,18 @@ describe('客服消息分页与实时总数', () => {
     expect(list.messages.value.map(message => message.id)).toEqual([101])
   })
 
+  it('历史页内重复事件不会在随后打开最新页时挤掉该页原有消息', async () => {
+    http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(101, params.page) : [])
+    await list.selectSession(session(11))
+    const socket = connectSocket()
+    await list.changeMessagePage(1)
+    socket.onNewMessage(liveMessage(10, '重复历史消息'))
+    await list.changeMessagePage(3)
+    await settle(wrapper)
+    expect(list.messagePagination.total).toBe(101)
+    expect(list.messages.value.map(message => message.id)).toEqual([101])
+  })
+
   it('租户切换使在途发送、旧分页及旧socket失效，不恢复旧草稿和总数', async () => {
     http.get.mockImplementation(async (url, params) => url === messagesPath ? messagePage(1, params.page) : [])
     await list.selectSession(session(11))
