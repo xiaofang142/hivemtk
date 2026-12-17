@@ -11,11 +11,11 @@
           </div>
           <div class="panel-actions">
             <el-tag
-              v-if="form.enabled"
-              :type="form.source === 'platform' ? 'warning' : 'success'"
+              v-if="persisted.enabled"
+              :type="persisted.source === 'platform' ? 'warning' : 'success'"
               size="small"
             >
-              {{ form.source === 'platform' ? '平台下发配置' : '商户自有配置' }}
+              {{ persisted.source === 'platform' ? '平台下发配置' : '商户自有配置' }}
             </el-tag>
             <el-tag
               v-else
@@ -326,7 +326,7 @@
         </template>
 
         <el-form-item>
-          <el-button @click="editDialogVisible = false">
+          <el-button @click="cancelEdit">
             取消
           </el-button>
           <el-button
@@ -344,7 +344,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { LlmRoutingApi } from '@/api/llmRouting.js'
@@ -390,6 +390,15 @@ const normalizeAccount = (raw = {}) => ({
   weight: Number(raw.weight || 0)
 })
 
+const persisted = reactive({
+  enabled: false,
+  source: 'direct',
+  model: '',
+  protocol: '',
+  provider_name: '',
+  accounts: []
+})
+
 const form = reactive({
   enabled: false,
   source: 'direct',
@@ -402,37 +411,57 @@ const form = reactive({
 const isEmbedding = computed(() => props.kind === 'embedding')
 const editDialogVisible = ref(false)
 
+const resetFormFromPersisted = () => {
+  form.enabled = persisted.enabled
+  form.source = persisted.source
+  form.model = persisted.model
+  form.protocol = persisted.protocol
+  form.provider_name = persisted.provider_name
+  form.accounts = persisted.accounts.length
+    ? persisted.accounts.map(account => ({ ...account }))
+    : [emptyAccount(isEmbedding.value ? 1024 : 0)]
+}
+
 const configList = computed(() => {
-  if (form.source === 'platform') {
-    if (!form.provider_name && !form.model) return []
+  if (persisted.source === 'platform') {
+    if (!persisted.provider_name && !persisted.model) return []
     return [{
-      name: form.provider_name || '平台下发配置',
+      name: persisted.provider_name || '平台下发配置',
       source: 'platform',
-      model: form.model || '-',
-      enabled: form.enabled,
-      base_url: form.provider_name ? `${form.provider_name}（平台代理）` : '平台代理',
-      protocol: form.protocol || 'openai',
+      model: persisted.model || '-',
+      enabled: persisted.enabled,
+      base_url: persisted.provider_name ? `${persisted.provider_name}（平台代理）` : '平台代理',
+      protocol: persisted.protocol || 'openai',
       dimensions: 1024,
       qps: 0,
       api_key_set: false
     }]
   }
-  return form.accounts.map((account, index) => ({
+  return persisted.accounts.map((account, index) => ({
     name: `账号 ${index + 1}`,
     source: 'direct',
     model: account.model || '-',
-    enabled: form.enabled,
+    enabled: persisted.enabled,
     base_url: account.base_url || '-',
     protocol: account.protocol || 'openai',
     dimensions: Number(account.dimensions) || 0,
     qps: Number(account.qps) || 0,
-    api_key_set: Boolean(account.api_key_set || account.api_key)
+    api_key_set: Boolean(account.api_key_set)
   }))
 })
 
 const openEditDialog = () => {
+  resetFormFromPersisted()
   editDialogVisible.value = true
 }
+
+const cancelEdit = () => {
+  editDialogVisible.value = false
+}
+
+watch(editDialogVisible, (visible) => {
+  if (!visible) resetFormFromPersisted()
+})
 const title = computed(() => (isEmbedding.value ? 'Embedding 配置' : 'Rerank 配置'))
 const subtitle = computed(() => (isEmbedding.value
   ? '管理商户统一使用的文本向量模型配置，供 RAG 产品与知识库检索引用'
@@ -530,11 +559,11 @@ const load = async () => {
       loadProviders()
     ])
     const data = normalizeConfig(configResponse) || {}
-    form.enabled = Boolean(data.enabled)
-    form.source = data.source === 'platform' ? 'platform' : 'direct'
-    form.model = data.model || ''
-    form.protocol = data.protocol || ''
-    form.provider_name = data.provider_name || ''
+    persisted.enabled = Boolean(data.enabled)
+    persisted.source = data.source === 'platform' ? 'platform' : 'direct'
+    persisted.model = data.model || ''
+    persisted.protocol = data.protocol || ''
+    persisted.provider_name = data.provider_name || ''
     const rawAccounts = Array.isArray(data.accounts) && data.accounts.length > 0
       ? data.accounts
       : [{
@@ -544,7 +573,8 @@ const load = async () => {
           protocol: data.protocol || '',
           dimensions: data.dimensions ?? (isEmbedding.value ? 1024 : 0)
         }]
-    form.accounts = rawAccounts.map(normalizeAccount)
+    persisted.accounts = rawAccounts.map(normalizeAccount)
+    resetFormFromPersisted()
   } catch (error) {
     ElMessage.error(`加载配置失败: ${error?.message || '请稍后重试'}`)
   } finally {
