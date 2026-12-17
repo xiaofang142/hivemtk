@@ -3223,7 +3223,8 @@
     "accountSavedNotifySkipped": "Se guardó la cuenta del empleado, pero no se pudo cargar la configuración de notificaciones; se conservó la configuración existente.",
     "selfSaveSuccess": "Configuración de notificaciones guardada",
     "notEnabled": "Deshabilitado",
-    "notReady": "No listo"
+    "notReady": "No listo",
+    "retry": "Reintentar"
   },
   "提示": "Aviso",
   "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Consejo: arrastra los pequeños puntos a ambos lados de un nodo para crear una conexión; haz doble clic en la conexión para editar su etiqueta."

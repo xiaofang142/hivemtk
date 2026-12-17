@@ -885,13 +885,19 @@ const loadUserNotifySettings = async (userId) => {
   try {
     const res = await getUserNotifySettings(userId)
     if (revision !== userNotifySettingsRevision || form.value.id !== userId) return
-    const data = extractPayload(res) || notifySettingsByUser.value[userId]
+    const payload = extractPayload(res)
+    const hasSettings = payload && typeof payload === 'object' && !Array.isArray(payload) &&
+      (payload.user_id != null || 'channels' in payload || 'configured' in payload)
+    const data = (hasSettings ? payload : null) || notifySettingsByUser.value[userId]
     if (data) {
       applyUserNotifySettings(data)
       applyNotifyIdentityFields(data)
+      notifyBaseline.value = notifySnapshot()
+      loadIdentityOptions()
+    } else {
+      notifyBaseline.value = ''
+      notifySettingsLoadFailed.value = true
     }
-    notifyBaseline.value = notifySnapshot()
-    loadIdentityOptions()
   } catch {
     if (revision !== userNotifySettingsRevision || form.value.id !== userId) return
     const fallback = notifySettingsByUser.value[userId]
@@ -1216,6 +1222,7 @@ onMounted(() => refreshData())
   .filter-area { display: flex; align-items: center; }
 }
 .notify-tag { margin-right: 4px; }
+.notify-detail-failed { display: flex; align-items: center; gap: 8px; }
 .notify-empty { color: #909399; font-size: 12px; }
 .notify-hint { margin: 0 0 12px; color: #909399; font-size: 12px; line-height: 1.6; }
 .notify-channel-list { display: block; width: 100%; }

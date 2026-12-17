@@ -3223,7 +3223,8 @@
     "accountSavedNotifySkipped": "Das Mitarbeiterkonto wurde gespeichert, aber die Benachrichtigungseinstellungen konnten nicht geladen werden; die vorhandenen Einstellungen wurden beibehalten.",
     "selfSaveSuccess": "Benachrichtigungseinstellungen gespeichert",
     "notEnabled": "Deaktiviert",
-    "notReady": "Nicht bereit"
+    "notReady": "Nicht bereit",
+    "retry": "Wiederholen"
   },
   "提示": "Hinweis",
   "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tipp: Ziehen Sie die kleinen Punkte an beiden Seiten eines Knotens, um eine Verbindung zu erstellen; doppelklicken Sie auf die Verbindung, um ihre Beschriftung zu bearbeiten."

@@ -260,6 +260,92 @@ describe('Profile.vue 自助资料更新', () => {
     }
   })
 
+  it('通知设置加载失败时显示内联告警并禁止保存，重试成功后恢复', async () => {
+    i18n.global.locale.value = 'zh'
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+    let calls = 0
+    httpMock.get.mockImplementation((url) => {
+      if (url === '/api/auth/current-user') return Promise.resolve(currentUser)
+      if (url === '/api/auth/notify-settings') {
+        calls += 1
+        if (calls === 1) return Promise.reject(new Error('offline'))
+        return Promise.resolve({
+          channels: ['wecom'],
+          event_types: ['lead_discovery'],
+          wecom_user_id: 'zhangsan',
+          feishu_open_id: '',
+          telegram_chat_id: '',
+          readiness_gaps: [],
+          configured: true,
+          in_app_ready: true,
+          wecom_ready: true,
+          feishu_ready: false,
+          telegram_ready: false
+        })
+      }
+      if (url === '/api/auth/notify-settings/identity-options') return Promise.resolve(emptyIdentityOptions)
+      return Promise.resolve({})
+    })
+    const wrapper = await mountProfile()
+    try {
+      expect(wrapper.get('[data-testid="self-notify-load-failed"]').text())
+        .toContain(i18n.global.t('employeeNotify.detailLoadFailed'))
+      expect(wrapper.get('[data-testid="self-notify-save"]').attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-testid="self-notify-retry"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="self-notify-load-failed"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="self-notify-save"]').attributes('disabled')).toBeUndefined()
+      expect(wrapper.text()).toContain('企业微信：就绪')
+    } finally {
+      error.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it('通知设置保存中重复点击只提交一次', async () => {
+    let resolveSave
+    mockNotifyHttp({
+      notifySettings: {
+        channels: ['in_app'],
+        event_types: ['lead_discovery'],
+        wecom_user_id: '',
+        feishu_open_id: '',
+        telegram_chat_id: '',
+        readiness_gaps: [],
+        configured: true,
+        in_app_ready: true,
+        wecom_ready: false,
+        feishu_ready: false,
+        telegram_ready: false
+      }
+    })
+    httpMock.put.mockImplementation(() => new Promise((resolve) => { resolveSave = resolve }))
+    const wrapper = await mountProfile()
+    try {
+      const first = wrapper.vm.onSaveNotifySettings()
+      const second = wrapper.vm.onSaveNotifySettings()
+      expect(httpMock.put).toHaveBeenCalledTimes(1)
+      resolveSave({
+        channels: ['in_app'],
+        event_types: ['lead_discovery'],
+        wecom_user_id: '',
+        feishu_open_id: '',
+        telegram_chat_id: '',
+        readiness_gaps: [],
+        configured: true,
+        in_app_ready: true,
+        wecom_ready: false,
+        feishu_ready: false,
+        telegram_ready: false
+      })
+      await Promise.all([first, second])
+      await settle(wrapper)
+      expect(httpMock.put).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('通知设置与身份选项的迟到响应不覆盖最新结果', async () => {
     let resolveSettingsFirst
     let resolveSettingsSecond

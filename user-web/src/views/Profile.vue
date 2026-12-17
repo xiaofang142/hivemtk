@@ -262,6 +262,27 @@
             {{ $t('employeeNotify.hint') }}
           </el-alert>
           <el-alert
+            v-if="notifySettingsLoadFailed"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 16px"
+            data-testid="self-notify-load-failed"
+          >
+            <div class="notify-load-failed">
+              <span>{{ $t('employeeNotify.detailLoadFailed') }}</span>
+              <el-button
+                link
+                type="primary"
+                :loading="notifyLoading"
+                data-testid="self-notify-retry"
+                @click="loadNotifySettings"
+              >
+                {{ $t('employeeNotify.retry') }}
+              </el-button>
+            </div>
+          </el-alert>
+          <el-alert
             v-if="notifyForm.readiness_gaps.length && !notifyDirty"
             type="warning"
             :closable="false"
@@ -351,7 +372,7 @@
               <el-button
                 type="primary"
                 :loading="notifySaving"
-                :disabled="notifyLoading || !notifyLoaded"
+                :disabled="notifyLoading || !notifyLoaded || notifySettingsLoadFailed"
                 data-testid="self-notify-save"
                 @click="onSaveNotifySettings"
               >
@@ -359,6 +380,7 @@
               </el-button>
               <el-button
                 :loading="notifyLoading"
+                :disabled="notifySaving"
                 @click="loadNotifySettings"
               >
                 {{ $t('重置') }}
@@ -417,6 +439,7 @@ const pwdForm = reactive({
 const notifyLoading = ref(false)
 const notifySaving = ref(false)
 const notifyLoaded = ref(false)
+const notifySettingsLoadFailed = ref(false)
 const identityOptionsLoading = ref(false)
 const emptyIdentityChannel = () => ({ options: [], available: false, reason: '' })
 const normalizeIdentityChannel = (raw) => ({
@@ -503,6 +526,7 @@ const applyNotifySettings = (raw) => {
   notifyForm.feishu_ready = Boolean(data.feishu_ready)
   notifyForm.telegram_ready = Boolean(data.telegram_ready)
   notifyLoaded.value = true
+  notifySettingsLoadFailed.value = false
   notifyBaseline.value = notifySnapshot()
 }
 
@@ -532,6 +556,7 @@ const loadIdentityOptions = async () => {
 const loadNotifySettings = async () => {
   const revision = ++notifySettingsRevision
   notifyLoading.value = true
+  notifySettingsLoadFailed.value = false
   loadIdentityOptions()
   try {
     const res = await getSelfNotifySettings()
@@ -539,6 +564,7 @@ const loadNotifySettings = async () => {
     applyNotifySettings(res)
   } catch (err) {
     if (revision !== notifySettingsRevision) return
+    notifySettingsLoadFailed.value = true
     ElMessage.error((err?.message || '') || i18n.global.t('employeeNotify.senderLoadFailed'))
   } finally {
     if (revision === notifySettingsRevision) notifyLoading.value = false
@@ -546,7 +572,7 @@ const loadNotifySettings = async () => {
 }
 
 const onSaveNotifySettings = async () => {
-  if (notifyLoading.value || !notifyLoaded.value) return
+  if (notifyLoading.value || notifySaving.value || !notifyLoaded.value || notifySettingsLoadFailed.value) return
   const wecomUserID = String(notifyForm.wecom_user_id || '').trim()
   const feishuOpenID = String(notifyForm.feishu_open_id || '').trim()
   const telegramChatID = String(notifyForm.telegram_chat_id || '').trim()
@@ -827,6 +853,11 @@ onMounted(() => {
 }
 .notify-card {
   margin-top: 16px;
+}
+.notify-load-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .notify-identity-fields {
   display: flex;

@@ -3223,7 +3223,8 @@
     "accountSavedNotifySkipped": "A conta do funcionário foi salva, mas as preferências de notificação não puderam ser carregadas, então as preferências existentes foram mantidas.",
     "selfSaveSuccess": "Configurações de notificação salvas",
     "notEnabled": "Desativado",
-    "notReady": "Não pronto"
+    "notReady": "Não pronto",
+    "retry": "Tentar novamente"
   },
   "提示": "Aviso",
   "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Dica: arraste os pequenos pontos nos dois lados de um nó para criar uma conexão; clique duas vezes na conexão para editar o rótulo."

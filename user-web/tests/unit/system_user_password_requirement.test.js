@@ -442,6 +442,38 @@ describe('系统账号初始密码要求', () => {
     }))
   })
 
+  it('通知详情成功返回空数据且无概览兜底时按失败降级并跳过通知写入', async () => {
+    accounts.listSystemUsers.mockResolvedValue({
+      list: [{
+        id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
+        phone: '13800138000', role: 'admin', status: 1
+      }],
+      total: 1
+    })
+    accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
+    accounts.getUserNotifySettings.mockResolvedValue({ code: 0, data: null })
+    accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
+    accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
+    const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
+    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    wrapper = mount(UserList, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    })
+    await settle(wrapper)
+    const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
+    await edit.trigger('click')
+    await settleBody()
+
+    expect(wrapper.find('[data-testid="notify-detail-load-failed"]').exists()).toBe(true)
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(accounts.updateSystemUser).toHaveBeenCalledWith(18, expect.any(Object))
+    expect(accounts.updateUserNotifySettings).not.toHaveBeenCalled()
+    expect(warning).toHaveBeenCalledWith(translations.global.t('employeeNotify.accountSavedNotifySkipped'))
+    warning.mockRestore()
+  })
+
   it('通知详情加载失败且无概览兜底时保存跳过通知偏好写入', async () => {
     accounts.listSystemUsers.mockResolvedValue({
       list: [{
