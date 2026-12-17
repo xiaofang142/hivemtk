@@ -19,7 +19,7 @@ func NewModelDispatchEvidenceMigration(db *gorm.DB) *ModelDispatchEvidenceMigrat
 	return &ModelDispatchEvidenceMigration{db: db}
 }
 
-func (*ModelDispatchEvidenceMigration) Version() string { return "v3.163.0" }
+func (*ModelDispatchEvidenceMigration) Version() string { return "v3.164.0" }
 func (*ModelDispatchEvidenceMigration) Name() string    { return "model_dispatch_evidence" }
 func (*ModelDispatchEvidenceMigration) Description() string {
 	return "模型选择时路由授权与失败分类证据"

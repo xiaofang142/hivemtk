@@ -3,10 +3,29 @@ package migrations
 import (
 	"testing"
 
+	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
+
+func TestModelDispatchEvidenceMigration_RegistersAfterRetentionVersion(t *testing.T) {
+	registry := migration.NewMigrationRegistry()
+	RegisterMigrations(registry, nil)
+	registered, exists := registry.Get("v3.164.0")
+	if _, matches := registered.(*ModelDispatchEvidenceMigration); !exists || !matches {
+		t.Fatalf("证据迁移应独立注册为 v3.164.0，实际 exists=%t migration=%T", exists, registered)
+	}
+	pendingEvidence := 0
+	for _, pending := range registry.GetPending([]string{"v3.163.0"}) {
+		if _, matches := pending.(*ModelDispatchEvidenceMigration); matches {
+			pendingEvidence++
+		}
+	}
+	if pendingEvidence != 1 {
+		t.Fatalf("已执行 retention v3.163.0 不得覆盖证据迁移，待执行数量=%d", pendingEvidence)
+	}
+}
 
 func TestModelDispatchEvidenceMigration_PreservesUnknownHistoryAndIsIdempotent(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ModelDispatchOutcome{}, &model.ModelDispatchAttempt{})
