@@ -331,10 +331,10 @@
             class="conv-item conv-group-item"
             role="button"
             tabindex="0"
-            :class="{ active: currentConv && currentConv.group_key === card.group_key }"
-            @click="selectGroupCard(card)"
-            @keydown.enter.prevent="selectGroupCard(card)"
-            @keydown.space.prevent="selectGroupCard(card)"
+            :class="{ active: currentGroup?.group_key === card.group_key && currentGroup?.id === card.id }"
+            @click="selectConversation(card)"
+            @keydown.enter.prevent="selectConversation(card)"
+            @keydown.space.prevent="selectConversation(card)"
           >
             <div class="conv-item-top">
               <span class="conv-name">
@@ -733,6 +733,7 @@
 
         <div
           v-if="currentConv"
+          :key="replyKey"
           class="thread-reply"
         >
           <el-input
@@ -756,7 +757,7 @@
               type="primary"
               size="small"
               :loading="replySending"
-              :disabled="!replyDraft.trim()"
+              :disabled="!currentConv.id || !replyDraft.trim() || replySending"
               @click="sendAgentReply"
             >
               {{ $t('回复访客') }}
@@ -947,7 +948,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
   Search, RefreshRight, Refresh, DataAnalysis, Top, Star, StarFilled, Mute,
@@ -955,6 +957,7 @@ import {
 } from '@element-plus/icons-vue'
 import { inboxApi } from '@/api/inbox'
 import { http } from '@/utils/request'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { useUserStore } from '@/stores/user'
 import { getChannelTagType } from '@/constants/channel'
 import ChannelSelect from '@/components/ChannelSelect.vue'
@@ -968,6 +971,21 @@ import {
 import i18n from '@/i18n'
 
 const t = (k) => i18n.global.t(k)
+const { t: deliveryText } = useI18n({
+  useScope: 'local',
+  messages: {
+    zh: {
+      platform_confirmed: () => '平台已受理，等待送达回执',
+      delayed: () => '回复已进入延迟队列，稍后重试发送',
+      no_route: () => '回复已记录，但当前平台无出站发送器'
+    },
+    en: {
+      platform_confirmed: () => 'The platform accepted your reply. Delivery is still pending.',
+      delayed: () => 'Your reply is queued for a later delivery attempt.',
+      no_route: () => 'Your reply was saved. This platform has no outbound sender.'
+    }
+  }
+})
 
 const loading = ref(false)
 const threadLoading = ref(false)
@@ -1001,40 +1019,62 @@ const assignSubmitting = ref(false)
 const assignForm = reactive({ to_user_id: '', remark: '' })
 const staffOptions = ref([])
 
-const replyDraft = ref('')
-const replySending = ref(false)
+const replyKey = computed(() => currentGroup.value
+  ? `group:${currentGroup.value.id}:${currentGroup.value.group_key}`
+  : currentConv.value?.id)
+const drafts = reactive(new Map())
+const sending = reactive(new Set())
+const replyDraft = computed({
+  get: () => drafts.get(replyKey.value)?.text || '',
+  set(text) {
+    if (!currentConv.value) return
+    if (text) drafts.set(replyKey.value, { text })
+    else drafts.delete(replyKey.value)
+  }
+})
+const replySending = computed(() => sending.has(replyKey.value))
 const sendAgentReply = async () => {
-  if (!currentConv.value || replySending.value) return
-  const content = (replyDraft.value || '').trim()
+  const conversation = currentConv.value
+  if (!conversation?.id || replySending.value) return
+  const key = replyKey.value
+  const draft = drafts.get(key)
+  const content = draft?.text.trim()
   if (!content) return
-  replySending.value = true
+  sending.add(key)
+  const feedback = text => replyKey.value === key ? text : `${conversation.customer_name || conversation.id} · ${text}`
   try {
-    const res = await http.post(
-      `/api/inbox/conversations/${currentConv.value.id}/reply`,
-      { content }
-    )
-    const delivery = res?.delivery || res?.data?.delivery
-    const msg = res?.data?.message || res?.message
-    if (msg && msg.id) {
-      threadMessages.value = [...threadMessages.value, msg]
-      threadPagination.total += 1
-    }
-    const status = delivery?.delivery_status || ''
-    const serverText = res?.data?.message || res?.message || ''
-    if (status === 'failed' || status === 'no_route') {
-      ElMessage.error(serverText || t('回复未送达'))
+    const response = await http.post(`/api/inbox/conversations/${conversation.id}/reply`, { content })
+    const result = response?.data ?? response
+    const status = result?.delivery?.delivery_status
+    if (!['delivered', 'platform_confirmed', 'accepted', 'delayed', 'failed', 'no_route'].includes(status) ||
+        (result.conversation_id != null && String(result.conversation_id) !== String(conversation.id))) {
+      ElMessage.warning(feedback(t('commerce.actionError')))
       return
     }
-    if (status === 'platform_confirmed' || status === 'accepted') {
-      ElMessage.warning(serverText || t('回复已发送'))
-    } else {
-      ElMessage.success(serverText || t('回复已发送'))
+    if (status === 'failed' || status === 'no_route') {
+      ElMessage.error(feedback(status === 'no_route' ? deliveryText(status) : t('回复未送达')))
+      return
     }
-    replyDraft.value = ''
-  } catch {
-    return
+    if (drafts.get(key) === draft) drafts.delete(key)
+    if (status === 'delivered') ElMessage.success(feedback(t('回复已发送')))
+    else ElMessage.warning(feedback(status === 'accepted' ? t('已受理') : deliveryText(status)))
+
+    if (replyKey.value !== key || threadPagination.page !== 1) return
+    const message = result.message
+    if (currentGroup.value || threadLoading.value || !message?.id) {
+      fetchThread()
+      return
+    }
+    if (threadMessages.value.some(row => row.source === 'session' && row.id === message.id)) return
+    threadMessages.value.push({ ...message, source: 'session' })
+    if (threadMessages.value.length > threadPagination.pageSize) threadMessages.value.shift()
+    threadPagination.total += 1
+    await nextTick()
+    if (replyKey.value === key && threadPagination.page === 1) scrollThreadToBottom()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(feedback(t('发送失败')))
   } finally {
-    replySending.value = false
+    sending.delete(key)
   }
 }
 
@@ -1058,6 +1098,7 @@ const activeHighlight = computed(() => {
   const member = groupMembers.value.find((m) => String(m.sender_id || '') === id)
   return member ? { sender_id: member.sender_id, sender_name: member.sender_name } : { sender_id: id, sender_name: '' }
 })
+watch(() => searchForm.platform, () => { searchForm.account_id = '' }, { flush: 'sync' })
 
 const STATUS_MAP = {
   unread: { label: '未读', type: 'danger' },
@@ -1156,22 +1197,26 @@ const waitingBadge = (conv) => {
   return `${t('等待')} ${formatDuration(conv.waiting_since)}`
 }
 
-let latestConversationRequest = 0
+let listVersion = 0
 const fetchConversations = async () => {
-  const requestId = ++latestConversationRequest
+  const version = ++listVersion
   loading.value = true
   try {
     const params = buildInboxListParams(searchForm, pagination.page, pagination.pageSize)
     const res = await inboxApi.listConversations(params)
-    if (requestId !== latestConversationRequest) return
-    const result = res?.data || res || {}
-    conversations.value = result.list || []
+    if (version !== listVersion) return
+    const data = res?.data || res || {}
+    conversations.value = data.list || []
     groupCards.value = partitionInboxConversations(conversations.value, true).groups
-    pagination.total = result.total || 0
+    pagination.total = data.total || 0
+    const selectedGroup = currentGroup.value
+    if (selectedGroup && groupCards.value.some(card =>
+      card.group_key === selectedGroup.group_key && card.id !== selectedGroup.id
+    )) selectConversation(null)
   } catch (e) {
-    console.error('[inbox] fetchConversations', e)
+    if (version === listVersion && !isUserReportedError(e)) ElMessage.error(t('加载失败'))
   } finally {
-    if (requestId === latestConversationRequest) loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
@@ -1184,41 +1229,37 @@ const loadStats = async () => {
   }
 }
 
+let threadVersion = 0
 const fetchThread = async () => {
   if (!currentConv.value) return
+  const version = ++threadVersion
   threadLoading.value = true
   try {
-    let data
-    if (currentGroup.value) {
-      const res = await inboxApi.getGroupThread({
-        platform: currentGroup.value.platform,
-        account_id: currentGroup.value.account_id,
-        group_key: currentGroup.value.group_key,
-        group_name: currentGroup.value.group_name,
-        page: threadPagination.page,
-        page_size: threadPagination.pageSize
+    const group = currentGroup.value
+    const params = { page: threadPagination.page, page_size: threadPagination.pageSize }
+    const response = group
+      ? await inboxApi.getGroupThread({
+        platform: group.platform, account_id: group.account_id, group_key: group.group_key,
+        group_name: group.group_name, ...params
       })
-      data = res?.data || res || {}
-      groupMembers.value = data.members || []
+      : await inboxApi.getMessages(currentConv.value.id, params)
+    if (version !== threadVersion) return
+    const thread = response?.data || response || {}
+    if (group) {
+      groupMembers.value = thread.members || []
       if (!highlightSenderId.value && groupMembers.value.length) {
-        const def = defaultMemberHighlight(currentGroup.value, groupMembers.value)
+        const def = defaultMemberHighlight(group, groupMembers.value)
         if (def && def.sender_id) highlightSenderId.value = def.sender_id
       }
-    } else {
-      const res = await inboxApi.getMessages(currentConv.value.id, {
-        page: threadPagination.page,
-        page_size: threadPagination.pageSize
-      })
-      data = res?.data || res || {}
     }
-    threadMessages.value = (data.list || []).slice().reverse()
-    threadPagination.total = data.total || 0
+    threadMessages.value = (thread.list || []).slice().reverse()
+    threadPagination.total = thread.total || 0
     await nextTick()
-    scrollThreadToBottom()
+    if (version === threadVersion) scrollThreadToBottom()
   } catch (e) {
-    console.error('[inbox] fetchThread', e)
+    if (version === threadVersion && !isUserReportedError(e)) ElMessage.error(t('加载会话消息失败'))
   } finally {
-    threadLoading.value = false
+    if (version === threadVersion) threadLoading.value = false
   }
 }
 
@@ -1228,16 +1269,21 @@ const scrollThreadToBottom = () => {
   else if (el) el.scrollTop = el.scrollHeight
 }
 
+let detailVersion = 0
 const selectConversation = async (conv) => {
+  detailVersion++
+  threadVersion++
+  threadLoading.value = false
   currentConv.value = conv
-  currentGroup.value = null
+  currentGroup.value = isGroupConv(conv) ? conv : null
   groupMembers.value = []
-  highlightSenderId.value = ''
+  highlightSenderId.value = currentGroup.value ? String(conv.customer_id || conv.sender_id || '') : ''
   threadPagination.page = 1
   threadPagination.total = 0
   threadMessages.value = []
+  if (!conv) return
   fetchThread()
-  const isUnreadLike = conv.status === 'unread' || !['open', 'assigned', 'closed'].includes(conv.status)
+  const isUnreadLike = conv.status === 'unread' || !['open', 'assigned', 'closed', 'snoozed'].includes(conv.status)
   if (conv.unread_count > 0 || isUnreadLike) {
     try {
       await inboxApi.markRead(conv.id)
@@ -1247,35 +1293,13 @@ const selectConversation = async (conv) => {
   }
 }
 
-const selectGroupCard = async (card) => {
-  currentConv.value = card
-  currentGroup.value = card
-  groupMembers.value = []
-  highlightSenderId.value = String(card.customer_id || card.sender_id || '')
-  threadPagination.page = 1
-  threadPagination.total = 0
-  threadMessages.value = []
-  fetchThread()
-  const isUnreadLike = card.status === 'unread' || !['open', 'assigned', 'closed'].includes(card.status)
-  if (card.unread_count > 0 || isUnreadLike) {
-    try {
-      await inboxApi.markRead(card.id)
-      card.unread_count = 0
-      if (isUnreadLike) card.status = 'open'
-    } catch (e) { console.warn('[inbox] markRead group', e) }
-  }
-}
-
 const refreshAll = () => {
   fetchConversations()
   loadStats()
   if (currentConv.value) fetchThread()
 }
 
-const handleSearch = () => {
-  pagination.page = 1
-  fetchConversations()
-}
+const handleSearch = () => handlePageChange(1)
 
 const handlePlatformChange = () => {
   searchForm.account_id = ''
@@ -1283,24 +1307,33 @@ const handlePlatformChange = () => {
 }
 
 const handlePageChange = (p) => {
+  selectConversation(null)
+  conversations.value = []
+  groupCards.value = []
   pagination.page = p
   fetchConversations()
 }
 
 const handleThreadPageChange = (p) => {
+  threadMessages.value = []
   threadPagination.page = p
   fetchThread()
 }
 
-const refreshCurrentInPlace = async () => {
-  if (!currentConv.value) return
+const refreshCurrentInPlace = async (conv) => {
+  if (conv.id !== currentConv.value?.id) return
+  const version = ++detailVersion
+  const id = conv.id
   try {
-    const res = await inboxApi.getConversation(currentConv.value.id)
+    const res = await inboxApi.getConversation(id)
     const fresh = res?.data || res
-    if (fresh && fresh.id) {
+    if (version === detailVersion && fresh?.id === id) {
       const idx = conversations.value.findIndex((c) => c.id === fresh.id)
       if (idx >= 0) conversations.value.splice(idx, 1, fresh)
-      currentConv.value = fresh
+      if (currentGroup.value) {
+        const { pinned, starred, muted, status, tags } = fresh
+        Object.assign(currentGroup.value, { pinned, starred, muted, status, tags })
+      } else currentConv.value = fresh
     }
   } catch (e) { console.warn('[inbox] refreshCurrent', e) }
 }
@@ -1308,38 +1341,39 @@ const refreshCurrentInPlace = async () => {
 const handleTogglePin = async (conv) => {
   try {
     await inboxApi.setPin(conv.id, !conv.pinned)
-    await refreshCurrentInPlace()
+    await refreshCurrentInPlace(conv)
   } catch (e) { console.error('[inbox] pin', e) }
 }
 
 const handleToggleStar = async (conv) => {
   try {
     await inboxApi.setStar(conv.id, !conv.starred)
-    await refreshCurrentInPlace()
+    await refreshCurrentInPlace(conv)
   } catch (e) { console.error('[inbox] star', e) }
 }
 
 const handleToggleMute = async (conv) => {
   try {
     await inboxApi.setMute(conv.id, !conv.muted)
-    await refreshCurrentInPlace()
+    await refreshCurrentInPlace(conv)
   } catch (e) { console.error('[inbox] mute', e) }
 }
 
 const handleAddTag = async () => {
   const tag = (newTag.value || '').trim()
-  if (!tag || !currentConv.value) return
+  const conv = currentConv.value
+  if (!tag || !conv) return
   try {
-    await inboxApi.addTag(currentConv.value.id, tag)
-    newTag.value = ''
-    await refreshCurrentInPlace()
+    await inboxApi.addTag(conv.id, tag)
+    if (conv.id === currentConv.value?.id && newTag.value.trim() === tag) newTag.value = ''
+    await refreshCurrentInPlace(conv)
   } catch (e) { console.error('[inbox] addTag', e) }
 }
 
 const handleRemoveTag = async (conv, tag) => {
   try {
     await inboxApi.removeTag(conv.id, tag)
-    await refreshCurrentInPlace()
+    await refreshCurrentInPlace(conv)
   } catch (e) { console.error('[inbox] removeTag', e) }
 }
 
