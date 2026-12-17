@@ -865,7 +865,7 @@ func (s *CustomerProfileService) processProfileEvidencePolicy(ctx context.Contex
 		return complete, retryAt, true, enforceErr
 	case "enforce":
 		if threshold > 1 {
-			progress, progressErr := s.profileBatchRepository().SubjectProgressRepository().Get(ctx, customerProfileSubjectKey(hub))
+			progress, progressErr := repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository()).Get(ctx, customerProfileSubjectKey(hub))
 			if progressErr != nil {
 				return false, time.Time{}, true, progressErr
 			}

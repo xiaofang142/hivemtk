@@ -401,7 +401,7 @@ func (s *CustomerProfileService) processEvidenceProfileBatch(ctx context.Context
 		membersByHub[members[index].HubID] = &members[index]
 	}
 	now := time.Now()
-	progress, err := s.profileBatchRepository().SubjectProgressRepository().Get(ctx, claim.Batch.SubjectKey)
+	progress, err := repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository()).Get(ctx, claim.Batch.SubjectKey)
 	if err != nil {
 		logger.Errorf("[customer-profile] 读取画像主体进度失败 batch=%d: %v", claim.Batch.ID, err)
 		s.scheduleProfileBatchRetry(ctx, claim, claim.Members, now.Add(profileBatchRetryDelay(1)), "画像主体进度不可读")

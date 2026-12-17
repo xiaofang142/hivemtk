@@ -53,11 +53,11 @@ func (r *ProfileBatchRepository) ready() error {
 	return nil
 }
 
-func (r *ProfileBatchRepository) SubjectProgressRepository() *ProfileSubjectProgressRepository {
-	if r == nil {
+func NewProfileSubjectProgressRepositoryForBatch(batchRepository *ProfileBatchRepository) *ProfileSubjectProgressRepository {
+	if batchRepository == nil {
 		return NewProfileSubjectProgressRepository()
 	}
-	return NewProfileSubjectProgressRepositoryWithDB(r.database)
+	return NewProfileSubjectProgressRepositoryWithDB(batchRepository.database)
 }
 
 func profileBatchAdvisoryKey(tenantID uint) int64 {
