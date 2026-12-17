@@ -15,7 +15,7 @@ import (
 
 type AgentQualityReceiptBuilder func(*model.MessageHub, *model.ChannelAccount, []model.AgentQualityPolicy, bool) []model.AgentQualityReceipt
 
-func (r *MessageHubRepository) WithInboundReceipts(build AgentQualityReceiptBuilder, history bool) *MessageHubRepository {
+func NewMessageHubRepositoryWithInboundReceipts(r *MessageHubRepository, build AgentQualityReceiptBuilder, history bool) *MessageHubRepository {
 	if r == nil || build == nil {
 		return r
 	}

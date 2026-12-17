@@ -1,38 +1,24 @@
-// report_controller.go LLM 观测报表控制器（T3，五层 L2）。
-//
-// 端点：
-//
-//	GET /api/reports/llm/overview     总览 KPI（含环比）
-//	GET /api/reports/llm/timeseries   时间序列
-//	GET /api/reports/llm/breakdown    维度分解
-//	GET /api/reports/llm/errors       错误聚合+明细
-//
-// 权限：登录态（auth 组）；租户维度由 GORM 隔离 callback 强制（本仓隔离判据
-// = 表有 tenant_id 列）。平台级跨租户查询走独立 Platform 端点（下一步接入）。
 package controller
 
 import (
 	"net/http"
 	"time"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/utils/response"
-	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
-// ReportController LLM 报表控制器
 type ReportController struct {
 	svc *service.ReportService
 }
 
-// NewReportController 构造（svc 未装配时端点回 503，与 sales-workbench 同口径）
 func NewReportController(svc *service.ReportService) *ReportController {
 	return &ReportController{svc: svc}
 }
 
-// reportRange 解析 from/to 日期参数（默认近 7 天，上限 92 天）
 func reportRange(ctx *gin.Context) (time.Time, time.Time, bool) {
 	now := time.Now()
 	to := now
@@ -49,7 +35,7 @@ func reportRange(ctx *gin.Context) (time.Time, time.Time, bool) {
 		if err != nil {
 			return time.Time{}, time.Time{}, false
 		}
-		to = t.Add(24 * time.Hour) // 含当日
+		to = t.Add(24 * time.Hour)
 	}
 	if to.Sub(from) > 92*24*time.Hour || to.Before(from) {
 		return time.Time{}, time.Time{}, false
@@ -57,10 +43,8 @@ func reportRange(ctx *gin.Context) (time.Time, time.Time, bool) {
 	return from, to, true
 }
 
-// GetOverview GET /api/reports/llm/overview
-//
-//	@Tags     reports
-//	@Router   /api/reports/llm/overview [get]
+// @Tags     reports
+// @Router   /api/reports/llm/overview [get]
 func (c *ReportController) GetOverview(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "报表服务未装配")
@@ -79,10 +63,8 @@ func (c *ReportController) GetOverview(ctx *gin.Context) {
 	response.Success(ctx, data, "ok")
 }
 
-// GetTimeseries GET /api/reports/llm/timeseries
-//
-//	@Tags     reports
-//	@Router   /api/reports/llm/timeseries [get]
+// @Tags     reports
+// @Router   /api/reports/llm/timeseries [get]
 func (c *ReportController) GetTimeseries(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "报表服务未装配")
@@ -102,10 +84,8 @@ func (c *ReportController) GetTimeseries(ctx *gin.Context) {
 	response.Success(ctx, data, "ok")
 }
 
-// GetBreakdown GET /api/reports/llm/breakdown?by=model|scenario|channel|error_class|provider
-//
-//	@Tags     reports
-//	@Router   /api/reports/llm/breakdown [get]
+// @Tags     reports
+// @Router   /api/reports/llm/breakdown [get]
 func (c *ReportController) GetBreakdown(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "报表服务未装配")
@@ -125,10 +105,8 @@ func (c *ReportController) GetBreakdown(ctx *gin.Context) {
 	response.Success(ctx, data, "ok")
 }
 
-// GetErrors GET /api/reports/llm/errors
-//
-//	@Tags     reports
-//	@Router   /api/reports/llm/errors [get]
+// @Tags     reports
+// @Router   /api/reports/llm/errors [get]
 func (c *ReportController) GetErrors(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "报表服务未装配")
@@ -150,7 +128,7 @@ func (c *ReportController) GetErrors(ctx *gin.Context) {
 			pageSize = n
 		}
 	}
-	data, err := c.svc.ErrorReport(ctx.Request.Context(), from, to, ctx.Query("error_class"), repository.LLMUsageReportFilter{
+	data, err := c.svc.ErrorReport(ctx.Request.Context(), from, to, ctx.Query("error_class"), dto.LLMUsageReportFilter{
 		Model: ctx.Query("model"), Scenario: ctx.Query("scenario"), Channel: ctx.Query("channel"), Source: ctx.Query("source"),
 	}, page, pageSize)
 	if err != nil {

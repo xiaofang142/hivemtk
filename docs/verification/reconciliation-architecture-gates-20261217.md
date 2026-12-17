@@ -30,7 +30,7 @@
 
 ### 4. WithInboundReceipts 是装配而非即时 I/O
 
-此方法只复制 MessageHubRepository 并安装 afterInboundCreate 回调。SQL 在之后的 Create/CreateWithStatus 事务中执行，使用回调参数的 ctx 和 tx。添加一个不参与查询的 ctx 会造成误导，捕获装配时 ctx 会错误绑定请求生命周期。选择包级 `MessageHubWithInboundReceipts(repository, builder, history)`，保留 nil 行为、浅复制与回调逻辑；两个调用点只改装配写法。租户核验、账号判定、收据生成、事务与回填标记保持。
+此方法只复制 MessageHubRepository 并安装 afterInboundCreate 回调。SQL 在之后的 Create/CreateWithStatus 事务中执行，使用回调参数的 ctx 和 tx。添加一个不参与查询的 ctx 会造成误导，捕获装配时 ctx 会错误绑定请求生命周期。选择包级 `NewMessageHubRepositoryWithInboundReceipts(repository, builder, history)`，保留 nil 行为、浅复制与回调逻辑；两个调用点只改装配写法。租户核验、账号判定、收据生成、事务与回填标记保持。
 
 ### 5. SubjectProgressRepository 是同数据库的仓储工厂
 
@@ -63,7 +63,22 @@ repository.NewProfileSubjectProgressRepositoryForBatch(s.profileBatchRepository(
 
 ## 提交与验证记录
 
-`d3d781434` 只新增独立分类回归，gofmt 与差异检查通过，Go 未运行。其后的实现提交加入结构化分类和完整接口契约；gofmt 与差异检查通过，架构门 `[7/10]` warning 消失，其他五项在该提交时仍为原始失败。最终静态结果在本任务其余门禁修复后补充。
+`d3d781434` 只新增独立分类回归，gofmt 与差异检查通过，Go 未运行。`d8f7209cb` 加入结构化分类、完整接口契约和本文；gofmt、差异和文档链接门通过，架构门 `[7/10]` warning 消失，其他五项在该提交时仍为原始失败。
+
+后续报表/命名/装配/协程修复的实际结果：
+
+| 检查 | 退出码 | 证据 |
+| --- | --- | --- |
+| `python3 scripts/check-layer-boundary.py` | 0 | 扫描 2041 个生产文件；违规 0、基线豁免 0、新增 0 |
+| `bash scripts/check-architecture.sh` | 1 | 五项错误降至一项，warning 0；仅 repository/profile_batch.go 的 SubjectProgressRepository 缺 ctx；916 个 Service 生产文件可解析 |
+| `bash user-server/scripts/check_naked_goroutine.sh` | 0 | 扫描 2940 文件，0 hit |
+| 两份画像报告文件比较 | 0 | 对基线 git blob 运行 gofmt，输出与改名后文件逐字节相同 |
+| `gofmt -l` 与 `git diff --check` | 0 | 本轮改动 Go 文件均无格式差异，无空白错误 |
+| `python3 scripts/check-md-links-offline.py .` | 0 | 定向暂存后扫描 402 个 Markdown，断链 0 |
+
+报表和入站持久化文件中的说明性注释均在全文审核后逐处移除；Controller 的 @Tags/@Router 保留为 swaggo/swag 实际解析的工具指令（user-server/go.mod 已声明该依赖）。未修改授权、投递或存储规则。
+
+按全局 graphify 规则执行 `python3 -c "from graphify.watch import _rebuild_code; from pathlib import Path; _rebuild_code(Path('.'))"`，退出码 1，原因是 `ModuleNotFoundError: No module named 'graphify'`。此工作树和基线均没有 graphify-out 报告或 wiki；在不安装依赖和不扩大文件范围的约束下保留该环境阻塞。已配置 graphify 的主会话可在最终组合工作树重新执行原命令；没有生成或提交残留文件。
 
 ## 主集成需要执行的验证
 

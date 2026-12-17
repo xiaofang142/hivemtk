@@ -11,6 +11,7 @@ import (
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/platform"
 	"hivemtk-user/internal/repository"
@@ -176,7 +177,7 @@ type PlatformInferenceSyncRunner struct {
 func StartPlatformInferenceSync(ctx context.Context) *PlatformInferenceSyncRunner {
 	runCtx, cancel := context.WithCancel(ctx)
 	r := &PlatformInferenceSyncRunner{cancel: cancel, done: make(chan struct{})}
-	go func() {
+	utils.SafeGo(runCtx, "platform-inference.sync", func(runCtx context.Context) {
 		defer close(r.done)
 		ticker := time.NewTicker(platformInferenceSyncInterval)
 		defer ticker.Stop()
@@ -188,7 +189,7 @@ func StartPlatformInferenceSync(ctx context.Context) *PlatformInferenceSyncRunne
 				refreshPlatformInference(runCtx)
 			}
 		}
-	}()
+	})
 	return r
 }
 

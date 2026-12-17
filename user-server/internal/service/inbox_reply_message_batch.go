@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -209,7 +210,7 @@ func (claim *replyMessageBatchClaim) startLeaseHeartbeat(ctx context.Context) fu
 		return func() {}
 	}
 	stopCh := make(chan struct{})
-	go func() {
+	utils.SafeGo(ctx, "inbox.reply-batch-lease-heartbeat", func(ctx context.Context) {
 		ticker := time.NewTicker(45 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -227,7 +228,7 @@ func (claim *replyMessageBatchClaim) startLeaseHeartbeat(ctx context.Context) fu
 				}
 			}
 		}
-	}()
+	})
 	return func() {
 		select {
 		case <-stopCh:

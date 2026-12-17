@@ -15,11 +15,10 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/websocket"
 )
 
-// errInboundFragmentDropped 表示本次出站正文被判为碎片而主动丢弃。
-// 调用方应把它当成"已处理且无需重试"，不能当失败上抛。
 var errInboundFragmentDropped = errors.New("inbound: outbound content fragment dropped")
 
 func (s *InboxIngressService) persistMessage(ctx context.Context, event *model.MessageEvent) error {
@@ -85,10 +84,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
 		event.ReceiverID = event.ConversationID
 	}
-	// 出站正文完整性闸（主路径）：客户端回读自己气泡时可能把长消息切成多条碎片
-	// 上报，每片以 mh:<hash>#1 声称独立消息绕过去重。这里在落库前判定碎片并丢弃。
-	// 注意必须在 HandleIngressMessage → persistMessage → 本函数这条主路径上拦，
-	// 改 persistHistoryMessageWithStatus 只覆盖 history 回填分支，拦不住实时消息。
 	if direction == "outbound" && event.Content != "" && s.isOutboundFragmentOfRecent(ctx, event, event.Content) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
@@ -277,7 +272,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			}
 		}
 		s.markTrustedLeadAnalysis(ctx, event, hub, trustedLive && !backfill, notice, now)
-		hubRepo := s.hubRepo.WithInboundReceipts(s.buildQualityReceipts, backfill)
+		hubRepo := repository.NewMessageHubRepositoryWithInboundReceipts(s.hubRepo, s.buildQualityReceipts, backfill)
 
 		if s.inboxSvc != nil && hub.Direction == "inbound" {
 			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, hubRepo); uerr != nil {
@@ -400,8 +395,6 @@ func (s *InboxIngressService) markTrustedLeadAnalysis(ctx context.Context, event
 	if !decision.Enabled || decision.Account == nil {
 		return
 	}
-	// 停机开关：关闭线索发掘时不再给新消息打 analysis_eligible，避免继续堆积
-	// 无人消费的收据。消息本身照常落库，不影响收件箱与会话。
 	if leadMiningDisabled() {
 		return
 	}
@@ -560,8 +553,6 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 			Msg("[Inbox] 跳过历史落库：未提供 account_id（禁止回落 default）")
 		return "", nil
 	}
-	// 出站正文完整性闸：客户端回读自己气泡时可能把长消息切成多条碎片上报，
-	// 每片都以 #1 声称独立消息绕过去重。这里在落库前判定碎片并丢弃。
 	if direction == "outbound" && s.isOutboundFragmentOfRecent(ctx, event, event.Content) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
@@ -631,7 +622,7 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 			delete(hub.Extra, key)
 		}
 	}
-	persisted, err := s.hubRepo.WithInboundReceipts(s.buildQualityReceipts, true).CreateWithStatus(ctx, hub)
+	persisted, err := repository.NewMessageHubRepositoryWithInboundReceipts(s.hubRepo, s.buildQualityReceipts, true).CreateWithStatus(ctx, hub)
 	if err != nil {
 		if err := s.hubRepo.ResolveMessageCreateError(ctx, hub, err); err != nil {
 			return "", err
