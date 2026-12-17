@@ -830,12 +830,6 @@ func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint
 }
 
 func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
-	header := ""
-	if hub != nil && hub.IsGroup {
-		if name := strings.TrimSpace(profileExtraString(hub.Extra, "group_name")); name != "" {
-			header = "群聊名称：" + name
-		}
-	}
 	lines := make([]string, 0, len(messages))
 	for _, m := range messages {
 		content := strings.TrimSpace(m.Content)
@@ -862,12 +856,7 @@ func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) st
 		lines = append(lines, speaker+"："+strings.TrimSpace(hub.Content))
 	}
 	lines = trimProfileLines(lines, customerProfileTotalRunes)
-	parts := make([]string, 0, 3)
-	if header != "" {
-		parts = append(parts, header)
-	}
-	parts = append(parts, "对话记录：")
-	parts = append(parts, strings.Join(lines, "\n"))
+	parts := []string{"对话记录：", strings.Join(lines, "\n")}
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
