@@ -37,7 +37,6 @@
     { "namespace": "whatsappJobHistory", "locales": ["en", "zh"] },
     { "namespace": "whatsappDelivery", "locales": ["en", "zh"] },
     { "namespace": "replyAuthorization", "locales": ["en", "zh"] },
-    { "namespace": "agentQualityPolicy", "locales": ["en", "zh"] },
     { "namespace": "profileTagSuggestions", "locales": ["en", "zh"] }
   ]
 }

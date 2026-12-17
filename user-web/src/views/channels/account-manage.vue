@@ -507,18 +507,6 @@
             data-testid="private-profile-enabled"
           />
         </el-form-item>
-        <el-divider
-          v-if="userStore.isAdmin && editingId"
-          content-position="left"
-        >
-          {{ $t('agentQualityPolicy.title') }}
-        </el-divider>
-        <el-form-item
-          v-if="userStore.isAdmin && editingId"
-          label-width="0"
-        >
-          <AgentQualityPolicyPanel :account-id="editingId" />
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">
@@ -654,7 +642,6 @@ import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
-import AgentQualityPolicyPanel from '@/components/AgentQualityPolicyPanel.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { useUserStore } from '@/stores/user'
 

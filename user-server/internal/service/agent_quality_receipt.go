@@ -7,6 +7,21 @@ import (
 	"hivemtk-user/internal/model"
 )
 
+func defaultAgentQualityPolicy(account *model.ChannelAccount, platform, module string) (model.AgentQualityPolicy, error) {
+	decision, err := accountMessageDecision(account, AccountMessageScope{}, AccountMessageModule(module))
+	if err != nil {
+		return model.AgentQualityPolicy{}, ErrAgentQualityInvalid
+	}
+	policy := model.AgentQualityPolicy{TenantID: account.TenantID, Platform: platform, AccountID: account.ID, Module: module, AgentID: decision.AgentID, Mode: "observe", MinScore: 50, ValiditySeconds: 86400}
+	switch AccountMessageModule(module) {
+	case AccountMessageLead:
+		policy.BatchWindowSeconds = 180
+	case AccountMessageProfile:
+		policy.BatchWindowSeconds = 30
+	}
+	return policy, nil
+}
+
 func buildAgentQualityReceipts(hub *model.MessageHub, account *model.ChannelAccount, policies []model.AgentQualityPolicy, history bool) []model.AgentQualityReceipt {
 	receipts := make([]model.AgentQualityReceipt, 0, 3)
 	for _, module := range []string{"reply", "lead", "profile"} {

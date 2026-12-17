@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -63,7 +62,7 @@ func TestInboundQualityAccountUsesUnambiguousChannelReferences(t *testing.T) {
 
 func TestInboundQualityAccountGlobalChannelIsolation(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 7)
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AgentQualityPolicy{}).WithContext(ctx)
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}).WithContext(ctx)
 	previous := tenant.CurrentMode()
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	tenant.SetMode(tenant.ModeOn)
@@ -104,15 +103,5 @@ func TestInboundQualityAccountGlobalChannelIsolation(t *testing.T) {
 				t.Fatalf("期望租户 7 的账号 %d，实际 %+v，错误 %v", scenario.wantID, account, err)
 			}
 		})
-	}
-	policies := NewAgentQualityPolicyRepository(database)
-	scope, err := policies.Get(ctx, 91, "reply")
-	if err != nil || scope.Channel.ID != 8 || scope.Channel.TenantID != ChannelGlobalTenantID || scope.Account.TenantID != 7 {
-		t.Fatalf("全局渠道未正确解析，渠道 %+v，错误 %v", scope.Channel, err)
-	}
-	for _, accountID := range []uint{92, 93} {
-		if _, err := policies.Get(ctx, accountID, "reply"); !errors.Is(err, ErrAgentQualityAccount) {
-			t.Fatalf("账号 %d 应因跨租户被拒绝，实际错误 %v", accountID, err)
-		}
 	}
 }

@@ -12,7 +12,6 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AgentBindingDialog: typeof import('./../components/AgentBindingDialog.vue')['default']
-    AgentQualityPolicyPanel: typeof import('./../components/AgentQualityPolicyPanel.vue')['default']
     ArrowDown: typeof import('@element-plus/icons-vue')['ArrowDown']
     ArrowRight: typeof import('@element-plus/icons-vue')['ArrowRight']
     Breadcrumb: typeof import('./../components/Breadcrumb.vue')['default']

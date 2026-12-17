@@ -825,7 +825,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupLeadMiningAgentRoutes(auth, gormDB)
 		setupCustomerProfileAgentRoutes(auth, gormDB)
 		setupAgentModelStatusRoutes(auth, gormDB)
-		setupAgentQualityPolicyRoutes(auth, gormDB)
 
 		setupReachDeferredRoutes(auth, gormDB)
 

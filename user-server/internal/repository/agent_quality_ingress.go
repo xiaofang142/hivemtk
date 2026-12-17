@@ -129,6 +129,20 @@ func inboundQualityAccount(tx *gorm.DB, hub *model.MessageHub) (*model.ChannelAc
 	}
 }
 
+func loadQualityChannel(database *gorm.DB, ctx context.Context, tenantID, channelID uint) (*model.Channel, error) {
+	var channel model.Channel
+	channelContext := tenant.WithSystemScope(ctx)
+	err := database.WithContext(channelContext).Where("id = ? AND (tenant_id = ? OR tenant_id = 0)", channelID, tenantID).
+		Order("tenant_id DESC").Limit(1).Find(&channel).Error
+	if err != nil {
+		return nil, err
+	}
+	if channel.ID == 0 {
+		return nil, nil
+	}
+	return &channel, nil
+}
+
 func isDecimalAccountReference(ref string) bool {
 	return ref != "" && strings.Trim(ref, "0123456789") == ""
 }
