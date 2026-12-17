@@ -27,6 +27,16 @@ func TestModelDispatchOutcome_LogicalRequestsAndVersionedAuthorization(t *testin
 	if err := migration.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var initialOutcomes, initialAttempts int64
+	if err := database.WithContext(ctx).Model(&model.ModelDispatchOutcome{}).Count(&initialOutcomes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.ModelDispatchAttempt{}).Count(&initialAttempts).Error; err != nil {
+		t.Fatal(err)
+	}
+	if initialOutcomes != 0 || initialAttempts != 0 {
+		t.Fatalf("本夹具必须声明并清空两个调度表，outcomes=%d attempts=%d", initialOutcomes, initialAttempts)
+	}
 	repo := repository.NewModelDispatchOutcomeRepositoryWithDB(database)
 	service := NewModelDispatchOutcomeService(repo)
 	meta := ModelDispatchMeta{AccountID: 21, AgentID: 42, Module: "profile", TaskID: "task-7", Stage: "judge", PolicyVersion: 8}
@@ -123,7 +133,7 @@ func TestModelDispatchOutcome_LogicalRequestsAndVersionedAuthorization(t *testin
 		t.Fatal(err)
 	}
 	counts, err := repo.Summary(ctx, 21, 42, "profile", "target", time.Time{})
-	if err != nil || counts.Denominator != 4 || counts.Numerator != 1 || counts.Unspecified != 1 || counts.Overridden != 1 || counts.NoResponse != 1 || counts.TargetDenominator != 2 {
+	if err != nil || counts.Denominator != 4 || counts.Numerator != 1 || counts.Unspecified != 1 || counts.Overridden != 1 || counts.NoResponse != 1 || counts.TargetDenominator != 2 || counts.TargetNumerator != 1 || counts.Pending != 0 || counts.Attempts != 4 || counts.Effective != 3 || counts.Fallback != 2 {
 		t.Fatalf("A-D 应为 1/4，E 单列，当前目标 1/2，实际 %+v %v", counts, err)
 	}
 	for _, tc := range []struct {

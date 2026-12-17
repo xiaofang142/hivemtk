@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,14 +11,6 @@ import (
 
 	"hivemtk-user/internal/platform"
 )
-
-// 平台垫资 provider 的调用路径测试。
-//
-// 这一组守的是「用户买了套餐之后能不能真的用上」——
-// 平台不下发真实 Key（ADR-M7），所以 source='platform' 的 provider
-// 如果没走代理，它的 APIKey 是空的，必然 401。这条链路断掉时的症状是
-// 「菜单里能选到这个模型、测试按钮能点、一调用就失败」，用户完全看不出
-// 是商业化改造漏接了。
 
 func withProxy(t *testing.T, baseURL string) {
 	t.Helper()
@@ -53,10 +46,9 @@ func TestCallProviderPlatformRoutesToProxy(t *testing.T) {
 		TraceID:      "trace-1",
 		AgentID:      "agent-9",
 		UserID:       "user-3",
-		// 关键：APIKey 为空。平台不下发密钥，直连必然 401。
-		APIKey:   "",
-		BaseURL:  "",
-		Messages: []ChatMessage{{Role: "user", Content: "hi"}},
+		APIKey:       "",
+		BaseURL:      "",
+		Messages:     []ChatMessage{{Role: "user", Content: "hi"}},
 	}
 	resp, err := svc.callProvider(context.Background(), cfg, []byte(`{"model":"gpt-4o"}`))
 	if err != nil {
@@ -76,8 +68,6 @@ func TestCallProviderPlatformRoutesToProxy(t *testing.T) {
 	}
 }
 
-// TestSelfProviderDoesNotUseProxy 自带 Key 路径**绝不能**被代理接管：
-// 那会把商户自己的 Key 送到平台去（既是安全问题，也让平台承担本不该承担的流量）。
 func TestSelfProviderDoesNotUseProxy(t *testing.T) {
 	var proxyHit bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,13 +85,13 @@ func TestSelfProviderDoesNotUseProxy(t *testing.T) {
 
 	svc := NewLLMService()
 	cfg := &LLMConfig{
-		Source:              "self", // 自带 Key
+		Source:              "self",
 		APIKey:              "sk-" + "user" + "-own-key",
 		BaseURL:             upstream.URL,
 		APIType:             "openai",
 		Model:               "qwen",
 		Messages:            []ChatMessage{{Role: "user", Content: "hi"}},
-		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
+		AllowPrivateBaseURL: true,
 	}
 	if _, err := svc.callProvider(context.Background(), cfg, []byte(`{"model":"qwen"}`)); err != nil {
 		t.Fatalf("自带 Key 调用失败: %v", err)
@@ -111,10 +101,6 @@ func TestSelfProviderDoesNotUseProxy(t *testing.T) {
 	}
 }
 
-// TestPlatformBalanceInsufficientIsDistinguishable 余额不足必须是**独立**一类错误。
-//
-// 处置动作完全不同：余额不足 → 去充值；调用失败 → 稍后重试或换模型。
-// 混成一句 "调用失败" 会让用户在余额已经为负时反复重试。
 func TestPlatformBalanceInsufficientIsDistinguishable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusPaymentRequired)
@@ -138,21 +124,29 @@ func TestPlatformBalanceInsufficientIsDistinguishable(t *testing.T) {
 }
 
 func TestPlatformProviderNotConfiguredFailsFast(t *testing.T) {
-	withProxy(t, "") // 空地址 = 未配置
+	withProxy(t, "")
 	if IsPlatformProxyConfigured() {
 		t.Fatal("空地址时不应报告平台代理可用")
 	}
 	svc := NewLLMService()
 	cfg := &LLMConfig{Source: LLMProviderSourcePlatform, ProviderName: "p"}
 	_, err := svc.callProvider(context.Background(), cfg, []byte(`{}`))
-	if err == nil || !strings.Contains(err.Error(), "未配置") {
-		t.Fatalf("未配置时应快速失败并说清原因，实际 err=%v", err)
+	if err == nil {
+		t.Fatal("未配置时应快速失败")
+	}
+	expected := ModelFailureEvidence{Category: "unknown", Source: "unknown", Stage: "unknown"}
+	var classified *modelDispatchError
+	cause := errors.Unwrap(err)
+	if err.Error() != "llm dispatch failed: unknown" || DispatchFailureEvidence(err) != expected || ModelDispatchFailure(err) != "call_failed" || !errors.As(err, &classified) || cause == nil || !errors.Is(err, cause) || !strings.Contains(cause.Error(), "未配置") {
+		t.Fatalf("未配置事实应留在原因链且固定证据不臆造原因，实际 err=%v evidence=%+v", err, DispatchFailureEvidence(err))
+	}
+	if strings.Contains(err.Error(), "PLATFORM_") || strings.Contains(err.Error(), "未配置") {
+		t.Fatal("公开错误不得回显内部配置原文")
 	}
 }
 
-// TestPlatformResponseErrorBodyTruncated 上游报错时不要把整段报文塞进日志
 func TestPlatformResponseErrorBodyTruncated(t *testing.T) {
-	big := strings.Repeat("x", 5000)
+	big := "synthetic-private-platform-body" + strings.Repeat("x", 5000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = w.Write([]byte(big))
@@ -169,12 +163,17 @@ func TestPlatformResponseErrorBodyTruncated(t *testing.T) {
 	if len(err.Error()) > 600 {
 		t.Fatalf("错误信息过长（%d 字符）：会把上游整段报文灌进日志", len(err.Error()))
 	}
-	if !strings.Contains(err.Error(), "truncated") {
-		t.Error("截断后应有标记，便于判断信息不完整")
+	expected := ModelFailureEvidence{Category: "http_status_error", Source: "upstream_http", Stage: "http_response", HTTPStatus: http.StatusBadGateway}
+	var classified *modelDispatchError
+	cause := errors.Unwrap(err)
+	if err.Error() != "llm dispatch failed: http_status_error" || DispatchFailureEvidence(err) != expected || ModelDispatchFailure(err) != "call_failed" || !errors.As(err, &classified) || cause == nil || !errors.Is(err, cause) || DispatchFailureEvidence(cause) != expected {
+		t.Fatalf("平台代理失败需固定状态证据及原因链，实际 %v %+v", err, DispatchFailureEvidence(err))
+	}
+	if strings.Contains(err.Error(), "synthetic-private") || strings.Contains(err.Error(), strings.Repeat("x", 16)) {
+		t.Fatal("平台代理错误不得回显任何正文片段")
 	}
 }
 
-// TestProviderSourceOnConfig 判定口径：空值回落 self，platform 才走代理
 func TestProviderSourceOnConfig(t *testing.T) {
 	if (&LLMConfig{}).Source == LLMProviderSourcePlatform {
 		t.Fatal("空 Source 不得判为 platform")
@@ -184,9 +183,6 @@ func TestProviderSourceOnConfig(t *testing.T) {
 	}
 }
 
-// TestUsageSinkFiresOnlyForPlatformProvider 用量回填只对平台垫资 provider 发生。
-// 自带 Key 路径本来就在 llm_routing_logs 里统计，再记一份到 llm_usage_records
-// 就是双份账。
 func TestUsageSinkFiresOnlyForPlatformProvider(t *testing.T) {
 	var events []PlatformUsageEvent
 	SetPlatformUsageSink(func(e PlatformUsageEvent) { events = append(events, e) })
@@ -199,10 +195,6 @@ func TestUsageSinkFiresOnlyForPlatformProvider(t *testing.T) {
 	if d == nil {
 		t.Fatal("dispatcher 构造失败")
 	}
-	// 断言点放在「装配可用」而不是「具体触发」：触发点在成功路径上，
-	// 需要真实上游响应，属于 integration 层。这里的价值是：
-	// 若有人重构把 sink 的注入点删掉，这里会红，而那条重构会让
-	// 平台垫资调用的本地明细全部消失（平台侧仍在扣钱，商户看不到账）。
 	if PlatformUsageSink() == nil {
 		t.Fatal("sink 未注入")
 	}
@@ -217,15 +209,12 @@ func newTestDispatcherWithProviders(t *testing.T, cfgs ...ProviderConfig) *Dispa
 	return d
 }
 
-// TestComputeCostCentsRoundsDown 成本换算向下取整：少收一分比多收一分安全。
 func TestComputeCostCentsRoundsDown(t *testing.T) {
 	u := PlatformUsageEvent{PromptTokens: 1, CompletionTokens: 1}
 	_ = u
-	// 1 token × 0.0007 元/1k = 0.0000007 元 = 0.00007 分 → 0
 	if got := centsFrom(float64(1) * 0.0007 / 1000.0); got != 0 {
 		t.Errorf("极小金额应向下取整为 0，实际 %d", got)
 	}
-	// 1000 token × 1 分/1k = 1 分
 	if got := centsFrom(float64(1000) * 1 / 1000.0); got != 1 {
 		t.Errorf("整数分应精确，实际 %d", got)
 	}
@@ -233,7 +222,6 @@ func TestComputeCostCentsRoundsDown(t *testing.T) {
 
 func centsFrom(v float64) int64 { return int64(v) }
 
-// almostEq float 容差比较（相对误差 1e-9）
 func almostEq(a, b float64) bool {
 	diff := a - b
 	if diff < 0 {
@@ -244,11 +232,6 @@ func almostEq(a, b float64) bool {
 
 var _ = json.Marshal
 
-// TestDispatchPlatformProviderEndToEnd 端到端：dispatch → 代理 → 用量回填。
-//
-// 这是本轮修复的核心断言。在加它之前，链路断在「代理已实现、dispatcher 没接线」
-// 这个状态上：所有单测都绿（计价、闸、菜单），而用户点了平台模型就是失败。
-// 单点测试测不出"两个模块之间的连线"，所以这条用例的价值正在于它跨了那条缝。
 func TestDispatchPlatformProviderEndToEnd(t *testing.T) {
 	var proxyCalls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -263,9 +246,6 @@ func TestDispatchPlatformProviderEndToEnd(t *testing.T) {
 	var events []PlatformUsageEvent
 	SetPlatformUsageSink(func(e PlatformUsageEvent) { events = append(events, e) })
 	t.Cleanup(func() { SetPlatformUsageSink(nil) })
-	// 平台套餐单价快照（PLT-01 刀1）：平台 provider 的计价唯一来源是快照整数分
-	// （写入时点按 plan_code 取本地镜像价列），自带 CostPer1k* 浮点字段不再参与。
-	// 0.5 元/1k = 50 分/1k、3 元/1k = 300 分/1k。
 	SetPlatformPlanPriceResolver(func(planCode string) (int64, int64) {
 		return 50, 300
 	})
@@ -274,10 +254,8 @@ func TestDispatchPlatformProviderEndToEnd(t *testing.T) {
 	d := NewDispatcher(NewLLMService())
 	d.AddProvider(ProviderConfig{
 		Name: "plat", Model: "gpt-4o",
-		Source:   "platform",
-		PlanCode: "plan-e2e",
-		// 刻意填非零浮点价：钉死「平台调用不再消费这两个字段（那是第二定价源）」
-		// ——下面的断言值全部来自 resolver 快照，填 999 若再生效断言必红。
+		Source:         "platform",
+		PlanCode:       "plan-e2e",
 		CostPer1kInput: 999, CostPer1kOutput: 999,
 		Enabled: true, QualityScore: 1,
 	})
@@ -300,9 +278,6 @@ func TestDispatchPlatformProviderEndToEnd(t *testing.T) {
 	if res.Content != "平台回复" {
 		t.Errorf("未取到代理响应内容: %q", res.Content)
 	}
-	// 分别计价：1000×50/1000 = 50 分 = 0.5 元；400×300/1000 = 120 分 = 1.2 元。
-	// 整数分 ÷100 的元值在 numeric(14,6) 上精确两位小数，容差比较只为 float
-	// 序列化噪声（0.5/1.2 二进制不精确）。
 	if !almostEq(res.PromptCost, 0.5) || !almostEq(res.CompletionCost, 1.2) {
 		t.Errorf("分别计价不符: prompt=%v completion=%v（期望 0.5 / 1.2）",
 			res.PromptCost, res.CompletionCost)
@@ -317,17 +292,12 @@ func TestDispatchPlatformProviderEndToEnd(t *testing.T) {
 	if e.AgentID != "agent-1" || e.UserID != "user-1" {
 		t.Errorf("归因上下文未透传（商户无法回答谁用掉的）: %+v", e)
 	}
-	// 整数分快照逐分对齐（PLT-01 判据）：事件携带的分必须与 tokens*price/1000
-	// 整数换算一致，且不经 float 元 ×100 往返。
 	if e.InputCostCents != 50 || e.OutputCostCents != 120 {
 		t.Errorf("整数分快照不符: in=%d out=%d（期望 50 / 120，tokens×price/1000 整数口径）",
 			e.InputCostCents, e.OutputCostCents)
 	}
 }
 
-// TestPriceTokensCentsMatchesPlatform 整数计价与平台 PriceTokens 同式同截断
-// （platform-server llm_billing_service.go：tokens*price/1000，向下取整不四舍五入）。
-// 固定值断言，不锁平台文案。
 func TestPriceTokensCentsMatchesPlatform(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -350,22 +320,19 @@ func TestPriceTokensCentsMatchesPlatform(t *testing.T) {
 	}
 }
 
-// TestPlatformCostWithoutResolverDegradesToZero 未注入单价 resolver（或镜像无价）
-// 时成本如实记 0：不报错、不编价（join 失败降级格的 dispatcher 侧）。
 func TestPlatformCostWithoutResolverDegradesToZero(t *testing.T) {
 	if PriceTokensCents(1000, 0) != 0 {
 		t.Fatal("无价必须降级 0 分")
 	}
 }
 
-// TestDispatchSelfProviderDoesNotEmitUsageEvent 自带 Key 不产生平台用量事件
 func TestDispatchSelfProviderDoesNotEmitUsageEvent(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"直连"}}],"usage":{"prompt_tokens":10,"completion_tokens":10}}`))
 	}))
 	defer upstream.Close()
-	withProxy(t, "http://127.0.0.1:1") // 代理地址故意不可用：走到它就说明分流错了
+	withProxy(t, "http://127.0.0.1:1")
 
 	var events int
 	SetPlatformUsageSink(func(PlatformUsageEvent) { events++ })
@@ -375,7 +342,7 @@ func TestDispatchSelfProviderDoesNotEmitUsageEvent(t *testing.T) {
 	d.AddProvider(ProviderConfig{
 		Name: "own", Model: "qwen", APIKey: "sk-" + "own", BaseURL: upstream.URL,
 		APIType: "openai", Source: "self", Enabled: true, QualityScore: 1,
-		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
+		AllowPrivateBaseURL: true,
 	})
 	d.SetRoute(ScenarioRoute{
 		Scenario: ScenarioSOPReply, Provider: "own", MaxLatency: 10000,
@@ -391,14 +358,8 @@ func TestDispatchSelfProviderDoesNotEmitUsageEvent(t *testing.T) {
 	}
 }
 
-// TestPlatformProviderSkippedWhenPlatformUnconfigured 平台没配置时，
-// source='platform' 的 provider 不进候选，让调度走 fallback。
-//
-// 不做这一步的后果：离线部署（或平台改域名）之后，这些 provider 仍然 Enabled，
-// 每次 AI 调用都发一次注定失败的请求，用户看到的是「AI 一直报错」，
-// 而真实原因是平台没连上 —— 排查方向会被完全带偏。
 func TestPlatformProviderSkippedWhenPlatformUnconfigured(t *testing.T) {
-	withProxy(t, "") // 空地址 = 未配置
+	withProxy(t, "")
 	if IsPlatformProxyConfigured() {
 		t.Fatal("空地址时不应报告可用")
 	}
@@ -418,7 +379,7 @@ func TestPlatformProviderSkippedWhenPlatformUnconfigured(t *testing.T) {
 	d.AddProvider(ProviderConfig{
 		Name: "own", Model: "qwen", APIKey: "sk", BaseURL: upstream.URL, APIType: "openai",
 		Source: "self", Enabled: true, QualityScore: 1,
-		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
+		AllowPrivateBaseURL: true,
 	})
 	d.SetRoute(ScenarioRoute{
 		Scenario: ScenarioSOPReply, Provider: "plat",
@@ -440,7 +401,6 @@ func TestPlatformProviderSkippedWhenPlatformUnconfigured(t *testing.T) {
 	}
 }
 
-// TestSelfProvidersUnaffectedWhenPlatformUnconfigured 自带 Key 完全不受平台配置影响
 func TestSelfProvidersUnaffectedWhenPlatformUnconfigured(t *testing.T) {
 	withProxy(t, "")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -453,7 +413,7 @@ func TestSelfProvidersUnaffectedWhenPlatformUnconfigured(t *testing.T) {
 	d.AddProvider(ProviderConfig{
 		Name: "own", Model: "qwen", APIKey: "sk", BaseURL: upstream.URL, APIType: "openai",
 		Source: "self", Enabled: true, QualityScore: 1,
-		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
+		AllowPrivateBaseURL: true,
 	})
 	d.SetRoute(ScenarioRoute{Scenario: ScenarioSOPReply, Provider: "own", MaxLatency: 10000})
 	if _, err := d.Dispatch(context.Background(), DispatchRequest{

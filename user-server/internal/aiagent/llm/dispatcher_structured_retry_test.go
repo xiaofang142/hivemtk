@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,6 @@ type leadJudgeSchema struct {
 	IntentScore int64 `json:"intent_score"`
 }
 
-// openAIChatResponse 拼一个 OpenAI 兼容的最小响应体。
 func openAIChatResponse(t *testing.T, content string) string {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
@@ -31,7 +31,6 @@ func openAIChatResponse(t *testing.T, content string) string {
 	return string(body)
 }
 
-// respond 收到「第几次调用」，由用例决定回散文还是回 JSON。
 type respond func(w http.ResponseWriter, call int32)
 
 type structuredProbe struct {
@@ -61,7 +60,7 @@ func newStructuredDispatcher(t *testing.T, fn respond) (*Dispatcher, *structured
 		Model:               "test-model",
 		Enabled:             true,
 		APIKey:              "x",
-		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
+		AllowPrivateBaseURL: true,
 	}
 	d.providers[p.Name] = p
 	d.routes[ScenarioLowCost] = &ScenarioRoute{Scenario: ScenarioLowCost, Provider: p.Name, MaxLatency: 10000}
@@ -75,8 +74,6 @@ func writeChat(t *testing.T, w http.ResponseWriter, content string) {
 	}
 }
 
-// 兼容网关收下 response_format=json_object 却回散文时，DispatchStructured 必须补一次
-// 「只输出 JSON」的重试，而不是直接把结构化调用判死（桥接侧 lead-mining 实测 27 次全灭）。
 func TestDispatchStructuredRetriesWhenProviderReturnsProse(t *testing.T) {
 	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, n int32) {
 		if n == 1 {
@@ -122,13 +119,11 @@ func TestDispatchStructuredRetriesWhenProviderReturnsProse(t *testing.T) {
 	if last["role"] != "user" || !strings.Contains(last["content"].(string), "只输出目标 JSON") {
 		t.Fatalf("重试消息形状不对: %+v", last)
 	}
-	// 原对话不许被丢掉（丢掉等于换了个问题问）
 	if first[0].(map[string]any)["content"] != "你好，咨询产品价格与优惠活动" {
 		t.Fatalf("原消息被改写: %+v", first)
 	}
 }
 
-// 只走 Prompt（不带 Messages）的请求同样要被重试覆盖。
 func TestDispatchStructuredRetryFallsBackToPrompt(t *testing.T) {
 	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, n int32) {
 		if n == 1 {
@@ -158,7 +153,6 @@ func TestDispatchStructuredRetryFallsBackToPrompt(t *testing.T) {
 	}
 }
 
-// 两次都拿不到 JSON 时才认失败，且错误串里的模型原文必须被截断（客服对话正文可达数 KB）。
 func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 	long := "您好！" + strings.Repeat("详", 4000)
 	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
@@ -166,9 +160,11 @@ func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 	})
 
 	var out leadJudgeSchema
+	trace := &ModelDispatchTrace{}
 	_, err := d.DispatchStructured(context.Background(), DispatchRequest{
 		Scenario: ScenarioLowCost,
 		Messages: []ChatMessage{{Role: "user", Content: "你好"}},
+		Trace:    trace,
 	}, &out)
 	if err == nil {
 		t.Fatal("两次都是散文时应判失败")
@@ -177,19 +173,24 @@ func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 		t.Fatalf("应重试一次，实际 %d 次", got)
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "…") {
-		t.Fatalf("错误串应带截断省略号，实际前 200 字: %s", msg)
+	expected := ModelFailureEvidence{Category: "json_not_found", Source: "local_json_extractor", Stage: "structured_extract"}
+	var classified *modelDispatchError
+	if msg != "llm dispatch failed: json_not_found" || DispatchFailureEvidence(err) != expected || ModelDispatchFailure(err) != "invalid_response" || !errors.As(err, &classified) || !errors.Is(err, ErrLLMOutputInvalid) {
+		t.Fatalf("结构化失败必须保留固定阶段及 sentinel，实际 %v %+v", err, DispatchFailureEvidence(err))
 	}
-	if strings.Contains(msg, long) {
-		t.Fatal("错误串不得整段带上模型原文")
+	if strings.Contains(msg, "您好") || strings.Contains(msg, "详") || len(trace.Attempts) != 2 {
+		t.Fatalf("错误不得包含原文且必须保存两次尝试，实际 err=%v attempts=%+v", err, trace.Attempts)
 	}
 	if len([]rune(msg)) > 240 {
 		t.Fatalf("错误串过长: %d runes", len([]rune(msg)))
 	}
+	for _, attempt := range trace.Attempts {
+		if attempt.Failure != "invalid_response" || attempt.FailureEvidence != expected {
+			t.Fatalf("重试不得抹去每次本地提取失败，实际 %+v", attempt)
+		}
+	}
 }
 
-// OpenAI 兼容网关在使用 response_format=json_object 时要求 messages 里出现小写
-// "json"。中文提示常写成「JSON」，不能作为通过依据；这里断言首轮请求已补小写。
 func TestDispatchStructuredEnsuresLowercaseJSONWord(t *testing.T) {
 	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
 		writeChat(t, w, `{"is_lead":true,"intent_score":70}`)
@@ -221,8 +222,6 @@ func TestDispatchStructuredEnsuresLowercaseJSONWord(t *testing.T) {
 	}
 }
 
-// 直连 Dispatch 的 JSONMode 调用（意图/画像/检测）也必须补小写 json，
-// 不能只修 DispatchStructured 一条入口。
 func TestDispatchEnsuresLowercaseJSONWordForDirectJSONMode(t *testing.T) {
 	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
 		writeChat(t, w, `{"ok":true}`)
@@ -251,9 +250,6 @@ func TestDispatchEnsuresLowercaseJSONWordForDirectJSONMode(t *testing.T) {
 	}
 }
 
-// 模型把数组字段写在对象前面时，按「最先出现的括号」抽取会把那半截数组当成整体，
-// 反序列化报 cannot unmarshal array into ...（实测线上 LeadJudgement 命中一次）。
-// 目标是对象就必须抽对象，目标是数组才抽数组。
 func TestDispatchStructuredPrefersObjectForStructSchema(t *testing.T) {
 	d, _ := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
 		writeChat(t, w, `{"matched_keywords":["预约","报价"],"is_lead":true,"intent_score":72}`)
@@ -267,7 +263,6 @@ func TestDispatchStructuredPrefersObjectForStructSchema(t *testing.T) {
 	}
 }
 
-// 反过来：目标是数组时不能被同一次响应里的对象抢走。
 func TestDispatchStructuredPrefersArrayForSliceSchema(t *testing.T) {
 	d, _ := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
 		writeChat(t, w, `[{"keyword":"预约"},{"keyword":"报价"}]`)

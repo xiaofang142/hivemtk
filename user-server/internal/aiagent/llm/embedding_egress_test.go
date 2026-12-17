@@ -1,15 +1,5 @@
 package llm
 
-// F-S069-02 残留 / T-P0-0013 回归：Embedding 租户出站防线。
-//
-// 覆盖：
-//   - 配置期/运行期基址拒绝清单（环回/私网/链路本地/元数据/CGNAT/未指定/
-//     userinfo/fragment/反斜杠）；
-//   - 租户配置在发起任何请求前就被拒绝（httptest 回环端点零请求）；
-//   - 拨号期 GuardedTransport 兜底（配置期被绕过/存量库行）；
-//   - 3xx 不跟随；
-//   - 响应体封顶 + 错误文本截断（TestModel 走同一条 callProvider）。
-
 import (
 	"context"
 	"errors"
@@ -42,13 +32,11 @@ func TestValidateEmbeddingBaseURL_BlocksSSRFDestinations(t *testing.T) {
 			t.Errorf("embedding base_url %q 应被拒绝", raw)
 		}
 	}
-	// 公网字面量放行（域名会做解析期校验，这里不依赖外网 DNS）。
 	if err := ValidateEmbeddingBaseURL("https://8.8.8.8/v1"); err != nil {
 		t.Errorf("公网 https 字面量应放行: %v", err)
 	}
 }
 
-// 租户配置必须在发起任何请求前被拒绝：httptest 回环端点一次都不应被打到。
 func TestTenantEmbedding_RejectsLoopbackBeforeDial(t *testing.T) {
 	var calls int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,8 +66,6 @@ func TestTenantEmbedding_RejectsLoopbackBeforeDial(t *testing.T) {
 	}
 }
 
-// 运行期第二层：即使配置期校验被绕过（存量库行/直接构造 cfg），拨号期
-// GuardedTransport 也必须拒绝环回目标。
 func TestGuardedEmbeddingClient_RejectsLoopbackDial(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -97,7 +83,6 @@ func TestGuardedEmbeddingClient_RejectsLoopbackDial(t *testing.T) {
 	}
 }
 
-// 3xx 不跟随：避免跳转目标绕过校验、Authorization 被带过去。
 func TestGuardedEmbeddingClient_NoRedirectFollow(t *testing.T) {
 	if guardedEmbeddingHTTPClient.CheckRedirect == nil {
 		t.Fatal("必须设置 CheckRedirect")
@@ -108,7 +93,6 @@ func TestGuardedEmbeddingClient_NoRedirectFollow(t *testing.T) {
 	}
 }
 
-// 10MB 响应体必须被封顶，而不是整个读进内存；错误文本只保留截断片段。
 func TestEmbeddingResponseBody_Capped(t *testing.T) {
 	const bodySize = 10 << 20
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -136,8 +120,6 @@ func TestEmbeddingResponseBody_Capped(t *testing.T) {
 	}
 }
 
-// 平台默认（本地 127.0.0.1:8208 / mtk-embedding:8208）必须保留私网放行，
-// 不能被租户防线误伤。
 func TestPlatformDefaultEmbedding_AllowsPrivateBaseURL(t *testing.T) {
 	cfg := NewEmbeddingService().DefaultConfig()
 	if cfg == nil || cfg.BaseURL == "" {
@@ -152,7 +134,6 @@ func TestPlatformDefaultEmbedding_AllowsPrivateBaseURL(t *testing.T) {
 	if embeddingEgressGuardRequired(cfg) {
 		t.Fatal("平台默认配置不应走租户出站防线")
 	}
-	// 运营方显式放行位：本地 127.0.0.1:8208 仍是合法目标（不被租户防线拦截）。
 	local := &EmbeddingConfig{BaseURL: "http://127.0.0.1:8208/v1", AllowPrivateBaseURL: true}
 	if embeddingEgressGuardRequired(local) {
 		t.Fatal("显式 AllowPrivateBaseURL 的本地 embedding 目标不应被租户防线拦截")
@@ -162,8 +143,6 @@ func TestPlatformDefaultEmbedding_AllowsPrivateBaseURL(t *testing.T) {
 	}
 }
 
-// TestModel 走 dispatcher.CallProviderForTest -> callProvider，错误文本必须截断，
-// 不得把上游（可能是被 SSRF 打到的内网服务）整页响应回给调用方。
 func TestTestModelPath_ErrorBodyTruncated_NoFullUpstreamEcho(t *testing.T) {
 	const secret = "INTERNAL-PAGE-SECRET-"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -173,8 +152,7 @@ func TestTestModelPath_ErrorBodyTruncated_NoFullUpstreamEcho(t *testing.T) {
 	defer srv.Close()
 
 	cfg := &LLMConfig{
-		APIKey: "sk-" + "test",
-		// httptest 回环端点：仅测试放行私网（与 TestModel 对平台 provider 的豁免同路径）。
+		APIKey:              "sk-" + "test",
 		AllowPrivateBaseURL: true,
 		BaseURL:             srv.URL,
 		APIType:             "openai",
@@ -188,10 +166,13 @@ func TestTestModelPath_ErrorBodyTruncated_NoFullUpstreamEcho(t *testing.T) {
 	if len(err.Error()) > 1024 {
 		t.Fatalf("错误文本不得回显完整上游 body，长度=%d", len(err.Error()))
 	}
-	if !strings.Contains(err.Error(), "(truncated)") {
-		t.Fatalf("错误文本应带截断标记，实际: %v", err)
+	expected := ModelFailureEvidence{Category: "http_status_error", Source: "upstream_http", Stage: "http_response", HTTPStatus: http.StatusInternalServerError}
+	var classified *modelDispatchError
+	cause := errors.Unwrap(err)
+	if err.Error() != "llm dispatch failed: http_status_error" || DispatchFailureEvidence(err) != expected || ModelDispatchFailure(err) != "call_failed" || !errors.As(err, &classified) || cause == nil || !errors.Is(err, cause) || DispatchFailureEvidence(cause) != expected {
+		t.Fatalf("HTTP 失败必须保留状态来源阶段与原因链，实际 %v %+v", err, DispatchFailureEvidence(err))
 	}
-	if strings.Count(err.Error(), secret) > 1 {
-		t.Fatalf("上游 body 只应出现在截断片段中一次: %v", err)
+	if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), strings.Repeat("x", 16)) {
+		t.Fatalf("上游 body 任何片段均不得回显: %v", err)
 	}
 }

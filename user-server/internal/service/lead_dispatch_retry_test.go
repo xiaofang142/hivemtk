@@ -190,3 +190,65 @@ func TestLeadDispatchRetry_DNSNotFoundPreservesChainAndTwoLayerRetry(t *testing.
 		})
 	}
 }
+
+func TestLeadDispatchRetry_LegacyHTTPStatusOverridesBodyHints(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		message   string
+		retryable bool
+	}{
+		{"bad_request_rate_field", `LLM API error: status=400 body={"message":"invalid value for rate limit field"}`, false},
+		{"bad_request_timeout_field", `LLM API error: status=400 body={"message":"invalid timeout; status=503; no such host"}`, false},
+		{"unauthorized_quota", "LLM API error: status=401 body=quota unavailable", false},
+		{"forbidden_retry_hint", "LLM API error: status=403 body=temporarily unavailable", false},
+		{"not_found", "LLM API error: status=404 body=connection reset", false},
+		{"not_implemented", "LLM API error: status=501 body=rate limit field", false},
+		{"request_timeout", "LLM API error: status=408 body=synthetic-private", true},
+		{"rate_limited", "LLM API error: status=429 body=synthetic-private", true},
+		{"server_error", "LLM API error: status=500 body=synthetic-private", true},
+		{"bad_gateway", "LLM API error: status=502 body=synthetic-private", true},
+		{"unavailable", "LLM API error: status=503 body=synthetic-private", true},
+		{"gateway_timeout", "LLM API error: status=504 body=synthetic-private", true},
+		{"ordinary_rate_field", "invalid value for rate limit field", false},
+		{"ordinary_timeout_field", "invalid timeout field", false},
+		{"ordinary_status_field", "invalid status=503 field", false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			original := errors.New(scenario.message)
+			for _, form := range []string{"direct", "wrapped", "redacted", "wrapped_redacted"} {
+				t.Run(form, func(t *testing.T) {
+					failure := error(original)
+					if form == "wrapped" || form == "wrapped_redacted" {
+						failure = fmt.Errorf("judge: %w", failure)
+					}
+					if form == "redacted" || form == "wrapped_redacted" {
+						failure = llm.RedactModelDispatchError(failure)
+						if strings.Contains(failure.Error(), "synthetic-private") || strings.Contains(failure.Error(), "body=") {
+							t.Fatal("旧错误正文不得通过脱敏错误输出")
+						}
+					}
+					if !errors.Is(failure, original) {
+						t.Fatal("旧 API 原因链必须保留")
+					}
+					if got := isRetryableUpstreamError(failure); got != scenario.retryable {
+						t.Errorf("必须按旧 API 明确状态而非正文提示重试，want=%t got=%t", scenario.retryable, got)
+					}
+					svc, _, ctx, chunk, _ := leadAnalysisBudgetFixture(t, 9)
+					judge := &leadTwoLayerVerdictJudge{verdict: func(int, *LeadJudgeContext) (*LeadVerdict, error) { return nil, failure }}
+					svc.judge = judge
+					judgement, _, _, err := svc.judgeLeadAnalysisChunkTwoLayer(ctx, chunk, nil, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000})
+					if len(judge.calls) != 1 {
+						t.Fatalf("应进入真实 L2 helper，calls=%d", len(judge.calls))
+					}
+					if scenario.retryable {
+						if judgement != nil || !errors.Is(err, errLeadAnalysisUpstreamRetryable) {
+							t.Fatalf("临时 HTTP 状态必须返回重试 sentinel，judgement=%+v err=%v", judgement, err)
+						}
+					} else if err != nil || judgement == nil || !judgement.Degraded || judgement.IntentScore != leadCandidateFallbackScore {
+						t.Fatalf("永久错误必须保持不可重试候选语义，judgement=%+v err=%v", judgement, err)
+					}
+				})
+			}
+		})
+	}
+}
