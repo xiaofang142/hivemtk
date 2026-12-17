@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type leadJudgeSchema struct {
@@ -161,8 +163,9 @@ func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 
 	var out leadJudgeSchema
 	trace := &ModelDispatchTrace{}
-	_, err := d.DispatchStructured(context.Background(), DispatchRequest{
+	_, err := d.DispatchStructured(tenant.WithTenantID(t.Context(), 7), DispatchRequest{
 		Scenario: ScenarioLowCost,
+		Model:    "test-model",
 		Messages: []ChatMessage{{Role: "user", Content: "你好"}},
 		Trace:    trace,
 	}, &out)
@@ -170,7 +173,7 @@ func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 		t.Fatal("两次都是散文时应判失败")
 	}
 	if got := probe.calls.Load(); got != 2 {
-		t.Fatalf("应重试一次，实际 %d 次", got)
+		t.Fatalf("应重试一次，实际 %d 次，err=%v trace=%+v", got, err, trace)
 	}
 	msg := err.Error()
 	expected := ModelFailureEvidence{Category: "json_not_found", Source: "local_json_extractor", Stage: "structured_extract"}
@@ -184,10 +187,58 @@ func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 	if len([]rune(msg)) > 240 {
 		t.Fatalf("错误串过长: %d runes", len([]rune(msg)))
 	}
-	for _, attempt := range trace.Attempts {
+	if len(trace.Selections) != 2 || len(probe.bodies) != 2 {
+		t.Fatalf("两次真实调用必须分别关联选择和请求体，selections=%+v bodies=%d", trace.Selections, len(probe.bodies))
+	}
+	for index, attempt := range trace.Attempts {
 		if attempt.Failure != "invalid_response" || attempt.FailureEvidence != expected {
 			t.Fatalf("重试不得抹去每次本地提取失败，实际 %+v", attempt)
 		}
+		if attempt.Provider != "jsontest" || attempt.Model != "test-model" || attempt.Fallback || !attempt.FallbackPermitted || attempt.FallbackSource != "requested_model" || attempt.SelectionSequence != index+1 || trace.Selections[index].RequestedModel != "test-model" || probe.bodies[index]["model"] != "test-model" {
+			t.Fatalf("重试必须保持明确请求的模型身份及选择关联，attempt=%+v selection=%+v", attempt, trace.Selections[index])
+		}
+	}
+}
+
+func TestDispatchStructuredTraceRejectsMissingTenantBeforeSelection(t *testing.T) {
+	dispatcher, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
+		writeChat(t, w, `{"is_lead":true,"intent_score":82}`)
+	})
+	trace := &ModelDispatchTrace{}
+	var output leadJudgeSchema
+	result, err := dispatcher.DispatchStructured(context.Background(), DispatchRequest{
+		Scenario: ScenarioLowCost, Model: "test-model", Prompt: "synthetic-private-prompt", Trace: trace,
+	}, &output)
+	if err == nil || result != nil {
+		t.Fatalf("缺租户的 tracked 请求必须拒绝，result=%+v err=%v", result, err)
+	}
+	cause := errors.Unwrap(err)
+	if cause == nil || cause.Error() != "llm dispatch requires tenant context" || !errors.Is(err, cause) || err.Error() != "llm dispatch failed: unknown" {
+		t.Fatalf("缺租户必须保留真实 guard 原因链并脱敏，实际 %v", err)
+	}
+	if probe.calls.Load() != 0 || len(probe.bodies) != 0 || len(trace.Selections) != 0 || len(trace.Attempts) != 0 {
+		t.Fatalf("缺租户必须在选路和调用前拒绝，calls=%d trace=%+v", probe.calls.Load(), trace)
+	}
+}
+
+func TestDispatchStructuredTraceRejectsUnauthorizedFallbackBeforeCall(t *testing.T) {
+	dispatcher, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
+		writeChat(t, w, `{"is_lead":true,"intent_score":82}`)
+	})
+	trace := &ModelDispatchTrace{AllowedFallbacks: []string{"other-permitted-model"}}
+	var output leadJudgeSchema
+	result, err := dispatcher.DispatchStructured(tenant.WithTenantID(t.Context(), 7), DispatchRequest{
+		Scenario: ScenarioLowCost, Model: "unregistered-model", Prompt: "synthetic-private-prompt", Trace: trace,
+	}, &output)
+	if result != nil || !errors.Is(err, ErrModelUnavailable) || ModelDispatchFailure(err) != "call_failed" {
+		t.Fatalf("有限允许列表不得放行其他模型，result=%+v err=%v", result, err)
+	}
+	if probe.calls.Load() != 0 || len(probe.bodies) != 0 || len(trace.Attempts) != 0 || len(trace.Selections) != 1 {
+		t.Fatalf("未获准模型只能留选择证据且不得调用，calls=%d trace=%+v", probe.calls.Load(), trace)
+	}
+	selection := trace.Selections[0]
+	if selection.RequestedModel != "unregistered-model" || selection.FallbackSource != "explicit_allowlist" || len(selection.AllowedModels) != 1 || selection.AllowedModels[0] != "other-permitted-model" || len(selection.Candidates) != 1 || selection.Candidates[0] != "jsontest" {
+		t.Fatalf("拒绝证据必须冻结真实请求、候选和有限授权，实际 %+v", selection)
 	}
 }
 
