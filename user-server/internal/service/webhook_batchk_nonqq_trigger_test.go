@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 
 	"gorm.io/gorm"
 )
@@ -87,6 +89,9 @@ func batchKNonQQAccount(t *testing.T, db *gorm.DB, channel WebhookChannel, tag s
 }
 
 func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
+	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	SetSalesEngineHandleFault(func(*SalesRequest) error { return errors.New("非 QQ 控制腿仅记录引擎入口") })
+	t.Cleanup(func() { SetSalesEngineHandleFault(nil) })
 	cases := []struct {
 		name      string
 		channel   WebhookChannel
@@ -115,7 +120,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 					`"app_id":"a","event_id":"e-k-` + tag + `","token":"v"},"event":{` +
 					`"sender":{"sender_type":"user","sender_id":{"open_id":"ou-k-` + tag + `"}},` +
 					`"message":{"message_id":"om-k-` + tag + `","chat_id":"oc-k-` + tag +
-					`","chat_type":"p2p","message_type":"text","content":"{\"text\":\"飞书正文\"}"}}}`)
+					`","create_time":"` + fmt.Sprint(time.Now().UnixMilli()) + `","chat_type":"p2p","message_type":"text","content":"{\"text\":\"飞书正文\"}"}}}`)
 			},
 		},
 		{
@@ -127,7 +132,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 				return []byte(`{"object":"whatsapp_business_account","entry":[{"id":"waba-` + tag +
 					`","changes":[{"value":{"messaging_product":"whatsapp","messages":[{` +
 					`"from":"` + tag + `","id":"wamid.k-` + tag +
-					`","timestamp":"1700000000","type":"text","text":{"body":"WhatsApp正文"}}]},` +
+					`","timestamp":"` + fmt.Sprint(time.Now().Unix()) + `","type":"text","text":{"body":"WhatsApp正文"}}]},` +
 					`"field":"messages"}]}]}`)
 			},
 		},
@@ -141,11 +146,12 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			defer restoreHTTP()
 
 			db := setupChannelFullDB(t)
-			testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+			testutil.ResetSchema(t, db, inboundfixture.Models(&model.AIAgent{})...)
 			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 			tag := fmt.Sprintf("k-nonqq-%d", time.Now().UnixNano())
 			accountID := batchKNonQQAccount(t, db, c.channel, tag)
 			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, c.platform, accountID, true, false)
+			batchKEnforceReplyPolicy(t, ctx, db, c.platform, accountID)
 
 			salesEntry := batchKSalesEngineEntryCounter(t)
 
@@ -155,6 +161,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 
 			tr := &fakeAITrigger{}
 			ing := NewInboxIngressService()
+			ing.cache = newIsolatedCacheForTest(t)
 			ing.SetAITrigger(tr)
 			ws.SetIngressSvc(ing)
 
@@ -175,10 +182,6 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 
 			raw := c.body(tag)
 			if c.channel == ChannelWeCom {
-				t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-				if err := db.WithContext(ctx).Model(&model.ChannelAccount{}).Where("tenant_id = ?", tenant.DefaultTenantID).Update("private_reply_message_threshold", 1).Error; err != nil {
-					t.Fatal(err)
-				}
 				var account model.WeComAccount
 				if err := db.First(&account, "id = ?", accountID).Error; err != nil {
 					t.Fatal(err)
@@ -229,6 +232,11 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			if hub == 0 {
 				t.Fatalf("%s 那一臂没产出 hub 行（triggerAI 的前置 hubMsg != nil 不成立）——下面的 1 次断言无效", c.platform)
 			}
+			var source model.MessageHub
+			if err := db.WithContext(ctx).Where("platform = ? AND account_id = ? AND direction = ?", c.platform, accountID, "inbound").Take(&source).Error; err != nil {
+				t.Fatal(err)
+			}
+			batchKRequireReplyBatch(t, ctx, db, c.platform, accountID, source.MsgID)
 
 			if c.channel == ChannelWeCom {
 				if tr.called != 1 || salesEntry() != base {

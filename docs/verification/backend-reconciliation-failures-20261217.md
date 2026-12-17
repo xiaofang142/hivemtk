@@ -58,7 +58,7 @@
 | # | 日志行 | 顶层失败 | 现象／当前代码结论 | 建议／命令 |
 | --- | --- | --- | --- | --- |
 | 1 | 1296–1309 | `TestAgentWorkFailure_LeadToolBackoffJitterDistinctClassesAndPreservedFirstFailure` | 注入 DeadlineExceeded 却记为 rate_limited；`agent_work_failure.go` 先限流后超时，且匹配任意 `429`；错误包装包含 chunk ID。存在随机 ID 误命中的明确路径，实际该次 ID 未在断言中输出。 | R1 / C8 |
-| 2 | 1330–1331 | `TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete` | `ai_agent_direct_binding_test.go:235–240` 只在租户 12 创建账号、未建其渠道；新增主数据检查在准备错绑前就拒绝，不是删除隔离断言失败。 | R2 / C8 |
+| 2 | 1330–1331 | `TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete` | `ai_agent_direct_binding_test.go:235–240` 只在对照租户创建账号、未建其渠道；新增主数据检查在准备错绑前就拒绝，不是删除隔离断言失败。 | R2 / C8 |
 | 3 | 1338–1339 | `TestAIDebounceTenant_CallbackRetainsIsolatedScope` | 日志 1334–1337 两租户窗口均关闭，但授权为 group_not_authorized；尚不能归因为 tenant 丢失。 | R3 / C4 |
 | 4 | 1346–1347 | `TestAIDebounce_CoalesceWindow` | 窗口关闭后授权拒绝，trigger 0；`newDebounceFixture` 只注入缓存和 trigger。 | R3 / C4 |
 | 5 | 1352–1353 | `TestAIDebounce_NaturalOrder` | 同一裸夹具，合并后授权拒绝。保留顺序内容断言。 | R3 / C4 |
@@ -112,7 +112,7 @@
 首段将所有 R 项交给主协调；续修承接 R2/R3/R11/R12/R13 的限定测试夹具。R7 明确归 CRM，涉及画像／回复授权／恢复链的共享文件继续由已认领负责人处理。本轮未尝试通过修改这些文件换取测试通过。
 
 - **R1：收窄错误分类证据。** `ModelDispatchFailure` 对 DeadlineExceeded 本身返回 timeout；但 `classifyAgentToolFailure` 在它之前检查整个错误字符串中的任意 `429`。`lead_analysis_budget.go:461` 又把 chunk.JudgementID 包进错误。建议增加确定性用例：`fmt.Errorf("chunk 429abc judgement: %w", context.DeadlineExceeded)`；先识别结构化错误／真正 HTTP 状态，禁止随机业务 ID 决定错误类别。保留 RateLimitError 与超时、退避抖动、FirstFailureAt 断言。此为静态可构造路径，尚未重现原次随机 ID。
-- **R2：为历史错绑准备合法的异租户渠道。** 在租户 12 建 enabled Channel，再创建引用本租户渠道、却引用另一租户 agent 的历史账号；这样隔离删除测试才真正到达删除逻辑。不得放开生产 ChannelAccount 的渠道归属检查。
+- **R2：为历史错绑准备合法的异租户渠道。** 在对照租户（`bindingTenantID + 1`）建 enabled Channel，再创建引用本租户渠道、却引用另一租户 agent 的历史账号；这样隔离删除测试才真正到达删除逻辑。不得放开生产 ChannelAccount 的渠道归属检查。
 - **R3：集中补正真实入站前提。** 优先复用 `inbox_ingress_recheck_test.go` 的 `newReplyIngressFixtureWithDB(t, testutil.NewTestDB, ...)`，保留真实渠道账号、custom edition、入站表、回复策略与批次。跨租户场景为每个租户分别准备主数据；群正例需满足群授权，未知方向负例仍必须拒绝。单条即时触发应显式配置 debounce，而非依赖已退役环境回退。不得把 replyAuthorization 设 nil、接受 0 次或删除历史不触发／幂等断言。
 - **R4：补出站账号、授权与隔离。** `ReviveSendFailedByConversation` 现在复用认领资格 SQL；旧夹具只有 hub/batch 表，固定账号 41 没有可信账号策略。补齐入站／出站夹具与账号策略，显式设置 follow_flush 开关；保留已投递、历史、其他会话、重试预算均不变的断言。若仍失败，逐条件核对 SQL 资格，不能删除来源验证。
 - **R5：先统一静默任务的最终契约。** `delayed_reply_fixture_test.go:90` 是 `quiet := false`，无论请求 kind 都生成 send_retry，所以要求 quiet_hours 的用例在准备阶段就失败。另一个独立冲突是 `repository/delayed_outbound_delivery_policy.go:50` 将静默意图条件固定为 FALSE；`StageQuietHoursReply` 随后按该条件读回，因此事务报 record not found。主协调须按正在集成的产品裁决决定：若静默补投已退役，更新这些测试为拒绝／保留原记录的断言；若仍支持，修复暂存／派发契约，并保留租户、来源、完整租约、一次投递、unknown 不重发与 ACK 栅栏。不能只把 quiet 改回来，或恢复旧自动重放来通绿。
@@ -216,3 +216,28 @@ R3 契约阻塞：`TestAIDebounce_MediaExempt` 原空正文正例要求一次 tr
 R13 补充核实：当前 `weComApplicationReplyEligible` 支持群文本，公共夹具默认同时打开群回复，而成员私聊测试要求群文本不回复且只一条收据。将该测试账号明确配置为仅私聊回复，并补真实 agent、enforce 策略及强制授权断言，使控制与输入策略一致；不修改全局群能力或授权验证。解锁后重查人工锁期消息的旧断言仍依赖 R6／recovery 的最终裁决。
 
 第二段静态检查：上述 8 个测试文件 `gofmt -l` 无输出，暂存差异检查退出 0；保留 43 个原 Test 入口，新增 1 个方向／历史对照，无新增 skip。文档门扫描 400 个 Markdown，断链 0。重试 graphify 重建仍在导入阶段报 `ModuleNotFoundError: No module named 'graphify'`，未安装依赖、未生成产物。Go build／vet／test、数据库重现均 **未运行**；不能据此标记 R3 或 R13 运行时通过。
+
+第三段 R11/R12 实施：
+
+- `webhook_ai_handoff_test.go`：为租户 18 创建真实 QQ 渠道、channel namespace 账号 41、agent 9、enforce 策略、单条阈值和持久来源 `ordered-source`，先核对 pending receipt；手工服务装真实授权及消息仓储。计数接缝包装真实账号解析，排队后通过 DB 关闭账号回复开关；仍要求入口检查 1 次、排队 1 项、取消后执行重验至 2 次并释放交接锁。原变更 agent 的另一测试保持原样。
+- `webhook_batchk_qq_dual_trigger_test.go`：控制腿补完整 inbound hub、非空正文、明确 namespace 和 MsgID，改用入站表集合；真实账号策略切 enforce，单条阈值，并给 QQ 目标群建立内容匹配的群授权。控制腿仍必须总线恰一次，并新增已强制授权、来源收据 frozen、批次 running 且只含该来源的断言。QQ 入箱触发一次／回调零增量原断言保留。抖音反向腿补非空正文和真实策略、批次证据，并要求中台计数不再增加。
+- `webhook_tg_group_quiet_test.go`：`r49TGSetup` 只补全入站／批次表，不改接口；控制腿使用真实群授权、完整持久来源及单条阈值，核对授权 metadata 和冻结批次。每格缓存隔离，销售引擎用既有 fault 接缝终止推理；未验证、无台账、无门控、非问话和日志 reason 的原断言均保留。历史时间的门控样本不改，控制来源使用当前可信时间。
+- `webhook_batchk_nonqq_trigger_test.go`：公共库清理补入站政策与收据表，账号均切 enforce／单条阈值，各自缓存隔离；WhatsApp 改实时平台时间、飞书补实时 `create_time`。整个测试明确关闭防抖，防止延迟窗口掩盖第二入口；保留原本地 HTTP 捕获，再用既有 fault 接缝终止推理。企微仍要求入箱一次／回调零次，飞书和 WhatsApp 仍要求入箱零次／回调一次，新增真实来源与批次断言。
+
+R12 产品路径阻塞（静态推断，**未运行时复现**）：`webhook_channel_feishu.go` 的 `dispatchFeishu` 和 `webhook_channel_douyin.go` 的 `dispatchDouyinGeneric` 都用未标记的上下文调用入箱，而 `webhook.go` 的 `handleJob` 仍将这两个渠道送入 `triggerSalesEngine`。真实账号／实时来源／即时防抖下，入箱正例能够进入假 trigger，随后回调又发布一次总线；已有批次还可能阻止第二次生成，但这不构成唯一触发归属。R12 保留零增量断言，不人为给测试调用加 channel-owned 标记、不靠延迟窗口维持表面绿色。由主协调核对最新主干是否已有归属修复或产品裁决，再运行下列组合；本轮不改上述生产文件。
+
+续修运行时交接（均由主协调使用既有安全测试库、唯一 Go 槽顺序执行；本会话没有执行这些命令）：
+
+```bash
+# C11：本轮入箱正负控制、文本防抖、租户隔离和重放
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIDebounce|TestIngress_(WithChannelOwnedAITrigger_PersistsButSkipsAI|WithoutMarker_StillTriggersAI)|TestInboxIngress_(HandleIngressMessage_TriggersAITrigger|AuthorizedAccountStillRejectsUnknownDirectionAndHistory)|TestReproduce_XhsWeb_NoAITrigger|TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound|TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent)' -count=1
+
+# C12：顺序交接、各渠道唯一触发和接管；先保留契约冲突的真实失败
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete|TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation|TestRunAIGeneration_RejectsChangedCanonicalAgentBeforeInference|TestBatchK_|TestTGGroupSpeakerVerifiedTransportAtHandleJob|TestWeComApplicationMemberReplyAndTakeover)' -count=1
+```
+
+交接状态：R2、R3 文本／身份控制及 R11 的夹具补充已提交，运行时全部 **not-run**。待主协调处理或明确裁决的仍有空正文媒体正例、人工锁期消息的解锁追补、飞书／抖音唯一触发归属，以及清单外的 `inbox_ingress_ai_test.go`／`inbox_ingress_dedup_test.go` 三项历史失败。没有修改共享授权／恢复基建、生产实现、主运维报告或其他工作树；本分支不作为可直接集成的绿色候选。
+
+分段范围：`9474bd8d3` 为 R2 与 R13 连接装配（2 个测试 + 本报告），`9dd5cc6f6` 为 R3 与 R13 策略补充（8 个测试 + 本报告）；第三段为 R11/R12（上述 4 个测试 + 本报告）。最初 `003689d4e` 的渠道／控制器修复保留，未 merge／rebase／fetch，未推送或部署。
+
+第三段静态检查：4 个测试的 `gofmt -l` 无输出，`git diff --cached --check` 退出 0；14 个原 Test 入口全部保留，无新增 skip；文档门扫描 400 个 Markdown、断链 0。只核对过源码和暂存差异，未执行 Go 编译、vet、测试或 DB。主协调应先完成上述产品／共享契约裁决，再验证最终组合，不能把本报告的静态通过当作运行时验收。

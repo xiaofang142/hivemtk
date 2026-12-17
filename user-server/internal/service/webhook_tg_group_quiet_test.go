@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
@@ -37,7 +39,7 @@ import (
 // r49TGSetup 起一条带门控表的 TG 入站管线。账号 id 固定 1（NewTestDB 每次给全新库）。
 func r49TGSetup(t *testing.T, token, botUsername string) (*WebhookService, *gorm.DB) {
 	t.Helper()
-	db := testutil.NewTestDB(t,
+	db := inboundfixture.NewTestDB(t,
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.TelegramAccount{},
@@ -52,6 +54,7 @@ func r49TGSetup(t *testing.T, token, botUsername string) (*WebhookService, *gorm
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.PlatformChannelAccount{},
+		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 	)
 	acc := &model.TelegramAccount{AccountName: "门控号", BotToken: token, BotUsername: botUsername, Status: 1}
 	if err := db.Create(acc).Error; err != nil {
@@ -572,6 +575,8 @@ func r49CaptureLogs(t *testing.T, fn func()) string {
 //     no_mention_no_opportunity。
 //  4. 未过审两格反过来：既不许有放行行，也不许有 speech_not_question 行（互锁在判定之前）。
 func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
+	SetSalesEngineHandleFault(func(*SalesRequest) error { return errors.New("TG 控制腿仅记录引擎入口") })
+	t.Cleanup(func() { SetSalesEngineHandleFault(nil) })
 	cases := []struct {
 		name     string
 		userID   int64
@@ -595,6 +600,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", "1", true, true)
+			batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")
 			ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 			apiStub := r49SeverTGAPI(t, ws)
 			// 账号必须同时开着 AI 开关，否则 shouldTriggerAI 恒 false ⇒ 搬运行没有牙齿
@@ -627,6 +633,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 
 			// 每格一套隔离缓存：ai_processing 排他标记按会话建键，共用会把后跑的腿静默挡下
 			ing := NewInboxIngressService()
+			ing.cache = newIsolatedCacheForTest(t)
 			ws.SetIngressSvc(ing)
 			ws.SetSalesEngine(ctx, &SalesEngine{})
 			if !ws.shouldTriggerAI(ctx, ChannelTelegram, "1") {
@@ -635,10 +642,10 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			salesEntry := batchKSalesEngineEntryCounter(t)
 
 			// 控制腿：先证明计数器活着，否则"0 次"分不清是被判据挡下还是根本没接上
-			ws.triggerSalesEngine(ctx, ChannelTelegram, "1",
-				&ParsedPayload{EventID: "ctl-" + uid, Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
-				&model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "telegram", AccountID: "1", ConversationID: "ctl-conv-" + uid,
-					IsGroup: true, GroupID: "ctl-conv-" + uid, Extra: map[string]any{"account_namespace": AccountNamespacePlatform}})
+			controlGroup := "ctl-conv-" + uid
+			batchKGrantReplyGroup(t, ctx, "telegram", "1", controlGroup, model.JSONStrings{"产品"}, model.JSONStrings{"介绍"})
+			controlPayload, controlSource := batchKReplySource(t, ctx, ws, "telegram", "1", "ctl-"+uid, controlGroup, controlGroup, "请介绍产品")
+			ws.triggerSalesEngine(ctx, ChannelTelegram, "1", controlPayload, controlSource)
 			deadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline) && salesEntry() == 0 {
 				time.Sleep(20 * time.Millisecond)
@@ -646,6 +653,10 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			if got := salesEntry(); got != 1 {
 				t.Fatalf("计数器是哑的（got %d）：triggerSalesEngine 没在总线上留下计数，本用例的计数断言不成立", got)
 			}
+			if !replyMetadataBool(controlSource.Extra, "reply_authorization_checked") || replyMetadataUint(controlSource.Extra, "reply_authorization_grant_id") == 0 {
+				t.Fatal("TG 控制腿必须经过有效群授权")
+			}
+			batchKRequireReplyBatch(t, ctx, db, "telegram", "1", "ctl-"+uid)
 			base := salesEntry()
 
 			evtID := "hjob-" + uid + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
@@ -701,6 +712,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 		ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 		seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", "1", true, true)
+		batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")
 		ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 		r49SeverTGAPI(t, ws)
 		if err := db.Model(&model.TelegramAccount{}).Where("id = 1").
@@ -714,16 +726,16 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			t.Fatalf("种台账（该群没装门控，台账只是形状）: %v", err)
 		}
 		ing := NewInboxIngressService()
+		ing.cache = newIsolatedCacheForTest(t)
 		ws.SetIngressSvc(ing)
 		ws.SetSalesEngine(ctx, &SalesEngine{})
 		if !ws.shouldTriggerAI(ctx, ChannelTelegram, "1") {
 			t.Fatal("前置不成立：TG 账号的 AI 开关没生效")
 		}
 		salesEntry := batchKSalesEngineEntryCounter(t)
-		ws.triggerSalesEngine(ctx, ChannelTelegram, "1",
-			&ParsedPayload{EventID: "ctl-nogate", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
-			&model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "telegram", AccountID: "1", ConversationID: "ctl-nogate-conv",
-				IsGroup: true, GroupID: "ctl-nogate-conv", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}})
+		batchKGrantReplyGroup(t, ctx, "telegram", "1", "ctl-nogate-conv", model.JSONStrings{"产品"}, model.JSONStrings{"介绍"})
+		controlPayload, controlSource := batchKReplySource(t, ctx, ws, "telegram", "1", "ctl-nogate", "ctl-nogate-conv", "ctl-nogate-conv", "请介绍产品")
+		ws.triggerSalesEngine(ctx, ChannelTelegram, "1", controlPayload, controlSource)
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) && salesEntry() == 0 {
 			time.Sleep(20 * time.Millisecond)
@@ -731,6 +743,10 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		if salesEntry() != 1 {
 			t.Fatal("计数器是哑的，本用例的 0 次断言不成立")
 		}
+		if !replyMetadataBool(controlSource.Extra, "reply_authorization_checked") || replyMetadataUint(controlSource.Extra, "reply_authorization_grant_id") == 0 {
+			t.Fatal("未装门控对照的控制腿也必须经过有效群授权")
+		}
+		batchKRequireReplyBatch(t, ctx, db, "telegram", "1", "ctl-nogate")
 		base := salesEntry()
 
 		evtID := "hjob-nogate-" + strconv.FormatInt(time.Now().UnixNano(), 10)

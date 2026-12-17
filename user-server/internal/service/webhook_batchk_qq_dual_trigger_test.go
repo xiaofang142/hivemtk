@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -11,8 +12,76 @@ import (
 	"hivemtk-user/internal/event"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
+
+	"gorm.io/gorm"
 )
+
+func batchKEnforceReplyPolicy(t *testing.T, ctx context.Context, database *gorm.DB, platform, accountID string) {
+	t.Helper()
+	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
+		Namespace: defaultAccountNamespace(platform), Platform: platform, AccountID: accountID,
+	}, AccountMessageReply)
+	if err != nil || decision.Account == nil || !decision.Enabled {
+		t.Fatalf("回复策略必须绑定真实启用账号，实际 %+v，错误 %v", decision, err)
+	}
+	updated := database.WithContext(ctx).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id = ?", tenant.WriteTenantID(ctx), decision.Account.ID).
+		Updates(map[string]any{"private_reply_message_threshold": 1, "group_reply_message_threshold": 1})
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("单条回复阈值应更新一个账号，实际 %d 行，错误 %v", updated.RowsAffected, updated.Error)
+	}
+	policy := model.AgentQualityPolicy{TenantID: tenant.WriteTenantID(ctx), Platform: platform, AccountID: decision.Account.ID,
+		Module: "reply", AgentID: decision.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
+	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
+		t.Fatalf("创建强制回复策略失败，错误 %v", err)
+	}
+}
+
+func batchKRequireReplyBatch(t *testing.T, ctx context.Context, database *gorm.DB, platform, accountID, eventID string) {
+	t.Helper()
+	var source model.MessageHub
+	if err := database.WithContext(ctx).Where("platform = ? AND account_id = ? AND msg_id = ? AND direction = ?", platform, accountID, eventID, "inbound").Take(&source).Error; err != nil {
+		t.Fatalf("触发必须有对应的持久入站来源，错误 %v", err)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND hub_id = ?", source.TenantID, source.ID).Take(&receipt).Error; err != nil || receipt.State != "frozen" || receipt.BatchID == "" {
+		t.Fatalf("触发必须冻结对应来源收据，实际 %+v，错误 %v", receipt, err)
+	}
+	var batch model.ReplyMessageBatch
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND batch_id = ?", source.TenantID, receipt.BatchID).Take(&batch).Error; err != nil ||
+		batch.Status != "running" || len(batch.MessageIDs) != 1 || batch.MessageIDs[0] != strconv.FormatUint(uint64(source.ID), 10) {
+		t.Fatalf("触发必须认领恰一条真实来源，实际 %+v，错误 %v", batch, err)
+	}
+}
+
+func batchKGrantReplyGroup(t *testing.T, ctx context.Context, platform, accountID, groupID string, topics, help model.JSONStrings) {
+	t.Helper()
+	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
+		Namespace: defaultAccountNamespace(platform), Platform: platform, AccountID: accountID, IsGroup: true,
+	}, AccountMessageReply)
+	if err != nil || decision.Account == nil || !decision.Enabled {
+		t.Fatalf("群控制腿必须绑定真实启用账号，实际 %+v，错误 %v", decision, err)
+	}
+	grant := model.ReplyGroupGrant{AccountID: decision.Account.ID, Platform: platform, GroupID: groupID, AgentID: decision.AgentID,
+		Topics: topics, HelpExpressions: help, Exclusions: model.JSONStrings{}}
+	if err := NewReplyAuthorizationServiceDefault().SaveGroupGrant(ctx, &grant); err != nil {
+		t.Fatalf("建立群回复授权失败，错误 %v", err)
+	}
+}
+
+func batchKReplySource(t *testing.T, ctx context.Context, ws *WebhookService, platform, accountID, eventID, conversationID, groupID, content string) (*ParsedPayload, *model.MessageHub) {
+	t.Helper()
+	namespace := defaultAccountNamespace(platform)
+	source := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), Platform: platform, AccountID: accountID, MsgID: eventID,
+		ConversationID: conversationID, SenderID: "control-customer", Content: content, Direction: "inbound", MsgType: "text", Status: "received", SentAt: time.Now(),
+		IsGroup: groupID != "", GroupID: groupID, Extra: model.JSONMap{"account_namespace": namespace}}
+	if err := ws.messageHubRepo.Create(ctx, source); err != nil {
+		t.Fatalf("控制腿必须持久化完整入站来源，错误 %v", err)
+	}
+	payload := &ParsedPayload{EventID: eventID, Sender: source.SenderID, ChatID: conversationID, Content: content, Extra: map[string]any{"account_namespace": namespace}}
+	return payload, source
+}
 
 // 批K：QQ 入站的 AI 触发归属只有一处——dispatchQQ → 中台 Ingress（aiTrigger=TriggerInboundAI），
 // handleJob 里 `if triggerAI && channel != ChannelQQ` 是「同一条消息只回一次」的承重守卫。
@@ -24,11 +93,6 @@ import (
 //   - 同一臂的非 QQ 渠道（抖音）必须恰好 1 次（整段触发被删/写反就红：那才是"其余渠道零回复"）
 //
 // batchKSalesEngineEntryCounter 挂上全局事件总线并订阅 TopicCustomerMessageReceived，返回读计数的函数。
-//
-// 判据为什么打在总线上：triggerSalesEngine 的第一句就是 PublishCustomerMessage，位置在
-// smartOrchestrator / salesEngine 两处判空**之前** ⇒「总线收到一条」等价于「handleJob 真进过
-// 那个触发分支」，不必往用例里塞真的推理链。中台 Ingress 那条路不调这个函数，
-// 两侧计数因此互不串味（这也是本用例能分辨「是谁触发的」的原因）。
 func batchKSalesEngineEntryCounter(t *testing.T) func() int {
 	t.Helper()
 	var mu sync.Mutex
@@ -67,7 +131,7 @@ func batchKQQGroupEvent(evtID, content string) []byte {
 func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	ctx := customEditionContext(tenant.ContextWithDefault(context.Background()))
-	db := testutil.NewTestDB(t, &model.QQAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{},
+	db := inboundfixture.NewTestDB(t, &model.QQAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{},
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{}, &model.FeedbackRecordORM{}).WithContext(ctx)
@@ -81,11 +145,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	}
 	accountID := fmt.Sprintf("%d", account.ID)
 	agent := seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "qq", accountID, true, true)
-	updated := db.Model(&model.ChannelAccount{}).Where("tenant_id = ? AND auto_reply_agent_id = ?", account.TenantID, agent.AgentID).
-		Update("group_reply_message_threshold", 1)
-	if updated.Error != nil || updated.RowsAffected != 1 {
-		t.Fatalf("QQ 群聊应配置为单条回复，实际更新 %d 行，错误 %v", updated.RowsAffected, updated.Error)
-	}
+	batchKEnforceReplyPolicy(t, ctx, db, "qq", accountID)
 	ws := NewWebhookService()
 	ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 	t.Cleanup(func() { ws.Stop(context.Background()) })
@@ -108,11 +168,8 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	}
 
 	// 正例腿（先跑）：证明总线接缝是活的，否则下面的 0 次分不清是守卫挡下了还是根本没接上。
-	// 空正文 ⇒ 引擎在 `user_message is empty` 处返回，不碰 LLM。
-	ws.triggerSalesEngine(ctx, ChannelQQ, accountID,
-		&ParsedPayload{EventID: "k-control", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
-		&model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "qq", AccountID: accountID,
-			ConversationID: "k-control-conv", Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform}})
+	controlPayload, controlSource := batchKReplySource(t, ctx, ws, "qq", accountID, "k-control", "k-control-conv", "", "控制腿咨询")
+	ws.triggerSalesEngine(ctx, ChannelQQ, accountID, controlPayload, controlSource)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && salesEntry() == 0 {
 		time.Sleep(20 * time.Millisecond)
@@ -120,9 +177,14 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	if got := salesEntry(); got != 1 {
 		t.Fatalf("triggerSalesEngine 没在总线上留下计数（got %d）——计数器是哑的，本用例的 0 次断言不成立", got)
 	}
+	if !replyMetadataBool(controlSource.Extra, "reply_authorization_checked") {
+		t.Fatal("QQ 控制腿必须经过强制回复授权")
+	}
+	batchKRequireReplyBatch(t, ctx, db, "qq", accountID, "k-control")
 	base := salesEntry()
 
 	evtID := fmt.Sprintf("k-qq-dup-%d", time.Now().UnixNano())
+	batchKGrantReplyGroup(t, ctx, "qq", accountID, "G-k-"+evtID, model.JSONStrings{"产品"}, model.JSONStrings{"介绍"})
 	raw := batchKQQGroupEvent(evtID, "能介绍一下产品吗")
 	evt := &model.WebhookEvent{
 		TenantID: tenant.DefaultTenantID,
@@ -170,6 +232,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	dyEvtID := fmt.Sprintf("k-dy-%d", time.Now().UnixNano())
 	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, tenant.DefaultTenantID, "douyin", "batchk-douyin")
 	seedCanonicalAccountReplyPolicy(t, db, tenant.DefaultTenantID, dyAccountID, agent.AgentID)
+	batchKEnforceReplyPolicy(t, ctx, db, "douyin", dyAccountID)
 	douyinSalesEntry := batchKSalesEngineEntryCounter(t)
 	dyEvt := &model.WebhookEvent{
 		TenantID: tenant.DefaultTenantID,
@@ -181,7 +244,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	}
 	ws.handleJob(ctx, &webhookJob{
 		event: dyEvt, raw: []byte(`{"event_id":"` + dyEvtID + `"}`), channel: ChannelDouyin, account: dyAccountID,
-		payload: &ParsedPayload{EventID: dyEvtID, EventType: "message", Sender: "u-k-dy", ChatID: "c-k-dy"},
+		payload: &ParsedPayload{EventID: dyEvtID, EventType: "message", Sender: "u-k-dy", ChatID: "c-k-dy", Content: "控制腿抖音咨询"},
 	})
 	var dyHub int64
 	if err := db.Model(&model.MessageHub{}).Where("account_id = ? AND sender_id = ?", dyAccountID, "u-k-dy").Count(&dyHub).Error; err != nil {
@@ -190,8 +253,16 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	if dyHub == 0 {
 		t.Fatal("抖音那一臂没产出 hub 行（triggerAI 的前置 hubMsg != nil 不成立）——下面的 1 次断言无效")
 	}
+	var dySource model.MessageHub
+	if err := db.Where("platform = ? AND account_id = ? AND sender_id = ? AND direction = ?", "douyin", dyAccountID, "u-k-dy", "inbound").Take(&dySource).Error; err != nil {
+		t.Fatal(err)
+	}
 	event.StopGlobal()
 	if got := douyinSalesEntry(); got != 1 {
 		t.Fatalf("非 QQ 渠道的 AI 触发归属在 handleJob，期望恰好 1 次，实际 %d 次（0＝触发被删掉/条件写反，客户收不到回复）", got)
 	}
+	if tr.called != 1 {
+		t.Fatalf("抖音回调控制腿不得另经中台触发，QQ 加抖音的中台累计应仍为 1 次，实际 %d 次", tr.called)
+	}
+	batchKRequireReplyBatch(t, ctx, db, "douyin", dyAccountID, dySource.MsgID)
 }
