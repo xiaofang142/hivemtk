@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { useUserStore } from '@/stores/user'
 import ElementPlus, { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import { markUserReported } from '@/utils/errorReporting'
@@ -25,8 +27,10 @@ afterEach(() => {
 })
 
 async function openAccounts() {
+  const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ id: 'alice', tenant_id: 2, role: 'admin' })
   wrapper = mount(WhatsappCloudAccount, {
-    global: { plugins: [ElementPlus, i18n], stubs: { AgentBindingDialog: true } }
+    global: { plugins: [pinia, ElementPlus, i18n], stubs: { AgentBindingDialog: true } }
   })
   await settle(wrapper)
 }

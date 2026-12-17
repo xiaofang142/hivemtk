@@ -18,8 +18,8 @@ vi.mock('@/utils/request', () => ({ http: {
   get: vi.fn(url => Promise.resolve(url.startsWith('/api/clues/list')
     ? { list: api.leads, total: api.leads.length }
     : url === '/api/whatsapp/templates'
-      ? [{ id: 'template', name: '合成模板', content: '你好 {{name}}' }]
-      : url.startsWith('/api/whatsapp/accounts') ? [{ id: 'account', name: '合成账号' }] : [])),
+      ? [{ id: 'template', name: '合成模板', content: '你好 {{.name}}', is_active: true }]
+      : url.endsWith('/senders') ? [{ id: 'account', name: '合成账号', phone_id: '15550001000' }] : [])),
   post: api.post,
 } }))
 
@@ -32,7 +32,7 @@ async function openSelection(leads = [{ id: 'lead-a', name: '测试甲', account
   api.leads = leads
   const pinia = createPinia()
   userStore = useUserStore(pinia)
-  userStore.setUserInfo({ id: 'user-a', tenant_id: 'tenant-a' })
+  userStore.setUserInfo({ id: 'user-a', tenant_id: 'tenant-a', role: 'admin' })
   router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/whatsapp/lead-group-selection', component: LeadGroupSelection },
     { path: '/whatsapp/group-messaging', component: BulkMessaging },
@@ -133,7 +133,7 @@ describe('NAV04 线索选择到群发页面', () => {
 
   it('直接进入禁选空号码，拒绝混合名单，选择有效号码后无残留校验错误', async () => {
     await openSelection([{ id: 'lead-a', name: '内部线索', account: 'lead:15550001001' },
-      { id: 'lead-b', name: '测试乙', phone: '+15550001002' }, { id: 'lead-c', name: '空号码', phone: '  ' }])
+      { id: 'lead-b', name: '测试乙', account: '+15550001002' }, { id: 'lead-c', name: '空号码', phone: '  ' }])
     await router.push('/whatsapp/group-messaging')
     await settle(wrapper)
     const transfer = wrapper.getComponent(ElTransfer)
@@ -222,13 +222,16 @@ describe('NAV04 线索选择到群发页面', () => {
     await settleBody()
     expect(api.post).not.toHaveBeenCalled()
     expect(document.body.querySelector('[data-testid="bulk-send-confirmation"]').textContent).toContain('+15550001999')
-    api.post.mockResolvedValue({ message: '合成任务已创建' })
+    api.post.mockResolvedValue({ queue_id: 'synthetic-queue', count: 1 })
     document.body.querySelector('[data-testid="bulk-confirm-send"]').click()
     document.body.querySelector('[data-testid="bulk-confirm-send"]').click()
     await settleBody()
     expect(api.post).toHaveBeenCalledTimes(1)
-    expect(api.post).toHaveBeenCalledWith('/api/whatsapp/group-messaging/send', {
-      templateId: 'template', accountId: 'account', leadIds: ['lead-a'], scheduleAt: null,
+    expect(api.post).toHaveBeenCalledWith('/api/whatsapp/group-messaging/send-confirmed', {
+      confirmation_id: expect.any(String), tenant_id: 'tenant-a', user_id: 'user-a',
+      account_id: 'account', sender_name: '合成账号', sender_phone_id: '15550001000',
+      template_id: 'template', template_name: '合成模板', template_content: '你好 {{.name}}',
+      recipients: [{ lead_id: 'lead-a', name: '测试甲', phone: '+15550001999', company: '' }],
     })
     expect(wrapper.findComponent(ElTransfer).props('modelValue')).toEqual([])
   })

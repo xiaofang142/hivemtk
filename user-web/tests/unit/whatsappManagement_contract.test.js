@@ -85,12 +85,14 @@ describe('WhatsApp 账号管理', () => {
     await page.openEdit(account)
     await settle(wrapper)
     expect(page.form).toMatchObject({ access_token: '', app_secret: '', verify_token: '' })
-    expect(document.body.textContent).not.toMatch(/备注|启用接收/)
+    expect(document.body.textContent).not.toContain('备注')
+    expect(document.body.textContent).toContain('启用接收')
     expect(document.querySelector('input[placeholder="WhatsApp 电话号码 ID"]').readOnly).toBe(true)
     expect(document.querySelector('input[placeholder="WhatsApp Business Account ID"]').readOnly).toBe(true)
     page.form.name = ' 已更新 '
+    page.form.webhook_enabled = true
     await page.submit()
-    expect(http.put.mock.calls).toEqual([[`${cloudPath}/1`, { account_name: '已更新', ai_agent_enabled: true }]])
+    expect(http.put.mock.calls).toEqual([[`${cloudPath}/1`, { account_name: '已更新', ai_agent_enabled: true, webhook_enabled: true }]])
   })
 
   it('新建验证必要字段且一次只保存一份，回调地址必须有识别码', async () => {
@@ -101,7 +103,7 @@ describe('WhatsApp 账号管理', () => {
     expect(http.post).not.toHaveBeenCalled()
     page.form.access_token = ' mock '
     await Promise.all([page.submit(), page.submit()])
-    expect(http.post.mock.calls).toEqual([[cloudPath, { account_name: '名称', phone_number_id: '123', whatsapp_business_id: '456', access_token: 'mock', ai_agent_enabled: false }]])
+    expect(http.post.mock.calls).toEqual([[cloudPath, { account_name: '名称', phone_number_id: '123', whatsapp_business_id: '456', access_token: 'mock', ai_agent_enabled: false, webhook_enabled: false }]])
     expect(page.callbackUrl(1, '')).toBe('')
     expect(page.callbackUrl(1, 'a+b')).toMatch(/\/api\/webhook\/whatsapp\/1\?identify_code=a%2Bb$/)
   })

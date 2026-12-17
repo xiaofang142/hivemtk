@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { useUserStore } from '@/stores/user'
 import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
 import { http } from '@/utils/request'
@@ -17,7 +19,9 @@ beforeEach(async () => {
     list: [{ id: params.page, title: `${params.title || '全部'}-${params.page}` }],
     total: 31
   }))
-  wrapper = mount(WhatsappDrafts, { attachTo: document.body, global: { plugins: [ElementPlus, i18n] } })
+  const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ id: 'alice', tenant_id: 2, role: 'admin' })
+  wrapper = mount(WhatsappDrafts, { attachTo: document.body, global: { plugins: [pinia, ElementPlus, i18n] } })
   await settle(wrapper)
   http.get.mockClear()
 })

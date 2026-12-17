@@ -5,6 +5,7 @@
         <div class="card-header">
           <span>WhatsApp 草稿箱</span>
           <el-button
+            v-if="userStore.isAdmin"
             type="primary"
             :icon="Plus"
             @click="openCreate"
@@ -56,8 +57,6 @@
           min-width="200"
         >
           <template #default="{ row }">
-            <!-- 历史探针草稿存在标题与内容全空的行：直接 prop 渲染是整行空白，
-                 列表看上去像坏了。给显式占位。 -->
             <span v-if="row.title">{{ row.title }}</span>
             <span
               v-else
@@ -89,6 +88,7 @@
           </template>
         </el-table-column>
         <el-table-column
+          v-if="userStore.isAdmin"
           label="操作"
           width="200"
           fixed="right"
@@ -116,28 +116,29 @@
 
       <div class="pagination">
         <el-pagination
-          v-model:current-page="pagination.page"
-          v-model:page-size="pagination.page_size"
+          :current-page="pagination.page"
+          :page-size="pagination.page_size"
           :page-sizes="[10, 20, 50]"
           :total="pagination.total"
           layout="total, sizes, prev, pager, next, jumper"
-          @size-change="loadFirstPage"
-          @current-change="load"
+          @update:page-size="changePageSize"
+          @update:current-page="changePage"
         />
       </div>
     </el-card>
 
-    
     <el-dialog
+      v-if="userStore.isAdmin"
       v-model="dialogVisible"
       :title="isEdit ? '编辑草稿' : '新建草稿'"
       width="600px"
-      @close="resetForm"
+      destroy-on-close
     >
       <el-form
         ref="formRef"
         :model="form"
         :rules="rules"
+        :disabled="saving"
         label-width="80px"
       >
         <el-form-item
@@ -180,11 +181,18 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, watch, onBeforeUnmount } from 'vue'
 import api from '@/api/whatsapp'
+import { useUserStore } from '@/stores/user'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 
+const userStore = useUserStore()
+let identityVersion = 0
+let listVersion = 0
+let editorVersion = 0
+let appliedTitle = ''
 const loading = ref(false)
 const saving = ref(false)
 const drafts = ref([])
@@ -199,14 +207,12 @@ const form = reactive({
 })
 
 const rules = {
-  title: [{ required: true, message: i18n.global.t('请输入标题'), trigger: 'blur' }],
-  content: [{ required: true, message: i18n.global.t('请输入内容'), trigger: 'blur' }]
+  title: [{ required: true, whitespace: true, message: i18n.global.t('请输入标题'), trigger: 'blur' }],
+  content: [{ required: true, whitespace: true, message: i18n.global.t('请输入内容'), trigger: 'blur' }]
 }
 
 const search = reactive({ title: '' })
 const pagination = reactive({ page: 1, page_size: 10, total: 0 })
-let submittedTitle = ''
-let latestDraftRequest = 0
 
 const formatDate = (d) => {
   if (!d) return '-'
@@ -215,99 +221,135 @@ const formatDate = (d) => {
 }
 
 const load = async () => {
-  const requestId = ++latestDraftRequest
+  const version = ++listVersion
   loading.value = true
   try {
     const res = await api.listDrafts({
       page: pagination.page,
       page_size: pagination.page_size,
-      title: submittedTitle
+      title: appliedTitle
     })
-    if (requestId !== latestDraftRequest) return
-    if (Array.isArray(res)) {
-      drafts.value = res
-      pagination.total = res.length
-    } else if (res && res.list) {
-      drafts.value = res.list
-      pagination.total = res.total || 0
-    } else {
-      drafts.value = []
-      pagination.total = 0
+    if (version !== listVersion) return
+    if (!Array.isArray(res?.list) || !Number.isSafeInteger(res.total) || res.total < 0) {
+      throw Error(i18n.global.t('http.unexpectedResponse'))
     }
-  } catch {
-    if (requestId !== latestDraftRequest) return
-    ElMessage.error(i18n.global.t('加载草稿失败'))
+    const lastPage = Math.max(1, Math.ceil(res.total / pagination.page_size))
+    if (pagination.page > lastPage) {
+      pagination.page = lastPage
+      return load()
+    }
+    drafts.value = res.list
+    pagination.total = res.total
+  } catch (error) {
+    if (version !== listVersion) return
+    if (!isUserReportedError(error)) ElMessage.error(i18n.global.t('加载草稿失败'))
     drafts.value = []
+    pagination.total = 0
+    pagination.page = 1
   } finally {
-    if (requestId === latestDraftRequest) loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
-const loadFirstPage = () => {
+function searchDrafts() {
+  appliedTitle = search.title.trim()
   pagination.page = 1
   load()
 }
 
-const searchDrafts = () => {
-  submittedTitle = search.title
-  loadFirstPage()
+function changePageSize(size) {
+  pagination.page_size = size
+  pagination.page = 1
+  load()
+}
+
+function changePage(page) {
+  if (pagination.page === page || page < 1) return
+  pagination.page = page
+  load()
 }
 
 const openCreate = () => {
+  if (!userStore.isAdmin || saving.value) return
+  editorVersion++
   isEdit.value = false
   Object.assign(form, { id: null, title: '', content: '' })
   dialogVisible.value = true
 }
 
 const openEdit = (row) => {
+  if (!userStore.isAdmin || saving.value || !row.id) return
+  editorVersion++
   isEdit.value = true
   Object.assign(form, { id: row.id, title: row.title, content: row.content })
   dialogVisible.value = true
 }
 
-const resetForm = () => {
-  formRef.value?.resetFields()
+watch(dialogVisible, visible => {
+  if (visible) return
+  editorVersion++
+  saving.value = false
+  formRef.value?.clearValidate()
   Object.assign(form, { id: null, title: '', content: '' })
-}
+}, { flush: 'sync' })
 
 const submit = async () => {
-  try {
-    await formRef.value.validate()
-  } catch {
-    return
-  }
+  if (!userStore.isAdmin || !dialogVisible.value || saving.value || !formRef.value) return
+  const version = editorVersion
+  const editing = isEdit.value
+  const id = form.id
+  if (editing && !id) return
   saving.value = true
   try {
-    if (isEdit.value && form.id) {
-      await api.updateDraft(form.id, { title: form.title, content: form.content })
-      ElMessage.success(i18n.global.t('更新成功'))
-    } else {
-      await api.createDraft({ title: form.title, content: form.content })
-      ElMessage.success(i18n.global.t('创建成功'))
-    }
+    const valid = await formRef.value.validate().catch(() => false)
+    if (!valid || version !== editorVersion || id !== form.id || !userStore.isAdmin) return
+    const payload = { title: form.title.trim(), content: form.content }
+    if (editing) await api.updateDraft(id, payload)
+    else await api.createDraft(payload)
+    if (version !== editorVersion) return
+    ElMessage.success(i18n.global.t(editing ? '更新成功' : '创建成功'))
     dialogVisible.value = false
     load()
   } catch (err) {
-    ElMessage.error((isEdit.value ? '更新' : '创建') + '失败: ' + (err.message || '未知错误'))
+    if (version === editorVersion && !isUserReportedError(err)) ElMessage.error(err?.message || i18n.global.t('http.requestFailed'))
   } finally {
-    saving.value = false
+    if (version === editorVersion) saving.value = false
   }
 }
 
 const confirmDelete = async (row) => {
+  if (!userStore.isAdmin || !row.id) return
+  const id = row.id
+  const version = identityVersion
   try {
     await ElMessageBox.confirm(`确认删除草稿 "${row.title}"?`, '提示', { type: 'warning' })
-    await api.deleteDraft(row.id)
+    if (version !== identityVersion || !userStore.isAdmin) return
+    await api.deleteDraft(id)
+    if (version !== identityVersion) return
     ElMessage.success(i18n.global.t('删除成功'))
     load()
   } catch (err) {
-    if (err !== 'cancel') {
+    if (version === identityVersion && err !== 'cancel' && err !== 'close' && !isUserReportedError(err)) {
       ElMessage.error('删除失败: ' + (err?.message || '未知错误'))
     }
   }
 }
 
-onMounted(load)
+function invalidateRequests() {
+  identityVersion++
+  editorVersion++
+  listVersion++
+}
+
+watch([() => userStore.userInfo.tenant_id, () => userStore.userInfo.id, () => userStore.isAdmin], () => {
+  invalidateRequests()
+  dialogVisible.value = false
+  drafts.value = []
+  pagination.total = 0
+  search.title = ''
+  searchDrafts()
+}, { immediate: true, flush: 'sync' })
+onBeforeUnmount(invalidateRequests)
 </script>
 
 <style scoped>

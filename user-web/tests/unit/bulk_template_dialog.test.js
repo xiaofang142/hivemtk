@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { useUserStore } from '@/stores/user'
 import ElementPlus, { ElMessage, ElSelect } from 'element-plus'
 import BulkMessaging from '@/views/whatsappBot/BulkMessaging.vue'
 import i18n from '@/i18n'
@@ -22,9 +25,13 @@ let wrapper
 
 beforeEach(async () => {
   i18n.global.locale.value = 'zh'
+  const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ id: 'alice', tenant_id: 7, role: 'admin' })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: BulkMessaging }] })
+  await router.push('/')
   wrapper = mount(BulkMessaging, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus, i18n], stubs: { ElForm, ElFormItem } },
+    global: { plugins: [pinia, router, ElementPlus, i18n], stubs: { ElForm, ElFormItem } },
   })
   await settle(wrapper)
   await wrapper.get('#tab-templates').trigger('click')
@@ -69,7 +76,7 @@ describe('群发消息模板弹窗', () => {
     expect(dialog().text()).toContain('营销推广')
     expect(activeSwitch().attributes('aria-checked')).toBe('true')
     expect(dialog().get('.el-dialog__title').text()).toBe('新建模板')
-    expect(dialog().text()).toContain('{{name}}')
+    expect(dialog().text()).toContain('{{.name}}')
     expect(api.put).not.toHaveBeenCalled()
     expect(api.post).not.toHaveBeenCalled()
   })
@@ -85,7 +92,7 @@ describe('群发消息模板弹窗', () => {
     await clickButton('确定', dialog())
     expect(api.put).not.toHaveBeenCalled()
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/whatsapp/templates', {
-      name: '新模板', content: '新内容', category: 'marketing', isActive: true, description: '',
+      name: '新模板', content: '新内容', category: 'marketing', is_active: true, description: '',
     })
   })
 
@@ -104,7 +111,7 @@ describe('群发消息模板弹窗', () => {
     await clickButton('确定', dialog())
     expect(api.put).toHaveBeenCalledTimes(2)
     expect(api.put).toHaveBeenLastCalledWith('/api/whatsapp/templates/template-a', {
-      name: '修订甲', content: '甲内容', category: 'product', isActive: true, description: '甲描述',
+      name: '修订甲', content: '甲内容', category: 'product', is_active: true, description: '甲描述',
     })
     expect(api.post).not.toHaveBeenCalled()
   })
@@ -124,7 +131,7 @@ describe('群发消息模板弹窗', () => {
     expect(dialog().text()).toContain('营销推广')
     await clickButton('确定', dialog())
     expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/whatsapp/templates/template-b', {
-      name: '模板乙', content: '乙内容', category: 'marketing', isActive: true, description: '',
+      name: '模板乙', content: '乙内容', category: 'marketing', is_active: true, description: '',
     })
     expect(api.post).not.toHaveBeenCalled()
   })

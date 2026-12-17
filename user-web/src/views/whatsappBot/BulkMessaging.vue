@@ -9,68 +9,71 @@
 
       <el-tabs v-model="activeTab">
         <el-tab-pane
-          label="发送消息"
+          :label="canManageDelivery ? $t('发送消息') : deliveryText('preview')"
           name="send"
         >
+          <el-alert
+            v-if="deliveryNotice"
+            :title="deliveryNotice"
+            type="warning"
+            show-icon
+            :closable="false"
+          />
           <el-form
-            ref="sendFormRef"
-            :model="sendForm"
-            :rules="sendRules"
             label-width="120px"
+            @submit.prevent
           >
-            <el-row :gutter="20">
-              <el-col :span="12">
-                <el-form-item
-                  label="消息模板"
-                  prop="templateId"
-                >
-                  <el-select 
-                    v-model="sendForm.templateId" 
-                    placeholder="请选择消息模板"
-                    style="width: 100%"
-                  >
-                    <el-option
-                      v-for="template in templates"
-                      :key="template.id"
-                      :label="template.name"
-                      :value="template.id"
-                    />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item
-                  label="发送账号"
-                  prop="accountId"
-                >
-                  <el-select 
-                    v-model="sendForm.accountId" 
-                    placeholder="请选择WhatsApp账号"
-                    style="width: 100%"
-                  >
-                    <el-option
-                      v-for="account in accounts"
-                      :key="account.id"
-                      :label="account.name"
-                      :value="account.id"
-                    />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-            </el-row>
-
+            <el-form-item :label="$t('bulkLeadHandoff.template')">
+              <el-select
+                v-model="previewTemplateId"
+                :placeholder="$t('请选择消息模板')"
+                clearable
+                :disabled="checking || submitting"
+                :loading="templateLoading"
+              >
+                <el-option
+                  v-for="template in activeTemplates"
+                  :key="template.id"
+                  :label="template.name"
+                  :value="template.id"
+                />
+              </el-select>
+            </el-form-item>
             <el-form-item
-              label="目标线索"
-              prop="leadIds"
+              v-if="canManageDelivery"
+              :label="$t('bulkLeadHandoff.account')"
             >
+              <el-select
+                v-model="senderId"
+                :placeholder="$t('请选择WhatsApp账号')"
+                :loading="senderLoading"
+                :disabled="checking || submitting"
+                clearable
+              >
+                <el-option
+                  v-for="sender in senders"
+                  :key="sender.id"
+                  :label="`${sender.name} (${sender.phone_id})`"
+                  :value="sender.id"
+                />
+              </el-select>
+              <el-button
+                v-if="!senders.length && !senderLoading"
+                @click="loadSenders"
+              >
+                {{ $t('刷新') }}
+              </el-button>
+            </el-form-item>
+            <el-form-item :label="$t('线索')">
               <el-transfer
-                :model-value="sendForm.leadIds"
+                v-loading="leadLoading || checking || submitting"
+                :model-value="selectedLeadIds"
                 :validate-event="false"
                 filterable
-                filter-placeholder="请输入线索姓名或电话"
+                :filter-placeholder="deliveryText('filterLeads')"
                 :data="transferData"
-                :titles="['所有线索', '已选择']"
-                :button-texts="['移除', '添加']"
+                :titles="[deliveryText('loadedLeads'), deliveryText('selected')]"
+                :button-texts="[deliveryText('remove'), $t('添加')]"
                 style="width: 100%"
                 @update:model-value="selectRecipients"
               />
@@ -78,7 +81,7 @@
 
             <el-form-item
               v-if="selectedRecipients.length"
-              :label="$t('bulkLeadHandoff.recipients')"
+              :label="deliveryText('selected')"
               data-testid="bulk-recipients"
             >
               <ul>
@@ -91,7 +94,7 @@
               </ul>
             </el-form-item>
 
-            <el-form-item label="消息预览">
+            <el-form-item :label="deliveryText('example')">
               <el-card
                 shadow="never"
                 class="preview-card"
@@ -106,147 +109,169 @@
               </el-card>
             </el-form-item>
 
-            <el-form-item label="计划发送时间">
-              <el-date-picker
-                v-model="sendForm.scheduleAt"
-                type="datetime"
-                placeholder="选择发送时间，为空则立即发送"
-                format="YYYY-MM-DD HH:mm:ss"
-                value-format="YYYY-MM-DD HH:mm:ss"
-              />
-            </el-form-item>
-
             <el-form-item>
-              <el-button 
-                type="primary" 
-                :loading="sending" 
+              <el-button
+                v-if="canManageDelivery"
+                type="primary"
                 :disabled="!canSend"
-                @click="handleSend"
+                :loading="checking && !confirmation"
+                @click="reviewDelivery"
               >
-                {{ sendForm.scheduleAt ? '计划发送' : '立即发送' }}
+                {{ deliveryText('sendNow') }}
               </el-button>
-              <el-button @click="resetForm">
-                重置
+              <el-button
+                :disabled="checking || submitting"
+                :loading="leadLoading"
+                @click="loadLeads([...selectedLeadIds])"
+              >
+                {{ selectedLeadIds.length ? $t('bulkLeadHandoff.confirmTitle') : $t('刷新') }}
+              </el-button>
+              <el-button
+                :disabled="submitting"
+                @click="resetForm"
+              >
+                {{ $t('重置') }}
               </el-button>
             </el-form-item>
           </el-form>
         </el-tab-pane>
 
         <el-tab-pane
-          label="消息模板"
+          :label="$t('bulkLeadHandoff.template')"
           name="templates"
         >
           <div style="margin-bottom: 20px;">
             <el-button
+              v-if="userStore?.isAdmin"
               type="primary"
-              @click="openTemplateDialog()"
+              @click="openTemplate()"
             >
-              {{ bulkText('create') }}
+              {{ deliveryText('createTemplate') }}
+            </el-button>
+            <el-button
+              :loading="templateLoading"
+              @click="loadTemplates"
+            >
+              {{ $t('刷新') }}
             </el-button>
           </div>
 
           <el-table
             v-loading="templateLoading"
-            :data="templates"
+            :data="pageTemplates"
             style="width: 100%"
           >
             <el-table-column
               prop="name"
-              label="模板名称"
+              :label="$t('名称')"
               width="200"
             />
             <el-table-column
               prop="content"
-              label="模板内容"
+              :label="deliveryText('content')"
               show-overflow-tooltip
             />
             <el-table-column
               prop="category"
-              label="分类"
+              :label="$t('分类')"
               width="120"
-            />
+            >
+              <template #default="{ row }">
+                {{ templateCategories[row.category] || row.category || '-' }}
+              </template>
+            </el-table-column>
             <el-table-column
-              prop="isActive"
-              label="状态"
+              prop="is_active"
+              :label="$t('状态')"
               width="100"
             >
               <template #default="{ row }">
-                <el-tag :type="row.isActive ? 'success' : 'danger'">
-                  {{ row.isActive ? '启用' : '禁用' }}
+                <el-tag :type="row.is_active ? 'success' : 'info'">
+                  {{ row.is_active ? $t('启用') : $t('禁用') }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column
-              prop="updatedAt"
-              label="更新时间"
+              prop="updated_at"
+              :label="$t('更新时间')"
               width="180"
             >
               <template #default="{ row }">
-                {{ fmtTime(row.updatedAt) }}
+                {{ fmtTime(row.updated_at) }}
               </template>
             </el-table-column>
             <el-table-column
-              label="操作"
+              v-if="userStore?.isAdmin"
+              :label="$t('操作')"
               width="200"
             >
               <template #default="{ row }">
                 <el-button
                   size="small"
-                  @click="openTemplateDialog(row)"
+                  :disabled="!row.id"
+                  @click="openTemplate(row)"
                 >
-                  编辑
+                  {{ $t('编辑') }}
                 </el-button>
                 <el-button
                   size="small"
                   type="danger"
+                  :disabled="!row.id"
                   @click="deleteTemplate(row)"
                 >
-                  删除
+                  {{ $t('删除') }}
                 </el-button>
               </template>
             </el-table-column>
           </el-table>
 
           <el-pagination
-            v-if="templatePagination.total > 0"
+            v-if="templates.length"
             class="pagination"
             :current-page="templatePagination.currentPage"
             :page-sizes="[10, 20, 50, 100]"
             :page-size="templatePagination.pageSize"
             layout="total, sizes, prev, pager, next, jumper"
-            :total="templatePagination.total"
+            :total="templates.length"
             @size-change="handleTemplateSizeChange"
-            @current-change="handleTemplateCurrentChange"
+            @current-change="templatePagination.currentPage = $event"
           />
         </el-tab-pane>
 
         <el-tab-pane
-          label="发送记录"
+          v-if="canReadHistory"
+          :label="deliveryText('history')"
           name="records"
         >
+          <el-button
+            :loading="recordLoading"
+            @click="loadSendRecords"
+          >
+            {{ $t('刷新') }}
+          </el-button>
           <el-table
             v-loading="recordLoading"
             :data="sendRecords"
             style="width: 100%"
           >
             <el-table-column
-              prop="templateName"
-              label="模板名称"
-              width="200"
+              prop="queue_id"
+              :label="deliveryText('queueId')"
+              min-width="230"
             />
             <el-table-column
               prop="totalCount"
-              label="总数量"
+              :label="deliveryText('total')"
               width="100"
             />
             <el-table-column
               prop="sentCount"
-              label="已发送"
+              :label="$t('已发送条数')"
               width="100"
             />
             <el-table-column
               prop="failedCount"
-              label="失败"
+              :label="$t('失败')"
               width="100"
             >
               <template #default="{ row }">
@@ -257,18 +282,18 @@
             </el-table-column>
             <el-table-column
               prop="status"
-              label="状态"
+              :label="$t('状态')"
               width="120"
             >
               <template #default="{ row }">
-                <el-tag :type="getStatusType(row.status)">
+                <el-tag :type="recordStatusType(row)">
                   {{ getStatusText(row.status) }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column
               prop="createdAt"
-              label="创建时间"
+              :label="$t('reachPipeline.createdAt')"
               width="180"
             >
               <template #default="{ row }">
@@ -276,15 +301,15 @@
               </template>
             </el-table-column>
             <el-table-column
-              label="操作"
+              :label="$t('操作')"
               width="150"
             >
               <template #default="{ row }">
                 <el-button
                   size="small"
-                  @click="viewRecordDetails(row)"
+                  @click="selectedRecord = row"
                 >
-                  详情
+                  {{ $t('详情') }}
                 </el-button>
               </template>
             </el-table-column>
@@ -306,11 +331,58 @@
     </el-card>
 
     <el-dialog
+      :model-value="!!confirmation"
+      :title="$t('bulkLeadHandoff.confirmTitle')"
+      width="min(600px, 95vw)"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
+      @close="cancelConfirmation"
+    >
+      <div
+        v-if="confirmation"
+        data-testid="bulk-send-confirmation"
+      >
+        <p>{{ $t('bulkLeadHandoff.confirmHint') }}</p>
+        <p>{{ $t('bulkLeadHandoff.account') }} · {{ confirmation.sender_name }} ({{ confirmation.sender_phone_id }})</p>
+        <p>{{ $t('bulkLeadHandoff.template') }} · {{ confirmation.template_name }}</p>
+        <ul class="confirmed-recipients">
+          <li
+            v-for="recipient in confirmation.recipients"
+            :key="recipient.lead_id"
+          >
+            <strong>{{ recipient.name }} ({{ recipient.phone }})</strong>
+            <p>{{ renderText(confirmation.template_content, recipient) }}</p>
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <el-button
+          data-testid="bulk-cancel-send"
+          :disabled="submitting"
+          @click="cancelConfirmation"
+        >
+          {{ $t('bulkLeadHandoff.cancel') }}
+        </el-button>
+        <el-button
+          type="primary"
+          data-testid="bulk-confirm-send"
+          :loading="checking || submitting"
+          :disabled="!confirmation || !canManageDelivery"
+          @click="confirmDelivery"
+        >
+          {{ $t('bulkLeadHandoff.confirm') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
       v-model="showTemplateDialog"
-      :title="editingTemplateId === null ? bulkText('create') : bulkText('edit')"
+      :title="editedTemplateId ? deliveryText('editTemplate') : deliveryText('createTemplate')"
       :close-on-click-modal="!savingTemplate"
       :close-on-press-escape="!savingTemplate"
       :show-close="!savingTemplate"
+      destroy-on-close
       width="60%"
     >
       <el-form
@@ -319,81 +391,67 @@
         :rules="templateRules"
         :disabled="savingTemplate"
         label-width="100px"
+        @submit.prevent
       >
         <el-form-item
-          label="模板名称"
+          :label="$t('名称')"
           prop="name"
         >
           <el-input
             v-model="templateForm.name"
-            placeholder="请输入模板名称"
+            :placeholder="$t('请输入模板名称')"
+            maxlength="255"
           />
         </el-form-item>
         <el-form-item
-          label="消息内容"
+          :label="deliveryText('content')"
           prop="content"
         >
-          <el-input 
-            v-model="templateForm.content" 
-            type="textarea" 
+          <el-input
+            v-model="templateForm.content"
+            type="textarea"
             :rows="6"
-            placeholder="请输入消息内容，可使用变量如：{{name}}、{{company}}等"
+            :placeholder="$t('请输入消息内容')"
             maxlength="4096"
             show-word-limit
           />
           <div class="template-help">
-            <p><strong>可用变量：</strong></p>
-            <ul v-pre>
-              <li><code>{{name}}</code> - 姓名</li>
-              <li><code>{{phone}}</code> - 手机号</li>
-              <li><code>{{email}}</code> - 邮箱</li>
-              <li><code>{{company}}</code> - 公司</li>
-              <li><code>{{source}}</code> - 来源</li>
-            </ul>
+            <strong>{{ deliveryText('variables') }}</strong>
+            <code v-pre>{{.name}} {{.phone}} {{.company}} {{.source}}</code>
           </div>
         </el-form-item>
         <el-form-item
-          label="分类"
+          :label="$t('分类')"
           prop="category"
         >
           <el-select
             v-model="templateForm.category"
-            placeholder="请选择分类"
+            :placeholder="$t('请选择分类')"
           >
             <el-option
-              label="营销推广"
-              value="marketing"
-            />
-            <el-option
-              label="客户服务"
-              value="customer_service"
-            />
-            <el-option
-              label="活动通知"
-              value="notification"
-            />
-            <el-option
-              label="产品介绍"
-              value="product"
+              v-for="(label, category) in templateCategories"
+              :key="category"
+              :label="label"
+              :value="category"
             />
           </el-select>
         </el-form-item>
         <el-form-item
-          label="状态"
-          prop="isActive"
+          :label="$t('状态')"
+          prop="is_active"
         >
           <el-switch
-            v-model="templateForm.isActive"
-            active-text="启用"
-            inactive-text="禁用"
+            v-model="templateForm.is_active"
+            :active-text="$t('启用')"
+            :inactive-text="$t('禁用')"
           />
         </el-form-item>
-        <el-form-item label="描述">
-          <el-input 
-            v-model="templateForm.description" 
-            type="textarea" 
+        <el-form-item :label="$t('描述')">
+          <el-input
+            v-model="templateForm.description"
+            :placeholder="$t('请输入模板描述')"
+            type="textarea"
             :rows="3"
-            placeholder="请输入模板描述"
           />
         </el-form-item>
       </el-form>
@@ -402,452 +460,614 @@
           <el-button
             :disabled="savingTemplate"
             @click="showTemplateDialog = false"
-          >取消</el-button>
+          >{{ $t('取消') }}</el-button>
           <el-button
             type="primary"
             :loading="savingTemplate"
             @click="saveTemplate"
-          >确定</el-button>
+          >{{ $t('确定') }}</el-button>
         </span>
       </template>
     </el-dialog>
     <el-dialog
-      v-model="showSendConfirmation"
-      :title="$t('bulkLeadHandoff.confirmTitle')"
-      width="min(560px, 95vw)"
-      :close-on-click-modal="false"
-      :close-on-press-escape="!sending"
-      :show-close="!sending"
-      @closed="sendDraft = null"
+      :model-value="!!selectedRecord"
+      :title="deliveryText('history')"
+      width="min(640px, 95vw)"
+      @close="selectedRecord = null"
     >
-      <div
-        v-if="sendDraft"
-        data-testid="bulk-send-confirmation"
+      <el-alert
+        v-if="selectedRecord?.status === 'uncertain'"
+        :title="deliveryText('checkReceipt')"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
+      <el-descriptions
+        v-if="selectedRecord"
+        :column="2"
+        border
       >
-        <p>{{ $t('bulkLeadHandoff.confirmHint') }}</p>
-        <p>{{ $t('bulkLeadHandoff.template') }}: {{ templates.find(template => template.id === sendDraft.form.templateId)?.name }}</p>
-        <p>{{ $t('bulkLeadHandoff.account') }}: {{ accounts.find(account => account.id === sendDraft.form.accountId)?.name }}</p>
-        <ul>
-          <li
-            v-for="recipient in sendDraft.recipients"
-            :key="recipient.id"
-          >
-            {{ recipient.name }} ({{ recipient.phone }})
-          </li>
-        </ul>
-      </div>
-      <template #footer>
-        <el-button
-          data-testid="bulk-cancel-send"
-          :disabled="sending"
-          @click="showSendConfirmation = false"
+        <el-descriptions-item
+          :label="deliveryText('queueId')"
+          :span="2"
         >
-          {{ $t('bulkLeadHandoff.cancel') }}
-        </el-button>
-        <el-button
-          type="primary"
-          data-testid="bulk-confirm-send"
-          :loading="sending"
-          @click="confirmSend"
-        >
-          {{ $t('bulkLeadHandoff.confirm') }}
-        </el-button>
-      </template>
+          {{ selectedRecord.queue_id }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('状态')">
+          {{ getStatusText(selectedRecord.status) }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="deliveryText('total')">
+          {{ selectedRecord.totalCount }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('已发送条数')">
+          {{ selectedRecord.sentCount }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('失败')">
+          {{ selectedRecord.failedCount }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('reachPipeline.createdAt')">
+          {{ fmtTime(selectedRecord.createdAt) }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('更新时间')">
+          {{ fmtTime(selectedRecord.updatedAt) }}
+        </el-descriptions-item>
+      </el-descriptions>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import i18n from '@/i18n'
-
-import { ref, reactive, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { routeLocationKey } from 'vue-router'
-import { useUserStore } from '@/stores/user'
-import { fetchBulkLeads, leadSelectionScope, takeLeadSelection } from '@/utils/bulkLeadSelection'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import DOMPurify from 'dompurify';
-import * as bulkMessagingApi from '@/api/bulkMessaging'
-import * as clueApi from '@/api/clue'
-import * as whatsappApi from '@/api/whatsapp'
+import DOMPurify from 'dompurify'
+import { useUserStore } from '@/stores/user'
+import { usePermissionStore } from '@/stores/permission'
+import { confirmedLeadPhone, fetchBulkLeads, leadSelectionScope, takeLeadSelection } from '@/utils/bulkLeadSelection'
+import { createTemplate, deleteTemplate as removeTemplate, getSendRecords, getTemplates, listConfirmedSenders, sendConfirmedMessages, updateTemplate } from '@/api/bulkMessaging'
+import { clueApi } from '@/api/clue'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { toList } from '@/utils/list'
 import { fmtTime } from '@/utils/time'
 
-const { t: bulkText } = useI18n({
+const { t: translate } = useI18n({ useScope: 'global' })
+const { t: deliveryText } = useI18n({
   useScope: 'local',
   messages: {
-    zh: { missingPhone: () => '无可用手机号', create: () => '新建模板', edit: () => '编辑模板' },
-    en: { missingPhone: () => 'No valid phone number', create: () => 'New template', edit: () => 'Edit template' },
-    ja: { missingPhone: () => '有効な電話番号なし', create: () => 'テンプレートを作成', edit: () => 'テンプレートを編集' },
-    ar: { missingPhone: () => 'لا يوجد رقم هاتف صالح', create: () => 'قالب جديد', edit: () => 'تعديل القالب' },
-    es: { missingPhone: () => 'Sin teléfono válido', create: () => 'Nueva plantilla', edit: () => 'Editar plantilla' },
-    fr: { missingPhone: () => 'Aucun numéro valide', create: () => 'Nouveau modèle', edit: () => 'Modifier le modèle' },
-    de: { missingPhone: () => 'Keine gültige Telefonnummer', create: () => 'Neue Vorlage', edit: () => 'Vorlage bearbeiten' },
-    ru: { missingPhone: () => 'Нет действительного номера', create: () => 'Новый шаблон', edit: () => 'Изменить шаблон' },
-    pt: { missingPhone: () => 'Sem telefone válido', create: () => 'Novo modelo', edit: () => 'Editar modelo' },
-  },
+    zh: {
+      sendingUnavailable: () => '当前服务暂不支持精确发送或无法读取发送账号。仍可核对联系人、预览模板和查阅记录。',
+      noSender: () => '没有可用的 WhatsApp Cloud 发送账号，请检查账号配置。',
+      duplicate: () => '所选联系人包含重复号码，请移除重复项。',
+      tooMany: () => '每次最多选择 1000 名联系人。',
+      invalidTemplate: () => '请使用 {{.name}} 等带点的模板变量。当前模板仅供示例预览，无法发送。',
+      invalidText: () => '请检查每位收件人的正文，替换变量后内容不能为空或超过 4096 个字符。',
+      sendNow: () => '立即发送',
+      changed: () => '发送账号或模板已变化，请重新选择并核对。',
+      uncertain: () => '本次提交结果尚未确认，请先查看发送记录，避免重复发送。',
+      missingReceipt: () => '发送结果待核实',
+      checkReceipt: () => '部分消息未收到明确回执，请先到 WhatsApp 核实，避免重复发送。',
+      accepted: () => '已加入发送队列，请在发送记录中查看结果。',
+      preview: () => '消息预览',
+      example: () => '示例预览',
+      filterLeads: () => '按姓名或号码筛选',
+      loadedLeads: () => '已加载线索',
+      selected: () => '已选联系人',
+      remove: () => '移除',
+      createTemplate: () => '新建模板',
+      editTemplate: () => '编辑模板',
+      content: () => '模板内容',
+      variables: () => '模板变量',
+      marketing: () => '营销推广',
+      customer_service: () => '客户服务',
+      notification: () => '活动通知',
+      product: () => '产品介绍',
+      history: () => '发送记录',
+      queueId: () => '队列 ID',
+      total: () => '总数',
+      timeout: () => '已超时',
+      missingPhone: () => '无可用手机号'
+    },
+    en: {
+      sendingUnavailable: () => 'Confirmed delivery is unavailable or sending accounts could not be loaded. You can still review contacts, templates and history.',
+      noSender: () => 'No WhatsApp Cloud sender is available. Check your account settings.',
+      duplicate: () => 'Remove duplicate phone numbers from the selection.',
+      tooMany: () => 'Select up to 1,000 contacts at a time.',
+      invalidTemplate: () => 'Use dotted variables such as {{.name}}. This template is available for sample preview only.',
+      invalidText: () => 'Check each message. After replacing variables it must contain 1 to 4,096 characters.',
+      sendNow: () => 'Send now',
+      changed: () => 'The sender or template changed. Select and review again.',
+      uncertain: () => 'Submission could not be confirmed. Check sending history before sending again.',
+      missingReceipt: () => 'Unconfirmed outcome',
+      checkReceipt: () => 'Some messages have no definitive receipt. Check WhatsApp first to avoid duplicate messages.',
+      accepted: () => 'Queued for sending. Check sending history for results.',
+      preview: () => 'Message preview',
+      example: () => 'Sample preview',
+      filterLeads: () => 'Filter by name or number',
+      loadedLeads: () => 'Loaded leads',
+      selected: () => 'Selected contacts',
+      remove: () => 'Remove',
+      createTemplate: () => 'New template',
+      editTemplate: () => 'Edit template',
+      content: () => 'Template content',
+      variables: () => 'Template variables',
+      marketing: () => 'Marketing',
+      customer_service: () => 'Customer service',
+      notification: () => 'Event notification',
+      product: () => 'Product overview',
+      history: () => 'Sending history',
+      queueId: () => 'Queue ID',
+      total: () => 'Total',
+      timeout: () => 'Timed out',
+      missingPhone: () => 'No valid phone number'
+    }
+  }
 })
-const activeTab = ref('send')
-const sending = ref(false)
-const templateLoading = ref(false)
-const recordLoading = ref(false)
-const showTemplateDialog = ref(false)
-const editingTemplateId = ref(null)
-const savingTemplate = ref(false)
-const sendFormRef = ref()
-const templateFormRef = ref()
+
 const route = inject(routeLocationKey, null)
 const userStore = route ? useUserStore() : null
-const showSendConfirmation = ref(false)
-const sendDraft = ref(null)
-const preparingSend = ref(false)
-let loadGeneration = 0
-onBeforeUnmount(() => { loadGeneration++ })
-
-const sendForm = reactive({
-  templateId: '',
-  accountId: '',
-  leadIds: [],
-  scheduleAt: null
-});
-
-const sendRules = {
-  templateId: [{ required: true, message: i18n.global.t('请选择消息模板'), trigger: 'change' }],
-  accountId: [{ required: true, message: i18n.global.t('请选择WhatsApp账号'), trigger: 'change' }],
-  leadIds: [{ type: 'array', required: true, min: 1, message: i18n.global.t('请选择目标线索'), trigger: 'change' }]
-}
-
-const templateFields = (row = {}) => ({
-  name: row.name ?? '',
-  content: row.content ?? '',
-  category: row.category ?? 'marketing',
-  isActive: row.isActive ?? true,
-  description: row.description ?? '',
-})
-const templateForm = ref(templateFields())
-
-const templateRules = {
-  name: [{ required: true, message: i18n.global.t('请输入模板名称'), trigger: 'blur' }],
-  content: [{ required: true, message: i18n.global.t('请输入消息内容'), trigger: 'blur' }]
-}
-
-const templates = ref([]);
-const accounts = ref([])
+const permission = route ? usePermissionStore() : null
+const canReadHistory = computed(() => !!permission?.hasMenuKey('whatsappGroupMessaging'))
+const activeTab = ref('send')
+const deliveryScope = computed(() => leadSelectionScope(userStore?.userInfo))
+const canManageDelivery = computed(() => !!userStore?.isAdmin && !!deliveryScope.value)
+const senders = ref([])
+const senderId = ref('')
+const senderLoading = ref(false)
+const deliveryError = ref('')
+const confirmation = ref(null)
+const checking = ref(false)
+const submitting = ref(false)
+const previewTemplateId = ref('')
+const selectedLeadIds = ref([])
 const allLeads = ref([])
+const leadLoading = ref(false)
+const templates = ref([])
+const templateLoading = ref(false)
+const templatePagination = reactive({ currentPage: 1, pageSize: 20 })
+const showTemplateDialog = ref(false)
+const editedTemplateId = ref('')
+const savingTemplate = ref(false)
+const templateFormRef = ref()
+const templateForm = ref(templateFields())
 const sendRecords = ref([])
+const selectedRecord = ref(null)
+const recordLoading = ref(false)
+const recordPagination = reactive({ currentPage: 1, pageSize: 20, total: 0 })
+let leadRequest = 0
+let templateRequest = 0
+let recordRequest = 0
+let identityVersion = 0
+let senderRequest = 0
+let reviewVersion = 0
 
-const templatePagination = reactive({
-  currentPage: 1,
-  pageSize: 20,
-  total: 0
-});
-
-const recordPagination = reactive({
-  currentPage: 1,
-  pageSize: 20,
-  total: 0
-})
-
-const transferData = computed(() => {
-  return allLeads.value.map(lead => ({
-    key: lead.id,
-    label: `${lead.name} (${lead.phone || bulkText('missingPhone')})`,
-    disabled: !lead.phone
-  }))
-});
-
-const recipientsById = computed(() => new Map(allLeads.value.filter(lead => lead.phone).map(lead => [lead.id, lead])))
-const selectedRecipients = computed(() => sendForm.leadIds.map(id => recipientsById.value.get(id)).filter(Boolean))
-const canSend = computed(() => {
-  return !preparingSend.value && !sending.value && sendForm.templateId && sendForm.accountId &&
-    sendForm.leadIds.length > 0 && selectedRecipients.value.length === sendForm.leadIds.length
+const transferData = computed(() => allLeads.value.map(lead => ({
+  key: lead.id,
+  label: `${lead.name} (${lead.phone || deliveryText('missingPhone')})`,
+  disabled: !lead.phone
+})))
+const selectedRecipients = computed(() => {
+  const byId = new Map(allLeads.value.map(lead => [lead.id, lead]))
+  return selectedLeadIds.value.map(id => byId.get(id)).filter(lead => lead?.phone)
 })
 
 function selectRecipients(ids) {
-  if (ids.some(id => !recipientsById.value.has(id))) {
-    ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))
+  if (ids.some(id => !allLeads.value.some(lead => lead.id === id && lead.phone))) {
+    ElMessage.warning(translate('bulkLeadHandoff.unavailable'))
     return
   }
-  sendForm.leadIds = ids
-  sendFormRef.value?.clearValidate('leadIds')
+  selectedLeadIds.value = ids
 }
 
-onMounted(() => {
-  loadTemplates()
-  loadAccounts()
-  loadSendRecords()
-})
-
-watch(() => route?.query.leadSelection, token => {
-  const ids = token ? takeLeadSelection(token, userStore?.userInfo) : []
-  resetForm()
-  if (token) {
-    if (!ids) ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))
-  }
-  loadLeads(ids || [])
-}, { immediate: true })
-
-watch(() => leadSelectionScope(userStore?.userInfo), () => {
-  resetForm()
-  loadLeads()
-})
-
-const loadTemplates = async () => {
-  try {
-    templateLoading.value = true
-    const response = await bulkMessagingApi.getTemplates()
-    templates.value = toList(response).map(row => ({ ...row, isActive: row.is_active ?? row.isActive }))
-  } catch {
-    ElMessage.error(i18n.global.t('加载模板失败'))
-  } finally {
-    templateLoading.value = false
-  }
-}
-
-const loadAccounts = async () => {
-  try {
-    const response = await whatsappApi.getAccounts({ limit: 100 })
-    accounts.value = response || [];
-  } catch {
-    ElMessage.error(i18n.global.t('加载账号失败'))
-  }
-}
-
-async function refreshLeads(selectedIds, isCurrent) {
-  let firstPage
-  const list = (page, limit) => {
-    if (page !== 1) return clueApi.clueApi.list(page, limit)
-    firstPage ??= clueApi.clueApi.list(page, limit)
-    return firstPage
-  }
-  try {
-    const leads = await fetchBulkLeads(list, selectedIds)
-    if (!isCurrent()) return
-    allLeads.value = leads
-    return leads
-  } catch (error) {
-    if (!selectedIds.length || error?.message !== 'Selected leads unavailable') throw error
-    const candidates = await fetchBulkLeads(list)
-    if (!isCurrent()) return
-    allLeads.value = candidates
-    sendForm.leadIds = []
-    showSendConfirmation.value = false
-    sendDraft.value = null
-    ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))
+async function listLeadAccounts(page, limit) {
+  const response = await clueApi.list(page, limit)
+  const rows = Array.isArray(response) ? response : response?.list
+  if (!Array.isArray(rows)) throw new Error('Invalid lead list')
+  return {
+    total: response.total ?? rows.length,
+    list: rows.map(lead => ({
+      id: lead.id ?? lead.ID, name: lead.name ?? lead.Name, address: lead.address ?? lead.Address ?? '',
+      account: confirmedLeadPhone(lead)
+    }))
   }
 }
 
 async function loadLeads(selectedIds = []) {
-  const generation = ++loadGeneration
-  const scope = leadSelectionScope(userStore?.userInfo)
-  const isCurrent = () => generation === loadGeneration && scope === leadSelectionScope(userStore?.userInfo)
-  allLeads.value = []
+  const request = ++leadRequest
+  leadLoading.value = true
   try {
-    const leads = await refreshLeads(selectedIds, isCurrent)
-    if (leads && isCurrent()) sendForm.leadIds = [...selectedIds]
-  } catch {
-    if (!isCurrent()) return
-    sendForm.leadIds = []
-    ElMessage.error(i18n.global.t('加载线索失败'))
-  }
-}
-
-const loadSendRecords = async () => {
-  try {
-    recordLoading.value = true
-    const response = await bulkMessagingApi.getSendRecords({
-      page: recordPagination.currentPage,
-      limit: recordPagination.pageSize
-    })
-    sendRecords.value = toList(response);
-  } catch {
-    ElMessage.error(i18n.global.t('加载发送记录失败'))
-  } finally {
-    recordLoading.value = false
-  }
-}
-
-const renderedContent = computed(() => {
-  const template = templates.value.find(item => item.id === sendForm.templateId)
-  if (!template?.content) return ''
-  const rawHtml = template.content
-    .replace('{{name}}', '张三')
-    .replace('{{phone}}', '13800138000')
-    .replace('{{email}}', 'zhangsan@example.com')
-    .replace('{{company}}', '示例公司')
-    .replace('{{source}}', '网站注册')
-  return DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } })
-})
-
-const handleSend = async () => {
-  if (!canSend.value) return
-  preparingSend.value = true
-  try {
-    await sendFormRef.value.validate()
-    const form = JSON.parse(JSON.stringify(sendForm))
-    const scope = leadSelectionScope(userStore?.userInfo)
-    const generation = loadGeneration
-    if (!scope) throw new Error('Missing user scope')
-    const isCurrent = () => generation === loadGeneration && scope === leadSelectionScope(userStore?.userInfo) &&
-      JSON.stringify(form) === JSON.stringify(sendForm)
-    const live = await refreshLeads(form.leadIds, isCurrent)
-    if (!live || !isCurrent()) return
-    sendDraft.value = { form, scope, recipients: form.leadIds.map(id => live.find(lead => lead.id === id)) }
-    showSendConfirmation.value = true
-  } catch {
-    ElMessage.error(i18n.global.t('bulkLeadHandoff.unavailable'))
-  } finally {
-    preparingSend.value = false
-  }
-}
-
-const confirmSend = async () => {
-  const draft = sendDraft.value
-  if (sending.value || !showSendConfirmation.value || !draft) return
-  if (draft.scope !== leadSelectionScope(userStore?.userInfo) || JSON.stringify(draft.form) !== JSON.stringify(sendForm)) {
-    showSendConfirmation.value = false
-    ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))
-    return
-  }
-  try {
-    sending.value = true
-    const generation = loadGeneration
-    const isCurrent = () => generation === loadGeneration && showSendConfirmation.value &&
-      draft.scope === leadSelectionScope(userStore?.userInfo) && JSON.stringify(draft.form) === JSON.stringify(sendForm)
-    const live = await refreshLeads(draft.form.leadIds, isCurrent)
-    if (!live || !isCurrent()) return
-    const recipients = draft.form.leadIds.map(id => live.find(lead => lead.id === id))
-    const identity = list => list.map(({ id, name, phone }) => [id, name, phone])
-    if (JSON.stringify(identity(recipients)) !== JSON.stringify(identity(draft.recipients))) {
-      sendDraft.value = { ...draft, recipients }
-      ElMessage.warning(i18n.global.t('bulkLeadHandoff.changed'))
-      return
+    let firstPage
+    const list = (page, limit) => page === 1 ? (firstPage ??= listLeadAccounts(page, limit)) : listLeadAccounts(page, limit)
+    let leads
+    try {
+      leads = await fetchBulkLeads(list, selectedIds)
+    } catch (error) {
+      if (!selectedIds.length || error?.message !== 'Selected leads unavailable') throw error
+      leads = await fetchBulkLeads(list)
+      selectedIds = []
+      if (request === leadRequest) ElMessage.warning(translate('bulkLeadHandoff.unavailable'))
     }
-    const response = await bulkMessagingApi.sendBulkMessage(draft.form)
-    
-    ElMessage.success(response.message || '消息已添加到发送队列')
-    
-    resetForm();
-  } catch {
-    ElMessage.error(i18n.global.t('发送失败'))
+    if (request !== leadRequest) return
+    allLeads.value = leads
+    selectedLeadIds.value = selectedIds
+  } catch (error) {
+    if (request !== leadRequest) return
+    allLeads.value = []
+    selectedLeadIds.value = []
+    if (!isUserReportedError(error)) ElMessage.error(translate(selectedIds.length ? 'bulkLeadHandoff.unavailable' : '加载线索失败'))
   } finally {
-    sending.value = false
+    if (request === leadRequest) leadLoading.value = false
   }
 }
 
 function resetForm() {
-  loadGeneration++
-  showSendConfirmation.value = false
-  sendDraft.value = null
-  sendFormRef.value?.resetFields()
-  sendForm.scheduleAt = null
+  cancelConfirmation()
+  leadRequest++
+  leadLoading.value = false
+  senderId.value = ''
+  previewTemplateId.value = ''
+  selectedLeadIds.value = []
 }
 
-const openTemplateDialog = (row) => {
-  if (savingTemplate.value) return
-  if (row && !row.id) {
-    ElMessage.error(i18n.global.t('操作失败'))
-    return
+const activeTemplates = computed(() => templates.value.filter(template => template.id && template.is_active))
+const selectedTemplate = computed(() => activeTemplates.value.find(item => item.id === previewTemplateId.value))
+const selectedSender = computed(() => senders.value.find(item => item.id === senderId.value))
+const templateVariable = /{{[ \t\r\n]*\.(name|phone|email|company|source)[ \t\r\n]*}}/g
+const deliveryNotice = computed(() => {
+  if (!canManageDelivery.value) return ''
+  if (deliveryError.value) return deliveryText(deliveryError.value)
+  if (!senderLoading.value && !senders.value.length) return deliveryText('noSender')
+  if (selectedLeadIds.value.length > 1000) return deliveryText('tooMany')
+  const numbers = selectedRecipients.value.map(lead => lead.phone.replace(/^\+/, ''))
+  if (new Set(numbers).size !== numbers.length) return deliveryText('duplicate')
+  const content = selectedTemplate.value?.content || ''
+  if (selectedTemplate.value && (!content.trim() || /{{|}}/.test(content.replace(templateVariable, '')))) return deliveryText('invalidTemplate')
+  if (content && ([...content].length > 4096 || selectedRecipients.value.some(recipient => {
+    const text = renderText(content, recipient)
+    return !text.trim() || [...text].length > 4096
+  }))) return deliveryText('invalidText')
+  return ''
+})
+const canSend = computed(() => canManageDelivery.value && !deliveryNotice.value && !!selectedSender.value && !!selectedTemplate.value &&
+  !checking.value && !submitting.value && !leadLoading.value && !senderLoading.value && !templateLoading.value &&
+  selectedLeadIds.value.length > 0 && selectedRecipients.value.length === selectedLeadIds.value.length)
+const pageTemplates = computed(() => {
+  const start = (templatePagination.currentPage - 1) * templatePagination.pageSize
+  return templates.value.slice(start, start + templatePagination.pageSize)
+})
+const templateCategories = computed(() => ({
+  marketing: deliveryText('marketing'), customer_service: deliveryText('customer_service'), notification: deliveryText('notification'), product: deliveryText('product')
+}))
+const templateRules = computed(() => ({
+  name: [{ required: true, whitespace: true, message: translate('请输入模板名称'), trigger: 'blur' }],
+  content: [{ required: true, whitespace: true, message: translate('请输入消息内容'), trigger: 'blur' }]
+}))
+const renderedContent = computed(() => {
+  const template = selectedTemplate.value
+  if (!template?.content) return ''
+  const sample = { name: '张三', phone: '13800138000', company: '示例公司' }
+  const preview = renderText(template.content.replace(/{{(name|phone|email|company|source)}}/g, '{{.$1}}'), sample)
+  return DOMPurify.sanitize(preview, { USE_PROFILES: { html: true } })
+})
+
+function renderText(content, recipient) {
+  const variables = { name: recipient.name, phone: recipient.phone, company: recipient.company, email: '', source: 'whatsapp' }
+  return content.replace(templateVariable, (_, key) => variables[key])
+}
+
+function senderOptions(response) {
+  return toList(response).filter(sender => sender.id && sender.phone_id).map(({ id, name, phone_id }) => ({ id, name, phone_id }))
+}
+
+async function loadSenders() {
+  if (!canManageDelivery.value) return
+  const request = ++senderRequest
+  senderLoading.value = true
+  try {
+    const response = await listConfirmedSenders()
+    if (request !== senderRequest) return
+    senders.value = senderOptions(response)
+    deliveryError.value = ''
+  } catch {
+    if (request !== senderRequest) return
+    senders.value = []
+    deliveryError.value = 'sendingUnavailable'
+  } finally {
+    if (request === senderRequest) senderLoading.value = false
   }
-  editingTemplateId.value = row?.id ?? null
-  templateForm.value = templateFields(row)
+}
+
+function cancelConfirmation() {
+  if (submitting.value) return
+  reviewVersion++
+  checking.value = false
+  confirmation.value = null
+}
+
+function deliverySnapshot(sender, template, recipients, confirmationId) {
+  return {
+    confirmation_id: confirmationId,
+    tenant_id: String(userStore.userInfo.tenant_id),
+    user_id: String(userStore.userInfo.id),
+    account_id: sender.id,
+    sender_name: sender.name,
+    sender_phone_id: sender.phone_id,
+    template_id: template.id,
+    template_name: template.name,
+    template_content: template.content,
+    recipients: recipients.map(({ id, name, phone, company }) => ({ lead_id: id, name, phone, company }))
+  }
+}
+
+async function reviewDelivery() {
+  if (!canSend.value || confirmation.value) return
+  const snapshot = deliverySnapshot(selectedSender.value, selectedTemplate.value, selectedRecipients.value)
+  await verifyDelivery(snapshot, false)
+}
+
+async function confirmDelivery() {
+  if (!canSend.value || !confirmation.value) return
+  await verifyDelivery(confirmation.value, true)
+}
+
+async function verifyDelivery(snapshot, confirmed) {
+  const review = ++reviewVersion
+  const identity = identityVersion
+  const ids = snapshot.recipients.map(recipient => recipient.lead_id)
+  const stillCurrent = () => identity === identityVersion && review === reviewVersion && canManageDelivery.value &&
+    senderId.value === snapshot.account_id && previewTemplateId.value === snapshot.template_id &&
+    selectedLeadIds.value.length === ids.length && ids.every((id, index) => selectedLeadIds.value[index] === id)
+  checking.value = true
+  try {
+    const [leads, accountResponse, templateResponse] = await Promise.all([
+      fetchBulkLeads(listLeadAccounts, ids), listConfirmedSenders(), getTemplates()
+    ])
+    if (!stillCurrent()) return
+    allLeads.value = leads
+    senders.value = senderOptions(accountResponse)
+    templates.value = templateOptions(templateResponse)
+    const sender = selectedSender.value
+    const template = selectedTemplate.value
+    if (!sender || sender.name !== snapshot.sender_name || sender.phone_id !== snapshot.sender_phone_id ||
+      !template || template.name !== snapshot.template_name || template.content !== snapshot.template_content) {
+      resetForm()
+      ElMessage.warning(deliveryText('changed'))
+      return
+    }
+    if (deliveryNotice.value || selectedRecipients.value.length !== ids.length) {
+      cancelConfirmation()
+      return
+    }
+    const current = deliverySnapshot(sender, template, selectedRecipients.value, snapshot.confirmation_id)
+    if (!confirmed || JSON.stringify(current) !== JSON.stringify(snapshot)) {
+      current.confirmation_id = crypto.randomUUID()
+      confirmation.value = current
+      if (confirmed) ElMessage.warning(translate('bulkLeadHandoff.changed'))
+      return
+    }
+    submitting.value = true
+    const result = await sendConfirmedMessages(current)
+    if (identity !== identityVersion || review !== reviewVersion) return
+    if (typeof result?.queue_id !== 'string' || !result.queue_id.trim() || result.count !== ids.length) {
+      deliveryError.value = 'uncertain'
+    } else {
+      ElMessage.success(`${deliveryText('accepted')} ${result.queue_id}`)
+    }
+    recordPagination.currentPage = 1
+    loadSendRecords()
+  } catch (error) {
+    if (identity !== identityVersion || review !== reviewVersion) return
+    if (submitting.value) {
+      const status = error?.response?.status
+      if (status === 404 || status === 405) {
+        deliveryError.value = 'sendingUnavailable'
+        senders.value = []
+      } else if (![400, 401, 403, 409].includes(status)) {
+        deliveryError.value = 'uncertain'
+        loadSendRecords()
+      } else if (!isUserReportedError(error)) ElMessage.error(translate('发送失败'))
+    } else {
+      allLeads.value = []
+      resetForm()
+      if (!isUserReportedError(error)) ElMessage.error(translate('bulkLeadHandoff.unavailable'))
+    }
+  } finally {
+    if (identity === identityVersion && review === reviewVersion) {
+      checking.value = false
+      if (submitting.value) {
+        submitting.value = false
+        resetForm()
+      }
+    }
+  }
+}
+
+function templateOptions(response) {
+  return toList(response).map(template => ({
+    ...template,
+    is_active: (template.is_active ?? template.isActive) === true,
+    updated_at: template.updated_at ?? template.updatedAt
+  }))
+}
+
+function handleTemplateSizeChange(size) {
+  templatePagination.pageSize = size
+  templatePagination.currentPage = 1
+}
+
+async function loadTemplates() {
+  const request = ++templateRequest
+  templateLoading.value = true
+  try {
+    const response = await getTemplates()
+    if (request !== templateRequest) return
+    templates.value = templateOptions(response)
+    const lastPage = Math.max(1, Math.ceil(templates.value.length / templatePagination.pageSize))
+    templatePagination.currentPage = Math.min(templatePagination.currentPage, lastPage)
+    if (!activeTemplates.value.some(item => item.id === previewTemplateId.value)) previewTemplateId.value = ''
+  } catch (error) {
+    if (request !== templateRequest) return
+    templates.value = []
+    previewTemplateId.value = ''
+    if (!isUserReportedError(error)) ElMessage.error(translate('加载模板失败'))
+  } finally {
+    if (request === templateRequest) templateLoading.value = false
+  }
+}
+
+function templateFields(template = {}) {
+  return {
+    name: template.name ?? '',
+    content: template.content ?? '',
+    category: template.category ?? 'marketing',
+    is_active: template.is_active ?? true,
+    description: template.description ?? ''
+  }
+}
+
+function openTemplate(template) {
+  if (!userStore?.isAdmin || savingTemplate.value || (template && !template.id)) return
+  editedTemplateId.value = template?.id || ''
+  templateForm.value = templateFields(template)
   templateFormRef.value?.clearValidate()
   showTemplateDialog.value = true
 }
 
-const deleteTemplate = async (row) => {
+async function deleteTemplate(row) {
+  if (!userStore?.isAdmin || !row.id) return
+  const identity = identityVersion
   try {
-    await ElMessageBox.confirm(`确定要删除模板 "${row.name}" 吗？`, '确认删除', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-    
-    await bulkMessagingApi.deleteTemplate(row.id)
-    ElMessage.success(i18n.global.t('模板删除成功'))
+    await ElMessageBox.confirm(`${translate('确认删除')} “${row.name}”?`, translate('确认删除'), { type: 'warning' })
+    if (identity !== identityVersion || !userStore.isAdmin) return
+    await removeTemplate(row.id)
+    if (identity !== identityVersion) return
+    ElMessage.success(translate('模板删除成功'))
     loadTemplates()
-  } catch {
-    return
+  } catch (error) {
+    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(translate('删除失败'))
   }
 }
 
-const saveTemplate = async () => {
-  if (savingTemplate.value || !showTemplateDialog.value) return
+async function saveTemplate() {
+  if (!userStore?.isAdmin || !showTemplateDialog.value || savingTemplate.value) return
+  const identity = identityVersion
+  const id = editedTemplateId.value
   savingTemplate.value = true
   try {
-    if (!await templateFormRef.value.validate().catch(() => false)) return
-    const fields = { ...templateForm.value }
-    if (editingTemplateId.value !== null) {
-      await bulkMessagingApi.updateTemplate(editingTemplateId.value, fields)
-      ElMessage.success(i18n.global.t('模板更新成功'))
-    } else {
-      await bulkMessagingApi.createTemplate(fields)
-      ElMessage.success(i18n.global.t('模板创建成功'))
-    }
+    const valid = await templateFormRef.value.validate().catch(() => false)
+    if (!valid || identity !== identityVersion || !userStore.isAdmin) return
+    const payload = templateFields(templateForm.value)
+    if (id) await updateTemplate(id, payload)
+    else await createTemplate(payload)
+    if (identity !== identityVersion) return
+    ElMessage.success(translate(id ? '模板更新成功' : '模板创建成功'))
     showTemplateDialog.value = false
+    if (!id) templatePagination.currentPage = 1
     loadTemplates()
-  } catch {
-    ElMessage.error(i18n.global.t('操作失败'))
+  } catch (error) {
+    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(translate('保存失败'))
   } finally {
-    savingTemplate.value = false
+    if (identity === identityVersion) savingTemplate.value = false
   }
 }
 
-const viewRecordDetails = (row) => {
-  ElMessageBox.alert(DOMPurify.sanitize(`
-    <div style="text-align: left;">
-      <p><strong>模板名称:</strong> ${row.templateName}</p>
-      <p><strong>总数量:</strong> ${row.totalCount}</p>
-      <p><strong>已发送:</strong> ${row.sentCount}</p>
-      <p><strong>失败:</strong> ${row.failedCount}</p>
-      <p><strong>状态:</strong> ${getStatusText(row.status)}</p>
-      <p><strong>创建时间:</strong> ${row.createdAt}</p>
-    </div>
-  `), '发送记录详情', {
-    dangerouslyUseHTMLString: true,
-    customClass: 'record-detail-box'
-  });
+function recordStatusType(row) {
+  if (row.status === 'failed') return 'danger'
+  if (row.status === 'timeout' || row.status === 'uncertain' || row.failedCount > 0) return 'warning'
+  return row.status === 'completed' ? 'success' : 'info'
 }
 
-const getStatusType = (status) => {
+function getStatusText(status) {
   switch (status) {
-    case 'completed': return 'success'
-    case 'timeout': return 'warning'
-    case 'failed': return 'danger'
-    case 'pending': return 'info'
-    default: return 'info'
+    case 'completed': return translate('已完成')
+    case 'timeout': return deliveryText('timeout')
+    case 'uncertain': return deliveryText('missingReceipt')
+    case 'failed': return translate('失败')
+    case 'pending': return translate('待处理')
+    default: return status || '-'
   }
 }
 
-const getStatusText = (status) => {
-  switch (status) {
-    case 'completed': return '已完成'
-    case 'timeout': return '已超时'
-    case 'failed': return '失败'
-    case 'pending': return '待发送'
-    default: return status
+async function loadSendRecords() {
+  if (!canReadHistory.value) return
+  const request = ++recordRequest
+  recordLoading.value = true
+  try {
+    const response = await getSendRecords({ page: recordPagination.currentPage, limit: recordPagination.pageSize })
+    if (request !== recordRequest) return
+    sendRecords.value = toList(response).map(record => ({ ...record, queue_id: record.queue_id ?? record.id }))
+    recordPagination.total = response?.total ?? sendRecords.value.length
+  } catch (error) {
+    if (request !== recordRequest) return
+    sendRecords.value = []
+    recordPagination.total = 0
+    if (!isUserReportedError(error)) ElMessage.error(translate('加载发送记录失败'))
+  } finally {
+    if (request === recordRequest) recordLoading.value = false
   }
 }
 
-const handleTemplateSizeChange = (val) => {
-  templatePagination.pageSize = val
-  loadTemplates()
+function handleRecordSizeChange(size) {
+  recordPagination.pageSize = size
+  handleRecordCurrentChange(1)
 }
 
-const handleTemplateCurrentChange = (val) => {
-  templatePagination.currentPage = val
-  loadTemplates()
-}
-
-const handleRecordSizeChange = (val) => {
-  recordPagination.pageSize = val
+function handleRecordCurrentChange(page) {
+  recordPagination.currentPage = page
   loadSendRecords()
 }
 
-const handleRecordCurrentChange = (val) => {
-  recordPagination.currentPage = val
+watch([previewTemplateId, senderId, selectedLeadIds], () => {
+  if (confirmation.value || checking.value) cancelConfirmation()
+}, { deep: true, flush: 'sync' })
+
+watch(() => route?.query.leadSelection, token => {
+  const ids = token ? takeLeadSelection(token, userStore?.userInfo) : []
+  resetForm()
+  if (!ids) ElMessage.warning(translate('bulkLeadHandoff.unavailable'))
+  loadLeads(ids || [])
+}, { immediate: true })
+
+watch([deliveryScope, canManageDelivery], (_, previousScope) => {
+  identityVersion++
+  submitting.value = false
+  senderRequest++
+  senderLoading.value = false
+  senders.value = []
+  deliveryError.value = ''
+  if (previousScope.length) {
+    resetForm()
+    allLeads.value = []
+    loadLeads()
+  }
+  templates.value = []
+  templatePagination.currentPage = 1
+  showTemplateDialog.value = false
+  savingTemplate.value = false
+  editedTemplateId.value = ''
+  templateForm.value = templateFields()
+  loadSenders()
+  loadTemplates()
+}, { immediate: true })
+
+watch([deliveryScope, canReadHistory], () => {
+  recordRequest++
+  recordLoading.value = false
+  sendRecords.value = []
+  selectedRecord.value = null
+  recordPagination.currentPage = 1
+  recordPagination.total = 0
+  if (!canReadHistory.value && activeTab.value === 'records') activeTab.value = 'send'
   loadSendRecords()
-}
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  identityVersion++
+  senderRequest++
+  leadRequest++
+  templateRequest++
+  recordRequest++
+})
 </script>
 
 <style scoped>
@@ -881,11 +1101,6 @@ const handleRecordCurrentChange = (val) => {
   border-radius: 4px;
 }
 
-.template-help ul {
-  margin: 5px 0;
-  padding-left: 20px;
-}
-
 .template-help code {
   background-color: #eee;
   padding: 2px 4px;
@@ -893,7 +1108,13 @@ const handleRecordCurrentChange = (val) => {
   font-family: monospace;
 }
 
-:deep(.record-detail-box) {
-  text-align: left;
+.confirmed-recipients {
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.confirmed-recipients p {
+  white-space: pre-wrap;
 }
 </style>
