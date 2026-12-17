@@ -6,15 +6,17 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
 func historyRecoveryFixture(t *testing.T, conversation string, age time.Duration) (*aiReplyRecoveryFixture, model.MessageHub) {
 	t.Helper()
-	f := newAIReplyRecoveryFixture(t)
-	if err := f.database.AutoMigrate(&model.TenantConfigParam{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}); err != nil {
-		t.Fatal(err)
-	}
+	ingress := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "douyin", "acc-1",
+		&model.AIReplyRecovery{}, &model.CustomerSession{}, &model.ConversationMessageDisposition{}, &model.MessageTrace{},
+		&model.TenantConfigParam{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{})
+	store := repository.NewAIReplyRecoveryRepository(ingress.database)
+	f := &aiReplyRecoveryFixture{replyIngressFixture: ingress, worker: NewAIReplyRecoveryWorker(store, ingress.svc), store: store}
 	f.seedInbound(t, conversation, time.Now().Add(-age), nil)
 	var source model.MessageHub
 	if err := f.database.Where("conversation_id = ? AND direction = ?", conversation, "inbound").Take(&source).Error; err != nil {
