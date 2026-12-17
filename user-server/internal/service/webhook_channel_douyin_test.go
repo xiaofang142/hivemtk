@@ -12,19 +12,30 @@ import (
 	"hivemtk-user/internal/event"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
 )
 
-func newDouyinGenericTestService(t *testing.T) (*WebhookService, context.Context) {
+func newDouyinGenericTestService(t *testing.T, models ...any) (*WebhookService, context.Context) {
 	t.Helper()
-	testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{},
-	)
-	return NewWebhookService(), context.Background()
+	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	models = append(models, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.DelayedOutboundReply{})
+	inboundfixture.NewTestDB(t, models...)
+	ctx := customEditionContext(tenant.WithTenantID(context.Background(), uint(501)))
+	ingress := NewInboxIngressService()
+	ingress.cache = newIsolatedCacheForTest(t)
+	ingress.SetInboxService(&InboxService{inboxRepo: repository.NewInboxConversationRepository(), hubRepo: ingress.hubRepo})
+	webhook := &WebhookService{
+		eventRepo: repository.NewWebhookEventRepository(), messageHubRepo: ingress.hubRepo,
+		inboxConvRepo: repository.NewInboxConversationRepository(), replyAuthorization: NewReplyAuthorizationServiceDefault(),
+		stopCh: make(chan struct{}),
+	}
+	webhook.SetIngressSvc(ingress)
+	return webhook, ctx
 }
 
 type douyinReplayFixture struct {
@@ -32,6 +43,7 @@ type douyinReplayFixture struct {
 	database      *gorm.DB
 	webhook       *WebhookService
 	trigger       *stubAITrigger
+	channel       WebhookChannel
 	accountID     string
 	canonicalID   uint
 	callbackCalls atomic.Int64
@@ -50,17 +62,22 @@ type douyinReplayState struct {
 
 func newDouyinReplayFixture(t *testing.T, accountID string) *douyinReplayFixture {
 	t.Helper()
+	return newDouyinFamilyReplayFixture(t, ChannelDouyin, accountID)
+}
+
+func newDouyinFamilyReplayFixture(t *testing.T, channel WebhookChannel, accountID string) *douyinReplayFixture {
+	t.Helper()
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	inbound := newAuthorizedReplyIngressFixture(t, "douyin", accountID, &model.InboxConversation{}, &model.WebhookEvent{})
+	inbound := newAuthorizedReplyIngressFixture(t, string(channel), accountID, &model.InboxConversation{}, &model.WebhookEvent{})
 	decision, err := NewAccountMessageGate().Decide(inbound.ctx, AccountMessageScope{
-		Namespace: AccountNamespaceChannel, Platform: "douyin", AccountID: accountID,
+		Namespace: AccountNamespaceChannel, Platform: string(channel), AccountID: accountID,
 	}, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil || decision.AgentID == 0 || decision.Threshold != 1 {
 		t.Fatalf("重放夹具必须绑定真实启用账号、agent 和单条阈值，实际 %+v，错误 %v", decision, err)
 	}
 	inbound.svc.SetInboxService(&InboxService{inboxRepo: repository.NewInboxConversationRepository(), hubRepo: inbound.svc.hubRepo})
 	fixture := &douyinReplayFixture{ctx: inbound.ctx, database: inbound.database.WithContext(inbound.ctx),
-		trigger: &stubAITrigger{}, accountID: accountID, canonicalID: decision.Account.ID}
+		trigger: &stubAITrigger{}, channel: channel, accountID: accountID, canonicalID: decision.Account.ID}
 	inbound.svc.SetAITrigger(fixture.trigger)
 	fixture.webhook = &WebhookService{
 		eventRepo: repository.NewWebhookEventRepository(), messageHubRepo: inbound.svc.hubRepo,
@@ -78,7 +95,7 @@ func newDouyinReplayFixture(t *testing.T, accountID string) *douyinReplayFixture
 
 func (fixture *douyinReplayFixture) dispatch(t *testing.T, payload *ParsedPayload, raw []byte) (*model.MessageHub, *tgDispatchExtra, []event.CustomerMessagePayload) {
 	t.Helper()
-	storedEvent := &model.WebhookEvent{TenantID: tenant.WriteTenantID(fixture.ctx), Platform: "douyin", AccountID: fixture.accountID,
+	storedEvent := &model.WebhookEvent{TenantID: tenant.WriteTenantID(fixture.ctx), Platform: string(fixture.channel), AccountID: fixture.accountID,
 		EventID: payload.EventID, EventType: "message", RawData: string(raw)}
 	if err := fixture.webhook.eventRepo.Create(fixture.ctx, storedEvent); err != nil {
 		t.Fatalf("持久化重放投递失败，错误 %v", err)
@@ -93,7 +110,7 @@ func (fixture *douyinReplayFixture) dispatch(t *testing.T, payload *ParsedPayloa
 		return hub, extra, dispatchErr
 	}
 	drain := batchKCaptureCustomerMessages(t)
-	fixture.webhook.handleJob(fixture.ctx, &webhookJob{event: storedEvent, raw: raw, channel: ChannelDouyin, account: fixture.accountID, payload: payload})
+	fixture.webhook.handleJob(fixture.ctx, &webhookJob{event: storedEvent, raw: raw, channel: fixture.channel, account: fixture.accountID, payload: payload})
 	notices := drain()
 	if dispatchErr != nil || dispatches != 1 || !storedEvent.Processed {
 		t.Fatalf("真实分发必须无错完成一次，实际分发 %d、处理状态 %t、错误 %v", dispatches, storedEvent.Processed, dispatchErr)
@@ -136,7 +153,7 @@ func (fixture *douyinReplayFixture) requireState(t *testing.T, messages, receipt
 		t.Fatalf("会话只应累计真实新消息，实际 %+v", conversation)
 	}
 	for _, source := range state.Sources {
-		if source.ID == 0 || source.TenantID != tenant.WriteTenantID(fixture.ctx) || source.Platform != "douyin" || source.AccountID != fixture.accountID ||
+		if source.ID == 0 || source.TenantID != tenant.WriteTenantID(fixture.ctx) || source.Platform != string(fixture.channel) || source.AccountID != fixture.accountID ||
 			source.MsgID == "" || len(source.MsgID) > 100 || source.Direction != "inbound" || source.ConversationID == "" || source.CreatedAt.IsZero() || source.SentAt.IsZero() ||
 			source.OccurredAt == nil || !source.OccurredAt.Equal(source.SentAt) || source.Extra["account_namespace"] != AccountNamespaceChannel {
 			t.Fatalf("每条来源必须有真实租户、账号、限长消息键、会话及可信时间，实际 %+v", source)
@@ -166,12 +183,21 @@ func (fixture *douyinReplayFixture) requireUnchanged(t *testing.T, before douyin
 func (fixture *douyinReplayFixture) requireClaim(t *testing.T, source model.MessageHub) {
 	t.Helper()
 	claim := requireDebounceClaim(t, fixture.trigger.last(), 1)
-	if claim.identity.CanonicalAccountID != fixture.canonicalID || claim.identity.Platform != "douyin" || claim.identity.Namespace != AccountNamespaceChannel ||
+	if claim.identity.CanonicalAccountID != fixture.canonicalID || claim.identity.Platform != string(fixture.channel) || claim.identity.Namespace != AccountNamespaceChannel ||
 		claim.identity.AccountID != fixture.accountID || claim.identity.ConversationID != source.ConversationID ||
 		claim.batch.MessageIDs[0] != strconv.FormatUint(uint64(source.ID), 10) {
 		t.Fatalf("认领必须绑定同一 canonical 账号且恰含该持久来源，实际 %+v", claim)
 	}
-	batchKRequireReplyBatch(t, fixture.ctx, fixture.database, "douyin", fixture.accountID, source.MsgID)
+	batchKRequireReplyBatch(t, fixture.ctx, fixture.database, string(fixture.channel), fixture.accountID, source.MsgID)
+}
+
+func (fixture *douyinReplayFixture) requireReplyQuality(t *testing.T, source model.MessageHub, eligibility string) {
+	t.Helper()
+	var receipt model.AgentQualityReceipt
+	if err := fixture.database.Where("tenant_id = ? AND hub_id = ? AND module = ?", source.TenantID, source.ID, "reply").Take(&receipt).Error; err != nil ||
+		receipt.AccountID != fixture.canonicalID || receipt.Eligibility != eligibility || receipt.AgentID == 0 || receipt.Mode != "enforce" || receipt.PolicyVersion != 1 {
+		t.Fatalf("来源必须保留真实账号的 %s 回复资格，实际 %+v，错误 %v", eligibility, receipt, err)
+	}
 }
 
 func TestDispatchDouyinGeneric_MsgIDStable(t *testing.T) {
@@ -251,6 +277,7 @@ func TestDispatchDouyinGeneric_EmptyContentStable(t *testing.T) {
 	}
 	fixture.requireUnchanged(t, before)
 	fixture.requireState(t, 1, 0, 0, 0)
+	fixture.requireReplyQuality(t, before.Sources[0], "excluded")
 	third, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "evt-dy-e3", Sender: p1.Sender, ChatID: p1.ChatID, Content: "现在请介绍产品价格"}, []byte("{not-json"))
 	if third == nil || third.MsgID == h1.MsgID || len(notices) != 1 {
 		t.Fatalf("空内容之后的有效新文本必须独立入箱并通知，实际 hub=%+v，通知 %+v", third, notices)
@@ -260,6 +287,71 @@ func TestDispatchDouyinGeneric_EmptyContentStable(t *testing.T) {
 		t.Fatalf("有效新文本不得改写空内容来源，实际 %+v", after.Sources)
 	}
 	fixture.requireClaim(t, after.Sources[1])
+}
+
+func TestDispatchDouyinGeneric_SyntheticContentDoesNotQualifyForReply(t *testing.T) {
+	for _, channel := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
+		for _, content := range []struct {
+			name string
+			text string
+		}{
+			{name: "empty"}, {name: "whitespace", text: " \t\n　"},
+		} {
+			t.Run(string(channel)+"/"+content.name, func(t *testing.T) {
+				fixture := newDouyinFamilyReplayFixture(t, channel, "7")
+				payload := &ParsedPayload{EventID: "synthetic-first", Sender: "synthetic-customer", ChatID: "synthetic-conversation", Content: content.text}
+				first, _, notices := fixture.dispatch(t, payload, []byte("{not-json"))
+				placeholder := "[" + string(channel) + " generic event]"
+				prefix := "dy"
+				if channel == ChannelTiktok {
+					prefix = "tt"
+				}
+				wantID := prefix + "_7_generic_" + ContentHashMsgID(string(channel), payload.Sender, placeholder)
+				if first == nil || first.Content != placeholder || first.MsgID != wantID || len(notices) != 1 {
+					t.Fatalf("合成占位必须按原平台稳定键留存并通知一次，实际 hub=%+v，通知 %+v", first, notices)
+				}
+				before := fixture.requireState(t, 1, 0, 0, 0)
+				fixture.requireReplyQuality(t, before.Sources[0], "excluded")
+				if before.Sources[0].Content != placeholder || before.Sources[0].MsgType != model.MsgTypeText || before.Sources[0].Extra["synthetic_content"] != true {
+					t.Fatalf("持久来源必须区分适配器合成正文，实际 %+v", before.Sources[0])
+				}
+				replay, extra, notices := fixture.dispatch(t, &ParsedPayload{EventID: "synthetic-replay", Sender: payload.Sender, ChatID: payload.ChatID, Content: content.text}, []byte("{not-json"))
+				if replay != nil || extra != nil || len(notices) != 0 {
+					t.Fatalf("合成占位重投必须返回 nil 且不重复通知，实际 hub=%+v extra=%+v 通知 %+v", replay, extra, notices)
+				}
+				fixture.requireUnchanged(t, before)
+				valid, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "synthetic-followup", Sender: payload.Sender, ChatID: payload.ChatID, Content: "请介绍产品价格"}, []byte("{not-json"))
+				if valid == nil || valid.MsgID == first.MsgID || len(notices) != 1 {
+					t.Fatalf("占位后的真实文本必须独立入箱并通知一次，实际 hub=%+v，通知 %+v", valid, notices)
+				}
+				after := fixture.requireState(t, 2, 1, 1, 1)
+				if !reflect.DeepEqual(before.Sources[0], after.Sources[0]) || after.Sources[1].MsgID != valid.MsgID {
+					t.Fatalf("真实文本不得改写合成来源，实际 %+v", after.Sources)
+				}
+				fixture.requireReplyQuality(t, after.Sources[1], "eligible")
+				fixture.requireClaim(t, after.Sources[1])
+			})
+		}
+	}
+}
+
+func TestDispatchDouyinGeneric_LiteralPlaceholderTextRemainsEligible(t *testing.T) {
+	for _, channel := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
+		t.Run(string(channel), func(t *testing.T) {
+			fixture := newDouyinFamilyReplayFixture(t, channel, "7")
+			content := "[" + string(channel) + " generic event]"
+			hub, _, notices := fixture.dispatch(t, &ParsedPayload{EventID: "literal-placeholder", Sender: "literal-customer", ChatID: "literal-conversation", Content: content}, []byte("{not-json"))
+			if hub == nil || hub.Content != content || len(notices) != 1 {
+				t.Fatalf("用户输入的同字面文本必须入箱并通知一次，实际 hub=%+v，通知 %+v", hub, notices)
+			}
+			state := fixture.requireState(t, 1, 1, 1, 1)
+			if state.Sources[0].Content != content || state.Sources[0].Extra["synthetic_content"] == true {
+				t.Fatalf("不得把用户原文标记为合成内容，实际 %+v", state.Sources[0])
+			}
+			fixture.requireReplyQuality(t, state.Sources[0], "eligible")
+			fixture.requireClaim(t, state.Sources[0])
+		})
+	}
 }
 
 // TestDispatchDouyinStructured_MissingMessageIDStable /

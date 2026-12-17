@@ -380,3 +380,29 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestBatchG_DispatchDouyin_(
 收尾静态核对：两个改动测试文件 `gofmt -l` 无输出，`git diff --check` 退出 0；只读范围检查确认仅三个授权文件、21 个原 Test 入口全部保留，17 个未点名 Test 与原共享 helper 逐字不变，无新增 skip 或说明性注释。所有持久来源增加非空／≤100 字符消息键检查，已有 running 批次必须有非空 lease token 且到期时间晚于创建时间；重放前后继续比较整个 lease。代码修改后再次执行 graphify 重建命令，仍在导入阶段退出 1：`ModuleNotFoundError: No module named 'graphify'`，未安装依赖或生成产物；由主协调补齐既有工具环境后再重建。
 
 具名暂存后三文件 `git diff --cached --check` 退出 0，工作区与暂存内容一致；`python3 scripts/check-md-links-offline.py .` 按 Git 索引扫描 400 个 Markdown，断链 0，退出 0。以上均为静态证据，不替代主协调的 Go 编译及运行时验收。
+
+## 73bf69d93 组合：实际空内容 RED 与抖音家族夹具补齐
+
+主协调已将 `c2e67b4f1` 纳入主干为 `73bf69d93`，并授权本树继续修复上述产品缺口与 legacy 夹具。本次完整只读批准日志 `contact-action-evidence-contract-red-73bf69d93-20261217.log`（362 行），SHA-256 `cf14e935039dd30d184828c021c05b985a551af086b142078fa8cc68f9fd99fa`。第 354–358 行证明 `TestDispatchDouyinGeneric_EmptyContentStable` 在原测试第 253 行实际 RED：首条占位来源及会话各 1、资格快照 3、reply 资格 `eligible/qualified`，reply receipt／scope／running batch／ingress trigger 各 1、callback generation 0。首次一次授权通知和重放 nil／零通知／完整持久状态不变断言均已先走过，失败是合成占位被当成有效正文，不能归因于缺表。
+
+同一日志第 238–325 行的 TikTok 平台隔离、BatchG 官方信封／群聊／出站／两种 content／媒体词表／跨账号测试则停在 `agent_quality_receipts` 缺表，导致入站事务回滚；同段 `[WebhookRecovery] scanner started` 与 `reach_delayed_outbound` 缺表来自旧 `NewWebhookService` 构造器启动的后台任务。二者独立于空内容产品缺陷；LLM、迁移、线索 HTTP 重试等日志失败由主协调和对应 owner 收口，本树未修改这些领域。
+
+本段先只改 [webhook_channel_douyin_test.go](../../user-server/internal/service/webhook_channel_douyin_test.go)、[webhook_batchg_douyin_test.go](../../user-server/internal/service/webhook_batchg_douyin_test.go)、[webhook_batchc_tiktok_test.go](../../user-server/internal/service/webhook_batchc_tiktok_test.go) 和本报告。三个测试文件均全文审核。`newDouyinGenericTestService` 使用标准 `inboundfixture` 表集合，补齐本场景的 webhook、会话、路由、reply scope／receipt／batch 和延迟回复表；真实租户 501／Custom edition、独立内存 cache、防抖 0、真实入站及会话仓储，手工装配带 stop channel 的 WebhookService，不启动 worker／恢复扫描器／延迟派发循环。所有共享 helper 消费方和 TikTok 文件的三个直接构造点统一复用该装配；全局 ingress 在测试后恢复原实例，数据库检查带实际租户上下文。旧平台标记、平台／账号键隔离、媒体类型词表、官方字段与时间断言保留。
+
+官方出站控制另补真实 canonical 账号的 `self_identify_name=seller-open-id`，通过现有 `ChannelAccountIdentitySource` 从真实账号表读取，防止缺少自身证据时 `agent` 被服务端方向判定正确降级为 unknown。原返回 hub 的 outbound／sender／source 断言保留，并增加真实持久来源的对应断言；未更改方向生产 guard。
+
+原四项强回归继续保留；`douyinReplayFixture` 仅参数化平台，以同一真实授权装配覆盖 Douyin／TikTok。新增两项 Test 入口（六个子场景）：两平台的空字符串／仅空白正文必须按原平台合成固定占位、保存 text 类型来源与 `synthetic_content=true`，通知一次，三模块快照保留但 reply 资格 excluded，reply scope／receipt／batch／两条生成入口为零；重放返回 nil 且完整持久状态不变；随后有效新文本必须独立入箱、通知一次、资格 eligible、认领只含该文本的真实来源并从 ingress 触发一次。两平台用户实际输入相同占位字面值时，则要求不带合成标记、正常 eligible／冻结收据／running 批次／精确来源认领／单次 ingress 和授权通知，防止字符串黑名单或关闭账号 AI 造成假绿。
+
+本段尚未修改生产实现。既有实际 RED 来自主协调；新六个子场景与夹具修复均未本地运行，不能声称新增测试已观察 RED 或已转 GREEN。后续最小修复需在适配器真正合成正文时写入来源标记，复用持久化后的非用户文本门与回复收据资格门；不能把该占位加入持久化前丢弃集合。对比依据：`source_placeholder` 是归一化原文，官方 `dy_message_type` 和媒体类型用于保留媒体，`isPlaceholderOnlyMessage` 却会在持久化前提前返回，不能用于本场景。当前 checkout 不含 `graphify-out/`；spec-kit 三命令体目录亦缺失，沿用既有 assessment 和本报告记录根因、修复边界及验证状态，不新建或覆盖历史报告。
+
+主协调可先对本测试提交独立运行，再纳入随后实现提交复验（本会话全部 **not-run**）：
+
+```bash
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestDispatchDouyinGeneric_|TestDispatchDouyin_|TestBatchG_|TestDispatchToChannel_DouyinFamilyKeepsChannel$|TestTriggerBridgeDMOutreach_EnqueuesUnderOwnChannel$|TestLeadAdapterForTikTokIsNotDouyin$)' -count=1
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestDispatchDouyinGeneric_SyntheticContentDoesNotQualifyForReply$' -count=1
+GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestBatchG_DispatchDouyin_MsgTypesInsideHubVocabulary$/^emoji$' -count=1
+```
+
+独立选择用于确认夹具不依赖此前测试残留表；按既有测试规范由主协调持有 Go 槽、测试数据库配置和候选组合验收。本树不运行 Go／DB／build／vet，不操作生产、API、秘密、主工作树、监测、推送或发布。
+
+夹具段静态证据：三个改动 Go 文件 `gofmt -w` 退出 0，随后 `gofmt -l` 无输出；`git diff --check` 退出 0。只读范围与 Test 入口检查确认仅上述四文件有差异，原 27 个 Test 入口全部保留，新增两项，无新增 skip／说明性注释／构造器后台任务。代码改动后执行要求的 graphify 重建命令，在导入阶段退出 1：`ModuleNotFoundError: No module named 'graphify'`；未安装依赖或生成产物，解除条件仍为主协调补齐既有工具环境后重建。

@@ -38,6 +38,8 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 )
 
 const gDySecret = "dy_client_secret_batchg"
@@ -60,18 +62,18 @@ func gDyLegacySign(secret string, body []byte) string {
 
 func gDySetup(t *testing.T) (*WebhookService, context.Context, string) {
 	t.Helper()
-	db := newD03DispatchDB(t)
-	acc := &model.IntegrationAccount{Platform: string(ChannelDouyin), APISecret: gDySecret, Status: 1}
+	svc, ctx := newDouyinGenericTestService(t)
+	db := svc.eventRepo.GetDB().WithContext(ctx)
+	acc := &model.IntegrationAccount{TenantID: tenant.WriteTenantID(ctx), Platform: string(ChannelDouyin), APISecret: gDySecret, Status: 1}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("seed douyin account: %v", err)
 	}
-	tiktokAcc := &model.IntegrationAccount{Platform: string(ChannelTiktok), APISecret: gDySecret + "_tt", Status: 1}
+	tiktokAcc := &model.IntegrationAccount{TenantID: tenant.WriteTenantID(ctx), Platform: string(ChannelTiktok), APISecret: gDySecret + "_tt", Status: 1}
 	if err := db.Create(tiktokAcc).Error; err != nil {
 		t.Fatalf("seed tiktok account: %v", err)
 	}
-	svc := NewWebhookService()
-	t.Cleanup(func() { svc.Stop(context.Background()) })
-	return svc, context.Background(), gDySecret
+	t.Cleanup(func() { svc.Stop(ctx) })
+	return svc, ctx, gDySecret
 }
 
 // ─── G-1 验签算法 ───────────────────────────────────────────────
@@ -180,7 +182,7 @@ func TestBatchG_DispatchDouyin_OfficialTextEventLandsHubRow(t *testing.T) {
 	}
 
 	var rows int64
-	if err := svc.eventRepo.GetDB().Model(&model.MessageHub{}).Where("account_id = ?", "gdy-acc").Count(&rows).Error; err != nil {
+	if err := svc.eventRepo.GetDB().WithContext(ctx).Model(&model.MessageHub{}).Where("account_id = ?", "gdy-acc").Count(&rows).Error; err != nil {
 		t.Fatalf("count hub: %v", err)
 	}
 	if rows != 1 {
@@ -224,9 +226,16 @@ func TestBatchG_DispatchDouyin_GroupFromEventName(t *testing.T) {
 // 即我方/客户侧的**发出**回声。它必须落出站行，且不得驱动一次「回复自己发出去的话」。
 func TestBatchG_DispatchDouyin_SendEventIsOutbound(t *testing.T) {
 	svc, ctx, _ := gDySetup(t)
+	database := svc.eventRepo.GetDB().WithContext(ctx)
+	accountID := seedCanonicalBridgeOutboundAccount(t, database, tenant.WriteTenantID(ctx), "douyin", "gdy-send")
+	updated := database.Model(&model.ChannelAccount{}).Where("id = ?", accountID).Update("self_identify_name", "seller-open-id")
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("官方出站夹具必须保存账号自身身份，实际行数 %d，错误 %v", updated.RowsAffected, updated.Error)
+	}
+	svc.ingressSvc.WireServerDirection(NewChannelAccountIdentitySource(repository.NewChannelAccountRepository()))
 
 	raw := `{"event":"im_send_msg","client_key":"myclientkey","from_user_id":"seller-open-id","to_user_id":"fan-open-id","content":{"conversation_short_id":"@conv-send","server_message_id":"@msg-send","conversation_type":1,"create_time":1681303285997,"message_type":"text","text":"您好，稍后联系您","source":"myclientkey"}}`
-	hub, extra, err := svc.dispatchDouyin(ctx, ChannelDouyin, "gdy-send", &ParsedPayload{EventID: "gdy-send-1"}, []byte(raw))
+	hub, extra, err := svc.dispatchDouyin(ctx, ChannelDouyin, accountID, &ParsedPayload{EventID: "gdy-send-1"}, []byte(raw))
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
@@ -249,6 +258,11 @@ func TestBatchG_DispatchDouyin_SendEventIsOutbound(t *testing.T) {
 	}
 	if src, _ := hub.Extra["source"].(string); src != "myclientkey" {
 		t.Errorf("官方 source 字段（区分发出应用）要留在 Extra 里，got %v", hub.Extra["source"])
+	}
+	var stored model.MessageHub
+	if err := database.Where("platform = ? AND account_id = ? AND msg_id = ?", "douyin", accountID, hub.MsgID).Take(&stored).Error; err != nil ||
+		stored.Direction != "outbound" || stored.SenderID != "seller-open-id" || stored.Extra["source"] != "myclientkey" {
+		t.Fatalf("真实持久来源必须保留官方出站方向与发送方，实际 %+v，错误 %v", stored, err)
 	}
 }
 
@@ -351,7 +365,7 @@ func TestBatchG_DispatchDouyin_NonMessageEventsWriteNoRow(t *testing.T) {
 		}
 	}
 	var rows int64
-	if err := svc.eventRepo.GetDB().Model(&model.MessageHub{}).Where("account_id = ?", "gdy-none").Count(&rows).Error; err != nil {
+	if err := svc.eventRepo.GetDB().WithContext(ctx).Model(&model.MessageHub{}).Where("account_id = ?", "gdy-none").Count(&rows).Error; err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if rows != 0 {
@@ -400,7 +414,7 @@ func TestBatchG_DispatchDouyin_SameServerMsgIDAcrossAccountsBothLand(t *testing.
 	}
 
 	var rows int64
-	if err := svc.eventRepo.GetDB().Model(&model.MessageHub{}).
+	if err := svc.eventRepo.GetDB().WithContext(ctx).Model(&model.MessageHub{}).
 		Where("account_id IN ?", []string{"acct-A", "acct-B"}).Count(&rows).Error; err != nil {
 		t.Fatalf("count: %v", err)
 	}

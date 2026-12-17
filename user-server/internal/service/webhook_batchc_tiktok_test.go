@@ -13,9 +13,6 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
-	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestDispatchDouyin_TikTokMustNotBeLabelledDouyin(t *testing.T) {
@@ -55,7 +52,7 @@ func TestDispatchDouyin_TikTokMustNotBeLabelledDouyin(t *testing.T) {
 	}
 
 	var cnt int64
-	if err := svc.eventRepo.GetDB().Model(&model.MessageHub{}).
+	if err := svc.eventRepo.GetDB().WithContext(ctx).Model(&model.MessageHub{}).
 		Where("conversation_id = ?", "@c_1").Count(&cnt).Error; err != nil {
 		t.Fatalf("count hub: %v", err)
 	}
@@ -126,13 +123,9 @@ func tikTokDirectBody(msgID, userID, nick, text string) []byte {
 }
 
 func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
-	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.Clue{},
-		&model.Channel{}, &model.ChannelAccount{},
-	)
-	svc := NewWebhookService()
-	ctx := WithChannelOwnedAITrigger(edition.WithContext(tenant.WithTenantID(context.Background(), uint(501)), edition.TypeCustom))
+	svc, ctx := newDouyinGenericTestService(t, &model.Clue{})
+	database := svc.eventRepo.GetDB().WithContext(ctx)
+	ctx = WithChannelOwnedAITrigger(ctx)
 	t.Cleanup(func() { svc.Stop(ctx) })
 
 	mining := &Service{queue: make(chan *model.MessageHub, 8)}
@@ -236,13 +229,13 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 // EC-01：无精确格/映射不得入任何队列；已登记抖音格仅在本地可信夹具下检查渠道隔离。
 func TestTriggerBridgeDMOutreach_EnqueuesUnderOwnChannel(t *testing.T) {
 	setupBridgeWhitelistForTest(t, string(ChannelDouyin), string(ChannelTiktok))
-	db := testutil.NewTestDB(t, &model.MessageHub{})
+	svc, ctx := newDouyinGenericTestService(t)
+	db := svc.eventRepo.GetDB().WithContext(ctx)
 	ingress := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
+	ingress.cache = newIsolatedCacheForTest(t)
+	previousIngress := GlobalInboxIngressService()
 	SetGlobalInboxIngressService(ingress)
-	t.Cleanup(func() { SetGlobalInboxIngressService(nil) })
-
-	svc := NewWebhookService()
-	ctx := tenant.WithTenantID(context.Background(), uint(501))
+	t.Cleanup(func() { SetGlobalInboxIngressService(previousIngress) })
 	t.Cleanup(func() { svc.Stop(ctx) })
 
 	// 走适配器入口：适配器把哪个渠道传给私信逻辑也是本用例要守的（否则写死 douyin 一样能过）。
@@ -288,12 +281,8 @@ func TestTriggerBridgeDMOutreach_EnqueuesUnderOwnChannel(t *testing.T) {
 // 只测 dispatchDouyin 自身不够，分发处若把 channel 写死成 ChannelDouyin，
 // TikTok 入站仍会被标成抖音，而上面的单元用例照样是绿的。
 func TestDispatchToChannel_DouyinFamilyKeepsChannel(t *testing.T) {
-	db := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.Clue{},
-	)
-	svc := NewWebhookService()
-	ctx := tenant.WithTenantID(context.Background(), uint(501))
+	svc, ctx := newDouyinGenericTestService(t, &model.Clue{})
+	db := svc.eventRepo.GetDB().WithContext(ctx)
 	t.Cleanup(func() { svc.Stop(ctx) })
 
 	ttHub, _, err := svc.dispatchToChannel(ctx, ChannelTiktok, "71009", &ParsedPayload{},
