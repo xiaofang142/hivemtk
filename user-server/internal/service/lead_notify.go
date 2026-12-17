@@ -30,6 +30,7 @@ type LeadNotifyService struct {
 	clues          clueStatusStore
 	shortLinks     leadNotifyShortLinkStore
 	employeeNotify employeeNotifyStore
+	noticeEvents   repository.LeadNoticeEventRepository
 }
 
 type employeeNotifyStore interface {
@@ -103,6 +104,7 @@ func NewLeadNotifyService() *LeadNotifyService {
 		defaultLeadNotifySender{},
 	)
 	svc.SetEmployeeNotifyStore(repository.NewEmployeeNotifyRepository())
+	svc.SetNoticeEventRepository(repository.NewLeadNoticeEventRepository())
 	return svc
 }
 
@@ -148,6 +150,12 @@ func (s *LeadNotifyService) SetShortLinkStore(store leadNotifyShortLinkStore) {
 func (s *LeadNotifyService) SetEmployeeNotifyStore(store employeeNotifyStore) {
 	if s != nil {
 		s.employeeNotify = store
+	}
+}
+
+func (s *LeadNotifyService) SetNoticeEventRepository(store repository.LeadNoticeEventRepository) {
+	if s != nil {
+		s.noticeEvents = store
 	}
 }
 
@@ -252,6 +260,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 	succeeded := 0
 	var lastErr error
 	var enqueueErr error
+	var staged []*model.LeadNotifyOutbox
 	for ri := range selected {
 		route := &selected[ri]
 		recipients := uniqueLeadNotifyStrings([]string(route.NotifyUserIDs))
@@ -305,14 +314,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
 					applyLeadNotifyEventIdentity(item, tid, in)
-					ok, err := s.enqueueNotification(ctx, item, attempt)
-					if ok {
-						succeeded++
-					}
-					if err != nil {
-						lastErr = err
-						enqueueErr = err
-					}
+					staged = append(staged, item)
 				}
 			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
 				sendAccountID, targetErr := resolveLeadNotifySender(ctx, tid, notifyType, route.Target)
@@ -340,14 +342,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
 					applyLeadNotifyEventIdentity(item, tid, in)
-					ok, err := s.enqueueNotification(ctx, item, attempt)
-					if ok {
-						succeeded++
-					}
-					if err != nil {
-						lastErr = err
-						enqueueErr = err
-					}
+					staged = append(staged, item)
 				}
 			default:
 				if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "failed", "不支持的通知类型"); err != nil {
@@ -355,6 +350,14 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 				}
 				lastErr = fmt.Errorf("不支持的通知类型: %s", notifyType)
 			}
+		}
+	}
+	batchOK, batchErr := s.enqueueStagedNotifications(ctx, tid, in, staged, attempt)
+	succeeded += batchOK
+	if batchErr != nil {
+		lastErr = batchErr
+		if enqueueErr == nil {
+			enqueueErr = batchErr
 		}
 	}
 	if !attempt && enqueueErr != nil {
@@ -501,6 +504,7 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 	succeeded := 0
 	var lastErr error
 	var enqueueErr error
+	var staged []*model.LeadNotifyOutbox
 	for i := range prefs {
 		pref := &prefs[i]
 		if !employeePrefSubscribes(pref, model.EmployeeNotifyEventLeadDiscovery) {
@@ -527,14 +531,7 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 				}
 				applyLeadNotifyEventIdentity(item, tid, in)
-				ok, err := s.enqueueNotification(ctx, item, attempt)
-				if ok {
-					succeeded++
-				}
-				if err != nil {
-					lastErr = err
-					enqueueErr = err
-				}
+				staged = append(staged, item)
 			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
 				sendAccountID, senderErr := s.resolveEmployeeNotifySenderAccountID(ctx, pref, notifyType)
 				if senderErr != nil {
@@ -571,17 +568,18 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 				}
 				applyLeadNotifyEventIdentity(item, tid, in)
-				ok, err := s.enqueueNotification(ctx, item, attempt)
-				if ok {
-					succeeded++
-				}
-				if err != nil {
-					lastErr = err
-					enqueueErr = err
-				}
+				staged = append(staged, item)
 			default:
 				lastErr = fmt.Errorf("不支持的通知类型: %s", notifyType)
 			}
+		}
+	}
+	batchOK, batchErr := s.enqueueStagedNotifications(ctx, tid, in, staged, attempt)
+	succeeded += batchOK
+	if batchErr != nil {
+		lastErr = batchErr
+		if enqueueErr == nil {
+			enqueueErr = batchErr
 		}
 	}
 	if !attempt && enqueueErr != nil {
@@ -597,6 +595,121 @@ func (s *LeadNotifyService) notifyEmployees(ctx context.Context, tid uint, in Ar
 		return lastErr
 	}
 	return nil
+}
+
+func (s *LeadNotifyService) enqueueStagedNotifications(ctx context.Context, tid uint, in ArchiveClueInput, items []*model.LeadNotifyOutbox, attempt bool) (int, error) {
+	if len(items) == 0 {
+		return 0, nil
+	}
+	demandID := strings.TrimSpace(in.DemandID)
+	if demandID == "" || s.noticeEvents == nil {
+		succeeded := 0
+		var firstErr error
+		for _, item := range items {
+			ok, err := s.enqueueNotification(ctx, item, attempt)
+			if ok {
+				succeeded++
+			}
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return succeeded, firstErr
+	}
+	groups := map[string][]*model.LeadNotifyOutbox{}
+	var order []string
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		channel := normalizeLeadNotifyChannel(item.Channel)
+		if _, exists := groups[channel]; !exists {
+			order = append(order, channel)
+		}
+		groups[channel] = append(groups[channel], item)
+	}
+	succeeded := 0
+	var firstErr error
+	for _, channel := range order {
+		group := groups[channel]
+		event, err := s.freezeLeadNoticeEvent(ctx, tid, in, demandID, channel, group)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		allowed := map[string]struct{}{}
+		for _, recipient := range event.RecipientsJSON {
+			allowed[strings.TrimSpace(recipient)] = struct{}{}
+		}
+		allowedCount := 0
+		for _, item := range group {
+			if _, ok := allowed[strings.TrimSpace(item.Recipient)]; !ok {
+				continue
+			}
+			allowedCount++
+			item.NoticeEventID = event.EventID
+			item.DemandID = demandID
+			item.PolicyVersion = event.PolicyVersion
+			item.Qualification = strings.TrimSpace(in.Qualification)
+			item.RecipientDigest = leadNoticeRecipientDigest(tid, demandID, event.EventID, channel, item.Recipient)
+			item.IdempotencyKey = leadNoticeIdempotencyKey(tid, demandID, event.EventID, item.Recipient, channel)
+			ok, enqueueErr := s.enqueueNotification(ctx, item, attempt)
+			if ok {
+				succeeded++
+			}
+			if enqueueErr != nil && firstErr == nil {
+				firstErr = enqueueErr
+			}
+		}
+		if allowedCount == 0 && s.noticeEvents != nil {
+			_ = s.noticeEvents.UpdateStatus(ctx, tid, event.EventID, model.LeadNoticeEventBlocked)
+		}
+	}
+	return succeeded, firstErr
+}
+
+func (s *LeadNotifyService) freezeLeadNoticeEvent(ctx context.Context, tid uint, in ArchiveClueInput, demandID, channel string, items []*model.LeadNotifyOutbox) (*model.LeadNoticeEvent, error) {
+	recipients := make([]string, 0, len(items))
+	for _, item := range items {
+		if item != nil {
+			recipients = append(recipients, strings.TrimSpace(item.Recipient))
+		}
+	}
+	recipients = uniqueLeadNotifyStrings(recipients)
+	sort.Strings(recipients)
+	eventID := leadNoticeEventID(tid, demandID, model.LeadNoticeEventFirstQualified, channel)
+	event := &model.LeadNoticeEvent{
+		TenantID: tid, EventID: eventID, DemandID: demandID, ClueID: strings.TrimSpace(in.ClueID),
+		EventType: model.LeadNoticeEventFirstQualified, Channel: channel, AccountID: resolveLeadNotifyAccountID(ctx, channel, in.SourceAccountID),
+		PolicyVersion: in.PolicyVersion, Status: model.LeadNoticeEventPending, RecipientsJSON: model.JSONStrings(recipients),
+		RecipientDigest: leadNoticeRecipientSetDigest(tid, demandID, eventID, channel, recipients),
+	}
+	created, err := s.noticeEvents.Create(ctx, event)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return event, nil
+	}
+	existing, err := s.noticeEvents.ByDemand(ctx, tid, demandID, model.LeadNoticeEventFirstQualified, channel)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, errors.New("线索通知事件冻结失败")
+	}
+	return existing, nil
+}
+
+func (s *LeadNotifyService) updateLeadNoticeEventStatus(ctx context.Context, item *model.LeadNotifyOutbox, status string) {
+	if s == nil || s.noticeEvents == nil || item == nil || item.NoticeEventID == "" {
+		return
+	}
+	if err := s.noticeEvents.UpdateStatus(ctx, item.TenantID, item.NoticeEventID, status); err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("notice_event_id", item.NoticeEventID).Msg("[lead-notify] 更新通知事件状态失败")
+	}
 }
 
 func (s *LeadNotifyService) enqueueNotification(ctx context.Context, item *model.LeadNotifyOutbox, attempt bool) (bool, error) {
@@ -847,6 +960,7 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 		if stateErr := s.outbox.MarkExhausted(itemCtx, item.ID, item.ClaimToken, err.Error()); stateErr != nil {
 			return status, fmt.Errorf("授权拒绝状态写入失败: %w", stateErr)
 		}
+		s.updateLeadNoticeEventStatus(itemCtx, item, model.LeadNoticeEventBlocked)
 		return status, err
 	}
 
@@ -860,6 +974,7 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 			_ = s.outbox.MarkReceiptUnknown(itemCtx, item.ID, item.ClaimToken, "delivered state write failed: "+err.Error())
 			return model.LeadNotifyStatusReceiptUnknown, err
 		}
+		s.updateLeadNoticeEventStatus(itemCtx, item, model.LeadNoticeEventSent)
 		s.markClueNotified(itemCtx, item.ClueID)
 		return model.LeadNotifyStatusDelivered, nil
 	}
@@ -882,6 +997,9 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 	}
 	if err := s.recordAttempt(itemCtx, item, status, false, sendErr); err != nil {
 		return status, err
+	}
+	if status == model.LeadNotifyStatusExhausted {
+		s.updateLeadNoticeEventStatus(itemCtx, item, model.LeadNoticeEventBlocked)
 	}
 	next := time.Now().UTC().Add(leadNotifyBackoff(item.Attempts))
 	if err := s.outbox.ScheduleRetry(itemCtx, item.ID, item.ClaimToken, next, sendErr.Error()); err != nil {

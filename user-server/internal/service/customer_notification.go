@@ -110,6 +110,14 @@ func leadNoticeRecipientDigest(tenantID uint, demandID, eventID, channel, recipi
 	return hex.EncodeToString(h[:])
 }
 
+func leadNoticeRecipientSetDigest(tenantID uint, demandID, eventID, channel string, recipients []string) string {
+	sorted := append([]string(nil), recipients...)
+	sort.Strings(sorted)
+	raw := fmt.Sprintf("%d|%s|%s|%s|%s", tenantID, strings.TrimSpace(demandID), eventID, strings.ToLower(strings.TrimSpace(channel)), strings.Join(sorted, "\x00"))
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])
+}
+
 func leadNoticeIdempotencyKey(tenantID uint, demandID, eventID, recipient, channel string) string {
 	if strings.TrimSpace(demandID) == "" || strings.TrimSpace(eventID) == "" {
 		return leadNotifyIdempotencyKey(tenantID, "", "", recipient, channel)
