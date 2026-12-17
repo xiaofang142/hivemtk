@@ -126,3 +126,11 @@ GOMAXPROCS=2 go test -p 1 ./internal/service -run '^TestWebhookAIResultProvenanc
 | 所有权 | 定向检查 | 两段提交只触及上述四文件，测试正文自测试提交后保持不变 |
 
 此方案沿用现有 trace best-effort 落库、容量及 8192 字节 JSON 上限，写入失败/截断不能当作证据完整；大批次可能只留下共享序列化器的整体摘要，不能据此声称 counted IDs 已完整捕获。本轮不修改 shared tracing 或扩大门禁豁免。选定规则快照、模型完整输入及此前历史缺口仍未捕获，后续若要求这些完整性保证，应由主会话另行定义跨层证据协议和容量方案。
+
+### 主会话实跑红与 cache 夹具修正
+
+主会话报告组合 HEAD `d4e94868f`，日志 `contact-action-classification-green-provenance-red-20261217.log`：分类与 lead/CRM 前置用例执行未见 FAIL；provenance 六个出口场景和 GenerationFailed 因 Input 为空触发真实业务断言红。AcceptedIsNotPlatformDelivery 在原 resultExitLockValueCache.Delete 转发至嵌入的 nil cache.Cache 时 panic，后续 TerminalSkip 尚未执行。本节是主会话提供的实跑证据，本子任务没有重新执行 Go 或读取主树。
+
+根因回溯为发送收尾 `sendOutboundWithEvidence` 调用 `ReleaseAIProcessingFlag`，后者必需 `cache.Delete(ctx, key)`；原共享 stub 只覆盖 Get。本次仅在自有 `webhook_ai_result_provenance_test.go` 定义专用 `aiResultProvenanceCache`，显式 Get 返回 `"false", nil`、Delete 返回 nil，嵌入每例新建的非 nil `cache.MemoryCache` 承接 Set/SetNX/Exists/Incr 等其他完整缓存契约，通过 t.Cleanup 关闭其清理协程。GenerationFailed 与 Accepted 两处改用该专用夹具，不修改共享 stub、测试断言或任何生产实现。
+
+此补丁基于 `457cf5e72` 单独追加，仅包含测试和本文，可在主会话尚未纳入实现时单独 cherry-pick，先消除夹具 panic 再验证 TerminalSkip 的真实红。`7d50dfc41` 和 `457cf5e72` 不 amend、不重写。实测 gofmt 无格式输出、git diff --check 与暂存差异检查通过，定向暂存后文档链接门扫描 402 个 Markdown、断链 0。Go test/build/vet、DB 仍为 not-run，运行时结果由主会话单槽重跑确认。既有 graphify 后台任务等待完成通知，不启动重复重建；监测保持 paused，未操作主树、发布或消息。

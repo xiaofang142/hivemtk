@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -21,6 +22,25 @@ import (
 
 	"gorm.io/gorm"
 )
+
+type aiResultProvenanceCache struct {
+	*cache.MemoryCache
+}
+
+func newAIResultProvenanceCache(t *testing.T) *aiResultProvenanceCache {
+	t.Helper()
+	memory := cache.NewMemoryCache()
+	t.Cleanup(memory.Close)
+	return &aiResultProvenanceCache{MemoryCache: memory}
+}
+
+func (*aiResultProvenanceCache) Get(context.Context, string) (string, error) {
+	return "false", nil
+}
+
+func (*aiResultProvenanceCache) Delete(context.Context, string) error {
+	return nil
+}
 
 func aiResultProvenanceFixture(t *testing.T, database *gorm.DB, base context.Context, namespace string, group bool) (context.Context, webhookReplyRequest, *replyMessageBatchClaim, *AccountMessageGate) {
 	t.Helper()
@@ -187,7 +207,7 @@ func TestWebhookAIResultProvenance_GenerationFailedUsesSameEvidence(t *testing.T
 	database := service.eventRepo.GetDB()
 	ctx, req, claim, gate := aiResultProvenanceFixture(t, database, base, AccountNamespaceChannel, false)
 	service.messageGate = gate
-	service.ingressSvc.cache = &resultExitLockValueCache{value: "false"}
+	service.ingressSvc.cache = newAIResultProvenanceCache(t)
 	reply := "合成已送达的重复答案"
 	if err := database.WithContext(ctx).Create(&model.MessageHub{TenantID: c01TenantA, Platform: req.hub.Platform, AccountID: req.accountID,
 		ConversationID: req.hub.ConversationID, Direction: "outbound", Status: "delivered", MsgType: "text", Content: reply,
@@ -230,7 +250,7 @@ func TestWebhookAIResultProvenance_AcceptedIsNotPlatformDelivery(t *testing.T) {
 	database := service.eventRepo.GetDB()
 	ctx, req, claim, gate := aiResultProvenanceFixture(t, database, base, AccountNamespaceChannel, false)
 	service.messageGate = gate
-	service.ingressSvc.cache = &resultExitLockValueCache{value: "false"}
+	service.ingressSvc.cache = newAIResultProvenanceCache(t)
 	seedCanonicalAccountReplyPolicy(t, database, c01TenantA, req.accountID, req.agent.AgentID)
 	useLegacyBridgeFixture(t)
 	ctx = localBridgeSubmitContextCustomEdition(t, ctx, req.hub.Platform, req.accountID, "text")
