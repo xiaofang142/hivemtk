@@ -6,6 +6,8 @@
 - 容器镜像 `sha256:ff63a44c3df1c3195242de8ada1e59dacffd196df27dd4a3537da170471cfc5`，容器启动 `2026-12-17T13:22:10.408993259Z`；部署前后 `message_hub` schema SHA-256 均为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-204830`，部署状态文件记录 `failure_action=rollback`。
 - 容器内健康检查通过；公网 `https://workapi.xapptool.cn/api/health` 未取到 `ok`，脚本记录可能受 CDN/缓存影响；默认口令探针未得结论（`inconclusive`，不阻断发布）。部署脚本最终报告发布完成。部署状态：`deploy/.api-deploy-state.json`。
 - 21:24 后续回验：公网健康接口 HTTP 200，`code=0`、`status=ok`；部署状态文件随后记录默认口令探针 `ok`。
+- 21:26 链 D 前端发布（源码 `13ab0d5a7`，文档提交 `c242fc1dd` 构建）buildId `c242fc1dd-1797513848591`，入口 `assets/index-a3f2wDF-.js`，快照 `user-web.snapshot-20261217-212635.tgz`；`user-web/dist/` 经 rsync 同步至 `/www/wwwroot/hivemtk/user-web/`（`.user.ini` Operation not permitted，保护文件未变），公网 `version.json`/`index.html` 入口与本地一致且 HTTP 200；`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`，旧快照已清理仅保留最新一份。前端构建产物无 `智能体质量策略` 面板及策略 API/组件引用，已移除的 `GET /api/agent-quality/accounts/10/policy` 公网返回 404。
+- 21:30 线上只读回验：迁移记录 `v3.165.0 model_dispatch_evidence` 状态 `completed`（2026-12-17 21:22:21+08）；`model_dispatch_outcomes.evidence_json` 列存在且非空证据 11 条均为发布后自然流量（failure=0、fallback=0，证据 JSON 含 attempts/failure/request_id/schema_version/selections）；公网 `/api/health` HTTP 200 `code=0,status=ok`，容器内业务流量正常，未发现迁移/panic/fatal 异常。历史 run 36435 语义与当时回退授权仍无法从现有摘要还原，未修改任何历史生产记录。
 
 ## 2026-12-17 · LLM/Embedding/Rerank 配置列表与修改审计修复（链 A + 链 D）
 
