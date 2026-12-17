@@ -13,6 +13,7 @@ import { crossAccountSearchApi } from '@/api/crossAccountSearch'
 vi.mock('@/api/crm', () => ({ crmApi: { view360: vi.fn(), aiAnalyze: vi.fn(), crossIndustry: vi.fn(), businessDictionary: vi.fn(async () => ({ list: [] })) } }))
 vi.mock('@/api/crossAccountSearch', () => ({ crossAccountSearchApi: { searchCustomers: vi.fn() } }))
 vi.mock('@/api/customer360', () => ({ getCustomerEvents: vi.fn(), getCustomerMessages: vi.fn() }))
+vi.mock('@/router', () => ({ ensureRouteLoaded: vi.fn(async () => {}) }))
 vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => ({
   ensure: vi.fn(), accountLabel: id => id && `账号${id}`, channelLabel: id => id && `渠道${id}`,
   accountOptions: () => [{ value: 11, label: '账号11' }],

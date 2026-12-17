@@ -40,7 +40,7 @@ afterEach(() => {
 
 async function openPage(role = 'admin') {
   useUserStore().userInfo.role = role
-  wrapper = mount(ProfileAgents, { global: { plugins: [pinia, ElementPlus, i18n] } })
+  wrapper = mount(ProfileAgents, { global: { plugins: [pinia, ElementPlus, i18n], stubs: { ProfileTagSuggestions: true } } })
   await settle(wrapper)
 }
 

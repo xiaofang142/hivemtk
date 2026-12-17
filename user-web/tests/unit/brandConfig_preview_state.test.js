@@ -16,7 +16,7 @@ beforeEach(() => {
   i18n.global.mergeLocaleMessage('zh', zh)
   i18n.global.mergeLocaleMessage('en', en)
   i18n.global.locale.value = 'zh'
-  api.getConfig.mockResolvedValue({ domain: '' })
+  api.getConfig.mockResolvedValue({ domain: 'example.com' })
   api.getLlmsTxtPreview.mockResolvedValue({ content: '# preview' })
   api.getRobotsTxtPreview.mockResolvedValue({ content: 'User-agent: *' })
 })

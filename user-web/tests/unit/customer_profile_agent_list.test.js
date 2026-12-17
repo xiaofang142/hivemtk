@@ -21,7 +21,7 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 
 async function openList() {
-  wrapper = mount(ProfileAgents, { global: { plugins: [ElementPlus] } })
+  wrapper = mount(ProfileAgents, { global: { plugins: [ElementPlus], stubs: { ProfileTagSuggestions: true } } })
   await settle(wrapper)
   return wrapper.get('input[placeholder="名称/说明"]')
 }

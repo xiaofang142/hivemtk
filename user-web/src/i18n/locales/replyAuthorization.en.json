@@ -1,4 +1,7 @@
 {
+  "agent": "Support agent",
+  "none": "None",
+  "version": "Grant version",
   "scopeHint": "Each grant is bound to a stable group ID, the current support agent, and business topics. Revocation blocks new reply dispatches.",
   "groupId": "Stable group ID",
   "groupIdHint": "Use the stable group ID provided by the channel, not its display name",

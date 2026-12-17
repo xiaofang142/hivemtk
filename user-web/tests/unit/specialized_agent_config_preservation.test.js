@@ -58,7 +58,7 @@ const modelCatalog = [
 
 const mountPage = component => mount(component, {
   attachTo: document.body,
-  global: { plugins: [ElementPlus], stubs: { ElSelect: SelectStub, ElOption: OptionStub } }
+  global: { plugins: [ElementPlus], stubs: { ElSelect: SelectStub, ElOption: OptionStub, ProfileTagSuggestions: true } }
 })
 
 async function openEdit(wrapper) {

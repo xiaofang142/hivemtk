@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage, ElOption, ElSelect } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import i18n from '@/i18n'
 import { fmtTime } from '@/utils/time'
 import AgentStatus from '@/views/customerService/AgentStatus.vue'
@@ -167,6 +167,7 @@ it('有会话的坐席禁用快捷下线和编辑框离线选项', async () => {
 
 it('编辑期间新增会话时由下线接口拒绝，保留弹窗且不再调用通用更新', async () => {
   agentsApi.goOffline.mockRejectedValueOnce(new Error('还有未完成的会话'))
+  const confirmation = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValueOnce('confirm')
   await openPage()
   await wrapper.get('tbody tr:nth-child(2) button:nth-child(2)').trigger('click')
   await settle(wrapper)
@@ -177,6 +178,7 @@ it('编辑期间新增会话时由下线接口拒绝，保留弹窗且不再调�
   expect(agentsApi.updateAgentStatus).not.toHaveBeenCalled()
   expect(wrapper.get('.el-dialog').isVisible()).toBe(true)
   expect(agentsApi.listAllAgents).toHaveBeenCalledTimes(1)
+  confirmation.mockRestore()
 })
 
 it('修改接待上限后禁止同时下线，防止静默丢弃上限或分两次写入', async () => {
