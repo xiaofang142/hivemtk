@@ -2293,3 +2293,16 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/channels/accounts?channel_account_id=10` 深链清理 query 并保持弹窗；停用开关显示策略告警、恢复启用告警消失，取消后服务端 `status=1` 未变；`?channel_account_id=abc` 不弹窗并清理 query；`11` 弹窗正常；无参重载不复弹；导览显示 `1 of 5` 至 `4 of 5`（配置客服群授权）正常关闭；账号页常驻群授权提示存在。
   - `/system/users` 管理员编辑弹窗通知区加载完成无失败告警、四渠道卡片齐全，取消关闭无保存请求。
   - 证据：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/legacy-review-20261217/online-final-verification.txt`、`build-b48f30a77.log`、`rsync-b48f30a77.log`。
+
+## 2026-12-17 · Embedding/Rerank 按行编辑与三类推理配置 API Key 回显
+
+- **需求**：Embedding/Rerank 配置列表选中一条编辑时，弹窗只展示选中账号；LLM/Embedding/Rerank 的修改弹窗均显示已保存的 API Key，而不是空白。
+- **后端改动**：Embedding/Rerank 配置读取接口新增显式 `include_api_key=1` 参数，仅在传入时在账号与顶层返回 `api_key`，默认响应仍严格脱敏（不含 `api_key` 字段）；LLM 模型详情接口仅在 `include_api_key=1` 时经 `ListModelsWithSecrets` 返回商户自有 provider/账号密钥，列表接口和默认详情保持脱敏、平台代理 provider 不返回密钥。更新逻辑保持既有约定：空密钥保留原值，未提交的其他账号保持不变。
+- **前端改动**：`InferenceConfigPanel.vue` 表格行编辑传入选中行/索引，弹窗 `visibleAccounts` 仅渲染选中账号并异步请求 `include_api_key=1` 回显密钥；保留头部「新增账号」入口与弹窗「移除账号」操作，保存仍提交完整账号数组以保留其他账号配置。`List.vue` 编辑模型时调用模型详情 `include_api_key=1` 回显各账号 API Key；三类编辑弹窗的 API Key 输入框改为明文 `type=text`（`autocomplete=off`），打开即可看到当前密钥。
+- **安全与测试**：新增 Go 控制器/服务测试覆盖「默认响应不泄漏 `api_key`、显式 `include_api_key=1` 才返回」；前端更新并新增 Vitest 覆盖按行只显示选中账号、Key 回显、取消恢复、LLM 编辑 Key 回显及 API 参数透传。定向 Vitest 3 文件 7 用例通过；`vite build` 通过；`go build ./...`、`go vet` 与定向 Go 测试通过；本地数据库相关 Go 测试仍因缺少 `POSTGRES_TEST_PASSWORD` 无法执行。
+- **提交与发布**：提交 `93d8d5b62 feat(llm): 按行编辑推理配置并在编辑界面回显 API Key`，合入 master `115ffc3eb` 并推送 `upstream`/`gitee-upstream`。用户后端 2026-12-17 10:01 CST 通过 `./deploy/deploy-api.sh --skip-tests` 发布，二进制 sha256 `46bc02eaa564fad4…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261217-100151`，schema 保持 `f587c2eebcb56fc6…`，公网 `/api/health` 正常。用户前端重新构建部署，buildId `115ffc3eb-1797473193008`、buildTime `2026-12-17T02:06:37.601Z`，公网入口 `assets/index-Dow_ao7i.js`，`version.json` 与线上入口已回读确认。
+- **线上逐元素验证（ego-browser TaskSpace `hivemtk-online`，显式单元素操作，未输出或记录任何密钥值）**：
+  - LLM 配置：点击 `merchant-sensenova-t18` 行「编辑」，弹窗标题「编辑模型」，展示 2 个账号卡片，2 个 API Key 输入框均为明文且值非空；点击取消关闭。
+  - Embedding 配置：2 行商户自有账号均显示「已设置」；点击账号 2「编辑」，弹窗标题「编辑Embedding 配置」，仅 1 个账号卡片且标签为「账号 2」，API Key 明文且值非空，保留「移除账号」；将 QPS 从 0 改为 3 保存，toast「保存成功」，API 脱敏回读账号 QPS 为 [0,3]、两账号 `api_key_set=true` 且默认响应无 `api_key` 字段；随后编辑账号 2 将 QPS 改回 0 保存，回读 QPS 恢复 [0,0]、两账号 `api_key_set=true`；再次打开账号 2 编辑弹窗等待密钥加载完成，确认仅展示账号 2 且 API Key 明文非空。
+  - Rerank 配置：2 行商户自有账号均显示「已设置」；点击账号 2「编辑」，弹窗标题「编辑Rerank 配置」，仅 1 个账号卡片且标签为「账号 2」，API Key 明文非空，保留「移除账号」；QPS 从 0 改为 3 保存 toast「保存成功」，API 回读 QPS [0,3]、两账号 `api_key_set=true` 且默认响应无 `api_key` 字段；随后改回 0 保存，回读 QPS [0,0]、两账号 `api_key_set=true`。
+  - 回归基线：LLM `merchant-sensenova-t18` 启用、RPM 60、2 账号 `api_key_set=true`，`platform-sensenova-t18` 禁用，`platform-dashscope-t18` 启用，Embedding/Rerank 均为商户直连 2 账号且 QPS 0；TaskSpace 保持打开、弹窗已关闭。
