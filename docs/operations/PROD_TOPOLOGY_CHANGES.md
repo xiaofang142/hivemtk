@@ -2212,3 +2212,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `/wecomcs/account`：点击 `青白江胖小胖礼品店客服`「配置私聊策略」跳转 `/#/channels/accounts?channel_account_id=27`，完整弹窗展示渠道 88、负责人/账号状态/智能体绑定及单聊/群聊策略；`GET /api/wecom/cs-accounts`、`GET /api/channel-accounts/27` 返回 HTTP 200。线索/画像智能体显示原始 ID 63/67 因租户 `/api/ai-agents` 列表未返回这两个智能体，属既有数据状态。
   - `/system/users`（最新构建 `0906e55a5` 复验）：管理员「编辑账号」弹窗仅显示单一「通知接收配置」分组，「线索接收配置」不存在；`站内/企业微信/飞书/Telegram` 渠道卡片 testid 完整，外部渠道卡片同时含发送应用与接收身份；企业微信发送应用下拉含租户默认/`#4`/`#5`，显式选择 `#5` 后发送应用变为 `wwba7af46c2a6d0162 / 应用 1000004 · #5`，性能资源出现 `GET /api/system/users/notify-settings/identity-options?wecom_sender_id=5&feishu_sender_id=8`，接收身份重载为 `HiveMtk（XiaoHuangPei）`；点击「取消」未保存。
   - 证据文件保存在 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/online-review2-*`（wecom app/cs 快照、截图与 API JSON，users 列表/编辑弹窗快照与发送应用切换 JSON/TXT/PNG）。
+
+## 2026-12-17 · Embedding/Rerank 集中配置页对齐 LLM 配置表格列表
+
+- **需求**：Embedding、Rerank 配置页展示列表与 LLM 配置保持一致。
+- **改动**：`InferenceConfigPanel.vue` 在编辑表单上方新增与 LLM 配置同风格的 `el-table` 列表，按账号/配置来源展示「模型名称、来源、模型标识、状态、接入地址、API Key、协议、维度（Embedding）、限流(QPS)、操作（编辑）」；平台模式展示一行平台代理配置，商户自有模式按账号逐行展示；点击「编辑」滚动定位到原配置表单，原保存/多账号/平台供应商配置逻辑保持不变。
+- **提交与发布**：提交 `9dc7d29aa feat(llm-routing): render embedding and rerank config table list`，合入 master `ce28612ea` 并推送 `upstream`/`gitee-upstream`；用户前端重新构建部署，公网入口 `assets/index-_zzAsyEj.js`。
+- **验证**：定向 Vitest 2 文件 10 用例通过、`vite build` 通过；ego-browser `hivemtk-online` 线上逐元素切到 Embedding 配置/Rerank 配置标签页，Embedding 列表列 10 项、显示 2 个商户自有账号（bge-large-zh-v1.5、已设置、openai、维度 1024）；Rerank 列表列 9 项、显示 2 个商户自有账号（bge-reranker-v2-m3、已设置、openai）；原编辑表单仍正常展示。
