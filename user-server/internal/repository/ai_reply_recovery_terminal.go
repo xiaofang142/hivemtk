@@ -12,6 +12,8 @@ import (
 	"hivemtk-user/internal/model"
 )
 
+var ErrReplyRecoveryTerminalResultInvalid = errors.New("invalid recovery terminal result")
+
 func (r *AIReplyRecoveryRepository) HasTerminalAIResult(ctx context.Context, platform, accountID, conversationID, messageID string) (bool, error) {
 	if err := r.ready(); err != nil {
 		return false, err
@@ -42,7 +44,7 @@ func (r *AIReplyRecoveryRepository) HasTerminalAIResult(ctx context.Context, pla
 		Enqueued     *bool  `json:"enqueued"`
 	}
 	if err := json.Unmarshal([]byte(trace.Output), &result); err != nil {
-		return false, errors.New("invalid recovery terminal result")
+		return false, ErrReplyRecoveryTerminalResultInvalid
 	}
 	if result.SendAccepted == nil || result.Enqueued == nil || *result.SendAccepted || *result.Enqueued {
 		return false, nil

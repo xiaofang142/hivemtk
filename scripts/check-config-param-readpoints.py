@@ -92,6 +92,10 @@ ENTRY_DESC = re.compile(r'Description:\s*"([^"]*)"')
 ENTRY_DEPRECATED = re.compile(r'Deprecated:\s*true')
 ENTRY_DEPRECATED_REASON = re.compile(r'DeprecatedReason:\s*"([^"]*)"')
 CONST_ASSIGN = re.compile(r'\b([A-Za-z_]\w*)\s*=\s*"([a-z0-9_]+)"')
+TENANT_BOUNDARY_READER_REL = Path("user-server/internal/repository/config_param_reply_history.go")
+TENANT_BOUNDARY_GET = re.compile(
+    r'\br\.GetByGroupKey\(ctx,\s*tenantID,\s*ReplyRecoveryHistoryGroup,\s*ReplyRecoveryHistoryKey\)'
+)
 
 WEB_SRC_REL = Path("user-web") / "src"
 # 前端读取口的调用形状：rt*(group, key, 兜底实参)，四个函数都定义在
@@ -202,7 +206,8 @@ def main() -> int:
         except OSError as e:
             fail(f"读取 {p} 失败: {e}")
         for line in text.splitlines():
-            if GETCALL.search(line):
+            if (GETCALL.search(line) or
+                    p.relative_to(REPO_ROOT) == TENANT_BOUNDARY_READER_REL and TENANT_BOUNDARY_GET.search(line)):
                 get_lines.append(line)
             if '"' in line:
                 key_lines.append((line, str(p)))

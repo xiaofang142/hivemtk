@@ -77,6 +77,9 @@ func (r *TenantConfigParamRepository) GetByGroupKey(ctx context.Context, tenantI
 
 // UpsertOverride 写入/更新覆盖值并记审计（oldValue 是本次写入前该租户的生效值）。
 func (r *TenantConfigParamRepository) UpsertOverride(ctx context.Context, tenantID uint, group, key, newValue, oldValue string, actorID uint) error {
+	if group == ReplyRecoveryHistoryGroup && key == ReplyRecoveryHistoryKey {
+		return ErrParamReadOnly
+	}
 	if !r.Available() {
 		return ErrConfigParamStoreUnavailable
 	}
@@ -111,6 +114,9 @@ func (r *TenantConfigParamRepository) UpsertOverride(ctx context.Context, tenant
 
 // DeleteOverride 删除单条覆盖（重置为该租户的默认值），返回是否真的删掉了行。
 func (r *TenantConfigParamRepository) DeleteOverride(ctx context.Context, tenantID uint, group, key, oldValue, defaultValue string, actorID uint) (bool, error) {
+	if group == ReplyRecoveryHistoryGroup && key == ReplyRecoveryHistoryKey {
+		return false, ErrParamReadOnly
+	}
 	if !r.Available() {
 		return false, ErrConfigParamStoreUnavailable
 	}
@@ -148,6 +154,7 @@ func (r *TenantConfigParamRepository) BulkDeleteGroup(ctx context.Context, tenan
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var overrides []model.TenantConfigParam
 		if err := tx.Where("tenant_id = ? AND param_group = ?", tenantID, group).
+			Where("NOT (param_group = ? AND key = ?)", ReplyRecoveryHistoryGroup, ReplyRecoveryHistoryKey).
 			Find(&overrides).Error; err != nil {
 			return err
 		}
@@ -179,6 +186,7 @@ func (r *TenantConfigParamRepository) BulkDeleteGroup(ctx context.Context, tenan
 			deleted++
 		}
 		return tx.Where("tenant_id = ? AND param_group = ?", tenantID, group).
+			Where("NOT (param_group = ? AND key = ?)", ReplyRecoveryHistoryGroup, ReplyRecoveryHistoryKey).
 			Delete(&model.TenantConfigParam{}).Error
 	})
 	return deleted, err

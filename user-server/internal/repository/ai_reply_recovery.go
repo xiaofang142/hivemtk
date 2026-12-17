@@ -91,6 +91,9 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 		if res.RowsAffected > 0 {
 			return nil
 		}
+		if reviewed, err := r.wakeReviewedReplyRecovery(ctx, tx, tenantID, task, nextAttemptAt, maxAttempts); reviewed || err != nil {
+			return err
+		}
 		row := &model.AIReplyRecovery{
 			TenantID:       tenantID,
 			Platform:       task.Platform,
@@ -102,7 +105,7 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 			MaxAttempts:    maxAttempts,
 			NextAttemptAt:  nextAttemptAt,
 		}
-		return tx.Clauses(clause.OnConflict{
+		inserted := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{
 				{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "conversation_id"},
 			},
@@ -127,7 +130,16 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 				"lease_until":  nil,
 				"delivered_at": nil,
 			}),
-		}).Create(row).Error
+			Where: clause.Where{Exprs: []clause.Expression{clause.Neq{Column: clause.Column{Table: "ai_reply_recovery", Name: "status"}, Value: model.AIReplyRecoveryReview}}},
+		}).Create(row)
+		if inserted.Error != nil {
+			return inserted.Error
+		}
+		if inserted.RowsAffected == 0 {
+			_, err := r.wakeReviewedReplyRecovery(ctx, tx, tenantID, task, nextAttemptAt, maxAttempts)
+			return err
+		}
+		return nil
 	})
 }
 
@@ -347,6 +359,9 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 	if limit > 100 {
 		limit = 100
 	}
+	if err := r.CheckReplyRecoveryHistoryBoundary(ctx); err != nil {
+		return 0, err
+	}
 	var receipts []model.ReplyMessageReceipt
 	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
 		Where("tenant_id = ? AND state = ? AND batch_id = ? AND created_at <= ?", tenantID, "pending", "", now.Add(-olderThan)).
@@ -376,10 +391,29 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 			continue
 		}
 		terminal, err := r.closeStaleTerminalReceipt(ctx, &scope, &receipt, &hub)
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrReplyRecoveryTerminalResultInvalid) {
 			return enqueued, err
 		}
 		if terminal {
+			continue
+		}
+		latest, err := latestReplyRecoverySource(r.database.WithContext(ctx), tenantID, row.Platform, row.AccountID, row.ConversationID)
+		if err != nil {
+			return enqueued, err
+		}
+		latestTerminal, err := r.HasTerminalReplySource(ctx, latest)
+		if err != nil && !errors.Is(err, ErrReplyRecoveryTerminalResultInvalid) {
+			return enqueued, err
+		}
+		if latestTerminal {
+			if _, err := r.SkipTerminalReplyReceipt(ctx, latest.ID); err != nil {
+				return enqueued, err
+			}
+			continue
+		}
+		if isolated, err := r.IsolateHistoryReplySource(ctx, nil, latest, now); err != nil {
+			return enqueued, err
+		} else if isolated {
 			continue
 		}
 		if err := r.Enqueue(ctx, &model.AIReplyRecovery{

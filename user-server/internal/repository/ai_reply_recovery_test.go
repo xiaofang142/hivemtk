@@ -241,7 +241,7 @@ func TestAIReplyRecovery_MarkDeliveredRequiresClaimToken(t *testing.T) {
 }
 
 func TestAIReplyRecovery_EnqueueStaleReplyReceipts(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.MessageTrace{}, &model.ConversationMessageDisposition{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.AIReplyRecovery{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.MessageTrace{}, &model.ConversationMessageDisposition{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.AIReplyRecovery{}, &model.TenantConfigParam{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member", IsGroup: false}
 	hubRepo := NewMessageHubRepositoryWithDB(database)

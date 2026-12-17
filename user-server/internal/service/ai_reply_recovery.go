@@ -67,6 +67,9 @@ type terminalAIResultChecker interface {
 
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
+	CheckReplyRecoveryHistoryBoundary(ctx context.Context) error
+	IsolateHistoryReplySource(ctx context.Context, row *model.AIReplyRecovery, source *model.MessageHub, now time.Time) (bool, error)
+	HasTerminalReplySource(ctx context.Context, source *model.MessageHub) (bool, error)
 	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
 	ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]model.AIReplyRecovery, error)
 	MarkDelivered(ctx context.Context, row *model.AIReplyRecovery, now time.Time) error
@@ -152,6 +155,9 @@ func (w *AIReplyRecoveryWorker) RunTenant(ctx context.Context) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	if err := w.store.CheckReplyRecoveryHistoryBoundary(ctx); err != nil {
+		return 0, err
+	}
 	now := time.Now()
 	if expirer, ok := w.store.(staleReplyBatchExpirer); ok {
 		if expired, expireErr := expirer.ExpireStaleReplyBatches(ctx, now, 5*time.Minute); expireErr != nil {
@@ -163,6 +169,7 @@ func (w *AIReplyRecoveryWorker) RunTenant(ctx context.Context) (int64, error) {
 	if enqueuer, ok := w.store.(staleReplyReceiptEnqueuer); ok {
 		if queued, enqueueErr := enqueuer.EnqueueStaleReplyReceipts(ctx, now, repository.ReplyBatchPendingTimeout, aiReplyRecoveryBatchSize); enqueueErr != nil {
 			logger.Ctx(ctx).Warn().Err(enqueueErr).Msg("[AIReplyRecovery] 超时 pending 回复收据扫描失败")
+			return 0, enqueueErr
 		} else if queued > 0 {
 			logger.Ctx(ctx).Info().Int("queued", queued).Msg("[AIReplyRecovery] 已登记超时 pending 回复收据补偿")
 		}
@@ -230,36 +237,14 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		return errors.New("ai reply recovery row unavailable")
 	}
 	now := time.Now()
-	if row.Reason != "reply_message_threshold_wait" && w.replyAlreadyPending(ctx, row) {
-		return w.store.MarkDelivered(ctx, row, now)
-	}
-	if w.aiGenerationInFlight(ctx, row) {
-		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryProcessingDelay), "ai generation in flight")
+	if err := w.store.CheckReplyRecoveryHistoryBoundary(ctx); err != nil {
+		return err
 	}
 	ingress := w.ingress
 	if ingress.hubRepo == nil {
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryCap), "message hub repository unavailable")
 	}
 	scope := repository.MessageHubConversationScope{Platform: row.Platform, AccountID: row.AccountID}
-	unreplied, withinWindow, err := ingress.hubRepo.HasUnrepliedCustomerMessage(ctx, row.ConversationID, InboxReplyWindow, scope)
-	if err != nil {
-		return w.scheduleBackoff(ctx, row, err)
-	}
-	if !unreplied {
-		if lastInbound, lastErr := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID); lastErr == nil && lastInbound != nil {
-			if skipper, ok := w.store.(pendingReplyReceiptSkipper); ok {
-				if closed, skipErr := skipper.SkipPendingReplyReceipts(ctx, row.Platform, row.AccountID, lastInbound.ConversationID); skipErr != nil {
-					return w.scheduleBackoff(ctx, row, skipErr)
-				} else if closed > 0 {
-					logger.Ctx(ctx).Info().Str("conv_id", row.ConversationID).Int64("closed", closed).Msg("[AIReplyRecovery] 已有回复覆盖，关闭 pending 收据")
-				}
-			}
-		}
-		return w.store.MarkDelivered(ctx, row, now)
-	}
-	if row.Reason != "reply_message_threshold_wait" && !withinWindow {
-		return w.store.MarkDelivered(ctx, row, now)
-	}
 	last, err := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return w.scheduleBackoff(ctx, row, err)
@@ -268,9 +253,10 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	terminal, err := w.inboundDispositionTerminal(ctx, last)
-	if err != nil {
+	if err != nil && !errors.Is(err, repository.ErrReplyRecoveryTerminalResultInvalid) {
 		return w.scheduleBackoff(ctx, row, err)
 	}
+	terminalError := err
 	if terminal {
 		skipper, ok := w.store.(terminalReplyReceiptSkipper)
 		if !ok {
@@ -279,6 +265,35 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		if _, err := skipper.SkipTerminalReplyReceipt(ctx, last.ID); err != nil {
 			return w.scheduleBackoff(ctx, row, err)
 		}
+		return w.store.MarkDelivered(ctx, row, now)
+	}
+	if isolated, err := w.store.IsolateHistoryReplySource(ctx, row, last, now); err != nil {
+		return w.scheduleBackoff(ctx, row, err)
+	} else if isolated {
+		return nil
+	}
+	if terminalError != nil {
+		return w.scheduleBackoff(ctx, row, terminalError)
+	}
+	if row.Reason != "reply_message_threshold_wait" && w.replyAlreadyPending(ctx, row) {
+		return w.store.MarkDelivered(ctx, row, now)
+	}
+	if w.aiGenerationInFlight(ctx, row) {
+		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryProcessingDelay), "ai generation in flight")
+	}
+	unreplied, withinWindow, err := ingress.hubRepo.HasUnrepliedCustomerMessage(ctx, row.ConversationID, InboxReplyWindow, scope)
+	if err != nil {
+		return w.scheduleBackoff(ctx, row, err)
+	}
+	if !unreplied {
+		if skipper, ok := w.store.(pendingReplyReceiptSkipper); ok {
+			if _, err := skipper.SkipPendingReplyReceipts(ctx, row.Platform, row.AccountID, last.ConversationID); err != nil {
+				return w.scheduleBackoff(ctx, row, err)
+			}
+		}
+		return w.store.MarkDelivered(ctx, row, now)
+	}
+	if row.Reason != "reply_message_threshold_wait" && !withinWindow {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	if hubDirectionUnverified(last) || hubIsBridgeHistoryRow(last) {
@@ -325,8 +340,11 @@ func (w *AIReplyRecoveryWorker) inboundDispositionTerminal(ctx context.Context, 
 	checker, ok := w.store.(terminalInboundDispositionChecker)
 	if ok {
 		terminal, err := checker.HasTerminalInboundDisposition(ctx, last.Platform, last.ConversationID, last.GroupID, last.SenderID, last.MsgID)
-		if err != nil || terminal {
-			return terminal, err
+		if err != nil {
+			return false, err
+		}
+		if terminal {
+			return w.store.HasTerminalReplySource(ctx, last)
 		}
 	}
 	legacy, ok := w.store.(terminalAIResultChecker)

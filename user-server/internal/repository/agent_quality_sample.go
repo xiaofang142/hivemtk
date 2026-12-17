@@ -277,6 +277,8 @@ func failureReviewModuleForWorkType(workType string) string {
 		return model.AgentQualityModuleLead
 	case model.AgentWorkTypeProfileTask:
 		return model.AgentQualityModuleProfile
+	case model.AgentWorkTypeReplyRecoverySource:
+		return model.AgentQualityModuleReply
 	default:
 		return ""
 	}
@@ -316,6 +318,10 @@ func slicesContainsUint(values []uint, target uint) bool {
 func (r *AgentQualitySampleRepository) failureReviewAccountConditions(ctx context.Context, tid uint, accountIDs []uint) ([]string, []any) {
 	var conditions []string
 	var args []any
+	if r.db.Migrator().HasTable(&model.ReplyMessageReceipt{}) && r.db.Migrator().HasTable(&model.ReplyMessageScope{}) {
+		conditions = append(conditions, "(agent_quality_reviews.work_type = ? AND EXISTS (SELECT 1 FROM reply_message_receipts rr JOIN reply_message_scopes rs ON rs.scope_id = rr.scope_id AND rs.tenant_id = rr.tenant_id WHERE rr.tenant_id = ? AND CAST(rr.hub_id AS text) = agent_quality_reviews.work_id AND rr.scope_id = agent_quality_reviews.member_id AND rs.canonical_account_id IN ?))")
+		args = append(args, model.AgentWorkTypeReplyRecoverySource, tid, accountIDs)
+	}
 	if r.db.Migrator().HasTable(&model.LeadAnalysisCycle{}) && r.db.Migrator().HasTable(&model.LeadAnalysisScope{}) {
 		conditions = append(conditions, "(agent_quality_reviews.work_type = ? AND EXISTS (SELECT 1 FROM lead_analysis_cycles c JOIN lead_analysis_scopes sc ON sc.scope_id = c.scope_id AND sc.tenant_id = c.tenant_id WHERE c.tenant_id = ? AND c.cycle_id = agent_quality_reviews.work_id AND sc.canonical_account_id IN ?))")
 		args = append(args, model.AgentWorkTypeLeadAnalysisCycle, tid, accountIDs)
@@ -335,6 +341,7 @@ func (r *AgentQualitySampleRepository) failureReviewAttributions(ctx context.Con
 	attributions := make(map[string]failureReviewAttribution, len(reviews))
 	var leadIDs []string
 	var profileHubIDs []uint
+	var replyHubIDs []uint
 	for _, review := range reviews {
 		switch review.WorkType {
 		case model.AgentWorkTypeLeadAnalysisCycle:
@@ -342,6 +349,30 @@ func (r *AgentQualitySampleRepository) failureReviewAttributions(ctx context.Con
 		case model.AgentWorkTypeProfileTask:
 			if hubID, err := strconv.ParseUint(review.WorkID, 10, 64); err == nil && hubID > 0 {
 				profileHubIDs = append(profileHubIDs, uint(hubID))
+			}
+		case model.AgentWorkTypeReplyRecoverySource:
+			if hubID, err := strconv.ParseUint(review.WorkID, 10, 63); err == nil && hubID > 0 {
+				replyHubIDs = append(replyHubIDs, uint(hubID))
+			}
+		}
+	}
+	if len(replyHubIDs) > 0 {
+		var rows []struct {
+			HubID              uint
+			ScopeID            string
+			CanonicalAccountID uint
+		}
+		if err := r.db.WithContext(ctx).Table("reply_message_receipts AS rr").
+			Select("rr.hub_id, rr.scope_id, rs.canonical_account_id").
+			Joins("JOIN reply_message_scopes rs ON rs.tenant_id = rr.tenant_id AND rs.scope_id = rr.scope_id").
+			Where("rr.tenant_id = ? AND rr.hub_id IN ?", tid, replyHubIDs).Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			for _, review := range reviews {
+				if review.WorkType == model.AgentWorkTypeReplyRecoverySource && review.WorkID == strconv.FormatUint(uint64(row.HubID), 10) && review.MemberID == row.ScopeID {
+					attributions[failureReviewAttributionKey(review.WorkType, review.WorkID+"\x00"+review.MemberID)] = failureReviewAttribution{AccountID: row.CanonicalAccountID, Module: model.AgentQualityModuleReply}
+				}
 			}
 		}
 	}
@@ -422,6 +453,8 @@ func (r *AgentQualitySampleRepository) listFailureReviewRecords(ctx context.Cont
 				query = query.Where("agent_quality_reviews.work_type = ?", model.AgentWorkTypeLeadAnalysisCycle)
 			case model.AgentQualityModuleProfile:
 				query = query.Where("agent_quality_reviews.work_type = ?", model.AgentWorkTypeProfileTask)
+			case model.AgentQualityModuleReply:
+				query = query.Where("agent_quality_reviews.work_type = ?", model.AgentWorkTypeReplyRecoverySource)
 			default:
 				query = query.Where("1 = 0")
 			}
@@ -466,6 +499,9 @@ func (r *AgentQualitySampleRepository) listFailureReviewRecords(ctx context.Cont
 	for i := range reviews {
 		review := reviews[i]
 		attribution := attributions[failureReviewAttributionKey(review.WorkType, review.WorkID)]
+		if review.WorkType == model.AgentWorkTypeReplyRecoverySource {
+			attribution = attributions[failureReviewAttributionKey(review.WorkType, review.WorkID+"\x00"+review.MemberID)]
+		}
 		module := attribution.Module
 		if module == "" {
 			module = failureReviewModuleForWorkType(review.WorkType)
