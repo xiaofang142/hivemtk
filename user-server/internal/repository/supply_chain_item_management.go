@@ -81,7 +81,7 @@ func (repository *supplyChainItemRepository) CreateManualSupplyChainItem(ctx con
 	item := &model.SupplyChainItem{
 		ID: uuid.NewString(), TenantID: tenantID, CustomerID: write.CustomerID, Role: write.Role,
 		SourceAccountID: write.SourceAccountID, PrincipalType: "unknown", Status: write.Status,
-		CurrentRevision: 1, ValidFrom: write.ValidFrom, ValidUntil: write.ValidUntil,
+		CurrentRevision: 1, SubstantiveRevision: 1, ValidFrom: write.ValidFrom, ValidUntil: write.ValidUntil,
 	}
 	err := repository.database.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
 		if err := transaction.Create(item).Error; err != nil {
@@ -136,6 +136,15 @@ func (repository *supplyChainItemRepository) AppendManualSupplyChainRevision(ctx
 		if err != nil {
 			return err
 		}
+		substantiveRevision := updated.SubstantiveRevision
+		if substantiveRevision == 0 {
+			substantiveRevision = updated.CurrentRevision
+		}
+		nextSubstantive, substantiveErr := advanceSupplyChainSubstantiveRevision(transaction, tenantID, updated.ID, substantiveRevision, nextRevision, revision)
+		if substantiveErr != nil {
+			return substantiveErr
+		}
+		substantiveRevision = nextSubstantive
 		if err := transaction.Create(revision).Error; err != nil {
 			return err
 		}
@@ -150,10 +159,11 @@ func (repository *supplyChainItemRepository) AppendManualSupplyChainRevision(ctx
 			return err
 		}
 		if err := transaction.Model(&model.SupplyChainItem{}).Where("tenant_id = ? AND id = ?", tenantID, updated.ID).
-			Updates(map[string]any{"current_revision": nextRevision, "status": write.Status, "valid_from": write.ValidFrom, "valid_until": write.ValidUntil}).Error; err != nil {
+			Updates(map[string]any{"current_revision": nextRevision, "substantive_revision": substantiveRevision, "status": write.Status, "valid_from": write.ValidFrom, "valid_until": write.ValidUntil}).Error; err != nil {
 			return err
 		}
 		updated.CurrentRevision = nextRevision
+		updated.SubstantiveRevision = substantiveRevision
 		updated.Status = write.Status
 		updated.ValidFrom = write.ValidFrom
 		updated.ValidUntil = write.ValidUntil
@@ -212,6 +222,14 @@ func (repository *supplyChainItemRepository) transitionSupplyChainItemStatus(ctx
 			return err
 		}
 		revision.ContentHash = hash
+		revision.SubstantiveHash = current.SubstantiveHash
+		if revision.SubstantiveHash == "" {
+			substantiveHash, substantiveErr := supplyChainSubstantiveRevisionHash(revision)
+			if substantiveErr != nil {
+				return substantiveErr
+			}
+			revision.SubstantiveHash = substantiveHash
+		}
 		if err := transaction.Create(&revision).Error; err != nil {
 			return err
 		}
@@ -229,7 +247,7 @@ func (repository *supplyChainItemRepository) transitionSupplyChainItemStatus(ctx
 			return err
 		}
 		if err := transaction.Model(&model.SupplyChainItem{}).Where("tenant_id = ? AND id = ?", tenantID, updated.ID).
-			Updates(map[string]any{"current_revision": nextRevisionNumber, "status": status}).Error; err != nil {
+			Updates(map[string]any{"current_revision": nextRevisionNumber, "substantive_revision": updated.SubstantiveRevision, "status": status}).Error; err != nil {
 			return err
 		}
 		updated.CurrentRevision = nextRevisionNumber
@@ -363,7 +381,50 @@ func supplyChainManualRevision(tenantID uint, itemID string, revisionNumber uint
 		return nil, err
 	}
 	revision.ContentHash = hash
+	substantiveHash, err := supplyChainSubstantiveRevisionHash(*revision)
+	if err != nil {
+		return nil, err
+	}
+	revision.SubstantiveHash = substantiveHash
 	return revision, nil
+}
+
+func supplyChainSubstantiveRevisionHash(revision model.SupplyChainItemRevision) (string, error) {
+	payload, err := json.Marshal(map[string]string{
+		"title": strings.TrimSpace(revision.Title), "product_service_type": strings.TrimSpace(revision.ProductServiceType),
+		"description": strings.TrimSpace(revision.Description), "specifications": revision.SpecificationsJSON,
+		"quantity_delivery": revision.QuantityDeliveryJSON, "location_remote": revision.LocationRemoteJSON,
+		"price": revision.PriceJSON, "time_window": revision.TimeWindowJSON,
+		"constraints": revision.ConstraintsJSON,
+	})
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(payload)
+	return hex.EncodeToString(hash[:]), nil
+}
+
+func advanceSupplyChainSubstantiveRevision(transaction *gorm.DB, tenantID uint, itemID string, substantiveRevision uint, nextRevision uint, revision *model.SupplyChainItemRevision) (uint, error) {
+	var previous model.SupplyChainItemRevision
+	err := transaction.Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, itemID, substantiveRevision).First(&previous).Error
+	switch {
+	case err == nil:
+		if revision.SubstantiveHash == "" {
+			substantiveHash, hashErr := supplyChainSubstantiveRevisionHash(*revision)
+			if hashErr != nil {
+				return 0, hashErr
+			}
+			revision.SubstantiveHash = substantiveHash
+		}
+		if previous.SubstantiveHash != "" && previous.SubstantiveHash == revision.SubstantiveHash {
+			return substantiveRevision, nil
+		}
+		return nextRevision, nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nextRevision, nil
+	default:
+		return 0, err
+	}
 }
 
 func supplyChainManualRevisionHash(revision model.SupplyChainItemRevision) (string, error) {

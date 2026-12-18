@@ -197,9 +197,13 @@ func (repository *supplyChainMatchRunRepository) LoadSupplyChainMatchStoredItem(
 	if item.CurrentRevision == 0 {
 		return nil, ErrSupplyChainMatchRunInvalid
 	}
+	revisionNumber := item.CurrentRevision
+	if item.SubstantiveRevision > 0 && item.SubstantiveRevision < item.CurrentRevision {
+		revisionNumber = item.SubstantiveRevision
+	}
 	var revision model.SupplyChainItemRevision
 	err = repository.database.WithContext(ctx).
-		Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, item.ID, item.CurrentRevision).
+		Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, item.ID, revisionNumber).
 		First(&revision).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrSupplyChainMatchRunInvalid
@@ -209,7 +213,7 @@ func (repository *supplyChainMatchRunRepository) LoadSupplyChainMatchStoredItem(
 	}
 	var evidence []model.SupplyChainItemEvidence
 	err = repository.database.WithContext(ctx).
-		Where("tenant_id = ? AND item_id = ? AND item_revision = ?", tenantID, item.ID, item.CurrentRevision).
+		Where("tenant_id = ? AND item_id = ? AND item_revision = ?", tenantID, item.ID, revisionNumber).
 		Order("id ASC").Find(&evidence).Error
 	if err != nil {
 		return nil, err

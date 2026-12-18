@@ -114,7 +114,8 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 	identityHash := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%d", tenantID, draft.TaskID, draft.Ordinal)))
 	itemID := hex.EncodeToString(identityHash[:])
 	created := &model.SupplyChainItem{ID: itemID, TenantID: tenantID, CustomerID: draft.CustomerID, Role: draft.Role,
-		SourceAccountID: draft.SourceAccountID, PrincipalType: principalType, Status: itemStatus, CurrentRevision: 1}
+		SourceAccountID: draft.SourceAccountID, PrincipalType: principalType, Status: itemStatus,
+		CurrentRevision: 1, SubstantiveRevision: 1}
 	err := repository.database.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
 		var task model.SupplyChainTask
 		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, draft.TaskID).First(&task).Error; err != nil {
@@ -228,9 +229,15 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 		}
 		hash := sha256.Sum256(hashInput)
 		revision.ContentHash = hex.EncodeToString(hash[:])
+		substantiveHash, substantiveErr := supplyChainSubstantiveRevisionHash(revision)
+		if substantiveErr != nil {
+			return substantiveErr
+		}
+		revision.SubstantiveHash = substantiveHash
 		if err := transaction.Create(&revision).Error; err != nil {
 			return err
 		}
+		created.SubstantiveRevision = 1
 		evidenceRows := make([]model.SupplyChainItemEvidence, 0, len(draft.Evidence))
 		for _, sourceEvidence := range draft.Evidence {
 			row, evidenceErr := supplyChainDraftEvidenceRow(tenantID, draft, created.ID, sourceEvidence)
@@ -308,6 +315,15 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 	}
 	hash := sha256.Sum256(hashInput)
 	revision.ContentHash = hex.EncodeToString(hash[:])
+	substantiveRevision := item.SubstantiveRevision
+	if substantiveRevision == 0 {
+		substantiveRevision = item.CurrentRevision
+	}
+	nextSubstantive, substantiveErr := advanceSupplyChainSubstantiveRevision(transaction, tenantID, item.ID, substantiveRevision, nextRevision, &revision)
+	if substantiveErr != nil {
+		return nil, substantiveErr
+	}
+	substantiveRevision = nextSubstantive
 	if err := transaction.Create(&revision).Error; err != nil {
 		return nil, err
 	}
@@ -331,12 +347,14 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 	if err := transaction.Model(&model.SupplyChainItem{}).
 		Where("tenant_id = ? AND id = ?", tenantID, item.ID).
 		Updates(map[string]any{
-			"current_revision": nextRevision,
-			"status":           draft.Status,
-			"valid_from":       item.ValidFrom,
+			"current_revision":     nextRevision,
+			"substantive_revision": substantiveRevision,
+			"status":               draft.Status,
+			"valid_from":           item.ValidFrom,
 		}).Error; err != nil {
 		return nil, err
 	}
+	item.SubstantiveRevision = substantiveRevision
 	if err := appendSupplyChainRevisionDerivedState(transaction, tenantID, &item, nextRevision, evidenceRows); err != nil {
 		return nil, err
 	}

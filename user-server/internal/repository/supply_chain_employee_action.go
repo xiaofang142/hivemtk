@@ -172,7 +172,7 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	buyerItem, buyerExists := itemByID[buyerItemID]
 	sellerItem, sellerExists := itemByID[sellerItemID]
 	if !buyerExists || !sellerExists || buyerItem.Role != model.SupplyChainRoleBuyer || sellerItem.Role != model.SupplyChainRoleSeller ||
-		buyerItem.CurrentRevision != pair.BuyerRevision || sellerItem.CurrentRevision != pair.SellerRevision {
+		supplyChainQueryVisibleRevision(buyerItem) != pair.BuyerRevision || supplyChainQueryVisibleRevision(sellerItem) != pair.SellerRevision {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	var recipient model.SupplyChainNotificationRecipient

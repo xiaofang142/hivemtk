@@ -223,7 +223,12 @@ func loadSupplyChainPublicationItem(transaction *gorm.DB, tenantID uint, itemID 
 		}
 		return model.SupplyChainItem{}, err
 	}
-	if item.Role != role || item.Status != model.SupplyChainStatusActive || item.CurrentRevision != revision ||
+	pinnedRevision := item.CurrentRevision
+	if item.SubstantiveRevision > 0 && item.SubstantiveRevision < item.CurrentRevision {
+		pinnedRevision = item.SubstantiveRevision
+	}
+	if item.Role != role || item.Status != model.SupplyChainStatusActive ||
+		(item.CurrentRevision != revision && pinnedRevision != revision) ||
 		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" {
 		return model.SupplyChainItem{}, fmt.Errorf("%w: item state is not current", ErrSupplyChainNotificationPublicationConflict)
 	}

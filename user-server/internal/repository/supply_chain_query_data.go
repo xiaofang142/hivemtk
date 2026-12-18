@@ -103,18 +103,23 @@ type SupplyChainQueryDataEvidence struct {
 }
 
 type SupplyChainQueryDataItem struct {
-	ItemID          string
-	CustomerID      string
-	CustomerName    string
-	Role            string
-	SourceAccountID string
-	Title           string
-	Specification   string
-	Price           string
-	Historical      bool
-	Status          string
-	CurrentRevision uint
-	Evidence        []SupplyChainQueryDataEvidence
+	ItemID              string
+	CustomerID          string
+	CustomerName        string
+	Role                string
+	SourceAccountID     string
+	Title               string
+	Specification       string
+	Price               string
+	Historical          bool
+	Status              string
+	CurrentRevision     uint
+	SubstantiveRevision uint
+	Evidence            []SupplyChainQueryDataEvidence
+}
+
+func (item SupplyChainQueryDataItem) GetSupplyChainItemRevisionPointers() (uint, uint) {
+	return item.CurrentRevision, item.SubstantiveRevision
 }
 
 type SupplyChainQueryDataPair struct {
@@ -265,7 +270,8 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 		items = append(items, SupplyChainQueryDataItem{
 			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
 			Historical: historical, Status: row.Status, CurrentRevision: row.CurrentRevision,
-			Evidence: []SupplyChainQueryDataEvidence{},
+			SubstantiveRevision: row.SubstantiveRevision,
+			Evidence:            []SupplyChainQueryDataEvidence{},
 		})
 	}
 	return items, nil
@@ -288,7 +294,8 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 	}
 	latest := make(map[string]model.SupplyChainItemRevision, len(items))
 	for _, revision := range revisions {
-		if item, exists := itemMapByID(items, revision.ItemID); exists && revision.Revision == item.CurrentRevision {
+		if item, exists := itemMapByID(items, revision.ItemID); exists &&
+			(revision.Revision == item.CurrentRevision || (item.SubstantiveRevision > 0 && revision.Revision == item.SubstantiveRevision)) {
 			latest[revision.ItemID] = revision
 		}
 	}
@@ -532,7 +539,7 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 		if !buyerExists || !sellerExists || buyer.Role != model.SupplyChainRoleBuyer || seller.Role != model.SupplyChainRoleSeller ||
 			row.BuyerItemID == row.SellerItemID || buyer.Historical || seller.Historical ||
 			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
-			row.BuyerRevision != buyer.CurrentRevision || row.SellerRevision != seller.CurrentRevision ||
+			row.BuyerRevision != supplyChainQueryVisibleRevision(buyer) || row.SellerRevision != supplyChainQueryVisibleRevision(seller) ||
 			!supplyChainPairScopeActive(tenantID, row, scopeVersions, now, liveGroups) {
 			continue
 		}
@@ -549,6 +556,16 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainScopeAuthorizations
 		return nil, err
 	}
 	return authorizations, nil
+}
+
+func supplyChainQueryVisibleRevision(item interface {
+	GetSupplyChainItemRevisionPointers() (uint, uint)
+}) uint {
+	current, substantive := item.GetSupplyChainItemRevisionPointers()
+	if substantive > 0 {
+		return substantive
+	}
+	return current
 }
 
 // supplyChainLiveScopeGroups reports which scope group IDs still have a live
