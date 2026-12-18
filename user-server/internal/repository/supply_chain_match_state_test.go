@@ -48,19 +48,32 @@ func TestSupplyChainMatchStateRepository_DurableDueSelectionAndRetry(t *testing.
 	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-2", model.SupplyChainMatchTaskStateRetryable, "model_timeout"); err != nil {
 		t.Fatal(err)
 	}
-	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(due) != 1 || due[0] != "match-task-2" {
-		t.Fatalf("retryable task must remain due, got %v", due)
-	}
 	var state model.SupplyChainMatchTaskState
 	if err := database.Where("tenant_id = ? AND task_id = ?", 73, "match-task-2").First(&state).Error; err != nil {
 		t.Fatal(err)
 	}
 	if state.Status != model.SupplyChainMatchTaskStateRetryable || state.FailureCode != "model_timeout" || state.Attempts != 1 {
 		t.Fatalf("unexpected retryable state %+v", state)
+	}
+	if state.NextRetryAt == nil || !state.NextRetryAt.After(time.Now().Add(30*time.Second)) {
+		t.Fatalf("first retry must be deferred by backoff, got %+v", state.NextRetryAt)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("retryable task inside backoff window must not be due, got %v", due)
+	}
+	if err := database.Model(&model.SupplyChainMatchTaskState{}).Where("tenant_id = ? AND task_id = ?", 73, "match-task-2").Update("next_retry_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 || due[0] != "match-task-2" {
+		t.Fatalf("retryable task past backoff deadline must be due, got %v", due)
 	}
 	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-2", model.SupplyChainMatchTaskStateCompleted, "cleared"); err != nil {
 		t.Fatal(err)
@@ -77,6 +90,27 @@ func TestSupplyChainMatchStateRepository_DurableDueSelectionAndRetry(t *testing.
 	}
 	if len(due) != 0 {
 		t.Fatalf("all completed tasks must be skipped, got %v", due)
+	}
+	for attempt := 2; attempt < int(model.SupplyChainMatchTaskStateMaxAttempts); attempt++ {
+		if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-2", model.SupplyChainMatchTaskStateRetryable, "model_timeout"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.Model(&model.SupplyChainMatchTaskState{}).Where("tenant_id = ? AND task_id = ?", 73, "match-task-2").Update("next_retry_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("exhausted task must not be rescheduled, got %v", due)
+	}
+	if err := database.Where("tenant_id = ? AND task_id = ?", 73, "match-task-2").First(&state).Error; err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.SupplyChainMatchTaskStateExhausted || state.Attempts != model.SupplyChainMatchTaskStateMaxAttempts {
+		t.Fatalf("expected exhausted terminal state, got %+v", state)
 	}
 	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 74, "match-task-2", model.SupplyChainMatchTaskStateCompleted, ""); !errors.Is(err, repository.ErrSupplyChainMatchStateInvalid) {
 		t.Fatalf("cross-tenant write must fail, got %v", err)

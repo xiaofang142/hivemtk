@@ -589,7 +589,7 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 	if triggerStored.Item.Role == model.SupplyChainRoleSeller {
 		targetRole = model.SupplyChainRoleBuyer
 	}
-	recalled := service.collectSupplyChainMatchRecall(ctx, state, outcome, triggerItemID, triggerStored.Item.Role, targetRole)
+	recalled := service.collectSupplyChainMatchRecall(ctx, state, outcome, triggerItemID, triggerStored.Item.Role, targetRole, triggerFacts)
 	if outcome.result.Status == SupplyChainMatchRunStatusTechnicalFailure {
 		return outcome
 	}
@@ -713,6 +713,7 @@ func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
 	triggerItemID string,
 	triggerRole string,
 	targetRole string,
+	triggerFacts *supplyChainMatchRuntimeRevisionFacts,
 ) []repository.SupplyChainMatchRunRecallCandidate {
 	pageSize := service.RecallPageSize
 	if pageSize <= 0 {
@@ -723,12 +724,14 @@ func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
 	seenCandidates := make(map[string]struct{})
 	recalled := make([]repository.SupplyChainMatchRunRecallCandidate, 0)
 	for {
-		page, err := service.recall.RecallSupplyChainMatchCandidates(ctx, repository.SupplyChainMatchRunRecallRequest{
+		recallRequest := repository.SupplyChainMatchRunRecallRequest{
 			TenantID: state.tenantID, TriggerItemID: triggerItemID,
 			TriggerRole: triggerRole, TargetRole: targetRole,
 			AuthorizedAccountIDs: append([]string(nil), state.accountList...),
 			Cursor:               cursor, Limit: pageSize,
-		})
+		}
+		supplyChainMatchRuntimeFillRecallFilters(&recallRequest, triggerRole, triggerFacts)
+		page, err := service.recall.RecallSupplyChainMatchCandidates(ctx, recallRequest)
 		if err != nil {
 			outcome.result.Status = SupplyChainMatchRunStatusTechnicalFailure
 			outcome.result.FailureCode = SupplyChainMatchRunFailureRecallFailed
@@ -762,6 +765,52 @@ func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
 		cursor = nextCursor
 	}
 	return recalled
+}
+
+func supplyChainMatchRuntimeFillRecallFilters(request *repository.SupplyChainMatchRunRecallRequest, triggerRole string, facts *supplyChainMatchRuntimeRevisionFacts) {
+	if facts == nil {
+		return
+	}
+	buyer := facts.Buyer
+	seller := facts.Seller
+	if triggerRole == model.SupplyChainRoleBuyer {
+		request.Category = strings.TrimSpace(buyer.Category)
+		request.Location = strings.TrimSpace(buyer.Location)
+		request.Currency = strings.TrimSpace(buyer.Budget.Currency)
+		request.PriceUnit = strings.TrimSpace(buyer.Budget.Unit)
+		request.KeywordTokens = supplyChainMatchRuntimeRecallTokens(
+			buyer.Category, buyer.Location, buyer.DeliveryMode,
+			buyer.Budget.Unit, buyer.Preferences, buyer.HardConstraints,
+		)
+		return
+	}
+	request.Category = strings.TrimSpace(seller.Category)
+	request.Location = strings.TrimSpace(seller.Location)
+	request.Currency = strings.TrimSpace(seller.Price.Currency)
+	request.PriceUnit = strings.TrimSpace(seller.Price.Unit)
+	request.KeywordTokens = supplyChainMatchRuntimeRecallTokens(
+		seller.Category, seller.Location, seller.DeliveryMode,
+		seller.Price.Unit, seller.Attributes, seller.HardConstraints,
+	)
+}
+
+func supplyChainMatchRuntimeRecallTokens(values ...any) []string {
+	tokens := make([]string, 0, 16)
+	for _, value := range values {
+		switch typed := value.(type) {
+		case string:
+			if token := strings.ToLower(strings.TrimSpace(typed)); token != "" {
+				tokens = append(tokens, token)
+			}
+		case []string:
+			for _, item := range typed {
+				if token := strings.ToLower(strings.TrimSpace(item)); token != "" {
+					tokens = append(tokens, token)
+				}
+			}
+		}
+	}
+	return tokens
 }
 
 func (service *SupplyChainMatchRuntimeService) resolveSupplyChainMatchCandidate(
