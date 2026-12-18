@@ -49,7 +49,9 @@
           <el-collapse
             accordion
             class="cred-form"
-            @change="(active) => onCredToggle(c.source, active)"
+            :model-value="activeCred[c.source] ?? ''"
+            @update:model-value="(active) => onCredToggle(c.source, active)"
+            @keydown.esc.stop="closeCred(c.source)"
           >
             <el-collapse-item
               title="凭据配置"
@@ -235,8 +237,16 @@ const resetCred = (source) => {
   credForm.value[source] = form
 }
 
+const activeCred = ref({})
+
 const onCredToggle = (source, active) => {
+  activeCred.value = { ...activeCred.value, [source]: active || '' }
   if (active !== source) resetCred(source)
+}
+
+const closeCred = (source) => {
+  activeCred.value = { ...activeCred.value, [source]: '' }
+  resetCred(source)
 }
 
 const loadKBs = async () => {
