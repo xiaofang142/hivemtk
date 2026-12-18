@@ -293,10 +293,52 @@ func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidit
 		}
 		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
 	})
-	t.Run("acl denied", func(t *testing.T) {
+	t.Run("unproven acl delivers generic safe task", func(t *testing.T) {
 		fixture := newSupplyChainRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
-		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{deny: true})
+		pairsBefore := fixture.count(&model.SupplyChainMatchPair{})
+		contributionsBefore := fixture.count(&model.SupplyChainRecommendationContribution{})
+		sender := &supplyChainDispatcherSenderStub{}
+		dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{deny: true}, fixture.now.Add(time.Minute)))
+		report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Listed != 2 || report.Sent != 2 || report.Denied != 0 || report.Failed != 0 || len(sender.requests) != 2 {
+			t.Fatalf("unproven object/source ACL must still allow generic safe task delivery: %+v requests=%d", report, len(sender.requests))
+		}
+		for _, request := range sender.requests {
+			if request.Channel != SupplyChainNotificationChannelWeCom || request.ChannelIdentity != fixture.employee.WeComUserID ||
+				request.IdempotencyKey == "" || request.AttemptKey == "" || request.Title == "" || request.TemplateVersion != 1 ||
+				!strings.Contains(request.Body, "/supply-chain/notifications/") {
+				t.Fatalf("invalid safe task request: %+v", request)
+			}
+		}
+		stored := fixture.outboxDeliveries(t)
+		for _, delivery := range stored {
+			if delivery.Status != "sent" || delivery.AttemptCount != 1 ||
+				delivery.LastAttemptKey == "" || delivery.FailureCode != "" || delivery.NextAttemptAt != nil {
+				t.Fatalf("unexpected safe task delivery state: %+v", delivery)
+			}
+		}
+		var histories []model.SupplyChainOutboxDeliveryHistory
+		if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Order("id ASC").Find(&histories).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(histories) != 2 {
+			t.Fatalf("expected 2 safe task history rows, got %d", len(histories))
+		}
+		for _, history := range histories {
+			if history.PreviousStatus != "pending" || history.NextStatus != "sent" ||
+				history.Outcome != string(SupplyChainDeliveryOutcomeAccepted) ||
+				history.AuditAction != SupplyChainDeliveryAuditSent || history.Attempts != 1 || history.FailureCode != "" {
+				t.Fatalf("unexpected safe task history: %+v", history)
+			}
+		}
+		if fixture.count(&model.SupplyChainMatchPair{}) != pairsBefore ||
+			fixture.count(&model.SupplyChainRecommendationContribution{}) != contributionsBefore {
+			t.Fatal("safe task delivery must not change pair or contribution state")
+		}
 	})
 }
 

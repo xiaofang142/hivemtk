@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -112,6 +113,9 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 		if err := transaction.Create(&agent).Error; err != nil {
 			return err
 		}
+		if err := createSupplyChainAgentRevision(transaction, agent, agent.Version, actorUserID); err != nil {
+			return err
+		}
 		detail, err := json.Marshal(map[string]any{"name": agent.Name, "status": agent.Status})
 		if err != nil {
 			return err
@@ -128,6 +132,9 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, ErrSupplyChainConfigAdminForbidden) {
+			_ = recordSupplyChainRejectedAction(repository.db, ctx, agent.TenantID, "agent", supplyChainAgentID(agent.ID), actorUserID, "create_agent", "forbidden")
+		}
 		return nil, err
 	}
 	return &created, nil
@@ -178,6 +185,12 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		if result.RowsAffected != 1 {
 			return ErrSupplyChainConfigVersionConflict
 		}
+		updated.Name = name
+		updated.Status = agent.Status
+		updated.Version = nextVersion
+		if err := createSupplyChainAgentRevision(transaction, updated, nextVersion, actorUserID); err != nil {
+			return err
+		}
 		detail, err := json.Marshal(map[string]any{"old_name": previousName, "new_name": name, "old_status": previousStatus, "new_status": agent.Status})
 		if err != nil {
 			return err
@@ -196,6 +209,9 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, ErrSupplyChainConfigAdminForbidden) {
+			_ = recordSupplyChainRejectedAction(repository.db, ctx, agent.TenantID, "agent", supplyChainAgentID(agent.ID), actorUserID, "update_agent", "forbidden")
+		}
 		return nil, err
 	}
 	return &updated, nil
@@ -220,6 +236,9 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 				return ErrSupplyChainConfigNotFound
 			}
 			return err
+		}
+		if account.TenantID != binding.TenantID || account.Status != 1 {
+			return ErrSupplyChainConfigInvalid
 		}
 		var agent model.SupplyChainAgent
 		if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, binding.AgentID).First(&agent).Error; err != nil {
@@ -285,9 +304,65 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, ErrSupplyChainConfigAdminForbidden) {
+			_ = recordSupplyChainRejectedAction(repository.db, ctx, binding.TenantID, "binding", binding.ChannelAccountID, actorUserID, "update_binding", "forbidden")
+		}
 		return nil, err
 	}
 	return &result, nil
+}
+
+func createSupplyChainAgentRevision(transaction *gorm.DB, agent model.SupplyChainAgent, version uint, actorUserID uint) error {
+	revision := model.SupplyChainAgentRevision{
+		TenantID: agent.TenantID, AgentID: agent.ID, Version: version,
+		Name: agent.Name, Status: agent.Status, CreatedBy: actorUserID,
+		MatchingConditionsJSON: "{}", RecallRankingJSON: "{}", ReviewPolicyJSON: "{}",
+	}
+	return transaction.Create(&revision).Error
+}
+
+func (repository *supplyChainConfigRepository) RecordRejectedAction(ctx context.Context, tenantID uint, entityType, entityID string, actorUserID uint, action, code string) error {
+	if repository == nil || repository.db == nil {
+		return ErrSupplyChainConfigUnavailable
+	}
+	return recordSupplyChainRejectedAction(repository.db, ctx, tenantID, entityType, entityID, actorUserID, action, code)
+}
+
+func recordSupplyChainRejectedAction(database *gorm.DB, ctx context.Context, tenantID uint, entityType, entityID string, actorUserID uint, action, code string) error {
+	if database == nil || ctx == nil || tenantID == 0 || !supplyChainScopeTenantAllowed(ctx, tenantID) {
+		return nil
+	}
+	switch entityType {
+	case "agent", "binding", "scope", "group":
+	default:
+		entityType = "binding"
+	}
+	entityID = strings.TrimSpace(entityID)
+	if len(entityID) > 128 {
+		entityID = entityID[:128]
+	}
+	action = strings.TrimSpace(action)
+	if len(action) > 24 {
+		action = action[:24]
+	}
+	code = strings.TrimSpace(code)
+	if len(code) > 64 {
+		code = code[:64]
+	}
+	detail, err := json.Marshal(map[string]any{"outcome": "rejected", "code": code})
+	if err != nil {
+		return err
+	}
+	audit := model.SupplyChainConfigAudit{
+		TenantID: tenantID, EntityType: entityType, EntityID: entityID,
+		ActorUserID: actorUserID, Action: action, Reason: code,
+		OldVersion: 0, NewVersion: 0, DetailJSON: string(detail),
+	}
+	if err := database.WithContext(ctx).Create(&audit).Error; err != nil {
+		logger.Warnf("[SupplyChain] rejected action audit record failed: %v", err)
+		return err
+	}
+	return nil
 }
 
 func createSupplyChainConfigAudit(transaction *gorm.DB, tenantID uint, entityType, entityID string, actorUserID uint, action, reason string, oldVersion, newVersion uint, detailValues map[string]any) error {

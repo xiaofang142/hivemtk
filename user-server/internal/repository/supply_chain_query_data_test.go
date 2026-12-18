@@ -70,6 +70,7 @@ func supplyChainQueryTestDatabase(t *testing.T) *gorm.DB {
 		&model.SupplyChainItemRevision{},
 		&model.SupplyChainItemEvidence{},
 		&model.SupplyChainMatchPair{},
+		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainTask{},
 		&model.SupplyChainOutboxDelivery{},
 	)
@@ -154,11 +155,21 @@ func createSupplyChainQueryFixture(t *testing.T, database *gorm.DB) {
 		}
 		mustCreate(ctx, &evidenceRows[index])
 	}
+	scopeID := "query-scope-71"
+	scopeVersion := uint(1)
+	scopeEffective := occurred.Add(-time.Hour)
+	mustCreate(ctx71, &model.SupplyChainMatchScopeAuthorization{
+		ID: scopeID, TenantID: 71, GrantedByUserID: 1, GrantedToGroupID: "query-group", GroupVersion: 1,
+		AccountIDsJSON: `["account-a","account-b","account-c"]`, Version: scopeVersion,
+		Status: model.SupplyChainStatusActive, EffectiveAt: &scopeEffective,
+	})
+	pairScopeID := scopeID
+	pairScopeVersion := scopeVersion
 	pairs := []model.SupplyChainMatchPair{
-		{ID: "pair-visible", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, Status: "notified"},
-		{ID: "pair-hidden-counterpart", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-hidden", SellerRevision: 1, Status: "notified"},
-		{ID: "pair-hidden-buyer", TenantID: 71, BuyerItemID: "item-buyer-hidden", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, Status: "notified"},
-		{ID: "pair-invalidated", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 2, SellerItemID: "item-seller-1", SellerRevision: 2, Status: "invalidated"},
+		{ID: "pair-visible", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, Status: "notified"},
+		{ID: "pair-hidden-counterpart", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-hidden", SellerRevision: 1, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, Status: "notified"},
+		{ID: "pair-hidden-buyer", TenantID: 71, BuyerItemID: "item-buyer-hidden", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, Status: "notified"},
+		{ID: "pair-invalidated", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 2, SellerItemID: "item-seller-1", SellerRevision: 2, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, Status: "invalidated"},
 	}
 	for index := range pairs {
 		mustCreate(ctx71, &pairs[index])
@@ -215,7 +226,8 @@ func supplyChainQueryProjectionFromData(
 		}
 		for _, evidence := range item.Evidence {
 			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{
-				TenantID: tenantID, SourceAccountID: evidence.SourceAccountID, SessionID: evidence.SessionID,
+				TenantID: tenantID, EvidenceID: evidence.EvidenceID, SourceType: evidence.SourceType,
+				SourceAccountID: evidence.SourceAccountID, SessionID: evidence.SessionID,
 				MessageID: evidence.MessageID, AuthorID: evidence.AuthorID, Excerpt: evidence.Excerpt,
 			})
 		}
@@ -626,6 +638,105 @@ func TestSupplyChainQueryDataProviderSurfacesTaskStatesAndRestrictedStatus(t *te
 	}
 	if strings.Contains(supplyChainQueryRendered(restricted), "隐藏需求") {
 		t.Fatal("restricted target leaked hidden text")
+	}
+}
+
+func TestSupplyChainQueryDataProviderFiltersExpiredPairScopesAndKeepsManualEvidence(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	manual := model.SupplyChainItemEvidence{
+		ID: "ev-manual-1", TenantID: 71, ItemID: "item-buyer-2", ItemRevision: 1,
+		SourceType: "manual", AuthorID: "operator-9", SupportedField: "title",
+		QuoteReference: "人工录入剪辑需求", ContentHash: strings.Repeat("9", 64), OccurredAt: time.Now().UTC(),
+	}
+	if err := database.WithContext(ctx).Create(&manual).Error; err != nil {
+		t.Fatal(err)
+	}
+	forgedManual := model.SupplyChainItemEvidence{
+		ID: "ev-manual-forged", TenantID: 71, ItemID: "item-buyer-2", ItemRevision: 1,
+		SourceType: "manual", AuthorID: "operator-9", SupportedField: "title",
+		QuoteReference: "伪造人工证据", SystemMessageID: 999, ContentHash: strings.Repeat("8", 64), OccurredAt: time.Now().UTC(),
+	}
+	if err := database.WithContext(ctx).Create(&forgedManual).Error; err != nil {
+		t.Fatal(err)
+	}
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	data, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manualFound := false
+	forgedFound := false
+	for _, item := range data.Items {
+		if item.ItemID != "item-buyer-2" {
+			continue
+		}
+		for _, evidence := range item.Evidence {
+			if evidence.EvidenceID == "ev-manual-forged" || strings.Contains(evidence.Excerpt, "伪造人工证据") {
+				forgedFound = true
+			}
+			if evidence.EvidenceID == "ev-manual-1" && evidence.SourceType == "manual" &&
+				evidence.MessageID == "manual:ev-manual-1" && strings.Contains(evidence.Excerpt, "人工录入剪辑需求") {
+				manualFound = true
+			}
+		}
+	}
+	if !manualFound || forgedFound {
+		t.Fatalf("manual evidence projection wrong: manualFound=%v forgedFound=%v data=%+v", manualFound, forgedFound, data)
+	}
+	projection := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+	foundManual := false
+	for _, item := range projection.Buyer.Items {
+		if item.ItemID != "item-buyer-2" {
+			continue
+		}
+		for _, evidence := range item.Evidence {
+			if evidence.EvidenceID == "ev-manual-1" && strings.Contains(evidence.Excerpt, "人工录入剪辑需求") {
+				foundManual = true
+			}
+			if strings.Contains(evidence.Excerpt, "伪造人工证据") {
+				t.Fatal("forged manual evidence leaked")
+			}
+		}
+	}
+	if !foundManual {
+		t.Fatalf("manual evidence must be projected with evidence_id: %+v", projection.Buyer.Items)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND id = ?", 71, "query-scope-71").
+		Update("status", model.SupplyChainStatusRevoked).Error; err != nil {
+		t.Fatal(err)
+	}
+	revokedData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revokedData.Pairs) != 0 {
+		t.Fatalf("revoked match scope must hide pairs, got %+v", revokedData.Pairs)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND id = ?", 71, "query-scope-71").
+		Updates(map[string]any{"status": model.SupplyChainStatusActive, "expires_at": time.Now().UTC().Add(-time.Minute)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	expiredData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(expiredData.Pairs) != 0 {
+		t.Fatalf("expired match scope must hide pairs, got %+v", expiredData.Pairs)
 	}
 }
 

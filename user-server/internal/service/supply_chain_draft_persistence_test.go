@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +54,11 @@ func TestSupplyChainDraftPersistence_ReauthorizesBeforeTenantScopedSave(t *testi
 	}
 	if writer.lastWrite.TaskID != draft.TaskID || writer.lastWrite.Ordinal != draft.Ordinal || writer.lastWrite.ModelVersion != draft.ModelVersion {
 		t.Fatalf("保存写入必须携带稳定任务、序号和模型版本: %+v", writer.lastWrite)
+	}
+	if !strings.Contains(writer.lastWrite.PriceJSON, `"kind":"negotiable"`) || !strings.Contains(writer.lastWrite.PriceJSON, `"status":"negotiable"`) ||
+		!strings.Contains(writer.lastWrite.TimeWindowJSON, `"start":"2027-01-01T00:00:00Z"`) ||
+		!strings.Contains(writer.lastWrite.TimeWindowJSON, `"end":"2027-02-01T00:00:00Z"`) {
+		t.Fatalf("持久化写入必须具备语义化价格与时间 JSON: price=%s time=%s", writer.lastWrite.PriceJSON, writer.lastWrite.TimeWindowJSON)
 	}
 }
 
@@ -126,6 +132,63 @@ func TestSupplyChainDraftPersistence_PropagatesAuthorizationFailure(t *testing.T
 	_, err := service.PersistNormalizedDraft(tenant.WithTenantID(context.Background(), 71), 71, supplyChainNormalizedDraft(supplyChainDraftSource(71)))
 	if err == nil || writer.calls != 0 {
 		t.Fatalf("重授权失败后不得写入，err=%v save=%d", err, writer.calls)
+	}
+}
+
+func TestSupplyChainDraftPersistence_PassesLeaseAndStructuredFactsToWriter(t *testing.T) {
+	message := supplyChainDraftSource(71)
+	message.Content = "需要一百件合金部件，材质合金，预算人民币8000元/项目，下月交付"
+	message.OccurredAt = &message.SentAt
+	authorizer := &supplyChainDraftAuthorizationStub{message: message}
+	item := &model.SupplyChainItem{ID: "item-2", TenantID: 71, CustomerID: message.SenderID, Role: model.SupplyChainRoleBuyer, Status: "active", PrincipalType: "self", CurrentRevision: 1}
+	writer := &supplyChainDraftWriterStub{item: item}
+	service := NewSupplyChainDraftPersistenceService(authorizer, writer)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	draft := supplyChainNormalizedDraft(message)
+	draft.Status = "active"
+	draft.StatusReason = "normalized_active"
+	draft.PrincipalType = "self"
+	draft.PrincipalRelation = "self"
+	draft.LeaseToken = "lease-809"
+	draft.LeaseCheckedAt = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	draft.AgentID = 7
+	draft.AgentVersion = 2
+	draft.ConfigurationVersion = 3
+	draft.AuthorizationID = "scope-809"
+	draft.AuthorizationVersion = 2
+	draft.AccountGroupID = "group-809"
+	draft.AccountGroupVersion = 4
+	draft.Price = "预算人民币8000元/项目"
+	for index := range draft.Evidence {
+		if draft.Evidence[index].Field == "price" {
+			draft.Evidence[index].Quote = "预算人民币8000元/项目"
+		}
+	}
+	draft.PriceFact = &SupplyChainPriceFact{
+		Kind: SupplyChainPriceKindBudget, Currency: "CNY", Amount: "8000", Unit: "元",
+		BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded,
+		RawExpression: "预算人民币8000元/项目",
+	}
+	saved, err := service.PersistNormalizedDraft(ctx, 71, draft)
+	if err != nil || saved != item {
+		t.Fatalf("结构化草稿持久化失败: saved=%+v err=%v", saved, err)
+	}
+	write := writer.lastWrite
+	if write.LeaseToken != "lease-809" || !write.LeaseCheckedAt.Equal(draft.LeaseCheckedAt) ||
+		write.AgentID != 7 || write.AgentVersion != 2 || write.ConfigurationVersion != 3 || write.AuthorizationID != "scope-809" ||
+		write.AuthorizationVersion != 2 || write.AccountGroupID != "group-809" || write.AccountGroupVersion != 4 ||
+		write.Status != "active" || write.PrincipalType != "self" {
+		t.Fatalf("租约、冻结配置与语义状态未传入写入: %+v", write)
+	}
+	for _, marker := range []string{`"kind":"budget"`, `"status":"quoted"`, `"currency":"CNY"`, `"amount":"8000"`, `"unit":"元"`, `"billing_period":"project"`, `"tax_included":"included"`, `"raw":"预算人民币8000元/项目"`} {
+		if !strings.Contains(write.PriceJSON, marker) {
+			t.Fatalf("预算价格语义 JSON 缺少 %s: %s", marker, write.PriceJSON)
+		}
+	}
+	for _, marker := range []string{`"raw":"下月"`, `"start":"2027-01-01T00:00:00Z"`, `"end":"2027-02-01T00:00:00Z"`, `"granularity":"month"`} {
+		if !strings.Contains(write.TimeWindowJSON, marker) {
+			t.Fatalf("时间窗口语义 JSON 缺少 %s: %s", marker, write.TimeWindowJSON)
+		}
 	}
 }
 

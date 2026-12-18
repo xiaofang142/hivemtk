@@ -277,7 +277,7 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 	}
 	if buyerResult.Status != service.SupplyChainMatchRunStatusMatched || len(buyerResult.Pairs) != 1 ||
 		buyerResult.Pairs[0].PairStatus != "pending" || buyerResult.Pairs[0].FitClass != "exact" ||
-		!buyerResult.Pairs[0].Created || buyerResult.Pairs[0].ContributionCreated != 2 {
+		!buyerResult.Pairs[0].Created || buyerResult.Pairs[0].ContributionCreated != 0 {
 		t.Fatalf("unexpected buyer match result: %+v", buyerResult)
 	}
 	identity, err := service.NormalizeSupplyChainPairIdentity(
@@ -299,7 +299,7 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 		pair.BuyerItemID != fixture.buyerItemID || pair.SellerItemID != fixture.sellerItemID {
 		t.Fatalf("canonical pair state wrong: %+v", pair)
 	}
-	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 1, 2, 0, 0, 0)
+	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 1, 0, 0, 0, 0)
 
 	sellerResult, err := runtimeService.RunTaskMatch(ctx, fixture.tenantID, fixture.taskSellerID)
 	if err != nil {
@@ -310,7 +310,7 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 		sellerResult.Pairs[0].ContributionCreated != 0 {
 		t.Fatalf("reverse direction must update same pair without new contributions: %+v", sellerResult)
 	}
-	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 1, 2, 0, 0, 0)
+	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 1, 0, 0, 0, 0)
 
 	if err := database.WithContext(ctx).Create(&model.SupplyChainItemRevision{
 		TenantID: fixture.tenantID, ItemID: fixture.sellerItemID, Revision: 2,
@@ -320,6 +320,14 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 		PriceJSON:          `{"status":"quoted","min_amount":"7000","max_amount":"7000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`,
 		TimeWindowJSON:     `{"start":"2026-12-20T00:00:00Z","end":"2026-12-27T00:00:00Z"}`,
 		ConstraintsJSON:    `{}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainItemEvidence{
+		ID: "evidence-seller-131-revision-2", TenantID: fixture.tenantID, ItemID: fixture.sellerItemID, ItemRevision: 2,
+		SourceType: "system_message", ChannelAccountID: fixture.sellerAccount, ConversationID: "conversation-seller-131",
+		SystemMessageID: 503, ExternalEventID: "hub:503", AuthorID: "customer-seller-131",
+		SupportedField: "title", QuoteReference: "synthetic seller revised", ContentHash: "hash-seller-131-r2", OccurredAt: fixture.now,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +351,7 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 	if oldPair.Status != "invalidated" || oldPair.InvalidatedAt == nil {
 		t.Fatalf("old revision pair must become unpublishable: %+v", oldPair)
 	}
-	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 2, 4, 0, 0, 0)
+	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 2, 0, 0, 0, 0)
 
 	if err := database.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
 		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scopeID).
@@ -369,7 +377,7 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 			t.Fatalf("revocation must invalidate all pairs: %+v", storedPair)
 		}
 	}
-	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 2, 4, 0, 0, 0)
+	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 2, 0, 0, 0, 0)
 }
 
 func TestSupplyChainMatchRunRepository_RecallCoversAllAuthorizedPages(t *testing.T) {

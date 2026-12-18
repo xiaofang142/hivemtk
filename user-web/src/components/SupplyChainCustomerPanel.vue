@@ -1,0 +1,329 @@
+<template>
+  <section
+    class="supply-chain-customer-panel"
+    data-testid="supply-chain-customer-panel"
+  >
+    <div class="panel-head">
+      <div>
+        <strong>{{ t('supplyChain.workspace.customer360.title') }}</strong>
+        <span class="panel-hint">{{ t('supplyChain.workspace.customer360.hint') }}</span>
+      </div>
+      <el-button
+        link
+        type="primary"
+        data-testid="supply-chain-workspace-link"
+        @click="openWorkspace"
+      >
+        {{ t('supplyChain.entries.openWorkspace') }}
+      </el-button>
+    </div>
+    <div class="panel-actions">
+      <el-checkbox
+        v-model="includeHistorical"
+        data-testid="supply-chain-customer-history"
+        @change="reload"
+      >
+        {{ t('supplyChain.workspace.search.includeHistorical') }}
+      </el-checkbox>
+      <el-button
+        :loading="loading"
+        data-testid="supply-chain-customer-refresh"
+        @click="reload"
+      >
+        {{ t('supplyChain.workspace.library.refresh') }}
+      </el-button>
+    </div>
+    <el-alert
+      v-if="error"
+      data-testid="supply-chain-customer-error"
+      :title="error"
+      type="error"
+      :closable="false"
+      show-icon
+    />
+    <el-alert
+      v-else-if="restricted"
+      data-testid="supply-chain-customer-restricted"
+      :title="t('supplyChain.workspace.customer360.restrictedTitle')"
+      :description="t('supplyChain.workspace.customer360.restrictedDescription')"
+      type="warning"
+      :closable="false"
+      show-icon
+    />
+    <template v-else-if="loaded">
+      <el-alert
+        v-if="data.status === 'failed'"
+        data-testid="supply-chain-customer-failed"
+        :title="t('supplyChain.workspace.customer360.failedTitle')"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-else-if="data.status === 'processing'"
+        data-testid="supply-chain-customer-processing"
+        :title="t('supplyChain.workspace.customer360.processingTitle')"
+        :description="t('supplyChain.workspace.customer360.processingDescription')"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-else-if="data.status === 'no_visible_match'"
+        data-testid="supply-chain-customer-empty"
+        :title="t('supplyChain.workspace.customer360.noMatchTitle')"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <div
+        v-if="data.status !== 'failed' && data.status !== 'processing'"
+        class="dual-lists"
+      >
+        <div
+          class="role-list"
+          data-testid="supply-chain-buyer-list"
+        >
+          <div class="list-head">
+            <span>{{ t('supplyChain.workspace.customer360.buyerList') }}</span>
+            <span data-testid="supply-chain-buyer-count">
+              {{ t('supplyChain.workspace.common.buyerCount', { customers: data.buyer.total_customers, items: data.buyer.total_items }) }}
+            </span>
+          </div>
+          <div
+            v-if="!data.buyer.items.length"
+            class="empty-text"
+          >
+            {{ t('supplyChain.workspace.customer360.empty') }}
+          </div>
+          <div
+            v-for="item in data.buyer.items"
+            :key="item.item_id"
+            class="item-card"
+            data-testid="supply-chain-buyer-item"
+          >
+            <div class="item-head">
+              <strong>{{ item.title }}</strong>
+              <el-tag
+                size="small"
+                :type="item.historical ? 'info' : 'success'"
+              >
+                {{ item.historical ? t('supplyChain.workspace.common.historicalYes') : t('supplyChain.workspace.common.historicalNo') }}
+              </el-tag>
+              <el-tag
+                v-if="item.source_restricted"
+                size="small"
+                type="warning"
+              >
+                {{ t('supplyChain.workspace.common.sourceRestricted') }}
+              </el-tag>
+            </div>
+            <div class="muted">
+              {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
+              {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+              {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
+            </div>
+            <div
+              v-for="(evidence, index) in item.evidence || []"
+              :key="index"
+              class="evidence-line"
+            >
+              <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
+              <span class="muted">
+                {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
+                {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
+                {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id || t('supplyChain.workspace.common.unset') }}
+              </span>
+            </div>
+            <div class="match-line">
+              {{ t('supplyChain.workspace.common.visibleMatchCount', { count: item.visible_match_count ?? (item.matches || []).length }) }}
+            </div>
+            <div
+              v-for="match in item.matches || []"
+              :key="match.pair_id"
+              class="match-line"
+            >
+              <span>{{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
+            </div>
+          </div>
+        </div>
+        <div
+          class="role-list"
+          data-testid="supply-chain-seller-list"
+        >
+          <div class="list-head">
+            <span>{{ t('supplyChain.workspace.customer360.sellerList') }}</span>
+            <span data-testid="supply-chain-seller-count">
+              {{ t('supplyChain.workspace.common.sellerCount', { customers: data.seller.total_customers, items: data.seller.total_items }) }}
+            </span>
+          </div>
+          <div
+            v-if="!data.seller.items.length"
+            class="empty-text"
+          >
+            {{ t('supplyChain.workspace.customer360.empty') }}
+          </div>
+          <div
+            v-for="item in data.seller.items"
+            :key="item.item_id"
+            class="item-card"
+            data-testid="supply-chain-seller-item"
+          >
+            <div class="item-head">
+              <strong>{{ item.title }}</strong>
+              <el-tag
+                size="small"
+                :type="item.historical ? 'info' : 'success'"
+              >
+                {{ item.historical ? t('supplyChain.workspace.common.historicalYes') : t('supplyChain.workspace.common.historicalNo') }}
+              </el-tag>
+              <el-tag
+                v-if="item.source_restricted"
+                size="small"
+                type="warning"
+              >
+                {{ t('supplyChain.workspace.common.sourceRestricted') }}
+              </el-tag>
+            </div>
+            <div class="muted">
+              {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
+              {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+              {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
+            </div>
+            <div
+              v-for="(evidence, index) in item.evidence || []"
+              :key="index"
+              class="evidence-line"
+            >
+              <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
+              <span class="muted">
+                {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
+                {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
+                {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id || t('supplyChain.workspace.common.unset') }}
+              </span>
+            </div>
+            <div class="match-line">
+              {{ t('supplyChain.workspace.common.visibleMatchCount', { count: item.visible_match_count ?? (item.matches || []).length }) }}
+            </div>
+            <div
+              v-for="match in item.matches || []"
+              :key="match.pair_id"
+              class="match-line"
+            >
+              <span>{{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </section>
+</template>
+
+<script setup>
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import * as supplyChainApi from '@/api/supplyChain'
+
+const props = defineProps({
+  customerId: { type: String, default: '' },
+  sourceAccountId: { type: String, default: '' },
+  autoLoad: { type: Boolean, default: true }
+})
+
+const { t } = useI18n({ useScope: 'global' })
+const router = useRouter()
+const loading = ref(false)
+const loaded = ref(false)
+const error = ref('')
+const includeHistorical = ref(false)
+const data = ref(normalizeProjection({}))
+
+const restricted = computed(() => data.value.status === 'restricted')
+
+function normalizePage(page) {
+  return {
+    total_items: Number(page?.total_items) || 0,
+    total_customers: Number(page?.total_customers) || 0,
+    items: Array.isArray(page?.items) ? page.items : []
+  }
+}
+
+function normalizeProjection(payload) {
+  return {
+    status: payload?.status || '',
+    task_status: payload?.task_status || 'none',
+    buyer: normalizePage(payload?.buyer),
+    seller: normalizePage(payload?.seller)
+  }
+}
+
+function errorText(failure) {
+  const status = failure?.status || failure?.response?.status
+  if (status === 401 || status === 403) return t('supplyChain.workspace.errors.permissionDenied')
+  return failure?.message || t('supplyChain.workspace.customer360.loadFailed')
+}
+
+async function load() {
+  const customerId = String(props.customerId || '').trim()
+  error.value = ''
+  if (!customerId) {
+    data.value = normalizeProjection({})
+    loaded.value = false
+    return
+  }
+  loading.value = true
+  try {
+    const params = {
+      customer_id: customerId,
+      include_historical: includeHistorical.value,
+      buyer_page: 1,
+      buyer_page_size: 20,
+      seller_page: 1,
+      seller_page_size: 20
+    }
+    if (props.sourceAccountId) params.account_id = props.sourceAccountId
+    data.value = normalizeProjection(await supplyChainApi.getSupplyChainCustomer360(params))
+    loaded.value = true
+  } catch (failure) {
+    data.value = normalizeProjection({})
+    loaded.value = false
+    error.value = errorText(failure)
+  } finally {
+    loading.value = false
+  }
+}
+
+function reload() {
+  return load()
+}
+
+function openWorkspace() {
+  const query = { mode: 'customer360' }
+  if (props.customerId) query.customer_id = String(props.customerId)
+  Promise.resolve(router?.push?.({ path: '/supplyChain/workspace', query })).catch(() => {})
+}
+
+onMounted(() => {
+  if (props.autoLoad) load()
+})
+
+watch(() => [props.customerId, props.sourceAccountId], () => {
+  if (props.autoLoad) load()
+})
+</script>
+
+<style scoped>
+.supply-chain-customer-panel { margin-top: 12px; }
+.panel-head, .list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.panel-hint, .muted { color: #909399; font-size: 12px; }
+.panel-actions { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.dual-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.role-list { border: 1px solid #ebeef5; border-radius: 6px; padding: 10px; min-width: 0; }
+.item-card { border-top: 1px solid #ebeef5; margin-top: 8px; padding-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.item-head, .evidence-line, .match-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.empty-text { padding: 12px 0; color: #909399; text-align: center; }
+@media (max-width: 900px) { .dual-lists { grid-template-columns: minmax(0, 1fr); } }
+</style>

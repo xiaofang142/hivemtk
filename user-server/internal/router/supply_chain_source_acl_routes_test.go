@@ -200,7 +200,7 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 	})
 	const notificationID = "acl-notification-731"
 	create(&model.SupplyChainNotificationEvent{
-		ID: notificationID, TenantID: tid, PairID: pairID, ChannelAccountID: "201",
+		ID: notificationID, TenantID: tid, PairID: pairID, ChannelAccountID: "201", Channel: "wecom",
 		GroupVersion: buyerGroupVer, ViewLevel: "safe_task", TemplateVersion: 1, Status: "pending",
 	})
 	bothRecipient := model.SupplyChainNotificationRecipient{TenantID: tid, NotificationID: notificationID, EmployeeUserID: bothID, ChannelIdentity: "wecom-both-731", IdentityVersion: 1}
@@ -277,10 +277,15 @@ type supplyChainACLDetailEnvelope struct {
 			CustomerName string `json:"customer_name"`
 			ItemID       string `json:"item_id"`
 			Price        string `json:"price"`
+			ItemStatus   string `json:"item_status"`
+			Historical   bool   `json:"historical"`
 			Sources      []struct {
-				SessionID string `json:"session_id"`
-				MessageID string `json:"message_id"`
-				Excerpt   string `json:"excerpt"`
+				EvidenceID string `json:"evidence_id"`
+				SourceType string `json:"source_type"`
+				SessionID  string `json:"session_id"`
+				MessageID  string `json:"message_id"`
+				AuthorID   string `json:"author_id"`
+				Excerpt    string `json:"excerpt"`
 			} `json:"sources"`
 		} `json:"buyer"`
 		Seller *struct {
@@ -288,10 +293,15 @@ type supplyChainACLDetailEnvelope struct {
 			CustomerName string `json:"customer_name"`
 			ItemID       string `json:"item_id"`
 			Price        string `json:"price"`
+			ItemStatus   string `json:"item_status"`
+			Historical   bool   `json:"historical"`
 			Sources      []struct {
-				SessionID string `json:"session_id"`
-				MessageID string `json:"message_id"`
-				Excerpt   string `json:"excerpt"`
+				EvidenceID string `json:"evidence_id"`
+				SourceType string `json:"source_type"`
+				SessionID  string `json:"session_id"`
+				MessageID  string `json:"message_id"`
+				AuthorID   string `json:"author_id"`
+				Excerpt    string `json:"excerpt"`
 			} `json:"sources"`
 		} `json:"seller"`
 	} `json:"data"`
@@ -343,6 +353,60 @@ func TestSupplyChainACLRoutesNotificationDetailAllowsFullAndFailsClosed(t *testi
 			len(envelope.Data.Buyer.Sources) != 1 || envelope.Data.Buyer.Sources[0].Excerpt != "买方原话需要上海投流" ||
 			len(envelope.Data.Seller.Sources) != 1 || envelope.Data.Seller.Sources[0].Excerpt != "卖方原话承接上海投流" {
 			t.Fatalf("full view missing authorized bilateral content: %s", recorder.Body.String())
+		}
+	})
+	t.Run("historical revised item keeps authorized full view", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		revision := model.SupplyChainItemRevision{
+			TenantID: fixture.tenantID, ItemID: fixture.buyerItemID, Revision: 2,
+			Title: "新一轮买方需求", ProductServiceType: "广告投流", Description: "更新后的需求",
+			PriceJSON: `{"raw":"预算8000元/项目"}`, TimeWindowJSON: `{"raw":"下周"}`,
+			SpecificationsJSON: `{}`, QuantityDeliveryJSON: `{}`, LocationRemoteJSON: `{}`, ConstraintsJSON: `{}`,
+			ContentHash: "historical-revision-hash",
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Create(&revision).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerItemID).
+			Updates(map[string]any{"status": "archived", "current_revision": 2}).Error; err != nil {
+			t.Fatal(err)
+		}
+		recorder := fixture.detailRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.bothRecipientID)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("expected historical full view 200, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		envelope := decodeSupplyChainACLDetail(t, recorder)
+		if envelope.Data.Kind != service.SupplyChainNotificationFullView || envelope.Data.Buyer == nil ||
+			!envelope.Data.Buyer.Historical || envelope.Data.Buyer.ItemStatus != "archived" ||
+			len(envelope.Data.Buyer.Sources) != 1 || envelope.Data.Buyer.Sources[0].Excerpt != "买方原话需要上海投流" {
+			t.Fatalf("historical full view missing original authorized evidence: %s", recorder.Body.String())
+		}
+	})
+	t.Run("manual source evidence is authorized without forged message identity", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		manual := model.SupplyChainItemEvidence{
+			ID: "acl-detail-manual-evidence-731", TenantID: fixture.tenantID, ItemID: fixture.buyerItemID, ItemRevision: 1,
+			SourceType: "manual", AuthorID: strconv.FormatUint(uint64(fixture.bothUserID), 10),
+			SupportedField: "description", QuoteReference: "人工补充买方预算",
+			ContentHash: "manual-detail-content-hash", OccurredAt: time.Now().UTC().Add(time.Minute),
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Create(&manual).Error; err != nil {
+			t.Fatal(err)
+		}
+		recorder := fixture.detailRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.bothRecipientID)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("expected manual-source full view 200, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		envelope := decodeSupplyChainACLDetail(t, recorder)
+		if envelope.Data.Kind != service.SupplyChainNotificationFullView || envelope.Data.Buyer == nil ||
+			len(envelope.Data.Buyer.Sources) != 2 {
+			t.Fatalf("manual source full view missing evidence: %s", recorder.Body.String())
+		}
+		manualSource := envelope.Data.Buyer.Sources[1]
+		if manualSource.EvidenceID != manual.ID || manualSource.SourceType != "manual" ||
+			manualSource.SessionID != "" || manualSource.MessageID != "" || manualSource.Excerpt != "人工补充买方预算" {
+			t.Fatalf("manual source must expose real evidence id and no fake system message: %+v", manualSource)
 		}
 	})
 	t.Run("single side group returns safe task", func(t *testing.T) {
@@ -466,6 +530,8 @@ type supplyChainACLEmployeeActionEnvelope struct {
 		CustomerID  string `json:"customer_id"`
 		TenantID    uint   `json:"tenant_id"`
 		ActorUserID uint   `json:"actor_user_id"`
+		BeforeState string `json:"before_state"`
+		AfterState  string `json:"after_state"`
 	} `json:"data"`
 }
 
@@ -632,6 +698,78 @@ func TestSupplyChainACLRoutesEmployeeActionAllowsEvidenceAndManualAndFailsClosed
 		}
 		if fixture.countEmployeeActions() != 0 {
 			t.Fatal("missing evidence must not persist action")
+		}
+	})
+}
+
+func TestSupplyChainACLRoutesEmployeeActionComputesStateAndRejectsSystemEvents(t *testing.T) {
+	t.Run("business action ignores client before and after state", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		body := fmt.Sprintf(`{"action":"claimed","customer_id":%q,"before_state":"resolved","after_state":"resolved","reason":"认领"}`, fixture.buyerCustomerID)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, body)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("claimed action should succeed: %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		var envelope supplyChainACLEmployeeActionEnvelope
+		if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("decode action response: %v", err)
+		}
+		if envelope.Data.BeforeState != "unhandled" || envelope.Data.AfterState != "claimed" {
+			t.Fatalf("state must be computed by server projection: %+v", envelope.Data)
+		}
+		contactBody := fmt.Sprintf(`{"action":"contacted","customer_id":%q,"before_state":"unhandled","after_state":"unhandled","reason":"已联系"}`, fixture.buyerCustomerID)
+		contactRecorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, contactBody)
+		if contactRecorder.Code != http.StatusOK {
+			t.Fatalf("contacted transition should succeed: %d body=%s", contactRecorder.Code, contactRecorder.Body.String())
+		}
+		var contactEnvelope supplyChainACLEmployeeActionEnvelope
+		if err := json.Unmarshal(contactRecorder.Body.Bytes(), &contactEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		if contactEnvelope.Data.BeforeState != "claimed" || contactEnvelope.Data.AfterState != "contacted" {
+			t.Fatalf("transition chain projection wrong: %+v", contactEnvelope.Data)
+		}
+	})
+	t.Run("delivered is system only", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		body := fmt.Sprintf(`{"action":"delivered","customer_id":%q}`, fixture.buyerCustomerID)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, body)
+		if recorder.Code == http.StatusOK || fixture.countEmployeeActions() != 0 {
+			t.Fatalf("delivered must be rejected without persistence: %d body=%s actions=%d", recorder.Code, recorder.Body.String(), fixture.countEmployeeActions())
+		}
+		fixture.assertNotificationPending()
+	})
+	t.Run("read and opened record independent events", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		for _, action := range []string{"opened", "read", "source_clicked"} {
+			body := fmt.Sprintf(`{"action":%q,"customer_id":%q,"before_state":"claimed","after_state":"claimed"}`, action, fixture.buyerCustomerID)
+			recorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, body)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("observation %s should record: %d body=%s", action, recorder.Code, recorder.Body.String())
+			}
+			var envelope supplyChainACLEmployeeActionEnvelope
+			if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if envelope.Data.Action != action || envelope.Data.BeforeState != "" || envelope.Data.AfterState != "" {
+				t.Fatalf("observation %s must not alter business state: %+v", action, envelope.Data)
+			}
+		}
+		if fixture.countEmployeeActions() != 3 {
+			t.Fatalf("expected three independent observation events, got %d", fixture.countEmployeeActions())
+		}
+	})
+	t.Run("revoked pair scope rejects action", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scopeID).
+			Updates(map[string]any{"status": model.SupplyChainStatusRevoked, "version": 2}).Error; err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(`{"action":"claimed","customer_id":%q,"reason":"认领"}`, fixture.buyerCustomerID)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, body)
+		if recorder.Code == http.StatusOK || fixture.countEmployeeActions() != 0 {
+			t.Fatalf("revoked scope must reject action: %d body=%s", recorder.Code, recorder.Body.String())
 		}
 	})
 }

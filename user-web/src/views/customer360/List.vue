@@ -158,6 +158,13 @@
               CRM · {{ $t('menu.customer360') }}
             </el-button>
             <el-button
+              class="customer-supply-chain"
+              data-testid="customer360-supply-chain"
+              @click="activeTab = 'supplyChain'"
+            >
+              {{ $t('supplyChain.entries.customer360Tab') }}
+            </el-button>
+            <el-button
               type="primary"
               @click="contactCustomer"
             >
@@ -284,10 +291,39 @@
           name="communications"
         >
           <el-card>
+            <SupplyChainChatPanel
+              v-if="activeTab === 'communications'"
+              :customer-id="String(current.id)"
+            />
             <CRMSourceHistory
               v-if="activeTab === 'communications'"
               :customer-id="String(current.id)"
             />
+          </el-card>
+        </el-tab-pane>
+
+        <el-tab-pane
+          :label="$t('supplyChain.entries.customer360Tab')"
+          name="supplyChain"
+        >
+          <el-card>
+            <SupplyChainCustomerPanel
+              v-if="activeTab === 'supplyChain' && current"
+              :customer-id="String(current.id)"
+              :source-account-id="selectedAccount"
+            />
+            <div
+              v-if="activeTab === 'supplyChain' && current"
+              class="supply-chain-actions"
+            >
+              <el-button
+                type="primary"
+                data-testid="customer360-supply-chain-workspace"
+                @click="openSupplyChainWorkspace"
+              >
+                {{ $t('supplyChain.entries.openWorkspace') }}
+              </el-button>
+            </div>
           </el-card>
         </el-tab-pane>
 
@@ -500,6 +536,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerList, getCustomerDetail, addCustomerTag, removeCustomerTag, getCustomerEvents } from '@/api/customer360.js'
 import { tagText } from './customerTagText'
 import CRMSourceHistory from '@/views/crm/CRMSourceHistory.vue'
+import SupplyChainCustomerPanel from '@/components/SupplyChainCustomerPanel.vue'
+import SupplyChainChatPanel from '@/components/SupplyChainChatPanel.vue'
 import { createSession, sendMessage } from '@/api/customerSession.js'
 import CustomerCommerce from './CustomerCommerce.vue'
 import { commerceText } from './commerceText'
@@ -549,10 +587,18 @@ function openCrmProfile() {
   if (!current.value) return
   router.push({ name: 'CrmProfile360', params: { id: current.value.id }, query: { source_account_id: selectedAccount.value || undefined } })
 }
+function openSupplyChainWorkspace() {
+  if (!current.value) return
+  router.push({
+    path: '/supplyChain/workspace',
+    query: { mode: 'customer360', customer_id: String(current.value.id) }
+  })
+}
 const activeTab = ref('basic')
 const behaviors = ref([])
 const companyRelations = ref([])
 if (route.query?.tab === 'followup-records') activeTab.value = 'followup-records'
+if (route.query?.tab === 'supplyChain') activeTab.value = 'supplyChain'
 const contactVisible = ref(false)
 const contactForm = ref({ content: '' })
 const submittingContact = ref(false)
@@ -808,6 +854,7 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="scss">
+.supply-chain-actions { margin-top: 10px; }
 .customer-tag-sources {
   display: flex;
   align-items: center;

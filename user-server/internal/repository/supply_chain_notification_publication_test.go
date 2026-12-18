@@ -262,9 +262,9 @@ func TestSupplyChainNotificationPublicationRejectsUnavailableContextAndInvalidIn
 	invalidVisibility := write
 	invalidVisibility.Notifications = append([]repository.SupplyChainNotificationEventWrite(nil), write.Notifications...)
 	invalidVisibility.Notifications[0].Recipients = append([]repository.SupplyChainNotificationRecipientWrite(nil), write.Notifications[0].Recipients...)
-	invalidVisibility.Notifications[0].Recipients[0].SellerVisibility.Proven = false
+	invalidVisibility.Notifications[0].Recipients[0].SellerVisibility.TenantID = fixture.tenantID + 1
 	if _, err := repositoryInstance.PublishSupplyChainNotification(ctx, invalidVisibility); !errors.Is(err, repository.ErrSupplyChainNotificationPublicationInvalid) {
-		t.Fatalf("unproven visibility must be rejected, got %v", err)
+		t.Fatalf("cross-tenant visibility proof must be rejected, got %v", err)
 	}
 	assertSupplyChainPublicationRowCounts(t, ctx, database, fixture.tenantID, 0, 0, 0, 0, 0)
 }
@@ -639,7 +639,7 @@ func (fixture supplyChainPublicationFixture) buyerVisibilityProof() repository.S
 	return repository.SupplyChainNotificationVisibilityProof{
 		TenantID: fixture.tenantID, Current: true, Proven: true, Customer: true, Item: true,
 		Sources: []repository.SupplyChainNotificationSourceVisibilityProof{
-			{SessionID: fixture.buyerConversationID, MessageID: "9101", Visible: true},
+			{EvidenceID: "publication-buyer-evidence-91", AccountID: fixture.buyerAccountID, SourceType: "system_message", SessionID: fixture.buyerConversationID, MessageID: "9101", AuthorID: fixture.buyerCustomerID, Visible: true},
 		},
 	}
 }
@@ -648,7 +648,7 @@ func (fixture supplyChainPublicationFixture) sellerVisibilityProof() repository.
 	return repository.SupplyChainNotificationVisibilityProof{
 		TenantID: fixture.tenantID, Current: true, Proven: true, Customer: true, Item: true,
 		Sources: []repository.SupplyChainNotificationSourceVisibilityProof{
-			{SessionID: fixture.sellerConversationID, MessageID: "9102", Visible: true},
+			{EvidenceID: "publication-seller-evidence-91", AccountID: fixture.sellerAccountID, SourceType: "system_message", SessionID: fixture.sellerConversationID, MessageID: "9102", AuthorID: fixture.sellerCustomerID, Visible: true},
 		},
 	}
 }

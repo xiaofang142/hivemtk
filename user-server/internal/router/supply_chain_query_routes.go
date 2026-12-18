@@ -60,7 +60,7 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 	if !ok || contextTenantID == 0 || contextTenantID != tenantID {
 		return nil, service.ErrSupplyChainQueryScopeInvalid
 	}
-	scope, err := executor.permission.Resolve(ctx, userID)
+	scope, err := executor.permission.ResolveSupplyChainObjectScope(ctx, userID)
 	if err != nil {
 		return nil, service.ErrSupplyChainQueryScopeInvalid
 	}
@@ -154,8 +154,9 @@ func supplyChainQueryServiceInputFromData(data *repository.SupplyChainQueryData)
 		}
 		for _, evidence := range item.Evidence {
 			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{
-				TenantID: data.TenantID, SourceAccountID: evidence.SourceAccountID,
-				SessionID: evidence.SessionID, MessageID: evidence.MessageID,
+				TenantID: data.TenantID, EvidenceID: evidence.EvidenceID, SourceType: evidence.SourceType,
+				SourceAccountID: evidence.SourceAccountID,
+				SessionID:       evidence.SessionID, MessageID: evidence.MessageID,
 				AuthorID: evidence.AuthorID, Excerpt: evidence.Excerpt,
 			})
 		}
@@ -216,7 +217,7 @@ func (provider *supplyChainCustomerPermissionProofProvider) LoadSupplyChainQuery
 	if !ok || contextTenantID == 0 || contextTenantID != request.TenantID {
 		return repository.SupplyChainQueryProofSet{}, repository.ErrSupplyChainQueryProofUnavailable
 	}
-	scope, err := provider.permission.Resolve(ctx, request.ViewerUserID)
+	scope, err := provider.permission.ResolveSupplyChainObjectScope(ctx, request.ViewerUserID)
 	if err != nil {
 		return repository.SupplyChainQueryProofSet{}, err
 	}

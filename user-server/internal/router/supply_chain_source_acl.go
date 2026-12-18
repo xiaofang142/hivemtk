@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -61,7 +62,7 @@ func (acl *supplyChainSourceACL) resolveViewerScope(ctx context.Context, tenantI
 	if acl == nil || acl.permission == nil || !supplyChainACLContextTenantAllowed(ctx, tenantID) || viewerUserID == 0 {
 		return service.CustomerDataScope{}, false, nil
 	}
-	scope, err := acl.permission.Resolve(ctx, viewerUserID)
+	scope, err := acl.permission.ResolveSupplyChainObjectScope(ctx, viewerUserID)
 	if err != nil {
 		return scope, false, err
 	}
@@ -214,8 +215,9 @@ func supplyChainNotificationDetailDeniedSide(
 	sources := make([]service.SupplyChainNotificationDetailSourceAuthorization, 0, len(side.Sources))
 	for _, source := range side.Sources {
 		sources = append(sources, service.SupplyChainNotificationDetailSourceAuthorization{
-			AccountID: source.AccountID, SessionID: source.SessionID,
-			MessageID: source.MessageID, AuthorID: source.AuthorID, Visible: false,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
+			AuthorID: source.AuthorID, Visible: false,
 		})
 	}
 	return service.SupplyChainNotificationDetailObjectAuthorization{
@@ -238,7 +240,8 @@ func (acl *supplyChainSourceACL) notificationEvent(
 		return model.SupplyChainNotificationEvent{}, false, err
 	}
 	if event.TenantID != tenantID || event.ID != notificationID ||
-		strings.TrimSpace(event.PairID) == "" || strings.TrimSpace(event.ChannelAccountID) == "" || event.GroupVersion == 0 {
+		strings.TrimSpace(event.PairID) == "" || strings.TrimSpace(event.ChannelAccountID) == "" ||
+		!supplyChainACLValidIdentitySource(event.Channel) || event.GroupVersion == 0 {
 		return model.SupplyChainNotificationEvent{}, false, nil
 	}
 	return event, true, nil
@@ -395,7 +398,7 @@ func (acl *supplyChainSourceACL) notificationGroupCurrent(
 	}
 	if strings.TrimSpace(snapshot.ChannelIdentity) == "" ||
 		snapshot.ChannelIdentity != strings.TrimSpace(recipient.ChannelIdentity) ||
-		strings.ToLower(strings.TrimSpace(snapshot.IdentitySource)) != eventChannelCode {
+		strings.ToLower(strings.TrimSpace(snapshot.IdentitySource)) != strings.ToLower(strings.TrimSpace(eventChannelCode)) {
 		return true, false, nil
 	}
 	var employee model.SystemUser
@@ -410,7 +413,7 @@ func (acl *supplyChainSourceACL) notificationGroupCurrent(
 	if employee.TenantID != tenantID || employee.ID != viewerUserID || employee.Status != 1 || !employee.Enabled {
 		return true, false, nil
 	}
-	if supplyChainACLUserChannelIdentity(employee, eventChannelCode) != snapshot.ChannelIdentity {
+	if supplyChainACLUserChannelIdentity(employee, strings.ToLower(strings.TrimSpace(eventChannelCode))) != snapshot.ChannelIdentity {
 		return true, false, nil
 	}
 	return true, true, nil
@@ -442,8 +445,7 @@ func (acl *supplyChainSourceACL) notificationItemCurrent(
 		return false, err
 	}
 	if item.TenantID != tenantID || item.ID != itemID || item.CustomerID != strings.TrimSpace(side.CustomerID) ||
-		item.Role != role || item.SourceAccountID != strings.TrimSpace(side.SourceAccountID) ||
-		item.Status != model.SupplyChainStatusActive || item.CurrentRevision != revision {
+		item.Role != role || item.SourceAccountID != strings.TrimSpace(side.SourceAccountID) {
 		return false, nil
 	}
 	var revisionRow model.SupplyChainItemRevision
@@ -475,8 +477,9 @@ func (acl *supplyChainSourceACL) notificationDetailSideAuthorization(
 	}
 	for _, source := range side.Sources {
 		object.Sources = append(object.Sources, service.SupplyChainNotificationDetailSourceAuthorization{
-			AccountID: source.AccountID, SessionID: source.SessionID,
-			MessageID: source.MessageID, AuthorID: source.AuthorID, Visible: false,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
+			AuthorID: source.AuthorID, Visible: false,
 		})
 	}
 	groupCurrent, identityBound, err := acl.notificationGroupCurrent(
@@ -498,16 +501,66 @@ func (acl *supplyChainSourceACL) notificationDetailSideAuthorization(
 	object.Customer = groupCurrent && identityBound && customerAllowed
 	object.Item = groupCurrent && identityBound && customerAllowed && itemMatches && accountAllowed
 	for index, source := range side.Sources {
-		sourceAllowed, err := acl.authorizeSource(ctx, tenantID, viewerUserID, scope, repository.SupplyChainQuerySourceReference{
-			AccountID: strings.TrimSpace(source.AccountID), SessionID: strings.TrimSpace(source.SessionID),
-			MessageID: strings.TrimSpace(source.MessageID), AuthorID: strings.TrimSpace(source.AuthorID),
-		})
+		sourceAllowed := false
+		if strings.EqualFold(strings.TrimSpace(source.SourceType), "manual") {
+			sourceAllowed, err = acl.notificationDetailManualEvidenceAllowed(ctx, tenantID, scope, side, role, pair, source)
+		} else {
+			var authorized bool
+			authorized, err = acl.authorizeSource(ctx, tenantID, viewerUserID, scope, repository.SupplyChainQuerySourceReference{
+				AccountID: strings.TrimSpace(source.AccountID), SessionID: strings.TrimSpace(source.SessionID),
+				MessageID: strings.TrimSpace(source.MessageID), AuthorID: strings.TrimSpace(source.AuthorID),
+			})
+			sourceAllowed = authorized
+		}
 		if err != nil {
 			return object, false, err
 		}
 		object.Sources[index].Visible = object.Customer && object.Item && sourceAllowed
 	}
 	return object, groupCurrent, nil
+}
+
+func (acl *supplyChainSourceACL) notificationDetailManualEvidenceAllowed(
+	ctx context.Context,
+	tenantID uint,
+	scope service.CustomerDataScope,
+	side service.SupplyChainNotificationDetailSideAuthorizationRequest,
+	role string,
+	pair model.SupplyChainMatchPair,
+	source service.SupplyChainNotificationDetailSourceReference,
+) (bool, error) {
+	evidenceID := strings.TrimSpace(source.EvidenceID)
+	if evidenceID == "" {
+		return false, nil
+	}
+	itemID := pair.BuyerItemID
+	revision := pair.BuyerRevision
+	if role == model.SupplyChainRoleSeller {
+		itemID = pair.SellerItemID
+		revision = pair.SellerRevision
+	}
+	var evidence model.SupplyChainItemEvidence
+	err := acl.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", tenantID, evidenceID).First(&evidence).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if evidence.TenantID != tenantID || evidence.ID != evidenceID || evidence.ItemID != itemID || evidence.ItemRevision != revision ||
+		evidence.SourceType != "manual" || evidence.SystemMessageID != 0 ||
+		strings.TrimSpace(evidence.ExternalEventID) != "" || strings.TrimSpace(evidence.ConversationID) != "" ||
+		strings.TrimSpace(evidence.AuthorID) == "" || strings.TrimSpace(evidence.SupportedField) == "" ||
+		strings.TrimSpace(evidence.QuoteReference) == "" {
+		return false, nil
+	}
+	evidenceAccountID := strings.TrimSpace(evidence.ChannelAccountID)
+	sideAccountID := strings.TrimSpace(side.SourceAccountID)
+	if evidenceAccountID != "" && evidenceAccountID != sideAccountID {
+		return false, nil
+	}
+	return supplyChainCustomerScopeAllowsAccount(scope, sideAccountID), nil
 }
 
 func (acl *supplyChainSourceACL) AuthorizeSupplyChainNotificationDetail(
@@ -554,11 +607,8 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainNotificationDetail(
 	if !pairOK {
 		return denied, nil
 	}
-	eventChannelCode, codeOK, err := acl.accountChannelCode(ctx, request.TenantID, event.ChannelAccountID)
-	if err != nil {
-		return denied, err
-	}
-	if !codeOK {
+	eventChannelCode := strings.ToLower(strings.TrimSpace(event.Channel))
+	if !supplyChainACLValidIdentitySource(eventChannelCode) {
 		return denied, nil
 	}
 	buyerAuthorization, buyerGroupCurrent, err := acl.notificationDetailSideAuthorization(
@@ -607,7 +657,7 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeEvidence(
 		return false, err
 	}
 	if evidence.TenantID != tenantID || evidence.ID != strings.TrimSpace(evidenceID) ||
-		strings.TrimSpace(evidence.ItemID) == "" || evidence.ItemRevision == 0 || strings.TrimSpace(evidence.AuthorID) == "" {
+		strings.TrimSpace(evidence.ItemID) == "" || evidence.ItemRevision == 0 {
 		return false, nil
 	}
 	var item model.SupplyChainItem
@@ -630,17 +680,29 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeEvidence(
 	if !customerAllowed || !supplyChainCustomerScopeAllowsAccount(scope, item.SourceAccountID) {
 		return false, nil
 	}
+	return acl.supplyChainACLEvidenceAllowed(ctx, tenantID, actorUserID, scope, item, evidence)
+}
+
+func (acl *supplyChainSourceACL) supplyChainACLEvidenceAllowed(
+	ctx context.Context,
+	tenantID uint,
+	actorUserID uint,
+	scope service.CustomerDataScope,
+	item model.SupplyChainItem,
+	evidence model.SupplyChainItemEvidence,
+) (bool, error) {
 	sourceType := strings.TrimSpace(evidence.SourceType)
 	switch sourceType {
 	case "manual":
 		channelAccountID := strings.TrimSpace(evidence.ChannelAccountID)
 		if evidence.SystemMessageID != 0 || strings.TrimSpace(evidence.ExternalEventID) != "" ||
 			strings.TrimSpace(evidence.ConversationID) != "" ||
+			strings.TrimSpace(evidence.AuthorID) == "" ||
 			strings.TrimSpace(evidence.SupportedField) == "" || strings.TrimSpace(evidence.QuoteReference) == "" ||
 			(channelAccountID != "" && channelAccountID != strings.TrimSpace(item.SourceAccountID)) {
 			return false, nil
 		}
-		return true, nil
+		return supplyChainCustomerScopeAllowsAccount(scope, item.SourceAccountID), nil
 	case "system_message", "external_event":
 		accountID := strings.TrimSpace(evidence.ChannelAccountID)
 		sessionID := strings.TrimSpace(evidence.ConversationID)
@@ -662,4 +724,219 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeEvidence(
 	default:
 		return false, nil
 	}
+}
+
+func (acl *supplyChainSourceACL) currentSupplyChainEmployee(ctx context.Context, tenantID, userID uint) (bool, error) {
+	if acl == nil || acl.database == nil || userID == 0 {
+		return false, nil
+	}
+	var employee model.SystemUser
+	err := acl.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, userID).First(&employee).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return employee.TenantID == tenantID && employee.ID == userID && employee.Status == 1 && employee.Enabled, nil
+}
+
+func (acl *supplyChainSourceACL) currentPairItem(
+	ctx context.Context,
+	tenantID uint,
+	itemID string,
+	role string,
+	revision uint,
+	now time.Time,
+) (model.SupplyChainItem, bool, error) {
+	var item model.SupplyChainItem
+	err := acl.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, itemID).First(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.SupplyChainItem{}, false, nil
+	}
+	if err != nil {
+		return model.SupplyChainItem{}, false, err
+	}
+	if item.TenantID != tenantID || item.ID != itemID || item.Role != role || item.Status != model.SupplyChainStatusActive ||
+		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" ||
+		item.CurrentRevision == 0 || item.CurrentRevision != revision ||
+		(item.ValidFrom != nil && now.Before(*item.ValidFrom)) ||
+		(item.ValidUntil != nil && !now.Before(*item.ValidUntil)) {
+		return model.SupplyChainItem{}, false, nil
+	}
+	return item, true, nil
+}
+
+func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
+	ctx context.Context,
+	request service.SupplyChainEmployeeActionAuthorizationRequest,
+) (bool, error) {
+	if acl == nil || acl.database == nil || acl.permission == nil || acl.sourcePermissions == nil ||
+		request.TenantID == 0 || request.ActorUserID == 0 || strings.TrimSpace(request.NotificationID) == "" ||
+		!supplyChainACLContextTenantAllowed(ctx, request.TenantID) {
+		return false, nil
+	}
+	scope, ok, err := acl.resolveViewerScope(ctx, request.TenantID, request.ActorUserID)
+	if err != nil || !ok {
+		return false, err
+	}
+	employeeCurrent, err := acl.currentSupplyChainEmployee(ctx, request.TenantID, request.ActorUserID)
+	if err != nil || !employeeCurrent {
+		return false, err
+	}
+	event, eventOK, err := acl.notificationEvent(ctx, request.TenantID, strings.TrimSpace(request.NotificationID))
+	if err != nil || !eventOK {
+		return false, err
+	}
+	if strings.TrimSpace(event.PairID) == "" || strings.TrimSpace(event.ChannelAccountID) == "" || event.GroupVersion == 0 {
+		return false, nil
+	}
+	var pair model.SupplyChainMatchPair
+	err = acl.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", request.TenantID, event.PairID).First(&pair).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if pair.TenantID != request.TenantID || pair.ID != event.PairID || pair.InvalidatedAt != nil ||
+		strings.TrimSpace(pair.BuyerItemID) == "" || strings.TrimSpace(pair.SellerItemID) == "" ||
+		pair.BuyerItemID == pair.SellerItemID || pair.BuyerRevision == 0 || pair.SellerRevision == 0 ||
+		pair.MatchScopeID == nil || pair.MatchScopeVersion == nil ||
+		strings.TrimSpace(*pair.MatchScopeID) == "" || *pair.MatchScopeVersion == 0 {
+		return false, nil
+	}
+	switch pair.Status {
+	case "pending", "notified", "accepted":
+	default:
+		return false, nil
+	}
+	var scopeAuthorization model.SupplyChainMatchScopeAuthorization
+	err = acl.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND version = ?", request.TenantID, strings.TrimSpace(*pair.MatchScopeID), *pair.MatchScopeVersion).
+		First(&scopeAuthorization).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	now := time.Now().UTC()
+	if scopeAuthorization.TenantID != request.TenantID || scopeAuthorization.ID != strings.TrimSpace(*pair.MatchScopeID) ||
+		scopeAuthorization.Version != *pair.MatchScopeVersion || scopeAuthorization.Status != model.SupplyChainStatusActive ||
+		(scopeAuthorization.EffectiveAt != nil && now.Before(*scopeAuthorization.EffectiveAt)) ||
+		(scopeAuthorization.ExpiresAt != nil && !now.Before(*scopeAuthorization.ExpiresAt)) {
+		return false, nil
+	}
+	buyerItem, buyerCurrent, err := acl.currentPairItem(ctx, request.TenantID, pair.BuyerItemID, model.SupplyChainRoleBuyer, pair.BuyerRevision, now)
+	if err != nil || !buyerCurrent {
+		return false, err
+	}
+	sellerItem, sellerCurrent, err := acl.currentPairItem(ctx, request.TenantID, pair.SellerItemID, model.SupplyChainRoleSeller, pair.SellerRevision, now)
+	if err != nil || !sellerCurrent {
+		return false, err
+	}
+	var recipient model.SupplyChainNotificationRecipient
+	err = acl.database.WithContext(ctx).
+		Where("tenant_id = ? AND notification_id = ? AND employee_user_id = ?", request.TenantID, event.ID, request.ActorUserID).
+		First(&recipient).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if recipient.TenantID != request.TenantID || recipient.NotificationID != event.ID ||
+		recipient.EmployeeUserID != request.ActorUserID || strings.TrimSpace(recipient.ChannelIdentity) == "" ||
+		recipient.IdentityVersion == 0 {
+		return false, nil
+	}
+	var binding model.SupplyChainAccountBinding
+	err = acl.database.WithContext(ctx).
+		Where("tenant_id = ? AND channel_account_id = ?", request.TenantID, event.ChannelAccountID).
+		First(&binding).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if binding.TenantID != request.TenantID || binding.ChannelAccountID != event.ChannelAccountID ||
+		!binding.Enabled || binding.Version == 0 || strings.TrimSpace(binding.AccountGroupID) == "" ||
+		binding.AccountGroupVersion != event.GroupVersion {
+		return false, nil
+	}
+	eventChannelCode := strings.ToLower(strings.TrimSpace(event.Channel))
+	if !supplyChainACLValidIdentitySource(eventChannelCode) {
+		return false, nil
+	}
+	groupCurrent, identityBound, err := acl.notificationGroupCurrent(
+		ctx, request.TenantID, request.ActorUserID, binding.AccountGroupID, uint64(event.GroupVersion),
+		event.ChannelAccountID, eventChannelCode, recipient,
+	)
+	if err != nil || !groupCurrent || !identityBound {
+		return false, err
+	}
+	for _, item := range []model.SupplyChainItem{buyerItem, sellerItem} {
+		customerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, item.CustomerID)
+		if err != nil {
+			return false, err
+		}
+		if !customerAllowed || !supplyChainCustomerScopeAllowsAccount(scope, item.SourceAccountID) {
+			return false, nil
+		}
+		var evidenceRows []model.SupplyChainItemEvidence
+		if err := acl.database.WithContext(ctx).
+			Where("tenant_id = ? AND item_id = ?", request.TenantID, item.ID).Find(&evidenceRows).Error; err != nil {
+			return false, err
+		}
+		for _, evidence := range evidenceRows {
+			if evidence.TenantID != request.TenantID || evidence.ItemID != item.ID ||
+				(item.CurrentRevision > 0 && evidence.ItemRevision > item.CurrentRevision) {
+				return false, nil
+			}
+			allowed, err := acl.supplyChainACLEvidenceAllowed(ctx, request.TenantID, request.ActorUserID, scope, item, evidence)
+			if err != nil || !allowed {
+				return false, err
+			}
+		}
+	}
+	customerID := strings.TrimSpace(request.CustomerID)
+	if customerID == "" || (customerID != buyerItem.CustomerID && customerID != sellerItem.CustomerID) {
+		return false, nil
+	}
+	if evidenceID := strings.TrimSpace(request.EvidenceID); evidenceID != "" {
+		var evidence model.SupplyChainItemEvidence
+		err := acl.database.WithContext(ctx).
+			Where("tenant_id = ? AND id = ?", request.TenantID, evidenceID).First(&evidence).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		matchedItem := model.SupplyChainItem{}
+		matched := false
+		for _, item := range []model.SupplyChainItem{buyerItem, sellerItem} {
+			if evidence.ItemID == item.ID {
+				matchedItem = item
+				matched = true
+				break
+			}
+		}
+		if !matched || matchedItem.CustomerID != customerID || evidence.TenantID != request.TenantID ||
+			(itemRevisionBeyondCurrent(matchedItem.CurrentRevision, evidence.ItemRevision)) {
+			return false, nil
+		}
+		allowed, err := acl.supplyChainACLEvidenceAllowed(ctx, request.TenantID, request.ActorUserID, scope, matchedItem, evidence)
+		if err != nil || !allowed {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func itemRevisionBeyondCurrent(current, evidenceRevision uint) bool {
+	return current > 0 && evidenceRevision > current
 }

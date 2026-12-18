@@ -154,6 +154,54 @@ func TestSupplyChainItemRepository_TransitionStatusCreatesTraceableManualRevisio
 	}
 }
 
+func TestSupplyChainItemRepository_EnforcesExpectedVersionAndLegalStatusTransitions(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 85)
+	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 85, supplyChainManualItemWrite())
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleAppend := supplyChainManualItemWrite()
+	staleAppend.ExpectedVersion = 2
+	if _, err := itemRepository.AppendManualSupplyChainRevision(ctx, 85, item.ID, staleAppend); err == nil {
+		t.Fatal("stale append version must conflict")
+	}
+	validAppend := supplyChainManualItemWrite()
+	validAppend.ExpectedVersion = 1
+	validAppend.Status = "active"
+	updated, err := itemRepository.AppendManualSupplyChainRevision(ctx, 85, item.ID, validAppend)
+	if err != nil || updated.CurrentRevision != 2 || updated.Status != "active" {
+		t.Fatalf("valid versioned append failed: item=%+v err=%v", updated, err)
+	}
+	versionedTransition, ok := itemRepository.(interface {
+		TransitionSupplyChainItemStatusWithVersion(context.Context, uint, string, uint, string, string, string) (*model.SupplyChainItem, error)
+	})
+	if !ok {
+		t.Fatal("repository must support versioned status transitions")
+	}
+	if _, err := versionedTransition.TransitionSupplyChainItemStatusWithVersion(ctx, 85, item.ID, 1, "paused", "stale", "operator-1"); err == nil {
+		t.Fatal("stale transition version must conflict")
+	}
+	if _, err := versionedTransition.TransitionSupplyChainItemStatusWithVersion(ctx, 85, item.ID, 2, "paused", "pause", "operator-1"); err != nil {
+		t.Fatalf("valid transition failed: %v", err)
+	}
+	if _, err := versionedTransition.TransitionSupplyChainItemStatusWithVersion(ctx, 85, item.ID, 3, "paused", "same", "operator-1"); err == nil {
+		t.Fatal("same status transition must be rejected")
+	}
+	if _, err := versionedTransition.TransitionSupplyChainItemStatusWithVersion(ctx, 85, item.ID, 3, "archived", "archive", "operator-1"); err != nil {
+		t.Fatalf("paused to archived should be allowed: %v", err)
+	}
+	if _, err := versionedTransition.TransitionSupplyChainItemStatusWithVersion(ctx, 85, item.ID, 4, "active", "restore archived", "operator-1"); err == nil {
+		t.Fatal("archived item must not transition to active")
+	}
+}
+
 func TestSupplyChainItemRepository_RejectsInvalidManualWritesAtomically(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() {

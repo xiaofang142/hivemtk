@@ -44,7 +44,12 @@
     "toggleSuccess": "智能体状态已更新",
     "validationName": "请填写智能体名称",
     "validationReason": "请填写审计原因",
-    "loadFailed": "加载智能体失败"
+    "loadFailed": "加载智能体失败",
+    "delete": "删除",
+    "deleteTitle": "删除智能体",
+    "deleteHint": "删除引用中的智能体需要先解除账号绑定；删除失败时保留服务端错误提示。",
+    "deleteSubmit": "确认删除",
+    "deleteSuccess": "智能体已删除"
   },
   "bindings": {
     "title": "渠道账号绑定",
@@ -107,7 +112,12 @@
     "validationAccounts": "请至少选择一个渠道账号",
     "validationEmployees": "请至少选择一名员工",
     "validationReason": "请填写变更原因",
-    "validationVersion": "组版本必须大于 0"
+    "validationVersion": "组版本必须大于 0",
+    "listTitle": "通知组列表",
+    "listHint": "读取服务端已保存的通知组；接口不可用时显示后端错误，不伪造成功。",
+    "listRefresh": "刷新通知组",
+    "listEmpty": "暂无通知组",
+    "listError": "加载通知组失败"
   },
   "scopes": {
     "title": "撮合范围授权",
@@ -204,7 +214,8 @@
       "unset": "未提供",
       "load": "加载",
       "collapse": "收起",
-      "expand": "展开"
+      "expand": "展开",
+      "pair": "配对"
     },
     "status": {
       "matched": "已有可见匹配",
@@ -369,7 +380,24 @@
       "openDetail": "记录打开详情",
       "sourceRestricted": "来源受限",
       "compareSame": "规格可比：{spec}；价格：{price}",
-      "submitFailed": "处置提交失败"
+      "submitFailed": "处置提交失败",
+      "recipientId": "通知接收人 ID",
+      "recipientIdPlaceholder": "输入接收人 ID",
+      "detailKind": "详情视图",
+      "safeTaskKind": "安全待办",
+      "fullKind": "完整双方视图",
+      "safeTaskDefault": "有一条新的供需线索待处理",
+      "buyerSide": "买方需求方",
+      "sellerSide": "卖方资源方",
+      "channel": "渠道",
+      "itemId": "条目 ID",
+      "timeLocation": "时间地点",
+      "sourceId": "来源 ID",
+      "recipient": "接收人",
+      "notification": "通知",
+      "matchCount": "可见匹配 {count} 条",
+      "matchExists": "已有可见匹配",
+      "matchUnknown": "待服务端返回匹配状态"
     },
     "errors": {
       "permissionDenied": "无权访问该供应链数据或当前账号权限不足",
@@ -379,6 +407,35 @@
       "validationReason": "请填写忽略原因",
       "validationCustomer": "请输入客户 ID",
       "validationChatPair": "会话 ID 与消息 ID 必须同时填写"
+    },
+    "assistant": {
+      "title": "供应链个人助手",
+      "hint": "自然语言提交只读问题，回答只来自服务端工具取证；不创建条目、不发送通知、不增加推荐引用次数。",
+      "placeholder": "例如：谁能承接这条投流需求？查这个供应商的产品和客户知识出处。",
+      "submit": "提问",
+      "statusLabel": "回答状态",
+      "session": "会话",
+      "toolCalls": "工具调用",
+      "allowed": "已执行",
+      "denied": "已拒绝",
+      "evidenceRef": "证据引用",
+      "evidence": "检索证据",
+      "noEvidence": "无可展示证据",
+      "degraded": "未形成有证据的回答",
+      "degradedDescription": "服务端未返回足够证据，不能编造结论；请调整问题或检查权限后重试。",
+      "modelUnavailable": "模型不可用，未生成回答。",
+      "itemId": "条目 ID",
+      "validationQuestion": "请输入要查询的问题",
+      "statuses": {
+        "ok": "已完成",
+        "degraded_no_evidence": "无证据降级",
+        "model_unavailable": "模型不可用"
+      }
     }
+  },
+  "entries": {
+    "openWorkspace": "打开供应链工作台",
+    "customer360Tab": "供应链需求与资源",
+    "configEntry": "供应链智能体配置"
   }
 }

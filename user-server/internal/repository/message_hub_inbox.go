@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
 )
@@ -17,6 +18,7 @@ type MessageHubRepository struct {
 	db                 *gorm.DB
 	deliveryPage       bool
 	afterInboundCreate func(context.Context, *gorm.DB, *model.MessageHub) error
+	afterInboundCommit func(context.Context, *model.MessageHub) error
 }
 
 func NewMessageHubRepository() *MessageHubRepository {
@@ -62,6 +64,36 @@ func (r *MessageHubRepository) withAfterInboundCreate(callback func(context.Cont
 	return &local
 }
 
+func (r *MessageHubRepository) withAfterInboundCommit(callback func(context.Context, *model.MessageHub) error) *MessageHubRepository {
+	if r == nil || callback == nil {
+		return r
+	}
+	local := *r
+	previous := local.afterInboundCommit
+	local.afterInboundCommit = func(ctx context.Context, hub *model.MessageHub) error {
+		if previous != nil {
+			if err := previous(ctx, hub); err != nil {
+				return err
+			}
+		}
+		return callback(ctx, hub)
+	}
+	return &local
+}
+
+func (r *MessageHubRepository) runAfterInboundCommit(ctx context.Context, hub *model.MessageHub) {
+	if r == nil || r.afterInboundCommit == nil || hub == nil || hub.ID == 0 || hub.Direction != "inbound" {
+		return
+	}
+	if err := r.afterInboundCommit(ctx, hub); err != nil {
+		logger.Warnf("[Inbox] inbound post-commit callback failed: %v", err)
+	}
+}
+
+func (r *MessageHubRepository) RunInboundPostCommit(ctx context.Context, hub *model.MessageHub) {
+	r.runAfterInboundCommit(ctx, hub)
+}
+
 func SetMessageHubRepoDB(r *MessageHubRepository, db *gorm.DB) {
 	r.SetDB(context.Background(), db)
 }
@@ -78,7 +110,11 @@ func (r *MessageHubRepository) CreateWithStatus(ctx context.Context, hub *model.
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return r.createHubTx(ctx, tx, hub)
 	})
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	r.runAfterInboundCommit(ctx, hub)
+	return true, nil
 }
 
 func (r *MessageHubRepository) createHubTx(ctx context.Context, tx *gorm.DB, hub *model.MessageHub) error {

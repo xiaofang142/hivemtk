@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,7 +20,7 @@ import (
 
 const (
 	supplyChainWorkerTenantID    uint = 781
-	supplyChainWorkerAccountID        = "account-781"
+	supplyChainWorkerAccountID        = "781"
 	supplyChainWorkerGroupID          = "group-781"
 	supplyChainWorkerScopeID          = "scope-781"
 	supplyChainWorkerCustomerID       = "customer-23"
@@ -51,6 +52,7 @@ func newSupplyChainWorkerFixture(t *testing.T, taskID string) *supplyChainWorker
 	})
 	database := testutil.NewTestDB(t,
 		&model.MessageHub{},
+		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainMatchScopeAuthorization{},
@@ -87,6 +89,12 @@ func newSupplyChainWorkerFixture(t *testing.T, taskID string) *supplyChainWorker
 
 func (fixture *supplyChainWorkerFixture) seed() {
 	fixture.t.Helper()
+	account := model.ChannelAccount{
+		ID: 781, TenantID: supplyChainWorkerTenantID, ChannelID: 1, Name: "synthetic-worker-account",
+		Type: "dm", Status: 1, IdentifyCode: "synthetic-worker-identify-781",
+		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
+	}
+	fixture.mustCreate(&account)
 	agent := model.SupplyChainAgent{
 		TenantID: supplyChainWorkerTenantID, Name: "synthetic-worker-agent-" + fixture.taskID,
 		Status: model.SupplyChainStatusActive, Version: 1, CreatedBy: 23,
@@ -133,7 +141,7 @@ func (fixture *supplyChainWorkerFixture) seed() {
 	task := model.SupplyChainTask{
 		ID: fixture.taskID, TenantID: supplyChainWorkerTenantID, EventID: "event-" + fixture.taskID,
 		SystemMessageID: uint64(hub.ID), ChannelAccountID: supplyChainWorkerAccountID,
-		AgentID: agent.ID, ConfigurationVersion: binding.Version,
+		AgentID: agent.ID, AgentVersion: agent.Version, ConfigurationVersion: binding.Version,
 		AuthorizationID: scope.ID, AuthorizationVersion: scope.Version,
 		AccountGroupID: group.GroupID, AccountGroupVersion: group.Version,
 		Status: model.SupplyChainStatusPending,
@@ -291,6 +299,242 @@ func (writer *supplyChainWorkerFailingWriter) SaveNormalizedSupplyChainDraft(ctx
 	return writer.base.SaveNormalizedSupplyChainDraft(ctx, tenantID, draft)
 }
 
+func (fixture *supplyChainWorkerFixture) setSourceContent(content string) {
+	fixture.t.Helper()
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).Model(&model.MessageHub{}).
+		Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, fixture.hub.ID).Update("content", content).Error; err != nil {
+		fixture.t.Fatal(err)
+	}
+	fixture.hub.Content = content
+}
+
+func (fixture *supplyChainWorkerFixture) loadItem(itemID string) (model.SupplyChainItem, model.SupplyChainItemRevision) {
+	fixture.t.Helper()
+	var item model.SupplyChainItem
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, itemID).First(&item).Error; err != nil {
+		fixture.t.Fatal(err)
+	}
+	var revision model.SupplyChainItemRevision
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND item_id = ? AND revision = ?", supplyChainWorkerTenantID, itemID, item.CurrentRevision).First(&revision).Error; err != nil {
+		fixture.t.Fatal(err)
+	}
+	return item, revision
+}
+
+func decodeSupplyChainWorkerJSON(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	var values map[string]any
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		t.Fatalf("解析持久化 JSON 失败: %v raw=%s", err, raw)
+	}
+	return values
+}
+
+func TestSupplyChainExtractionWorker_PersistsStructuredSemanticFactsAndActivatesSelfItem(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-structured")
+	fixture.setSourceContent("我需要上海美业抖音信息流投放，预算人民币8000元/项目，2027年3月开始，上海线下，最低数量2个，偏好抖音。")
+	item := SupplyChainExtractionModelItem{
+		Title: "抖音信息流投放", ProductServiceType: "抖音信息流投放", Description: "上海美业抖音信息流投放",
+		Price: "预算人民币8000元/项目",
+		PriceFact: &SupplyChainExtractionModelPriceFact{
+			Kind: "budget", Currency: "CNY", Amount: "8000", Unit: "元",
+			BillingPeriod: "project", TaxIncluded: "included", RawExpression: "预算人民币8000元/项目",
+		},
+		TimeWindow:       "2027年3月",
+		TimeWindowFact:   &SupplyChainExtractionModelTimeWindowFact{RawExpression: "2027年3月"},
+		QuantityDelivery: &SupplyChainExtractionModelQuantityDelivery{MinQuantity: "2", MaxQuantity: "2"},
+		LocationRemote:   &SupplyChainExtractionModelLocationRemote{Location: "上海", DeliveryMode: "onsite_required"},
+		Constraints:      &SupplyChainExtractionModelConstraints{Preferences: []string{"抖音"}},
+		Evidence: []SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", "抖音信息流投放"),
+			workerModelEvidence("product_service_type", "抖音信息流投放"),
+			workerModelEvidence("description", "上海美业抖音信息流投放"),
+			workerModelEvidence("price", "预算人民币8000元/项目"),
+			workerModelEvidence("time_window", "2027年3月"),
+			workerModelEvidence("quantity_delivery", "最低数量2个"),
+			workerModelEvidence("location_remote", "上海线下"),
+			workerModelEvidence("constraints", "偏好抖音"),
+		},
+	}
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{item}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || result.ContractStatus != SupplyChainExtractionContractStatusSucceeded || result.ItemCount != 1 {
+		t.Fatalf("结构化提取失败: result=%+v err=%v", result, err)
+	}
+	saved, revision := fixture.loadItem(result.ItemIDs[0])
+	if saved.Status != model.SupplyChainStatusActive || saved.PrincipalType != SupplyChainSemanticPrincipalSelf || saved.CurrentRevision != 1 {
+		t.Fatalf("明确本人当前需求应从 review_required 激活为 active: %+v", saved)
+	}
+	price := decodeSupplyChainWorkerJSON(t, revision.PriceJSON)
+	for key, want := range map[string]any{
+		"kind": "budget", "status": "quoted", "currency": "CNY", "amount": "8000",
+		"min_amount": "8000", "max_amount": "8000", "unit": "元", "billing_period": "project",
+		"billing_basis": "project", "tax_included": "included", "raw": "预算人民币8000元/项目",
+	} {
+		if price[key] != want {
+			t.Fatalf("价格语义字段 %s=%v 期望 %v: %s", key, price[key], want, revision.PriceJSON)
+		}
+	}
+	timeWindow := decodeSupplyChainWorkerJSON(t, revision.TimeWindowJSON)
+	if timeWindow["raw"] != "2027年3月" || timeWindow["granularity"] != "month" {
+		t.Fatalf("时间语义字段错误: %s", revision.TimeWindowJSON)
+	}
+	start, startErr := time.Parse(time.RFC3339, timeWindow["start"].(string))
+	end, endErr := time.Parse(time.RFC3339, timeWindow["end"].(string))
+	if startErr != nil || endErr != nil || start.Year() != 2027 || start.Month() != 3 || start.Day() != 1 || start.Hour() != 0 || start.Minute() != 0 ||
+		end.Year() != 2027 || end.Month() != 4 || end.Day() != 1 || end.Hour() != 0 || end.Minute() != 0 ||
+		timeWindow["timezone"] == "" {
+		t.Fatalf("时间窗口起止解析错误: %s", revision.TimeWindowJSON)
+	}
+	quantity := decodeSupplyChainWorkerJSON(t, revision.QuantityDeliveryJSON)
+	if quantity["min_quantity"] != "2" || quantity["max_quantity"] != "2" {
+		t.Fatalf("数量交付字段未持久化: %s", revision.QuantityDeliveryJSON)
+	}
+	location := decodeSupplyChainWorkerJSON(t, revision.LocationRemoteJSON)
+	if location["location"] != "上海" || location["delivery_mode"] != "onsite_required" {
+		t.Fatalf("地点远程字段未持久化: %s", revision.LocationRemoteJSON)
+	}
+	constraints := decodeSupplyChainWorkerJSON(t, revision.ConstraintsJSON)
+	preferences, ok := constraints["preferences"].([]any)
+	if !ok || len(preferences) != 1 || preferences[0] != "抖音" {
+		t.Fatalf("约束偏好未持久化: %s", revision.ConstraintsJSON)
+	}
+	if revision.StatusReason != "normalized_active" {
+		t.Fatalf("修订状态原因错误: %+v", revision)
+	}
+}
+
+func TestSupplyChainExtractionWorker_BlocksThirdPartyNegativeResolvedAndCorrectionFromActivation(t *testing.T) {
+	run := func(t *testing.T, taskID string, content string, role string, item SupplyChainExtractionModelItem, wantStatus string, wantPrincipal string, wantRelation string) model.SupplyChainItem {
+		t.Helper()
+		fixture := newSupplyChainWorkerFixture(t, taskID)
+		fixture.setSourceContent(content)
+		output := SupplyChainExtractionModelOutput{ModelVersion: "synthetic-model-v1"}
+		if role == model.SupplyChainRoleBuyer {
+			output.Buyers = []SupplyChainExtractionModelItem{item}
+			output.Sellers = []SupplyChainExtractionModelItem{}
+		} else {
+			output.Buyers = []SupplyChainExtractionModelItem{}
+			output.Sellers = []SupplyChainExtractionModelItem{item}
+		}
+		stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{output}}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 1 {
+			t.Fatalf("语义提取失败: result=%+v err=%v", result, err)
+		}
+		saved, revision := fixture.loadItem(result.ItemIDs[0])
+		if saved.Status != wantStatus || saved.PrincipalType != wantPrincipal {
+			t.Fatalf("语义状态错误: item=%+v revision=%+v", saved, revision)
+		}
+		if wantRelation != "" {
+			constraints := decodeSupplyChainWorkerJSON(t, revision.ConstraintsJSON)
+			if constraints["principal_relation"] != wantRelation {
+				t.Fatalf("主体关系未落地: %s", revision.ConstraintsJSON)
+			}
+		}
+		return saved
+	}
+	t.Run("third party declared by model", func(t *testing.T) {
+		item := SupplyChainExtractionModelItem{
+			Title: "直播场地", ProductServiceType: "直播场地", Description: "有直播场地资源",
+			Price: "价格我不知道", PrincipalType: "third_party", PrincipalRelation: "friend", UtteranceKind: "third_party_resource",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "直播场地"), workerModelEvidence("product_service_type", "直播场地"),
+				workerModelEvidence("description", "有直播场地资源"), workerModelEvidence("price", "价格我不知道"),
+			},
+		}
+		run(t, "task-third-party-model", "有直播场地资源，价格我不知道", model.SupplyChainRoleSeller, item,
+			SupplyChainSemanticStatusReviewRequired, SupplyChainSemanticPrincipalThirdParty, "friend")
+	})
+	t.Run("third party detected from text", func(t *testing.T) {
+		item := SupplyChainExtractionModelItem{
+			Title: "直播场地", ProductServiceType: "直播场地", Description: "朋友有直播场地",
+			Price: "价格我不知道",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "直播场地"), workerModelEvidence("product_service_type", "直播场地"),
+				workerModelEvidence("description", "朋友有直播场地"), workerModelEvidence("price", "价格我不知道"),
+			},
+		}
+		run(t, "task-third-party-text", "朋友有直播场地，价格我不知道，也没问能不能介绍", model.SupplyChainRoleSeller, item,
+			SupplyChainSemanticStatusReviewRequired, SupplyChainSemanticPrincipalThirdParty, "friend")
+	})
+	t.Run("withdrawal", func(t *testing.T) {
+		item := SupplyChainExtractionModelItem{
+			Title: "短视频剪辑", ProductServiceType: "短视频剪辑", Description: "剪辑也不要了",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "剪辑"), workerModelEvidence("product_service_type", "剪辑"),
+				workerModelEvidence("description", "剪辑也不要了"),
+			},
+		}
+		run(t, "task-withdrawal", "剪辑也不要了", model.SupplyChainRoleBuyer, item,
+			SupplyChainSemanticStatusWithdrawn, SupplyChainSemanticPrincipalSelf, "")
+	})
+	t.Run("resolved", func(t *testing.T) {
+		item := SupplyChainExtractionModelItem{
+			Title: "投流", ProductServiceType: "投流", Description: "投流已经找到了",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "投流"), workerModelEvidence("product_service_type", "投流"),
+				workerModelEvidence("description", "投流已经找到了"),
+			},
+		}
+		run(t, "task-resolved", "投流已经找到了", model.SupplyChainRoleBuyer, item,
+			SupplyChainSemanticStatusFulfilled, SupplyChainSemanticPrincipalSelf, "")
+	})
+	t.Run("correction", func(t *testing.T) {
+		item := SupplyChainExtractionModelItem{
+			Title: "投流", ProductServiceType: "投流", Description: "刚才说错了", Price: "预算改成八千元",
+			UtteranceKind: "correction",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "投流"), workerModelEvidence("product_service_type", "投流"),
+				workerModelEvidence("description", "刚才说错了"), workerModelEvidence("price", "预算改成八千元"),
+			},
+		}
+		run(t, "task-correction", "刚才说错了，投流预算改成八千元", model.SupplyChainRoleBuyer, item,
+			SupplyChainSemanticStatusReviewRequired, SupplyChainSemanticPrincipalSelf, "")
+	})
+}
+
+func TestSupplyChainExtractionWorker_AmbiguousMultiItemWithdrawalStaysReviewRequired(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-ambiguous-withdraw")
+	fixture.setSourceContent("剪辑也不要了，投流还需要")
+	items := []SupplyChainExtractionModelItem{
+		{
+			Title: "短视频剪辑", ProductServiceType: "短视频剪辑", Description: "剪辑也不要了",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "剪辑"), workerModelEvidence("product_service_type", "剪辑"),
+				workerModelEvidence("description", "剪辑也不要了"),
+			},
+		},
+		{
+			Title: "投流", ProductServiceType: "投流", Description: "投流还需要",
+			Evidence: []SupplyChainExtractionModelEvidence{
+				workerModelEvidence("title", "投流"), workerModelEvidence("product_service_type", "投流"),
+				workerModelEvidence("description", "投流还需要"),
+			},
+		},
+	}
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: items, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 2 {
+		t.Fatalf("多条目语义提取失败: result=%+v err=%v", result, err)
+	}
+	for _, itemID := range result.ItemIDs {
+		saved, _ := fixture.loadItem(itemID)
+		if saved.Status != SupplyChainSemanticStatusReviewRequired {
+			t.Fatalf("范围不明确的多条目否定必须待复核: %+v", saved)
+		}
+	}
+}
+
 func TestSupplyChainExtractionWorker_ZeroItemsCompletesWithoutItems(t *testing.T) {
 	fixture := newSupplyChainWorkerFixture(t, "task-zero")
 	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
@@ -302,7 +546,7 @@ func TestSupplyChainExtractionWorker_ZeroItemsCompletesWithoutItems(t *testing.T
 	if err != nil {
 		t.Fatalf("零条有效结果是业务成功，不应报错: %v", err)
 	}
-	if result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 0 || len(result.ItemIDs) != 0 ||
+	if result == nil || result.Status != model.SupplyChainStatusComplete || result.ContractStatus != SupplyChainExtractionContractStatusSucceeded || result.ItemCount != 0 || len(result.ItemIDs) != 0 ||
 		result.FailureCode != "" || result.Attempts != 1 || result.Retryable {
 		t.Fatalf("零条结果状态错误: %+v", result)
 	}
@@ -373,7 +617,7 @@ func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStab
 			Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, taskItem.ItemID).First(&item).Error; err != nil {
 			t.Fatal(err)
 		}
-		if item.Role != expectedRoles[index] || item.Status != "review_required" || item.CurrentRevision != 1 ||
+		if item.Role != expectedRoles[index] || item.Status != model.SupplyChainStatusActive || item.PrincipalType != SupplyChainSemanticPrincipalSelf || item.CurrentRevision != 1 ||
 			item.CustomerID != supplyChainWorkerCustomerID || item.SourceAccountID != supplyChainWorkerAccountID {
 			t.Fatalf("条目事实或角色错误 ordinal=%d item=%+v", taskItem.Ordinal, item)
 		}
@@ -567,7 +811,7 @@ func TestSupplyChainExtractionWorker_FailsClosedOnModelFailures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("模型不可用应记录可重试失败: %v", err)
 		}
-		if first == nil || first.Status != model.SupplyChainStatusPending || first.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
+		if first == nil || first.Status != model.SupplyChainStatusPending || first.ContractStatus != SupplyChainExtractionContractStatusRetryableFail || first.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
 			!first.Retryable || first.ItemCount != 0 || first.Attempts != 1 {
 			t.Fatalf("模型不可用结果错误: %+v", first)
 		}
@@ -666,7 +910,7 @@ func TestSupplyChainExtractionWorker_FailsClosedOnModelFailures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("达到最大尝试应记录终态失败: %v", err)
 		}
-		if result == nil || result.Status != model.SupplyChainStatusFailed || result.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
+		if result == nil || result.Status != model.SupplyChainStatusFailed || result.ContractStatus != SupplyChainExtractionContractStatusFailed || result.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
 			result.Retryable || result.Attempts != 1 {
 			t.Fatalf("达到最大尝试结果错误: %+v", result)
 		}

@@ -74,6 +74,8 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 102, ChannelID: 1, Name: "账号乙", IdentifyCode: "code-b", DataScope: "{}", Status: 1})
 	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: staffID, Channel: "wecom", AccountID: "101", Scope: "read"})
 	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: otherStaffID, Channel: "wecom", AccountID: "102", Scope: "read"})
+	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, Channel: "wecom", AccountID: "101", Scope: "read"})
+	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, Channel: "wecom", AccountID: "102", Scope: "read"})
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	customerA := model.Customer{
 		TenantID: tid, ID: "customer-a", UnifiedID: "qq:member-a", Name: "客户甲",
@@ -278,6 +280,36 @@ func TestSupplyChainQueryProofProviderResolvesSourcesForViewerScope(t *testing.T
 	}
 	if len(otherStaffProofs.Sources) != 1 || !otherStaffProofs.Sources[0].Allowed {
 		t.Fatalf("viewer of merged secondary account should read origin: %+v", otherStaffProofs.Sources)
+	}
+}
+
+func TestSupplyChainQueryProofProviderDoesNotGrantAdminRoleAllAccounts(t *testing.T) {
+	fixture := newSupplyChainQueryProofFixture(t)
+	ctx := tenant.WithTenantID(context.Background(), fixture.tenantID)
+	adminWithoutGrants := model.SystemUser{
+		TenantID: fixture.tenantID, Username: "supply-admin-no-grants", Password: "x",
+		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1,
+	}
+	if err := fixture.database.WithContext(ctx).Create(&adminWithoutGrants).Error; err != nil {
+		t.Fatal(err)
+	}
+	proofs, err := fixture.loadProofs(t, fixture.tenantID, adminWithoutGrants.ID,
+		[]string{"101", "102"}, []string{"customer-a", "customer-b"},
+		[]repository.SupplyChainQuerySourceReference{
+			fixture.sourceFromHub(fixture.hubActive),
+			fixture.sourceFromHub(fixture.hubOther),
+		})
+	if err != nil {
+		t.Fatalf("admin without personal grants should produce denied proofs: %v", err)
+	}
+	if len(proofs.Accounts) != 2 || proofs.Accounts[0].Allowed || proofs.Accounts[1].Allowed {
+		t.Fatalf("admin role must not grant account read scope: %+v", proofs.Accounts)
+	}
+	if len(proofs.Customers) != 2 || proofs.Customers[0].Allowed || proofs.Customers[1].Allowed {
+		t.Fatalf("admin role must not grant customer read scope: %+v", proofs.Customers)
+	}
+	if len(proofs.Sources) != 2 || proofs.Sources[0].Allowed || proofs.Sources[1].Allowed {
+		t.Fatalf("admin role must not grant source read scope: %+v", proofs.Sources)
 	}
 }
 

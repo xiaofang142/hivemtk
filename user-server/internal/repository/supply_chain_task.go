@@ -57,8 +57,8 @@ func (repository *supplyChainTaskRepository) ClaimSupplyChainTask(ctx context.Co
 		if task.Status != model.SupplyChainStatusPending && !expiredLease {
 			return nil
 		}
-		binding, authorization, err := loadSupplyChainTaskAuthorization(transaction, tenantID, task.ChannelAccountID, task.AuthorizationID, now)
-		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (binding == nil || authorization == nil) {
+		binding, authorization, agent, err := loadSupplyChainTaskAuthorization(transaction, tenantID, task.ChannelAccountID, task.AuthorizationID, now)
+		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (binding == nil || authorization == nil || agent == nil) {
 			if err := cancelSupplyChainTask(transaction, tenantID, &task, expiredLease, "authorization_revoked"); err != nil {
 				return err
 			}
@@ -69,6 +69,7 @@ func (repository *supplyChainTaskRepository) ClaimSupplyChainTask(ctx context.Co
 			return err
 		}
 		if task.ConfigurationVersion != binding.Version || task.AgentID != binding.AgentID ||
+			task.AgentVersion != 0 && task.AgentVersion != agent.Version ||
 			task.AuthorizationID != authorization.ID || task.AuthorizationVersion != authorization.Version ||
 			task.AccountGroupID != binding.AccountGroupID || task.AccountGroupVersion != binding.AccountGroupVersion {
 			if err := cancelSupplyChainTask(transaction, tenantID, &task, expiredLease, "authorization_changed"); err != nil {
@@ -123,8 +124,8 @@ func (repository *supplyChainTaskRepository) RevalidateSupplyChainTaskLease(ctx 
 			}
 			return err
 		}
-		binding, authorization, err := loadSupplyChainTaskAuthorization(transaction, tenantID, task.ChannelAccountID, task.AuthorizationID, now)
-		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (binding == nil || authorization == nil) {
+		binding, authorization, agent, err := loadSupplyChainTaskAuthorization(transaction, tenantID, task.ChannelAccountID, task.AuthorizationID, now)
+		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (binding == nil || authorization == nil || agent == nil) {
 			if err := cancelSupplyChainRunningTask(transaction, tenantID, task.ID, leaseToken, "authorization_revoked"); err != nil {
 				return err
 			}
@@ -135,6 +136,7 @@ func (repository *supplyChainTaskRepository) RevalidateSupplyChainTaskLease(ctx 
 			return err
 		}
 		if task.ConfigurationVersion != binding.Version || task.AgentID != binding.AgentID ||
+			task.AgentVersion != 0 && task.AgentVersion != agent.Version ||
 			task.AuthorizationID != authorization.ID || task.AuthorizationVersion != authorization.Version ||
 			task.AccountGroupID != binding.AccountGroupID || task.AccountGroupVersion != binding.AccountGroupVersion {
 			if err := cancelSupplyChainRunningTask(transaction, tenantID, task.ID, leaseToken, "authorization_changed"); err != nil {
@@ -191,39 +193,54 @@ func cancelSupplyChainRunningTask(transaction *gorm.DB, tenantID uint, taskID, l
 	return nil
 }
 
-func loadSupplyChainTaskAuthorization(transaction *gorm.DB, tenantID uint, accountID, authorizationID string, now time.Time) (*model.SupplyChainAccountBinding, *model.SupplyChainMatchScopeAuthorization, error) {
+func loadSupplyChainTaskAuthorization(transaction *gorm.DB, tenantID uint, accountID, authorizationID string, now time.Time) (*model.SupplyChainAccountBinding, *model.SupplyChainMatchScopeAuthorization, *model.SupplyChainAgent, error) {
 	var binding model.SupplyChainAccountBinding
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND channel_account_id = ? AND enabled AND account_group_id <> ''", tenantID, accountID).First(&binding).Error; err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	if _, err := loadSupplyChainEnabledChannelAccount(transaction, tenantID, accountID); err != nil {
+		return nil, nil, nil, err
 	}
 	var group model.SupplyChainAccountNotificationGroup
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND group_id = ? AND version = ?", tenantID, binding.AccountGroupID, binding.AccountGroupVersion).First(&group).Error; err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var assignment model.SupplyChainAccountGroupAssignment
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ?", tenantID, accountID, binding.AccountGroupID, binding.AccountGroupVersion).First(&assignment).Error; err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var agent model.SupplyChainAgent
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND id = ? AND status = ?", tenantID, binding.AgentID, model.SupplyChainStatusActive).First(&agent).Error; err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	if agent.Version == 0 {
+		return nil, nil, nil, gorm.ErrRecordNotFound
 	}
 	var authorization model.SupplyChainMatchScopeAuthorization
 	accountIDJSON, err := json.Marshal([]string{accountID})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND id = ? AND granted_to_group_id = ? AND group_version = ? AND account_ids_json @> ?::jsonb AND status = ? AND (effective_at IS NULL OR effective_at <= ?) AND (expires_at IS NULL OR expires_at > ?)", tenantID, authorizationID, binding.AccountGroupID, binding.AccountGroupVersion, string(accountIDJSON), model.SupplyChainStatusActive, now, now).First(&authorization).Error; err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	var activeScopes []model.SupplyChainMatchScopeAuthorization
+	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", tenantID, binding.AccountGroupID, model.SupplyChainStatusActive).
+		Find(&activeScopes).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	if len(activeScopes) != 1 || activeScopes[0].ID != authorization.ID || activeScopes[0].Version != authorization.Version {
+		return nil, nil, nil, gorm.ErrRecordNotFound
 	}
 	var accountIDs []string
 	if err := json.Unmarshal([]byte(authorization.AccountIDsJSON), &accountIDs); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, authorizedAccountID := range accountIDs {
 		if authorizedAccountID == accountID {
-			return &binding, &authorization, nil
+			return &binding, &authorization, &agent, nil
 		}
 	}
-	return nil, nil, gorm.ErrRecordNotFound
+	return nil, nil, nil, gorm.ErrRecordNotFound
 }

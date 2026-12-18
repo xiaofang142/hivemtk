@@ -30,6 +30,7 @@ type supplyChainItemAdminRepositoryStub struct {
 	transitionStatus   string
 	transitionReason   string
 	transitionActorID  string
+	transitionVersion  uint
 	transitionCalls    int
 	transitionResult   *model.SupplyChainItem
 	transitionErr      error
@@ -60,6 +61,17 @@ func (stub *supplyChainItemAdminRepositoryStub) TransitionSupplyChainItemStatus(
 	return stub.transitionResult, stub.transitionErr
 }
 
+func (stub *supplyChainItemAdminRepositoryStub) TransitionSupplyChainItemStatusWithVersion(_ context.Context, tenantID uint, itemID string, expectedVersion uint, status string, reason string, actorID string) (*model.SupplyChainItem, error) {
+	stub.transitionCalls++
+	stub.transitionTenantID = tenantID
+	stub.transitionItemID = itemID
+	stub.transitionVersion = expectedVersion
+	stub.transitionStatus = status
+	stub.transitionReason = reason
+	stub.transitionActorID = actorID
+	return stub.transitionResult, stub.transitionErr
+}
+
 type supplyChainItemAdminAuthorizerStub struct {
 	calls   []SupplyChainManualItemAuthorization
 	allowed bool
@@ -74,6 +86,7 @@ func (stub *supplyChainItemAdminAuthorizerStub) AuthorizeSupplyChainManualItem(_
 func supplyChainItemAdminTestRequest() SupplyChainManualItemRequest {
 	return SupplyChainManualItemRequest{
 		TenantID:           17,
+		ExpectedVersion:    1,
 		Role:               model.SupplyChainRoleBuyer,
 		CustomerID:         " customer-7 ",
 		SourceAccountID:    " account-9 ",
@@ -272,6 +285,7 @@ func TestSupplyChainItemAdminService_AppendRevisionForwardsIdentityAndMapsConfli
 func TestSupplyChainItemAdminService_TransitionStatusValidatesAndForwardsActor(t *testing.T) {
 	fixed := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	request := supplyChainItemAdminTestStatusRequest(" active ", " 人工恢复 ")
+	request.ExpectedVersion = 1
 	repositoryStub := &supplyChainItemAdminRepositoryStub{transitionResult: &model.SupplyChainItem{ID: "item-7", Status: "active"}}
 	authorizerStub := &supplyChainItemAdminAuthorizerStub{allowed: true}
 	adminService := NewSupplyChainItemAdminService(repositoryStub, authorizerStub).(*supplyChainItemAdminService)
@@ -282,7 +296,7 @@ func TestSupplyChainItemAdminService_TransitionStatusValidatesAndForwardsActor(t
 	}
 	if updated.Status != "active" || repositoryStub.transitionCalls != 1 || repositoryStub.transitionTenantID != 17 ||
 		repositoryStub.transitionItemID != "item-7" || repositoryStub.transitionStatus != "active" ||
-		repositoryStub.transitionReason != "人工恢复" || repositoryStub.transitionActorID != "23" {
+		repositoryStub.transitionReason != "人工恢复" || repositoryStub.transitionActorID != "23" || repositoryStub.transitionVersion != 1 {
 		t.Fatalf("unexpected transition call: item=%+v stub=%+v", updated, repositoryStub)
 	}
 	if len(authorizerStub.calls) != 1 || authorizerStub.calls[0] != (SupplyChainManualItemAuthorization{TenantID: 17, ActorUserID: 23, ItemID: "item-7"}) {
@@ -303,7 +317,7 @@ func TestSupplyChainItemAdminService_TransitionStatusValidatesAndForwardsActor(t
 		t.Run(test.name, func(t *testing.T) {
 			invalidRepository := &supplyChainItemAdminRepositoryStub{}
 			invalidService := NewSupplyChainItemAdminService(invalidRepository, &supplyChainItemAdminAuthorizerStub{allowed: true})
-			if _, err := invalidService.TransitionItemStatus(supplyChainItemAdminTestContext(17), 23, test.itemID, SupplyChainItemStatusRequest{TenantID: 17, Status: test.status, Reason: test.reason}); !errors.Is(err, test.expected) {
+			if _, err := invalidService.TransitionItemStatus(supplyChainItemAdminTestContext(17), 23, test.itemID, SupplyChainItemStatusRequest{TenantID: 17, ExpectedVersion: 1, Status: test.status, Reason: test.reason}); !errors.Is(err, test.expected) {
 				t.Fatalf("expected %v, got %v", test.expected, err)
 			}
 			if invalidRepository.transitionCalls != 0 {
@@ -314,5 +328,5 @@ func TestSupplyChainItemAdminService_TransitionStatusValidatesAndForwardsActor(t
 }
 
 func supplyChainItemAdminTestStatusRequest(status, reason string) SupplyChainItemStatusRequest {
-	return SupplyChainItemStatusRequest{TenantID: 17, Status: status, Reason: reason}
+	return SupplyChainItemStatusRequest{TenantID: 17, ExpectedVersion: 1, Status: status, Reason: reason}
 }

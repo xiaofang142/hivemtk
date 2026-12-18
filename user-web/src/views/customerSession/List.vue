@@ -402,6 +402,13 @@
             @current-change="changeMessagePage"
           />
 
+          <SupplyChainChatPanel
+            v-if="currentSession"
+            :customer-id="String(currentSession.customerId || '')"
+            :session-id="String(currentSession.sessionId || '')"
+            :refresh-key="currentSession.id"
+          />
+
           <div class="input-area">
             <div
               v-if="quickReplies.length > 0"
@@ -537,6 +544,7 @@ import { useSessionPagination } from './composables/useSessionPagination'
 import { useSessionList } from './composables/useSessionList'
 import { useSessionActions } from './composables/useSessionActions'
 import CustomerProfilePanel from './components/CustomerProfilePanel.vue'
+import SupplyChainChatPanel from '@/components/SupplyChainChatPanel.vue'
 import BlacklistDialog from './components/BlacklistDialog.vue'
 import { fmtTime } from '@/utils/time'
 

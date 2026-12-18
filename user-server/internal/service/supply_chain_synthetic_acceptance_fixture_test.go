@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,6 +247,10 @@ func (authorizer *scAcceptanceEmployeeEvidenceAuthorizer) AuthorizeSupplyChainEm
 	return authorizer.allowed[evidenceID], nil
 }
 
+func (authorizer *scAcceptanceEmployeeEvidenceAuthorizer) AuthorizeSupplyChainEmployeeAction(_ context.Context, _ service.SupplyChainEmployeeActionAuthorizationRequest) (bool, error) {
+	return true, nil
+}
+
 type scAcceptanceDraftSourceAuthorizer struct {
 	database *gorm.DB
 	calls    int
@@ -327,6 +332,7 @@ func scAcceptanceNewBaseFixture(t *testing.T) *scAcceptanceFixture {
 		&model.MessageTrace{},
 		&model.OperationLog{},
 		&model.SupplyChainAgent{},
+		&model.SupplyChainAgentRevision{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainMatchScopeAuditEvent{},
@@ -1098,10 +1104,19 @@ func (fixture *scAcceptanceFixture) publicationVisibility(itemKey string, visibl
 		Customer: visible, Item: visible,
 	}
 	for _, evidence := range fixture.items[itemKey].Evidence {
+		messageID := ""
+		if evidence.SystemMessageID > 0 {
+			messageID = strconv.FormatUint(evidence.SystemMessageID, 10)
+		}
+		accountID := evidence.ChannelAccountID
+		if strings.TrimSpace(accountID) == "" && evidence.SourceType == "manual" {
+			accountID = fixture.items[itemKey].Item.SourceAccountID
+		}
 		proof.Sources = append(proof.Sources, repository.SupplyChainNotificationSourceVisibilityProof{
-			SessionID: evidence.ConversationID,
-			MessageID: strconv.FormatUint(evidence.SystemMessageID, 10),
-			Visible:   visible,
+			EvidenceID: evidence.ID, AccountID: accountID, SourceType: evidence.SourceType,
+			SessionID: evidence.ConversationID, MessageID: messageID,
+			ExternalEventID: evidence.ExternalEventID, AuthorID: evidence.AuthorID,
+			Visible: visible,
 		})
 	}
 	return proof
@@ -1213,8 +1228,8 @@ func (fixture *scAcceptanceFixture) notificationSummaries() (service.SupplyChain
 		Specification: buyerItem.Revision.ProductServiceType + " " + buyerItem.Revision.Description,
 		Price:         "预算人民币8000元每项目", TimeLocation: "12月21日 上海",
 		Sources: []service.SupplyChainNotificationSourceSummary{
-			{SessionID: hubBuyer.ConversationID, MessageID: scAcceptanceHubMessageID(hubBuyer), Excerpt: buyerItem.Evidence[0].QuoteReference},
-			{SessionID: hubBuyerBudget.ConversationID, MessageID: scAcceptanceHubMessageID(hubBuyerBudget), Excerpt: buyerItem.Evidence[1].QuoteReference},
+			scAcceptanceSourceSummary(buyerItem.Evidence[0], hubBuyer, scAcceptanceHubMessageID(hubBuyer)),
+			scAcceptanceSourceSummary(buyerItem.Evidence[1], hubBuyerBudget, scAcceptanceHubMessageID(hubBuyerBudget)),
 		},
 	}
 	seller := service.SupplyChainNotificationSideSummary{
@@ -1226,10 +1241,23 @@ func (fixture *scAcceptanceFixture) notificationSummaries() (service.SupplyChain
 		Specification: sellerItem.Revision.ProductServiceType + " " + sellerItem.Revision.Description,
 		Price:         "报价人民币7000元每项目", TimeLocation: "12月20日 上海",
 		Sources: []service.SupplyChainNotificationSourceSummary{
-			{SessionID: hubSeller.ConversationID, MessageID: scAcceptanceHubMessageID(hubSeller), Excerpt: sellerItem.Evidence[0].QuoteReference},
+			scAcceptanceSourceSummary(sellerItem.Evidence[0], hubSeller, scAcceptanceHubMessageID(hubSeller)),
 		},
 	}
 	return buyer, seller
+}
+
+func scAcceptanceSourceSummary(evidence model.SupplyChainItemEvidence, hub model.MessageHub, messageID string) service.SupplyChainNotificationSourceSummary {
+	accountID := evidence.ChannelAccountID
+	if strings.TrimSpace(accountID) == "" && evidence.SourceType == "manual" {
+		accountID = hub.AccountID
+	}
+	return service.SupplyChainNotificationSourceSummary{
+		EvidenceID: evidence.ID, AccountID: accountID, SourceType: evidence.SourceType,
+		SessionID: evidence.ConversationID, MessageID: messageID, ExternalEventID: evidence.ExternalEventID,
+		AuthorID: evidence.AuthorID, OccurredAt: evidence.OccurredAt, ContentHash: evidence.ContentHash,
+		SupportedField: evidence.SupportedField, Excerpt: evidence.QuoteReference,
+	}
 }
 
 func scAcceptanceVisibilityForSummary(side service.SupplyChainNotificationSideSummary, visible []bool) service.SupplyChainNotificationObjectVisibilityProof {
@@ -1244,7 +1272,9 @@ func scAcceptanceVisibilityForSummary(side service.SupplyChainNotificationSideSu
 			proof.Item = true
 		}
 		proof.Sources[index] = service.SupplyChainNotificationSourceVisibilityProof{
-			SessionID: source.SessionID, MessageID: source.MessageID, Visible: isVisible,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID,
+			ExternalEventID: source.ExternalEventID, AuthorID: source.AuthorID, Visible: isVisible,
 		}
 	}
 	return proof

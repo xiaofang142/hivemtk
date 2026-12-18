@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import ElementPlus from 'element-plus'
+import i18n from '@/i18n'
+import SupplyChainCustomerPanel from '@/components/SupplyChainCustomerPanel.vue'
+import SupplyChainChatPanel from '@/components/SupplyChainChatPanel.vue'
+import SupplyChainSearchPanel from '@/components/SupplyChainSearchPanel.vue'
+import { settle } from './settle-helper'
+
+const supplyChainApi = vi.hoisted(() => ({
+  getSupplyChainCustomer360: vi.fn(),
+  getSupplyChainChat: vi.fn(),
+  searchSupplyChain: vi.fn()
+}))
+
+vi.mock('@/api/supplyChain', () => supplyChainApi)
+
+const buyerItem = {
+  item_id: 'item-b1',
+  customer_id: 'cust-jia',
+  customer_name: '买方甲',
+  role: 'buyer',
+  source_account_id: 'acc-a',
+  title: '抖音投流需求',
+  specification: '上海美业',
+  price: '预算8000',
+  source_restricted: false,
+  historical: false,
+  visible_match_count: 1,
+  evidence: [{ source_account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1', author_id: 'author-a', excerpt: '需要上海美业投流' }],
+  matches: [{ pair_id: 'pair-1', counterpart: { role: 'seller', customer_name: '卖方乙', title: '投流服务报价', specification: '上海美业', price: '报价7000' } }]
+}
+const sellerItem = {
+  ...buyerItem,
+  item_id: 'item-s1',
+  role: 'seller',
+  source_account_id: 'acc-b',
+  title: '投流服务报价',
+  price: '报价7000',
+  evidence: [{ source_account_id: 'acc-b', session_id: 'sess-2', message_id: 'msg-2', author_id: 'author-b', excerpt: '可承接上海投流报价' }],
+  matches: [{ pair_id: 'pair-1', counterpart: { role: 'buyer', customer_name: '买方甲', title: '抖音投流需求', specification: '上海美业', price: '预算8000' } }]
+}
+
+function projection(roleItems = { buyer: [buyerItem], seller: [sellerItem] }, overrides = {}) {
+  return {
+    status: 'matched',
+    task_status: 'completed',
+    buyer: { total_items: roleItems.buyer.length, total_customers: roleItems.buyer.length ? 1 : 0, items: roleItems.buyer },
+    seller: { total_items: roleItems.seller.length, total_customers: roleItems.seller.length ? 1 : 0, items: roleItems.seller },
+    ...overrides
+  }
+}
+
+let wrapper
+let router
+
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/supplyChain/workspace', name: 'SupplyChainWorkspace', component: { template: '<div />' } },
+      { path: '/customer360/list', name: 'Customer360List', component: { template: '<div />' } },
+      { path: '/messageHub/list', name: 'MessageHubList', component: { template: '<div />' } }
+    ]
+  })
+}
+
+async function mountWithRouter(component, props = {}) {
+  router = makeRouter()
+  await router.push('/')
+  await router.isReady()
+  wrapper = mount(component, { props, global: { plugins: [router, ElementPlus, i18n] } })
+  await settle(wrapper)
+  return wrapper
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  i18n.global.locale.value = 'zh'
+  window.location.hash = ''
+  supplyChainApi.getSupplyChainCustomer360.mockResolvedValue(projection())
+  supplyChainApi.getSupplyChainChat.mockResolvedValue(projection())
+  supplyChainApi.searchSupplyChain.mockResolvedValue(projection())
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+})
+
+describe('供应链能力接入既有入口', () => {
+  it('客户 360 面板展示买卖两份独立清单、证据和匹配计数', async () => {
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-jia', sourceAccountId: 'acc-a' })
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      account_id: 'acc-a',
+      include_historical: false
+    }))
+    expect(wrapper.get('[data-testid="supply-chain-buyer-count"]').text()).toContain('买方客户 1 · 条目 1')
+    expect(wrapper.get('[data-testid="supply-chain-seller-count"]').text()).toContain('卖方客户 1 · 条目 1')
+    expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('抖音投流需求')
+    expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('需要上海美业投流')
+    expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('可见匹配 1')
+    expect(wrapper.get('[data-testid="supply-chain-seller-list"]').text()).toContain('投流服务报价')
+    expect(wrapper.get('[data-testid="supply-chain-seller-list"]').text()).toContain('可承接上海投流报价')
+  })
+
+  it('客户 360 面板受限时只显示泛化提示，不泄漏隐藏清单', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
+      status: 'restricted',
+      task_status: 'none',
+      buyer: { total_items: 1, total_customers: 1, items: [{ ...buyerItem, customer_name: '隐藏客户', title: '隐藏需求', evidence: [{ excerpt: '隐藏原话' }] }] },
+      seller: { total_items: 0, total_customers: 0, items: [] }
+    })
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-hidden' })
+    expect(wrapper.get('[data-testid="supply-chain-customer-restricted"]').text()).toContain('访问受限')
+    expect(wrapper.text()).not.toContain('隐藏客户')
+    expect(wrapper.text()).not.toContain('隐藏需求')
+    expect(wrapper.text()).not.toContain('隐藏原话')
+    expect(wrapper.find('[data-testid="supply-chain-buyer-list"]').exists()).toBe(false)
+  })
+
+  it('沟通与聊天面板按客户加载原消息关联条目与匹配', async () => {
+    await mountWithRouter(SupplyChainChatPanel, { customerId: 'cust-jia', sessionId: 'sess-1' })
+    expect(supplyChainApi.getSupplyChainChat).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="supply-chain-chat-load"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainChat).toHaveBeenCalledWith({ customer_id: 'cust-jia' })
+    const text = wrapper.get('[data-testid="supply-chain-chat-panel"]').text()
+    expect(text).toContain('需要上海美业投流')
+    expect(text).toContain('抖音投流需求')
+    expect(text).toContain('投流服务报价')
+    expect(text).toContain('关联条目 1 条')
+  })
+
+  it('搜索入口面板提交供应链角色与关键词筛选并按客户聚合展示', async () => {
+    await mountWithRouter(SupplyChainSearchPanel)
+    expect(supplyChainApi.searchSupplyChain).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="supply-chain-search-keyword"]').setValue('投流')
+    await wrapper.get('[data-testid="supply-chain-search-role"]').findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'buyer')
+    await wrapper.get('[data-testid="supply-chain-search-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.searchSupplyChain).toHaveBeenCalledWith(expect.objectContaining({
+      keyword: '投流',
+      role: 'buyer',
+      status: 'active',
+      include_historical: false
+    }))
+    expect(wrapper.get('[data-testid="supply-chain-search-summary"]').text()).toContain('买方客户 1')
+    expect(wrapper.get('[data-testid="supply-chain-search-group"]').text()).toContain('抖音投流需求')
+    expect(wrapper.get('[data-testid="supply-chain-search-group"]').text()).toContain('需要上海美业投流')
+  })
+
+  it('搜索入口失败时显示后端错误，不残留旧结果', async () => {
+    supplyChainApi.searchSupplyChain.mockRejectedValueOnce({ status: 403 })
+    await mountWithRouter(SupplyChainSearchPanel)
+    await wrapper.get('[data-testid="supply-chain-search-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="supply-chain-search-error"]').text()).toBe(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
+    expect(wrapper.find('[data-testid="supply-chain-search-group"]').exists()).toBe(false)
+  })
+})
+
+describe('供应链路由语义', () => {
+  it('支持后端出站通知详情路径并传递通知与接收人参数，同时兼容旧路径', async () => {
+    const routes = (await import('@/router/modules/supplyChain.js')).default
+    const canonical = routes.find(route => route.path === '/supply-chain/notifications/:notificationId/recipients/:recipientId')
+    expect(canonical).toBeDefined()
+    expect(canonical.name).toBe('SupplyChainNotificationDetail')
+    expect(canonical.props({ params: { notificationId: 'notif-1', recipientId: '42' }, query: {} })).toEqual({
+      initialMode: 'lead',
+      notificationId: 'notif-1',
+      recipientId: '42',
+      customerId: ''
+    })
+    const legacy = routes.find(route => route.name === 'SupplyChainLeadDetail')
+    expect(legacy.path).toBe('/supplyChain/leads/:notificationId')
+    expect(legacy.props({ params: { notificationId: 'notif-old' }, query: { recipient_id: '42', customer_id: 'cust-jia' } })).toEqual({
+      initialMode: 'lead',
+      notificationId: 'notif-old',
+      recipientId: '42',
+      customerId: 'cust-jia'
+    })
+    const workspace = routes.find(route => route.name === 'SupplyChainWorkspace')
+    expect(workspace.meta.requiresAdmin).not.toBe(true)
+    expect(legacy.meta.requiresAdmin).not.toBe(true)
+    expect(canonical.meta.requiresAdmin).not.toBe(true)
+    const config = routes.find(route => route.name === 'SupplyChainConfig')
+    expect(config.meta.requiresAdmin).toBe(true)
+  })
+})

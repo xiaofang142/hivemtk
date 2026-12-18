@@ -67,7 +67,7 @@ func (authorizer *supplyChainManualItemAuthorizer) AuthorizeSupplyChainManualIte
 	if customerID == "" || sourceAccountID == "" {
 		return false, nil
 	}
-	scope, err := authorizer.permission.Resolve(ctx, authorization.ActorUserID)
+	scope, err := authorizer.permission.ResolveSupplyChainObjectScope(ctx, authorization.ActorUserID)
 	if err != nil {
 		return false, err
 	}
@@ -85,5 +85,13 @@ func (authorizer *supplyChainManualItemAuthorizer) AuthorizeSupplyChainManualIte
 		}
 		return false, err
 	}
-	return customer != nil && customer.TenantID == authorization.TenantID && customer.ID == customerID, nil
+	if customer == nil || customer.TenantID != authorization.TenantID || customer.ID != customerID ||
+		customer.MergedIntoID != "" || customer.DeletedAt.Valid {
+		return false, nil
+	}
+	ownerUserID := uint(0)
+	if customer.OwnerUserID != nil {
+		ownerUserID = *customer.OwnerUserID
+	}
+	return authorizer.permission.AllowsWrite(scope, sourceAccountID, customer.Industry, ownerUserID), nil
 }

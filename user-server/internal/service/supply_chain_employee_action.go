@@ -24,10 +24,24 @@ type SupplyChainEmployeeActionRequest struct {
 	BeforeState    string
 	AfterState     string
 	Reason         string
+	IdempotencyKey string
+}
+
+type SupplyChainEmployeeActionAuthorizationRequest struct {
+	TenantID       uint
+	NotificationID string
+	ActorUserID    uint
+	Action         string
+	CustomerID     string
+	EvidenceID     string
 }
 
 type SupplyChainEmployeeActionAuthorizer interface {
 	AuthorizeSupplyChainEmployeeEvidence(context.Context, uint, uint, string) (bool, error)
+}
+
+type SupplyChainEmployeeActionContextAuthorizer interface {
+	AuthorizeSupplyChainEmployeeAction(context.Context, SupplyChainEmployeeActionAuthorizationRequest) (bool, error)
 }
 
 type SupplyChainEmployeeActionService interface {
@@ -54,18 +68,38 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 	request.BeforeState = strings.TrimSpace(request.BeforeState)
 	request.AfterState = strings.TrimSpace(request.AfterState)
 	request.EvidenceID = strings.TrimSpace(request.EvidenceID)
-	if request.NotificationID == "" || request.ActorUserID == 0 || request.CustomerID == "" || !supplyChainEmployeeActionAllowed(request.Action) ||
-		len(request.Reason) > 500 || len(request.BeforeState) > 24 || len(request.AfterState) > 24 {
+	request.CustomerID = strings.TrimSpace(request.CustomerID)
+	request.IdempotencyKey = strings.TrimSpace(request.IdempotencyKey)
+	if request.NotificationID == "" || request.CustomerID == "" || request.ActorUserID == 0 ||
+		!supplyChainEmployeeActionAllowed(request.Action) ||
+		len(request.Reason) > 500 || len(request.BeforeState) > 24 || len(request.AfterState) > 24 ||
+		len(request.IdempotencyKey) > 128 {
+		return nil, ErrSupplyChainEmployeeActionInvalid
+	}
+	if request.Action == "delivered" {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	if request.Action == "dismissed" && request.Reason == "" {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
-	if supplyChainEmployeeObservationAction(request.Action) && request.BeforeState != request.AfterState {
+	observation := supplyChainEmployeeObservationAction(request.Action)
+	if observation && request.BeforeState != request.AfterState {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	if request.Action == "evidence_accessed" && request.EvidenceID == "" {
 		return nil, ErrSupplyChainEmployeeActionInvalid
+	}
+	authorizationRequest := SupplyChainEmployeeActionAuthorizationRequest{
+		TenantID: request.TenantID, NotificationID: request.NotificationID, ActorUserID: request.ActorUserID,
+		Action: request.Action, CustomerID: request.CustomerID, EvidenceID: request.EvidenceID,
+	}
+	contextAuthorized := false
+	if contextAuthorizer, ok := service.authorizer.(SupplyChainEmployeeActionContextAuthorizer); ok {
+		allowed, err := contextAuthorizer.AuthorizeSupplyChainEmployeeAction(ctx, authorizationRequest)
+		if err != nil || !allowed {
+			return nil, ErrSupplyChainEmployeeActionUnavailable
+		}
+		contextAuthorized = true
 	}
 	if request.Action == "evidence_accessed" {
 		if service.authorizer == nil {
@@ -75,17 +109,19 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 		if err != nil || !allowed {
 			return nil, ErrSupplyChainEmployeeActionUnavailable
 		}
+	} else if !contextAuthorized {
+		return nil, ErrSupplyChainEmployeeActionUnavailable
 	}
-	return service.repository.RecordEmployeeAction(ctx, request.TenantID, request.NotificationID, repository.SupplyChainEmployeeEventWrite{
-		ActorUserID: request.ActorUserID, Action: request.Action, CustomerID: strings.TrimSpace(request.CustomerID),
-		EvidenceID: strings.TrimSpace(request.EvidenceID), BeforeState: strings.TrimSpace(request.BeforeState),
-		AfterState: strings.TrimSpace(request.AfterState), Reason: request.Reason,
-	})
+	write := repository.SupplyChainEmployeeEventWrite{
+		ActorUserID: request.ActorUserID, Action: request.Action, CustomerID: request.CustomerID,
+		EvidenceID: request.EvidenceID, Reason: request.Reason, IdempotencyKey: request.IdempotencyKey,
+	}
+	return service.repository.RecordEmployeeAction(ctx, request.TenantID, request.NotificationID, write)
 }
 
 func supplyChainEmployeeObservationAction(action string) bool {
 	switch action {
-	case "delivered", "read", "opened", "source_clicked", "evidence_accessed":
+	case "read", "opened", "source_clicked", "evidence_accessed":
 		return true
 	default:
 		return false
@@ -94,7 +130,7 @@ func supplyChainEmployeeObservationAction(action string) bool {
 
 func supplyChainEmployeeActionAllowed(action string) bool {
 	switch action {
-	case "accepted", "rejected", "interested", "dismissed", "claimed", "assigned", "qualified", "contacted", "resolved", "reopened", "delivered", "read", "opened", "source_clicked", "evidence_accessed":
+	case "accepted", "rejected", "interested", "dismissed", "claimed", "assigned", "qualified", "contacted", "resolved", "reopened", "read", "opened", "source_clicked", "evidence_accessed":
 		return true
 	default:
 		return false

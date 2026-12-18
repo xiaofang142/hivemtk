@@ -1,0 +1,87 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+)
+
+func TestSupplyChainMatchStateRepository_DurableDueSelectionAndRetry(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 73)
+	database := testutil.NewTestDB(t, &model.SupplyChainTask{}, &model.SupplyChainMatchTaskState{}).WithContext(ctx)
+	base := time.Now().Add(-time.Minute)
+	for index, task := range []model.SupplyChainTask{
+		{ID: "match-task-1", TenantID: 73, EventID: "event-1", SystemMessageID: 901, ChannelAccountID: "11", AgentID: 1, Status: model.SupplyChainStatusComplete},
+		{ID: "match-task-2", TenantID: 73, EventID: "event-2", SystemMessageID: 902, ChannelAccountID: "11", AgentID: 1, Status: model.SupplyChainStatusComplete},
+		{ID: "match-task-3", TenantID: 73, EventID: "event-3", SystemMessageID: 903, ChannelAccountID: "11", AgentID: 1, Status: model.SupplyChainStatusPending},
+	} {
+		task.CreatedAt = base.Add(time.Duration(index) * time.Second)
+		task.UpdatedAt = task.CreatedAt
+		if err := database.Create(&task).Error; err != nil {
+			t.Fatalf("create task %d: %v", index, err)
+		}
+	}
+	stateRepository := repository.NewSupplyChainMatchTaskStateRepositoryWithDB(database)
+	due, err := stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 2 || due[0] != "match-task-1" || due[1] != "match-task-2" {
+		t.Fatalf("expected both completed tasks oldest first, got %v", due)
+	}
+	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-1", model.SupplyChainMatchTaskStateCompleted, "ignored"); err != nil {
+		t.Fatal(err)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 || due[0] != "match-task-2" {
+		t.Fatalf("completed task must be durably skipped, got %v", due)
+	}
+	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-2", model.SupplyChainMatchTaskStateRetryable, "model_timeout"); err != nil {
+		t.Fatal(err)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 || due[0] != "match-task-2" {
+		t.Fatalf("retryable task must remain due, got %v", due)
+	}
+	var state model.SupplyChainMatchTaskState
+	if err := database.Where("tenant_id = ? AND task_id = ?", 73, "match-task-2").First(&state).Error; err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.SupplyChainMatchTaskStateRetryable || state.FailureCode != "model_timeout" || state.Attempts != 1 {
+		t.Fatalf("unexpected retryable state %+v", state)
+	}
+	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-2", model.SupplyChainMatchTaskStateCompleted, "cleared"); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Where("tenant_id = ? AND task_id = ?", 73, "match-task-2").First(&state).Error; err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != model.SupplyChainMatchTaskStateCompleted || state.FailureCode != "" || state.Attempts != 2 {
+		t.Fatalf("unexpected completed state %+v", state)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 73, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("all completed tasks must be skipped, got %v", due)
+	}
+	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 74, "match-task-2", model.SupplyChainMatchTaskStateCompleted, ""); !errors.Is(err, repository.ErrSupplyChainMatchStateInvalid) {
+		t.Fatalf("cross-tenant write must fail, got %v", err)
+	}
+	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-3", model.SupplyChainMatchTaskStateCompleted, ""); !errors.Is(err, repository.ErrSupplyChainMatchStateInvalid) {
+		t.Fatalf("incomplete task must not be marked matched, got %v", err)
+	}
+}

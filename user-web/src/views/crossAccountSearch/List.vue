@@ -7,11 +7,13 @@
       <span class="page-sub">{{ t('searchInfo') }}</span>
     </div>
     <CRMIndustrySearch standalone />
+    <SupplyChainSearchPanel />
   </div>
 </template>
 
 <script setup>
 import CRMIndustrySearch from '@/views/crm/CRMIndustrySearch.vue'
+import SupplyChainSearchPanel from '@/components/SupplyChainSearchPanel.vue'
 import { useCRMSearchLocale } from '@/views/crm/crmSearchLocale'
 
 const { t } = useCRMSearchLocale()

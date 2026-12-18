@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
@@ -43,17 +44,23 @@ func supplyChainNotificationDetailTestContext(tenantID, userID uint, notificatio
 }
 
 func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *testing.T) {
+	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	stub := &supplyChainNotificationDetailServiceStub{view: &service.SupplyChainNotificationView{
 		TenantID: 19, EventID: "event-1", RecipientID: "55", Kind: service.SupplyChainNotificationFullView,
+		EventStatus: "notified", EventViewLevel: "full", TemplateVersion: 1, GroupVersion: 5,
+		PairID: "pair-1", PairStatus: "notified", FitClass: "fit", QualificationJSON: `{"hard":"pass"}`,
+		PriceReason: "预算内", MatchScopeID: "scope-1", MatchScopeVersion: 2,
 		Buyer: &service.SupplyChainNotificationSideSummary{
 			TenantID: 19, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
 			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业", Price: "预算8000", TimeLocation: "12月21日上海",
-			Sources: []service.SupplyChainNotificationSourceSummary{{SessionID: "session-buyer", MessageID: "message-buyer", Excerpt: "买方原话"}},
+			ItemStatus: "active", Historical: false,
+			Sources: []service.SupplyChainNotificationSourceSummary{{EvidenceID: "evidence-buyer-1", AccountID: "account-a", SourceType: "system_message", SessionID: "session-buyer", MessageID: "message-buyer", ExternalEventID: "hub:501", AuthorID: "author-buyer", OccurredAt: occurred, ContentHash: "hash-buyer-1", SupportedField: "title", Excerpt: "买方原话"}},
 		},
 		Seller: &service.SupplyChainNotificationSideSummary{
 			TenantID: 19, CustomerID: "customer-seller", CustomerName: "卖方乙", Channel: "微信", AccountID: "account-d", AccountName: "卖方账号",
 			Role: "seller", ItemID: "item-seller", ItemName: "投流服务", Specification: "上海美业", Price: "报价7000", TimeLocation: "12月20日上海",
-			Sources: []service.SupplyChainNotificationSourceSummary{{SessionID: "session-seller", MessageID: "message-seller", Excerpt: "卖方原话"}},
+			ItemStatus: "paused", Historical: true,
+			Sources: []service.SupplyChainNotificationSourceSummary{{EvidenceID: "evidence-seller-1", AccountID: "account-d", SourceType: "system_message", SessionID: "session-seller", MessageID: "message-seller", AuthorID: "author-seller", OccurredAt: occurred.Add(time.Minute), ContentHash: "hash-seller-1", SupportedField: "price", Excerpt: "卖方原话"}},
 		},
 	}}
 	detailController := NewSupplyChainNotificationDetailController(stub)
@@ -78,9 +85,16 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 		data["recipient_id"] != "55" || data["kind"] != service.SupplyChainNotificationFullView {
 		t.Fatalf("unexpected detail response: %s", recorder.Body.String())
 	}
+	if data["event_status"] != "notified" || data["event_view_level"] != "full" || data["template_version"] != float64(1) ||
+		data["group_version"] != float64(5) || data["pair_id"] != "pair-1" || data["pair_status"] != "notified" ||
+		data["fit_class"] != "fit" || data["qualification_json"] != `{"hard":"pass"}` || data["price_reason"] != "预算内" ||
+		data["match_scope_id"] != "scope-1" || data["match_scope_version"] != float64(2) {
+		t.Fatalf("detail metadata is wrong: %s", recorder.Body.String())
+	}
 	buyer, ok := data["buyer"].(map[string]any)
 	if !ok || buyer["customer_id"] != "customer-buyer" || buyer["customer_name"] != "买方甲" ||
-		buyer["item_id"] != "item-buyer" || buyer["price"] != "预算8000" || buyer["specification"] != "上海美业" {
+		buyer["item_id"] != "item-buyer" || buyer["price"] != "预算8000" || buyer["specification"] != "上海美业" ||
+		buyer["item_status"] != "active" || buyer["historical"] != false {
 		t.Fatalf("buyer whitelist summary is wrong: %s", recorder.Body.String())
 	}
 	sources, ok := buyer["sources"].([]any)
@@ -88,21 +102,22 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 		t.Fatalf("buyer sources are wrong: %s", recorder.Body.String())
 	}
 	source := sources[0].(map[string]any)
-	if source["session_id"] != "session-buyer" || source["message_id"] != "message-buyer" || source["excerpt"] != "买方原话" {
+	if source["evidence_id"] != "evidence-buyer-1" || source["account_id"] != "account-a" ||
+		source["source_type"] != "system_message" || source["session_id"] != "session-buyer" ||
+		source["message_id"] != "message-buyer" || source["external_event_id"] != "hub:501" || source["author_id"] != "author-buyer" ||
+		source["content_hash"] != "hash-buyer-1" || source["supported_field"] != "title" || source["excerpt"] != "买方原话" ||
+		source["occurred_at"] != "2026-12-18T09:00:00Z" {
 		t.Fatalf("source whitelist fields are wrong: %s", recorder.Body.String())
 	}
 	seller, ok := data["seller"].(map[string]any)
-	if !ok || seller["customer_name"] != "卖方乙" {
+	if !ok || seller["customer_name"] != "卖方乙" || seller["item_status"] != "paused" || seller["historical"] != true {
 		t.Fatalf("seller whitelist summary is wrong: %s", recorder.Body.String())
 	}
 	body := recorder.Body.String()
-	for _, forbidden := range []string{"author", "account_id_author", "updated_at", "created_at", "qualification", "raw", "recipient_member", "group_id"} {
+	for _, forbidden := range []string{"updated_at", "created_at", "raw", "recipient_member", "group_id", "account_id_author"} {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("response leaked internal field %q: %s", forbidden, body)
 		}
-	}
-	if strings.Contains(body, "卖方乙") && strings.Contains(body, "author-seller") {
-		t.Fatalf("unexpected hidden seller author: %s", body)
 	}
 }
 
@@ -132,6 +147,11 @@ func TestSupplyChainNotificationDetailControllerSafeTaskAndUniformDenial(t *test
 		}
 		if _, exists := envelope.Data["seller"]; exists {
 			t.Fatalf("safe task must not include seller: %s", recorder.Body.String())
+		}
+		for _, key := range []string{"event_status", "event_view_level", "template_version", "group_version", "pair_id", "pair_status", "fit_class", "qualification_json", "price_reason", "match_scope_id", "match_scope_version"} {
+			if _, exists := envelope.Data[key]; exists {
+				t.Fatalf("safe task must not include %s: %s", key, recorder.Body.String())
+			}
 		}
 	})
 	t.Run("forbidden maps to uniform not found", func(t *testing.T) {

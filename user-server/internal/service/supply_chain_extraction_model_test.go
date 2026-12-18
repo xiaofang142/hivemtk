@@ -72,6 +72,59 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 	}
 }
 
+func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidates(t *testing.T) {
+	content := `{"buyers":[{"title":"抖音投放","product_service_type":"信息流投放","description":"上海美业抖音信息流投放","specifications":[{"name":"平台","value":"抖音"}],"price":"预算人民币8000元/项目","price_fact":{"kind":"budget","currency":"CNY","amount":8000,"unit":"元","billing_period":"project","tax_included":"included","raw":"预算人民币8000元/项目"},"time_window":"下月","time_window_fact":{"raw":"下月"},"quantity_delivery":{"min_quantity":2,"max_quantity":2},"location_remote":{"location":"上海","delivery_mode":"onsite_required"},"constraints":{"preferences":["抖音"],"location_unknown":false},"principal_type":"self","principal_relation":"self","utterance_kind":"active_need","evidence":[{"field":"title","quote":"抖音投放"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil {
+		t.Fatalf("扩展结构化输出应解析成功: %v", err)
+	}
+	if len(output.Buyers) != 1 || output.Buyers[0].PriceFact == nil || output.Buyers[0].TimeWindowFact == nil {
+		t.Fatalf("结构化价格或时间缺失: %+v", output)
+	}
+	buyer := output.Buyers[0]
+	if buyer.PriceFact.Kind != "budget" || buyer.PriceFact.Currency != "CNY" || buyer.PriceFact.Amount != "8000" ||
+		buyer.PriceFact.Unit != "元" || buyer.PriceFact.BillingPeriod != "project" || buyer.PriceFact.TaxIncluded != "included" ||
+		buyer.PriceFact.RawExpression != "预算人民币8000元/项目" || buyer.TimeWindowFact.RawExpression != "下月" {
+		t.Fatalf("结构化价格时间解析错误: price=%+v time=%+v", buyer.PriceFact, buyer.TimeWindowFact)
+	}
+	if buyer.QuantityDelivery == nil || buyer.QuantityDelivery.MinQuantity != "2" || buyer.QuantityDelivery.MaxQuantity != "2" ||
+		buyer.LocationRemote == nil || buyer.LocationRemote.Location != "上海" || buyer.LocationRemote.DeliveryMode != "onsite_required" ||
+		buyer.Constraints == nil || len(buyer.Constraints.Preferences) != 1 || buyer.Constraints.Preferences[0] != "抖音" ||
+		buyer.PrincipalType != "self" || buyer.UtteranceKind != "active_need" {
+		t.Fatalf("结构化数量地点约束或语义候选解析错误: %+v", buyer)
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_AcceptsPriceAndTimeObjects(t *testing.T) {
+	content := `{"buyers":[{"title":"投流","product_service_type":"投流","description":"投流","price":{"kind":"quote","currency":"CNY","min_amount":"6000","max_amount":"7000","unit":"项目","billing_period":"project","tax_included":"excluded","raw":"6000到7000元每项目"},"time_window":{"raw":"明天"},"evidence":[{"field":"title","quote":"投流"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil {
+		t.Fatalf("价格时间对象形式应解析成功: %v", err)
+	}
+	buyer := output.Buyers[0]
+	if buyer.PriceFact == nil || buyer.PriceFact.Kind != "quote" || buyer.PriceFact.MinAmount != "6000" || buyer.PriceFact.MaxAmount != "7000" ||
+		buyer.TimeWindowFact == nil || buyer.TimeWindowFact.RawExpression != "明天" {
+		t.Fatalf("对象形式价格时间解析错误: %+v", buyer)
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_RejectsUnknownNestedFields(t *testing.T) {
+	for _, content := range []string{
+		`{"buyers":[{"title":"x","product_service_type":"x","description":"x","price_fact":{"kind":"budget","unknown":1},"evidence":[]}],"sellers":[]}`,
+		`{"buyers":[{"title":"x","product_service_type":"x","description":"x","location_remote":{"location":"上海","unexpected":true},"evidence":[]}],"sellers":[]}`,
+	} {
+		dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+		model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+		if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+			t.Fatalf("未知嵌套字段必须严格拒绝: %v", err)
+		}
+	}
+}
+
 func TestSupplyChainExtractionLLMModel_RejectsInvalidStructuredOutput(t *testing.T) {
 	for _, test := range []struct {
 		name    string

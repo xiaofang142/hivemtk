@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
@@ -46,23 +47,30 @@ func (stub *supplyChainNotificationDetailAuthorizerStub) AuthorizeSupplyChainNot
 }
 
 func supplyChainNotificationDetailRecordFixture() *repository.SupplyChainNotificationDetailRecord {
+	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	return &repository.SupplyChainNotificationDetailRecord{
 		TenantID: 71, EventID: "event-1", RecipientID: 88, EmployeeUserID: 7,
+		EventStatus: "notified", EventViewLevel: "full", TemplateVersion: 1, GroupVersion: 5,
+		PairID: "pair-1", PairStatus: "notified", FitClass: "fit",
+		QualificationJSON: `{"hard":"pass"}`, PriceReason: "预算内",
+		MatchScopeID: "scope-1", MatchScopeVersion: 2,
 		Buyer: repository.SupplyChainNotificationDetailSide{
 			TenantID: 71, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
 			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业抖音", Price: "预算8000元/项目", TimeLocation: "12月21日上海",
+			ItemStatus: "active", Historical: false,
 			GroupID: "group-a", GroupVersion: 3, CurrentMember: true,
 			Sources: []repository.SupplyChainNotificationDetailSource{
-				{AccountID: "account-a", SessionID: "session-buyer", MessageID: "message-buyer-1", AuthorID: "author-buyer", Excerpt: "买方原话"},
-				{AccountID: "account-a", SessionID: "session-buyer", MessageID: "message-buyer-2", AuthorID: "author-buyer", Excerpt: "买方补充"},
+				{EvidenceID: "evidence-buyer-1", AccountID: "account-a", SourceType: "system_message", SessionID: "session-buyer", MessageID: "message-buyer-1", ExternalEventID: "hub:501", AuthorID: "author-buyer", OccurredAt: occurred, ContentHash: "hash-buyer-1", SupportedField: "title", Excerpt: "买方原话"},
+				{EvidenceID: "evidence-buyer-2", AccountID: "account-a", SourceType: "system_message", SessionID: "session-buyer", MessageID: "message-buyer-2", AuthorID: "author-buyer", OccurredAt: occurred.Add(time.Minute), ContentHash: "hash-buyer-2", SupportedField: "price", Excerpt: "买方补充"},
 			},
 		},
 		Seller: repository.SupplyChainNotificationDetailSide{
 			TenantID: 71, CustomerID: "customer-seller", CustomerName: "卖方乙", Channel: "微信", AccountID: "account-d", AccountName: "卖方账号",
 			Role: "seller", ItemID: "item-seller", ItemName: "投流服务", Specification: "上海美业抖音", Price: "报价7000元/项目", TimeLocation: "12月20日上海",
+			ItemStatus: "paused", Historical: true,
 			GroupID: "group-d", GroupVersion: 5, CurrentMember: true,
 			Sources: []repository.SupplyChainNotificationDetailSource{
-				{AccountID: "account-d", SessionID: "session-seller", MessageID: "message-seller", AuthorID: "author-seller", Excerpt: "卖方原话"},
+				{EvidenceID: "evidence-seller-1", AccountID: "account-d", SourceType: "system_message", SessionID: "session-seller", MessageID: "message-seller", AuthorID: "author-seller", OccurredAt: occurred, ContentHash: "hash-seller-1", SupportedField: "title", Excerpt: "卖方原话"},
 			},
 		},
 	}
@@ -80,7 +88,9 @@ func supplyChainNotificationDetailVisibleSources(side SupplyChainNotificationDet
 	sources := make([]SupplyChainNotificationDetailSourceAuthorization, 0, len(side.Sources))
 	for _, source := range side.Sources {
 		sources = append(sources, SupplyChainNotificationDetailSourceAuthorization{
-			AccountID: source.AccountID, SessionID: source.SessionID, MessageID: source.MessageID, AuthorID: source.AuthorID, Visible: visible,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
+			AuthorID: source.AuthorID, Visible: visible,
 		})
 	}
 	return sources
@@ -122,6 +132,21 @@ func TestSupplyChainNotificationDetailServiceReturnsFullViewForBilateralCurrentA
 		view.Seller.CustomerName != "卖方乙" || view.Seller.Sources[0].MessageID != "message-seller" || view.Seller.Sources[0].Excerpt != "卖方原话" {
 		t.Fatalf("full view whitelist fields are wrong: %+v", view)
 	}
+	if view.EventStatus != "notified" || view.EventViewLevel != "full" || view.TemplateVersion != 1 || view.GroupVersion != 5 ||
+		view.PairID != "pair-1" || view.PairStatus != "notified" || view.FitClass != "fit" ||
+		view.QualificationJSON != `{"hard":"pass"}` || view.PriceReason != "预算内" ||
+		view.MatchScopeID != "scope-1" || view.MatchScopeVersion != 2 {
+		t.Fatalf("full view metadata is wrong: %+v", view)
+	}
+	buyerSource := view.Buyer.Sources[0]
+	if buyerSource.EvidenceID != "evidence-buyer-1" || buyerSource.AccountID != "account-a" ||
+		buyerSource.SourceType != "system_message" || buyerSource.AuthorID != "author-buyer" ||
+		buyerSource.ExternalEventID != "hub:501" ||
+		buyerSource.ContentHash != "hash-buyer-1" || buyerSource.SupportedField != "title" ||
+		buyerSource.OccurredAt.IsZero() || view.Buyer.ItemStatus != "active" || view.Buyer.Historical ||
+		view.Seller.ItemStatus != "paused" || !view.Seller.Historical {
+		t.Fatalf("full view source or side fields are wrong: %+v", view)
+	}
 	if repo.calls != 1 || repo.last.TenantID != 71 || repo.last.NotificationID != "event-1" || repo.last.RecipientID != 88 || repo.last.EmployeeUserID != 7 {
 		t.Fatalf("repository query not bound to authenticated identity: %+v", repo.last)
 	}
@@ -136,6 +161,25 @@ func TestSupplyChainNotificationDetailServiceReturnsFullViewForBilateralCurrentA
 		request.Buyer.Sources[1].AccountID != "account-a" || request.Buyer.Sources[1].MessageID != "message-buyer-2" || request.Buyer.Sources[1].AuthorID != "author-buyer" ||
 		request.Seller.Sources[0].SessionID != "session-seller" || request.Seller.Sources[0].AuthorID != "author-seller" {
 		t.Fatalf("authorization request lost typed identities: %+v", request)
+	}
+}
+
+func TestSupplyChainNotificationDetailServiceReturnsHistoricalSideWithoutPrice(t *testing.T) {
+	record := supplyChainNotificationDetailRecordFixture()
+	record.Seller.Price = ""
+	record.Seller.ItemStatus = "archived"
+	record.Seller.Historical = true
+	repo := &supplyChainNotificationDetailRepositoryStub{record: record}
+	authorizer := &supplyChainNotificationDetailAuthorizerStub{resolve: func(request SupplyChainNotificationDetailAuthorizationRequest) (SupplyChainNotificationDetailAuthorization, error) {
+		return supplyChainNotificationDetailFullAuthorization(request), nil
+	}}
+	view, err := NewSupplyChainNotificationDetailService(repo, authorizer).ReadSupplyChainNotificationDetail(supplyChainNotificationDetailContext(71), supplyChainNotificationDetailRequestFixture())
+	if err != nil {
+		t.Fatalf("historical detail: %v", err)
+	}
+	if view == nil || view.Kind != SupplyChainNotificationFullView || view.Seller == nil ||
+		view.Seller.Price != "" || view.Seller.ItemStatus != "archived" || !view.Seller.Historical {
+		t.Fatalf("historical side without price should be readable: %+v", view)
 	}
 }
 
@@ -159,7 +203,8 @@ func TestSupplyChainNotificationDetailServiceReturnsFullViewForSharedGroup(t *te
 }
 
 func TestSupplyChainNotificationDetailServiceKeepsSingleSideAndDeniedSourceGeneric(t *testing.T) {
-	forbiddenTexts := []string{"customer-seller", "卖方乙", "account-d", "卖方账号", "item-seller", "报价7000元/项目", "session-seller", "message-seller", "卖方原话", "13.5", "匹配数量"}
+	forbiddenTexts := []string{"customer-seller", "卖方乙", "account-d", "卖方账号", "item-seller", "报价7000元/项目", "session-seller", "message-seller", "卖方原话", "13.5", "匹配数量",
+		"pair-1", `{"hard":"pass"}`, "预算内", "scope-1", "hash-seller-1", "evidence-seller-1", "message-buyer-1", "hash-buyer-1"}
 	t.Run("single side member", func(t *testing.T) {
 		record := supplyChainNotificationDetailRecordFixture()
 		record.Seller.CurrentMember = false
@@ -222,6 +267,9 @@ func assertSupplyChainNotificationDetailSafeTask(t *testing.T, view *SupplyChain
 	t.Helper()
 	if view == nil || view.Kind != SupplyChainNotificationSafeTaskView || view.Task != "有一条新的供需线索待处理" ||
 		view.Buyer != nil || view.Seller != nil || view.MatchExists != nil || view.MatchCount != nil ||
+		view.EventStatus != "" || view.EventViewLevel != "" || view.TemplateVersion != 0 || view.GroupVersion != 0 ||
+		view.PairID != "" || view.PairStatus != "" || view.FitClass != "" || view.QualificationJSON != "" ||
+		view.PriceReason != "" || view.MatchScopeID != "" || view.MatchScopeVersion != 0 ||
 		view.TenantID != 71 || view.EventID != "event-1" || view.RecipientID != "88" {
 		t.Fatalf("safe task view is wrong: %+v", view)
 	}

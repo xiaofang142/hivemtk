@@ -594,7 +594,7 @@ func TestSupplyChainTraceRoleAuthorizerChecksAdminOrNamedObserverWithinTenant(t 
 		wantError  bool
 	}{
 		{name: "admin", requestCtx: ctx, tenantID: 71, userID: admin.ID, want: true},
-		{name: "named observer", requestCtx: ctx, tenantID: 71, userID: observer.ID, want: true},
+		{name: "non-admin observer role rejected", requestCtx: ctx, tenantID: 71, userID: observer.ID, want: false},
 		{name: "staff", requestCtx: ctx, tenantID: 71, userID: staff.ID, want: false},
 		{name: "disabled observer", requestCtx: ctx, tenantID: 71, userID: disabledObserver.ID, want: false},
 		{name: "cross tenant admin", requestCtx: ctx, tenantID: 71, userID: otherTenantAdmin.ID, want: false},

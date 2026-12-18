@@ -13,6 +13,10 @@ export function updateSupplyChainAgent(payload) {
   return http.put('/api/supply-chain/config/agents', payload)
 }
 
+export function deleteSupplyChainAgent(payload) {
+  return http.delete('/api/supply-chain/config/agents', undefined, { data: payload })
+}
+
 export function listSupplyChainBindings() {
   return http.get('/api/supply-chain/config/bindings')
 }
@@ -23,6 +27,10 @@ export function updateSupplyChainBinding(payload) {
 
 export function previewSupplyChainBinding(channelAccountId) {
   return http.get('/api/supply-chain/config/bindings/preview', { channel_account_id: channelAccountId })
+}
+
+export function listSupplyChainNotificationGroups() {
+  return http.get('/api/supply-chain/account-notification-groups')
 }
 
 export function replaceSupplyChainAccountNotificationGroupMembers(payload) {
@@ -57,6 +65,12 @@ export function listSupplyChainItems(params = {}) {
   return http.get('/api/supply-chain/items', params)
 }
 
+export function getSupplyChainNotificationDetail(notificationId, recipientId) {
+  return http.get(
+    `/api/supply-chain/notifications/${encodeURIComponent(notificationId)}/recipients/${encodeURIComponent(recipientId)}`
+  )
+}
+
 export function markSupplyChainNotificationRead(notificationId) {
   return notificationApi.markRead(encodeURIComponent(notificationId))
 }
@@ -74,4 +88,15 @@ export function openSupplyChainLead(notificationId, payload) {
 
 export function clickSupplyChainSource(notificationId, payload) {
   return recordSupplyChainEmployeeAction(notificationId, { ...payload, action: 'source_clicked' })
+}
+
+export function askCrmAssistant(payload) {
+  return http.post('/api/manage/crm/assistant/ask', payload)
+}
+
+export function askSupplyChainAssistant(questionOrPayload, options = {}) {
+  const payload = typeof questionOrPayload === 'string'
+    ? { question: questionOrPayload, ...options }
+    : { ...(questionOrPayload || {}) }
+  return askCrmAssistant(payload)
 }

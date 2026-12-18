@@ -27,7 +27,12 @@ import {
   markSupplyChainNotificationRead,
   recordSupplyChainEmployeeAction,
   openSupplyChainLead,
-  clickSupplyChainSource
+  clickSupplyChainSource,
+  getSupplyChainNotificationDetail,
+  askSupplyChainAssistant,
+  askCrmAssistant,
+  listSupplyChainNotificationGroups,
+  deleteSupplyChainAgent
 } from '@/api/supplyChain'
 
 beforeEach(() => {
@@ -120,5 +125,30 @@ describe('supplyChain API', () => {
       after_state: 'unprocessed',
       action: 'source_clicked'
     })
+  })
+
+  it('通知详情按通知与接收人路径读取并编码路径参数', async () => {
+    await getSupplyChainNotificationDetail('notif/1', '42')
+    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/notifications/notif%2F1/recipients/42')
+  })
+
+  it('个人助手使用管理端只读问答接口并原样传递载荷', async () => {
+    await askCrmAssistant({ question: '谁能承接投流需求？' })
+    expect(http.post).toHaveBeenCalledWith('/api/manage/crm/assistant/ask', { question: '谁能承接投流需求？' })
+
+    await askSupplyChainAssistant({ question: '查供应商报价' })
+    expect(http.post).toHaveBeenLastCalledWith('/api/manage/crm/assistant/ask', { question: '查供应商报价' })
+
+    await askSupplyChainAssistant('查客户知识出处')
+    expect(http.post).toHaveBeenLastCalledWith('/api/manage/crm/assistant/ask', { question: '查客户知识出处' })
+  })
+
+  it('配置页通知组列表与删除智能体请求指向对应配置接口', async () => {
+    await listSupplyChainNotificationGroups()
+    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/account-notification-groups')
+
+    const payload = { agent_id: 1, expected_version: 2, reason: '删除停用定义' }
+    await deleteSupplyChainAgent(payload)
+    expect(http.delete).toHaveBeenCalledWith('/api/supply-chain/config/agents', undefined, { data: payload })
   })
 })

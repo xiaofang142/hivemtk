@@ -291,6 +291,24 @@ func TestProjectSupplyChainQuerySingleSidedSellerDoesNotRevealBuyerCounterpart(t
 		"item-buyer-1", "买方甲", "customer-jia", "抖音投流", "预算8000", "需要上海投流", "pair-single-side")
 }
 
+func TestProjectSupplyChainQueryProjectsManualEvidenceWithoutSystemMessageProof(t *testing.T) {
+	input := supplyChainQuerySingleSidedInput(false)
+	input.Items[0].Evidence = []SupplyChainQueryEvidence{{
+		TenantID: 71, EvidenceID: "manual-evidence-1", SourceType: "manual",
+		SourceAccountID: "account-a", SessionID: "manual", MessageID: "manual:manual-evidence-1",
+		AuthorID: "operator-1", Excerpt: "人工录入，无系统消息：需要上海投流",
+	}}
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("manual evidence projection failed: %v", err)
+	}
+	item := supplyChainQueryFindProjectedItem(t, projection.Buyer.Items, "item-buyer-1")
+	if item.SourceRestricted || len(item.Evidence) != 1 || item.Evidence[0].EvidenceID != "manual-evidence-1" ||
+		item.Evidence[0].SourceType != "manual" || item.Evidence[0].MessageID != "manual:manual-evidence-1" {
+		t.Fatalf("manual evidence must be visible with evidence_id: %+v", item)
+	}
+}
+
 func TestProjectSupplyChainQueryRejectsInvalidScopeProofsAndForgedRanges(t *testing.T) {
 	testCases := []struct {
 		name   string

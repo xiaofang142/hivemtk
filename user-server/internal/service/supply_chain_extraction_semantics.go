@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -323,6 +324,292 @@ func supplyChainPriceFactValid(fact SupplyChainPriceFact) bool {
 
 func supplyChainPriceCanonical(fact SupplyChainPriceFact) string {
 	return fmt.Sprintf("price|kind=%s|currency=%s|amount=%s|min=%s|max=%s|unit=%s|period=%s|tax=%s", fact.Kind, fact.Currency, fact.Amount, fact.MinAmount, fact.MaxAmount, fact.Unit, fact.BillingPeriod, fact.TaxIncluded)
+}
+
+func supplyChainPriceFactJSON(fact SupplyChainPriceFact) ([]byte, error) {
+	if !supplyChainPriceFactValid(fact) {
+		return nil, supplyChainSemanticInvalid("价格事实无效")
+	}
+	status := string(fact.Kind)
+	if fact.Kind == SupplyChainPriceKindBudget || fact.Kind == SupplyChainPriceKindQuote {
+		status = string(SupplyChainMatchPriceQuoted)
+	}
+	minAmount := fact.MinAmount
+	maxAmount := fact.MaxAmount
+	if fact.Amount != "" {
+		if minAmount == "" {
+			minAmount = fact.Amount
+		}
+		if maxAmount == "" {
+			maxAmount = fact.Amount
+		}
+	}
+	billingBasis := ""
+	if fact.Kind == SupplyChainPriceKindBudget || fact.Kind == SupplyChainPriceKindQuote {
+		billingBasis = fact.BillingPeriod
+	}
+	return json.Marshal(struct {
+		Kind          string `json:"kind"`
+		Status        string `json:"status"`
+		Currency      string `json:"currency,omitempty"`
+		Amount        string `json:"amount,omitempty"`
+		MinAmount     string `json:"min_amount,omitempty"`
+		MaxAmount     string `json:"max_amount,omitempty"`
+		Unit          string `json:"unit,omitempty"`
+		BillingPeriod string `json:"billing_period,omitempty"`
+		BillingBasis  string `json:"billing_basis,omitempty"`
+		TaxIncluded   string `json:"tax_included"`
+		Raw           string `json:"raw"`
+	}{
+		Kind: string(fact.Kind), Status: status, Currency: fact.Currency, Amount: fact.Amount,
+		MinAmount: minAmount, MaxAmount: maxAmount, Unit: fact.Unit,
+		BillingPeriod: fact.BillingPeriod, BillingBasis: billingBasis,
+		TaxIncluded: fact.TaxIncluded, Raw: fact.RawExpression,
+	})
+}
+
+func supplyChainTimeWindowJSON(window SupplyChainTimeWindow) ([]byte, error) {
+	if !supplyChainTimeWindowFactValid(window) {
+		return nil, supplyChainSemanticInvalid("时间事实无效")
+	}
+	return json.Marshal(struct {
+		Raw         string `json:"raw"`
+		Start       string `json:"start"`
+		End         string `json:"end"`
+		Granularity string `json:"granularity"`
+		TimeZone    string `json:"timezone"`
+	}{
+		Raw: window.RawExpression, Start: window.Earliest.Format(time.RFC3339Nano),
+		End: window.Latest.Format(time.RFC3339Nano), Granularity: window.Granularity, TimeZone: window.TimeZone,
+	})
+}
+
+func supplyChainTimeWindowUnknownJSON(raw string) ([]byte, error) {
+	if strings.TrimSpace(raw) == "" || !supplyChainSemanticTextValid(raw) {
+		return nil, supplyChainSemanticInvalid("时间原始表述无效")
+	}
+	return json.Marshal(struct {
+		Raw     string `json:"raw"`
+		Unknown bool   `json:"unknown"`
+	}{Raw: raw, Unknown: true})
+}
+
+func supplyChainLegacyPriceFact(raw string) (SupplyChainPriceFact, error) {
+	if strings.TrimSpace(raw) == "" || !supplyChainSemanticTextValid(raw) {
+		return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格原始表述无效")
+	}
+	kind := SupplyChainPriceKindUnknown
+	switch {
+	case strings.Contains(raw, "面议"):
+		kind = SupplyChainPriceKindNegotiable
+	case strings.Contains(raw, "免费"):
+		kind = SupplyChainPriceKindFree
+	case strings.Contains(raw, "未知") || strings.Contains(raw, "不知道") || strings.Contains(raw, "不清楚") || strings.Contains(raw, "没问"):
+		kind = SupplyChainPriceKindUnknown
+	}
+	return NormalizeSupplyChainPrice(SupplyChainPriceDraft{Kind: kind, RawExpression: raw})
+}
+
+func NormalizeSupplyChainQuantityDelivery(values map[string]string) (map[string]string, error) {
+	if len(values) == 0 {
+		return map[string]string{}, nil
+	}
+	normalized := make(map[string]string, len(values))
+	for key, raw := range values {
+		value := strings.TrimSpace(raw)
+		switch key {
+		case "min_quantity":
+			if value == "" {
+				return nil, supplyChainSemanticInvalid("数量下限不能为空")
+			}
+			parsed, err := normalizeSupplyChainSemanticOptionalDecimal(value)
+			if err != nil {
+				return nil, err
+			}
+			normalized[key] = parsed
+		case "max_quantity":
+			if value == "" {
+				return nil, supplyChainSemanticInvalid("数量上限不能为空")
+			}
+			parsed, err := normalizeSupplyChainSemanticOptionalDecimal(value)
+			if err != nil {
+				return nil, err
+			}
+			normalized[key] = parsed
+		case "quantity":
+			if value == "" {
+				return nil, supplyChainSemanticInvalid("数量不能为空")
+			}
+			parsed, err := normalizeSupplyChainSemanticOptionalDecimal(value)
+			if err != nil {
+				return nil, err
+			}
+			normalized[key] = parsed
+		case "unit":
+			unit := normalizeSupplyChainSemanticText(value)
+			if unit == "" || !supplyChainSemanticTextValid(unit) {
+				return nil, supplyChainSemanticInvalid("数量单位无效")
+			}
+			normalized[key] = unit
+		case "quantity_unknown":
+			parsed, err := supplyChainSemanticBoolString(value)
+			if err != nil {
+				return nil, err
+			}
+			normalized[key] = parsed
+		default:
+			return nil, supplyChainSemanticInvalid("数量交付字段无效")
+		}
+	}
+	if normalized["quantity"] != "" && (normalized["min_quantity"] != "" || normalized["max_quantity"] != "") {
+		return nil, supplyChainSemanticInvalid("数量与区间不能同时存在")
+	}
+	if normalized["min_quantity"] != "" && normalized["max_quantity"] != "" {
+		comparison, err := supplyChainSemanticDecimalCompare(normalized["min_quantity"], normalized["max_quantity"])
+		if err != nil {
+			return nil, err
+		}
+		if comparison > 0 {
+			return nil, supplyChainSemanticInvalid("数量区间下界不能大于上界")
+		}
+	}
+	return normalized, nil
+}
+
+func NormalizeSupplyChainLocationRemote(role string, values map[string]string) (map[string]string, error) {
+	if len(values) == 0 {
+		return map[string]string{}, nil
+	}
+	if role != SupplyChainSemanticRoleBuyer && role != SupplyChainSemanticRoleSeller {
+		return nil, supplyChainSemanticInvalid("地点角色无效")
+	}
+	normalized := make(map[string]string, len(values))
+	for key, raw := range values {
+		value := strings.TrimSpace(raw)
+		switch key {
+		case "location":
+			location := normalizeSupplyChainSemanticText(value)
+			if location == "" || !supplyChainSemanticTextValid(location) {
+				return nil, supplyChainSemanticInvalid("地点无效")
+			}
+			normalized[key] = location
+		case "delivery_mode":
+			mode := strings.ToLower(value)
+			switch mode {
+			case SupplyChainMatchDeliveryOnsiteRequired, SupplyChainMatchDeliveryRemoteAllowed, SupplyChainMatchDeliveryRemoteOnly,
+				SupplyChainMatchDeliveryOnsiteOnly, SupplyChainMatchDeliveryUnknown:
+			default:
+				return nil, supplyChainSemanticInvalid("交付方式无效")
+			}
+			if role == SupplyChainSemanticRoleBuyer && mode == SupplyChainMatchDeliveryOnsiteOnly {
+				return nil, supplyChainSemanticInvalid("买方交付方式无效")
+			}
+			if role == SupplyChainSemanticRoleSeller && mode == SupplyChainMatchDeliveryOnsiteRequired {
+				return nil, supplyChainSemanticInvalid("卖方交付方式无效")
+			}
+			normalized[key] = mode
+		case "location_unknown":
+			parsed, err := supplyChainSemanticBoolString(value)
+			if err != nil {
+				return nil, err
+			}
+			normalized[key] = parsed
+		default:
+			return nil, supplyChainSemanticInvalid("地点远程字段无效")
+		}
+	}
+	return normalized, nil
+}
+
+func NormalizeSupplyChainConstraints(values map[string]any) (map[string]any, error) {
+	if len(values) == 0 {
+		return map[string]any{}, nil
+	}
+	normalized := make(map[string]any, len(values))
+	for key, raw := range values {
+		switch key {
+		case "preferences", "attributes", "hard_constraints":
+			list, err := supplyChainSemanticStringSlice(raw)
+			if err != nil {
+				return nil, err
+			}
+			normalized[key] = list
+		case "category_unknown", "location_unknown", "quantity_unknown", "time_window_unknown":
+			typed, ok := raw.(bool)
+			if !ok {
+				return nil, supplyChainSemanticInvalid("约束布尔字段无效")
+			}
+			normalized[key] = typed
+		case "principal_relation":
+			text, ok := raw.(string)
+			if !ok {
+				return nil, supplyChainSemanticInvalid("主体关系字段无效")
+			}
+			value := strings.ToLower(strings.TrimSpace(text))
+			if value == "" || !supplyChainSemanticTextValid(value) {
+				return nil, supplyChainSemanticInvalid("主体关系无效")
+			}
+			normalized[key] = value
+		default:
+			return nil, supplyChainSemanticInvalid("约束字段无效")
+		}
+	}
+	return normalized, nil
+}
+
+func supplyChainSemanticBoolString(value string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "true":
+		return "true", nil
+	case "false":
+		return "false", nil
+	default:
+		return "", supplyChainSemanticInvalid("布尔值无效")
+	}
+}
+
+func supplyChainSemanticStringSlice(raw any) ([]string, error) {
+	var items []string
+	switch typed := raw.(type) {
+	case []string:
+		items = typed
+	case []any:
+		for _, item := range typed {
+			text, ok := item.(string)
+			if !ok {
+				return nil, supplyChainSemanticInvalid("字符串列表字段无效")
+			}
+			items = append(items, text)
+		}
+	default:
+		return nil, supplyChainSemanticInvalid("字符串列表字段无效")
+	}
+	normalized := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		value := normalizeSupplyChainSemanticText(item)
+		if value == "" || !supplyChainSemanticTextValid(value) {
+			return nil, supplyChainSemanticInvalid("字符串列表字段无效")
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		normalized = append(normalized, value)
+	}
+	return normalized, nil
+}
+
+func supplyChainUtteranceKindKnown(kind SupplyChainUtteranceKind) bool {
+	switch kind {
+	case SupplyChainUtteranceActiveNeed, SupplyChainUtteranceWithdrawal, SupplyChainUtteranceResolved,
+		SupplyChainUtteranceCorrection, SupplyChainUtteranceThirdPartyResource, SupplyChainUtteranceProxyRequest,
+		SupplyChainUtteranceContinuationAdd, SupplyChainUtteranceHistorical, SupplyChainUtteranceHypothetical,
+		SupplyChainUtteranceQuestion, SupplyChainUtteranceQuoted:
+		return true
+	default:
+		return false
+	}
 }
 
 func supplyChainSemanticPriceKindKnown(kind SupplyChainPriceKind) bool {

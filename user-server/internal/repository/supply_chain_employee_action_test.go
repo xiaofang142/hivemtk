@@ -24,11 +24,11 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 	if err := migrations.NewSupplyChainMigration(database).Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	buyerItem := model.SupplyChainItem{ID: "employee-buyer", TenantID: 73, CustomerID: "customer-buyer", Role: model.SupplyChainRoleBuyer}
+	buyerItem := model.SupplyChainItem{ID: "employee-buyer", TenantID: 73, CustomerID: "customer-buyer", Role: model.SupplyChainRoleBuyer, SourceAccountID: "employee-account", Status: model.SupplyChainStatusActive, CurrentRevision: 1}
 	if err := database.WithContext(ctx).Create(&buyerItem).Error; err != nil {
 		t.Fatal(err)
 	}
-	sellerItem := model.SupplyChainItem{ID: "employee-seller", TenantID: 73, CustomerID: "customer-seller", Role: model.SupplyChainRoleSeller}
+	sellerItem := model.SupplyChainItem{ID: "employee-seller", TenantID: 73, CustomerID: "customer-seller", Role: model.SupplyChainRoleSeller, SourceAccountID: "employee-seller-account", Status: model.SupplyChainStatusActive, CurrentRevision: 1}
 	if err := database.WithContext(ctx).Create(&sellerItem).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,17 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 	if err := database.WithContext(ctx).Create(&revisions).Error; err != nil {
 		t.Fatal(err)
 	}
-	pair := model.SupplyChainMatchPair{ID: "employee-pair", TenantID: 73, BuyerItemID: buyerItem.ID, BuyerRevision: 1, SellerItemID: sellerItem.ID, SellerRevision: 1}
+	effectiveAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	scopeAuthorization := model.SupplyChainMatchScopeAuthorization{
+		ID: "employee-scope", TenantID: 73, GrantedByUserID: 1, GrantedToGroupID: "employee-group", GroupVersion: 1,
+		AccountIDsJSON: `["employee-account"]`, Version: 1, Status: model.SupplyChainStatusActive, EffectiveAt: &effectiveAt,
+	}
+	if err := database.WithContext(ctx).Create(&scopeAuthorization).Error; err != nil {
+		t.Fatal(err)
+	}
+	pairScopeID := scopeAuthorization.ID
+	pairScopeVersion := scopeAuthorization.Version
+	pair := model.SupplyChainMatchPair{ID: "employee-pair", TenantID: 73, BuyerItemID: buyerItem.ID, BuyerRevision: 1, SellerItemID: sellerItem.ID, SellerRevision: 1, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, Status: "notified"}
 	if err := database.WithContext(ctx).Create(&pair).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +67,7 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 	evidence := model.SupplyChainItemEvidence{
 		ID: "employee-evidence", TenantID: 73, ItemID: buyerItem.ID, ItemRevision: 1,
 		SourceType: "system_message", ChannelAccountID: "employee-account", ConversationID: "employee-conversation",
-		SystemMessageID: 918, AuthorID: "customer-buyer", ContentHash: "hash",
+		SystemMessageID: 918, AuthorID: "customer-buyer", QuoteReference: "原话", SupportedField: "title", ContentHash: "hash",
 	}
 	if err := database.WithContext(ctx).Create(&evidence).Error; err != nil {
 		t.Fatal(err)
@@ -132,5 +142,31 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 	})
 	if !errors.Is(err, repository.ErrSupplyChainEmployeeActionInvalid) && !errors.Is(err, repository.ErrSupplyChainEmployeeActionUnavailable) {
 		t.Fatalf("跨租户访问必须拒绝，实际错误: %v", err)
+	}
+	claimWrite := repository.SupplyChainEmployeeEventWrite{
+		ActorUserID: 23, Action: "claimed", CustomerID: "customer-buyer", Reason: "首次认领",
+		BeforeState: "resolved", AfterState: "resolved", IdempotencyKey: "employee-idem-1",
+	}
+	firstClaim, err := actionRepository.RecordEmployeeAction(ctx, 73, notification.ID, claimWrite)
+	if err != nil {
+		t.Fatalf("claim failed: %v", err)
+	}
+	if firstClaim.BeforeState != "unhandled" || firstClaim.AfterState != "claimed" {
+		t.Fatalf("server projection state wrong: %+v", firstClaim)
+	}
+	replayedClaim, err := actionRepository.RecordEmployeeAction(ctx, 73, notification.ID, claimWrite)
+	if err != nil {
+		t.Fatalf("idempotent replay failed: %v", err)
+	}
+	if replayedClaim.ID != firstClaim.ID {
+		t.Fatalf("idempotent replay must return same event: first=%s replay=%s", firstClaim.ID, replayedClaim.ID)
+	}
+	var claimCount int64
+	if err := database.WithContext(ctx).Model(&model.SupplyChainEmployeeAction{}).
+		Where("tenant_id = ? AND notification_id = ? AND action = ?", 73, notification.ID, "claimed").Count(&claimCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if claimCount != 1 {
+		t.Fatalf("idempotent replay created %d claim events", claimCount)
 	}
 }

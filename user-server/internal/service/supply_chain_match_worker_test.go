@@ -448,8 +448,8 @@ func TestSupplyChainMatchWorkerOptionalRerankerFailureBlocksPublication(t *testi
 		fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
 		t.Fatal("reranker failure must not publish notification or outbox rows")
 	}
-	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainRecommendationContribution{}) != 2 {
-		t.Fatal("runtime pair and contribution persistence must remain intact")
+	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainRecommendationContribution{}) != 0 {
+		t.Fatal("runtime pair persistence must remain intact and contributions require publication")
 	}
 }
 

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"strings"
+	"time"
 )
 
 var ErrSupplyChainNotificationAuthorizationUnproven = errors.New("supply-chain notification authorization unproven")
@@ -13,10 +14,21 @@ const (
 )
 
 type SupplyChainNotificationProjectionInput struct {
-	Baseline   SupplyChainNotificationBaseline
-	Recipients []SupplyChainNotificationRecipientProof
-	Buyer      SupplyChainNotificationSideSummary
-	Seller     SupplyChainNotificationSideSummary
+	Baseline          SupplyChainNotificationBaseline
+	Recipients        []SupplyChainNotificationRecipientProof
+	Buyer             SupplyChainNotificationSideSummary
+	Seller            SupplyChainNotificationSideSummary
+	EventStatus       string
+	EventViewLevel    string
+	TemplateVersion   uint32
+	GroupVersion      uint64
+	PairID            string
+	PairStatus        string
+	FitClass          string
+	QualificationJSON string
+	PriceReason       string
+	MatchScopeID      string
+	MatchScopeVersion uint64
 }
 
 type SupplyChainNotificationBaseline struct {
@@ -51,9 +63,14 @@ type SupplyChainNotificationObjectVisibilityProof struct {
 }
 
 type SupplyChainNotificationSourceVisibilityProof struct {
-	SessionID string
-	MessageID string
-	Visible   bool
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
+	Visible         bool
 }
 
 type SupplyChainNotificationSideSummary struct {
@@ -69,25 +86,46 @@ type SupplyChainNotificationSideSummary struct {
 	Specification string
 	Price         string
 	TimeLocation  string
+	ItemStatus    string
+	Historical    bool
 	Sources       []SupplyChainNotificationSourceSummary
 }
 
 type SupplyChainNotificationSourceSummary struct {
-	SessionID string
-	MessageID string
-	Excerpt   string
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
+	OccurredAt      time.Time
+	ContentHash     string
+	SupportedField  string
+	Excerpt         string
 }
 
 type SupplyChainNotificationView struct {
-	TenantID    uint
-	EventID     string
-	RecipientID string
-	Kind        string
-	Task        string
-	Buyer       *SupplyChainNotificationSideSummary
-	Seller      *SupplyChainNotificationSideSummary
-	MatchExists *bool
-	MatchCount  *uint64
+	TenantID          uint
+	EventID           string
+	RecipientID       string
+	Kind              string
+	Task              string
+	EventStatus       string
+	EventViewLevel    string
+	TemplateVersion   uint32
+	GroupVersion      uint64
+	PairID            string
+	PairStatus        string
+	FitClass          string
+	QualificationJSON string
+	PriceReason       string
+	MatchScopeID      string
+	MatchScopeVersion uint64
+	Buyer             *SupplyChainNotificationSideSummary
+	Seller            *SupplyChainNotificationSideSummary
+	MatchExists       *bool
+	MatchCount        *uint64
 }
 
 func ProjectSupplyChainNotification(input SupplyChainNotificationProjectionInput) ([]SupplyChainNotificationView, error) {
@@ -107,12 +145,23 @@ func ProjectSupplyChainNotification(input SupplyChainNotificationProjectionInput
 			buyer := projectSupplyChainNotificationSide(input.Buyer)
 			seller := projectSupplyChainNotificationSide(input.Seller)
 			views = append(views, SupplyChainNotificationView{
-				TenantID:    input.Baseline.TenantID,
-				EventID:     input.Baseline.EventID,
-				RecipientID: recipient.RecipientID,
-				Kind:        SupplyChainNotificationFullView,
-				Buyer:       &buyer,
-				Seller:      &seller,
+				TenantID:          input.Baseline.TenantID,
+				EventID:           input.Baseline.EventID,
+				RecipientID:       recipient.RecipientID,
+				Kind:              SupplyChainNotificationFullView,
+				EventStatus:       input.EventStatus,
+				EventViewLevel:    input.EventViewLevel,
+				TemplateVersion:   input.TemplateVersion,
+				GroupVersion:      input.GroupVersion,
+				PairID:            input.PairID,
+				PairStatus:        input.PairStatus,
+				FitClass:          input.FitClass,
+				QualificationJSON: input.QualificationJSON,
+				PriceReason:       input.PriceReason,
+				MatchScopeID:      input.MatchScopeID,
+				MatchScopeVersion: input.MatchScopeVersion,
+				Buyer:             &buyer,
+				Seller:            &seller,
 			})
 			continue
 		}
@@ -139,8 +188,7 @@ func validSupplyChainNotificationInput(input SupplyChainNotificationProjectionIn
 	recipientIDs := make(map[string]bool, len(input.Recipients))
 	for _, recipient := range input.Recipients {
 		if recipient.TenantID != baseline.TenantID || strings.TrimSpace(recipient.RecipientID) == "" || recipientIDs[recipient.RecipientID] ||
-			!recipient.Buyer.Proven || !recipient.Seller.Proven || recipient.Buyer.TenantID != baseline.TenantID || recipient.Seller.TenantID != baseline.TenantID ||
-			len(recipient.Buyer.Sources) != len(input.Buyer.Sources) || len(recipient.Seller.Sources) != len(input.Seller.Sources) ||
+			recipient.Buyer.TenantID != baseline.TenantID || recipient.Seller.TenantID != baseline.TenantID ||
 			!supplyChainNotificationHasCurrentMembership(recipient.GroupMemberships, baseline.BuyerGroupID, baseline.BuyerGroupVersion) &&
 				!supplyChainNotificationHasCurrentMembership(recipient.GroupMemberships, baseline.SellerGroupID, baseline.SellerGroupVersion) {
 			return false
@@ -157,15 +205,27 @@ func validSupplyChainNotificationSide(side SupplyChainNotificationSideSummary, e
 		strings.TrimSpace(side.ItemName) == "" || strings.TrimSpace(side.Role) == "" || len(side.Sources) == 0 {
 		return false
 	}
-	if side.Role != expectedRole || strings.TrimSpace(side.Price) == "" {
+	if side.Role != expectedRole {
 		return false
 	}
 	for _, source := range side.Sources {
-		if strings.TrimSpace(source.SessionID) == "" || strings.TrimSpace(source.MessageID) == "" {
+		if !supplyChainNotificationSourceIdentityComplete(source) {
 			return false
 		}
 	}
 	return true
+}
+
+func supplyChainNotificationSourceIdentityComplete(source SupplyChainNotificationSourceSummary) bool {
+	sourceType := strings.ToLower(strings.TrimSpace(source.SourceType))
+	if sourceType == "manual" {
+		return strings.TrimSpace(source.EvidenceID) != "" && strings.TrimSpace(source.AuthorID) != ""
+	}
+	if sourceType == "external_event" {
+		return strings.TrimSpace(source.EvidenceID) != "" && strings.TrimSpace(source.ExternalEventID) != ""
+	}
+	return strings.TrimSpace(source.AccountID) != "" && strings.TrimSpace(source.SessionID) != "" &&
+		strings.TrimSpace(source.MessageID) != "" && strings.TrimSpace(source.AuthorID) != ""
 }
 
 func supplyChainNotificationHasCurrentMembership(
@@ -187,7 +247,13 @@ func supplyChainNotificationCanReadSide(proof SupplyChainNotificationObjectVisib
 	}
 	for index, sourceProof := range proof.Sources {
 		source := side.Sources[index]
-		if sourceProof.SessionID != source.SessionID || sourceProof.MessageID != source.MessageID || !sourceProof.Visible {
+		if strings.TrimSpace(sourceProof.EvidenceID) != strings.TrimSpace(source.EvidenceID) ||
+			strings.TrimSpace(sourceProof.AccountID) != strings.TrimSpace(source.AccountID) ||
+			strings.ToLower(strings.TrimSpace(sourceProof.SourceType)) != strings.ToLower(strings.TrimSpace(source.SourceType)) ||
+			strings.TrimSpace(sourceProof.SessionID) != strings.TrimSpace(source.SessionID) ||
+			strings.TrimSpace(sourceProof.MessageID) != strings.TrimSpace(source.MessageID) ||
+			strings.TrimSpace(sourceProof.ExternalEventID) != strings.TrimSpace(source.ExternalEventID) ||
+			strings.TrimSpace(sourceProof.AuthorID) != strings.TrimSpace(source.AuthorID) || !sourceProof.Visible {
 			return false
 		}
 	}
@@ -198,9 +264,17 @@ func projectSupplyChainNotificationSide(side SupplyChainNotificationSideSummary)
 	sources := make([]SupplyChainNotificationSourceSummary, len(side.Sources))
 	for index, source := range side.Sources {
 		sources[index] = SupplyChainNotificationSourceSummary{
-			SessionID: source.SessionID,
-			MessageID: source.MessageID,
-			Excerpt:   source.Excerpt,
+			EvidenceID:      source.EvidenceID,
+			AccountID:       source.AccountID,
+			SourceType:      source.SourceType,
+			SessionID:       source.SessionID,
+			MessageID:       source.MessageID,
+			ExternalEventID: source.ExternalEventID,
+			AuthorID:        source.AuthorID,
+			OccurredAt:      source.OccurredAt,
+			ContentHash:     source.ContentHash,
+			SupportedField:  source.SupportedField,
+			Excerpt:         source.Excerpt,
 		}
 	}
 	return SupplyChainNotificationSideSummary{
@@ -216,6 +290,8 @@ func projectSupplyChainNotificationSide(side SupplyChainNotificationSideSummary)
 		Specification: side.Specification,
 		Price:         side.Price,
 		TimeLocation:  side.TimeLocation,
+		ItemStatus:    side.ItemStatus,
+		Historical:    side.Historical,
 		Sources:       sources,
 	}
 }

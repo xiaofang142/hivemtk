@@ -10,6 +10,8 @@ const supplyChainApi = vi.hoisted(() => ({
   listSupplyChainAgents: vi.fn(),
   createSupplyChainAgent: vi.fn(),
   updateSupplyChainAgent: vi.fn(),
+  deleteSupplyChainAgent: vi.fn(),
+  listSupplyChainNotificationGroups: vi.fn(),
   listSupplyChainBindings: vi.fn(),
   updateSupplyChainBinding: vi.fn(),
   previewSupplyChainBinding: vi.fn(),
@@ -58,6 +60,8 @@ beforeEach(() => {
   supplyChainApi.listSupplyChainAgents.mockResolvedValue(agents)
   supplyChainApi.createSupplyChainAgent.mockResolvedValue({ id: 9, name: '新智能体', status: 'disabled', version: 1 })
   supplyChainApi.updateSupplyChainAgent.mockResolvedValue({})
+  supplyChainApi.deleteSupplyChainAgent.mockResolvedValue({})
+  supplyChainApi.listSupplyChainNotificationGroups.mockResolvedValue([])
   supplyChainApi.listSupplyChainBindings.mockResolvedValue(bindings)
   supplyChainApi.updateSupplyChainBinding.mockResolvedValue({})
   supplyChainApi.previewSupplyChainBinding.mockResolvedValue({
@@ -273,6 +277,37 @@ describe('供应链智能体管理端配置页', () => {
     await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
     await settle(wrapper)
     expect(errorToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.errors.operationFailed'))
+  })
+
+  it('通知组列表请求失败时展示后端错误，不伪造成功', async () => {
+    supplyChainApi.listSupplyChainNotificationGroups.mockRejectedValueOnce({ status: 403 })
+    await mountPage()
+    await wrapper.get('[data-testid="group-list-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.listSupplyChainNotificationGroups).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="group-list-error"]').text()).toBe(i18n.global.t('supplyChain.errors.permissionDenied'))
+  })
+
+  it('通知组列表成功时展示服务端分组，删除智能体携带版本与原因并处理失败', async () => {
+    supplyChainApi.listSupplyChainNotificationGroups.mockResolvedValueOnce([{ group_id: 'group-9', version: 3, channel_account_ids: ['31'], employee_user_ids: [41] }])
+    supplyChainApi.deleteSupplyChainAgent.mockRejectedValueOnce({ status: 404, message: '供应链配置对象不存在' })
+    await mountPage()
+    await wrapper.get('[data-testid="group-list-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="group-list-table"]').text()).toContain('group-9')
+    expect(wrapper.get('[data-testid="group-list-table"]').text()).toContain('员工甲 (#41)')
+
+    await wrapper.get('[data-testid="agent-delete"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-delete-reason"]').setValue('清理测试定义')
+    await wrapper.get('[data-testid="agent-delete-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.deleteSupplyChainAgent).toHaveBeenCalledWith({
+      agent_id: 1,
+      expected_version: 1,
+      reason: '清理测试定义'
+    })
+    expect(errorToast).toHaveBeenCalledWith('供应链配置对象不存在')
   })
 
   it('英文语言包使用本地化文案，页面导览锚点全部存在', async () => {

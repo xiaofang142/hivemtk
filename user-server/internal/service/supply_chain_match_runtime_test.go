@@ -711,3 +711,276 @@ func TestSupplyChainMatchRuntimeReportsTechnicalFailureAndInsufficientInformatio
 		}
 	})
 }
+
+func TestSupplyChainMatchRuntimeSellerTriggerRanksBuyersByBudgetFit(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+	seller := supplyChainMatchRuntimeSellerItem("seller-1", "customer-seller", "11", 1)
+
+	buyerHighBudget := supplyChainMatchRuntimeBuyerItem("buyer-z", "customer-high", "10", 1)
+	buyerHighBudget.Revision.PriceJSON = `{"status":"quoted","min_amount":"7000","max_amount":"9000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`
+
+	buyerLowBudget := supplyChainMatchRuntimeBuyerItem("buyer-a", "customer-low", "10", 1)
+	buyerLowBudget.Revision.PriceJSON = `{"status":"quoted","min_amount":"6000","max_amount":"8000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`
+
+	buyerMissingBudgetAmount := supplyChainMatchRuntimeBuyerItem("buyer-m", "customer-missing", "10", 1)
+	buyerMissingBudgetAmount.Revision.PriceJSON = `{"status":"quoted","min_amount":"6000","max_amount":"","currency":"CNY","unit":"项目","billing_basis":"服务费"}`
+
+	buyerIncomparable := supplyChainMatchRuntimeBuyerItem("buyer-0", "customer-negotiable", "10", 1)
+	buyerIncomparable.Revision.PriceJSON = `{"status":"negotiable","currency":"CNY","unit":"项目","billing_basis":"服务费"}`
+
+	buyerPartial := supplyChainMatchRuntimeBuyerItem("buyer-partial", "customer-partial", "10", 1)
+	buyerPartial.Revision.PriceJSON = `{"status":"quoted","min_amount":"6000","max_amount":"20000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`
+	buyerPartial.Revision.ConstraintsJSON = `{"preferences":["美业"]}`
+
+	buyerOverBudget := supplyChainMatchRuntimeBuyerItem("buyer-over", "customer-over", "10", 1)
+	buyerOverBudget.Revision.PriceJSON = `{"status":"quoted","min_amount":"4000","max_amount":"5000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`
+
+	buyers := []*repository.SupplyChainMatchStoredItem{
+		buyerLowBudget, buyerHighBudget, buyerMissingBudgetAmount, buyerIncomparable, buyerPartial, buyerOverBudget,
+	}
+	items := []*repository.SupplyChainMatchStoredItem{seller}
+	candidates := make([]repository.SupplyChainMatchRunRecallCandidate, 0, len(buyers))
+	for _, buyer := range buyers {
+		items = append(items, buyer)
+		candidates = append(candidates, supplyChainMatchRuntimeRecallCandidate(buyer))
+	}
+	store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"seller-1"}, items...)
+	recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+		"seller-1|": {Candidates: candidates},
+	}}
+	runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+	result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != SupplyChainMatchRunStatusMatched || len(result.Triggers) != 1 {
+		t.Fatalf("expected one matched seller trigger, got %+v", result)
+	}
+	trigger := result.Triggers[0]
+	wantOrder := []string{
+		"buyer-z", "buyer-a", "buyer-m", "buyer-0", "buyer-partial", "buyer-over",
+	}
+	gotOrder := make([]string, 0, len(trigger.Candidates))
+	for _, candidate := range trigger.Candidates {
+		gotOrder = append(gotOrder, candidate.BuyerItemID)
+	}
+	if len(gotOrder) != len(wantOrder) {
+		t.Fatalf("unexpected candidate count: got %v want %v", gotOrder, wantOrder)
+	}
+	for index := range wantOrder {
+		if gotOrder[index] != wantOrder[index] {
+			t.Fatalf("seller trigger must rank fit group first then higher buyer budget fit: got %v want %v", gotOrder, wantOrder)
+		}
+	}
+	if trigger.Candidates[len(trigger.Candidates)-1].Status != SupplyChainMatchCandidateStatusExcluded {
+		t.Fatalf("buyer below seller quote must stay excluded, got %+v", trigger.Candidates[len(trigger.Candidates)-1])
+	}
+	if len(store.writes) != 1 || len(store.writes[0].Pairs) != 5 {
+		t.Fatalf("only compatible qualified candidates may persist pairs, got %+v", store.writes)
+	}
+}
+
+func TestSupplyChainMatchRuntimeRequiresEligibleOwnershipAndCurrentEvidence(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+
+	t.Run("candidate ownership and evidence must be eligible current and non-empty", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-1", "customer-a", "10", 1)
+		sellerSelf := supplyChainMatchRuntimeSellerItem("seller-self", "customer-b", "11", 1)
+		sellerAuthorizedProxy := supplyChainMatchRuntimeSellerItem("seller-proxy", "customer-c", "11", 1)
+		sellerAuthorizedProxy.Item.PrincipalType = "authorized_proxy"
+		sellerThirdParty := supplyChainMatchRuntimeSellerItem("seller-third", "customer-d", "11", 1)
+		sellerThirdParty.Item.PrincipalType = "third_party"
+		sellerUnknown := supplyChainMatchRuntimeSellerItem("seller-unknown", "customer-e", "11", 1)
+		sellerUnknown.Item.PrincipalType = "unknown"
+		sellerEmptyPrincipal := supplyChainMatchRuntimeSellerItem("seller-empty", "customer-f", "11", 1)
+		sellerEmptyPrincipal.Item.PrincipalType = ""
+		sellerNoEvidence := supplyChainMatchRuntimeSellerItem("seller-no-evidence", "customer-g", "11", 1)
+		sellerNoEvidence.Evidence = nil
+		sellerWrongTenantEvidence := supplyChainMatchRuntimeSellerItem("seller-tenant", "customer-h", "11", 1)
+		sellerWrongTenantEvidence.Evidence[0].TenantID = 99
+		sellerWrongRevisionEvidence := supplyChainMatchRuntimeSellerItem("seller-revision", "customer-i", "11", 1)
+		sellerWrongRevisionEvidence.Evidence[0].ItemRevision = 2
+		sellerEmptyEvidenceID := supplyChainMatchRuntimeSellerItem("seller-empty-evidence", "customer-j", "11", 1)
+		sellerEmptyEvidenceID.Evidence[0].ID = " "
+		sellers := []*repository.SupplyChainMatchStoredItem{
+			sellerSelf, sellerAuthorizedProxy, sellerThirdParty, sellerUnknown, sellerEmptyPrincipal,
+			sellerNoEvidence, sellerWrongTenantEvidence, sellerWrongRevisionEvidence, sellerEmptyEvidenceID,
+		}
+		items := []*repository.SupplyChainMatchStoredItem{buyer}
+		candidates := make([]repository.SupplyChainMatchRunRecallCandidate, 0, len(sellers))
+		for _, seller := range sellers {
+			items = append(items, seller)
+			candidates = append(candidates, supplyChainMatchRuntimeRecallCandidate(seller))
+		}
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-1"}, items...)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-1|": {Candidates: candidates},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		trigger := result.Triggers[0]
+		if len(trigger.Candidates) != 2 {
+			t.Fatalf("only self and authorized_proxy candidates with current evidence may be publishable: %+v", trigger.Candidates)
+		}
+		publishable := map[string]bool{}
+		for _, candidate := range trigger.Candidates {
+			if !candidate.Publishable {
+				t.Fatalf("candidate in result must be publishable: %+v", candidate)
+			}
+			publishable[candidate.SellerItemID] = true
+		}
+		if !publishable["seller-self"] || !publishable["seller-proxy"] || publishable["seller-third"] ||
+			publishable["seller-unknown"] || publishable["seller-empty"] || publishable["seller-no-evidence"] ||
+			publishable["seller-tenant"] || publishable["seller-revision"] || publishable["seller-empty-evidence"] {
+			t.Fatalf("unexpected publishable candidate set: %+v", publishable)
+		}
+		skippedReasons := map[string]string{}
+		for _, skipped := range result.SkippedCandidates {
+			skippedReasons[skipped.CandidateItemID] = skipped.ReasonCode
+		}
+		for _, deniedOwnership := range []string{"seller-third", "seller-unknown", "seller-empty"} {
+			if skippedReasons[deniedOwnership] != SupplyChainMatchRunFailureItemAuthorizationDenied {
+				t.Fatalf("%s must be denied by ownership, got %+v", deniedOwnership, skippedReasons)
+			}
+		}
+		for _, deniedSource := range []string{"seller-no-evidence", "seller-tenant", "seller-revision", "seller-empty-evidence"} {
+			if skippedReasons[deniedSource] != SupplyChainMatchRunFailureSourceAuthorizationDenied {
+				t.Fatalf("%s must be denied by source evidence, got %+v", deniedSource, skippedReasons)
+			}
+		}
+		if len(store.writes) != 1 || len(store.writes[0].Pairs) != 2 {
+			t.Fatalf("only eligible candidates may persist pairs, got %+v", store.writes)
+		}
+	})
+
+	t.Run("trigger without current non-empty evidence is denied before recall", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-1", "customer-a", "10", 1)
+		buyer.Evidence = nil
+		seller := supplyChainMatchRuntimeSellerItem("seller-1", "customer-b", "11", 1)
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-1"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-1|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != SupplyChainMatchRunStatusPermissionDenied || len(result.Triggers) != 1 ||
+			result.Triggers[0].FailureCode != SupplyChainMatchRunFailureSourceAuthorizationDenied {
+			t.Fatalf("evidence-less trigger must be denied, got %+v", result)
+		}
+		if len(recall.requests) != 0 || len(result.Pairs) != 0 {
+			t.Fatalf("evidence-less trigger must not recall or publish pairs, recall=%d pairs=%d", len(recall.requests), len(result.Pairs))
+		}
+		for _, write := range store.writes {
+			if len(write.Pairs) != 0 {
+				t.Fatalf("evidence-less trigger must not persist pairs, got %+v", write.Pairs)
+			}
+		}
+	})
+
+	t.Run("trigger with ineligible ownership is denied before recall", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-1", "customer-a", "10", 1)
+		buyer.Item.PrincipalType = "third_party"
+		seller := supplyChainMatchRuntimeSellerItem("seller-1", "customer-b", "11", 1)
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-1"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-1|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Triggers) != 1 || result.Triggers[0].FailureCode != SupplyChainMatchRunFailureItemAuthorizationDenied {
+			t.Fatalf("third-party trigger must be denied by ownership, got %+v", result)
+		}
+		if len(recall.requests) != 0 || len(result.Pairs) != 0 {
+			t.Fatalf("ineligible trigger must not recall or publish pairs, recall=%d pairs=%d", len(recall.requests), len(result.Pairs))
+		}
+		for _, write := range store.writes {
+			if len(write.Pairs) != 0 {
+				t.Fatalf("ineligible trigger must not persist pairs, got %+v", write.Pairs)
+			}
+		}
+	})
+}
+
+func TestSupplyChainMatchRuntimeInvalidatesPreviousRevisionPairsOnIncompatibleEvaluation(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+
+	testCases := []struct {
+		name             string
+		buyerRevision    uint
+		sellerRevision   uint
+		oldBuyerRev      int64
+		oldSellerRev     int64
+		currentBuyerRev  int64
+		currentSellerRev int64
+	}{
+		{name: "buyer revised", buyerRevision: 2, sellerRevision: 1, oldBuyerRev: 1, oldSellerRev: 1, currentBuyerRev: 2, currentSellerRev: 1},
+		{name: "seller revised", buyerRevision: 1, sellerRevision: 2, oldBuyerRev: 1, oldSellerRev: 1, currentBuyerRev: 1, currentSellerRev: 2},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			buyer := supplyChainMatchRuntimeBuyerItem("buyer-rev", "customer-a", "10", testCase.buyerRevision)
+			buyer.Revision.ProductServiceType = "抖音信息流投放"
+			seller := supplyChainMatchRuntimeSellerItem("seller-rev", "customer-b", "11", testCase.sellerRevision)
+			seller.Revision.ProductServiceType = "小红书投放"
+			oldIdentity, err := NormalizeSupplyChainPairIdentity(
+				SupplyChainPairItemIdentity{TenantID: 17, ItemID: "buyer-rev", Role: model.SupplyChainRoleBuyer, Revision: testCase.oldBuyerRev},
+				SupplyChainPairItemIdentity{TenantID: 17, ItemID: "seller-rev", Role: model.SupplyChainRoleSeller, Revision: testCase.oldSellerRev},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			currentIdentity, err := NormalizeSupplyChainPairIdentity(
+				SupplyChainPairItemIdentity{TenantID: 17, ItemID: "buyer-rev", Role: model.SupplyChainRoleBuyer, Revision: testCase.currentBuyerRev},
+				SupplyChainPairItemIdentity{TenantID: 17, ItemID: "seller-rev", Role: model.SupplyChainRoleSeller, Revision: testCase.currentSellerRev},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			triggerID := "buyer-rev"
+			if testCase.sellerRevision > 1 {
+				triggerID = "seller-rev"
+			}
+			store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{triggerID}, buyer, seller)
+			recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+				triggerID + "|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{
+					supplyChainMatchRuntimeRecallCandidate(buyer),
+					supplyChainMatchRuntimeRecallCandidate(seller),
+				}},
+			}}
+			runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+			result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			trigger := result.Triggers[0]
+			if trigger.ExcludedCount != 1 || len(trigger.Candidates) != 1 || trigger.Candidates[0].Status != SupplyChainMatchCandidateStatusExcluded {
+				t.Fatalf("revisioned incompatible pair must be excluded, got %+v", trigger)
+			}
+			if len(store.writes) != 1 {
+				t.Fatalf("excluded evaluation must persist invalidation write, got %+v", store.writes)
+			}
+			invalidated := map[string]string{}
+			for _, invalidation := range store.writes[0].Invalidations {
+				invalidated[invalidation.PairID] = invalidation.Reason
+			}
+			if invalidated[currentIdentity.ID] != SupplyChainMatchReasonCategoryMismatch {
+				t.Fatalf("current incompatible pair must be invalidated, got %+v", invalidated)
+			}
+			if invalidated[oldIdentity.ID] != SupplyChainMatchReasonCategoryMismatch {
+				t.Fatalf("old revision pair of same buyer/seller items must be invalidated, got %+v want old %s", invalidated, oldIdentity.ID)
+			}
+		})
+	}
+}

@@ -149,6 +149,7 @@ type SupplyChainTask struct {
 	SystemMessageID      uint64     `gorm:"not null;uniqueIndex:uq_supply_chain_task_source,priority:3" json:"system_message_id"`
 	ChannelAccountID     string     `gorm:"type:varchar(128);not null;index:idx_supply_chain_task_due,priority:2" json:"channel_account_id"`
 	AgentID              uint64     `gorm:"not null;default:0" json:"agent_id"`
+	AgentVersion         uint       `gorm:"not null;default:0" json:"agent_version"`
 	ConfigurationVersion uint       `gorm:"not null;default:0" json:"configuration_version"`
 	AuthorizationID      string     `gorm:"type:varchar(64);not null;default:''" json:"authorization_id"`
 	AuthorizationVersion uint       `gorm:"not null;default:0" json:"authorization_version"`
@@ -167,10 +168,10 @@ func (SupplyChainTask) TableName() string { return "supply_chain_tasks" }
 
 type SupplyChainTaskItem struct {
 	ID        uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
-	TenantID  uint      `gorm:"not null;uniqueIndex:uq_supply_chain_task_item,priority:1;uniqueIndex:uq_supply_chain_task_item_identity,priority:1" json:"tenant_id"`
+	TenantID  uint      `gorm:"not null;uniqueIndex:uq_supply_chain_task_item,priority:1;index:idx_supply_chain_task_item_item,priority:1" json:"tenant_id"`
 	TaskID    string    `gorm:"type:varchar(64);not null;uniqueIndex:uq_supply_chain_task_item,priority:2" json:"task_id"`
 	Ordinal   uint      `gorm:"not null;uniqueIndex:uq_supply_chain_task_item,priority:3" json:"ordinal"`
-	ItemID    string    `gorm:"type:varchar(64);not null;uniqueIndex:uq_supply_chain_task_item_identity,priority:2" json:"item_id"`
+	ItemID    string    `gorm:"type:varchar(64);not null;index:idx_supply_chain_task_item_item,priority:2" json:"item_id"`
 	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
 }
 
@@ -214,6 +215,7 @@ type SupplyChainNotificationEvent struct {
 	TenantID         uint      `gorm:"not null;uniqueIndex:uq_supply_chain_notification_event,priority:1" json:"tenant_id"`
 	PairID           string    `gorm:"type:varchar(64);not null;uniqueIndex:uq_supply_chain_notification_event,priority:2" json:"pair_id"`
 	ChannelAccountID string    `gorm:"type:varchar(128);not null;uniqueIndex:uq_supply_chain_notification_event,priority:3" json:"channel_account_id"`
+	Channel          string    `gorm:"type:varchar(16);not null;default:'';uniqueIndex:uq_supply_chain_notification_event,priority:4" json:"channel"`
 	GroupVersion     uint      `gorm:"not null;default:0" json:"group_version"`
 	ViewLevel        string    `gorm:"type:varchar(16);not null;default:'safe_task'" json:"view_level"`
 	TemplateVersion  uint      `gorm:"not null;default:0" json:"template_version"`

@@ -188,6 +188,8 @@ type supplyChainQueryProjectionResponse struct {
 	Surface    string                       `json:"surface"`
 	Status     string                       `json:"status"`
 	TaskStatus string                       `json:"task_status"`
+	Coverage   string                       `json:"coverage"`
+	Truncated  bool                         `json:"truncated"`
 	Buyer      supplyChainQueryPageResponse `json:"buyer"`
 	Seller     supplyChainQueryPageResponse `json:"seller"`
 }
@@ -237,6 +239,8 @@ type supplyChainQueryMatchResponse struct {
 }
 
 type supplyChainQueryEvidenceResponse struct {
+	EvidenceID      string `json:"evidence_id"`
+	SourceType      string `json:"source_type,omitempty"`
 	SourceAccountID string `json:"source_account_id"`
 	SessionID       string `json:"session_id"`
 	MessageID       string `json:"message_id"`
@@ -248,6 +252,7 @@ func newSupplyChainQueryProjectionResponse(projection *service.SupplyChainQueryP
 	return supplyChainQueryProjectionResponse{
 		TenantID: projection.TenantID, Surface: projection.Surface,
 		Status: projection.Status, TaskStatus: projection.TaskStatus,
+		Coverage: projection.Coverage, Truncated: projection.Truncated,
 		Buyer:  newSupplyChainQueryPageResponse(projection.Buyer),
 		Seller: newSupplyChainQueryPageResponse(projection.Seller),
 	}
@@ -292,6 +297,7 @@ func newSupplyChainQueryEvidenceResponse(evidence []service.SupplyChainQueryProj
 	items := make([]supplyChainQueryEvidenceResponse, 0, len(evidence))
 	for _, entry := range evidence {
 		items = append(items, supplyChainQueryEvidenceResponse{
+			EvidenceID: entry.EvidenceID, SourceType: entry.SourceType,
 			SourceAccountID: entry.SourceAccountID, SessionID: entry.SessionID,
 			MessageID: entry.MessageID, AuthorID: entry.AuthorID, Excerpt: entry.Excerpt,
 		})

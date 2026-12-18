@@ -150,9 +150,9 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	mustCreate(&sellerRevision)
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	evidenceRows := []model.SupplyChainItemEvidence{
-		{ID: "detail-evidence-buyer-1-93", TenantID: tenantID, ItemID: buyerItemID, ItemRevision: 1, SourceType: "system_message", ChannelAccountID: buyerAccountID, ConversationID: "detail-session-buyer-93", SystemMessageID: 501, ExternalEventID: "hub:501", AuthorID: "detail-author-buyer-93", SupportedField: "title", QuoteReference: "买方原话一", OccurredAt: occurred},
-		{ID: "detail-evidence-buyer-2-93", TenantID: tenantID, ItemID: buyerItemID, ItemRevision: 1, SourceType: "system_message", ChannelAccountID: buyerAccountID, ConversationID: "detail-session-buyer-93", SystemMessageID: 502, ExternalEventID: "hub:502", AuthorID: "detail-author-buyer-93", SupportedField: "price", QuoteReference: "买方补充", OccurredAt: occurred.Add(time.Minute)},
-		{ID: "detail-evidence-seller-1-93", TenantID: tenantID, ItemID: sellerItemID, ItemRevision: 1, SourceType: "system_message", ChannelAccountID: sellerAccountID, ConversationID: "detail-session-seller-93", SystemMessageID: 503, ExternalEventID: "hub:503", AuthorID: "detail-author-seller-93", SupportedField: "title", QuoteReference: "卖方原话", OccurredAt: occurred},
+		{ID: "detail-evidence-buyer-1-93", TenantID: tenantID, ItemID: buyerItemID, ItemRevision: 1, SourceType: "system_message", ChannelAccountID: buyerAccountID, ConversationID: "detail-session-buyer-93", SystemMessageID: 501, ExternalEventID: "hub:501", AuthorID: "detail-author-buyer-93", SupportedField: "title", QuoteReference: "买方原话一", ContentHash: "detail-hash-buyer-1-93", OccurredAt: occurred},
+		{ID: "detail-evidence-buyer-2-93", TenantID: tenantID, ItemID: buyerItemID, ItemRevision: 1, SourceType: "system_message", ChannelAccountID: buyerAccountID, ConversationID: "detail-session-buyer-93", SystemMessageID: 502, ExternalEventID: "hub:502", AuthorID: "detail-author-buyer-93", SupportedField: "price", QuoteReference: "买方补充", ContentHash: "detail-hash-buyer-2-93", OccurredAt: occurred.Add(time.Minute)},
+		{ID: "detail-evidence-seller-1-93", TenantID: tenantID, ItemID: sellerItemID, ItemRevision: 1, SourceType: "system_message", ChannelAccountID: sellerAccountID, ConversationID: "detail-session-seller-93", SystemMessageID: 503, ExternalEventID: "hub:503", AuthorID: "detail-author-seller-93", SupportedField: "title", QuoteReference: "卖方原话", ContentHash: "detail-hash-seller-1-93", OccurredAt: occurred},
 	}
 	for index := range evidenceRows {
 		mustCreate(&evidenceRows[index])
@@ -175,13 +175,13 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 		BuyerItemID: buyerItemID, BuyerRevision: 1,
 		SellerItemID: sellerItemID, SellerRevision: 1,
 		MatchScopeID: &scopeID, MatchScopeVersion: &scopeVersion,
-		FitClass: "pending", QualificationJSON: "{}", Status: "notified",
+		FitClass: "fit", QualificationJSON: `{"hard":"pass"}`, PriceReason: "预算内", Status: "notified",
 	}
 	mustCreate(&pair)
 	buyerNotificationID := "detail-notification-buyer-93"
 	event := model.SupplyChainNotificationEvent{
 		ID: buyerNotificationID, TenantID: tenantID, PairID: pairID,
-		ChannelAccountID: buyerAccountID, GroupVersion: buyerGroupVersion,
+		ChannelAccountID: buyerAccountID, Channel: "wecom", GroupVersion: buyerGroupVersion,
 		ViewLevel: "safe_task", TemplateVersion: 1, Status: "pending",
 	}
 	mustCreate(&event)
@@ -227,17 +227,28 @@ func TestSupplyChainNotificationDetailRepositoryLoadsCurrentSidesAndBindsRecipie
 		record.RecipientID != fixture.bothRecipientID || record.EmployeeUserID != fixture.bothEmployeeID {
 		t.Fatalf("unexpected record identity: %+v", record)
 	}
+	if record.EventStatus != "pending" || record.EventViewLevel != "safe_task" || record.TemplateVersion != 1 ||
+		record.GroupVersion != uint64(fixture.buyerGroupVersion) || record.PairID != fixture.pairID || record.PairStatus != "notified" ||
+		record.FitClass != "fit" || record.QualificationJSON != `{"hard": "pass"}` || record.PriceReason != "预算内" ||
+		record.MatchScopeID != fixture.scopeID || record.MatchScopeVersion != uint64(fixture.scopeVersion) {
+		t.Fatalf("unexpected event or pair metadata: %+v", record)
+	}
 	buyer := record.Buyer
 	if buyer.TenantID != fixture.tenantID || buyer.CustomerID != fixture.buyerCustomerID || buyer.CustomerName != "买方甲" ||
 		buyer.Channel != "wecom" || buyer.AccountID != fixture.buyerAccountID || buyer.AccountName != "买方渠道账号" ||
 		buyer.Role != model.SupplyChainRoleBuyer || buyer.ItemID != fixture.buyerItemID || buyer.ItemName != "抖音投流" ||
 		buyer.Specification != "上海美业" || buyer.Price != "预算8000元/项目" || !strings.Contains(buyer.TimeLocation, "12月21日上海") ||
+		buyer.ItemStatus != model.SupplyChainStatusActive || buyer.Historical ||
 		buyer.GroupID != fixture.buyerGroupID || buyer.GroupVersion != uint64(fixture.buyerGroupVersion) || !buyer.CurrentMember ||
 		len(buyer.Sources) != 2 {
 		t.Fatalf("unexpected buyer side: %+v", buyer)
 	}
-	if buyer.Sources[0].AccountID != fixture.buyerAccountID || buyer.Sources[0].SessionID != "detail-session-buyer-93" ||
-		buyer.Sources[0].MessageID != "501" || buyer.Sources[0].AuthorID != "detail-author-buyer-93" || buyer.Sources[0].Excerpt != "买方原话一" ||
+	if buyer.Sources[0].EvidenceID != "detail-evidence-buyer-1-93" || buyer.Sources[0].AccountID != fixture.buyerAccountID ||
+		buyer.Sources[0].SourceType != "system_message" || buyer.Sources[0].SessionID != "detail-session-buyer-93" ||
+		buyer.Sources[0].MessageID != "501" || buyer.Sources[0].ExternalEventID != "hub:501" ||
+		buyer.Sources[0].AuthorID != "detail-author-buyer-93" ||
+		buyer.Sources[0].Excerpt != "买方原话一" || buyer.Sources[0].ContentHash != "detail-hash-buyer-1-93" ||
+		buyer.Sources[0].SupportedField != "title" || buyer.Sources[0].OccurredAt.IsZero() ||
 		buyer.Sources[1].MessageID != "502" || buyer.Sources[1].Excerpt != "买方补充" {
 		t.Fatalf("unexpected buyer sources: %+v", buyer.Sources)
 	}
@@ -245,8 +256,11 @@ func TestSupplyChainNotificationDetailRepositoryLoadsCurrentSidesAndBindsRecipie
 	if seller.CustomerID != fixture.sellerCustomerID || seller.CustomerName != "卖方乙" || seller.Channel != "wecom" ||
 		seller.AccountID != fixture.sellerAccountID || seller.AccountName != "卖方渠道账号" || seller.Role != model.SupplyChainRoleSeller ||
 		seller.ItemID != fixture.sellerItemID || seller.ItemName != "投流报价" || seller.Specification != "上海美业" ||
-		seller.Price != "报价7000元/项目" || seller.GroupID != fixture.sellerGroupID || seller.GroupVersion != uint64(fixture.sellerGroupVersion) ||
-		!seller.CurrentMember || len(seller.Sources) != 1 || seller.Sources[0].MessageID != "503" || seller.Sources[0].Excerpt != "卖方原话" {
+		seller.Price != "报价7000元/项目" || seller.ItemStatus != model.SupplyChainStatusActive || seller.Historical ||
+		seller.GroupID != fixture.sellerGroupID || seller.GroupVersion != uint64(fixture.sellerGroupVersion) ||
+		!seller.CurrentMember || len(seller.Sources) != 1 || seller.Sources[0].MessageID != "503" ||
+		seller.Sources[0].Excerpt != "卖方原话" || seller.Sources[0].ContentHash != "detail-hash-seller-1-93" ||
+		seller.Sources[0].AuthorID != "detail-author-seller-93" || seller.Sources[0].OccurredAt.IsZero() {
 		t.Fatalf("unexpected seller side: %+v", seller)
 	}
 	buyerOnly, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.buyerRecipientID, fixture.buyerEmployeeID))
@@ -432,8 +446,8 @@ func TestSupplyChainNotificationDetailRepositoryRejectsInvalidatedPairAndRevoked
 	})
 }
 
-func TestSupplyChainNotificationDetailRepositoryRejectsStaleItemRevisionAndUnprovableSource(t *testing.T) {
-	t.Run("stale item revision", func(t *testing.T) {
+func TestSupplyChainNotificationDetailRepositoryLoadsHistoricalRevisionsAndRejectsUnprovableSource(t *testing.T) {
+	t.Run("stale item revision is readable as historical", func(t *testing.T) {
 		fixture := newSupplyChainNotificationDetailFixture(t)
 		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
 			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.sellerItemID).
@@ -442,11 +456,14 @@ func TestSupplyChainNotificationDetailRepositoryRejectsStaleItemRevisionAndUnpro
 		}
 		repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)
 		record, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
-		if !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) || record != nil {
-			t.Fatalf("stale item revision must reject, got record=%+v err=%v", record, err)
+		if err != nil || record == nil {
+			t.Fatalf("historical revision must be readable, got record=%+v err=%v", record, err)
+		}
+		if !record.Seller.Historical || record.Seller.ItemStatus != model.SupplyChainStatusActive || record.Buyer.Historical {
+			t.Fatalf("historical revision metadata is wrong: %+v", record.Seller)
 		}
 	})
-	t.Run("inactive item", func(t *testing.T) {
+	t.Run("inactive item is readable as historical", func(t *testing.T) {
 		fixture := newSupplyChainNotificationDetailFixture(t)
 		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
 			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerItemID).
@@ -455,8 +472,32 @@ func TestSupplyChainNotificationDetailRepositoryRejectsStaleItemRevisionAndUnpro
 		}
 		repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)
 		record, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
-		if !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) || record != nil {
-			t.Fatalf("inactive item must reject, got record=%+v err=%v", record, err)
+		if err != nil || record == nil {
+			t.Fatalf("inactive historical item must be readable, got record=%+v err=%v", record, err)
+		}
+		if !record.Buyer.Historical || record.Buyer.ItemStatus != "paused" {
+			t.Fatalf("inactive item status metadata is wrong: %+v", record.Buyer)
+		}
+	})
+	t.Run("historical revision without price is readable", func(t *testing.T) {
+		fixture := newSupplyChainNotificationDetailFixture(t)
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.sellerItemID).
+			Updates(map[string]any{"status": "archived", "current_revision": 2}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItemRevision{}).
+			Where("tenant_id = ? AND item_id = ? AND revision = ?", fixture.tenantID, fixture.sellerItemID, 1).
+			Update("price_json", `{"raw":""}`).Error; err != nil {
+			t.Fatal(err)
+		}
+		repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)
+		record, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+		if err != nil || record == nil {
+			t.Fatalf("historical revision without price must be readable, got record=%+v err=%v", record, err)
+		}
+		if record.Seller.Price != "" || record.Seller.ItemStatus != "archived" || !record.Seller.Historical {
+			t.Fatalf("historical empty-price side metadata is wrong: %+v", record.Seller)
 		}
 	})
 	t.Run("missing evidence source", func(t *testing.T) {
@@ -472,13 +513,38 @@ func TestSupplyChainNotificationDetailRepositoryRejectsStaleItemRevisionAndUnpro
 			t.Fatalf("side without current source must reject, got record=%+v err=%v", record, err)
 		}
 	})
-	t.Run("manual evidence cannot prove message source", func(t *testing.T) {
+	t.Run("manual evidence is readable with real evidence identity and no system message", func(t *testing.T) {
 		fixture := newSupplyChainNotificationDetailFixture(t)
 		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItemEvidence{}).
 			Where("tenant_id = ? AND id = ?", fixture.tenantID, "detail-evidence-seller-1-93").
 			Updates(map[string]any{
 				"source_type": "manual", "channel_account_id": "", "conversation_id": "",
 				"system_message_id": 0, "external_event_id": "", "author_id": "manual-author",
+				"supported_field": "description", "quote_reference": "人工录入卖方报价",
+				"content_hash": strings.Repeat("a", 64),
+			}).Error; err != nil {
+			t.Fatal(err)
+		}
+		repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)
+		record, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+		if err != nil || record == nil || len(record.Seller.Sources) != 1 {
+			t.Fatalf("valid manual evidence must be readable, got record=%+v err=%v", record, err)
+		}
+		source := record.Seller.Sources[0]
+		if source.SourceType != "manual" || source.EvidenceID != "detail-evidence-seller-1-93" ||
+			source.SessionID != "" || source.MessageID != "" || source.ExternalEventID != "" ||
+			source.AccountID != fixture.sellerAccountID || source.Excerpt != "人工录入卖方报价" {
+			t.Fatalf("manual evidence source identity wrong: %+v", source)
+		}
+	})
+	t.Run("manual evidence with forged system message id is rejected", func(t *testing.T) {
+		fixture := newSupplyChainNotificationDetailFixture(t)
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItemEvidence{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, "detail-evidence-seller-1-93").
+			Updates(map[string]any{
+				"source_type": "manual", "channel_account_id": "", "conversation_id": "",
+				"system_message_id": 987654, "external_event_id": "", "author_id": "manual-author",
+				"supported_field": "description", "quote_reference": "人工录入卖方报价",
 				"content_hash": strings.Repeat("a", 64),
 			}).Error; err != nil {
 			t.Fatal(err)
@@ -486,7 +552,7 @@ func TestSupplyChainNotificationDetailRepositoryRejectsStaleItemRevisionAndUnpro
 		repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)
 		record, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
 		if !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) || record != nil {
-			t.Fatalf("manual evidence must not be treated as provable message source, got record=%+v err=%v", record, err)
+			t.Fatalf("forged manual evidence must reject, got record=%+v err=%v", record, err)
 		}
 	})
 }

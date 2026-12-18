@@ -23,10 +23,13 @@ type SupplyChainNotificationDetailRequest struct {
 }
 
 type SupplyChainNotificationDetailSourceReference struct {
-	AccountID string
-	SessionID string
-	MessageID string
-	AuthorID  string
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
 }
 
 type SupplyChainNotificationDetailSideAuthorizationRequest struct {
@@ -48,11 +51,14 @@ type SupplyChainNotificationDetailAuthorizationRequest struct {
 }
 
 type SupplyChainNotificationDetailSourceAuthorization struct {
-	AccountID string
-	SessionID string
-	MessageID string
-	AuthorID  string
-	Visible   bool
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
+	Visible         bool
 }
 
 type SupplyChainNotificationDetailObjectAuthorization struct {
@@ -140,8 +146,19 @@ func (service *supplyChainNotificationDetailService) ReadSupplyChainNotification
 			Buyer:            supplyChainNotificationDetailVisibilityProof(record.TenantID, record.Buyer, authorization.Buyer),
 			Seller:           supplyChainNotificationDetailVisibilityProof(record.TenantID, record.Seller, authorization.Seller),
 		}},
-		Buyer:  supplyChainNotificationDetailSideSummary(record.Buyer),
-		Seller: supplyChainNotificationDetailSideSummary(record.Seller),
+		Buyer:             supplyChainNotificationDetailSideSummary(record.Buyer),
+		Seller:            supplyChainNotificationDetailSideSummary(record.Seller),
+		EventStatus:       record.EventStatus,
+		EventViewLevel:    record.EventViewLevel,
+		TemplateVersion:   record.TemplateVersion,
+		GroupVersion:      record.GroupVersion,
+		PairID:            record.PairID,
+		PairStatus:        record.PairStatus,
+		FitClass:          record.FitClass,
+		QualificationJSON: record.QualificationJSON,
+		PriceReason:       record.PriceReason,
+		MatchScopeID:      record.MatchScopeID,
+		MatchScopeVersion: record.MatchScopeVersion,
 	}
 	views, err := ProjectSupplyChainNotification(input)
 	if err != nil || len(views) != 1 {
@@ -176,17 +193,25 @@ func supplyChainNotificationDetailRecordMatches(record *repository.SupplyChainNo
 func supplyChainNotificationDetailSideValid(side repository.SupplyChainNotificationDetailSide) bool {
 	if side.TenantID == 0 || strings.TrimSpace(side.CustomerID) == "" || strings.TrimSpace(side.CustomerName) == "" ||
 		strings.TrimSpace(side.Channel) == "" || strings.TrimSpace(side.AccountID) == "" || strings.TrimSpace(side.AccountName) == "" ||
-		strings.TrimSpace(side.ItemID) == "" || strings.TrimSpace(side.ItemName) == "" || strings.TrimSpace(side.Price) == "" ||
+		strings.TrimSpace(side.ItemID) == "" || strings.TrimSpace(side.ItemName) == "" ||
 		strings.TrimSpace(side.GroupID) == "" || side.GroupVersion == 0 || len(side.Sources) == 0 {
 		return false
 	}
 	for _, source := range side.Sources {
-		if strings.TrimSpace(source.AccountID) == "" || strings.TrimSpace(source.SessionID) == "" ||
-			strings.TrimSpace(source.MessageID) == "" || strings.TrimSpace(source.AuthorID) == "" {
+		if !supplyChainNotificationDetailSourceReferenceComplete(source.SourceType, source.EvidenceID, source.AccountID, source.SessionID, source.MessageID, source.AuthorID) {
 			return false
 		}
 	}
 	return true
+}
+
+func supplyChainNotificationDetailSourceReferenceComplete(sourceType, evidenceID, accountID, sessionID, messageID, authorID string) bool {
+	sourceType = strings.ToLower(strings.TrimSpace(sourceType))
+	if sourceType == "manual" {
+		return strings.TrimSpace(evidenceID) != "" && strings.TrimSpace(authorID) != ""
+	}
+	return strings.TrimSpace(accountID) != "" && strings.TrimSpace(sessionID) != "" &&
+		strings.TrimSpace(messageID) != "" && strings.TrimSpace(authorID) != ""
 }
 
 func supplyChainNotificationDetailAuthorizationRequest(record *repository.SupplyChainNotificationDetailRecord) SupplyChainNotificationDetailAuthorizationRequest {
@@ -202,8 +227,10 @@ func supplyChainNotificationDetailSideAuthorizationRequest(side repository.Suppl
 	sources := make([]SupplyChainNotificationDetailSourceReference, 0, len(side.Sources))
 	for _, source := range side.Sources {
 		sources = append(sources, SupplyChainNotificationDetailSourceReference{
-			AccountID: strings.TrimSpace(source.AccountID), SessionID: strings.TrimSpace(source.SessionID),
-			MessageID: strings.TrimSpace(source.MessageID), AuthorID: strings.TrimSpace(source.AuthorID),
+			EvidenceID: strings.TrimSpace(source.EvidenceID), AccountID: strings.TrimSpace(source.AccountID),
+			SourceType: strings.TrimSpace(source.SourceType), SessionID: strings.TrimSpace(source.SessionID),
+			MessageID: strings.TrimSpace(source.MessageID), ExternalEventID: strings.TrimSpace(source.ExternalEventID),
+			AuthorID: strings.TrimSpace(source.AuthorID),
 		})
 	}
 	return SupplyChainNotificationDetailSideAuthorizationRequest{
@@ -238,7 +265,8 @@ func supplyChainNotificationDetailDeniedObjectAuthorization(tenantID uint, side 
 	sources := make([]SupplyChainNotificationDetailSourceAuthorization, 0, len(side.Sources))
 	for _, source := range side.Sources {
 		sources = append(sources, SupplyChainNotificationDetailSourceAuthorization{
-			AccountID: source.AccountID, SessionID: source.SessionID, MessageID: source.MessageID,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
 			AuthorID: source.AuthorID, Visible: false,
 		})
 	}
@@ -262,18 +290,23 @@ func supplyChainNotificationDetailAuthorizationMatches(record *repository.Supply
 
 func supplyChainNotificationDetailVisibilityProof(tenantID uint, side repository.SupplyChainNotificationDetailSide, authorization SupplyChainNotificationDetailObjectAuthorization) SupplyChainNotificationObjectVisibilityProof {
 	type sourceKey struct {
-		AccountID string
-		SessionID string
-		MessageID string
-		AuthorID  string
+		EvidenceID      string
+		AccountID       string
+		SourceType      string
+		SessionID       string
+		MessageID       string
+		ExternalEventID string
+		AuthorID        string
 	}
 	visibility := make(map[sourceKey]bool, len(authorization.Sources))
 	for _, source := range authorization.Sources {
 		key := sourceKey{
-			AccountID: strings.TrimSpace(source.AccountID), SessionID: strings.TrimSpace(source.SessionID),
-			MessageID: strings.TrimSpace(source.MessageID), AuthorID: strings.TrimSpace(source.AuthorID),
+			EvidenceID: strings.TrimSpace(source.EvidenceID), AccountID: strings.TrimSpace(source.AccountID),
+			SourceType: strings.ToLower(strings.TrimSpace(source.SourceType)), SessionID: strings.TrimSpace(source.SessionID),
+			MessageID: strings.TrimSpace(source.MessageID), ExternalEventID: strings.TrimSpace(source.ExternalEventID),
+			AuthorID: strings.TrimSpace(source.AuthorID),
 		}
-		if key.AccountID == "" || key.SessionID == "" || key.MessageID == "" || key.AuthorID == "" {
+		if !supplyChainNotificationDetailSourceReferenceComplete(key.SourceType, key.EvidenceID, key.AccountID, key.SessionID, key.MessageID, key.AuthorID) {
 			continue
 		}
 		if existing, exists := visibility[key]; exists {
@@ -285,11 +318,15 @@ func supplyChainNotificationDetailVisibilityProof(tenantID uint, side repository
 	sources := make([]SupplyChainNotificationSourceVisibilityProof, len(side.Sources))
 	for index, source := range side.Sources {
 		key := sourceKey{
-			AccountID: strings.TrimSpace(source.AccountID), SessionID: strings.TrimSpace(source.SessionID),
-			MessageID: strings.TrimSpace(source.MessageID), AuthorID: strings.TrimSpace(source.AuthorID),
+			EvidenceID: strings.TrimSpace(source.EvidenceID), AccountID: strings.TrimSpace(source.AccountID),
+			SourceType: strings.ToLower(strings.TrimSpace(source.SourceType)), SessionID: strings.TrimSpace(source.SessionID),
+			MessageID: strings.TrimSpace(source.MessageID), ExternalEventID: strings.TrimSpace(source.ExternalEventID),
+			AuthorID: strings.TrimSpace(source.AuthorID),
 		}
 		sources[index] = SupplyChainNotificationSourceVisibilityProof{
-			SessionID: source.SessionID, MessageID: source.MessageID, Visible: visibility[key],
+			EvidenceID: source.EvidenceID, AccountID: strings.TrimSpace(source.AccountID), SourceType: strings.TrimSpace(source.SourceType),
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: strings.TrimSpace(source.ExternalEventID),
+			AuthorID: strings.TrimSpace(source.AuthorID), Visible: visibility[key],
 		}
 	}
 	return SupplyChainNotificationObjectVisibilityProof{
@@ -301,13 +338,17 @@ func supplyChainNotificationDetailSideSummary(side repository.SupplyChainNotific
 	sources := make([]SupplyChainNotificationSourceSummary, len(side.Sources))
 	for index, source := range side.Sources {
 		sources[index] = SupplyChainNotificationSourceSummary{
-			SessionID: source.SessionID, MessageID: source.MessageID, Excerpt: source.Excerpt,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
+			AuthorID: source.AuthorID, OccurredAt: source.OccurredAt, ContentHash: source.ContentHash,
+			SupportedField: source.SupportedField, Excerpt: source.Excerpt,
 		}
 	}
 	return SupplyChainNotificationSideSummary{
 		TenantID: side.TenantID, CustomerID: side.CustomerID, CustomerName: side.CustomerName,
 		Channel: side.Channel, AccountID: side.AccountID, AccountName: side.AccountName,
 		Role: side.Role, ItemID: side.ItemID, ItemName: side.ItemName, Specification: side.Specification,
-		Price: side.Price, TimeLocation: side.TimeLocation, Sources: sources,
+		Price: side.Price, TimeLocation: side.TimeLocation, ItemStatus: side.ItemStatus, Historical: side.Historical,
+		Sources: sources,
 	}
 }

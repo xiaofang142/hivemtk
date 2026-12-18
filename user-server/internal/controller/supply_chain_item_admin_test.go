@@ -81,7 +81,7 @@ func supplyChainItemAdminHTTPContext(method, target, body string, tenantID uint,
 	return ctx, recorder
 }
 
-const supplyChainItemAdminValidBody = `{"role":"buyer","customer_id":"customer-1","source_account_id":"account-1","status":"review_required","title":"采购钢材","product_service_type":"钢材","description":"需要钢材","evidence":[{"field":"title","value":"人工录入采购钢材"}]}`
+const supplyChainItemAdminValidBody = `{"expected_version":1,"role":"buyer","customer_id":"customer-1","source_account_id":"account-1","status":"review_required","title":"采购钢材","product_service_type":"钢材","description":"需要钢材","evidence":[{"field":"title","value":"人工录入采购钢材"}]}`
 
 func TestSupplyChainItemAdminController_CreateManualUsesTenantAndAuthenticatedActor(t *testing.T) {
 	stub := &supplyChainItemAdminServiceStub{createResult: &model.SupplyChainItem{ID: "item-1", TenantID: 17, Status: "review_required"}}
@@ -118,14 +118,25 @@ func TestSupplyChainItemAdminController_AppendRevisionAndTransitionUsePathItemID
 	t.Run("transition", func(t *testing.T) {
 		stub := &supplyChainItemAdminServiceStub{transitionResult: &model.SupplyChainItem{ID: "item-9", Status: "active"}}
 		controller := NewSupplyChainItemAdminController(stub)
-		ctx, recorder := supplyChainItemAdminHTTPContext(http.MethodPost, "/supply-chain/items/item-9/status", `{"status":"active","reason":"人工恢复"}`, 17, 23, "item-9")
+		ctx, recorder := supplyChainItemAdminHTTPContext(http.MethodPost, "/supply-chain/items/item-9/status", `{"expected_version":1,"status":"active","reason":"人工恢复"}`, 17, 23, "item-9")
 		controller.TransitionStatus(ctx)
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("transition should succeed: status=%d body=%s", recorder.Code, recorder.Body.String())
 		}
 		if stub.transitionCalls != 1 || stub.transitionActor != 23 || stub.transitionItemID != "item-9" ||
-			stub.transitionRequest.TenantID != 17 || stub.transitionRequest.Status != "active" || stub.transitionRequest.Reason != "人工恢复" {
+			stub.transitionRequest.TenantID != 17 || stub.transitionRequest.ExpectedVersion != 1 ||
+			stub.transitionRequest.Status != "active" || stub.transitionRequest.Reason != "人工恢复" {
 			t.Fatalf("transition request not forwarded: calls=%d actor=%d item=%s request=%+v", stub.transitionCalls, stub.transitionActor, stub.transitionItemID, stub.transitionRequest)
+		}
+	})
+	t.Run("if_match", func(t *testing.T) {
+		stub := &supplyChainItemAdminServiceStub{appendResult: &model.SupplyChainItem{ID: "item-9", CurrentRevision: 3}}
+		controller := NewSupplyChainItemAdminController(stub)
+		ctx, recorder := supplyChainItemAdminHTTPContext(http.MethodPost, "/supply-chain/items/item-9/revisions", `{"role":"buyer","customer_id":"customer-1","source_account_id":"account-1","status":"active","title":"采购钢材","product_service_type":"钢材","description":"需要钢材","evidence":[{"field":"title","value":"人工录入采购钢材"}]}`, 17, 23, "item-9")
+		ctx.Request.Header.Set("If-Match", `"3"`)
+		controller.AppendRevision(ctx)
+		if recorder.Code != http.StatusOK || stub.appendRequest.ExpectedVersion != 3 {
+			t.Fatalf("If-Match should supply expected version: status=%d body=%s request=%+v", recorder.Code, recorder.Body.String(), stub.appendRequest)
 		}
 	})
 }

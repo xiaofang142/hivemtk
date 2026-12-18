@@ -1055,6 +1055,13 @@
           style="width: 200px"
         />
         <el-input
+          v-model="lead.recipientId"
+          data-testid="lead-recipient-id"
+          :placeholder="t('supplyChain.workspace.lead.recipientIdPlaceholder')"
+          clearable
+          style="width: 170px"
+        />
+        <el-input
           v-model="lead.customerId"
           data-testid="lead-customer-id"
           :placeholder="t('supplyChain.workspace.lead.customerIdPlaceholder')"
@@ -1112,6 +1119,15 @@
               {{ leadStatusLabel(lead.status) }}
             </el-tag>
           </div>
+          <div>
+            <span class="detail-label">{{ t('supplyChain.workspace.lead.detailKind') }}：</span>
+            <el-tag
+              data-testid="lead-detail-kind"
+              :type="leadRestricted ? 'warning' : 'success'"
+            >
+              {{ leadRestricted ? t('supplyChain.workspace.lead.safeTaskKind') : t('supplyChain.workspace.lead.fullKind') }}
+            </el-tag>
+          </div>
         </div>
 
         <el-alert
@@ -1123,14 +1139,18 @@
           :closable="false"
           show-icon
           class="section-gap"
-        />
+        >
+          <div data-testid="lead-safe-task">
+            {{ leadSafeTaskText }}
+          </div>
+        </el-alert>
         <template v-else>
           <div class="lead-links">
             <el-button
               link
               type="primary"
               data-testid="lead-link-customer360"
-              @click="navigateCustomer(lead.customerId)"
+              @click="navigateCustomer(leadLinksCustomerId)"
             >
               {{ t('supplyChain.workspace.lead.customer360Link') }}
             </el-button>
@@ -1138,7 +1158,7 @@
               link
               type="primary"
               data-testid="lead-link-crm-profile"
-              @click="navigateCrmProfile(lead.customerId)"
+              @click="navigateCrmProfile(leadLinksCustomerId)"
             >
               {{ t('supplyChain.workspace.lead.crmProfileLink') }}
             </el-button>
@@ -1146,7 +1166,7 @@
               link
               type="primary"
               data-testid="lead-link-source-history"
-              @click="navigateCustomer(lead.customerId)"
+              @click="navigateCustomer(leadLinksCustomerId)"
             >
               {{ t('supplyChain.workspace.lead.sourceHistoryLink') }}
             </el-button>
@@ -1159,149 +1179,75 @@
               {{ t('supplyChain.workspace.lead.messageHubLink') }}
             </el-button>
           </div>
+          <div
+            class="search-summary"
+            data-testid="lead-match-meta"
+          >
+            <span>{{ t('supplyChain.workspace.lead.matchStatus') }}: {{ leadMatchStatusText }}</span>
+            <span>{{ t('supplyChain.workspace.lead.recipient') }}: {{ lead.detail.recipient_id || lead.recipientId }}</span>
+            <span>{{ t('supplyChain.workspace.lead.notification') }}: {{ lead.detail.event_id || lead.notificationId }}</span>
+          </div>
           <div class="dual-lists">
             <el-card
+              v-for="sideEntry in leadSides"
+              :key="sideEntry.key"
               shadow="never"
               class="role-list"
-              data-testid="lead-trigger-list"
+              :data-testid="sideEntry.key === 'buyer' ? 'lead-trigger-list' : 'lead-counterpart-list'"
             >
               <template #header>
                 <div class="list-header">
-                  <span>{{ t('supplyChain.workspace.lead.triggerTitle') }}</span>
-                  <span class="muted">#{{ lead.customerId }}</span>
+                  <span>{{ sideEntry.title }}</span>
+                  <span class="muted">#{{ sideEntry.side.customer_id }}</span>
                 </div>
               </template>
               <div
-                v-if="!leadTriggerItems.length"
-                class="empty-text"
-                data-testid="lead-trigger-empty"
-              >
-                {{ t('supplyChain.workspace.common.noData') }}
-              </div>
-              <div
-                v-for="(side, sideIndex) in leadTriggerItems"
-                :key="side.item.item_id"
                 class="item-card"
-                data-testid="lead-trigger-item"
+                data-testid="lead-side-item"
               >
                 <div class="item-head">
                   <el-tag size="small">
-                    {{ roleLabel(side.item.role) }}
+                    {{ roleLabel(sideEntry.side.role || sideEntry.key) }}
                   </el-tag>
-                  <strong>{{ side.item.title }}</strong>
-                  <el-tag
-                    v-if="side.item.source_restricted"
-                    size="small"
-                    type="warning"
-                  >
-                    {{ t('supplyChain.workspace.lead.sourceRestricted') }}
-                  </el-tag>
+                  <strong>{{ sideEntry.side.item_name }}</strong>
                 </div>
                 <div class="muted">
-                  {{ side.item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ side.item.specification || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.price') }}: {{ side.item.price || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ side.item.source_account_id }}
-                </div>
-                <div
-                  v-for="(evidence, evidenceIndex) in side.item.evidence || []"
-                  :key="evidenceIndex"
-                  class="evidence-line"
-                >
-                  <span>{{ evidence.excerpt }}</span>
-                  <span class="muted">
-                    {{ t('supplyChain.workspace.common.sourceTime') }}: {{ evidence.time || evidence.occurred_at || t('supplyChain.workspace.common.unset') }} ·
-                    {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id }} ·
-                    {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
-                    {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
-                    {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id }}
-                  </span>
-                  <el-button
-                    link
-                    type="primary"
-                    :data-testid="`lead-source-click-trigger-${sideIndex}-${evidenceIndex}`"
-                    @click="onSourceClick(evidence, side.item.customer_id, 'sourceHistory')"
-                  >
-                    {{ t('supplyChain.workspace.common.openSource') }}
-                  </el-button>
-                </div>
-                <div
-                  v-if="(side.item.matches || []).length"
-                  class="detail-block"
-                >
-                  <span class="detail-label">{{ t('supplyChain.workspace.lead.matchStatus') }}: {{ t('supplyChain.workspace.common.visibleMatchCount', { count: side.item.visible_match_count ?? side.item.matches.length }) }}</span>
-                </div>
-              </div>
-            </el-card>
-
-            <el-card
-              shadow="never"
-              class="role-list"
-              data-testid="lead-counterpart-list"
-            >
-              <template #header>
-                <div class="list-header">
-                  <span>{{ t('supplyChain.workspace.lead.counterpartTitle') }}</span>
-                  <span class="muted">{{ leadCounterparts.length }}</span>
-                </div>
-              </template>
-              <div
-                v-if="!leadCounterparts.length"
-                class="empty-text"
-                data-testid="lead-counterpart-empty"
-              >
-                {{ t('supplyChain.workspace.lead.noMatches') }}
-              </div>
-              <div
-                v-for="(entry, matchIndex) in leadCounterparts"
-                :key="`${entry.pairId}-${entry.item.item_id}`"
-                class="item-card"
-                data-testid="lead-counterpart-item"
-              >
-                <div class="item-head">
-                  <el-tag size="small">
-                    {{ roleLabel(entry.item.role) }}
-                  </el-tag>
-                  <strong>{{ entry.item.title }}</strong>
-                  <el-tag
-                    v-if="entry.item.source_restricted"
-                    size="small"
-                    type="warning"
-                  >
-                    {{ t('supplyChain.workspace.lead.sourceRestricted') }}
-                  </el-tag>
+                  {{ sideEntry.side.customer_name }} (#{{ sideEntry.side.customer_id }}) ·
+                  {{ t('supplyChain.workspace.common.account') }}: {{ sideEntry.side.account_name || t('supplyChain.workspace.common.unset') }} ({{ sideEntry.side.account_id || t('supplyChain.workspace.common.unset') }}) ·
+                  {{ t('supplyChain.workspace.lead.channel') }}: {{ sideEntry.side.channel || t('supplyChain.workspace.common.unset') }}
                 </div>
                 <div class="muted">
-                  {{ entry.item.customer_name }} (#{{ entry.item.customer_id }}) · {{ t('supplyChain.workspace.common.specification') }}: {{ entry.item.specification || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.price') }}: {{ entry.item.price || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ entry.item.source_account_id }}
+                  {{ t('supplyChain.workspace.lead.itemId') }}: {{ sideEntry.side.item_id }} ·
+                  {{ t('supplyChain.workspace.common.specification') }}: {{ sideEntry.side.specification || t('supplyChain.workspace.common.unset') }} ·
+                  {{ t('supplyChain.workspace.common.price') }}: {{ sideEntry.side.price || t('supplyChain.workspace.common.unset') }} ·
+                  {{ t('supplyChain.workspace.lead.timeLocation') }}: {{ sideEntry.side.time_location || t('supplyChain.workspace.common.unset') }}
                 </div>
                 <div
                   class="detail-block"
                   data-testid="lead-compare"
                 >
                   {{ t('supplyChain.workspace.lead.compareSame', {
-                    spec: entry.item.specification || t('supplyChain.workspace.common.unset'),
-                    price: entry.item.price || t('supplyChain.workspace.common.unset')
+                    spec: sideEntry.side.specification || t('supplyChain.workspace.common.unset'),
+                    price: sideEntry.side.price || t('supplyChain.workspace.common.unset')
                   }) }}
                 </div>
                 <div
-                  v-for="(evidence, evidenceIndex) in entry.item.evidence || []"
-                  :key="evidenceIndex"
+                  v-for="(evidence, evidenceIndex) in sideEntry.side.sources || []"
+                  :key="`${evidence.session_id}-${evidence.message_id}-${evidenceIndex}`"
                   class="evidence-line"
                 >
-                  <span>{{ evidence.excerpt }}</span>
+                  <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
                   <span class="muted">
-                    {{ t('supplyChain.workspace.common.sourceTime') }}: {{ evidence.time || evidence.occurred_at || t('supplyChain.workspace.common.unset') }} ·
-                    {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id }} ·
+                    {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id || sideEntry.side.account_id }} ·
                     {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
                     {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
-                    {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id }}
+                    {{ t('supplyChain.workspace.lead.sourceId') }}: {{ evidence.source_id || evidence.evidence_id || evidence.message_id }}
                   </span>
                   <el-button
                     link
                     type="primary"
-                    :data-testid="`lead-source-click-counterpart-${matchIndex}-${evidenceIndex}`"
-                    @click="onSourceClick(evidence, entry.item.customer_id, 'messageHub')"
+                    :data-testid="sideEntry.key === 'buyer' ? `lead-source-click-trigger-0-${evidenceIndex}` : `lead-source-click-counterpart-0-${evidenceIndex}`"
+                    @click="onSourceClick(evidence, sideEntry.side.customer_id, sideEntry.key === 'buyer' ? 'sourceHistory' : 'messageHub')"
                   >
                     {{ t('supplyChain.workspace.common.openSource') }}
                   </el-button>
@@ -1428,6 +1374,23 @@
         </el-card>
       </template>
     </el-card>
+
+    <el-card
+      v-if="activeMode === 'assistant'"
+      class="section-gap"
+      shadow="never"
+      data-testid="workspace-assistant"
+    >
+      <template #header>
+        <div class="card-head">
+          <div>
+            <span class="card-title">{{ t('supplyChain.workspace.assistant.title') }}</span>
+            <span class="card-hint">{{ t('supplyChain.workspace.assistant.hint') }}</span>
+          </div>
+        </div>
+      </template>
+      <SupplyChainAssistantPanel />
+    </el-card>
   </div>
 </template>
 
@@ -1436,20 +1399,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  listSupplyChainItems,
-  getSupplyChainCustomer360,
-  searchSupplyChain,
-  getSupplyChainChat,
-  markSupplyChainNotificationRead,
-  openSupplyChainLead,
-  clickSupplyChainSource,
-  recordSupplyChainEmployeeAction
-} from '@/api/supplyChain'
+import * as supplyChainApi from '@/api/supplyChain'
+import SupplyChainAssistantPanel from '@/components/SupplyChainAssistantPanel.vue'
 
 const props = defineProps({
   initialMode: { type: String, default: '' },
   notificationId: { type: String, default: '' },
+  recipientId: { type: String, default: '' },
   customerId: { type: String, default: '' }
 })
 
@@ -1457,7 +1413,7 @@ const { t } = useI18n({ useScope: 'global' })
 const route = useRoute()
 const router = useRouter()
 
-const modes = ['library', 'customer360', 'search', 'chat', 'lead']
+const modes = ['library', 'customer360', 'search', 'chat', 'lead', 'assistant']
 const itemStatuses = ['active', 'review_required', 'paused', 'fulfilled', 'withdrawn', 'expired', 'archived']
 const pageSize = 20
 const loadError = ref('')
@@ -1471,7 +1427,7 @@ function resolveMode() {
   const routeMode = queryText(route?.query?.mode)
   if (modes.includes(props.initialMode)) return props.initialMode
   if (modes.includes(routeMode)) return routeMode
-  if (queryText(route?.params?.notificationId) || queryText(route?.query?.notification_id) || props.notificationId) return 'lead'
+  if (queryText(route?.params?.notificationId) || queryText(route?.query?.notification_id) || props.notificationId || queryText(route?.params?.recipientId) || queryText(route?.query?.recipient_id)) return 'lead'
   return 'library'
 }
 
@@ -1606,7 +1562,7 @@ async function loadLibrary() {
   }
   if (activeFilter.status) params.status = activeFilter.status
   try {
-    libraryData.value = normalizeProjection(await listSupplyChainItems(params), 'search')
+    libraryData.value = normalizeProjection(await supplyChainApi.listSupplyChainItems(params), 'search')
   } catch (error) {
     libraryError.value = errorText(error, 'supplyChain.workspace.errors.loadFailed')
     ElMessage.error(libraryError.value)
@@ -1647,7 +1603,7 @@ async function loadCustomer360Page() {
   c360.loading = true
   c360.error = ''
   try {
-    const payload = await getSupplyChainCustomer360({
+    const payload = await supplyChainApi.getSupplyChainCustomer360({
       customer_id: customerId,
       include_historical: c360.includeHistorical,
       buyer_page: c360.pages.buyer,
@@ -1763,7 +1719,7 @@ async function loadSearch() {
   searchLoading.value = true
   searchError.value = ''
   try {
-    searchResult.value = normalizeProjection(await searchSupplyChain(searchParams()), 'search')
+    searchResult.value = normalizeProjection(await supplyChainApi.searchSupplyChain(searchParams()), 'search')
     searchLoaded.value = true
     searchExpanded.value = new Set()
   } catch (error) {
@@ -1832,7 +1788,7 @@ async function loadChat() {
     params.message_id = messageId
   }
   try {
-    chatResult.value = normalizeProjection(await getSupplyChainChat(params), 'chat')
+    chatResult.value = normalizeProjection(await supplyChainApi.getSupplyChainChat(params), 'chat')
     chatLoaded.value = true
     chatExpanded.value = new Set()
   } catch (error) {
@@ -1872,64 +1828,124 @@ function isChatExpanded(key) {
   return chatExpanded.value.has(key)
 }
 
+function normalizeLeadSide(side) {
+  if (!side || typeof side !== 'object') return null
+  const sources = Array.isArray(side.sources) ? side.sources.map(source => ({
+    session_id: source?.session_id || '',
+    message_id: source?.message_id || '',
+    excerpt: source?.excerpt || '',
+    source_id: source?.source_id || source?.evidence_id || '',
+    evidence_id: source?.evidence_id || '',
+    source_account_id: source?.source_account_id || side.account_id || '',
+    author_id: source?.author_id || ''
+  })) : []
+  return {
+    customer_id: side.customer_id || '',
+    customer_name: side.customer_name || '',
+    channel: side.channel || '',
+    account_id: side.account_id || '',
+    account_name: side.account_name || '',
+    role: side.role || '',
+    item_id: side.item_id || '',
+    item_name: side.item_name || '',
+    specification: side.specification || '',
+    price: side.price || '',
+    time_location: side.time_location || '',
+    sources
+  }
+}
+
+function normalizeLeadDetail(payload) {
+  const kind = typeof payload?.kind === 'string' ? payload.kind : ''
+  const buyer = kind === 'full' ? normalizeLeadSide(payload?.buyer) : null
+  const seller = kind === 'full' ? normalizeLeadSide(payload?.seller) : null
+  return {
+    tenant_id: payload?.tenant_id ?? null,
+    event_id: payload?.event_id || '',
+    recipient_id: payload?.recipient_id !== undefined && payload?.recipient_id !== null ? String(payload.recipient_id) : '',
+    kind,
+    task: typeof payload?.task === 'string' ? payload.task : '',
+    buyer,
+    seller,
+    match_exists: typeof payload?.match_exists === 'boolean' ? payload.match_exists : null,
+    match_count: Number.isFinite(Number(payload?.match_count)) && payload?.match_count !== null && payload?.match_count !== undefined
+      ? Number(payload.match_count)
+      : null
+  }
+}
+
 const lead = reactive({
-  notificationId: props.notificationId || queryText(route?.params?.notificationId) || queryText(route?.query?.notification_id),
+  notificationId: props.notificationId || queryText(route?.params?.notificationId) || queryText(route?.params?.notification_id) || queryText(route?.query?.notification_id),
+  recipientId: props.recipientId || queryText(route?.params?.recipientId) || queryText(route?.params?.recipient_id) || queryText(route?.query?.recipient_id) || queryText(route?.query?.recipientId),
   customerId: props.customerId || queryText(route?.query?.customer_id) || queryText(route?.query?.customerId),
   loading: false,
   error: '',
   loaded: false,
-  data: normalizeProjection({}, 'customer360'),
+  detail: {
+    tenant_id: null,
+    event_id: '',
+    recipient_id: '',
+    kind: '',
+    task: '',
+    buyer: null,
+    seller: null,
+    match_exists: null,
+    match_count: null
+  },
   status: 'unprocessed',
   notificationRead: false,
   openedRecorded: false,
   timeline: []
 })
-const leadRestricted = computed(() => lead.data.status === 'restricted')
+const leadRestricted = computed(() => lead.detail.kind !== 'full' || !lead.detail.buyer || !lead.detail.seller)
+const leadSides = computed(() => {
+  if (leadRestricted.value) return []
+  return [
+    { key: 'buyer', side: lead.detail.buyer, title: t('supplyChain.workspace.lead.buyerSide') },
+    { key: 'seller', side: lead.detail.seller, title: t('supplyChain.workspace.lead.sellerSide') }
+  ]
+})
+const leadLinksCustomerId = computed(() => String(
+  lead.customerId || lead.detail.buyer?.customer_id || lead.detail.seller?.customer_id || ''
+).trim())
+const leadSafeTaskText = computed(() => lead.detail.task || t('supplyChain.workspace.lead.safeTaskDefault'))
+const leadMatchStatusText = computed(() => {
+  if (lead.detail.match_exists === false) return t('supplyChain.workspace.lead.noMatches')
+  if (lead.detail.match_count !== null) {
+    return t('supplyChain.workspace.lead.matchCount', { count: lead.detail.match_count })
+  }
+  if (lead.detail.match_exists === true) return t('supplyChain.workspace.lead.matchExists')
+  return t('supplyChain.workspace.lead.matchUnknown')
+})
 const dispositionLoading = ref('')
 const dismissDialog = reactive({ visible: false, saving: false, reason: '' })
 let timelineSequence = 0
 
-const leadTriggerItems = computed(() => {
-  const items = []
-  for (const role of ['buyer', 'seller']) {
-    for (const item of lead.data[role].items) {
-      items.push({ item: { ...item, role: item.role || role } })
-    }
-  }
-  return items
-})
-
-const leadCounterparts = computed(() => {
-  const pairs = new Map()
-  for (const side of leadTriggerItems.value) {
-    for (const match of side.item.matches || []) {
-      const counterpart = match.counterpart
-      if (!counterpart) continue
-      const key = `${match.pair_id || ''}|${counterpart.item_id || ''}`
-      if (!pairs.has(key)) pairs.set(key, { pairId: match.pair_id, item: counterpart })
-    }
-  }
-  return Array.from(pairs.values())
-})
-
-function appendTimeline(action, before, after, reason = '') {
+function appendTimeline(action, before, after, reason = '', response = null) {
   timelineSequence += 1
+  const result = response && typeof response === 'object' ? response : {}
   lead.timeline.push({
-    id: timelineSequence,
-    action,
-    before,
-    after,
-    reason,
-    time: new Date().toISOString()
+    id: result.id || timelineSequence,
+    action: typeof result.action === 'string' && result.action ? result.action : action,
+    before: typeof result.before_state === 'string' && result.before_state ? result.before_state : before,
+    after: typeof result.after_state === 'string' && result.after_state ? result.after_state : after,
+    reason: typeof result.reason === 'string' && result.reason ? result.reason : reason,
+    time: result.occurred_at || result.created_at || new Date().toISOString()
   })
+}
+
+function leadActionContextValid() {
+  return Boolean(String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim())
 }
 
 async function loadLeadContext({ recordOpen = true } = {}) {
   const notificationId = String(lead.notificationId || '').trim()
+  const recipientId = String(lead.recipientId || '').trim()
   const customerId = String(lead.customerId || '').trim()
   lead.notificationId = notificationId
+  lead.recipientId = recipientId
   lead.customerId = customerId
-  if (!notificationId || !customerId) {
+  if (!notificationId || !recipientId) {
     lead.error = t('supplyChain.workspace.errors.validationContext')
     ElMessage.warning(lead.error)
     return false
@@ -1938,32 +1954,37 @@ async function loadLeadContext({ recordOpen = true } = {}) {
   lead.error = ''
   let payload
   try {
-    payload = await getSupplyChainCustomer360({
-      customer_id: customerId,
-      buyer_page: 1,
-      buyer_page_size: pageSize,
-      seller_page: 1,
-      seller_page_size: pageSize,
-      include_historical: false
-    })
+    payload = await supplyChainApi.getSupplyChainNotificationDetail(notificationId, recipientId)
   } catch (error) {
+    const status = error?.status || error?.response?.status
+    if (status === 403 || status === 404) {
+      lead.detail = normalizeLeadDetail({ kind: 'safe_task', task: t('supplyChain.workspace.lead.safeTaskDefault') })
+      lead.loaded = true
+      lead.loading = false
+      return false
+    }
     lead.error = errorText(error, 'supplyChain.workspace.lead.loadFailed')
-    ElMessage.error(lead.error)
+    lead.loaded = false
     lead.loading = false
+    ElMessage.error(lead.error)
     return false
   }
-  lead.data = normalizeProjection(payload, 'customer360')
+  const detail = normalizeLeadDetail(payload)
+  lead.detail = detail
   lead.loaded = true
-  if (recordOpen) {
+  if (!lead.customerId) {
+    lead.customerId = detail.kind === 'full' ? (detail.buyer?.customer_id || detail.seller?.customer_id || '') : ''
+  }
+  if (recordOpen && detail.kind === 'full' && String(lead.customerId || '').trim()) {
     try {
-      await openSupplyChainLead(notificationId, {
-        customer_id: customerId,
+      const response = await supplyChainApi.openSupplyChainLead(notificationId, {
+        customer_id: String(lead.customerId).trim(),
         before_state: lead.status,
         after_state: lead.status,
         reason: 'opened'
       })
       lead.openedRecorded = true
-      appendTimeline('opened', lead.status, lead.status)
+      appendTimeline('opened', lead.status, lead.status, '', response)
       ElMessage.success(t('supplyChain.workspace.actions.openSuccess'))
     } catch (error) {
       lead.error = errorText(error, 'supplyChain.workspace.errors.operationFailed')
@@ -1975,14 +1996,14 @@ async function loadLeadContext({ recordOpen = true } = {}) {
 }
 
 async function markNotificationRead() {
-  if (!lead.notificationId) {
+  if (!leadActionContextValid() || !lead.loaded) {
     ElMessage.warning(t('supplyChain.workspace.errors.validationContext'))
     return
   }
   try {
-    await markSupplyChainNotificationRead(lead.notificationId)
+    const response = await supplyChainApi.markSupplyChainNotificationRead(lead.notificationId)
     lead.notificationRead = true
-    appendTimeline('read', lead.status, lead.status)
+    appendTimeline('read', lead.status, lead.status, '', response)
     ElMessage.success(t('supplyChain.workspace.actions.readSuccess'))
   } catch (error) {
     const message = errorText(error, 'supplyChain.workspace.errors.operationFailed')
@@ -1992,13 +2013,14 @@ async function markNotificationRead() {
 }
 
 async function onSourceClick(evidence, customerId, destination) {
-  if (!lead.notificationId) {
-    navigateEvidence(customerId, evidence, destination)
+  const targetCustomerId = String(customerId || lead.customerId || '').trim()
+  if (!leadActionContextValid() || !lead.loaded || leadRestricted.value) {
+    ElMessage.warning(t('supplyChain.workspace.errors.validationContext'))
     return
   }
   try {
-    await clickSupplyChainSource(lead.notificationId, {
-      customer_id: customerId,
+    const response = await supplyChainApi.clickSupplyChainSource(lead.notificationId, {
+      customer_id: targetCustomerId,
       evidence_id: evidence?.evidence_id || '',
       session_id: evidence?.session_id || '',
       message_id: evidence?.message_id || '',
@@ -2006,17 +2028,21 @@ async function onSourceClick(evidence, customerId, destination) {
       after_state: lead.status,
       reason: 'source_clicked'
     })
-    appendTimeline('source_clicked', lead.status, lead.status)
+    appendTimeline('source_clicked', lead.status, lead.status, '', response)
     ElMessage.success(t('supplyChain.workspace.actions.sourceSuccess'))
   } catch (error) {
     ElMessage.error(errorText(error, 'supplyChain.workspace.errors.operationFailed'))
   }
-  navigateEvidence(customerId, evidence, destination)
+  navigateEvidence(targetCustomerId, evidence, destination)
 }
 
 function requestDisposition(action) {
-  if (!String(lead.notificationId || '').trim() || !String(lead.customerId || '').trim()) {
+  if (!leadActionContextValid() || !String(lead.customerId || '').trim()) {
     ElMessage.warning(t('supplyChain.workspace.errors.validationContext'))
+    return
+  }
+  if (!['claimed', 'qualified', 'contacted', 'dismissed', 'resolved', 'reopened'].includes(action)) {
+    ElMessage.warning(t('supplyChain.workspace.errors.operationFailed'))
     return
   }
   if (action === 'dismissed') {
@@ -2028,20 +2054,29 @@ function requestDisposition(action) {
 }
 
 async function submitDisposition(action, reason) {
+  if (!leadActionContextValid() || !String(lead.customerId || '').trim()) {
+    ElMessage.warning(t('supplyChain.workspace.errors.validationContext'))
+    return false
+  }
+  if (action === 'dismissed' && !String(reason || '').trim()) {
+    ElMessage.warning(t('supplyChain.workspace.actions.reasonRequired'))
+    return false
+  }
   const before = lead.status
   const after = action
   dispositionLoading.value = action
   try {
-    await recordSupplyChainEmployeeAction(lead.notificationId, {
+    const response = await supplyChainApi.recordSupplyChainEmployeeAction(lead.notificationId, {
       action,
-      customer_id: lead.customerId,
+      customer_id: String(lead.customerId).trim(),
       evidence_id: '',
       before_state: before,
       after_state: after,
-      reason
+      reason: String(reason || '').trim()
     })
-    lead.status = after
-    appendTimeline(action, before, after, reason)
+    const nextState = typeof response?.after_state === 'string' && response.after_state ? response.after_state : after
+    lead.status = nextState
+    appendTimeline(action, before, nextState, String(reason || '').trim(), response)
     ElMessage.success(t('supplyChain.workspace.actions.actionSuccess'))
     return true
   } catch (error) {
@@ -2075,7 +2110,7 @@ function switchMode(mode) {
   if (mode === 'chat' && !chatLoaded.value) loadChat()
   if (mode === 'customer360' && c360.customerId && !c360.loaded) loadCustomer360Page()
   if (mode === 'lead' && !lead.loaded) {
-    const hasContext = String(lead.notificationId || '').trim() && String(lead.customerId || '').trim()
+    const hasContext = String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()
     if (hasContext) loadLeadContext()
   }
 }
@@ -2089,7 +2124,7 @@ onMounted(() => {
     loadSearch()
   } else if (activeMode.value === 'chat') {
     loadChat()
-  } else if (activeMode.value === 'lead' && String(lead.notificationId || '').trim() && String(lead.customerId || '').trim()) {
+  } else if (activeMode.value === 'lead' && String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()) {
     loadLeadContext()
   }
 })

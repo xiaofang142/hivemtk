@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -21,31 +22,50 @@ import (
 var ErrSupplyChainDraftRepositoryUnavailable = errors.New("supply-chain draft repository unavailable")
 
 type SupplyChainDraftWrite struct {
-	TaskID             string
-	Ordinal            uint
-	ModelVersion       string
-	Role               string
-	CustomerID         string
-	SourceAccountID    string
-	ConversationID     string
-	SystemMessageID    uint64
-	Platform           string
-	SenderID           string
-	OccurredAt         time.Time
-	Title              string
-	ProductServiceType string
-	Description        string
-	Specifications     map[string]string
-	QuantityDelivery   map[string]string
-	LocationRemote     map[string]string
-	Price              string
-	TimeWindow         string
-	Evidence           []SupplyChainEvidenceWrite
+	TaskID               string
+	Ordinal              uint
+	ModelVersion         string
+	LeaseToken           string
+	LeaseCheckedAt       time.Time
+	AgentID              uint64
+	AgentVersion         uint
+	ConfigurationVersion uint
+	AuthorizationID      string
+	AuthorizationVersion uint
+	AccountGroupID       string
+	AccountGroupVersion  uint
+	Status               string
+	StatusReason         string
+	PrincipalType        string
+	Role                 string
+	CustomerID           string
+	SourceAccountID      string
+	ConversationID       string
+	SystemMessageID      uint64
+	Platform             string
+	SenderID             string
+	OccurredAt           time.Time
+	Title                string
+	ProductServiceType   string
+	Description          string
+	Specifications       map[string]string
+	QuantityDelivery     map[string]string
+	LocationRemote       map[string]string
+	Price                string
+	PriceJSON            string
+	TimeWindow           string
+	TimeWindowJSON       string
+	Constraints          map[string]any
+	Evidence             []SupplyChainEvidenceWrite
 }
 
 type SupplyChainEvidenceWrite struct {
-	Field string
-	Quote string
+	Field           string
+	Quote           string
+	SourceType      string
+	ExternalEventID string
+	ManualRecordID  string
+	AuthorID        string
 }
 
 type SupplyChainDraftRepository interface {
@@ -72,31 +92,72 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 	if !validSupplyChainDraftWrite(draft) {
 		return nil, ErrSupplyChainDraftRepositoryUnavailable
 	}
+	itemStatus := strings.TrimSpace(draft.Status)
+	if itemStatus == "" {
+		itemStatus = "review_required"
+	}
+	principalType := strings.TrimSpace(draft.PrincipalType)
+	if principalType == "" {
+		principalType = "unknown"
+	}
+	statusReason := strings.TrimSpace(draft.StatusReason)
+	if statusReason == "" {
+		statusReason = "normalized_" + itemStatus
+	}
+	now := draft.LeaseCheckedAt
+	if now.IsZero() {
+		now = time.Now()
+	}
 	identityHash := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%d", tenantID, draft.TaskID, draft.Ordinal)))
 	itemID := hex.EncodeToString(identityHash[:])
 	created := &model.SupplyChainItem{ID: itemID, TenantID: tenantID, CustomerID: draft.CustomerID, Role: draft.Role,
-		SourceAccountID: draft.SourceAccountID, PrincipalType: "unknown", Status: "review_required", CurrentRevision: 1}
+		SourceAccountID: draft.SourceAccountID, PrincipalType: principalType, Status: itemStatus, CurrentRevision: 1}
 	err := repository.database.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
 		var task model.SupplyChainTask
-		if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, draft.TaskID).First(&task).Error; err != nil {
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, draft.TaskID).First(&task).Error; err != nil {
 			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, err)
 		}
-		if task.ChannelAccountID != draft.SourceAccountID || task.SystemMessageID != draft.SystemMessageID {
+		if task.Status != model.SupplyChainStatusRunning || task.LeaseToken == "" || task.LeaseToken != draft.LeaseToken ||
+			task.LeaseUntil == nil || !task.LeaseUntil.After(now) {
+			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, ErrSupplyChainTaskUnavailable)
+		}
+		if task.ChannelAccountID != draft.SourceAccountID || task.SystemMessageID != draft.SystemMessageID ||
+			task.TenantID != tenantID || task.AgentID == 0 || task.ConfigurationVersion == 0 ||
+			task.AuthorizationID == "" || task.AuthorizationVersion == 0 ||
+			task.AccountGroupID == "" || task.AccountGroupVersion == 0 {
+			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, ErrSupplyChainTaskAuthorizationRevoked)
+		}
+		if (draft.AgentID != 0 && draft.AgentID != task.AgentID) ||
+			(draft.AgentVersion != 0 && draft.AgentVersion != task.AgentVersion) ||
+			(draft.ConfigurationVersion != 0 && draft.ConfigurationVersion != task.ConfigurationVersion) ||
+			(draft.AuthorizationID != "" && draft.AuthorizationID != task.AuthorizationID) ||
+			(draft.AuthorizationVersion != 0 && draft.AuthorizationVersion != task.AuthorizationVersion) ||
+			(draft.AccountGroupID != "" && draft.AccountGroupID != task.AccountGroupID) ||
+			(draft.AccountGroupVersion != 0 && draft.AccountGroupVersion != task.AccountGroupVersion) {
+			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, ErrSupplyChainTaskAuthorizationRevoked)
+		}
+		binding, authorization, agent, authErr := loadSupplyChainTaskAuthorization(transaction, tenantID, task.ChannelAccountID, task.AuthorizationID, now)
+		if authErr != nil || binding == nil || authorization == nil || agent == nil {
+			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, ErrSupplyChainTaskAuthorizationRevoked)
+		}
+		if task.ConfigurationVersion != binding.Version || task.AgentID != binding.AgentID ||
+			task.AgentVersion != 0 && task.AgentVersion != agent.Version ||
+			task.AuthorizationID != authorization.ID || task.AuthorizationVersion != authorization.Version ||
+			task.AccountGroupID != binding.AccountGroupID || task.AccountGroupVersion != binding.AccountGroupVersion {
+			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, ErrSupplyChainTaskAuthorizationRevoked)
+		}
+		var hub model.MessageHub
+		if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, draft.SystemMessageID).First(&hub).Error; err != nil {
+			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, err)
+		}
+		if uint64(hub.ID) != draft.SystemMessageID || hub.TenantID != tenantID || hub.AccountID != draft.SourceAccountID ||
+			hub.ConversationID != draft.ConversationID || hub.Platform != draft.Platform || hub.SenderID != draft.SenderID ||
+			hub.Direction != "inbound" || hub.RecalledAt != nil || strings.TrimSpace(hub.Content) == "" {
 			return ErrSupplyChainDraftRepositoryUnavailable
 		}
-		taskItem := model.SupplyChainTaskItem{TenantID: tenantID, TaskID: draft.TaskID, Ordinal: draft.Ordinal, ItemID: itemID}
-		linkResult := transaction.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "task_id"}, {Name: "ordinal"}},
-			DoNothing: true,
-		}).Create(&taskItem)
-		if linkResult.Error != nil {
-			return linkResult.Error
-		}
-		if linkResult.RowsAffected == 0 {
-			var existingTaskItem model.SupplyChainTaskItem
-			if err := transaction.Where("tenant_id = ? AND task_id = ? AND ordinal = ?", tenantID, draft.TaskID, draft.Ordinal).First(&existingTaskItem).Error; err != nil {
-				return err
-			}
+		var existingTaskItem model.SupplyChainTaskItem
+		err := transaction.Where("tenant_id = ? AND task_id = ? AND ordinal = ?", tenantID, draft.TaskID, draft.Ordinal).First(&existingTaskItem).Error
+		if err == nil {
 			var existingItem model.SupplyChainItem
 			if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, existingTaskItem.ItemID).First(&existingItem).Error; err != nil {
 				return err
@@ -104,7 +165,7 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 			created = &existingItem
 			return nil
 		}
-		if err := transaction.Create(created).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 		specificationsJSON, err := supplyChainDraftJSON(draft.Specifications)
@@ -119,16 +180,23 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 		if err != nil {
 			return err
 		}
-		priceJSON, err := json.Marshal(map[string]string{"raw": draft.Price})
+		constraintsJSON, err := supplyChainDraftConstraintsJSON(draft.Constraints)
 		if err != nil {
 			return err
 		}
-		timeWindowJSON, err := json.Marshal(map[string]string{"raw": draft.TimeWindow})
+		priceJSON, err := supplyChainDraftStoredPriceJSON(draft.PriceJSON, draft.Price)
 		if err != nil {
 			return err
 		}
-		constraintsJSON, err := json.Marshal(map[string]string{})
+		timeWindowJSON, err := supplyChainDraftStoredTimeWindowJSON(draft.TimeWindowJSON, draft.TimeWindow)
 		if err != nil {
+			return err
+		}
+		if err := transaction.Create(created).Error; err != nil {
+			return err
+		}
+		taskItem := model.SupplyChainTaskItem{TenantID: tenantID, TaskID: draft.TaskID, Ordinal: draft.Ordinal, ItemID: itemID}
+		if err := transaction.Create(&taskItem).Error; err != nil {
 			return err
 		}
 		revision := model.SupplyChainItemRevision{
@@ -137,7 +205,7 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 			SpecificationsJSON: string(specificationsJSON), QuantityDeliveryJSON: string(quantityDeliveryJSON),
 			LocationRemoteJSON: string(locationRemoteJSON), PriceJSON: string(priceJSON),
 			TimeWindowJSON: string(timeWindowJSON), ConstraintsJSON: string(constraintsJSON),
-			StatusReason: "normalized_review_required", ExtractionTaskID: draft.TaskID, ModelVersion: draft.ModelVersion,
+			StatusReason: statusReason, ExtractionTaskID: draft.TaskID, ModelVersion: draft.ModelVersion,
 		}
 		hashInput, err := json.Marshal(revision)
 		if err != nil {
@@ -150,15 +218,11 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 		}
 		evidenceRows := make([]model.SupplyChainItemEvidence, 0, len(draft.Evidence))
 		for _, sourceEvidence := range draft.Evidence {
-			quoteHash := sha256.Sum256([]byte(sourceEvidence.Quote))
-			evidenceRows = append(evidenceRows, model.SupplyChainItemEvidence{
-				ID: uuid.NewString(), TenantID: tenantID, ItemID: created.ID, ItemRevision: 1,
-				SourceType: "system_message", ChannelAccountID: draft.SourceAccountID,
-				ConversationID: draft.ConversationID, SystemMessageID: draft.SystemMessageID,
-				ExternalEventID: fmt.Sprintf("hub:%d", draft.SystemMessageID), AuthorID: draft.SenderID,
-				SupportedField: sourceEvidence.Field, QuoteReference: sourceEvidence.Quote,
-				ContentHash: hex.EncodeToString(quoteHash[:]), OccurredAt: draft.OccurredAt,
-			})
+			row, evidenceErr := supplyChainDraftEvidenceRow(tenantID, draft, created.ID, sourceEvidence)
+			if evidenceErr != nil {
+				return evidenceErr
+			}
+			evidenceRows = append(evidenceRows, row)
 		}
 		if err := transaction.Create(&evidenceRows).Error; err != nil {
 			return err
@@ -171,6 +235,54 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 	return created, nil
 }
 
+func supplyChainDraftEvidenceRow(tenantID uint, draft SupplyChainDraftWrite, itemID string, sourceEvidence SupplyChainEvidenceWrite) (model.SupplyChainItemEvidence, error) {
+	if strings.TrimSpace(sourceEvidence.Field) == "" || strings.TrimSpace(sourceEvidence.Quote) == "" {
+		return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+	}
+	quoteHash := sha256.Sum256([]byte(sourceEvidence.Quote))
+	sourceType := strings.TrimSpace(sourceEvidence.SourceType)
+	if sourceType == "" {
+		sourceType = "system_message"
+	}
+	row := model.SupplyChainItemEvidence{
+		ID: uuid.NewString(), TenantID: tenantID, ItemID: itemID, ItemRevision: 1,
+		SourceType: sourceType, SupportedField: sourceEvidence.Field, QuoteReference: sourceEvidence.Quote,
+		ContentHash: hex.EncodeToString(quoteHash[:]), OccurredAt: draft.OccurredAt,
+	}
+	switch sourceType {
+	case "system_message":
+		if strings.TrimSpace(sourceEvidence.ExternalEventID) != "" || strings.TrimSpace(sourceEvidence.ManualRecordID) != "" {
+			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		row.ChannelAccountID = draft.SourceAccountID
+		row.ConversationID = draft.ConversationID
+		row.SystemMessageID = draft.SystemMessageID
+		row.AuthorID = draft.SenderID
+	case "external_event":
+		if strings.TrimSpace(sourceEvidence.ExternalEventID) == "" || strings.TrimSpace(sourceEvidence.ManualRecordID) != "" {
+			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		row.ChannelAccountID = draft.SourceAccountID
+		row.ConversationID = draft.ConversationID
+		row.ExternalEventID = strings.TrimSpace(sourceEvidence.ExternalEventID)
+		row.AuthorID = draft.SenderID
+	case "manual":
+		if strings.TrimSpace(sourceEvidence.ExternalEventID) != "" || strings.TrimSpace(sourceEvidence.ManualRecordID) == "" {
+			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		row.AuthorID = strings.TrimSpace(sourceEvidence.AuthorID)
+		if row.AuthorID == "" {
+			row.AuthorID = strings.TrimSpace(sourceEvidence.ManualRecordID)
+		}
+		if row.AuthorID == "" {
+			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+		}
+	default:
+		return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+	}
+	return row, nil
+}
+
 func supplyChainDraftJSON(values map[string]string) ([]byte, error) {
 	if values == nil {
 		values = map[string]string{}
@@ -178,8 +290,78 @@ func supplyChainDraftJSON(values map[string]string) ([]byte, error) {
 	return json.Marshal(values)
 }
 
+func supplyChainDraftConstraintsJSON(values map[string]any) ([]byte, error) {
+	if values == nil {
+		values = map[string]any{}
+	}
+	return json.Marshal(values)
+}
+
+func supplyChainDraftStoredPriceJSON(stored string, raw string) ([]byte, error) {
+	if trimmed := strings.TrimSpace(stored); trimmed != "" {
+		if !json.Valid([]byte(trimmed)) {
+			return nil, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		return []byte(trimmed), nil
+	}
+	rawExpression := strings.TrimSpace(raw)
+	if rawExpression == "" {
+		return []byte("{}"), nil
+	}
+	kind := "unknown"
+	switch {
+	case strings.Contains(rawExpression, "面议"):
+		kind = "negotiable"
+	case strings.Contains(rawExpression, "免费"):
+		kind = "free"
+	case strings.Contains(rawExpression, "未知") || strings.Contains(rawExpression, "不知道") || strings.Contains(rawExpression, "不清楚") || strings.Contains(rawExpression, "没问"):
+		kind = "unknown"
+	}
+	return json.Marshal(struct {
+		Kind        string `json:"kind"`
+		Status      string `json:"status"`
+		TaxIncluded string `json:"tax_included"`
+		Raw         string `json:"raw"`
+	}{Kind: kind, Status: kind, TaxIncluded: "unknown", Raw: raw})
+}
+
+func supplyChainDraftStoredTimeWindowJSON(stored string, raw string) ([]byte, error) {
+	if trimmed := strings.TrimSpace(stored); trimmed != "" {
+		if !json.Valid([]byte(trimmed)) {
+			return nil, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		return []byte(trimmed), nil
+	}
+	rawExpression := strings.TrimSpace(raw)
+	if rawExpression == "" {
+		return []byte("{}"), nil
+	}
+	return json.Marshal(struct {
+		Raw     string `json:"raw"`
+		Unknown bool   `json:"unknown"`
+	}{Raw: raw, Unknown: true})
+}
+
 func validSupplyChainDraftWrite(draft SupplyChainDraftWrite) bool {
+	status := strings.TrimSpace(draft.Status)
+	if status != "" {
+		switch status {
+		case "review_required", "active", "paused", "fulfilled", "withdrawn", "expired", "archived":
+		default:
+			return false
+		}
+	}
+	principalType := strings.TrimSpace(draft.PrincipalType)
+	if principalType != "" {
+		switch principalType {
+		case "self", "authorized_proxy", "third_party", "unknown":
+		default:
+			return false
+		}
+	}
 	return draft.TaskID != "" && len(draft.TaskID) <= 64 && draft.Ordinal > 0 && draft.ModelVersion != "" && len(draft.ModelVersion) <= 128 &&
+		strings.TrimSpace(draft.LeaseToken) != "" && len(draft.LeaseToken) <= 64 &&
+		len(strings.TrimSpace(draft.StatusReason)) <= 160 &&
 		(draft.Role == model.SupplyChainRoleBuyer || draft.Role == model.SupplyChainRoleSeller) && draft.CustomerID != "" &&
 		draft.SourceAccountID != "" && draft.SourceAccountID != "default" && draft.ConversationID != "" &&
 		draft.SystemMessageID != 0 && draft.Platform != "" && draft.SenderID == draft.CustomerID && !draft.OccurredAt.IsZero() && draft.Title != "" &&

@@ -2,7 +2,10 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,14 +23,15 @@ var (
 )
 
 type SupplyChainEmployeeEventWrite struct {
-	ActorUserID uint
-	Action      string
-	CustomerID  string
-	EvidenceID  string
-	BeforeState string
-	AfterState  string
-	Reason      string
-	OccurredAt  time.Time
+	ActorUserID    uint
+	Action         string
+	CustomerID     string
+	EvidenceID     string
+	BeforeState    string
+	AfterState     string
+	Reason         string
+	OccurredAt     time.Time
+	IdempotencyKey string
 }
 
 type SupplyChainEmployeeActionRepository interface {
@@ -57,7 +61,10 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	write.Reason = strings.TrimSpace(write.Reason)
 	write.BeforeState = strings.TrimSpace(write.BeforeState)
 	write.AfterState = strings.TrimSpace(write.AfterState)
-	if notificationID == "" || write.ActorUserID == 0 || write.CustomerID == "" || !validSupplyChainEmployeeAction(write.Action) || len(write.Reason) > 500 || len(write.BeforeState) > 24 || len(write.AfterState) > 24 {
+	write.IdempotencyKey = strings.TrimSpace(write.IdempotencyKey)
+	if notificationID == "" || write.ActorUserID == 0 || write.CustomerID == "" || write.Action == "delivered" ||
+		!validSupplyChainEmployeeAction(write.Action) || len(write.Reason) > 500 ||
+		len(write.BeforeState) > 24 || len(write.AfterState) > 24 || len(write.IdempotencyKey) > 128 {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	if write.Action == "dismissed" && write.Reason == "" {
@@ -66,12 +73,43 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	if write.OccurredAt.IsZero() {
 		write.OccurredAt = time.Now().UTC()
 	}
+	observation := supplyChainEmployeeObservationEvent(write.Action)
+	if observation {
+		write.BeforeState = ""
+		write.AfterState = ""
+		if write.Action == "evidence_accessed" && write.EvidenceID == "" {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
+	} else {
+		write.BeforeState = ""
+		write.AfterState = ""
+	}
+	actionID := uuid.NewString()
+	if write.IdempotencyKey != "" {
+		digest := sha256.Sum256([]byte(tenantIDString(tenantID) + "|" + notificationID + "|" + tenantIDString(write.ActorUserID) + "|" + write.IdempotencyKey))
+		actionID = "sca-" + hex.EncodeToString(digest[:])[:60]
+		var existing model.SupplyChainEmployeeAction
+		err := repository.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, actionID).First(&existing).Error
+		if err == nil {
+			if existing.TenantID != tenantID || existing.NotificationID != notificationID || existing.ActorUserID != write.ActorUserID ||
+				existing.Action != write.Action || existing.CustomerID != write.CustomerID || existing.EvidenceID != write.EvidenceID {
+				return nil, ErrSupplyChainEmployeeActionInvalid
+			}
+			return &existing, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainEmployeeActionUnavailable
+		}
+	}
 	var notification model.SupplyChainNotificationEvent
 	if err := repository.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, notificationID).First(&notification).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSupplyChainEmployeeActionInvalid
 		}
 		return nil, ErrSupplyChainEmployeeActionUnavailable
+	}
+	if notification.TenantID != tenantID || notification.ID != notificationID || strings.TrimSpace(notification.PairID) == "" {
+		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	var pair model.SupplyChainMatchPair
 	if err := repository.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, notification.PairID).First(&pair).Error; err != nil {
@@ -80,16 +118,57 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 		}
 		return nil, ErrSupplyChainEmployeeActionUnavailable
 	}
+	if pair.TenantID != tenantID || pair.ID != notification.PairID || pair.InvalidatedAt != nil ||
+		strings.TrimSpace(pair.BuyerItemID) == "" || strings.TrimSpace(pair.SellerItemID) == "" ||
+		pair.BuyerItemID == pair.SellerItemID || pair.BuyerRevision == 0 || pair.SellerRevision == 0 ||
+		pair.MatchScopeID == nil || pair.MatchScopeVersion == nil ||
+		strings.TrimSpace(*pair.MatchScopeID) == "" || *pair.MatchScopeVersion == 0 {
+		return nil, ErrSupplyChainEmployeeActionInvalid
+	}
+	switch pair.Status {
+	case "pending", "notified", "accepted":
+	default:
+		return nil, ErrSupplyChainEmployeeActionInvalid
+	}
+	var scopeAuthorization model.SupplyChainMatchScopeAuthorization
+	if err := repository.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND version = ?", tenantID, strings.TrimSpace(*pair.MatchScopeID), *pair.MatchScopeVersion).
+		First(&scopeAuthorization).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
+		return nil, ErrSupplyChainEmployeeActionUnavailable
+	}
+	scopeMap := map[supplyChainScopeVersionKey]model.SupplyChainMatchScopeAuthorization{
+		{ID: scopeAuthorization.ID, Version: scopeAuthorization.Version}: scopeAuthorization,
+	}
+	if !supplyChainPairScopeActive(tenantID, pair, scopeMap, time.Now().UTC()) {
+		return nil, ErrSupplyChainEmployeeActionInvalid
+	}
 	buyerItemID := pair.BuyerItemID
 	sellerItemID := pair.SellerItemID
 	var pairItems []model.SupplyChainItem
 	if err := repository.database.WithContext(ctx).Where("tenant_id = ? AND id IN ?", tenantID, []string{buyerItemID, sellerItemID}).Find(&pairItems).Error; err != nil {
 		return nil, ErrSupplyChainEmployeeActionUnavailable
 	}
-	if len(pairItems) < 2 && buyerItemID != sellerItemID {
+	if len(pairItems) < 2 {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
-	if buyerItemID == sellerItemID && len(pairItems) != 1 {
+	now := time.Now().UTC()
+	itemByID := make(map[string]model.SupplyChainItem, len(pairItems))
+	for _, item := range pairItems {
+		if item.TenantID != tenantID || item.ID == "" || strings.TrimSpace(item.CustomerID) == "" ||
+			strings.TrimSpace(item.SourceAccountID) == "" || item.Status != model.SupplyChainStatusActive ||
+			item.CurrentRevision == 0 || (item.ValidFrom != nil && now.Before(*item.ValidFrom)) ||
+			(item.ValidUntil != nil && !now.Before(*item.ValidUntil)) {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
+		itemByID[item.ID] = item
+	}
+	buyerItem, buyerExists := itemByID[buyerItemID]
+	sellerItem, sellerExists := itemByID[sellerItemID]
+	if !buyerExists || !sellerExists || buyerItem.Role != model.SupplyChainRoleBuyer || sellerItem.Role != model.SupplyChainRoleSeller ||
+		buyerItem.CurrentRevision != pair.BuyerRevision || sellerItem.CurrentRevision != pair.SellerRevision {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	var recipient model.SupplyChainNotificationRecipient
@@ -98,6 +177,10 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 			return nil, ErrSupplyChainEmployeeActionInvalid
 		}
 		return nil, ErrSupplyChainEmployeeActionUnavailable
+	}
+	if recipient.TenantID != tenantID || recipient.NotificationID != notification.ID ||
+		recipient.EmployeeUserID != write.ActorUserID || strings.TrimSpace(recipient.ChannelIdentity) == "" || recipient.IdentityVersion == 0 {
+		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	customerFound := false
 	for _, item := range pairItems {
@@ -128,8 +211,20 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 			return nil, ErrSupplyChainEmployeeActionInvalid
 		}
 	}
+	if !observation {
+		currentState, err := repository.currentSupplyChainEmployeeState(ctx, tenantID, notification.ID, write.CustomerID)
+		if err != nil {
+			return nil, ErrSupplyChainEmployeeActionUnavailable
+		}
+		afterState := supplyChainEmployeeActionState(write.Action)
+		if !supplyChainEmployeeTransitionAllowed(currentState, afterState) {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
+		write.BeforeState = currentState
+		write.AfterState = afterState
+	}
 	action := &model.SupplyChainEmployeeAction{
-		ID: uuid.NewString(), TenantID: tenantID, NotificationID: notification.ID,
+		ID: actionID, TenantID: tenantID, NotificationID: notification.ID,
 		ActorUserID: write.ActorUserID, Action: write.Action, PairID: pair.ID,
 		CustomerID: write.CustomerID, EvidenceID: write.EvidenceID,
 		BeforeState: write.BeforeState, AfterState: write.AfterState,
@@ -141,9 +236,83 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	return action, nil
 }
 
+func tenantIDString(value uint) string {
+	return strconv.FormatUint(uint64(value), 10)
+}
+
+func (repository *supplyChainEmployeeActionRepository) currentSupplyChainEmployeeState(ctx context.Context, tenantID uint, notificationID, customerID string) (string, error) {
+	var latest model.SupplyChainEmployeeAction
+	query := repository.database.WithContext(ctx).
+		Where("tenant_id = ? AND notification_id = ? AND customer_id = ? AND action NOT IN ?",
+			tenantID, notificationID, customerID, []string{"read", "opened", "source_clicked", "evidence_accessed", "delivered"}).
+		Order("occurred_at DESC, id DESC")
+	err := query.First(&latest).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "unhandled", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if latest.AfterState == "" {
+		return "unhandled", nil
+	}
+	return latest.AfterState, nil
+}
+
+func supplyChainEmployeeObservationEvent(action string) bool {
+	switch action {
+	case "read", "opened", "source_clicked", "evidence_accessed":
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainEmployeeActionState(action string) string {
+	switch action {
+	case "accepted", "rejected", "interested", "dismissed", "claimed", "assigned", "qualified", "contacted", "resolved", "reopened":
+		return action
+	default:
+		return "unhandled"
+	}
+}
+
+func supplyChainEmployeeTransitionAllowed(current, next string) bool {
+	switch current {
+	case "", "unhandled", "reopened":
+		switch next {
+		case "claimed", "assigned", "qualified", "accepted", "interested", "dismissed", "rejected":
+			return true
+		}
+	case "claimed":
+		switch next {
+		case "assigned", "qualified", "accepted", "interested", "contacted", "resolved", "dismissed", "rejected":
+			return true
+		}
+	case "assigned":
+		switch next {
+		case "qualified", "accepted", "interested", "contacted", "resolved", "dismissed", "rejected":
+			return true
+		}
+	case "qualified", "accepted", "interested":
+		switch next {
+		case "contacted", "resolved", "dismissed", "rejected":
+			return true
+		}
+	case "contacted":
+		switch next {
+		case "resolved", "dismissed", "rejected":
+			return true
+		}
+	case "dismissed", "rejected", "resolved":
+		return next == "reopened"
+	}
+	return false
+}
+
 func validSupplyChainEmployeeAction(action string) bool {
 	switch action {
-	case "accepted", "rejected", "interested", "dismissed", "claimed", "assigned", "qualified", "contacted", "resolved", "reopened", "delivered", "read", "opened", "source_clicked", "evidence_accessed":
+	case "accepted", "rejected", "interested", "dismissed", "claimed", "assigned", "qualified", "contacted", "resolved", "reopened", "read", "opened", "source_clicked", "evidence_accessed":
 		return true
 	default:
 		return false

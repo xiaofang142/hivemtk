@@ -186,10 +186,13 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) verifyScopeAccount
 var ErrSupplyChainNotificationVisibilityUnavailable = errors.New("supply-chain notification visibility authorizer unavailable")
 
 type SupplyChainNotificationVisibilitySource struct {
-	AccountID string
-	SessionID string
-	MessageID string
-	AuthorID  string
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
 }
 
 type SupplyChainNotificationVisibilitySide struct {
@@ -298,11 +301,22 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) authori
 		}
 	}
 	for index, source := range side.Sources {
-		allowed, err := authorizer.sourcePermissions.AuthorizeSupplyChainQuerySource(ctx, tenantID, employeeUserID, scope, repository.SupplyChainQuerySourceReference{
-			AccountID: source.AccountID, SessionID: source.SessionID, MessageID: source.MessageID, AuthorID: source.AuthorID,
-		})
-		if err != nil {
-			return SupplyChainNotificationVisibilitySideResult{}, err
+		allowed := false
+		var err error
+		if strings.EqualFold(strings.TrimSpace(source.SourceType), "manual") {
+			allowed = result.Customer && result.Item && strings.TrimSpace(source.EvidenceID) != "" &&
+				strings.TrimSpace(source.AuthorID) != "" && supplyChainVisibilityScopeAllowsAccount(scope, side.SourceAccountID)
+		} else if strings.EqualFold(strings.TrimSpace(source.SourceType), "external_event") {
+			allowed = result.Customer && result.Item && strings.TrimSpace(source.EvidenceID) != "" &&
+				strings.TrimSpace(source.ExternalEventID) != "" &&
+				supplyChainVisibilityScopeAllowsAccount(scope, source.AccountID)
+		} else {
+			allowed, err = authorizer.sourcePermissions.AuthorizeSupplyChainQuerySource(ctx, tenantID, employeeUserID, scope, repository.SupplyChainQuerySourceReference{
+				AccountID: source.AccountID, SessionID: source.SessionID, MessageID: source.MessageID, AuthorID: source.AuthorID,
+			})
+			if err != nil {
+				return SupplyChainNotificationVisibilitySideResult{}, err
+			}
 		}
 		result.Sources[index] = allowed
 	}

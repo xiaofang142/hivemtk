@@ -44,7 +44,12 @@
     "toggleSuccess": "Agent status updated",
     "validationName": "Enter an agent name",
     "validationReason": "Enter an audit reason",
-    "loadFailed": "Failed to load agents"
+    "loadFailed": "Failed to load agents",
+    "delete": "Delete",
+    "deleteTitle": "Delete agent",
+    "deleteHint": "An agent with account references must be unbound before deletion; server errors remain visible on failure.",
+    "deleteSubmit": "Confirm deletion",
+    "deleteSuccess": "Agent deleted"
   },
   "bindings": {
     "title": "Channel Account Bindings",
@@ -107,7 +112,12 @@
     "validationAccounts": "Select at least one channel account",
     "validationEmployees": "Select at least one employee",
     "validationReason": "Enter a change reason",
-    "validationVersion": "Group version must be greater than 0"
+    "validationVersion": "Group version must be greater than 0",
+    "listTitle": "Notification groups",
+    "listHint": "Reads persisted notification groups from the server; backend errors are shown instead of assuming success.",
+    "listRefresh": "Refresh groups",
+    "listEmpty": "No notification groups",
+    "listError": "Failed to load notification groups"
   },
   "scopes": {
     "title": "Match Scope Grants",
@@ -204,7 +214,8 @@
       "unset": "Not provided",
       "load": "Load",
       "collapse": "Collapse",
-      "expand": "Expand"
+      "expand": "Expand",
+      "pair": "Pair"
     },
     "status": {
       "matched": "Visible matches available",
@@ -369,7 +380,24 @@
       "openDetail": "Record lead open",
       "sourceRestricted": "Source restricted",
       "compareSame": "Specification comparison: {spec}; price: {price}",
-      "submitFailed": "Failed to submit disposition"
+      "submitFailed": "Failed to submit disposition",
+      "recipientId": "Notification recipient ID",
+      "recipientIdPlaceholder": "Enter recipient ID",
+      "detailKind": "Detail view",
+      "safeTaskKind": "Safe task",
+      "fullKind": "Full bilateral view",
+      "safeTaskDefault": "A new supply-demand lead needs attention",
+      "buyerSide": "Buyer need side",
+      "sellerSide": "Seller resource side",
+      "channel": "Channel",
+      "itemId": "Item ID",
+      "timeLocation": "Time / location",
+      "sourceId": "Source ID",
+      "recipient": "Recipient",
+      "notification": "Notification",
+      "matchCount": "{count} visible matches",
+      "matchExists": "Visible matches available",
+      "matchUnknown": "Awaiting server match status"
     },
     "errors": {
       "permissionDenied": "Not authorized to access this supply-chain data or insufficient permissions",
@@ -379,6 +407,35 @@
       "validationReason": "Enter a dismissal reason",
       "validationCustomer": "Enter a customer ID",
       "validationChatPair": "Session ID and message ID must be provided together"
+    },
+    "assistant": {
+      "title": "Supply-Chain Personal Assistant",
+      "hint": "Submit a natural-language read-only question. Answers come only from server tool evidence; nothing creates items, sends notifications or increases recommendation counts.",
+      "placeholder": "Example: who can deliver this ad-traffic need? Check this supplier offer and customer knowledge sources.",
+      "submit": "Ask",
+      "statusLabel": "Answer status",
+      "session": "Session",
+      "toolCalls": "Tool calls",
+      "allowed": "Executed",
+      "denied": "Denied",
+      "evidenceRef": "Evidence ref",
+      "evidence": "Retrieved evidence",
+      "noEvidence": "No displayable evidence",
+      "degraded": "No evidence-backed answer",
+      "degradedDescription": "The server returned insufficient evidence, so no conclusion is fabricated. Adjust the question or check permissions and retry.",
+      "modelUnavailable": "The model is unavailable; no answer was generated.",
+      "itemId": "Item ID",
+      "validationQuestion": "Enter a question",
+      "statuses": {
+        "ok": "Completed",
+        "degraded_no_evidence": "Degraded without evidence",
+        "model_unavailable": "Model unavailable"
+      }
     }
+  },
+  "entries": {
+    "openWorkspace": "Open supply-chain workspace",
+    "customer360Tab": "Supply-chain needs & resources",
+    "configEntry": "Supply-chain agent config"
   }
 }

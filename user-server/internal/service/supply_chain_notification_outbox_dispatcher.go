@@ -154,10 +154,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 			report.Denied++
 			continue
 		}
-		channel := SupplyChainNotificationTemplateChannel(dispatchContext.BuyerAccount.ChannelCode)
-		if dispatchContext.BuyerAccount.Binding.ChannelAccountID != dispatchContext.Event.ChannelAccountID {
-			channel = SupplyChainNotificationTemplateChannel(dispatchContext.SellerAccount.ChannelCode)
-		}
+		channel := SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel)
 		request := SupplyChainOutboxSendRequest{
 			TenantID: tenantID, DeliveryID: dispatchContext.Delivery.ID,
 			IdempotencyKey: dispatchContext.Delivery.IdempotencyKey, AttemptKey: attemptKey,
@@ -176,7 +173,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 		}
 		outcome := sendResult.Outcome
 		reason := strings.TrimSpace(sendResult.Reason)
-		if sendErr != nil && outcome == "" {
+		if sendErr != nil {
 			outcome = SupplyChainDeliveryOutcomeUnknown
 			reason = "sender_error_outcome_unknown"
 		}
@@ -263,6 +260,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", "recipient_not_current", nil
 	}
 	if dispatchContext.Event.PairID == "" || dispatchContext.Event.ChannelAccountID == "" ||
+		!supplyChainOutboxNotificationChannelValid(dispatchContext.Event.Channel) ||
 		dispatchContext.Event.GroupVersion == 0 || dispatchContext.Event.TemplateVersion == 0 ||
 		dispatchContext.Event.ViewLevel != SupplyChainNotificationSafeTaskView ||
 		dispatchContext.Event.Status != "pending" {
@@ -311,7 +309,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 			snapshot.GroupID == eventAccount.Group.GroupID && snapshot.GroupVersion == eventAccount.Group.Version &&
 			snapshot.EmployeeUserID == dispatchContext.Recipient.EmployeeUserID &&
 			snapshot.ChannelIdentity == dispatchContext.Recipient.ChannelIdentity &&
-			snapshot.IdentitySource == eventAccount.ChannelCode {
+			strings.EqualFold(strings.TrimSpace(snapshot.IdentitySource), dispatchContext.Event.Channel) {
 			memberCurrent = true
 			break
 		}
@@ -323,9 +321,9 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
 	}
 	if dispatchContext.Template == nil || dispatchContext.Template.TenantID != tenantID ||
-		dispatchContext.Template.TemplateKey != eventAccount.ChannelCode ||
+		dispatchContext.Template.TemplateKey != dispatchContext.Event.Channel ||
 		dispatchContext.Template.Version != uint(dispatchContext.Event.TemplateVersion) ||
-		(dispatchContext.Template.Status != "active" && dispatchContext.Template.Status != "archived") {
+		dispatchContext.Template.Status != "active" {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_unavailable", nil
 	}
 	buyerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
@@ -334,24 +332,15 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 	sellerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
 		Item: dispatchContext.SellerItem, Revision: dispatchContext.SellerRevision, Evidence: dispatchContext.SellerEvidence,
 	})
-	visibility, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
+	if _, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
 		TenantID: tenantID, EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
 		GroupID: eventAccount.Group.GroupID, GroupVersion: eventAccount.Group.Version,
 		Buyer: buyerTarget, Seller: sellerTarget,
-	})
-	if err != nil {
-		return SupplyChainNotificationRenderedNotification{}, "", "", err
-	}
-	if len(visibility.Buyer.Sources) != len(buyerTarget.Sources) || len(visibility.Seller.Sources) != len(sellerTarget.Sources) {
-		return SupplyChainNotificationRenderedNotification{}, "", "acl_unproven", nil
-	}
-	buyerFull := supplyChainVisibilitySideFull(visibility.Buyer)
-	sellerFull := supplyChainVisibilitySideFull(visibility.Seller)
-	if !visibility.Buyer.Proven || !visibility.Seller.Proven || (!buyerFull && !sellerFull) {
-		return SupplyChainNotificationRenderedNotification{}, "", "acl_denied", nil
+	}); err != nil {
+		return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
 	}
 	detailLink := "/supply-chain/notifications/" + dispatchContext.Event.ID + "/recipients/" + strconv.FormatUint(dispatchContext.Recipient.ID, 10)
-	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(eventAccount.ChannelCode), dispatchContext.Template, dispatchContext.Event.ID, detailLink)
+	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, detailLink)
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
 	}
@@ -408,22 +397,27 @@ func supplyChainOutboxAccountDenial(tenantID uint, expectedAccountID string, acc
 	if err != nil || parsed == 0 || accountContext.Account.TenantID != tenantID || uint64(accountContext.Account.ID) != parsed {
 		return "account_not_current"
 	}
-	switch SupplyChainNotificationTemplateChannel(accountContext.ChannelCode) {
-	case SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
-	default:
-		return "channel_not_current"
-	}
 	if len(accountContext.Snapshots) == 0 {
 		return "group_membership_not_current"
 	}
 	for _, snapshot := range accountContext.Snapshots {
 		if snapshot.TenantID != tenantID || snapshot.ChannelAccountID != expectedAccountID ||
 			snapshot.GroupID != group.GroupID || snapshot.GroupVersion != group.Version ||
-			snapshot.IdentitySource != accountContext.ChannelCode {
+			strings.TrimSpace(snapshot.ChannelIdentity) == "" ||
+			!supplyChainOutboxNotificationChannelValid(snapshot.IdentitySource) {
 			return "group_membership_not_current"
 		}
 	}
 	return ""
+}
+
+func supplyChainOutboxNotificationChannelValid(channel string) bool {
+	switch SupplyChainNotificationTemplateChannel(strings.ToLower(strings.TrimSpace(channel))) {
+	case SupplyChainNotificationChannelInApp, SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
+		return true
+	default:
+		return false
+	}
 }
 
 func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.SupplyChainOutboxDispatchContext, buyerContext, sellerContext *repository.SupplyChainNotificationAccountContext, now time.Time) string {

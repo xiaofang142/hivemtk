@@ -86,9 +86,14 @@ type SupplyChainNotificationVisibilityProof struct {
 }
 
 type SupplyChainNotificationSourceVisibilityProof struct {
-	SessionID string
-	MessageID string
-	Visible   bool
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
+	Visible         bool
 }
 
 type SupplyChainNotificationPublicationResult struct {
@@ -379,6 +384,7 @@ func persistSupplyChainNotificationEvent(transaction *gorm.DB, write SupplyChain
 		TenantID:         write.TenantID,
 		PairID:           pairID,
 		ChannelAccountID: notificationWrite.ChannelAccountID,
+		Channel:          notificationWrite.Channel,
 		GroupVersion:     notificationWrite.GroupVersion,
 		ViewLevel:        SupplyChainNotificationPublicationViewSafeTask,
 		TemplateVersion:  notificationWrite.TemplateVersion,
@@ -390,11 +396,11 @@ func persistSupplyChainNotificationEvent(transaction *gorm.DB, write SupplyChain
 	}
 	if createdEvent.RowsAffected == 0 {
 		var existing model.SupplyChainNotificationEvent
-		if err := transaction.Where("tenant_id = ? AND pair_id = ? AND channel_account_id = ?", write.TenantID, pairID, notificationWrite.ChannelAccountID).First(&existing).Error; err != nil {
+		if err := transaction.Where("tenant_id = ? AND pair_id = ? AND channel_account_id = ? AND channel = ?", write.TenantID, pairID, notificationWrite.ChannelAccountID, notificationWrite.Channel).First(&existing).Error; err != nil {
 			return SupplyChainNotificationPublicationEventResult{}, err
 		}
 		if existing.GroupVersion != notificationWrite.GroupVersion || existing.TemplateVersion != notificationWrite.TemplateVersion ||
-			existing.ViewLevel != SupplyChainNotificationPublicationViewSafeTask {
+			existing.Channel != notificationWrite.Channel || existing.ViewLevel != SupplyChainNotificationPublicationViewSafeTask {
 			return SupplyChainNotificationPublicationEventResult{}, fmt.Errorf("%w: notification event snapshot conflict", ErrSupplyChainNotificationPublicationConflict)
 		}
 		event = existing
@@ -510,11 +516,11 @@ func buildSupplyChainNotificationPublicationProjection(transaction *gorm.DB, wri
 	if err != nil {
 		return SupplyChainNotificationPublicationProjection{}, err
 	}
-	buyerSources, err := loadSupplyChainPublicationSources(transaction, write.TenantID, buyerItem.ID, write.BuyerRevision)
+	buyerSources, err := loadSupplyChainPublicationSources(transaction, write.TenantID, buyerItem.ID, write.BuyerRevision, buyerItem.SourceAccountID)
 	if err != nil {
 		return SupplyChainNotificationPublicationProjection{}, err
 	}
-	sellerSources, err := loadSupplyChainPublicationSources(transaction, write.TenantID, sellerItem.ID, write.SellerRevision)
+	sellerSources, err := loadSupplyChainPublicationSources(transaction, write.TenantID, sellerItem.ID, write.SellerRevision, sellerItem.SourceAccountID)
 	if err != nil {
 		return SupplyChainNotificationPublicationProjection{}, err
 	}
@@ -555,13 +561,39 @@ func supplyChainPublicationRecipientIsMember(transaction *gorm.DB, write SupplyC
 		snapshot.ChannelIdentity == recipientWrite.ChannelIdentity && snapshot.IdentitySource == notificationWrite.Channel, nil
 }
 
-func loadSupplyChainPublicationSources(transaction *gorm.DB, tenantID uint, itemID string, revision uint) ([]model.SupplyChainItemEvidence, error) {
+func loadSupplyChainPublicationSources(transaction *gorm.DB, tenantID uint, itemID string, revision uint, sourceAccountID string) ([]model.SupplyChainItemEvidence, error) {
 	var sources []model.SupplyChainItemEvidence
 	err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
-		Where("tenant_id = ? AND item_id = ? AND item_revision = ? AND source_type = ?", tenantID, itemID, revision, "system_message").
+		Where("tenant_id = ? AND item_id = ? AND item_revision = ?", tenantID, itemID, revision).
 		Order("id ASC").
 		Find(&sources).Error
-	return sources, err
+	if err != nil {
+		return nil, err
+	}
+	for index := range sources {
+		if strings.TrimSpace(sources[index].ChannelAccountID) == "" && sources[index].SourceType == "manual" {
+			sources[index].ChannelAccountID = sourceAccountID
+		}
+	}
+	return sources, nil
+}
+
+func supplyChainPublicationSourceIdentity(evidence model.SupplyChainItemEvidence) string {
+	messageID := ""
+	if evidence.SystemMessageID > 0 {
+		messageID = strconv.FormatUint(evidence.SystemMessageID, 10)
+	}
+	return strings.Join([]string{
+		evidence.ID, evidence.ChannelAccountID, evidence.SourceType, evidence.ConversationID,
+		messageID, evidence.ExternalEventID, evidence.AuthorID,
+	}, "\x00")
+}
+
+func supplyChainPublicationProofSourceIdentity(source SupplyChainNotificationSourceVisibilityProof) string {
+	return strings.Join([]string{
+		source.EvidenceID, source.AccountID, source.SourceType, source.SessionID,
+		source.MessageID, source.ExternalEventID, source.AuthorID,
+	}, "\x00")
 }
 
 func supplyChainNotificationVisibilityAllows(proof SupplyChainNotificationVisibilityProof, tenantID uint, sources []model.SupplyChainItemEvidence) bool {
@@ -571,12 +603,13 @@ func supplyChainNotificationVisibilityAllows(proof SupplyChainNotificationVisibi
 	}
 	matched := make([]bool, len(sources))
 	for _, sourceProof := range proof.Sources {
-		if sourceProof.SessionID == "" || sourceProof.MessageID == "" || !sourceProof.Visible {
+		if !sourceProof.Visible {
 			return false
 		}
+		proofIdentity := supplyChainPublicationProofSourceIdentity(sourceProof)
 		found := false
 		for index, source := range sources {
-			if sourceProof.SessionID == source.ConversationID && sourceProof.MessageID == strconv.FormatUint(source.SystemMessageID, 10) {
+			if proofIdentity == supplyChainPublicationSourceIdentity(source) {
 				if matched[index] || found {
 					return false
 				}
@@ -617,22 +650,23 @@ func validSupplyChainNotificationPublicationWrite(write SupplyChainNotificationP
 	if !validSupplyChainNotificationSideProof(write.TenantID, write.BuyerProof) || !validSupplyChainNotificationSideProof(write.TenantID, write.SellerProof) {
 		return false
 	}
-	if len(write.Notifications) == 0 || len(write.Notifications) > 2 {
+	if len(write.Notifications) == 0 || len(write.Notifications) > 6 {
 		return false
 	}
 	seenAccounts := make(map[string]bool, len(write.Notifications))
 	seenNotificationIDs := make(map[string]bool, len(write.Notifications))
 	seenOutboxKeys := make(map[string]bool)
 	for _, notificationWrite := range write.Notifications {
+		accountChannelKey := notificationWrite.ChannelAccountID + "\x00" + notificationWrite.Channel
 		if !validSupplyChainPublicationIdentifier(notificationWrite.NotificationID, 64) ||
 			!validSupplyChainPublicationIdentifier(notificationWrite.ChannelAccountID, 128) ||
 			!validSupplyChainPublicationIdentifier(notificationWrite.GroupID, 64) || notificationWrite.GroupVersion == 0 ||
 			notificationWrite.TemplateVersion == 0 || !validSupplyChainNotificationChannel(notificationWrite.Channel) ||
 			len(notificationWrite.Recipients) == 0 ||
-			seenAccounts[notificationWrite.ChannelAccountID] || seenNotificationIDs[notificationWrite.NotificationID] {
+			seenAccounts[accountChannelKey] || seenNotificationIDs[notificationWrite.NotificationID] {
 			return false
 		}
-		seenAccounts[notificationWrite.ChannelAccountID] = true
+		seenAccounts[accountChannelKey] = true
 		seenNotificationIDs[notificationWrite.NotificationID] = true
 		accountSideMatched := false
 		for _, proof := range []SupplyChainNotificationSideProof{write.BuyerProof, write.SellerProof} {
@@ -675,15 +709,23 @@ func validSupplyChainNotificationSideProof(tenantID uint, proof SupplyChainNotif
 }
 
 func validSupplyChainNotificationVisibilityProof(tenantID uint, proof SupplyChainNotificationVisibilityProof) bool {
-	if proof.TenantID != tenantID || !proof.Current || !proof.Proven {
+	if proof.TenantID != tenantID || !proof.Current {
 		return false
 	}
 	seen := make(map[string]bool, len(proof.Sources))
 	for _, source := range proof.Sources {
-		if !validSupplyChainPublicationIdentifier(source.SessionID, 128) || !validSupplyChainPublicationIdentifier(source.MessageID, 128) {
+		if strings.EqualFold(source.SourceType, "manual") {
+			if !validSupplyChainPublicationIdentifier(source.EvidenceID, 128) || !validSupplyChainPublicationIdentifier(source.AuthorID, 128) {
+				return false
+			}
+		} else if strings.EqualFold(source.SourceType, "external_event") {
+			if !validSupplyChainPublicationIdentifier(source.ExternalEventID, 128) || !validSupplyChainPublicationIdentifier(source.EvidenceID, 128) {
+				return false
+			}
+		} else if !validSupplyChainPublicationIdentifier(source.SessionID, 128) || !validSupplyChainPublicationIdentifier(source.MessageID, 128) {
 			return false
 		}
-		key := source.SessionID + "\x00" + source.MessageID
+		key := supplyChainPublicationProofSourceIdentity(source)
 		if seen[key] {
 			return false
 		}
@@ -698,7 +740,7 @@ func validSupplyChainPublicationIdentifier(value string, maxLength int) bool {
 
 func validSupplyChainNotificationChannel(channel string) bool {
 	switch channel {
-	case "wecom", "feishu", "telegram":
+	case "in_app", "wecom", "feishu", "telegram":
 		return true
 	default:
 		return false
@@ -715,7 +757,10 @@ func supplyChainPublicationOrderedNotifications(notifications []SupplyChainNotif
 		})
 	}
 	sort.Slice(ordered, func(left, right int) bool {
-		return ordered[left].ChannelAccountID < ordered[right].ChannelAccountID
+		if ordered[left].ChannelAccountID != ordered[right].ChannelAccountID {
+			return ordered[left].ChannelAccountID < ordered[right].ChannelAccountID
+		}
+		return ordered[left].Channel < ordered[right].Channel
 	})
 	return ordered
 }

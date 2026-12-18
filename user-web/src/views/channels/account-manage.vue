@@ -13,6 +13,13 @@
             >
               <el-icon><Plus /></el-icon>新增账号
             </el-button>
+            <el-link
+              type="primary"
+              href="#/supplyChain/config"
+              data-testid="supply-chain-config-entry"
+            >
+              {{ $t('supplyChain.entries.configEntry') }}
+            </el-link>
           </div>
         </div>
       </template>

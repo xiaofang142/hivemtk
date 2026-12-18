@@ -54,6 +54,9 @@ func NewSupplyChainScopeAdminService(scopeRepository repository.SupplyChainScope
 
 func (service *supplyChainScopeAdminService) Grant(ctx context.Context, actorUserID uint, request SupplyChainScopeGrantRequest) (*model.SupplyChainMatchScopeAuthorization, error) {
 	if err := service.validateScopeContext(ctx, request.TenantID, actorUserID); err != nil {
+		if errors.Is(err, ErrSupplyChainScopeAdminForbidden) {
+			recordSupplyChainServiceRejection(service.repository, ctx, request.TenantID, "scope", strings.TrimSpace(request.GroupID), actorUserID, "grant", "forbidden")
+		}
 		return nil, err
 	}
 	if strings.TrimSpace(request.GroupID) == "" {
@@ -86,7 +89,7 @@ func (service *supplyChainScopeAdminService) Grant(ctx context.Context, actorUse
 		return nil, ErrSupplyChainMatchAccountInvalid
 	}
 	for _, account := range accounts {
-		if account.TenantID != request.TenantID {
+		if account.TenantID != request.TenantID || account.Status != 1 {
 			return nil, ErrSupplyChainMatchAccountInvalid
 		}
 	}
@@ -139,6 +142,9 @@ func accountIDsAsStrings(accountIDs []uint) []string {
 
 func (service *supplyChainScopeAdminService) Revoke(ctx context.Context, actorUserID uint, tenantID uint, id, reason string, version uint) (*model.SupplyChainMatchScopeAuthorization, error) {
 	if err := service.validateScopeContext(ctx, tenantID, actorUserID); err != nil {
+		if errors.Is(err, ErrSupplyChainScopeAdminForbidden) {
+			recordSupplyChainServiceRejection(service.repository, ctx, tenantID, "scope", strings.TrimSpace(id), actorUserID, "revoke", "forbidden")
+		}
 		return nil, err
 	}
 	if strings.TrimSpace(reason) == "" {
@@ -185,6 +191,18 @@ func (service *supplyChainScopeAdminService) validateScopeContext(ctx context.Co
 		return ErrSupplyChainScopeAdminForbidden
 	}
 	return nil
+}
+
+type supplyChainRejectionAuditor interface {
+	RecordRejectedAction(context.Context, uint, string, string, uint, string, string) error
+}
+
+func recordSupplyChainServiceRejection(target any, ctx context.Context, tenantID uint, entityType, entityID string, actorUserID uint, action, code string) {
+	auditor, ok := target.(supplyChainRejectionAuditor)
+	if !ok || auditor == nil {
+		return
+	}
+	_ = auditor.RecordRejectedAction(ctx, tenantID, entityType, entityID, actorUserID, action, code)
 }
 
 func parseSupplyChainScopeAccountIDs(values []string) ([]uint, error) {

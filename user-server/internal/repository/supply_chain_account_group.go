@@ -6,6 +6,8 @@ import (
 	"errors"
 	"sort"
 	"strconv"
+	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
@@ -84,19 +86,10 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 		if len(accounts) != len(accountIDs) {
 			return ErrSupplyChainAccountGroupNotFound
 		}
-		channelAccounts := make(map[string]model.ChannelAccount, len(accounts))
-		channelIDs := make([]uint, 0, len(accounts))
 		for _, account := range accounts {
-			channelAccounts[accountIDString(account.ID)] = account
-			channelIDs = append(channelIDs, account.ChannelID)
-		}
-		var channels []model.Channel
-		if err := transaction.Where("id IN ?", channelIDs).Find(&channels).Error; err != nil {
-			return err
-		}
-		channelCodes := make(map[uint]string, len(channels))
-		for _, channel := range channels {
-			channelCodes[channel.ID] = channel.Code
+			if account.TenantID != group.TenantID || account.Status != 1 {
+				return ErrSupplyChainAccountGroupConflict
+			}
 		}
 		var employeeUsers []model.SystemUser
 		if err := transaction.Where("tenant_id = ? AND id IN ? AND status = ? AND enabled = ?", group.TenantID, members, 1, true).Find(&employeeUsers).Error; err != nil {
@@ -177,12 +170,15 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 				return ErrSupplyChainAccountGroupNotFound
 			}
 		}
-		for _, accountID := range accountIDs {
-			account := channelAccounts[accountID]
-			channelCode := channelCodes[account.ChannelID]
-			if len(employeeUsers) != 0 && supplyChainChannelIdentitySource(channelCode) == "" {
+		employeeIdentities := make(map[uint][2]string, len(employeeUsers))
+		for _, employee := range employeeUsers {
+			identity, source := supplyChainEmployeeNotificationIdentity(employee)
+			if identity == "" || source == "" {
 				return ErrSupplyChainAccountGroupUnavailable
 			}
+			employeeIdentities[employee.ID] = [2]string{identity, source}
+		}
+		for _, accountID := range accountIDs {
 			assignment := model.SupplyChainAccountGroupAssignment{TenantID: group.TenantID, ChannelAccountID: accountID, GroupID: group.GroupID, GroupVersion: result.Version}
 			if err := transaction.Where("tenant_id = ? AND channel_account_id = ? AND group_id <> ?", group.TenantID, accountID, group.GroupID).
 				First(&model.SupplyChainAccountGroupAssignment{}).Error; err == nil {
@@ -194,10 +190,8 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 				return err
 			}
 			for _, employee := range employeeUsers {
-				identity, source := supplyChainEmployeeIdentity(employee, channelCode)
-				if identity == "" {
-					return ErrSupplyChainAccountGroupNotFound
-				}
+				identitySource := employeeIdentities[employee.ID]
+				identity, source := identitySource[0], identitySource[1]
 				snapshot := model.SupplyChainAccountGroupSnapshot{TenantID: group.TenantID, ChannelAccountID: accountID, GroupID: group.GroupID, GroupVersion: result.Version, EmployeeUserID: employee.ID, ChannelIdentity: identity, IdentitySource: source}
 				if err := transaction.Create(&snapshot).Error; err != nil {
 					return err
@@ -211,6 +205,20 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 			}
 			if bindingUpdate.RowsAffected != 1 {
 				return ErrSupplyChainAccountGroupNotFound
+			}
+		}
+		if transaction.Migrator().HasTable(&model.SupplyChainMatchScopeAuthorization{}) {
+			var activeScopes []model.SupplyChainMatchScopeAuthorization
+			if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", group.TenantID, group.GroupID, model.SupplyChainStatusActive).
+				Find(&activeScopes).Error; err != nil {
+				return err
+			}
+			now := time.Now().UTC()
+			for index := range activeScopes {
+				if _, err := revokeSupplyChainScopeCascade(transaction, group.TenantID, &activeScopes[index], actorUserID, "notification_group_members_changed", now); err != nil {
+					return err
+				}
 			}
 		}
 		memberIDsJSON, err := json.Marshal(members)
@@ -232,9 +240,19 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, ErrSupplyChainAccountGroupAdminForbidden) {
+			_ = recordSupplyChainRejectedAction(repository.db, ctx, group.TenantID, "group", group.GroupID, actorUserID, "members_replace", "forbidden")
+		}
 		return nil, err
 	}
 	return &result, nil
+}
+
+func (repository *supplyChainAccountGroupRepository) RecordRejectedAction(ctx context.Context, tenantID uint, entityType, entityID string, actorUserID uint, action, code string) error {
+	if repository == nil || repository.db == nil {
+		return ErrSupplyChainAccountGroupUnavailable
+	}
+	return recordSupplyChainRejectedAction(repository.db, ctx, tenantID, entityType, entityID, actorUserID, action, code)
 }
 
 func accountIDString(accountID uint) string {
@@ -276,29 +294,18 @@ func supplyChainAccountGroupTenantAllowed(ctx context.Context, tenantID uint) bo
 	return ok && contextTenantID == tenantID
 }
 
-func supplyChainChannelIdentitySource(channelCode string) string {
-	switch channelCode {
-	case "wecom":
-		return "wecom"
-	case "feishu":
-		return "feishu"
-	case "telegram":
-		return "telegram"
-	default:
-		return ""
+func supplyChainEmployeeNotificationIdentity(user model.SystemUser) (string, string) {
+	for _, candidate := range []struct {
+		source string
+		value  string
+	}{
+		{source: "wecom", value: strings.TrimSpace(user.WeComUserID)},
+		{source: "feishu", value: strings.TrimSpace(user.FeishuOpenID)},
+		{source: "telegram", value: strings.TrimSpace(user.TelegramChatID)},
+	} {
+		if candidate.value != "" {
+			return candidate.value, candidate.source
+		}
 	}
-}
-
-func supplyChainEmployeeIdentity(user model.SystemUser, channelCode string) (string, string) {
-	source := supplyChainChannelIdentitySource(channelCode)
-	switch source {
-	case "wecom":
-		return user.WeComUserID, source
-	case "feishu":
-		return user.FeishuOpenID, source
-	case "telegram":
-		return user.TelegramChatID, source
-	default:
-		return "", ""
-	}
+	return "", ""
 }

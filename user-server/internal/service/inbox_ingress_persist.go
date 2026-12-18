@@ -295,6 +295,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, hubRepo); uerr != nil {
 				return s.hubRepo.ResolveMessageCreateError(ctx, hub, uerr)
 			}
+			hubRepo.RunInboundPostCommit(ctx, hub)
 			persisted = hub.ID != 0
 			ingestCompleted := time.Now()
 

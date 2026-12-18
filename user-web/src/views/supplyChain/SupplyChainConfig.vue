@@ -101,7 +101,7 @@
         />
         <el-table-column
           :label="t('supplyChain.common.actions')"
-          width="140"
+          width="210"
           fixed="right"
         >
           <template #default="{ row }">
@@ -112,6 +112,14 @@
               @click="openAgentToggle(row)"
             >
               {{ row.status === 'active' ? t('supplyChain.agents.disable') : t('supplyChain.agents.enable') }}
+            </el-button>
+            <el-button
+              link
+              type="danger"
+              data-testid="agent-delete"
+              @click="openAgentDelete(row)"
+            >
+              {{ t('supplyChain.agents.delete') }}
             </el-button>
           </template>
         </el-table-column>
@@ -346,6 +354,81 @@
         :title="t('supplyChain.group.savedResult', { group: savedGroup.group_id || '-', version: savedGroup.version ?? '-' })"
         class="section-top-gap"
       />
+    </el-card>
+
+    <el-card
+      class="section-gap supply-chain-notification-group-list"
+      shadow="never"
+    >
+      <template #header>
+        <div class="card-head">
+          <div>
+            <span class="card-title">{{ t('supplyChain.group.listTitle') }}</span>
+            <span class="card-hint">{{ t('supplyChain.group.listHint') }}</span>
+          </div>
+          <el-button
+            type="primary"
+            :loading="groupsLoading"
+            data-testid="group-list-refresh"
+            @click="loadNotificationGroups"
+          >
+            {{ t('supplyChain.group.listRefresh') }}
+          </el-button>
+        </div>
+      </template>
+      <el-alert
+        v-if="groupsError"
+        data-testid="group-list-error"
+        :title="groupsError"
+        type="error"
+        :closable="false"
+        show-icon
+        class="section-gap"
+      />
+      <el-table
+        v-loading="groupsLoading"
+        :data="notificationGroups"
+        border
+        stripe
+        :empty-text="t('supplyChain.group.listEmpty')"
+        data-testid="group-list-table"
+      >
+        <el-table-column
+          :label="t('supplyChain.group.groupId')"
+          min-width="180"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ row.group_id || row.id || t('supplyChain.common.unset') }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.common.version')"
+          width="100"
+        >
+          <template #default="{ row }">
+            {{ row.version ?? t('supplyChain.common.unset') }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.group.accounts')"
+          min-width="200"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ scopeAccountLabels(row.channel_account_ids || []) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.group.employees')"
+          min-width="180"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ employeeListLabel(row.employee_user_ids) }}
+          </template>
+        </el-table-column>
+      </el-table>
     </el-card>
 
     <el-card
@@ -791,6 +874,35 @@
     </el-dialog>
 
     <el-dialog
+      v-model="agentDeleteDialog.visible"
+      :title="t('supplyChain.agents.deleteTitle')"
+      width="min(540px, 94vw)"
+    >
+      <div data-testid="agent-delete-dialog">
+        <p>{{ agentDeleteDialog.name }}</p>
+        <p class="card-hint">{{ t('supplyChain.agents.deleteHint') }}</p>
+        <el-input
+          v-model="agentDeleteDialog.reason"
+          data-testid="agent-delete-reason"
+          :placeholder="t('supplyChain.common.reasonPlaceholder')"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="agentDeleteDialog.visible = false">
+          {{ t('supplyChain.common.cancel') }}
+        </el-button>
+        <el-button
+          type="danger"
+          :loading="agentDeleteDialog.saving"
+          data-testid="agent-delete-submit"
+          @click="submitAgentDelete"
+        >
+          {{ t('supplyChain.agents.deleteSubmit') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
       v-model="revokeDialog.visible"
       :title="t('supplyChain.scopes.revokeTitle')"
       width="min(540px, 94vw)"
@@ -839,18 +951,7 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { channelAccountApi } from '@/api/channelAccount'
 import { listSystemUsers } from '@/api/systemUser'
-import {
-  listSupplyChainAgents,
-  createSupplyChainAgent,
-  updateSupplyChainAgent,
-  listSupplyChainBindings,
-  updateSupplyChainBinding,
-  previewSupplyChainBinding,
-  replaceSupplyChainAccountNotificationGroupMembers,
-  listSupplyChainMatchScopes,
-  grantSupplyChainMatchScope,
-  revokeSupplyChainMatchScope
-} from '@/api/supplyChain'
+import * as supplyChainApi from '@/api/supplyChain'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -864,9 +965,13 @@ const agentsLoading = ref(false)
 const bindingsLoading = ref(false)
 const scopesLoading = ref(false)
 const optionsLoading = ref(false)
+const groupsLoading = ref(false)
+const groupsError = ref('')
+const notificationGroups = ref([])
 
 const agentDialog = reactive({ visible: false, saving: false, name: '', reason: '' })
 const agentToggleDialog = reactive({ visible: false, saving: false, agent: null, targetStatus: 'active', reason: '' })
+const agentDeleteDialog = reactive({ visible: false, saving: false, id: null, name: '', version: 0, reason: '' })
 const bindingDialog = reactive({
   visible: false,
   saving: false,
@@ -903,8 +1008,9 @@ function normalizeList(payload) {
 }
 
 function resolveErrorText(error, fallbackKey) {
+  const status = error?.status || error?.response?.status
   const message = typeof error?.message === 'string' ? error.message.trim() : ''
-  if (error?.status === 403 || error?.status === 401) {
+  if (status === 403 || status === 401) {
     return message || t('supplyChain.errors.permissionDenied')
   }
   return message || t(fallbackKey)
@@ -923,6 +1029,17 @@ function agentLabel(id) {
 
 function employeeOptionLabel(employee) {
   return `${employee.real_name || employee.username || `#${employee.id}`} (#${employee.id})`
+}
+
+function employeeListLabel(value) {
+  const list = Array.isArray(value) ? value : parseAccountIDs(value)
+  if (!list.length) return t('supplyChain.common.unset')
+  const byID = new Map(employees.value.map(employee => [String(employee.id), employee]))
+  return list.map(id => {
+    const employee = byID.get(String(id))
+    if (employee) return employeeOptionLabel(employee)
+    return `#${id}`
+  }).join(', ')
 }
 
 function accountOptionLabel(account) {
@@ -983,7 +1100,7 @@ function missingLabel(code) {
 async function loadAgents() {
   agentsLoading.value = true
   try {
-    agents.value = normalizeList(await listSupplyChainAgents())
+    agents.value = normalizeList(await supplyChainApi.listSupplyChainAgents())
   } finally {
     agentsLoading.value = false
   }
@@ -992,7 +1109,7 @@ async function loadAgents() {
 async function loadBindings() {
   bindingsLoading.value = true
   try {
-    bindings.value = normalizeList(await listSupplyChainBindings())
+    bindings.value = normalizeList(await supplyChainApi.listSupplyChainBindings())
   } finally {
     bindingsLoading.value = false
   }
@@ -1001,7 +1118,7 @@ async function loadBindings() {
 async function loadScopes() {
   scopesLoading.value = true
   try {
-    scopes.value = normalizeList(await listSupplyChainMatchScopes())
+    scopes.value = normalizeList(await supplyChainApi.listSupplyChainMatchScopes())
   } finally {
     scopesLoading.value = false
   }
@@ -1018,6 +1135,59 @@ async function loadOptions() {
     employees.value = normalizeList(employeeResult)
   } finally {
     optionsLoading.value = false
+  }
+}
+
+async function loadNotificationGroups() {
+  groupsLoading.value = true
+  groupsError.value = ''
+  try {
+    if (typeof supplyChainApi.listSupplyChainNotificationGroups !== 'function') {
+      throw new Error(t('supplyChain.group.listError'))
+    }
+    notificationGroups.value = normalizeList(await supplyChainApi.listSupplyChainNotificationGroups())
+  } catch (error) {
+    notificationGroups.value = []
+    groupsError.value = resolveErrorText(error, 'supplyChain.group.listError')
+  } finally {
+    groupsLoading.value = false
+  }
+}
+
+function openAgentDelete(row) {
+  Object.assign(agentDeleteDialog, {
+    visible: true,
+    saving: false,
+    id: row.id,
+    name: row.name || `#${row.id}`,
+    version: Number(row.version || 0),
+    reason: ''
+  })
+}
+
+async function submitAgentDelete() {
+  const reason = agentDeleteDialog.reason.trim()
+  if (!reason) {
+    ElMessage.warning(t('supplyChain.agents.validationReason'))
+    return
+  }
+  agentDeleteDialog.saving = true
+  try {
+    if (typeof supplyChainApi.deleteSupplyChainAgent !== 'function') {
+      throw new Error(t('supplyChain.errors.operationFailed'))
+    }
+    await supplyChainApi.deleteSupplyChainAgent({
+      agent_id: agentDeleteDialog.id,
+      expected_version: agentDeleteDialog.version,
+      reason
+    })
+    ElMessage.success(t('supplyChain.agents.deleteSuccess'))
+    agentDeleteDialog.visible = false
+    await loadAgents().catch(() => {})
+  } catch (error) {
+    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
+  } finally {
+    agentDeleteDialog.saving = false
   }
 }
 
@@ -1047,7 +1217,7 @@ async function submitAgentCreate() {
   }
   agentDialog.saving = true
   try {
-    await createSupplyChainAgent({ name, reason })
+    await supplyChainApi.createSupplyChainAgent({ name, reason })
     ElMessage.success(t('supplyChain.agents.createSuccess'))
     agentDialog.visible = false
     await loadAgents().catch(() => {})
@@ -1075,7 +1245,7 @@ async function submitAgentToggle() {
   }
   agentToggleDialog.saving = true
   try {
-    await updateSupplyChainAgent({
+    await supplyChainApi.updateSupplyChainAgent({
       agent_id: row.id,
       name: row.name,
       status: agentToggleDialog.targetStatus,
@@ -1139,7 +1309,7 @@ async function submitBinding() {
   }
   bindingDialog.saving = true
   try {
-    await updateSupplyChainBinding({
+    await supplyChainApi.updateSupplyChainBinding({
       channel_account_id: String(bindingDialog.channel_account_id),
       agent_id: Number(bindingDialog.agent_id),
       enabled: bindingDialog.mode === 'create' ? false : !!bindingDialog.enabled,
@@ -1165,7 +1335,7 @@ async function openBindingPreview(row) {
     channel_account_id: String(row.channel_account_id)
   })
   try {
-    previewDialog.result = await previewSupplyChainBinding(String(row.channel_account_id))
+    previewDialog.result = await supplyChainApi.previewSupplyChainBinding(String(row.channel_account_id))
   } catch (error) {
     previewDialog.error = resolveErrorText(error, 'supplyChain.bindings.previewFailed')
     ElMessage.error(previewDialog.error)
@@ -1213,7 +1383,7 @@ async function submitGroup() {
   if (groupID) payload.group_id = groupID
   groupSaving.value = true
   try {
-    const saved = await replaceSupplyChainAccountNotificationGroupMembers(payload)
+    const saved = await supplyChainApi.replaceSupplyChainAccountNotificationGroupMembers(payload)
     savedGroup.value = saved || { group_id: groupID, version: expectedVersion }
     if (saved?.group_id) groupForm.group_id = saved.group_id
     if (saved?.version) groupForm.expected_version = Number(saved.version)
@@ -1265,7 +1435,7 @@ async function submitScopeGrant() {
   }
   scopeSaving.value = true
   try {
-    await grantSupplyChainMatchScope(payload)
+    await supplyChainApi.grantSupplyChainMatchScope(payload)
     ElMessage.success(t('supplyChain.scopes.grantSuccess'))
     scopeForm.reason = ''
     scopeForm.expires_at = null
@@ -1299,7 +1469,7 @@ async function submitScopeRevoke() {
   }
   revokeDialog.saving = true
   try {
-    await revokeSupplyChainMatchScope(revokeDialog.id, {
+    await supplyChainApi.revokeSupplyChainMatchScope(revokeDialog.id, {
       reason,
       version: Number(revokeDialog.version)
     })

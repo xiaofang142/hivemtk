@@ -38,6 +38,12 @@ const (
 	SupplyChainExtractionFailurePersistenceDenied    = "persistence_denied"
 	SupplyChainExtractionWorkerStatusSkipped         = "skipped"
 	SupplyChainExtractionWorkerStatusLeaseLost       = "lease_lost"
+	SupplyChainExtractionContractStatusPending       = "pending"
+	SupplyChainExtractionContractStatusRunning       = "running"
+	SupplyChainExtractionContractStatusSucceeded     = "succeeded"
+	SupplyChainExtractionContractStatusRetryableFail = "retryable_failed"
+	SupplyChainExtractionContractStatusFailed        = "failed"
+	SupplyChainExtractionContractStatusCancelled     = "cancelled"
 )
 
 type SupplyChainExtractionWorkerConfig struct {
@@ -80,6 +86,7 @@ type SupplyChainExtractionWorkerResult struct {
 	ItemCount        int
 	ReusedExtraction bool
 	Retryable        bool
+	ContractStatus   string
 }
 
 type supplyChainExtractionResultPayload struct {
@@ -200,12 +207,13 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		return nil, err
 	}
 	if task == nil {
-		return &SupplyChainExtractionWorkerResult{TaskID: taskID, Status: SupplyChainExtractionWorkerStatusSkipped}, nil
+		return &SupplyChainExtractionWorkerResult{TaskID: taskID, Status: SupplyChainExtractionWorkerStatusSkipped, ContractStatus: SupplyChainExtractionContractStatusRunning}, nil
 	}
 	if task.ID != taskID || task.TenantID != tenantID {
 		return nil, ErrSupplyChainExtractionWorkerUnavailable
 	}
 	result := &SupplyChainExtractionWorkerResult{TaskID: task.ID, Status: task.Status, Attempts: task.Attempts}
+	setSupplyChainExtractionContractStatus(result)
 	if task.Status == "cancelled" {
 		result.FailureCode = task.FailureCode
 		return result, nil
@@ -325,6 +333,15 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 	persistence := NewSupplyChainDraftPersistenceService(guard, &supplyChainWorkerDraftWriterGuard{guard: guard, base: worker.draftWriter})
 	result.ItemIDs = make([]string, 0, len(drafts))
 	for _, draft := range drafts {
+		draft.LeaseToken = task.LeaseToken
+		draft.LeaseCheckedAt = worker.currentTime()
+		draft.AgentID = task.AgentID
+		draft.AgentVersion = task.AgentVersion
+		draft.ConfigurationVersion = task.ConfigurationVersion
+		draft.AuthorizationID = task.AuthorizationID
+		draft.AuthorizationVersion = task.AuthorizationVersion
+		draft.AccountGroupID = task.AccountGroupID
+		draft.AccountGroupVersion = task.AccountGroupVersion
 		item, persistErr := persistence.PersistNormalizedDraft(ctx, tenantID, draft)
 		if persistErr != nil {
 			if guard.state.leaseLost || errors.Is(persistErr, repository.ErrSupplyChainTaskUnavailable) {
@@ -334,6 +351,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 				result.Status = "cancelled"
 				result.FailureCode = SupplyChainExtractionFailureAuthorizationRevoked
 				result.Retryable = false
+				setSupplyChainExtractionContractStatus(result)
 				return result, nil
 			}
 			if guard.state.sourceUnavailable {
@@ -371,6 +389,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 	result.FailureCode = ""
 	result.Retryable = false
 	result.ItemCount = len(drafts)
+	setSupplyChainExtractionContractStatus(result)
 	return result, nil
 }
 
@@ -432,6 +451,7 @@ func (worker *SupplyChainExtractionWorker) handleLeaseRevalidationFailure(ctx co
 		result.Status = "cancelled"
 		result.FailureCode = SupplyChainExtractionFailureAuthorizationRevoked
 		result.Retryable = false
+		setSupplyChainExtractionContractStatus(result)
 		return result, nil
 	}
 	if errors.Is(err, repository.ErrSupplyChainTaskUnavailable) {
@@ -516,6 +536,7 @@ func (worker *SupplyChainExtractionWorker) failClaimedTask(ctx context.Context, 
 	result.FailureCode = failureCode
 	result.Retryable = nextStatus == model.SupplyChainStatusPending
 	result.Attempts = task.Attempts
+	setSupplyChainExtractionContractStatus(result)
 	return result, nil
 }
 
@@ -531,6 +552,7 @@ func (worker *SupplyChainExtractionWorker) cancelClaimedTask(ctx context.Context
 	result.Status = "cancelled"
 	result.FailureCode = failureCode
 	result.Retryable = false
+	setSupplyChainExtractionContractStatus(result)
 	return result, nil
 }
 
@@ -538,6 +560,7 @@ func supplyChainExtractionLeaseLostResult(result *SupplyChainExtractionWorkerRes
 	result.Status = SupplyChainExtractionWorkerStatusLeaseLost
 	result.FailureCode = SupplyChainExtractionWorkerStatusLeaseLost
 	result.Retryable = false
+	setSupplyChainExtractionContractStatus(result)
 	if err == nil {
 		return result, ErrSupplyChainExtractionLeaseLost
 	}
@@ -552,19 +575,14 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 	if task == nil || source == nil || !supplyChainExtractionModelVersionValid(modelVersion) {
 		return nil, SupplyChainExtractionFailureModelOutputInvalid
 	}
-	drafts := make([]SupplyChainNormalizedDraft, 0, len(payload.Buyers)+len(payload.Sellers))
+	totalItems := len(payload.Buyers) + len(payload.Sellers)
+	drafts := make([]SupplyChainNormalizedDraft, 0, totalItems)
 	ordinal := uint(1)
-	appendDrafts := func(role string, items []SupplyChainExtractionModelItem) bool {
+	appendDrafts := func(role string, items []SupplyChainExtractionModelItem) string {
 		for _, item := range items {
-			fields := SupplyChainDraftFields{
-				Title: item.Title, ProductServiceType: item.ProductServiceType, Description: item.Description,
-				Price: item.Price, TimeWindow: item.TimeWindow,
-			}
-			for _, specification := range item.Specifications {
-				fields.Specifications = append(fields.Specifications, SupplyChainSpecificationDraft{Name: specification.Name, Value: specification.Value})
-			}
-			for _, evidence := range item.Evidence {
-				fields.Evidence = append(fields.Evidence, SupplyChainFieldEvidenceDraft{Field: evidence.Field, Quote: evidence.Quote})
+			fields, failure := supplyChainModelItemDraftFields(role, item, source)
+			if failure != "" {
+				return failure
 			}
 			var draft SupplyChainNormalizedDraft
 			var err error
@@ -574,40 +592,44 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 				draft, err = NormalizeSupplyChainSellerDraft(SupplyChainSellerDraftInput{Role: model.SupplyChainRoleSeller, SupplyChainDraftFields: fields}, *source)
 			}
 			if err != nil {
-				return false
+				return SupplyChainExtractionFailureEvidenceInvalid
 			}
 			draft.TaskID = task.ID
 			draft.Ordinal = ordinal
 			draft.ModelVersion = modelVersion
+			if failure := applySupplyChainExtractionSemantics(&draft, item, source, totalItems, task); failure != "" {
+				return failure
+			}
 			if !validateSupplyChainTaskDraftEvidence(draft, source) {
-				return false
+				return SupplyChainExtractionFailureEvidenceInvalid
 			}
 			drafts = append(drafts, draft)
 			ordinal++
 		}
-		return true
+		return ""
 	}
-	if !appendDrafts(model.SupplyChainRoleBuyer, payload.Buyers) {
-		return nil, SupplyChainExtractionFailureEvidenceInvalid
+	if failure := appendDrafts(model.SupplyChainRoleBuyer, payload.Buyers); failure != "" {
+		return nil, failure
 	}
-	if !appendDrafts(model.SupplyChainRoleSeller, payload.Sellers) {
-		return nil, SupplyChainExtractionFailureEvidenceInvalid
+	if failure := appendDrafts(model.SupplyChainRoleSeller, payload.Sellers); failure != "" {
+		return nil, failure
 	}
 	return drafts, ""
 }
 
 func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, source *model.MessageHub) bool {
-	if source == nil || draft.Status != supplyChainReviewRequired || draft.TaskID == "" || draft.Ordinal == 0 ||
+	if source == nil || !supplyChainSemanticStatusKnown(draft.Status) || !supplyChainPrincipalTypeKnown(draft.PrincipalType) ||
+		draft.TaskID == "" || draft.Ordinal == 0 ||
 		draft.ModelVersion == "" || draft.SystemMessageID != uint64(source.ID) || draft.SourceAccountID != source.AccountID ||
 		draft.ConversationID != source.ConversationID || draft.Platform != source.Platform || draft.SenderID != source.SenderID ||
 		(draft.Role != model.SupplyChainRoleBuyer && draft.Role != model.SupplyChainRoleSeller) || len(draft.Evidence) == 0 {
 		return false
 	}
 	allowedFields := []string{"title", "product_service_type", "description"}
-	if draft.Price != "" {
+	if draft.Price != "" || draft.PriceFact != nil {
 		allowedFields = append(allowedFields, "price")
 	}
-	if draft.TimeWindow != "" {
+	if draft.TimeWindow != "" || draft.TimeWindowFact != nil {
 		allowedFields = append(allowedFields, "time_window")
 	}
 	for _, specification := range draft.Specifications {
@@ -615,6 +637,15 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 			return false
 		}
 		allowedFields = append(allowedFields, "specifications."+specification.Name)
+	}
+	if len(draft.QuantityDelivery) > 0 {
+		allowedFields = append(allowedFields, "quantity_delivery")
+	}
+	if len(draft.LocationRemote) > 0 {
+		allowedFields = append(allowedFields, "location_remote")
+	}
+	if len(draft.Constraints) > 0 {
+		allowedFields = append(allowedFields, "constraints")
 	}
 	semanticSource := SupplyChainSemanticMessage{
 		ID: uint64(source.ID), TenantID: source.TenantID, Platform: source.Platform,
@@ -632,6 +663,457 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 		}
 	}
 	return true
+}
+
+func setSupplyChainExtractionContractStatus(result *SupplyChainExtractionWorkerResult) {
+	if result == nil {
+		return
+	}
+	switch result.Status {
+	case model.SupplyChainStatusComplete:
+		result.ContractStatus = SupplyChainExtractionContractStatusSucceeded
+	case "cancelled":
+		result.ContractStatus = SupplyChainExtractionContractStatusCancelled
+	case model.SupplyChainStatusFailed, SupplyChainExtractionWorkerStatusLeaseLost:
+		result.ContractStatus = SupplyChainExtractionContractStatusFailed
+	case model.SupplyChainStatusPending:
+		if result.Retryable {
+			result.ContractStatus = SupplyChainExtractionContractStatusRetryableFail
+		} else {
+			result.ContractStatus = SupplyChainExtractionContractStatusPending
+		}
+	case model.SupplyChainStatusRunning:
+		result.ContractStatus = SupplyChainExtractionContractStatusRunning
+	default:
+		result.ContractStatus = result.Status
+	}
+}
+
+func supplyChainModelItemDraftFields(role string, item SupplyChainExtractionModelItem, source *model.MessageHub) (SupplyChainDraftFields, string) {
+	fields := SupplyChainDraftFields{
+		Title: item.Title, ProductServiceType: item.ProductServiceType, Description: item.Description,
+		Price: item.Price, TimeWindow: item.TimeWindow,
+	}
+	for _, specification := range item.Specifications {
+		fields.Specifications = append(fields.Specifications, SupplyChainSpecificationDraft{Name: specification.Name, Value: specification.Value})
+	}
+	for _, evidence := range item.Evidence {
+		fields.Evidence = append(fields.Evidence, SupplyChainFieldEvidenceDraft{Field: evidence.Field, Quote: evidence.Quote})
+	}
+	if item.PriceFact != nil {
+		raw := item.PriceFact.RawExpression
+		if strings.TrimSpace(raw) == "" {
+			raw = item.Price
+		}
+		billingPeriod := item.PriceFact.BillingPeriod
+		if strings.TrimSpace(billingPeriod) == "" {
+			billingPeriod = item.PriceFact.BillingBasis
+		}
+		priceKind := strings.ToLower(strings.TrimSpace(item.PriceFact.Kind))
+		if priceKind == "quoted" {
+			priceKind = string(SupplyChainPriceKindQuote)
+		}
+		taxIncluded := strings.ToLower(strings.TrimSpace(item.PriceFact.TaxIncluded))
+		if taxIncluded == "" {
+			taxIncluded = SupplyChainPriceTaxUnknown
+		}
+		fact, err := NormalizeSupplyChainPrice(SupplyChainPriceDraft{
+			Kind:          SupplyChainPriceKind(priceKind),
+			Currency:      item.PriceFact.Currency,
+			Amount:        item.PriceFact.Amount,
+			MinAmount:     item.PriceFact.MinAmount,
+			MaxAmount:     item.PriceFact.MaxAmount,
+			Unit:          item.PriceFact.Unit,
+			BillingPeriod: billingPeriod,
+			TaxIncluded:   taxIncluded,
+			RawExpression: raw,
+		})
+		if err != nil {
+			return SupplyChainDraftFields{}, SupplyChainExtractionFailureModelOutputInvalid
+		}
+		fields.PriceFact = &fact
+		if strings.TrimSpace(fields.Price) == "" {
+			fields.Price = normalizeSupplyChainText(fact.RawExpression)
+		}
+	}
+	if item.TimeWindowFact != nil {
+		raw := item.TimeWindowFact.RawExpression
+		if strings.TrimSpace(raw) == "" {
+			raw = item.TimeWindow
+		}
+		if strings.TrimSpace(raw) != "" && !supplyChainTextValid(raw) {
+			return SupplyChainDraftFields{}, SupplyChainExtractionFailureModelOutputInvalid
+		}
+		if strings.TrimSpace(fields.TimeWindow) == "" && strings.TrimSpace(raw) != "" {
+			fields.TimeWindow = normalizeSupplyChainText(raw)
+		}
+		if !item.TimeWindowFact.Unknown && strings.TrimSpace(raw) != "" {
+			occurredAt := supplyChainSourceOccurredAt(source)
+			location := occurredAt.Location()
+			if location == nil {
+				location = time.UTC
+			}
+			if !occurredAt.IsZero() {
+				window, err := ResolveSupplyChainTimeWindow(SupplyChainTimeWindowInput{
+					Expression: raw, MessageTime: occurredAt, Location: location,
+				})
+				if err == nil {
+					fields.TimeWindowFact = &window
+				} else if item.TimeWindowFact.Start != "" && item.TimeWindowFact.End != "" {
+					start, startErr := time.Parse(time.RFC3339, item.TimeWindowFact.Start)
+					end, endErr := time.Parse(time.RFC3339, item.TimeWindowFact.End)
+					if startErr == nil && endErr == nil && end.After(start) {
+						granularity := item.TimeWindowFact.Granularity
+						if granularity == "" {
+							granularity = SupplyChainTimeGranularityDay
+						}
+						timeZone := item.TimeWindowFact.TimeZone
+						if timeZone == "" {
+							timeZone = location.String()
+						}
+						window := SupplyChainTimeWindow{
+							RawExpression: raw, Earliest: start.In(location), Latest: end.In(location),
+							Granularity: granularity, TimeZone: timeZone,
+						}
+						if supplyChainTimeWindowFactValid(window) {
+							fields.TimeWindowFact = &window
+						}
+					}
+				}
+			}
+		}
+	}
+	if item.QuantityDelivery != nil {
+		values := map[string]string{}
+		if strings.TrimSpace(item.QuantityDelivery.MinQuantity) != "" {
+			values["min_quantity"] = item.QuantityDelivery.MinQuantity
+		}
+		if strings.TrimSpace(item.QuantityDelivery.MaxQuantity) != "" {
+			values["max_quantity"] = item.QuantityDelivery.MaxQuantity
+		}
+		if strings.TrimSpace(item.QuantityDelivery.Quantity) != "" {
+			values["quantity"] = item.QuantityDelivery.Quantity
+		}
+		if strings.TrimSpace(item.QuantityDelivery.Unit) != "" {
+			values["unit"] = item.QuantityDelivery.Unit
+		}
+		if item.QuantityDelivery.QuantityUnknown {
+			values["quantity_unknown"] = "true"
+		}
+		normalized, err := NormalizeSupplyChainQuantityDelivery(values)
+		if err != nil {
+			return SupplyChainDraftFields{}, SupplyChainExtractionFailureModelOutputInvalid
+		}
+		fields.QuantityDelivery = normalized
+	}
+	if item.LocationRemote != nil {
+		values := map[string]string{}
+		if strings.TrimSpace(item.LocationRemote.Location) != "" {
+			values["location"] = item.LocationRemote.Location
+		}
+		if strings.TrimSpace(item.LocationRemote.DeliveryMode) != "" {
+			values["delivery_mode"] = item.LocationRemote.DeliveryMode
+		}
+		if item.LocationRemote.LocationUnknown {
+			values["location_unknown"] = "true"
+		}
+		normalized, err := NormalizeSupplyChainLocationRemote(role, values)
+		if err != nil {
+			return SupplyChainDraftFields{}, SupplyChainExtractionFailureModelOutputInvalid
+		}
+		fields.LocationRemote = normalized
+	}
+	if item.Constraints != nil {
+		values := map[string]any{}
+		if len(item.Constraints.Preferences) > 0 {
+			values["preferences"] = append([]string(nil), item.Constraints.Preferences...)
+		}
+		if len(item.Constraints.Attributes) > 0 {
+			values["attributes"] = append([]string(nil), item.Constraints.Attributes...)
+		}
+		if len(item.Constraints.HardConstraints) > 0 {
+			values["hard_constraints"] = append([]string(nil), item.Constraints.HardConstraints...)
+		}
+		if item.Constraints.CategoryUnknown {
+			values["category_unknown"] = true
+		}
+		if item.Constraints.LocationUnknown {
+			values["location_unknown"] = true
+		}
+		if item.Constraints.QuantityUnknown {
+			values["quantity_unknown"] = true
+		}
+		if item.Constraints.TimeWindowUnknown {
+			values["time_window_unknown"] = true
+		}
+		normalized, err := NormalizeSupplyChainConstraints(values)
+		if err != nil {
+			return SupplyChainDraftFields{}, SupplyChainExtractionFailureModelOutputInvalid
+		}
+		fields.Constraints = normalized
+	}
+	return fields, ""
+}
+
+func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item SupplyChainExtractionModelItem, source *model.MessageHub, totalItems int, task *model.SupplyChainTask) string {
+	if draft == nil || source == nil || task == nil {
+		return SupplyChainExtractionFailureModelOutputInvalid
+	}
+	candidates := []string{}
+	if totalItems == 1 {
+		candidates = []string{fmt.Sprintf("candidate:%s:1", task.ID)}
+	}
+	decision, err := EvaluateSupplyChainUtterance(SupplyChainUtteranceInput{
+		Text: source.Content, CandidateItemIDs: candidates, ExplicitProxyAuthorization: item.ProxyAuthorization,
+	})
+	if err != nil {
+		return SupplyChainExtractionFailureModelOutputInvalid
+	}
+	effectiveKind := decision.Kind
+	modelKind := SupplyChainUtteranceKind(strings.ToLower(strings.TrimSpace(item.UtteranceKind)))
+	if modelKind != "" && !supplyChainUtteranceKindKnown(modelKind) {
+		return SupplyChainExtractionFailureModelOutputInvalid
+	}
+	desiredStatus := decision.DesiredStatus
+	allowsActivation := decision.AllowsActivation && decision.CurrentIntent && !decision.RequiresReview &&
+		decision.DesiredStatus == SupplyChainSemanticStatusActive
+	requiresReview := decision.RequiresReview
+	if modelKind != "" && modelKind != decision.Kind {
+		if decision.Kind == SupplyChainUtteranceActiveNeed || decision.Kind == SupplyChainUtteranceContinuationAdd {
+			effectiveKind = modelKind
+			allowsActivation = false
+			switch modelKind {
+			case SupplyChainUtteranceWithdrawal:
+				if totalItems == 1 {
+					desiredStatus = SupplyChainSemanticStatusWithdrawn
+					requiresReview = false
+				} else {
+					desiredStatus = SupplyChainSemanticStatusReviewRequired
+					requiresReview = true
+				}
+			case SupplyChainUtteranceResolved:
+				if totalItems == 1 {
+					desiredStatus = SupplyChainSemanticStatusFulfilled
+					requiresReview = false
+				} else {
+					desiredStatus = SupplyChainSemanticStatusReviewRequired
+					requiresReview = true
+				}
+			default:
+				desiredStatus = SupplyChainSemanticStatusReviewRequired
+				requiresReview = true
+			}
+		}
+	}
+	principalType := decision.PrincipalType
+	relation := decision.PrincipalRelation
+	if principalType == "" {
+		principalType = SupplyChainSemanticPrincipalUnknown
+	}
+	if relation == "" {
+		if principalType == SupplyChainSemanticPrincipalSelf {
+			relation = "self"
+		} else {
+			relation = "unknown"
+		}
+	}
+	modelPrincipal := strings.ToLower(strings.TrimSpace(item.PrincipalType))
+	modelRelation := strings.ToLower(strings.TrimSpace(item.PrincipalRelation))
+	if modelPrincipal != "" {
+		if !supplyChainPrincipalTypeKnown(modelPrincipal) {
+			return SupplyChainExtractionFailureModelOutputInvalid
+		}
+		if modelRelation == "" {
+			if modelPrincipal == SupplyChainSemanticPrincipalSelf {
+				modelRelation = "self"
+			} else if decision.PrincipalRelation != "" && decision.PrincipalRelation != "self" {
+				modelRelation = decision.PrincipalRelation
+			} else {
+				modelRelation = "third_party"
+			}
+		}
+		principalDecision, principalErr := EvaluateSupplyChainPrincipal(SupplyChainPrincipalInput{
+			PrincipalType: modelPrincipal, Relation: modelRelation,
+			ProxyAuthorization: item.ProxyAuthorization, ClearProxyIntent: item.ProxyAuthorization,
+		})
+		if principalErr != nil {
+			return SupplyChainExtractionFailureModelOutputInvalid
+		}
+		if modelPrincipal == SupplyChainSemanticPrincipalSelf {
+			if principalType == SupplyChainSemanticPrincipalSelf {
+				relation = modelRelation
+				if principalDecision.RequiresReview || !principalDecision.AllowsActivation {
+					allowsActivation = false
+				}
+			}
+		} else {
+			principalType = principalDecision.PrincipalType
+			relation = modelRelation
+			if principalDecision.RequiresReview || !principalDecision.AllowsActivation {
+				allowsActivation = false
+				requiresReview = true
+			}
+		}
+	} else {
+		proxyAuthorized := decision.AllowsActivation && principalType != SupplyChainSemanticPrincipalSelf
+		principalDecision, principalErr := EvaluateSupplyChainPrincipal(SupplyChainPrincipalInput{
+			PrincipalType: principalType, Relation: relation,
+			ProxyAuthorization: proxyAuthorized, ClearProxyIntent: proxyAuthorized,
+		})
+		if principalErr != nil {
+			return SupplyChainExtractionFailureModelOutputInvalid
+		}
+		if principalDecision.RequiresReview || !principalDecision.AllowsActivation {
+			allowsActivation = false
+			requiresReview = true
+		}
+	}
+	modelDesired := strings.TrimSpace(item.DesiredStatus)
+	if modelDesired != "" {
+		if !supplyChainSemanticStatusKnown(modelDesired) {
+			return SupplyChainExtractionFailureModelOutputInvalid
+		}
+		if modelDesired != SupplyChainSemanticStatusActive {
+			allowsActivation = false
+			switch modelDesired {
+			case SupplyChainSemanticStatusReviewRequired:
+				desiredStatus = SupplyChainSemanticStatusReviewRequired
+				requiresReview = true
+			case SupplyChainSemanticStatusWithdrawn:
+				if totalItems == 1 {
+					desiredStatus = SupplyChainSemanticStatusWithdrawn
+				} else {
+					desiredStatus = SupplyChainSemanticStatusReviewRequired
+					requiresReview = true
+				}
+			case SupplyChainSemanticStatusFulfilled:
+				if totalItems == 1 {
+					desiredStatus = SupplyChainSemanticStatusFulfilled
+				} else {
+					desiredStatus = SupplyChainSemanticStatusReviewRequired
+					requiresReview = true
+				}
+			default:
+				desiredStatus = SupplyChainSemanticStatusReviewRequired
+				requiresReview = true
+			}
+		}
+	}
+	associationIntent := SupplyChainAssociationIntent(strings.TrimSpace(item.AssociationIntent))
+	if associationIntent == "" {
+		associationIntent = SupplyChainAssociationCreateNew
+	}
+	switch associationIntent {
+	case SupplyChainAssociationCreateNew, SupplyChainAssociationCorrectItem, SupplyChainAssociationAddLinkedItem:
+	default:
+		return SupplyChainExtractionFailureModelOutputInvalid
+	}
+	associationDecision, associationErr := ResolveSupplyChainAssociation(SupplyChainAssociationInput{
+		TenantID: task.TenantID, CustomerID: source.SenderID, Role: draft.Role, SourceAccountID: source.AccountID,
+		Title: draft.Title, Intent: associationIntent,
+		LinkedItemID: item.LinkedItemID, ExpectedRevision: item.ExpectedRevision,
+	})
+	if associationErr != nil {
+		if associationIntent == SupplyChainAssociationCreateNew {
+			return SupplyChainExtractionFailureModelOutputInvalid
+		}
+		allowsActivation = false
+		desiredStatus = SupplyChainSemanticStatusReviewRequired
+		requiresReview = true
+	} else if associationDecision.RequiresReview || associationDecision.Action == SupplyChainAssociationActionReviewRequired ||
+		associationDecision.Action == SupplyChainAssociationActionCorrectItem {
+		allowsActivation = false
+		desiredStatus = SupplyChainSemanticStatusReviewRequired
+		requiresReview = true
+	}
+	if decision.RequiresLinkedItem && strings.TrimSpace(item.LinkedItemID) == "" {
+		allowsActivation = false
+		desiredStatus = SupplyChainSemanticStatusReviewRequired
+		requiresReview = true
+	}
+	if effectiveKind == SupplyChainUtteranceCorrection {
+		if correctionField := strings.TrimSpace(item.CorrectionField); correctionField != "" {
+			normalizedField, normalizeErr := normalizeSupplyChainSemanticField(correctionField)
+			if normalizeErr != nil || !supplyChainSemanticCorrectionFieldSupported(normalizedField) {
+				return SupplyChainExtractionFailureModelOutputInvalid
+			}
+		}
+		allowsActivation = false
+		desiredStatus = SupplyChainSemanticStatusReviewRequired
+		requiresReview = true
+	}
+	if targetItemID := strings.TrimSpace(item.TargetItemID); targetItemID != "" && !supplyChainSemanticTextValid(targetItemID) {
+		return SupplyChainExtractionFailureModelOutputInvalid
+	}
+	if (effectiveKind == SupplyChainUtteranceThirdPartyResource || effectiveKind == SupplyChainUtteranceProxyRequest) &&
+		principalType == SupplyChainSemanticPrincipalSelf {
+		if effectiveKind == SupplyChainUtteranceThirdPartyResource {
+			principalType = SupplyChainSemanticPrincipalThirdParty
+			if relation == "self" || relation == "" {
+				relation = "third_party"
+			}
+		} else {
+			principalType = SupplyChainSemanticPrincipalAuthorizedProxy
+			if relation == "self" || relation == "" {
+				relation = "unknown"
+			}
+		}
+		allowsActivation = false
+		desiredStatus = SupplyChainSemanticStatusReviewRequired
+		requiresReview = true
+	}
+	finalStatus := SupplyChainSemanticStatusReviewRequired
+	if allowsActivation && !requiresReview && desiredStatus == SupplyChainSemanticStatusActive {
+		transition, transitionErr := EvaluateSupplyChainStatusTransition(SupplyChainStatusTransitionInput{
+			CurrentStatus: SupplyChainSemanticStatusReviewRequired, TargetStatus: SupplyChainSemanticStatusActive,
+			Trigger: SupplyChainStatusTriggerReviewPassed, CurrentRevision: 1,
+			EvidenceValid: true, OwnershipResolved: true, CurrentIntent: true,
+		})
+		if transitionErr != nil {
+			return SupplyChainExtractionFailureModelOutputInvalid
+		}
+		if transition.Allowed {
+			finalStatus = transition.NextStatus
+		}
+	} else if !allowsActivation && !requiresReview && totalItems == 1 {
+		switch desiredStatus {
+		case SupplyChainSemanticStatusWithdrawn:
+			transition, transitionErr := EvaluateSupplyChainStatusTransition(SupplyChainStatusTransitionInput{
+				CurrentStatus: SupplyChainSemanticStatusReviewRequired, TargetStatus: SupplyChainSemanticStatusWithdrawn,
+				Trigger: SupplyChainStatusTriggerWithdrawalObserved, CurrentRevision: 1,
+				EvidenceValid: true, OwnershipResolved: true, CurrentIntent: true,
+			})
+			if transitionErr != nil {
+				return SupplyChainExtractionFailureModelOutputInvalid
+			}
+			if transition.Allowed {
+				finalStatus = transition.NextStatus
+			}
+		case SupplyChainSemanticStatusFulfilled:
+			transition, transitionErr := EvaluateSupplyChainStatusTransition(SupplyChainStatusTransitionInput{
+				CurrentStatus: SupplyChainSemanticStatusReviewRequired, TargetStatus: SupplyChainSemanticStatusFulfilled,
+				Trigger: SupplyChainStatusTriggerResolvedObserved, CurrentRevision: 1,
+				EvidenceValid: true, OwnershipResolved: true, CurrentIntent: true,
+			})
+			if transitionErr != nil {
+				return SupplyChainExtractionFailureModelOutputInvalid
+			}
+			if transition.Allowed {
+				finalStatus = transition.NextStatus
+			}
+		}
+	}
+	draft.Status = finalStatus
+	draft.StatusReason = "normalized_" + finalStatus
+	draft.PrincipalType = principalType
+	draft.PrincipalRelation = relation
+	if relation != "" && relation != "self" && relation != "unknown" {
+		if draft.Constraints == nil {
+			draft.Constraints = map[string]any{}
+		}
+		draft.Constraints["principal_relation"] = relation
+	}
+	return ""
 }
 
 func decodeSupplyChainExtractionResultPayload(content string) (supplyChainExtractionResultPayload, error) {

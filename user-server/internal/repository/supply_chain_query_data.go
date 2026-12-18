@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -92,6 +93,8 @@ type SupplyChainQueryProofProvider interface {
 }
 
 type SupplyChainQueryDataEvidence struct {
+	EvidenceID      string
+	SourceType      string
 	SourceAccountID string
 	SessionID       string
 	MessageID       string
@@ -110,6 +113,7 @@ type SupplyChainQueryDataItem struct {
 	Price           string
 	Historical      bool
 	Status          string
+	CurrentRevision uint
 	Evidence        []SupplyChainQueryDataEvidence
 }
 
@@ -156,7 +160,7 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 	accountID := strings.TrimSpace(request.AccountID)
 	customerID := strings.TrimSpace(request.CustomerID)
 	itemID := strings.TrimSpace(request.ItemID)
-	items, err := provider.loadSupplyChainQueryItems(ctx, tenantID, request.AccountIDs, role, status, accountID, customerID, itemID)
+	items, err := provider.loadSupplyChainQueryItems(ctx, tenantID, request.AccountIDs, role, status, accountID, customerID, itemID, request.IncludeHistorical)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +227,7 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	accountID string,
 	customerID string,
 	itemID string,
+	includeHistorical bool,
 ) ([]SupplyChainQueryDataItem, error) {
 	query := provider.database.WithContext(ctx).Model(&model.SupplyChainItem{}).Where("tenant_id = ?", tenantID)
 	scopedAccounts := uniqueSupplyChainQueryStrings(accountIDs)
@@ -248,11 +253,19 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	if err := query.Order("customer_id ASC").Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	now := time.Now().UTC()
 	items := make([]SupplyChainQueryDataItem, 0, len(rows))
 	for _, row := range rows {
+		historical := row.Status != model.SupplyChainStatusActive ||
+			(row.ValidUntil != nil && !now.Before(*row.ValidUntil)) ||
+			(row.ValidFrom != nil && now.Before(*row.ValidFrom))
+		if historical && !includeHistorical {
+			continue
+		}
 		items = append(items, SupplyChainQueryDataItem{
 			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
-			Historical: row.Status != "active", Status: row.Status, Evidence: []SupplyChainQueryDataEvidence{},
+			Historical: historical, Status: row.Status, CurrentRevision: row.CurrentRevision,
+			Evidence: []SupplyChainQueryDataEvidence{},
 		})
 	}
 	return items, nil
@@ -275,7 +288,7 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 	}
 	latest := make(map[string]model.SupplyChainItemRevision, len(items))
 	for _, revision := range revisions {
-		if _, exists := latest[revision.ItemID]; !exists {
+		if item, exists := itemMapByID(items, revision.ItemID); exists && revision.Revision == item.CurrentRevision {
 			latest[revision.ItemID] = revision
 		}
 	}
@@ -289,6 +302,15 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 		items[index].Price = supplyChainQueryPriceText(revision.PriceJSON)
 	}
 	return nil
+}
+
+func itemMapByID(items []SupplyChainQueryDataItem, itemID string) (SupplyChainQueryDataItem, bool) {
+	for _, item := range items {
+		if item.ItemID == itemID {
+			return item, true
+		}
+	}
+	return SupplyChainQueryDataItem{}, false
 }
 
 func supplyChainQuerySpecificationText(revision model.SupplyChainItemRevision) string {
@@ -367,21 +389,19 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidence(ctx
 		return err
 	}
 	for _, row := range rows {
-		sourceAccountID := strings.TrimSpace(row.ChannelAccountID)
-		sessionID := strings.TrimSpace(row.ConversationID)
-		authorID := strings.TrimSpace(row.AuthorID)
-		messageID := supplyChainQueryEvidenceMessageID(row)
-		if sourceAccountID == "" || sessionID == "" || messageID == "" || authorID == "" {
-			continue
-		}
 		index, exists := indexByID[row.ItemID]
 		if !exists {
 			continue
 		}
-		items[index].Evidence = append(items[index].Evidence, SupplyChainQueryDataEvidence{
-			SourceAccountID: sourceAccountID, SessionID: sessionID, MessageID: messageID,
-			AuthorID: authorID, Excerpt: row.QuoteReference,
-		})
+		item := items[index]
+		if item.CurrentRevision > 0 && row.ItemRevision > item.CurrentRevision {
+			continue
+		}
+		evidence, ok := supplyChainQueryDataEvidenceFromRow(item, row)
+		if !ok {
+			continue
+		}
+		items[index].Evidence = append(items[index].Evidence, evidence)
 	}
 	return nil
 }
@@ -397,6 +417,69 @@ func supplyChainQueryEvidenceMessageID(row model.SupplyChainItemEvidence) string
 		return strings.TrimSpace(row.ExternalEventID)
 	default:
 		return ""
+	}
+}
+
+func supplyChainQueryDataEvidenceFromRow(item SupplyChainQueryDataItem, row model.SupplyChainItemEvidence) (SupplyChainQueryDataEvidence, bool) {
+	sourceType := strings.TrimSpace(row.SourceType)
+	quote := strings.TrimSpace(row.QuoteReference)
+	switch sourceType {
+	case "manual":
+		if row.SystemMessageID != 0 || strings.TrimSpace(row.ExternalEventID) != "" {
+			return SupplyChainQueryDataEvidence{}, false
+		}
+		channelAccountID := strings.TrimSpace(row.ChannelAccountID)
+		if channelAccountID != "" && channelAccountID != strings.TrimSpace(item.SourceAccountID) {
+			return SupplyChainQueryDataEvidence{}, false
+		}
+		if channelAccountID == "" {
+			channelAccountID = strings.TrimSpace(item.SourceAccountID)
+		}
+		authorID := strings.TrimSpace(row.AuthorID)
+		if authorID == "" {
+			authorID = "manual"
+		}
+		if channelAccountID == "" {
+			return SupplyChainQueryDataEvidence{}, false
+		}
+		if quote == "" {
+			quote = "人工录入，无系统消息"
+		}
+		return SupplyChainQueryDataEvidence{
+			EvidenceID: strings.TrimSpace(row.ID), SourceType: "manual",
+			SourceAccountID: channelAccountID, SessionID: "manual",
+			MessageID: "manual:" + strings.TrimSpace(row.ID), AuthorID: authorID, Excerpt: quote,
+		}, true
+	case "system_message":
+		if row.SystemMessageID == 0 {
+			return SupplyChainQueryDataEvidence{}, false
+		}
+		sourceAccountID := strings.TrimSpace(row.ChannelAccountID)
+		sessionID := strings.TrimSpace(row.ConversationID)
+		authorID := strings.TrimSpace(row.AuthorID)
+		if sourceAccountID == "" || sessionID == "" || authorID == "" {
+			return SupplyChainQueryDataEvidence{}, false
+		}
+		return SupplyChainQueryDataEvidence{
+			EvidenceID: strings.TrimSpace(row.ID), SourceType: "system_message",
+			SourceAccountID: sourceAccountID, SessionID: sessionID,
+			MessageID: strconv.FormatUint(row.SystemMessageID, 10), AuthorID: authorID, Excerpt: quote,
+		}, true
+	case "external_event":
+		sourceAccountID := strings.TrimSpace(row.ChannelAccountID)
+		sessionID := strings.TrimSpace(row.ConversationID)
+		authorID := strings.TrimSpace(row.AuthorID)
+		messageID := strings.TrimSpace(row.ExternalEventID)
+		if sourceAccountID == "" || sessionID == "" || authorID == "" || messageID == "" {
+			return SupplyChainQueryDataEvidence{}, false
+		}
+		return SupplyChainQueryDataEvidence{
+			EvidenceID: strings.TrimSpace(row.ID), SourceType: "external_event",
+			SourceAccountID: sourceAccountID, SessionID: sessionID,
+			MessageID: messageID, AuthorID: authorID, Excerpt: quote,
+		}, true
+	default:
+		return SupplyChainQueryDataEvidence{}, false
 	}
 }
 
@@ -416,21 +499,96 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 	var rows []model.SupplyChainMatchPair
 	if err := provider.database.WithContext(ctx).
 		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ?", tenantID, itemIDs, itemIDs).
-		Where("status NOT IN ?", []string{"invalidated", "rejected"}).
+		Where("invalidated_at IS NULL AND status IN ?", []string{"pending", "notified", "accepted"}).
 		Order("id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
+	}
+	now := time.Now().UTC()
+	scopeVersions := supplyChainPairScopeVersions(rows)
+	if len(scopeVersions) > 0 {
+		var authorizations []model.SupplyChainMatchScopeAuthorization
+		scopeIDs := make([]string, 0, len(scopeVersions))
+		for scopeKey := range scopeVersions {
+			scopeIDs = append(scopeIDs, scopeKey.ID)
+		}
+		if err := provider.database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ?", tenantID, scopeIDs).
+			Find(&authorizations).Error; err != nil {
+			return nil, err
+		}
+		for _, authorization := range authorizations {
+			scopeVersions[supplyChainScopeVersionKey{ID: authorization.ID, Version: authorization.Version}] = authorization
+		}
 	}
 	pairs := make([]SupplyChainQueryDataPair, 0, len(rows))
 	for _, row := range rows {
 		buyer, buyerExists := itemMap[row.BuyerItemID]
 		seller, sellerExists := itemMap[row.SellerItemID]
-		if !buyerExists || !sellerExists || buyer.Role != model.SupplyChainRoleBuyer || seller.Role != model.SupplyChainRoleSeller || row.BuyerItemID == row.SellerItemID {
+		if !buyerExists || !sellerExists || buyer.Role != model.SupplyChainRoleBuyer || seller.Role != model.SupplyChainRoleSeller ||
+			row.BuyerItemID == row.SellerItemID || buyer.Historical || seller.Historical ||
+			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
+			row.BuyerRevision != buyer.CurrentRevision || row.SellerRevision != seller.CurrentRevision ||
+			!supplyChainPairScopeActive(tenantID, row, scopeVersions, now) {
 			continue
 		}
 		pairs = append(pairs, SupplyChainQueryDataPair{PairID: row.ID, BuyerItemID: row.BuyerItemID, SellerItemID: row.SellerItemID})
 	}
 	return pairs, nil
+}
+
+type supplyChainScopeVersionKey struct {
+	ID      string
+	Version uint
+}
+
+func supplyChainPairScopeVersions(rows []model.SupplyChainMatchPair) map[supplyChainScopeVersionKey]model.SupplyChainMatchScopeAuthorization {
+	versions := make(map[supplyChainScopeVersionKey]model.SupplyChainMatchScopeAuthorization)
+	for _, row := range rows {
+		if row.MatchScopeID == nil || row.MatchScopeVersion == nil {
+			continue
+		}
+		id := strings.TrimSpace(*row.MatchScopeID)
+		if id == "" || *row.MatchScopeVersion == 0 {
+			continue
+		}
+		versions[supplyChainScopeVersionKey{ID: id, Version: *row.MatchScopeVersion}] = model.SupplyChainMatchScopeAuthorization{}
+	}
+	return versions
+}
+
+func supplyChainPairScopeActive(
+	tenantID uint,
+	pair model.SupplyChainMatchPair,
+	scopes map[supplyChainScopeVersionKey]model.SupplyChainMatchScopeAuthorization,
+	now time.Time,
+) bool {
+	if pair.TenantID != tenantID || pair.InvalidatedAt != nil || pair.MatchScopeID == nil || pair.MatchScopeVersion == nil {
+		return false
+	}
+	switch pair.Status {
+	case "pending", "notified", "accepted":
+	default:
+		return false
+	}
+	scopeID := strings.TrimSpace(*pair.MatchScopeID)
+	scopeVersion := *pair.MatchScopeVersion
+	if scopeID == "" || scopeVersion == 0 {
+		return false
+	}
+	authorization, exists := scopes[supplyChainScopeVersionKey{ID: scopeID, Version: scopeVersion}]
+	if !exists || authorization.ID == "" || authorization.TenantID != tenantID ||
+		authorization.ID != scopeID || authorization.Version != scopeVersion ||
+		authorization.Status != model.SupplyChainStatusActive {
+		return false
+	}
+	if authorization.EffectiveAt != nil && now.Before(*authorization.EffectiveAt) {
+		return false
+	}
+	if authorization.ExpiresAt != nil && !now.Before(*authorization.ExpiresAt) {
+		return false
+	}
+	return true
 }
 
 func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryTask(ctx context.Context, tenantID uint, request SupplyChainQueryDataRequest, accountID string) (SupplyChainQueryDataTask, error) {
@@ -500,6 +658,10 @@ func buildSupplyChainQueryProofRequest(tenantID uint, viewerUserID uint, items [
 			if _, exists := seenAccounts[evidence.SourceAccountID]; !exists && evidence.SourceAccountID != "" {
 				seenAccounts[evidence.SourceAccountID] = struct{}{}
 				accountIDs = append(accountIDs, evidence.SourceAccountID)
+			}
+			if strings.EqualFold(strings.TrimSpace(evidence.SourceType), "manual") ||
+				strings.HasPrefix(strings.TrimSpace(evidence.MessageID), "manual:") {
+				continue
 			}
 			source := SupplyChainQuerySourceReference{
 				AccountID: evidence.SourceAccountID, SessionID: evidence.SessionID,

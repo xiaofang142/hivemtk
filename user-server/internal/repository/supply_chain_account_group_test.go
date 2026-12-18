@@ -45,3 +45,27 @@ func TestSupplyChainAccountGroupTenantAdminCheckRejectsCrossTenantActor(t *testi
 		t.Fatalf("same-tenant admin row is required before writes, got %v", err)
 	}
 }
+
+func TestSupplyChainAccountGroupRepository_ReplaceMembersRejectsDisabledChannelAccount(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.ChannelAccount{}, &model.SupplyChainAccountNotificationGroup{}).WithContext(ctx)
+	admin := model.SystemUser{TenantID: 7, Username: "supply-chain-group-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, WeComUserID: "synthetic-admin-wecom"}
+	if err := database.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 7, ChannelID: 1, Name: "disabled-account", Type: "dm", Status: 0, IdentifyCode: "synthetic-disabled-group-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupRepository := repository.NewSupplyChainAccountGroupRepositoryWithDB(database)
+	_, err := groupRepository.ReplaceMembers(ctx, admin.ID, model.SupplyChainAccountNotificationGroup{TenantID: 7, Version: 1}, []string{"31"}, []uint{admin.ID}, "disabled account")
+	if !errors.Is(err, repository.ErrSupplyChainAccountGroupConflict) {
+		t.Fatalf("disabled channel account must be rejected for account group replace, got %v", err)
+	}
+	var groups int64
+	if err := database.Model(&model.SupplyChainAccountNotificationGroup{}).Count(&groups).Error; err != nil {
+		t.Fatal(err)
+	}
+	if groups != 0 {
+		t.Fatalf("disabled account must not create group, got %d", groups)
+	}
+}

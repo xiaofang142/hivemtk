@@ -199,6 +199,7 @@ const pathToModule = {
   'sop-template': 'sopTemplateKb',
   'ops-overview': 'ops',
   'sales-cockpit': 'ops',
+  'supply-chain': 'supplyChain',
   'workflow-orchestrator': 'workflowOrchestrator',
   'geo-tools': 'geoTools',
   'geo': 'geoTools',
@@ -320,7 +321,8 @@ router.beforeEach(async (to, from, next) => {
     if (userStore.role !== 'admin') {
       const personalPaths = ['/profile', '/notifications']
       const isPersonal = personalPaths.some(p => to.path === p || to.path.startsWith(p + '/'))
-      if (!isPersonal && !permissionStore.canAccessPath(to.path)) {
+      const isSupplyChainEmployeePath = to.meta?.supplyChainEmployee === true || to.path === '/supplyChain/workspace' || to.path.startsWith('/supplyChain/workspace/') || to.path.startsWith('/supplyChain/leads/') || to.path.startsWith('/supply-chain/notifications/')
+      if (!isPersonal && !isSupplyChainEmployeePath && !permissionStore.canAccessPath(to.path)) {
         if (to.path === '/messageHub/list') {
           next({ path: permissionStore.getMenuReturnPath(undefined, to.path), replace: true })
           return

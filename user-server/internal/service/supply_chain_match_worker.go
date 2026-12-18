@@ -333,18 +333,24 @@ func (worker *SupplyChainMatchWorker) loadAccountContext(ctx context.Context, te
 		strconv.FormatUint(uint64(accountContext.Account.ID), 10) != accountID {
 		return nil, SupplyChainMatchWorkerFailureAccountNotReady
 	}
-	switch SupplyChainNotificationTemplateChannel(accountContext.ChannelCode) {
-	case SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
-	default:
-		return nil, SupplyChainMatchWorkerFailureAccountNotReady
-	}
 	if len(accountContext.Snapshots) == 0 {
 		return nil, SupplyChainMatchWorkerFailureAccountNotReady
 	}
-	if accountContext.ActiveTemplate == nil || accountContext.ActiveTemplate.TenantID != tenantID ||
-		accountContext.ActiveTemplate.TemplateKey != accountContext.ChannelCode || accountContext.ActiveTemplate.Version == 0 ||
-		strings.TrimSpace(accountContext.ActiveTemplate.Title) == "" || strings.TrimSpace(accountContext.ActiveTemplate.Body) == "" {
-		return nil, SupplyChainMatchWorkerFailureTemplateMissing
+	seenEmployees := make(map[uint]bool, len(accountContext.Snapshots))
+	for _, snapshot := range accountContext.Snapshots {
+		channel := strings.ToLower(strings.TrimSpace(snapshot.IdentitySource))
+		if snapshot.TenantID != tenantID || snapshot.ChannelAccountID != accountID ||
+			snapshot.GroupID != accountContext.Group.GroupID || snapshot.GroupVersion != accountContext.Group.Version ||
+			snapshot.EmployeeUserID == 0 || seenEmployees[snapshot.EmployeeUserID] ||
+			strings.TrimSpace(snapshot.ChannelIdentity) == "" {
+			return nil, SupplyChainMatchWorkerFailureAccountNotReady
+		}
+		switch SupplyChainNotificationTemplateChannel(channel) {
+		case SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
+		default:
+			return nil, SupplyChainMatchWorkerFailureAccountNotReady
+		}
+		seenEmployees[snapshot.EmployeeUserID] = true
 	}
 	return accountContext, ""
 }
@@ -368,50 +374,63 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 	notifications := make([]repository.SupplyChainNotificationEventWrite, 0, len(sides))
 	for _, side := range sides {
 		accountContext := side.context
-		template := accountContext.ActiveTemplate
-		if template == nil || template.TemplateKey != accountContext.ChannelCode || template.Version == 0 {
-			return nil, SupplyChainMatchWorkerFailureTemplateMissing
-		}
-		recipients := make([]repository.SupplyChainNotificationRecipientWrite, 0, len(accountContext.Snapshots))
-		seenEmployees := make(map[uint]bool, len(accountContext.Snapshots))
+		channels := make(map[string][]model.SupplyChainAccountGroupSnapshot)
 		for _, snapshot := range accountContext.Snapshots {
-			if snapshot.TenantID != tenantID || snapshot.ChannelAccountID != side.accountID ||
-				snapshot.GroupID != accountContext.Group.GroupID || snapshot.GroupVersion != accountContext.Group.Version ||
-				snapshot.EmployeeUserID == 0 || seenEmployees[snapshot.EmployeeUserID] ||
-				strings.TrimSpace(snapshot.ChannelIdentity) == "" || snapshot.IdentitySource != accountContext.ChannelCode {
+			channel := strings.ToLower(strings.TrimSpace(snapshot.IdentitySource))
+			channels[channel] = append(channels[channel], snapshot)
+		}
+		channelNames := make([]string, 0, len(channels))
+		for channel := range channels {
+			channelNames = append(channelNames, channel)
+		}
+		sort.Strings(channelNames)
+		for _, channel := range channelNames {
+			template := accountContext.ActiveTemplates[channel]
+			if template == nil || template.TenantID != tenantID || template.TemplateKey != channel || template.Version == 0 ||
+				strings.TrimSpace(template.Title) == "" || strings.TrimSpace(template.Body) == "" {
+				return nil, SupplyChainMatchWorkerFailureTemplateMissing
+			}
+			recipients := make([]repository.SupplyChainNotificationRecipientWrite, 0, len(channels[channel]))
+			seenEmployees := make(map[uint]bool, len(channels[channel]))
+			for _, snapshot := range channels[channel] {
+				if snapshot.TenantID != tenantID || snapshot.ChannelAccountID != side.accountID ||
+					snapshot.GroupID != accountContext.Group.GroupID || snapshot.GroupVersion != accountContext.Group.Version ||
+					snapshot.EmployeeUserID == 0 || seenEmployees[snapshot.EmployeeUserID] ||
+					strings.TrimSpace(snapshot.ChannelIdentity) == "" || strings.ToLower(strings.TrimSpace(snapshot.IdentitySource)) != channel {
+					return nil, SupplyChainMatchWorkerFailureAccountNotReady
+				}
+				seenEmployees[snapshot.EmployeeUserID] = true
+				visibility, err := worker.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
+					TenantID: tenantID, EmployeeUserID: snapshot.EmployeeUserID,
+					GroupID: accountContext.Group.GroupID, GroupVersion: accountContext.Group.Version,
+					Buyer: buyerTarget, Seller: sellerTarget,
+				})
+				if err != nil {
+					return nil, SupplyChainMatchWorkerFailureVisibility
+				}
+				buyerProof, ok := supplyChainPublicationVisibilityProof(tenantID, buyerTarget, visibility.Buyer)
+				if !ok {
+					return nil, SupplyChainMatchWorkerFailureVisibility
+				}
+				sellerProof, ok := supplyChainPublicationVisibilityProof(tenantID, sellerTarget, visibility.Seller)
+				if !ok {
+					return nil, SupplyChainMatchWorkerFailureVisibility
+				}
+				recipients = append(recipients, repository.SupplyChainNotificationRecipientWrite{
+					EmployeeUserID: snapshot.EmployeeUserID, ChannelIdentity: snapshot.ChannelIdentity,
+					IdentityVersion: 1, BuyerVisibility: buyerProof, SellerVisibility: sellerProof,
+				})
+			}
+			if len(recipients) == 0 {
 				return nil, SupplyChainMatchWorkerFailureAccountNotReady
 			}
-			seenEmployees[snapshot.EmployeeUserID] = true
-			visibility, err := worker.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
-				TenantID: tenantID, EmployeeUserID: snapshot.EmployeeUserID,
-				GroupID: accountContext.Group.GroupID, GroupVersion: accountContext.Group.Version,
-				Buyer: buyerTarget, Seller: sellerTarget,
-			})
-			if err != nil {
-				return nil, SupplyChainMatchWorkerFailureVisibility
-			}
-			buyerProof, ok := supplyChainPublicationVisibilityProof(tenantID, buyerTarget, visibility.Buyer)
-			if !ok {
-				return nil, SupplyChainMatchWorkerFailureVisibility
-			}
-			sellerProof, ok := supplyChainPublicationVisibilityProof(tenantID, sellerTarget, visibility.Seller)
-			if !ok {
-				return nil, SupplyChainMatchWorkerFailureVisibility
-			}
-			recipients = append(recipients, repository.SupplyChainNotificationRecipientWrite{
-				EmployeeUserID: snapshot.EmployeeUserID, ChannelIdentity: snapshot.ChannelIdentity,
-				IdentityVersion: 1, BuyerVisibility: buyerProof, SellerVisibility: sellerProof,
+			notifications = append(notifications, repository.SupplyChainNotificationEventWrite{
+				NotificationID:   supplyChainMatchWorkerNotificationID(tenantID, buyerStored.Item.ID, buyerStored.Item.CurrentRevision, sellerStored.Item.ID, sellerStored.Item.CurrentRevision, side.accountID, accountContext.Group.GroupID, accountContext.Group.Version, channel),
+				ChannelAccountID: side.accountID, GroupID: accountContext.Group.GroupID,
+				GroupVersion: accountContext.Group.Version, TemplateVersion: template.Version,
+				Channel: channel, Recipients: recipients,
 			})
 		}
-		if len(recipients) == 0 {
-			return nil, SupplyChainMatchWorkerFailureAccountNotReady
-		}
-		notifications = append(notifications, repository.SupplyChainNotificationEventWrite{
-			NotificationID:   supplyChainMatchWorkerNotificationID(tenantID, buyerStored.Item.ID, buyerStored.Item.CurrentRevision, sellerStored.Item.ID, sellerStored.Item.CurrentRevision, side.accountID, accountContext.Group.GroupID, accountContext.Group.Version),
-			ChannelAccountID: side.accountID, GroupID: accountContext.Group.GroupID,
-			GroupVersion: accountContext.Group.Version, TemplateVersion: template.Version,
-			Channel: accountContext.ChannelCode, Recipients: recipients,
-		})
 	}
 	return notifications, ""
 }
@@ -424,35 +443,41 @@ func supplyChainVisibilitySideForStored(stored *repository.SupplyChainMatchStore
 		CustomerID: stored.Item.CustomerID, ItemID: stored.Item.ID, SourceAccountID: stored.Item.SourceAccountID,
 	}
 	for _, evidence := range stored.Evidence {
-		if evidence.SourceType != "system_message" {
-			continue
+		source := SupplyChainNotificationVisibilitySource{
+			EvidenceID: evidence.ID, AccountID: evidence.ChannelAccountID, SourceType: evidence.SourceType,
+			SessionID: evidence.ConversationID, ExternalEventID: evidence.ExternalEventID, AuthorID: evidence.AuthorID,
 		}
-		side.Sources = append(side.Sources, SupplyChainNotificationVisibilitySource{
-			AccountID: evidence.ChannelAccountID, SessionID: evidence.ConversationID,
-			MessageID: strconv.FormatUint(evidence.SystemMessageID, 10), AuthorID: evidence.AuthorID,
-		})
+		if evidence.SystemMessageID > 0 {
+			source.MessageID = strconv.FormatUint(evidence.SystemMessageID, 10)
+		}
+		if evidence.SourceType == "manual" && strings.TrimSpace(source.AccountID) == "" {
+			source.AccountID = stored.Item.SourceAccountID
+		}
+		side.Sources = append(side.Sources, source)
 	}
 	return side
 }
 
 func supplyChainPublicationVisibilityProof(tenantID uint, side SupplyChainNotificationVisibilitySide, result SupplyChainNotificationVisibilitySideResult) (repository.SupplyChainNotificationVisibilityProof, bool) {
-	if !result.Proven || len(result.Sources) != len(side.Sources) {
-		return repository.SupplyChainNotificationVisibilityProof{}, false
-	}
+	proven := result.Proven && len(result.Sources) == len(side.Sources)
 	proof := repository.SupplyChainNotificationVisibilityProof{
-		TenantID: tenantID, Current: true, Proven: true, Customer: result.Customer, Item: result.Item,
+		TenantID: tenantID, Current: true, Proven: proven,
+		Customer: proven && result.Customer, Item: proven && result.Item,
 		Sources: make([]repository.SupplyChainNotificationSourceVisibilityProof, len(side.Sources)),
 	}
 	for index, source := range side.Sources {
+		visible := proven && index < len(result.Sources) && result.Sources[index]
 		proof.Sources[index] = repository.SupplyChainNotificationSourceVisibilityProof{
-			SessionID: source.SessionID, MessageID: source.MessageID, Visible: result.Sources[index],
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID,
+			ExternalEventID: source.ExternalEventID, AuthorID: source.AuthorID, Visible: visible,
 		}
 	}
 	return proof, true
 }
 
-func supplyChainMatchWorkerNotificationID(tenantID uint, buyerItemID string, buyerRevision uint, sellerItemID string, sellerRevision uint, accountID, groupID string, groupVersion uint) string {
-	material := fmt.Sprintf("%d|%s|%d|%s|%d|%s|%s|%d", tenantID, buyerItemID, buyerRevision, sellerItemID, sellerRevision, accountID, groupID, groupVersion)
+func supplyChainMatchWorkerNotificationID(tenantID uint, buyerItemID string, buyerRevision uint, sellerItemID string, sellerRevision uint, accountID, groupID string, groupVersion uint, channel string) string {
+	material := fmt.Sprintf("%d|%s|%d|%s|%d|%s|%s|%d|%s", tenantID, buyerItemID, buyerRevision, sellerItemID, sellerRevision, accountID, groupID, groupVersion, channel)
 	sum := sha256.Sum256([]byte(material))
 	return "scn-" + hex.EncodeToString(sum[:16])
 }

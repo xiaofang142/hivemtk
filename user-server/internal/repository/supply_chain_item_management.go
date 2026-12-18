@@ -20,10 +20,12 @@ import (
 )
 
 var (
-	ErrSupplyChainManualItemUnavailable     = errors.New("supply-chain manual item repository unavailable")
-	ErrSupplyChainManualItemInvalid         = errors.New("supply-chain manual item invalid")
-	ErrSupplyChainManualItemNotFound        = errors.New("supply-chain manual item not found")
-	ErrSupplyChainManualItemIdentityChanged = errors.New("supply-chain item identity cannot change")
+	ErrSupplyChainManualItemUnavailable      = errors.New("supply-chain manual item repository unavailable")
+	ErrSupplyChainManualItemInvalid          = errors.New("supply-chain manual item invalid")
+	ErrSupplyChainManualItemNotFound         = errors.New("supply-chain manual item not found")
+	ErrSupplyChainManualItemIdentityChanged  = errors.New("supply-chain item identity cannot change")
+	ErrSupplyChainManualItemVersionConflict  = errors.New("supply-chain item version conflict")
+	ErrSupplyChainManualItemTransitionDenied = errors.New("supply-chain item transition denied")
 )
 
 type SupplyChainManualEvidenceWrite struct {
@@ -32,6 +34,7 @@ type SupplyChainManualEvidenceWrite struct {
 }
 
 type SupplyChainManualItemWrite struct {
+	ExpectedVersion    uint
 	Role               string
 	CustomerID         string
 	SourceAccountID    string
@@ -122,6 +125,12 @@ func (repository *supplyChainItemRepository) AppendManualSupplyChainRevision(ctx
 		if write.Role != updated.Role || write.CustomerID != updated.CustomerID || write.SourceAccountID != updated.SourceAccountID {
 			return ErrSupplyChainManualItemIdentityChanged
 		}
+		if write.ExpectedVersion > 0 && write.ExpectedVersion != updated.CurrentRevision {
+			return ErrSupplyChainManualItemVersionConflict
+		}
+		if write.Status != updated.Status && !validSupplyChainManualStatusTransition(updated.Status, write.Status) {
+			return ErrSupplyChainManualItemTransitionDenied
+		}
 		nextRevision := updated.CurrentRevision + 1
 		revision, err := supplyChainManualRevision(tenantID, updated.ID, nextRevision, write, "manual")
 		if err != nil {
@@ -157,6 +166,14 @@ func (repository *supplyChainItemRepository) AppendManualSupplyChainRevision(ctx
 }
 
 func (repository *supplyChainItemRepository) TransitionSupplyChainItemStatus(ctx context.Context, tenantID uint, itemID string, status string, reason string, actorID string) (*model.SupplyChainItem, error) {
+	return repository.transitionSupplyChainItemStatus(ctx, tenantID, itemID, 0, status, reason, actorID)
+}
+
+func (repository *supplyChainItemRepository) TransitionSupplyChainItemStatusWithVersion(ctx context.Context, tenantID uint, itemID string, expectedVersion uint, status string, reason string, actorID string) (*model.SupplyChainItem, error) {
+	return repository.transitionSupplyChainItemStatus(ctx, tenantID, itemID, expectedVersion, status, reason, actorID)
+}
+
+func (repository *supplyChainItemRepository) transitionSupplyChainItemStatus(ctx context.Context, tenantID uint, itemID string, expectedVersion uint, status string, reason string, actorID string) (*model.SupplyChainItem, error) {
 	if !validSupplyChainManualContext(repository, ctx, tenantID) || strings.TrimSpace(itemID) == "" ||
 		!validSupplyChainManualStatus(status) || strings.TrimSpace(reason) == "" || len(reason) > 160 ||
 		strings.TrimSpace(actorID) == "" || len(actorID) > 128 {
@@ -170,6 +187,12 @@ func (repository *supplyChainItemRepository) TransitionSupplyChainItemStatus(ctx
 				return ErrSupplyChainManualItemNotFound
 			}
 			return err
+		}
+		if expectedVersion > 0 && expectedVersion != updated.CurrentRevision {
+			return ErrSupplyChainManualItemVersionConflict
+		}
+		if updated.Status == status || !validSupplyChainManualStatusTransition(updated.Status, status) {
+			return ErrSupplyChainManualItemTransitionDenied
 		}
 		var current model.SupplyChainItemRevision
 		if err := transaction.Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, updated.ID, updated.CurrentRevision).First(&current).Error; err != nil {
@@ -256,6 +279,50 @@ func validSupplyChainManualStatus(status string) bool {
 	default:
 		return false
 	}
+}
+
+func validSupplyChainManualStatusTransition(from, to string) bool {
+	if !validSupplyChainManualStatus(from) || !validSupplyChainManualStatus(to) {
+		return false
+	}
+	if from == to {
+		return true
+	}
+	switch from {
+	case "review_required":
+		switch to {
+		case "active", "paused", "withdrawn", "archived":
+			return true
+		}
+	case "active":
+		switch to {
+		case "paused", "fulfilled", "withdrawn", "expired", "archived":
+			return true
+		}
+	case "paused":
+		switch to {
+		case "active", "fulfilled", "withdrawn", "expired", "archived":
+			return true
+		}
+	case "fulfilled":
+		switch to {
+		case "active", "withdrawn", "archived":
+			return true
+		}
+	case "withdrawn":
+		switch to {
+		case "review_required", "active", "archived":
+			return true
+		}
+	case "expired":
+		switch to {
+		case "active", "withdrawn", "archived":
+			return true
+		}
+	case "archived":
+		return false
+	}
+	return false
 }
 
 func supplyChainManualRevision(tenantID uint, itemID string, revisionNumber uint, write SupplyChainManualItemWrite, manualSource string) (*model.SupplyChainItemRevision, error) {

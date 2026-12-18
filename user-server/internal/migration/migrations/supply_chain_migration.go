@@ -31,6 +31,7 @@ func (m *SupplyChainMigration) Up(ctx context.Context) error {
 	db := m.db.WithContext(tenant.WithSystemScope(ctx))
 	if err := db.AutoMigrate(
 		&model.SupplyChainAgent{},
+		&model.SupplyChainAgentRevision{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainMatchScopeAuditEvent{},
@@ -70,6 +71,8 @@ var supplyChainConstraints = []string{
 	`DROP INDEX IF EXISTS uq_supply_chain_pair_scope`,
 	`CREATE INDEX IF NOT EXISTS idx_supply_chain_pair_scope ON supply_chain_match_pairs (tenant_id, match_scope_id, match_scope_version)`,
 	`DROP INDEX IF EXISTS uq_supply_chain_employee_action`,
+	`DROP INDEX IF EXISTS uq_supply_chain_task_item_identity`,
+	`CREATE INDEX IF NOT EXISTS idx_supply_chain_task_item_item ON supply_chain_task_items (tenant_id, item_id)`,
 	`DROP INDEX IF EXISTS uq_supply_chain_template_revision_id`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_template_revision_id ON supply_chain_notification_template_revisions (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_agent_tenant_id ON supply_chain_agents (tenant_id, id)`,
@@ -82,8 +85,9 @@ var supplyChainConstraints = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_knowledge_fact_evidence_tenant ON supply_chain_knowledge_facts (tenant_id, item_id, item_revision, evidence_id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_task_tenant_id ON supply_chain_tasks (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_task_item ON supply_chain_task_items (tenant_id, task_id, ordinal)`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_task_item_identity ON supply_chain_task_items (tenant_id, item_id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_pair_tenant_id ON supply_chain_match_pairs (tenant_id, id)`,
+	`DROP INDEX IF EXISTS uq_supply_chain_notification_event`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_event ON supply_chain_notification_events (tenant_id, pair_id, channel_account_id, channel)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_tenant_id ON supply_chain_notification_events (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_recipient_tenant_id ON supply_chain_notification_recipients (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_contribution_pair_tenant ON supply_chain_recommendation_contributions (tenant_id, pair_id, customer_id, role)`,
@@ -137,7 +141,7 @@ var supplyChainConstraints = []string{
 	`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'tr_supply_chain_scope_audit_immutable' AND tgrelid = 'supply_chain_match_scope_audit_events'::regclass) THEN CREATE TRIGGER tr_supply_chain_scope_audit_immutable BEFORE UPDATE OR DELETE ON supply_chain_match_scope_audit_events FOR EACH ROW EXECUTE FUNCTION supply_chain_reject_audit_mutation(); END IF; END $$`,
 	`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'tr_supply_chain_outbox_history_immutable' AND tgrelid = 'supply_chain_outbox_delivery_history'::regclass) THEN CREATE TRIGGER tr_supply_chain_outbox_history_immutable BEFORE UPDATE OR DELETE ON supply_chain_outbox_delivery_history FOR EACH ROW EXECUTE FUNCTION supply_chain_reject_audit_mutation(); END IF; END $$`,
 	`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'tr_supply_chain_template_release_immutable' AND tgrelid = 'supply_chain_notification_template_releases'::regclass) THEN CREATE TRIGGER tr_supply_chain_template_release_immutable BEFORE UPDATE OR DELETE ON supply_chain_notification_template_releases FOR EACH ROW EXECUTE FUNCTION supply_chain_reject_audit_mutation(); END IF; END $$`,
-	`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_supply_chain_config_audit_entity') THEN ALTER TABLE supply_chain_config_audits ADD CONSTRAINT ck_supply_chain_config_audit_entity CHECK (entity_type IN ('agent', 'binding')); END IF; END $$`,
+	`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_supply_chain_config_audit_entity') THEN ALTER TABLE supply_chain_config_audits ADD CONSTRAINT ck_supply_chain_config_audit_entity CHECK (entity_type IN ('agent', 'binding', 'scope', 'group')); END IF; END $$`,
 	`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'tr_supply_chain_config_audit_immutable' AND tgrelid = 'supply_chain_config_audits'::regclass) THEN CREATE TRIGGER tr_supply_chain_config_audit_immutable BEFORE UPDATE OR DELETE ON supply_chain_config_audits FOR EACH ROW EXECUTE FUNCTION supply_chain_reject_audit_mutation(); END IF; END $$`,
 }
 
@@ -147,6 +151,7 @@ func (m *SupplyChainMigration) Down(context.Context) error {
 	}
 	declineTableDrop(m.Version(),
 		"supply_chain_agents",
+		"supply_chain_agent_revisions",
 		"supply_chain_account_bindings",
 		"supply_chain_match_scope_authorizations",
 		"supply_chain_match_scope_audit_events",

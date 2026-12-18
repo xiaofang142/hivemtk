@@ -657,7 +657,7 @@ func TestSCAcceptanceCrossAccountBidirectionalMatchingAndPreRankFiltering(t *tes
 	if firstPair.PairID != pairAd || firstPair.BuyerItemID != buyerAdID || firstPair.SellerItemID != sellerAdID ||
 		firstPair.BuyerCustomerID != fixture.customers["jia"].ID || firstPair.SellerCustomerID != fixture.customers["yi"].ID ||
 		firstPair.FitClass != "exact" || firstPair.PairStatus != "pending" ||
-		!firstPair.Created || firstPair.Updated || firstPair.ContributionCreated != 2 ||
+		!firstPair.Created || firstPair.Updated || firstPair.ContributionCreated != 0 ||
 		firstPair.MatchScopeID != scope.ID || firstPair.MatchScopeVersion != scope.Version {
 		t.Fatalf("unexpected first cross-group pair result: %+v", firstPair)
 	}
@@ -712,25 +712,9 @@ func TestSCAcceptanceCrossAccountBidirectionalMatchingAndPreRankFiltering(t *tes
 		repeated.Pairs[0].ContributionCreated != 0 {
 		t.Fatalf("repeated task must not duplicate pair or contribution: %+v", repeated)
 	}
-	if fixture.countRows(&model.SupplyChainMatchPair{}) != 1 || fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 2 {
-		t.Fatalf("canonical pair/contribution row counts wrong: pairs=%d contributions=%d",
+	if fixture.countRows(&model.SupplyChainMatchPair{}) != 1 || fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 0 {
+		t.Fatalf("match run must persist pair without premature contributions: pairs=%d contributions=%d",
 			fixture.countRows(&model.SupplyChainMatchPair{}), fixture.countRows(&model.SupplyChainRecommendationContribution{}))
-	}
-	var contributions []model.SupplyChainRecommendationContribution
-	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Order("id ASC").Find(&contributions).Error; err != nil {
-		t.Fatal(err)
-	}
-	contributionKeys := map[string]string{}
-	for _, contribution := range contributions {
-		contributionKeys[contribution.PairID+"|"+contribution.CustomerID+"|"+contribution.Role] = "present"
-	}
-	for _, expected := range []string{
-		pairAd + "|" + fixture.customers["jia"].ID + "|buyer",
-		pairAd + "|" + fixture.customers["yi"].ID + "|seller",
-	} {
-		if contributionKeys[expected] == "" {
-			t.Fatalf("missing canonical contribution %s in %+v", expected, contributions)
-		}
 	}
 
 	scopeRepository := repository.NewSupplyChainScopeAdminRepositoryWithDB(fixture.db)
@@ -823,13 +807,13 @@ func TestSCAcceptanceMultipleCanonicalPairsWithinOneAuthorizedScope(t *testing.T
 	_, second := fixture.runSingleMatchTask("buyerTutor", deniedItems, nil)
 	if second.Status != service.SupplyChainMatchRunStatusMatched || len(second.Pairs) != 1 ||
 		second.Pairs[0].PairID != expectedPair || !second.Pairs[0].Created ||
-		second.Pairs[0].ContributionCreated != 2 {
+		second.Pairs[0].ContributionCreated != 0 {
 		t.Fatalf("same authorized scope must persist multiple canonical pairs: second=%+v expectedPair=%s",
 			second, expectedPair)
 	}
 	if fixture.countRows(&model.SupplyChainMatchPair{}) != 2 ||
-		fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 4 {
-		t.Fatalf("two canonical pairs need two pairs and four contributions, got pairs=%d contributions=%d",
+		fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 0 {
+		t.Fatalf("two canonical pairs must persist without premature contributions, got pairs=%d contributions=%d",
 			fixture.countRows(&model.SupplyChainMatchPair{}), fixture.countRows(&model.SupplyChainRecommendationContribution{}))
 	}
 }
@@ -1105,8 +1089,10 @@ func TestSCAcceptanceNotificationPublicationProjectionDispatchAndUnknown(t *test
 	}}
 	missingSourceInput.Recipients[0].Seller.Sources = append(missingSourceInput.Recipients[0].Seller.Sources,
 		service.SupplyChainNotificationSourceVisibilityProof{SessionID: "extra", MessageID: "extra", Visible: true})
-	if badViews, badErr := service.ProjectSupplyChainNotification(missingSourceInput); !errors.Is(badErr, service.ErrSupplyChainNotificationAuthorizationUnproven) || badViews != nil {
-		t.Fatalf("mismatched per-source proof shape must fail closed: views=%+v err=%v", badViews, badErr)
+	if badViews, badErr := service.ProjectSupplyChainNotification(missingSourceInput); badErr != nil || len(badViews) != 1 ||
+		badViews[0].Kind != service.SupplyChainNotificationSafeTaskView || badViews[0].Buyer != nil || badViews[0].Seller != nil ||
+		badViews[0].Task != "有一条新的供需线索待处理" {
+		t.Fatalf("mismatched per-source proof shape must fail closed to generic safe task: views=%+v err=%v", badViews, badErr)
 	}
 
 	staleMembershipInput := dispatchInput
@@ -1231,7 +1217,7 @@ func TestSCAcceptanceEmployeeActionsAndReadonlyTrace(t *testing.T) {
 	}{
 		{"opened", "", "", "合成验收打开通知", ""},
 		{"read", "", "", "合成验收标记已读", ""},
-		{"claimed", "", "claimed", "合成验收认领", ""},
+		{"claimed", "unhandled", "claimed", "合成验收认领", ""},
 		{"qualified", "claimed", "qualified", "合成验收核实", evidenceID},
 		{"contacted", "qualified", "contacted", "合成验收联系", ""},
 		{"resolved", "contacted", "resolved", "合成验收解决", ""},
@@ -1370,11 +1356,16 @@ func TestSCAcceptanceEmployeeActionsAndReadonlyTrace(t *testing.T) {
 		repository.NewSupplyChainReadonlyTraceRepositoryWithDB(fixture.db),
 		repository.NewSupplyChainTraceRoleAuthorizerWithDB(fixture.db),
 	)
-	traceResult, err := traceService.GetSupplyChainReadonlyTrace(fixture.ctx, observer.ID, service.SupplyChainReadonlyTraceRequest{
+	if _, err := traceService.GetSupplyChainReadonlyTrace(fixture.ctx, observer.ID, service.SupplyChainReadonlyTraceRequest{
+		TenantID: fixture.tenantID, EventID: eventID,
+	}); !errors.Is(err, service.ErrSupplyChainReadonlyTraceForbidden) {
+		t.Fatalf("non-admin trace observer must be denied, got %v", err)
+	}
+	traceResult, err := traceService.GetSupplyChainReadonlyTrace(fixture.ctx, admin.ID, service.SupplyChainReadonlyTraceRequest{
 		TenantID: fixture.tenantID, EventID: eventID,
 	})
 	if err != nil {
-		t.Fatalf("observer trace query failed: %v", err)
+		t.Fatalf("admin trace query failed: %v", err)
 	}
 	if traceResult.TenantID != fixture.tenantID || traceResult.Anchor.EventID != eventID || len(traceResult.Tasks) == 0 {
 		t.Fatalf("trace anchor/task mismatch: %+v", traceResult)
@@ -1521,7 +1512,7 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	_, initialRun := fixture.runSingleMatchTask("buyerAd", map[string]bool{deniedItem: true}, nil)
 	if initialRun.Status != service.SupplyChainMatchRunStatusMatched ||
 		fixture.countRows(&model.SupplyChainMatchPair{}) != 1 ||
-		fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 2 {
+		fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 0 {
 		t.Fatalf("initial matching setup failed: %+v", initialRun)
 	}
 	accountG := model.ChannelAccount{
@@ -1611,7 +1602,7 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	}
 	if oldResult.Status != service.SupplyChainMatchRunStatusPermissionDenied ||
 		oldResult.FailureCode != service.SupplyChainMatchRunFailureScopeDenied ||
-		oldResult.InvalidatedPairCount != 1 {
+		oldResult.InvalidatedPairCount != 0 {
 		t.Fatalf("old-scope task must be denied and invalidate old pairs: %+v", oldResult)
 	}
 	var invalidatedPairs []model.SupplyChainMatchPair
@@ -1743,7 +1734,7 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	for _, pair := range newRunResult.Pairs {
 		if pair.SellerItemID == fixture.items["sellerTutorG"].Item.ID {
 			foundNewG = true
-			if !pair.Created || pair.ContributionCreated != 2 || pair.SellerSourceAccountID != fixture.accountIDs["G"] {
+			if !pair.Created || pair.ContributionCreated != 0 || pair.SellerSourceAccountID != fixture.accountIDs["G"] {
 				t.Fatalf("new account G pair contribution mismatch: %+v", pair)
 			}
 		}
@@ -1751,14 +1742,15 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	if !foundNewG || len(newRunResult.Pairs) != 1 {
 		t.Fatalf("explicitly granted account G must participate in matching: %+v", newRunResult.Pairs)
 	}
-	if fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 4 {
-		t.Fatalf("expected two prior contributions plus two for new G pair, got %d",
+	if fixture.countRows(&model.SupplyChainRecommendationContribution{}) != 0 {
+		t.Fatalf("match-only runs must not create contributions, got %d",
 			fixture.countRows(&model.SupplyChainRecommendationContribution{}))
 	}
 }
 
 func TestSCAcceptanceMultiItemSingleMessageDraftPersistence(t *testing.T) {
 	fixture := scAcceptanceNewBaseFixture(t)
+	fixture.grantSixAccountScope()
 	content := "合成验收：需要上海美业抖音信息流投放，预算人民币8000元每项目；还需要20条短视频剪辑，预算人民币3000元每批。"
 	sender := fixture.customers["jia"]
 	if sender.ID == "" {
@@ -1773,13 +1765,15 @@ func TestSCAcceptanceMultiItemSingleMessageDraftPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub.Content, hub.SenderID, hub.SenderName = content, sender.ID, sender.Name
+	leaseUntil := fixture.now.Add(time.Hour)
 	task := model.SupplyChainTask{
 		ID: "scaccept-task-multi", TenantID: fixture.tenantID, EventID: "scaccept-event-multi",
 		SystemMessageID: uint64(hub.ID), ChannelAccountID: fixture.accountIDs["A"],
-		AgentID: fixture.agent.ID, ConfigurationVersion: fixture.agent.Version,
+		AgentID: fixture.agent.ID, AgentVersion: fixture.agent.Version, ConfigurationVersion: fixture.bindings["A"].Version,
 		AuthorizationID: fixture.scope.ID, AuthorizationVersion: fixture.scope.Version,
 		AccountGroupID: fixture.scope.GrantedToGroupID, AccountGroupVersion: fixture.scope.GroupVersion,
-		Status: model.SupplyChainStatusPending,
+		Status: model.SupplyChainStatusRunning, Attempts: 1,
+		LeaseToken: "scaccept-lease-multi", LeaseUntil: &leaseUntil,
 	}
 	fixture.create(fixture.ctx, &task)
 
@@ -1829,9 +1823,18 @@ func TestSCAcceptanceMultiItemSingleMessageDraftPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize seller draft: %v", err)
 	}
-	buyerDraftOne.TaskID, buyerDraftOne.Ordinal, buyerDraftOne.ModelVersion = task.ID, 1, "synthetic-model-v1"
-	buyerDraftTwo.TaskID, buyerDraftTwo.Ordinal, buyerDraftTwo.ModelVersion = task.ID, 2, "synthetic-model-v1"
-	sellerDraft.TaskID, sellerDraft.Ordinal, sellerDraft.ModelVersion = task.ID, 3, "synthetic-model-v1"
+	for index, draft := range []*service.SupplyChainNormalizedDraft{&buyerDraftOne, &buyerDraftTwo, &sellerDraft} {
+		draft.TaskID, draft.Ordinal, draft.ModelVersion = task.ID, uint(index+1), "synthetic-model-v1"
+		draft.LeaseToken = task.LeaseToken
+		draft.LeaseCheckedAt = leaseUntil.Add(-time.Minute)
+		draft.AgentID = task.AgentID
+		draft.AgentVersion = task.AgentVersion
+		draft.ConfigurationVersion = task.ConfigurationVersion
+		draft.AuthorizationID = task.AuthorizationID
+		draft.AuthorizationVersion = task.AuthorizationVersion
+		draft.AccountGroupID = task.AccountGroupID
+		draft.AccountGroupVersion = task.AccountGroupVersion
+	}
 
 	authorizer := &scAcceptanceDraftSourceAuthorizer{database: fixture.db}
 	writer := repository.NewSupplyChainDraftRepositoryWithDB(fixture.db)
@@ -1886,7 +1889,7 @@ func TestSCAcceptanceMultiItemSingleMessageDraftPersistence(t *testing.T) {
 	for _, evidence := range evidenceRows {
 		if evidence.SourceType != "system_message" || evidence.ChannelAccountID != fixture.accountIDs["A"] ||
 			evidence.ConversationID != hub.ConversationID || evidence.SystemMessageID != uint64(hub.ID) ||
-			evidence.ExternalEventID != fmt.Sprintf("hub:%d", hub.ID) || evidence.AuthorID != sender.ID ||
+			evidence.ExternalEventID != "" || evidence.AuthorID != sender.ID ||
 			!strings.Contains(content, evidence.QuoteReference) {
 			t.Fatalf("evidence must bind exact source message and literal quote: %+v", evidence)
 		}

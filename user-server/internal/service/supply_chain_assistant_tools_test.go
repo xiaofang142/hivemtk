@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -90,11 +91,12 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 		&model.Customer{}, &model.Supplier{}, &model.ServiceProvider{},
 		&model.MessageHub{}, &model.SupplyChainItem{}, &model.SupplyChainItemRevision{},
 		&model.SupplyChainItemEvidence{}, &model.SupplyChainMatchPair{},
+		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainKnowledgeFact{}, &model.SupplyChainRecommendationContribution{},
 		&model.SupplyChainNotificationEvent{}, &model.SupplyChainNotificationRecipient{},
 		&model.SupplyChainOutboxDelivery{}, &model.SupplyChainEmployeeAction{},
 		&model.OperationLog{}, &model.SystemUser{}, &model.BusinessAccountAuthorization{},
-		&model.ChannelAccountAuthorization{}, &model.AIInsightDraft{},
+		&model.Channel{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{}, &model.AIInsightDraft{},
 		&model.FollowUpReminder{}, &model.FollowupRecord{}, &model.Company{},
 		&model.CustomerCompanyRelation{}, &model.Contact{}, &model.Opportunity{},
 	)
@@ -121,6 +123,23 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 	for _, row := range customers {
 		if err := db.WithContext(sys).Create(row).Error; err != nil {
 			t.Fatalf("准备样本失败 %T: %v", row, err)
+		}
+	}
+	for _, accountID := range []string{"101", "102"} {
+		if err := db.WithContext(sys).Create(&model.BusinessAccountAuthorization{
+			TenantID: tid, UserID: user, Channel: "wecom", AccountID: accountID, Scope: "read",
+		}).Error; err != nil {
+			t.Fatalf("准备个人对象授权失败: %v", err)
+		}
+	}
+	if err := db.WithContext(sys).Create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}).Error; err != nil {
+		t.Fatalf("准备渠道失败: %v", err)
+	}
+	for _, accountID := range []uint{101, 102} {
+		if err := db.WithContext(sys).Create(&model.ChannelAccount{
+			TenantID: tid, ID: accountID, ChannelID: 1, Name: "账号", IdentifyCode: "sc-assistant-" + strconv.FormatUint(uint64(accountID), 10), DataScope: "{}", Status: 1,
+		}).Error; err != nil {
+			t.Fatalf("准备渠道账号失败: %v", err)
 		}
 	}
 	makeHub := func(tenantID uint, account, conv, msgID, sender, content string) model.MessageHub {
@@ -175,9 +194,21 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 	createItem(model.SupplyChainItem{ID: "item-tenant2", TenantID: other, CustomerID: "cust-other", Role: "seller", SourceAccountID: "901", PrincipalType: "self", Status: "active", CurrentRevision: 1},
 		model.SupplyChainItemRevision{Title: "跨租户资源", ProductServiceType: "跨租户", Description: "跨租户描述", PriceJSON: `{"raw":"跨租户报价"}`},
 		[]model.SupplyChainItemEvidence{{ID: "ev-tenant2", SourceType: "system_message", ChannelAccountID: "901", ConversationID: "conv-z", SystemMessageID: uint64(hubOther.ID), ExternalEventID: fmt.Sprintf("hub:%d", hubOther.ID), AuthorID: "author-z", SupportedField: "price", QuoteReference: "跨租户资源原话", OccurredAt: now}})
+	scopeID := "assistant-scope-9311"
+	scopeVersion := uint(1)
+	scopeEffective := now.Add(-time.Hour)
+	if err := db.WithContext(sys).Create(&model.SupplyChainMatchScopeAuthorization{
+		ID: scopeID, TenantID: tid, GrantedByUserID: user, GrantedToGroupID: "assistant-group",
+		GroupVersion: 1, AccountIDsJSON: `["101","102"]`, Version: scopeVersion,
+		Status: model.SupplyChainStatusActive, EffectiveAt: &scopeEffective,
+	}).Error; err != nil {
+		t.Fatalf("准备撮合范围失败: %v", err)
+	}
+	pairScopeID := scopeID
+	pairScopeVersion := scopeVersion
 	pairs := []any{
-		&model.SupplyChainMatchPair{ID: "pair-visible", TenantID: tid, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, FitClass: "exact", QualificationJSON: `{}`, PriceReason: "预算内", Status: "notified"},
-		&model.SupplyChainMatchPair{ID: "pair-hidden", TenantID: tid, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-hidden", SellerRevision: 1, FitClass: "exact", QualificationJSON: `{}`, PriceReason: "隐藏理由", Status: "notified"},
+		&model.SupplyChainMatchPair{ID: "pair-visible", TenantID: tid, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, FitClass: "exact", QualificationJSON: `{}`, PriceReason: "预算内", Status: "notified"},
+		&model.SupplyChainMatchPair{ID: "pair-hidden", TenantID: tid, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-hidden", SellerRevision: 1, MatchScopeID: &pairScopeID, MatchScopeVersion: &pairScopeVersion, FitClass: "exact", QualificationJSON: `{}`, PriceReason: "隐藏理由", Status: "notified"},
 	}
 	for _, row := range pairs {
 		if err := db.WithContext(sys).Create(row).Error; err != nil {
@@ -620,6 +651,69 @@ func TestSupplyChainAssistantSourceAuthorizationFailsClosed(t *testing.T) {
 	failingAnswer := runWithExecutor(failingExecutor, service.CRMAssistantToolCall{Name: service.CRMAssistantToolSupplyChainCustomerKnowledge})
 	if strings.Contains(fmt.Sprintf("%+v", failingAnswer), "预算8000元") || failingAnswer.Status == "ok" {
 		t.Fatalf("来源授权服务错误必须失败关闭: %+v", failingAnswer)
+	}
+}
+
+func TestSupplyChainAssistantExternalEventAndForgedManualCannotBypassSourceAuthorizer(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	now := time.Now().UTC()
+	rows := []model.SupplyChainItemEvidence{
+		{
+			ID: "ev-external-bypass", TenantID: f.tenantID, ItemID: "item-buyer-2", ItemRevision: 1,
+			SourceType: "external_event", ExternalEventID: "external-evt-bypass", ChannelAccountID: "101",
+			ConversationID: "conv-a", AuthorID: "author-a", SupportedField: "title",
+			QuoteReference: "外部事件不应绕过来源授权", ContentHash: "external-hash", OccurredAt: now,
+		},
+		{
+			ID: "ev-manual-forged-system", TenantID: f.tenantID, ItemID: "item-buyer-2", ItemRevision: 1,
+			SourceType: "manual", AuthorID: "operator-1", SupportedField: "title",
+			QuoteReference: "伪造人工系统消息", SystemMessageID: 9999, ContentHash: "manual-forged-hash", OccurredAt: now,
+		},
+		{
+			ID: "ev-manual-forged-external", TenantID: f.tenantID, ItemID: "item-buyer-2", ItemRevision: 1,
+			SourceType: "manual", AuthorID: "operator-1", SupportedField: "title",
+			ExternalEventID: "external-forged", QuoteReference: "伪造人工外部事件", ContentHash: "manual-ext-hash", OccurredAt: now,
+		},
+	}
+	for index := range rows {
+		if err := f.db.WithContext(f.sys).Create(&rows[index]).Error; err != nil {
+			t.Fatalf("prepare evidence failed: %v", err)
+		}
+	}
+	executor := service.NewCRMAssistantReadOnlyExecutor(f.db)
+	executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolset(f.db))
+	svc := service.NewCRMAssistantService()
+	svc.SetExecutor(executor)
+	svc.SetModel(&supplyChainAssistantMovingModel{})
+	answer, err := svc.Ask(f.ctx, f.scope("101", "102"), "条目", []service.CRMAssistantToolCall{{Name: service.CRMAssistantToolSupplyChainItems}})
+	if err != nil {
+		t.Fatalf("assistant ask failed: %v", err)
+	}
+	rendered := fmt.Sprintf("%+v", answer)
+	for _, hidden := range []string{"外部事件不应绕过来源授权", "伪造人工系统消息", "伪造人工外部事件"} {
+		if strings.Contains(rendered, hidden) {
+			t.Fatalf("unauthorized external/forged manual evidence leaked %q: %s", hidden, rendered)
+		}
+	}
+}
+
+func TestSupplyChainAssistantAdminRoleWithoutPersonalScopeFailsClosed(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	admin := model.SystemUser{
+		TenantID: f.tenantID, Username: "assistant-admin-no-grants", Password: "x",
+		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1,
+	}
+	if err := f.db.WithContext(f.sys).Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	scope := service.CRMAssistantScope{
+		TenantID: f.tenantID, EmployeeID: admin.ID, SessionID: "admin-no-grants",
+		CustomerDataScope: service.CustomerDataScope{UserID: admin.ID, AllAccounts: true},
+	}
+	toolset := service.NewSupplyChainAssistantToolset(f.db)
+	evidence, err := toolset.Execute(f.ctx, scope, service.CRMAssistantToolCall{Name: service.CRMAssistantToolSupplyChainItems})
+	if err == nil && len(evidence) != 0 {
+		t.Fatalf("admin without personal object grants must not read supply-chain items: %+v", evidence)
 	}
 }
 

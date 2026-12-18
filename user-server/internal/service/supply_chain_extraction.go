@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"hivemtk-user/internal/model"
@@ -26,7 +27,12 @@ type SupplyChainDraftFields struct {
 	Description        string
 	Specifications     []SupplyChainSpecificationDraft
 	Price              string
+	PriceFact          *SupplyChainPriceFact
 	TimeWindow         string
+	TimeWindowFact     *SupplyChainTimeWindow
+	QuantityDelivery   map[string]string
+	LocationRemote     map[string]string
+	Constraints        map[string]any
 	Evidence           []SupplyChainFieldEvidenceDraft
 }
 
@@ -41,23 +47,40 @@ type SupplyChainFieldEvidenceDraft struct {
 }
 
 type SupplyChainNormalizedDraft struct {
-	TaskID             string
-	Ordinal            uint
-	ModelVersion       string
-	Role               string
-	Status             string
-	SystemMessageID    uint64
-	SourceAccountID    string
-	ConversationID     string
-	Platform           string
-	SenderID           string
-	Title              string
-	ProductServiceType string
-	Description        string
-	Specifications     []SupplyChainNormalizedSpecification
-	Price              string
-	TimeWindow         string
-	Evidence           []SupplyChainNormalizedFieldEvidence
+	TaskID               string
+	Ordinal              uint
+	ModelVersion         string
+	LeaseToken           string
+	LeaseCheckedAt       time.Time
+	AgentID              uint64
+	AgentVersion         uint
+	ConfigurationVersion uint
+	AuthorizationID      string
+	AuthorizationVersion uint
+	AccountGroupID       string
+	AccountGroupVersion  uint
+	Role                 string
+	Status               string
+	StatusReason         string
+	PrincipalType        string
+	PrincipalRelation    string
+	SystemMessageID      uint64
+	SourceAccountID      string
+	ConversationID       string
+	Platform             string
+	SenderID             string
+	Title                string
+	ProductServiceType   string
+	Description          string
+	Specifications       []SupplyChainNormalizedSpecification
+	QuantityDelivery     map[string]string
+	LocationRemote       map[string]string
+	Price                string
+	PriceFact            *SupplyChainPriceFact
+	TimeWindow           string
+	TimeWindowFact       *SupplyChainTimeWindow
+	Constraints          map[string]any
+	Evidence             []SupplyChainNormalizedFieldEvidence
 }
 
 type SupplyChainNormalizedSpecification struct {
@@ -99,11 +122,55 @@ func normalizeSupplyChainDraft(role string, input SupplyChainDraftFields, source
 	input.Description = normalizeSupplyChainText(input.Description)
 	input.Price = normalizeSupplyChainText(input.Price)
 	input.TimeWindow = normalizeSupplyChainText(input.TimeWindow)
+	if input.PriceFact != nil && input.Price == "" {
+		input.Price = normalizeSupplyChainText(input.PriceFact.RawExpression)
+	}
+	if input.TimeWindowFact != nil && input.TimeWindow == "" {
+		input.TimeWindow = normalizeSupplyChainText(input.TimeWindowFact.RawExpression)
+	}
 	if input.Title == "" || input.ProductServiceType == "" || input.Description == "" ||
 		!supplyChainTextValid(input.Title) || !supplyChainTextValid(input.ProductServiceType) ||
 		!supplyChainTextValid(input.Description) || !supplyChainTextValid(input.Price) ||
 		!supplyChainTextValid(input.TimeWindow) {
 		return SupplyChainNormalizedDraft{}, fmt.Errorf("条目缺少必填材料事实")
+	}
+
+	var priceFact *SupplyChainPriceFact
+	if input.PriceFact != nil {
+		fact := *input.PriceFact
+		if !supplyChainPriceFactValid(fact) {
+			return SupplyChainNormalizedDraft{}, fmt.Errorf("价格事实无效")
+		}
+		priceFact = &fact
+	} else if input.Price != "" {
+		fact, err := supplyChainLegacyPriceFact(input.Price)
+		if err != nil {
+			return SupplyChainNormalizedDraft{}, err
+		}
+		priceFact = &fact
+	}
+
+	var timeWindowFact *SupplyChainTimeWindow
+	if input.TimeWindowFact != nil {
+		window := *input.TimeWindowFact
+		if !supplyChainTimeWindowFactValid(window) {
+			return SupplyChainNormalizedDraft{}, fmt.Errorf("时间窗口事实无效")
+		}
+		timeWindowFact = &window
+	} else if input.TimeWindow != "" {
+		occurredAt := supplyChainSourceOccurredAt(&source)
+		if !occurredAt.IsZero() {
+			location := occurredAt.Location()
+			if location == nil {
+				location = time.UTC
+			}
+			window, err := ResolveSupplyChainTimeWindow(SupplyChainTimeWindowInput{
+				Expression: input.TimeWindow, MessageTime: occurredAt, Location: location,
+			})
+			if err == nil {
+				timeWindowFact = &window
+			}
+		}
 	}
 
 	normalizedSpecifications := make([]SupplyChainNormalizedSpecification, 0, len(input.Specifications))
@@ -119,6 +186,19 @@ func normalizeSupplyChainDraft(role string, input SupplyChainDraftFields, source
 		}
 		specificationNames[name] = struct{}{}
 		normalizedSpecifications = append(normalizedSpecifications, SupplyChainNormalizedSpecification{Name: name, Value: value})
+	}
+
+	normalizedQuantity, err := NormalizeSupplyChainQuantityDelivery(input.QuantityDelivery)
+	if err != nil {
+		return SupplyChainNormalizedDraft{}, err
+	}
+	normalizedLocation, err := NormalizeSupplyChainLocationRemote(role, input.LocationRemote)
+	if err != nil {
+		return SupplyChainNormalizedDraft{}, err
+	}
+	normalizedConstraints, err := NormalizeSupplyChainConstraints(input.Constraints)
+	if err != nil {
+		return SupplyChainNormalizedDraft{}, err
 	}
 
 	normalizedEvidence := make([]SupplyChainNormalizedFieldEvidence, 0, len(input.Evidence))
@@ -156,6 +236,9 @@ func normalizeSupplyChainDraft(role string, input SupplyChainDraftFields, source
 	return SupplyChainNormalizedDraft{
 		Role:               role,
 		Status:             supplyChainReviewRequired,
+		StatusReason:       "normalized_" + supplyChainReviewRequired,
+		PrincipalType:      SupplyChainSemanticPrincipalUnknown,
+		PrincipalRelation:  "unknown",
 		SystemMessageID:    uint64(source.ID),
 		SourceAccountID:    source.AccountID,
 		ConversationID:     source.ConversationID,
@@ -165,18 +248,23 @@ func normalizeSupplyChainDraft(role string, input SupplyChainDraftFields, source
 		ProductServiceType: input.ProductServiceType,
 		Description:        input.Description,
 		Specifications:     normalizedSpecifications,
+		QuantityDelivery:   normalizedQuantity,
+		LocationRemote:     normalizedLocation,
 		Price:              input.Price,
+		PriceFact:          priceFact,
 		TimeWindow:         input.TimeWindow,
+		TimeWindowFact:     timeWindowFact,
+		Constraints:        normalizedConstraints,
 		Evidence:           normalizedEvidence,
 	}, nil
 }
 
 func supplyChainDraftFields(input SupplyChainDraftFields) []string {
 	fields := []string{"title", "product_service_type", "description"}
-	if input.Price != "" {
+	if input.Price != "" || input.PriceFact != nil {
 		fields = append(fields, "price")
 	}
-	if input.TimeWindow != "" {
+	if input.TimeWindow != "" || input.TimeWindowFact != nil {
 		fields = append(fields, "time_window")
 	}
 	for _, specification := range input.Specifications {
@@ -190,6 +278,15 @@ func supplyChainDraftHasField(input SupplyChainDraftFields, field string) bool {
 		if candidate == field {
 			return true
 		}
+	}
+	if len(input.QuantityDelivery) > 0 && field == "quantity_delivery" {
+		return true
+	}
+	if len(input.LocationRemote) > 0 && field == "location_remote" {
+		return true
+	}
+	if len(input.Constraints) > 0 && field == "constraints" {
+		return true
 	}
 	return false
 }

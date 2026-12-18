@@ -2,6 +2,7 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 )
@@ -90,6 +91,94 @@ func TestNormalizeSupplyChainDraftPreservesLiteralEvidenceWhitespace(t *testing.
 	}
 	if got.Evidence[0].Quote != input.Evidence[0].Quote || got.Evidence[3].Quote != input.Evidence[3].Quote {
 		t.Fatalf("字段证据必须保留来源中的字面原话，got=%+v", got.Evidence)
+	}
+}
+
+func TestNormalizeSupplyChainDraftNormalizesStructuredFacts(t *testing.T) {
+	source := syntheticSupplyChainMessageHub()
+	occurredAt := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	source.OccurredAt = &occurredAt
+	source.SentAt = occurredAt
+	source.Content = "上海美业投流 广告投放 预算人民币8000元/项目 2027年3月 抖音"
+	input := SupplyChainDraftFields{
+		Title: "上海美业投流", ProductServiceType: "广告投放", Description: "上海美业投流",
+		Price: "预算人民币8000元/项目",
+		PriceFact: &SupplyChainPriceFact{
+			Kind: SupplyChainPriceKindBudget, Currency: "CNY", Amount: "8000", Unit: "元",
+			BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded,
+			RawExpression: "预算人民币8000元/项目",
+		},
+		TimeWindow:       "2027年3月",
+		QuantityDelivery: map[string]string{"min_quantity": "2", "max_quantity": "2"},
+		LocationRemote:   map[string]string{"location": "上海", "delivery_mode": "onsite_required"},
+		Constraints:      map[string]any{"preferences": []string{"抖音"}},
+		Evidence: []SupplyChainFieldEvidenceDraft{
+			{Field: "title", Quote: "上海美业投流"},
+			{Field: "product_service_type", Quote: "广告投放"},
+			{Field: "description", Quote: "上海美业投流"},
+			{Field: "price", Quote: "预算人民币8000元/项目"},
+			{Field: "time_window", Quote: "2027年3月"},
+		},
+	}
+	got, err := normalizeSupplyChainDraft(model.SupplyChainRoleBuyer, input, source)
+	if err != nil {
+		t.Fatalf("结构化草稿应通过校验: %v", err)
+	}
+	if got.PriceFact == nil || got.PriceFact.Kind != SupplyChainPriceKindBudget || got.PriceFact.Currency != "CNY" || got.PriceFact.Amount != "8000" {
+		t.Fatalf("价格事实未保留: %+v", got.PriceFact)
+	}
+	if got.TimeWindowFact == nil || got.TimeWindowFact.Granularity != SupplyChainTimeGranularityMonth ||
+		!got.TimeWindowFact.Earliest.Equal(time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)) ||
+		!got.TimeWindowFact.Latest.Equal(time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("时间事实未按消息时间归一化: %+v", got.TimeWindowFact)
+	}
+	if got.QuantityDelivery["min_quantity"] != "2" || got.LocationRemote["location"] != "上海" ||
+		len(got.Constraints) != 1 {
+		t.Fatalf("数量地点约束未保留: %+v %+v %+v", got.QuantityDelivery, got.LocationRemote, got.Constraints)
+	}
+}
+
+func TestNormalizeSupplyChainDraftRejectsInvalidStructuredFacts(t *testing.T) {
+	source := syntheticSupplyChainMessageHub()
+	base := SupplyChainDraftFields{
+		Title: "合成服务", ProductServiceType: "咨询", Description: "提供项目咨询",
+		Price: "预算8000元/项目", TimeWindow: "2027年3月",
+		Evidence: []SupplyChainFieldEvidenceDraft{
+			{Field: "title", Quote: "合成服务"},
+			{Field: "product_service_type", Quote: "咨询"},
+			{Field: "description", Quote: "提供项目咨询"},
+			{Field: "price", Quote: "预算8000元/项目"},
+			{Field: "time_window", Quote: "2027年3月"},
+		},
+	}
+	invalid := []SupplyChainDraftFields{
+		func() SupplyChainDraftFields {
+			value := base
+			value.PriceFact = &SupplyChainPriceFact{Kind: SupplyChainPriceKindBudget, Currency: "CNY", Amount: "abc", Unit: "元", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded, RawExpression: "面议"}
+			return value
+		}(),
+		func() SupplyChainDraftFields {
+			value := base
+			value.Price = ""
+			value.Evidence = append([]SupplyChainFieldEvidenceDraft(nil), base.Evidence[:3]...)
+			value.LocationRemote = map[string]string{"location": "上海", "delivery_mode": "onsite_only"}
+			return value
+		}(),
+		func() SupplyChainDraftFields {
+			value := base
+			value.QuantityDelivery = map[string]string{"min_quantity": "5", "max_quantity": "2"}
+			return value
+		}(),
+		func() SupplyChainDraftFields {
+			value := base
+			value.Constraints = map[string]any{"unknown_field": true}
+			return value
+		}(),
+	}
+	for index, fields := range invalid {
+		if _, err := normalizeSupplyChainDraft(model.SupplyChainRoleBuyer, fields, source); err == nil {
+			t.Fatalf("非法结构化字段 %d 应拒绝", index)
+		}
 	}
 }
 

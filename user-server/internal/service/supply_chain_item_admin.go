@@ -28,6 +28,7 @@ type SupplyChainManualEvidenceRequest struct {
 
 type SupplyChainManualItemRequest struct {
 	TenantID           uint                               `json:"tenant_id"`
+	ExpectedVersion    uint                               `json:"expected_version"`
 	Role               string                             `json:"role"`
 	CustomerID         string                             `json:"customer_id"`
 	SourceAccountID    string                             `json:"source_account_id"`
@@ -48,9 +49,10 @@ type SupplyChainManualItemRequest struct {
 }
 
 type SupplyChainItemStatusRequest struct {
-	TenantID uint   `json:"tenant_id"`
-	Status   string `json:"status"`
-	Reason   string `json:"reason"`
+	TenantID        uint   `json:"tenant_id"`
+	ExpectedVersion uint   `json:"expected_version"`
+	Status          string `json:"status"`
+	Reason          string `json:"reason"`
 }
 
 type SupplyChainManualItemAuthorization struct {
@@ -125,6 +127,9 @@ func (service *supplyChainItemAdminService) AppendManualItemRevision(ctx context
 	if itemID == "" {
 		return nil, ErrSupplyChainItemAdminInvalid
 	}
+	if request.ExpectedVersion == 0 {
+		return nil, ErrSupplyChainItemAdminInvalid
+	}
 	if err := service.authorizeSupplyChainManualItem(ctx, SupplyChainManualItemAuthorization{
 		TenantID: tenantID, ActorUserID: actorUserID, ItemID: itemID,
 		CustomerID: write.CustomerID, SourceAccountID: write.SourceAccountID,
@@ -155,12 +160,24 @@ func (service *supplyChainItemAdminService) TransitionItemStatus(ctx context.Con
 	if itemID == "" || !supplyChainItemAdminStatusAllowed(status) || reason == "" || len(reason) > 160 {
 		return nil, ErrSupplyChainItemAdminInvalid
 	}
+	if request.ExpectedVersion == 0 {
+		return nil, ErrSupplyChainItemAdminInvalid
+	}
 	if err := service.authorizeSupplyChainManualItem(ctx, SupplyChainManualItemAuthorization{
 		TenantID: tenantID, ActorUserID: actorUserID, ItemID: itemID,
 	}); err != nil {
 		return nil, err
 	}
-	item, err := service.repository.TransitionSupplyChainItemStatus(ctx, tenantID, itemID, status, reason, strconv.FormatUint(uint64(actorUserID), 10))
+	var item *model.SupplyChainItem
+	if versioned, ok := service.repository.(interface {
+		TransitionSupplyChainItemStatusWithVersion(context.Context, uint, string, uint, string, string, string) (*model.SupplyChainItem, error)
+	}); ok {
+		item, err = versioned.TransitionSupplyChainItemStatusWithVersion(
+			ctx, tenantID, itemID, request.ExpectedVersion, status, reason, strconv.FormatUint(uint64(actorUserID), 10),
+		)
+	} else {
+		return nil, ErrSupplyChainItemAdminUnavailable
+	}
 	if err != nil {
 		return nil, mapSupplyChainItemAdminRepositoryError(err)
 	}
@@ -204,6 +221,7 @@ func requireSupplyChainItemAdminContext(ctx context.Context, actorUserID uint, r
 
 func supplyChainManualItemWrite(actorUserID uint, request SupplyChainManualItemRequest, occurredAt time.Time) (repository.SupplyChainManualItemWrite, error) {
 	write := repository.SupplyChainManualItemWrite{
+		ExpectedVersion:    request.ExpectedVersion,
 		Role:               strings.TrimSpace(request.Role),
 		CustomerID:         strings.TrimSpace(request.CustomerID),
 		SourceAccountID:    strings.TrimSpace(request.SourceAccountID),
@@ -274,7 +292,9 @@ func mapSupplyChainItemAdminRepositoryError(err error) error {
 	switch {
 	case errors.Is(err, repository.ErrSupplyChainManualItemNotFound):
 		return ErrSupplyChainItemAdminNotFound
-	case errors.Is(err, repository.ErrSupplyChainManualItemIdentityChanged):
+	case errors.Is(err, repository.ErrSupplyChainManualItemIdentityChanged),
+		errors.Is(err, repository.ErrSupplyChainManualItemVersionConflict),
+		errors.Is(err, repository.ErrSupplyChainManualItemTransitionDenied):
 		return ErrSupplyChainItemAdminConflict
 	case errors.Is(err, repository.ErrSupplyChainManualItemInvalid):
 		return ErrSupplyChainItemAdminInvalid

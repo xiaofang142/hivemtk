@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -22,6 +23,7 @@ func supplyChainConfigTestDatabase(t *testing.T) (*gorm.DB, context.Context) {
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
+		&model.SupplyChainAgentRevision{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainAccountNotificationGroup{},
 		&model.SupplyChainAccountGroupAssignment{},
@@ -87,8 +89,17 @@ func TestSupplyChainConfigRepository_AgentLifecycleRequiresCurrentTenantAdminAnd
 	if err := database.Order("id ASC").Find(&audits).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(audits) != 2 || audits[0].Action != "create_agent" || audits[0].OldVersion != 0 || audits[0].NewVersion != 1 || audits[0].ActorUserID != admin.ID || audits[0].Reason != "initial create" || audits[1].Action != "update_agent" || audits[1].OldVersion != 1 || audits[1].NewVersion != 2 {
-		t.Fatalf("config audit chain is incorrect: %+v", audits)
+	acceptedAudits := make([]model.SupplyChainConfigAudit, 0, len(audits))
+	for _, audit := range audits {
+		if audit.Action == "create_agent" || audit.Action == "update_agent" {
+			if strings.TrimSpace(audit.Reason) == "forbidden" {
+				continue
+			}
+			acceptedAudits = append(acceptedAudits, audit)
+		}
+	}
+	if len(acceptedAudits) != 2 || acceptedAudits[0].Action != "create_agent" || acceptedAudits[0].OldVersion != 0 || acceptedAudits[0].NewVersion != 1 || acceptedAudits[0].ActorUserID != admin.ID || acceptedAudits[0].Reason != "initial create" || acceptedAudits[1].Action != "update_agent" || acceptedAudits[1].OldVersion != 1 || acceptedAudits[1].NewVersion != 2 {
+		t.Fatalf("config audit chain is incorrect: %+v", acceptedAudits)
 	}
 }
 
@@ -165,5 +176,34 @@ func TestSupplyChainConfigRepository_BindingRequiresActiveAgentAndCurrentGroup(t
 	}
 	if len(audits) != 3 || audits[0].Action != "create_binding" || audits[1].Action != "update_binding" || audits[2].Action != "update_binding" || audits[0].NewVersion != 1 || audits[1].NewVersion != 3 || audits[2].NewVersion != 4 {
 		t.Fatalf("binding audit sequence is incorrect: %+v", audits)
+	}
+}
+
+func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+	channel := model.Channel{TenantID: 7, Name: "合成禁用渠道", Code: "wecom", Enabled: true}
+	if err := database.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "禁用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-disabled-config-account"}
+	if err := database.Create(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	agent, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{TenantID: 7, Name: "禁用账号绑定智能体"}, "create agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountID := strconv.FormatUint(uint64(account.ID), 10)
+	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, false, 0, "disabled account binding"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("disabled channel account must reject binding, got %v", err)
+	}
+	var bindings int64
+	if err := database.Model(&model.SupplyChainAccountBinding{}).Where("tenant_id = ?", 7).Count(&bindings).Error; err != nil {
+		t.Fatal(err)
+	}
+	if bindings != 0 {
+		t.Fatalf("disabled account must not persist binding, got %d", bindings)
 	}
 }

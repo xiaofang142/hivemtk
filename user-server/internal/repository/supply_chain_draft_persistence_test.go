@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -24,16 +25,16 @@ func TestSupplyChainDraftRepository_SavesItemRevisionAndEvidenceAtomically(t *te
 	database := supplyChainDraftTestDatabase(t)
 	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 71)
-	createSupplyChainDraftTask(t, database, 71, "task-809", 809, "account-17")
-	draft := repository.SupplyChainDraftWrite{
+	createSupplyChainDraftTask(t, database, 71, "task-809", 809, "17")
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-809", Ordinal: 1, ModelVersion: "synthetic-model-v1",
-		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "account-17",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
 		ConversationID: "conversation-4", SystemMessageID: 809, Platform: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
 		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百件合金部件",
 		Specifications: map[string]string{"材质": "合金"}, Price: "面议", TimeWindow: "下月",
 		Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}, {Field: "description", Quote: "需要一百件合金部件"}},
-	}
+	})
 
 	item, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft)
 	if err != nil {
@@ -47,7 +48,8 @@ func TestSupplyChainDraftRepository_SavesItemRevisionAndEvidenceAtomically(t *te
 		t.Fatalf("期望一条修订记录，数量=%d err=%v", len(revisions), err)
 	}
 	if revisions[0].Title != draft.Title || revisions[0].ProductServiceType != draft.ProductServiceType || revisions[0].Description != draft.Description ||
-		!sameJSON(revisions[0].PriceJSON, `{"raw":"面议"}`) || !sameJSON(revisions[0].TimeWindowJSON, `{"raw":"下月"}`) || !sameJSON(revisions[0].SpecificationsJSON, `{"材质":"合金"}`) ||
+		!sameJSON(revisions[0].PriceJSON, `{"raw":"面议","kind":"negotiable","status":"negotiable","tax_included":"unknown"}`) ||
+		!sameJSON(revisions[0].TimeWindowJSON, `{"raw":"下月","unknown":true}`) || !sameJSON(revisions[0].SpecificationsJSON, `{"材质":"合金"}`) ||
 		!sameJSON(revisions[0].QuantityDeliveryJSON, `{}`) || !sameJSON(revisions[0].LocationRemoteJSON, `{}`) || revisions[0].ContentHash == "" ||
 		revisions[0].ExtractionTaskID != draft.TaskID || revisions[0].ModelVersion != draft.ModelVersion || revisions[0].StatusReason != "normalized_review_required" || revisions[0].ManualSource != "" {
 		t.Fatalf("修订记录未保留材料事实或正式来源元数据: %+v", revisions[0])
@@ -59,7 +61,8 @@ func TestSupplyChainDraftRepository_SavesItemRevisionAndEvidenceAtomically(t *te
 	for _, evidenceRow := range evidence {
 		if evidenceRow.ItemRevision != 1 || evidenceRow.SourceType != "system_message" || evidenceRow.ChannelAccountID != draft.SourceAccountID ||
 			evidenceRow.ConversationID != draft.ConversationID || evidenceRow.SystemMessageID != draft.SystemMessageID ||
-			evidenceRow.AuthorID != draft.SenderID || !evidenceRow.OccurredAt.Equal(draft.OccurredAt) || evidenceRow.ContentHash == "" {
+			evidenceRow.AuthorID != draft.SenderID || !evidenceRow.OccurredAt.Equal(draft.OccurredAt) || evidenceRow.ContentHash == "" ||
+			evidenceRow.ExternalEventID != "" {
 			t.Fatalf("证据来源身份或时间未保留: %+v", evidenceRow)
 		}
 	}
@@ -94,6 +97,56 @@ func TestSupplyChainDraftRepository_SavesItemRevisionAndEvidenceAtomically(t *te
 	}
 }
 
+func TestSupplyChainDraftRepository_PersistsStructuredSemanticFields(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	createSupplyChainDraftTask(t, database, 71, "task-semantic", 820, "17")
+	priceJSON := `{"kind":"budget","status":"quoted","currency":"CNY","amount":"8000","min_amount":"8000","max_amount":"8000","unit":"元","billing_period":"project","billing_basis":"project","tax_included":"included","raw":"预算人民币8000元/项目"}`
+	timeJSON := `{"raw":"下月","start":"2027-01-01T00:00:00Z","end":"2027-02-01T00:00:00Z","granularity":"month","timezone":"UTC"}`
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-semantic", Ordinal: 1, ModelVersion: "synthetic-model-v1",
+		Status: "active", StatusReason: "normalized_active", PrincipalType: "self",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 820, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
+		Title:      "抖音投放", ProductServiceType: "信息流投放", Description: "上海美业抖音信息流投放",
+		Price: "预算人民币8000元/项目", PriceJSON: priceJSON,
+		TimeWindow: "下月", TimeWindowJSON: timeJSON,
+		QuantityDelivery: map[string]string{"min_quantity": "2", "max_quantity": "2"},
+		LocationRemote:   map[string]string{"location": "上海", "delivery_mode": "onsite_required"},
+		Constraints:      map[string]any{"preferences": []string{"抖音"}},
+		Evidence: []repository.SupplyChainEvidenceWrite{
+			{Field: "title", Quote: "抖音投放"}, {Field: "product_service_type", Quote: "信息流投放"},
+			{Field: "description", Quote: "抖音"}, {Field: "price", Quote: "预算人民币8000元/项目"},
+			{Field: "time_window", Quote: "下月"},
+		},
+	})
+	item, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft)
+	if err != nil {
+		t.Fatalf("保存结构化草稿失败: %v", err)
+	}
+	if item.Status != "active" || item.PrincipalType != "self" || item.CurrentRevision != 1 {
+		t.Fatalf("结构化条目状态或主体错误: %+v", item)
+	}
+	var revision model.SupplyChainItemRevision
+	if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("tenant_id = ? AND item_id = ?", 71, item.ID).First(&revision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(revision.PriceJSON, priceJSON) || !sameJSON(revision.TimeWindowJSON, timeJSON) ||
+		!sameJSON(revision.QuantityDeliveryJSON, `{"min_quantity":"2","max_quantity":"2"}`) ||
+		!sameJSON(revision.LocationRemoteJSON, `{"location":"上海","delivery_mode":"onsite_required"}`) ||
+		!sameJSON(revision.ConstraintsJSON, `{"preferences":["抖音"]}`) ||
+		revision.StatusReason != "normalized_active" {
+		t.Fatalf("结构化语义字段未保留: %+v", revision)
+	}
+}
+
 func sameJSON(left, right string) bool {
 	var leftValue any
 	var rightValue any
@@ -105,6 +158,56 @@ func jsonEqual(left, right any) bool {
 	leftJSON, leftErr := json.Marshal(left)
 	rightJSON, rightErr := json.Marshal(right)
 	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)
+}
+
+func TestSupplyChainDraftRepository_SeparatesEvidenceProvenanceBranches(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	createSupplyChainDraftTask(t, database, 71, "task-provenance", 821, "17")
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-provenance", Ordinal: 1, ModelVersion: "synthetic-model-v1",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 821, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
+		Description: "需要一百件合金部件", Price: "面议",
+		Evidence: []repository.SupplyChainEvidenceWrite{
+			{Field: "title", Quote: "合金部件"},
+			{Field: "price", Quote: "面议", SourceType: "external_event", ExternalEventID: "external-event-821"},
+			{Field: "description", Quote: "需要一百件合金部件", SourceType: "manual", ManualRecordID: "manual-821", AuthorID: "operator-7"},
+		},
+	})
+	item, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft)
+	if err != nil {
+		t.Fatalf("多来源证据草稿保存失败: %v", err)
+	}
+	var rows []model.SupplyChainItemEvidence
+	if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("tenant_id = ? AND item_id = ?", 71, item.ID).Find(&rows).Error; err != nil || len(rows) != 3 {
+		t.Fatalf("证据行数量错误: %d err=%v", len(rows), err)
+	}
+	for _, row := range rows {
+		switch row.SupportedField {
+		case "title":
+			if row.SourceType != "system_message" || row.ExternalEventID != "" || row.SystemMessageID != 821 || row.ChannelAccountID != "17" || row.ConversationID != "conversation-4" {
+				t.Fatalf("系统消息证据不得混用外部事件标识: %+v", row)
+			}
+		case "price":
+			if row.SourceType != "external_event" || row.ExternalEventID != "external-event-821" || row.SystemMessageID != 0 {
+				t.Fatalf("外部事件证据分支错误: %+v", row)
+			}
+		case "description":
+			if row.SourceType != "manual" || row.SystemMessageID != 0 || row.ExternalEventID != "" || row.AuthorID != "operator-7" {
+				t.Fatalf("人工证据不得伪造系统消息关联: %+v", row)
+			}
+		default:
+			t.Fatalf("未预期证据字段: %+v", row)
+		}
+	}
 }
 
 func TestSupplyChainDraftRepository_RejectsSystemScopeAndTenantMismatch(t *testing.T) {
@@ -134,14 +237,14 @@ func TestSupplyChainDraftRepository_RollsBackItemWhenRevisionFails(t *testing.T)
 	})
 	database := supplyChainDraftTestDatabase(t)
 	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
-	createSupplyChainDraftTask(t, database, 71, "task-809", 809, "account-17")
-	draft := repository.SupplyChainDraftWrite{
+	createSupplyChainDraftTask(t, database, 71, "task-809", 809, "17")
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-809", Ordinal: 1, ModelVersion: "synthetic-model-v1",
-		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "account-17",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
 		ConversationID: "conversation-4", SystemMessageID: 809, Platform: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: strings.Repeat("x", 241),
 		ProductServiceType: "合金部件", Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
-	}
+	})
 	if _, err := draftRepository.SaveNormalizedSupplyChainDraft(tenant.WithTenantID(context.Background(), 71), 71, draft); err == nil {
 		t.Fatal("超长修订标题应触发数据库约束并回滚事务")
 	}
@@ -178,15 +281,15 @@ func TestSupplyChainDraftRepository_RetryReturnsExistingItemWithoutNewRevision(t
 	})
 	database := supplyChainDraftTestDatabase(t)
 	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
-	createSupplyChainDraftTask(t, database, 71, "task-retry", 811, "account-17")
+	createSupplyChainDraftTask(t, database, 71, "task-retry", 811, "17")
 	ctx := tenant.WithTenantID(context.Background(), 71)
-	draft := repository.SupplyChainDraftWrite{
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-retry", Ordinal: 1, ModelVersion: "synthetic-model-v1",
-		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "account-17",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
 		ConversationID: "conversation-4", SystemMessageID: 811, Platform: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
-	}
+	})
 	first, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft)
 	if err != nil {
 		t.Fatalf("首次保存失败: %v", err)
@@ -232,17 +335,17 @@ func TestSupplyChainDraftRepository_AllowsMultipleSameRoleItemsForOneTask(t *tes
 	})
 	database := supplyChainDraftTestDatabase(t)
 	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
-	createSupplyChainDraftTask(t, database, 71, "task-multi", 812, "account-17")
+	createSupplyChainDraftTask(t, database, 71, "task-multi", 812, "17")
 	ctx := tenant.WithTenantID(context.Background(), 71)
 	itemIDs := make(map[string]struct{}, 2)
 	for _, ordinal := range []uint{1, 2} {
-		draft := repository.SupplyChainDraftWrite{
+		draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 			TaskID: "task-multi", Ordinal: ordinal, ModelVersion: "synthetic-model-v1",
-			Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "account-17",
+			Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
 			ConversationID: "conversation-4", SystemMessageID: 812, Platform: "synthetic", SenderID: "customer-23",
 			OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 			Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
-		}
+		})
 		item, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft)
 		if err != nil {
 			t.Fatalf("同任务多个同角色条目保存失败 ordinal=%d: %v", ordinal, err)
@@ -281,19 +384,20 @@ func TestSupplyChainDraftRepository_RejectsMissingOrMismatchedTask(t *testing.T)
 	database := supplyChainDraftTestDatabase(t)
 	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 71)
-	draft := repository.SupplyChainDraftWrite{
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-missing", Ordinal: 1, ModelVersion: "synthetic-model-v1",
-		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "account-17",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
 		ConversationID: "conversation-4", SystemMessageID: 813, Platform: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
-	}
+	})
 	if _, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft); err == nil {
 		t.Fatal("不存在的提取任务必须拒绝持久化")
 	}
-	createSupplyChainDraftTask(t, database, 71, "task-mismatch", 814, "account-17")
-	mismatch := draft
+	createSupplyChainDraftTask(t, database, 71, "task-mismatch", 814, "17")
+	mismatch := supplyChainDraftWithLease(draft)
 	mismatch.TaskID = "task-mismatch"
+	mismatch.LeaseToken = supplyChainDraftTestLeaseToken(mismatch.TaskID)
 	if _, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, mismatch); err == nil {
 		t.Fatal("任务来源消息与草稿不一致必须拒绝持久化")
 	}
@@ -310,18 +414,271 @@ func TestSupplyChainDraftRepository_RejectsMissingOrMismatchedTask(t *testing.T)
 	}
 }
 
+func TestSupplyChainDraftRepository_RejectsLeaseChangeExpiryAndAuthorizationChangeWithoutWrites(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	for _, test := range []struct {
+		name   string
+		mutate func(*gorm.DB, uint, repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite
+	}{
+		{
+			name: "lease token changed",
+			mutate: func(database *gorm.DB, tenantID uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SupplyChainTask{}).
+					Where("tenant_id = ? AND id = ?", tenantID, draft.TaskID).Update("lease_token", "other-owner").Error; err != nil {
+					t.Fatal(err)
+				}
+				return draft
+			},
+		},
+		{
+			name: "lease expired",
+			mutate: func(_ *gorm.DB, _ uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				draft.LeaseCheckedAt = supplyChainDraftTestNow().Add(2 * time.Hour)
+				return draft
+			},
+		},
+		{
+			name: "task not running",
+			mutate: func(database *gorm.DB, tenantID uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SupplyChainTask{}).
+					Where("tenant_id = ? AND id = ?", tenantID, draft.TaskID).Update("status", model.SupplyChainStatusComplete).Error; err != nil {
+					t.Fatal(err)
+				}
+				return draft
+			},
+		},
+		{
+			name: "binding version changed",
+			mutate: func(database *gorm.DB, tenantID uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SupplyChainAccountBinding{}).
+					Where("tenant_id = ? AND channel_account_id = ?", tenantID, draft.SourceAccountID).Update("version", gorm.Expr("version + 1")).Error; err != nil {
+					t.Fatal(err)
+				}
+				return draft
+			},
+		},
+		{
+			name: "authorization revoked",
+			mutate: func(database *gorm.DB, tenantID uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SupplyChainMatchScopeAuthorization{}).
+					Where("tenant_id = ? AND id = ?", tenantID, "scope-"+draft.TaskID).Update("status", model.SupplyChainStatusRevoked).Error; err != nil {
+					t.Fatal(err)
+				}
+				return draft
+			},
+		},
+		{
+			name: "group version changed",
+			mutate: func(database *gorm.DB, tenantID uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SupplyChainAccountNotificationGroup{}).
+					Where("tenant_id = ? AND group_id = ?", tenantID, "group-"+draft.TaskID).Update("version", gorm.Expr("version + 1")).Error; err != nil {
+					t.Fatal(err)
+				}
+				return draft
+			},
+		},
+		{
+			name: "source message recalled",
+			mutate: func(database *gorm.DB, tenantID uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.MessageHub{}).
+					Where("tenant_id = ? AND id = ?", tenantID, draft.SystemMessageID).Update("recalled_at", supplyChainDraftTestNow()).Error; err != nil {
+					t.Fatal(err)
+				}
+				return draft
+			},
+		},
+		{
+			name: "draft expected configuration mismatch",
+			mutate: func(_ *gorm.DB, _ uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				draft.ConfigurationVersion = 2
+				return draft
+			},
+		},
+		{
+			name: "draft expected authorization mismatch",
+			mutate: func(_ *gorm.DB, _ uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				draft.AuthorizationID = "other-scope"
+				return draft
+			},
+		},
+		{
+			name: "draft expected agent version mismatch",
+			mutate: func(_ *gorm.DB, _ uint, draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+				draft.AgentVersion = 2
+				return draft
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			database := supplyChainDraftTestDatabase(t)
+			draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
+			ctx := tenant.WithTenantID(context.Background(), 71)
+			createSupplyChainDraftTask(t, database, 71, "task-guard", 830, "17")
+			draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+				TaskID: "task-guard", Ordinal: 1, ModelVersion: "synthetic-model-v1",
+				Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+				ConversationID: "conversation-4", SystemMessageID: 830, Platform: "synthetic", SenderID: "customer-23",
+				OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
+				Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
+			})
+			draft = test.mutate(database, 71, draft)
+			if _, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft); err == nil {
+				t.Fatal("失效的租约、来源或授权必须拒绝持久化")
+			}
+			systemContext := tenant.WithSystemScope(context.Background())
+			for _, check := range []struct {
+				name  string
+				model any
+			}{
+				{name: "item", model: &model.SupplyChainItem{}},
+				{name: "revision", model: &model.SupplyChainItemRevision{}},
+				{name: "evidence", model: &model.SupplyChainItemEvidence{}},
+				{name: "task_item", model: &model.SupplyChainTaskItem{}},
+				{name: "knowledge_fact", model: &model.SupplyChainKnowledgeFact{}},
+				{name: "projection_event", model: &model.SupplyChainProjectionEvent{}},
+			} {
+				var count int64
+				if err := database.WithContext(systemContext).Model(check.model).Where("tenant_id = ?", 71).Count(&count).Error; err != nil {
+					t.Fatalf("回查 %s 失败: %v", check.name, err)
+				}
+				if count != 0 {
+					t.Fatalf("校验失败不得写入部分数据: %s=%d", check.name, count)
+				}
+			}
+		})
+	}
+}
+
+func TestSupplyChainDraftRepository_PersistsWithForeignKeysEnforced(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	sqlDatabase, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDatabase.SetMaxOpenConns(1)
+	sqlDatabase.SetMaxIdleConns(1)
+	if err := database.Exec("SET session_replication_role = 'origin'").Error; err != nil {
+		t.Fatal(err)
+	}
+	createSupplyChainDraftTask(t, database, 71, "task-origin", 815, "17")
+	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-origin", Ordinal: 1, ModelVersion: "synthetic-model-v1",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 815, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
+		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
+	})
+	if _, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, draft); err != nil {
+		t.Fatalf("生产外键模式下合法草稿必须原子持久化: %v", err)
+	}
+	systemContext := tenant.WithSystemScope(context.Background())
+	for _, check := range []struct {
+		name  string
+		value any
+	}{
+		{name: "item", value: &model.SupplyChainItem{}},
+		{name: "revision", value: &model.SupplyChainItemRevision{}},
+		{name: "evidence", value: &model.SupplyChainItemEvidence{}},
+		{name: "task_item", value: &model.SupplyChainTaskItem{}},
+	} {
+		var count int64
+		if err := database.WithContext(systemContext).Model(check.value).Where("tenant_id = ?", 71).Count(&count).Error; err != nil {
+			t.Fatalf("回查 %s 失败: %v", check.name, err)
+		}
+		if count != 1 {
+			t.Fatalf("生产外键模式下 %s 数量错误: %d", check.name, count)
+		}
+	}
+}
+
+func supplyChainDraftTestNow() time.Time {
+	return time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+}
+
+func supplyChainDraftTestLeaseToken(taskID string) string {
+	return "lease-" + taskID
+}
+
+func supplyChainDraftWithLease(draft repository.SupplyChainDraftWrite) repository.SupplyChainDraftWrite {
+	draft.LeaseToken = supplyChainDraftTestLeaseToken(draft.TaskID)
+	draft.LeaseCheckedAt = supplyChainDraftTestNow()
+	return draft
+}
+
 func createSupplyChainDraftTask(t *testing.T, database *gorm.DB, tenantID uint, taskID string, messageID uint64, accountID string) {
 	t.Helper()
 	ctx := tenant.WithSystemScope(context.Background())
-	agent := model.SupplyChainAgent{TenantID: tenantID, Name: "agent-" + taskID, Status: model.SupplyChainStatusActive}
+	var accountIDValue uint
+	if _, scanErr := fmt.Sscanf(accountID, "%d", &accountIDValue); scanErr != nil || accountIDValue == 0 {
+		t.Fatalf("解析合成账号失败: %s", accountID)
+	}
+	account := model.ChannelAccount{
+		ID: accountIDValue, TenantID: tenantID, ChannelID: 1, Name: "account-" + accountID, Type: "dm", Status: 1,
+		IdentifyCode: "identify-" + taskID, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
+	}
+	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
+		t.Fatalf("创建渠道账号失败: %v", err)
+	}
+	agent := model.SupplyChainAgent{TenantID: tenantID, Name: "agent-" + taskID, Status: model.SupplyChainStatusActive, Version: 1}
 	if err := database.WithContext(ctx).Create(&agent).Error; err != nil {
 		t.Fatalf("创建提取任务代理失败: %v", err)
 	}
-	binding := model.SupplyChainAccountBinding{TenantID: tenantID, ChannelAccountID: accountID, AgentID: agent.ID, Enabled: true, Version: 1}
+	group := model.SupplyChainAccountNotificationGroup{TenantID: tenantID, GroupID: "group-" + taskID, Version: 1, CreatedBy: 1}
+	if err := database.WithContext(ctx).Create(&group).Error; err != nil {
+		t.Fatalf("创建账号通知组失败: %v", err)
+	}
+	assignment := model.SupplyChainAccountGroupAssignment{
+		TenantID: tenantID, ChannelAccountID: accountID, GroupID: group.GroupID, GroupVersion: group.Version,
+	}
+	if err := database.WithContext(ctx).Create(&assignment).Error; err != nil {
+		t.Fatalf("创建账号分组映射失败: %v", err)
+	}
+	binding := model.SupplyChainAccountBinding{
+		TenantID: tenantID, ChannelAccountID: accountID, AgentID: agent.ID,
+		AccountGroupID: group.GroupID, AccountGroupVersion: group.Version, Enabled: true, Version: 1,
+	}
 	if err := database.WithContext(ctx).Create(&binding).Error; err != nil {
 		t.Fatalf("创建提取任务账号绑定失败: %v", err)
 	}
-	task := model.SupplyChainTask{ID: taskID, TenantID: tenantID, EventID: "event-" + taskID, SystemMessageID: messageID, ChannelAccountID: accountID, Status: model.SupplyChainStatusRunning}
+	scope := model.SupplyChainMatchScopeAuthorization{
+		ID: "scope-" + taskID, TenantID: tenantID, GrantedByUserID: 1,
+		GrantedToGroupID: group.GroupID, GroupVersion: group.Version,
+		AccountIDsJSON: fmt.Sprintf(`[%q]`, accountID), Version: 1, Status: model.SupplyChainStatusActive,
+	}
+	if err := database.WithContext(ctx).Create(&scope).Error; err != nil {
+		t.Fatalf("创建撮合范围授权失败: %v", err)
+	}
+	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	hub := model.MessageHub{
+		ID: uint(messageID), TenantID: tenantID, Platform: "synthetic", AccountID: accountID,
+		ConversationID: "conversation-4", MsgID: "msg-" + taskID, Direction: "inbound",
+		Status: "received", MsgType: "text", SenderID: "customer-23", SenderName: "合成客户",
+		Content:    "合金部件 需要一百件合金部件 材质合金 面议 下月 抖音投放 信息流投放 预算人民币8000元/项目 上海",
+		Visibility: "private", SentAt: occurredAt, OccurredAt: &occurredAt,
+	}
+	if err := database.WithContext(ctx).Create(&hub).Error; err != nil {
+		t.Fatalf("创建来源消息失败: %v", err)
+	}
+	leaseUntil := supplyChainDraftTestNow().Add(time.Hour)
+	task := model.SupplyChainTask{
+		ID: taskID, TenantID: tenantID, EventID: "event-" + taskID, SystemMessageID: messageID,
+		ChannelAccountID: accountID, AgentID: agent.ID, AgentVersion: agent.Version, ConfigurationVersion: binding.Version,
+		AuthorizationID: scope.ID, AuthorizationVersion: scope.Version,
+		AccountGroupID: group.GroupID, AccountGroupVersion: group.Version,
+		Status: model.SupplyChainStatusRunning, Attempts: 1,
+		LeaseToken: supplyChainDraftTestLeaseToken(taskID), LeaseUntil: &leaseUntil,
+	}
 	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
 		t.Fatalf("创建提取任务失败: %v", err)
 	}
@@ -330,8 +687,13 @@ func createSupplyChainDraftTask(t *testing.T, database *gorm.DB, tenantID uint, 
 func supplyChainDraftTestDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
 	database := testutil.NewTestDB(t,
+		&model.MessageHub{},
+		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
+		&model.SupplyChainAccountNotificationGroup{},
+		&model.SupplyChainAccountGroupAssignment{},
+		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainTask{},
 		&model.SupplyChainTaskItem{},
 		&model.SupplyChainItem{},

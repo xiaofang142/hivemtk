@@ -29,11 +29,17 @@ type SupplyChainNotificationDetailQuery struct {
 }
 
 type SupplyChainNotificationDetailSource struct {
-	AccountID string
-	SessionID string
-	MessageID string
-	AuthorID  string
-	Excerpt   string
+	EvidenceID      string
+	AccountID       string
+	SourceType      string
+	SessionID       string
+	MessageID       string
+	ExternalEventID string
+	AuthorID        string
+	OccurredAt      time.Time
+	ContentHash     string
+	SupportedField  string
+	Excerpt         string
 }
 
 type SupplyChainNotificationDetailSide struct {
@@ -49,6 +55,8 @@ type SupplyChainNotificationDetailSide struct {
 	Specification string
 	Price         string
 	TimeLocation  string
+	ItemStatus    string
+	Historical    bool
 	GroupID       string
 	GroupVersion  uint64
 	CurrentMember bool
@@ -56,12 +64,23 @@ type SupplyChainNotificationDetailSide struct {
 }
 
 type SupplyChainNotificationDetailRecord struct {
-	TenantID       uint
-	EventID        string
-	RecipientID    uint64
-	EmployeeUserID uint
-	Buyer          SupplyChainNotificationDetailSide
-	Seller         SupplyChainNotificationDetailSide
+	TenantID          uint
+	EventID           string
+	RecipientID       uint64
+	EmployeeUserID    uint
+	EventStatus       string
+	EventViewLevel    string
+	TemplateVersion   uint32
+	GroupVersion      uint64
+	PairID            string
+	PairStatus        string
+	FitClass          string
+	QualificationJSON string
+	PriceReason       string
+	MatchScopeID      string
+	MatchScopeVersion uint64
+	Buyer             SupplyChainNotificationDetailSide
+	Seller            SupplyChainNotificationDetailSide
 }
 
 type SupplyChainNotificationDetailRepository interface {
@@ -138,8 +157,21 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 	if err := verifySupplyChainNotificationDetailEventSide(event, buyer, seller); err != nil {
 		return nil, err
 	}
+	matchScopeID := ""
+	if pair.MatchScopeID != nil {
+		matchScopeID = strings.TrimSpace(*pair.MatchScopeID)
+	}
+	matchScopeVersion := uint64(0)
+	if pair.MatchScopeVersion != nil {
+		matchScopeVersion = uint64(*pair.MatchScopeVersion)
+	}
 	return &SupplyChainNotificationDetailRecord{
 		TenantID: query.TenantID, EventID: event.ID, RecipientID: recipient.ID, EmployeeUserID: recipient.EmployeeUserID,
+		EventStatus: strings.TrimSpace(event.Status), EventViewLevel: strings.TrimSpace(event.ViewLevel),
+		TemplateVersion: uint32(event.TemplateVersion), GroupVersion: uint64(event.GroupVersion),
+		PairID: pair.ID, PairStatus: strings.TrimSpace(pair.Status), FitClass: strings.TrimSpace(pair.FitClass),
+		QualificationJSON: strings.TrimSpace(pair.QualificationJSON), PriceReason: strings.TrimSpace(pair.PriceReason),
+		MatchScopeID: matchScopeID, MatchScopeVersion: matchScopeVersion,
 		Buyer: buyer, Seller: seller,
 	}, nil
 }
@@ -185,10 +217,15 @@ func loadSupplyChainNotificationDetailSide(
 		}
 		return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
 	}
-	if item.TenantID != tenantID || item.ID != itemID || item.Role != role || item.Status != model.SupplyChainStatusActive ||
-		item.CurrentRevision != revision || strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" {
+	if item.TenantID != tenantID || item.ID != itemID || item.Role != role ||
+		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" {
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
+	itemStatus := strings.TrimSpace(item.Status)
+	now := time.Now().UTC()
+	historical := itemStatus != model.SupplyChainStatusActive || item.CurrentRevision != revision ||
+		(item.ValidFrom != nil && now.Before(*item.ValidFrom)) ||
+		(item.ValidUntil != nil && !now.Before(*item.ValidUntil))
 	var revisionRow model.SupplyChainItemRevision
 	if err := database.WithContext(ctx).
 		Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, itemID, revision).
@@ -271,18 +308,35 @@ func loadSupplyChainNotificationDetailSide(
 	sources := make([]SupplyChainNotificationDetailSource, 0, len(evidenceRows))
 	for _, row := range evidenceRows {
 		sourceType := strings.TrimSpace(row.SourceType)
-		messageID := supplyChainQueryEvidenceMessageID(row)
+		messageID := supplyChainNotificationDetailEvidenceMessageID(row)
 		evidenceAccountID := strings.TrimSpace(row.ChannelAccountID)
 		sessionID := strings.TrimSpace(row.ConversationID)
 		authorID := strings.TrimSpace(row.AuthorID)
-		if row.TenantID != tenantID || row.ItemID != itemID || row.ItemRevision != revision ||
-			(sourceType != "system_message" && sourceType != "external_event") ||
-			evidenceAccountID == "" || sessionID == "" || messageID == "" || authorID == "" {
+		externalEventID := strings.TrimSpace(row.ExternalEventID)
+		if row.TenantID != tenantID || row.ItemID != itemID || row.ItemRevision != revision {
+			return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
+		}
+		switch sourceType {
+		case "manual":
+			if row.SystemMessageID != 0 || externalEventID != "" || sessionID != "" || authorID == "" ||
+				strings.TrimSpace(row.SupportedField) == "" || strings.TrimSpace(row.QuoteReference) == "" ||
+				(evidenceAccountID != "" && evidenceAccountID != accountID) {
+				return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
+			}
+			evidenceAccountID = accountID
+			messageID = ""
+		case "system_message", "external_event":
+			if evidenceAccountID == "" || sessionID == "" || messageID == "" || authorID == "" {
+				return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
+			}
+		default:
 			return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 		}
 		sources = append(sources, SupplyChainNotificationDetailSource{
-			AccountID: evidenceAccountID, SessionID: sessionID, MessageID: messageID,
-			AuthorID: authorID, Excerpt: strings.TrimSpace(row.QuoteReference),
+			EvidenceID: strings.TrimSpace(row.ID), AccountID: evidenceAccountID, SourceType: sourceType,
+			SessionID: sessionID, MessageID: messageID, ExternalEventID: externalEventID,
+			AuthorID: authorID, OccurredAt: row.OccurredAt, ContentHash: strings.TrimSpace(row.ContentHash),
+			SupportedField: strings.TrimSpace(row.SupportedField), Excerpt: strings.TrimSpace(row.QuoteReference),
 		})
 	}
 	itemName := strings.TrimSpace(revisionRow.Title)
@@ -293,7 +347,7 @@ func loadSupplyChainNotificationDetailSide(
 		itemName = strings.TrimSpace(revisionRow.Description)
 	}
 	price := supplyChainNotificationDetailRawField(revisionRow.PriceJSON)
-	if itemName == "" || price == "" {
+	if itemName == "" {
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
 	specification := supplyChainNotificationDetailRawField(revisionRow.SpecificationsJSON)
@@ -318,9 +372,25 @@ func loadSupplyChainNotificationDetailSide(
 		Channel: channelName, AccountID: accountID, AccountName: accountName, Role: item.Role,
 		ItemID: item.ID, ItemName: itemName, Specification: specification, Price: price,
 		TimeLocation: strings.Join(timeLocationParts, " "),
-		GroupID:      group.GroupID, GroupVersion: uint64(group.Version), CurrentMember: currentMember,
+		ItemStatus:   itemStatus, Historical: historical,
+		GroupID: group.GroupID, GroupVersion: uint64(group.Version), CurrentMember: currentMember,
 		Sources: sources,
 	}, nil
+}
+
+func supplyChainNotificationDetailEvidenceMessageID(row model.SupplyChainItemEvidence) string {
+	sourceType := strings.TrimSpace(row.SourceType)
+	switch sourceType {
+	case "system_message":
+		if row.SystemMessageID == 0 {
+			return ""
+		}
+		return strconv.FormatUint(row.SystemMessageID, 10)
+	case "external_event":
+		return strings.TrimSpace(row.ExternalEventID)
+	default:
+		return ""
+	}
 }
 
 func loadSupplyChainNotificationDetailAccountDisplay(ctx context.Context, database *gorm.DB, tenantID uint, accountID string) (string, string, error) {

@@ -348,6 +348,21 @@ func TestSupplyChainMigrationEnforcesTaskItemTenantReferences(t *testing.T) {
 	supplyChainAssertReferenceRejected(t, database, &orphanItem, "任务条目映射不得引用不存在的条目")
 	crossTenantTask := model.SupplyChainTaskItem{TenantID: 912012, TaskID: task.ID, Ordinal: 2, ItemID: item.ID}
 	supplyChainAssertReferenceRejected(t, database, &crossTenantTask, "任务条目映射不得引用其他租户的任务")
+	secondTask := model.SupplyChainTask{ID: "task-item-task-2", TenantID: 912011, EventID: "task-item-event-2", SystemMessageID: 912012, ChannelAccountID: binding.ChannelAccountID, Status: model.SupplyChainStatusRunning}
+	if err := database.WithContext(ctx).Create(&secondTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	sameItemSecondTask := model.SupplyChainTaskItem{TenantID: 912011, TaskID: secondTask.ID, Ordinal: 1, ItemID: item.ID}
+	if err := database.WithContext(ctx).Create(&sameItemSecondTask).Error; err != nil {
+		t.Fatalf("同一稳定条目应可由多个提取任务修订关联: %v", err)
+	}
+	var identityIndexCount int64
+	if err := database.Raw("SELECT COUNT(*) FROM pg_class WHERE relname = 'uq_supply_chain_task_item_identity'").Scan(&identityIndexCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if identityIndexCount != 0 {
+		t.Fatal("过窄的任务条目身份唯一索引必须移除")
+	}
 }
 
 func TestSupplyChainMigrationEnforcesConfigAuditEntityAndImmutability(t *testing.T) {
@@ -574,5 +589,68 @@ func TestSupplyChainMigrationEnforcesNotificationTemplateConstraintsAndImmutable
 	})
 	if mutationError == nil {
 		t.Fatal("通知模板发布历史不可修改")
+	}
+}
+
+func TestSupplyChainAuthorizationIntegrityMigrationFreezesVersionsAndActiveScopes(t *testing.T) {
+	database := testutil.NewTestDB(t)
+	ctx := tenant.WithTenantID(context.Background(), 912020)
+	if err := NewSupplyChainMigration(database).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	agent := model.SupplyChainAgent{TenantID: 912020, Name: "integrity-agent", Status: model.SupplyChainStatusActive, Version: 3}
+	if err := database.WithContext(ctx).Create(&agent).Error; err != nil {
+		t.Fatal(err)
+	}
+	task := model.SupplyChainTask{ID: "integrity-task", TenantID: 912020, EventID: "integrity-event", SystemMessageID: 1, ChannelAccountID: "41", AgentID: agent.ID, Status: model.SupplyChainStatusPending}
+	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []model.SupplyChainMatchScopeAuthorization{
+		{ID: "integrity-scope-old", TenantID: 912020, GrantedByUserID: 23, GrantedToGroupID: "integrity-group", GroupVersion: 1, AccountIDsJSON: `["41"]`, Version: 1, Status: model.SupplyChainStatusActive},
+		{ID: "integrity-scope-new", TenantID: 912020, GrantedByUserID: 23, GrantedToGroupID: "integrity-group", GroupVersion: 1, AccountIDsJSON: `["41"]`, Version: 2, Status: model.SupplyChainStatusActive},
+	} {
+		if err := database.WithContext(ctx).Create(&scope).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	migration := NewSupplyChainAuthorizationIntegrityMigration(database)
+	if err := migration.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := migration.Up(ctx); err != nil {
+		t.Fatalf("授权完整性迁移应可重复执行: %v", err)
+	}
+	var storedTask model.SupplyChainTask
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 912020, task.ID).First(&storedTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	if storedTask.AgentVersion != 3 {
+		t.Fatalf("历史任务应回填冻结的智能体版本 3，实际 %d", storedTask.AgentVersion)
+	}
+	var activeCount int64
+	if err := database.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", 912020, "integrity-group", model.SupplyChainStatusActive).
+		Count(&activeCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if activeCount != 1 {
+		t.Fatalf("同一通知组迁移后只能保留一个 active scope，实际 %d", activeCount)
+	}
+	duplicateActive := model.SupplyChainMatchScopeAuthorization{ID: "integrity-scope-duplicate", TenantID: 912020, GrantedByUserID: 23, GrantedToGroupID: "integrity-group", GroupVersion: 1, AccountIDsJSON: `["41"]`, Version: 1, Status: model.SupplyChainStatusActive}
+	if err := database.WithContext(ctx).Create(&duplicateActive).Error; err == nil {
+		t.Fatal("数据库必须阻止同一通知组出现第二个 active scope")
+	}
+	validRevision := model.SupplyChainAgentRevision{TenantID: 912020, AgentID: agent.ID, Version: 1, Name: "integrity-agent", Status: model.SupplyChainStatusActive, CreatedBy: 23}
+	if err := database.WithContext(ctx).Create(&validRevision).Error; err != nil {
+		t.Fatalf("智能体修订快照应可持久化: %v", err)
+	}
+	crossTenantRevision := model.SupplyChainAgentRevision{TenantID: 912021, AgentID: agent.ID, Version: 1, Name: "cross-tenant-agent", Status: model.SupplyChainStatusActive, CreatedBy: 23}
+	supplyChainAssertReferenceRejected(t, database, &crossTenantRevision, "智能体修订不得跨租户引用定义")
+	for _, entityType := range []string{"scope", "group"} {
+		audit := model.SupplyChainConfigAudit{TenantID: 912020, EntityType: entityType, EntityID: "integrity-" + entityType, ActorUserID: 23, Action: "reject_request", Reason: "forbidden", DetailJSON: `{"outcome":"rejected","code":"forbidden"}`}
+		if err := database.WithContext(ctx).Create(&audit).Error; err != nil {
+			t.Fatalf("拒绝审计应记录 %s: %v", entityType, err)
+		}
 	}
 }

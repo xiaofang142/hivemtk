@@ -12,6 +12,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -20,14 +21,14 @@ var (
 )
 
 type SupplyChainNotificationAccountContext struct {
-	Binding        model.SupplyChainAccountBinding
-	Agent          model.SupplyChainAgent
-	Group          model.SupplyChainAccountNotificationGroup
-	Assignment     model.SupplyChainAccountGroupAssignment
-	Account        model.ChannelAccount
-	ChannelCode    string
-	Snapshots      []model.SupplyChainAccountGroupSnapshot
-	ActiveTemplate *model.SupplyChainNotificationTemplateRevision
+	Binding         model.SupplyChainAccountBinding
+	Agent           model.SupplyChainAgent
+	Group           model.SupplyChainAccountNotificationGroup
+	Assignment      model.SupplyChainAccountGroupAssignment
+	Account         model.ChannelAccount
+	ChannelCode     string
+	Snapshots       []model.SupplyChainAccountGroupSnapshot
+	ActiveTemplates map[string]*model.SupplyChainNotificationTemplateRevision
 }
 
 func NewSupplyChainPersistedScopeReader() SupplyChainMatchScopeRepository {
@@ -211,15 +212,9 @@ func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDisp
 			contextRow.SellerAccount = accountContext
 		}
 	}
-	var templateAccount *SupplyChainNotificationAccountContext
-	if contextRow.BuyerAccount != nil && contextRow.BuyerAccount.Binding.ChannelAccountID == contextRow.Event.ChannelAccountID {
-		templateAccount = contextRow.BuyerAccount
-	} else if contextRow.SellerAccount != nil && contextRow.SellerAccount.Binding.ChannelAccountID == contextRow.Event.ChannelAccountID {
-		templateAccount = contextRow.SellerAccount
-	}
-	if templateAccount != nil && validSupplyChainNotificationTemplateKey(templateAccount.ChannelCode) && contextRow.Event.TemplateVersion > 0 {
+	if validSupplyChainNotificationTemplateKey(contextRow.Event.Channel) && contextRow.Event.TemplateVersion > 0 {
 		var revision model.SupplyChainNotificationTemplateRevision
-		err := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, templateAccount.ChannelCode, contextRow.Event.TemplateVersion).First(&revision).Error
+		err := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, contextRow.Event.Channel, contextRow.Event.TemplateVersion).First(&revision).Error
 		if err == nil {
 			contextRow.Template = &revision
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -230,7 +225,19 @@ func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDisp
 		var scope model.SupplyChainMatchScopeAuthorization
 		err := database.Where("tenant_id = ? AND id = ? AND version = ?", tenantID, strings.TrimSpace(*contextRow.Pair.MatchScopeID), *contextRow.Pair.MatchScopeVersion).First(&scope).Error
 		if err == nil {
-			contextRow.Scope = &scope
+			current := true
+			if scope.TenantID == tenantID && scope.Status == model.SupplyChainStatusActive {
+				var activeScopes []model.SupplyChainMatchScopeAuthorization
+				if err := database.Clauses(clause.Locking{Strength: "SHARE"}).
+					Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", tenantID, scope.GrantedToGroupID, model.SupplyChainStatusActive).
+					Find(&activeScopes).Error; err != nil {
+					return nil, ErrSupplyChainWorkerRuntimeUnavailable
+				}
+				current = len(activeScopes) == 1 && activeScopes[0].ID == scope.ID && activeScopes[0].Version == scope.Version
+			}
+			if current {
+				contextRow.Scope = &scope
+			}
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		}
@@ -283,19 +290,24 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 		return nil, ErrSupplyChainWorkerRuntimeUnavailable
 	}
 	parsedAccountID, parseErr := strconv.ParseUint(accountID, 10, 32)
-	if parseErr == nil && parsedAccountID > 0 {
-		if err := database.Where("tenant_id = ? AND id = ?", tenantID, uint(parsedAccountID)).First(&accountContext.Account).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	if parseErr != nil || parsedAccountID == 0 {
+		return nil, ErrSupplyChainWorkerRuntimeNotFound
+	}
+	if err := database.Where("tenant_id = ? AND id = ? AND status = ?", tenantID, uint(parsedAccountID), 1).First(&accountContext.Account).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainWorkerRuntimeNotFound
 		}
-		if accountContext.Account.ID != 0 {
-			var channel model.Channel
-			if err := database.Where("id = ?", accountContext.Account.ChannelID).First(&channel).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, ErrSupplyChainWorkerRuntimeUnavailable
-			}
-			if channel.ID != 0 {
-				accountContext.ChannelCode = channel.Code
-			}
-		}
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	if accountContext.Account.TenantID != tenantID || accountContext.Account.Status != 1 {
+		return nil, ErrSupplyChainWorkerRuntimeNotFound
+	}
+	var channel model.Channel
+	if err := database.Where("id = ?", accountContext.Account.ChannelID).First(&channel).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	if channel.ID != 0 {
+		accountContext.ChannelCode = channel.Code
 	}
 	if strings.TrimSpace(accountContext.Binding.AccountGroupID) != "" && accountContext.Binding.AccountGroupVersion > 0 {
 		if err := database.Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ?", tenantID, accountID, accountContext.Binding.AccountGroupID, accountContext.Binding.AccountGroupVersion).
@@ -303,19 +315,32 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		}
 	}
-	if validSupplyChainNotificationTemplateKey(accountContext.ChannelCode) {
-		var state model.SupplyChainNotificationTemplateState
-		err := database.Where("tenant_id = ? AND template_key = ?", tenantID, accountContext.ChannelCode).First(&state).Error
-		if err == nil && !state.Disabled && state.ActiveVersion > 0 {
-			var revision model.SupplyChainNotificationTemplateRevision
-			revisionErr := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, accountContext.ChannelCode, state.ActiveVersion).First(&revision).Error
-			if revisionErr == nil {
-				accountContext.ActiveTemplate = &revision
-			} else if !errors.Is(revisionErr, gorm.ErrRecordNotFound) {
+	channelSet := make(map[string]bool)
+	for _, snapshot := range accountContext.Snapshots {
+		channel := strings.ToLower(strings.TrimSpace(snapshot.IdentitySource))
+		if channel != "" {
+			channelSet[channel] = true
+		}
+	}
+	if len(channelSet) > 0 {
+		accountContext.ActiveTemplates = make(map[string]*model.SupplyChainNotificationTemplateRevision, len(channelSet))
+		for channel := range channelSet {
+			if !validSupplyChainNotificationTemplateKey(channel) {
+				continue
+			}
+			var state model.SupplyChainNotificationTemplateState
+			err := database.Where("tenant_id = ? AND template_key = ?", tenantID, channel).First(&state).Error
+			if err == nil && !state.Disabled && state.ActiveVersion > 0 {
+				var revision model.SupplyChainNotificationTemplateRevision
+				revisionErr := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, channel, state.ActiveVersion).First(&revision).Error
+				if revisionErr == nil {
+					accountContext.ActiveTemplates[channel] = &revision
+				} else if !errors.Is(revisionErr, gorm.ErrRecordNotFound) {
+					return nil, ErrSupplyChainWorkerRuntimeUnavailable
+				}
+			} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, ErrSupplyChainWorkerRuntimeUnavailable
 			}
-		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		}
 	}
 	return accountContext, nil

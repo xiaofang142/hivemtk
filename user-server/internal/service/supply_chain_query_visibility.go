@@ -82,6 +82,8 @@ type SupplyChainQueryPermissionProofs struct {
 
 type SupplyChainQueryEvidence struct {
 	TenantID        uint
+	EvidenceID      string
+	SourceType      string
 	SourceAccountID string
 	SessionID       string
 	MessageID       string
@@ -139,9 +141,13 @@ type SupplyChainQueryInput struct {
 	Target            *SupplyChainQueryTarget
 	Pagination        SupplyChainQueryPagination
 	IncludeHistorical bool
+	Coverage          string
+	Truncated         bool
 }
 
 type SupplyChainQueryProjectedEvidence struct {
+	EvidenceID      string
+	SourceType      string
 	SourceAccountID string
 	SessionID       string
 	MessageID       string
@@ -191,6 +197,8 @@ type SupplyChainQueryProjection struct {
 	TaskStatus string
 	Buyer      SupplyChainQueryListPage
 	Seller     SupplyChainQueryListPage
+	Coverage   string
+	Truncated  bool
 }
 
 type supplyChainQuerySourceKey struct {
@@ -262,7 +270,7 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	for _, pair := range pairs {
 		buyer, buyerVisible := visible[pair.BuyerItemID]
 		seller, sellerVisible := visible[pair.SellerItemID]
-		if !buyerVisible || !sellerVisible {
+		if !buyerVisible || !sellerVisible || buyer.historical || seller.historical {
 			continue
 		}
 		buyer.matches = append(buyer.matches, SupplyChainQueryProjectedMatch{
@@ -316,6 +324,10 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	buyerPage := supplyChainQueryBuildPage(SupplyChainQueryRoleBuyer, buyerItems, input.Pagination.BuyerPage, input.Pagination.BuyerPageSize)
 	sellerPage := supplyChainQueryBuildPage(SupplyChainQueryRoleSeller, sellerItems, input.Pagination.SellerPage, input.Pagination.SellerPageSize)
 	status := supplyChainQueryStatus(buyerPage.TotalItems+sellerPage.TotalItems, taskStatus)
+	coverage := input.Coverage
+	if coverage == "" {
+		coverage = "complete"
+	}
 	return &SupplyChainQueryProjection{
 		TenantID:   scope.TenantID,
 		Surface:    input.Surface,
@@ -323,6 +335,8 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		TaskStatus: taskStatus,
 		Buyer:      buyerPage,
 		Seller:     sellerPage,
+		Coverage:   coverage,
+		Truncated:  input.Truncated,
 	}, nil
 }
 
@@ -553,6 +567,8 @@ func supplyChainQueryProjectSide(
 			continue
 		}
 		evidence = append(evidence, SupplyChainQueryProjectedEvidence{
+			EvidenceID:      entry.EvidenceID,
+			SourceType:      entry.SourceType,
 			SourceAccountID: entry.SourceAccountID,
 			SessionID:       entry.SessionID,
 			MessageID:       entry.MessageID,
@@ -585,6 +601,10 @@ func supplyChainQueryEvidenceAllowed(
 	accountProof, accountProofExists := proofs.accounts[entry.SourceAccountID]
 	if !accountProofExists || !accountProof.Current || !accountProof.Allowed {
 		return false
+	}
+	sourceType := strings.ToLower(strings.TrimSpace(entry.SourceType))
+	if sourceType == "manual" || strings.HasPrefix(entry.MessageID, "manual:") {
+		return true
 	}
 	key := supplyChainQuerySourceKey{
 		AccountID: entry.SourceAccountID,
@@ -690,5 +710,6 @@ func supplyChainQueryRestrictedProjection(
 		TaskStatus: taskStatus,
 		Buyer:      supplyChainQueryBuildPage(SupplyChainQueryRoleBuyer, nil, pagination.BuyerPage, pagination.BuyerPageSize),
 		Seller:     supplyChainQueryBuildPage(SupplyChainQueryRoleSeller, nil, pagination.SellerPage, pagination.SellerPageSize),
+		Coverage:   "restricted",
 	}
 }

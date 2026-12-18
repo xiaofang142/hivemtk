@@ -85,6 +85,8 @@ type SupplyChainAssistantKnowledgeFact struct {
 type SupplyChainAssistantQueryResult struct {
 	Input          SupplyChainQueryInput
 	KnowledgeFacts []SupplyChainAssistantKnowledgeFact
+	Coverage       string
+	Truncated      bool
 }
 
 type SupplyChainAssistantEntityQuery struct {
@@ -111,8 +113,10 @@ type SupplyChainAssistantEntityRecord struct {
 }
 
 type SupplyChainAssistantEntityResult struct {
-	Proofs  SupplyChainQueryPermissionProofs
-	Records []SupplyChainAssistantEntityRecord
+	Proofs    SupplyChainQueryPermissionProofs
+	Records   []SupplyChainAssistantEntityRecord
+	Coverage  string
+	Truncated bool
 }
 
 type SupplyChainAssistantDataProvider interface {
@@ -543,7 +547,7 @@ func supplyChainAssistantSourceEvidence(item SupplyChainQueryProjectedItem, evid
 	return CRMAssistantEvidence{
 		Ref: ref, Source: source, AccountID: evidence.SourceAccountID, Snippet: snippet,
 		ObjectType: "source_evidence", CustomerID: item.CustomerID, ItemID: item.ItemID,
-		Role: item.Role, PermissionStatus: "allowed",
+		EvidenceID: evidence.EvidenceID, Role: item.Role, PermissionStatus: "allowed",
 	}
 }
 
@@ -827,27 +831,47 @@ func (p *supplyChainAssistantDatabaseProvider) validViewer(ctx context.Context, 
 	return nil
 }
 
-func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx context.Context, viewer SupplyChainAssistantViewer, options SupplyChainAssistantQueryOptions) (SupplyChainAssistantQueryResult, error) {
+func (p *supplyChainAssistantDatabaseProvider) effectiveViewer(ctx context.Context, viewer SupplyChainAssistantViewer) (SupplyChainAssistantViewer, error) {
 	if err := p.validViewer(ctx, viewer); err != nil {
+		return SupplyChainAssistantViewer{}, err
+	}
+	if viewer.Scope.AllAccounts {
+		resolved, err := p.permission.ResolveSupplyChainObjectScope(ctx, viewer.UserID)
+		if err != nil {
+			return SupplyChainAssistantViewer{}, ErrSupplyChainQueryScopeInvalid
+		}
+		viewer.Scope = resolved
+	}
+	return viewer, nil
+}
+
+func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx context.Context, viewer SupplyChainAssistantViewer, options SupplyChainAssistantQueryOptions) (SupplyChainAssistantQueryResult, error) {
+	resolvedViewer, err := p.effectiveViewer(ctx, viewer)
+	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
+	viewer = resolvedViewer
 	now := time.Now()
 	if p.nowFn != nil {
 		now = p.nowFn()
 	}
 	var items []model.SupplyChainItem
-	if err := p.database.WithContext(ctx).Where("tenant_id = ?", viewer.TenantID).Order("id ASC").Limit(500).Find(&items).Error; err != nil {
+	if err := p.database.WithContext(ctx).Where("tenant_id = ?", viewer.TenantID).Order("id ASC").Find(&items).Error; err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	if len(items) == 0 {
-		return SupplyChainAssistantQueryResult{Input: SupplyChainQueryInput{
-			Surface:           SupplyChainQuerySurfaceAssistant,
-			Viewer:            SupplyChainQueryViewerScope{TenantID: viewer.TenantID, UserID: viewer.UserID, IncludeHistorical: options.IncludeHistorical},
-			Proofs:            SupplyChainQueryPermissionProofs{Tenant: SupplyChainQueryTenantPermissionProof{TenantID: viewer.TenantID, Current: true}},
-			Task:              SupplyChainQueryTaskState{TenantID: viewer.TenantID, Status: SupplyChainQueryTaskStatusNone},
-			Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 100, SellerPage: 1, SellerPageSize: 100},
-			IncludeHistorical: options.IncludeHistorical,
-		}}, nil
+		return SupplyChainAssistantQueryResult{
+			Input: SupplyChainQueryInput{
+				Surface:           SupplyChainQuerySurfaceAssistant,
+				Viewer:            SupplyChainQueryViewerScope{TenantID: viewer.TenantID, UserID: viewer.UserID, IncludeHistorical: options.IncludeHistorical},
+				Proofs:            SupplyChainQueryPermissionProofs{Tenant: SupplyChainQueryTenantPermissionProof{TenantID: viewer.TenantID, Current: true}},
+				Task:              SupplyChainQueryTaskState{TenantID: viewer.TenantID, Status: SupplyChainQueryTaskStatusNone},
+				Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 100, SellerPage: 1, SellerPageSize: 100},
+				IncludeHistorical: options.IncludeHistorical,
+				Coverage:          "complete",
+			},
+			Coverage: "complete",
+		}, nil
 	}
 	itemIDs := make([]string, 0, len(items))
 	for _, item := range items {
@@ -1016,9 +1040,17 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			messageID := ""
 			authorID := strings.TrimSpace(row.AuthorID)
 			excerpt := strings.TrimSpace(row.QuoteReference)
-			manual := row.SourceType == "manual" || row.SystemMessageID == 0
+			sourceType := strings.TrimSpace(row.SourceType)
 			sourceAllowed := customerProof.Allowed && accountProof.Allowed
-			if manual {
+			switch sourceType {
+			case "manual":
+				if row.SystemMessageID != 0 || strings.TrimSpace(row.ExternalEventID) != "" {
+					continue
+				}
+				if strings.TrimSpace(row.ChannelAccountID) != "" &&
+					strings.TrimSpace(row.ChannelAccountID) != strings.TrimSpace(build.item.SourceAccountID) {
+					continue
+				}
 				sessionID = "manual"
 				messageID = "manual:" + row.ID
 				if authorID == "" {
@@ -1029,14 +1061,17 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 				} else {
 					excerpt = "人工录入，无系统消息：" + excerpt
 				}
-			} else {
+			case "system_message":
+				if row.SystemMessageID == 0 {
+					continue
+				}
 				systemID := uint(row.SystemMessageID)
 				messageID = strconv.FormatUint(row.SystemMessageID, 10)
 				hub, hubExists := hubByID[systemID]
 				if authorID == "" && hubExists {
 					authorID = hub.SenderID
 				}
-				if sessionID == "" || messageID == "" || authorID == "" {
+				if sessionID == "" || authorID == "" {
 					continue
 				}
 				messageAllowed := hubExists && hub.TenantID == viewer.TenantID && hub.ID == systemID &&
@@ -1044,11 +1079,6 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 					hub.RecalledAt == nil &&
 					(row.ExternalEventID == "" || row.ExternalEventID == fmt.Sprintf("hub:%d", hub.ID) || row.ExternalEventID == hub.MsgID)
 				sourceAllowed = sourceAllowed && messageAllowed
-			}
-			if !manual && (sessionID == "" || messageID == "" || authorID == "") {
-				continue
-			}
-			if !manual {
 				if !sourceAllowed || p.sourceAuthorizer == nil {
 					sourceAllowed = false
 				} else {
@@ -1059,8 +1089,30 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 					if err != nil {
 						return SupplyChainAssistantQueryResult{}, err
 					}
-					sourceAllowed = authorized
+					sourceAllowed = sourceAllowed && authorized
 				}
+			case "external_event":
+				messageID = strings.TrimSpace(row.ExternalEventID)
+				if sessionID == "" || authorID == "" || messageID == "" {
+					continue
+				}
+				if !sourceAllowed || p.sourceAuthorizer == nil {
+					sourceAllowed = false
+				} else {
+					authorized, err := p.sourceAuthorizer.AuthorizeSupplyChainAssistantSource(ctx, SupplyChainAssistantSourceAuthorization{
+						TenantID: viewer.TenantID, ViewerUserID: viewer.UserID, AccountID: accountID,
+						SessionID: sessionID, MessageID: messageID, AuthorID: authorID,
+					})
+					if err != nil {
+						return SupplyChainAssistantQueryResult{}, err
+					}
+					sourceAllowed = sourceAllowed && authorized
+				}
+			default:
+				continue
+			}
+			if !sourceAllowed {
+				excerpt = ""
 			}
 			addSourceProof(SupplyChainQuerySourcePermissionProof{
 				TenantID: viewer.TenantID, ViewerUserID: viewer.UserID, AccountID: accountID,
@@ -1069,7 +1121,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			})
 			evidenceSources[row.ID] = evidenceSource{AccountID: accountID, SessionID: sessionID, MessageID: messageID, AuthorID: authorID}
 			build.evidence = append(build.evidence, SupplyChainQueryEvidence{
-				TenantID: viewer.TenantID, SourceAccountID: accountID, SessionID: sessionID,
+				TenantID: viewer.TenantID, EvidenceID: strings.TrimSpace(row.ID), SourceType: sourceType,
+				SourceAccountID: accountID, SessionID: sessionID,
 				MessageID: messageID, AuthorID: authorID, Excerpt: excerpt,
 			})
 		}
@@ -1107,9 +1160,25 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 	})
 	var pairRows []model.SupplyChainMatchPair
 	if err := p.database.WithContext(ctx).
-		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ? AND invalidated_at IS NULL AND status <> ?", viewer.TenantID, itemIDs, itemIDs, "invalidated").
+		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ? AND invalidated_at IS NULL AND status IN ?", viewer.TenantID, itemIDs, itemIDs, []string{"pending", "notified", "accepted"}).
 		Order("id ASC").Find(&pairRows).Error; err != nil {
 		return SupplyChainAssistantQueryResult{}, err
+	}
+	scopeVersions := supplyChainAssistantPairScopeVersions(pairRows)
+	if len(scopeVersions) > 0 {
+		scopeIDs := make([]string, 0, len(scopeVersions))
+		for key := range scopeVersions {
+			scopeIDs = append(scopeIDs, key.ID)
+		}
+		var authorizations []model.SupplyChainMatchScopeAuthorization
+		if err := p.database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ?", viewer.TenantID, scopeIDs).
+			Find(&authorizations).Error; err != nil {
+			return SupplyChainAssistantQueryResult{}, err
+		}
+		for _, authorization := range authorizations {
+			scopeVersions[supplyChainAssistantScopeVersionKey{ID: authorization.ID, Version: authorization.Version}] = authorization
+		}
 	}
 	queryPairs := make([]SupplyChainQueryPair, 0, len(pairRows))
 	for _, pair := range pairRows {
@@ -1119,16 +1188,19 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			buyer.Role != SupplyChainQueryRoleBuyer || seller.Role != SupplyChainQueryRoleSeller || pair.BuyerItemID == pair.SellerItemID {
 			continue
 		}
-		if _, ok := itemBuilds[pair.BuyerItemID]; !ok {
-			continue
-		}
-		if _, ok := itemBuilds[pair.SellerItemID]; !ok {
+		buyerBuild, buyerBuildExists := itemBuilds[pair.BuyerItemID]
+		sellerBuild, sellerBuildExists := itemBuilds[pair.SellerItemID]
+		if !buyerBuildExists || !sellerBuildExists || buyerBuild == nil || sellerBuild == nil ||
+			buyerBuild.historical || sellerBuild.historical ||
+			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
+			pair.BuyerRevision != buyer.CurrentRevision || pair.SellerRevision != seller.CurrentRevision ||
+			!supplyChainAssistantPairScopeActive(viewer.TenantID, pair, scopeVersions, now) {
 			continue
 		}
 		queryPairs = append(queryPairs, SupplyChainQueryPair{TenantID: viewer.TenantID, PairID: pair.ID, BuyerItemID: pair.BuyerItemID, SellerItemID: pair.SellerItemID})
 	}
 	var factRows []model.SupplyChainKnowledgeFact
-	if err := p.database.WithContext(ctx).Where("tenant_id = ? AND item_id IN ?", viewer.TenantID, itemIDs).Order("id ASC").Limit(500).Find(&factRows).Error; err != nil {
+	if err := p.database.WithContext(ctx).Where("tenant_id = ? AND item_id IN ?", viewer.TenantID, itemIDs).Order("id ASC").Find(&factRows).Error; err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	facts := make([]SupplyChainAssistantKnowledgeFact, 0, len(factRows))
@@ -1137,7 +1209,10 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			continue
 		}
 		build, ok := itemBuilds[fact.ItemID]
-		if !ok {
+		if !ok || build == nil {
+			continue
+		}
+		if build.item.CurrentRevision > 0 && fact.ItemRevision != build.item.CurrentRevision {
 			continue
 		}
 		source, ok := evidenceSources[fact.EvidenceID]
@@ -1160,6 +1235,10 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		viewerAccounts = append(viewerAccounts, accountID)
 	}
 	sort.Strings(viewerAccounts)
+	pageSize := len(queryItems) + 1
+	if pageSize < 100 {
+		pageSize = 100
+	}
 	var target *SupplyChainQueryTarget
 	if strings.TrimSpace(options.CustomerID) != "" || strings.TrimSpace(options.ItemID) != "" {
 		target = &SupplyChainQueryTarget{CustomerID: strings.TrimSpace(options.CustomerID), ItemID: strings.TrimSpace(options.ItemID)}
@@ -1177,10 +1256,67 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		Items: queryItems, Pairs: queryPairs,
 		Task:              SupplyChainQueryTaskState{TenantID: viewer.TenantID, Status: SupplyChainQueryTaskStatusNone},
 		Target:            target,
-		Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 100, SellerPage: 1, SellerPageSize: 100},
+		Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: pageSize, SellerPage: 1, SellerPageSize: pageSize},
 		IncludeHistorical: options.IncludeHistorical,
+		Coverage:          "complete",
 	}
-	return SupplyChainAssistantQueryResult{Input: input, KnowledgeFacts: facts}, nil
+	return SupplyChainAssistantQueryResult{
+		Input: input, KnowledgeFacts: facts, Coverage: "complete", Truncated: false,
+	}, nil
+}
+
+type supplyChainAssistantScopeVersionKey struct {
+	ID      string
+	Version uint
+}
+
+func supplyChainAssistantPairScopeVersions(rows []model.SupplyChainMatchPair) map[supplyChainAssistantScopeVersionKey]model.SupplyChainMatchScopeAuthorization {
+	versions := make(map[supplyChainAssistantScopeVersionKey]model.SupplyChainMatchScopeAuthorization)
+	for _, row := range rows {
+		if row.MatchScopeID == nil || row.MatchScopeVersion == nil {
+			continue
+		}
+		id := strings.TrimSpace(*row.MatchScopeID)
+		if id == "" || *row.MatchScopeVersion == 0 {
+			continue
+		}
+		versions[supplyChainAssistantScopeVersionKey{ID: id, Version: *row.MatchScopeVersion}] = model.SupplyChainMatchScopeAuthorization{}
+	}
+	return versions
+}
+
+func supplyChainAssistantPairScopeActive(
+	tenantID uint,
+	pair model.SupplyChainMatchPair,
+	scopes map[supplyChainAssistantScopeVersionKey]model.SupplyChainMatchScopeAuthorization,
+	now time.Time,
+) bool {
+	if pair.TenantID != tenantID || pair.InvalidatedAt != nil || pair.MatchScopeID == nil || pair.MatchScopeVersion == nil {
+		return false
+	}
+	switch pair.Status {
+	case "pending", "notified", "accepted":
+	default:
+		return false
+	}
+	scopeID := strings.TrimSpace(*pair.MatchScopeID)
+	scopeVersion := *pair.MatchScopeVersion
+	if scopeID == "" || scopeVersion == 0 {
+		return false
+	}
+	authorization, exists := scopes[supplyChainAssistantScopeVersionKey{ID: scopeID, Version: scopeVersion}]
+	if !exists || authorization.ID == "" || authorization.TenantID != tenantID ||
+		authorization.ID != scopeID || authorization.Version != scopeVersion ||
+		authorization.Status != model.SupplyChainStatusActive {
+		return false
+	}
+	if authorization.EffectiveAt != nil && now.Before(*authorization.EffectiveAt) {
+		return false
+	}
+	if authorization.ExpiresAt != nil && !now.Before(*authorization.ExpiresAt) {
+		return false
+	}
+	return true
 }
 
 func supplyChainAssistantCurrentRevision(items []model.SupplyChainItem, itemID string) uint {
@@ -1194,13 +1330,16 @@ func supplyChainAssistantCurrentRevision(items []model.SupplyChainItem, itemID s
 
 func supplyChainAssistantItemHistorical(item model.SupplyChainItem, now time.Time) bool {
 	switch item.Status {
-	case "fulfilled", "withdrawn", "expired", "archived":
+	case "fulfilled", "withdrawn", "expired", "archived", "paused", "review_required":
+		return true
+	}
+	if item.ValidFrom != nil && now.Before(*item.ValidFrom) {
 		return true
 	}
 	if item.ValidUntil != nil && !now.Before(*item.ValidUntil) {
 		return true
 	}
-	return false
+	return item.Status != model.SupplyChainStatusActive
 }
 
 func supplyChainAssistantJSONRaw(raw string, keys ...string) string {
@@ -1221,9 +1360,11 @@ func supplyChainAssistantJSONRaw(raw string, keys ...string) string {
 }
 
 func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntities(ctx context.Context, viewer SupplyChainAssistantViewer, kind string, query SupplyChainAssistantEntityQuery) (SupplyChainAssistantEntityResult, error) {
-	if err := p.validViewer(ctx, viewer); err != nil {
+	resolvedViewer, err := p.effectiveViewer(ctx, viewer)
+	if err != nil {
 		return SupplyChainAssistantEntityResult{}, err
 	}
+	viewer = resolvedViewer
 	if kind != "supplier" && kind != "service_provider" {
 		return SupplyChainAssistantEntityResult{}, ErrSupplyChainAssistantQueryFailed
 	}
@@ -1239,15 +1380,14 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 	accountSeen := map[string]bool{}
 	loadCustomer := func(customerID string) (*model.Customer, error) {
 		customerID = strings.TrimSpace(customerID)
+		if customerID == "" {
+			return nil, nil
+		}
 		if customerSeen[customerID] {
 			return customerCache[customerID], nil
 		}
 		customerSeen[customerID] = true
 		proof := SupplyChainQueryCustomerPermissionProof{TenantID: viewer.TenantID, ViewerUserID: viewer.UserID, CustomerID: customerID, Current: true}
-		if customerID == "" {
-			customerProofList = append(customerProofList, proof)
-			return nil, nil
-		}
 		customer, err := p.permission.GetByIDScoped(ctx, viewer.Scope, customerID)
 		if err == nil && customer != nil && customer.TenantID == viewer.TenantID && customer.ID == customerID {
 			proof.Allowed = true
@@ -1263,7 +1403,7 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 	}
 	ensureAccount := func(accountID string) {
 		accountID = strings.TrimSpace(accountID)
-		if accountSeen[accountID] {
+		if accountID == "" || accountSeen[accountID] {
 			return
 		}
 		accountSeen[accountID] = true
@@ -1275,6 +1415,10 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 	records := make([]SupplyChainAssistantEntityRecord, 0, limit)
 	appendRecord := func(record SupplyChainAssistantEntityRecord, rowAccountID *uint, customerID string) error {
 		if len(records) >= limit {
+			return nil
+		}
+		customerID = strings.TrimSpace(customerID)
+		if customerID == "" {
 			return nil
 		}
 		if query.CustomerID != "" && customerID != query.CustomerID {
@@ -1315,40 +1459,79 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 		ensureAccount(accountID)
 		return nil
 	}
+	truncated := false
 	if kind == "supplier" {
-		var rows []model.Supplier
-		if err := p.database.WithContext(ctx).Where("tenant_id = ? AND deleted_at IS NULL", viewer.TenantID).Order("id ASC").Limit(500).Find(&rows).Error; err != nil {
-			return SupplyChainAssistantEntityResult{}, err
-		}
-		for _, row := range rows {
-			if len(records) >= limit {
-				break
-			}
-			record := SupplyChainAssistantEntityRecord{
-				ID: strconv.FormatInt(row.ID, 10), Name: row.Name, Role: row.Role,
-				Remark: row.Remark, Tags: row.Tags, Source: row.Source, SourceRef: row.SourceRef,
-			}
-			if err := appendRecord(record, row.ChannelAccountID, row.CustomerID); err != nil {
+		lastID := int64(0)
+		for len(records) < limit {
+			var rows []model.Supplier
+			if err := p.database.WithContext(ctx).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Order("id ASC").Limit(500).Find(&rows).Error; err != nil {
 				return SupplyChainAssistantEntityResult{}, err
 			}
+			if len(rows) == 0 {
+				break
+			}
+			for _, row := range rows {
+				lastID = row.ID
+				if len(records) >= limit {
+					break
+				}
+				record := SupplyChainAssistantEntityRecord{
+					ID: strconv.FormatInt(row.ID, 10), Name: row.Name, Role: row.Role,
+					Remark: row.Remark, Tags: row.Tags, Source: row.Source, SourceRef: row.SourceRef,
+				}
+				if err := appendRecord(record, row.ChannelAccountID, row.CustomerID); err != nil {
+					return SupplyChainAssistantEntityResult{}, err
+				}
+			}
+			if len(rows) < 500 {
+				break
+			}
+		}
+		if len(records) >= limit {
+			var remaining int64
+			if err := p.database.WithContext(ctx).Model(&model.Supplier{}).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Count(&remaining).Error; err != nil {
+				return SupplyChainAssistantEntityResult{}, err
+			}
+			truncated = remaining > 0
 		}
 	} else {
-		var rows []model.ServiceProvider
-		if err := p.database.WithContext(ctx).Where("tenant_id = ? AND deleted_at IS NULL", viewer.TenantID).Order("id ASC").Limit(500).Find(&rows).Error; err != nil {
-			return SupplyChainAssistantEntityResult{}, err
-		}
-		for _, row := range rows {
-			if len(records) >= limit {
-				break
-			}
-			record := SupplyChainAssistantEntityRecord{
-				ID: strconv.FormatInt(row.ID, 10), Name: row.Name, Role: row.Role,
-				Remark: row.Remark, Tags: row.Tags, Source: row.Source, SourceRef: row.SourceRef,
-			}
-			if err := appendRecord(record, row.ChannelAccountID, row.CustomerID); err != nil {
+		lastID := int64(0)
+		for len(records) < limit {
+			var rows []model.ServiceProvider
+			if err := p.database.WithContext(ctx).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Order("id ASC").Limit(500).Find(&rows).Error; err != nil {
 				return SupplyChainAssistantEntityResult{}, err
 			}
+			if len(rows) == 0 {
+				break
+			}
+			for _, row := range rows {
+				lastID = row.ID
+				if len(records) >= limit {
+					break
+				}
+				record := SupplyChainAssistantEntityRecord{
+					ID: strconv.FormatInt(row.ID, 10), Name: row.Name, Role: row.Role,
+					Remark: row.Remark, Tags: row.Tags, Source: row.Source, SourceRef: row.SourceRef,
+				}
+				if err := appendRecord(record, row.ChannelAccountID, row.CustomerID); err != nil {
+					return SupplyChainAssistantEntityResult{}, err
+				}
+			}
+			if len(rows) < 500 {
+				break
+			}
 		}
+		if len(records) >= limit {
+			var remaining int64
+			if err := p.database.WithContext(ctx).Model(&model.ServiceProvider{}).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Count(&remaining).Error; err != nil {
+				return SupplyChainAssistantEntityResult{}, err
+			}
+			truncated = remaining > 0
+		}
+	}
+	coverage := "complete"
+	if truncated {
+		coverage = "truncated"
 	}
 	return SupplyChainAssistantEntityResult{
 		Proofs: SupplyChainQueryPermissionProofs{
@@ -1356,6 +1539,6 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 			Accounts:  accountProofList,
 			Customers: customerProofList,
 		},
-		Records: records,
+		Records: records, Coverage: coverage, Truncated: truncated,
 	}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -254,9 +255,10 @@ type supplyChainMatchRuntimeRevisionFacts struct {
 }
 
 type supplyChainMatchRuntimeRankedResolved struct {
-	resolved   supplyChainMatchRuntimeResolvedCandidate
-	evaluation SupplyChainMatchEvaluation
-	ranked     supplyChainMatchRankedEvaluation
+	resolved          supplyChainMatchRuntimeResolvedCandidate
+	evaluation        SupplyChainMatchEvaluation
+	buyerBudgetKey    *big.Rat
+	buyerBudgetKeySet bool
 }
 
 func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context, tenantID uint, taskID string) (*SupplyChainMatchRunResult, error) {
@@ -673,13 +675,10 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 				return outcome
 			}
 			evaluation := ranking.Results[0]
-			priceKey, priceKeySet := supplyChainMatchEvaluationPriceKey(evaluation)
+			budgetKey, budgetKeySet := supplyChainMatchRuntimeBuyerBudgetKey(evaluation)
 			ranked = append(ranked, supplyChainMatchRuntimeRankedResolved{
 				resolved: entry, evaluation: evaluation,
-				ranked: supplyChainMatchRankedEvaluation{
-					evaluation: evaluation, priceKey: priceKey,
-					priceKeySet: priceKeySet, reasonKey: supplyChainMatchEvaluationReasonKey(evaluation),
-				},
+				buyerBudgetKey: budgetKey, buyerBudgetKeySet: budgetKeySet,
 			})
 		}
 		sort.SliceStable(ranked, func(first, second int) bool {
@@ -886,8 +885,11 @@ func (service *SupplyChainMatchRuntimeService) authorizeSupplyChainMatchSources(
 	if service == nil || service.accessAuthorizer == nil || stored == nil {
 		return false, ErrSupplyChainMatchRunAccessUnavailable
 	}
+	if len(stored.Evidence) == 0 {
+		return false, nil
+	}
 	for _, evidence := range stored.Evidence {
-		if evidence.TenantID != state.tenantID || evidence.ItemID != stored.Item.ID || evidence.ItemRevision != stored.Item.CurrentRevision {
+		if !supplyChainMatchRuntimeEvidenceEligible(evidence, state.tenantID, stored.Item.ID, stored.Item.CurrentRevision) {
 			return false, nil
 		}
 		allowed, err := service.accessAuthorizer.AuthorizeSupplyChainMatchSource(ctx, SupplyChainMatchSourceAuthorizationRequest{
@@ -907,6 +909,22 @@ func (service *SupplyChainMatchRuntimeService) authorizeSupplyChainMatchSources(
 		}
 	}
 	return true, nil
+}
+
+func supplyChainMatchRuntimeEvidenceEligible(evidence model.SupplyChainItemEvidence, tenantID uint, itemID string, revision uint) bool {
+	if evidence.TenantID != tenantID || evidence.ItemID != itemID || evidence.ItemRevision != revision {
+		return false
+	}
+	if strings.TrimSpace(evidence.ID) == "" || strings.TrimSpace(evidence.SourceType) == "" ||
+		strings.TrimSpace(evidence.SupportedField) == "" {
+		return false
+	}
+	if strings.TrimSpace(evidence.AuthorID) == "" && strings.TrimSpace(evidence.QuoteReference) == "" &&
+		strings.TrimSpace(evidence.ContentHash) == "" && strings.TrimSpace(evidence.ExternalEventID) == "" &&
+		evidence.SystemMessageID == 0 {
+		return false
+	}
+	return true
 }
 
 func (service *SupplyChainMatchRuntimeService) recordSupplyChainMatchEvaluation(
@@ -946,6 +964,7 @@ func (service *SupplyChainMatchRuntimeService) recordSupplyChainMatchEvaluation(
 		candidateResult.Publishable = false
 		candidateResult.ReasonCode = supplyChainMatchRuntimeFirstReasonCode(evaluation)
 		outcome.addInvalidation(state.tenantID, state.now, identity.ID, "", candidateResult.ReasonCode)
+		supplyChainMatchRuntimeAddPreviousRevisionInvalidations(outcome, state, resolved, identity.ID, candidateResult.ReasonCode)
 	default:
 		return ErrInvalidSupplyChainMatchEvaluation
 	}
@@ -988,20 +1007,76 @@ func supplyChainMatchRuntimeFirstReasonCode(evaluation SupplyChainMatchEvaluatio
 	return evaluation.Reasons[0].Code
 }
 
-func supplyChainMatchRuntimeSellerTriggerLess(first, second supplyChainMatchRuntimeRankedResolved) bool {
-	if supplyChainMatchRankedEvaluationLess(first.ranked, second.ranked) {
-		return true
+func supplyChainMatchRuntimeAddPreviousRevisionInvalidations(
+	outcome *supplyChainMatchRuntimeTriggerOutcome,
+	state *supplyChainMatchRuntimeRunState,
+	resolved supplyChainMatchRuntimeResolvedCandidate,
+	currentPairID, reason string,
+) {
+	if resolved.buyerRevision == 0 || resolved.sellerRevision == 0 {
+		return
 	}
-	if supplyChainMatchRankedEvaluationLess(second.ranked, first.ranked) {
-		return false
+	for buyerRevision := uint(1); buyerRevision <= resolved.buyerRevision; buyerRevision++ {
+		for sellerRevision := uint(1); sellerRevision <= resolved.sellerRevision; sellerRevision++ {
+			if buyerRevision == resolved.buyerRevision && sellerRevision == resolved.sellerRevision {
+				continue
+			}
+			identity, err := NormalizeSupplyChainPairIdentity(
+				SupplyChainPairItemIdentity{TenantID: state.tenantID, ItemID: resolved.buyerItemID, Role: model.SupplyChainRoleBuyer, Revision: int64(buyerRevision)},
+				SupplyChainPairItemIdentity{TenantID: state.tenantID, ItemID: resolved.sellerItemID, Role: model.SupplyChainRoleSeller, Revision: int64(sellerRevision)},
+			)
+			if err != nil || identity.ID == "" || identity.ID == currentPairID {
+				continue
+			}
+			outcome.addInvalidation(state.tenantID, state.now, identity.ID, "", reason)
+		}
+	}
+}
+
+func supplyChainMatchRuntimeBuyerBudgetKey(evaluation SupplyChainMatchEvaluation) (*big.Rat, bool) {
+	if !evaluation.Price.Comparable || strings.TrimSpace(evaluation.Price.BudgetMax) == "" {
+		return nil, false
+	}
+	parsed, err := parseSupplyChainMatchDecimal(evaluation.Price.BudgetMax)
+	if err != nil || parsed == nil {
+		return nil, false
+	}
+	return parsed, true
+}
+
+func supplyChainMatchRuntimeSellerTriggerLess(first, second supplyChainMatchRuntimeRankedResolved) bool {
+	firstGroup := supplyChainMatchRankingGroupOrder(first.evaluation.RankingGroup)
+	secondGroup := supplyChainMatchRankingGroupOrder(second.evaluation.RankingGroup)
+	if firstGroup != secondGroup {
+		return firstGroup < secondGroup
+	}
+	if first.evaluation.Price.Comparable != second.evaluation.Price.Comparable {
+		return first.evaluation.Price.Comparable
+	}
+	if first.evaluation.Price.Comparable && first.buyerBudgetKeySet != second.buyerBudgetKeySet {
+		return first.buyerBudgetKeySet
+	}
+	if first.evaluation.Price.Comparable && first.buyerBudgetKeySet && second.buyerBudgetKeySet &&
+		first.buyerBudgetKey != nil && second.buyerBudgetKey != nil {
+		if comparison := first.buyerBudgetKey.Cmp(second.buyerBudgetKey); comparison != 0 {
+			return comparison > 0
+		}
+	}
+	firstReasonKey := supplyChainMatchEvaluationReasonKey(first.evaluation)
+	secondReasonKey := supplyChainMatchEvaluationReasonKey(second.evaluation)
+	if firstReasonKey != secondReasonKey {
+		return firstReasonKey < secondReasonKey
+	}
+	if first.evaluation.Price.Code != second.evaluation.Price.Code {
+		return first.evaluation.Price.Code < second.evaluation.Price.Code
+	}
+	if first.evaluation.Price.Reason != second.evaluation.Price.Reason {
+		return first.evaluation.Price.Reason < second.evaluation.Price.Reason
 	}
 	if first.resolved.buyerItemID != second.resolved.buyerItemID {
 		return first.resolved.buyerItemID < second.resolved.buyerItemID
 	}
-	if first.resolved.buyerRevision != second.resolved.buyerRevision {
-		return first.resolved.buyerRevision < second.resolved.buyerRevision
-	}
-	return first.evaluation.Price.Reason < second.evaluation.Price.Reason
+	return first.resolved.buyerRevision < second.resolved.buyerRevision
 }
 
 func supplyChainMatchRuntimeStoredItemStateReason(stored *repository.SupplyChainMatchStoredItem, tenantID uint, now time.Time) string {
@@ -1015,6 +1090,10 @@ func supplyChainMatchRuntimeStoredItemStateReason(stored *repository.SupplyChain
 	}
 	if item.Role != model.SupplyChainRoleBuyer && item.Role != model.SupplyChainRoleSeller {
 		return SupplyChainMatchRunFailureRoleMismatch
+	}
+	principalType := strings.ToLower(strings.TrimSpace(item.PrincipalType))
+	if principalType != SupplyChainSemanticPrincipalSelf && principalType != SupplyChainSemanticPrincipalAuthorizedProxy {
+		return SupplyChainMatchRunFailureItemAuthorizationDenied
 	}
 	if item.Status != model.SupplyChainStatusActive {
 		return SupplyChainMatchRunFailureItemNotActive

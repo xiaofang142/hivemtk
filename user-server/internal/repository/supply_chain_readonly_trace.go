@@ -307,8 +307,8 @@ func (authorizer *SupplyChainTraceRoleAuthorizer) AuthorizeSupplyChainTrace(ctx 
 	}
 	var count int64
 	if err := authorizer.database.WithContext(ctx).Model(&model.SystemUser{}).
-		Where("tenant_id = ? AND id = ? AND status = ? AND enabled = ? AND role IN ?",
-			tenantID, userID, 1, true, []string{model.SystemUserRoleAdmin, SupplyChainTraceObserverRole}).
+		Where("tenant_id = ? AND id = ? AND status = ? AND enabled = ? AND role = ?",
+			tenantID, userID, 1, true, model.SystemUserRoleAdmin).
 		Count(&count).Error; err != nil {
 		return false, ErrSupplyChainReadonlyTraceUnavailable
 	}

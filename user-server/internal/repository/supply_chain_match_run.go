@@ -335,17 +335,8 @@ func (repository *supplyChainMatchRunRepository) PersistSupplyChainMatchRun(ctx 
 			if err != nil {
 				return err
 			}
-			contributions := []model.SupplyChainRecommendationContribution{
-				{TenantID: write.TenantID, PairID: pairWrite.PairID, CustomerID: buyerItem.CustomerID, Role: model.SupplyChainRoleBuyer},
-				{TenantID: write.TenantID, PairID: pairWrite.PairID, CustomerID: sellerItem.CustomerID, Role: model.SupplyChainRoleSeller},
-			}
-			createdContributions := transaction.Clauses(clause.OnConflict{DoNothing: true}).Create(&contributions)
-			if createdContributions.Error != nil {
-				return createdContributions.Error
-			}
 			result.Pairs = append(result.Pairs, SupplyChainMatchPersistedPair{
 				Pair: persistedPair, Created: created, Updated: updated,
-				ContributionCreated: int(createdContributions.RowsAffected),
 			})
 		}
 		return nil

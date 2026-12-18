@@ -30,7 +30,8 @@ func TestSupplyChainEmployeeActionService_ValidatesTenantActorAndDismissReason(t
 	})
 	ctx := tenant.WithTenantID(context.Background(), 19)
 	repositoryStub := &employeeActionRecordingRepository{}
-	actionService := service.NewSupplyChainEmployeeActionService(repositoryStub, nil)
+	contextStub := &employeeActionContextAuthorizerStub{allowed: true}
+	actionService := service.NewSupplyChainEmployeeActionService(repositoryStub, contextStub)
 	request := service.SupplyChainEmployeeActionRequest{
 		TenantID: 19, NotificationID: "notification-1", ActorUserID: 23,
 		Action: "opened", CustomerID: "customer-1", Reason: "查看",
@@ -40,6 +41,9 @@ func TestSupplyChainEmployeeActionService_ValidatesTenantActorAndDismissReason(t
 	}
 	if repositoryStub.calls != 1 || repositoryStub.write.Action != "opened" {
 		t.Fatal("合法事件应委派到仓库")
+	}
+	if contextStub.contextCalls != 1 || contextStub.lastTentant != 19 || contextStub.lastNotification != "notification-1" {
+		t.Fatalf("必须校验完整上下文: %+v", contextStub)
 	}
 	dismissRequest := request
 	dismissRequest.Action = "dismissed"
@@ -69,6 +73,11 @@ func TestSupplyChainEmployeeActionService_ValidatesTenantActorAndDismissReason(t
 	if _, err := actionService.RecordSupplyChainEmployeeAction(ctx, evidenceRequest); !errors.Is(err, service.ErrSupplyChainEmployeeActionUnavailable) {
 		t.Fatalf("没有来源权限证明时不得记录证据访问，实际错误: %v", err)
 	}
+	deliveredRequest := request
+	deliveredRequest.Action = "delivered"
+	if _, err := actionService.RecordSupplyChainEmployeeAction(ctx, deliveredRequest); !errors.Is(err, service.ErrSupplyChainEmployeeActionInvalid) {
+		t.Fatalf("客户端不得伪造系统投递事件，实际错误: %v", err)
+	}
 }
 
 type employeeActionAuthorizerStub struct {
@@ -79,6 +88,27 @@ type employeeActionAuthorizerStub struct {
 func (stub *employeeActionAuthorizerStub) AuthorizeSupplyChainEmployeeEvidence(_ context.Context, _ uint, _ uint, _ string) (bool, error) {
 	stub.calls++
 	return stub.allowed, nil
+}
+
+type employeeActionContextAuthorizerStub struct {
+	allowed          bool
+	evidenceAllowed  bool
+	contextCalls     int
+	evidenceCalls    int
+	lastTentant      uint
+	lastNotification string
+}
+
+func (stub *employeeActionContextAuthorizerStub) AuthorizeSupplyChainEmployeeAction(_ context.Context, request service.SupplyChainEmployeeActionAuthorizationRequest) (bool, error) {
+	stub.contextCalls++
+	stub.lastTentant = request.TenantID
+	stub.lastNotification = request.NotificationID
+	return stub.allowed, nil
+}
+
+func (stub *employeeActionContextAuthorizerStub) AuthorizeSupplyChainEmployeeEvidence(_ context.Context, _ uint, _ uint, _ string) (bool, error) {
+	stub.evidenceCalls++
+	return stub.evidenceAllowed, nil
 }
 
 func TestSupplyChainEmployeeActionService_ReauthorizesEvidenceAccess(t *testing.T) {
@@ -118,7 +148,7 @@ func TestSupplyChainEmployeeActionService_KeepsReadEventsOutOfBusinessState(t *t
 	})
 	ctx := tenant.WithTenantID(context.Background(), 19)
 	repositoryStub := &employeeActionRecordingRepository{}
-	authorizerStub := &employeeActionAuthorizerStub{allowed: true}
+	authorizerStub := &employeeActionContextAuthorizerStub{allowed: true}
 	actionService := service.NewSupplyChainEmployeeActionService(repositoryStub, authorizerStub)
 	for _, action := range []string{"delivered", "read", "opened", "source_clicked"} {
 		request := service.SupplyChainEmployeeActionRequest{
@@ -139,8 +169,8 @@ func TestSupplyChainEmployeeActionService_KeepsReadEventsOutOfBusinessState(t *t
 	if _, err := actionService.RecordSupplyChainEmployeeAction(ctx, missingEvidence); !errors.Is(err, service.ErrSupplyChainEmployeeActionInvalid) {
 		t.Fatalf("证据访问必须绑定证据标识，实际错误: %v", err)
 	}
-	if authorizerStub.calls != 0 {
-		t.Fatalf("缺少证据标识不得调用来源授权，调用次数 %d", authorizerStub.calls)
+	if authorizerStub.evidenceCalls != 0 {
+		t.Fatalf("缺少证据标识不得调用来源授权，调用次数 %d", authorizerStub.evidenceCalls)
 	}
 	unchangedRead := service.SupplyChainEmployeeActionRequest{
 		TenantID: 19, NotificationID: "notification-1", ActorUserID: 23,

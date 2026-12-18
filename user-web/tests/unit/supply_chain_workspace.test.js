@@ -11,6 +11,8 @@ const supplyChainApi = vi.hoisted(() => ({
   getSupplyChainCustomer360: vi.fn(),
   searchSupplyChain: vi.fn(),
   getSupplyChainChat: vi.fn(),
+  getSupplyChainNotificationDetail: vi.fn(),
+  askSupplyChainAssistant: vi.fn(),
   markSupplyChainNotificationRead: vi.fn(),
   openSupplyChainLead: vi.fn(),
   clickSupplyChainSource: vi.fn(),
@@ -138,6 +140,7 @@ function makeRouter() {
     routes: [
       { path: '/supplyChain/workspace', name: 'SupplyChainWorkspace', component: SupplyChainWorkspace },
       { path: '/supplyChain/leads/:notificationId', name: 'SupplyChainLeadDetail', component: SupplyChainWorkspace },
+      { path: '/supply-chain/notifications/:notificationId/recipients/:recipientId', name: 'SupplyChainNotificationDetail', component: SupplyChainWorkspace },
       { path: '/customer360/list', name: 'Customer360List', component: { template: '<div />' } },
       { path: '/crm/profile360/:id?', name: 'CRMProfile360', component: { template: '<div />' } },
       { path: '/messageHub/list', name: 'MessageHubList', component: { template: '<div />' } }
@@ -169,6 +172,44 @@ function emitRadioGroup(testId, value) {
   group.vm.$emit('change', value)
 }
 
+function fullDetail(overrides = {}) {
+  return {
+    tenant_id: 1,
+    event_id: 'notif-1',
+    recipient_id: '42',
+    kind: 'full',
+    buyer: {
+      customer_id: 'cust-jia',
+      customer_name: '买方甲',
+      channel: 'douyin',
+      account_id: 'acc-a',
+      account_name: '账号甲',
+      role: 'buyer',
+      item_id: 'item-b1',
+      item_name: '抖音投流需求',
+      specification: '上海美业',
+      price: '预算8000',
+      time_location: '上海',
+      sources: [{ session_id: 'sess-1', message_id: 'msg-1', excerpt: '需要上海美业投流' }]
+    },
+    seller: {
+      customer_id: 'cust-yi',
+      customer_name: '卖方乙',
+      channel: 'douyin',
+      account_id: 'acc-b',
+      account_name: '账号乙',
+      role: 'seller',
+      item_id: 'item-s1',
+      item_name: '投流服务报价',
+      specification: '上海美业',
+      price: '报价7000',
+      time_location: '上海',
+      sources: [{ session_id: 'sess-2', message_id: 'msg-2', excerpt: '可承接上海投流报价' }]
+    },
+    ...overrides
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'zh'
@@ -179,6 +220,8 @@ beforeEach(() => {
   supplyChainApi.getSupplyChainCustomer360.mockResolvedValue(projection({ surface: 'customer360' }))
   supplyChainApi.searchSupplyChain.mockResolvedValue(projection())
   supplyChainApi.getSupplyChainChat.mockResolvedValue(projection({ surface: 'chat' }))
+  supplyChainApi.getSupplyChainNotificationDetail.mockResolvedValue(fullDetail())
+  supplyChainApi.askSupplyChainAssistant.mockResolvedValue({ session_id: 'sess-a', status: 'ok', text: '有证据的回答', tool_calls: [], evidence: [] })
   supplyChainApi.markSupplyChainNotificationRead.mockResolvedValue({})
   supplyChainApi.openSupplyChainLead.mockResolvedValue({ id: 'action-open' })
   supplyChainApi.clickSupplyChainSource.mockResolvedValue({ id: 'action-source' })
@@ -484,25 +527,21 @@ describe('供应链智能体工作台：沟通记录', () => {
 })
 
 describe('供应链智能体工作台：员工线索详情与处置', () => {
-  async function openLead() {
+  async function openLead(detail = null) {
+    if (detail) supplyChainApi.getSupplyChainNotificationDetail.mockResolvedValueOnce(detail)
     await mountPage()
     await wrapper.get('[data-testid="mode-lead"]').trigger('click')
     await wrapper.get('[data-testid="lead-notification-id"]').setValue('notif-1')
+    await wrapper.get('[data-testid="lead-recipient-id"]').setValue('42')
     await wrapper.get('[data-testid="lead-customer-id"]').setValue('cust-jia')
     await wrapper.get('[data-testid="lead-load"]').trigger('click')
     await settle(wrapper)
   }
 
-  it('打开详情记录 opened、已读记录 read，均不改变业务状态', async () => {
+  it('加载真实通知详情并记录 opened、已读记录 read，均不改变业务状态', async () => {
     await openLead()
-    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenCalledWith({
-      customer_id: 'cust-jia',
-      buyer_page: 1,
-      buyer_page_size: 20,
-      seller_page: 1,
-      seller_page_size: 20,
-      include_historical: false
-    })
+    expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-1', '42')
+    expect(supplyChainApi.getSupplyChainCustomer360).not.toHaveBeenCalled()
     expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-1', expect.objectContaining({
       customer_id: 'cust-jia',
       before_state: 'unprocessed',
@@ -551,7 +590,7 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     })
   })
 
-  it('认领、有效、联系、忽略必填原因、解决、重开分别触发业务处置并更新状态', async () => {
+  it('认领、有效、联系、忽略必填原因、解决、重开分别触发业务处置并刷新状态与时间线', async () => {
     await openLead()
     expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
 
@@ -626,33 +665,60 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     expect(wrapper.get('[data-testid="lead-timeline"]').text()).toContain('认领')
   })
 
-  it('受限线索只显示泛化待办，不泄漏隐藏客户、规格价格和原话', async () => {
-    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
-      status: 'restricted',
-      task_status: 'none',
-      buyer: { role: 'buyer', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [buyerItem] },
-      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] }
-    })
-    await openLead()
+  it('受限或单侧线索只显示安全泛化待办，不泄漏隐藏客户、规格价格和原话', async () => {
+    const hidden = fullDetail({ kind: 'safe_task', task: '有一条新的供需线索待处理' })
+    await openLead(hidden)
     expect(wrapper.get('[data-testid="lead-restricted"]').text()).toContain('受限泛化待办')
+    expect(wrapper.get('[data-testid="lead-safe-task"]').text()).toContain('有一条新的供需线索待处理')
     const text = wrapper.text()
     expect(text).not.toContain('抖音投流需求')
     expect(text).not.toContain('卖方乙')
     expect(text).not.toContain('需要上海美业投流')
     expect(text).not.toContain('报价7000')
+    expect(wrapper.find('[data-testid="lead-trigger-list"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lead-counterpart-list"]').exists()).toBe(false)
+    expect(supplyChainApi.openSupplyChainLead).not.toHaveBeenCalled()
     expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
   })
 
-  it('线索详情路由自动加载并记录打开事件', async () => {
-    await mountPage('/supplyChain/leads/notif-route?customer_id=cust-jia')
+  it('缺少接收人时不调用详情或伪造成功', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="mode-lead"]').trigger('click')
+    await wrapper.get('[data-testid="lead-notification-id"]').setValue('notif-1')
+    await wrapper.get('[data-testid="lead-customer-id"]').setValue('cust-jia')
+    await wrapper.get('[data-testid="lead-load"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainNotificationDetail).not.toHaveBeenCalled()
+    expect(supplyChainApi.openSupplyChainLead).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="lead-error"]').text()).toContain('请填写通知 ID')
+  })
+
+  it('通知详情路由支持后端出站路径并自动加载记录打开事件', async () => {
+    await mountPage('/supply-chain/notifications/notif-route/recipients/42?customer_id=cust-jia')
     expect(wrapper.find('[data-testid="workspace-lead"]').exists()).toBe(true)
-    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 'cust-jia' }))
+    expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-route', '42')
     expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-route', expect.objectContaining({
       customer_id: 'cust-jia',
       before_state: 'unprocessed',
       after_state: 'unprocessed'
     }))
     expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
+  })
+
+  it('兼容旧线索路径并从查询读取接收人', async () => {
+    await mountPage('/supplyChain/leads/notif-old?recipient_id=42&customer_id=cust-jia')
+    expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-old', '42')
+    expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-old', expect.objectContaining({ customer_id: 'cust-jia' }))
+  })
+
+  it('打开已读或来源点击失败时不追加成功时间线', async () => {
+    supplyChainApi.openSupplyChainLead.mockRejectedValueOnce({ status: 403 })
+    await openLead()
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).not.toContain('打开线索')
+    supplyChainApi.markSupplyChainNotificationRead.mockRejectedValueOnce({ status: 403 })
+    await wrapper.get('[data-testid="lead-mark-read"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="lead-read-state"]').text()).toBe('未读')
   })
 
   it('入口链接跳转现有客户 360、CRM 资料与 Message Hub', async () => {
@@ -666,5 +732,33 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     await wrapper.get('[data-testid="lead-link-message-hub"]').trigger('click')
     await settle(wrapper)
     expect(router.currentRoute.value.path).toBe('/messageHub/list')
+  })
+})
+
+describe('供应链智能体工作台：个人助手入口', () => {
+  it('提交自然语言问题并展示工具结果、证据与无权限错误', async () => {
+    supplyChainApi.askSupplyChainAssistant.mockResolvedValueOnce({
+      session_id: 'sess-a',
+      status: 'ok',
+      text: '有证据的回答',
+      tool_calls: [{ name: 'supply_chain.query_matches', allowed: true, evidence_ref: 'ev-1' }],
+      evidence: [{ ref: 'ev-1', source: 'supply_chain', object_type: 'supply_chain_item', item_id: 'item-b1', customer_id: 'cust-jia', snippet: '需要上海美业投流' }]
+    })
+    await mountPage()
+    await wrapper.get('[data-testid="mode-assistant"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="supply-chain-assistant-question"]').setValue('谁能承接甲的投流？')
+    await wrapper.get('[data-testid="supply-chain-assistant-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.askSupplyChainAssistant).toHaveBeenCalledWith({ question: '谁能承接甲的投流？' })
+    expect(wrapper.get('[data-testid="supply-chain-assistant-answer"]').text()).toBe('有证据的回答')
+    expect(wrapper.get('[data-testid="supply-chain-assistant-tool-call"]').text()).toContain('supply_chain.query_matches')
+    expect(wrapper.get('[data-testid="supply-chain-assistant-evidence"]').text()).toContain('需要上海美业投流')
+
+    supplyChainApi.askSupplyChainAssistant.mockRejectedValueOnce({ status: 403 })
+    await wrapper.get('[data-testid="supply-chain-assistant-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="supply-chain-assistant-error"]').text()).toBe(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
+    expect(wrapper.find('[data-testid="supply-chain-assistant-answer"]').exists()).toBe(false)
   })
 })

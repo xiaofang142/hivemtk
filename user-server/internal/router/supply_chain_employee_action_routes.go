@@ -13,5 +13,9 @@ func RegisterSupplyChainEmployeeActionRoutes(auth *gin.RouterGroup, database *go
 	actionController := controller.NewSupplyChainEmployeeActionController(
 		service.NewSupplyChainEmployeeActionService(repository.NewSupplyChainEmployeeActionRepositoryWithDB(database), newSupplyChainEmployeeEvidenceAuthorizer(database)),
 	)
-	auth.POST("/supply-chain/notifications/:notification_id/actions", actionController.Record)
+	group := auth.Group("/supply-chain/notifications")
+	group.POST("/:notification_id/actions", actionController.Record)
+	group.POST("/:notification_id/opened", actionController.Opened)
+	group.POST("/:notification_id/read", actionController.Read)
+	group.POST("/:notification_id/source-clicked", actionController.SourceClicked)
 }

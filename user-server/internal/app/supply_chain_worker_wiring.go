@@ -5,7 +5,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -22,13 +21,12 @@ type SupplyChainWorkerRuntime struct {
 	database   *gorm.DB
 	extraction *service.SupplyChainExtractionWorker
 	match      *service.SupplyChainMatchWorker
+	matchState repository.SupplyChainMatchTaskStateRepository
 	outbox     *service.SupplyChainOutboxDispatcher
 	interval   time.Duration
 	limit      int
 	cancel     context.CancelFunc
 	done       chan struct{}
-	mu         sync.Mutex
-	matched    map[uint]map[string]struct{}
 }
 
 func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
@@ -50,10 +48,10 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 		database: database, extraction: extraction,
 		interval: time.Duration(supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS", 5, 1, 3600)) * time.Second,
 		limit:    supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_BATCH_SIZE", 50, 1, 500),
-		matched:  make(map[uint]map[string]struct{}),
 	}
 	if matchEnabled {
 		scopeReader := repository.NewSupplyChainPersistedScopeReaderWithDB(database)
+		runtime.matchState = repository.NewSupplyChainMatchTaskStateRepositoryWithDB(database)
 		runtime.match = service.NewSupplyChainMatchWorker(service.SupplyChainMatchWorkerConfig{
 			Enabled:                      true,
 			Store:                        matchRepository,
@@ -70,7 +68,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 		runtime.outbox = service.NewSupplyChainOutboxDispatcher(service.SupplyChainOutboxDispatcherConfig{
 			Enabled:              true,
 			Store:                repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database),
-			Sender:               service.NewSupplyChainConfiguredChannelSender(service.SupplyChainConfiguredChannelSenderConfig{}),
+			Sender:               service.NewSupplyChainConfiguredChannelSender(supplyChainOutboxSenderConfigFromEnv(database)),
 			VisibilityAuthorizer: visibilityAuthorizer,
 			Now:                  time.Now,
 			BatchSize:            runtime.limit,
@@ -150,32 +148,51 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 			}
 		}
 	}
-	if runtime.match != nil {
-		var stored []string
-		if err := runtime.database.WithContext(tenantCtx).Model(&model.SupplyChainTask{}).
-			Where("tenant_id = ? AND status = ?", tenantID, model.SupplyChainStatusComplete).
-			Order("updated_at ASC").Order("id ASC").Limit(runtime.limit).Pluck("id", &stored).Error; err != nil {
+	if runtime.match != nil && runtime.matchState != nil {
+		candidateIDs := append([]string(nil), completed...)
+		if due, err := runtime.matchState.ListDueSupplyChainMatchTaskIDs(tenantCtx, tenantID, runtime.limit); err != nil {
 			if tenantCtx.Err() == nil {
-				logger.Warnf("[SupplyChain] list completed tasks failed tenant=%d: %v", tenantID, err)
+				logger.Warnf("[SupplyChain] list due match tasks failed tenant=%d: %v", tenantID, err)
 			}
+		} else {
+			candidateIDs = append(candidateIDs, due...)
 		}
-		candidateIDs := append(completed, stored...)
+		seen := make(map[string]struct{}, len(candidateIDs))
 		for _, taskID := range candidateIDs {
 			if tenantCtx.Err() != nil {
 				return
 			}
-			if runtime.matchProcessed(tenantID, taskID) {
+			if taskID == "" {
 				continue
 			}
+			if _, exists := seen[taskID]; exists {
+				continue
+			}
+			seen[taskID] = struct{}{}
 			result, err := runtime.match.RunTaskMatch(tenantCtx, tenantID, taskID)
+			status := model.SupplyChainMatchTaskStateCompleted
+			failureCode := ""
 			if err != nil {
+				status = model.SupplyChainMatchTaskStateRetryable
+				failureCode = "match_worker_error"
 				if tenantCtx.Err() == nil {
 					logger.Warnf("[SupplyChain] match worker failed tenant=%d task=%s: %v", tenantID, taskID, err)
 				}
-				continue
+			} else if result == nil || result.Status == service.SupplyChainMatchRunStatusTechnicalFailure {
+				status = model.SupplyChainMatchTaskStateRetryable
+				failureCode = "technical_failure"
+				if result != nil && strings.TrimSpace(result.FailureCode) != "" {
+					failureCode = strings.TrimSpace(result.FailureCode)
+				}
+			} else if len(result.Failures) > 0 {
+				status = model.SupplyChainMatchTaskStateRetryable
+				failureCode = strings.TrimSpace(result.Failures[0].FailureCode)
+				if failureCode == "" {
+					failureCode = "publication_failed"
+				}
 			}
-			if result != nil && result.Status != service.SupplyChainMatchRunStatusTechnicalFailure {
-				runtime.markMatchProcessed(tenantID, taskID)
+			if recordErr := runtime.matchState.RecordSupplyChainMatchTaskState(tenantCtx, tenantID, taskID, status, failureCode); recordErr != nil && tenantCtx.Err() == nil {
+				logger.Warnf("[SupplyChain] record match state failed tenant=%d task=%s: %v", tenantID, taskID, recordErr)
 			}
 		}
 	}
@@ -190,31 +207,31 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 	}
 }
 
-func (runtime *SupplyChainWorkerRuntime) matchProcessed(tenantID uint, taskID string) bool {
-	runtime.mu.Lock()
-	defer runtime.mu.Unlock()
-	tasks, ok := runtime.matched[tenantID]
-	if !ok {
-		return false
-	}
-	_, exists := tasks[taskID]
-	return exists
-}
-
-func (runtime *SupplyChainWorkerRuntime) markMatchProcessed(tenantID uint, taskID string) {
-	runtime.mu.Lock()
-	defer runtime.mu.Unlock()
-	tasks, ok := runtime.matched[tenantID]
-	if !ok {
-		tasks = make(map[string]struct{})
-		runtime.matched[tenantID] = tasks
-	}
-	tasks[taskID] = struct{}{}
-}
-
 func supplyChainWorkerEnvEnabled(value string) bool {
 	trimmed := strings.TrimSpace(strings.ToLower(value))
 	return trimmed == "true" || trimmed == "1" || trimmed == "yes" || trimmed == "on"
+}
+
+func supplyChainOutboxSenderConfigFromEnv(database *gorm.DB) service.SupplyChainConfiguredChannelSenderConfig {
+	if !supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_OUTBOX_SEND_ENABLED")) {
+		return service.SupplyChainConfiguredChannelSenderConfig{}
+	}
+	channels := make(map[service.SupplyChainNotificationTemplateChannel]bool)
+	for _, token := range strings.Split(os.Getenv("SUPPLY_CHAIN_OUTBOX_CHANNELS"), ",") {
+		channel := service.SupplyChainNotificationTemplateChannel(strings.TrimSpace(strings.ToLower(token)))
+		switch channel {
+		case service.SupplyChainNotificationChannelInApp, service.SupplyChainNotificationChannelWeCom, service.SupplyChainNotificationChannelFeishu, service.SupplyChainNotificationChannelTelegram:
+			channels[channel] = true
+		}
+	}
+	if len(channels) == 0 {
+		return service.SupplyChainConfiguredChannelSenderConfig{}
+	}
+	return service.SupplyChainConfiguredChannelSenderConfig{
+		Enabled:   true,
+		Channels:  channels,
+		Transport: service.NewSupplyChainProductionChannelTransport(database),
+	}
 }
 
 func supplyChainWorkerEnvInt(name string, fallback, minimum, maximum int) int {

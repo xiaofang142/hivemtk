@@ -3,6 +3,8 @@ package controller
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -61,6 +63,16 @@ func (controller *SupplyChainItemAdminController) AppendRevision(ctx *gin.Contex
 	if request.TenantID == 0 {
 		request.TenantID = tenantID
 	}
+	expectedVersion, err := parseSupplyChainItemExpectedVersion(ctx, request.ExpectedVersion)
+	if err != nil {
+		response.Error(ctx, http.StatusBadRequest, "无效的条目版本")
+		return
+	}
+	request.ExpectedVersion = expectedVersion
+	if request.ExpectedVersion == 0 {
+		response.Error(ctx, http.StatusBadRequest, "缺少条目版本")
+		return
+	}
 	item, err := controller.service.AppendManualItemRevision(ctx.Request.Context(), actorUserID, ctx.Param("item_id"), request)
 	if err != nil {
 		respondSupplyChainItemAdminError(ctx, err)
@@ -86,12 +98,43 @@ func (controller *SupplyChainItemAdminController) TransitionStatus(ctx *gin.Cont
 	if request.TenantID == 0 {
 		request.TenantID = tenantID
 	}
+	expectedVersion, err := parseSupplyChainItemExpectedVersion(ctx, request.ExpectedVersion)
+	if err != nil {
+		response.Error(ctx, http.StatusBadRequest, "无效的条目版本")
+		return
+	}
+	request.ExpectedVersion = expectedVersion
+	if request.ExpectedVersion == 0 {
+		response.Error(ctx, http.StatusBadRequest, "缺少条目版本")
+		return
+	}
 	item, err := controller.service.TransitionItemStatus(ctx.Request.Context(), actorUserID, ctx.Param("item_id"), request)
 	if err != nil {
 		respondSupplyChainItemAdminError(ctx, err)
 		return
 	}
 	response.Success(ctx, item, "状态更新成功")
+}
+
+func parseSupplyChainItemExpectedVersion(ctx *gin.Context, bodyVersion uint) (uint, error) {
+	headerVersion := uint(0)
+	raw := strings.TrimSpace(ctx.GetHeader("If-Match"))
+	if raw != "" {
+		raw = strings.TrimSpace(strings.TrimPrefix(raw, "W/"))
+		raw = strings.Trim(raw, `"`)
+		parsed, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 32)
+		if err != nil || parsed == 0 {
+			return 0, service.ErrSupplyChainItemAdminInvalid
+		}
+		headerVersion = uint(parsed)
+	}
+	if headerVersion > 0 && bodyVersion > 0 && headerVersion != bodyVersion {
+		return 0, service.ErrSupplyChainItemAdminInvalid
+	}
+	if bodyVersion > 0 {
+		return bodyVersion, nil
+	}
+	return headerVersion, nil
 }
 
 func supplyChainItemAdminRequestIdentity(ctx *gin.Context) (uint, uint, bool) {
@@ -118,7 +161,7 @@ func respondSupplyChainItemAdminError(ctx *gin.Context, err error) {
 	case errors.Is(err, service.ErrSupplyChainItemAdminNotFound):
 		response.Error(ctx, http.StatusNotFound, "供应链条目不存在")
 	case errors.Is(err, service.ErrSupplyChainItemAdminConflict):
-		response.Error(ctx, http.StatusConflict, "供应链条目身份不可变更，请刷新后重试")
+		response.Error(ctx, http.StatusConflict, "供应链条目版本或状态冲突，请刷新后重试")
 	default:
 		response.Error(ctx, http.StatusInternalServerError, "供应链条目操作失败")
 	}

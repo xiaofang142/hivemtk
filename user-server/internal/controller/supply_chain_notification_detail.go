@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -22,13 +23,24 @@ func NewSupplyChainNotificationDetailController(detailService service.SupplyChai
 }
 
 type supplyChainNotificationDetailResponse struct {
-	TenantID    uint                                       `json:"tenant_id"`
-	EventID     string                                     `json:"event_id"`
-	RecipientID string                                     `json:"recipient_id"`
-	Kind        string                                     `json:"kind"`
-	Task        string                                     `json:"task,omitempty"`
-	Buyer       *supplyChainNotificationDetailSideResponse `json:"buyer,omitempty"`
-	Seller      *supplyChainNotificationDetailSideResponse `json:"seller,omitempty"`
+	TenantID          uint                                       `json:"tenant_id"`
+	EventID           string                                     `json:"event_id"`
+	RecipientID       string                                     `json:"recipient_id"`
+	Kind              string                                     `json:"kind"`
+	Task              string                                     `json:"task,omitempty"`
+	EventStatus       string                                     `json:"event_status,omitempty"`
+	EventViewLevel    string                                     `json:"event_view_level,omitempty"`
+	TemplateVersion   uint32                                     `json:"template_version,omitempty"`
+	GroupVersion      uint64                                     `json:"group_version,omitempty"`
+	PairID            string                                     `json:"pair_id,omitempty"`
+	PairStatus        string                                     `json:"pair_status,omitempty"`
+	FitClass          string                                     `json:"fit_class,omitempty"`
+	QualificationJSON string                                     `json:"qualification_json,omitempty"`
+	PriceReason       string                                     `json:"price_reason,omitempty"`
+	MatchScopeID      string                                     `json:"match_scope_id,omitempty"`
+	MatchScopeVersion uint64                                     `json:"match_scope_version,omitempty"`
+	Buyer             *supplyChainNotificationDetailSideResponse `json:"buyer,omitempty"`
+	Seller            *supplyChainNotificationDetailSideResponse `json:"seller,omitempty"`
 }
 
 type supplyChainNotificationDetailSideResponse struct {
@@ -43,13 +55,23 @@ type supplyChainNotificationDetailSideResponse struct {
 	Specification string                                        `json:"specification"`
 	Price         string                                        `json:"price"`
 	TimeLocation  string                                        `json:"time_location,omitempty"`
+	ItemStatus    string                                        `json:"item_status"`
+	Historical    bool                                          `json:"historical"`
 	Sources       []supplyChainNotificationDetailSourceResponse `json:"sources"`
 }
 
 type supplyChainNotificationDetailSourceResponse struct {
-	SessionID string `json:"session_id"`
-	MessageID string `json:"message_id"`
-	Excerpt   string `json:"excerpt"`
+	EvidenceID      string    `json:"evidence_id,omitempty"`
+	AccountID       string    `json:"account_id"`
+	SourceType      string    `json:"source_type,omitempty"`
+	SessionID       string    `json:"session_id"`
+	MessageID       string    `json:"message_id"`
+	ExternalEventID string    `json:"external_event_id,omitempty"`
+	AuthorID        string    `json:"author_id"`
+	OccurredAt      time.Time `json:"occurred_at,omitempty"`
+	ContentHash     string    `json:"content_hash,omitempty"`
+	SupportedField  string    `json:"supported_field,omitempty"`
+	Excerpt         string    `json:"excerpt"`
 }
 
 func (controller *SupplyChainNotificationDetailController) Read(ctx *gin.Context) {
@@ -93,6 +115,11 @@ func supplyChainNotificationDetailResponseFromView(view *service.SupplyChainNoti
 	result := supplyChainNotificationDetailResponse{
 		TenantID: view.TenantID, EventID: view.EventID, RecipientID: view.RecipientID,
 		Kind: view.Kind, Task: view.Task,
+		EventStatus: view.EventStatus, EventViewLevel: view.EventViewLevel,
+		TemplateVersion: view.TemplateVersion, GroupVersion: view.GroupVersion,
+		PairID: view.PairID, PairStatus: view.PairStatus, FitClass: view.FitClass,
+		QualificationJSON: view.QualificationJSON, PriceReason: view.PriceReason,
+		MatchScopeID: view.MatchScopeID, MatchScopeVersion: view.MatchScopeVersion,
 	}
 	if view.Buyer != nil {
 		side := supplyChainNotificationDetailSideResponseFromSummary(view.Buyer)
@@ -109,13 +136,17 @@ func supplyChainNotificationDetailSideResponseFromSummary(summary *service.Suppl
 	sources := make([]supplyChainNotificationDetailSourceResponse, 0, len(summary.Sources))
 	for _, source := range summary.Sources {
 		sources = append(sources, supplyChainNotificationDetailSourceResponse{
-			SessionID: source.SessionID, MessageID: source.MessageID, Excerpt: source.Excerpt,
+			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
+			AuthorID: source.AuthorID, OccurredAt: source.OccurredAt, ContentHash: source.ContentHash,
+			SupportedField: source.SupportedField, Excerpt: source.Excerpt,
 		})
 	}
 	return supplyChainNotificationDetailSideResponse{
 		CustomerID: summary.CustomerID, CustomerName: summary.CustomerName, Channel: summary.Channel,
 		AccountID: summary.AccountID, AccountName: summary.AccountName, Role: summary.Role,
 		ItemID: summary.ItemID, ItemName: summary.ItemName, Specification: summary.Specification,
-		Price: summary.Price, TimeLocation: summary.TimeLocation, Sources: sources,
+		Price: summary.Price, TimeLocation: summary.TimeLocation,
+		ItemStatus: summary.ItemStatus, Historical: summary.Historical, Sources: sources,
 	}
 }
