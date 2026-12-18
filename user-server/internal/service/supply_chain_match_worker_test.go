@@ -52,6 +52,7 @@ func (stub *supplyChainWorkerVisibilityStub) AuthorizeSupplyChainNotificationVis
 type supplyChainWorkerRerankerStub struct {
 	calls    int
 	requests []SupplyChainMatchRerankRequest
+	orders   []SupplyChainMatchRerankOrder
 	err      error
 }
 
@@ -61,11 +62,216 @@ func (stub *supplyChainWorkerRerankerStub) RerankSupplyChainMatches(_ context.Co
 	if stub.err != nil {
 		return nil, stub.err
 	}
+	if len(stub.orders) > 0 {
+		return append([]SupplyChainMatchRerankOrder(nil), stub.orders...), nil
+	}
 	orders := make([]SupplyChainMatchRerankOrder, 0, len(request.Candidates))
 	for index, candidate := range request.Candidates {
 		orders = append(orders, SupplyChainMatchRerankOrder{PairID: candidate.PairID, Rank: index + 1})
 	}
 	return orders, nil
+}
+
+func TestSupplyChainMatchWorkerRerankerPreservesFitAndPricePriority(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{
+		{
+			PairID: "exact-high", FitClass: "exact", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-high", SellerRevision: 1,
+			QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-high","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"sellerMinPrice":"9000"}}`,
+		},
+		{
+			PairID: "partial-low", FitClass: "partial", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-partial", SellerRevision: 1,
+			QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-partial","sellerRevision":1,"rankingGroup":"partial","price":{"comparable":true,"sellerMinPrice":"1000"}}`,
+		},
+		{
+			PairID: "exact-low", FitClass: "exact", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-low", SellerRevision: 1,
+			QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-low","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"sellerMinPrice":"5000"}}`,
+		},
+		{
+			PairID: "exact-tie", FitClass: "exact", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-tie", SellerRevision: 1,
+			QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-tie","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"sellerMinPrice":"5000"}}`,
+		},
+		{
+			PairID: "exact-unknown", FitClass: "exact", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-unknown", SellerRevision: 1,
+			QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-unknown","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":false}}`,
+		},
+		{
+			PairID: "pending", FitClass: "pending", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-pending", SellerRevision: 1,
+			QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-pending","sellerRevision":1,"rankingGroup":"pending_confirmation","price":{"comparable":false}}`,
+		},
+	}
+	reranker := &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{
+		{PairID: "partial-low", Rank: 1},
+		{PairID: "exact-low", Rank: 2},
+		{PairID: "exact-high", Rank: 3},
+		{PairID: "exact-unknown", Rank: 4},
+		{PairID: "exact-tie", Rank: 5},
+		{PairID: "pending", Rank: 6},
+	}}
+	worker.config.Reranker = reranker
+
+	firstTrigger := SupplyChainMatchTriggerResult{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{
+		{PairID: "exact-tie", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-tie", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-tie", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		{PairID: "exact-low", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-low", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-low", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		{PairID: "exact-high", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-high", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-high", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		{PairID: "exact-unknown", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-unknown", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-unknown", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		{PairID: "partial-low", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-partial", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-partial", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupPartial}},
+		{PairID: "pending", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-pending", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-pending", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupPendingConfirmation}},
+	}}
+	secondTrigger := SupplyChainMatchTriggerResult{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{
+		{PairID: "exact-high", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-high", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-high", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		{PairID: "exact-unknown", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-unknown", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-unknown", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+	}}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, []SupplyChainMatchTriggerResult{firstTrigger, secondTrigger})
+	if failure != "" {
+		t.Fatalf("valid reranker result must be accepted, got failure %q", failure)
+	}
+	got := make([]string, len(ordered))
+	for index, pair := range ordered {
+		got[index] = pair.PairID
+	}
+	want := []string{"exact-low", "exact-tie", "exact-high", "exact-unknown", "partial-low", "pending"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("reranker must preserve fit and comparable-price priority, got %v want %v", got, want)
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerRejectsInvalidQualification(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{{
+		PairID: "pair-1", FitClass: "exact", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-1", SellerRevision: 1,
+		QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"another-seller","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"sellerMinPrice":"5000"}}`,
+	}}
+	reranker := &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{{PairID: "pair-1", Rank: 1}}}
+	worker.config.Reranker = reranker
+
+	trigger := SupplyChainMatchTriggerResult{Candidates: []SupplyChainMatchTriggerCandidate{{
+		PairID: "pair-1", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-1", SellerRevision: 1,
+		Publishable: true, Evaluation: &SupplyChainMatchEvaluation{RankingGroup: SupplyChainMatchRankingGroupExact},
+	}}}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, []SupplyChainMatchTriggerResult{trigger})
+	if failure != SupplyChainMatchWorkerFailureRerankInvalid || ordered != nil {
+		t.Fatalf("qualification for a different pair must fail closed, got ordered=%v failure=%q", ordered, failure)
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerOrdersSellerTriggerWithinBudgetFirst(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{
+		{PairID: "over-budget", FitClass: "exact", BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-a","buyerRevision":1,"sellerItemId":"seller-a","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"withinBudget":false,"budgetMax":"5000","sellerMinPrice":"7000"}}`},
+		{PairID: "within-budget", FitClass: "exact", BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-b","buyerRevision":1,"sellerItemId":"seller-b","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"withinBudget":true,"budgetMax":"9000","sellerMinPrice":"8000"}}`},
+	}
+	worker.config.Reranker = &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{{PairID: "over-budget", Rank: 1}, {PairID: "within-budget", Rank: 2}}}
+	trigger := SupplyChainMatchTriggerResult{Role: model.SupplyChainRoleSeller, Candidates: []SupplyChainMatchTriggerCandidate{
+		{PairID: "over-budget", BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact, Price: SupplyChainMatchPriceEvaluation{Comparable: true, WithinBudget: supplyChainMatchWorkerTestBoolPointer(false), BudgetMax: "5000", SellerMinPrice: "7000"}}},
+		{PairID: "within-budget", BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact, Price: SupplyChainMatchPriceEvaluation{Comparable: true, WithinBudget: supplyChainMatchWorkerTestBoolPointer(true), BudgetMax: "9000", SellerMinPrice: "8000"}}},
+	}}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, []SupplyChainMatchTriggerResult{trigger})
+	if failure != "" || len(ordered) != 2 || ordered[0].PairID != "within-budget" || ordered[1].PairID != "over-budget" {
+		t.Fatalf("seller-trigger ranking must place within-budget matches first, got ordered=%v failure=%q", ordered, failure)
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerKeepsUnknownBudgetBetweenKnownOutcomes(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{
+		{PairID: "over-budget", FitClass: "exact", BuyerItemID: "buyer-over", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-over","buyerRevision":1,"sellerItemId":"seller","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"withinBudget":false,"budgetMax":"10000"}}`},
+		{PairID: "unknown-budget", FitClass: "exact", BuyerItemID: "buyer-unknown", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-unknown","buyerRevision":1,"sellerItemId":"seller","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"budgetMax":"8000"}}`},
+		{PairID: "within-budget", FitClass: "exact", BuyerItemID: "buyer-within", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-within","buyerRevision":1,"sellerItemId":"seller","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"withinBudget":true,"budgetMax":"6000"}}`},
+	}
+	worker.config.Reranker = &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{{PairID: "over-budget", Rank: 1}, {PairID: "unknown-budget", Rank: 2}, {PairID: "within-budget", Rank: 3}}}
+	trigger := SupplyChainMatchTriggerResult{Role: model.SupplyChainRoleSeller, Candidates: []SupplyChainMatchTriggerCandidate{
+		{PairID: "over-budget", BuyerItemID: "buyer-over", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-over", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact, Price: SupplyChainMatchPriceEvaluation{Comparable: true, WithinBudget: supplyChainMatchWorkerTestBoolPointer(false), BudgetMax: "10000"}}},
+		{PairID: "unknown-budget", BuyerItemID: "buyer-unknown", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-unknown", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact, Price: SupplyChainMatchPriceEvaluation{Comparable: true, BudgetMax: "8000"}}},
+		{PairID: "within-budget", BuyerItemID: "buyer-within", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-within", BuyerRevision: 1, SellerItemID: "seller", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact, Price: SupplyChainMatchPriceEvaluation{Comparable: true, WithinBudget: supplyChainMatchWorkerTestBoolPointer(true), BudgetMax: "6000"}}},
+	}}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, []SupplyChainMatchTriggerResult{trigger})
+	if failure != "" || len(ordered) != 3 || ordered[0].PairID != "within-budget" || ordered[1].PairID != "unknown-budget" || ordered[2].PairID != "over-budget" {
+		t.Fatalf("known budget fit, unknown and over-budget outcomes must remain ordered distinctly, got ordered=%v failure=%q", ordered, failure)
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerPricesAcrossTriggersBeforeTriggerOrder(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{
+		{PairID: "expensive-first-trigger", FitClass: "exact", BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-a","buyerRevision":1,"sellerItemId":"seller-a","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"sellerMinPrice":"9000"}}`},
+		{PairID: "lower-price-second-trigger", FitClass: "exact", BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-b","buyerRevision":1,"sellerItemId":"seller-b","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"sellerMinPrice":"5000"}}`},
+	}
+	worker.config.Reranker = &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{{PairID: "expensive-first-trigger", Rank: 1}, {PairID: "lower-price-second-trigger", Rank: 2}}}
+	triggers := []SupplyChainMatchTriggerResult{
+		{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{{PairID: "expensive-first-trigger", BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}}}},
+		{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{{PairID: "lower-price-second-trigger", BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}}}},
+	}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, triggers)
+	if failure != "" || len(ordered) != 2 || ordered[0].PairID != "lower-price-second-trigger" || ordered[1].PairID != "expensive-first-trigger" {
+		t.Fatalf("comparable price priority must span buyer triggers, got ordered=%v failure=%q", ordered, failure)
+	}
+}
+
+func supplyChainMatchWorkerTestBoolPointer(value bool) *bool {
+	return &value
+}
+
+func TestSupplyChainMatchWorkerRerankerDoesNotCompareDifferentPriceUnitsAcrossTriggers(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{
+		{PairID: "hourly-price", FitClass: "exact", BuyerItemID: "buyer-hourly", BuyerRevision: 1, SellerItemID: "seller-hourly", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-hourly","buyerRevision":1,"sellerItemId":"seller-hourly","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"currency":"CNY","unit":"hour","billingBasis":"hourly","sellerMinPrice":"1000"}}`},
+		{PairID: "project-price", FitClass: "exact", BuyerItemID: "buyer-project", BuyerRevision: 1, SellerItemID: "seller-project", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-project","buyerRevision":1,"sellerItemId":"seller-project","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"currency":"CNY","unit":"project","billingBasis":"project","sellerMinPrice":"9000"}}`},
+	}
+	worker.config.Reranker = &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{{PairID: "project-price", Rank: 1}, {PairID: "hourly-price", Rank: 2}}}
+	triggers := []SupplyChainMatchTriggerResult{
+		{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{{PairID: "project-price", BuyerItemID: "buyer-project", BuyerRevision: 1, SellerItemID: "seller-project", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-project", BuyerRevision: 1, SellerItemID: "seller-project", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}}}},
+		{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{{PairID: "hourly-price", BuyerItemID: "buyer-hourly", BuyerRevision: 1, SellerItemID: "seller-hourly", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-hourly", BuyerRevision: 1, SellerItemID: "seller-hourly", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}}}},
+	}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, triggers)
+	if failure != "" || len(ordered) != 2 || ordered[0].PairID != "project-price" || ordered[1].PairID != "hourly-price" {
+		t.Fatalf("different price units must retain deterministic trigger order, got ordered=%v failure=%q", ordered, failure)
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerKeepsPriceDimensionOrderTransitive(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{
+		{PairID: "project-expensive", FitClass: "exact", BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-a","buyerRevision":1,"sellerItemId":"seller-a","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"currency":"CNY","unit":"project","billingBasis":"project","sellerMinPrice":"9000"}}`},
+		{PairID: "hourly", FitClass: "exact", BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-b","buyerRevision":1,"sellerItemId":"seller-b","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"currency":"CNY","unit":"hour","billingBasis":"hourly","sellerMinPrice":"1000"}}`},
+		{PairID: "project-cheap", FitClass: "exact", BuyerItemID: "buyer-c", BuyerRevision: 1, SellerItemID: "seller-c", SellerRevision: 1, QualificationJSON: `{"buyerItemId":"buyer-c","buyerRevision":1,"sellerItemId":"seller-c","sellerRevision":1,"rankingGroup":"exact","price":{"comparable":true,"currency":"CNY","unit":"project","billingBasis":"project","sellerMinPrice":"5000"}}`},
+	}
+	worker.config.Reranker = &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{
+		{PairID: "hourly", Rank: 1},
+		{PairID: "project-expensive", Rank: 2},
+		{PairID: "project-cheap", Rank: 3},
+	}}
+	triggers := []SupplyChainMatchTriggerResult{
+		{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{
+			{PairID: "project-expensive", BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-a", BuyerRevision: 1, SellerItemID: "seller-a", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		}},
+		{Role: model.SupplyChainRoleBuyer, Candidates: []SupplyChainMatchTriggerCandidate{
+			{PairID: "hourly", BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-b", BuyerRevision: 1, SellerItemID: "seller-b", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+			{PairID: "project-cheap", BuyerItemID: "buyer-c", BuyerRevision: 1, SellerItemID: "seller-c", SellerRevision: 1, Publishable: true, Evaluation: &SupplyChainMatchEvaluation{BuyerItemID: "buyer-c", BuyerRevision: 1, SellerItemID: "seller-c", SellerRevision: 1, RankingGroup: SupplyChainMatchRankingGroupExact}},
+		}},
+	}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, triggers)
+	if failure != "" || len(ordered) != 3 || ordered[0].PairID != "project-cheap" || ordered[1].PairID != "project-expensive" || ordered[2].PairID != "hourly" {
+		t.Fatalf("same-dimension price order and first-seen dimension order must be transitive, got ordered=%v failure=%q", ordered, failure)
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerRejectsTriggerIdentityMismatch(t *testing.T) {
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	pairs := []SupplyChainMatchPairResult{{
+		PairID: "pair-1", FitClass: "exact", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "seller-1", SellerRevision: 1,
+		QualificationJSON: `{"buyerItemId":"buyer","buyerRevision":1,"sellerItemId":"seller-1","sellerRevision":1,"rankingGroup":"exact"}`,
+	}}
+	reranker := &supplyChainWorkerRerankerStub{orders: []SupplyChainMatchRerankOrder{{PairID: "pair-1", Rank: 1}}}
+	worker.config.Reranker = reranker
+	trigger := SupplyChainMatchTriggerResult{Candidates: []SupplyChainMatchTriggerCandidate{{
+		PairID: "pair-1", BuyerItemID: "buyer", BuyerRevision: 1, SellerItemID: "different-seller", SellerRevision: 1,
+		Publishable: true, Evaluation: &SupplyChainMatchEvaluation{RankingGroup: SupplyChainMatchRankingGroupExact},
+	}}}
+	ordered, failure := worker.rerankPairs(context.Background(), 701, "task-1", pairs, []SupplyChainMatchTriggerResult{trigger})
+	if failure != SupplyChainMatchWorkerFailureRerankInvalid || ordered != nil {
+		t.Fatalf("trigger with a different pair identity must fail closed, got ordered=%v failure=%q", ordered, failure)
+	}
 }
 
 type supplyChainWorkerRecallSelfStub struct {

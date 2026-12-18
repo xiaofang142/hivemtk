@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,7 +145,7 @@ func (worker *SupplyChainMatchWorker) RunTaskMatch(ctx context.Context, tenantID
 	}
 	pairs := append([]SupplyChainMatchPairResult(nil), matchResult.Pairs...)
 	if worker.config.Reranker != nil {
-		ordered, rerankFailure := worker.rerankPairs(ctx, tenantID, result.TaskID, pairs)
+		ordered, rerankFailure := worker.rerankPairs(ctx, tenantID, result.TaskID, pairs, matchResult.Triggers)
 		if rerankFailure != "" {
 			result.Status = SupplyChainMatchRunStatusTechnicalFailure
 			result.FailureCode = rerankFailure
@@ -167,7 +168,7 @@ func (worker *SupplyChainMatchWorker) RunTaskMatch(ctx context.Context, tenantID
 	return result, nil
 }
 
-func (worker *SupplyChainMatchWorker) rerankPairs(ctx context.Context, tenantID uint, taskID string, pairs []SupplyChainMatchPairResult) ([]SupplyChainMatchPairResult, string) {
+func (worker *SupplyChainMatchWorker) rerankPairs(ctx context.Context, tenantID uint, taskID string, pairs []SupplyChainMatchPairResult, triggers []SupplyChainMatchTriggerResult) ([]SupplyChainMatchPairResult, string) {
 	candidates := make([]SupplyChainMatchRerankCandidate, 0, len(pairs))
 	for _, pair := range pairs {
 		candidates = append(candidates, SupplyChainMatchRerankCandidate{
@@ -195,19 +196,207 @@ func (worker *SupplyChainMatchWorker) rerankPairs(ctx context.Context, tenantID 
 		}
 		ranks[order.PairID] = order.Rank
 	}
-	ordered := append([]SupplyChainMatchPairResult(nil), pairs...)
-	for _, pair := range ordered {
+	pairByID := make(map[string]SupplyChainMatchPairResult, len(pairs))
+	for _, pair := range pairs {
+		if _, exists := pairByID[pair.PairID]; exists {
+			return nil, SupplyChainMatchWorkerFailureRerankInvalid
+		}
+		pairByID[pair.PairID] = pair
 		if _, exists := ranks[pair.PairID]; !exists {
 			return nil, SupplyChainMatchWorkerFailureRerankInvalid
 		}
 	}
-	sort.SliceStable(ordered, func(left, right int) bool {
-		if ranks[ordered[left].PairID] != ranks[ordered[right].PairID] {
-			return ranks[ordered[left].PairID] < ranks[ordered[right].PairID]
+	fitOrderByPair := make(map[string]int, len(pairs))
+	evaluationByPairID := make(map[string]SupplyChainMatchEvaluation, len(pairs))
+	for _, pair := range pairs {
+		evaluation, err := supplyChainMatchPairEvaluation(pair)
+		if err != nil {
+			return nil, SupplyChainMatchWorkerFailureRerankInvalid
 		}
-		return ordered[left].PairID < ordered[right].PairID
+		fitOrder, validFit := supplyChainMatchWorkerFitOrder(pair.FitClass)
+		if !validFit || supplyChainMatchRuntimeFitClass(evaluation.RankingGroup) != pair.FitClass {
+			return nil, SupplyChainMatchWorkerFailureRerankInvalid
+		}
+		fitOrderByPair[pair.PairID] = fitOrder
+		evaluationByPairID[pair.PairID] = evaluation
+	}
+	type candidatePriority struct {
+		triggerIndex int
+		role         string
+		evaluation   SupplyChainMatchEvaluation
+	}
+	priorityByPairID := make(map[string]candidatePriority, len(pairs))
+	for triggerIndex, trigger := range triggers {
+		for _, candidate := range trigger.Candidates {
+			if !candidate.Publishable {
+				continue
+			}
+			if _, exists := pairByID[candidate.PairID]; !exists {
+				continue
+			}
+			pair := pairByID[candidate.PairID]
+			if candidate.Evaluation == nil || supplyChainMatchRuntimeFitClass(candidate.Evaluation.RankingGroup) != pair.FitClass ||
+				candidate.BuyerItemID != pair.BuyerItemID || candidate.BuyerRevision != pair.BuyerRevision ||
+				candidate.SellerItemID != pair.SellerItemID || candidate.SellerRevision != pair.SellerRevision ||
+				candidate.Evaluation.BuyerItemID != pair.BuyerItemID || candidate.Evaluation.BuyerRevision != int64(pair.BuyerRevision) ||
+				candidate.Evaluation.SellerItemID != pair.SellerItemID || candidate.Evaluation.SellerRevision != int64(pair.SellerRevision) {
+				return nil, SupplyChainMatchWorkerFailureRerankInvalid
+			}
+			if _, exists := priorityByPairID[pair.PairID]; !exists {
+				priorityByPairID[pair.PairID] = candidatePriority{
+					triggerIndex: triggerIndex,
+					role:         trigger.Role,
+					evaluation:   evaluationByPairID[pair.PairID],
+				}
+			}
+		}
+	}
+	if len(priorityByPairID) != len(pairs) {
+		return nil, SupplyChainMatchWorkerFailureRerankInvalid
+	}
+	priceDimensionOrder := make(map[string]int)
+	for _, priority := range priorityByPairID {
+		dimension := supplyChainMatchWorkerPriceDimension(priority.role, priority.evaluation)
+		if dimension == "" {
+			continue
+		}
+		if order, exists := priceDimensionOrder[dimension]; !exists || priority.triggerIndex < order {
+			priceDimensionOrder[dimension] = priority.triggerIndex
+		}
+	}
+	result := append([]SupplyChainMatchPairResult(nil), pairs...)
+	sort.SliceStable(result, func(firstIndex, secondIndex int) bool {
+		firstPair, secondPair := result[firstIndex], result[secondIndex]
+		if fitOrderByPair[firstPair.PairID] != fitOrderByPair[secondPair.PairID] {
+			return fitOrderByPair[firstPair.PairID] < fitOrderByPair[secondPair.PairID]
+		}
+		firstPriority, secondPriority := priorityByPairID[firstPair.PairID], priorityByPairID[secondPair.PairID]
+		if firstPriority.evaluation.Price.Comparable != secondPriority.evaluation.Price.Comparable {
+			return firstPriority.evaluation.Price.Comparable
+		}
+		firstPriceDimension := supplyChainMatchWorkerPriceDimension(firstPriority.role, firstPriority.evaluation)
+		secondPriceDimension := supplyChainMatchWorkerPriceDimension(secondPriority.role, secondPriority.evaluation)
+		if firstPriceDimension != secondPriceDimension {
+			firstDimensionOrder := firstPriority.triggerIndex
+			if order, exists := priceDimensionOrder[firstPriceDimension]; exists {
+				firstDimensionOrder = order
+			}
+			secondDimensionOrder := secondPriority.triggerIndex
+			if order, exists := priceDimensionOrder[secondPriceDimension]; exists {
+				secondDimensionOrder = order
+			}
+			if firstDimensionOrder != secondDimensionOrder {
+				return firstDimensionOrder < secondDimensionOrder
+			}
+			return firstPriceDimension < secondPriceDimension
+		}
+		if firstPriority.role == secondPriority.role && firstPriceDimension != "" {
+			if priceOrder := supplyChainMatchWorkerPricePriority(firstPriority.role, firstPriority.evaluation, secondPriority.evaluation); priceOrder != 0 {
+				return priceOrder < 0
+			}
+		}
+		if firstPriority.triggerIndex != secondPriority.triggerIndex {
+			return firstPriority.triggerIndex < secondPriority.triggerIndex
+		}
+		if ranks[firstPair.PairID] != ranks[secondPair.PairID] {
+			return ranks[firstPair.PairID] < ranks[secondPair.PairID]
+		}
+		return firstPair.PairID < secondPair.PairID
 	})
-	return ordered, ""
+	return result, ""
+}
+
+func supplyChainMatchWorkerPriceDimension(role string, evaluation SupplyChainMatchEvaluation) string {
+	if !evaluation.Price.Comparable {
+		return ""
+	}
+	return strings.ToLower(strings.Join([]string{
+		role,
+		strings.TrimSpace(evaluation.Price.Currency),
+		strings.TrimSpace(evaluation.Price.Unit),
+		strings.TrimSpace(evaluation.Price.BillingBasis),
+	}, "\x00"))
+}
+
+func supplyChainMatchWorkerPricePriority(role string, first, second SupplyChainMatchEvaluation) int {
+	if first.Price.Comparable != second.Price.Comparable {
+		if first.Price.Comparable {
+			return -1
+		}
+		return 1
+	}
+	if !first.Price.Comparable {
+		return 0
+	}
+	if role == model.SupplyChainRoleSeller {
+		firstBudgetFitOrder := supplyChainMatchWorkerBudgetFitOrder(first.Price.WithinBudget)
+		secondBudgetFitOrder := supplyChainMatchWorkerBudgetFitOrder(second.Price.WithinBudget)
+		if firstBudgetFitOrder != secondBudgetFitOrder {
+			return firstBudgetFitOrder - secondBudgetFitOrder
+		}
+		firstBudget, firstSet := supplyChainMatchRuntimeBuyerBudgetKey(first)
+		secondBudget, secondSet := supplyChainMatchRuntimeBuyerBudgetKey(second)
+		return supplyChainMatchWorkerCompareDecimalPriority(firstBudget, firstSet, secondBudget, secondSet, true)
+	}
+	firstPrice, firstSet := supplyChainMatchEvaluationPriceKey(first)
+	secondPrice, secondSet := supplyChainMatchEvaluationPriceKey(second)
+	return supplyChainMatchWorkerCompareDecimalPriority(firstPrice, firstSet, secondPrice, secondSet, false)
+}
+
+func supplyChainMatchWorkerBudgetFitOrder(withinBudget *bool) int {
+	if withinBudget == nil {
+		return 1
+	}
+	if *withinBudget {
+		return 0
+	}
+	return 2
+}
+
+func supplyChainMatchWorkerCompareDecimalPriority(first *big.Rat, firstSet bool, second *big.Rat, secondSet bool, descending bool) int {
+	if firstSet != secondSet {
+		if firstSet {
+			return -1
+		}
+		return 1
+	}
+	if !firstSet || first == nil || second == nil {
+		return 0
+	}
+	comparison := first.Cmp(second)
+	if descending {
+		return -comparison
+	}
+	return comparison
+}
+
+func supplyChainMatchWorkerFitOrder(fitClass string) (int, bool) {
+	switch strings.TrimSpace(fitClass) {
+	case "exact":
+		return 0, true
+	case "partial":
+		return 1, true
+	case "pending":
+		return 2, true
+	default:
+		return 0, false
+	}
+}
+
+func supplyChainMatchPairEvaluation(pair SupplyChainMatchPairResult) (SupplyChainMatchEvaluation, error) {
+	var evaluation SupplyChainMatchEvaluation
+	if strings.TrimSpace(pair.QualificationJSON) == "" {
+		return evaluation, errors.New("qualification is empty")
+	}
+	if err := json.Unmarshal([]byte(pair.QualificationJSON), &evaluation); err != nil {
+		return evaluation, err
+	}
+	if evaluation.BuyerItemID != pair.BuyerItemID || evaluation.BuyerRevision != int64(pair.BuyerRevision) ||
+		evaluation.SellerItemID != pair.SellerItemID || evaluation.SellerRevision != int64(pair.SellerRevision) ||
+		supplyChainMatchRuntimeFitClass(evaluation.RankingGroup) != pair.FitClass {
+		return evaluation, errors.New("qualification does not match pair")
+	}
+	return evaluation, nil
 }
 
 func (worker *SupplyChainMatchWorker) publishPair(ctx context.Context, tenantID uint, taskID string, matchResult *SupplyChainMatchRunResult, pair SupplyChainMatchPairResult, now time.Time) (*repository.SupplyChainNotificationPublicationResult, string) {

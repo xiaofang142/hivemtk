@@ -68,7 +68,7 @@
 - [x] Run layer-boundary check. API strict check ran and exposed two pre-existing unmatched configuration calls outside this assessment; a separate bug batch is required.
 - [ ] Rebuild graphify and inspect completion output. Blocked after a recorded 600-second full-repository NetworkX centrality timeout with no outputs; no supported incremental scope exists in installed API.
 - [x] Record validation and semantic-provider limitation in the search test record; Graphify and API strict blockers are explicit.
-- [ ] Commit only the validated files listed above with a Conventional Commit message after the graphify gate is resolved or explicitly dispositioned under repo policy.
+- [x] Commit the locally verified search-filter source, tests and implementation plan as one targeted Conventional Commit; Graphify and baseline API-contract blockers remain documented and do not count as passed gates.
 
 ## Task 3: Preserve match fit and comparable-price ordering after reranking
 
@@ -79,11 +79,12 @@
 - Test: `user-server/internal/service/supply_chain_match_worker_test.go`
 - Test record: `.specify/bugs/supply-chain-reranker-order/test.md`
 
-- [ ] Add an adversarial reranker-order test in the existing DB-backed fixture proving an exact-fit pair cannot be ranked after a partial/pending pair and comparable-price ordering remains deterministic within the same fit class.
-- [ ] Run it and observe the expected RED result with the approved local DB guard.
-- [ ] Apply external rank only as a tie-breaker within requirement-approved fit/price groups.
-- [ ] Run the regression and focused worker tests under the one-heavy-test-slot limit.
-- [ ] Record DB guard and test evidence, rebuild graphify, and commit this unit.
+- [x] Add direct adversarial unit coverage for exact/partial/pending order, buyer cost order, seller within-budget order, tie-breaking, and persisted/trigger identity validation.
+- [x] Run regressions and observe RED for external-rank priority reversal and trigger identity mismatch.
+- [x] Apply external rank only after fit class, comparable-price priority within role/currency/unit/billing-basis dimensions, and deterministic first-seen ordering between incomparable dimensions.
+- [x] Run direct reranker regressions and DB-backed match-worker tests sequentially under the one-heavy-test-slot limit.
+- [x] Record final reranker and worker test evidence. Graphify remains blocked by the recorded full-repository timeout.
+- [x] Commit only the verified reranker worker, tests and plan update as a targeted Conventional Commit; the Graphify blocker remains explicit.
 
 ## Task 4: Freeze authorized multi-message extraction context and coverage
 
