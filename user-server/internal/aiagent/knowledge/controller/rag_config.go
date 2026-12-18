@@ -134,15 +134,23 @@ func (ctrl *RagConfigController) GetRagProduct(c *gin.Context) {
 func (ctrl *RagConfigController) UpdateRagProduct(c *gin.Context) {
 	id := c.Param("id")
 
-	var req model.RagProduct
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var payload struct {
+		*model.RagProduct
+		IsActive *bool `json:"is_active"`
+	}
+	payload.RagProduct = &model.RagProduct{}
+	if err := c.ShouldBindJSON(&payload); err != nil {
 		response.Error(c, http.StatusBadRequest, "Invalid request body: "+err.Error())
 		return
 	}
 
-	req.ID = id
+	payload.ID = id
+	if payload.IsActive != nil {
+		payload.RagProduct.IsActive = *payload.IsActive
+		payload.RagProduct.IsActiveSet = true
+	}
 
-	err := ctrl.service.UpdateRagProduct(c.Request.Context(), &req)
+	err := ctrl.service.UpdateRagProduct(c.Request.Context(), payload.RagProduct)
 	if err != nil {
 		if isNotFoundError(err) {
 			response.Error(c, http.StatusNotFound, err.Error())

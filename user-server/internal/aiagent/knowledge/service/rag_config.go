@@ -230,7 +230,7 @@ func (s *RagConfigService) UpdateRagProduct(ctx context.Context, req *model.RagP
 		return err
 	}
 
-	original, err := s.repo.GetRagProductByID(ctx, req.ID)
+	original, err := s.repo.FindRagProductByIDOnly(ctx, req.ID)
 	if err != nil {
 		return fmt.Errorf("failed to load original product: %w", err)
 	}
@@ -345,6 +345,9 @@ func (s *RagConfigService) UpdateRagProduct(ctx context.Context, req *model.RagP
 	}
 	original.EmbeddingProviderConfig.Enabled = req.EmbeddingProviderConfig.Enabled
 
+	if req.IsActiveSet {
+		original.IsActive = req.IsActive
+	}
 	if req.RerankProviderConfig.APIType != "" {
 		original.RerankProviderConfig.APIType = req.RerankProviderConfig.APIType
 	}
@@ -361,6 +364,7 @@ func (s *RagConfigService) UpdateRagProduct(ctx context.Context, req *model.RagP
 		original.RerankProviderConfig.Protocol = req.RerankProviderConfig.Protocol
 	}
 	original.RerankProviderConfig.Enabled = req.RerankProviderConfig.Enabled
+	original.IsActiveSet = true
 
 	original.UpdatedAt = time.Now()
 

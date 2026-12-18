@@ -226,7 +226,7 @@ func (r *RagConfigRepository) UpdateRagProduct(ctx context.Context, product *mod
 	if product.SimilarityThreshold != 0 {
 		updates["similarity_threshold"] = product.SimilarityThreshold
 	}
-	if product.IsActive {
+	if product.IsActive || product.IsActiveSet {
 		updates["is_active"] = product.IsActive
 	}
 	if product.Status != 0 {
