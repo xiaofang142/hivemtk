@@ -80,6 +80,9 @@ type SupplyChainNormalizedDraft struct {
 	TimeWindow           string
 	TimeWindowFact       *SupplyChainTimeWindow
 	Constraints          map[string]any
+	AssociationAction    string
+	LinkedItemID         string
+	ExpectedRevision     uint
 	Evidence             []SupplyChainNormalizedFieldEvidence
 }
 

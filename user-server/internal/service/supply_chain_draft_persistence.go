@@ -117,8 +117,10 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 		QuantityDelivery: quantityDelivery, LocationRemote: locationRemote,
 		Price: draft.Price, PriceJSON: priceJSON,
 		TimeWindow: draft.TimeWindow, TimeWindowJSON: timeWindowJSON,
-		Constraints: constraints,
-		Evidence:    make([]repository.SupplyChainEvidenceWrite, 0, len(draft.Evidence)),
+		Constraints:       constraints,
+		AssociationAction: draft.AssociationAction, LinkedItemID: draft.LinkedItemID,
+		ExpectedRevision: draft.ExpectedRevision,
+		Evidence:         make([]repository.SupplyChainEvidenceWrite, 0, len(draft.Evidence)),
 	}
 	evidenceFields := make(map[string]struct{}, len(draft.Evidence))
 	allowedFields := supplyChainDraftEvidenceFields(draft, status)

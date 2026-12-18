@@ -17,6 +17,16 @@ import (
 
 var ErrSupplyChainExtractionSourceUnavailable = errors.New("supply-chain extraction source unavailable")
 
+type SupplyChainExistingItemRow struct {
+	ItemID          string
+	CustomerID      string
+	Role            string
+	SourceAccountID string
+	Title           string
+	Status          string
+	CurrentRevision uint
+}
+
 type SupplyChainTaskWorkerRepository interface {
 	SupplyChainTaskRepository
 	CompleteSupplyChainTask(context.Context, uint, string, string, time.Time) error
@@ -25,10 +35,35 @@ type SupplyChainTaskWorkerRepository interface {
 	LoadSupplyChainExtractionResult(context.Context, uint, string) (*model.SupplyChainExtractionResult, error)
 	SaveSupplyChainExtractionResult(context.Context, uint, string, string, string, string, time.Time) (*model.SupplyChainExtractionResult, error)
 	ListDueSupplyChainTaskIDs(context.Context, uint, time.Time, int) ([]string, error)
+	ListSupplyChainExistingSemanticItems(ctx context.Context, tenantID uint, customerID, role, sourceAccountID string) ([]SupplyChainExistingItemRow, error)
 }
 
 func NewSupplyChainTaskWorkerRepositoryWithDB(database *gorm.DB) SupplyChainTaskWorkerRepository {
 	return &supplyChainTaskRepository{db: database}
+}
+
+func (repository *supplyChainTaskRepository) ListSupplyChainExistingSemanticItems(ctx context.Context, tenantID uint, customerID, role, sourceAccountID string) ([]SupplyChainExistingItemRow, error) {
+	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) {
+		return nil, ErrSupplyChainTaskUnavailable
+	}
+	customerID = strings.TrimSpace(customerID)
+	role = strings.TrimSpace(role)
+	sourceAccountID = strings.TrimSpace(sourceAccountID)
+	if customerID == "" || role == "" || sourceAccountID == "" {
+		return nil, ErrSupplyChainTaskUnavailable
+	}
+	var rows []SupplyChainExistingItemRow
+	if err := repository.db.WithContext(ctx).
+		Model(&model.SupplyChainItem{}).
+		Joins("JOIN supply_chain_item_revisions ON supply_chain_item_revisions.tenant_id = supply_chain_items.tenant_id AND supply_chain_item_revisions.item_id = supply_chain_items.id AND supply_chain_item_revisions.revision = supply_chain_items.current_revision").
+		Where("supply_chain_items.tenant_id = ? AND supply_chain_items.customer_id = ? AND supply_chain_items.role = ? AND supply_chain_items.source_account_id = ?", tenantID, customerID, role, sourceAccountID).
+		Order("supply_chain_items.id ASC").
+		Limit(200).
+		Select("supply_chain_items.id AS item_id", "supply_chain_items.customer_id", "supply_chain_items.role", "supply_chain_items.source_account_id", "supply_chain_items.status", "supply_chain_items.current_revision", "supply_chain_item_revisions.title AS title").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 func supplyChainTaskWorkerTenantValid(ctx context.Context, tenantID uint) bool {
