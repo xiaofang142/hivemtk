@@ -45,6 +45,23 @@ func (r *MessageHubRepository) SetDB(ctx context.Context, db *gorm.DB) {
 	}
 }
 
+func (r *MessageHubRepository) withAfterInboundCreate(callback func(context.Context, *gorm.DB, *model.MessageHub) error) *MessageHubRepository {
+	if r == nil || callback == nil {
+		return r
+	}
+	local := *r
+	previous := local.afterInboundCreate
+	local.afterInboundCreate = func(ctx context.Context, tx *gorm.DB, hub *model.MessageHub) error {
+		if previous != nil {
+			if err := previous(ctx, tx, hub); err != nil {
+				return err
+			}
+		}
+		return callback(ctx, tx, hub)
+	}
+	return &local
+}
+
 func SetMessageHubRepoDB(r *MessageHubRepository, db *gorm.DB) {
 	r.SetDB(context.Background(), db)
 }

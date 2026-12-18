@@ -1,0 +1,779 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"hivemtk-user/internal/migration/migrations"
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+)
+
+const (
+	supplyChainWorkerTenantID    uint = 781
+	supplyChainWorkerAccountID        = "account-781"
+	supplyChainWorkerGroupID          = "group-781"
+	supplyChainWorkerScopeID          = "scope-781"
+	supplyChainWorkerCustomerID       = "customer-23"
+	supplyChainWorkerTaskContent      = "需要一百件合金部件，材质合金，价格面议，下月交付；还需要二十条短视频剪辑，预算三千元；本人可提供英语家教服务，每小时两百元。"
+)
+
+type supplyChainWorkerFixture struct {
+	t        *testing.T
+	db       *gorm.DB
+	ctx      context.Context
+	now      time.Time
+	hub      model.MessageHub
+	task     model.SupplyChainTask
+	agent    model.SupplyChainAgent
+	binding  model.SupplyChainAccountBinding
+	scope    model.SupplyChainMatchScopeAuthorization
+	group    model.SupplyChainAccountNotificationGroup
+	taskID   string
+	taskName string
+}
+
+func newSupplyChainWorkerFixture(t *testing.T, taskID string) *supplyChainWorkerFixture {
+	t.Helper()
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(previousMode)
+	})
+	database := testutil.NewTestDB(t,
+		&model.MessageHub{},
+		&model.SupplyChainAgent{},
+		&model.SupplyChainAccountBinding{},
+		&model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainAccountNotificationGroup{},
+		&model.SupplyChainAccountGroupAssignment{},
+		&model.SupplyChainAccountGroupSnapshot{},
+		&model.SupplyChainAccountGroupAudit{},
+		&model.SupplyChainTask{},
+		&model.SupplyChainTaskItem{},
+		&model.SupplyChainItem{},
+		&model.SupplyChainItemRevision{},
+		&model.SupplyChainItemEvidence{},
+		&model.SupplyChainKnowledgeFact{},
+		&model.SupplyChainProjectionEvent{},
+		&model.SupplyChainExtractionResult{},
+	)
+	if database == nil {
+		t.Fatal("测试数据库不可用")
+	}
+	ctx := tenant.WithTenantID(context.Background(), supplyChainWorkerTenantID)
+	if err := migrations.NewSupplyChainMigration(database).Up(ctx); err != nil {
+		t.Fatalf("应用供应链迁移失败: %v", err)
+	}
+	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(ctx); err != nil {
+		t.Fatalf("应用供应链账号通知组迁移失败: %v", err)
+	}
+	fixture := &supplyChainWorkerFixture{
+		t: t, db: database, ctx: ctx,
+		now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC), taskID: taskID,
+	}
+	fixture.seed()
+	return fixture
+}
+
+func (fixture *supplyChainWorkerFixture) seed() {
+	fixture.t.Helper()
+	agent := model.SupplyChainAgent{
+		TenantID: supplyChainWorkerTenantID, Name: "synthetic-worker-agent-" + fixture.taskID,
+		Status: model.SupplyChainStatusActive, Version: 1, CreatedBy: 23,
+	}
+	fixture.mustCreate(&agent)
+	fixture.agent = agent
+	group := model.SupplyChainAccountNotificationGroup{
+		TenantID: supplyChainWorkerTenantID, GroupID: supplyChainWorkerGroupID, Version: 1, CreatedBy: 23,
+	}
+	fixture.mustCreate(&group)
+	fixture.group = group
+	assignment := model.SupplyChainAccountGroupAssignment{
+		TenantID: supplyChainWorkerTenantID, ChannelAccountID: supplyChainWorkerAccountID,
+		GroupID: supplyChainWorkerGroupID, GroupVersion: group.Version,
+	}
+	fixture.mustCreate(&assignment)
+	binding := model.SupplyChainAccountBinding{
+		TenantID: supplyChainWorkerTenantID, ChannelAccountID: supplyChainWorkerAccountID,
+		AgentID: agent.ID, AccountGroupID: supplyChainWorkerGroupID, AccountGroupVersion: group.Version,
+		Enabled: true, Version: 1,
+	}
+	fixture.mustCreate(&binding)
+	fixture.binding = binding
+	expiresAt := fixture.now.Add(24 * time.Hour)
+	scope := model.SupplyChainMatchScopeAuthorization{
+		ID: supplyChainWorkerScopeID, TenantID: supplyChainWorkerTenantID, GrantedByUserID: 23,
+		GrantedToGroupID: supplyChainWorkerGroupID, GroupVersion: group.Version,
+		AccountIDsJSON: fmt.Sprintf(`[%q]`, supplyChainWorkerAccountID),
+		Version:        1, Status: model.SupplyChainStatusActive, EffectiveAt: &fixture.now, ExpiresAt: &expiresAt,
+	}
+	fixture.mustCreate(&scope)
+	fixture.scope = scope
+	occurredAt := fixture.now.Add(-time.Minute)
+	hub := model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: supplyChainWorkerAccountID,
+		ConversationID: "conversation-" + fixture.taskID, MsgID: "msg-" + fixture.taskID,
+		Direction: "inbound", Status: "received", MsgType: "text",
+		SenderID: supplyChainWorkerCustomerID, SenderName: "合成客户",
+		Content: supplyChainWorkerTaskContent, Visibility: "private",
+		SentAt: occurredAt, OccurredAt: &occurredAt,
+	}
+	fixture.mustCreate(&hub)
+	fixture.hub = hub
+	task := model.SupplyChainTask{
+		ID: fixture.taskID, TenantID: supplyChainWorkerTenantID, EventID: "event-" + fixture.taskID,
+		SystemMessageID: uint64(hub.ID), ChannelAccountID: supplyChainWorkerAccountID,
+		AgentID: agent.ID, ConfigurationVersion: binding.Version,
+		AuthorizationID: scope.ID, AuthorizationVersion: scope.Version,
+		AccountGroupID: group.GroupID, AccountGroupVersion: group.Version,
+		Status: model.SupplyChainStatusPending,
+	}
+	fixture.mustCreate(&task)
+	fixture.task = task
+}
+
+func (fixture *supplyChainWorkerFixture) mustCreate(value any) {
+	fixture.t.Helper()
+	if err := fixture.db.WithContext(fixture.ctx).Create(value).Error; err != nil {
+		fixture.t.Fatalf("创建测试数据 %T 失败: %v", value, err)
+	}
+}
+
+func (fixture *supplyChainWorkerFixture) baseWriter() SupplyChainDraftWriter {
+	return repository.NewSupplyChainDraftRepositoryWithDB(fixture.db)
+}
+
+func (fixture *supplyChainWorkerFixture) worker(model SupplyChainExtractionModel, writer SupplyChainDraftWriter, mutate func(*SupplyChainExtractionWorkerConfig)) *SupplyChainExtractionWorker {
+	if writer == nil {
+		writer = fixture.baseWriter()
+	}
+	config := SupplyChainExtractionWorkerConfig{
+		Enabled: true, ModelVersion: "synthetic-model-v1",
+		LeaseDuration: time.Minute, ModelTimeout: time.Second, MaxAttempts: 3,
+		Now: func() time.Time { return fixture.now },
+	}
+	if mutate != nil {
+		mutate(&config)
+	}
+	return NewSupplyChainExtractionWorker(SupplyChainExtractionWorkerDependencies{
+		TaskRepository:   repository.NewSupplyChainTaskWorkerRepositoryWithDB(fixture.db),
+		SourceAuthorizer: repository.NewSupplyChainExtractionSourceStoreWithDB(fixture.db),
+		DraftWriter:      writer,
+		Model:            model,
+		Config:           config,
+	})
+}
+
+func (fixture *supplyChainWorkerFixture) loadTask() model.SupplyChainTask {
+	fixture.t.Helper()
+	var task model.SupplyChainTask
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, fixture.taskID).First(&task).Error; err != nil {
+		fixture.t.Fatalf("加载任务失败: %v", err)
+	}
+	return task
+}
+
+func (fixture *supplyChainWorkerFixture) countRows(value any, conditions string, args ...any) int64 {
+	fixture.t.Helper()
+	query := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).Model(value).Where("tenant_id = ?", supplyChainWorkerTenantID)
+	if conditions != "" {
+		query = query.Where(conditions, args...)
+	}
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		fixture.t.Fatalf("统计 %T 失败: %v", value, err)
+	}
+	return count
+}
+
+type supplyChainWorkerModelStub struct {
+	calls   int
+	inputs  []SupplyChainExtractionModelInput
+	outputs []SupplyChainExtractionModelOutput
+	errs    []error
+	block   bool
+	onCall  func(context.Context, int)
+}
+
+func (stub *supplyChainWorkerModelStub) ExtractSupplyChainExtraction(ctx context.Context, input SupplyChainExtractionModelInput) (SupplyChainExtractionModelOutput, error) {
+	stub.calls++
+	stub.inputs = append(stub.inputs, input)
+	if stub.onCall != nil {
+		stub.onCall(ctx, stub.calls)
+	}
+	if stub.block {
+		<-ctx.Done()
+		return SupplyChainExtractionModelOutput{}, ctx.Err()
+	}
+	index := stub.calls - 1
+	var output SupplyChainExtractionModelOutput
+	if index < len(stub.outputs) {
+		output = stub.outputs[index]
+	}
+	var err error
+	if index < len(stub.errs) {
+		err = stub.errs[index]
+	}
+	return output, err
+}
+
+func workerModelEvidence(field, quote string) SupplyChainExtractionModelEvidence {
+	return SupplyChainExtractionModelEvidence{Field: field, Quote: quote}
+}
+
+func workerModelItem(title, productType, description, price, timeWindow string, specifications []SupplyChainExtractionModelSpecification, evidence []SupplyChainExtractionModelEvidence) SupplyChainExtractionModelItem {
+	return SupplyChainExtractionModelItem{
+		Title: title, ProductServiceType: productType, Description: description,
+		Specifications: specifications, Price: price, TimeWindow: timeWindow, Evidence: evidence,
+	}
+}
+
+func workerBuyerAlloyItem() SupplyChainExtractionModelItem {
+	return workerModelItem("合金部件采购", "合金部件", "需要一百件合金部件", "面议", "下月",
+		[]SupplyChainExtractionModelSpecification{{Name: "材质", Value: "合金"}},
+		[]SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", "合金部件"),
+			workerModelEvidence("product_service_type", "合金部件"),
+			workerModelEvidence("description", "需要一百件合金部件"),
+			workerModelEvidence("specifications.材质", "合金"),
+			workerModelEvidence("price", "面议"),
+			workerModelEvidence("time_window", "下月"),
+		})
+}
+
+func workerBuyerVideoItem() SupplyChainExtractionModelItem {
+	return workerModelItem("短视频剪辑", "短视频剪辑", "二十条短视频剪辑", "预算三千元", "",
+		nil,
+		[]SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", "短视频剪辑"),
+			workerModelEvidence("product_service_type", "短视频剪辑"),
+			workerModelEvidence("description", "二十条短视频剪辑"),
+			workerModelEvidence("price", "预算三千元"),
+		})
+}
+
+func workerSellerEnglishItem() SupplyChainExtractionModelItem {
+	return workerModelItem("英语家教服务", "英语家教", "提供英语家教服务", "每小时两百元", "",
+		nil,
+		[]SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", "英语家教"),
+			workerModelEvidence("product_service_type", "英语家教"),
+			workerModelEvidence("description", "提供英语家教服务"),
+			workerModelEvidence("price", "每小时两百元"),
+		})
+}
+
+type supplyChainWorkerFailingWriter struct {
+	base     SupplyChainDraftWriter
+	failAt   int
+	failed   bool
+	calls    int
+	failCode error
+}
+
+func (writer *supplyChainWorkerFailingWriter) SaveNormalizedSupplyChainDraft(ctx context.Context, tenantID uint, draft repository.SupplyChainDraftWrite) (*model.SupplyChainItem, error) {
+	writer.calls++
+	if !writer.failed && writer.calls == writer.failAt {
+		writer.failed = true
+		return nil, writer.failCode
+	}
+	return writer.base.SaveNormalizedSupplyChainDraft(ctx, tenantID, draft)
+}
+
+func TestSupplyChainExtractionWorker_ZeroItemsCompletesWithoutItems(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-zero")
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil {
+		t.Fatalf("零条有效结果是业务成功，不应报错: %v", err)
+	}
+	if result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 0 || len(result.ItemIDs) != 0 ||
+		result.FailureCode != "" || result.Attempts != 1 || result.Retryable {
+		t.Fatalf("零条结果状态错误: %+v", result)
+	}
+	if stub.calls != 1 {
+		t.Fatalf("应调用一次模型: %d", stub.calls)
+	}
+	task := fixture.loadTask()
+	if task.Status != model.SupplyChainStatusComplete || task.Attempts != 1 || task.LeaseToken != "" || task.LeaseUntil != nil || task.FailureCode != "" {
+		t.Fatalf("任务应按正式状态机完成并清除租约: %+v", task)
+	}
+	if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainItemRevision{}, "") != 0 ||
+		fixture.countRows(&model.SupplyChainItemEvidence{}, "") != 0 || fixture.countRows(&model.SupplyChainTaskItem{}, "") != 0 {
+		t.Fatal("零条结果不得伪造条目、修订、证据或任务映射")
+	}
+	if fixture.countRows(&model.SupplyChainExtractionResult{}, "task_id = ?", fixture.taskID) != 1 {
+		t.Fatal("零条结果也应持久化抽取快照以稳定重试")
+	}
+}
+
+func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStableOrdinals(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-multi")
+	decoy := model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: "other-account",
+		ConversationID: "other-conversation", MsgID: "msg-decoy-" + fixture.taskID,
+		Direction: "inbound", Status: "received", MsgType: "text",
+		SenderID: "other-customer", SenderName: "越权来源", Content: "越权来源内容不得传给模型",
+		Visibility: "private", SentAt: fixture.now, OccurredAt: &fixture.now,
+	}
+	fixture.mustCreate(&decoy)
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1",
+		Buyers:       []SupplyChainExtractionModelItem{workerBuyerAlloyItem(), workerBuyerVideoItem()},
+		Sellers:      []SupplyChainExtractionModelItem{workerSellerEnglishItem()},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil {
+		t.Fatalf("多条目提取失败: %v", err)
+	}
+	if result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 3 || len(result.ItemIDs) != 3 || result.Attempts != 1 {
+		t.Fatalf("多条目结果状态错误: %+v", result)
+	}
+	if stub.calls != 1 || len(stub.inputs) != 1 || len(stub.inputs[0].Messages) != 1 {
+		t.Fatalf("必须只向模型提供一条已授权来源消息: calls=%d inputs=%+v", stub.calls, stub.inputs)
+	}
+	inputMessage := stub.inputs[0].Messages[0]
+	if inputMessage.ID != uint64(fixture.hub.ID) || inputMessage.Ref != fmt.Sprintf("hub:%d", fixture.hub.ID) ||
+		inputMessage.AuthorID != fixture.hub.SenderID || inputMessage.Content != fixture.hub.Content ||
+		strings.Contains(inputMessage.Content, decoy.Content) {
+		t.Fatalf("模型输入越权或身份错误: %+v", inputMessage)
+	}
+	var taskItems []model.SupplyChainTaskItem
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND task_id = ?", supplyChainWorkerTenantID, fixture.taskID).Order("ordinal ASC").Find(&taskItems).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(taskItems) != 3 || taskItems[0].Ordinal != 1 || taskItems[1].Ordinal != 2 || taskItems[2].Ordinal != 3 {
+		t.Fatalf("任务条目序号或数量错误: %+v", taskItems)
+	}
+	expectedRoles := []string{model.SupplyChainRoleBuyer, model.SupplyChainRoleBuyer, model.SupplyChainRoleSeller}
+	for index, taskItem := range taskItems {
+		if taskItem.ItemID != result.ItemIDs[index] {
+			t.Fatalf("结果条目ID与任务映射不一致: %+v %+v", taskItem, result.ItemIDs)
+		}
+		var item model.SupplyChainItem
+		if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+			Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, taskItem.ItemID).First(&item).Error; err != nil {
+			t.Fatal(err)
+		}
+		if item.Role != expectedRoles[index] || item.Status != "review_required" || item.CurrentRevision != 1 ||
+			item.CustomerID != supplyChainWorkerCustomerID || item.SourceAccountID != supplyChainWorkerAccountID {
+			t.Fatalf("条目事实或角色错误 ordinal=%d item=%+v", taskItem.Ordinal, item)
+		}
+		var revisions []model.SupplyChainItemRevision
+		if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+			Where("tenant_id = ? AND item_id = ?", supplyChainWorkerTenantID, item.ID).Find(&revisions).Error; err != nil || len(revisions) != 1 {
+			t.Fatalf("期望每条目一条修订: %d err=%v", len(revisions), err)
+		}
+		if revisions[0].ExtractionTaskID != fixture.taskID || revisions[0].ModelVersion != "synthetic-model-v1" {
+			t.Fatalf("修订未冻结任务与模型版本: %+v", revisions[0])
+		}
+		var evidence []model.SupplyChainItemEvidence
+		if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+			Where("tenant_id = ? AND item_id = ?", supplyChainWorkerTenantID, item.ID).Find(&evidence).Error; err != nil || len(evidence) == 0 {
+			t.Fatalf("缺少字面证据: %d err=%v", len(evidence), err)
+		}
+		for _, row := range evidence {
+			if row.SourceType != "system_message" || row.SystemMessageID != uint64(fixture.hub.ID) ||
+				row.ChannelAccountID != supplyChainWorkerAccountID || row.AuthorID != supplyChainWorkerCustomerID ||
+				!strings.Contains(fixture.hub.Content, row.QuoteReference) {
+				t.Fatalf("证据引用不真实或来源错误: %+v", row)
+			}
+		}
+	}
+	task := fixture.loadTask()
+	if task.Status != model.SupplyChainStatusComplete || task.LeaseToken != "" || task.LeaseUntil != nil || task.FailureCode != "" {
+		t.Fatalf("任务完成状态错误: %+v", task)
+	}
+}
+
+func TestSupplyChainExtractionWorker_RetryReusesPersistedExtractionAndOrdinals(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-retry")
+	writer := &supplyChainWorkerFailingWriter{base: fixture.baseWriter(), failAt: 2, failCode: errors.New("transient persistence failure")}
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1",
+		Buyers:       []SupplyChainExtractionModelItem{workerBuyerAlloyItem(), workerBuyerVideoItem()},
+		Sellers:      []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, writer, nil)
+
+	first, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil {
+		t.Fatalf("首次部分持久化失败应返回可重试状态而不是崩溃: %v", err)
+	}
+	if first == nil || first.Status != model.SupplyChainStatusPending || first.FailureCode != SupplyChainExtractionFailurePersistenceFailed ||
+		!first.Retryable || first.ItemCount != 1 || len(first.ItemIDs) != 1 || first.Attempts != 1 {
+		t.Fatalf("首次部分持久化结果错误: %+v", first)
+	}
+	firstTask := fixture.loadTask()
+	if firstTask.Status != model.SupplyChainStatusPending || firstTask.FailureCode != SupplyChainExtractionFailurePersistenceFailed ||
+		firstTask.LeaseToken != "" || firstTask.LeaseUntil != nil || firstTask.Attempts != 1 {
+		t.Fatalf("首次失败任务应待重试并清租约: %+v", firstTask)
+	}
+	var firstTaskItems []model.SupplyChainTaskItem
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND task_id = ?", supplyChainWorkerTenantID, fixture.taskID).Order("ordinal ASC").Find(&firstTaskItems).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(firstTaskItems) != 1 || firstTaskItems[0].Ordinal != 1 || firstTaskItems[0].ItemID != first.ItemIDs[0] {
+		t.Fatalf("首次持久化映射错误: %+v", firstTaskItems)
+	}
+	if fixture.countRows(&model.SupplyChainExtractionResult{}, "task_id = ?", fixture.taskID) != 1 ||
+		fixture.countRows(&model.SupplyChainItem{}, "") != 1 || fixture.countRows(&model.SupplyChainItemRevision{}, "") != 1 {
+		t.Fatal("首次失败前应已保存抽取快照和首条事实")
+	}
+	stub.outputs = []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1",
+		Buyers:       []SupplyChainExtractionModelItem{},
+		Sellers:      []SupplyChainExtractionModelItem{},
+	}}
+
+	second, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil {
+		t.Fatalf("重试应完成剩余条目: %v", err)
+	}
+	if second == nil || second.Status != model.SupplyChainStatusComplete || second.ItemCount != 2 || len(second.ItemIDs) != 2 ||
+		second.Attempts != 2 || !second.ReusedExtraction || second.ItemIDs[0] != first.ItemIDs[0] {
+		t.Fatalf("重试结果未复用已持久化快照或序号: %+v", second)
+	}
+	if stub.calls != 1 {
+		t.Fatalf("重试不得再次调用模型: calls=%d", stub.calls)
+	}
+	var taskItems []model.SupplyChainTaskItem
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND task_id = ?", supplyChainWorkerTenantID, fixture.taskID).Order("ordinal ASC").Find(&taskItems).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(taskItems) != 2 || taskItems[0].ItemID != first.ItemIDs[0] || taskItems[0].Ordinal != 1 || taskItems[1].Ordinal != 2 {
+		t.Fatalf("重试后序号或条目ID发生变化: %+v", taskItems)
+	}
+	if fixture.countRows(&model.SupplyChainItem{}, "") != 2 || fixture.countRows(&model.SupplyChainItemRevision{}, "") != 2 ||
+		fixture.countRows(&model.SupplyChainTaskItem{}, "") != 2 ||
+		fixture.countRows(&model.SupplyChainExtractionResult{}, "task_id = ?", fixture.taskID) != 1 {
+		t.Fatal("重试不得新增修订、任务映射或抽取快照")
+	}
+	task := fixture.loadTask()
+	if task.Status != model.SupplyChainStatusComplete || task.Attempts != 2 || task.FailureCode != "" || task.LeaseToken != "" {
+		t.Fatalf("重试完成后的任务状态错误: %+v", task)
+	}
+}
+
+func TestSupplyChainExtractionWorker_CancelsOnRevokedChangedAndInvalidSource(t *testing.T) {
+	t.Run("authorization revoked before claim", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-revoked")
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+			Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, supplyChainWorkerScopeID).
+			Update("status", model.SupplyChainStatusRevoked).Error; err != nil {
+			t.Fatal(err)
+		}
+		stub := &supplyChainWorkerModelStub{}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("撤权取消任务不应返回技术错误: %v", err)
+		}
+		if result == nil || result.Status == model.SupplyChainStatusRunning || result.FailureCode == "" || stub.calls != 0 {
+			t.Fatalf("撤权后不得继续模型或执行: result=%+v calls=%d", result, stub.calls)
+		}
+		task := fixture.loadTask()
+		if task.Status != "cancelled" || task.FailureCode != "authorization_revoked" || task.LeaseToken != "" || task.LeaseUntil != nil {
+			t.Fatalf("撤权任务必须取消并清租约: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("撤权后不得落库或保存抽取快照")
+		}
+	})
+	t.Run("binding version changed during model call", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-changed")
+		stub := &supplyChainWorkerModelStub{
+			outputs: []SupplyChainExtractionModelOutput{{ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{workerBuyerAlloyItem()}, Sellers: []SupplyChainExtractionModelItem{}}},
+			onCall: func(context.Context, int) {
+				if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountBinding{}).
+					Where("tenant_id = ? AND channel_account_id = ?", supplyChainWorkerTenantID, supplyChainWorkerAccountID).
+					Update("version", gorm.Expr("version + 1")).Error; err != nil {
+					t.Fatal(err)
+				}
+			},
+		}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("版本变化取消任务不应返回技术错误: %v", err)
+		}
+		if result == nil || result.Status != "cancelled" || stub.calls != 1 {
+			t.Fatalf("版本变化后应取消任务且不落库: result=%+v calls=%d", result, stub.calls)
+		}
+		task := fixture.loadTask()
+		if task.Status != "cancelled" || task.FailureCode != "authorization_changed" || task.LeaseToken != "" || task.LeaseUntil != nil {
+			t.Fatalf("版本变化任务必须取消并清租约: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("版本变化后不得保存事实或抽取快照")
+		}
+	})
+	t.Run("source recalled before model", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-recalled")
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.MessageHub{}).
+			Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, fixture.hub.ID).
+			Update("recalled_at", fixture.now).Error; err != nil {
+			t.Fatal(err)
+		}
+		stub := &supplyChainWorkerModelStub{}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("来源失效取消任务不应返回技术错误: %v", err)
+		}
+		if result == nil || result.Status != "cancelled" || result.FailureCode != SupplyChainExtractionFailureSourceUnavailable || stub.calls != 0 {
+			t.Fatalf("来源失效必须取消且不得调用模型: result=%+v calls=%d", result, stub.calls)
+		}
+		task := fixture.loadTask()
+		if task.Status != "cancelled" || task.FailureCode != SupplyChainExtractionFailureSourceUnavailable || task.LeaseToken != "" || task.LeaseUntil != nil {
+			t.Fatalf("来源失效任务必须取消并清租约: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("来源失效后不得保存事实或抽取快照")
+		}
+	})
+}
+
+func TestSupplyChainExtractionWorker_FailsClosedOnModelFailures(t *testing.T) {
+	t.Run("unavailable retryable then success", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-unavailable")
+		successOutput := SupplyChainExtractionModelOutput{ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{workerBuyerAlloyItem()}, Sellers: []SupplyChainExtractionModelItem{}}
+		stub := &supplyChainWorkerModelStub{
+			errs:    []error{errors.New("upstream unavailable"), nil},
+			outputs: []SupplyChainExtractionModelOutput{successOutput, successOutput},
+		}
+		worker := fixture.worker(stub, nil, nil)
+		first, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("模型不可用应记录可重试失败: %v", err)
+		}
+		if first == nil || first.Status != model.SupplyChainStatusPending || first.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
+			!first.Retryable || first.ItemCount != 0 || first.Attempts != 1 {
+			t.Fatalf("模型不可用结果错误: %+v", first)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusPending || task.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
+			task.LeaseToken != "" || task.LeaseUntil != nil || task.Attempts != 1 {
+			t.Fatalf("模型不可用任务状态错误: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("模型不可用时不得伪造条目或保存快照")
+		}
+		second, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("模型恢复后重试应成功: %v", err)
+		}
+		if second == nil || second.Status != model.SupplyChainStatusComplete || second.ItemCount != 1 || second.Attempts != 2 || stub.calls != 2 {
+			t.Fatalf("模型恢复重试结果错误: second=%+v calls=%d", second, stub.calls)
+		}
+	})
+	t.Run("timeout retryable", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-timeout")
+		stub := &supplyChainWorkerModelStub{block: true}
+		worker := fixture.worker(stub, nil, func(config *SupplyChainExtractionWorkerConfig) {
+			config.ModelTimeout = 20 * time.Millisecond
+		})
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("模型超时应记录可重试失败: %v", err)
+		}
+		if result == nil || result.Status != model.SupplyChainStatusPending || result.FailureCode != SupplyChainExtractionFailureModelTimeout ||
+			!result.Retryable || result.ItemCount != 0 || result.Attempts != 1 || stub.calls != 1 {
+			t.Fatalf("模型超时结果错误: %+v", result)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusPending || task.FailureCode != SupplyChainExtractionFailureModelTimeout || task.LeaseToken != "" || task.LeaseUntil != nil {
+			t.Fatalf("模型超时任务状态错误: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("模型超时不得伪造条目或保存快照")
+		}
+	})
+	t.Run("invalid evidence terminal", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-evidence")
+		badItem := workerBuyerAlloyItem()
+		badItem.Evidence = append([]SupplyChainExtractionModelEvidence(nil), badItem.Evidence...)
+		badItem.Evidence[0].Quote = "伪造原话不在来源消息"
+		stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+			ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{badItem}, Sellers: []SupplyChainExtractionModelItem{},
+		}}}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("证据非法应记录终态失败: %v", err)
+		}
+		if result == nil || result.Status != model.SupplyChainStatusFailed || result.FailureCode != SupplyChainExtractionFailureEvidenceInvalid ||
+			result.Retryable || result.ItemCount != 0 || result.Attempts != 1 {
+			t.Fatalf("非法证据结果错误: %+v", result)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusFailed || task.FailureCode != SupplyChainExtractionFailureEvidenceInvalid ||
+			task.LeaseToken != "" || task.LeaseUntil != nil || task.Attempts != 1 {
+			t.Fatalf("非法证据任务状态错误: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainTaskItem{}, "") != 0 ||
+			fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("非法证据不得落库部分条目")
+		}
+	})
+	t.Run("invalid structured output terminal", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-output-invalid")
+		stub := &supplyChainWorkerModelStub{errs: []error{ErrSupplyChainExtractionModelOutputInvalid}}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("输出无效应记录终态失败: %v", err)
+		}
+		if result == nil || result.Status != model.SupplyChainStatusFailed || result.FailureCode != SupplyChainExtractionFailureModelOutputInvalid ||
+			result.Retryable || result.ItemCount != 0 || stub.calls != 1 {
+			t.Fatalf("输出无效结果错误: %+v", result)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusFailed || task.FailureCode != SupplyChainExtractionFailureModelOutputInvalid || task.LeaseToken != "" {
+			t.Fatalf("输出无效任务状态错误: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("输出无效不得落库或保存快照")
+		}
+	})
+	t.Run("max attempts makes retryable failure terminal", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-exhausted")
+		stub := &supplyChainWorkerModelStub{errs: []error{errors.New("upstream unavailable")}}
+		worker := fixture.worker(stub, nil, func(config *SupplyChainExtractionWorkerConfig) {
+			config.MaxAttempts = 1
+		})
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil {
+			t.Fatalf("达到最大尝试应记录终态失败: %v", err)
+		}
+		if result == nil || result.Status != model.SupplyChainStatusFailed || result.FailureCode != SupplyChainExtractionFailureModelUnavailable ||
+			result.Retryable || result.Attempts != 1 {
+			t.Fatalf("达到最大尝试结果错误: %+v", result)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusFailed || task.FailureCode != SupplyChainExtractionFailureModelUnavailable || task.LeaseToken != "" {
+			t.Fatalf("达到最大尝试任务状态错误: %+v", task)
+		}
+	})
+}
+
+func TestSupplyChainExtractionWorker_RejectsLeaseLossAndConcurrentClaimWithoutWrite(t *testing.T) {
+	t.Run("lease lost during model execution", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-lease-loss")
+		stub := &supplyChainWorkerModelStub{
+			outputs: []SupplyChainExtractionModelOutput{{ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{workerBuyerAlloyItem()}, Sellers: []SupplyChainExtractionModelItem{}}},
+			onCall: func(context.Context, int) {
+				newLease := fixture.now.Add(time.Minute)
+				if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).Model(&model.SupplyChainTask{}).
+					Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, fixture.taskID).
+					Updates(map[string]any{"status": model.SupplyChainStatusRunning, "lease_token": "other-owner-lease", "lease_until": &newLease}).Error; err != nil {
+					t.Fatal(err)
+				}
+			},
+		}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if !errors.Is(err, ErrSupplyChainExtractionLeaseLost) {
+			t.Fatalf("租约丢失必须拒绝继续写入: result=%+v err=%v", result, err)
+		}
+		if result == nil || result.Status != SupplyChainExtractionWorkerStatusLeaseLost || result.ItemCount != 0 {
+			t.Fatalf("租约丢失结果错误: %+v", result)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusRunning || task.LeaseToken != "other-owner-lease" || task.FailureCode != "" {
+			t.Fatalf("租约丢失后不得覆盖其他执行者任务: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainTaskItem{}, "") != 0 ||
+			fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("租约丢失后不得写入事实、任务映射或快照")
+		}
+	})
+	t.Run("concurrent claim skips running task", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-concurrent")
+		leaseUntil := fixture.now.Add(time.Minute)
+		if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).Model(&model.SupplyChainTask{}).
+			Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, fixture.taskID).
+			Updates(map[string]any{"status": model.SupplyChainStatusRunning, "attempts": 1, "lease_token": "active-lease", "lease_until": &leaseUntil}).Error; err != nil {
+			t.Fatal(err)
+		}
+		stub := &supplyChainWorkerModelStub{}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil || result == nil || result.Status != SupplyChainExtractionWorkerStatusSkipped || stub.calls != 0 {
+			t.Fatalf("并发领取运行中任务应跳过且不调用模型: result=%+v err=%v calls=%d", result, err, stub.calls)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusRunning || task.LeaseToken != "active-lease" || task.Attempts != 1 {
+			t.Fatalf("并发跳过不得改动任务租约: %+v", task)
+		}
+		if fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainExtractionResult{}, "") != 0 {
+			t.Fatal("并发跳过不得写入")
+		}
+	})
+}
+
+func TestSupplyChainExtractionWorker_ProductionFailClosedAndDueBatch(t *testing.T) {
+	t.Run("production constructor disabled without feature and model config", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-production-disabled")
+		t.Setenv("SUPPLY_CHAIN_EXTRACTION_ENABLED", "")
+		t.Setenv("SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION", "")
+		worker := NewProductionSupplyChainExtractionWorker(fixture.db)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if !errors.Is(err, ErrSupplyChainExtractionWorkerDisabled) || result != nil {
+			t.Fatalf("生产默认未启用必须 fail-closed 不执行: result=%+v err=%v", result, err)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusPending || task.Attempts != 0 || task.LeaseToken != "" {
+			t.Fatalf("未启用时不得领取任务: %+v", task)
+		}
+	})
+	t.Run("disabled injected worker does not call model", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-disabled")
+		stub := &supplyChainWorkerModelStub{}
+		worker := fixture.worker(stub, nil, func(config *SupplyChainExtractionWorkerConfig) {
+			config.Enabled = false
+		})
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if !errors.Is(err, ErrSupplyChainExtractionWorkerDisabled) || result != nil || stub.calls != 0 {
+			t.Fatalf("功能未启用必须 fail-closed: result=%+v err=%v calls=%d", result, err, stub.calls)
+		}
+		task := fixture.loadTask()
+		if task.Status != model.SupplyChainStatusPending || task.Attempts != 0 {
+			t.Fatalf("未启用时不得领取任务: %+v", task)
+		}
+	})
+	t.Run("due batch runs pending task once", func(t *testing.T) {
+		fixture := newSupplyChainWorkerFixture(t, "task-batch")
+		stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+			ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{workerBuyerAlloyItem()}, Sellers: []SupplyChainExtractionModelItem{},
+		}}}
+		worker := fixture.worker(stub, nil, nil)
+		results, err := worker.RunSupplyChainExtractionWorkerOnce(fixture.ctx, supplyChainWorkerTenantID, 10)
+		if err != nil {
+			t.Fatalf("单轮批量执行失败: %v", err)
+		}
+		if len(results) != 1 || results[0] == nil || results[0].Status != model.SupplyChainStatusComplete || results[0].ItemCount != 1 || stub.calls != 1 {
+			t.Fatalf("单轮批量结果错误: results=%+v calls=%d", results, stub.calls)
+		}
+	})
+}

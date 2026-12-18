@@ -29,14 +29,27 @@ var (
 // crmAssistantReadOnlyTools 服务端只读工具白名单：写操作/外发工具一律不在此列。
 // 新增工具必须显式登记并经权限复核；未登记的工具不会被暴露给模型。
 var crmAssistantReadOnlyTools = map[string]bool{
-	"crm.query_customer":         true,
-	"crm.query_contact":          true,
-	"crm.query_company":          true,
-	"crm.query_supplier":         true,
-	"crm.query_service_provider": true,
-	"crm.query_followup":         true,
-	"crm.view_360":               true,
-	"rag.search":                 true,
+	"crm.query_customer":                         true,
+	"crm.query_contact":                          true,
+	"crm.query_company":                          true,
+	"crm.query_supplier":                         true,
+	"crm.query_service_provider":                 true,
+	"crm.query_followup":                         true,
+	"crm.view_360":                               true,
+	"rag.search":                                 true,
+	CRMAssistantToolSupplyChainItems:             true,
+	CRMAssistantToolSupplyChainMatches:           true,
+	CRMAssistantToolSupplyChainCustomerKnowledge: true,
+	"supply_chain.query_suppliers":               true,
+	"supply_chain.query_service_providers":       true,
+	"supply_chain.query_buyer_items":             true,
+	"supply_chain.query_seller_items":            true,
+	"crm.query_customer_knowledge":               true,
+	"crm.query_supply_chain_items":               true,
+	"crm.query_supply_chain_matches":             true,
+	"crm.query_supply_chain_knowledge":           true,
+	"supply_chain.query_supplier":                true,
+	"supply_chain.query_service_provider":        true,
 }
 
 // CRMAssistantScope 员工会话作用域。账号/行业语义复用 CustomerDataScope；
@@ -50,18 +63,34 @@ type CRMAssistantScope struct {
 
 // CRMAssistantToolCall 一次模型/客户端的工具调用请求（含声明的检索边界）。
 type CRMAssistantToolCall struct {
-	Name      string
-	AccountID string
-	Industry  string
-	Ref       string
+	Name              string `json:"name"`
+	AccountID         string `json:"account_id,omitempty"`
+	Industry          string `json:"industry,omitempty"`
+	Ref               string `json:"ref,omitempty"`
+	Keyword           string `json:"keyword,omitempty"`
+	Query             string `json:"query,omitempty"`
+	CustomerID        string `json:"customer_id,omitempty"`
+	ItemID            string `json:"item_id,omitempty"`
+	Role              string `json:"role,omitempty"`
+	IncludeHistorical bool   `json:"include_historical,omitempty"`
+	Limit             int    `json:"limit,omitempty"`
 }
 
 // CRMAssistantEvidence 可回查引用；Ref 必须来自只读工具的实际检索结果。
 type CRMAssistantEvidence struct {
-	Ref       string `json:"ref"`
-	Source    string `json:"source"`
-	AccountID string `json:"account_id,omitempty"`
-	Snippet   string `json:"snippet,omitempty"`
+	Ref                   string `json:"ref"`
+	Source                string `json:"source"`
+	AccountID             string `json:"account_id,omitempty"`
+	Snippet               string `json:"snippet,omitempty"`
+	ObjectType            string `json:"object_type,omitempty"`
+	CustomerID            string `json:"customer_id,omitempty"`
+	ItemID                string `json:"item_id,omitempty"`
+	PairID                string `json:"pair_id,omitempty"`
+	Role                  string `json:"role,omitempty"`
+	CounterpartCustomerID string `json:"counterpart_customer_id,omitempty"`
+	CounterpartItemID     string `json:"counterpart_item_id,omitempty"`
+	EvidenceID            string `json:"evidence_id,omitempty"`
+	PermissionStatus      string `json:"permission_status,omitempty"`
 }
 
 // CRMAssistantToolRecord 工具调用审计记录：允许与否、拒绝原因、引用一并留存。
@@ -200,6 +229,9 @@ func (s *CRMAssistantService) Ask(ctx context.Context, scope CRMAssistantScope, 
 	}
 	if err := s.guard.OwnsSession(ctx, scope); err != nil {
 		return nil, err
+	}
+	if len(calls) == 0 && s.executor != nil {
+		calls = PlanCRMAssistantToolCalls(question)
 	}
 	answer := &CRMAssistantAnswer{
 		SessionID: scope.SessionID, Status: "ok",

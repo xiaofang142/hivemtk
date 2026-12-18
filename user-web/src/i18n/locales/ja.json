@@ -593,6 +593,7 @@
     "leadConfigGroup": "リード設定",
     "leadEvidenceGroup": "判定とリード",
     "leadMiningAgents": "リード発見エージェント",
+    "supplyChain": "サプライチェーンエージェント",
     "leadNotifyRoutes": "リード通知ルート",
     "leadEvidence": "判定と証拠",
     "leadArchive": "リードアーカイブ",

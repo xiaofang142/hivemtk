@@ -128,6 +128,18 @@
       "title": "Model and inference configuration",
       "summary": "Switch between model list, Embedding configuration and Rerank configuration to manage merchant credentials, models and platform-delivered providers in one place.",
       "tabs": "Add or enable LLM models in the model list, and save unified inference configuration in the Embedding and Rerank tabs. RAG products and other pages reference these configurations through dropdowns."
+    },
+    "supplyChainConfig": {
+      "title": "Configure the Supply Chain Agent",
+      "summary": "Confirm the capability is off by default and manage agent definitions, channel account bindings, account notification groups and match scope grants.",
+      "agentsTitle": "Manage agent definitions",
+      "agents": "Click “New agent”, enter a name and audit reason; new agents start disabled. Enable or disable each agent when needed.",
+      "bindingsTitle": "Bind accounts and preview missing conditions",
+      "bindings": "Add or edit a binding under “Channel Account Bindings” with an audit reason; click “Preview” to check effectiveness and missing conditions.",
+      "groupTitle": "Configure the account authorization notification group",
+      "group": "Select accounts and employees, enter a change reason and save the notification group. Channel identities come from Personnel Management and the group version increases with each change.",
+      "scopesTitle": "Manage match scope grants",
+      "scopes": "Enter the notification group, group version, granted accounts, grant version and reason to grant. To revoke, enter a reason and confirm the current version."
     }
   }
 }

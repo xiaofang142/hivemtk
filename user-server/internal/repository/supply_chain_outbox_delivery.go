@@ -1,0 +1,174 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var (
+	ErrSupplyChainOutboxUnavailable = errors.New("supply-chain outbox unavailable")
+	ErrSupplyChainOutboxInvalid     = errors.New("supply-chain outbox invalid")
+	ErrSupplyChainOutboxNotFound    = errors.New("supply-chain outbox not found")
+	ErrSupplyChainOutboxConflict    = errors.New("supply-chain outbox conflict")
+)
+
+type SupplyChainOutboxTransitionWrite struct {
+	TenantID               uint
+	DeliveryID             uint64
+	ExpectedStatus         string
+	ExpectedAttempts       int
+	ExpectedLastAttemptKey string
+	NextStatus             string
+	Attempts               int
+	LastAttemptKey         string
+	FailureCode            string
+	NextAttemptAt          *time.Time
+	LastAttemptAt          *time.Time
+	Outcome                string
+	AuditAction            string
+	Reason                 string
+	ActorUserID            uint
+	OccurredAt             time.Time
+}
+
+type SupplyChainOutboxDeliveryRepository interface {
+	GetSupplyChainOutboxDelivery(context.Context, uint, uint64) (*model.SupplyChainOutboxDelivery, error)
+	ApplySupplyChainDeliveryTransition(context.Context, SupplyChainOutboxTransitionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error)
+}
+
+type supplyChainOutboxDeliveryRepository struct {
+	database *gorm.DB
+}
+
+func NewSupplyChainOutboxDeliveryRepository() SupplyChainOutboxDeliveryRepository {
+	return NewSupplyChainOutboxDeliveryRepositoryWithDB(db.GetDB())
+}
+
+func NewSupplyChainOutboxDeliveryRepositoryWithDB(database *gorm.DB) SupplyChainOutboxDeliveryRepository {
+	return &supplyChainOutboxDeliveryRepository{database: database}
+}
+
+func (repository *supplyChainOutboxDeliveryRepository) GetSupplyChainOutboxDelivery(ctx context.Context, tenantID uint, deliveryID uint64) (*model.SupplyChainOutboxDelivery, error) {
+	if !repository.available(ctx, tenantID) || deliveryID == 0 {
+		return nil, ErrSupplyChainOutboxUnavailable
+	}
+	var delivery model.SupplyChainOutboxDelivery
+	if err := repository.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, deliveryID).First(&delivery).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainOutboxNotFound
+		}
+		return nil, ErrSupplyChainOutboxUnavailable
+	}
+	return &delivery, nil
+}
+
+func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryTransition(ctx context.Context, write SupplyChainOutboxTransitionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
+	if !repository.available(ctx, write.TenantID) {
+		return nil, nil, ErrSupplyChainOutboxUnavailable
+	}
+	if !validSupplyChainOutboxTransitionWrite(write) {
+		return nil, nil, ErrSupplyChainOutboxInvalid
+	}
+	write.OccurredAt = write.OccurredAt.UTC()
+	var updated model.SupplyChainOutboxDelivery
+	var history model.SupplyChainOutboxDeliveryHistory
+	err := repository.database.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		var delivery model.SupplyChainOutboxDelivery
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ?", write.TenantID, write.DeliveryID).First(&delivery).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainOutboxNotFound
+			}
+			return ErrSupplyChainOutboxUnavailable
+		}
+		if delivery.Status != write.ExpectedStatus || int(delivery.AttemptCount) != write.ExpectedAttempts || delivery.LastAttemptKey != write.ExpectedLastAttemptKey {
+			return ErrSupplyChainOutboxConflict
+		}
+		delivery.Status = write.NextStatus
+		delivery.AttemptCount = uint(write.Attempts)
+		delivery.LastAttemptKey = write.LastAttemptKey
+		delivery.FailureCode = write.FailureCode
+		delivery.NextAttemptAt = write.NextAttemptAt
+		delivery.LastAttemptAt = write.LastAttemptAt
+		if err := transaction.Model(&model.SupplyChainOutboxDelivery{}).
+			Where("tenant_id = ? AND id = ?", write.TenantID, write.DeliveryID).Updates(map[string]any{
+			"status":           delivery.Status,
+			"attempt_count":    delivery.AttemptCount,
+			"last_attempt_key": delivery.LastAttemptKey,
+			"failure_code":     delivery.FailureCode,
+			"next_attempt_at":  delivery.NextAttemptAt,
+			"last_attempt_at":  delivery.LastAttemptAt,
+		}).Error; err != nil {
+			return ErrSupplyChainOutboxUnavailable
+		}
+		history = model.SupplyChainOutboxDeliveryHistory{
+			TenantID:       write.TenantID,
+			DeliveryID:     write.DeliveryID,
+			RecipientID:    delivery.RecipientID,
+			AttemptKey:     write.LastAttemptKey,
+			Outcome:        write.Outcome,
+			PreviousStatus: write.ExpectedStatus,
+			NextStatus:     write.NextStatus,
+			Attempts:       uint(write.Attempts),
+			FailureCode:    write.FailureCode,
+			AuditAction:    write.AuditAction,
+			Reason:         write.Reason,
+			ActorUserID:    write.ActorUserID,
+			OccurredAt:     write.OccurredAt,
+		}
+		if err := transaction.Create(&history).Error; err != nil {
+			return ErrSupplyChainOutboxUnavailable
+		}
+		updated = delivery
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &updated, &history, nil
+}
+
+func (repository *supplyChainOutboxDeliveryRepository) available(ctx context.Context, tenantID uint) bool {
+	if repository == nil || repository.database == nil || ctx == nil || tenant.IsSystemScope(ctx) || tenantID == 0 {
+		return false
+	}
+	contextTenantID, ok := tenant.FromContext(ctx)
+	return ok && contextTenantID != 0 && contextTenantID == tenantID
+}
+
+func validSupplyChainOutboxTransitionWrite(write SupplyChainOutboxTransitionWrite) bool {
+	if write.DeliveryID == 0 || write.ExpectedAttempts < 0 || write.Attempts < 0 || write.OccurredAt.IsZero() ||
+		len(write.LastAttemptKey) > 160 || len(write.FailureCode) > 64 ||
+		!supplyChainOutboxStatusValid(write.ExpectedStatus) || !supplyChainOutboxStatusValid(write.NextStatus) ||
+		!supplyChainOutboxOutcomeValid(write.Outcome) || strings.TrimSpace(write.AuditAction) == "" {
+		return false
+	}
+	return true
+}
+
+func supplyChainOutboxStatusValid(status string) bool {
+	switch status {
+	case "pending", "sent", "delivered", "failed", "unknown":
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainOutboxOutcomeValid(outcome string) bool {
+	switch outcome {
+	case "accepted", "confirmed", "sent", "delivered", "failed-retryable", "permanent", "unknown", "timeout":
+		return true
+	default:
+		return false
+	}
+}

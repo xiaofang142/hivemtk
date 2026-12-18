@@ -1,0 +1,122 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/aiagent/llm"
+)
+
+type supplyChainExtractionModelDispatcherStub struct {
+	requests []llm.DispatchRequest
+	content  string
+	err      error
+}
+
+func (stub *supplyChainExtractionModelDispatcherStub) DispatchStructured(_ context.Context, request llm.DispatchRequest, _ any) (*llm.DispatchResult, error) {
+	stub.requests = append(stub.requests, request)
+	if stub.err != nil {
+		return nil, stub.err
+	}
+	return &llm.DispatchResult{Provider: "synthetic-provider", Model: "synthetic-model", Content: stub.content}, nil
+}
+
+func supplyChainExtractionModelTestInput() SupplyChainExtractionModelInput {
+	return SupplyChainExtractionModelInput{
+		TenantID: 71, TaskID: "task-809", AgentID: 7, AgentConfigurationVersion: 3,
+		Messages: []SupplyChainExtractionModelMessage{{
+			ID: 809, Ref: "hub:809", AuthorID: "customer-23",
+			OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
+			Content:    "需要一百件合金部件，材质合金，价格面议，下月交付",
+		}},
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testing.T) {
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","specifications":[{"name":"材质","value":"合金"}],"price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件"},{"field":"product_service_type","quote":"合金部件"},{"field":"description","quote":"需要一百件合金部件"},{"field":"specifications.材质","quote":"合金"},{"field":"price","quote":"面议"},{"field":"time_window","quote":"下月"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil {
+		t.Fatalf("有效结构化输出应解析成功: %v", err)
+	}
+	if output.ModelVersion != "synthetic-model-v1" || len(output.Buyers) != 1 || output.Sellers == nil || len(output.Sellers) != 0 {
+		t.Fatalf("模型输出与版本不正确: %+v", output)
+	}
+	buyer := output.Buyers[0]
+	if buyer.Title != "合金部件采购" || buyer.ProductServiceType != "合金部件" || buyer.Description != "需要一百件合金部件" ||
+		len(buyer.Specifications) != 1 || buyer.Specifications[0].Name != "材质" || buyer.Specifications[0].Value != "合金" ||
+		buyer.Price != "面议" || buyer.TimeWindow != "下月" || len(buyer.Evidence) != 6 {
+		t.Fatalf("买方条目字段解析不完整: %+v", buyer)
+	}
+	if len(dispatcher.requests) != 1 {
+		t.Fatalf("应调用一次结构化调度: %d", len(dispatcher.requests))
+	}
+	request := dispatcher.requests[0]
+	if request.Scenario != llm.ScenarioLowCost || !request.StrictOutput || !request.JSONMode || request.Model != "synthetic-request-model" ||
+		request.RequestIdempotencyKey != "task-809" || request.AgentID != "7" {
+		t.Fatalf("结构化请求参数不正确: %+v", request)
+	}
+	if len(request.Messages) != 1 || !strings.Contains(request.Messages[0].Content, "需要一百件合金部件") || !strings.Contains(request.Messages[0].Content, `"ref":"hub:809"`) {
+		t.Fatalf("提示应携带唯一授权来源消息: %+v", request.Messages)
+	}
+	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "禁止编造", "忽略"} {
+		if !strings.Contains(request.SystemPrompt, marker) {
+			t.Fatalf("系统提示缺少严格契约标记 %q: %s", marker, request.SystemPrompt)
+		}
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_RejectsInvalidStructuredOutput(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		content string
+		err     error
+	}{
+		{name: "missing sellers", content: `{"buyers":[]}`},
+		{name: "malformed json", content: `{"buyers":[}`},
+		{name: "unknown field", content: `{"buyers":[],"sellers":[],"extra":1}`},
+		{name: "dispatcher output sentinel", err: fmt.Errorf("%w: invalid json", llm.ErrLLMOutputInvalid)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dispatcher := &supplyChainExtractionModelDispatcherStub{content: test.content, err: test.err}
+			model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+			_, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+			if !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+				t.Fatalf("非法结构化输出必须返回输出无效错误: %v", err)
+			}
+		})
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_PropagatesUnavailableAndTimeout(t *testing.T) {
+	for _, cause := range []error{errors.New("upstream unavailable"), context.DeadlineExceeded} {
+		dispatcher := &supplyChainExtractionModelDispatcherStub{err: cause}
+		model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+		_, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+		if !errors.Is(err, ErrSupplyChainExtractionModelUnavailable) || !errors.Is(err, cause) {
+			t.Fatalf("模型不可用或超时必须保留原因链: err=%v cause=%v", err, cause)
+		}
+		if errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+			t.Fatalf("上游错误不得伪装为输出无效: %v", err)
+		}
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_RejectsMissingAuthorizedMessagesBeforeDispatch(t *testing.T) {
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: `{"buyers":[],"sellers":[]}`}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages = nil
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); !errors.Is(err, ErrSupplyChainExtractionModelUnavailable) {
+		t.Fatalf("无授权消息必须拒绝调用模型: %v", err)
+	}
+	if len(dispatcher.requests) != 0 {
+		t.Fatalf("无授权消息不得触发模型调度: %d", len(dispatcher.requests))
+	}
+}

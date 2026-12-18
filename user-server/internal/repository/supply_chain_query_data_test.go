@@ -1,0 +1,661 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+	"hivemtk-user/internal/service"
+
+	"gorm.io/gorm"
+)
+
+type supplyChainQueryProofStub struct {
+	calls   int
+	last    repository.SupplyChainQueryProofRequest
+	resolve func(repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error)
+}
+
+func (stub *supplyChainQueryProofStub) LoadSupplyChainQueryProofs(_ context.Context, request repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+	stub.calls++
+	stub.last = request
+	return stub.resolve(request)
+}
+
+func supplyChainQueryAllowedProofResolver(allowedAccounts map[string]bool, allowedCustomers map[string]bool) func(repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+	return func(request repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+		set := repository.SupplyChainQueryProofSet{
+			Tenant: repository.SupplyChainQueryTenantProof{TenantID: request.TenantID, Current: true},
+		}
+		for _, accountID := range request.AccountIDs {
+			set.Accounts = append(set.Accounts, repository.SupplyChainQueryAccountProof{
+				TenantID: request.TenantID, ViewerUserID: request.ViewerUserID, AccountID: accountID,
+				Current: true, Allowed: allowedAccounts[accountID],
+			})
+		}
+		for _, customerID := range request.CustomerIDs {
+			set.Customers = append(set.Customers, repository.SupplyChainQueryCustomerProof{
+				TenantID: request.TenantID, ViewerUserID: request.ViewerUserID, CustomerID: customerID,
+				Current: true, Allowed: allowedCustomers[customerID],
+			})
+		}
+		for _, source := range request.Sources {
+			set.Sources = append(set.Sources, repository.SupplyChainQuerySourceProof{
+				TenantID: request.TenantID, ViewerUserID: request.ViewerUserID, AccountID: source.AccountID,
+				SessionID: source.SessionID, MessageID: source.MessageID, AuthorID: source.AuthorID,
+				Current: true, Allowed: allowedAccounts[source.AccountID],
+			})
+		}
+		return set, nil
+	}
+}
+
+func supplyChainQueryTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := testutil.NewTestDB(t,
+		&model.Customer{},
+		&model.SupplyChainItem{},
+		&model.SupplyChainItemRevision{},
+		&model.SupplyChainItemEvidence{},
+		&model.SupplyChainMatchPair{},
+		&model.SupplyChainTask{},
+		&model.SupplyChainOutboxDelivery{},
+	)
+	if database == nil {
+		t.Fatal("test database unavailable")
+	}
+	return database
+}
+
+func createSupplyChainQueryFixture(t *testing.T, database *gorm.DB) {
+	t.Helper()
+	ctx71 := tenant.WithTenantID(context.Background(), 71)
+	ctx72 := tenant.WithTenantID(context.Background(), 72)
+	mustCreate := func(ctx context.Context, value any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(value).Error; err != nil {
+			t.Fatalf("seed fixture failed: %v", err)
+		}
+	}
+	customers := []model.Customer{
+		{TenantID: 71, ID: "customer-jia", UnifiedID: "sc:jia", Name: "买方甲", SourceAccountID: "account-a"},
+		{TenantID: 71, ID: "customer-yi", UnifiedID: "sc:yi", Name: "卖方乙", SourceAccountID: "account-b"},
+		{TenantID: 71, ID: "customer-bing", UnifiedID: "sc:bing", Name: "买方丙", SourceAccountID: "account-a"},
+		{TenantID: 71, ID: "customer-ding", UnifiedID: "sc:ding", Name: "隐藏买方丁", SourceAccountID: "account-d"},
+		{TenantID: 71, ID: "customer-wu", UnifiedID: "sc:wu", Name: "隐藏卖方戊", SourceAccountID: "account-e"},
+		{TenantID: 72, ID: "customer-jia-72", UnifiedID: "sc:jia:72", Name: "跨租户买方", SourceAccountID: "account-a"},
+	}
+	for index := range customers {
+		ctx := ctx71
+		if customers[index].TenantID == 72 {
+			ctx = ctx72
+		}
+		mustCreate(ctx, &customers[index])
+	}
+	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	items := []model.SupplyChainItem{
+		{ID: "item-buyer-1", TenantID: 71, CustomerID: "customer-jia", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-a", Status: "active", CurrentRevision: 1},
+		{ID: "item-buyer-2", TenantID: 71, CustomerID: "customer-jia", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-b", Status: "active", CurrentRevision: 1},
+		{ID: "item-buyer-3", TenantID: 71, CustomerID: "customer-bing", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-a", Status: "fulfilled", CurrentRevision: 1},
+		{ID: "item-seller-1", TenantID: 71, CustomerID: "customer-yi", Role: model.SupplyChainRoleSeller, SourceAccountID: "account-b", Status: "active", CurrentRevision: 1},
+		{ID: "item-buyer-hidden", TenantID: 71, CustomerID: "customer-ding", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-d", Status: "active", CurrentRevision: 1},
+		{ID: "item-seller-hidden", TenantID: 71, CustomerID: "customer-wu", Role: model.SupplyChainRoleSeller, SourceAccountID: "account-e", Status: "active", CurrentRevision: 1},
+		{ID: "item-other-tenant", TenantID: 72, CustomerID: "customer-jia-72", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-a", Status: "active", CurrentRevision: 1},
+	}
+	for index := range items {
+		ctx := ctx71
+		if items[index].TenantID == 72 {
+			ctx = ctx72
+		}
+		mustCreate(ctx, &items[index])
+	}
+	revisions := []model.SupplyChainItemRevision{
+		{TenantID: 71, ItemID: "item-buyer-1", Revision: 1, Title: "抖音投流", ProductServiceType: "投流", Description: "上海美业抖音投流", SpecificationsJSON: `{"region":"上海美业"}`, PriceJSON: `{"raw":"预算8000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("a", 64)},
+		{TenantID: 71, ItemID: "item-buyer-2", Revision: 1, Title: "剪辑服务", ProductServiceType: "剪辑", Description: "短视频剪辑", SpecificationsJSON: `{}`, PriceJSON: `{"raw":"预算2800"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("b", 64)},
+		{TenantID: 71, ItemID: "item-buyer-3", Revision: 1, Title: "英语家教", ProductServiceType: "家教", Description: "线上英语家教", SpecificationsJSON: `{"mode":"线上"}`, PriceJSON: `{"raw":"预算300每小时"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("c", 64)},
+		{TenantID: 71, ItemID: "item-seller-1", Revision: 1, Title: "投流报价", ProductServiceType: "投流", Description: "上海美业投放报价", SpecificationsJSON: `{"region":"上海美业"}`, PriceJSON: `{"raw":"报价7000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("d", 64)},
+		{TenantID: 71, ItemID: "item-buyer-hidden", Revision: 1, Title: "隐藏需求", ProductServiceType: "隐藏", Description: "隐藏预算需求", SpecificationsJSON: `{"secret":"隐藏规格"}`, PriceJSON: `{"raw":"隐藏预算"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("e", 64)},
+		{TenantID: 71, ItemID: "item-seller-hidden", Revision: 1, Title: "隐藏资源", ProductServiceType: "隐藏", Description: "隐藏资源描述", SpecificationsJSON: `{"secret":"隐藏规格"}`, PriceJSON: `{"raw":"隐藏报价"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("f", 64)},
+		{TenantID: 72, ItemID: "item-other-tenant", Revision: 1, Title: "跨租户条目", ProductServiceType: "跨租户", Description: "跨租户需求", SpecificationsJSON: `{}`, PriceJSON: `{"raw":"跨租户预算"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("1", 64)},
+	}
+	for index := range revisions {
+		ctx := ctx71
+		if revisions[index].TenantID == 72 {
+			ctx = ctx72
+		}
+		mustCreate(ctx, &revisions[index])
+	}
+	evidenceRows := []model.SupplyChainItemEvidence{
+		{ID: "ev-1", TenantID: 71, ItemID: "item-buyer-1", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-a", ConversationID: "session-buyer-1", SystemMessageID: 101, AuthorID: "author-buyer-1", SupportedField: "title", QuoteReference: "需要上海投流", OccurredAt: occurred},
+		{ID: "ev-2", TenantID: 71, ItemID: "item-buyer-1", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-b", ConversationID: "session-buyer-1", SystemMessageID: 102, AuthorID: "author-buyer-1", SupportedField: "price", QuoteReference: "买方预算八千原话", OccurredAt: occurred.Add(time.Minute)},
+		{ID: "ev-3", TenantID: 71, ItemID: "item-buyer-2", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-b", ConversationID: "session-buyer-2", SystemMessageID: 103, AuthorID: "author-buyer-2", SupportedField: "title", QuoteReference: "需要短视频剪辑", OccurredAt: occurred},
+		{ID: "ev-4", TenantID: 71, ItemID: "item-buyer-3", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-a", ConversationID: "session-buyer-3", SystemMessageID: 104, AuthorID: "author-buyer-3", SupportedField: "title", QuoteReference: "找线上英语家教", OccurredAt: occurred},
+		{ID: "ev-5", TenantID: 71, ItemID: "item-seller-1", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-b", ConversationID: "session-seller-1", SystemMessageID: 105, AuthorID: "author-seller-1", SupportedField: "title", QuoteReference: "卖方报价原话", OccurredAt: occurred},
+		{ID: "ev-6", TenantID: 71, ItemID: "item-buyer-hidden", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-d", ConversationID: "session-buyer-hidden", SystemMessageID: 106, AuthorID: "author-buyer-hidden", SupportedField: "title", QuoteReference: "隐藏买方原话", OccurredAt: occurred},
+		{ID: "ev-7", TenantID: 71, ItemID: "item-seller-hidden", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-e", ConversationID: "session-seller-hidden", SystemMessageID: 107, AuthorID: "author-seller-hidden", SupportedField: "title", QuoteReference: "隐藏卖方原话", OccurredAt: occurred},
+		{ID: "ev-8", TenantID: 72, ItemID: "item-other-tenant", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "account-a", ConversationID: "session-other-tenant", SystemMessageID: 108, AuthorID: "author-other-tenant", SupportedField: "title", QuoteReference: "跨租户原话", OccurredAt: occurred},
+	}
+	for index := range evidenceRows {
+		ctx := ctx71
+		if evidenceRows[index].TenantID == 72 {
+			ctx = ctx72
+		}
+		mustCreate(ctx, &evidenceRows[index])
+	}
+	pairs := []model.SupplyChainMatchPair{
+		{ID: "pair-visible", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, Status: "notified"},
+		{ID: "pair-hidden-counterpart", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 1, SellerItemID: "item-seller-hidden", SellerRevision: 1, Status: "notified"},
+		{ID: "pair-hidden-buyer", TenantID: 71, BuyerItemID: "item-buyer-hidden", BuyerRevision: 1, SellerItemID: "item-seller-1", SellerRevision: 1, Status: "notified"},
+		{ID: "pair-invalidated", TenantID: 71, BuyerItemID: "item-buyer-1", BuyerRevision: 2, SellerItemID: "item-seller-1", SellerRevision: 2, Status: "invalidated"},
+	}
+	for index := range pairs {
+		mustCreate(ctx71, &pairs[index])
+	}
+}
+
+func createSupplyChainQueryTask(t *testing.T, database *gorm.DB, id string, tenantID uint, accountID string, messageID uint64, status string) {
+	t.Helper()
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	task := model.SupplyChainTask{
+		ID: id, TenantID: tenantID, EventID: "event-" + id, SystemMessageID: messageID,
+		ChannelAccountID: accountID, Status: status,
+	}
+	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
+		t.Fatalf("create task failed: %v", err)
+	}
+}
+
+func supplyChainQueryProjectionFromData(
+	t *testing.T,
+	data *repository.SupplyChainQueryData,
+	tenantID uint,
+	viewerUserID uint,
+	viewerAccounts []string,
+	surface string,
+	target *service.SupplyChainQueryTarget,
+	pagination service.SupplyChainQueryPagination,
+	includeHistorical bool,
+) *service.SupplyChainQueryProjection {
+	t.Helper()
+	input := service.SupplyChainQueryInput{
+		Surface: surface,
+		Viewer: service.SupplyChainQueryViewerScope{
+			TenantID: tenantID, UserID: viewerUserID, AccountIDs: viewerAccounts,
+			IncludeHistorical: includeHistorical,
+		},
+		Target:            target,
+		Pagination:        pagination,
+		IncludeHistorical: includeHistorical,
+		Task: service.SupplyChainQueryTaskState{
+			TenantID: data.Task.TenantID, Status: data.Task.Status,
+		},
+		Proofs: service.SupplyChainQueryPermissionProofs{
+			Tenant: service.SupplyChainQueryTenantPermissionProof{
+				TenantID: data.Proofs.Tenant.TenantID, Current: data.Proofs.Tenant.Current,
+			},
+		},
+	}
+	for _, item := range data.Items {
+		converted := service.SupplyChainQueryItem{
+			TenantID: tenantID, ItemID: item.ItemID, CustomerID: item.CustomerID, CustomerName: item.CustomerName,
+			Role: item.Role, SourceAccountID: item.SourceAccountID, Title: item.Title,
+			Specification: item.Specification, Price: item.Price, Historical: item.Historical,
+		}
+		for _, evidence := range item.Evidence {
+			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{
+				TenantID: tenantID, SourceAccountID: evidence.SourceAccountID, SessionID: evidence.SessionID,
+				MessageID: evidence.MessageID, AuthorID: evidence.AuthorID, Excerpt: evidence.Excerpt,
+			})
+		}
+		input.Items = append(input.Items, converted)
+	}
+	for _, pair := range data.Pairs {
+		input.Pairs = append(input.Pairs, service.SupplyChainQueryPair{
+			TenantID: tenantID, PairID: pair.PairID, BuyerItemID: pair.BuyerItemID, SellerItemID: pair.SellerItemID,
+		})
+	}
+	for _, proof := range data.Proofs.Accounts {
+		input.Proofs.Accounts = append(input.Proofs.Accounts, service.SupplyChainQueryAccountPermissionProof{
+			TenantID: proof.TenantID, ViewerUserID: proof.ViewerUserID, AccountID: proof.AccountID,
+			Current: proof.Current, Allowed: proof.Allowed,
+		})
+	}
+	for _, proof := range data.Proofs.Customers {
+		input.Proofs.Customers = append(input.Proofs.Customers, service.SupplyChainQueryCustomerPermissionProof{
+			TenantID: proof.TenantID, ViewerUserID: proof.ViewerUserID, CustomerID: proof.CustomerID,
+			Current: proof.Current, Allowed: proof.Allowed,
+		})
+	}
+	for _, proof := range data.Proofs.Sources {
+		input.Proofs.Sources = append(input.Proofs.Sources, service.SupplyChainQuerySourcePermissionProof{
+			TenantID: proof.TenantID, ViewerUserID: proof.ViewerUserID, AccountID: proof.AccountID,
+			SessionID: proof.SessionID, MessageID: proof.MessageID, AuthorID: proof.AuthorID,
+			Current: proof.Current, Allowed: proof.Allowed,
+		})
+	}
+	projection, err := service.ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("project query failed: %v", err)
+	}
+	return projection
+}
+
+func supplyChainQueryDefaultPagination() service.SupplyChainQueryPagination {
+	return service.SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 10, SellerPage: 1, SellerPageSize: 10}
+}
+
+func supplyChainQueryRendered(value any) string {
+	return fmt.Sprintf("%#v", value)
+}
+
+func TestSupplyChainQueryDataProviderRejectsInvalidContextAndMissingProofs(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	request := repository.SupplyChainQueryDataRequest{ViewerUserID: 1001, AccountIDs: []string{"account-a", "account-b", "account-c"}}
+	if _, err := provider.LoadSupplyChainQueryData(ctx, 71, request); err != nil {
+		t.Fatalf("valid load failed: %v", err)
+	}
+	request.ViewerUserID = 0
+	if _, err := provider.LoadSupplyChainQueryData(ctx, 71, request); !errors.Is(err, repository.ErrSupplyChainQueryScopeInvalid) {
+		t.Fatalf("missing viewer must be rejected, got %v", err)
+	}
+	request.ViewerUserID = 1001
+	for _, invalid := range []struct {
+		name     string
+		ctx      context.Context
+		tenantID uint
+	}{
+		{"nil context", nil, 71},
+		{"missing tenant", context.Background(), 71},
+		{"system scope", tenant.WithSystemScope(ctx), 71},
+		{"tenant mismatch", tenant.WithTenantID(context.Background(), 72), 71},
+		{"zero tenant", ctx, 0},
+	} {
+		t.Run(invalid.name, func(t *testing.T) {
+			proofStub.calls = 0
+			if _, err := provider.LoadSupplyChainQueryData(invalid.ctx, invalid.tenantID, request); !errors.Is(err, repository.ErrSupplyChainQueryScopeInvalid) {
+				t.Fatalf("expected scope invalid, got %v", err)
+			}
+			if proofStub.calls != 0 {
+				t.Fatalf("invalid scope must not call proof provider, calls=%d", proofStub.calls)
+			}
+		})
+	}
+	noProofProvider := repository.NewSupplyChainQueryDataProviderWithDB(database, nil)
+	if _, err := noProofProvider.LoadSupplyChainQueryData(ctx, 71, request); !errors.Is(err, repository.ErrSupplyChainQueryProofUnavailable) {
+		t.Fatalf("nil proof provider must fail closed, got %v", err)
+	}
+	failingProof := &supplyChainQueryProofStub{resolve: func(repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+		return repository.SupplyChainQueryProofSet{}, errors.New("proof backend unavailable")
+	}}
+	if _, err := repository.NewSupplyChainQueryDataProviderWithDB(database, failingProof).LoadSupplyChainQueryData(ctx, 71, request); !errors.Is(err, repository.ErrSupplyChainQueryProofUnavailable) {
+		t.Fatalf("proof provider failure must fail closed, got %v", err)
+	}
+	staleTenantProof := &supplyChainQueryProofStub{resolve: func(repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+		return repository.SupplyChainQueryProofSet{Tenant: repository.SupplyChainQueryTenantProof{TenantID: 71, Current: false}}, nil
+	}}
+	if _, err := repository.NewSupplyChainQueryDataProviderWithDB(database, staleTenantProof).LoadSupplyChainQueryData(ctx, 71, request); !errors.Is(err, repository.ErrSupplyChainQueryProofInvalid) {
+		t.Fatalf("stale tenant proof must be rejected, got %v", err)
+	}
+	wrongViewerProof := &supplyChainQueryProofStub{resolve: func(repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+		return repository.SupplyChainQueryProofSet{
+			Tenant: repository.SupplyChainQueryTenantProof{TenantID: 71, Current: true},
+			Accounts: []repository.SupplyChainQueryAccountProof{{
+				TenantID: 71, ViewerUserID: 2002, AccountID: "account-a", Current: true, Allowed: true,
+			}},
+		}, nil
+	}}
+	if _, err := repository.NewSupplyChainQueryDataProviderWithDB(database, wrongViewerProof).LoadSupplyChainQueryData(ctx, 71, request); !errors.Is(err, repository.ErrSupplyChainQueryProofInvalid) {
+		t.Fatalf("foreign viewer proof must be rejected, got %v", err)
+	}
+}
+
+func TestSupplyChainQueryDataProviderScopesTenantAndProjectsOnlyAuthorizedItems(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	data, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range data.Items {
+		if item.ItemID == "item-other-tenant" || strings.Contains(item.Title, "跨租户") {
+			t.Fatalf("cross-tenant item leaked into repository data: %+v", item)
+		}
+	}
+	if proofStub.calls != 1 || proofStub.last.TenantID != 71 || proofStub.last.ViewerUserID != 1001 {
+		t.Fatalf("proof provider must receive tenant and viewer identity: %+v", proofStub.last)
+	}
+	projection := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+	if projection.Status != service.SupplyChainQueryStatusMatched || projection.TaskStatus != service.SupplyChainQueryTaskStatusNone {
+		t.Fatalf("unexpected status: %+v", projection)
+	}
+	if projection.Buyer.TotalItems != 2 || projection.Buyer.TotalCustomers != 1 || projection.Seller.TotalItems != 1 || projection.Seller.TotalCustomers != 1 {
+		t.Fatalf("authorized visible counts are wrong: buyer=%+v seller=%+v", projection.Buyer, projection.Seller)
+	}
+	var buyerFirst *service.SupplyChainQueryProjectedItem
+	for index := range projection.Buyer.Items {
+		if projection.Buyer.Items[index].ItemID == "item-buyer-1" {
+			buyerFirst = &projection.Buyer.Items[index]
+		}
+	}
+	if buyerFirst == nil || buyerFirst.Title != "抖音投流" || buyerFirst.Price != "预算8000" || len(buyerFirst.Evidence) != 2 ||
+		buyerFirst.Evidence[0].MessageID != "101" || buyerFirst.Evidence[1].Excerpt != "买方预算八千原话" {
+		t.Fatalf("item revision/evidence projection is wrong: %+v", buyerFirst)
+	}
+	if len(buyerFirst.Matches) != 1 || buyerFirst.Matches[0].PairID != "pair-visible" ||
+		buyerFirst.Matches[0].Counterpart.ItemID != "item-seller-1" || buyerFirst.Matches[0].Counterpart.CustomerName != "卖方乙" {
+		t.Fatalf("authorized pair projection is wrong: %+v", buyerFirst.Matches)
+	}
+	rendered := supplyChainQueryRendered(projection)
+	for _, hidden := range []string{
+		"item-buyer-hidden", "隐藏买方丁", "customer-ding", "隐藏需求", "隐藏预算", "隐藏买方原话",
+		"item-seller-hidden", "隐藏卖方戊", "customer-wu", "隐藏资源", "隐藏规格", "隐藏报价", "隐藏卖方原话",
+		"pair-hidden-counterpart", "pair-hidden-buyer", "pair-invalidated",
+		"item-other-tenant", "跨租户买方", "跨租户需求", "跨租户原话",
+	} {
+		if strings.Contains(rendered, hidden) {
+			t.Fatalf("projection leaked hidden content %q: %s", hidden, rendered)
+		}
+	}
+}
+
+func TestSupplyChainQueryDataProviderFailsClosedWithoutProofsAndRestrictsTargets(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	tenantOnlyProof := &supplyChainQueryProofStub{resolve: func(request repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+		return repository.SupplyChainQueryProofSet{Tenant: repository.SupplyChainQueryTenantProof{TenantID: request.TenantID, Current: true}}, nil
+	}}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, tenantOnlyProof)
+	data, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{ViewerUserID: 1001, AccountIDs: viewerAccounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyProjection := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+	if emptyProjection.Status != service.SupplyChainQueryStatusNoVisibleMatch || emptyProjection.Buyer.TotalItems != 0 || emptyProjection.Seller.TotalItems != 0 {
+		t.Fatalf("missing object proofs must yield no visible match: %+v", emptyProjection)
+	}
+	rendered := supplyChainQueryRendered(emptyProjection)
+	for _, hidden := range []string{"item-buyer-1", "买方甲", "抖音投流", "预算8000", "需要上海投流", "item-seller-1", "隐藏"} {
+		if strings.Contains(rendered, hidden) {
+			t.Fatalf("missing proofs leaked %q: %s", hidden, rendered)
+		}
+	}
+	target := &service.SupplyChainQueryTarget{ItemID: "item-buyer-1"}
+	restricted := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, target, supplyChainQueryDefaultPagination(), false)
+	if restricted.Status != service.SupplyChainQueryStatusRestricted || restricted.Buyer.TotalItems != 0 || restricted.Seller.TotalItems != 0 {
+		t.Fatalf("denied target must be restricted: %+v", restricted)
+	}
+	allowedProof := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	noSourceProvider := repository.NewSupplyChainQueryDataProviderWithDB(database, allowedProof)
+	data, err = noSourceProvider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{ViewerUserID: 1001, AccountIDs: viewerAccounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.Proofs.Sources = nil
+	noSourceProjection := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+	if noSourceProjection.Status != service.SupplyChainQueryStatusMatched || noSourceProjection.Buyer.TotalItems != 2 {
+		t.Fatalf("object-visible item should remain with restricted sources: %+v", noSourceProjection)
+	}
+	for _, item := range noSourceProjection.Buyer.Items {
+		if len(item.Evidence) != 0 || !item.SourceRestricted {
+			t.Fatalf("missing source proof must hide evidence: %+v", item)
+		}
+	}
+	sourceRendered := supplyChainQueryRendered(noSourceProjection)
+	for _, hidden := range []string{"需要上海投流", "买方预算八千原话", "session-buyer-1", "message-buyer"} {
+		if strings.Contains(sourceRendered, hidden) {
+			t.Fatalf("missing source proofs leaked %q: %s", hidden, sourceRendered)
+		}
+	}
+	sourceTarget := &service.SupplyChainQueryTarget{SessionID: "session-buyer-1", MessageID: "101"}
+	sourceRestricted := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceChat, sourceTarget, supplyChainQueryDefaultPagination(), false)
+	if sourceRestricted.Status != service.SupplyChainQueryStatusRestricted {
+		t.Fatalf("source target without source proof must be restricted: %+v", sourceRestricted)
+	}
+	customerTarget := &service.SupplyChainQueryTarget{CustomerID: "customer-ding"}
+	customerRestricted := supplyChainQueryProjectionFromData(t, noSourceProjectionData(t, data), 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceCustomer360, customerTarget, supplyChainQueryDefaultPagination(), false)
+	if customerRestricted.Status != service.SupplyChainQueryStatusRestricted || strings.Contains(supplyChainQueryRendered(customerRestricted), "隐藏买方丁") {
+		t.Fatalf("denied customer target must be restricted without leak: %+v", customerRestricted)
+	}
+}
+
+func noSourceProjectionData(t *testing.T, data *repository.SupplyChainQueryData) *repository.SupplyChainQueryData {
+	t.Helper()
+	cloned := *data
+	cloned.Proofs.Sources = nil
+	return &cloned
+}
+
+func TestSupplyChainQueryDataProviderFiltersRoleStatusAccountCustomerAndPagination(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	allowedAccounts := map[string]bool{"account-a": true, "account-b": true, "account-c": true}
+	allowedCustomers := map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(allowedAccounts, allowedCustomers)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	load := func(request repository.SupplyChainQueryDataRequest) *service.SupplyChainQueryProjection {
+		t.Helper()
+		request.ViewerUserID = 1001
+		request.AccountIDs = viewerAccounts
+		data, err := provider.LoadSupplyChainQueryData(ctx, 71, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), request.IncludeHistorical)
+	}
+	roleProjection := load(repository.SupplyChainQueryDataRequest{Role: model.SupplyChainRoleSeller})
+	if roleProjection.Buyer.TotalItems != 0 || roleProjection.Seller.TotalItems != 1 || roleProjection.Seller.Items[0].ItemID != "item-seller-1" {
+		t.Fatalf("role filter must apply before projection: %+v", roleProjection)
+	}
+	statusProjection := load(repository.SupplyChainQueryDataRequest{Status: "fulfilled", IncludeHistorical: true})
+	if statusProjection.Buyer.TotalItems != 1 || statusProjection.Buyer.Items[0].ItemID != "item-buyer-3" || !statusProjection.Buyer.Items[0].Historical {
+		t.Fatalf("status filter with historical permission is wrong: %+v", statusProjection)
+	}
+	statusWithoutHistory := load(repository.SupplyChainQueryDataRequest{Status: "fulfilled"})
+	if statusWithoutHistory.Status != service.SupplyChainQueryStatusNoVisibleMatch || statusWithoutHistory.Buyer.TotalItems != 0 {
+		t.Fatalf("historical status must stay hidden without permission: %+v", statusWithoutHistory)
+	}
+	activeProjection := load(repository.SupplyChainQueryDataRequest{Status: "active", IncludeHistorical: true})
+	if activeProjection.Buyer.TotalItems != 2 || activeProjection.Buyer.TotalCustomers != 1 || activeProjection.Seller.TotalItems != 1 {
+		t.Fatalf("active status filter included historical item: %+v", activeProjection)
+	}
+	accountProjection := load(repository.SupplyChainQueryDataRequest{AccountID: "account-b"})
+	if accountProjection.Buyer.TotalItems != 1 || accountProjection.Buyer.Items[0].ItemID != "item-buyer-2" || accountProjection.Seller.TotalItems != 1 {
+		t.Fatalf("account filter is wrong: %+v", accountProjection)
+	}
+	hiddenAccountProjection := load(repository.SupplyChainQueryDataRequest{AccountID: "account-d"})
+	if hiddenAccountProjection.Status != service.SupplyChainQueryStatusNoVisibleMatch || hiddenAccountProjection.Buyer.TotalItems != 0 {
+		t.Fatalf("hidden account filter must not reveal items: %+v", hiddenAccountProjection)
+	}
+	if strings.Contains(supplyChainQueryRendered(hiddenAccountProjection), "隐藏需求") {
+		t.Fatal("hidden account filter leaked item text")
+	}
+	customerProjection := load(repository.SupplyChainQueryDataRequest{CustomerID: "customer-jia"})
+	if customerProjection.Buyer.TotalItems != 2 || customerProjection.Buyer.TotalCustomers != 1 || customerProjection.Seller.TotalItems != 0 {
+		t.Fatalf("customer filter is wrong: %+v", customerProjection)
+	}
+	for _, item := range customerProjection.Buyer.Items {
+		if len(item.Matches) != 0 {
+			t.Fatalf("pairs requiring filtered-out counterpart must be excluded before projection: %+v", item)
+		}
+	}
+	fullData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts, IncludeHistorical: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page1 := supplyChainQueryProjectionFromData(t, fullData, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil,
+		service.SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 2, SellerPage: 1, SellerPageSize: 1}, true)
+	if page1.Buyer.TotalItems != 3 || page1.Buyer.TotalCustomers != 2 || len(page1.Buyer.Items) != 2 || !page1.Buyer.HasMore ||
+		page1.Seller.TotalItems != 1 || len(page1.Seller.Items) != 1 || page1.Seller.HasMore {
+		t.Fatalf("first page counts are wrong: buyer=%+v seller=%+v", page1.Buyer, page1.Seller)
+	}
+	page2 := supplyChainQueryProjectionFromData(t, fullData, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil,
+		service.SupplyChainQueryPagination{BuyerPage: 2, BuyerPageSize: 2, SellerPage: 2, SellerPageSize: 1}, true)
+	if page2.Buyer.TotalItems != 3 || len(page2.Buyer.Items) != 1 || page2.Buyer.HasMore ||
+		page2.Seller.TotalItems != 1 || len(page2.Seller.Items) != 0 || page2.Seller.HasMore {
+		t.Fatalf("second page counts are wrong: buyer=%+v seller=%+v", page2.Buyer, page2.Seller)
+	}
+	seen := map[string]bool{}
+	for _, item := range append(append([]service.SupplyChainQueryProjectedItem{}, page1.Buyer.Items...), page2.Buyer.Items...) {
+		seen[item.ItemID] = true
+	}
+	if len(seen) != 3 || !seen["item-buyer-1"] || !seen["item-buyer-2"] || !seen["item-buyer-3"] {
+		t.Fatalf("pagination must cover visible items exactly: %+v", seen)
+	}
+	for _, invalid := range []repository.SupplyChainQueryDataRequest{
+		{Role: "manager"},
+		{Status: "unknown"},
+	} {
+		invalid.ViewerUserID = 1001
+		invalid.AccountIDs = viewerAccounts
+		if _, err := provider.LoadSupplyChainQueryData(ctx, 71, invalid); !errors.Is(err, repository.ErrSupplyChainQueryDataInvalid) {
+			t.Fatalf("invalid filter must be rejected, got %v", err)
+		}
+	}
+}
+
+func TestSupplyChainQueryDataProviderSurfacesTaskStatesAndRestrictedStatus(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	tenantOnlyProof := &supplyChainQueryProofStub{resolve: func(request repository.SupplyChainQueryProofRequest) (repository.SupplyChainQueryProofSet, error) {
+		return repository.SupplyChainQueryProofSet{Tenant: repository.SupplyChainQueryTenantProof{TenantID: request.TenantID, Current: true}}, nil
+	}}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, tenantOnlyProof)
+	clearTasks := func() {
+		t.Helper()
+		if err := database.WithContext(ctx).Where("tenant_id = ?", 71).Delete(&model.SupplyChainTask{}).Error; err != nil {
+			t.Fatalf("clear tasks failed: %v", err)
+		}
+	}
+	cases := []struct {
+		name           string
+		insertTask     bool
+		taskID         string
+		taskAccount    string
+		messageID      uint64
+		taskStatus     string
+		wantStatus     string
+		wantTaskStatus string
+	}{
+		{"no task", false, "", "", 0, "", service.SupplyChainQueryStatusNoVisibleMatch, service.SupplyChainQueryTaskStatusNone},
+		{"pending", true, "task-pending", "account-a", 201, model.SupplyChainStatusPending, service.SupplyChainQueryStatusProcessing, service.SupplyChainQueryTaskStatusPending},
+		{"running", true, "task-running", "account-b", 202, model.SupplyChainStatusRunning, service.SupplyChainQueryStatusProcessing, service.SupplyChainQueryTaskStatusRunning},
+		{"failed", true, "task-failed", "account-a", 203, model.SupplyChainStatusFailed, service.SupplyChainQueryStatusFailed, service.SupplyChainQueryTaskStatusFailed},
+		{"completed", true, "task-completed", "account-a", 204, model.SupplyChainStatusComplete, service.SupplyChainQueryStatusNoVisibleMatch, service.SupplyChainQueryTaskStatusCompleted},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			clearTasks()
+			if testCase.insertTask {
+				createSupplyChainQueryTask(t, database, testCase.taskID, 71, testCase.taskAccount, testCase.messageID, testCase.taskStatus)
+			}
+			data, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{ViewerUserID: 1001, AccountIDs: viewerAccounts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+			if projection.Status != testCase.wantStatus || projection.TaskStatus != testCase.wantTaskStatus {
+				t.Fatalf("expected %s/%s, got %+v", testCase.wantStatus, testCase.wantTaskStatus, projection)
+			}
+			if projection.Buyer.TotalItems != 0 || projection.Seller.TotalItems != 0 {
+				t.Fatalf("unproved items must not appear: %+v", projection)
+			}
+		})
+	}
+	clearTasks()
+	createSupplyChainQueryTask(t, database, "task-hidden-account", 71, "account-d", 205, model.SupplyChainStatusRunning)
+	hiddenTaskData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{ViewerUserID: 1001, AccountIDs: viewerAccounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hiddenTaskProjection := supplyChainQueryProjectionFromData(t, hiddenTaskData, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+	if hiddenTaskProjection.Status != service.SupplyChainQueryStatusNoVisibleMatch || hiddenTaskProjection.TaskStatus != service.SupplyChainQueryTaskStatusNone {
+		t.Fatalf("task from hidden account must not leak processing state: %+v", hiddenTaskProjection)
+	}
+	allowedProof := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	allowedProvider := repository.NewSupplyChainQueryDataProviderWithDB(database, allowedProof)
+	allowedData, err := allowedProvider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{ViewerUserID: 1001, AccountIDs: viewerAccounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restricted := supplyChainQueryProjectionFromData(t, allowedData, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceCustomer360,
+		&service.SupplyChainQueryTarget{ItemID: "item-buyer-hidden"}, supplyChainQueryDefaultPagination(), false)
+	if restricted.Status != service.SupplyChainQueryStatusRestricted || restricted.Buyer.TotalItems != 0 || restricted.Seller.TotalItems != 0 {
+		t.Fatalf("denied target with visible items elsewhere must be restricted: %+v", restricted)
+	}
+	if strings.Contains(supplyChainQueryRendered(restricted), "隐藏需求") {
+		t.Fatal("restricted target leaked hidden text")
+	}
+}
+
+func TestSupplyChainQueryDataProviderDoesNotTouchPendingOutbox(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	nextAttempt := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
+	outbox := model.SupplyChainOutboxDelivery{
+		TenantID: 71, RecipientID: 1, IdempotencyKey: "supply-chain-query-outbox",
+		Status: "pending", AttemptCount: 0, NextAttemptAt: &nextAttempt,
+	}
+	if err := database.WithContext(ctx).Create(&outbox).Error; err != nil {
+		t.Fatal(err)
+	}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	if _, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: []string{"account-a", "account-b", "account-c"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 71, outbox.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "pending" || stored.AttemptCount != 0 || stored.LastAttemptAt != nil || stored.NextAttemptAt == nil || !stored.NextAttemptAt.Equal(nextAttempt) {
+		t.Fatalf("query must not claim or mutate outbox: %+v", stored)
+	}
+}

@@ -102,6 +102,7 @@ const moduleNames = [
   "channels",
   "crm",
   "leads",
+  "supplyChain",
   "browserAutomation",
   "orderDraft",
   "commerce",

@@ -1,0 +1,379 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"hivemtk-user/internal/model"
+	_db "hivemtk-user/internal/pkg/db"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var ErrSupplyChainConfigUnavailable = errors.New("supply-chain config repository unavailable")
+var ErrSupplyChainConfigNotFound = errors.New("supply-chain config target not found")
+var ErrSupplyChainConfigVersionConflict = errors.New("supply-chain config version conflict")
+var ErrSupplyChainConfigAdminForbidden = errors.New("supply-chain config administrator forbidden")
+var ErrSupplyChainConfigInvalid = errors.New("supply-chain config invalid")
+
+type SupplyChainConfigRepository interface {
+	IsTenantAdmin(ctx context.Context, tenantID, userID uint) (bool, error)
+	ListAgents(ctx context.Context, tenantID uint) ([]model.SupplyChainAgent, error)
+	ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error)
+	FindBinding(ctx context.Context, tenantID uint, accountID string) (*model.SupplyChainAccountBinding, error)
+	CreateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, reason string) (*model.SupplyChainAgent, error)
+	UpdateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, expectedVersion uint, reason string) (*model.SupplyChainAgent, error)
+	UpsertBinding(ctx context.Context, actorUserID uint, binding model.SupplyChainAccountBinding, enabled bool, expectedVersion uint, reason string) (*model.SupplyChainAccountBinding, error)
+}
+
+type supplyChainConfigRepository struct {
+	db *gorm.DB
+}
+
+func NewSupplyChainConfigRepository() SupplyChainConfigRepository {
+	return NewSupplyChainConfigRepositoryWithDB(_db.GetDB())
+}
+
+func NewSupplyChainConfigRepositoryWithDB(database *gorm.DB) SupplyChainConfigRepository {
+	return &supplyChainConfigRepository{db: database}
+}
+
+func (repository *supplyChainConfigRepository) IsTenantAdmin(ctx context.Context, tenantID, userID uint) (bool, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || userID == 0 {
+		return false, ErrSupplyChainConfigUnavailable
+	}
+	var count int64
+	err := repository.db.WithContext(ctx).Model(&model.SystemUser{}).
+		Where("tenant_id = ? AND id = ? AND role = ? AND status = ? AND enabled = ?", tenantID, userID, model.SystemUserRoleAdmin, 1, true).
+		Count(&count).Error
+	return count == 1, err
+}
+
+func (repository *supplyChainConfigRepository) FindBinding(ctx context.Context, tenantID uint, accountID string) (*model.SupplyChainAccountBinding, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || strings.TrimSpace(accountID) == "" {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	var binding model.SupplyChainAccountBinding
+	err := repository.db.WithContext(ctx).Where("tenant_id = ? AND channel_account_id = ?", tenantID, accountID).First(&binding).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &binding, nil
+}
+
+func (repository *supplyChainConfigRepository) ListAgents(ctx context.Context, tenantID uint) ([]model.SupplyChainAgent, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	var agents []model.SupplyChainAgent
+	if err := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("id ASC").Find(&agents).Error; err != nil {
+		return nil, err
+	}
+	return agents, nil
+}
+
+func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	var bindings []model.SupplyChainAccountBinding
+	if err := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("channel_account_id ASC").Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	return bindings, nil
+}
+
+func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, reason string) (*model.SupplyChainAgent, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, agent.TenantID) || actorUserID == 0 || strings.TrimSpace(agent.Name) == "" || strings.TrimSpace(reason) == "" {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	var created model.SupplyChainAgent
+	err := repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		if err := requireSupplyChainConfigTenantAdmin(transaction, ctx, agent.TenantID, actorUserID); err != nil {
+			return err
+		}
+		agent.Name = strings.TrimSpace(agent.Name)
+		agent.Status = model.SupplyChainStatusDisabled
+		agent.Version = 1
+		agent.CreatedBy = actorUserID
+		var count int64
+		if err := transaction.Model(&model.SupplyChainAgent{}).Where("tenant_id = ? AND name = ?", agent.TenantID, agent.Name).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			return ErrSupplyChainConfigVersionConflict
+		}
+		if err := transaction.Create(&agent).Error; err != nil {
+			return err
+		}
+		detail, err := json.Marshal(map[string]any{"name": agent.Name, "status": agent.Status})
+		if err != nil {
+			return err
+		}
+		audit := model.SupplyChainConfigAudit{
+			TenantID: agent.TenantID, EntityType: "agent", EntityID: supplyChainAgentID(agent.ID),
+			ActorUserID: actorUserID, Action: "create_agent", Reason: strings.TrimSpace(reason),
+			OldVersion: 0, NewVersion: 1, DetailJSON: string(detail),
+		}
+		if err := transaction.Create(&audit).Error; err != nil {
+			return err
+		}
+		created = agent
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &created, nil
+}
+
+func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, expectedVersion uint, reason string) (*model.SupplyChainAgent, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, agent.TenantID) || actorUserID == 0 || agent.ID == 0 || expectedVersion == 0 || strings.TrimSpace(reason) == "" {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if agent.Status != model.SupplyChainStatusDisabled && agent.Status != model.SupplyChainStatusActive && agent.Status != model.SupplyChainStatusRevoked {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	if strings.TrimSpace(agent.Name) == "" {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	var updated model.SupplyChainAgent
+	err := repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		if err := requireSupplyChainConfigTenantAdmin(transaction, ctx, agent.TenantID, actorUserID); err != nil {
+			return err
+		}
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", agent.TenantID, agent.ID).First(&updated).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainConfigNotFound
+			}
+			return err
+		}
+		if updated.Version != expectedVersion {
+			return ErrSupplyChainConfigVersionConflict
+		}
+		name := strings.TrimSpace(agent.Name)
+		if name != updated.Name {
+			var count int64
+			if err := transaction.Model(&model.SupplyChainAgent{}).Where("tenant_id = ? AND name = ? AND id <> ?", agent.TenantID, name, agent.ID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count != 0 {
+				return ErrSupplyChainConfigVersionConflict
+			}
+		}
+		previousStatus, previousName := updated.Status, updated.Name
+		nextVersion := updated.Version + 1
+		result := transaction.Model(&model.SupplyChainAgent{}).
+			Where("tenant_id = ? AND id = ? AND version = ?", agent.TenantID, agent.ID, expectedVersion).
+			Updates(map[string]any{"name": name, "status": agent.Status, "version": nextVersion})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrSupplyChainConfigVersionConflict
+		}
+		detail, err := json.Marshal(map[string]any{"old_name": previousName, "new_name": name, "old_status": previousStatus, "new_status": agent.Status})
+		if err != nil {
+			return err
+		}
+		audit := model.SupplyChainConfigAudit{
+			TenantID: agent.TenantID, EntityType: "agent", EntityID: supplyChainAgentID(agent.ID),
+			ActorUserID: actorUserID, Action: "update_agent", Reason: strings.TrimSpace(reason),
+			OldVersion: expectedVersion, NewVersion: nextVersion, DetailJSON: string(detail),
+		}
+		if err := transaction.Create(&audit).Error; err != nil {
+			return err
+		}
+		updated.Name = name
+		updated.Status = agent.Status
+		updated.Version = nextVersion
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context, actorUserID uint, binding model.SupplyChainAccountBinding, enabled bool, expectedVersion uint, reason string) (*model.SupplyChainAccountBinding, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, binding.TenantID) || actorUserID == 0 || strings.TrimSpace(binding.ChannelAccountID) == "" || binding.AgentID == 0 || strings.TrimSpace(reason) == "" {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	var result model.SupplyChainAccountBinding
+	err := repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		if err := requireSupplyChainConfigTenantAdmin(transaction, ctx, binding.TenantID, actorUserID); err != nil {
+			return err
+		}
+		accountID, ok := supplyChainConfigChannelAccountID(binding.ChannelAccountID)
+		if !ok {
+			return ErrSupplyChainConfigNotFound
+		}
+		var account model.ChannelAccount
+		if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, accountID).First(&account).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainConfigNotFound
+			}
+			return err
+		}
+		var agent model.SupplyChainAgent
+		if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, binding.AgentID).First(&agent).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainConfigNotFound
+			}
+			return err
+		}
+		if enabled && agent.Status != model.SupplyChainStatusActive {
+			return ErrSupplyChainConfigInvalid
+		}
+		var current model.SupplyChainAccountBinding
+		err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND channel_account_id = ?", binding.TenantID, binding.ChannelAccountID).
+			First(&current).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if expectedVersion != 0 || enabled {
+				return ErrSupplyChainConfigVersionConflict
+			}
+			result = model.SupplyChainAccountBinding{
+				TenantID: binding.TenantID, ChannelAccountID: binding.ChannelAccountID,
+				AgentID: binding.AgentID, AccountGroupID: "", AccountGroupVersion: 0,
+				Enabled: false, Version: 1,
+			}
+			if err := transaction.Create(&result).Error; err != nil {
+				return err
+			}
+			return createSupplyChainConfigAudit(transaction, binding.TenantID, "binding", binding.ChannelAccountID, actorUserID, "create_binding", reason, 0, 1, map[string]any{
+				"agent_id": binding.AgentID, "enabled": false,
+			})
+		}
+		if err != nil {
+			return err
+		}
+		if expectedVersion == 0 || current.Version != expectedVersion {
+			return ErrSupplyChainConfigVersionConflict
+		}
+		if enabled {
+			if err := verifySupplyChainConfigBindingGroup(transaction, current); err != nil {
+				return err
+			}
+		}
+		nextVersion := current.Version + 1
+		update := transaction.Model(&model.SupplyChainAccountBinding{}).
+			Where("tenant_id = ? AND id = ? AND version = ?", binding.TenantID, current.ID, expectedVersion).
+			Updates(map[string]any{"agent_id": binding.AgentID, "enabled": enabled, "version": nextVersion})
+		if update.Error != nil {
+			return update.Error
+		}
+		if update.RowsAffected != 1 {
+			return ErrSupplyChainConfigVersionConflict
+		}
+		if err := createSupplyChainConfigAudit(transaction, binding.TenantID, "binding", binding.ChannelAccountID, actorUserID, "update_binding", reason, expectedVersion, nextVersion, map[string]any{
+			"old_agent_id": current.AgentID, "new_agent_id": binding.AgentID,
+			"old_enabled": current.Enabled, "new_enabled": enabled,
+		}); err != nil {
+			return err
+		}
+		current.AgentID = binding.AgentID
+		current.Enabled = enabled
+		current.Version = nextVersion
+		result = current
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func createSupplyChainConfigAudit(transaction *gorm.DB, tenantID uint, entityType, entityID string, actorUserID uint, action, reason string, oldVersion, newVersion uint, detailValues map[string]any) error {
+	detail, err := json.Marshal(detailValues)
+	if err != nil {
+		return err
+	}
+	return transaction.Create(&model.SupplyChainConfigAudit{
+		TenantID: tenantID, EntityType: entityType, EntityID: entityID,
+		ActorUserID: actorUserID, Action: action, Reason: strings.TrimSpace(reason),
+		OldVersion: oldVersion, NewVersion: newVersion, DetailJSON: string(detail),
+	}).Error
+}
+
+func verifySupplyChainConfigBindingGroup(transaction *gorm.DB, binding model.SupplyChainAccountBinding) error {
+	if transaction == nil || binding.TenantID == 0 || binding.AccountGroupID == "" || binding.AccountGroupVersion == 0 {
+		return ErrSupplyChainConfigInvalid
+	}
+	var group model.SupplyChainAccountNotificationGroup
+	if err := transaction.Where("tenant_id = ? AND group_id = ?", binding.TenantID, binding.AccountGroupID).First(&group).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrSupplyChainConfigInvalid
+		}
+		return err
+	}
+	if group.Version != binding.AccountGroupVersion {
+		return ErrSupplyChainConfigInvalid
+	}
+	var assignment model.SupplyChainAccountGroupAssignment
+	if err := transaction.Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ?", binding.TenantID, binding.ChannelAccountID, binding.AccountGroupID, binding.AccountGroupVersion).First(&assignment).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrSupplyChainConfigInvalid
+		}
+		return err
+	}
+	return nil
+}
+
+func requireSupplyChainConfigTenantAdmin(transaction *gorm.DB, ctx context.Context, tenantID, userID uint) error {
+	if transaction == nil || userID == 0 || !supplyChainScopeTenantAllowed(ctx, tenantID) {
+		return ErrSupplyChainConfigUnavailable
+	}
+	var administrator model.SystemUser
+	result := transaction.WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("tenant_id = ? AND id = ? AND role = ? AND status = ? AND enabled = ?", tenantID, userID, model.SystemUserRoleAdmin, 1, true).
+		First(&administrator)
+	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		return ErrSupplyChainConfigAdminForbidden
+	}
+	return result.Error
+}
+
+func supplyChainConfigChannelAccountID(value string) (uint, bool) {
+	if strings.TrimSpace(value) == "" || value != strings.TrimSpace(value) {
+		return 0, false
+	}
+	var parsed uint64
+	for _, character := range value {
+		if character < '0' || character > '9' {
+			return 0, false
+		}
+		parsed = parsed*10 + uint64(character-'0')
+		if parsed == 0 || parsed > uint64(^uint32(0)) {
+			return 0, false
+		}
+	}
+	if parsed == 0 {
+		return 0, false
+	}
+	return uint(parsed), true
+}
+
+func supplyChainAgentID(id uint64) string {
+	return supplyChainUintString(id)
+}
+
+func supplyChainUintString(value uint64) string {
+	if value == 0 {
+		return "0"
+	}
+	var digits [20]byte
+	position := len(digits)
+	for value > 0 {
+		position--
+		digits[position] = byte('0' + value%10)
+		value /= 10
+	}
+	return string(digits[position:])
+}

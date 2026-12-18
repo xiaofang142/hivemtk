@@ -18,10 +18,14 @@ type CRMAssistantController struct {
 	permission *service.CustomerPermissionService
 }
 
-func NewCRMAssistantController() *CRMAssistantController {
+func NewCRMAssistantController(executors ...service.CRMAssistantToolExecutor) *CRMAssistantController {
 	assistant := service.NewCRMAssistantService()
 	assistant.SetModel(service.NewCRMAssistantLLMModel())
-	assistant.SetExecutor(service.NewCRMAssistantReadOnlyExecutor())
+	if len(executors) > 0 && executors[0] != nil {
+		assistant.SetExecutor(executors[0])
+	} else {
+		assistant.SetExecutor(service.NewCRMAssistantReadOnlyExecutor())
+	}
 	assistant.SetAudit(service.NewCRMAssistantOperationAudit())
 	return &CRMAssistantController{
 		assistant:  assistant,
@@ -72,7 +76,10 @@ func (ctrl *CRMAssistantController) Ask(c *gin.Context) {
 	}
 	calls := req.ToolCalls
 	if len(calls) == 0 {
-		calls = []service.CRMAssistantToolCall{{Name: "crm.query_customer"}, {Name: "crm.query_followup"}}
+		calls = service.PlanCRMAssistantToolCalls(req.Question)
+		if len(calls) == 0 {
+			calls = []service.CRMAssistantToolCall{{Name: "crm.query_customer"}, {Name: "crm.query_followup"}}
+		}
 	}
 	answer, err := ctrl.assistant.Ask(c.Request.Context(), scope, req.Question, calls)
 	if err != nil {
