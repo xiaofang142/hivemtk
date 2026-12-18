@@ -336,13 +336,11 @@ func (worker *SupplyChainMatchWorker) loadAccountContext(ctx context.Context, te
 	if len(accountContext.Snapshots) == 0 {
 		return nil, SupplyChainMatchWorkerFailureAccountNotReady
 	}
-	seenEmployees := make(map[uint]bool, len(accountContext.Snapshots))
 	for _, snapshot := range accountContext.Snapshots {
 		channel := strings.ToLower(strings.TrimSpace(snapshot.IdentitySource))
 		if snapshot.TenantID != tenantID || snapshot.ChannelAccountID != accountID ||
 			snapshot.GroupID != accountContext.Group.GroupID || snapshot.GroupVersion != accountContext.Group.Version ||
-			snapshot.EmployeeUserID == 0 || seenEmployees[snapshot.EmployeeUserID] ||
-			strings.TrimSpace(snapshot.ChannelIdentity) == "" {
+			snapshot.EmployeeUserID == 0 || strings.TrimSpace(snapshot.ChannelIdentity) == "" {
 			return nil, SupplyChainMatchWorkerFailureAccountNotReady
 		}
 		switch SupplyChainNotificationTemplateChannel(channel) {
@@ -350,7 +348,6 @@ func (worker *SupplyChainMatchWorker) loadAccountContext(ctx context.Context, te
 		default:
 			return nil, SupplyChainMatchWorkerFailureAccountNotReady
 		}
-		seenEmployees[snapshot.EmployeeUserID] = true
 	}
 	return accountContext, ""
 }
@@ -384,12 +381,17 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 			channelNames = append(channelNames, channel)
 		}
 		sort.Strings(channelNames)
+		configuredChannels := 0
 		for _, channel := range channelNames {
 			template := accountContext.ActiveTemplates[channel]
-			if template == nil || template.TenantID != tenantID || template.TemplateKey != channel || template.Version == 0 ||
+			if template == nil {
+				continue
+			}
+			if template.TenantID != tenantID || template.TemplateKey != channel || template.Version == 0 ||
 				strings.TrimSpace(template.Title) == "" || strings.TrimSpace(template.Body) == "" {
 				return nil, SupplyChainMatchWorkerFailureTemplateMissing
 			}
+			configuredChannels++
 			recipients := make([]repository.SupplyChainNotificationRecipientWrite, 0, len(channels[channel]))
 			seenEmployees := make(map[uint]bool, len(channels[channel]))
 			for _, snapshot := range channels[channel] {
@@ -430,6 +432,9 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 				GroupVersion: accountContext.Group.Version, TemplateVersion: template.Version,
 				Channel: channel, Recipients: recipients,
 			})
+		}
+		if configuredChannels == 0 {
+			return nil, SupplyChainMatchWorkerFailureTemplateMissing
 		}
 	}
 	return notifications, ""

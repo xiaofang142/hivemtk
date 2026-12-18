@@ -170,13 +170,13 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 				return ErrSupplyChainAccountGroupNotFound
 			}
 		}
-		employeeIdentities := make(map[uint][2]string, len(employeeUsers))
+		employeeIdentities := make(map[uint][][2]string, len(employeeUsers))
 		for _, employee := range employeeUsers {
-			identity, source := supplyChainEmployeeNotificationIdentity(employee)
-			if identity == "" || source == "" {
+			identities := supplyChainEmployeeNotificationIdentities(employee)
+			if len(identities) == 0 {
 				return ErrSupplyChainAccountGroupUnavailable
 			}
-			employeeIdentities[employee.ID] = [2]string{identity, source}
+			employeeIdentities[employee.ID] = identities
 		}
 		for _, accountID := range accountIDs {
 			assignment := model.SupplyChainAccountGroupAssignment{TenantID: group.TenantID, ChannelAccountID: accountID, GroupID: group.GroupID, GroupVersion: result.Version}
@@ -190,11 +190,11 @@ func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.
 				return err
 			}
 			for _, employee := range employeeUsers {
-				identitySource := employeeIdentities[employee.ID]
-				identity, source := identitySource[0], identitySource[1]
-				snapshot := model.SupplyChainAccountGroupSnapshot{TenantID: group.TenantID, ChannelAccountID: accountID, GroupID: group.GroupID, GroupVersion: result.Version, EmployeeUserID: employee.ID, ChannelIdentity: identity, IdentitySource: source}
-				if err := transaction.Create(&snapshot).Error; err != nil {
-					return err
+				for _, identitySource := range employeeIdentities[employee.ID] {
+					snapshot := model.SupplyChainAccountGroupSnapshot{TenantID: group.TenantID, ChannelAccountID: accountID, GroupID: group.GroupID, GroupVersion: result.Version, EmployeeUserID: employee.ID, ChannelIdentity: identitySource[0], IdentitySource: identitySource[1]}
+					if err := transaction.Create(&snapshot).Error; err != nil {
+						return err
+					}
 				}
 			}
 			bindingUpdate := transaction.Model(&model.SupplyChainAccountBinding{}).
@@ -294,18 +294,20 @@ func supplyChainAccountGroupTenantAllowed(ctx context.Context, tenantID uint) bo
 	return ok && contextTenantID == tenantID
 }
 
-func supplyChainEmployeeNotificationIdentity(user model.SystemUser) (string, string) {
-	for _, candidate := range []struct {
+func supplyChainEmployeeNotificationIdentities(user model.SystemUser) [][2]string {
+	candidates := []struct {
 		source string
 		value  string
 	}{
 		{source: "wecom", value: strings.TrimSpace(user.WeComUserID)},
 		{source: "feishu", value: strings.TrimSpace(user.FeishuOpenID)},
 		{source: "telegram", value: strings.TrimSpace(user.TelegramChatID)},
-	} {
+	}
+	identities := make([][2]string, 0, len(candidates))
+	for _, candidate := range candidates {
 		if candidate.value != "" {
-			return candidate.value, candidate.source
+			identities = append(identities, [2]string{candidate.value, candidate.source})
 		}
 	}
-	return "", ""
+	return identities
 }

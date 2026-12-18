@@ -1194,6 +1194,7 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 		supplyChainMatchRuntimeBoolField(constraints, "location_unknown")
 	minQuantity := supplyChainMatchRuntimeStringField(quantityDelivery, "min_quantity", "min")
 	maxQuantity := supplyChainMatchRuntimeStringField(quantityDelivery, "max_quantity", "max")
+	quantityUnit := supplyChainMatchRuntimeStringField(quantityDelivery, "unit")
 	if minQuantity == "" && maxQuantity == "" {
 		if singleQuantity := supplyChainMatchRuntimeStringField(quantityDelivery, "quantity"); singleQuantity != "" {
 			minQuantity = singleQuantity
@@ -1215,6 +1216,7 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 	}
 	preferences := supplyChainMatchRuntimeStringSliceField(constraints, "preferences")
 	attributes := supplyChainMatchRuntimeStringSliceField(constraints, "attributes")
+	hardConstraints := supplyChainMatchRuntimeStringSliceField(constraints, "hard_constraints")
 	specificationAttributes := supplyChainMatchRuntimeStringSliceField(specifications, "attributes")
 	attributes = append(attributes, specificationAttributes...)
 	facts := &supplyChainMatchRuntimeRevisionFacts{
@@ -1224,8 +1226,8 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil,
 			Category: category, CategoryUnknown: categoryUnknown,
 			Location: location, LocationUnknown: locationUnknown, DeliveryMode: deliveryMode,
-			MinQuantity: minQuantity, MaxQuantity: maxQuantity, QuantityUnknown: quantityUnknown,
-			TimeWindow: timeWindow, Budget: price, Preferences: preferences,
+			MinQuantity: minQuantity, MaxQuantity: maxQuantity, QuantityUnit: quantityUnit, QuantityUnknown: quantityUnknown,
+			TimeWindow: timeWindow, Budget: price, Preferences: preferences, HardConstraints: hardConstraints,
 		},
 		Seller: SupplyChainMatchSellerFact{
 			TenantID: item.TenantID, ItemID: item.ID, CustomerID: item.CustomerID,
@@ -1233,8 +1235,8 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil,
 			Category: category, CategoryUnknown: categoryUnknown,
 			Location: location, LocationUnknown: locationUnknown, DeliveryMode: deliveryMode,
-			MinQuantity: minQuantity, MaxQuantity: maxQuantity, QuantityUnknown: quantityUnknown,
-			TimeWindow: timeWindow, Price: price, Attributes: attributes,
+			MinQuantity: minQuantity, MaxQuantity: maxQuantity, QuantityUnit: quantityUnit, QuantityUnknown: quantityUnknown,
+			TimeWindow: timeWindow, Price: price, Attributes: attributes, HardConstraints: hardConstraints,
 		},
 	}
 	if item.Role == model.SupplyChainRoleBuyer {
@@ -1384,11 +1386,20 @@ func supplyChainMatchRuntimePriceFromValues(values map[string]any) (SupplyChainM
 			}
 		}
 	}
-	return SupplyChainMatchPrice{
+	price := SupplyChainMatchPrice{
 		Status:    SupplyChainMatchPriceStatus(status),
 		MinAmount: minAmount, MaxAmount: maxAmount,
 		Currency:     supplyChainMatchRuntimeStringField(values, "currency"),
 		Unit:         supplyChainMatchRuntimeStringField(values, "unit"),
 		BillingBasis: supplyChainMatchRuntimeStringField(values, "billing_basis", "billing_period"),
-	}, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(supplyChainMatchRuntimeStringField(values, "tax_included"))) {
+	case "included", "true":
+		taxIncluded := true
+		price.TaxIncluded = &taxIncluded
+	case "excluded", "false":
+		taxIncluded := false
+		price.TaxIncluded = &taxIncluded
+	}
+	return price, nil
 }

@@ -22,6 +22,7 @@ type SupplyChainWorkerRuntime struct {
 	extraction *service.SupplyChainExtractionWorker
 	match      *service.SupplyChainMatchWorker
 	matchState repository.SupplyChainMatchTaskStateRepository
+	projection repository.SupplyChainProjectionRepository
 	outbox     *service.SupplyChainOutboxDispatcher
 	interval   time.Duration
 	limit      int
@@ -46,8 +47,9 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 	visibilityAuthorizer := service.NewSupplyChainProductionNotificationVisibilityAuthorizer(permission, sourcePermissions, matchRepository, time.Now)
 	runtime := &SupplyChainWorkerRuntime{
 		database: database, extraction: extraction,
-		interval: time.Duration(supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS", 5, 1, 3600)) * time.Second,
-		limit:    supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_BATCH_SIZE", 50, 1, 500),
+		interval:   time.Duration(supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS", 5, 1, 3600)) * time.Second,
+		limit:      supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_BATCH_SIZE", 50, 1, 500),
+		projection: repository.NewSupplyChainProjectionRepositoryWithDB(database),
 	}
 	if matchEnabled {
 		scopeReader := repository.NewSupplyChainPersistedScopeReaderWithDB(database)
@@ -146,6 +148,14 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 			if result != nil && result.Status == model.SupplyChainStatusComplete && result.TaskID != "" {
 				completed = append(completed, result.TaskID)
 			}
+		}
+	}
+	if runtime.projection != nil {
+		report, err := runtime.projection.ProcessPendingSupplyChainProjectionEvents(tenantCtx, tenantID, time.Now().UTC(), runtime.limit)
+		if err != nil && tenantCtx.Err() == nil {
+			logger.Warnf("[SupplyChain] projection worker failed tenant=%d: %v", tenantID, err)
+		} else if report.Processed > 0 {
+			logger.Infof("[SupplyChain] projection tenant=%d processed=%d succeeded=%d retried=%d failed=%d", tenantID, report.Processed, report.Succeeded, report.Retried, report.Failed)
 		}
 	}
 	if runtime.match != nil && runtime.matchState != nil {

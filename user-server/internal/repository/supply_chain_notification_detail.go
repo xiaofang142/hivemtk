@@ -140,11 +140,11 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 	if !supplyChainNotificationDetailPairActive(pair, query.TenantID, event.PairID) {
 		return nil, ErrSupplyChainNotificationDetailForbidden
 	}
-	buyer, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.BuyerItemID, pair.BuyerRevision, model.SupplyChainRoleBuyer, query.EmployeeUserID, recipient.ChannelIdentity)
+	buyer, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.BuyerItemID, pair.BuyerRevision, model.SupplyChainRoleBuyer, query.EmployeeUserID, recipient.ChannelIdentity, event.Channel)
 	if err != nil {
 		return nil, err
 	}
-	seller, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.SellerItemID, pair.SellerRevision, model.SupplyChainRoleSeller, query.EmployeeUserID, recipient.ChannelIdentity)
+	seller, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.SellerItemID, pair.SellerRevision, model.SupplyChainRoleSeller, query.EmployeeUserID, recipient.ChannelIdentity, event.Channel)
 	if err != nil {
 		return nil, err
 	}
@@ -209,6 +209,7 @@ func loadSupplyChainNotificationDetailSide(
 	role string,
 	employeeUserID uint,
 	recipientIdentity string,
+	recipientChannel string,
 ) (SupplyChainNotificationDetailSide, error) {
 	var item model.SupplyChainItem
 	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, itemID).First(&item).Error; err != nil {
@@ -282,8 +283,8 @@ func loadSupplyChainNotificationDetailSide(
 	}
 	var snapshot model.SupplyChainAccountGroupSnapshot
 	snapshotErr := database.WithContext(ctx).
-		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ?",
-			tenantID, accountID, group.GroupID, group.Version, employeeUserID).
+		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ? AND channel_identity = ? AND LOWER(identity_source) = ?",
+			tenantID, accountID, group.GroupID, group.Version, employeeUserID, recipientIdentity, strings.ToLower(strings.TrimSpace(recipientChannel))).
 		First(&snapshot).Error
 	currentMember := false
 	if snapshotErr == nil {

@@ -499,7 +499,7 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 	var rows []model.SupplyChainMatchPair
 	if err := provider.database.WithContext(ctx).
 		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ?", tenantID, itemIDs, itemIDs).
-		Where("invalidated_at IS NULL AND status IN ?", []string{"pending", "notified", "accepted"}).
+		Where("invalidated_at IS NULL AND status IN ?", []string{"notified", "accepted"}).
 		Order("id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -567,7 +567,7 @@ func supplyChainPairScopeActive(
 		return false
 	}
 	switch pair.Status {
-	case "pending", "notified", "accepted":
+	case "notified", "accepted":
 	default:
 		return false
 	}

@@ -344,7 +344,20 @@ func persistSupplyChainNotificationPair(transaction *gorm.DB, write SupplyChainN
 		*existing.MatchScopeID != write.MatchScopeID || *existing.MatchScopeVersion != write.MatchScopeVersion {
 		return model.SupplyChainMatchPair{}, fmt.Errorf("%w: pair conflict", ErrSupplyChainNotificationPublicationConflict)
 	}
-	if existing.Status != "pending" && existing.Status != "notified" {
+	if existing.Status == "pending" {
+		updated := transaction.Model(&model.SupplyChainMatchPair{}).
+			Where("tenant_id = ? AND id = ? AND status = ?", write.TenantID, existing.ID, "pending").
+			Update("status", "notified")
+		if updated.Error != nil {
+			return model.SupplyChainMatchPair{}, updated.Error
+		}
+		if updated.RowsAffected != 1 {
+			return model.SupplyChainMatchPair{}, fmt.Errorf("%w: pair status conflict", ErrSupplyChainNotificationPublicationConflict)
+		}
+		existing.Status = "notified"
+		return existing, nil
+	}
+	if existing.Status != "notified" {
 		return model.SupplyChainMatchPair{}, fmt.Errorf("%w: pair status conflict", ErrSupplyChainNotificationPublicationConflict)
 	}
 	return existing, nil
@@ -424,7 +437,7 @@ func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyC
 		}
 		return SupplyChainNotificationPublicationRecipientResult{}, err
 	}
-	eventSnapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID)
+	eventSnapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel)
 	if err != nil {
 		return SupplyChainNotificationPublicationRecipientResult{}, err
 	}
@@ -492,11 +505,11 @@ func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyC
 	}, nil
 }
 
-func loadSupplyChainPublicationGroupSnapshot(transaction *gorm.DB, tenantID uint, accountID, groupID string, groupVersion uint, employeeUserID uint) (*model.SupplyChainAccountGroupSnapshot, error) {
+func loadSupplyChainPublicationGroupSnapshot(transaction *gorm.DB, tenantID uint, accountID, groupID string, groupVersion uint, employeeUserID uint, channel string) (*model.SupplyChainAccountGroupSnapshot, error) {
 	var snapshot model.SupplyChainAccountGroupSnapshot
 	err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
-		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ?",
-			tenantID, accountID, groupID, groupVersion, employeeUserID).
+		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ? AND LOWER(identity_source) = ?",
+			tenantID, accountID, groupID, groupVersion, employeeUserID, strings.ToLower(strings.TrimSpace(channel))).
 		First(&snapshot).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -553,7 +566,7 @@ func supplyChainPublicationRecipientIsMember(transaction *gorm.DB, write SupplyC
 		return eventSnapshot != nil && eventSnapshot.EmployeeUserID == recipientWrite.EmployeeUserID &&
 			eventSnapshot.ChannelIdentity == recipientWrite.ChannelIdentity && eventSnapshot.IdentitySource == notificationWrite.Channel, nil
 	}
-	snapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, proof.AccountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID)
+	snapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, proof.AccountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel)
 	if err != nil {
 		return false, err
 	}

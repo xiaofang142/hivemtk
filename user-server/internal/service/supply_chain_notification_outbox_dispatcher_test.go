@@ -231,7 +231,7 @@ func TestSupplyChainOutboxDispatcherUnknownIsTerminalManualReconciliation(t *tes
 	}
 }
 
-func TestSupplyChainOutboxDispatcherSenderNotSendableLeavesPending(t *testing.T) {
+func TestSupplyChainOutboxDispatcherSenderNotSendableFailsVisibly(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	sender := &supplyChainDispatcherSenderStub{send: func(SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error) {
@@ -240,16 +240,26 @@ func TestSupplyChainOutboxDispatcherSenderNotSendableLeavesPending(t *testing.T)
 	now := fixture.now.Add(time.Minute)
 	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, now))
 	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
-	if err != nil || report.Blocked != 2 || report.Sent != 0 {
-		t.Fatalf("unsendable channel must block without fake success, report=%+v err=%v", report, err)
+	if err != nil || report.Blocked != 2 || report.Failed != 2 || report.Sent != 0 {
+		t.Fatalf("unsendable channel must fail visibly without fake success, report=%+v err=%v", report, err)
 	}
 	for _, delivery := range fixture.outboxDeliveries(t) {
-		if delivery.Status != "pending" || delivery.AttemptCount != 0 || delivery.LastAttemptKey != "" || delivery.FailureCode != "" {
-			t.Fatalf("unsendable delivery must remain pending untouched: %+v", delivery)
+		if delivery.Status != "failed" || delivery.AttemptCount != 1 || delivery.LastAttemptKey == "" || delivery.FailureCode != SupplyChainDeliveryFailurePermanent {
+			t.Fatalf("unsendable delivery must become terminal failed with visible code: %+v", delivery)
 		}
 	}
-	if fixture.count(&model.SupplyChainOutboxDeliveryHistory{}) != 0 {
-		t.Fatal("blocked send must not write sent history")
+	var histories []model.SupplyChainOutboxDeliveryHistory
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Order("id ASC").Find(&histories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(histories) != 2 {
+		t.Fatalf("blocked send must write blocked failure history, got %d", len(histories))
+	}
+	for _, history := range histories {
+		if history.Outcome != string(SupplyChainDeliveryOutcomePermanent) || history.FailureCode != SupplyChainDeliveryFailurePermanent ||
+			history.AuditAction != SupplyChainDeliveryAuditFailedTerminal || !strings.HasPrefix(history.Reason, "blocked_channel_transport_unavailable") {
+			t.Fatalf("blocked failure history mismatch: %+v", history)
+		}
 	}
 }
 

@@ -231,14 +231,14 @@ func TestSCAcceptanceAdminGrantRevokeAuditAndCrossTenantRejections(t *testing.T)
 		Find(&snapshots).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshots) != len(scAcceptanceAccountKeys)*4 {
-		t.Fatalf("expected six accounts x four members snapshots, got %d", len(snapshots))
+	if len(snapshots) != len(scAcceptanceAccountKeys)*4*3 {
+		t.Fatalf("expected six accounts x four members x three channel identities snapshots, got %d", len(snapshots))
 	}
 	for _, snapshot := range snapshots {
 		accountKey := scAcceptanceFindAccountKey(fixture, snapshot.ChannelAccountID)
 		userKey := scAcceptanceFindUserKey(fixture, snapshot.EmployeeUserID)
-		if accountKey == "" || userKey == "" || snapshot.ChannelIdentity != fixture.employeeChannelIdentity(userKey, accountKey) ||
-			snapshot.IdentitySource != fixture.accountChannelCode(accountKey) {
+		if accountKey == "" || userKey == "" || snapshot.ChannelIdentity != fixture.employeeIdentityForChannel(userKey, snapshot.IdentitySource) ||
+			(snapshot.IdentitySource != "wecom" && snapshot.IdentitySource != "feishu" && snapshot.IdentitySource != "telegram") {
 			t.Fatalf("snapshot identity mismatch: %+v", snapshot)
 		}
 	}
@@ -337,6 +337,8 @@ func TestSCAcceptancePersonalScopeQueryAndAssistantIsolation(t *testing.T) {
 	fixture.grantSixAccountScope()
 	fixture.seedAcceptanceFacts()
 	fixture.runSingleMatchTask("buyerAd", map[string]bool{fixture.items["sellerVenueE"].Item.ID: true}, nil)
+	published := fixture.publishAcceptanceNotifications()
+	pairAd := published.pairID
 
 	zhang := fixture.users["zhang"]
 	li := fixture.users["li"]
@@ -362,7 +364,6 @@ func TestSCAcceptancePersonalScopeQueryAndAssistantIsolation(t *testing.T) {
 	sellerAdID := fixture.items["sellerAd"].Item.ID
 	buyerTutorID := fixture.items["buyerTutor"].Item.ID
 	sellerVenueEID := fixture.items["sellerVenueE"].Item.ID
-	pairAd := scAcceptancePairID(fixture.tenantID, buyerAdID, 1, sellerAdID, 1)
 	pairTutor := scAcceptancePairID(fixture.tenantID, buyerTutorID, 1, sellerTutorID, 1)
 
 	zhangHidden := []string{
@@ -1575,8 +1576,8 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 		Find(&newAccountSnapshots).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(newAccountSnapshots) != 4 {
-		t.Fatalf("new account G must get snapshots for all current members, got %d", len(newAccountSnapshots))
+	if len(newAccountSnapshots) != 4*3 {
+		t.Fatalf("new account G must get snapshots for all current members and configured channel identities, got %d", len(newAccountSnapshots))
 	}
 	scopeRepository := repository.NewSupplyChainScopeAdminRepositoryWithDB(fixture.db)
 	reader, ok := scopeRepository.(scAcceptancePersistedScopeReader)

@@ -168,7 +168,22 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 		}
 		sendResult, sendErr := dispatcher.config.Sender.Send(ctx, request)
 		if sendResult.NotSendable {
+			reason := strings.TrimSpace(sendResult.Reason)
+			if reason == "" {
+				reason = "not_sendable"
+			}
+			updated, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, "blocked_"+reason, now)
+			if applyErr != nil {
+				if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
+					report.Conflicts++
+					continue
+				}
+				return report, applyErr
+			}
 			report.Blocked++
+			if updated != nil && updated.Status == string(SupplyChainDeliveryFailed) {
+				report.Failed++
+			}
 			continue
 		}
 		outcome := sendResult.Outcome

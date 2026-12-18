@@ -86,23 +86,23 @@ func TestSupplyChainConfiguredChannelSenderAmbiguousTransportErrorBecomesUnknown
 	}
 }
 
-func TestSupplyChainOutboxDispatcherWithDefaultProductionAdapterLeavesPending(t *testing.T) {
+func TestSupplyChainOutboxDispatcherWithDefaultProductionAdapterFailsVisibly(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	sender := NewSupplyChainConfiguredChannelSender(SupplyChainConfiguredChannelSenderConfig{})
 	now := fixture.now.Add(time.Minute)
 	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, now))
 	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
-	if err != nil || report.Blocked != 2 || report.Sent != 0 {
-		t.Fatalf("default production adapter must block without fake success, report=%+v err=%v", report, err)
+	if err != nil || report.Blocked != 2 || report.Failed != 2 || report.Sent != 0 {
+		t.Fatalf("default production adapter must fail visibly without fake success, report=%+v err=%v", report, err)
 	}
 	for _, delivery := range fixture.outboxDeliveries(t) {
-		if delivery.Status != "pending" || delivery.AttemptCount != 0 || delivery.LastAttemptKey != "" {
-			t.Fatalf("blocked production delivery must remain pending: %+v", delivery)
+		if delivery.Status != "failed" || delivery.AttemptCount != 1 || delivery.LastAttemptKey == "" || delivery.FailureCode != SupplyChainDeliveryFailurePermanent {
+			t.Fatalf("blocked production delivery must become terminal failed: %+v", delivery)
 		}
 	}
-	if fixture.count(&model.SupplyChainOutboxDeliveryHistory{}) != 0 {
-		t.Fatal("blocked production adapter must not write history")
+	if fixture.count(&model.SupplyChainOutboxDeliveryHistory{}) != 2 {
+		t.Fatal("blocked production adapter must write failure history")
 	}
 	if _, err := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, now.Add(time.Minute))).RunOnce(fixture.context(), fixture.tenantID); err != nil {
 		t.Fatal(err)

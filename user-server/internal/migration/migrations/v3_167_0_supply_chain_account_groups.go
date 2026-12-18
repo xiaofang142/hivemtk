@@ -40,6 +40,8 @@ func (migration *SupplyChainAccountGroupsMigration) Up(ctx context.Context) erro
 	}
 	for _, statement := range []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_group_tenant_group ON supply_chain_account_notification_groups (tenant_id, group_id)`,
+		`DROP INDEX IF EXISTS uq_supply_chain_group_snapshot`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_group_snapshot ON supply_chain_account_group_snapshots (tenant_id, channel_account_id, group_id, group_version, employee_user_id, identity_source)`,
 		`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_supply_chain_group_assignment_group_tenant') THEN ALTER TABLE supply_chain_account_group_assignments ADD CONSTRAINT fk_supply_chain_group_assignment_group_tenant FOREIGN KEY (tenant_id, group_id) REFERENCES supply_chain_account_notification_groups (tenant_id, group_id); END IF; END $$`,
 		`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_supply_chain_group_snapshot_group_tenant') THEN ALTER TABLE supply_chain_account_group_snapshots ADD CONSTRAINT fk_supply_chain_group_snapshot_group_tenant FOREIGN KEY (tenant_id, group_id) REFERENCES supply_chain_account_notification_groups (tenant_id, group_id); END IF; END $$`,
 		`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_supply_chain_group_audit_group_tenant') THEN ALTER TABLE supply_chain_account_group_audits ADD CONSTRAINT fk_supply_chain_group_audit_group_tenant FOREIGN KEY (tenant_id, group_id) REFERENCES supply_chain_account_notification_groups (tenant_id, group_id); END IF; END $$`,

@@ -38,7 +38,7 @@ type SupplyChainAccountGroupSnapshot struct {
 	GroupVersion     uint      `gorm:"not null;uniqueIndex:uq_supply_chain_group_snapshot,priority:4;index:idx_supply_chain_group_snapshot_current,priority:3" json:"group_version"`
 	EmployeeUserID   uint      `gorm:"not null;uniqueIndex:uq_supply_chain_group_snapshot,priority:5" json:"employee_user_id"`
 	ChannelIdentity  string    `gorm:"type:varchar(256);not null;default:''" json:"channel_identity"`
-	IdentitySource   string    `gorm:"type:varchar(32);not null;default:''" json:"identity_source"`
+	IdentitySource   string    `gorm:"type:varchar(32);not null;default:'';uniqueIndex:uq_supply_chain_group_snapshot,priority:6;index:idx_supply_chain_group_snapshot_current,priority:4" json:"identity_source"`
 	CreatedAt        time.Time `gorm:"autoCreateTime" json:"created_at"`
 }
 

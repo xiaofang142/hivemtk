@@ -77,6 +77,9 @@ const (
 	SupplyChainMatchReasonDeliveryModeUnknown      = "delivery_mode_unknown"
 	SupplyChainMatchReasonQuantityMismatch         = "quantity_mismatch"
 	SupplyChainMatchReasonQuantityUnknown          = "quantity_unknown"
+	SupplyChainMatchReasonQuantityUnitMismatch     = "quantity_unit_mismatch"
+	SupplyChainMatchReasonHardConstraintsUnmet     = "hard_constraints_unmet"
+	SupplyChainMatchReasonHardConstraintsUnknown   = "hard_constraints_unknown"
 	SupplyChainMatchReasonTimeWindowMismatch       = "time_window_mismatch"
 	SupplyChainMatchReasonTimeWindowUnknown        = "time_window_unknown"
 	SupplyChainMatchReasonBudgetExceeded           = "budget_exceeded"
@@ -95,6 +98,7 @@ const (
 	SupplyChainMatchPriceCodeUnitMismatch         = "price_unit_mismatch"
 	SupplyChainMatchPriceCodeBillingBasisMissing  = "price_billing_basis_missing"
 	SupplyChainMatchPriceCodeBillingBasisMismatch = "price_billing_basis_mismatch"
+	SupplyChainMatchPriceCodeTaxBasisMismatch     = "price_tax_basis_mismatch"
 	SupplyChainMatchPriceCodeBudgetExceeded       = "price_budget_exceeded"
 )
 
@@ -105,6 +109,7 @@ type SupplyChainMatchPrice struct {
 	Currency     string
 	Unit         string
 	BillingBasis string
+	TaxIncluded  *bool
 }
 
 type SupplyChainMatchTimeWindow struct {
@@ -129,10 +134,12 @@ type SupplyChainMatchBuyerFact struct {
 	DeliveryMode    string
 	MinQuantity     string
 	MaxQuantity     string
+	QuantityUnit    string
 	QuantityUnknown bool
 	TimeWindow      SupplyChainMatchTimeWindow
 	Budget          SupplyChainMatchPrice
 	Preferences     []string
+	HardConstraints []string
 }
 
 type SupplyChainMatchSellerFact struct {
@@ -151,10 +158,12 @@ type SupplyChainMatchSellerFact struct {
 	DeliveryMode       string
 	MinQuantity        string
 	MaxQuantity        string
+	QuantityUnit       string
 	QuantityUnknown    bool
 	TimeWindow         SupplyChainMatchTimeWindow
 	Price              SupplyChainMatchPrice
 	Attributes         []string
+	HardConstraints    []string
 	SemanticSimilarity float64
 }
 
@@ -385,6 +394,7 @@ func EvaluateSupplyChainMatch(buyer SupplyChainMatchBuyerFact, seller SupplyChai
 	evaluateSupplyChainMatchCategory(buyer, seller, reasons)
 	evaluateSupplyChainMatchLocationAndDelivery(buyer, seller, reasons)
 	evaluateSupplyChainMatchQuantity(buyer, seller, reasons)
+	evaluateSupplyChainMatchHardConstraints(buyer, seller, reasons)
 	evaluateSupplyChainMatchTimeWindow(buyer, seller, reasons)
 	priceEvaluation := evaluateSupplyChainMatchPrice(buyer, seller)
 	if priceEvaluation.WithinBudget != nil && !*priceEvaluation.WithinBudget {
@@ -616,6 +626,10 @@ func evaluateSupplyChainMatchQuantity(buyer SupplyChainMatchBuyerFact, seller Su
 	if err != nil {
 		return
 	}
+	if buyer.QuantityUnit != "" && seller.QuantityUnit != "" && !strings.EqualFold(strings.TrimSpace(buyer.QuantityUnit), strings.TrimSpace(seller.QuantityUnit)) {
+		reasons.addIncompatible(SupplyChainMatchReasonQuantityUnitMismatch, "数量单位不一致")
+		return
+	}
 	if buyerRange.min != nil && sellerRange.max != nil && buyerRange.min.Cmp(sellerRange.max) > 0 {
 		reasons.addIncompatible(SupplyChainMatchReasonQuantityMismatch, "数量区间不重叠")
 		return
@@ -623,6 +637,66 @@ func evaluateSupplyChainMatchQuantity(buyer SupplyChainMatchBuyerFact, seller Su
 	if sellerRange.min != nil && buyerRange.max != nil && sellerRange.min.Cmp(buyerRange.max) > 0 {
 		reasons.addIncompatible(SupplyChainMatchReasonQuantityMismatch, "数量区间不重叠")
 	}
+}
+
+func evaluateSupplyChainMatchHardConstraints(buyer SupplyChainMatchBuyerFact, seller SupplyChainMatchSellerFact, reasons *supplyChainMatchReasonSet) {
+	if len(buyer.HardConstraints) > 0 {
+		sellerTokens := append([]string(nil), seller.Attributes...)
+		sellerTokens = append(sellerTokens, seller.Category, seller.Location, seller.DeliveryMode)
+		if !supplyChainHardConstraintsSatisfied(buyer.HardConstraints, sellerTokens) {
+			if supplyChainHardConstraintTokensEmpty(sellerTokens) {
+				reasons.addPending(SupplyChainMatchReasonHardConstraintsUnknown, "卖方能力信息待核实")
+			} else {
+				reasons.addIncompatible(SupplyChainMatchReasonHardConstraintsUnmet, "买方硬约束未满足")
+			}
+		}
+	}
+	if len(seller.HardConstraints) > 0 {
+		buyerTokens := append([]string(nil), buyer.Preferences...)
+		buyerTokens = append(buyerTokens, buyer.Category, buyer.Location, buyer.DeliveryMode)
+		if !supplyChainHardConstraintsSatisfied(seller.HardConstraints, buyerTokens) {
+			if supplyChainHardConstraintTokensEmpty(buyerTokens) {
+				reasons.addPending(SupplyChainMatchReasonHardConstraintsUnknown, "买方条件信息待核实")
+			} else {
+				reasons.addIncompatible(SupplyChainMatchReasonHardConstraintsUnmet, "卖方硬约束未满足")
+			}
+		}
+	}
+}
+
+func supplyChainHardConstraintTokensEmpty(tokens []string) bool {
+	for _, token := range tokens {
+		if strings.TrimSpace(token) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func supplyChainHardConstraintsSatisfied(constraints, tokens []string) bool {
+	normalizedTokens := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		if value := strings.ToLower(strings.TrimSpace(token)); value != "" {
+			normalizedTokens = append(normalizedTokens, value)
+		}
+	}
+	for _, constraint := range constraints {
+		required := strings.ToLower(strings.TrimSpace(constraint))
+		if required == "" {
+			continue
+		}
+		matched := false
+		for _, token := range normalizedTokens {
+			if token == required || strings.Contains(token, required) || strings.Contains(required, token) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
 }
 
 func evaluateSupplyChainMatchTimeWindow(buyer SupplyChainMatchBuyerFact, seller SupplyChainMatchSellerFact, reasons *supplyChainMatchReasonSet) {
@@ -678,6 +752,9 @@ func evaluateSupplyChainMatchPrice(buyer SupplyChainMatchBuyerFact, seller Suppl
 		}
 		if !strings.EqualFold(buyerBasis, sellerBasis) {
 			return supplyChainMatchIncomparablePrice(SupplyChainMatchPriceCodeBillingBasisMismatch, "计费口径不一致，价格不可比")
+		}
+		if buyerPrice.TaxIncluded != nil && sellerPrice.TaxIncluded != nil && *buyerPrice.TaxIncluded != *sellerPrice.TaxIncluded {
+			return supplyChainMatchIncomparablePrice(SupplyChainMatchPriceCodeTaxBasisMismatch, "含税口径不一致，价格不可比")
 		}
 		sellerMinText := strings.TrimSpace(sellerPrice.MinAmount)
 		sellerMaxText := strings.TrimSpace(sellerPrice.MaxAmount)

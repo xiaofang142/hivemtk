@@ -1160,7 +1160,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 	})
 	var pairRows []model.SupplyChainMatchPair
 	if err := p.database.WithContext(ctx).
-		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ? AND invalidated_at IS NULL AND status IN ?", viewer.TenantID, itemIDs, itemIDs, []string{"pending", "notified", "accepted"}).
+		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ? AND invalidated_at IS NULL AND status IN ?", viewer.TenantID, itemIDs, itemIDs, []string{"notified", "accepted"}).
 		Order("id ASC").Find(&pairRows).Error; err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
@@ -1295,7 +1295,7 @@ func supplyChainAssistantPairScopeActive(
 		return false
 	}
 	switch pair.Status {
-	case "pending", "notified", "accepted":
+	case "notified", "accepted":
 	default:
 		return false
 	}

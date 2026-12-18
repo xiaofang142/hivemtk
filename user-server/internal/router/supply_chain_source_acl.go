@@ -382,8 +382,8 @@ func (acl *supplyChainSourceACL) notificationGroupCurrent(
 	}
 	var snapshot model.SupplyChainAccountGroupSnapshot
 	err = acl.database.WithContext(ctx).
-		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ?",
-			tenantID, accountID, groupID, groupVersion, viewerUserID).
+		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ? AND channel_identity = ? AND LOWER(identity_source) = ?",
+			tenantID, accountID, groupID, groupVersion, viewerUserID, strings.TrimSpace(recipient.ChannelIdentity), strings.ToLower(strings.TrimSpace(eventChannelCode))).
 		First(&snapshot).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, false, nil
