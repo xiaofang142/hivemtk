@@ -107,6 +107,10 @@
 
 - 11:30:22 发布 `ce620a398`：删除 `webhook_outbound.go` 中 `DisableAIQuietHoursForTest`、`aiReplyQuietHoursFn/load/store`、`aiReplyQuietStartHour/EndHour` 及生产静默调用；删除 `webhook_quiet_hours_safety_test.go`、`webhook_quiet_decision_test.go`、`server_quiet_hours_removed_test.go` 及测试中的 seam 调用。二进制 sha256 `31b2050564e2c932…`，回滚点 `user-server.bak-20261216-112934`，schema `f587c2eebcb56fc6…`；`go vet`（service/repository/controller/channelgw）、`go build ./...`、定向仓储与服务测试、健康检查/口令探针/state 校验通过。
 
+## 2026-12-18 · 线索大群超时修复与隔离周期自动重排（链 A）
+
+- 北京时间 20:52:02 发布 `cd95ef5ef`：二进制 sha256 `5faa9544ec595f2c…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261218-205101`，schema 保持 `f587c2eebcb56fc6…`；迁移 `v3.174.0` 将所有 minekuai/merchant 场景路由切为 `provider=merchant-sensenova-t18`、`fallbacks=[minekuai-deepseek-v4-1-flash]`；`leadReactTimeout` 90s→180s（上限 240s），`leadAnalysisInferenceTimeout` 2m→5m；新增 `RequeueIsolatedLeadCycles` 自动重排（隔离≥10min、generation≤6 的 block_budget_exceeded/timeout/tool_unavailable 周期重置 review 收据为 pending，cycle 置 failed/requeued_auto），failure scanner 每轮调用。发布后重启容器加载新路由，20:53 日志显示自动重排隔离周期 1 条、候选 `[merchant-sensenova-t18 minekuai-deepseek-v4-1-flash]`，无 tokenrouter；健康 `code=0 status=ok`。
+
 ## 2026-12-18 · 移除故障 tokenrouter 路由并回收隔离线索周期（链 A）
 
 - 北京时间 19:11:23 发布 `ec50cfb91`：线上二进制 sha256 `7786425c0d76e4fc…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261218-190633`，schema 身份保持 `f587c2eebcb56fc6…`；发布前曾因临时工作树部署冲突恢复旧二进制（保留 `user-server.good-20261218-1905`），最终通过健康检查、默认口令探针与部署 state 校验。迁移 `v3.170.0`（remove_tokenrouter_routes）与 `v3.171.0`（requeue_isolated_lead_receipts）均 completed；`llm_routing_rules` 全部 8 个场景 provider 改为 `minekuai-deepseek-v4-1-flash`、fallbacks 清空，`tokenrouter-free-primary/secondary` enabled=false。发布后因启动时先加载旧路由后执行迁移，重启 `mtk-user-server` 使新路由生效；日志确认候选仅 `minekuai-deepseek-v4-1-flash`、无 tokenrouter 尝试。
