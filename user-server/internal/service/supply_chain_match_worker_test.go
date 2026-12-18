@@ -1,0 +1,657 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"hivemtk-user/internal/migration/migrations"
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+)
+
+type supplyChainWorkerVisibilityStub struct {
+	requests []SupplyChainNotificationVisibilityRequest
+	deny     bool
+	unproven bool
+	err      error
+}
+
+func (stub *supplyChainWorkerVisibilityStub) AuthorizeSupplyChainNotificationVisibility(_ context.Context, request SupplyChainNotificationVisibilityRequest) (SupplyChainNotificationVisibilityResult, error) {
+	stub.requests = append(stub.requests, request)
+	if stub.err != nil {
+		return SupplyChainNotificationVisibilityResult{}, stub.err
+	}
+	proven := !stub.unproven
+	allowed := !stub.deny
+	buildSide := func(side SupplyChainNotificationVisibilitySide) SupplyChainNotificationVisibilitySideResult {
+		result := SupplyChainNotificationVisibilitySideResult{
+			Proven: proven, Customer: allowed, Item: allowed,
+			Sources: make([]bool, len(side.Sources)),
+		}
+		for index := range result.Sources {
+			result.Sources[index] = allowed
+		}
+		return result
+	}
+	return SupplyChainNotificationVisibilityResult{
+		Buyer:  buildSide(request.Buyer),
+		Seller: buildSide(request.Seller),
+	}, nil
+}
+
+type supplyChainWorkerRerankerStub struct {
+	calls    int
+	requests []SupplyChainMatchRerankRequest
+	err      error
+}
+
+func (stub *supplyChainWorkerRerankerStub) RerankSupplyChainMatches(_ context.Context, request SupplyChainMatchRerankRequest) ([]SupplyChainMatchRerankOrder, error) {
+	stub.calls++
+	stub.requests = append(stub.requests, request)
+	if stub.err != nil {
+		return nil, stub.err
+	}
+	orders := make([]SupplyChainMatchRerankOrder, 0, len(request.Candidates))
+	for index, candidate := range request.Candidates {
+		orders = append(orders, SupplyChainMatchRerankOrder{PairID: candidate.PairID, Rank: index + 1})
+	}
+	return orders, nil
+}
+
+type supplyChainWorkerRecallSelfStub struct {
+	candidate repository.SupplyChainMatchRunRecallCandidate
+}
+
+func (stub *supplyChainWorkerRecallSelfStub) RecallSupplyChainMatchCandidates(_ context.Context, request repository.SupplyChainMatchRunRecallRequest) (repository.SupplyChainMatchRunRecallPage, error) {
+	return repository.SupplyChainMatchRunRecallPage{Candidates: []repository.SupplyChainMatchRunRecallCandidate{{
+		TenantID: request.TenantID, ItemID: request.TriggerItemID, Role: request.TargetRole,
+		CustomerID: stub.candidate.CustomerID, SourceAccountID: stub.candidate.SourceAccountID, Revision: stub.candidate.Revision,
+	}}}, nil
+}
+
+type supplyChainRuntimeFixture struct {
+	t               *testing.T
+	db              *gorm.DB
+	ctx             context.Context
+	tenantID        uint
+	now             time.Time
+	admin           model.SystemUser
+	employee        model.SystemUser
+	channel         model.Channel
+	buyerAccount    model.ChannelAccount
+	sellerAccount   model.ChannelAccount
+	buyerAccountID  string
+	sellerAccountID string
+	group           model.SupplyChainAccountNotificationGroup
+	scope           model.SupplyChainMatchScopeAuthorization
+	agent           model.SupplyChainAgent
+	buyerCustomer   model.Customer
+	sellerCustomer  model.Customer
+	buyerHub        model.MessageHub
+	sellerHub       model.MessageHub
+	buyerItem       model.SupplyChainItem
+	buyerRevision   model.SupplyChainItemRevision
+	buyerEvidence   model.SupplyChainItemEvidence
+	sellerItem      model.SupplyChainItem
+	sellerRevision  model.SupplyChainItemRevision
+	sellerEvidence  model.SupplyChainItemEvidence
+	task            model.SupplyChainTask
+}
+
+func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
+	t.Helper()
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(previousMode)
+	})
+	database := testutil.NewTestDB(t,
+		&model.SystemUser{},
+		&model.BusinessAccountAuthorization{},
+		&model.ChannelAccountAuthorization{},
+		&model.Channel{},
+		&model.ChannelAccount{},
+		&model.Customer{},
+		&model.MessageHub{},
+		&model.SupplyChainAgent{},
+		&model.SupplyChainAccountBinding{},
+		&model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainMatchScopeAuditEvent{},
+		&model.SupplyChainItem{},
+		&model.SupplyChainItemRevision{},
+		&model.SupplyChainItemEvidence{},
+		&model.SupplyChainTask{},
+		&model.SupplyChainTaskItem{},
+		&model.SupplyChainMatchPair{},
+		&model.SupplyChainRecommendationContribution{},
+		&model.SupplyChainNotificationEvent{},
+		&model.SupplyChainNotificationTemplateRevision{},
+		&model.SupplyChainNotificationTemplateState{},
+		&model.SupplyChainNotificationTemplateRelease{},
+		&model.SupplyChainNotificationRecipient{},
+		&model.SupplyChainOutboxDelivery{},
+		&model.SupplyChainOutboxDeliveryHistory{},
+		&model.SupplyChainEmployeeAction{},
+		&model.SupplyChainTraceEvent{},
+		&model.SupplyChainConfigAudit{},
+		&model.SupplyChainAccountNotificationGroup{},
+		&model.SupplyChainAccountGroupAssignment{},
+		&model.SupplyChainAccountGroupSnapshot{},
+		&model.SupplyChainAccountGroupAudit{},
+	)
+	if err := migrations.NewSupplyChainMigration(database).Up(tenant.WithTenantID(context.Background(), 701)); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 701)); err != nil {
+		t.Fatal(err)
+	}
+	fixture := &supplyChainRuntimeFixture{
+		t: t, db: database, tenantID: 701,
+		now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC),
+	}
+	fixture.ctx = tenant.WithTenantID(context.Background(), fixture.tenantID)
+	fixture.seed()
+	return fixture
+}
+
+func (fixture *supplyChainRuntimeFixture) create(value any) {
+	fixture.t.Helper()
+	if err := fixture.db.WithContext(fixture.ctx).Create(value).Error; err != nil {
+		fixture.t.Fatalf("create fixture row %T: %v", value, err)
+	}
+}
+
+func (fixture *supplyChainRuntimeFixture) seed() {
+	fixture.t.Helper()
+	fixture.admin = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, WeComUserID: "worker-admin-wecom"}
+	fixture.employee = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-employee", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "worker-employee-wecom", FeishuOpenID: "worker-employee-feishu"}
+	fixture.create(&fixture.admin)
+	fixture.create(&fixture.employee)
+	fixture.channel = model.Channel{TenantID: fixture.tenantID, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}
+	fixture.create(&fixture.channel)
+	fixture.buyerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "买方账号", Type: "dm", Status: 1, IdentifyCode: "worker-buyer-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	fixture.sellerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "卖方账号", Type: "dm", Status: 1, IdentifyCode: "worker-seller-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	fixture.create(&fixture.buyerAccount)
+	fixture.create(&fixture.sellerAccount)
+	fixture.buyerAccountID = fmt.Sprintf("%d", fixture.buyerAccount.ID)
+	fixture.sellerAccountID = fmt.Sprintf("%d", fixture.sellerAccount.ID)
+	fixture.agent = model.SupplyChainAgent{TenantID: fixture.tenantID, Name: "worker-agent", Status: model.SupplyChainStatusActive, Version: 1}
+	fixture.create(&fixture.agent)
+	fixture.group = model.SupplyChainAccountNotificationGroup{TenantID: fixture.tenantID, GroupID: "worker-group", Version: 2, CreatedBy: fixture.admin.ID}
+	fixture.create(&fixture.group)
+	fixture.create(&model.SupplyChainAccountBinding{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, AgentID: fixture.agent.ID, AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version, Enabled: true, Version: 3})
+	fixture.create(&model.SupplyChainAccountBinding{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, AgentID: fixture.agent.ID, AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version, Enabled: true, Version: 4})
+	fixture.create(&model.SupplyChainAccountGroupAssignment{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version})
+	fixture.create(&model.SupplyChainAccountGroupAssignment{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version})
+	fixture.create(&model.SupplyChainAccountGroupSnapshot{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version, EmployeeUserID: fixture.employee.ID, ChannelIdentity: fixture.employee.WeComUserID, IdentitySource: "wecom"})
+	fixture.create(&model.SupplyChainAccountGroupSnapshot{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version, EmployeeUserID: fixture.employee.ID, ChannelIdentity: fixture.employee.WeComUserID, IdentitySource: "wecom"})
+	effective := fixture.now.Add(-time.Hour)
+	expires := fixture.now.Add(time.Hour)
+	fixture.scope = model.SupplyChainMatchScopeAuthorization{
+		ID: "worker-scope", TenantID: fixture.tenantID, GrantedByUserID: fixture.admin.ID,
+		GrantedToGroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		AccountIDsJSON: fmt.Sprintf(`["%s","%s"]`, fixture.buyerAccountID, fixture.sellerAccountID),
+		Version:        1, Status: model.SupplyChainStatusActive, EffectiveAt: &effective, ExpiresAt: &expires,
+	}
+	fixture.create(&fixture.scope)
+	fixture.seedTemplate()
+	fixture.buyerCustomer = model.Customer{
+		TenantID: fixture.tenantID, ID: "worker-buyer-customer", Name: "买方客户",
+		UnifiedID:       leadMiningUnifiedIDFor("wechat", fixture.buyerAccountID, "worker-buyer-sender"),
+		SourceAccountID: fixture.buyerAccountID, SourceChannel: "wechat",
+		SourceConversationID: "worker-buyer-conv", SourceMessageID: "worker-buyer-msg", Industry: "美业",
+	}
+	fixture.sellerCustomer = model.Customer{
+		TenantID: fixture.tenantID, ID: "worker-seller-customer", Name: "卖方客户",
+		UnifiedID:       leadMiningUnifiedIDFor("wechat", fixture.sellerAccountID, "worker-seller-sender"),
+		SourceAccountID: fixture.sellerAccountID, SourceChannel: "wechat",
+		SourceConversationID: "worker-seller-conv", SourceMessageID: "worker-seller-msg", Industry: "美业",
+	}
+	fixture.create(&fixture.buyerCustomer)
+	fixture.create(&fixture.sellerCustomer)
+	occurred := fixture.now
+	fixture.buyerHub = model.MessageHub{
+		TenantID: fixture.tenantID, Platform: "wechat", AccountID: fixture.buyerAccountID,
+		ConversationID: "worker-buyer-conv", MsgID: "worker-buyer-msg",
+		Direction: "inbound", Status: "received", MsgType: "text",
+		SenderID: "worker-buyer-sender", SenderName: "买方客户", Content: "需要上海美业抖音信息流投放",
+		Visibility: "private", SentAt: fixture.now, OccurredAt: &occurred, TraceID: "worker-buyer-trace",
+	}
+	fixture.sellerHub = model.MessageHub{
+		TenantID: fixture.tenantID, Platform: "wechat", AccountID: fixture.sellerAccountID,
+		ConversationID: "worker-seller-conv", MsgID: "worker-seller-msg",
+		Direction: "inbound", Status: "received", MsgType: "text",
+		SenderID: "worker-seller-sender", SenderName: "卖方客户", Content: "承接上海美业抖音信息流投放",
+		Visibility: "private", SentAt: fixture.now, OccurredAt: &occurred, TraceID: "worker-seller-trace",
+	}
+	fixture.create(&fixture.buyerHub)
+	fixture.create(&fixture.sellerHub)
+	fixture.buyerItem = model.SupplyChainItem{ID: "worker-buyer-item", TenantID: fixture.tenantID, CustomerID: fixture.buyerCustomer.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: fixture.buyerAccountID, PrincipalType: "self", Status: model.SupplyChainStatusActive, CurrentRevision: 1}
+	fixture.sellerItem = model.SupplyChainItem{ID: "worker-seller-item", TenantID: fixture.tenantID, CustomerID: fixture.sellerCustomer.ID, Role: model.SupplyChainRoleSeller, SourceAccountID: fixture.sellerAccountID, PrincipalType: "self", Status: model.SupplyChainStatusActive, CurrentRevision: 1}
+	fixture.create(&fixture.buyerItem)
+	fixture.create(&fixture.sellerItem)
+	fixture.buyerRevision = model.SupplyChainItemRevision{
+		TenantID: fixture.tenantID, ItemID: fixture.buyerItem.ID, Revision: 1,
+		Title: "抖音信息流投放", ProductServiceType: "抖音信息流投放", Description: "上海美业抖音信息流投放需求",
+		SpecificationsJSON: `{}`, QuantityDeliveryJSON: `{"min_quantity":"1","max_quantity":"1"}`,
+		LocationRemoteJSON: `{"location":"上海","delivery_mode":"onsite_required"}`,
+		PriceJSON:          `{"status":"quoted","min_amount":"6000","max_amount":"8000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`,
+		TimeWindowJSON:     `{"start":"2026-12-20T00:00:00Z","end":"2026-12-28T00:00:00Z"}`,
+		ConstraintsJSON:    `{}`,
+	}
+	fixture.sellerRevision = model.SupplyChainItemRevision{
+		TenantID: fixture.tenantID, ItemID: fixture.sellerItem.ID, Revision: 1,
+		Title: "抖音信息流投放承接", ProductServiceType: "抖音信息流投放", Description: "承接上海美业抖音信息流投放",
+		SpecificationsJSON: `{}`, QuantityDeliveryJSON: `{"min_quantity":"1","max_quantity":"1"}`,
+		LocationRemoteJSON: `{"location":"上海","delivery_mode":"onsite_only"}`,
+		PriceJSON:          `{"status":"quoted","min_amount":"7000","max_amount":"7000","currency":"CNY","unit":"项目","billing_basis":"服务费"}`,
+		TimeWindowJSON:     `{"start":"2026-12-20T00:00:00Z","end":"2026-12-27T00:00:00Z"}`,
+		ConstraintsJSON:    `{}`,
+	}
+	fixture.create(&fixture.buyerRevision)
+	fixture.create(&fixture.sellerRevision)
+	fixture.buyerEvidence = model.SupplyChainItemEvidence{
+		ID: "worker-buyer-evidence", TenantID: fixture.tenantID, ItemID: fixture.buyerItem.ID, ItemRevision: 1,
+		SourceType: "system_message", ChannelAccountID: fixture.buyerAccountID, ConversationID: fixture.buyerHub.ConversationID,
+		SystemMessageID: uint64(fixture.buyerHub.ID), ExternalEventID: fmt.Sprintf("hub:%d", fixture.buyerHub.ID),
+		AuthorID: fixture.buyerHub.SenderID, SupportedField: "title", QuoteReference: "需要上海美业抖音信息流投放",
+		ContentHash: "worker-buyer-evidence-hash", OccurredAt: fixture.now,
+	}
+	fixture.sellerEvidence = model.SupplyChainItemEvidence{
+		ID: "worker-seller-evidence", TenantID: fixture.tenantID, ItemID: fixture.sellerItem.ID, ItemRevision: 1,
+		SourceType: "system_message", ChannelAccountID: fixture.sellerAccountID, ConversationID: fixture.sellerHub.ConversationID,
+		SystemMessageID: uint64(fixture.sellerHub.ID), ExternalEventID: fmt.Sprintf("hub:%d", fixture.sellerHub.ID),
+		AuthorID: fixture.sellerHub.SenderID, SupportedField: "price", QuoteReference: "承接上海美业抖音信息流投放",
+		ContentHash: "worker-seller-evidence-hash", OccurredAt: fixture.now,
+	}
+	fixture.create(&fixture.buyerEvidence)
+	fixture.create(&fixture.sellerEvidence)
+	fixture.task = model.SupplyChainTask{
+		ID: "worker-task", TenantID: fixture.tenantID, EventID: "worker-event", SystemMessageID: uint64(fixture.buyerHub.ID),
+		ChannelAccountID: fixture.buyerAccountID, AgentID: fixture.agent.ID, ConfigurationVersion: 1,
+		AuthorizationID: fixture.scope.ID, AuthorizationVersion: fixture.scope.Version,
+		AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version,
+		Status: model.SupplyChainStatusRunning,
+	}
+	fixture.create(&fixture.task)
+	fixture.create(&model.SupplyChainTaskItem{TenantID: fixture.tenantID, TaskID: fixture.task.ID, Ordinal: 1, ItemID: fixture.buyerItem.ID})
+}
+
+func (fixture *supplyChainRuntimeFixture) seedTemplate() {
+	fixture.t.Helper()
+	variables := []SupplyChainNotificationVariableSchema{{
+		Name: SupplyChainNotificationDispatchVariableDetailURL, Type: SupplyChainNotificationVariableTypeLink,
+		Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256,
+	}}
+	raw, err := json.Marshal(variables)
+	if err != nil {
+		fixture.t.Fatal(err)
+	}
+	fixture.create(&model.SupplyChainNotificationTemplateRevision{
+		ID: "worker-template-wecom-1", TenantID: fixture.tenantID, TemplateKey: "wecom", Version: 1,
+		Title: "有一条新的供需线索待处理", Body: "请登录 {{ detail_url }} 查看并处理。",
+		VariableSchemaJSON: string(raw), SensitivityPolicy: "internal", Status: "active", CreatedBy: fixture.admin.ID,
+	})
+	fixture.create(&model.SupplyChainNotificationTemplateState{
+		TenantID: fixture.tenantID, TemplateKey: "wecom", ActiveVersion: 1, Disabled: false, Version: 1, UpdatedBy: fixture.admin.ID,
+	})
+}
+
+func (fixture *supplyChainRuntimeFixture) clock() time.Time {
+	return fixture.now
+}
+
+func (fixture *supplyChainRuntimeFixture) context() context.Context {
+	return tenant.WithTenantID(context.Background(), fixture.tenantID)
+}
+
+func (fixture *supplyChainRuntimeFixture) scopeReader() SupplyChainPersistedScopeReader {
+	fixture.t.Helper()
+	reader, ok := repository.NewSupplyChainScopeAdminRepositoryWithDB(fixture.db).(SupplyChainPersistedScopeReader)
+	if !ok {
+		fixture.t.Fatal("scope repository must implement persisted scope reader")
+	}
+	return reader
+}
+
+func (fixture *supplyChainRuntimeFixture) config(visibility SupplyChainNotificationVisibilityAuthorizer) SupplyChainMatchWorkerConfig {
+	matchRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(fixture.db)
+	scopeReader := fixture.scopeReader()
+	verifier := NewSupplyChainPersistedMatchScopeVerifier(scopeReader, fixture.clock)
+	accessAuthorizer := NewSupplyChainProductionMatchAccessAuthorizer(
+		matchRepository, scopeReader, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db), fixture.clock,
+	)
+	return SupplyChainMatchWorkerConfig{
+		Enabled: true, Store: matchRepository, Recall: matchRepository,
+		ScopeVerifier: verifier, AccessAuthorizer: accessAuthorizer,
+		PublicationRepository:        repository.NewSupplyChainNotificationPublicationRepositoryWithDB(fixture.db),
+		PublicationContextRepository: repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(fixture.db),
+		VisibilityAuthorizer:         visibility, Now: fixture.clock,
+	}
+}
+
+func (fixture *supplyChainRuntimeFixture) count(value any) int64 {
+	fixture.t.Helper()
+	var count int64
+	if err := fixture.db.WithContext(fixture.ctx).Model(value).Where("tenant_id = ?", fixture.tenantID).Count(&count).Error; err != nil {
+		fixture.t.Fatal(err)
+	}
+	return count
+}
+
+func supplyChainWorkerPairID(tenantID uint, buyerItemID string, buyerRevision uint, sellerItemID string, sellerRevision uint) string {
+	canonical, err := json.Marshal(struct {
+		TenantID       uint
+		BuyerItemID    string
+		BuyerRevision  uint
+		SellerItemID   string
+		SellerRevision uint
+	}{tenantID, buyerItemID, buyerRevision, sellerItemID, sellerRevision})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(canonical)
+	return hex.EncodeToString(sum[:])
+}
+
+func (fixture *supplyChainRuntimeFixture) pairID() string {
+	return supplyChainWorkerPairID(fixture.tenantID, fixture.buyerItem.ID, 1, fixture.sellerItem.ID, 1)
+}
+
+func TestSupplyChainMatchWorkerDisabledFailsClosedWithoutWrites(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
+	result, err := worker.RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if !errors.Is(err, ErrSupplyChainMatchWorkerDisabled) {
+		t.Fatalf("disabled worker must fail closed, got %v", err)
+	}
+	if result == nil || result.Status != "disabled" {
+		t.Fatalf("unexpected disabled result %+v", result)
+	}
+	if fixture.count(&model.SupplyChainMatchPair{}) != 0 || fixture.count(&model.SupplyChainRecommendationContribution{}) != 0 ||
+		fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+		t.Fatal("disabled worker must not write business or outbox rows")
+	}
+}
+
+func TestSupplyChainMatchWorkerPublishesPendingOutboxWithoutSending(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	visibility := &supplyChainWorkerVisibilityStub{}
+	worker := NewSupplyChainMatchWorker(fixture.config(visibility))
+	result, err := worker.RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run match worker: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusMatched || len(result.Publications) != 1 || len(result.Failures) != 0 {
+		t.Fatalf("unexpected worker result %+v", result)
+	}
+	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainRecommendationContribution{}) != 2 ||
+		fixture.count(&model.SupplyChainNotificationEvent{}) != 2 || fixture.count(&model.SupplyChainNotificationRecipient{}) != 2 ||
+		fixture.count(&model.SupplyChainOutboxDelivery{}) != 2 {
+		t.Fatalf("unexpected persisted rows pair=%d contribution=%d event=%d recipient=%d outbox=%d",
+			fixture.count(&model.SupplyChainMatchPair{}), fixture.count(&model.SupplyChainRecommendationContribution{}),
+			fixture.count(&model.SupplyChainNotificationEvent{}), fixture.count(&model.SupplyChainNotificationRecipient{}),
+			fixture.count(&model.SupplyChainOutboxDelivery{}))
+	}
+	var pair model.SupplyChainMatchPair
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.pairID()).First(&pair).Error; err != nil {
+		t.Fatal(err)
+	}
+	if (pair.Status != "notified" && pair.Status != "pending") || pair.BuyerRevision != 1 || pair.SellerRevision != 1 || pair.FitClass != "exact" {
+		t.Fatalf("unexpected pair state %+v", pair)
+	}
+	var deliveries []model.SupplyChainOutboxDelivery
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Order("id ASC").Find(&deliveries).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, delivery := range deliveries {
+		if delivery.Status != "pending" || delivery.AttemptCount != 0 || delivery.IdempotencyKey == "" || delivery.LastAttemptKey != "" {
+			t.Fatalf("worker must only create pending unsent outbox: %+v", delivery)
+		}
+	}
+	if len(visibility.requests) != 2 {
+		t.Fatalf("visibility authorizer must be called for each notification recipient, got %d", len(visibility.requests))
+	}
+	if fixture.count(&model.SupplyChainOutboxDeliveryHistory{}) != 0 {
+		t.Fatal("worker must not record delivery outcomes")
+	}
+}
+
+func TestSupplyChainMatchWorkerOptionalRerankerFailureBlocksPublication(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	reranker := &supplyChainWorkerRerankerStub{err: errors.New("synthetic rerank unavailable")}
+	config.Reranker = reranker
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run worker with failing reranker: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusTechnicalFailure || result.FailureCode != SupplyChainMatchWorkerFailureRerankFailed {
+		t.Fatalf("reranker failure must fail closed before publication, got %+v", result)
+	}
+	if reranker.calls != 1 || len(reranker.requests) != 1 {
+		t.Fatalf("reranker must be invoked once, got %d", reranker.calls)
+	}
+	if fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainNotificationRecipient{}) != 0 ||
+		fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+		t.Fatal("reranker failure must not publish notification or outbox rows")
+	}
+	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainRecommendationContribution{}) != 2 {
+		t.Fatal("runtime pair and contribution persistence must remain intact")
+	}
+}
+
+func TestSupplyChainMatchWorkerExcludesRevokedStaleExpiredCrossTenantAndSelfPairs(t *testing.T) {
+	t.Run("revoked scope", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scope.ID).
+			Updates(map[string]any{"status": model.SupplyChainStatusRevoked, "version": fixture.scope.Version + 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		result, err := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{})).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result == nil || result.Status != SupplyChainMatchRunStatusPermissionDenied || result.FailureCode != SupplyChainMatchRunFailureScopeDenied {
+			t.Fatalf("revoked scope must be denied, got %+v", result)
+		}
+		if fixture.count(&model.SupplyChainMatchPair{}) != 0 || fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+			t.Fatal("revoked scope must not persist pair or notification rows")
+		}
+	})
+	t.Run("stale group version", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountNotificationGroup{}).
+			Where("tenant_id = ? AND group_id = ?", fixture.tenantID, fixture.group.GroupID).
+			Update("version", fixture.group.Version+1).Error; err != nil {
+			t.Fatal(err)
+		}
+		result, err := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{})).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result == nil || result.Status != SupplyChainMatchRunStatusPermissionDenied || result.FailureCode != SupplyChainMatchRunFailureScopeDenied {
+			t.Fatalf("stale group version must be denied, got %+v", result)
+		}
+		if fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+			t.Fatal("stale group version must not publish notifications")
+		}
+	})
+	t.Run("expired item", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		expired := fixture.now.Add(-time.Minute)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.sellerItem.ID).Update("valid_until", expired).Error; err != nil {
+			t.Fatal(err)
+		}
+		result, err := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{})).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result == nil || result.Status == SupplyChainMatchRunStatusMatched || len(result.Publications) != 0 {
+			t.Fatalf("expired candidate must be excluded, got %+v", result)
+		}
+		if fixture.count(&model.SupplyChainMatchPair{}) != 0 || fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+			t.Fatal("expired candidate must not create pair or notification")
+		}
+	})
+	t.Run("cross tenant candidate", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.sellerItem.ID).
+			Update("status", "paused").Error; err != nil {
+			t.Fatal(err)
+		}
+		foreign := model.SupplyChainItem{ID: "worker-foreign-seller", TenantID: fixture.tenantID + 1, CustomerID: fixture.sellerCustomer.ID, Role: model.SupplyChainRoleSeller, SourceAccountID: fixture.sellerAccountID, PrincipalType: "self", Status: model.SupplyChainStatusActive, CurrentRevision: 1}
+		foreignCtx := tenant.WithTenantID(context.Background(), fixture.tenantID+1)
+		if err := fixture.db.WithContext(foreignCtx).Create(&foreign).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.db.WithContext(foreignCtx).Create(&model.SupplyChainItemRevision{TenantID: fixture.tenantID + 1, ItemID: foreign.ID, Revision: 1, Title: "foreign", ProductServiceType: "抖音信息流投放", Description: "foreign"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		result, err := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{})).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result == nil || result.Status == SupplyChainMatchRunStatusMatched || len(result.Publications) != 0 {
+			t.Fatalf("cross-tenant candidate must not match, got %+v", result)
+		}
+		if fixture.count(&model.SupplyChainMatchPair{}) != 0 || fixture.count(&model.SupplyChainNotificationEvent{}) != 0 {
+			t.Fatal("cross-tenant candidate must not create pair or notification")
+		}
+	})
+	t.Run("self pair", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		config := fixture.config(&supplyChainWorkerVisibilityStub{})
+		config.Recall = &supplyChainWorkerRecallSelfStub{candidate: repository.SupplyChainMatchRunRecallCandidate{CustomerID: fixture.sellerCustomer.ID, SourceAccountID: fixture.sellerAccountID, Revision: 1}}
+		result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result == nil || len(result.Publications) != 0 {
+			t.Fatalf("self pair must not publish, got %+v", result)
+		}
+		if fixture.count(&model.SupplyChainMatchPair{}) != 0 || fixture.count(&model.SupplyChainNotificationEvent{}) != 0 {
+			t.Fatal("self pair must not create pair or notification")
+		}
+	})
+}
+
+func TestSupplyChainMatchWorkerRequiresRealAuthorizationAdapters(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	config := fixture.config(&supplyChainWorkerVisibilityStub{})
+	config.AccessAuthorizer = nil
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if !errors.Is(err, ErrSupplyChainMatchWorkerUnavailable) {
+		t.Fatalf("missing authorizer must fail closed, got %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusTechnicalFailure {
+		t.Fatalf("unexpected unavailable result %+v", result)
+	}
+	if fixture.count(&model.SupplyChainMatchPair{}) != 0 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+		t.Fatal("missing authorization adapter must not persist rows")
+	}
+}
+
+func TestSupplyChainMatchProductionAccessAuthorizerRejectsCrossTenantAndExpired(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	matchRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(fixture.db)
+	scopeReader := fixture.scopeReader()
+	authorizer := NewSupplyChainProductionMatchAccessAuthorizer(
+		matchRepository, scopeReader, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db), fixture.clock,
+	)
+	itemRequest := SupplyChainMatchItemAuthorizationRequest{
+		TenantID: fixture.tenantID, ScopeID: fixture.scope.ID, ScopeVersion: fixture.scope.Version,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		ItemID: fixture.buyerItem.ID, Revision: 1, CustomerID: fixture.buyerCustomer.ID,
+		Role: model.SupplyChainRoleBuyer, SourceAccountID: fixture.buyerAccountID,
+	}
+	allowed, err := authorizer.AuthorizeSupplyChainMatchItem(fixture.ctx, itemRequest)
+	if err != nil || !allowed {
+		t.Fatalf("current authorized item must be allowed, allowed=%t err=%v", allowed, err)
+	}
+	foreign := itemRequest
+	foreign.TenantID = fixture.tenantID + 1
+	allowed, err = authorizer.AuthorizeSupplyChainMatchItem(fixture.ctx, foreign)
+	if err != nil || allowed {
+		t.Fatalf("cross-tenant item request must be denied, allowed=%t err=%v", allowed, err)
+	}
+	sourceRequest := SupplyChainMatchSourceAuthorizationRequest{
+		TenantID: fixture.tenantID, ScopeID: fixture.scope.ID, ScopeVersion: fixture.scope.Version,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		ItemID: fixture.buyerItem.ID, Revision: 1, EvidenceID: fixture.buyerEvidence.ID,
+		SourceType: fixture.buyerEvidence.SourceType, ChannelAccountID: fixture.buyerEvidence.ChannelAccountID,
+		ConversationID: fixture.buyerEvidence.ConversationID, SystemMessageID: fixture.buyerEvidence.SystemMessageID,
+		ExternalEventID: fixture.buyerEvidence.ExternalEventID, AuthorID: fixture.buyerEvidence.AuthorID,
+	}
+	allowed, err = authorizer.AuthorizeSupplyChainMatchSource(fixture.ctx, sourceRequest)
+	if err != nil || !allowed {
+		t.Fatalf("current source message must be allowed, allowed=%t err=%v", allowed, err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.MessageHub{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerHub.ID).Update("recalled_at", fixture.now).Error; err != nil {
+		t.Fatal(err)
+	}
+	allowed, err = authorizer.AuthorizeSupplyChainMatchSource(fixture.ctx, sourceRequest)
+	if err != nil || allowed {
+		t.Fatalf("recalled source message must be denied, allowed=%t err=%v", allowed, err)
+	}
+}
+
+func TestSupplyChainProductionNotificationVisibilityAuthorizerUsesCurrentPermissions(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	permission := NewCustomerPermissionService()
+	sourceResolver := NewSupplyChainQuerySourcePermissionResolver(permission, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db))
+	authorizer := NewSupplyChainProductionNotificationVisibilityAuthorizer(
+		permission, sourceResolver, repository.NewSupplyChainMatchRunRepositoryWithDB(fixture.db), fixture.clock,
+	)
+	request := SupplyChainNotificationVisibilityRequest{
+		TenantID: fixture.tenantID, EmployeeUserID: fixture.admin.ID,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		Buyer: SupplyChainNotificationVisibilitySide{
+			CustomerID: fixture.buyerCustomer.ID, ItemID: fixture.buyerItem.ID, SourceAccountID: fixture.buyerAccountID,
+			Sources: []SupplyChainNotificationVisibilitySource{{
+				AccountID: fixture.buyerEvidence.ChannelAccountID, SessionID: fixture.buyerEvidence.ConversationID,
+				MessageID: fmt.Sprintf("%d", fixture.buyerEvidence.SystemMessageID), AuthorID: fixture.buyerEvidence.AuthorID,
+			}},
+		},
+		Seller: SupplyChainNotificationVisibilitySide{
+			CustomerID: fixture.sellerCustomer.ID, ItemID: fixture.sellerItem.ID, SourceAccountID: fixture.sellerAccountID,
+			Sources: []SupplyChainNotificationVisibilitySource{{
+				AccountID: fixture.sellerEvidence.ChannelAccountID, SessionID: fixture.sellerEvidence.ConversationID,
+				MessageID: fmt.Sprintf("%d", fixture.sellerEvidence.SystemMessageID), AuthorID: fixture.sellerEvidence.AuthorID,
+			}},
+		},
+	}
+	result, err := authorizer.AuthorizeSupplyChainNotificationVisibility(fixture.ctx, request)
+	if err != nil {
+		t.Fatalf("authorize admin visibility: %v", err)
+	}
+	if !result.Buyer.Proven || !result.Buyer.Customer || !result.Buyer.Item || len(result.Buyer.Sources) != 1 || !result.Buyer.Sources[0] ||
+		!result.Seller.Proven || !result.Seller.Customer || !result.Seller.Item || len(result.Seller.Sources) != 1 || !result.Seller.Sources[0] {
+		t.Fatalf("admin with all-account scope must have verified full visibility, got %+v", result)
+	}
+	request.EmployeeUserID = fixture.employee.ID
+	result, err = authorizer.AuthorizeSupplyChainNotificationVisibility(fixture.ctx, request)
+	if err != nil {
+		t.Fatalf("authorize restricted employee visibility: %v", err)
+	}
+	if !result.Buyer.Proven || result.Buyer.Customer || result.Buyer.Item || len(result.Buyer.Sources) != 1 || result.Buyer.Sources[0] ||
+		!result.Seller.Proven || result.Seller.Customer || result.Seller.Item || len(result.Seller.Sources) != 1 || result.Seller.Sources[0] {
+		t.Fatalf("employee without grants must be proven but denied object/source visibility, got %+v", result)
+	}
+}

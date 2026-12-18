@@ -1,0 +1,182 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/service"
+
+	"github.com/gin-gonic/gin"
+)
+
+type supplyChainNotificationDetailServiceStub struct {
+	calls   int
+	request service.SupplyChainNotificationDetailRequest
+	view    *service.SupplyChainNotificationView
+	err     error
+}
+
+func (stub *supplyChainNotificationDetailServiceStub) ReadSupplyChainNotificationDetail(_ context.Context, request service.SupplyChainNotificationDetailRequest) (*service.SupplyChainNotificationView, error) {
+	stub.calls++
+	stub.request = request
+	return stub.view, stub.err
+}
+
+func supplyChainNotificationDetailTestContext(tenantID, userID uint, notificationID, recipientID string) (*gin.Context, *httptest.ResponseRecorder) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	request := httptest.NewRequest(http.MethodGet, "/api/supply-chain/notifications/"+notificationID+"/recipients/"+recipientID, nil)
+	request = request.WithContext(tenant.WithTenantID(request.Context(), tenantID))
+	ctx.Request = request
+	if userID > 0 {
+		ctx.Set("user_id", userID)
+	}
+	ctx.Params = gin.Params{{Key: "notification_id", Value: notificationID}, {Key: "recipient_id", Value: recipientID}}
+	return ctx, recorder
+}
+
+func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *testing.T) {
+	stub := &supplyChainNotificationDetailServiceStub{view: &service.SupplyChainNotificationView{
+		TenantID: 19, EventID: "event-1", RecipientID: "55", Kind: service.SupplyChainNotificationFullView,
+		Buyer: &service.SupplyChainNotificationSideSummary{
+			TenantID: 19, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
+			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业", Price: "预算8000", TimeLocation: "12月21日上海",
+			Sources: []service.SupplyChainNotificationSourceSummary{{SessionID: "session-buyer", MessageID: "message-buyer", Excerpt: "买方原话"}},
+		},
+		Seller: &service.SupplyChainNotificationSideSummary{
+			TenantID: 19, CustomerID: "customer-seller", CustomerName: "卖方乙", Channel: "微信", AccountID: "account-d", AccountName: "卖方账号",
+			Role: "seller", ItemID: "item-seller", ItemName: "投流服务", Specification: "上海美业", Price: "报价7000", TimeLocation: "12月20日上海",
+			Sources: []service.SupplyChainNotificationSourceSummary{{SessionID: "session-seller", MessageID: "message-seller", Excerpt: "卖方原话"}},
+		},
+	}}
+	detailController := NewSupplyChainNotificationDetailController(stub)
+	ctx, recorder := supplyChainNotificationDetailTestContext(19, 23, "event-1", "55")
+	detailController.Read(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if stub.calls != 1 || stub.request.TenantID != 19 || stub.request.ViewerUserID != 23 ||
+		stub.request.NotificationID != "event-1" || stub.request.RecipientID != 55 {
+		t.Fatalf("authenticated identity was not propagated: %+v", stub.request)
+	}
+	var envelope struct {
+		Code int            `json:"code"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("invalid response json: %v body=%s", err, recorder.Body.String())
+	}
+	data := envelope.Data
+	if envelope.Code != 0 || data["tenant_id"] != float64(19) || data["event_id"] != "event-1" ||
+		data["recipient_id"] != "55" || data["kind"] != service.SupplyChainNotificationFullView {
+		t.Fatalf("unexpected detail response: %s", recorder.Body.String())
+	}
+	buyer, ok := data["buyer"].(map[string]any)
+	if !ok || buyer["customer_id"] != "customer-buyer" || buyer["customer_name"] != "买方甲" ||
+		buyer["item_id"] != "item-buyer" || buyer["price"] != "预算8000" || buyer["specification"] != "上海美业" {
+		t.Fatalf("buyer whitelist summary is wrong: %s", recorder.Body.String())
+	}
+	sources, ok := buyer["sources"].([]any)
+	if !ok || len(sources) != 1 {
+		t.Fatalf("buyer sources are wrong: %s", recorder.Body.String())
+	}
+	source := sources[0].(map[string]any)
+	if source["session_id"] != "session-buyer" || source["message_id"] != "message-buyer" || source["excerpt"] != "买方原话" {
+		t.Fatalf("source whitelist fields are wrong: %s", recorder.Body.String())
+	}
+	seller, ok := data["seller"].(map[string]any)
+	if !ok || seller["customer_name"] != "卖方乙" {
+		t.Fatalf("seller whitelist summary is wrong: %s", recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	for _, forbidden := range []string{"author", "account_id_author", "updated_at", "created_at", "qualification", "raw", "recipient_member", "group_id"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("response leaked internal field %q: %s", forbidden, body)
+		}
+	}
+	if strings.Contains(body, "卖方乙") && strings.Contains(body, "author-seller") {
+		t.Fatalf("unexpected hidden seller author: %s", body)
+	}
+}
+
+func TestSupplyChainNotificationDetailControllerSafeTaskAndUniformDenial(t *testing.T) {
+	t.Run("safe task", func(t *testing.T) {
+		stub := &supplyChainNotificationDetailServiceStub{view: &service.SupplyChainNotificationView{
+			TenantID: 19, EventID: "event-1", RecipientID: "55",
+			Kind: service.SupplyChainNotificationSafeTaskView, Task: "有一条新的供需线索待处理",
+		}}
+		detailController := NewSupplyChainNotificationDetailController(stub)
+		ctx, recorder := supplyChainNotificationDetailTestContext(19, 23, "event-1", "55")
+		detailController.Read(ctx)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		var envelope struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("invalid response json: %v", err)
+		}
+		if envelope.Data["kind"] != service.SupplyChainNotificationSafeTaskView || envelope.Data["task"] != "有一条新的供需线索待处理" {
+			t.Fatalf("safe task response wrong: %s", recorder.Body.String())
+		}
+		if _, exists := envelope.Data["buyer"]; exists {
+			t.Fatalf("safe task must not include buyer: %s", recorder.Body.String())
+		}
+		if _, exists := envelope.Data["seller"]; exists {
+			t.Fatalf("safe task must not include seller: %s", recorder.Body.String())
+		}
+	})
+	t.Run("forbidden maps to uniform not found", func(t *testing.T) {
+		stub := &supplyChainNotificationDetailServiceStub{err: service.ErrSupplyChainNotificationDetailForbidden}
+		detailController := NewSupplyChainNotificationDetailController(stub)
+		ctx, recorder := supplyChainNotificationDetailTestContext(19, 23, "event-1", "55")
+		detailController.Read(ctx)
+		if recorder.Code != http.StatusNotFound {
+			t.Fatalf("expected uniform 404, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+	t.Run("unavailable maps to unauthorized", func(t *testing.T) {
+		stub := &supplyChainNotificationDetailServiceStub{err: service.ErrSupplyChainNotificationDetailUnavailable}
+		detailController := NewSupplyChainNotificationDetailController(stub)
+		ctx, recorder := supplyChainNotificationDetailTestContext(19, 23, "event-1", "55")
+		detailController.Read(ctx)
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+	t.Run("invalid recipient id", func(t *testing.T) {
+		stub := &supplyChainNotificationDetailServiceStub{}
+		detailController := NewSupplyChainNotificationDetailController(stub)
+		ctx, recorder := supplyChainNotificationDetailTestContext(19, 23, "event-1", "not-a-number")
+		detailController.Read(ctx)
+		if recorder.Code != http.StatusBadRequest || stub.calls != 0 {
+			t.Fatalf("invalid recipient id must reject before service, got %d calls=%d body=%s", recorder.Code, stub.calls, recorder.Body.String())
+		}
+	})
+	t.Run("missing user identity", func(t *testing.T) {
+		stub := &supplyChainNotificationDetailServiceStub{err: service.ErrSupplyChainNotificationDetailUnavailable}
+		detailController := NewSupplyChainNotificationDetailController(stub)
+		ctx, recorder := supplyChainNotificationDetailTestContext(19, 0, "event-1", "55")
+		detailController.Read(ctx)
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("missing user identity must fail closed, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+	t.Run("unexpected error", func(t *testing.T) {
+		stub := &supplyChainNotificationDetailServiceStub{err: errors.New("boom")}
+		detailController := NewSupplyChainNotificationDetailController(stub)
+		ctx, recorder := supplyChainNotificationDetailTestContext(19, 23, "event-1", "55")
+		detailController.Read(ctx)
+		if recorder.Code != http.StatusInternalServerError {
+			t.Fatalf("expected 500, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+}

@@ -593,6 +593,7 @@
     "leadConfigGroup": "Configuration des leads",
     "leadEvidenceGroup": "Évaluations et leads",
     "leadMiningAgents": "Agents de découverte de leads",
+    "supplyChain": "Agent de chaîne d’approvisionnement",
     "leadNotifyRoutes": "Routes de notification",
     "leadEvidence": "Évaluation et preuves",
     "leadArchive": "Archive des leads",

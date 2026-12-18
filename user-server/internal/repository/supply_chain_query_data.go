@@ -1,0 +1,592 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strconv"
+	"strings"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+
+	"gorm.io/gorm"
+)
+
+var (
+	ErrSupplyChainQueryScopeInvalid     = errors.New("supply-chain query repository scope invalid")
+	ErrSupplyChainQueryDataInvalid      = errors.New("supply-chain query data invalid")
+	ErrSupplyChainQueryProofUnavailable = errors.New("supply-chain query proof unavailable")
+	ErrSupplyChainQueryProofInvalid     = errors.New("supply-chain query proof invalid")
+)
+
+type SupplyChainQueryDataRequest struct {
+	ViewerUserID      uint
+	AccountIDs        []string
+	AccountID         string
+	CustomerID        string
+	ItemID            string
+	Role              string
+	Status            string
+	MessageID         string
+	IncludeHistorical bool
+}
+
+type SupplyChainQueryTenantProof struct {
+	TenantID uint
+	Current  bool
+}
+
+type SupplyChainQueryAccountProof struct {
+	TenantID     uint
+	ViewerUserID uint
+	AccountID    string
+	Current      bool
+	Allowed      bool
+}
+
+type SupplyChainQueryCustomerProof struct {
+	TenantID     uint
+	ViewerUserID uint
+	CustomerID   string
+	Current      bool
+	Allowed      bool
+}
+
+type SupplyChainQuerySourceProof struct {
+	TenantID     uint
+	ViewerUserID uint
+	AccountID    string
+	SessionID    string
+	MessageID    string
+	AuthorID     string
+	Current      bool
+	Allowed      bool
+}
+
+type SupplyChainQueryProofSet struct {
+	Tenant    SupplyChainQueryTenantProof
+	Accounts  []SupplyChainQueryAccountProof
+	Customers []SupplyChainQueryCustomerProof
+	Sources   []SupplyChainQuerySourceProof
+}
+
+type SupplyChainQuerySourceReference struct {
+	AccountID string
+	SessionID string
+	MessageID string
+	AuthorID  string
+}
+
+type SupplyChainQueryProofRequest struct {
+	TenantID     uint
+	ViewerUserID uint
+	AccountIDs   []string
+	CustomerIDs  []string
+	Sources      []SupplyChainQuerySourceReference
+}
+
+type SupplyChainQueryProofProvider interface {
+	LoadSupplyChainQueryProofs(context.Context, SupplyChainQueryProofRequest) (SupplyChainQueryProofSet, error)
+}
+
+type SupplyChainQueryDataEvidence struct {
+	SourceAccountID string
+	SessionID       string
+	MessageID       string
+	AuthorID        string
+	Excerpt         string
+}
+
+type SupplyChainQueryDataItem struct {
+	ItemID          string
+	CustomerID      string
+	CustomerName    string
+	Role            string
+	SourceAccountID string
+	Title           string
+	Specification   string
+	Price           string
+	Historical      bool
+	Status          string
+	Evidence        []SupplyChainQueryDataEvidence
+}
+
+type SupplyChainQueryDataPair struct {
+	PairID       string
+	BuyerItemID  string
+	SellerItemID string
+}
+
+type SupplyChainQueryDataTask struct {
+	TenantID uint
+	Status   string
+}
+
+type SupplyChainQueryData struct {
+	TenantID uint
+	Items    []SupplyChainQueryDataItem
+	Pairs    []SupplyChainQueryDataPair
+	Task     SupplyChainQueryDataTask
+	Proofs   SupplyChainQueryProofSet
+}
+
+type SupplyChainQueryDataProvider struct {
+	database      *gorm.DB
+	proofProvider SupplyChainQueryProofProvider
+}
+
+func NewSupplyChainQueryDataProviderWithDB(database *gorm.DB, proofProvider SupplyChainQueryProofProvider) *SupplyChainQueryDataProvider {
+	return &SupplyChainQueryDataProvider{database: database, proofProvider: proofProvider}
+}
+
+func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx context.Context, tenantID uint, request SupplyChainQueryDataRequest) (*SupplyChainQueryData, error) {
+	if !validSupplyChainQueryDataScope(provider, ctx, tenantID, request) {
+		return nil, ErrSupplyChainQueryScopeInvalid
+	}
+	if provider.proofProvider == nil {
+		return nil, ErrSupplyChainQueryProofUnavailable
+	}
+	role := strings.TrimSpace(request.Role)
+	status := strings.TrimSpace(request.Status)
+	if (role != "" && role != model.SupplyChainRoleBuyer && role != model.SupplyChainRoleSeller) || (status != "" && !validSupplyChainQueryItemStatus(status)) {
+		return nil, ErrSupplyChainQueryDataInvalid
+	}
+	accountID := strings.TrimSpace(request.AccountID)
+	customerID := strings.TrimSpace(request.CustomerID)
+	itemID := strings.TrimSpace(request.ItemID)
+	items, err := provider.loadSupplyChainQueryItems(ctx, tenantID, request.AccountIDs, role, status, accountID, customerID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	itemMap := make(map[string]SupplyChainQueryDataItem, len(items))
+	for index := range items {
+		itemMap[items[index].ItemID] = items[index]
+	}
+	if err := provider.attachSupplyChainQueryRevisionDetails(ctx, tenantID, items); err != nil {
+		return nil, err
+	}
+	if err := provider.attachSupplyChainQueryCustomerNames(ctx, tenantID, items); err != nil {
+		return nil, err
+	}
+	if err := provider.attachSupplyChainQueryEvidence(ctx, tenantID, items); err != nil {
+		return nil, err
+	}
+	for index := range items {
+		itemMap[items[index].ItemID] = items[index]
+	}
+	pairs, err := provider.loadSupplyChainQueryPairs(ctx, tenantID, items, itemMap)
+	if err != nil {
+		return nil, err
+	}
+	task, err := provider.loadSupplyChainQueryTask(ctx, tenantID, request, accountID)
+	if err != nil {
+		return nil, err
+	}
+	proofRequest := buildSupplyChainQueryProofRequest(tenantID, request.ViewerUserID, items)
+	proofs, err := provider.proofProvider.LoadSupplyChainQueryProofs(ctx, proofRequest)
+	if err != nil {
+		return nil, errors.Join(ErrSupplyChainQueryProofUnavailable, err)
+	}
+	if err := validateSupplyChainQueryProofs(tenantID, request.ViewerUserID, proofs); err != nil {
+		return nil, err
+	}
+	return &SupplyChainQueryData{
+		TenantID: tenantID, Items: items, Pairs: pairs, Task: task, Proofs: proofs,
+	}, nil
+}
+
+func validSupplyChainQueryDataScope(provider *SupplyChainQueryDataProvider, ctx context.Context, tenantID uint, request SupplyChainQueryDataRequest) bool {
+	if provider == nil || provider.database == nil || ctx == nil || tenant.IsSystemScope(ctx) || tenantID == 0 || request.ViewerUserID == 0 {
+		return false
+	}
+	contextTenantID, ok := tenant.FromContext(ctx)
+	return ok && contextTenantID != 0 && contextTenantID == tenantID
+}
+
+func validSupplyChainQueryItemStatus(status string) bool {
+	switch status {
+	case "review_required", "active", "paused", "fulfilled", "withdrawn", "expired", "archived":
+		return true
+	default:
+		return false
+	}
+}
+
+func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
+	ctx context.Context,
+	tenantID uint,
+	accountIDs []string,
+	role string,
+	status string,
+	accountID string,
+	customerID string,
+	itemID string,
+) ([]SupplyChainQueryDataItem, error) {
+	query := provider.database.WithContext(ctx).Model(&model.SupplyChainItem{}).Where("tenant_id = ?", tenantID)
+	scopedAccounts := uniqueSupplyChainQueryStrings(accountIDs)
+	if len(scopedAccounts) > 0 {
+		query = query.Where("source_account_id IN ?", scopedAccounts)
+	}
+	if role != "" {
+		query = query.Where("role = ?", role)
+	}
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	if accountID != "" {
+		query = query.Where("source_account_id = ?", accountID)
+	}
+	if customerID != "" {
+		query = query.Where("customer_id = ?", customerID)
+	}
+	if itemID != "" {
+		query = query.Where("id = ?", itemID)
+	}
+	var rows []model.SupplyChainItem
+	if err := query.Order("customer_id ASC").Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	items := make([]SupplyChainQueryDataItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, SupplyChainQueryDataItem{
+			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
+			Historical: row.Status != "active", Status: row.Status, Evidence: []SupplyChainQueryDataEvidence{},
+		})
+	}
+	return items, nil
+}
+
+func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDetails(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	itemIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		itemIDs = append(itemIDs, item.ItemID)
+	}
+	var revisions []model.SupplyChainItemRevision
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND item_id IN ?", tenantID, itemIDs).
+		Order("item_id ASC").Order("revision DESC").
+		Find(&revisions).Error; err != nil {
+		return err
+	}
+	latest := make(map[string]model.SupplyChainItemRevision, len(items))
+	for _, revision := range revisions {
+		if _, exists := latest[revision.ItemID]; !exists {
+			latest[revision.ItemID] = revision
+		}
+	}
+	for index := range items {
+		revision, exists := latest[items[index].ItemID]
+		if !exists {
+			continue
+		}
+		items[index].Title = revision.Title
+		items[index].Specification = supplyChainQuerySpecificationText(revision)
+		items[index].Price = supplyChainQueryPriceText(revision.PriceJSON)
+	}
+	return nil
+}
+
+func supplyChainQuerySpecificationText(revision model.SupplyChainItemRevision) string {
+	raw := strings.TrimSpace(revision.SpecificationsJSON)
+	if raw != "" && raw != "{}" && raw != "null" {
+		var decoded map[string]any
+		if json.Unmarshal([]byte(raw), &decoded) == nil {
+			if value, ok := decoded["raw"].(string); ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value)
+			}
+		}
+		return raw
+	}
+	if strings.TrimSpace(revision.ProductServiceType) != "" {
+		return strings.TrimSpace(revision.ProductServiceType)
+	}
+	return strings.TrimSpace(revision.Description)
+}
+
+func supplyChainQueryPriceText(rawJSON string) string {
+	raw := strings.TrimSpace(rawJSON)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	var decoded map[string]any
+	if json.Unmarshal([]byte(raw), &decoded) == nil {
+		if value, ok := decoded["raw"].(string); ok {
+			return strings.TrimSpace(value)
+		}
+	}
+	return raw
+}
+
+func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryCustomerNames(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
+	customerIDs := uniqueSupplyChainQueryStrings(func() []string {
+		values := make([]string, 0, len(items))
+		for _, item := range items {
+			values = append(values, item.CustomerID)
+		}
+		return values
+	}())
+	if len(customerIDs) == 0 {
+		return nil
+	}
+	var customers []model.Customer
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND id IN ?", tenantID, customerIDs).
+		Find(&customers).Error; err != nil {
+		return err
+	}
+	names := make(map[string]string, len(customers))
+	for _, customer := range customers {
+		names[customer.ID] = customer.Name
+	}
+	for index := range items {
+		items[index].CustomerName = names[items[index].CustomerID]
+	}
+	return nil
+}
+
+func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidence(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	indexByID := make(map[string]int, len(items))
+	itemIDs := make([]string, 0, len(items))
+	for index, item := range items {
+		indexByID[item.ItemID] = index
+		itemIDs = append(itemIDs, item.ItemID)
+	}
+	var rows []model.SupplyChainItemEvidence
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND item_id IN ?", tenantID, itemIDs).
+		Order("item_id ASC").Order("item_revision ASC").Order("occurred_at ASC").Order("id ASC").
+		Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		sourceAccountID := strings.TrimSpace(row.ChannelAccountID)
+		sessionID := strings.TrimSpace(row.ConversationID)
+		authorID := strings.TrimSpace(row.AuthorID)
+		messageID := supplyChainQueryEvidenceMessageID(row)
+		if sourceAccountID == "" || sessionID == "" || messageID == "" || authorID == "" {
+			continue
+		}
+		index, exists := indexByID[row.ItemID]
+		if !exists {
+			continue
+		}
+		items[index].Evidence = append(items[index].Evidence, SupplyChainQueryDataEvidence{
+			SourceAccountID: sourceAccountID, SessionID: sessionID, MessageID: messageID,
+			AuthorID: authorID, Excerpt: row.QuoteReference,
+		})
+	}
+	return nil
+}
+
+func supplyChainQueryEvidenceMessageID(row model.SupplyChainItemEvidence) string {
+	switch strings.TrimSpace(row.SourceType) {
+	case "system_message":
+		if row.SystemMessageID > 0 {
+			return strconv.FormatUint(row.SystemMessageID, 10)
+		}
+		return ""
+	case "external_event":
+		return strings.TrimSpace(row.ExternalEventID)
+	default:
+		return ""
+	}
+}
+
+func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
+	ctx context.Context,
+	tenantID uint,
+	items []SupplyChainQueryDataItem,
+	itemMap map[string]SupplyChainQueryDataItem,
+) ([]SupplyChainQueryDataPair, error) {
+	if len(items) == 0 {
+		return []SupplyChainQueryDataPair{}, nil
+	}
+	itemIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		itemIDs = append(itemIDs, item.ItemID)
+	}
+	var rows []model.SupplyChainMatchPair
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ?", tenantID, itemIDs, itemIDs).
+		Where("status NOT IN ?", []string{"invalidated", "rejected"}).
+		Order("id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	pairs := make([]SupplyChainQueryDataPair, 0, len(rows))
+	for _, row := range rows {
+		buyer, buyerExists := itemMap[row.BuyerItemID]
+		seller, sellerExists := itemMap[row.SellerItemID]
+		if !buyerExists || !sellerExists || buyer.Role != model.SupplyChainRoleBuyer || seller.Role != model.SupplyChainRoleSeller || row.BuyerItemID == row.SellerItemID {
+			continue
+		}
+		pairs = append(pairs, SupplyChainQueryDataPair{PairID: row.ID, BuyerItemID: row.BuyerItemID, SellerItemID: row.SellerItemID})
+	}
+	return pairs, nil
+}
+
+func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryTask(ctx context.Context, tenantID uint, request SupplyChainQueryDataRequest, accountID string) (SupplyChainQueryDataTask, error) {
+	accountIDs := uniqueSupplyChainQueryStrings(request.AccountIDs)
+	if len(accountIDs) == 0 {
+		return SupplyChainQueryDataTask{}, nil
+	}
+	query := provider.database.WithContext(ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND channel_account_id IN ?", tenantID, accountIDs)
+	if accountID != "" {
+		query = query.Where("channel_account_id = ?", accountID)
+	}
+	if messageID := strings.TrimSpace(request.MessageID); messageID != "" {
+		if numericID, err := strconv.ParseUint(messageID, 10, 64); err == nil && numericID > 0 {
+			query = query.Where("system_message_id = ?", numericID)
+		} else {
+			return SupplyChainQueryDataTask{}, nil
+		}
+	}
+	var task model.SupplyChainTask
+	err := query.Order("updated_at DESC").Order("created_at DESC").Order("id DESC").First(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return SupplyChainQueryDataTask{}, nil
+	}
+	if err != nil {
+		return SupplyChainQueryDataTask{}, err
+	}
+	return SupplyChainQueryDataTask{TenantID: tenantID, Status: supplyChainQueryTaskStatus(task.Status)}, nil
+}
+
+func supplyChainQueryTaskStatus(status string) string {
+	switch strings.TrimSpace(status) {
+	case model.SupplyChainStatusPending:
+		return "pending"
+	case model.SupplyChainStatusRunning:
+		return "running"
+	case model.SupplyChainStatusFailed:
+		return "failed"
+	case model.SupplyChainStatusComplete:
+		return "completed"
+	default:
+		return "none"
+	}
+}
+
+func buildSupplyChainQueryProofRequest(tenantID uint, viewerUserID uint, items []SupplyChainQueryDataItem) SupplyChainQueryProofRequest {
+	accountIDs := make([]string, 0)
+	customerIDs := make([]string, 0)
+	sources := make([]SupplyChainQuerySourceReference, 0)
+	seenAccounts := make(map[string]struct{})
+	seenCustomers := make(map[string]struct{})
+	seenSources := make(map[SupplyChainQuerySourceReference]struct{})
+	for _, item := range items {
+		if item.SourceAccountID != "" {
+			if _, exists := seenAccounts[item.SourceAccountID]; !exists {
+				seenAccounts[item.SourceAccountID] = struct{}{}
+				accountIDs = append(accountIDs, item.SourceAccountID)
+			}
+		}
+		if item.CustomerID != "" {
+			if _, exists := seenCustomers[item.CustomerID]; !exists {
+				seenCustomers[item.CustomerID] = struct{}{}
+				customerIDs = append(customerIDs, item.CustomerID)
+			}
+		}
+		for _, evidence := range item.Evidence {
+			if _, exists := seenAccounts[evidence.SourceAccountID]; !exists && evidence.SourceAccountID != "" {
+				seenAccounts[evidence.SourceAccountID] = struct{}{}
+				accountIDs = append(accountIDs, evidence.SourceAccountID)
+			}
+			source := SupplyChainQuerySourceReference{
+				AccountID: evidence.SourceAccountID, SessionID: evidence.SessionID,
+				MessageID: evidence.MessageID, AuthorID: evidence.AuthorID,
+			}
+			if _, exists := seenSources[source]; !exists {
+				seenSources[source] = struct{}{}
+				sources = append(sources, source)
+			}
+		}
+	}
+	sort.Strings(accountIDs)
+	sort.Strings(customerIDs)
+	sort.Slice(sources, func(left, right int) bool {
+		if sources[left].AccountID != sources[right].AccountID {
+			return sources[left].AccountID < sources[right].AccountID
+		}
+		if sources[left].SessionID != sources[right].SessionID {
+			return sources[left].SessionID < sources[right].SessionID
+		}
+		if sources[left].MessageID != sources[right].MessageID {
+			return sources[left].MessageID < sources[right].MessageID
+		}
+		return sources[left].AuthorID < sources[right].AuthorID
+	})
+	return SupplyChainQueryProofRequest{
+		TenantID: tenantID, ViewerUserID: viewerUserID, AccountIDs: accountIDs, CustomerIDs: customerIDs, Sources: sources,
+	}
+}
+
+func validateSupplyChainQueryProofs(tenantID uint, viewerUserID uint, proofs SupplyChainQueryProofSet) error {
+	if !proofs.Tenant.Current || proofs.Tenant.TenantID != tenantID {
+		return ErrSupplyChainQueryProofInvalid
+	}
+	accountKeys := make(map[string]struct{}, len(proofs.Accounts))
+	for _, proof := range proofs.Accounts {
+		proof.AccountID = strings.TrimSpace(proof.AccountID)
+		if proof.TenantID != tenantID || proof.ViewerUserID != viewerUserID || proof.AccountID == "" {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		if _, exists := accountKeys[proof.AccountID]; exists {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		accountKeys[proof.AccountID] = struct{}{}
+	}
+	customerKeys := make(map[string]struct{}, len(proofs.Customers))
+	for _, proof := range proofs.Customers {
+		proof.CustomerID = strings.TrimSpace(proof.CustomerID)
+		if proof.TenantID != tenantID || proof.ViewerUserID != viewerUserID || proof.CustomerID == "" {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		if _, exists := customerKeys[proof.CustomerID]; exists {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		customerKeys[proof.CustomerID] = struct{}{}
+	}
+	sourceKeys := make(map[SupplyChainQuerySourceReference]struct{}, len(proofs.Sources))
+	for _, proof := range proofs.Sources {
+		source := SupplyChainQuerySourceReference{
+			AccountID: strings.TrimSpace(proof.AccountID), SessionID: strings.TrimSpace(proof.SessionID),
+			MessageID: strings.TrimSpace(proof.MessageID), AuthorID: strings.TrimSpace(proof.AuthorID),
+		}
+		if proof.TenantID != tenantID || proof.ViewerUserID != viewerUserID ||
+			source.AccountID == "" || source.SessionID == "" || source.MessageID == "" || source.AuthorID == "" {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		if _, exists := sourceKeys[source]; exists {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		sourceKeys[source] = struct{}{}
+	}
+	return nil
+}
+
+func uniqueSupplyChainQueryStrings(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		unique = append(unique, value)
+	}
+	return unique
+}

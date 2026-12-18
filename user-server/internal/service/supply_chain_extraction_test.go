@@ -1,0 +1,180 @@
+package service
+
+import (
+	"testing"
+
+	"hivemtk-user/internal/model"
+)
+
+func TestNormalizeSupplyChainBuyerDraft(t *testing.T) {
+	source := syntheticSupplyChainMessageHub()
+	input := SupplyChainBuyerDraftInput{
+		Role: model.SupplyChainRoleBuyer,
+		SupplyChainDraftFields: SupplyChainDraftFields{
+			Title:              " 上海美业投流 ",
+			ProductServiceType: "广告投放",
+			Description:        "预算八千元",
+			Specifications:     []SupplyChainSpecificationDraft{{Name: "平台", Value: "抖音"}},
+			Price:              "预算8000元/项目",
+			TimeWindow:         "2027年3月",
+			Evidence: []SupplyChainFieldEvidenceDraft{
+				{Field: "title", Quote: "上海美业投流"},
+				{Field: "product_service_type", Quote: "投流"},
+				{Field: "description", Quote: "预算八千元"},
+				{Field: "specifications.平台", Quote: "抖音"},
+				{Field: "price", Quote: "预算8000元/项目"},
+				{Field: "time_window", Quote: "2027年3月"},
+			},
+		},
+	}
+
+	got, err := NormalizeSupplyChainBuyerDraft(input, source)
+	if err != nil {
+		t.Fatalf("有效买方草稿应通过校验，实际错误：%v", err)
+	}
+	if got.Role != model.SupplyChainRoleBuyer || got.Status != "review_required" || got.SystemMessageID != uint64(source.ID) {
+		t.Fatalf("买方草稿的角色、复核状态或来源消息错误：%+v", got)
+	}
+	if got.Title != "上海美业投流" || got.ProductServiceType != "广告投放" || len(got.Evidence) != 6 {
+		t.Fatalf("买方字段未按预期规范化：%+v", got)
+	}
+	if got.Status == model.SupplyChainStatusActive {
+		t.Fatalf("新提取条目不得默认为 active：%+v", got)
+	}
+}
+
+func TestNormalizeSupplyChainSellerDraft(t *testing.T) {
+	source := syntheticSupplyChainMessageHub()
+	input := SupplyChainSellerDraftInput{
+		Role: model.SupplyChainRoleSeller,
+		SupplyChainDraftFields: SupplyChainDraftFields{
+			Title:              "英语家教",
+			ProductServiceType: "线上教学",
+			Description:        "提供初中英语辅导",
+			Evidence: []SupplyChainFieldEvidenceDraft{
+				{Field: "title", Quote: "英语家教"},
+				{Field: "product_service_type", Quote: "线上教学"},
+				{Field: "description", Quote: "提供初中英语辅导"},
+			},
+		},
+	}
+
+	got, err := NormalizeSupplyChainSellerDraft(input, source)
+	if err != nil {
+		t.Fatalf("有效卖方草稿应通过校验，实际错误：%v", err)
+	}
+	if got.Role != model.SupplyChainRoleSeller || got.Status != "review_required" || got.SystemMessageID != uint64(source.ID) {
+		t.Fatalf("卖方草稿的角色、复核状态或来源消息错误：%+v", got)
+	}
+}
+
+func TestNormalizeSupplyChainDraftPreservesLiteralEvidenceWhitespace(t *testing.T) {
+	source := syntheticSupplyChainMessageHub()
+	source.Content = "采购  五十 件金属部件，提供金属部件，材质  不锈钢"
+	input := SupplyChainDraftFields{
+		Title:              "金属部件采购",
+		ProductServiceType: "金属部件",
+		Description:        "采购五十件金属部件",
+		Specifications:     []SupplyChainSpecificationDraft{{Name: "材质", Value: "不锈钢"}},
+		Evidence: []SupplyChainFieldEvidenceDraft{
+			{Field: "title", Quote: "采购  五十 件金属部件"},
+			{Field: "product_service_type", Quote: "提供金属部件"},
+			{Field: "description", Quote: "采购  五十 件金属部件"},
+			{Field: "specifications.材质", Quote: "材质  不锈钢"},
+		},
+	}
+
+	got, err := normalizeSupplyChainDraft(model.SupplyChainRoleBuyer, input, source)
+	if err != nil {
+		t.Fatalf("保留来源原话的空白格式时应允许草稿规范化，实际错误：%v", err)
+	}
+	if got.Evidence[0].Quote != input.Evidence[0].Quote || got.Evidence[3].Quote != input.Evidence[3].Quote {
+		t.Fatalf("字段证据必须保留来源中的字面原话，got=%+v", got.Evidence)
+	}
+}
+
+func TestNormalizeSupplyChainDraftRejectsInvalidInput(t *testing.T) {
+	validFields := SupplyChainDraftFields{
+		Title:              "合成服务",
+		ProductServiceType: "咨询",
+		Description:        "提供项目咨询",
+		Evidence: []SupplyChainFieldEvidenceDraft{
+			{Field: "title", Quote: "合成服务"},
+			{Field: "product_service_type", Quote: "咨询"},
+			{Field: "description", Quote: "提供项目咨询"},
+		},
+	}
+	tests := []struct {
+		name   string
+		fields SupplyChainDraftFields
+		role   string
+		source model.MessageHub
+	}{
+		{name: "invalid buyer role", fields: validFields, role: "unknown", source: syntheticSupplyChainMessageHub()},
+		{name: "invalid role", fields: validFields, role: "unknown", source: syntheticSupplyChainMessageHub()},
+		{name: "missing title", fields: func() SupplyChainDraftFields { value := validFields; value.Title = " "; return value }(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "missing product service type", fields: func() SupplyChainDraftFields { value := validFields; value.ProductServiceType = ""; return value }(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "empty material facts", fields: SupplyChainDraftFields{Title: "资源", ProductServiceType: "服务", Evidence: []SupplyChainFieldEvidenceDraft{{Field: "title", Quote: "资源"}, {Field: "product_service_type", Quote: "服务"}}}, role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "missing field evidence", fields: func() SupplyChainDraftFields { value := validFields; value.Evidence = value.Evidence[:2]; return value }(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "empty evidence quote", fields: func() SupplyChainDraftFields { value := validFields; value.Evidence[0].Quote = " "; return value }(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "quote absent from source", fields: func() SupplyChainDraftFields {
+			value := validFields
+			value.Evidence[2].Quote = "不存在的原话"
+			return value
+		}(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "zero message id", fields: validFields, role: model.SupplyChainRoleBuyer, source: model.MessageHub{TenantID: 9, Platform: "wechat", AccountID: "synthetic-account", ConversationID: "synthetic-conversation", SenderID: "synthetic-sender", Direction: "inbound", Content: "合成服务 咨询 提供项目咨询"}},
+		{name: "outbound message", fields: validFields, role: model.SupplyChainRoleBuyer, source: func() model.MessageHub {
+			value := syntheticSupplyChainMessageHub()
+			value.Direction = "outbound"
+			return value
+		}()},
+		{name: "missing source identity", fields: validFields, role: model.SupplyChainRoleBuyer, source: func() model.MessageHub { value := syntheticSupplyChainMessageHub(); value.AccountID = ""; return value }()},
+		{name: "malformed specification", fields: func() SupplyChainDraftFields {
+			value := validFields
+			value.Specifications = []SupplyChainSpecificationDraft{{Name: "尺寸", Value: " "}}
+			value.Evidence = append(value.Evidence, SupplyChainFieldEvidenceDraft{Field: "specifications.尺寸", Quote: "尺寸"})
+			return value
+		}(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "duplicate normalized specification", fields: func() SupplyChainDraftFields {
+			value := validFields
+			value.Specifications = []SupplyChainSpecificationDraft{{Name: " 尺寸 ", Value: "大"}, {Name: "尺寸", Value: "大"}}
+			value.Evidence = append(value.Evidence, SupplyChainFieldEvidenceDraft{Field: "specifications.尺寸", Quote: "尺寸"})
+			return value
+		}(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "duplicate normalized evidence field", fields: func() SupplyChainDraftFields {
+			value := validFields
+			value.Evidence = append(value.Evidence, SupplyChainFieldEvidenceDraft{Field: " TITLE ", Quote: "合成服务"})
+			return value
+		}(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+		{name: "malformed title value", fields: func() SupplyChainDraftFields { value := validFields; value.Title = "名称\x00异常"; return value }(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := normalizeSupplyChainDraft(test.role, test.fields, test.source)
+			if err == nil {
+				t.Fatalf("不合法的合成草稿应被拒绝：%s", test.name)
+			}
+		})
+	}
+
+	if _, err := NormalizeSupplyChainBuyerDraft(SupplyChainBuyerDraftInput{Role: model.SupplyChainRoleSeller, SupplyChainDraftFields: validFields}, syntheticSupplyChainMessageHub()); err == nil {
+		t.Fatal("买方入口应拒绝卖方角色")
+	}
+	if _, err := NormalizeSupplyChainSellerDraft(SupplyChainSellerDraftInput{Role: model.SupplyChainRoleBuyer, SupplyChainDraftFields: validFields}, syntheticSupplyChainMessageHub()); err == nil {
+		t.Fatal("卖方入口应拒绝买方角色")
+	}
+}
+
+func syntheticSupplyChainMessageHub() model.MessageHub {
+	return model.MessageHub{
+		ID:             41,
+		TenantID:       9,
+		Platform:       "wechat",
+		AccountID:      "synthetic-account",
+		ConversationID: "synthetic-conversation",
+		SenderID:       "synthetic-sender",
+		Direction:      "inbound",
+		Content:        "上海美业投流 广告投放 预算八千元 抖音 预算8000元/项目 2027年3月 英语家教 线上教学 提供初中英语辅导 合成服务 咨询 提供项目咨询 尺寸 大",
+	}
+}

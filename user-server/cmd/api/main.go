@@ -900,6 +900,8 @@ func main() {
 	if webhookDelivery := app.InitWebhookDeliveryRuntime(db.GetDB()); webhookDelivery != nil {
 		defer webhookDelivery.Stop(context.Background())
 	}
+	supplyChainWorkers := app.InitSupplyChainWorkerRuntime(db.GetDB())
+	defer app.StopSupplyChainWorkerRuntime(supplyChainWorkers)
 	markPhase("workers")
 
 	// Telegram polling 的分布式锁在关停时必须交回：polling 协程随进程消失后，

@@ -537,6 +537,15 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupChannelRouteRuleRoutes(auth, gormDB)
 
+		RegisterSupplyChainAccountGroupRoutes(auth, gormDB)
+		RegisterSupplyChainConfigRoutes(auth, gormDB)
+		RegisterSupplyChainEmployeeActionRoutes(auth, gormDB)
+		RegisterSupplyChainNotificationTemplateRoutes(auth, gormDB)
+		RegisterSupplyChainQueryRoutes(auth, gormDB)
+		RegisterSupplyChainReadonlyTraceRoutes(auth, gormDB)
+		RegisterSupplyChainItemAdminRoutes(auth, gormDB)
+		RegisterSupplyChainNotificationDetailRoutes(auth, gormDB)
+
 		setupCardStatsRoutes(auth, gormDB)
 
 		setupMaterialRoutes(auth)

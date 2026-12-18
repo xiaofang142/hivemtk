@@ -53,7 +53,7 @@ func setupCRMRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 		profileReportCtrl := controller.NewProfileReportController()
 		g.POST("/reports/profile", profileReportCtrl.Generate)
 		g.GET("/reports/profile/download", profileReportCtrl.Download)
-		assistantCtrl := controller.NewCRMAssistantController()
+		assistantCtrl := controller.NewCRMAssistantController(newCRMAssistantReadOnlyExecutorForProduction(gormDB))
 		g.POST("/assistant/ask", assistantCtrl.Ask)
 		g.POST("/assistant/actions/confirm", assistantCtrl.ConfirmAction)
 

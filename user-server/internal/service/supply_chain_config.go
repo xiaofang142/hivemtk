@@ -1,0 +1,202 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
+)
+
+var (
+	ErrSupplyChainConfigAdminForbidden  = repository.ErrSupplyChainConfigAdminForbidden
+	ErrSupplyChainConfigNotFound        = repository.ErrSupplyChainConfigNotFound
+	ErrSupplyChainConfigVersionConflict = repository.ErrSupplyChainConfigVersionConflict
+	ErrSupplyChainConfigUnavailable     = repository.ErrSupplyChainConfigUnavailable
+	ErrSupplyChainConfigInvalid         = errors.New("supply-chain config request invalid")
+)
+
+type SupplyChainAgentCreateRequest struct {
+	TenantID uint   `json:"tenant_id"`
+	Name     string `json:"name"`
+	Reason   string `json:"reason"`
+}
+
+type SupplyChainAgentUpdateRequest struct {
+	TenantID        uint   `json:"tenant_id"`
+	AgentID         uint64 `json:"agent_id"`
+	Name            string `json:"name"`
+	Status          string `json:"status"`
+	ExpectedVersion uint   `json:"expected_version"`
+	Reason          string `json:"reason"`
+}
+
+type SupplyChainBindingUpdateRequest struct {
+	TenantID         uint   `json:"tenant_id"`
+	ChannelAccountID string `json:"channel_account_id"`
+	AgentID          uint64 `json:"agent_id"`
+	Enabled          bool   `json:"enabled"`
+	ExpectedVersion  uint   `json:"expected_version"`
+	Reason           string `json:"reason"`
+}
+
+type SupplyChainConfigPreview struct {
+	TenantID         uint     `json:"tenant_id"`
+	ChannelAccountID string   `json:"channel_account_id"`
+	AgentID          uint64   `json:"agent_id"`
+	AgentStatus      string   `json:"agent_status"`
+	BindingVersion   uint     `json:"binding_version"`
+	Enabled          bool     `json:"enabled"`
+	AccountGroupID   string   `json:"account_group_id"`
+	GroupVersion     uint     `json:"group_version"`
+	EffectiveEnabled bool     `json:"effective_enabled"`
+	Missing          []string `json:"missing"`
+}
+
+type SupplyChainConfigService interface {
+	ListAgents(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAgent, error)
+	CreateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentCreateRequest) (*model.SupplyChainAgent, error)
+	UpdateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error)
+	ListBindings(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAccountBinding, error)
+	UpdateBinding(ctx context.Context, actorUserID uint, request SupplyChainBindingUpdateRequest) (*model.SupplyChainAccountBinding, error)
+	PreviewBinding(ctx context.Context, tenantID, actorUserID uint, channelAccountID string) (*SupplyChainConfigPreview, error)
+}
+
+type supplyChainConfigService struct {
+	repository repository.SupplyChainConfigRepository
+}
+
+func NewSupplyChainConfigService(repository repository.SupplyChainConfigRepository) SupplyChainConfigService {
+	return &supplyChainConfigService{repository: repository}
+}
+
+func (service *supplyChainConfigService) ListAgents(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAgent, error) {
+	if !supplyChainConfigTenantAllowed(ctx, tenantID) || service == nil || service.repository == nil {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if err := requireSupplyChainConfigServiceAdmin(ctx, service.repository, tenantID, actorUserID); err != nil {
+		return nil, err
+	}
+	return service.repository.ListAgents(ctx, tenantID)
+}
+
+func (service *supplyChainConfigService) CreateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentCreateRequest) (*model.SupplyChainAgent, error) {
+	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if actorUserID == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	return service.repository.CreateAgent(ctx, actorUserID, model.SupplyChainAgent{
+		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name),
+	}, strings.TrimSpace(request.Reason))
+}
+
+func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error) {
+	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if actorUserID == 0 || request.AgentID == 0 || request.ExpectedVersion == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	if request.Status != model.SupplyChainStatusDisabled && request.Status != model.SupplyChainStatusActive && request.Status != model.SupplyChainStatusRevoked {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	return service.repository.UpdateAgent(ctx, actorUserID, model.SupplyChainAgent{
+		ID: request.AgentID, TenantID: request.TenantID, Name: strings.TrimSpace(request.Name), Status: request.Status,
+	}, request.ExpectedVersion, strings.TrimSpace(request.Reason))
+}
+
+func (service *supplyChainConfigService) ListBindings(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAccountBinding, error) {
+	if !supplyChainConfigTenantAllowed(ctx, tenantID) || service == nil || service.repository == nil {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if err := requireSupplyChainConfigServiceAdmin(ctx, service.repository, tenantID, actorUserID); err != nil {
+		return nil, err
+	}
+	return service.repository.ListBindings(ctx, tenantID)
+}
+
+func (service *supplyChainConfigService) UpdateBinding(ctx context.Context, actorUserID uint, request SupplyChainBindingUpdateRequest) (*model.SupplyChainAccountBinding, error) {
+	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if actorUserID == 0 || strings.TrimSpace(request.ChannelAccountID) == "" || len(request.ChannelAccountID) > 128 || request.AgentID == 0 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	if request.ExpectedVersion == 0 && request.Enabled {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	return service.repository.UpsertBinding(ctx, actorUserID, model.SupplyChainAccountBinding{
+		TenantID: request.TenantID, ChannelAccountID: strings.TrimSpace(request.ChannelAccountID), AgentID: request.AgentID,
+	}, request.Enabled, request.ExpectedVersion, strings.TrimSpace(request.Reason))
+}
+
+func (service *supplyChainConfigService) PreviewBinding(ctx context.Context, tenantID, actorUserID uint, channelAccountID string) (*SupplyChainConfigPreview, error) {
+	if !supplyChainConfigTenantAllowed(ctx, tenantID) || service == nil || service.repository == nil || strings.TrimSpace(channelAccountID) == "" {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if err := requireSupplyChainConfigServiceAdmin(ctx, service.repository, tenantID, actorUserID); err != nil {
+		return nil, err
+	}
+	binding, err := service.repository.FindBinding(ctx, tenantID, strings.TrimSpace(channelAccountID))
+	if err != nil {
+		return nil, err
+	}
+	if binding == nil {
+		return nil, ErrSupplyChainConfigNotFound
+	}
+	preview := &SupplyChainConfigPreview{
+		TenantID: binding.TenantID, ChannelAccountID: binding.ChannelAccountID,
+		AgentID: binding.AgentID, BindingVersion: binding.Version,
+		Enabled: binding.Enabled, AccountGroupID: binding.AccountGroupID, GroupVersion: binding.AccountGroupVersion,
+		Missing: []string{},
+	}
+	agents, err := service.repository.ListAgents(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	for _, agent := range agents {
+		if agent.ID == binding.AgentID {
+			preview.AgentStatus = agent.Status
+			break
+		}
+	}
+	if preview.AgentStatus == "" {
+		preview.Missing = append(preview.Missing, "agent")
+	} else if preview.AgentStatus != model.SupplyChainStatusActive {
+		preview.Missing = append(preview.Missing, "agent_active")
+	}
+	if !binding.Enabled {
+		preview.Missing = append(preview.Missing, "binding_enabled")
+	}
+	if binding.AccountGroupID == "" || binding.AccountGroupVersion == 0 {
+		preview.Missing = append(preview.Missing, "account_notification_group")
+	}
+	preview.EffectiveEnabled = binding.Enabled && preview.AgentStatus == model.SupplyChainStatusActive && binding.AccountGroupID != "" && binding.AccountGroupVersion != 0
+	return preview, nil
+}
+
+func requireSupplyChainConfigServiceAdmin(ctx context.Context, repository repository.SupplyChainConfigRepository, tenantID, actorUserID uint) error {
+	if actorUserID == 0 {
+		return ErrSupplyChainConfigInvalid
+	}
+	administrator, err := repository.IsTenantAdmin(ctx, tenantID, actorUserID)
+	if err != nil {
+		return err
+	}
+	if !administrator {
+		return ErrSupplyChainConfigAdminForbidden
+	}
+	return nil
+}
+
+func supplyChainConfigTenantAllowed(ctx context.Context, tenantID uint) bool {
+	if ctx == nil || tenant.IsSystemScope(ctx) || tenantID == 0 {
+		return false
+	}
+	contextTenantID, ok := tenant.FromContext(ctx)
+	return ok && contextTenantID == tenantID
+}

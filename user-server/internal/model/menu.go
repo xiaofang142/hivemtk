@@ -56,6 +56,7 @@ var SystemMenuTree = []SystemMenuNode{
 			{Key: "customer360", Title: "客户 360", Icon: "UserFilled", Path: "/customer360/list"},
 			{Key: "customerConsents", Title: "客户同意与偏好", Icon: "DocumentChecked", Path: "/customer360/consents"},
 			{Key: "customerProfileAgents", Title: "客户画像智能体", Icon: "MagicStick", Path: "/customer360/profile-agents", Roles: []string{"admin"}},
+			{Key: "supplyChain", Title: "供应链智能体", Icon: "Connection", Path: "/supplyChain/config", Roles: []string{"admin"}},
 			{
 				Key: "customerDataGroup", Title: "客户数据", Icon: "Files",
 				Children: []SystemMenuNode{

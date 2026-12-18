@@ -3,6 +3,7 @@ package router
 import (
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/middleware"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,9 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	// T054：共享对话上下文只读口（两智能体交叉引用展示数据源）。
 	ctxCtl := controller.NewConversationContextController(service.NewConversationContextService())
 	editionCtl := controller.ChannelEditionController{}
+	scopeAdminCtl := controller.NewSupplyChainScopeAdminController(service.NewSupplyChainScopeAdminService(
+		repository.NewSupplyChainScopeAdminRepository(), repository.NewChannelAccountRepository(),
+	))
 
 	auth.GET("/channels", channelCtl.List)
 	auth.GET("/channels/options", channelCtl.Options)
@@ -39,6 +43,9 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	grantAdmin.POST("/channel-accounts/:id/authorizations", opsCtl.AuthorizationSave)
 	grantAdmin.PUT("/channel-accounts/:id/authorizations/:account_id", opsCtl.AuthorizationSaveOne)
 	grantAdmin.DELETE("/channel-accounts/:id/authorizations/:account_id", opsCtl.AuthorizationRevoke)
+	grantAdmin.GET("/supply-chain/match-scopes", scopeAdminCtl.List)
+	grantAdmin.POST("/supply-chain/match-scopes", scopeAdminCtl.Grant)
+	grantAdmin.DELETE("/supply-chain/match-scopes/:id", scopeAdminCtl.Revoke)
 	auth.GET("/channel-accounts/:id/reply-group-grants", middleware.RequireAdminMiddleware(), replyGroupGrantCtl.List)
 	auth.POST("/channel-accounts/:id/reply-group-grants", middleware.RequireAdminMiddleware(), replyGroupGrantCtl.Create)
 	auth.DELETE("/channel-accounts/:id/reply-group-grants/:grant_id", middleware.RequireAdminMiddleware(), replyGroupGrantCtl.Revoke)

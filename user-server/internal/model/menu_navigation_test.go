@@ -40,15 +40,15 @@ func TestMenuNavigation_AllLeafKeysAndPathsPreserved(t *testing.T) {
 	// 只是不再占侧栏位置（企微聚合与客服渠道已被渠道账号/渠道目录覆盖）。
 	// 2026-12-07 消息旅程监测（/message-journey）：新增 1 个 admin 叶子，
 	// 是任务四要求的整链路排障入口，不是业务页重复。204 → 205。
-	const want = "5112c51cdceabd1ad2b17712546380448863bfd345754406f69a49352468576f"
-	if len(leaves) != 208 || got != want {
-		t.Fatalf("208 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
+	const want = "586ab2ec65493a0d38adb2f837e83205d9d95c9803c4502dd33a71d88ddeca75"
+	if len(leaves) != 209 || got != want {
+		t.Fatalf("209 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
 	}
 	sort.Strings(paths)
 	got = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(paths, "\n"))))
-	const wantPaths = "d2d31a2be8b49410f8fa47c78cae7a951c64df45d52e6e58f4e91447aa0e5869"
-	if len(paths) != 213 || got != wantPaths {
-		t.Fatalf("含带页目录的 213 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
+	const wantPaths = "aabefef30be90360c9e293ceceabe49bba2133ce6346d176e739ede82d983bec"
+	if len(paths) != 214 || got != wantPaths {
+		t.Fatalf("含带页目录的 214 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
 	}
 }
 
@@ -67,7 +67,7 @@ func TestMenuNavigation_AllRoleCeilingsPreserved(t *testing.T) {
 		count  int
 		digest string
 	}{
-		{SystemRoleCodeAdmin, 257, "6ca8e007a5899aa450ca5a94cab55efe554a93ac1c08d06f2a0e69b7f0414901"},
+		{SystemRoleCodeAdmin, 258, "0ab405843fa2d8521c05f16f6b2db7f1a1bce58e9a4143f7bf18a41a8a96052e"},
 		{SystemRoleCodeCustomerService, 63, "806c153f6bf63da321b2e4ed98c2a1333cca53596011b3545fd9f57302f3f970"},
 		{SystemRoleCodeStaff, 69, "6991f21f62b6efcca7f6d8fca65416c7d3aaa422c66cb078fdf9720c90e7ee08"},
 	}
@@ -105,7 +105,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 	parents := map[string]string{
 		"channelManage": "channels", "channelAccount": "channels", "channelIdentifyCode": "channels",
 		"inbox": "workspace", "approvalTask": "workspace", "badCase": "workspace",
-		"customerProfileAgents": "customer", "customerIdentity": "customer",
+		"customerProfileAgents": "customer", "supplyChain": "customer", "customerIdentity": "customer",
 		"customerDataGroup": "customer", "customerInsightGroup": "customer", "salesOpsGroup": "customer",
 		"customerImportJob": "customerDataGroup", "aiInsightDraft": "customerDataGroup",
 		"crossAccountSearch": "customerDataGroup", "customerEvent": "customerDataGroup", "crmMaster": "customerDataGroup",

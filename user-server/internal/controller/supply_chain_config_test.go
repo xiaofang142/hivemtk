@@ -1,0 +1,102 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/service"
+
+	"github.com/gin-gonic/gin"
+)
+
+type configServiceStub struct {
+	actor        uint
+	request      any
+	tenantID     uint
+	accountID    string
+	createResult *model.SupplyChainAgent
+	err          error
+}
+
+func (stub *configServiceStub) ListAgents(context.Context, uint, uint) ([]model.SupplyChainAgent, error) {
+	return nil, stub.err
+}
+func (stub *configServiceStub) CreateAgent(_ context.Context, actor uint, request service.SupplyChainAgentCreateRequest) (*model.SupplyChainAgent, error) {
+	stub.actor, stub.request = actor, request
+	return stub.createResult, stub.err
+}
+func (stub *configServiceStub) UpdateAgent(context.Context, uint, service.SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error) {
+	return nil, stub.err
+}
+func (stub *configServiceStub) ListBindings(context.Context, uint, uint) ([]model.SupplyChainAccountBinding, error) {
+	return nil, stub.err
+}
+func (stub *configServiceStub) UpdateBinding(context.Context, uint, service.SupplyChainBindingUpdateRequest) (*model.SupplyChainAccountBinding, error) {
+	return nil, stub.err
+}
+func (stub *configServiceStub) PreviewBinding(_ context.Context, tenantID, actor uint, accountID string) (*service.SupplyChainConfigPreview, error) {
+	stub.tenantID, stub.actor, stub.accountID = tenantID, actor, accountID
+	return nil, stub.err
+}
+
+func supplyChainConfigTestContext(method, target, body string, tenantID uint) (*gin.Context, *httptest.ResponseRecorder) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	request := httptest.NewRequest(method, target, strings.NewReader(body))
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	ctx.Request = request.WithContext(tenant.WithTenantID(request.Context(), tenantID))
+	ctx.Set("user_id", uint(23))
+	return ctx, recorder
+}
+
+func TestSupplyChainConfigController_CreateUsesAuthenticatedIdentityAndDefaultsTenant(t *testing.T) {
+	stub := &configServiceStub{createResult: &model.SupplyChainAgent{ID: 101, TenantID: 17, Status: model.SupplyChainStatusDisabled, Version: 1}}
+	controller := NewSupplyChainConfigController(stub)
+	ctx, recorder := supplyChainConfigTestContext(http.MethodPost, "/supply-chain/config/agents", `{"name":"合成智能体","reason":"approved"}`, 17)
+	controller.CreateAgent(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("create should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	request, ok := stub.request.(service.SupplyChainAgentCreateRequest)
+	if !ok || stub.actor != 23 || request.TenantID != 17 || request.Name != "合成智能体" {
+		t.Fatalf("authenticated identity and defaulted tenant were not passed: actor=%d request=%+v", stub.actor, stub.request)
+	}
+}
+
+func TestSupplyChainConfigController_MapsDomainErrorsAndPreviewQuery(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{name: "forbidden", err: service.ErrSupplyChainConfigAdminForbidden, status: http.StatusForbidden},
+		{name: "unavailable", err: service.ErrSupplyChainConfigUnavailable, status: http.StatusUnauthorized},
+		{name: "invalid", err: service.ErrSupplyChainConfigInvalid, status: http.StatusBadRequest},
+		{name: "conflict", err: service.ErrSupplyChainConfigVersionConflict, status: http.StatusConflict},
+		{name: "notfound", err: service.ErrSupplyChainConfigNotFound, status: http.StatusNotFound},
+		{name: "unexpected", err: errors.New("synthetic storage failure"), status: http.StatusInternalServerError},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &configServiceStub{err: test.err}
+			controller := NewSupplyChainConfigController(stub)
+			ctx, recorder := supplyChainConfigTestContext(http.MethodGet, "/supply-chain/config/bindings/preview?channel_account_id=31", "", 17)
+			controller.PreviewBinding(ctx)
+			if recorder.Code != test.status {
+				t.Fatalf("expected status %d, got %d body=%s", test.status, recorder.Code, recorder.Body.String())
+			}
+			if stub.actor != 23 || stub.tenantID != 17 || stub.accountID != "31" {
+				t.Fatalf("preview must pass authenticated identity and query account: %+v", stub)
+			}
+		})
+	}
+}

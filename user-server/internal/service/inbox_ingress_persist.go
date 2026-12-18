@@ -273,6 +273,23 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		}
 		s.markTrustedLeadAnalysis(ctx, event, hub, trustedLive && !backfill, notice, now)
 		hubRepo := repository.NewMessageHubRepositoryWithInboundReceipts(s.hubRepo, s.buildQualityReceipts, backfill)
+		hubRepo = hubRepo.WithSupplyChainTaskEnqueue(ctx, func(callbackCtx context.Context, persistedHub *model.MessageHub, writer repository.SupplyChainTaskWriter) error {
+			if !supplyChainIngressCandidate(event, persistedHub, trustedLive, backfill, now) {
+				return nil
+			}
+			callbackTenantID, tenantBound := tenant.FromContext(callbackCtx)
+			if !tenantBound || tenant.IsSystemScope(callbackCtx) || callbackTenantID != persistedHub.TenantID {
+				return nil
+			}
+			binding, authorization, configurationVersion, authorizationErr := writer.FindSupplyChainTaskAuthorization(callbackCtx, persistedHub.TenantID, persistedHub.AccountID)
+			if authorizationErr != nil || !supplyChainIngressEligible(event, persistedHub, trustedLive, backfill, binding, authorization, now) {
+				return authorizationErr
+			}
+			if binding == nil || authorization == nil || binding.Version != configurationVersion {
+				return nil
+			}
+			return writer.EnqueueSupplyChainTask(callbackCtx, persistedHub.TenantID, event.EventID, persistedHub.ID, binding, authorization)
+		})
 
 		if s.inboxSvc != nil && hub.Direction == "inbound" {
 			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, hubRepo); uerr != nil {

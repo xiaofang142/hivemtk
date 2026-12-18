@@ -7,21 +7,38 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 type CRMAssistantReadOnlyExecutor struct {
-	permission *CustomerPermissionService
-	crm360     *CRM360Service
-	reminders  *repository.FollowUpReminderRepository
+	permission  *CustomerPermissionService
+	crm360      *CRM360Service
+	reminders   *repository.FollowUpReminderRepository
+	supplyChain *SupplyChainAssistantToolset
 }
 
-func NewCRMAssistantReadOnlyExecutor() *CRMAssistantReadOnlyExecutor {
+func NewCRMAssistantReadOnlyExecutor(databases ...*gorm.DB) *CRMAssistantReadOnlyExecutor {
+	var database *gorm.DB
+	if len(databases) > 0 {
+		database = databases[0]
+	} else {
+		database = _db.GetDB()
+	}
 	return &CRMAssistantReadOnlyExecutor{
-		permission: NewCustomerPermissionService(),
-		crm360:     NewCRM360Service(),
-		reminders:  repository.NewFollowUpReminderRepository(),
+		permission:  NewCustomerPermissionService(),
+		crm360:      NewCRM360Service(),
+		reminders:   repository.NewFollowUpReminderRepository(),
+		supplyChain: NewSupplyChainAssistantToolset(database),
+	}
+}
+
+func (e *CRMAssistantReadOnlyExecutor) SetSupplyChainAssistant(toolset *SupplyChainAssistantToolset) {
+	if e != nil {
+		e.supplyChain = toolset
 	}
 }
 
@@ -95,6 +112,12 @@ func (e *CRMAssistantReadOnlyExecutor) Execute(ctx context.Context, scope CRMAss
 	}
 	if err := guard.AllowsIndustry(ctx, scope, call.Industry); err != nil {
 		return nil, err
+	}
+	if _, ok := supplyChainAssistantToolAliases[call.Name]; ok {
+		if e.supplyChain == nil {
+			return nil, ErrSupplyChainAssistantUnavailable
+		}
+		return e.supplyChain.Execute(ctx, scope, call)
 	}
 	switch call.Name {
 	case "crm.query_customer":

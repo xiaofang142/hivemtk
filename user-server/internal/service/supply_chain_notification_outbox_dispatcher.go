@@ -1,0 +1,529 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/repository"
+)
+
+var (
+	ErrSupplyChainOutboxDispatcherDisabled    = errors.New("supply-chain outbox dispatcher disabled")
+	ErrSupplyChainOutboxDispatcherUnavailable = errors.New("supply-chain outbox dispatcher unavailable")
+)
+
+type SupplyChainOutboxSendRequest struct {
+	TenantID         uint
+	DeliveryID       uint64
+	IdempotencyKey   string
+	AttemptKey       string
+	NotificationID   string
+	EventID          string
+	PairID           string
+	RecipientID      uint64
+	EmployeeUserID   uint
+	Channel          SupplyChainNotificationTemplateChannel
+	ChannelAccountID string
+	ChannelIdentity  string
+	TemplateVersion  uint32
+	Title            string
+	Body             string
+	DetailLink       string
+}
+
+type SupplyChainOutboxSendResult struct {
+	Outcome     SupplyChainDeliveryOutcome
+	NotSendable bool
+	Reason      string
+}
+
+type SupplyChainOutboxSender interface {
+	Send(context.Context, SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error)
+}
+
+type SupplyChainOutboxDispatchStore interface {
+	ListDueSupplyChainOutboxDeliveries(context.Context, uint, time.Time, int) ([]model.SupplyChainOutboxDelivery, error)
+	LoadSupplyChainOutboxDispatchContext(context.Context, uint, uint64) (*repository.SupplyChainOutboxDispatchContext, error)
+	GetSupplyChainOutboxDelivery(context.Context, uint, uint64) (*model.SupplyChainOutboxDelivery, error)
+	ApplySupplyChainDeliveryTransition(context.Context, repository.SupplyChainOutboxTransitionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error)
+}
+
+type SupplyChainOutboxDispatcherConfig struct {
+	Enabled              bool
+	Store                SupplyChainOutboxDispatchStore
+	Sender               SupplyChainOutboxSender
+	VisibilityAuthorizer SupplyChainNotificationVisibilityAuthorizer
+	Now                  func() time.Time
+	MaxAttempts          int
+	Backoff              SupplyChainDeliveryBackoff
+	BatchSize            int
+}
+
+type SupplyChainOutboxDispatchReport struct {
+	TenantID  uint
+	Listed    int
+	Sent      int
+	Delivered int
+	Retried   int
+	Failed    int
+	Unknown   int
+	Blocked   int
+	Skipped   int
+	Denied    int
+	Conflicts int
+}
+
+type SupplyChainOutboxDispatcher struct {
+	config SupplyChainOutboxDispatcherConfig
+}
+
+func NewSupplyChainOutboxDispatcher(config SupplyChainOutboxDispatcherConfig) *SupplyChainOutboxDispatcher {
+	if config.Now == nil {
+		config.Now = time.Now
+	}
+	if config.MaxAttempts <= 0 {
+		config.MaxAttempts = 3
+	}
+	if !supplyChainDeliveryBackoffValid(config.Backoff) {
+		config.Backoff = SupplyChainDeliveryBackoff{BaseDelay: time.Minute, Multiplier: 2, MaxDelay: 10 * time.Minute}
+	}
+	if config.BatchSize <= 0 {
+		config.BatchSize = 100
+	}
+	return &SupplyChainOutboxDispatcher{config: config}
+}
+
+func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tenantID uint) (SupplyChainOutboxDispatchReport, error) {
+	report := SupplyChainOutboxDispatchReport{TenantID: tenantID}
+	if dispatcher == nil || !dispatcher.config.Enabled {
+		return report, ErrSupplyChainOutboxDispatcherDisabled
+	}
+	if dispatcher.config.Store == nil || dispatcher.config.Sender == nil || dispatcher.config.VisibilityAuthorizer == nil || dispatcher.config.Now == nil {
+		return report, ErrSupplyChainOutboxDispatcherUnavailable
+	}
+	if !supplyChainMatchRunTenantContext(ctx, tenantID) {
+		return report, ErrSupplyChainOutboxDispatcherUnavailable
+	}
+	now := dispatcher.config.Now().UTC()
+	deliveries, err := dispatcher.config.Store.ListDueSupplyChainOutboxDeliveries(ctx, tenantID, now, dispatcher.config.BatchSize)
+	if err != nil {
+		return report, err
+	}
+	report.Listed = len(deliveries)
+	for _, listed := range deliveries {
+		dispatchContext, loadErr := dispatcher.config.Store.LoadSupplyChainOutboxDispatchContext(ctx, tenantID, listed.ID)
+		if loadErr != nil {
+			report.Skipped++
+			continue
+		}
+		if dispatchContext == nil || dispatchContext.Delivery.TenantID != tenantID || dispatchContext.Delivery.ID != listed.ID ||
+			dispatchContext.Delivery.Status != string(SupplyChainDeliveryPending) {
+			report.Skipped++
+			continue
+		}
+		if dispatchContext.Delivery.NextAttemptAt != nil && dispatchContext.Delivery.NextAttemptAt.After(now) {
+			report.Skipped++
+			continue
+		}
+		attemptKey := supplyChainOutboxAttemptKey(dispatchContext.Delivery.IdempotencyKey, dispatchContext.Delivery.AttemptCount)
+		if supplyChainOutboxDeliveryTerminal(SupplyChainDeliveryState(dispatchContext.Delivery.Status)) ||
+			dispatchContext.Delivery.LastAttemptKey == attemptKey {
+			report.Skipped++
+			continue
+		}
+		rendered, detailLink, denial, preflightErr := dispatcher.preflight(ctx, tenantID, dispatchContext, now)
+		if preflightErr != nil {
+			return report, preflightErr
+		}
+		if denial != "" {
+			if _, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, "preflight_"+denial, now); applyErr != nil {
+				if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
+					report.Conflicts++
+					continue
+				}
+				return report, applyErr
+			}
+			report.Denied++
+			continue
+		}
+		channel := SupplyChainNotificationTemplateChannel(dispatchContext.BuyerAccount.ChannelCode)
+		if dispatchContext.BuyerAccount.Binding.ChannelAccountID != dispatchContext.Event.ChannelAccountID {
+			channel = SupplyChainNotificationTemplateChannel(dispatchContext.SellerAccount.ChannelCode)
+		}
+		request := SupplyChainOutboxSendRequest{
+			TenantID: tenantID, DeliveryID: dispatchContext.Delivery.ID,
+			IdempotencyKey: dispatchContext.Delivery.IdempotencyKey, AttemptKey: attemptKey,
+			NotificationID: dispatchContext.Event.ID, EventID: dispatchContext.Event.ID,
+			PairID: dispatchContext.Event.PairID, RecipientID: dispatchContext.Recipient.ID,
+			EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
+			Channel:        channel, ChannelAccountID: dispatchContext.Event.ChannelAccountID,
+			ChannelIdentity: dispatchContext.Recipient.ChannelIdentity,
+			TemplateVersion: uint32(dispatchContext.Event.TemplateVersion),
+			Title:           rendered.Title, Body: rendered.Body, DetailLink: detailLink,
+		}
+		sendResult, sendErr := dispatcher.config.Sender.Send(ctx, request)
+		if sendResult.NotSendable {
+			report.Blocked++
+			continue
+		}
+		outcome := sendResult.Outcome
+		reason := strings.TrimSpace(sendResult.Reason)
+		if sendErr != nil && outcome == "" {
+			outcome = SupplyChainDeliveryOutcomeUnknown
+			reason = "sender_error_outcome_unknown"
+		}
+		if outcome == "" || !supplyChainDeliveryOutcomeKnown(outcome) {
+			outcome = SupplyChainDeliveryOutcomeUnknown
+			reason = "sender_outcome_invalid"
+		}
+		if reason == "" {
+			reason = string(outcome)
+		}
+		updated, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, outcome, attemptKey, reason, now)
+		if applyErr != nil {
+			if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
+				report.Conflicts++
+				continue
+			}
+			return report, applyErr
+		}
+		switch SupplyChainDeliveryState(updated.Status) {
+		case SupplyChainDeliverySent:
+			report.Sent++
+		case SupplyChainDeliveryDelivered:
+			report.Delivered++
+		case SupplyChainDeliveryFailed:
+			report.Failed++
+		case SupplyChainDeliveryUnknown:
+			report.Unknown++
+		case SupplyChainDeliveryPending:
+			report.Retried++
+		default:
+			report.Skipped++
+		}
+	}
+	return report, nil
+}
+
+func (dispatcher *SupplyChainOutboxDispatcher) applyOutcome(ctx context.Context, delivery model.SupplyChainOutboxDelivery, outcome SupplyChainDeliveryOutcome, attemptKey, reason string, now time.Time) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
+	state := SupplyChainDeliveryState(delivery.Status)
+	if !supplyChainDeliveryStateKnown(state) || delivery.TenantID == 0 || delivery.ID == 0 || strings.TrimSpace(attemptKey) == "" {
+		return nil, nil, ErrInvalidSupplyChainDeliveryTransition
+	}
+	transition, err := EvaluateSupplyChainDeliveryTransition(SupplyChainDeliveryTransitionInput{
+		Current: SupplyChainDeliveryRecord{
+			State: state, Attempts: int(delivery.AttemptCount),
+			LastAttemptKey: delivery.LastAttemptKey, FailureCode: delivery.FailureCode,
+		},
+		Now: now, Outcome: outcome, AttemptKey: attemptKey,
+		MaxAttempts: dispatcher.config.MaxAttempts, Backoff: dispatcher.config.Backoff,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	write := repository.SupplyChainOutboxTransitionWrite{
+		TenantID: delivery.TenantID, DeliveryID: delivery.ID,
+		ExpectedStatus: delivery.Status, ExpectedAttempts: int(delivery.AttemptCount),
+		ExpectedLastAttemptKey: delivery.LastAttemptKey,
+		NextStatus:             string(transition.NextState), Attempts: transition.Attempts,
+		LastAttemptKey: transition.LastAttemptKey, FailureCode: transition.FailureCode,
+		Outcome: string(outcome), AuditAction: transition.AuditAction,
+		Reason: reason, OccurredAt: now,
+	}
+	if !transition.NextAttemptAt.IsZero() {
+		nextAttemptAt := transition.NextAttemptAt.UTC()
+		write.NextAttemptAt = &nextAttemptAt
+	}
+	if transition.Attempts > int(delivery.AttemptCount) {
+		write.LastAttemptAt = &now
+	} else {
+		write.LastAttemptAt = delivery.LastAttemptAt
+	}
+	return dispatcher.config.Store.ApplySupplyChainDeliveryTransition(ctx, write)
+}
+
+func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, tenantID uint, dispatchContext *repository.SupplyChainOutboxDispatchContext, now time.Time) (SupplyChainNotificationRenderedNotification, string, string, error) {
+	if dispatchContext.Delivery.TenantID != tenantID || dispatchContext.Recipient.TenantID != tenantID ||
+		dispatchContext.Event.TenantID != tenantID || dispatchContext.Pair.TenantID != tenantID ||
+		dispatchContext.BuyerItem.TenantID != tenantID || dispatchContext.SellerItem.TenantID != tenantID {
+		return SupplyChainNotificationRenderedNotification{}, "", "tenant_mismatch", nil
+	}
+	if dispatchContext.Recipient.NotificationID != dispatchContext.Event.ID || dispatchContext.Recipient.EmployeeUserID == 0 ||
+		strings.TrimSpace(dispatchContext.Recipient.ChannelIdentity) == "" || dispatchContext.Recipient.IdentityVersion == 0 ||
+		dispatchContext.Employee.TenantID != tenantID || dispatchContext.Employee.ID != dispatchContext.Recipient.EmployeeUserID ||
+		dispatchContext.Employee.Status != 1 || !dispatchContext.Employee.Enabled {
+		return SupplyChainNotificationRenderedNotification{}, "", "recipient_not_current", nil
+	}
+	if dispatchContext.Event.PairID == "" || dispatchContext.Event.ChannelAccountID == "" ||
+		dispatchContext.Event.GroupVersion == 0 || dispatchContext.Event.TemplateVersion == 0 ||
+		dispatchContext.Event.ViewLevel != SupplyChainNotificationSafeTaskView ||
+		dispatchContext.Event.Status != "pending" {
+		return SupplyChainNotificationRenderedNotification{}, "", "event_not_current", nil
+	}
+	pair := dispatchContext.Pair
+	if pair.Status != "pending" && pair.Status != "notified" && pair.Status != "accepted" {
+		return SupplyChainNotificationRenderedNotification{}, "", "pair_not_current", nil
+	}
+	if pair.InvalidatedAt != nil || pair.BuyerItemID == "" || pair.SellerItemID == "" || pair.BuyerItemID == pair.SellerItemID ||
+		pair.BuyerRevision == 0 || pair.SellerRevision == 0 || pair.MatchScopeID == nil || pair.MatchScopeVersion == nil ||
+		strings.TrimSpace(*pair.MatchScopeID) == "" || *pair.MatchScopeVersion == 0 {
+		return SupplyChainNotificationRenderedNotification{}, "", "pair_not_current", nil
+	}
+	if denial := supplyChainOutboxItemDenial(tenantID, dispatchContext.BuyerItem, dispatchContext.BuyerRevision, dispatchContext.BuyerEvidence, model.SupplyChainRoleBuyer, pair.BuyerItemID, pair.BuyerRevision, now); denial != "" {
+		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+	}
+	if denial := supplyChainOutboxItemDenial(tenantID, dispatchContext.SellerItem, dispatchContext.SellerRevision, dispatchContext.SellerEvidence, model.SupplyChainRoleSeller, pair.SellerItemID, pair.SellerRevision, now); denial != "" {
+		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+	}
+	buyerContext := dispatchContext.BuyerAccount
+	sellerContext := dispatchContext.SellerAccount
+	if buyerContext == nil || sellerContext == nil {
+		return SupplyChainNotificationRenderedNotification{}, "", "account_not_current", nil
+	}
+	if denial := supplyChainOutboxAccountDenial(tenantID, dispatchContext.BuyerItem.SourceAccountID, buyerContext); denial != "" {
+		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+	}
+	if denial := supplyChainOutboxAccountDenial(tenantID, dispatchContext.SellerItem.SourceAccountID, sellerContext); denial != "" {
+		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+	}
+	var eventAccount *repository.SupplyChainNotificationAccountContext
+	if buyerContext.Binding.ChannelAccountID == dispatchContext.Event.ChannelAccountID {
+		eventAccount = buyerContext
+	} else if sellerContext.Binding.ChannelAccountID == dispatchContext.Event.ChannelAccountID {
+		eventAccount = sellerContext
+	} else {
+		return SupplyChainNotificationRenderedNotification{}, "", "event_not_current", nil
+	}
+	if eventAccount.Group.Version != dispatchContext.Event.GroupVersion {
+		return SupplyChainNotificationRenderedNotification{}, "", "group_version_changed", nil
+	}
+	memberCurrent := false
+	for _, snapshot := range eventAccount.Snapshots {
+		if snapshot.TenantID == tenantID && snapshot.ChannelAccountID == dispatchContext.Event.ChannelAccountID &&
+			snapshot.GroupID == eventAccount.Group.GroupID && snapshot.GroupVersion == eventAccount.Group.Version &&
+			snapshot.EmployeeUserID == dispatchContext.Recipient.EmployeeUserID &&
+			snapshot.ChannelIdentity == dispatchContext.Recipient.ChannelIdentity &&
+			snapshot.IdentitySource == eventAccount.ChannelCode {
+			memberCurrent = true
+			break
+		}
+	}
+	if !memberCurrent {
+		return SupplyChainNotificationRenderedNotification{}, "", "group_membership_not_current", nil
+	}
+	if denial := supplyChainOutboxScopeDenial(tenantID, dispatchContext, buyerContext, sellerContext, now); denial != "" {
+		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+	}
+	if dispatchContext.Template == nil || dispatchContext.Template.TenantID != tenantID ||
+		dispatchContext.Template.TemplateKey != eventAccount.ChannelCode ||
+		dispatchContext.Template.Version != uint(dispatchContext.Event.TemplateVersion) ||
+		(dispatchContext.Template.Status != "active" && dispatchContext.Template.Status != "archived") {
+		return SupplyChainNotificationRenderedNotification{}, "", "template_unavailable", nil
+	}
+	buyerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
+		Item: dispatchContext.BuyerItem, Revision: dispatchContext.BuyerRevision, Evidence: dispatchContext.BuyerEvidence,
+	})
+	sellerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
+		Item: dispatchContext.SellerItem, Revision: dispatchContext.SellerRevision, Evidence: dispatchContext.SellerEvidence,
+	})
+	visibility, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
+		TenantID: tenantID, EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
+		GroupID: eventAccount.Group.GroupID, GroupVersion: eventAccount.Group.Version,
+		Buyer: buyerTarget, Seller: sellerTarget,
+	})
+	if err != nil {
+		return SupplyChainNotificationRenderedNotification{}, "", "", err
+	}
+	if len(visibility.Buyer.Sources) != len(buyerTarget.Sources) || len(visibility.Seller.Sources) != len(sellerTarget.Sources) {
+		return SupplyChainNotificationRenderedNotification{}, "", "acl_unproven", nil
+	}
+	buyerFull := supplyChainVisibilitySideFull(visibility.Buyer)
+	sellerFull := supplyChainVisibilitySideFull(visibility.Seller)
+	if !visibility.Buyer.Proven || !visibility.Seller.Proven || (!buyerFull && !sellerFull) {
+		return SupplyChainNotificationRenderedNotification{}, "", "acl_denied", nil
+	}
+	detailLink := "/supply-chain/notifications/" + dispatchContext.Event.ID + "/recipients/" + strconv.FormatUint(dispatchContext.Recipient.ID, 10)
+	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(eventAccount.ChannelCode), dispatchContext.Template, dispatchContext.Event.ID, detailLink)
+	if err != nil {
+		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
+	}
+	return rendered, detailLink, "", nil
+}
+
+func supplyChainOutboxItemDenial(tenantID uint, item model.SupplyChainItem, revision model.SupplyChainItemRevision, evidence []model.SupplyChainItemEvidence, role, expectedItemID string, expectedRevision uint, now time.Time) string {
+	if item.TenantID != tenantID || item.ID == "" || item.ID != expectedItemID || item.Role != role ||
+		item.Status != model.SupplyChainStatusActive || item.CurrentRevision != expectedRevision ||
+		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" ||
+		revision.TenantID != tenantID || revision.ItemID != item.ID || revision.Revision != expectedRevision {
+		return "item_not_current"
+	}
+	if supplyChainMatchRuntimeStoredItemStateReason(&repository.SupplyChainMatchStoredItem{
+		Item: item, Revision: revision, Evidence: evidence,
+	}, tenantID, now) != "" {
+		return "item_not_current"
+	}
+	if len(evidence) == 0 {
+		return "item_evidence_missing"
+	}
+	for _, row := range evidence {
+		if row.TenantID != tenantID || row.ItemID != item.ID || row.ItemRevision != expectedRevision ||
+			strings.TrimSpace(row.SourceType) == "" {
+			return "item_evidence_not_current"
+		}
+	}
+	return ""
+}
+
+func supplyChainOutboxAccountDenial(tenantID uint, expectedAccountID string, accountContext *repository.SupplyChainNotificationAccountContext) string {
+	if accountContext == nil {
+		return "account_not_current"
+	}
+	binding := accountContext.Binding
+	group := accountContext.Group
+	assignment := accountContext.Assignment
+	if binding.TenantID != tenantID || binding.ChannelAccountID != expectedAccountID || !binding.Enabled ||
+		binding.Version == 0 || strings.TrimSpace(binding.AccountGroupID) == "" || binding.AccountGroupVersion == 0 {
+		return "binding_not_current"
+	}
+	if accountContext.Agent.TenantID != tenantID || accountContext.Agent.ID != binding.AgentID ||
+		accountContext.Agent.Status != model.SupplyChainStatusActive || accountContext.Agent.Version == 0 {
+		return "agent_not_active"
+	}
+	if group.TenantID != tenantID || group.GroupID != binding.AccountGroupID || group.Version == 0 || group.Version != binding.AccountGroupVersion {
+		return "group_version_changed"
+	}
+	if assignment.TenantID != tenantID || assignment.ChannelAccountID != expectedAccountID ||
+		assignment.GroupID != group.GroupID || assignment.GroupVersion != group.Version {
+		return "group_assignment_not_current"
+	}
+	parsed, err := strconv.ParseUint(expectedAccountID, 10, 32)
+	if err != nil || parsed == 0 || accountContext.Account.TenantID != tenantID || uint64(accountContext.Account.ID) != parsed {
+		return "account_not_current"
+	}
+	switch SupplyChainNotificationTemplateChannel(accountContext.ChannelCode) {
+	case SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
+	default:
+		return "channel_not_current"
+	}
+	if len(accountContext.Snapshots) == 0 {
+		return "group_membership_not_current"
+	}
+	for _, snapshot := range accountContext.Snapshots {
+		if snapshot.TenantID != tenantID || snapshot.ChannelAccountID != expectedAccountID ||
+			snapshot.GroupID != group.GroupID || snapshot.GroupVersion != group.Version ||
+			snapshot.IdentitySource != accountContext.ChannelCode {
+			return "group_membership_not_current"
+		}
+	}
+	return ""
+}
+
+func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.SupplyChainOutboxDispatchContext, buyerContext, sellerContext *repository.SupplyChainNotificationAccountContext, now time.Time) string {
+	scope := dispatchContext.Scope
+	pair := dispatchContext.Pair
+	if scope == nil || scope.TenantID != tenantID || scope.ID != strings.TrimSpace(*pair.MatchScopeID) ||
+		scope.Version != *pair.MatchScopeVersion || scope.Status != model.SupplyChainStatusActive ||
+		scope.GrantedToGroupID == "" || scope.GroupVersion == 0 ||
+		(scope.EffectiveAt != nil && now.Before(*scope.EffectiveAt)) ||
+		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
+		return "scope_not_current"
+	}
+	var rawAccounts []string
+	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &rawAccounts); err != nil || len(rawAccounts) == 0 {
+		return "scope_not_current"
+	}
+	accounts := make(map[string]bool, len(rawAccounts))
+	for _, accountID := range rawAccounts {
+		accountID = strings.TrimSpace(accountID)
+		if accountID == "" {
+			return "scope_not_current"
+		}
+		accounts[accountID] = true
+	}
+	if !accounts[dispatchContext.BuyerItem.SourceAccountID] || !accounts[dispatchContext.SellerItem.SourceAccountID] {
+		return "scope_not_current"
+	}
+	scopeGroupMatched := false
+	for _, accountContext := range []*repository.SupplyChainNotificationAccountContext{buyerContext, sellerContext} {
+		if scope.GrantedToGroupID != accountContext.Group.GroupID {
+			continue
+		}
+		if scope.GroupVersion != accountContext.Group.Version {
+			return "scope_not_current"
+		}
+		scopeGroupMatched = true
+	}
+	if !scopeGroupMatched {
+		return "scope_not_current"
+	}
+	return ""
+}
+
+func supplyChainVisibilitySideFull(result SupplyChainNotificationVisibilitySideResult) bool {
+	if !result.Proven || !result.Customer || !result.Item {
+		return false
+	}
+	for _, visible := range result.Sources {
+		if !visible {
+			return false
+		}
+	}
+	return true
+}
+
+func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificationTemplateChannel, revision *model.SupplyChainNotificationTemplateRevision, eventID, detailLink string) (SupplyChainNotificationRenderedNotification, error) {
+	if revision == nil || revision.TenantID != tenantID || revision.TemplateKey != string(channel) || revision.Version == 0 {
+		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSnapshot
+	}
+	var variables []SupplyChainNotificationVariableSchema
+	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &variables); err != nil {
+		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSchema
+	}
+	registry := NewSupplyChainNotificationTemplateRegistry()
+	if err := registry.CreateVersion(SupplyChainNotificationTemplate{
+		TenantID: tenantID, Channel: channel, Version: uint32(revision.Version),
+		Title: revision.Title, Body: revision.Body, Variables: variables,
+	}); err != nil {
+		return SupplyChainNotificationRenderedNotification{}, err
+	}
+	if err := registry.PublishVersion(tenantID, channel, uint32(revision.Version)); err != nil {
+		return SupplyChainNotificationRenderedNotification{}, err
+	}
+	snapshot, err := registry.SnapshotVersion(tenantID, channel, uint32(revision.Version))
+	if err != nil {
+		return SupplyChainNotificationRenderedNotification{}, err
+	}
+	fields := make([]SupplyChainNotificationFieldValue, 0, len(snapshot.Variables))
+	for _, variable := range snapshot.Variables {
+		if variable.Name == SupplyChainNotificationDispatchVariableDetailURL {
+			fields = append(fields, SupplyChainNotificationFieldValue{
+				Name: variable.Name, Value: detailLink, Sensitivity: variable.Sensitivity, Authorized: true,
+			})
+		}
+	}
+	return RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
+		TenantID: tenantID, NotificationID: eventID, EventID: eventID, Fields: fields,
+	})
+}
+
+func supplyChainOutboxAttemptKey(idempotencyKey string, attemptCount uint) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", strings.TrimSpace(idempotencyKey), attemptCount+1)))
+	return "scd-" + hex.EncodeToString(sum[:])
+}
+
+func supplyChainOutboxDeliveryTerminal(state SupplyChainDeliveryState) bool {
+	switch state {
+	case SupplyChainDeliverySent, SupplyChainDeliveryDelivered, SupplyChainDeliveryFailed, SupplyChainDeliveryUnknown:
+		return true
+	default:
+		return false
+	}
+}

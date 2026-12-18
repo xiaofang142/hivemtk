@@ -453,4 +453,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewRetentionFiveTablesIndexMigration(db))
 	register(NewWeComChannelSplitMigration(db))
 	register(NewModelDispatchEvidenceMigration(db))
+	register(NewSupplyChainMigration(db))
+	register(NewSupplyChainAccountGroupsMigration(db))
+	register(NewSupplyChainExtractionResultsMigration(db))
 }
