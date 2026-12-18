@@ -462,4 +462,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewRequeueIsolatedLeadReceiptsMigration(db))
 	register(NewRestoreLLMRouteFallbackMigration(db))
 	register(NewPreferMerchantSensenovaRouteMigration(db))
+	register(NewLeadProviderFallbackTruthMigration(db))
 }
