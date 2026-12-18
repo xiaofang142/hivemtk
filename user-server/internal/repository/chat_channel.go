@@ -43,6 +43,17 @@ func (r *ChatChannelRepository) scopedChannelQuery(ctx context.Context) (*gorm.D
 	return tenant.ScopeQuery(ctx, q)
 }
 
+func (r *ChatChannelRepository) Create(ctx context.Context, channel *model.ChatChannel) error {
+	if channel == nil {
+		return errors.New("展示渠道为空")
+	}
+	tenantID, bound := tenant.FromContext(ctx)
+	if !bound || tenantID == 0 || tenant.IsSystemScope(ctx) || channel.TenantID != tenantID {
+		return errors.New("展示渠道必须属于当前租户")
+	}
+	return r.db.WithContext(ctx).Create(channel).Error
+}
+
 func (r *ChatChannelRepository) CreateWithAccount(ctx context.Context, channel *model.ChatChannel, account *model.ChannelAccount) error {
 	tenantID, bound := tenant.FromContext(ctx)
 	if !bound || tenantID == 0 || tenant.IsSystemScope(ctx) || channel.TenantID != tenantID || account.TenantID != tenantID {

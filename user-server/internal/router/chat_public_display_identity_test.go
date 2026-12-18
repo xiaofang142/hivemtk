@@ -40,9 +40,9 @@ func TestChatPublicDisplayIdentityFailsClosed(t *testing.T) {
 	if err := database.Create(&duplicate).Error; err != nil {
 		t.Fatal(err)
 	}
-	open(http.StatusUnauthorized)
+	open(http.StatusConflict)
 	if err := database.Where("tenant_id = ? AND linked_account_id = ?", 1, accountID).Delete(&model.ChatChannel{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	open(http.StatusUnauthorized)
+	open(http.StatusForbidden)
 }

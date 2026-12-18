@@ -183,12 +183,17 @@ type ChannelAccountService interface {
 	Delete(ctx context.Context, tenantID, id uint) error
 }
 
+type channelAccountDisplayProvisioner interface {
+	EnsureForLinkedAccount(ctx context.Context, tenantID, accountID uint, accountName string) error
+}
+
 type channelAccountService struct {
 	repo             repository.ChannelAccountRepository
 	channels         ChannelMasterService
 	identify         ChannelIdentifyService
 	agents           accountBindingStore
 	platformMappings repository.PlatformChannelAccountRepository
+	displayChannels  channelAccountDisplayProvisioner
 }
 
 // NewChannelAccountService 创建渠道账号服务。
@@ -202,7 +207,17 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	return &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
+	svc := &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
+	if provider, ok := repo.(interface {
+		ChatChannelRepository() *repository.ChatChannelRepository
+	}); ok {
+		if chatRepo := provider.ChatChannelRepository(); chatRepo != nil {
+			if chatSvc, err := NewChatChannelService(chatRepo); err == nil {
+				svc.displayChannels = chatSvc
+			}
+		}
+	}
+	return svc
 }
 
 var errPlatformAccountIdentity = fmt.Errorf("%w：该渠道账号请在对应的平台账号配置中创建，以自动生成识别码与账号映射", ErrChannelAccountInvalid)
@@ -224,6 +239,21 @@ func ensureChannelAccountNotPlatformMapped(ctx context.Context, mappings reposit
 		return errPlatformLinkedChannelAccount
 	}
 	return nil
+}
+
+func channelAccountRequiresDisplay(ctx context.Context, channels ChannelMasterService, tenantID, channelID uint) (bool, error) {
+	if channels == nil {
+		return false, repository.ErrChannelStoreUnavailable
+	}
+	channel, err := channels.Get(ctx, tenantID, channelID)
+	if err != nil {
+		return false, err
+	}
+	if channel == nil {
+		return false, ErrChannelNotFound
+	}
+	code := strings.ToLower(strings.TrimSpace(channel.Code))
+	return code == "web" || code == string(model.PlatformWebEmbed), nil
 }
 
 func validateChannelAccountProvisioning(ctx context.Context, channels ChannelMasterService, tenantID, channelID uint) error {
@@ -388,6 +418,10 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	if err := validateChannelAccountProvisioning(ctx, s.channels, tenantID, in.ChannelID); err != nil {
 		return nil, err
 	}
+	needsDisplay, err := channelAccountRequiresDisplay(ctx, s.channels, tenantID, in.ChannelID)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateAccountChannelChange(ctx, s.channels, tenantID, 0, in.ChannelID, nil); err != nil {
 		return nil, err
 	}
@@ -475,6 +509,12 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 			acc.IdentifyCode = view.Code
 		}
 	}
+	if needsDisplay && s.displayChannels != nil {
+		if err := s.displayChannels.EnsureForLinkedAccount(ctx, tenantID, acc.ID, acc.Name); err != nil {
+			_ = s.repo.Delete(ctx, tenantID, acc.ID)
+			return nil, fmt.Errorf("创建账号展示配置失败: %w", err)
+		}
+	}
 	opt := toAccountOption(acc)
 	return &opt, nil
 }
@@ -548,6 +588,15 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	for column, oldID := range previous {
 		if next, changed := updates[column]; changed && oldID != nil && *oldID != 0 && next != *oldID {
 			invalidateAgentContexts(*oldID)
+		}
+	}
+	needsDisplay, err := channelAccountRequiresDisplay(ctx, s.channels, tenantID, in.ChannelID)
+	if err != nil {
+		return err
+	}
+	if needsDisplay && s.displayChannels != nil {
+		if err := s.displayChannels.EnsureForLinkedAccount(ctx, tenantID, id, strings.TrimSpace(in.Name)); err != nil {
+			return fmt.Errorf("补齐账号展示配置失败: %w", err)
 		}
 	}
 	return nil
