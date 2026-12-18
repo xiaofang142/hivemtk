@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 
@@ -325,6 +327,10 @@ func emptyLeadMiningStats() map[string]any {
 		"by_status":       []map[string]any{},
 		"by_channel":      []map[string]any{},
 		"by_conversation": []map[string]any{},
+		"today_by_type":   []map[string]any{},
+		"today_total":     int64(0),
+		"month_total":     int64(0),
+		"daily":           []map[string]any{},
 	}
 }
 
@@ -375,6 +381,51 @@ func (r *clueRepo) leadMiningStatsFiltered(ctx context.Context, start, end int64
 	if err := db.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, err
 	}
+	loc, locErr := time.LoadLocation("Asia/Shanghai")
+	if locErr != nil {
+		loc = time.Local
+	}
+	now := time.Now().In(loc)
+	year, month, day := now.Date()
+	todayStart := time.Date(year, month, day, 0, 0, 0, 0, loc).Unix()
+	monthStart := time.Date(year, month, 1, 0, 0, 0, 0, loc).Unix()
+	trendStart := time.Date(year, month, day-29, 0, 0, 0, 0, loc).Unix()
+	var todayByType []map[string]any
+	if err := db.Session(&gorm.Session{}).Where("create_time >= ?", todayStart).
+		Select("type AS type, COUNT(*) AS total").Group("type").Order("type").
+		Scan(&todayByType).Error; err != nil {
+		return nil, err
+	}
+	if todayByType == nil {
+		todayByType = []map[string]any{}
+	}
+	var todayTotal int64
+	if err := db.Session(&gorm.Session{}).Where("create_time >= ?", todayStart).Count(&todayTotal).Error; err != nil {
+		return nil, err
+	}
+	var monthTotal int64
+	if err := db.Session(&gorm.Session{}).Where("create_time >= ?", monthStart).Count(&monthTotal).Error; err != nil {
+		return nil, err
+	}
+	var dailyRows []map[string]any
+	if err := db.Session(&gorm.Session{}).Where("create_time >= ?", trendStart).
+		Select("to_char(to_timestamp(create_time) AT TIME ZONE 'Asia/Shanghai','MM-DD') AS day, COUNT(*) AS total").
+		Group("day").Scan(&dailyRows).Error; err != nil {
+		return nil, err
+	}
+	dayCounts := make(map[string]int64, len(dailyRows))
+	for _, row := range dailyRows {
+		count, parseErr := strconv.ParseInt(fmt.Sprint(row["total"]), 10, 64)
+		if parseErr != nil {
+			continue
+		}
+		dayCounts[fmt.Sprint(row["day"])] = count
+	}
+	daily := make([]map[string]any, 0, 30)
+	for offset := 29; offset >= 0; offset-- {
+		key := now.AddDate(0, 0, -offset).Format("01-02")
+		daily = append(daily, map[string]any{"day": key, "total": dayCounts[key]})
+	}
 	return map[string]any{
 		"total":           total,
 		"truncated":       false,
@@ -383,6 +434,10 @@ func (r *clueRepo) leadMiningStatsFiltered(ctx context.Context, start, end int64
 		"by_status":       byStatus,
 		"by_channel":      byChannel,
 		"by_conversation": byConversation,
+		"today_by_type":   todayByType,
+		"today_total":     todayTotal,
+		"month_total":     monthTotal,
+		"daily":           daily,
 	}, nil
 }
 

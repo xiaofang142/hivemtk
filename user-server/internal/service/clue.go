@@ -315,7 +315,8 @@ func (s *ClueService) GetClueStatisticsWithRange(ctx context.Context, start, end
 			"total": 0, "truncated": false,
 			"by_type": []map[string]any{}, "by_lead_role": []map[string]any{},
 			"by_status": []map[string]any{}, "by_channel": []map[string]any{},
-			"by_conversation": []map[string]any{},
+			"by_conversation": []map[string]any{}, "today_by_type": []map[string]any{},
+			"today_total": int64(0), "month_total": int64(0), "daily": []map[string]any{},
 		}
 	}
 	return stats, nil
