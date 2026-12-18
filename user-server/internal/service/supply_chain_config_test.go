@@ -11,19 +11,27 @@ import (
 )
 
 type configRepositoryStub struct {
-	admin        bool
-	agents       []model.SupplyChainAgent
-	bindings     []model.SupplyChainAccountBinding
-	binding      *model.SupplyChainAccountBinding
-	createdAgent model.SupplyChainAgent
-	updatedAgent model.SupplyChainAgent
-	upserted     model.SupplyChainAccountBinding
-	reasons      []string
-	calls        int
+	admin          bool
+	agents         []model.SupplyChainAgent
+	bindings       []model.SupplyChainAccountBinding
+	binding        *model.SupplyChainAccountBinding
+	createdAgent   model.SupplyChainAgent
+	updatedAgent   model.SupplyChainAgent
+	upserted       model.SupplyChainAccountBinding
+	reasons        []string
+	deletedAgentID uint
+	err            error
+	calls          int
 }
 
 func (stub *configRepositoryStub) IsTenantAdmin(context.Context, uint, uint) (bool, error) {
 	return stub.admin, nil
+}
+
+func (stub *configRepositoryStub) DeleteAgent(_ context.Context, _ uint, _ uint, agentID uint, _ uint, reason string) error {
+	stub.deletedAgentID = agentID
+	stub.reasons = append(stub.reasons, reason)
+	return stub.err
 }
 func (stub *configRepositoryStub) ListAgents(context.Context, uint) ([]model.SupplyChainAgent, error) {
 	return stub.agents, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"hivemtk-user/internal/model"
@@ -27,6 +28,7 @@ type SupplyChainConfigRepository interface {
 	FindBinding(ctx context.Context, tenantID uint, accountID string) (*model.SupplyChainAccountBinding, error)
 	CreateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, reason string) (*model.SupplyChainAgent, error)
 	UpdateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, expectedVersion uint, reason string) (*model.SupplyChainAgent, error)
+	DeleteAgent(ctx context.Context, actorUserID uint, tenantID uint, agentID uint, expectedVersion uint, reason string) error
 	UpsertBinding(ctx context.Context, actorUserID uint, binding model.SupplyChainAccountBinding, enabled bool, expectedVersion uint, reason string) (*model.SupplyChainAccountBinding, error)
 }
 
@@ -215,6 +217,56 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		return nil, err
 	}
 	return &updated, nil
+}
+
+func (repository *supplyChainConfigRepository) DeleteAgent(ctx context.Context, actorUserID uint, tenantID uint, agentID uint, expectedVersion uint, reason string) error {
+	if repository == nil || repository.db == nil || tenantID == 0 || agentID == 0 || actorUserID == 0 || strings.TrimSpace(reason) == "" {
+		return ErrSupplyChainConfigUnavailable
+	}
+	return repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		if err := requireSupplyChainConfigTenantAdmin(transaction, ctx, tenantID, actorUserID); err != nil {
+			return err
+		}
+		var agent model.SupplyChainAgent
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ?", tenantID, agentID).First(&agent).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainConfigNotFound
+			}
+			return err
+		}
+		if agent.Status == model.SupplyChainStatusRevoked {
+			return ErrSupplyChainConfigNotFound
+		}
+		if expectedVersion == 0 || agent.Version != expectedVersion {
+			return ErrSupplyChainConfigVersionConflict
+		}
+		var bindings []model.SupplyChainAccountBinding
+		if err := transaction.Where("tenant_id = ? AND agent_id = ?", tenantID, agentID).Find(&bindings).Error; err != nil {
+			return err
+		}
+		for _, binding := range bindings {
+			if binding.Enabled {
+				return ErrSupplyChainConfigInvalid
+			}
+		}
+		updates := map[string]any{
+			"status":  model.SupplyChainStatusRevoked,
+			"version": agent.Version + 1,
+		}
+		if err := transaction.Model(&model.SupplyChainAgent{}).
+			Where("tenant_id = ? AND id = ? AND version = ?", tenantID, agentID, agent.Version).
+			Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := transaction.Where("tenant_id = ? AND agent_id = ? AND enabled = ?", tenantID, agentID, false).
+			Model(&model.SupplyChainAccountBinding{}).Update("agent_id", 0).Error; err != nil {
+			return err
+		}
+		return createSupplyChainConfigAudit(transaction, tenantID, "agent", fmt.Sprintf("%d", agentID), actorUserID, "delete_agent", reason, agent.Version, agent.Version+1, map[string]any{
+			"name": agent.Name, "previous_status": agent.Status,
+		})
+	})
 }
 
 func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context, actorUserID uint, binding model.SupplyChainAccountBinding, enabled bool, expectedVersion uint, reason string) (*model.SupplyChainAccountBinding, error) {

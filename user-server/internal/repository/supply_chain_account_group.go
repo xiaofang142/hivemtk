@@ -29,6 +29,7 @@ var (
 type SupplyChainAccountGroupRepository interface {
 	IsTenantAdmin(ctx context.Context, tenantID, userID uint) (bool, error)
 	FindGroup(ctx context.Context, tenantID uint, groupID string) (*model.SupplyChainAccountNotificationGroup, error)
+	ListGroups(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountNotificationGroup, error)
 	ReplaceMembers(ctx context.Context, actorUserID uint, group model.SupplyChainAccountNotificationGroup, accountIDs []string, members []uint, reason string) (*model.SupplyChainAccountNotificationGroup, error)
 }
 
@@ -65,6 +66,21 @@ func (repository *supplyChainAccountGroupRepository) FindGroup(ctx context.Conte
 		return nil, nil
 	}
 	return &group, err
+}
+
+func (repository *supplyChainAccountGroupRepository) ListGroups(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountNotificationGroup, error) {
+	if repository == nil || repository.db == nil || !supplyChainAccountGroupTenantAllowed(ctx, tenantID) {
+		return nil, ErrSupplyChainAccountGroupUnavailable
+	}
+	var groups []model.SupplyChainAccountNotificationGroup
+	err := repository.db.WithContext(ctx).
+		Where("tenant_id = ?", tenantID).
+		Order("group_id ASC").
+		Find(&groups).Error
+	if err != nil {
+		return nil, err
+	}
+	return groups, nil
 }
 
 func (repository *supplyChainAccountGroupRepository) ReplaceMembers(ctx context.Context, actorUserID uint, group model.SupplyChainAccountNotificationGroup, accountIDs []string, members []uint, reason string) (*model.SupplyChainAccountNotificationGroup, error) {

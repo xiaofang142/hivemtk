@@ -32,12 +32,15 @@ type SupplyChainAccountGroupReplaceRequest struct {
 }
 
 type SupplyChainAccountGroupRepository interface {
+	IsTenantAdmin(ctx context.Context, tenantID, userID uint) (bool, error)
 	FindGroup(ctx context.Context, tenantID uint, groupID string) (*model.SupplyChainAccountNotificationGroup, error)
+	ListGroups(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountNotificationGroup, error)
 	ReplaceMembers(ctx context.Context, actorUserID uint, group model.SupplyChainAccountNotificationGroup, accountIDs []string, members []uint, reason string) (*model.SupplyChainAccountNotificationGroup, error)
 }
 
 type SupplyChainAccountGroupService interface {
 	Replace(ctx context.Context, actorUserID uint, request SupplyChainAccountGroupReplaceRequest) (*model.SupplyChainAccountNotificationGroup, error)
+	List(ctx context.Context, actorUserID uint, tenantID uint) ([]model.SupplyChainAccountNotificationGroup, error)
 }
 
 type supplyChainAccountGroupService struct {
@@ -46,6 +49,30 @@ type supplyChainAccountGroupService struct {
 
 func NewSupplyChainAccountGroupService(repository SupplyChainAccountGroupRepository) SupplyChainAccountGroupService {
 	return &supplyChainAccountGroupService{repository: repository}
+}
+
+func (service *supplyChainAccountGroupService) List(ctx context.Context, actorUserID uint, tenantID uint) ([]model.SupplyChainAccountNotificationGroup, error) {
+	if ctx == nil || tenant.IsSystemScope(ctx) {
+		return nil, ErrSupplyChainMatchSystemScopeForbidden
+	}
+	contextTenantID, ok := tenant.FromContext(ctx)
+	if !ok || contextTenantID == 0 {
+		return nil, ErrSupplyChainMatchTenantContextMissing
+	}
+	if tenantID == 0 || tenantID != contextTenantID || actorUserID == 0 {
+		return nil, ErrSupplyChainMatchTenantScopeMismatch
+	}
+	if service == nil || service.repository == nil {
+		return nil, ErrSupplyChainMatchAuthorityUnavailable
+	}
+	administrator, err := service.repository.IsTenantAdmin(ctx, tenantID, actorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if !administrator {
+		return nil, ErrSupplyChainAccountGroupAdminForbidden
+	}
+	return service.repository.ListGroups(ctx, tenantID)
 }
 
 func (service *supplyChainAccountGroupService) Replace(ctx context.Context, actorUserID uint, request SupplyChainAccountGroupReplaceRequest) (*model.SupplyChainAccountNotificationGroup, error) {

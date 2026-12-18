@@ -59,9 +59,17 @@ type SupplyChainConfigService interface {
 	ListAgents(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAgent, error)
 	CreateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentCreateRequest) (*model.SupplyChainAgent, error)
 	UpdateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error)
+	DeleteAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentDeleteRequest) error
 	ListBindings(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAccountBinding, error)
 	UpdateBinding(ctx context.Context, actorUserID uint, request SupplyChainBindingUpdateRequest) (*model.SupplyChainAccountBinding, error)
 	PreviewBinding(ctx context.Context, tenantID, actorUserID uint, channelAccountID string) (*SupplyChainConfigPreview, error)
+}
+
+type SupplyChainAgentDeleteRequest struct {
+	TenantID        uint   `json:"tenant_id"`
+	AgentID         uint64 `json:"agent_id"`
+	ExpectedVersion uint   `json:"expected_version"`
+	Reason          string `json:"reason"`
 }
 
 type supplyChainConfigService struct {
@@ -107,6 +115,16 @@ func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorU
 	return service.repository.UpdateAgent(ctx, actorUserID, model.SupplyChainAgent{
 		ID: request.AgentID, TenantID: request.TenantID, Name: strings.TrimSpace(request.Name), Status: request.Status,
 	}, request.ExpectedVersion, strings.TrimSpace(request.Reason))
+}
+
+func (service *supplyChainConfigService) DeleteAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentDeleteRequest) error {
+	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
+		return ErrSupplyChainConfigUnavailable
+	}
+	if actorUserID == 0 || request.AgentID == 0 || request.ExpectedVersion == 0 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+		return ErrSupplyChainConfigInvalid
+	}
+	return service.repository.DeleteAgent(ctx, actorUserID, request.TenantID, uint(request.AgentID), request.ExpectedVersion, strings.TrimSpace(request.Reason))
 }
 
 func (service *supplyChainConfigService) ListBindings(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAccountBinding, error) {

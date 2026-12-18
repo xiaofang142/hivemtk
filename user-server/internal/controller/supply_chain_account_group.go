@@ -40,6 +40,19 @@ func (controller *SupplyChainAccountGroupController) ReplaceMembers(ctx *gin.Con
 	response.Success(ctx, group, "通知组成员已更新")
 }
 
+func (controller *SupplyChainAccountGroupController) List(ctx *gin.Context) {
+	tenantID, ok := channelTenantID(ctx)
+	if !ok {
+		return
+	}
+	groups, err := controller.service.List(ctx.Request.Context(), utils.GetUID(ctx), tenantID)
+	if err != nil {
+		respondSupplyChainAccountGroupError(ctx, err)
+		return
+	}
+	response.Success(ctx, groups, "获取成功")
+}
+
 func respondSupplyChainAccountGroupError(ctx *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrSupplyChainMatchTenantScopeMismatch), errors.Is(err, service.ErrSupplyChainMatchSystemScopeForbidden), errors.Is(err, service.ErrSupplyChainAccountGroupAdminForbidden):
