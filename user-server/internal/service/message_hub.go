@@ -209,6 +209,36 @@ const (
 	MessageHubIdemKeyPrefix     = "msg:hub:idem:"
 )
 
+func (r *PushMessageRequest) UnmarshalJSON(data []byte) error {
+	type alias PushMessageRequest
+	wire := struct {
+		*alias
+		AccountID json.RawMessage `json:"account_id"`
+	}{alias: (*alias)(r)}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	trimmed := strings.TrimSpace(string(wire.AccountID))
+	if trimmed == "" || trimmed == "null" {
+		r.AccountID = ""
+		return nil
+	}
+	if trimmed[0] == '"' {
+		var value string
+		if err := json.Unmarshal(wire.AccountID, &value); err != nil {
+			return err
+		}
+		r.AccountID = value
+		return nil
+	}
+	var value json.Number
+	if err := json.Unmarshal(wire.AccountID, &value); err != nil {
+		return err
+	}
+	r.AccountID = value.String()
+	return nil
+}
+
 // PushMessageRequest 推送消息到中台
 type PushMessageRequest struct {
 	Platform       string         `json:"platform"`

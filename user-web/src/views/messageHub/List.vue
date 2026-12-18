@@ -1204,7 +1204,7 @@ const submitPush = async () => {
     return
   }
   try {
-    const payload = { ...pushForm }
+    const payload = { ...pushForm, account_id: String(pushForm.account_id ?? '') }
     if (!payload.msg_id) {
       payload.msg_id = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     }
