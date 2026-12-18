@@ -21,7 +21,7 @@ func NewRemoveTokenRouterRoutesMigration(db *gorm.DB) *RemoveTokenRouterRoutesMi
 	return &RemoveTokenRouterRoutesMigration{db: db}
 }
 
-func (*RemoveTokenRouterRoutesMigration) Version() string { return "v3.160.0" }
+func (*RemoveTokenRouterRoutesMigration) Version() string { return "v3.170.0" }
 
 func (*RemoveTokenRouterRoutesMigration) Name() string {
 	return "remove_tokenrouter_routes"

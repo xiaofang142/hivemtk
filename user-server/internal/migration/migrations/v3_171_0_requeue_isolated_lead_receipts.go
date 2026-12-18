@@ -20,7 +20,7 @@ func NewRequeueIsolatedLeadReceiptsMigration(db *gorm.DB) *RequeueIsolatedLeadRe
 	return &RequeueIsolatedLeadReceiptsMigration{db: db}
 }
 
-func (*RequeueIsolatedLeadReceiptsMigration) Version() string { return "v3.161.0" }
+func (*RequeueIsolatedLeadReceiptsMigration) Version() string { return "v3.171.0" }
 
 func (*RequeueIsolatedLeadReceiptsMigration) Name() string {
 	return "requeue_isolated_lead_receipts"
