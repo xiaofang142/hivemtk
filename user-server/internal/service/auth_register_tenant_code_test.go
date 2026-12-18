@@ -17,6 +17,7 @@ import (
 	"context"
 	"testing"
 
+	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
@@ -102,5 +103,30 @@ func TestRegisterNoTenantFieldsOffMode(t *testing.T) {
 	if resp.TenantID != 0 || resp.TenantCode != "" {
 		t.Fatalf("off 模式不应下发租户字段，实际 tenant_id=%d tenant_code=%q",
 			resp.TenantID, resp.TenantCode)
+	}
+}
+
+func TestRegisterRejectsInvalidUnifiedSocialCreditCode(t *testing.T) {
+	withTenantMode(t, tenant.ModeOff)
+	setupTenantTestDB(t)
+
+	svc := NewAuthService()
+	_, err := svc.Register(context.Background(), &RegisterRequest{
+		Username:         "admin",
+		Password:         "Adm" + "in@" + "Test123",
+		Email:            "a@b.com",
+		Phone:            "13800000000",
+		RealName:         "张三",
+		CompanyName:      "某某科技",
+		LicenseNo:        "123",
+		Address:          "杭州市",
+		RegulatoryAck:    true,
+		AgreementVersion: "2026-10-17.v1",
+	})
+	if err == nil {
+		t.Fatal("非法统一社会信用代码应被拒")
+	}
+	if code := mustBizCode(t, err); code != bizerr.CodeModuleRegistrationIncomplete {
+		t.Fatalf("期望开户登记校验错误 %d，实为 %d", bizerr.CodeModuleRegistrationIncomplete, code)
 	}
 }
