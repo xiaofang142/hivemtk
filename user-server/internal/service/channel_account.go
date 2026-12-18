@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
@@ -35,9 +36,26 @@ var (
 var allowedChannelAccountTypes = map[string]bool{"dm": true, "single": true, "group": true, "group_chat": true, "cs": true, "service": true}
 
 // validateChannelAccountSave 校验渠道账号入参（FR-024 全字段完整化后的统一校验口）。
+func validateChannelAccountTextLengths(name, selfIdentifyName, remark string) error {
+	if utf8.RuneCountInString(name) > 100 {
+		return fmt.Errorf("%w: 账号名称不能超过100个字符", ErrChannelAccountInvalid)
+	}
+	if utf8.RuneCountInString(selfIdentifyName) > 100 {
+		return fmt.Errorf("%w: 发送者名称标记不能超过100个字符", ErrChannelAccountInvalid)
+	}
+	if utf8.RuneCountInString(remark) > 500 {
+		return fmt.Errorf("%w: 备注不能超过500个字符", ErrChannelAccountInvalid)
+	}
+	return nil
+}
+
 func validateChannelAccountSave(in *dto.ChannelAccountSave) error {
 	if in == nil || in.ChannelID == 0 || strings.TrimSpace(in.Name) == "" {
 		return ErrChannelAccountInvalid
+	}
+	name := strings.TrimSpace(in.Name)
+	if err := validateChannelAccountTextLengths(name, in.SelfIdentifyName, in.Remark); err != nil {
+		return err
 	}
 	if in.Type != "" && !allowedChannelAccountTypes[strings.ToLower(strings.TrimSpace(in.Type))] {
 		return fmt.Errorf("%w: 不支持的账号类型 %q", ErrChannelAccountInvalid, in.Type)

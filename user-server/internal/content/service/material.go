@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"mime/multipart"
 	"path/filepath"
@@ -364,6 +367,14 @@ var materialAllowedExtensions = map[string]bool{
 	".ppt": true, ".pptx": true, ".txt": true, ".md": true, ".csv": true,
 }
 
+func decodeImageDimensions(reader io.Reader) (int, int, error) {
+	config, _, err := image.DecodeConfig(reader)
+	if err != nil {
+		return 0, 0, err
+	}
+	return config.Width, config.Height, nil
+}
+
 func (s *materialService) UploadMaterial(ctx context.Context, file multipart.File, header *multipart.FileHeader, req *contentdto.UploadMaterialRequest) (*contentdto.MaterialResponse, error) {
 	mimeType := header.Header.Get("Content-Type")
 	if mimeType == "" {
@@ -392,6 +403,19 @@ func (s *materialService) UploadMaterial(ctx context.Context, file multipart.Fil
 		return nil, err
 	}
 
+	width, height := 0, 0
+	if strings.HasPrefix(mimeType, "image/") {
+		decodedWidth, decodedHeight, decodeErr := decodeImageDimensions(file)
+		if decodeErr == nil {
+			width, height = decodedWidth, decodedHeight
+		} else {
+			logger.Warnf("素材图片尺寸解析失败: %v", decodeErr)
+		}
+		if _, err := file.(io.Seeker).Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+
 	// storage_path 存驱动真正落盘的那个键：本地驱动按 tenant_{id}/materials/年/月/uuid.ext 生成，
 	// 后续的 Download / Delete 都拿它去 resolve()。改前这里自己拼了个
 	// "materials/<时间戳>.ext" 塞进列——库里记的路径在磁盘上从来不存在，
@@ -401,14 +425,7 @@ func (s *materialService) UploadMaterial(ctx context.Context, file multipart.Fil
 		return nil, err
 	}
 
-	width, height := 0, 0
 	duration := 0
-	if strings.HasPrefix(mimeType, "image/") {
-		config, _, err := image.DecodeConfig(file)
-		if err == nil {
-			width, height = config.Width, config.Height
-		}
-	}
 
 	createMaterial := &contentdto.CreateMaterialRequest{
 		Name:        req.Name,
