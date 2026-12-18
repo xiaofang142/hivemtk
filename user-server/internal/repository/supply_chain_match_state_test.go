@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +118,69 @@ func TestSupplyChainMatchStateRepository_DurableDueSelectionAndRetry(t *testing.
 	}
 	if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 73, "match-task-3", model.SupplyChainMatchTaskStateCompleted, ""); !errors.Is(err, repository.ErrSupplyChainMatchStateInvalid) {
 		t.Fatalf("incomplete task must not be marked matched, got %v", err)
+	}
+}
+
+func TestSupplyChainMatchStateRepository_QueueRecomputeResetsAffectedTasks(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 75)
+	database := testutil.NewTestDB(t, &model.SupplyChainTask{}, &model.SupplyChainTaskItem{}, &model.SupplyChainMatchTaskState{}).WithContext(ctx)
+	base := time.Now().Add(-time.Minute)
+	tasks := []model.SupplyChainTask{
+		{ID: "recompute-task-1", TenantID: 75, EventID: "event-1", SystemMessageID: 911, ChannelAccountID: "11", AgentID: 1, Status: model.SupplyChainStatusComplete},
+		{ID: "recompute-task-2", TenantID: 75, EventID: "event-2", SystemMessageID: 912, ChannelAccountID: "11", AgentID: 1, Status: model.SupplyChainStatusComplete},
+		{ID: "recompute-task-3", TenantID: 75, EventID: "event-3", SystemMessageID: 913, ChannelAccountID: "11", AgentID: 1, Status: model.SupplyChainStatusPending},
+	}
+	for index, task := range tasks {
+		task.CreatedAt = base.Add(time.Duration(index) * time.Second)
+		task.UpdatedAt = task.CreatedAt
+		if err := database.Create(&task).Error; err != nil {
+			t.Fatalf("create task %d: %v", index, err)
+		}
+	}
+	taskItems := []model.SupplyChainTaskItem{
+		{TenantID: 75, TaskID: "recompute-task-1", Ordinal: 1, ItemID: "item-1"},
+		{TenantID: 75, TaskID: "recompute-task-2", Ordinal: 1, ItemID: "item-2"},
+		{TenantID: 75, TaskID: "recompute-task-3", Ordinal: 1, ItemID: "item-3"},
+	}
+	for index := range taskItems {
+		if err := database.Create(&taskItems[index]).Error; err != nil {
+			t.Fatalf("create task item %d: %v", index, err)
+		}
+	}
+	stateRepository := repository.NewSupplyChainMatchTaskStateRepositoryWithDB(database)
+	for _, taskID := range []string{"recompute-task-1", "recompute-task-2"} {
+		if err := stateRepository.RecordSupplyChainMatchTaskState(ctx, 75, taskID, model.SupplyChainMatchTaskStateCompleted, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due, err := stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 75, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("completed tasks must not be due before recompute, got %v", due)
+	}
+	if err := stateRepository.QueueSupplyChainMatchRecompute(ctx, 75, []string{"item-1", "item-2", "", "item-1", strings.Repeat("x", 65)}); err != nil {
+		t.Fatal(err)
+	}
+	due, err = stateRepository.ListDueSupplyChainMatchTaskIDs(ctx, 75, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 2 || due[0] != "recompute-task-1" || due[1] != "recompute-task-2" {
+		t.Fatalf("queued recompute must make completed tasks due again, got %v", due)
+	}
+	var remaining int64
+	if err := database.Model(&model.SupplyChainMatchTaskState{}).Where("tenant_id = ?", 75).Count(&remaining).Error; err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Fatalf("recompute must clear queued state rows, got %d remaining", remaining)
+	}
+	if err := stateRepository.QueueSupplyChainMatchRecompute(ctx, 75, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := stateRepository.QueueSupplyChainMatchRecompute(ctx, 76, []string{"item-1"}); !errors.Is(err, repository.ErrSupplyChainMatchStateInvalid) {
+		t.Fatalf("cross-tenant recompute must fail, got %v", err)
 	}
 }

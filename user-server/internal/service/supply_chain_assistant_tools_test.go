@@ -92,6 +92,7 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 		&model.MessageHub{}, &model.SupplyChainItem{}, &model.SupplyChainItemRevision{},
 		&model.SupplyChainItemEvidence{}, &model.SupplyChainMatchPair{},
 		&model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainAgent{}, &model.SupplyChainAccountBinding{},
 		&model.SupplyChainKnowledgeFact{}, &model.SupplyChainRecommendationContribution{},
 		&model.SupplyChainNotificationEvent{}, &model.SupplyChainNotificationRecipient{},
 		&model.SupplyChainOutboxDelivery{}, &model.SupplyChainEmployeeAction{},
@@ -203,6 +204,18 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 		Status: model.SupplyChainStatusActive, EffectiveAt: &scopeEffective,
 	}).Error; err != nil {
 		t.Fatalf("准备撮合范围失败: %v", err)
+	}
+	if err := db.WithContext(sys).Create(&model.SupplyChainAgent{ID: 9311, TenantID: tid, Name: "assistant-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
+		t.Fatalf("准备供应链智能体失败: %v", err)
+	}
+	if err := db.WithContext(sys).Create(&model.ChannelAccount{ID: 93110, TenantID: tid, ChannelID: 1, Name: "assistant-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatalf("准备渠道账号失败: %v", err)
+	}
+	if err := db.WithContext(sys).Create(&model.SupplyChainAccountBinding{
+		TenantID: tid, ChannelAccountID: "93110", AgentID: 9311,
+		AccountGroupID: "assistant-group", AccountGroupVersion: 1, Enabled: true, Version: 1,
+	}).Error; err != nil {
+		t.Fatalf("准备账号绑定失败: %v", err)
 	}
 	pairScopeID := scopeID
 	pairScopeVersion := scopeVersion

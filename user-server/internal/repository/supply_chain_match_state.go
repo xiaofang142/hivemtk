@@ -21,6 +21,7 @@ var (
 type SupplyChainMatchTaskStateRepository interface {
 	ListDueSupplyChainMatchTaskIDs(context.Context, uint, int) ([]string, error)
 	RecordSupplyChainMatchTaskState(context.Context, uint, string, string, string) error
+	QueueSupplyChainMatchRecompute(context.Context, uint, []string) error
 }
 
 type supplyChainMatchTaskStateRepository struct {
@@ -86,6 +87,41 @@ func (repository *supplyChainMatchTaskStateRepository) ListDueSupplyChainMatchTa
 		return nil, ErrSupplyChainMatchStateUnavailable
 	}
 	return taskIDs, nil
+}
+
+func (repository *supplyChainMatchTaskStateRepository) QueueSupplyChainMatchRecompute(ctx context.Context, tenantID uint, itemIDs []string) error {
+	if repository == nil || repository.database == nil || !supplyChainMatchStateTenantAllowed(ctx, tenantID) {
+		return ErrSupplyChainMatchStateInvalid
+	}
+	normalized := make([]string, 0, len(itemIDs))
+	seen := make(map[string]struct{}, len(itemIDs))
+	for _, itemID := range itemIDs {
+		itemID = strings.TrimSpace(itemID)
+		if itemID == "" || len(itemID) > 64 {
+			continue
+		}
+		if _, exists := seen[itemID]; exists {
+			continue
+		}
+		seen[itemID] = struct{}{}
+		normalized = append(normalized, itemID)
+		if len(normalized) >= 500 {
+			break
+		}
+	}
+	if len(normalized) == 0 {
+		return nil
+	}
+	err := repository.database.WithContext(ctx).
+		Where("tenant_id = ? AND task_id IN (?)", tenantID,
+			repository.database.Model(&model.SupplyChainTaskItem{}).
+				Select("task_id").
+				Where("tenant_id = ? AND item_id IN ?", tenantID, normalized)).
+		Delete(&model.SupplyChainMatchTaskState{}).Error
+	if err != nil {
+		return ErrSupplyChainMatchStateUnavailable
+	}
+	return nil
 }
 
 func (repository *supplyChainMatchTaskStateRepository) RecordSupplyChainMatchTaskState(ctx context.Context, tenantID uint, taskID, status, failureCode string) error {

@@ -22,6 +22,7 @@ func RegisterSupplyChainItemAdminRoutes(auth *gin.RouterGroup, database *gorm.DB
 			permission: service.NewCustomerPermissionService(),
 			database:   database,
 		},
+		repository.NewSupplyChainMatchTaskStateRepositoryWithDB(database),
 	)
 	itemAdminController := controller.NewSupplyChainItemAdminController(itemAdminService)
 	group := auth.Group("/supply-chain/items")

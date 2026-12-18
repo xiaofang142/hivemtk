@@ -142,7 +142,11 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	scopeMap := map[supplyChainScopeVersionKey]model.SupplyChainMatchScopeAuthorization{
 		{ID: scopeAuthorization.ID, Version: scopeAuthorization.Version}: scopeAuthorization,
 	}
-	if !supplyChainPairScopeActive(tenantID, pair, scopeMap, time.Now().UTC()) {
+	liveGroups, err := supplyChainLiveScopeGroups(ctx, repository.database, tenantID, []model.SupplyChainMatchScopeAuthorization{scopeAuthorization})
+	if err != nil {
+		return nil, ErrSupplyChainEmployeeActionUnavailable
+	}
+	if !supplyChainPairScopeActive(tenantID, pair, scopeMap, time.Now().UTC(), liveGroups) {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	buyerItemID := pair.BuyerItemID

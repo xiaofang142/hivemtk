@@ -71,6 +71,9 @@ func supplyChainQueryTestDatabase(t *testing.T) *gorm.DB {
 		&model.SupplyChainItemEvidence{},
 		&model.SupplyChainMatchPair{},
 		&model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainAgent{},
+		&model.SupplyChainAccountBinding{},
+		&model.ChannelAccount{},
 		&model.SupplyChainTask{},
 		&model.SupplyChainOutboxDelivery{},
 	)
@@ -162,6 +165,12 @@ func createSupplyChainQueryFixture(t *testing.T, database *gorm.DB) {
 		ID: scopeID, TenantID: 71, GrantedByUserID: 1, GrantedToGroupID: "query-group", GroupVersion: 1,
 		AccountIDsJSON: `["account-a","account-b","account-c"]`, Version: scopeVersion,
 		Status: model.SupplyChainStatusActive, EffectiveAt: &scopeEffective,
+	})
+	mustCreate(ctx71, &model.SupplyChainAgent{ID: 71, TenantID: 71, Name: "query-agent", Status: model.SupplyChainStatusActive, Version: 1})
+	mustCreate(ctx71, &model.ChannelAccount{ID: 10, TenantID: 71, ChannelID: 1, Name: "query-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(ctx71, &model.SupplyChainAccountBinding{
+		TenantID: 71, ChannelAccountID: "10", AgentID: 71,
+		AccountGroupID: "query-group", AccountGroupVersion: 1, Enabled: true, Version: 1,
 	})
 	pairScopeID := scopeID
 	pairScopeVersion := scopeVersion
