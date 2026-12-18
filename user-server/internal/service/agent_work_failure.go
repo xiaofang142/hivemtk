@@ -34,7 +34,7 @@ const (
 )
 
 var (
-	leadAnalysisInferenceTimeout    = 2 * time.Minute
+	leadAnalysisInferenceTimeout    = 5 * time.Minute
 	customerProfileInferenceTimeout = 2 * time.Minute
 	agentWorkHTTPRateLimitStatus    = regexp.MustCompile(`(^|[^a-z0-9_])(status([ _]code)?[[:space:]]*[:=][[:space:]]*|http(/[0-9.]+)?[[:space:]]*:?[[:space:]]*)429($|[^a-z0-9_])`)
 )
@@ -519,6 +519,19 @@ func (s *Service) scanLeadWorkFailures(ctx context.Context, now time.Time, limit
 			continue
 		}
 		result.Isolated++
+	}
+	if requeuer, ok := s.cycleRepo.(interface {
+		RequeueIsolatedLeadCycles(context.Context, time.Time, time.Duration, int) (int, error)
+	}); ok {
+		requeueCtx, cancel := context.WithTimeout(system, 10*time.Second)
+		requeued, requeueErr := requeuer.RequeueIsolatedLeadCycles(requeueCtx, now, 10*time.Minute, 20)
+		cancel()
+		if requeueErr != nil {
+			result.DatabaseErrors++
+			joined = errors.Join(joined, requeueErr)
+		} else if requeued > 0 {
+			logger.Infof("[lead-mining] 已自动重排隔离周期 %d 条", requeued)
+		}
 	}
 	return result, joined
 }

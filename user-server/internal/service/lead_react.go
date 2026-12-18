@@ -34,7 +34,7 @@ const (
 	//
 	// 取 90s：3 轮 × 单轮 25s + 余量，与上游实际能力匹配，又不至于把租约
 	// （2 分钟）整个吃掉。可用 LEAD_REACT_TIMEOUT_MS 覆盖。
-	leadReactTimeout = 90 * time.Second
+	leadReactTimeout = 180 * time.Second
 )
 
 // leadReactTimeoutBudget 允许运维按上游实际能力调整 ReAct 总预算，
@@ -47,8 +47,8 @@ func leadReactTimeoutBudget() time.Duration {
 			if d < 5*time.Second {
 				d = 5 * time.Second
 			}
-			if d > 110*time.Second {
-				d = 110 * time.Second
+			if d > 240*time.Second {
+				d = 240 * time.Second
 			}
 			return d
 		}
