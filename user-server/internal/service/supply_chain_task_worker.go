@@ -2,16 +2,18 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"gorm.io/gorm"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
@@ -36,6 +38,7 @@ const (
 	SupplyChainExtractionFailureModelVersionMissing  = "model_version_missing"
 	SupplyChainExtractionFailurePersistenceFailed    = "persistence_failed"
 	SupplyChainExtractionFailurePersistenceDenied    = "persistence_denied"
+	SupplyChainExtractionFailureContextUnavailable   = "context_unavailable"
 	SupplyChainExtractionWorkerStatusSkipped         = "skipped"
 	SupplyChainExtractionWorkerStatusLeaseLost       = "lease_lost"
 	SupplyChainExtractionContractStatusPending       = "pending"
@@ -47,12 +50,13 @@ const (
 )
 
 type SupplyChainExtractionWorkerConfig struct {
-	Enabled       bool
-	ModelVersion  string
-	LeaseDuration time.Duration
-	ModelTimeout  time.Duration
-	MaxAttempts   uint
-	Now           func() time.Time
+	Enabled                bool
+	ModelVersion           string
+	LeaseDuration          time.Duration
+	ModelTimeout           time.Duration
+	MaxAttempts            uint
+	ContextCharacterBudget int
+	Now                    func() time.Time
 }
 
 type SupplyChainExtractionWorkerDependencies struct {
@@ -64,16 +68,17 @@ type SupplyChainExtractionWorkerDependencies struct {
 }
 
 type SupplyChainExtractionWorker struct {
-	taskRepository   repository.SupplyChainTaskWorkerRepository
-	sourceAuthorizer SupplyChainDraftSourceAuthorizer
-	draftWriter      SupplyChainDraftWriter
-	model            SupplyChainExtractionModel
-	enabled          bool
-	modelVersion     string
-	leaseDuration    time.Duration
-	modelTimeout     time.Duration
-	maxAttempts      uint
-	now              func() time.Time
+	taskRepository         repository.SupplyChainTaskWorkerRepository
+	sourceAuthorizer       SupplyChainDraftSourceAuthorizer
+	draftWriter            SupplyChainDraftWriter
+	model                  SupplyChainExtractionModel
+	enabled                bool
+	modelVersion           string
+	leaseDuration          time.Duration
+	modelTimeout           time.Duration
+	maxAttempts            uint
+	contextCharacterBudget int
+	now                    func() time.Time
 }
 
 type SupplyChainExtractionWorkerResult struct {
@@ -110,57 +115,55 @@ func NewSupplyChainExtractionWorker(dependencies SupplyChainExtractionWorkerDepe
 	if config.MaxAttempts == 0 {
 		config.MaxAttempts = 3
 	}
+	if config.ContextCharacterBudget <= 0 {
+		config.ContextCharacterBudget = 12000
+	}
 	if config.Now == nil {
 		config.Now = time.Now
 	}
 	enabled := config.Enabled && dependencies.TaskRepository != nil && dependencies.SourceAuthorizer != nil &&
 		dependencies.DraftWriter != nil && dependencies.Model != nil
 	return &SupplyChainExtractionWorker{
-		taskRepository:   dependencies.TaskRepository,
-		sourceAuthorizer: dependencies.SourceAuthorizer,
-		draftWriter:      dependencies.DraftWriter,
-		model:            dependencies.Model,
-		enabled:          enabled,
-		modelVersion:     strings.TrimSpace(config.ModelVersion),
-		leaseDuration:    config.LeaseDuration,
-		modelTimeout:     config.ModelTimeout,
-		maxAttempts:      config.MaxAttempts,
-		now:              config.Now,
+		taskRepository:         dependencies.TaskRepository,
+		sourceAuthorizer:       dependencies.SourceAuthorizer,
+		draftWriter:            dependencies.DraftWriter,
+		model:                  dependencies.Model,
+		enabled:                enabled,
+		modelVersion:           strings.TrimSpace(config.ModelVersion),
+		leaseDuration:          config.LeaseDuration,
+		modelTimeout:           config.ModelTimeout,
+		maxAttempts:            config.MaxAttempts,
+		contextCharacterBudget: config.ContextCharacterBudget,
+		now:                    config.Now,
 	}
-}
-
-func NewSupplyChainExtractionWorkerFromDB(database *gorm.DB, model SupplyChainExtractionModel, config SupplyChainExtractionWorkerConfig) *SupplyChainExtractionWorker {
-	return NewSupplyChainExtractionWorker(SupplyChainExtractionWorkerDependencies{
-		TaskRepository:   repository.NewSupplyChainTaskWorkerRepositoryWithDB(database),
-		SourceAuthorizer: repository.NewSupplyChainExtractionSourceStoreWithDB(database),
-		DraftWriter:      repository.NewSupplyChainDraftRepositoryWithDB(database),
-		Model:            model,
-		Config:           config,
-	})
 }
 
 func SupplyChainExtractionWorkerConfigFromEnv() SupplyChainExtractionWorkerConfig {
 	return SupplyChainExtractionWorkerConfig{
-		Enabled:       supplyChainExtractionEnvEnabled(os.Getenv("SUPPLY_CHAIN_EXTRACTION_ENABLED")),
-		ModelVersion:  strings.TrimSpace(os.Getenv("SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION")),
-		LeaseDuration: time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS", 120, 1, 3600)) * time.Second,
-		ModelTimeout:  time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS", 30000, 100, 600000)) * time.Millisecond,
-		MaxAttempts:   uint(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_MAX_ATTEMPTS", 3, 1, 20)),
+		Enabled:                supplyChainExtractionEnvEnabled(os.Getenv("SUPPLY_CHAIN_EXTRACTION_ENABLED")),
+		ModelVersion:           strings.TrimSpace(os.Getenv("SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION")),
+		LeaseDuration:          time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS", 120, 1, 3600)) * time.Second,
+		ModelTimeout:           time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS", 30000, 100, 600000)) * time.Millisecond,
+		MaxAttempts:            uint(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_MAX_ATTEMPTS", 3, 1, 20)),
+		ContextCharacterBudget: supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_CONTEXT_CHARS", 12000, 256, 1000000),
 	}
 }
 
-func NewProductionSupplyChainExtractionWorker(database *gorm.DB) *SupplyChainExtractionWorker {
+func NewProductionSupplyChainExtractionWorker(dependencies SupplyChainExtractionWorkerDependencies) *SupplyChainExtractionWorker {
 	config := SupplyChainExtractionWorkerConfigFromEnv()
 	modelVersion := strings.TrimSpace(config.ModelVersion)
-	if database == nil || !config.Enabled || modelVersion == "" {
+	if !config.Enabled || modelVersion == "" || dependencies.TaskRepository == nil || dependencies.SourceAuthorizer == nil || dependencies.DraftWriter == nil {
 		return NewSupplyChainExtractionWorker(SupplyChainExtractionWorkerDependencies{Config: SupplyChainExtractionWorkerConfig{Enabled: false}})
 	}
 	dispatcher := llm.GetGlobalDispatcher()
-	if dispatcher == nil || len(dispatcher.GetEnabledProviderNames()) == 0 {
+	if dependencies.Model == nil && (dispatcher == nil || len(dispatcher.GetEnabledProviderNames()) == 0) {
 		return NewSupplyChainExtractionWorker(SupplyChainExtractionWorkerDependencies{Config: SupplyChainExtractionWorkerConfig{Enabled: false}})
 	}
-	model := NewSupplyChainExtractionLLMModel(modelVersion, strings.TrimSpace(os.Getenv("SUPPLY_CHAIN_EXTRACTION_MODEL")), dispatcher)
-	return NewSupplyChainExtractionWorkerFromDB(database, model, config)
+	if dependencies.Model == nil {
+		dependencies.Model = NewSupplyChainExtractionLLMModel(modelVersion, strings.TrimSpace(os.Getenv("SUPPLY_CHAIN_EXTRACTION_MODEL")), dispatcher)
+	}
+	dependencies.Config = config
+	return NewSupplyChainExtractionWorker(dependencies)
 }
 
 func RunSupplyChainExtractionTaskOnce(ctx context.Context, worker *SupplyChainExtractionWorker, tenantID uint, taskID string) (*SupplyChainExtractionWorkerResult, error) {
@@ -234,6 +237,15 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 	if sourceErr != nil {
 		return worker.failClaimedTask(ctx, tenantID, task, result, true, SupplyChainExtractionFailureSourceLoadFailed)
 	}
+	contextMessages, contextErr := worker.prepareSupplyChainExtractionContext(ctx, tenantID, task, source)
+	if contextErr != nil {
+		return worker.cancelClaimedTask(ctx, tenantID, task, result, SupplyChainExtractionFailureContextUnavailable)
+	}
+	if failureCode, sourceErr := worker.reauthorizeFrozenContext(ctx, tenantID, task, contextMessages); failureCode == SupplyChainExtractionFailureSourceUnavailable {
+		return worker.cancelClaimedTask(ctx, tenantID, task, result, failureCode)
+	} else if sourceErr != nil {
+		return worker.failClaimedTask(ctx, tenantID, task, result, true, failureCode)
+	}
 	snapshot, err := worker.taskRepository.LoadSupplyChainExtractionResult(ctx, tenantID, taskID)
 	if err != nil {
 		return worker.failClaimedTask(ctx, tenantID, task, result, true, SupplyChainExtractionFailurePersistenceFailed)
@@ -248,7 +260,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if decodeErr != nil {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 		}
-		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, modelVersion, payload)
+		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload)
 		if buildFailure != "" {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, buildFailure)
 		}
@@ -256,7 +268,12 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		result.ModelVersion = modelVersion
 		result.ReusedExtraction = true
 	} else {
-		output, modelErr := worker.callModel(ctx, task, source)
+		if failureCode, sourceErr := worker.reauthorizeFrozenContext(ctx, tenantID, task, contextMessages); failureCode == SupplyChainExtractionFailureSourceUnavailable {
+			return worker.cancelClaimedTask(ctx, tenantID, task, result, failureCode)
+		} else if sourceErr != nil {
+			return worker.failClaimedTask(ctx, tenantID, task, result, true, failureCode)
+		}
+		output, modelErr := worker.callModel(ctx, task, contextMessages)
 		if modelErr != nil {
 			failureCode, retryable := classifySupplyChainExtractionModelFailure(modelErr)
 			return worker.failClaimedTask(ctx, tenantID, task, result, retryable, failureCode)
@@ -275,12 +292,17 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if payload.Sellers == nil {
 			payload.Sellers = []SupplyChainExtractionModelItem{}
 		}
-		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, modelVersion, payload)
+		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload)
 		if buildFailure != "" {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, buildFailure)
 		}
 		if err := worker.revalidateTaskLease(ctx, tenantID, task); err != nil {
 			return worker.handleLeaseRevalidationFailure(ctx, tenantID, task, result, err)
+		}
+		if failureCode, sourceErr := worker.reauthorizeFrozenContext(ctx, tenantID, task, contextMessages); failureCode == SupplyChainExtractionFailureSourceUnavailable {
+			return worker.cancelClaimedTask(ctx, tenantID, task, result, failureCode)
+		} else if sourceErr != nil {
+			return worker.failClaimedTask(ctx, tenantID, task, result, true, failureCode)
 		}
 		encoded, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
@@ -305,7 +327,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 			if decodeErr != nil {
 				return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 			}
-			reusedDrafts, reuseFailure := buildSupplyChainTaskDrafts(task, source, savedVersion, savedPayload)
+			reusedDrafts, reuseFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, savedVersion, savedPayload)
 			if reuseFailure != "" {
 				return worker.failClaimedTask(ctx, tenantID, task, result, false, reuseFailure)
 			}
@@ -320,14 +342,14 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 	if err := worker.revalidateTaskLease(ctx, tenantID, task); err != nil {
 		return worker.handleLeaseRevalidationFailure(ctx, tenantID, task, result, err)
 	}
-	if _, failureCode, sourceErr := worker.authorizeTaskSource(ctx, tenantID, task); failureCode == SupplyChainExtractionFailureSourceUnavailable {
+	if failureCode, sourceErr := worker.reauthorizeFrozenContext(ctx, tenantID, task, contextMessages); failureCode == SupplyChainExtractionFailureSourceUnavailable {
 		return worker.cancelClaimedTask(ctx, tenantID, task, result, failureCode)
 	} else if sourceErr != nil {
 		return worker.failClaimedTask(ctx, tenantID, task, result, true, SupplyChainExtractionFailureSourceLoadFailed)
 	}
 	guard := &supplyChainWorkerDraftGuard{
 		worker: worker, ctx: ctx, tenantID: tenantID, taskID: task.ID, leaseToken: task.LeaseToken,
-		task: task, baseAuthorizer: worker.sourceAuthorizer,
+		task: task, contextMessages: contextMessages, baseAuthorizer: worker.sourceAuthorizer,
 		state: &supplyChainWorkerDraftGuardState{},
 	}
 	persistence := NewSupplyChainDraftPersistenceService(guard, &supplyChainWorkerDraftWriterGuard{guard: guard, base: worker.draftWriter})
@@ -374,10 +396,10 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 	if err := worker.revalidateTaskLease(ctx, tenantID, task); err != nil {
 		return worker.handleLeaseRevalidationFailure(ctx, tenantID, task, result, err)
 	}
-	if _, failureCode, sourceErr := worker.authorizeTaskSource(ctx, tenantID, task); failureCode == SupplyChainExtractionFailureSourceUnavailable {
+	if failureCode, sourceErr := worker.reauthorizeFrozenContext(ctx, tenantID, task, contextMessages); failureCode == SupplyChainExtractionFailureSourceUnavailable {
 		return worker.cancelClaimedTask(ctx, tenantID, task, result, failureCode)
 	} else if sourceErr != nil {
-		return worker.failClaimedTask(ctx, tenantID, task, result, true, SupplyChainExtractionFailureSourceLoadFailed)
+		return worker.failClaimedTask(ctx, tenantID, task, result, true, failureCode)
 	}
 	if err := worker.taskRepository.CompleteSupplyChainTask(ctx, tenantID, taskID, task.LeaseToken, worker.currentTime()); err != nil {
 		if errors.Is(err, repository.ErrSupplyChainTaskUnavailable) {
@@ -474,6 +496,128 @@ func (worker *SupplyChainExtractionWorker) authorizeTaskSource(ctx context.Conte
 	return source, "", nil
 }
 
+func (worker *SupplyChainExtractionWorker) reauthorizeFrozenContext(ctx context.Context, tenantID uint, task *model.SupplyChainTask, contextMessages []model.MessageHub) (string, error) {
+	if worker == nil || worker.sourceAuthorizer == nil || task == nil || len(contextMessages) == 0 {
+		return SupplyChainExtractionFailureSourceUnavailable, nil
+	}
+	for _, contextMessage := range contextMessages {
+		if contextMessage.ID == 0 || contextMessage.TenantID != tenantID || strings.TrimSpace(contextMessage.AccountID) == "" {
+			return SupplyChainExtractionFailureSourceUnavailable, nil
+		}
+		source, err := worker.sourceAuthorizer.ReauthorizeSupplyChainSource(ctx, tenantID, contextMessage.AccountID, uint64(contextMessage.ID))
+		if err != nil {
+			if errors.Is(err, repository.ErrSupplyChainExtractionSourceUnavailable) {
+				return SupplyChainExtractionFailureSourceUnavailable, nil
+			}
+			return SupplyChainExtractionFailureSourceLoadFailed, err
+		}
+		validSource := false
+		if uint64(contextMessage.ID) == task.SystemMessageID {
+			validSource = supplyChainTaskWorkerSourceValid(source, tenantID, task)
+		} else {
+			validSource = supplyChainTaskWorkerContextSourceValid(source, tenantID, task, contextMessages)
+		}
+		if !validSource {
+			return SupplyChainExtractionFailureSourceUnavailable, nil
+		}
+	}
+	return "", nil
+}
+
+func (worker *SupplyChainExtractionWorker) prepareSupplyChainExtractionContext(ctx context.Context, tenantID uint, task *model.SupplyChainTask, trigger *model.MessageHub) ([]model.MessageHub, error) {
+	if task == nil || trigger == nil || trigger.ID == 0 || worker == nil || worker.taskRepository == nil {
+		return nil, repository.ErrSupplyChainContextUnavailable
+	}
+	now := worker.currentTime()
+	if strings.TrimSpace(task.ContextSnapshotJSON) != "" && task.ContextSnapshotJSON != "{}" {
+		return worker.taskRepository.LoadFrozenSupplyChainContext(ctx, tenantID, task.ID, task.LeaseToken, now)
+	}
+	history, err := worker.taskRepository.ListRecentSupplyChainContextMessages(ctx, trigger, 100)
+	if err != nil {
+		return nil, err
+	}
+	triggerOccurredAt := supplyChainSourceOccurredAt(trigger)
+	if triggerOccurredAt.IsZero() {
+		return nil, repository.ErrSupplyChainContextUnavailable
+	}
+	byID := make(map[uint]model.MessageHub, len(history)+1)
+	for _, message := range history {
+		if message.ID == 0 || message.TenantID != tenantID || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
+			continue
+		}
+		occurredAt := supplyChainSourceOccurredAt(&message)
+		if occurredAt.IsZero() || occurredAt.After(triggerOccurredAt) {
+			continue
+		}
+		byID[message.ID] = message
+	}
+	byID[trigger.ID] = *trigger
+	messages := make([]model.MessageHub, 0, len(byID))
+	for _, message := range byID {
+		messages = append(messages, message)
+	}
+	sort.SliceStable(messages, func(left, right int) bool {
+		leftAt := supplyChainSourceOccurredAt(&messages[left])
+		rightAt := supplyChainSourceOccurredAt(&messages[right])
+		if leftAt.Equal(rightAt) {
+			return messages[left].ID < messages[right].ID
+		}
+		return leftAt.Before(rightAt)
+	})
+	triggerIndex := -1
+	for index := range messages {
+		if messages[index].ID == trigger.ID {
+			triggerIndex = index
+			break
+		}
+	}
+	if triggerIndex < 0 {
+		return nil, repository.ErrSupplyChainContextUnavailable
+	}
+	messages = append(messages[:triggerIndex], messages[triggerIndex+1:]...)
+	messages = append(messages, *trigger)
+	if utf8.RuneCountInString(messages[len(messages)-1].Content) > worker.contextCharacterBudget {
+		return nil, repository.ErrSupplyChainContextUnavailable
+	}
+	olderMessages := messages[:len(messages)-1]
+	selectedOlderStart := len(olderMessages)
+	usedCharacters := utf8.RuneCountInString(trigger.Content)
+	for index := len(olderMessages) - 1; index >= 0; index-- {
+		messageCharacters := utf8.RuneCountInString(olderMessages[index].Content)
+		if usedCharacters+messageCharacters > worker.contextCharacterBudget {
+			break
+		}
+		usedCharacters += messageCharacters
+		selectedOlderStart = index
+	}
+	selected := make([]model.MessageHub, 0, len(olderMessages)-selectedOlderStart+1)
+	selected = append(selected, olderMessages[selectedOlderStart:]...)
+	selected = append(selected, *trigger)
+	truncatedCount := selectedOlderStart
+	snapshot := model.SupplyChainContextSnapshot{
+		Messages: make([]model.SupplyChainContextMessage, 0, len(selected)),
+		Coverage: "complete", StartAt: supplyChainSourceOccurredAt(&selected[0]), EndAt: triggerOccurredAt,
+	}
+	if truncatedCount > 0 {
+		snapshot.Coverage = "truncated"
+		snapshot.Truncated = true
+		snapshot.Unprocessed = fmt.Sprintf("messages_before_selected=%d", truncatedCount)
+	}
+	for _, message := range selected {
+		occurredAt := supplyChainSourceOccurredAt(&message)
+		contentHash := sha256.Sum256([]byte(message.Content))
+		snapshot.Messages = append(snapshot.Messages, model.SupplyChainContextMessage{
+			ID: uint64(message.ID), Ref: fmt.Sprintf("hub:%d", message.ID), ContentHash: hex.EncodeToString(contentHash[:]),
+			Platform: message.Platform, AccountID: message.AccountID, ConversationID: message.ConversationID,
+			SenderID: message.SenderID, Direction: message.Direction, OccurredAt: occurredAt,
+		})
+	}
+	if _, err := worker.taskRepository.FreezeSupplyChainTaskContext(ctx, tenantID, task.ID, task.LeaseToken, snapshot, now); err != nil {
+		return nil, err
+	}
+	return worker.taskRepository.LoadFrozenSupplyChainContext(ctx, tenantID, task.ID, task.LeaseToken, now)
+}
+
 func supplyChainTaskWorkerSourceValid(source *model.MessageHub, tenantID uint, task *model.SupplyChainTask) bool {
 	if source == nil || task == nil || tenantID == 0 || source.TenantID != tenantID || source.ID == 0 ||
 		uint64(source.ID) != task.SystemMessageID || source.AccountID != task.ChannelAccountID || source.Direction != "inbound" ||
@@ -485,14 +629,45 @@ func supplyChainTaskWorkerSourceValid(source *model.MessageHub, tenantID uint, t
 	return true
 }
 
-func (worker *SupplyChainExtractionWorker) callModel(ctx context.Context, task *model.SupplyChainTask, source *model.MessageHub) (SupplyChainExtractionModelOutput, error) {
+func supplyChainTaskWorkerContextSourceValid(source *model.MessageHub, tenantID uint, task *model.SupplyChainTask, contextMessages []model.MessageHub) bool {
+	if source == nil || task == nil || tenantID == 0 || source.TenantID != tenantID || source.ID == 0 ||
+		source.AccountID != task.ChannelAccountID || source.Direction != "inbound" || source.RecalledAt != nil ||
+		strings.TrimSpace(source.Platform) == "" || strings.TrimSpace(source.ConversationID) == "" ||
+		strings.TrimSpace(source.SenderID) == "" || strings.TrimSpace(source.Content) == "" ||
+		supplyChainSourceOccurredAt(source).IsZero() {
+		return false
+	}
+	contentDigest := sha256.Sum256([]byte(source.Content))
+	contentHash := hex.EncodeToString(contentDigest[:])
+	occurredAt := supplyChainSourceOccurredAt(source)
+	for _, contextMessage := range contextMessages {
+		if contextMessage.ID != source.ID || contextMessage.TenantID != tenantID ||
+			contextMessage.AccountID != source.AccountID || contextMessage.Platform != source.Platform ||
+			contextMessage.ConversationID != source.ConversationID || contextMessage.SenderID != source.SenderID ||
+			contextMessage.Direction != source.Direction || strings.TrimSpace(contextMessage.Content) == "" ||
+			supplyChainSourceOccurredAt(&contextMessage).IsZero() ||
+			!supplyChainSourceOccurredAt(&contextMessage).Equal(occurredAt) {
+			continue
+		}
+		frozenDigest := sha256.Sum256([]byte(contextMessage.Content))
+		if hex.EncodeToString(frozenDigest[:]) == contentHash {
+			return true
+		}
+	}
+	return false
+}
+
+func (worker *SupplyChainExtractionWorker) callModel(ctx context.Context, task *model.SupplyChainTask, sources []model.MessageHub) (SupplyChainExtractionModelOutput, error) {
 	input := SupplyChainExtractionModelInput{
 		TenantID: task.TenantID, TaskID: task.ID, AgentID: task.AgentID,
 		AgentConfigurationVersion: task.ConfigurationVersion,
-		Messages: []SupplyChainExtractionModelMessage{{
+		Messages:                  make([]SupplyChainExtractionModelMessage, 0, len(sources)),
+	}
+	for _, source := range sources {
+		input.Messages = append(input.Messages, SupplyChainExtractionModelMessage{
 			ID: uint64(source.ID), Ref: fmt.Sprintf("hub:%d", source.ID),
-			AuthorID: source.SenderID, OccurredAt: supplyChainSourceOccurredAt(source), Content: source.Content,
-		}},
+			AuthorID: source.SenderID, OccurredAt: supplyChainSourceOccurredAt(&source), Content: source.Content,
+		})
 	}
 	callCtx := ctx
 	var cancel context.CancelFunc
@@ -571,8 +746,8 @@ func supplyChainExtractionModelVersionValid(version string) bool {
 	return version != "" && len(version) <= 128 && supplyChainTextValid(version)
 }
 
-func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.MessageHub, modelVersion string, payload supplyChainExtractionResultPayload) ([]SupplyChainNormalizedDraft, string) {
-	if task == nil || source == nil || !supplyChainExtractionModelVersionValid(modelVersion) {
+func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.MessageHub, contextMessages []model.MessageHub, modelVersion string, payload supplyChainExtractionResultPayload) ([]SupplyChainNormalizedDraft, string) {
+	if task == nil || source == nil || len(contextMessages) == 0 || !supplyChainExtractionModelVersionValid(modelVersion) {
 		return nil, SupplyChainExtractionFailureModelOutputInvalid
 	}
 	totalItems := len(payload.Buyers) + len(payload.Sellers)
@@ -587,9 +762,9 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 			var draft SupplyChainNormalizedDraft
 			var err error
 			if role == model.SupplyChainRoleBuyer {
-				draft, err = NormalizeSupplyChainBuyerDraft(SupplyChainBuyerDraftInput{Role: model.SupplyChainRoleBuyer, SupplyChainDraftFields: fields}, *source)
+				draft, err = NormalizeSupplyChainBuyerDraftWithContext(SupplyChainBuyerDraftInput{Role: model.SupplyChainRoleBuyer, SupplyChainDraftFields: fields}, *source, contextMessages)
 			} else {
-				draft, err = NormalizeSupplyChainSellerDraft(SupplyChainSellerDraftInput{Role: model.SupplyChainRoleSeller, SupplyChainDraftFields: fields}, *source)
+				draft, err = NormalizeSupplyChainSellerDraftWithContext(SupplyChainSellerDraftInput{Role: model.SupplyChainRoleSeller, SupplyChainDraftFields: fields}, *source, contextMessages)
 			}
 			if err != nil {
 				return SupplyChainExtractionFailureEvidenceInvalid
@@ -600,7 +775,7 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 			if failure := applySupplyChainExtractionSemantics(&draft, item, source, totalItems, task); failure != "" {
 				return failure
 			}
-			if !validateSupplyChainTaskDraftEvidence(draft, source) {
+			if !validateSupplyChainTaskDraftEvidence(draft, source, contextMessages) {
 				return SupplyChainExtractionFailureEvidenceInvalid
 			}
 			drafts = append(drafts, draft)
@@ -617,12 +792,12 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 	return drafts, ""
 }
 
-func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, source *model.MessageHub) bool {
+func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, source *model.MessageHub, contextMessages []model.MessageHub) bool {
 	if source == nil || !supplyChainSemanticStatusKnown(draft.Status) || !supplyChainPrincipalTypeKnown(draft.PrincipalType) ||
 		draft.TaskID == "" || draft.Ordinal == 0 ||
 		draft.ModelVersion == "" || draft.SystemMessageID != uint64(source.ID) || draft.SourceAccountID != source.AccountID ||
 		draft.ConversationID != source.ConversationID || draft.Platform != source.Platform || draft.SenderID != source.SenderID ||
-		(draft.Role != model.SupplyChainRoleBuyer && draft.Role != model.SupplyChainRoleSeller) || len(draft.Evidence) == 0 {
+		(draft.Role != model.SupplyChainRoleBuyer && draft.Role != model.SupplyChainRoleSeller) || len(draft.Evidence) == 0 || len(contextMessages) == 0 {
 		return false
 	}
 	allowedFields := []string{"title", "product_service_type", "description"}
@@ -647,16 +822,20 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 	if len(draft.Constraints) > 0 {
 		allowedFields = append(allowedFields, "constraints")
 	}
-	semanticSource := SupplyChainSemanticMessage{
-		ID: uint64(source.ID), TenantID: source.TenantID, Platform: source.Platform,
-		AccountID: source.AccountID, ConversationID: source.ConversationID, SenderID: source.SenderID,
-		Direction: source.Direction, Content: source.Content, OccurredAt: supplyChainSourceOccurredAt(source),
+	semanticSources := make([]SupplyChainSemanticMessage, 0, len(contextMessages))
+	for index := range contextMessages {
+		contextMessage := &contextMessages[index]
+		semanticSources = append(semanticSources, SupplyChainSemanticMessage{
+			ID: uint64(contextMessage.ID), TenantID: contextMessage.TenantID, Platform: contextMessage.Platform,
+			AccountID: contextMessage.AccountID, ConversationID: contextMessage.ConversationID, SenderID: contextMessage.SenderID,
+			Direction: contextMessage.Direction, Content: contextMessage.Content, OccurredAt: supplyChainSourceOccurredAt(contextMessage),
+		})
 	}
 	for _, evidence := range draft.Evidence {
 		validated, err := ValidateSupplyChainSemanticEvidence(SupplyChainSemanticEvidence{
 			SourceType: SupplyChainSemanticEvidenceModel, Field: evidence.Field, Quote: evidence.Quote,
 			SystemMessageID: evidence.SystemMessageID, MessageRef: evidence.MessageRef,
-		}, []SupplyChainSemanticMessage{semanticSource}, allowedFields)
+		}, semanticSources, allowedFields)
 		if err != nil || validated.Field != evidence.Field || validated.Quote != evidence.Quote ||
 			validated.SystemMessageID != evidence.SystemMessageID || validated.MessageRef != evidence.MessageRef {
 			return false
@@ -698,7 +877,7 @@ func supplyChainModelItemDraftFields(role string, item SupplyChainExtractionMode
 		fields.Specifications = append(fields.Specifications, SupplyChainSpecificationDraft{Name: specification.Name, Value: specification.Value})
 	}
 	for _, evidence := range item.Evidence {
-		fields.Evidence = append(fields.Evidence, SupplyChainFieldEvidenceDraft{Field: evidence.Field, Quote: evidence.Quote})
+		fields.Evidence = append(fields.Evidence, SupplyChainFieldEvidenceDraft{Field: evidence.Field, Quote: evidence.Quote, MessageRef: evidence.MessageRef})
 	}
 	if item.PriceFact != nil {
 		raw := item.PriceFact.RawExpression
@@ -1143,14 +1322,15 @@ type supplyChainWorkerDraftGuardState struct {
 }
 
 type supplyChainWorkerDraftGuard struct {
-	worker         *SupplyChainExtractionWorker
-	ctx            context.Context
-	tenantID       uint
-	taskID         string
-	leaseToken     string
-	task           *model.SupplyChainTask
-	baseAuthorizer SupplyChainDraftSourceAuthorizer
-	state          *supplyChainWorkerDraftGuardState
+	worker          *SupplyChainExtractionWorker
+	ctx             context.Context
+	tenantID        uint
+	taskID          string
+	leaseToken      string
+	task            *model.SupplyChainTask
+	contextMessages []model.MessageHub
+	baseAuthorizer  SupplyChainDraftSourceAuthorizer
+	state           *supplyChainWorkerDraftGuardState
 }
 
 func (guard *supplyChainWorkerDraftGuard) checkLease() error {
@@ -1179,7 +1359,13 @@ func (guard *supplyChainWorkerDraftGuard) ReauthorizeSupplyChainSource(ctx conte
 		}
 		return nil, err
 	}
-	if !supplyChainTaskWorkerSourceValid(source, tenantID, guard.task) {
+	validSource := false
+	if systemMessageID == guard.task.SystemMessageID {
+		validSource = supplyChainTaskWorkerSourceValid(source, tenantID, guard.task)
+	} else {
+		validSource = supplyChainTaskWorkerContextSourceValid(source, tenantID, guard.task, guard.contextMessages)
+	}
+	if !validSource {
 		guard.state.sourceUnavailable = true
 		return nil, repository.ErrSupplyChainExtractionSourceUnavailable
 	}

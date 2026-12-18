@@ -91,18 +91,26 @@
 **Assessment:** `.specify/bugs/supply-chain-extraction-context/assessment.md`
 
 **Files:**
-- Modify/test: `user-server/internal/service/supply_chain_task_worker.go`
-- Modify/test: `user-server/internal/model/supply_chain.go`
-- Modify/test: the task context repository and migration files identified by the assessment.
-- Test: relevant worker and synthetic acceptance tests.
+- Modify: `user-server/internal/model/supply_chain.go`
+- Modify: `user-server/internal/repository/message_hub_customer.go`
+- Modify: `user-server/internal/repository/supply_chain_task_worker.go`
+- Modify: `user-server/internal/repository/supply_chain_draft_persistence.go`
+- Modify: `user-server/internal/service/supply_chain_task_worker.go`
+- Modify: `user-server/internal/service/supply_chain_extraction_model.go`
+- Modify: `user-server/internal/service/supply_chain_extraction.go`
+- Modify: `user-server/internal/service/supply_chain_draft_persistence.go`
+- Modify/register migration: `user-server/internal/migration/migrations/v3_175_0_supply_chain_extraction_context.go`, `initial_schema.go`
+- Test: the corresponding repository, service, migration and synthetic acceptance tests listed in `.specify/bugs/supply-chain-extraction-context/assessment.md`.
 - Test record: `.specify/bugs/supply-chain-extraction-context/test.md`
 
-- [ ] Trace the safe history query, ingress temporal anchor, source account/conversation/sender constraints and context-freeze persistence boundary.
-- [ ] Define a snapshot contract recording selected source IDs, hash/range, ordering, truncation and authorization version without allowing historical re-ingress.
-- [ ] Add failing tests for multi-turn correction/context and visible incomplete coverage before source edits.
-- [ ] Implement only after the precise migration/repository files are listed in assessment.
-- [ ] Verify revocation and source permission changes fail closed at extraction and publication boundaries.
-- [ ] Run focused worker and guarded migration tests, rebuild graphify, and commit this unit.
+- [x] Trace the safe history query, ingress temporal anchor, source account/conversation/sender constraints and context-freeze persistence boundary.
+- [x] Define and freeze a snapshot contract recording selected source IDs/hashes, range, ordering, coverage and truncation under the task lease without allowing historical re-ingress.
+- [x] Add failing tests for multi-turn correction/context and visible incomplete coverage before source edits.
+- [x] Implement only after the precise migration/repository files are listed in assessment.
+- [x] Verify revocation and source permission changes fail closed at extraction and publication boundaries.
+- [x] Run focused worker and guarded migration tests and complete the Task 4 architecture cleanup; the global architecture ratchet still reports three unrelated service files.
+- [x] Run the final Task 4 build and focused package checks; the broader package run remains blocked by the unrelated service ratchet failures.
+- [ ] Rebuild graphify; blocked in this environment because the required `graphify` Python module is unavailable (`ModuleNotFoundError`), with the prior 600-second NetworkX timeout also recorded.
 
 ## Task 5: Resolve current-versus-historical evidence semantics
 

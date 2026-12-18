@@ -123,3 +123,55 @@ func TestMessageHubHistory_RejectIncompleteScope(t *testing.T) {
 		})
 	}
 }
+
+func TestMessageHubHistory_RecentCustomerMessagesKeepsTriggerScopeAndAuthor(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{})
+	repository := NewMessageHubRepositoryWithDB(database)
+	ctx := tenant.OnlyTenant(context.Background(), 51)
+	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	rows := []model.MessageHub{
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "older", MsgID: "context-private-1", SentAt: occurredAt.Add(-2 * time.Minute), OccurredAt: timePointer(occurredAt.Add(-2 * time.Minute))},
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "reply", MsgID: "context-private-2", SentAt: occurredAt.Add(-time.Minute), OccurredAt: timePointer(occurredAt.Add(-time.Minute))},
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "trigger", MsgID: "context-private-3", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)},
+		{TenantID: 51, Platform: "telegram", AccountID: "22", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other account", MsgID: "context-private-4", SentAt: occurredAt},
+		{TenantID: 52, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other tenant", MsgID: "context-private-5", SentAt: occurredAt},
+		{TenantID: 51, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other platform", MsgID: "context-private-6", SentAt: occurredAt},
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "other conversation", Direction: "inbound", SenderID: "customer", Content: "other conversation", MsgID: "context-private-7", SentAt: occurredAt},
+	}
+	for index := range rows {
+		if err := database.WithContext(tenant.OnlyTenant(context.Background(), rows[index].TenantID)).Create(&rows[index]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	privateMessages, err := repository.ListRecentCustomerMessages(ctx, &rows[2], 20)
+	if err != nil || len(privateMessages) != 3 {
+		t.Fatalf("私聊上下文必须仅含同租户、平台、账号、会话和客户的双向消息: count=%d error=%v", len(privateMessages), err)
+	}
+	if privateMessages[0].ID != rows[2].ID || privateMessages[1].ID != rows[1].ID || privateMessages[2].ID != rows[0].ID {
+		t.Fatalf("历史查询应按最新优先稳定排序且只包含允许来源: %+v", privateMessages)
+	}
+
+	groupOrigin := model.MessageHub{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "group-conversation", GroupID: "group-1", IsGroup: true, Direction: "inbound", SenderID: "member-a", Content: "group trigger", MsgID: "context-group-trigger", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)}
+	groupRows := []model.MessageHub{
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "inbound", SenderID: "member-a", Content: "same author history", MsgID: "context-group-same-author", SentAt: occurredAt.Add(-time.Minute)},
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "inbound", SenderID: "member-b", Content: "other author", MsgID: "context-group-other-author", SentAt: occurredAt.Add(-2 * time.Minute)},
+		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "outbound", SenderID: "agent", Content: "group outbound", MsgID: "context-group-outbound", SentAt: occurredAt.Add(-3 * time.Minute)},
+	}
+	for index := range groupRows {
+		if err := database.WithContext(ctx).Create(&groupRows[index]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.WithContext(ctx).Create(&groupOrigin).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupMessages, err := repository.ListRecentCustomerMessages(ctx, &groupOrigin, 20)
+	if err != nil || len(groupMessages) != 2 {
+		t.Fatalf("群上下文必须仅含触发者入站消息: count=%d error=%v", len(groupMessages), err)
+	}
+	for _, message := range groupMessages {
+		if message.SenderID != groupOrigin.SenderID || message.Direction != "inbound" {
+			t.Fatalf("群上下文混入其他作者或方向: %+v", message)
+		}
+	}
+}

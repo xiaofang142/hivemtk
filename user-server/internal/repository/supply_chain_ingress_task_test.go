@@ -2,7 +2,10 @@ package repository_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -155,6 +158,95 @@ func TestSupplyChainTaskRepository_CancelsClaimWhenAuthorizationWasRevoked(t *te
 	}
 	if task == nil || task.Status != "cancelled" || task.FailureCode != "authorization_revoked" || task.LeaseToken != "" || task.LeaseUntil != nil {
 		t.Fatalf("撤权后的任务必须取消且不得持有租约: %+v", task)
+	}
+}
+
+func TestSupplyChainTaskRepository_FreezesExtractionContextOnce(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.SupplyChainTask{})
+	ctx := tenant.OnlyTenant(context.Background(), 41)
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	leaseUntil := now.Add(time.Minute)
+	if err := database.WithContext(ctx).Create(&model.SupplyChainTask{
+		ID: "context-task-41", TenantID: 41, EventID: "context-event-41", SystemMessageID: 41,
+		ChannelAccountID: "account-41", AgentID: 7, ConfigurationVersion: 3,
+		AuthorizationID: "scope-41", AuthorizationVersion: 2, AccountGroupID: "group-41",
+		AccountGroupVersion: 4, Status: model.SupplyChainStatusRunning, LeaseToken: "lease-41", LeaseUntil: &leaseUntil,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	first := model.SupplyChainContextSnapshot{
+		Messages: []model.SupplyChainContextMessage{{
+			ID: 41, Ref: "hub:41", ContentHash: "hash-41", Platform: "telegram", AccountID: "account-41",
+			ConversationID: "conversation-41", SenderID: "customer-41", Direction: "inbound", OccurredAt: now,
+		}},
+		Coverage: "complete", StartAt: now, EndAt: now,
+	}
+	taskRepository := repository.NewSupplyChainTaskWorkerRepositoryWithDB(database)
+	frozen, err := taskRepository.FreezeSupplyChainTaskContext(ctx, 41, "context-task-41", "lease-41", first, now)
+	if err != nil {
+		t.Fatalf("首次上下文快照冻结失败: %v", err)
+	}
+	if frozen == nil || frozen.ContextMessageCount != 1 || frozen.ContextCoverage != "complete" || frozen.ContextSnapshotJSON == "" {
+		t.Fatalf("上下文快照未保存完整元数据: %+v", frozen)
+	}
+	second := first
+	second.Messages = append(second.Messages, model.SupplyChainContextMessage{ID: 42, Ref: "hub:42", ContentHash: "hash-42"})
+	second.Coverage = "truncated"
+	second.Truncated = true
+	unchanged, err := taskRepository.FreezeSupplyChainTaskContext(ctx, 41, "context-task-41", "lease-41", second, now)
+	if err != nil {
+		t.Fatalf("重复冻结上下文不应失败: %v", err)
+	}
+	if unchanged == nil || unchanged.ContextMessageCount != 1 || unchanged.ContextCoverage != "complete" || unchanged.ContextTruncated {
+		t.Fatalf("重复冻结不得替换首次快照: %+v", unchanged)
+	}
+}
+
+func TestSupplyChainTaskRepository_LoadsFrozenContextAndRejectsRecalledSource(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.SupplyChainTask{})
+	ctx := tenant.OnlyTenant(context.Background(), 42)
+	now := time.Date(2026, time.December, 19, 11, 0, 0, 0, time.UTC)
+	first := model.MessageHub{TenantID: 42, Platform: "telegram", AccountID: "account-42", ConversationID: "conversation-42", Direction: "inbound", SenderID: "customer-42", ReceiverID: "agent-42", Content: "先说预算六千元", MsgID: "context-load-first", SentAt: now.Add(-time.Minute), OccurredAt: supplyChainTestTimePtr(now.Add(-time.Minute))}
+	trigger := model.MessageHub{TenantID: 42, Platform: "telegram", AccountID: "account-42", ConversationID: "conversation-42", Direction: "inbound", SenderID: "customer-42", ReceiverID: "agent-42", Content: "最后确认预算八千元", MsgID: "context-load-trigger", SentAt: now, OccurredAt: supplyChainTestTimePtr(now)}
+	if err := database.WithContext(ctx).Create(&first).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&trigger).Error; err != nil {
+		t.Fatal(err)
+	}
+	leaseUntil := now.Add(time.Minute)
+	task := model.SupplyChainTask{ID: "context-load-task-42", TenantID: 42, EventID: "context-load-event-42", SystemMessageID: uint64(trigger.ID), ChannelAccountID: "account-42", Status: model.SupplyChainStatusRunning, LeaseToken: "context-load-lease-42", LeaseUntil: &leaseUntil}
+	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	contentHash := func(content string) string {
+		digest := sha256.Sum256([]byte(content))
+		return hex.EncodeToString(digest[:])
+	}
+	snapshot := model.SupplyChainContextSnapshot{
+		Messages: []model.SupplyChainContextMessage{
+			{ID: uint64(first.ID), Ref: fmt.Sprintf("hub:%d", first.ID), ContentHash: contentHash(first.Content), Platform: first.Platform, AccountID: first.AccountID, ConversationID: first.ConversationID, SenderID: first.SenderID, Direction: first.Direction, OccurredAt: first.OccurredAt.UTC()},
+			{ID: uint64(trigger.ID), Ref: fmt.Sprintf("hub:%d", trigger.ID), ContentHash: contentHash(trigger.Content), Platform: trigger.Platform, AccountID: trigger.AccountID, ConversationID: trigger.ConversationID, SenderID: trigger.SenderID, Direction: trigger.Direction, OccurredAt: trigger.OccurredAt.UTC()},
+		},
+		Coverage: "complete", StartAt: first.OccurredAt.UTC(), EndAt: trigger.OccurredAt.UTC(),
+	}
+	taskRepository := repository.NewSupplyChainTaskWorkerRepositoryWithDB(database)
+	if _, err := taskRepository.FreezeSupplyChainTaskContext(ctx, 42, task.ID, task.LeaseToken, snapshot, now); err != nil {
+		t.Fatalf("上下文快照冻结失败: %v", err)
+	}
+	messages, err := taskRepository.LoadFrozenSupplyChainContext(ctx, 42, task.ID, task.LeaseToken, now)
+	if err != nil {
+		t.Fatalf("冻结上下文读取失败: %v", err)
+	}
+	if len(messages) != 2 || messages[0].ID != first.ID || messages[1].ID != trigger.ID || messages[0].Content != first.Content || messages[1].Content != trigger.Content {
+		t.Fatalf("冻结上下文必须按快照顺序返回真实消息: %+v", messages)
+	}
+	recalledAt := now.Add(time.Second)
+	if err := database.WithContext(ctx).Model(&model.MessageHub{}).Where("tenant_id = ? AND id = ?", 42, first.ID).Update("recalled_at", recalledAt).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taskRepository.LoadFrozenSupplyChainContext(ctx, 42, task.ID, task.LeaseToken, now); !errors.Is(err, repository.ErrSupplyChainContextUnavailable) {
+		t.Fatalf("冻结来源撤回后必须拒绝继续处理，实际错误: %v", err)
 	}
 }
 

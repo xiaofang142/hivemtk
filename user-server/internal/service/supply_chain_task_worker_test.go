@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -228,6 +230,23 @@ func (stub *supplyChainWorkerModelStub) ExtractSupplyChainExtraction(ctx context
 	var output SupplyChainExtractionModelOutput
 	if index < len(stub.outputs) {
 		output = stub.outputs[index]
+	}
+	if len(input.Messages) > 0 {
+		triggerRef := input.Messages[len(input.Messages)-1].Ref
+		for itemIndex := range output.Buyers {
+			for evidenceIndex := range output.Buyers[itemIndex].Evidence {
+				if output.Buyers[itemIndex].Evidence[evidenceIndex].MessageRef == "" {
+					output.Buyers[itemIndex].Evidence[evidenceIndex].MessageRef = triggerRef
+				}
+			}
+		}
+		for itemIndex := range output.Sellers {
+			for evidenceIndex := range output.Sellers[itemIndex].Evidence {
+				if output.Sellers[itemIndex].Evidence[evidenceIndex].MessageRef == "" {
+					output.Sellers[itemIndex].Evidence[evidenceIndex].MessageRef = triggerRef
+				}
+			}
+		}
 	}
 	var err error
 	if index < len(stub.errs) {
@@ -568,6 +587,15 @@ func TestSupplyChainExtractionWorker_ZeroItemsCompletesWithoutItems(t *testing.T
 
 func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStableOrdinals(t *testing.T) {
 	fixture := newSupplyChainWorkerFixture(t, "task-multi")
+	historyOccurredAt := fixture.now.Add(-2 * time.Minute)
+	history := model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		ConversationID: fixture.hub.ConversationID, MsgID: "msg-history-" + fixture.taskID,
+		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
+		ReceiverID: "agent", Content: "之前确认需要一百件合金部件", Visibility: "private",
+		SentAt: historyOccurredAt, OccurredAt: &historyOccurredAt,
+	}
+	fixture.mustCreate(&history)
 	decoy := model.MessageHub{
 		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: "other-account",
 		ConversationID: "other-conversation", MsgID: "msg-decoy-" + fixture.taskID,
@@ -590,14 +618,15 @@ func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStab
 	if result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 3 || len(result.ItemIDs) != 3 || result.Attempts != 1 {
 		t.Fatalf("多条目结果状态错误: %+v", result)
 	}
-	if stub.calls != 1 || len(stub.inputs) != 1 || len(stub.inputs[0].Messages) != 1 {
-		t.Fatalf("必须只向模型提供一条已授权来源消息: calls=%d inputs=%+v", stub.calls, stub.inputs)
+	if stub.calls != 1 || len(stub.inputs) != 1 || len(stub.inputs[0].Messages) != 2 {
+		t.Fatalf("模型必须收到冻结的同会话上下文: calls=%d inputs=%+v", stub.calls, stub.inputs)
 	}
-	inputMessage := stub.inputs[0].Messages[0]
-	if inputMessage.ID != uint64(fixture.hub.ID) || inputMessage.Ref != fmt.Sprintf("hub:%d", fixture.hub.ID) ||
-		inputMessage.AuthorID != fixture.hub.SenderID || inputMessage.Content != fixture.hub.Content ||
-		strings.Contains(inputMessage.Content, decoy.Content) {
-		t.Fatalf("模型输入越权或身份错误: %+v", inputMessage)
+	inputMessages := stub.inputs[0].Messages
+	if inputMessages[0].Content != history.Content || inputMessages[0].OccurredAt.After(inputMessages[1].OccurredAt) ||
+		inputMessages[1].ID != uint64(fixture.hub.ID) || inputMessages[1].Ref != fmt.Sprintf("hub:%d", fixture.hub.ID) ||
+		inputMessages[1].AuthorID != fixture.hub.SenderID || inputMessages[1].Content != fixture.hub.Content ||
+		strings.Contains(inputMessages[0].Content, decoy.Content) || strings.Contains(inputMessages[1].Content, decoy.Content) {
+		t.Fatalf("模型输入越权、顺序或身份错误: %+v", inputMessages)
 	}
 	var taskItems []model.SupplyChainTaskItem
 	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
@@ -648,6 +677,106 @@ func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStab
 	}
 }
 
+func TestSupplyChainExtractionWorker_PersistsHistoricalEvidenceSource(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-historical-evidence")
+	historyOccurredAt := fixture.now.Add(-2 * time.Minute)
+	historicalContent := "历史确认：上海美业投流"
+	history := model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		ConversationID: fixture.hub.ConversationID, MsgID: "msg-historical-evidence-" + fixture.taskID,
+		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
+		ReceiverID: "agent", Content: historicalContent, Visibility: "private",
+		SentAt: historyOccurredAt, OccurredAt: &historyOccurredAt,
+	}
+	fixture.mustCreate(&history)
+	historicalRef := fmt.Sprintf("hub:%d", history.ID)
+	item := SupplyChainExtractionModelItem{
+		Title: "上海美业投流", ProductServiceType: "上海美业投流", Description: historicalContent,
+		Evidence: []SupplyChainExtractionModelEvidence{
+			{Field: "title", Quote: "上海美业投流", MessageRef: historicalRef},
+			{Field: "product_service_type", Quote: "上海美业投流", MessageRef: historicalRef},
+			{Field: "description", Quote: historicalContent, MessageRef: historicalRef},
+		},
+	}
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{item}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 1 || len(result.ItemIDs) != 1 {
+		t.Fatalf("历史证据应完成供应链抽取并生成条目: result=%+v err=%v", result, err)
+	}
+	if len(stub.inputs) != 1 || len(stub.inputs[0].Messages) != 2 || stub.inputs[0].Messages[0].ID != uint64(history.ID) || stub.inputs[0].Messages[1].ID != uint64(fixture.hub.ID) {
+		t.Fatalf("模型输入必须保留按时间排序的历史和触发消息: %+v", stub.inputs)
+	}
+	var evidence []model.SupplyChainItemEvidence
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND item_id = ?", supplyChainWorkerTenantID, result.ItemIDs[0]).Find(&evidence).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(evidence) != 3 {
+		t.Fatalf("历史证据数量错误: %+v", evidence)
+	}
+	historyDigest := sha256.Sum256([]byte(historicalContent))
+	expectedContentHash := hex.EncodeToString(historyDigest[:])
+	for _, row := range evidence {
+		if row.SourceType != "system_message" || row.SystemMessageID != uint64(history.ID) ||
+			row.ChannelAccountID != history.AccountID || row.ConversationID != history.ConversationID ||
+			row.AuthorID != history.SenderID || row.OccurredAt.IsZero() || !row.OccurredAt.Equal(historyOccurredAt) ||
+			row.ContentHash != expectedContentHash || !strings.Contains(historicalContent, row.QuoteReference) {
+			t.Fatalf("历史证据来源信息未完整保留: %+v", row)
+		}
+	}
+}
+
+func TestSupplyChainExtractionWorker_RejectsChangedFrozenSourceBeforeSavingResult(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-frozen-source-changed")
+	historyOccurredAt := fixture.now.Add(-2 * time.Minute)
+	historicalContent := "历史确认：上海美业投流"
+	history := model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		ConversationID: fixture.hub.ConversationID, MsgID: "msg-frozen-source-changed-" + fixture.taskID,
+		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
+		ReceiverID: "agent", Content: historicalContent, Visibility: "private",
+		SentAt: historyOccurredAt, OccurredAt: &historyOccurredAt,
+	}
+	fixture.mustCreate(&history)
+	historicalRef := fmt.Sprintf("hub:%d", history.ID)
+	item := SupplyChainExtractionModelItem{
+		Title: "上海美业投流", ProductServiceType: "上海美业投流", Description: historicalContent,
+		Evidence: []SupplyChainExtractionModelEvidence{
+			{Field: "title", Quote: "上海美业投流", MessageRef: historicalRef},
+			{Field: "product_service_type", Quote: "上海美业投流", MessageRef: historicalRef},
+			{Field: "description", Quote: historicalContent, MessageRef: historicalRef},
+		},
+	}
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{item}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	stub.onCall = func(_ context.Context, call int) {
+		if call != 1 {
+			return
+		}
+		recalledAt := fixture.now.Add(time.Second)
+		if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).Model(&model.MessageHub{}).
+			Where("tenant_id = ? AND id = ?", supplyChainWorkerTenantID, history.ID).
+			Update("recalled_at", recalledAt).Error; err != nil {
+			t.Fatalf("模型调用期间撤回历史来源失败: %v", err)
+		}
+	}
+	worker := fixture.worker(stub, nil, nil)
+
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != "cancelled" || result.FailureCode != SupplyChainExtractionFailureSourceUnavailable || result.Retryable {
+		t.Fatalf("冻结来源在模型后被撤回时必须取消任务: result=%+v err=%v", result, err)
+	}
+	if fixture.countRows(&model.SupplyChainExtractionResult{}, "task_id = ?", fixture.taskID) != 0 ||
+		fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainTaskItem{}, "") != 0 {
+		t.Fatal("冻结来源变化后不得保存抽取结果或草稿")
+	}
+}
+
 func TestSupplyChainExtractionWorker_RetryReusesPersistedExtractionAndOrdinals(t *testing.T) {
 	fixture := newSupplyChainWorkerFixture(t, "task-retry")
 	writer := &supplyChainWorkerFailingWriter{base: fixture.baseWriter(), failAt: 2, failCode: errors.New("transient persistence failure")}
@@ -683,6 +812,15 @@ func TestSupplyChainExtractionWorker_RetryReusesPersistedExtractionAndOrdinals(t
 		fixture.countRows(&model.SupplyChainItem{}, "") != 1 || fixture.countRows(&model.SupplyChainItemRevision{}, "") != 1 {
 		t.Fatal("首次失败前应已保存抽取快照和首条事实")
 	}
+	firstTaskSnapshot := fixture.loadTask()
+	newerHistoryOccurredAt := fixture.now.Add(-30 * time.Second)
+	fixture.mustCreate(&model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		ConversationID: fixture.hub.ConversationID, MsgID: "msg-retry-newer-" + fixture.taskID,
+		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
+		ReceiverID: "agent", Content: "重试前新增的上下文", Visibility: "private",
+		SentAt: newerHistoryOccurredAt, OccurredAt: &newerHistoryOccurredAt,
+	})
 	stub.outputs = []SupplyChainExtractionModelOutput{{
 		ModelVersion: "synthetic-model-v1",
 		Buyers:       []SupplyChainExtractionModelItem{},
@@ -700,6 +838,12 @@ func TestSupplyChainExtractionWorker_RetryReusesPersistedExtractionAndOrdinals(t
 	if stub.calls != 1 {
 		t.Fatalf("重试不得再次调用模型: calls=%d", stub.calls)
 	}
+	secondTaskSnapshot := fixture.loadTask()
+	if secondTaskSnapshot.ContextSnapshotJSON != firstTaskSnapshot.ContextSnapshotJSON ||
+		secondTaskSnapshot.ContextSnapshotHash != firstTaskSnapshot.ContextSnapshotHash ||
+		secondTaskSnapshot.ContextMessageCount != firstTaskSnapshot.ContextMessageCount {
+		t.Fatalf("重试不得因新历史扩大冻结上下文: first=%+v second=%+v", firstTaskSnapshot, secondTaskSnapshot)
+	}
 	var taskItems []model.SupplyChainTaskItem
 	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
 		Where("tenant_id = ? AND task_id = ?", supplyChainWorkerTenantID, fixture.taskID).Order("ordinal ASC").Find(&taskItems).Error; err != nil {
@@ -716,6 +860,71 @@ func TestSupplyChainExtractionWorker_RetryReusesPersistedExtractionAndOrdinals(t
 	task := fixture.loadTask()
 	if task.Status != model.SupplyChainStatusComplete || task.Attempts != 2 || task.FailureCode != "" || task.LeaseToken != "" {
 		t.Fatalf("重试完成后的任务状态错误: %+v", task)
+	}
+}
+
+func TestSupplyChainExtractionWorker_RecordsTruncatedContextCoverage(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-truncated-context")
+	olderOccurredAt := fixture.now.Add(-4 * time.Minute)
+	newerOccurredAt := fixture.now.Add(-2 * time.Minute)
+	fixture.mustCreate(&model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		ConversationID: fixture.hub.ConversationID, MsgID: "msg-truncated-older", Direction: "inbound",
+		Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID, ReceiverID: "agent",
+		Content: "更早的一段历史", Visibility: "private", SentAt: olderOccurredAt, OccurredAt: &olderOccurredAt,
+	})
+	fixture.mustCreate(&model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		ConversationID: fixture.hub.ConversationID, MsgID: "msg-truncated-newer", Direction: "inbound",
+		Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID, ReceiverID: "agent",
+		Content: "较新的历史消息", Visibility: "private", SentAt: newerOccurredAt, OccurredAt: &newerOccurredAt,
+	})
+	budget := len([]rune(fixture.hub.Content)) + len([]rune("较新的历史消息"))
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, func(config *SupplyChainExtractionWorkerConfig) {
+		config.ContextCharacterBudget = budget
+	})
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || stub.calls != 1 {
+		t.Fatalf("预算内最新历史应完成上下文冻结: result=%+v err=%v calls=%d", result, err, stub.calls)
+	}
+	task := fixture.loadTask()
+	if task.ContextCoverage != "truncated" || !task.ContextTruncated || task.ContextMessageCount != 2 ||
+		task.ContextUnprocessed != "messages_before_selected=1" {
+		t.Fatalf("上下文覆盖信息必须精确记录未处理前缀: %+v", task)
+	}
+	if task.ContextStartAt == nil || !task.ContextStartAt.Equal(newerOccurredAt) || task.ContextEndAt == nil || !task.ContextEndAt.Equal(supplyChainSourceOccurredAt(&fixture.hub)) {
+		t.Fatalf("上下文范围必须覆盖实际选中的历史和触发消息: %+v", task)
+	}
+	if len(stub.inputs) != 1 || len(stub.inputs[0].Messages) != 2 || stub.inputs[0].Messages[0].Content != "较新的历史消息" ||
+		stub.inputs[0].Messages[1].ID != uint64(fixture.hub.ID) {
+		t.Fatalf("模型只能收到按时间排序的连续上下文: %+v", stub.inputs)
+	}
+}
+
+func TestSupplyChainExtractionWorker_CancelsWhenTriggerExceedsContextBudget(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-trigger-over-budget")
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, func(config *SupplyChainExtractionWorkerConfig) {
+		config.ContextCharacterBudget = len([]rune(fixture.hub.Content)) - 1
+	})
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != "cancelled" ||
+		result.FailureCode != SupplyChainExtractionFailureContextUnavailable || result.Retryable || stub.calls != 0 {
+		t.Fatalf("触发消息超预算必须取消且不得调用模型: result=%+v err=%v calls=%d", result, err, stub.calls)
+	}
+	if fixture.countRows(&model.SupplyChainExtractionResult{}, "task_id = ?", fixture.taskID) != 0 ||
+		fixture.countRows(&model.SupplyChainItem{}, "") != 0 || fixture.countRows(&model.SupplyChainTaskItem{}, "") != 0 {
+		t.Fatal("触发消息超预算后不得保存抽取结果或事实")
+	}
+	task := fixture.loadTask()
+	if task.Status != "cancelled" || task.FailureCode != SupplyChainExtractionFailureContextUnavailable ||
+		task.ContextSnapshotJSON != "{}" || task.ContextMessageCount != 0 {
+		t.Fatalf("超预算取消不得生成不完整快照: %+v", task)
 	}
 }
 
@@ -981,7 +1190,11 @@ func TestSupplyChainExtractionWorker_ProductionFailClosedAndDueBatch(t *testing.
 		fixture := newSupplyChainWorkerFixture(t, "task-production-disabled")
 		t.Setenv("SUPPLY_CHAIN_EXTRACTION_ENABLED", "")
 		t.Setenv("SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION", "")
-		worker := NewProductionSupplyChainExtractionWorker(fixture.db)
+		worker := NewProductionSupplyChainExtractionWorker(SupplyChainExtractionWorkerDependencies{
+			TaskRepository:   repository.NewSupplyChainTaskWorkerRepositoryWithDB(fixture.db),
+			SourceAuthorizer: repository.NewSupplyChainExtractionSourceStoreWithDB(fixture.db),
+			DraftWriter:      repository.NewSupplyChainDraftRepositoryWithDB(fixture.db),
+		})
 		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
 		if !errors.Is(err, ErrSupplyChainExtractionWorkerDisabled) || result != nil {
 			t.Fatalf("生产默认未启用必须 fail-closed 不执行: result=%+v err=%v", result, err)

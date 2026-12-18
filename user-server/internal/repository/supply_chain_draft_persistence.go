@@ -62,6 +62,13 @@ type SupplyChainDraftWrite struct {
 type SupplyChainEvidenceWrite struct {
 	Field           string
 	Quote           string
+	SystemMessageID uint64
+	SourceAccountID string
+	ConversationID  string
+	Platform        string
+	MessageRef      string
+	OccurredAt      time.Time
+	ContentHash     string
 	SourceType      string
 	ExternalEventID string
 	ManualRecordID  string
@@ -254,10 +261,38 @@ func supplyChainDraftEvidenceRow(tenantID uint, draft SupplyChainDraftWrite, ite
 		if strings.TrimSpace(sourceEvidence.ExternalEventID) != "" || strings.TrimSpace(sourceEvidence.ManualRecordID) != "" {
 			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
 		}
-		row.ChannelAccountID = draft.SourceAccountID
-		row.ConversationID = draft.ConversationID
-		row.SystemMessageID = draft.SystemMessageID
-		row.AuthorID = draft.SenderID
+		systemMessageID := sourceEvidence.SystemMessageID
+		sourceAccountID := strings.TrimSpace(sourceEvidence.SourceAccountID)
+		conversationID := strings.TrimSpace(sourceEvidence.ConversationID)
+		authorID := strings.TrimSpace(sourceEvidence.AuthorID)
+		occurredAt := sourceEvidence.OccurredAt
+		contentHash := strings.TrimSpace(sourceEvidence.ContentHash)
+		messageRef := strings.TrimSpace(sourceEvidence.MessageRef)
+		if systemMessageID == 0 && sourceAccountID == "" && conversationID == "" && authorID == "" && occurredAt.IsZero() && contentHash == "" && messageRef == "" {
+			systemMessageID = draft.SystemMessageID
+			sourceAccountID = draft.SourceAccountID
+			conversationID = draft.ConversationID
+			authorID = draft.SenderID
+			occurredAt = draft.OccurredAt
+		}
+		if systemMessageID == 0 || sourceAccountID == "" || conversationID == "" || authorID == "" || occurredAt.IsZero() {
+			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		if messageRef != "" && messageRef != fmt.Sprintf("hub:%d", systemMessageID) {
+			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
+		}
+		if messageRef == "" {
+			messageRef = fmt.Sprintf("hub:%d", systemMessageID)
+		}
+		if contentHash == "" {
+			contentHash = hex.EncodeToString(quoteHash[:])
+		}
+		row.ChannelAccountID = sourceAccountID
+		row.ConversationID = conversationID
+		row.SystemMessageID = systemMessageID
+		row.AuthorID = authorID
+		row.OccurredAt = occurredAt
+		row.ContentHash = contentHash
 	case "external_event":
 		if strings.TrimSpace(sourceEvidence.ExternalEventID) == "" || strings.TrimSpace(sourceEvidence.ManualRecordID) != "" {
 			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable

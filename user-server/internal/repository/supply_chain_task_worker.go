@@ -2,8 +2,11 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 )
 
 var ErrSupplyChainExtractionSourceUnavailable = errors.New("supply-chain extraction source unavailable")
+var ErrSupplyChainContextUnavailable = errors.New("supply-chain context unavailable")
 
 type SupplyChainTaskWorkerRepository interface {
 	SupplyChainTaskRepository
@@ -25,6 +29,9 @@ type SupplyChainTaskWorkerRepository interface {
 	LoadSupplyChainExtractionResult(context.Context, uint, string) (*model.SupplyChainExtractionResult, error)
 	SaveSupplyChainExtractionResult(context.Context, uint, string, string, string, string, time.Time) (*model.SupplyChainExtractionResult, error)
 	ListDueSupplyChainTaskIDs(context.Context, uint, time.Time, int) ([]string, error)
+	ListRecentSupplyChainContextMessages(context.Context, *model.MessageHub, int) ([]model.MessageHub, error)
+	FreezeSupplyChainTaskContext(context.Context, uint, string, string, model.SupplyChainContextSnapshot, time.Time) (*model.SupplyChainTask, error)
+	LoadFrozenSupplyChainContext(context.Context, uint, string, string, time.Time) ([]model.MessageHub, error)
 }
 
 func NewSupplyChainTaskWorkerRepositoryWithDB(database *gorm.DB) SupplyChainTaskWorkerRepository {
@@ -169,6 +176,143 @@ func (repository *supplyChainTaskRepository) ListDueSupplyChainTaskIDs(ctx conte
 		return nil, err
 	}
 	return ids, nil
+}
+
+func (repository *supplyChainTaskRepository) ListRecentSupplyChainContextMessages(ctx context.Context, origin *model.MessageHub, limit int) ([]model.MessageHub, error) {
+	if repository == nil || repository.db == nil {
+		return nil, ErrSupplyChainContextUnavailable
+	}
+	messages, err := NewMessageHubRepositoryWithDB(repository.db).ListRecentCustomerMessages(ctx, origin, limit)
+	if err != nil {
+		return nil, err
+	}
+	return messages, nil
+}
+
+func (repository *supplyChainTaskRepository) FreezeSupplyChainTaskContext(ctx context.Context, tenantID uint, taskID, leaseToken string, snapshot model.SupplyChainContextSnapshot, now time.Time) (*model.SupplyChainTask, error) {
+	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) || strings.TrimSpace(taskID) == "" || strings.TrimSpace(leaseToken) == "" {
+		return nil, ErrSupplyChainTaskUnavailable
+	}
+	if len(snapshot.Messages) == 0 || strings.TrimSpace(snapshot.Coverage) == "" || snapshot.StartAt.IsZero() || snapshot.EndAt.IsZero() || snapshot.EndAt.Before(snapshot.StartAt) {
+		return nil, ErrSupplyChainTaskUnavailable
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, ErrSupplyChainTaskUnavailable
+	}
+	digest := sha256.Sum256(encoded)
+	var saved model.SupplyChainTask
+	err = repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		var task model.SupplyChainTask
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ? AND status = ? AND lease_token = ? AND lease_until > ?", tenantID, taskID, model.SupplyChainStatusRunning, leaseToken, now).
+			First(&task).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainTaskUnavailable
+			}
+			return err
+		}
+		if strings.TrimSpace(task.ContextSnapshotJSON) != "" && task.ContextSnapshotJSON != "{}" {
+			saved = task
+			return nil
+		}
+		updates := map[string]any{
+			"context_snapshot_json": string(encoded),
+			"context_snapshot_hash": hex.EncodeToString(digest[:]),
+			"context_message_count": len(snapshot.Messages),
+			"context_coverage":      snapshot.Coverage,
+			"context_truncated":     snapshot.Truncated,
+			"context_unprocessed":   snapshot.Unprocessed,
+			"context_start_at":      snapshot.StartAt,
+			"context_end_at":        snapshot.EndAt,
+		}
+		if err := transaction.Model(&model.SupplyChainTask{}).
+			Where("tenant_id = ? AND id = ? AND status = ? AND lease_token = ? AND lease_until > ? AND (context_snapshot_json IS NULL OR context_snapshot_json = '{}'::jsonb)", tenantID, taskID, model.SupplyChainStatusRunning, leaseToken, now).
+			Updates(updates).Error; err != nil {
+			return err
+		}
+		return transaction.Where("tenant_id = ? AND id = ?", tenantID, taskID).First(&saved).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &saved, nil
+}
+
+func (repository *supplyChainTaskRepository) LoadFrozenSupplyChainContext(ctx context.Context, tenantID uint, taskID, leaseToken string, now time.Time) ([]model.MessageHub, error) {
+	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) || strings.TrimSpace(taskID) == "" || strings.TrimSpace(leaseToken) == "" {
+		return nil, ErrSupplyChainContextUnavailable
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var task model.SupplyChainTask
+	if err := repository.db.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND status = ? AND lease_token = ? AND lease_until > ?", tenantID, taskID, model.SupplyChainStatusRunning, leaseToken, now).
+		First(&task).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		return nil, err
+	}
+	if strings.TrimSpace(task.ContextSnapshotJSON) == "" || task.ContextSnapshotJSON == "{}" || task.ContextSnapshotHash == "" {
+		return nil, ErrSupplyChainContextUnavailable
+	}
+	var snapshot model.SupplyChainContextSnapshot
+	if err := json.Unmarshal([]byte(task.ContextSnapshotJSON), &snapshot); err != nil {
+		return nil, ErrSupplyChainContextUnavailable
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, ErrSupplyChainContextUnavailable
+	}
+	digest := sha256.Sum256(encoded)
+	if !strings.EqualFold(task.ContextSnapshotHash, hex.EncodeToString(digest[:])) || task.ContextMessageCount != uint(len(snapshot.Messages)) || len(snapshot.Messages) == 0 || strings.TrimSpace(snapshot.Coverage) == "" || snapshot.StartAt.IsZero() || snapshot.EndAt.IsZero() || snapshot.EndAt.Before(snapshot.StartAt) || snapshot.Messages[len(snapshot.Messages)-1].ID != task.SystemMessageID {
+		return nil, ErrSupplyChainContextUnavailable
+	}
+	messageIDs := make([]uint64, 0, len(snapshot.Messages))
+	seenIDs := make(map[uint64]struct{}, len(snapshot.Messages))
+	for _, reference := range snapshot.Messages {
+		if reference.ID == 0 || reference.Ref != fmt.Sprintf("hub:%d", reference.ID) || strings.TrimSpace(reference.ContentHash) == "" || strings.TrimSpace(reference.Platform) == "" || strings.TrimSpace(reference.AccountID) == "" || strings.TrimSpace(reference.ConversationID) == "" || strings.TrimSpace(reference.SenderID) == "" || strings.TrimSpace(reference.Direction) == "" || reference.OccurredAt.IsZero() {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		if _, exists := seenIDs[reference.ID]; exists {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		seenIDs[reference.ID] = struct{}{}
+		messageIDs = append(messageIDs, reference.ID)
+	}
+	var storedMessages []model.MessageHub
+	if err := repository.db.WithContext(ctx).Where("tenant_id = ? AND id IN ?", tenantID, messageIDs).Find(&storedMessages).Error; err != nil {
+		return nil, err
+	}
+	storedByID := make(map[uint64]model.MessageHub, len(storedMessages))
+	for _, message := range storedMessages {
+		storedByID[uint64(message.ID)] = message
+	}
+	orderedMessages := make([]model.MessageHub, 0, len(snapshot.Messages))
+	for _, reference := range snapshot.Messages {
+		message, exists := storedByID[reference.ID]
+		if !exists || message.TenantID != tenantID || message.ID == 0 || message.Platform != reference.Platform || message.AccountID != reference.AccountID || message.ConversationID != reference.ConversationID || message.SenderID != reference.SenderID || message.Direction != reference.Direction || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		occurredAt := message.OccurredAt
+		if occurredAt == nil {
+			occurredAt = &message.SentAt
+		}
+		if occurredAt == nil || !occurredAt.UTC().Equal(reference.OccurredAt.UTC()) {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		contentDigest := sha256.Sum256([]byte(message.Content))
+		if !strings.EqualFold(reference.ContentHash, hex.EncodeToString(contentDigest[:])) {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		orderedMessages = append(orderedMessages, message)
+	}
+	return orderedMessages, nil
 }
 
 type SupplyChainExtractionSourceStore struct {

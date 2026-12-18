@@ -69,6 +69,65 @@ func TestNormalizeSupplyChainSellerDraft(t *testing.T) {
 	}
 }
 
+func TestNormalizeSupplyChainDraftWithContextPreservesHistoricalEvidenceSource(t *testing.T) {
+	trigger := syntheticSupplyChainMessageHub()
+	trigger.ID = 41
+	trigger.Content = "需要广告投放，预算八千元，2027年3月"
+	historical := trigger
+	historical.ID = 42
+	historical.Content = "上海美业投流"
+	input := SupplyChainDraftFields{
+		Title:              "上海美业投流",
+		ProductServiceType: "广告投放",
+		Description:        "需要广告投放",
+		Price:              "预算八千元",
+		TimeWindow:         "2027年3月",
+		Evidence: []SupplyChainFieldEvidenceDraft{
+			{Field: "title", Quote: historical.Content, MessageRef: "hub:42"},
+			{Field: "product_service_type", Quote: "广告投放", MessageRef: "hub:41"},
+			{Field: "description", Quote: "需要广告投放", MessageRef: "hub:41"},
+			{Field: "price", Quote: "预算八千元", MessageRef: "hub:41"},
+			{Field: "time_window", Quote: "2027年3月", MessageRef: "hub:41"},
+		},
+	}
+	contextMessages := []model.MessageHub{historical, trigger}
+	got, err := NormalizeSupplyChainBuyerDraftWithContext(
+		SupplyChainBuyerDraftInput{Role: model.SupplyChainRoleBuyer, SupplyChainDraftFields: input},
+		trigger,
+		contextMessages,
+	)
+	if err != nil {
+		t.Fatalf("冻结上下文中的历史证据应通过归一化: %v", err)
+	}
+	if len(got.Evidence) != len(input.Evidence) || got.Evidence[0].SystemMessageID != uint64(historical.ID) || got.Evidence[0].MessageRef != "hub:42" {
+		t.Fatalf("历史证据来源必须保持原消息归属: %+v", got.Evidence)
+	}
+
+	invalidCases := []struct {
+		name  string
+		ref   string
+		quote string
+	}{
+		{name: "unknown message reference", ref: "hub:999", quote: historical.Content},
+		{name: "quote from another message", ref: "hub:42", quote: "预算八千元"},
+	}
+	for _, invalidCase := range invalidCases {
+		t.Run(invalidCase.name, func(t *testing.T) {
+			invalidInput := input
+			invalidInput.Evidence = append([]SupplyChainFieldEvidenceDraft(nil), input.Evidence...)
+			invalidInput.Evidence[0].MessageRef = invalidCase.ref
+			invalidInput.Evidence[0].Quote = invalidCase.quote
+			if _, err := NormalizeSupplyChainBuyerDraftWithContext(
+				SupplyChainBuyerDraftInput{Role: model.SupplyChainRoleBuyer, SupplyChainDraftFields: invalidInput},
+				trigger,
+				contextMessages,
+			); err == nil {
+				t.Fatalf("无效历史证据必须被拒绝: ref=%s quote=%s", invalidCase.ref, invalidCase.quote)
+			}
+		})
+	}
+}
+
 func TestNormalizeSupplyChainDraftPreservesLiteralEvidenceWhitespace(t *testing.T) {
 	source := syntheticSupplyChainMessageHub()
 	source.Content = "采购  五十 件金属部件，提供金属部件，材质  不锈钢"

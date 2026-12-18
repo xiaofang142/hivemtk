@@ -160,11 +160,40 @@ type SupplyChainTask struct {
 	LeaseToken           string     `gorm:"type:varchar(64);not null;default:''" json:"lease_token"`
 	LeaseUntil           *time.Time `json:"lease_until,omitempty"`
 	FailureCode          string     `gorm:"type:varchar(64);not null;default:''" json:"failure_code"`
+	ContextSnapshotJSON  string     `gorm:"type:jsonb;not null;default:'{}'" json:"-"`
+	ContextSnapshotHash  string     `gorm:"type:char(64);not null;default:''" json:"-"`
+	ContextMessageCount  uint       `gorm:"not null;default:0" json:"-"`
+	ContextCoverage      string     `gorm:"type:varchar(16);not null;default:''" json:"-"`
+	ContextTruncated     bool       `gorm:"not null;default:false" json:"-"`
+	ContextUnprocessed   string     `gorm:"type:text;not null;default:''" json:"-"`
+	ContextStartAt       *time.Time `json:"-"`
+	ContextEndAt         *time.Time `json:"-"`
 	CreatedAt            time.Time  `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt            time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
 func (SupplyChainTask) TableName() string { return "supply_chain_tasks" }
+
+type SupplyChainContextMessage struct {
+	ID             uint64    `json:"id"`
+	Ref            string    `json:"ref"`
+	ContentHash    string    `json:"content_hash"`
+	Platform       string    `json:"platform"`
+	AccountID      string    `json:"account_id"`
+	ConversationID string    `json:"conversation_id"`
+	SenderID       string    `json:"sender_id"`
+	Direction      string    `json:"direction"`
+	OccurredAt     time.Time `json:"occurred_at"`
+}
+
+type SupplyChainContextSnapshot struct {
+	Messages    []SupplyChainContextMessage `json:"messages"`
+	Coverage    string                      `json:"coverage"`
+	Truncated   bool                        `json:"truncated"`
+	Unprocessed string                      `json:"unprocessed"`
+	StartAt     time.Time                   `json:"start_at"`
+	EndAt       time.Time                   `json:"end_at"`
+}
 
 type SupplyChainTaskItem struct {
 	ID        uint64    `gorm:"primaryKey;autoIncrement" json:"id"`

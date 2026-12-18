@@ -1,6 +1,8 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -42,8 +44,9 @@ type SupplyChainSpecificationDraft struct {
 }
 
 type SupplyChainFieldEvidenceDraft struct {
-	Field string
-	Quote string
+	Field      string
+	Quote      string
+	MessageRef string
 }
 
 type SupplyChainNormalizedDraft struct {
@@ -93,6 +96,12 @@ type SupplyChainNormalizedFieldEvidence struct {
 	Quote           string
 	SystemMessageID uint64
 	MessageRef      string
+	SourceAccountID string
+	ConversationID  string
+	Platform        string
+	SenderID        string
+	OccurredAt      time.Time
+	ContentHash     string
 }
 
 func NormalizeSupplyChainBuyerDraft(input SupplyChainBuyerDraftInput, source model.MessageHub) (SupplyChainNormalizedDraft, error) {
@@ -102,6 +111,13 @@ func NormalizeSupplyChainBuyerDraft(input SupplyChainBuyerDraftInput, source mod
 	return normalizeSupplyChainDraft(model.SupplyChainRoleBuyer, input.SupplyChainDraftFields, source)
 }
 
+func NormalizeSupplyChainBuyerDraftWithContext(input SupplyChainBuyerDraftInput, source model.MessageHub, contextMessages []model.MessageHub) (SupplyChainNormalizedDraft, error) {
+	if input.Role != model.SupplyChainRoleBuyer {
+		return SupplyChainNormalizedDraft{}, fmt.Errorf("买方草稿角色无效")
+	}
+	return normalizeSupplyChainDraftWithContext(model.SupplyChainRoleBuyer, input.SupplyChainDraftFields, source, contextMessages, true)
+}
+
 func NormalizeSupplyChainSellerDraft(input SupplyChainSellerDraftInput, source model.MessageHub) (SupplyChainNormalizedDraft, error) {
 	if input.Role != model.SupplyChainRoleSeller {
 		return SupplyChainNormalizedDraft{}, fmt.Errorf("卖方草稿角色无效")
@@ -109,12 +125,38 @@ func NormalizeSupplyChainSellerDraft(input SupplyChainSellerDraftInput, source m
 	return normalizeSupplyChainDraft(model.SupplyChainRoleSeller, input.SupplyChainDraftFields, source)
 }
 
+func NormalizeSupplyChainSellerDraftWithContext(input SupplyChainSellerDraftInput, source model.MessageHub, contextMessages []model.MessageHub) (SupplyChainNormalizedDraft, error) {
+	if input.Role != model.SupplyChainRoleSeller {
+		return SupplyChainNormalizedDraft{}, fmt.Errorf("卖方草稿角色无效")
+	}
+	return normalizeSupplyChainDraftWithContext(model.SupplyChainRoleSeller, input.SupplyChainDraftFields, source, contextMessages, true)
+}
+
 func normalizeSupplyChainDraft(role string, input SupplyChainDraftFields, source model.MessageHub) (SupplyChainNormalizedDraft, error) {
+	return normalizeSupplyChainDraftWithContext(role, input, source, []model.MessageHub{source}, false)
+}
+
+func normalizeSupplyChainDraftWithContext(role string, input SupplyChainDraftFields, source model.MessageHub, contextMessages []model.MessageHub, requireMessageRef bool) (SupplyChainNormalizedDraft, error) {
 	if role != model.SupplyChainRoleBuyer && role != model.SupplyChainRoleSeller {
 		return SupplyChainNormalizedDraft{}, fmt.Errorf("条目角色无效")
 	}
 	if source.ID == 0 || source.TenantID == 0 || source.Platform == "" || source.AccountID == "" || source.AccountID == "default" || source.ConversationID == "" || source.SenderID == "" || source.Direction != "inbound" || strings.TrimSpace(source.Content) == "" {
 		return SupplyChainNormalizedDraft{}, fmt.Errorf("来源消息身份无效")
+	}
+	contextByRef := make(map[string]model.MessageHub, len(contextMessages))
+	for _, contextMessage := range contextMessages {
+		if contextMessage.ID == 0 || contextMessage.TenantID != source.TenantID || contextMessage.Platform == "" || contextMessage.AccountID == "" || contextMessage.AccountID == "default" || contextMessage.ConversationID == "" || contextMessage.SenderID == "" || contextMessage.Direction != "inbound" || strings.TrimSpace(contextMessage.Content) == "" {
+			return SupplyChainNormalizedDraft{}, fmt.Errorf("上下文消息身份无效")
+		}
+		ref := fmt.Sprintf("hub:%d", contextMessage.ID)
+		if _, exists := contextByRef[ref]; exists {
+			return SupplyChainNormalizedDraft{}, fmt.Errorf("上下文消息引用重复")
+		}
+		contextByRef[ref] = contextMessage
+	}
+	triggerRef := fmt.Sprintf("hub:%d", source.ID)
+	if contextByRef[triggerRef].ID == 0 {
+		return SupplyChainNormalizedDraft{}, fmt.Errorf("上下文缺少触发消息")
 	}
 
 	input.Title = normalizeSupplyChainText(input.Title)
@@ -215,15 +257,27 @@ func normalizeSupplyChainDraft(role string, input SupplyChainDraftFields, source
 		if !supplyChainDraftHasField(input, field) {
 			return SupplyChainNormalizedDraft{}, fmt.Errorf("字段证据未关联草稿字段")
 		}
-		if !strings.Contains(source.Content, quote) {
+		messageRef := strings.TrimSpace(evidence.MessageRef)
+		if messageRef == "" && !requireMessageRef {
+			messageRef = triggerRef
+		}
+		contextSource, exists := contextByRef[messageRef]
+		if !exists || !strings.Contains(contextSource.Content, quote) {
 			return SupplyChainNormalizedDraft{}, fmt.Errorf("字段证据原文不属于来源消息")
 		}
 		evidenceFields[field] = struct{}{}
+		contentDigest := sha256.Sum256([]byte(contextSource.Content))
 		normalizedEvidence = append(normalizedEvidence, SupplyChainNormalizedFieldEvidence{
 			Field:           field,
 			Quote:           quote,
-			SystemMessageID: uint64(source.ID),
-			MessageRef:      fmt.Sprintf("hub:%d", source.ID),
+			SystemMessageID: uint64(contextSource.ID),
+			MessageRef:      messageRef,
+			SourceAccountID: contextSource.AccountID,
+			ConversationID:  contextSource.ConversationID,
+			Platform:        contextSource.Platform,
+			SenderID:        contextSource.SenderID,
+			OccurredAt:      supplyChainSourceOccurredAt(&contextSource),
+			ContentHash:     hex.EncodeToString(contentDigest[:]),
 		})
 	}
 

@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -13,13 +15,17 @@ import (
 )
 
 type supplyChainDraftAuthorizationStub struct {
-	message *model.MessageHub
-	err     error
-	calls   int
+	message  *model.MessageHub
+	messages map[uint64]*model.MessageHub
+	err      error
+	calls    int
 }
 
-func (stub *supplyChainDraftAuthorizationStub) ReauthorizeSupplyChainSource(_ context.Context, _ uint, _ string, _ uint64) (*model.MessageHub, error) {
+func (stub *supplyChainDraftAuthorizationStub) ReauthorizeSupplyChainSource(_ context.Context, _ uint, _ string, messageID uint64) (*model.MessageHub, error) {
 	stub.calls++
+	if stub.messages != nil {
+		return stub.messages[messageID], stub.err
+	}
 	return stub.message, stub.err
 }
 
@@ -59,6 +65,40 @@ func TestSupplyChainDraftPersistence_ReauthorizesBeforeTenantScopedSave(t *testi
 		!strings.Contains(writer.lastWrite.TimeWindowJSON, `"start":"2027-01-01T00:00:00Z"`) ||
 		!strings.Contains(writer.lastWrite.TimeWindowJSON, `"end":"2027-02-01T00:00:00Z"`) {
 		t.Fatalf("持久化写入必须具备语义化价格与时间 JSON: price=%s time=%s", writer.lastWrite.PriceJSON, writer.lastWrite.TimeWindowJSON)
+	}
+}
+
+func TestSupplyChainDraftPersistence_PreservesHistoricalEvidenceProvenance(t *testing.T) {
+	trigger := supplyChainDraftSource(71)
+	historical := supplyChainDraftSource(71)
+	historical.ID = 808
+	historical.Content = "历史确认：上海美业投流"
+	authorizer := &supplyChainDraftAuthorizationStub{messages: map[uint64]*model.MessageHub{
+		uint64(trigger.ID):    trigger,
+		uint64(historical.ID): historical,
+	}}
+	writer := &supplyChainDraftWriterStub{item: &model.SupplyChainItem{ID: "item-history", TenantID: 71}}
+	persistence := NewSupplyChainDraftPersistenceService(authorizer, writer)
+	draft := supplyChainNormalizedDraft(trigger)
+	digest := sha256.Sum256([]byte(historical.Content))
+	draft.Evidence[0] = SupplyChainNormalizedFieldEvidence{
+		Field: "title", Quote: "上海美业投流", SystemMessageID: uint64(historical.ID), MessageRef: "hub:808",
+		SourceAccountID: historical.AccountID, ConversationID: historical.ConversationID, Platform: historical.Platform,
+		SenderID: historical.SenderID, OccurredAt: historical.SentAt, ContentHash: hex.EncodeToString(digest[:]),
+	}
+
+	if _, err := persistence.PersistNormalizedDraft(tenant.WithTenantID(context.Background(), 71), 71, draft); err != nil {
+		t.Fatalf("历史证据应在来源重新授权后持久化: %v", err)
+	}
+	if authorizer.calls != 2 || len(writer.lastWrite.Evidence) != len(draft.Evidence) {
+		t.Fatalf("触发消息和历史证据来源都必须重新授权并写入: calls=%d evidence=%+v", authorizer.calls, writer.lastWrite.Evidence)
+	}
+	historicalWrite := writer.lastWrite.Evidence[0]
+	if historicalWrite.SystemMessageID != uint64(historical.ID) || historicalWrite.SourceAccountID != historical.AccountID ||
+		historicalWrite.ConversationID != historical.ConversationID || historicalWrite.AuthorID != historical.SenderID ||
+		!historicalWrite.OccurredAt.Equal(historical.SentAt) || historicalWrite.ContentHash != hex.EncodeToString(digest[:]) ||
+		historicalWrite.MessageRef != "hub:808" {
+		t.Fatalf("历史证据的来源元数据必须完整保留: %+v", historicalWrite)
 	}
 }
 

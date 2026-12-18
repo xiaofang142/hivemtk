@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,11 +75,10 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 		return nil, ErrSupplyChainDraftPersistenceDenied
 	}
 	source, err := service.authorizer.ReauthorizeSupplyChainSource(ctx, tenantID, draft.SourceAccountID, draft.SystemMessageID)
-	if err != nil || source == nil || source.ID == 0 || uint64(source.ID) != draft.SystemMessageID || source.TenantID != tenantID ||
-		source.AccountID != draft.SourceAccountID || source.ConversationID != draft.ConversationID || source.Platform != draft.Platform ||
-		source.SenderID != draft.SenderID || source.Direction != "inbound" {
+	if err != nil || !validSupplyChainEvidenceSource(source, tenantID, draft.SystemMessageID, draft.SourceAccountID, draft.ConversationID, draft.Platform, draft.SenderID) {
 		return nil, errors.Join(ErrSupplyChainDraftPersistenceDenied, err)
 	}
+	authorizedSources := map[uint64]*model.MessageHub{uint64(source.ID): source}
 	priceJSON, err := supplyChainDraftPriceJSON(draft)
 	if err != nil {
 		return nil, errors.Join(ErrSupplyChainDraftPersistenceDenied, err)
@@ -133,8 +135,23 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 	}
 	for _, evidence := range draft.Evidence {
 		field := normalizeSupplyChainField(evidence.Field)
-		if field == "" || evidence.Quote == "" || !strings.Contains(source.Content, evidence.Quote) ||
-			evidence.SystemMessageID != draft.SystemMessageID || evidence.MessageRef != fmt.Sprintf("hub:%d", draft.SystemMessageID) {
+		messageID, validReference := supplyChainEvidenceMessageID(evidence.MessageRef)
+		if field == "" || evidence.Quote == "" || !validReference || evidence.SystemMessageID != messageID {
+			return nil, ErrSupplyChainDraftPersistenceDenied
+		}
+		evidenceSource, exists := authorizedSources[messageID]
+		if !exists {
+			accountID := strings.TrimSpace(evidence.SourceAccountID)
+			if accountID == "" {
+				accountID = draft.SourceAccountID
+			}
+			evidenceSource, err = service.authorizer.ReauthorizeSupplyChainSource(ctx, tenantID, accountID, messageID)
+			if err != nil || !validSupplyChainEvidenceSource(evidenceSource, tenantID, messageID, evidence.SourceAccountID, evidence.ConversationID, evidence.Platform, evidence.SenderID) {
+				return nil, errors.Join(ErrSupplyChainDraftPersistenceDenied, err)
+			}
+			authorizedSources[messageID] = evidenceSource
+		}
+		if !supplyChainEvidenceMatchesSource(evidence, evidenceSource) || !strings.Contains(evidenceSource.Content, evidence.Quote) {
 			return nil, ErrSupplyChainDraftPersistenceDenied
 		}
 		if _, exists := allowedFields[field]; !exists {
@@ -144,7 +161,20 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 			return nil, ErrSupplyChainDraftPersistenceDenied
 		}
 		evidenceFields[field] = struct{}{}
-		write.Evidence = append(write.Evidence, repository.SupplyChainEvidenceWrite{Field: field, Quote: evidence.Quote})
+		occurredAt := supplyChainSourceOccurredAt(evidenceSource)
+		contentDigest := sha256.Sum256([]byte(evidenceSource.Content))
+		write.Evidence = append(write.Evidence, repository.SupplyChainEvidenceWrite{
+			Field:           field,
+			Quote:           evidence.Quote,
+			SystemMessageID: uint64(evidenceSource.ID),
+			SourceAccountID: evidenceSource.AccountID,
+			ConversationID:  evidenceSource.ConversationID,
+			Platform:        evidenceSource.Platform,
+			MessageRef:      fmt.Sprintf("hub:%d", evidenceSource.ID),
+			OccurredAt:      occurredAt,
+			ContentHash:     hex.EncodeToString(contentDigest[:]),
+			AuthorID:        evidenceSource.SenderID,
+		})
 	}
 	for _, field := range []string{"title", "product_service_type", "description"} {
 		if _, exists := evidenceFields[field]; !exists {
@@ -171,6 +201,65 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 		return nil, err
 	}
 	return item, nil
+}
+
+func validSupplyChainEvidenceSource(source *model.MessageHub, tenantID uint, messageID uint64, accountID, conversationID, platform, senderID string) bool {
+	if source == nil || source.ID == 0 || uint64(source.ID) != messageID || source.TenantID != tenantID ||
+		source.Direction != "inbound" || source.RecalledAt != nil || strings.TrimSpace(source.Content) == "" {
+		return false
+	}
+	if accountID := strings.TrimSpace(accountID); accountID != "" && source.AccountID != accountID {
+		return false
+	}
+	if conversationID := strings.TrimSpace(conversationID); conversationID != "" && source.ConversationID != conversationID {
+		return false
+	}
+	if platform := strings.TrimSpace(platform); platform != "" && source.Platform != platform {
+		return false
+	}
+	if senderID := strings.TrimSpace(senderID); senderID != "" && source.SenderID != senderID {
+		return false
+	}
+	return true
+}
+
+func supplyChainEvidenceMessageID(messageRef string) (uint64, bool) {
+	messageRef = strings.TrimSpace(messageRef)
+	if !strings.HasPrefix(messageRef, "hub:") {
+		return 0, false
+	}
+	value := strings.TrimPrefix(messageRef, "hub:")
+	if value == "" {
+		return 0, false
+	}
+	messageID, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || messageID == 0 || strconv.FormatUint(messageID, 10) != value {
+		return 0, false
+	}
+	return messageID, true
+}
+
+func supplyChainEvidenceMatchesSource(evidence SupplyChainNormalizedFieldEvidence, source *model.MessageHub) bool {
+	if source == nil || evidence.MessageRef != fmt.Sprintf("hub:%d", source.ID) || evidence.SystemMessageID != uint64(source.ID) {
+		return false
+	}
+	if strings.TrimSpace(evidence.SourceAccountID) != "" && evidence.SourceAccountID != source.AccountID {
+		return false
+	}
+	if strings.TrimSpace(evidence.ConversationID) != "" && evidence.ConversationID != source.ConversationID {
+		return false
+	}
+	if strings.TrimSpace(evidence.Platform) != "" && evidence.Platform != source.Platform {
+		return false
+	}
+	if strings.TrimSpace(evidence.SenderID) != "" && evidence.SenderID != source.SenderID {
+		return false
+	}
+	if !evidence.OccurredAt.IsZero() && !evidence.OccurredAt.Equal(supplyChainSourceOccurredAt(source)) {
+		return false
+	}
+	digest := sha256.Sum256([]byte(source.Content))
+	return strings.TrimSpace(evidence.ContentHash) == "" || strings.EqualFold(evidence.ContentHash, hex.EncodeToString(digest[:]))
 }
 
 func supplyChainPrincipalTypeKnown(principalType string) bool {

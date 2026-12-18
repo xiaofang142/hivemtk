@@ -34,7 +34,11 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 	if database == nil {
 		return nil
 	}
-	extraction := service.NewProductionSupplyChainExtractionWorker(database)
+	extraction := service.NewProductionSupplyChainExtractionWorker(service.SupplyChainExtractionWorkerDependencies{
+		TaskRepository:   repository.NewSupplyChainTaskWorkerRepositoryWithDB(database),
+		SourceAuthorizer: repository.NewSupplyChainExtractionSourceStoreWithDB(database),
+		DraftWriter:      repository.NewSupplyChainDraftRepositoryWithDB(database),
+	})
 	matchEnabled := supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_MATCH_ENABLED"))
 	outboxEnabled := supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_OUTBOX_ENABLED"))
 	if !extraction.Enabled() && !matchEnabled && !outboxEnabled {

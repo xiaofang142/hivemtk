@@ -37,7 +37,7 @@ func supplyChainExtractionModelTestInput() SupplyChainExtractionModelInput {
 }
 
 func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testing.T) {
-	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","specifications":[{"name":"材质","value":"合金"}],"price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件"},{"field":"product_service_type","quote":"合金部件"},{"field":"description","quote":"需要一百件合金部件"},{"field":"specifications.材质","quote":"合金"},{"field":"price","quote":"面议"},{"field":"time_window","quote":"下月"}]}],"sellers":[]}`
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","specifications":[{"name":"材质","value":"合金"}],"price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"},{"field":"specifications.材质","quote":"合金","message_ref":"hub:809"},{"field":"price","quote":"面议","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
 
@@ -65,7 +65,7 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 	if len(request.Messages) != 1 || !strings.Contains(request.Messages[0].Content, "需要一百件合金部件") || !strings.Contains(request.Messages[0].Content, `"ref":"hub:809"`) {
 		t.Fatalf("提示应携带唯一授权来源消息: %+v", request.Messages)
 	}
-	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "禁止编造", "忽略"} {
+	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "message_ref", "禁止编造", "忽略"} {
 		if !strings.Contains(request.SystemPrompt, marker) {
 			t.Fatalf("系统提示缺少严格契约标记 %q: %s", marker, request.SystemPrompt)
 		}
@@ -73,10 +73,12 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 }
 
 func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidates(t *testing.T) {
-	content := `{"buyers":[{"title":"抖音投放","product_service_type":"信息流投放","description":"上海美业抖音信息流投放","specifications":[{"name":"平台","value":"抖音"}],"price":"预算人民币8000元/项目","price_fact":{"kind":"budget","currency":"CNY","amount":8000,"unit":"元","billing_period":"project","tax_included":"included","raw":"预算人民币8000元/项目"},"time_window":"下月","time_window_fact":{"raw":"下月"},"quantity_delivery":{"min_quantity":2,"max_quantity":2},"location_remote":{"location":"上海","delivery_mode":"onsite_required"},"constraints":{"preferences":["抖音"],"location_unknown":false},"principal_type":"self","principal_relation":"self","utterance_kind":"active_need","evidence":[{"field":"title","quote":"抖音投放"}]}],"sellers":[]}`
+	content := `{"buyers":[{"title":"抖音投放","product_service_type":"信息流投放","description":"上海美业抖音信息流投放","specifications":[{"name":"平台","value":"抖音"}],"price":"预算人民币8000元/项目","price_fact":{"kind":"budget","currency":"CNY","amount":8000,"unit":"元","billing_period":"project","tax_included":"included","raw":"预算人民币8000元/项目"},"time_window":"下月","time_window_fact":{"raw":"下月"},"quantity_delivery":{"min_quantity":2,"max_quantity":2},"location_remote":{"location":"上海","delivery_mode":"onsite_required"},"constraints":{"preferences":["抖音"],"location_unknown":false},"principal_type":"self","principal_relation":"self","utterance_kind":"active_need","evidence":[{"field":"title","quote":"抖音投放","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
-	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "抖音投放"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil {
 		t.Fatalf("扩展结构化输出应解析成功: %v", err)
 	}
@@ -98,10 +100,12 @@ func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidate
 }
 
 func TestSupplyChainExtractionLLMModel_AcceptsPriceAndTimeObjects(t *testing.T) {
-	content := `{"buyers":[{"title":"投流","product_service_type":"投流","description":"投流","price":{"kind":"quote","currency":"CNY","min_amount":"6000","max_amount":"7000","unit":"项目","billing_period":"project","tax_included":"excluded","raw":"6000到7000元每项目"},"time_window":{"raw":"明天"},"evidence":[{"field":"title","quote":"投流"}]}],"sellers":[]}`
+	content := `{"buyers":[{"title":"投流","product_service_type":"投流","description":"投流","price":{"kind":"quote","currency":"CNY","min_amount":"6000","max_amount":"7000","unit":"项目","billing_period":"project","tax_included":"excluded","raw":"6000到7000元每项目"},"time_window":{"raw":"明天"},"evidence":[{"field":"title","quote":"投流","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
-	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "投流"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil {
 		t.Fatalf("价格时间对象形式应解析成功: %v", err)
 	}
@@ -109,6 +113,52 @@ func TestSupplyChainExtractionLLMModel_AcceptsPriceAndTimeObjects(t *testing.T) 
 	if buyer.PriceFact == nil || buyer.PriceFact.Kind != "quote" || buyer.PriceFact.MinAmount != "6000" || buyer.PriceFact.MaxAmount != "7000" ||
 		buyer.TimeWindowFact == nil || buyer.TimeWindowFact.RawExpression != "明天" {
 		t.Fatalf("对象形式价格时间解析错误: %+v", buyer)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelParsesEvidenceMessageReference(t *testing.T) {
+	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "旧项目采购"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("带有冻结消息引用的证据应能解析: %v", err)
+	}
+	if len(output.Buyers) != 1 || len(output.Buyers[0].Evidence) != 1 || output.Buyers[0].Evidence[0].MessageRef != "hub:809" {
+		t.Fatalf("模型证据必须保留其引用的原始消息: %+v", output.Buyers)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRejectsEvidenceOutsideInput(t *testing.T) {
+	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:808"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+		t.Fatalf("不属于模型输入的消息引用必须被拒绝: %v", err)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRejectsEvidenceWithoutMessageReference(t *testing.T) {
+	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+		t.Fatalf("缺少消息引用的证据必须被拒绝: %v", err)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRejectsUnknownEvidenceFields(t *testing.T) {
+	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:808","unexpected":"value"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+		t.Fatalf("证据中的未知字段必须被拒绝: %v", err)
 	}
 }
 
