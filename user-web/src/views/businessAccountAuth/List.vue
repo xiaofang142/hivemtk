@@ -10,7 +10,7 @@
       <div class="head-actions">
         <EntitySelect
           v-model="filters.userId"
-          entity="user"
+          entity="adminUser"
           :placeholder="t('filter')"
           style="width: 220px"
           @change="load"
@@ -57,7 +57,7 @@
         >
           <template #default="{ row }">
             <EntityLabel
-              entity="user"
+              entity="adminUser"
               :value="row.user_id"
             />
           </template>
@@ -147,21 +147,23 @@
       :title="t(form.id ? 'editTitle' : 'create')"
       width="min(560px, 94vw)"
       destroy-on-close
+      :close-on-press-escape="!guideActive"
       @closed="closeGuide"
     >
       <el-form
         :model="form"
+        :rules="formRules"
         label-width="112px"
         @submit.prevent
       >
         <el-form-item
           :label="t('employee')"
           prop="user_id"
-          required
+          :rules="formRules.user_id"
         >
           <EntitySelect
             v-model="form.user_id"
-            entity="user"
+            entity="adminUser"
             :disabled="!!form.id"
             :placeholder="t('selectUser')"
           />
@@ -169,7 +171,7 @@
         <el-form-item
           :label="t('channel')"
           prop="channel"
-          required
+          :rules="formRules.channel"
         >
           <ChannelSelect
             v-model="form.channel"
@@ -181,7 +183,7 @@
         <el-form-item
           :label="t('account')"
           prop="account_id"
-          required
+          :rules="formRules.account_id"
         >
           <ChannelAccountSelect
             v-model="form.account_id"
@@ -316,10 +318,16 @@ const rows = ref([])
 const industries = ref([])
 const allAccounts = ref(false)
 const dialogVisible = ref(false)
+const guideActive = ref(false)
 const attempted = ref(false)
 const filters = reactive({ userId: '' })
 const form = reactive({})
 const isChannel = computed(() => form.source === 'channel')
+const formRules = computed(() => ({
+  user_id: [{ validator: (_rule, value, callback) => Number(value) > 0 ? callback() : callback(new Error(t('selectUser'))), trigger: 'change' }],
+  channel: [{ required: true, message: t('selectChannel'), trigger: 'change' }],
+  account_id: [{ required: true, message: t('selectAccount'), trigger: 'change' }]
+}))
 const validationError = computed(() => {
   if (!Number(form.user_id)) return t('selectUser')
   if (!form.channel && !form.id) return t('selectChannel')
@@ -333,11 +341,13 @@ let loadVersion = 0
 let guide
 
 function showGuide() {
-  guide ??= driver({ animate: false })
+  guideActive.value = true
+  guide ??= driver({ animate: false, onDestroyed: () => { guideActive.value = false } })
   guide.highlight({ element: '.grant-source', popover: { title: t('source'), description: t('guide') } })
 }
 
 function closeGuide() {
+  guideActive.value = false
   if (guide?.isActive()) guide.destroy()
 }
 

@@ -27,6 +27,7 @@
             clearable
             style="width: 200px"
             @clear="loadList"
+            @keyup.enter="loadList"
           />
         </el-form-item>
         <el-form-item>

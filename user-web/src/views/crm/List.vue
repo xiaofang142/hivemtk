@@ -236,13 +236,25 @@
         @submit.prevent
       >
         <el-form-item label="姓名">
-          <el-input v-model="form.name" />
+          <el-input
+            v-model="form.name"
+            maxlength="100"
+            show-word-limit
+          />
         </el-form-item>
         <el-form-item label="手机号">
-          <el-input v-model="form.phone" />
+          <el-input
+            v-model="form.phone"
+            maxlength="20"
+            show-word-limit
+          />
         </el-form-item>
         <el-form-item label="邮箱">
-          <el-input v-model="form.email" />
+          <el-input
+            v-model="form.email"
+            maxlength="100"
+            show-word-limit
+          />
         </el-form-item>
         <el-form-item
           v-for="field in classificationFields"
@@ -479,6 +491,11 @@ async function save() {
   if (saving.value || tagsLoading.value || missingAccount.value) return
   if (!String(form.name || '').trim()) {
     ElMessage.warning(t('nameRequired'))
+    return
+  }
+  const emailValue = String(form.email || '').trim()
+  if (emailValue && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
+    ElMessage.warning(t('emailInvalid'))
     return
   }
   checkTags.value = true

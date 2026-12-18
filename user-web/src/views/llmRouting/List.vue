@@ -41,6 +41,7 @@
         <el-table
           v-loading="loading.models"
           :data="models"
+          class="model-config-table"
           stripe
         >
           <template #empty>
@@ -49,13 +50,13 @@
           <el-table-column
             prop="name"
             label="模型名称"
-            min-width="140"
+            min-width="120"
           />
           <!-- 来源列是需求五的核心区分：自带 Key 不计费、平台垫资按 token 计费。
                没有这一列用户只能靠猜"这个模型要不要花钱"。 -->
           <el-table-column
             label="来源"
-            width="130"
+            width="100"
           >
             <template #default="{ row }">
               <el-tag
@@ -78,7 +79,7 @@
           <el-table-column
             prop="vendor"
             label="厂商"
-            width="110"
+            width="80"
           >
             <template #default="{ row }">
               <el-tag
@@ -92,12 +93,12 @@
           <el-table-column
             prop="model"
             label="模型标识"
-            min-width="160"
+            min-width="120"
             show-overflow-tooltip
           />
           <el-table-column
             label="状态"
-            width="90"
+            width="70"
           >
             <template #default="{ row }">
               <el-tag
@@ -111,14 +112,14 @@
           <el-table-column
             prop="max_rpm"
             label="限流(RPM)"
-            width="110"
+            width="86"
             align="center"
           />
           <!-- 成本列分列显示：输入与输出单价本就不同，合成一列会让人
                以为「成本」是一个与 token 无关的定值。 -->
           <el-table-column
             label="成本(¥/1k)"
-            width="170"
+            width="140"
             align="center"
           >
             <template #default="{ row }">
@@ -140,7 +141,7 @@
           </el-table-column>
           <el-table-column
             label="接入地址"
-            min-width="200"
+            min-width="140"
             show-overflow-tooltip
           >
             <template #default="{ row }">
@@ -149,7 +150,7 @@
           </el-table-column>
           <el-table-column
             label="API Key"
-            width="110"
+            width="90"
           >
             <template #default="{ row }">
               <el-tag
@@ -196,7 +197,7 @@
           </el-table-column>
           <el-table-column
             label="FC 能力"
-            width="80"
+            width="70"
           >
             <template #default="{ row }">
               <el-tag
@@ -217,7 +218,7 @@
           </el-table-column>
           <el-table-column
             label="操作"
-            width="260"
+            width="190"
             fixed="right"
           >
             <template #default="{ row }">
@@ -1550,7 +1551,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { LlmRoutingApi } from '@/api/llmRouting.js'
@@ -1558,7 +1560,21 @@ import InferenceConfigPanel from '@/views/llmRouting/InferenceConfigPanel.vue'
 import { fmtTime } from '@/utils/time'
 import { isUserReportedError } from '@/utils/errorReporting'
 
-const activeTab = ref('models')
+const VALID_TABS = ['models', 'embedding', 'rerank', 'routing', 'fallback', 'cost', 'platform', 'audit', 'modeltype']
+const route = useRoute()
+const router = useRouter()
+const resolveActiveTab = (value) => VALID_TABS.includes(value) ? value : 'models'
+const activeTab = ref(resolveActiveTab(route?.query?.tab))
+if (route) {
+  watch(() => route.query.tab, (tab) => {
+    const nextTab = resolveActiveTab(tab)
+    if (activeTab.value !== nextTab) activeTab.value = nextTab
+  })
+}
+watch(activeTab, (tab) => {
+  if (!router || !route || route.query.tab === tab) return
+  router.replace({ query: { ...route.query, tab } })
+})
 const embeddingPanelRef = ref(null)
 const rerankPanelRef = ref(null)
 const loading = reactive({ models: false, routing: false, fallback: false, cost: false, audit: false, modelType: false, health: false, egress: false, daily: false, platform: false })
@@ -2154,6 +2170,12 @@ onMounted(() => {
   .header-actions { display: flex; gap: 10px; }
 }
 .content-tabs { background: #fff; padding: 16px; border-radius: 4px; }
+.model-config-table {
+  width: 100%;
+  :deep(.el-table__body-wrapper) {
+    overflow-x: auto;
+  }
+}
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .stat-row { margin-bottom: 20px; }
 .stat-card {

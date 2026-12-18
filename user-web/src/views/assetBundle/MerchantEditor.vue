@@ -20,7 +20,8 @@
           </el-icon>
           <div class="status-text">
             <div class="status-title">
-              <span v-if="hosting === null">{{ editorText('hostingUnknown') }}</span>
+              <span v-if="!aid">{{ editorText('hostingUnsaved') }}</span>
+              <span v-else-if="hosting === null">{{ editorText('hostingUnknown') }}</span>
               <span v-else-if="hosting">🤖 托管中（AI 正在使用该话术包服务独立站和 WhatsApp）</span>
               <span v-else>⏸️ 已暂停托管</span>
             </div>
@@ -33,7 +34,7 @@
           <el-button
             v-if="hosting"
             type="warning"
-            :disabled="busy || loadFailed"
+            :disabled="!aid || busy || loadFailed"
             @click="handleToggleStatus('pause')"
           >
             ⏸️ 暂停托管
@@ -41,7 +42,7 @@
           <el-button
             v-else
             type="success"
-            :disabled="busy || loadFailed || hosting === null"
+            :disabled="!aid || busy || loadFailed || hosting === null"
             @click="handleToggleStatus('resume')"
           >
             ▶️ 恢复托管
@@ -497,8 +498,8 @@ const route = useRoute()
 const router = useRouter()
 const t = i18n.global.t
 const { t: editorText } = useI18n({ useScope: 'local', messages: {
-  zh: { discard: () => '有未保存的修改，确定放弃并离开吗？', hostingUnknown: () => '托管状态未知', coverFailed: () => '配置已保存，封面保存失败。请重试保存。' },
-  en: { discard: () => 'Discard unsaved changes and leave?', hostingUnknown: () => 'Hosting status unknown', coverFailed: () => 'Configuration saved. The cover could not be saved. Please retry.' },
+  zh: { discard: () => '有未保存的修改，确定放弃并离开吗？', hostingUnknown: () => '托管状态未知', hostingUnsaved: () => '未保存（保存后可开启托管）', coverFailed: () => '配置已保存，封面保存失败。请重试保存。' },
+  en: { discard: () => 'Discard unsaved changes and leave?', hostingUnknown: () => 'Hosting status unknown', hostingUnsaved: () => 'Unsaved (hosting available after saving)', coverFailed: () => 'Configuration saved. The cover could not be saved. Please retry.' },
   ja: { discard: () => '未保存の変更を破棄して移動しますか？', hostingUnknown: () => '稼働状態は不明です', coverFailed: () => '設定は保存されました。表紙の保存に失敗しました。再試行してください。' },
   de: { discard: () => 'Ungespeicherte Änderungen verwerfen und die Seite verlassen?', hostingUnknown: () => 'Hostingstatus unbekannt', coverFailed: () => 'Einstellungen gespeichert. Titelbild nicht gespeichert. Bitte erneut versuchen.' },
   ru: { discard: () => 'Выйти без сохранения изменений?', hostingUnknown: () => 'Статус неизвестен', coverFailed: () => 'Настройки сохранены. Не удалось сохранить обложку. Повторите попытку.' },
@@ -516,9 +517,12 @@ const changingHosting = ref(false)
 const loadFailed = ref(false)
 const busy = computed(() => loading.value || saving.value || uploadingCover.value || changingHosting.value)
 
-const hosting = ref(route.params.aid ? null : false)
+const hosting = ref(route.params.aid ? null : null)
 const refreshHosting = async () => {
-  if (!form.asset_id) return
+  if (!aid.value || !form.asset_id) {
+    hosting.value = null
+    return
+  }
   try {
     const resp = await listEnabledBundles()
     const enabled = resp?.data ?? resp

@@ -49,8 +49,12 @@
           <el-collapse
             accordion
             class="cred-form"
+            @change="(active) => onCredToggle(c.source, active)"
           >
-            <el-collapse-item title="凭据配置">
+            <el-collapse-item
+              title="凭据配置"
+              :name="c.source"
+            >
               <el-form
                 label-position="top"
                 size="small"
@@ -82,6 +86,12 @@
                     @click="testConn(c.source)"
                   >
                     测试连接
+                  </el-button>
+                  <el-button
+                    size="small"
+                    @click="resetCred(c.source)"
+                  >
+                    取消
                   </el-button>
                 </div>
               </el-form>
@@ -213,6 +223,20 @@ const loadConnectors = async () => {
   } catch (e) {
     console.error('load connectors failed', e)
   }
+}
+
+const resetCred = (source) => {
+  const connector = connectors.value.find((item) => item.source === source)
+  const form = { ...emptyCred(), enabled: !!connector?.enabled }
+  const cfg = connector?.config || {}
+  for (const key of Object.keys(cfg)) {
+    if (typeof cfg[key] === 'string') form[key] = cfg[key]
+  }
+  credForm.value[source] = form
+}
+
+const onCredToggle = (source, active) => {
+  if (active !== source) resetCred(source)
 }
 
 const loadKBs = async () => {

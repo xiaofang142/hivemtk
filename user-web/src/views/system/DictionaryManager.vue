@@ -516,6 +516,7 @@ const currentParent = ref('')
 const items = ref([])
 const transitions = ref([])
 const detailLoading = ref(false)
+let detailRequestSeq = 0
 
 const parentMap = computed(() => {
   const m = new Map()
@@ -568,27 +569,38 @@ async function loadParents() {
 }
 
 async function loadDetail() {
-  if (!currentParent.value) {
+  const parent = currentParent.value
+  if (!parent) {
+    detailRequestSeq += 1
     items.value = []
     transitions.value = []
+    detailLoading.value = false
     return
   }
+  const requestSeq = ++detailRequestSeq
   detailLoading.value = true
   try {
-    const res = await dictionariesApi.get(currentParent.value)
+    const res = await dictionariesApi.get(parent)
+    if (requestSeq !== detailRequestSeq || parent !== currentParent.value) return
     items.value = Array.isArray(res && res.items) ? res.items : []
     transitions.value = Array.isArray(res && res.transitions) ? res.transitions : []
   } catch (e) {
+    if (requestSeq !== detailRequestSeq || parent !== currentParent.value) return
     items.value = []
     transitions.value = []
     ElMessage.error('加载字典详情失败：' + (e.message || '未知错误'))
   } finally {
-    detailLoading.value = false
+    if (requestSeq === detailRequestSeq) detailLoading.value = false
   }
 }
 
 function selectParent(code) {
+  if (code === currentParent.value) return
   currentParent.value = code
+  detailRequestSeq += 1
+  items.value = []
+  transitions.value = []
+  detailLoading.value = false
   loadDetail()
 }
 

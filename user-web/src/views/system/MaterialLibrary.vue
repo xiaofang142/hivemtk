@@ -32,6 +32,7 @@
               v-model="searchForm.categoryId"
               placeholder="全部分类"
               clearable
+              style="width: 160px"
             >
               <el-option
                 label="全部分类"
@@ -50,6 +51,7 @@
               v-model="searchForm.type"
               placeholder="全部类型"
               clearable
+              style="width: 140px"
             >
               <el-option
                 label="全部类型"
@@ -68,6 +70,7 @@
               v-model="searchForm.keyword"
               placeholder="请输入素材名称"
               clearable
+              @keyup.enter="handleSearch"
             />
           </el-form-item>
           <el-form-item>
@@ -545,7 +548,8 @@ const handleUploadClose = () => {
 }
 
 const handleCopyUrl = async (url) => {
-  const copied = await copyToClipboard(url)
+  const absoluteUrl = new URL(url, window.location.origin).href
+  const copied = await copyToClipboard(absoluteUrl)
   if (copied) {
     ElMessage.success(i18n.global.t('链接已复制到剪贴板'))
   } else {
