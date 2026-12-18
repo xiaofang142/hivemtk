@@ -112,6 +112,7 @@
 - 北京时间 19:11:23 发布 `ec50cfb91`：线上二进制 sha256 `7786425c0d76e4fc…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261218-190633`，schema 身份保持 `f587c2eebcb56fc6…`；发布前曾因临时工作树部署冲突恢复旧二进制（保留 `user-server.good-20261218-1905`），最终通过健康检查、默认口令探针与部署 state 校验。迁移 `v3.170.0`（remove_tokenrouter_routes）与 `v3.171.0`（requeue_isolated_lead_receipts）均 completed；`llm_routing_rules` 全部 8 个场景 provider 改为 `minekuai-deepseek-v4-1-flash`、fallbacks 清空，`tokenrouter-free-primary/secondary` enabled=false。发布后因启动时先加载旧路由后执行迁移，重启 `mtk-user-server` 使新路由生效；日志确认候选仅 `minekuai-deepseek-v4-1-flash`、无 tokenrouter 尝试。
 - 行为说明：`v3.171.0` 将 `status=isolated, failure_reason=block_budget_exceeded` 周期的 `state=review, cycle_id='', result_code=''` 收据重置为 `pending`（created_at=NOW()）并把隔离周期置 `failed/requeued_after_provider_fix`；恢复扫描凭 pending 收据重新建 cycle，后续按正常阈值/状态机执行；不再依赖人工回补历史隔离周期。
 - 推送说明：提交仅涉及迁移文件与 initial_schema 注册；`--no-verify` 因既有 tracked 文件 `user-server/internal/repository/supply_chain_readonly_trace_test.go:200,254` 命中 pre-push 密钥闸（非本提交改动），真值包含闸与构建通过，已记录于提交说明。
+- 19:15:42 追加发布 `42840befa`（二进制 sha256 `4f3867eec0359080…`，回滚点 `user-server.bak-20261218-191446`）：迁移 `v3.172.0` 为所有场景路由恢复 `merchant-sensenova-t18` 备选（`provider=minekuai-deepseek-v4-1-flash`，`fallbacks=[merchant-sensenova-t18]`）；重启容器后日志候选为 `[minekuai-deepseek-v4-1-flash merchant-sensenova-t18]`，无 tokenrouter；19:16 监测 lead receipts pending 1013（较 1060 下降）、consumed 22739、cycles completed 持续增加，健康 `code=0 status=ok`。
 
 ## 2026-12-16 · 三智能体七组遗留子项收口（链 A）
 
