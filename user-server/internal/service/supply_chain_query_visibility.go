@@ -2,8 +2,10 @@ package service
 
 import (
 	"errors"
+	"math/big"
 	"sort"
 	"strings"
+	"time"
 )
 
 var (
@@ -101,6 +103,13 @@ type SupplyChainQueryItem struct {
 	Title           string
 	Specification   string
 	Price           string
+	PriceMin        string
+	PriceMax        string
+	Currency        string
+	Unit            string
+	Location        string
+	ValidFrom       *time.Time
+	ValidUntil      *time.Time
 	Historical      bool
 	Evidence        []SupplyChainQueryEvidence
 }
@@ -139,10 +148,24 @@ type SupplyChainQueryInput struct {
 	Pairs             []SupplyChainQueryPair
 	Task              SupplyChainQueryTaskState
 	Target            *SupplyChainQueryTarget
+	Filters           SupplyChainQueryFilters
 	Pagination        SupplyChainQueryPagination
 	IncludeHistorical bool
 	Coverage          string
 	Truncated         bool
+}
+
+type SupplyChainQueryFilters struct {
+	Keyword       string
+	Specification string
+	Price         string
+	PriceMin      string
+	PriceMax      string
+	Currency      string
+	Unit          string
+	Location      string
+	ValidFrom     string
+	ValidUntil    string
 }
 
 type SupplyChainQueryProjectedEvidence struct {
@@ -164,6 +187,10 @@ type SupplyChainQueryProjectedSide struct {
 	Title            string
 	Specification    string
 	Price            string
+	PriceMin         string
+	PriceMax         string
+	Currency         string
+	Unit             string
 	Evidence         []SupplyChainQueryProjectedEvidence
 	SourceRestricted bool
 }
@@ -239,6 +266,32 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	if err != nil {
 		return nil, err
 	}
+	filters := input.Filters
+	filters.Keyword = strings.TrimSpace(filters.Keyword)
+	filters.Specification = strings.TrimSpace(filters.Specification)
+	filters.Price = strings.TrimSpace(filters.Price)
+	filters.PriceMin = strings.TrimSpace(filters.PriceMin)
+	filters.PriceMax = strings.TrimSpace(filters.PriceMax)
+	filters.Currency = strings.TrimSpace(filters.Currency)
+	filters.Unit = strings.TrimSpace(filters.Unit)
+	filters.Location = strings.TrimSpace(filters.Location)
+	filters.ValidFrom = strings.TrimSpace(filters.ValidFrom)
+	filters.ValidUntil = strings.TrimSpace(filters.ValidUntil)
+	validFrom, err := supplyChainQueryParseDate(filters.ValidFrom)
+	if err != nil {
+		return nil, err
+	}
+	validUntil, err := supplyChainQueryParseDate(filters.ValidUntil)
+	if err != nil || (validFrom != nil && validUntil != nil && validFrom.After(*validUntil)) {
+		return nil, ErrSupplyChainQueryInputInvalid
+	}
+	if validUntil != nil {
+		endOfValidUntilDate := validUntil.AddDate(0, 0, 1)
+		validUntil = &endOfValidUntilDate
+	}
+	if !supplyChainQueryPriceRangeValid(filters.PriceMin, filters.PriceMax) {
+		return nil, ErrSupplyChainQueryInputInvalid
+	}
 	items, itemMap, err := supplyChainQueryNormalizeItems(scope.TenantID, input.Items)
 	if err != nil {
 		return nil, err
@@ -259,6 +312,9 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		}
 		side, ok := supplyChainQueryProjectSide(scopeAccounts, proofs, item)
 		if !ok {
+			continue
+		}
+		if !supplyChainQueryItemMatchesFilters(item, side, filters, validFrom, validUntil) {
 			continue
 		}
 		visible[item.ItemID] = &supplyChainQueryVisibleItem{
@@ -327,6 +383,9 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	coverage := input.Coverage
 	if coverage == "" {
 		coverage = "complete"
+		if input.Surface == SupplyChainQuerySurfaceSearch {
+			coverage = "keyword_structured_only"
+		}
 	}
 	return &SupplyChainQueryProjection{
 		TenantID:   scope.TenantID,
@@ -338,6 +397,116 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		Coverage:   coverage,
 		Truncated:  input.Truncated,
 	}, nil
+}
+
+func supplyChainQueryItemMatchesFilters(item SupplyChainQueryItem, side SupplyChainQueryProjectedSide, filters SupplyChainQueryFilters, validFrom, validUntil *time.Time) bool {
+	if !supplyChainQueryContainsFold(item.Title, filters.Keyword) &&
+		!supplyChainQueryContainsFold(item.Specification, filters.Keyword) &&
+		!supplyChainQueryContainsFold(item.Price, filters.Keyword) &&
+		!supplyChainQueryContainsFold(item.Location, filters.Keyword) &&
+		!supplyChainQueryEvidenceContainsFold(side.Evidence, filters.Keyword) {
+		return false
+	}
+	if !supplyChainQueryContainsFold(item.Specification, filters.Specification) ||
+		!supplyChainQueryContainsFold(item.Price, filters.Price) ||
+		!supplyChainQueryContainsFold(item.Location, filters.Location) {
+		return false
+	}
+	if !supplyChainQueryPriceMatches(item, filters) {
+		return false
+	}
+	if validFrom != nil && item.ValidUntil != nil && item.ValidUntil.Before(*validFrom) {
+		return false
+	}
+	if validFrom != nil && item.ValidUntil == nil {
+		return false
+	}
+	if validUntil != nil && item.ValidFrom != nil && !item.ValidFrom.Before(*validUntil) {
+		return false
+	}
+	if validUntil != nil && item.ValidFrom == nil {
+		return false
+	}
+	return true
+}
+
+func supplyChainQueryPriceRangeValid(minimum, maximum string) bool {
+	minimumValue, minimumValid := supplyChainQueryParsePrice(minimum)
+	maximumValue, maximumValid := supplyChainQueryParsePrice(maximum)
+	if !minimumValid || !maximumValid {
+		return false
+	}
+	return minimumValue == nil || maximumValue == nil || minimumValue.Cmp(maximumValue) <= 0
+}
+
+func supplyChainQueryPriceMatches(item SupplyChainQueryItem, filters SupplyChainQueryFilters) bool {
+	if filters.PriceMin == "" && filters.PriceMax == "" && filters.Currency == "" && filters.Unit == "" {
+		return true
+	}
+	itemMinimum, itemMinimumValid := supplyChainQueryParsePrice(item.PriceMin)
+	itemMaximum, itemMaximumValid := supplyChainQueryParsePrice(item.PriceMax)
+	if !itemMinimumValid || !itemMaximumValid {
+		return false
+	}
+	if (filters.PriceMin != "" || filters.PriceMax != "") && (itemMinimum == nil || itemMaximum == nil) {
+		return false
+	}
+	if filters.PriceMin != "" {
+		minimum, _ := supplyChainQueryParsePrice(filters.PriceMin)
+		if itemMaximum.Cmp(minimum) < 0 {
+			return false
+		}
+	}
+	if filters.PriceMax != "" {
+		maximum, _ := supplyChainQueryParsePrice(filters.PriceMax)
+		if itemMinimum.Cmp(maximum) > 0 {
+			return false
+		}
+	}
+	return supplyChainQueryEqualsFold(item.Currency, filters.Currency) && supplyChainQueryEqualsFold(item.Unit, filters.Unit)
+}
+
+func supplyChainQueryParsePrice(value string) (*big.Rat, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, true
+	}
+	if strings.HasPrefix(value, "+") || strings.HasPrefix(value, "-") || strings.Count(value, ".") > 1 || strings.Trim(value, "0123456789.") != "" {
+		return nil, false
+	}
+	parsed, ok := new(big.Rat).SetString(value)
+	return parsed, ok && parsed.Sign() >= 0
+}
+
+func supplyChainQueryEqualsFold(value, filter string) bool {
+	filter = strings.TrimSpace(filter)
+	return filter == "" || strings.EqualFold(strings.TrimSpace(value), filter)
+}
+
+func supplyChainQueryContainsFold(value, query string) bool {
+	query = strings.TrimSpace(query)
+	return query == "" || strings.Contains(strings.ToLower(value), strings.ToLower(query))
+}
+
+func supplyChainQueryEvidenceContainsFold(evidence []SupplyChainQueryProjectedEvidence, query string) bool {
+	for _, entry := range evidence {
+		if supplyChainQueryContainsFold(entry.Excerpt, query) {
+			return true
+		}
+	}
+	return strings.TrimSpace(query) == ""
+}
+
+func supplyChainQueryParseDate(value string) (*time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return nil, ErrSupplyChainQueryInputInvalid
+	}
+	return &parsed, nil
 }
 
 func supplyChainQuerySurfaceValid(surface string) bool {
@@ -585,6 +754,10 @@ func supplyChainQueryProjectSide(
 		Title:            item.Title,
 		Specification:    item.Specification,
 		Price:            item.Price,
+		PriceMin:         item.PriceMin,
+		PriceMax:         item.PriceMax,
+		Currency:         item.Currency,
+		Unit:             item.Unit,
 		Evidence:         evidence,
 		SourceRestricted: sourceRestricted,
 	}, true

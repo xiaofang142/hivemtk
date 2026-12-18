@@ -139,11 +139,20 @@ describe('供应链能力接入既有入口', () => {
     await mountWithRouter(SupplyChainSearchPanel)
     expect(supplyChainApi.searchSupplyChain).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="supply-chain-search-keyword"]').setValue('投流')
+    await wrapper.get('[data-testid="supply-chain-search-price-min"]').setValue('6000')
+    await wrapper.get('[data-testid="supply-chain-search-price-max"]').setValue('8000')
+    await wrapper.get('[data-testid="supply-chain-search-currency"]').setValue('CNY')
+    await wrapper.get('[data-testid="supply-chain-search-unit"]').setValue('项目')
     await wrapper.get('[data-testid="supply-chain-search-role"]').findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'buyer')
     await wrapper.get('[data-testid="supply-chain-search-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.searchSupplyChain).toHaveBeenCalledWith(expect.objectContaining({
+      search_mode: 'keyword_structured',
       keyword: '投流',
+      price_min: '6000',
+      price_max: '8000',
+      currency: 'CNY',
+      unit: '项目',
       role: 'buyer',
       status: 'active',
       include_historical: false
@@ -151,6 +160,52 @@ describe('供应链能力接入既有入口', () => {
     expect(wrapper.get('[data-testid="supply-chain-search-summary"]').text()).toContain('买方客户 1')
     expect(wrapper.get('[data-testid="supply-chain-search-group"]').text()).toContain('抖音投流需求')
     expect(wrapper.get('[data-testid="supply-chain-search-group"]').text()).toContain('需要上海美业投流')
+  })
+
+  it('搜索入口传递地点和有效期并展示覆盖范围与买卖独立分页', async () => {
+    supplyChainApi.searchSupplyChain.mockResolvedValueOnce(projection({ buyer: [buyerItem], seller: [sellerItem] }, {
+      buyer: { role: 'buyer', page: 1, page_size: 20, total_items: 21, total_customers: 2, has_more: true, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] },
+      coverage: 'keyword_structured_only',
+      truncated: false
+    }))
+    await mountWithRouter(SupplyChainSearchPanel)
+    await wrapper.get('[data-testid="supply-chain-search-location"]').setValue('上海')
+    await wrapper.get('[data-testid="supply-chain-search-price-min"]').setValue('6000')
+    await wrapper.get('[data-testid="supply-chain-search-price-max"]').setValue('8000')
+    await wrapper.get('[data-testid="supply-chain-search-currency"]').setValue('CNY')
+    await wrapper.get('[data-testid="supply-chain-search-unit"]').setValue('项目')
+    await wrapper.get('[data-testid="supply-chain-search-valid-from"]').setValue('2026-01-01')
+    await wrapper.get('[data-testid="supply-chain-search-valid-until"]').setValue('2026-12-31')
+    await wrapper.get('[data-testid="supply-chain-search-submit"]').trigger('click')
+    await settle(wrapper)
+
+    expect(supplyChainApi.searchSupplyChain).toHaveBeenLastCalledWith(expect.objectContaining({
+      search_mode: 'keyword_structured',
+      location: '上海',
+      price_min: '6000',
+      price_max: '8000',
+      currency: 'CNY',
+      unit: '项目',
+      valid_from: '2026-01-01',
+      valid_until: '2026-12-31',
+      buyer_page: 1,
+      seller_page: 1
+    }))
+    expect(wrapper.get('[data-testid="supply-chain-search-coverage"]').text()).toContain(i18n.global.t('supplyChain.workspace.search.coverage.keyword_structured_only'))
+    expect(wrapper.get('[data-testid="supply-chain-search-buyer-page"]').text()).toContain('1')
+    expect(wrapper.get('[data-testid="supply-chain-search-seller-page"]').text()).toContain('1')
+    expect(wrapper.get('[data-testid="supply-chain-search-buyer-next"]').attributes('disabled')).toBeUndefined()
+
+    supplyChainApi.searchSupplyChain.mockResolvedValueOnce(projection({ buyer: [buyerItem], seller: [sellerItem] }, {
+      buyer: { role: 'buyer', page: 2, page_size: 20, total_items: 21, total_customers: 2, has_more: false, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] },
+      coverage: 'keyword_structured_only',
+      truncated: false
+    }))
+    await wrapper.get('[data-testid="supply-chain-search-buyer-next"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.searchSupplyChain).toHaveBeenLastCalledWith(expect.objectContaining({ buyer_page: 2, seller_page: 1 }))
   })
 
   it('搜索入口失败时显示后端错误，不残留旧结果', async () => {

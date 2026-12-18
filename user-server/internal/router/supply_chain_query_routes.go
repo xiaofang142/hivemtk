@@ -100,6 +100,11 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 	return queryService.QuerySupplyChain(ctx, service.SupplyChainQueryRequest{
 		TenantID: tenantID, UserID: userID, AccountIDs: serviceAccounts,
 		Surface: view.Surface, Target: target, Pagination: view.Pagination,
+		Filters: service.SupplyChainQueryFilters{
+			Keyword: view.Keyword, Specification: view.Specification, Price: view.Price,
+			PriceMin: view.PriceMin, PriceMax: view.PriceMax, Currency: view.Currency, Unit: view.Unit,
+			Location: view.Location, ValidFrom: view.ValidFrom, ValidUntil: view.ValidUntil,
+		},
 		IncludeHistorical: view.IncludeHistorical,
 	})
 }
@@ -150,7 +155,9 @@ func supplyChainQueryServiceInputFromData(data *repository.SupplyChainQueryData)
 		converted := service.SupplyChainQueryItem{
 			TenantID: data.TenantID, ItemID: item.ItemID, CustomerID: item.CustomerID,
 			CustomerName: item.CustomerName, Role: item.Role, SourceAccountID: item.SourceAccountID,
-			Title: item.Title, Specification: item.Specification, Price: item.Price, Historical: item.Historical,
+			Title: item.Title, Specification: item.Specification, Price: item.Price, Location: item.Location,
+			PriceMin: item.PriceMin, PriceMax: item.PriceMax, Currency: item.Currency, Unit: item.Unit,
+			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil, Historical: item.Historical,
 		}
 		for _, evidence := range item.Evidence {
 			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{

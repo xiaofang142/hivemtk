@@ -111,6 +111,13 @@ type SupplyChainQueryDataItem struct {
 	Title           string
 	Specification   string
 	Price           string
+	PriceMin        string
+	PriceMax        string
+	Currency        string
+	Unit            string
+	Location        string
+	ValidFrom       *time.Time
+	ValidUntil      *time.Time
 	Historical      bool
 	Status          string
 	CurrentRevision uint
@@ -264,6 +271,7 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 		}
 		items = append(items, SupplyChainQueryDataItem{
 			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
+			Location: "", ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil,
 			Historical: historical, Status: row.Status, CurrentRevision: row.CurrentRevision,
 			Evidence: []SupplyChainQueryDataEvidence{},
 		})
@@ -300,8 +308,25 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 		items[index].Title = revision.Title
 		items[index].Specification = supplyChainQuerySpecificationText(revision)
 		items[index].Price = supplyChainQueryPriceText(revision.PriceJSON)
+		items[index].PriceMin, items[index].PriceMax, items[index].Currency, items[index].Unit = supplyChainQueryPriceDetails(revision.PriceJSON)
+		items[index].Location = supplyChainQueryLocationText(revision.LocationRemoteJSON)
 	}
 	return nil
+}
+
+func supplyChainQueryLocationText(rawJSON string) string {
+	raw := strings.TrimSpace(rawJSON)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	var decoded map[string]any
+	if json.Unmarshal([]byte(raw), &decoded) != nil {
+		return raw
+	}
+	if location, ok := decoded["location"].(string); ok && strings.TrimSpace(location) != "" {
+		return strings.TrimSpace(location)
+	}
+	return supplyChainProjectionFlattenJSON(decoded)
 }
 
 func itemMapByID(items []SupplyChainQueryDataItem, itemID string) (SupplyChainQueryDataItem, bool) {
@@ -342,6 +367,37 @@ func supplyChainQueryPriceText(rawJSON string) string {
 		}
 	}
 	return raw
+}
+
+func supplyChainQueryPriceDetails(rawJSON string) (string, string, string, string) {
+	var fields map[string]any
+	decoder := json.NewDecoder(strings.NewReader(rawJSON))
+	decoder.UseNumber()
+	if decoder.Decode(&fields) != nil {
+		return "", "", "", ""
+	}
+	minimum := supplyChainQueryJSONScalar(fields["min_amount"])
+	maximum := supplyChainQueryJSONScalar(fields["max_amount"])
+	if amount := supplyChainQueryJSONScalar(fields["amount"]); amount != "" {
+		if minimum == "" {
+			minimum = amount
+		}
+		if maximum == "" {
+			maximum = amount
+		}
+	}
+	return minimum, maximum, supplyChainQueryJSONScalar(fields["currency"]), supplyChainQueryJSONScalar(fields["unit"])
+}
+
+func supplyChainQueryJSONScalar(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case json.Number:
+		return typed.String()
+	default:
+		return ""
+	}
 }
 
 func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryCustomerNames(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {

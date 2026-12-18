@@ -282,12 +282,12 @@ describe('供应链智能体工作台：需求/服务库', () => {
     expect(supplyChainApi.listSupplyChainItems.mock.calls.at(-1)[0]).toMatchObject({ role: 'buyer', status: 'active' })
   })
 
-  it('关键词仅在当前可见条目内筛选且不触发写操作', async () => {
+  it('关键词由服务端筛选并保持权限外操作只读', async () => {
     await mountPage()
     await wrapper.get('[data-testid="library-keyword"]').setValue('不存在')
+    await wrapper.get('[data-testid="library-refresh"]').trigger('click')
     await settle(wrapper)
-    expect(wrapper.get('[data-testid="library-table"]').text()).not.toContain('抖音投流需求')
-    expect(supplyChainApi.listSupplyChainItems).toHaveBeenCalledTimes(1)
+    expect(supplyChainApi.listSupplyChainItems).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '不存在', role: 'buyer' }))
     expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
     expect(supplyChainApi.markSupplyChainNotificationRead).not.toHaveBeenCalled()
   })
@@ -372,6 +372,19 @@ describe('供应链智能体工作台：客户 360 双清单', () => {
 })
 
 describe('供应链智能体工作台：客户搜索', () => {
+  it('搜索页只渲染一次每个有效期筛选和覆盖提示', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="mode-search"]').trigger('click')
+    await settle(wrapper)
+    supplyChainApi.searchSupplyChain.mockResolvedValueOnce(projection({ coverage: 'keyword_structured_only' }))
+    await wrapper.get('[data-testid="search-submit"]').trigger('click')
+    await settle(wrapper)
+
+    expect(wrapper.findAll('[data-testid="search-valid-from"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="search-valid-until"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="search-coverage"]')).toHaveLength(1)
+  })
+
   it('筛选参数传递、按客户聚合、条目展开与分页', async () => {
     const secondSellerItem = {
       ...sellerItem,
@@ -390,10 +403,10 @@ describe('供应链智能体工作台：客户搜索', () => {
         role: 'buyer',
         page: 1,
         page_size: 20,
-        total_items: 5,
-        total_customers: 2,
+        total_items: 0,
+        total_customers: 0,
         has_more: true,
-        items: [buyerItem]
+        items: []
       },
       seller: {
         role: 'seller',
@@ -409,13 +422,20 @@ describe('供应链智能体工作台：客户搜索', () => {
     await wrapper.get('[data-testid="search-keyword"]').setValue('上海')
     await wrapper.get('[data-testid="search-specification"]').setValue('美业')
     await wrapper.get('[data-testid="search-price"]').setValue('7000')
+    await wrapper.get('[data-testid="search-price-min"]').setValue('6000')
+    await wrapper.get('[data-testid="search-price-max"]').setValue('8000')
+    await wrapper.get('[data-testid="search-currency"]').setValue('CNY')
+    await wrapper.get('[data-testid="search-unit"]').setValue('项目')
     await wrapper.get('[data-testid="search-location"]').setValue('上海')
+    await wrapper.get('[data-testid="search-valid-from"]').setValue('2026-01-01')
+    await wrapper.get('[data-testid="search-valid-until"]').setValue('2026-12-31')
     emitSelect('search-role', 'seller')
     await wrapper.get('[data-testid="search-submit"]').trigger('click')
     await settle(wrapper)
 
     const params = supplyChainApi.searchSupplyChain.mock.calls.at(-1)[0]
     expect(params).toMatchObject({
+      search_mode: 'keyword_structured',
       page: 1,
       page_size: 20,
       include_historical: false,
@@ -424,10 +444,16 @@ describe('供应链智能体工作台：客户搜索', () => {
       keyword: '上海',
       specification: '美业',
       price: '7000',
-      location: '上海'
+      price_min: '6000',
+      price_max: '8000',
+      currency: 'CNY',
+      unit: '项目',
+      location: '上海',
+      valid_from: '2026-01-01',
+      valid_until: '2026-12-31'
     })
-    expect(wrapper.get('[data-testid="search-totals"]').text()).toContain('买方客户 2')
-    expect(wrapper.get('[data-testid="search-totals"]').text()).toContain('买方条目 5')
+    expect(wrapper.get('[data-testid="search-totals"]').text()).toContain('买方客户 0')
+    expect(wrapper.get('[data-testid="search-totals"]').text()).toContain('买方条目 0')
     expect(wrapper.get('[data-testid="search-totals"]').text()).toContain('卖方客户 1')
     expect(wrapper.get('[data-testid="search-totals"]').text()).toContain('卖方条目 3')
     expect(wrapper.find('[data-testid="search-group-cust-bing"]').exists()).toBe(true)
@@ -437,9 +463,17 @@ describe('供应链智能体工作台：客户搜索', () => {
     expect(wrapper.get('[data-testid="search-group-cust-bing"]').text()).toContain('上海投流服务')
     expect(wrapper.get('[data-testid="search-group-cust-bing"]').text()).toContain('上海投流可做')
 
-    await wrapper.get('[data-testid="search-next"]').trigger('click')
+    await wrapper.get('[data-testid="search-buyer-next"]').trigger('click')
     await settle(wrapper)
-    expect(supplyChainApi.searchSupplyChain.mock.calls.at(-1)[0]).toMatchObject({ page: 2, buyer_page: 2, seller_page: 2 })
+    expect(supplyChainApi.searchSupplyChain.mock.calls.at(-1)[0]).toMatchObject({ buyer_page: 2, seller_page: 1 })
+  })
+
+  it('图书馆关键词按服务端分页结果加载并显示索引覆盖范围', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="library-keyword"]').setValue('抖音')
+    await wrapper.get('[data-testid="library-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.listSupplyChainItems).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '抖音', role: 'buyer' }))
   })
 
   it('分别呈现搜索失败、处理中与无匹配状态', async () => {

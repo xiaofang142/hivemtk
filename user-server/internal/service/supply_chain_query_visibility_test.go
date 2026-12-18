@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func supplyChainQuerySurfaces() []string {
@@ -48,7 +49,9 @@ func supplyChainQueryBaseInput(surface string) SupplyChainQueryInput {
 		Items: []SupplyChainQueryItem{
 			{
 				TenantID: 71, ItemID: "item-buyer-1", CustomerID: "customer-jia", CustomerName: "买方甲",
-				Role: SupplyChainQueryRoleBuyer, SourceAccountID: "account-a", Title: "抖音投流", Specification: "上海美业", Price: "预算8000",
+				Role: SupplyChainQueryRoleBuyer, SourceAccountID: "account-a", Title: "抖音投流", Specification: "上海美业", Price: "预算8000", Location: "上海",
+				PriceMin: "6000", PriceMax: "8000", Currency: "CNY", Unit: "项目",
+				ValidFrom: supplyChainQueryTime("2026-01-01"), ValidUntil: supplyChainQueryTime("2026-12-31"),
 				Evidence: []SupplyChainQueryEvidence{
 					supplyChainQueryEvidence("account-a", "session-buyer-1", "message-buyer-1-1", "author-buyer-1", "需要上海投流"),
 					supplyChainQueryEvidence("account-b", "session-buyer-1", "message-buyer-1-2", "author-buyer-1", "买方预算八千原话"),
@@ -70,7 +73,9 @@ func supplyChainQueryBaseInput(surface string) SupplyChainQueryInput {
 			},
 			{
 				TenantID: 71, ItemID: "item-seller-1", CustomerID: "customer-yi", CustomerName: "卖方乙",
-				Role: SupplyChainQueryRoleSeller, SourceAccountID: "account-b", Title: "投流报价", Specification: "上海美业", Price: "报价7000",
+				Role: SupplyChainQueryRoleSeller, SourceAccountID: "account-b", Title: "投流报价", Specification: "上海美业", Price: "报价7000", Location: "上海",
+				PriceMin: "7000", PriceMax: "7000", Currency: "CNY", Unit: "项目",
+				ValidFrom: supplyChainQueryTime("2026-01-01"), ValidUntil: supplyChainQueryTime("2026-12-31"),
 				Evidence: []SupplyChainQueryEvidence{
 					supplyChainQueryEvidence("account-b", "session-seller-1", "message-seller-1-1", "author-seller-1", "卖方报价原话"),
 				},
@@ -117,6 +122,14 @@ func supplyChainQueryEvidence(accountID, sessionID, messageID, authorID, excerpt
 		TenantID: 71, SourceAccountID: accountID,
 		SessionID: sessionID, MessageID: messageID, AuthorID: authorID, Excerpt: excerpt,
 	}
+}
+
+func supplyChainQueryTime(value string) *time.Time {
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		panic(err)
+	}
+	return &parsed
 }
 
 func supplyChainQueryFindProjectedItem(t *testing.T, items []SupplyChainQueryProjectedItem, itemID string) SupplyChainQueryProjectedItem {
@@ -578,6 +591,122 @@ func TestProjectSupplyChainQueryHandlesBuyerAndSellerPaginationWithoutWidening(t
 		t.Fatalf("卖方第二页应保留过滤后的总数且无越界条目，得到 %#v", sellerSecondPage.Seller)
 	}
 	supplyChainQueryAssertNoText(t, secondPage, "item-buyer-hidden", "item-seller-hidden", "隐藏买方丁", "隐藏卖方戊")
+}
+
+func TestProjectSupplyChainQueryFiltersVisibleItemsBeforeTotalsAndPagination(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Pagination = SupplyChainQueryPagination{
+		BuyerPage: 1, BuyerPageSize: 1, SellerPage: 1, SellerPageSize: 1,
+	}
+	input.Filters = SupplyChainQueryFilters{Keyword: "投流", Specification: "上海", Price: "8000"}
+
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("合法搜索筛选不应失败，得到 %v", err)
+	}
+	if projection.Buyer.TotalItems != 1 || projection.Buyer.TotalCustomers != 1 || len(projection.Buyer.Items) != 1 || projection.Buyer.HasMore {
+		t.Fatalf("计数和分页应基于 ACL 可见且匹配筛选的买方条目，得到 %#v", projection.Buyer)
+	}
+	if projection.Seller.TotalItems != 0 || projection.Seller.TotalCustomers != 0 || len(projection.Seller.Items) != 0 {
+		t.Fatalf("价格筛选应独立排除不符合的卖方条目，得到 %#v", projection.Seller)
+	}
+	if projection.Buyer.Items[0].ItemID != "item-buyer-1" {
+		t.Fatalf("筛选应命中可见且价格符合的买方条目，买方=%#v", projection.Buyer.Items)
+	}
+	for _, item := range append(projection.Buyer.Items, projection.Seller.Items...) {
+		if item.ItemID == "item-buyer-hidden" || item.ItemID == "item-seller-hidden" {
+			t.Fatalf("无权条目不得通过筛选改变结果或计数，得到 %#v", item)
+		}
+	}
+}
+
+func TestProjectSupplyChainQueryDoesNotSearchRestrictedEvidence(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Proofs.Sources[1].Allowed = false
+	input.Filters = SupplyChainQueryFilters{Keyword: "预算八千原话"}
+
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("来源受限的搜索不应失败，得到 %v", err)
+	}
+	if projection.Buyer.TotalItems != 0 || projection.Buyer.TotalCustomers != 0 || len(projection.Buyer.Items) != 0 {
+		t.Fatalf("无权证据不得通过关键词筛选暴露条目存在性，得到 %#v", projection.Buyer)
+	}
+}
+
+func TestProjectSupplyChainQueryReportsKeywordOnlyCoverage(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Filters = SupplyChainQueryFilters{Keyword: "投流"}
+
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("关键词搜索不应失败，得到 %v", err)
+	}
+	if projection.Coverage != "keyword_structured_only" || projection.Truncated {
+		t.Fatalf("无语义检索器时应明确报告关键词和结构化覆盖，得到 coverage=%q truncated=%v", projection.Coverage, projection.Truncated)
+	}
+}
+
+func TestProjectSupplyChainQueryFiltersByValidityOverlap(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Filters = SupplyChainQueryFilters{ValidFrom: "2027-01-01"}
+
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("合法有效期筛选不应失败，得到 %v", err)
+	}
+	if projection.Buyer.TotalItems != 0 || projection.Seller.TotalItems != 0 {
+		t.Fatalf("已结束的供需条目不应与筛选有效期重叠，得到 buyer=%d seller=%d", projection.Buyer.TotalItems, projection.Seller.TotalItems)
+	}
+}
+
+func TestProjectSupplyChainQueryIncludesItemsStartingOnValidityEndDate(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	validFrom := time.Date(2026, 12, 31, 10, 30, 0, 0, time.UTC)
+	input.Items[0].ValidFrom = &validFrom
+	input.Filters = SupplyChainQueryFilters{ValidUntil: "2026-12-31"}
+
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("合法有效期筛选不应失败，得到 %v", err)
+	}
+	if projection.Buyer.TotalItems != 1 {
+		t.Fatalf("有效期按日闭区间匹配时，同日开始的条目应保留，得到 %d 项", projection.Buyer.TotalItems)
+	}
+}
+
+func TestProjectSupplyChainQueryFiltersByStructuredPriceIntervalCurrencyAndUnit(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Filters = SupplyChainQueryFilters{PriceMin: "7500", PriceMax: "8500", Currency: "CNY", Unit: "项目"}
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("有效结构化价格筛选不应失败：%v", err)
+	}
+	if projection.Buyer.TotalItems != 1 || projection.Buyer.Items[0].ItemID != "item-buyer-1" || projection.Seller.TotalItems != 0 {
+		t.Fatalf("价格范围、币种和单位应按真实数值区间匹配：买方=%#v 卖方=%#v", projection.Buyer, projection.Seller)
+	}
+}
+
+func TestProjectSupplyChainQueryFiltersByCurrencyWithoutRequiringAmount(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Items[0].PriceMin = ""
+	input.Items[0].PriceMax = ""
+	input.Filters = SupplyChainQueryFilters{Currency: " cNy "}
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("币种筛选不应要求价格区间：%v", err)
+	}
+	if projection.Buyer.TotalItems != 1 || projection.Seller.TotalItems != 1 {
+		t.Fatalf("仅筛选已知币种时应保留币种匹配项：buyer=%d seller=%d", projection.Buyer.TotalItems, projection.Seller.TotalItems)
+	}
+}
+
+func TestProjectSupplyChainQueryRejectsInvalidStructuredPriceRange(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Filters = SupplyChainQueryFilters{PriceMin: "9000", PriceMax: "8000"}
+	if _, err := ProjectSupplyChainQuery(input); !errors.Is(err, ErrSupplyChainQueryInputInvalid) {
+		t.Fatalf("反向结构化价格范围应拒绝，得到 %v", err)
+	}
 }
 
 func TestProjectSupplyChainQueryRequiresExplicitHistoricalPermissionAndStillAppliesACL(t *testing.T) {

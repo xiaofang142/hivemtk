@@ -222,7 +222,8 @@ func supplyChainQueryProjectionFromData(
 		converted := service.SupplyChainQueryItem{
 			TenantID: tenantID, ItemID: item.ItemID, CustomerID: item.CustomerID, CustomerName: item.CustomerName,
 			Role: item.Role, SourceAccountID: item.SourceAccountID, Title: item.Title,
-			Specification: item.Specification, Price: item.Price, Historical: item.Historical,
+			Specification: item.Specification, Price: item.Price, Location: item.Location,
+			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil, Historical: item.Historical,
 		}
 		for _, evidence := range item.Evidence {
 			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{
@@ -474,6 +475,21 @@ func TestSupplyChainQueryDataProviderFiltersRoleStatusAccountCustomerAndPaginati
 	database := supplyChainQueryTestDatabase(t)
 	createSupplyChainQueryFixture(t, database)
 	ctx := tenant.WithTenantID(context.Background(), 71)
+	validFrom := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	validUntil := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	if err := database.WithContext(ctx).Model(&model.SupplyChainItem{}).
+		Where("tenant_id = ? AND id = ?", 71, "item-buyer-1").
+		Updates(map[string]any{"valid_from": validFrom, "valid_until": validUntil}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainItemRevision{}).
+		Where("tenant_id = ? AND item_id = ? AND revision = ?", 71, "item-buyer-1", 1).
+		Updates(map[string]any{
+			"location_remote_json": `{"location":"上海","delivery_mode":"onsite_required"}`,
+			"price_json":           `{"raw":"预算8000元/项目","min_amount":6000.25,"max_amount":8000.75,"currency":"CNY","unit":"项目"}`,
+		}).Error; err != nil {
+		t.Fatal(err)
+	}
 	viewerAccounts := []string{"account-a", "account-b", "account-c"}
 	allowedAccounts := map[string]bool{"account-a": true, "account-b": true, "account-c": true}
 	allowedCustomers := map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true}
@@ -492,6 +508,19 @@ func TestSupplyChainQueryDataProviderFiltersRoleStatusAccountCustomerAndPaginati
 	roleProjection := load(repository.SupplyChainQueryDataRequest{Role: model.SupplyChainRoleSeller})
 	if roleProjection.Buyer.TotalItems != 0 || roleProjection.Seller.TotalItems != 1 || roleProjection.Seller.Items[0].ItemID != "item-seller-1" {
 		t.Fatalf("role filter must apply before projection: %+v", roleProjection)
+	}
+	searchData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts, ItemID: "item-buyer-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(searchData.Items) != 1 || searchData.Items[0].Location != "上海" ||
+		searchData.Items[0].PriceMin != "6000.25" || searchData.Items[0].PriceMax != "8000.75" ||
+		searchData.Items[0].Currency != "CNY" || searchData.Items[0].Unit != "项目" ||
+		searchData.Items[0].ValidFrom == nil || !searchData.Items[0].ValidFrom.Equal(validFrom) ||
+		searchData.Items[0].ValidUntil == nil || !searchData.Items[0].ValidUntil.Equal(validUntil) {
+		t.Fatalf("当前版本地点与有效期应传入搜索投影，得到 %+v", searchData.Items)
 	}
 	statusProjection := load(repository.SupplyChainQueryDataRequest{Status: "fulfilled", IncludeHistorical: true})
 	if statusProjection.Buyer.TotalItems != 1 || statusProjection.Buyer.Items[0].ItemID != "item-buyer-3" || !statusProjection.Buyer.Items[0].Historical {
@@ -638,6 +667,30 @@ func TestSupplyChainQueryDataProviderSurfacesTaskStatesAndRestrictedStatus(t *te
 	}
 	if strings.Contains(supplyChainQueryRendered(restricted), "隐藏需求") {
 		t.Fatal("restricted target leaked hidden text")
+	}
+}
+
+func TestSupplyChainQueryPriceDetailsTreatsAmountAsAnExactRange(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	if err := database.WithContext(ctx).Model(&model.SupplyChainItemRevision{}).
+		Where("tenant_id = ? AND item_id = ? AND revision = ?", 71, "item-buyer-1", 1).
+		Update("price_json", `{"amount":"1250.50","currency":"CNY","unit":"项目"}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true}, map[string]bool{"customer-jia": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	queryData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: []string{"account-a", "account-b", "account-c"}, ItemID: "item-buyer-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queryData.Items) != 1 || queryData.Items[0].PriceMin != "1250.50" || queryData.Items[0].PriceMax != "1250.50" {
+		t.Fatalf("单值价格应作为精确区间进入搜索，得到 %+v", queryData.Items)
 	}
 }
 

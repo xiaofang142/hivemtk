@@ -156,6 +156,97 @@ func TestSupplyChainQueryControllerQueriesAllSurfacesWithAuthenticatedIdentityAn
 	}
 }
 
+func TestSupplyChainQueryControllerParsesSearchFilters(t *testing.T) {
+	stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+	controller := NewSupplyChainQueryController(stub)
+	ctx, recorder := supplyChainQueryTestContext(http.MethodGet,
+		"/api/supply-chain/search?keyword=%20投流%20&specification=上海&price=8000&location=上海&valid_from=2026-01-01&valid_until=2026-12-31",
+		17, 23)
+	controller.Search(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("搜索筛选请求应成功，状态=%d 响应=%s", recorder.Code, recorder.Body.String())
+	}
+	request := stub.request
+	if request.Keyword != "投流" || request.Specification != "上海" || request.Price != "8000" ||
+		request.Location != "上海" || request.ValidFrom != "2026-01-01" || request.ValidUntil != "2026-12-31" {
+		t.Fatalf("搜索筛选参数未完整传递：%+v", request)
+	}
+}
+
+func TestSupplyChainQueryControllerParsesStructuredPriceFilters(t *testing.T) {
+	stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+	controller := NewSupplyChainQueryController(stub)
+	ctx, recorder := supplyChainQueryTestContext(http.MethodGet,
+		"/api/supply-chain/search?price_min=6000&price_max=8000&currency=CNY&unit=%E9%A1%B9%E7%9B%AE",
+		17, 23)
+	controller.Search(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("结构化价格筛选请求应成功，状态=%d 响应=%s", recorder.Code, recorder.Body.String())
+	}
+	request := stub.request
+	if request.PriceMin != "6000" || request.PriceMax != "8000" || request.Currency != "CNY" || request.Unit != "项目" {
+		t.Fatalf("结构化价格筛选参数未完整传递：%+v", request)
+	}
+}
+
+func TestSupplyChainQueryControllerAcceptsOpenStructuredPriceBounds(t *testing.T) {
+	for _, query := range []string{"price_min=6000", "price_max=8000"} {
+		t.Run(query, func(t *testing.T) {
+			stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+			controller := NewSupplyChainQueryController(stub)
+			ctx, recorder := supplyChainQueryTestContext(http.MethodGet, "/api/supply-chain/search?"+query, 17, 23)
+			controller.Search(ctx)
+			if recorder.Code != http.StatusOK || stub.calls != 1 {
+				t.Fatalf("结构化价格允许单侧区间边界：查询=%s 状态=%d 调用数=%d", query, recorder.Code, stub.calls)
+			}
+		})
+	}
+}
+
+func TestSupplyChainQueryControllerParsesKeywordStructuredSearchMode(t *testing.T) {
+	stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+	controller := NewSupplyChainQueryController(stub)
+	ctx, recorder := supplyChainQueryTestContext(http.MethodGet, "/api/supply-chain/search?search_mode=%20keyword_structured%20", 17, 23)
+	controller.Search(ctx)
+	if recorder.Code != http.StatusOK || stub.request.SearchMode != "keyword_structured" {
+		t.Fatalf("关键词结构化检索模式应被标准化并传入 executor：状态=%d 模式=%q 响应=%s", recorder.Code, stub.request.SearchMode, recorder.Body.String())
+	}
+}
+
+func TestSupplyChainQueryControllerRejectsUnavailableSearchMode(t *testing.T) {
+	for _, mode := range []string{"semantic", "hybrid", "unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+			controller := NewSupplyChainQueryController(stub)
+			ctx, recorder := supplyChainQueryTestContext(http.MethodGet, "/api/supply-chain/search?search_mode="+mode, 17, 23)
+			controller.Search(ctx)
+			if recorder.Code != http.StatusBadRequest || stub.calls != 0 {
+				t.Fatalf("当前未配置语义检索时必须拒绝该检索模式：模式=%s 状态=%d 调用数=%d 响应=%s", mode, recorder.Code, stub.calls, recorder.Body.String())
+			}
+		})
+	}
+}
+
+func TestSupplyChainQueryControllerRejectsInvalidSearchValidityRange(t *testing.T) {
+	for _, query := range []string{
+		"valid_from=2026-02-01&valid_until=2026-01-01",
+		"valid_from=not-a-date",
+		"price_min=-1",
+		"price_min=abc",
+		"price_min=9000&price_max=8000",
+	} {
+		t.Run(query, func(t *testing.T) {
+			stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+			controller := NewSupplyChainQueryController(stub)
+			ctx, recorder := supplyChainQueryTestContext(http.MethodGet, "/api/supply-chain/search?"+query, 17, 23)
+			controller.Search(ctx)
+			if recorder.Code != http.StatusBadRequest || stub.calls != 0 {
+				t.Fatalf("无效有效期应在执行查询前返回 400：状态=%d 调用数=%d 响应=%s", recorder.Code, stub.calls, recorder.Body.String())
+			}
+		})
+	}
+}
+
 func TestSupplyChainQueryControllerDefaultsPaginationAndRejectsInvalidContext(t *testing.T) {
 	stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
 	controller := NewSupplyChainQueryController(stub)

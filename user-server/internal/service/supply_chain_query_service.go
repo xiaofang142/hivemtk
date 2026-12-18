@@ -12,6 +12,7 @@ type SupplyChainQueryRequest struct {
 	AccountIDs        []string
 	Surface           string
 	Target            *SupplyChainQueryTarget
+	Filters           SupplyChainQueryFilters
 	Pagination        SupplyChainQueryPagination
 	IncludeHistorical bool
 }
@@ -56,6 +57,7 @@ func (service *supplyChainQueryService) QuerySupplyChain(ctx context.Context, re
 		targetCopy := *request.Target
 		loaded.Target = &targetCopy
 	}
+	loaded.Filters = request.Filters
 	loaded.Pagination = request.Pagination
 	loaded.IncludeHistorical = request.IncludeHistorical
 	return ProjectSupplyChainQuery(loaded)

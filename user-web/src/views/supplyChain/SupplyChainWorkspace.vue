@@ -609,11 +609,53 @@
           style="width: 140px"
         />
         <el-input
+          v-model="searchFilters.priceMin"
+          data-testid="search-price-min"
+          :placeholder="t('supplyChain.workspace.search.priceMin')"
+          clearable
+          style="width: 140px"
+        />
+        <el-input
+          v-model="searchFilters.priceMax"
+          data-testid="search-price-max"
+          :placeholder="t('supplyChain.workspace.search.priceMax')"
+          clearable
+          style="width: 140px"
+        />
+        <el-input
+          v-model="searchFilters.currency"
+          data-testid="search-currency"
+          :placeholder="t('supplyChain.workspace.search.currency')"
+          clearable
+          style="width: 120px"
+        />
+        <el-input
+          v-model="searchFilters.unit"
+          data-testid="search-unit"
+          :placeholder="t('supplyChain.workspace.search.unit')"
+          clearable
+          style="width: 120px"
+        />
+        <el-input
           v-model="searchFilters.location"
           data-testid="search-location"
           :placeholder="t('supplyChain.workspace.search.locationPlaceholder')"
           clearable
           style="width: 140px"
+        />
+        <el-input
+          v-model="searchFilters.validFrom"
+          data-testid="search-valid-from"
+          :placeholder="t('supplyChain.workspace.search.validFrom')"
+          clearable
+          style="width: 150px"
+        />
+        <el-input
+          v-model="searchFilters.validUntil"
+          data-testid="search-valid-until"
+          :placeholder="t('supplyChain.workspace.search.validUntil')"
+          clearable
+          style="width: 150px"
         />
         <el-select
           v-model="searchFilters.role"
@@ -691,6 +733,15 @@
             sellerItems: searchResult.seller.total_items
           }) }}
         </div>
+        <el-alert
+          v-if="searchResult.truncated || searchResult.coverage !== 'complete'"
+          data-testid="search-coverage"
+          :title="coverageLabel(searchResult.coverage)"
+          :description="searchResult.truncated ? t('supplyChain.workspace.search.truncated') : ''"
+          type="info"
+          :closable="false"
+          show-icon
+        />
         <div
           class="search-summary muted"
           data-testid="search-visible-summary"
@@ -830,19 +881,42 @@
             </div>
           </div>
         </div>
-        <div class="pager-row">
+        <div
+          class="pager-row"
+          data-testid="search-buyer-pager"
+        >
           <el-button
-            data-testid="search-prev"
-            :disabled="searchFilters.page <= 1"
-            @click="changeSearchPage(-1)"
+            data-testid="search-buyer-prev"
+            :disabled="searchFilters.pages.buyer <= 1"
+            @click="changeSearchPage('buyer', -1)"
           >
             {{ t('supplyChain.workspace.common.prev') }}
           </el-button>
-          <span data-testid="search-page">{{ t('supplyChain.workspace.common.page', { page: searchFilters.page }) }}</span>
+          <span data-testid="search-buyer-page">{{ t('supplyChain.workspace.search.rolePage', { role: roleLabel('buyer'), page: searchFilters.pages.buyer }) }}</span>
           <el-button
-            data-testid="search-next"
-            :disabled="!searchHasMore"
-            @click="changeSearchPage(1)"
+            data-testid="search-buyer-next"
+            :disabled="!searchResult.buyer.has_more"
+            @click="changeSearchPage('buyer', 1)"
+          >
+            {{ t('supplyChain.workspace.common.next') }}
+          </el-button>
+        </div>
+        <div
+          class="pager-row"
+          data-testid="search-seller-pager"
+        >
+          <el-button
+            data-testid="search-seller-prev"
+            :disabled="searchFilters.pages.seller <= 1"
+            @click="changeSearchPage('seller', -1)"
+          >
+            {{ t('supplyChain.workspace.common.prev') }}
+          </el-button>
+          <span data-testid="search-seller-page">{{ t('supplyChain.workspace.search.rolePage', { role: roleLabel('seller'), page: searchFilters.pages.seller }) }}</span>
+          <el-button
+            data-testid="search-seller-next"
+            :disabled="!searchResult.seller.has_more"
+            @click="changeSearchPage('seller', 1)"
           >
             {{ t('supplyChain.workspace.common.next') }}
           </el-button>
@@ -1450,6 +1524,8 @@ function normalizeProjection(payload, surface) {
     surface: payload?.surface || surface,
     status: payload?.status || '',
     task_status: payload?.task_status || 'none',
+    coverage: payload?.coverage || 'keyword_structured_only',
+    truncated: Boolean(payload?.truncated),
     buyer: normalizePage(payload?.buyer, 'buyer'),
     seller: normalizePage(payload?.seller, 'seller')
   }
@@ -1538,15 +1614,7 @@ const libraryLoading = ref(false)
 const libraryError = ref('')
 const libraryFilter = computed(() => libraryFilters[libraryRole.value])
 const libraryPage = computed(() => libraryRole.value === 'buyer' ? libraryData.value.buyer : libraryData.value.seller)
-
-function filterItems(items, keyword) {
-  const term = keyword.trim().toLowerCase()
-  if (!term) return items
-  return items.filter(item => [item.title, item.specification, item.price, item.customer_name]
-    .some(value => String(value || '').toLowerCase().includes(term)))
-}
-
-const libraryItems = computed(() => filterItems(libraryPage.value.items, libraryFilter.value.keyword))
+const libraryItems = computed(() => libraryPage.value.items)
 
 async function loadLibrary() {
   libraryLoading.value = true
@@ -1561,6 +1629,7 @@ async function loadLibrary() {
     seller_page_size: pageSize
   }
   if (activeFilter.status) params.status = activeFilter.status
+  if (activeFilter.keyword.trim()) params.keyword = activeFilter.keyword.trim()
   try {
     libraryData.value = normalizeProjection(await supplyChainApi.listSupplyChainItems(params), 'search')
   } catch (error) {
@@ -1641,43 +1710,27 @@ const searchFilters = reactive({
   keyword: '',
   specification: '',
   price: '',
+  priceMin: '',
+  priceMax: '',
+  currency: '',
+  unit: '',
   location: '',
+  validFrom: '',
+  validUntil: '',
   role: '',
   status: 'active',
   includeHistorical: false,
-  page: 1
+  pages: { buyer: 1, seller: 1 }
 })
 const searchResult = ref(normalizeProjection({}, 'search'))
 const searchLoading = ref(false)
 const searchError = ref('')
 const searchLoaded = ref(false)
 const searchExpanded = ref(new Set())
-const searchHasMore = computed(() => searchResult.value.buyer.has_more || searchResult.value.seller.has_more)
-
-function matchesSearchItem(item) {
-  const keyword = searchFilters.keyword.trim().toLowerCase()
-  const specification = searchFilters.specification.trim().toLowerCase()
-  const price = searchFilters.price.trim().toLowerCase()
-  const location = searchFilters.location.trim().toLowerCase()
-  if (searchFilters.role && item.role !== searchFilters.role) return false
-  if (keyword && ![item.title, item.specification, item.price, item.customer_name]
-    .some(value => String(value || '').toLowerCase().includes(keyword))) return false
-  if (specification && !String(item.specification || '').toLowerCase().includes(specification)) return false
-  if (price && !String(item.price || '').toLowerCase().includes(price)) return false
-  if (location && ![item.title, item.specification]
-    .some(value => String(value || '').toLowerCase().includes(location))) return false
-  return true
-}
-
-const searchHitItems = computed(() => {
-  const items = []
-  for (const role of ['buyer', 'seller']) {
-    for (const item of searchResult.value[role].items) {
-      if (matchesSearchItem({ ...item, role: item.role || role })) items.push(item)
-    }
-  }
-  return items
-})
+const searchHitItems = computed(() => [
+  ...searchResult.value.buyer.items.map(item => ({ ...item, role: item.role || 'buyer' })),
+  ...searchResult.value.seller.items.map(item => ({ ...item, role: item.role || 'seller' }))
+])
 
 const searchCustomerGroups = computed(() => {
   const groups = new Map()
@@ -1693,12 +1746,13 @@ const searchCustomerGroups = computed(() => {
 
 function searchParams() {
   const params = {
-    page: searchFilters.page,
+    search_mode: 'keyword_structured',
+    page: searchFilters.pages.buyer,
     page_size: pageSize,
     include_historical: searchFilters.includeHistorical,
-    buyer_page: searchFilters.page,
+    buyer_page: searchFilters.pages.buyer,
     buyer_page_size: pageSize,
-    seller_page: searchFilters.page,
+    seller_page: searchFilters.pages.seller,
     seller_page_size: pageSize
   }
   if (searchFilters.role) params.role = searchFilters.role
@@ -1707,12 +1761,24 @@ function searchParams() {
     keyword: searchFilters.keyword,
     specification: searchFilters.specification,
     price: searchFilters.price,
-    location: searchFilters.location
+    price_min: searchFilters.priceMin,
+    price_max: searchFilters.priceMax,
+    currency: searchFilters.currency,
+    unit: searchFilters.unit,
+    location: searchFilters.location,
+    valid_from: searchFilters.validFrom,
+    valid_until: searchFilters.validUntil
   })) {
     const trimmed = value.trim()
     if (trimmed) params[key] = trimmed
   }
   return params
+}
+
+function coverageLabel(coverage) {
+  const key = `supplyChain.workspace.search.coverage.${coverage}`
+  const label = t(key)
+  return label === key ? t('supplyChain.workspace.search.coverage.partial') : label
 }
 
 async function loadSearch() {
@@ -1731,7 +1797,8 @@ async function loadSearch() {
 }
 
 function submitSearch() {
-  searchFilters.page = 1
+  searchFilters.pages.buyer = 1
+  searchFilters.pages.seller = 1
   loadSearch()
 }
 
@@ -1739,19 +1806,26 @@ function resetSearch() {
   searchFilters.keyword = ''
   searchFilters.specification = ''
   searchFilters.price = ''
+  searchFilters.priceMin = ''
+  searchFilters.priceMax = ''
+  searchFilters.currency = ''
+  searchFilters.unit = ''
   searchFilters.location = ''
+  searchFilters.validFrom = ''
+  searchFilters.validUntil = ''
   searchFilters.role = ''
   searchFilters.status = 'active'
   searchFilters.includeHistorical = false
-  searchFilters.page = 1
+  searchFilters.pages.buyer = 1
+  searchFilters.pages.seller = 1
   loadSearch()
 }
 
-function changeSearchPage(delta) {
-  const nextPage = searchFilters.page + delta
+function changeSearchPage(role, delta) {
+  const nextPage = searchFilters.pages[role] + delta
   if (nextPage < 1) return
-  if (delta > 0 && !searchHasMore.value) return
-  searchFilters.page = nextPage
+  if (delta > 0 && !searchResult.value[role].has_more) return
+  searchFilters.pages[role] = nextPage
   loadSearch()
 }
 

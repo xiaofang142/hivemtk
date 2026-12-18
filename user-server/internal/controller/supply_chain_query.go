@@ -3,9 +3,11 @@ package controller
 import (
 	"context"
 	"errors"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
@@ -19,6 +21,17 @@ type SupplyChainQueryViewRequest struct {
 	Surface           string
 	Role              string
 	Status            string
+	SearchMode        string
+	Keyword           string
+	Specification     string
+	Price             string
+	PriceMin          string
+	PriceMax          string
+	Currency          string
+	Unit              string
+	Location          string
+	ValidFrom         string
+	ValidUntil        string
 	AccountID         string
 	CustomerID        string
 	ItemID            string
@@ -132,13 +145,35 @@ func parseSupplyChainQueryViewRequest(ctx *gin.Context, surface string) (SupplyC
 	if status != "" && !validSupplyChainQueryViewStatus(status) {
 		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
 	}
+	searchMode := strings.TrimSpace(ctx.Query("search_mode"))
+	if searchMode != "" && searchMode != "keyword_structured" {
+		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
+	}
+	validFrom := strings.TrimSpace(ctx.Query("valid_from"))
+	validUntil := strings.TrimSpace(ctx.Query("valid_until"))
+	if !validSupplyChainQueryDate(validFrom) || !validSupplyChainQueryDate(validUntil) ||
+		(validFrom != "" && validUntil != "" && validFrom > validUntil) {
+		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
+	}
+	priceMin := strings.TrimSpace(ctx.Query("price_min"))
+	priceMax := strings.TrimSpace(ctx.Query("price_max"))
+	if !validSupplyChainQueryPrice(priceMin) || !validSupplyChainQueryPrice(priceMax) ||
+		(priceMin != "" && priceMax != "" && supplyChainQueryPriceGreater(priceMin, priceMax)) {
+		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
+	}
 	sessionID := strings.TrimSpace(ctx.Query("session_id"))
 	messageID := strings.TrimSpace(ctx.Query("message_id"))
 	if (sessionID == "") != (messageID == "") {
 		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
 	}
 	return SupplyChainQueryViewRequest{
-		Surface: surface, Role: role, Status: status,
+		Surface: surface, Role: role, Status: status, SearchMode: searchMode,
+		Keyword:       strings.TrimSpace(ctx.Query("keyword")),
+		Specification: strings.TrimSpace(ctx.Query("specification")),
+		Price:         strings.TrimSpace(ctx.Query("price")), Location: strings.TrimSpace(ctx.Query("location")),
+		PriceMin: priceMin, PriceMax: priceMax,
+		Currency: strings.TrimSpace(ctx.Query("currency")), Unit: strings.TrimSpace(ctx.Query("unit")),
+		ValidFrom: validFrom, ValidUntil: validUntil,
 		AccountID:  strings.TrimSpace(ctx.Query("account_id")),
 		CustomerID: strings.TrimSpace(ctx.Query("customer_id")),
 		ItemID:     strings.TrimSpace(ctx.Query("item_id")),
@@ -149,6 +184,31 @@ func parseSupplyChainQueryViewRequest(ctx *gin.Context, surface string) (SupplyC
 			SellerPage: sellerPage, SellerPageSize: sellerPageSize,
 		},
 	}, nil
+}
+
+func validSupplyChainQueryPrice(value string) bool {
+	if value == "" {
+		return true
+	}
+	if strings.HasPrefix(value, "+") || strings.HasPrefix(value, "-") || strings.Count(value, ".") > 1 {
+		return false
+	}
+	parsed, ok := new(big.Rat).SetString(value)
+	return ok && parsed.Sign() >= 0 && strings.Trim(value, "0123456789.") == ""
+}
+
+func supplyChainQueryPriceGreater(left, right string) bool {
+	leftValue, _ := new(big.Rat).SetString(left)
+	rightValue, _ := new(big.Rat).SetString(right)
+	return leftValue.Cmp(rightValue) > 0
+}
+
+func validSupplyChainQueryDate(value string) bool {
+	if value == "" {
+		return true
+	}
+	_, err := time.Parse("2006-01-02", value)
+	return err == nil
 }
 
 func parseSupplyChainQueryPageInt(ctx *gin.Context, key string, fallback int, maximum int) (int, error) {
