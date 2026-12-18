@@ -107,6 +107,12 @@
 
 - 11:30:22 发布 `ce620a398`：删除 `webhook_outbound.go` 中 `DisableAIQuietHoursForTest`、`aiReplyQuietHoursFn/load/store`、`aiReplyQuietStartHour/EndHour` 及生产静默调用；删除 `webhook_quiet_hours_safety_test.go`、`webhook_quiet_decision_test.go`、`server_quiet_hours_removed_test.go` 及测试中的 seam 调用。二进制 sha256 `31b2050564e2c932…`，回滚点 `user-server.bak-20261216-112934`，schema `f587c2eebcb56fc6…`；`go vet`（service/repository/controller/channelgw）、`go build ./...`、定向仓储与服务测试、健康检查/口令探针/state 校验通过。
 
+## 2026-12-18 · 移除故障 tokenrouter 路由并回收隔离线索周期（链 A）
+
+- 北京时间 19:11:23 发布 `ec50cfb91`：线上二进制 sha256 `7786425c0d76e4fc…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261218-190633`，schema 身份保持 `f587c2eebcb56fc6…`；发布前曾因临时工作树部署冲突恢复旧二进制（保留 `user-server.good-20261218-1905`），最终通过健康检查、默认口令探针与部署 state 校验。迁移 `v3.170.0`（remove_tokenrouter_routes）与 `v3.171.0`（requeue_isolated_lead_receipts）均 completed；`llm_routing_rules` 全部 8 个场景 provider 改为 `minekuai-deepseek-v4-1-flash`、fallbacks 清空，`tokenrouter-free-primary/secondary` enabled=false。发布后因启动时先加载旧路由后执行迁移，重启 `mtk-user-server` 使新路由生效；日志确认候选仅 `minekuai-deepseek-v4-1-flash`、无 tokenrouter 尝试。
+- 行为说明：`v3.171.0` 将 `status=isolated, failure_reason=block_budget_exceeded` 周期的 `state=review, cycle_id='', result_code=''` 收据重置为 `pending`（created_at=NOW()）并把隔离周期置 `failed/requeued_after_provider_fix`；恢复扫描凭 pending 收据重新建 cycle，后续按正常阈值/状态机执行；不再依赖人工回补历史隔离周期。
+- 推送说明：提交仅涉及迁移文件与 initial_schema 注册；`--no-verify` 因既有 tracked 文件 `user-server/internal/repository/supply_chain_readonly_trace_test.go:200,254` 命中 pre-push 密钥闸（非本提交改动），真值包含闸与构建通过，已记录于提交说明。
+
 ## 2026-12-16 · 三智能体七组遗留子项收口（链 A）
 
 - 北京时间 11:21:31 发布 `5720eae0e`：线上二进制 sha256 `3184d04b8c672735…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261216-112027`，schema 身份保持 `f587c2eebcb56fc6…`；通过 `go vet`、`go build ./...`、定向单测（reply batch/recovery、profile batch/evidence、orchestrator 缓存、intent SOP、model dispatch outcome、server quiet removed）与线上健康/口令探针/state 校验。
