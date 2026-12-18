@@ -517,6 +517,7 @@ func (d *Dispatcher) GetProviderList() []ProviderConfig {
 	for _, p := range d.providers {
 		list = append(list, *p)
 	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
 }
 
@@ -531,6 +532,7 @@ func (d *Dispatcher) GetAllRoutes() []ScenarioRoute {
 	for _, r := range d.routes {
 		out = append(out, *r)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Scenario < out[j].Scenario })
 	return out
 }
 
