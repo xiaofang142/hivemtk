@@ -109,6 +109,7 @@
 
 ## 2026-12-19 · 移除失效认证供应商、切换 dashscope 兜底与提高线索输出预算（链 A）
 
+- 追加发布 `282f460a7`（02:12:36，二进制 sha256 `da0838c8386b59b2…`，回滚点 `user-server.bak-20261219-021108`）：迁移 `v3.176.0` completed，回收 running 状态的 timeout/tool_unavailable 线索周期（含 scope 628382aa 的 6b73851b）并重置 frozen/review 收据为 pending；重启后日志候选为 `[merchant-sensenova-t18 platform-dashscope-t18]`，scope 628382aa 新周期 `e7c243ed` 于 02:13:15 completed，receipts consumed 417、pending 1，judgements 新增 3，merchant-sensenova-t18 02:13 窗口成功 7/失败1（output_truncated 仍偶发但显著下降），无 minekuai/auth/tokenrouter 失败；健康 `code=0 status=ok`。
 - 北京时间 02:07:03 发布 `ae1cc2752`：二进制 sha256 `8ddc240dd6a49acc…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261219-020541`，schema 保持 `f587c2eebcb56fc6…`；`v3.175.0` completed。迁移把 merchant/minekuai 场景路由统一为 `provider=merchant-sensenova-t18`、`fallbacks=[platform-dashscope-t18]`，并禁用 `minekuai-deepseek-v4-1-flash`、`deepseek-chat-primary/secondary`；同时把隔离的 block_budget_exceeded/timeout/tool_unavailable 周期 review 收据重置 pending 并标记 `failed/requeued_provider_fix`。提高线索输出预算：leadVerdict 1024→4096、ReAct 512→2048、Detect/Judge 2048→4096、summary 512→1024。发布后重启容器加载新路由，健康 `code=0 status=ok`。
 
 ## 2026-12-18 · 线索大群超时修复与隔离周期自动重排（链 A）
