@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -164,11 +163,13 @@ func supplyChainTaskSchemaAvailable(transaction *gorm.DB) (bool, error) {
 	}
 	availableTables := 0
 	for _, tableName := range tableNames {
-		var relation sql.NullString
-		if err := transaction.Raw("SELECT to_regclass(?)", tableName).Scan(&relation).Error; err != nil {
+		var tableCount int64
+		if err := transaction.Table("information_schema.tables").
+			Where("table_schema = CURRENT_SCHEMA() AND table_name = ?", tableName).
+			Count(&tableCount).Error; err != nil {
 			return false, err
 		}
-		if relation.Valid {
+		if tableCount > 0 {
 			availableTables++
 		}
 	}
