@@ -16,6 +16,26 @@ type fakeSupplyChainOutboxStore struct {
 	lastWrite repository.SupplyChainOutboxTransitionWrite
 }
 
+type fakeManualSupplyChainOutboxStore struct {
+	*fakeSupplyChainOutboxStore
+	manualWrite repository.SupplyChainOutboxManualResolutionWrite
+	manualErr   error
+}
+
+func (store *fakeManualSupplyChainOutboxStore) ManuallyResolveUnknownSupplyChainDelivery(_ context.Context, write repository.SupplyChainOutboxManualResolutionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
+	store.manualWrite = write
+	if store.manualErr != nil {
+		return nil, nil, store.manualErr
+	}
+	store.delivery.Status = write.NextStatus
+	resolved := store.delivery
+	return &resolved, &model.SupplyChainOutboxDeliveryHistory{
+		DeliveryID: write.DeliveryID, PreviousStatus: "unknown", NextStatus: write.NextStatus,
+		Outcome: "manual-" + write.NextStatus, ActorUserID: write.ActorUserID,
+		Reason: write.Reason, VerificationReference: write.VerificationReference, OccurredAt: write.OccurredAt,
+	}, nil
+}
+
 func (store *fakeSupplyChainOutboxStore) GetSupplyChainOutboxDelivery(_ context.Context, tenantID uint, deliveryID uint64) (*model.SupplyChainOutboxDelivery, error) {
 	if store.delivery.TenantID != tenantID || store.delivery.ID != deliveryID {
 		return nil, repository.ErrSupplyChainOutboxNotFound
@@ -98,5 +118,71 @@ func TestSupplyChainOutboxDeliveryService_DeliversAndRejectsUnavailableTenant(t 
 	})
 	if !errors.Is(err, repository.ErrSupplyChainOutboxNotFound) && !errors.Is(err, repository.ErrSupplyChainOutboxUnavailable) {
 		t.Fatalf("cross-tenant must fail closed, got %v", err)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryService_ManuallyResolvesUnknownWithEvidence(t *testing.T) {
+	store := &fakeManualSupplyChainOutboxStore{fakeSupplyChainOutboxStore: &fakeSupplyChainOutboxStore{
+		delivery: model.SupplyChainOutboxDelivery{ID: 18, TenantID: 79, Status: "unknown", AttemptCount: 3, LastAttemptKey: "attempt-last"},
+	}}
+	service := NewSupplyChainOutboxDeliveryService(store)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.FixedZone("test", 3600))
+	delivery, history, err := service.ManuallyResolveUnknown(supplyChainOutboxDeliveryServiceTestContext(), SupplyChainOutboxManualResolutionRequest{
+		TenantID: 79, DeliveryID: 18, ActorUserID: 29, NextStatus: "delivered", Reason: " verified receipt ",
+		VerificationReference: " receipt://test-18 ", Now: now,
+	})
+	if err != nil {
+		t.Fatalf("manual resolution: %v", err)
+	}
+	if delivery.Status != "delivered" || delivery.AttemptCount != 3 || delivery.LastAttemptKey != "attempt-last" {
+		t.Fatalf("manual resolution must not create a send attempt: %+v", delivery)
+	}
+	if store.manualWrite.ActorUserID != 29 || store.manualWrite.Reason != "verified receipt" ||
+		store.manualWrite.VerificationReference != "receipt://test-18" || !store.manualWrite.OccurredAt.Equal(now.UTC()) {
+		t.Fatalf("manual evidence was not normalized and delegated: %+v", store.manualWrite)
+	}
+	if history == nil || history.Outcome != "manual-delivered" || history.ActorUserID != 29 {
+		t.Fatalf("manual history missing: %+v", history)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryService_ManualResolutionFailsClosedBeforeRepository(t *testing.T) {
+	store := &fakeManualSupplyChainOutboxStore{fakeSupplyChainOutboxStore: &fakeSupplyChainOutboxStore{
+		delivery: model.SupplyChainOutboxDelivery{ID: 19, TenantID: 79, Status: "unknown"},
+	}}
+	service := NewSupplyChainOutboxDeliveryService(store)
+	valid := SupplyChainOutboxManualResolutionRequest{
+		TenantID: 79, DeliveryID: 19, ActorUserID: 29, NextStatus: "delivered",
+		Reason: "verified", VerificationReference: "receipt://19",
+	}
+	cases := []struct {
+		name    string
+		ctx     context.Context
+		request SupplyChainOutboxManualResolutionRequest
+	}{
+		{name: "wrong tenant", ctx: tenant.WithTenantID(context.Background(), 80), request: valid},
+		{name: "system scope", ctx: tenant.WithSystemScope(tenant.WithTenantID(context.Background(), 79)), request: valid},
+		{name: "invalid target", ctx: supplyChainOutboxDeliveryServiceTestContext(), request: func() SupplyChainOutboxManualResolutionRequest {
+			value := valid
+			value.NextStatus = "pending"
+			return value
+		}()},
+		{name: "missing reason", ctx: supplyChainOutboxDeliveryServiceTestContext(), request: func() SupplyChainOutboxManualResolutionRequest { value := valid; value.Reason = " "; return value }()},
+		{name: "missing verification", ctx: supplyChainOutboxDeliveryServiceTestContext(), request: func() SupplyChainOutboxManualResolutionRequest {
+			value := valid
+			value.VerificationReference = " "
+			return value
+		}()},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, _, err := service.ManuallyResolveUnknown(testCase.ctx, testCase.request)
+			if !errors.Is(err, ErrSupplyChainManualResolutionUnavailable) && !errors.Is(err, ErrSupplyChainManualResolutionInvalid) {
+				t.Fatalf("expected fail-closed validation, got %v", err)
+			}
+			if store.manualWrite.DeliveryID != 0 {
+				t.Fatalf("invalid request reached repository: %+v", store.manualWrite)
+			}
+		})
 	}
 }

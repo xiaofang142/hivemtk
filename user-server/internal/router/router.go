@@ -545,6 +545,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		RegisterSupplyChainReadonlyTraceRoutes(auth, gormDB)
 		RegisterSupplyChainItemAdminRoutes(auth, gormDB)
 		RegisterSupplyChainNotificationDetailRoutes(auth, gormDB)
+		RegisterSupplyChainOutboxReconciliationRoutes(auth, gormDB)
 
 		setupCardStatsRoutes(auth, gormDB)
 

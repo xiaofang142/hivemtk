@@ -27,6 +27,9 @@ func newSupplyChainOutboxDeliveryFixture(t *testing.T, tenantID uint) (*model.Su
 	if err := migrations.NewSupplyChainMigration(database).Up(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := migrations.NewSupplyChainManualDeliveryReconciliationMigration(database).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 	fixtureSuffix := fmt.Sprintf("-%d-%d", tenantID, time.Now().UnixNano())
 	buyer := model.SupplyChainItem{ID: "outbox-buyer" + fixtureSuffix, TenantID: tenantID, CustomerID: "outbox-customer-buyer" + fixtureSuffix, Role: model.SupplyChainRoleBuyer}
 	seller := model.SupplyChainItem{ID: "outbox-seller" + fixtureSuffix, TenantID: tenantID, CustomerID: "outbox-customer-seller" + fixtureSuffix, Role: model.SupplyChainRoleSeller}
@@ -245,4 +248,189 @@ func TestSupplyChainOutboxDeliveryRepository_AppliesTransitionAndHistoryAtomical
 	if !errors.Is(err, repository.ErrSupplyChainOutboxUnavailable) {
 		t.Fatalf("tenant mismatch must fail closed, got %v", err)
 	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ManuallyResolvesUnknownWithoutRetry(t *testing.T) {
+	delivery, notificationID, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 85)
+	ctx = tenant.WithTenantID(context.Background(), 85)
+	if err := database.WithContext(ctx).AutoMigrate(&model.SystemUser{}); err != nil {
+		t.Fatal(err)
+	}
+	adminUserID := uint(time.Now().UnixNano() % 1000000000)
+	if err := database.WithContext(ctx).Create(&model.SystemUser{
+		ID: adminUserID, TenantID: 85, Username: fmt.Sprintf("synthetic-admin-%d", adminUserID), Password: "synthetic",
+		Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	nonAdminUserID := adminUserID + 1
+	if err := database.WithContext(ctx).Create(&model.SystemUser{
+		ID: nonAdminUserID, TenantID: 85, Username: fmt.Sprintf("synthetic-user-%d", nonAdminUserID), Password: "synthetic",
+		Role: model.SystemUserRoleUser, Status: 1, Enabled: true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	unknown, _, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 85, DeliveryID: delivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0,
+		NextStatus: "unknown", Attempts: 1, LastAttemptKey: "attempt-unknown", Outcome: "timeout",
+		AuditAction: "delivery_manual_reconciliation_required", OccurredAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, history, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ManuallyResolveUnknownSupplyChainDelivery(ctx, repository.SupplyChainOutboxManualResolutionWrite{
+		TenantID: 85, DeliveryID: unknown.ID, ActorUserID: adminUserID, NextStatus: "delivered",
+		Reason: "synthetic provider receipt verified", VerificationReference: "receipt://synthetic-85-1",
+		OccurredAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("manual disposition failed: %v", err)
+	}
+	if resolved.Status != "delivered" || resolved.AttemptCount != unknown.AttemptCount || resolved.LastAttemptKey != unknown.LastAttemptKey {
+		t.Fatalf("manual disposition must not schedule another send: before=%+v after=%+v", unknown, resolved)
+	}
+	if history.PreviousStatus != "unknown" || history.NextStatus != "delivered" || history.ActorUserID != adminUserID || history.Reason == "" || history.VerificationReference != "receipt://synthetic-85-1" {
+		t.Fatalf("manual disposition audit is incomplete: %+v", history)
+	}
+	var event model.SupplyChainNotificationEvent
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 85, notificationID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "sent" {
+		t.Fatalf("notification aggregate should reflect manually confirmed delivery, got %q", event.Status)
+	}
+	_, _, err = repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ManuallyResolveUnknownSupplyChainDelivery(ctx, repository.SupplyChainOutboxManualResolutionWrite{
+		TenantID: 85, DeliveryID: unknown.ID, ActorUserID: adminUserID, NextStatus: "delivered",
+		Reason: "duplicate resolution", VerificationReference: "receipt://synthetic-85-1", OccurredAt: time.Now().UTC(),
+	})
+	if !errors.Is(err, repository.ErrSupplyChainOutboxConflict) {
+		t.Fatalf("replaying a manual disposition must conflict, got %v", err)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ManualResolutionRequiresAdminAndEvidence(t *testing.T) {
+	delivery, _, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 86)
+	ctx = tenant.WithTenantID(context.Background(), 86)
+	if err := database.WithContext(ctx).AutoMigrate(&model.SystemUser{}); err != nil {
+		t.Fatal(err)
+	}
+	userIDs := []uint{uint(time.Now().UnixNano()%1000000000) + 100, uint(time.Now().UnixNano()%1000000000) + 200}
+	for index, userID := range userIDs {
+		role := model.SystemUserRoleUser
+		if index == 1 {
+			role = model.SystemUserRoleAdmin
+		}
+		if err := database.WithContext(ctx).Create(&model.SystemUser{
+			ID: userID, TenantID: 86, Username: fmt.Sprintf("synthetic-reconcile-%d", userID), Password: "synthetic",
+			Role: role, Status: 1, Enabled: true,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	unknown, _, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 86, DeliveryID: delivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0,
+		NextStatus: "unknown", Attempts: 1, LastAttemptKey: "attempt-unknown", Outcome: "timeout",
+		AuditAction: "delivery_manual_reconciliation_required", OccurredAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminUserID := userIDs[1]
+	baseWrite := repository.SupplyChainOutboxManualResolutionWrite{
+		TenantID: 86, DeliveryID: unknown.ID, ActorUserID: adminUserID, NextStatus: "failed",
+		Reason: "synthetic provider confirmed rejection", VerificationReference: "receipt://synthetic-86-1", OccurredAt: time.Now().UTC(),
+	}
+	for _, testCase := range []struct {
+		name  string
+		ctx   context.Context
+		write repository.SupplyChainOutboxManualResolutionWrite
+		want  error
+	}{
+		{name: "non-admin", ctx: ctx, write: manualResolutionWriteWithActor(baseWrite, userIDs[0]), want: repository.ErrSupplyChainScopeAdminForbidden},
+		{name: "wrong tenant", ctx: tenant.WithTenantID(context.Background(), 87), write: baseWrite, want: repository.ErrSupplyChainOutboxUnavailable},
+		{name: "unsupported status", ctx: ctx, write: manualResolutionWriteWithStatus(baseWrite, "pending"), want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "empty reason", ctx: ctx, write: manualResolutionWriteWithReason(baseWrite, "  "), want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "empty verification reference", ctx: ctx, write: manualResolutionWriteWithReference(baseWrite, " "), want: repository.ErrSupplyChainOutboxInvalid},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, _, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ManuallyResolveUnknownSupplyChainDelivery(testCase.ctx, testCase.write)
+			if !errors.Is(err, testCase.want) {
+				t.Fatalf("manual resolution error = %v, want %v", err, testCase.want)
+			}
+		})
+	}
+	var unchanged model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 86, unknown.ID).First(&unchanged).Error; err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Status != "unknown" || unchanged.AttemptCount != unknown.AttemptCount || unchanged.LastAttemptKey != unknown.LastAttemptKey {
+		t.Fatalf("rejected resolutions must not mutate delivery: %+v", unchanged)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ManualFailedResolutionPreservesRevokedEvent(t *testing.T) {
+	delivery, notificationID, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 88)
+	ctx = tenant.WithTenantID(context.Background(), 88)
+	if err := database.WithContext(ctx).AutoMigrate(&model.SystemUser{}); err != nil {
+		t.Fatal(err)
+	}
+	adminUserID := uint(time.Now().UnixNano()%1000000000) + 300
+	if err := database.WithContext(ctx).Create(&model.SystemUser{
+		ID: adminUserID, TenantID: 88, Username: fmt.Sprintf("synthetic-reconcile-failed-%d", adminUserID), Password: "synthetic",
+		Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	unknown, _, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 88, DeliveryID: delivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0,
+		NextStatus: "unknown", Attempts: 1, LastAttemptKey: "attempt-unknown", Outcome: "timeout",
+		AuditAction: "delivery_manual_reconciliation_required", OccurredAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainNotificationEvent{}).
+		Where("tenant_id = ? AND id = ?", 88, notificationID).Update("status", "failed").Error; err != nil {
+		t.Fatal(err)
+	}
+	resolved, history, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ManuallyResolveUnknownSupplyChainDelivery(ctx, repository.SupplyChainOutboxManualResolutionWrite{
+		TenantID: 88, DeliveryID: unknown.ID, ActorUserID: adminUserID, NextStatus: "failed",
+		Reason: "synthetic provider confirmed rejection", VerificationReference: "receipt://synthetic-88-1", OccurredAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Status != "failed" || resolved.AttemptCount != unknown.AttemptCount || resolved.LastAttemptKey != unknown.LastAttemptKey {
+		t.Fatalf("manual failure must not schedule another send: before=%+v after=%+v", unknown, resolved)
+	}
+	if history.Outcome != "manual-failed" || history.FailureCode != "delivery_manually_confirmed_failed" || history.ActorUserID != adminUserID {
+		t.Fatalf("manual failure audit is incomplete: %+v", history)
+	}
+	var event model.SupplyChainNotificationEvent
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 88, notificationID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "failed" {
+		t.Fatalf("manual resolution must preserve the revoked event terminal status, got %q", event.Status)
+	}
+}
+
+func manualResolutionWriteWithActor(write repository.SupplyChainOutboxManualResolutionWrite, actorID uint) repository.SupplyChainOutboxManualResolutionWrite {
+	write.ActorUserID = actorID
+	return write
+}
+
+func manualResolutionWriteWithStatus(write repository.SupplyChainOutboxManualResolutionWrite, status string) repository.SupplyChainOutboxManualResolutionWrite {
+	write.NextStatus = status
+	return write
+}
+
+func manualResolutionWriteWithReason(write repository.SupplyChainOutboxManualResolutionWrite, reason string) repository.SupplyChainOutboxManualResolutionWrite {
+	write.Reason = reason
+	return write
+}
+
+func manualResolutionWriteWithReference(write repository.SupplyChainOutboxManualResolutionWrite, reference string) repository.SupplyChainOutboxManualResolutionWrite {
+	write.VerificationReference = reference
+	return write
 }

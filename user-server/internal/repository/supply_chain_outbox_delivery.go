@@ -40,20 +40,35 @@ type SupplyChainOutboxTransitionWrite struct {
 	OccurredAt             time.Time
 }
 
+type SupplyChainOutboxManualResolutionWrite struct {
+	TenantID              uint
+	DeliveryID            uint64
+	ActorUserID           uint
+	NextStatus            string
+	Reason                string
+	VerificationReference string
+	OccurredAt            time.Time
+}
+
 type SupplyChainOutboxDeliveryRepository interface {
 	GetSupplyChainOutboxDelivery(context.Context, uint, uint64) (*model.SupplyChainOutboxDelivery, error)
 	ApplySupplyChainDeliveryTransition(context.Context, SupplyChainOutboxTransitionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error)
+}
+
+type SupplyChainOutboxManualResolutionRepository interface {
+	SupplyChainOutboxDeliveryRepository
+	ManuallyResolveUnknownSupplyChainDelivery(context.Context, SupplyChainOutboxManualResolutionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error)
 }
 
 type supplyChainOutboxDeliveryRepository struct {
 	database *gorm.DB
 }
 
-func NewSupplyChainOutboxDeliveryRepository() SupplyChainOutboxDeliveryRepository {
+func NewSupplyChainOutboxDeliveryRepository() SupplyChainOutboxManualResolutionRepository {
 	return NewSupplyChainOutboxDeliveryRepositoryWithDB(db.GetDB())
 }
 
-func NewSupplyChainOutboxDeliveryRepositoryWithDB(database *gorm.DB) SupplyChainOutboxDeliveryRepository {
+func NewSupplyChainOutboxDeliveryRepositoryWithDB(database *gorm.DB) SupplyChainOutboxManualResolutionRepository {
 	return &supplyChainOutboxDeliveryRepository{database: database}
 }
 
@@ -124,6 +139,74 @@ func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryT
 			Reason:         write.Reason,
 			ActorUserID:    write.ActorUserID,
 			OccurredAt:     write.OccurredAt,
+		}
+		if err := transaction.Create(&history).Error; err != nil {
+			return ErrSupplyChainOutboxUnavailable
+		}
+		if err := synchronizeSupplyChainNotificationEventStatus(transaction, write.TenantID, delivery.RecipientID); err != nil {
+			return err
+		}
+		updated = delivery
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &updated, &history, nil
+}
+
+func (repository *supplyChainOutboxDeliveryRepository) ManuallyResolveUnknownSupplyChainDelivery(ctx context.Context, write SupplyChainOutboxManualResolutionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
+	if !repository.available(ctx, write.TenantID) || write.DeliveryID == 0 || write.ActorUserID == 0 {
+		return nil, nil, ErrSupplyChainOutboxUnavailable
+	}
+	if (write.NextStatus != "delivered" && write.NextStatus != "failed") || strings.TrimSpace(write.Reason) == "" ||
+		strings.TrimSpace(write.VerificationReference) == "" || len(write.VerificationReference) > 512 || write.OccurredAt.IsZero() {
+		return nil, nil, ErrSupplyChainOutboxInvalid
+	}
+	write.Reason = strings.TrimSpace(write.Reason)
+	write.VerificationReference = strings.TrimSpace(write.VerificationReference)
+	write.OccurredAt = write.OccurredAt.UTC()
+	var updated model.SupplyChainOutboxDelivery
+	var history model.SupplyChainOutboxDeliveryHistory
+	err := repository.database.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		if err := requireSupplyChainTenantAdmin(transaction, ctx, write.TenantID, write.ActorUserID); err != nil {
+			if errors.Is(err, ErrSupplyChainScopeAdminForbidden) {
+				return ErrSupplyChainScopeAdminForbidden
+			}
+			return ErrSupplyChainOutboxUnavailable
+		}
+		var delivery model.SupplyChainOutboxDelivery
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ?", write.TenantID, write.DeliveryID).First(&delivery).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainOutboxNotFound
+			}
+			return ErrSupplyChainOutboxUnavailable
+		}
+		if delivery.Status != "unknown" {
+			return ErrSupplyChainOutboxConflict
+		}
+		previousStatus := delivery.Status
+		delivery.Status = write.NextStatus
+		delivery.FailureCode = ""
+		if write.NextStatus == "failed" {
+			delivery.FailureCode = "delivery_manually_confirmed_failed"
+		}
+		if err := transaction.Model(&model.SupplyChainOutboxDelivery{}).
+			Where("tenant_id = ? AND id = ? AND status = ?", write.TenantID, write.DeliveryID, "unknown").
+			Updates(map[string]any{"status": delivery.Status, "failure_code": delivery.FailureCode, "next_attempt_at": nil}).Error; err != nil {
+			return ErrSupplyChainOutboxUnavailable
+		}
+		outcome := "manual-delivered"
+		if write.NextStatus == "failed" {
+			outcome = "manual-failed"
+		}
+		history = model.SupplyChainOutboxDeliveryHistory{
+			TenantID: write.TenantID, DeliveryID: write.DeliveryID, RecipientID: delivery.RecipientID,
+			AttemptKey: delivery.LastAttemptKey, Outcome: outcome, PreviousStatus: previousStatus,
+			NextStatus: write.NextStatus, Attempts: delivery.AttemptCount, FailureCode: delivery.FailureCode,
+			AuditAction: "delivery_manually_reconciled", Reason: write.Reason,
+			VerificationReference: write.VerificationReference, ActorUserID: write.ActorUserID, OccurredAt: write.OccurredAt,
 		}
 		if err := transaction.Create(&history).Error; err != nil {
 			return ErrSupplyChainOutboxUnavailable

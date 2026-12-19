@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -10,12 +11,25 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
+var (
+	ErrSupplyChainManualResolutionUnavailable = errors.New("supply-chain manual resolution unavailable")
+	ErrSupplyChainManualResolutionInvalid     = errors.New("supply-chain manual resolution invalid")
+	ErrSupplyChainManualResolutionForbidden   = errors.New("supply-chain manual resolution forbidden")
+	ErrSupplyChainManualResolutionNotFound    = errors.New("supply-chain manual resolution not found")
+	ErrSupplyChainManualResolutionConflict    = errors.New("supply-chain manual resolution conflict")
+)
+
 type SupplyChainOutboxDeliveryService struct {
-	store repository.SupplyChainOutboxDeliveryRepository
+	store          repository.SupplyChainOutboxDeliveryRepository
+	manualResolves repository.SupplyChainOutboxManualResolutionRepository
 }
 
 func NewSupplyChainOutboxDeliveryService(store repository.SupplyChainOutboxDeliveryRepository) *SupplyChainOutboxDeliveryService {
-	return &SupplyChainOutboxDeliveryService{store: store}
+	service := &SupplyChainOutboxDeliveryService{store: store}
+	if manualResolves, ok := store.(repository.SupplyChainOutboxManualResolutionRepository); ok {
+		service.manualResolves = manualResolves
+	}
+	return service
 }
 
 type SupplyChainOutboxOutcomeRequest struct {
@@ -28,6 +42,16 @@ type SupplyChainOutboxOutcomeRequest struct {
 	Backoff     SupplyChainDeliveryBackoff
 	ActorUserID uint
 	Reason      string
+}
+
+type SupplyChainOutboxManualResolutionRequest struct {
+	TenantID              uint
+	DeliveryID            uint64
+	ActorUserID           uint
+	NextStatus            string
+	Reason                string
+	VerificationReference string
+	Now                   time.Time
 }
 
 func (service *SupplyChainOutboxDeliveryService) RecordOutcome(ctx context.Context, request SupplyChainOutboxOutcomeRequest) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
@@ -94,4 +118,47 @@ func (service *SupplyChainOutboxDeliveryService) RecordOutcome(ctx context.Conte
 		write.LastAttemptAt = current.LastAttemptAt
 	}
 	return service.store.ApplySupplyChainDeliveryTransition(ctx, write)
+}
+
+func (service *SupplyChainOutboxDeliveryService) ManuallyResolveUnknown(ctx context.Context, request SupplyChainOutboxManualResolutionRequest) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
+	if service == nil || service.store == nil || service.manualResolves == nil || ctx == nil || tenant.IsSystemScope(ctx) || request.TenantID == 0 {
+		return nil, nil, ErrSupplyChainManualResolutionUnavailable
+	}
+	contextTenantID, ok := tenant.FromContext(ctx)
+	if !ok || contextTenantID == 0 || contextTenantID != request.TenantID || request.DeliveryID == 0 || request.ActorUserID == 0 {
+		return nil, nil, ErrSupplyChainManualResolutionUnavailable
+	}
+	request.Reason = strings.TrimSpace(request.Reason)
+	request.VerificationReference = strings.TrimSpace(request.VerificationReference)
+	if request.NextStatus != "delivered" && request.NextStatus != "failed" || request.Reason == "" ||
+		request.VerificationReference == "" || len(request.VerificationReference) > 512 {
+		return nil, nil, ErrSupplyChainManualResolutionInvalid
+	}
+	now := request.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	delivery, history, err := service.manualResolves.ManuallyResolveUnknownSupplyChainDelivery(ctx, repository.SupplyChainOutboxManualResolutionWrite{
+		TenantID: request.TenantID, DeliveryID: request.DeliveryID, ActorUserID: request.ActorUserID,
+		NextStatus: request.NextStatus, Reason: request.Reason, VerificationReference: request.VerificationReference, OccurredAt: now,
+	})
+	if err == nil {
+		return delivery, history, nil
+	}
+	switch {
+	case errors.Is(err, repository.ErrSupplyChainOutboxInvalid):
+		return nil, nil, errors.Join(ErrSupplyChainManualResolutionInvalid, err)
+	case errors.Is(err, repository.ErrSupplyChainScopeAdminForbidden):
+		return nil, nil, errors.Join(ErrSupplyChainManualResolutionForbidden, err)
+	case errors.Is(err, repository.ErrSupplyChainOutboxNotFound):
+		return nil, nil, errors.Join(ErrSupplyChainManualResolutionNotFound, err)
+	case errors.Is(err, repository.ErrSupplyChainOutboxConflict):
+		return nil, nil, errors.Join(ErrSupplyChainManualResolutionConflict, err)
+	case errors.Is(err, repository.ErrSupplyChainOutboxUnavailable):
+		return nil, nil, errors.Join(ErrSupplyChainManualResolutionUnavailable, err)
+	default:
+		return nil, nil, err
+	}
 }

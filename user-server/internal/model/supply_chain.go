@@ -292,21 +292,22 @@ type SupplyChainOutboxDelivery struct {
 func (SupplyChainOutboxDelivery) TableName() string { return "supply_chain_outbox_deliveries" }
 
 type SupplyChainOutboxDeliveryHistory struct {
-	ID             uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
-	TenantID       uint      `gorm:"not null;index:idx_supply_chain_delivery_history,priority:1" json:"tenant_id"`
-	DeliveryID     uint64    `gorm:"not null;index:idx_supply_chain_delivery_history,priority:2" json:"delivery_id"`
-	RecipientID    uint64    `gorm:"not null" json:"recipient_id"`
-	AttemptKey     string    `gorm:"type:varchar(160);not null;default:''" json:"attempt_key"`
-	Outcome        string    `gorm:"type:varchar(32);not null" json:"outcome"`
-	PreviousStatus string    `gorm:"type:varchar(16);not null" json:"previous_status"`
-	NextStatus     string    `gorm:"type:varchar(16);not null" json:"next_status"`
-	Attempts       uint      `gorm:"not null;default:0" json:"attempts"`
-	FailureCode    string    `gorm:"type:varchar(64);not null;default:''" json:"failure_code"`
-	AuditAction    string    `gorm:"type:varchar(64);not null" json:"audit_action"`
-	Reason         string    `gorm:"type:text;not null;default:''" json:"reason"`
-	ActorUserID    uint      `gorm:"not null;default:0" json:"actor_user_id"`
-	OccurredAt     time.Time `gorm:"not null" json:"occurred_at"`
-	CreatedAt      time.Time `gorm:"autoCreateTime" json:"created_at"`
+	ID                    uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID              uint      `gorm:"not null;index:idx_supply_chain_delivery_history,priority:1" json:"tenant_id"`
+	DeliveryID            uint64    `gorm:"not null;index:idx_supply_chain_delivery_history,priority:2" json:"delivery_id"`
+	RecipientID           uint64    `gorm:"not null" json:"recipient_id"`
+	AttemptKey            string    `gorm:"type:varchar(160);not null;default:''" json:"attempt_key"`
+	Outcome               string    `gorm:"type:varchar(32);not null" json:"outcome"`
+	PreviousStatus        string    `gorm:"type:varchar(16);not null" json:"previous_status"`
+	NextStatus            string    `gorm:"type:varchar(16);not null" json:"next_status"`
+	Attempts              uint      `gorm:"not null;default:0" json:"attempts"`
+	FailureCode           string    `gorm:"type:varchar(64);not null;default:''" json:"failure_code"`
+	AuditAction           string    `gorm:"type:varchar(64);not null" json:"audit_action"`
+	Reason                string    `gorm:"type:text;not null;default:''" json:"reason"`
+	VerificationReference string    `gorm:"type:varchar(512);not null;default:''" json:"verification_reference"`
+	ActorUserID           uint      `gorm:"not null;default:0" json:"actor_user_id"`
+	OccurredAt            time.Time `gorm:"not null" json:"occurred_at"`
+	CreatedAt             time.Time `gorm:"autoCreateTime" json:"created_at"`
 }
 
 func (SupplyChainOutboxDeliveryHistory) TableName() string {
