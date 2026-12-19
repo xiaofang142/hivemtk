@@ -230,7 +230,8 @@ func TestSupplyChainNotificationDetailRepositoryLoadsCurrentSidesAndBindsRecipie
 	if record.EventStatus != "pending" || record.EventViewLevel != "safe_task" || record.TemplateVersion != 1 ||
 		record.GroupVersion != uint64(fixture.buyerGroupVersion) || record.PairID != fixture.pairID || record.PairStatus != "notified" ||
 		record.FitClass != "fit" || record.QualificationJSON != `{"hard": "pass"}` || record.PriceReason != "预算内" ||
-		record.MatchScopeID != fixture.scopeID || record.MatchScopeVersion != uint64(fixture.scopeVersion) {
+		record.MatchScopeID != fixture.scopeID || record.MatchScopeVersion != uint64(fixture.scopeVersion) ||
+		record.MatchExists == nil || !*record.MatchExists || record.MatchCount == nil || *record.MatchCount != 1 {
 		t.Fatalf("unexpected event or pair metadata: %+v", record)
 	}
 	buyer := record.Buyer

@@ -159,6 +159,8 @@ func (service *supplyChainNotificationDetailService) ReadSupplyChainNotification
 		PriceReason:       record.PriceReason,
 		MatchScopeID:      record.MatchScopeID,
 		MatchScopeVersion: record.MatchScopeVersion,
+		MatchExists:       record.MatchExists,
+		MatchCount:        record.MatchCount,
 	}
 	views, err := ProjectSupplyChainNotification(input)
 	if err != nil || len(views) != 1 {

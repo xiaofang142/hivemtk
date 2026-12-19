@@ -48,12 +48,15 @@ func (stub *supplyChainNotificationDetailAuthorizerStub) AuthorizeSupplyChainNot
 
 func supplyChainNotificationDetailRecordFixture() *repository.SupplyChainNotificationDetailRecord {
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	matchExists := true
+	matchCount := uint64(1)
 	return &repository.SupplyChainNotificationDetailRecord{
 		TenantID: 71, EventID: "event-1", RecipientID: 88, EmployeeUserID: 7,
 		EventStatus: "notified", EventViewLevel: "full", TemplateVersion: 1, GroupVersion: 5,
 		PairID: "pair-1", PairStatus: "notified", FitClass: "fit",
 		QualificationJSON: `{"hard":"pass"}`, PriceReason: "预算内",
 		MatchScopeID: "scope-1", MatchScopeVersion: 2,
+		MatchExists: &matchExists, MatchCount: &matchCount,
 		Buyer: repository.SupplyChainNotificationDetailSide{
 			TenantID: 71, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
 			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业抖音", Price: "预算8000元/项目", TimeLocation: "12月21日上海",
@@ -135,7 +138,8 @@ func TestSupplyChainNotificationDetailServiceReturnsFullViewForBilateralCurrentA
 	if view.EventStatus != "notified" || view.EventViewLevel != "full" || view.TemplateVersion != 1 || view.GroupVersion != 5 ||
 		view.PairID != "pair-1" || view.PairStatus != "notified" || view.FitClass != "fit" ||
 		view.QualificationJSON != `{"hard":"pass"}` || view.PriceReason != "预算内" ||
-		view.MatchScopeID != "scope-1" || view.MatchScopeVersion != 2 {
+		view.MatchScopeID != "scope-1" || view.MatchScopeVersion != 2 || view.MatchExists == nil || !*view.MatchExists ||
+		view.MatchCount == nil || *view.MatchCount != 1 {
 		t.Fatalf("full view metadata is wrong: %+v", view)
 	}
 	buyerSource := view.Buyer.Sources[0]

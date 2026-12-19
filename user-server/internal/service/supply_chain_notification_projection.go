@@ -29,6 +29,8 @@ type SupplyChainNotificationProjectionInput struct {
 	PriceReason       string
 	MatchScopeID      string
 	MatchScopeVersion uint64
+	MatchExists       *bool
+	MatchCount        *uint64
 }
 
 type SupplyChainNotificationBaseline struct {
@@ -160,6 +162,8 @@ func ProjectSupplyChainNotification(input SupplyChainNotificationProjectionInput
 				PriceReason:       input.PriceReason,
 				MatchScopeID:      input.MatchScopeID,
 				MatchScopeVersion: input.MatchScopeVersion,
+				MatchExists:       input.MatchExists,
+				MatchCount:        input.MatchCount,
 				Buyer:             &buyer,
 				Seller:            &seller,
 			})

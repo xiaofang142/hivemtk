@@ -79,6 +79,8 @@ type SupplyChainNotificationDetailRecord struct {
 	PriceReason       string
 	MatchScopeID      string
 	MatchScopeVersion uint64
+	MatchExists       *bool
+	MatchCount        *uint64
 	Buyer             SupplyChainNotificationDetailSide
 	Seller            SupplyChainNotificationDetailSide
 }
@@ -165,6 +167,8 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 	if pair.MatchScopeVersion != nil {
 		matchScopeVersion = uint64(*pair.MatchScopeVersion)
 	}
+	pairExists := true
+	notificationMatchCount := uint64(1)
 	return &SupplyChainNotificationDetailRecord{
 		TenantID: query.TenantID, EventID: event.ID, RecipientID: recipient.ID, EmployeeUserID: recipient.EmployeeUserID,
 		EventStatus: strings.TrimSpace(event.Status), EventViewLevel: strings.TrimSpace(event.ViewLevel),
@@ -172,6 +176,7 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 		PairID: pair.ID, PairStatus: strings.TrimSpace(pair.Status), FitClass: strings.TrimSpace(pair.FitClass),
 		QualificationJSON: strings.TrimSpace(pair.QualificationJSON), PriceReason: strings.TrimSpace(pair.PriceReason),
 		MatchScopeID: matchScopeID, MatchScopeVersion: matchScopeVersion,
+		MatchExists: &pairExists, MatchCount: &notificationMatchCount,
 		Buyer: buyer, Seller: seller,
 	}, nil
 }

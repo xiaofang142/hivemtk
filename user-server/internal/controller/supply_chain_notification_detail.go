@@ -39,6 +39,8 @@ type supplyChainNotificationDetailResponse struct {
 	PriceReason       string                                     `json:"price_reason,omitempty"`
 	MatchScopeID      string                                     `json:"match_scope_id,omitempty"`
 	MatchScopeVersion uint64                                     `json:"match_scope_version,omitempty"`
+	MatchExists       *bool                                      `json:"match_exists,omitempty"`
+	MatchCount        *uint64                                    `json:"match_count,omitempty"`
 	Buyer             *supplyChainNotificationDetailSideResponse `json:"buyer,omitempty"`
 	Seller            *supplyChainNotificationDetailSideResponse `json:"seller,omitempty"`
 }
@@ -120,6 +122,7 @@ func supplyChainNotificationDetailResponseFromView(view *service.SupplyChainNoti
 		PairID: view.PairID, PairStatus: view.PairStatus, FitClass: view.FitClass,
 		QualificationJSON: view.QualificationJSON, PriceReason: view.PriceReason,
 		MatchScopeID: view.MatchScopeID, MatchScopeVersion: view.MatchScopeVersion,
+		MatchExists: view.MatchExists, MatchCount: view.MatchCount,
 	}
 	if view.Buyer != nil {
 		side := supplyChainNotificationDetailSideResponseFromSummary(view.Buyer)
