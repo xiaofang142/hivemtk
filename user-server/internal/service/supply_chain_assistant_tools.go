@@ -13,8 +13,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-
-	"gorm.io/gorm"
+	"hivemtk-user/internal/repository"
 )
 
 const (
@@ -130,16 +129,16 @@ type SupplyChainAssistantToolset struct {
 	nowFn      func() time.Time
 }
 
-func NewSupplyChainAssistantToolset(database *gorm.DB) *SupplyChainAssistantToolset {
-	return NewSupplyChainAssistantToolsetWithSourceAuthorizer(database, nil)
+func NewSupplyChainAssistantToolset(store repository.SupplyChainAssistantDataStore) *SupplyChainAssistantToolset {
+	return NewSupplyChainAssistantToolsetWithSourceAuthorizer(store, nil)
 }
 
-func NewSupplyChainAssistantToolsetWithSourceAuthorizer(database *gorm.DB, sourceAuthorizer SupplyChainAssistantSourceAuthorizer) *SupplyChainAssistantToolset {
+func NewSupplyChainAssistantToolsetWithSourceAuthorizer(store repository.SupplyChainAssistantDataStore, sourceAuthorizer SupplyChainAssistantSourceAuthorizer) *SupplyChainAssistantToolset {
 	permission := NewCustomerPermissionService()
 	var provider SupplyChainAssistantDataProvider
-	if database != nil {
+	if store != nil {
 		provider = &supplyChainAssistantDatabaseProvider{
-			database: database, permission: permission, sourceAuthorizer: sourceAuthorizer, nowFn: time.Now,
+			store: store, permission: permission, sourceAuthorizer: sourceAuthorizer, nowFn: time.Now,
 		}
 	}
 	return &SupplyChainAssistantToolset{provider: provider, permission: permission, nowFn: time.Now}
@@ -814,14 +813,14 @@ type SupplyChainAssistantSourceAuthorizer interface {
 }
 
 type supplyChainAssistantDatabaseProvider struct {
-	database         *gorm.DB
+	store            repository.SupplyChainAssistantDataStore
 	permission       *CustomerPermissionService
 	sourceAuthorizer SupplyChainAssistantSourceAuthorizer
 	nowFn            func() time.Time
 }
 
 func (p *supplyChainAssistantDatabaseProvider) validViewer(ctx context.Context, viewer SupplyChainAssistantViewer) error {
-	if p == nil || p.database == nil || p.permission == nil || ctx == nil || tenant.IsSystemScope(ctx) {
+	if p == nil || p.store == nil || !p.store.Available() || p.permission == nil || ctx == nil || tenant.IsSystemScope(ctx) {
 		return ErrSupplyChainAssistantUnavailable
 	}
 	currentTenantID, ok := tenant.FromContext(ctx)
@@ -855,8 +854,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 	if p.nowFn != nil {
 		now = p.nowFn()
 	}
-	var items []model.SupplyChainItem
-	if err := p.database.WithContext(ctx).Where("tenant_id = ?", viewer.TenantID).Order("id ASC").Find(&items).Error; err != nil {
+	items, err := p.store.ListItems(ctx, viewer.TenantID)
+	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	if len(items) == 0 {
@@ -879,8 +878,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			itemIDs = append(itemIDs, item.ID)
 		}
 	}
-	var revisions []model.SupplyChainItemRevision
-	if err := p.database.WithContext(ctx).Where("tenant_id = ? AND item_id IN ?", viewer.TenantID, itemIDs).Find(&revisions).Error; err != nil {
+	revisions, err := p.store.ListItemRevisions(ctx, viewer.TenantID, itemIDs)
+	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	revisionByItem := map[string]model.SupplyChainItemRevision{}
@@ -889,8 +888,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			revisionByItem[revision.ItemID] = revision
 		}
 	}
-	var evidenceRows []model.SupplyChainItemEvidence
-	if err := p.database.WithContext(ctx).Where("tenant_id = ? AND item_id IN ?", viewer.TenantID, itemIDs).Order("occurred_at ASC, id ASC").Find(&evidenceRows).Error; err != nil {
+	evidenceRows, err := p.store.ListItemEvidence(ctx, viewer.TenantID, itemIDs)
+	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	hubIDs := make([]uint, 0, len(evidenceRows))
@@ -899,16 +898,16 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			hubIDs = append(hubIDs, uint(row.SystemMessageID))
 		}
 	}
-	var hubs []model.MessageHub
+	hubByID := map[uint]model.MessageHub{}
 	if len(hubIDs) > 0 {
-		if err := p.database.WithContext(ctx).Where("tenant_id = ? AND id IN ?", viewer.TenantID, hubIDs).Find(&hubs).Error; err != nil {
+		hubs, err := p.store.ListMessageHubs(ctx, viewer.TenantID, hubIDs)
+		if err != nil {
 			return SupplyChainAssistantQueryResult{}, err
 		}
-	}
-	hubByID := map[uint]model.MessageHub{}
-	for _, hub := range hubs {
-		if hub.TenantID == viewer.TenantID {
-			hubByID[hub.ID] = hub
+		for _, hub := range hubs {
+			if hub.TenantID == viewer.TenantID {
+				hubByID[hub.ID] = hub
+			}
 		}
 	}
 	accountProofs := map[string]SupplyChainQueryAccountPermissionProof{}
@@ -949,7 +948,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			if err == nil && loaded != nil && loaded.TenantID == viewer.TenantID && loaded.ID == customerID {
 				customer = loaded
 				proof.Allowed = true
-			} else if err != nil && !errors.Is(err, ErrCRMCustomerForbidden) && !errors.Is(err, gorm.ErrRecordNotFound) {
+			} else if err != nil && !errors.Is(err, ErrCRMCustomerForbidden) && !errors.Is(err, repository.ErrRepositoryRecordNotFound) {
 				return SupplyChainQueryCustomerPermissionProof{}, err
 			}
 		}
@@ -1158,10 +1157,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		}
 		return queryItems[left].ItemID < queryItems[right].ItemID
 	})
-	var pairRows []model.SupplyChainMatchPair
-	if err := p.database.WithContext(ctx).
-		Where("tenant_id = ? AND buyer_item_id IN ? AND seller_item_id IN ? AND invalidated_at IS NULL AND status IN ?", viewer.TenantID, itemIDs, itemIDs, []string{"notified", "accepted"}).
-		Order("id ASC").Find(&pairRows).Error; err != nil {
+	pairRows, err := p.store.ListMatchPairs(ctx, viewer.TenantID, itemIDs)
+	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	liveGroups := map[string]bool{}
@@ -1171,16 +1168,14 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		for key := range scopeVersions {
 			scopeIDs = append(scopeIDs, key.ID)
 		}
-		var authorizations []model.SupplyChainMatchScopeAuthorization
-		if err := p.database.WithContext(ctx).
-			Where("tenant_id = ? AND id IN ?", viewer.TenantID, scopeIDs).
-			Find(&authorizations).Error; err != nil {
+		authorizations, err := p.store.ListMatchScopeAuthorizations(ctx, viewer.TenantID, scopeIDs)
+		if err != nil {
 			return SupplyChainAssistantQueryResult{}, err
 		}
 		for _, authorization := range authorizations {
 			scopeVersions[supplyChainAssistantScopeVersionKey{ID: authorization.ID, Version: authorization.Version}] = authorization
 		}
-		live, err := supplyChainAssistantLiveScopeGroups(ctx, p.database, viewer.TenantID, authorizations)
+		live, err := p.store.ListLiveScopeGroups(ctx, viewer.TenantID, authorizations)
 		if err != nil {
 			return SupplyChainAssistantQueryResult{}, err
 		}
@@ -1207,8 +1202,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		}
 		queryPairs = append(queryPairs, SupplyChainQueryPair{TenantID: viewer.TenantID, PairID: pair.ID, BuyerItemID: pair.BuyerItemID, SellerItemID: pair.SellerItemID})
 	}
-	var factRows []model.SupplyChainKnowledgeFact
-	if err := p.database.WithContext(ctx).Where("tenant_id = ? AND item_id IN ?", viewer.TenantID, itemIDs).Order("id ASC").Find(&factRows).Error; err != nil {
+	factRows, err := p.store.ListKnowledgeFacts(ctx, viewer.TenantID, itemIDs)
+	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
 	facts := make([]SupplyChainAssistantKnowledgeFact, 0, len(factRows))
@@ -1331,93 +1326,6 @@ func supplyChainAssistantPairScopeActive(
 	return true
 }
 
-// supplyChainAssistantLiveScopeGroups reports which scope group IDs still have
-// a live binding chain: an enabled binding pinned at the scope's group version
-// whose agent is active and whose channel account is enabled. Missing group IDs
-// make dependent pairs fail closed.
-func supplyChainAssistantLiveScopeGroups(ctx context.Context, database *gorm.DB, tenantID uint, authorizations []model.SupplyChainMatchScopeAuthorization) (map[string]bool, error) {
-	type groupVersionKey struct {
-		groupID  string
-		groupVer uint
-	}
-	required := make(map[groupVersionKey]bool)
-	for _, authorization := range authorizations {
-		if strings.TrimSpace(authorization.GrantedToGroupID) == "" || authorization.GroupVersion == 0 {
-			continue
-		}
-		required[groupVersionKey{groupID: strings.TrimSpace(authorization.GrantedToGroupID), groupVer: authorization.GroupVersion}] = true
-	}
-	live := make(map[string]bool, len(required))
-	if len(required) == 0 || database == nil || tenantID == 0 {
-		return live, nil
-	}
-	groupIDs := make([]string, 0, len(required))
-	for key := range required {
-		groupIDs = append(groupIDs, key.groupID)
-	}
-	var bindings []model.SupplyChainAccountBinding
-	if err := database.WithContext(ctx).
-		Where("tenant_id = ? AND account_group_id IN ? AND enabled = ?", tenantID, groupIDs, true).
-		Find(&bindings).Error; err != nil {
-		return nil, err
-	}
-	if len(bindings) == 0 {
-		return live, nil
-	}
-	agentIDs := make([]uint64, 0, len(bindings))
-	for _, binding := range bindings {
-		agentIDs = append(agentIDs, binding.AgentID)
-	}
-	var agents []model.SupplyChainAgent
-	if err := database.WithContext(ctx).
-		Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, agentIDs, model.SupplyChainStatusActive).
-		Find(&agents).Error; err != nil {
-		return nil, err
-	}
-	activeAgents := make(map[uint64]bool, len(agents))
-	for _, agent := range agents {
-		if agent.Version == 0 {
-			continue
-		}
-		activeAgents[agent.ID] = true
-	}
-	channelAccountIDs := make([]uint, 0, len(bindings))
-	for _, binding := range bindings {
-		if !activeAgents[binding.AgentID] {
-			continue
-		}
-		if parsed, err := strconv.ParseUint(strings.TrimSpace(binding.ChannelAccountID), 10, 32); err == nil && parsed > 0 {
-			channelAccountIDs = append(channelAccountIDs, uint(parsed))
-		}
-	}
-	enabledAccounts := map[uint]bool{}
-	if len(channelAccountIDs) > 0 {
-		var accounts []model.ChannelAccount
-		if err := database.WithContext(ctx).
-			Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, channelAccountIDs, 1).
-			Find(&accounts).Error; err != nil {
-			return nil, err
-		}
-		for _, account := range accounts {
-			enabledAccounts[account.ID] = true
-		}
-	}
-	for _, binding := range bindings {
-		if !activeAgents[binding.AgentID] {
-			continue
-		}
-		parsed, err := strconv.ParseUint(strings.TrimSpace(binding.ChannelAccountID), 10, 32)
-		if err != nil || parsed == 0 || !enabledAccounts[uint(parsed)] {
-			continue
-		}
-		key := groupVersionKey{groupID: strings.TrimSpace(binding.AccountGroupID), groupVer: binding.AccountGroupVersion}
-		if required[key] {
-			live[key.groupID] = true
-		}
-	}
-	return live, nil
-}
-
 func supplyChainAssistantCurrentRevision(items []model.SupplyChainItem, itemID string) uint {
 	for _, item := range items {
 		if item.ID == itemID {
@@ -1494,7 +1402,7 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 			customerProofList = append(customerProofList, proof)
 			return customer, nil
 		}
-		if err != nil && !errors.Is(err, ErrCRMCustomerForbidden) && !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err != nil && !errors.Is(err, ErrCRMCustomerForbidden) && !errors.Is(err, repository.ErrRepositoryRecordNotFound) {
 			return nil, err
 		}
 		customerProofList = append(customerProofList, proof)
@@ -1562,8 +1470,8 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 	if kind == "supplier" {
 		lastID := int64(0)
 		for len(records) < limit {
-			var rows []model.Supplier
-			if err := p.database.WithContext(ctx).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Order("id ASC").Limit(500).Find(&rows).Error; err != nil {
+			rows, err := p.store.ListSuppliersAfter(ctx, viewer.TenantID, lastID, 500)
+			if err != nil {
 				return SupplyChainAssistantEntityResult{}, err
 			}
 			if len(rows) == 0 {
@@ -1587,8 +1495,8 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 			}
 		}
 		if len(records) >= limit {
-			var remaining int64
-			if err := p.database.WithContext(ctx).Model(&model.Supplier{}).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Count(&remaining).Error; err != nil {
+			remaining, err := p.store.CountSuppliersAfter(ctx, viewer.TenantID, lastID)
+			if err != nil {
 				return SupplyChainAssistantEntityResult{}, err
 			}
 			truncated = remaining > 0
@@ -1596,8 +1504,8 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 	} else {
 		lastID := int64(0)
 		for len(records) < limit {
-			var rows []model.ServiceProvider
-			if err := p.database.WithContext(ctx).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Order("id ASC").Limit(500).Find(&rows).Error; err != nil {
+			rows, err := p.store.ListServiceProvidersAfter(ctx, viewer.TenantID, lastID, 500)
+			if err != nil {
 				return SupplyChainAssistantEntityResult{}, err
 			}
 			if len(rows) == 0 {
@@ -1621,8 +1529,8 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 			}
 		}
 		if len(records) >= limit {
-			var remaining int64
-			if err := p.database.WithContext(ctx).Model(&model.ServiceProvider{}).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", viewer.TenantID, lastID).Count(&remaining).Error; err != nil {
+			remaining, err := p.store.CountServiceProvidersAfter(ctx, viewer.TenantID, lastID)
+			if err != nil {
 				return SupplyChainAssistantEntityResult{}, err
 			}
 			truncated = remaining > 0

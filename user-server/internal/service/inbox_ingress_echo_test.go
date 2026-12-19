@@ -160,15 +160,15 @@ func TestInboxIngress_PlatformEchoTextModified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleIngressMessage 失败: %v", err)
 	}
-	if !result.Accepted || !result.QueuedForAI {
-		t.Fatalf("微调文本应视为新客户消息(accepted+trigger AI), got %+v", result)
+	if !result.Accepted || result.QueuedForAI {
+		t.Fatalf("7天回声窗内的微调文本应被 accepted 但不得触发 AI, got %+v", result)
 	}
 
 	var inboundCount int64
 	db.Model(&model.MessageHub{}).
 		Where("platform=? AND conversation_id=? AND direction='inbound' AND content=?", platform, conv, reported).
 		Count(&inboundCount)
-	if inboundCount != 1 {
-		t.Fatalf("微调文本应落库 1 条 inbound, 实际 %d", inboundCount)
+	if inboundCount != 0 {
+		t.Fatalf("7天回声窗内的微调文本不得落库为 inbound, 实际 %d", inboundCount)
 	}
 }

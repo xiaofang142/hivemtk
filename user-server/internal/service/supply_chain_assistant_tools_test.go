@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
 
@@ -264,8 +265,8 @@ func (f *supplyChainAssistantFixture) allowSourceAuthorizer(accounts ...string) 
 }
 
 func (f *supplyChainAssistantFixture) scopedExecutor(accounts ...string) *service.CRMAssistantReadOnlyExecutor {
-	executor := service.NewCRMAssistantReadOnlyExecutor(f.db)
-	executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(f.db, f.allowSourceAuthorizer(accounts...)))
+	executor := service.NewCRMAssistantReadOnlyExecutor()
+	executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(repository.NewSupplyChainAssistantStoreWithDB(f.db), f.allowSourceAuthorizer(accounts...)))
 	return executor
 }
 
@@ -480,7 +481,7 @@ func TestSupplyChainAssistantProofSeamFailClosedAndQueryErrors(t *testing.T) {
 	}
 	run := func(provider *supplyChainAssistantStubProvider, call service.CRMAssistantToolCall) *service.CRMAssistantAnswer {
 		t.Helper()
-		executor := service.NewCRMAssistantReadOnlyExecutor(f.db)
+		executor := service.NewCRMAssistantReadOnlyExecutor()
 		executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithProvider(provider, service.NewCustomerPermissionService()))
 		svc := service.NewCRMAssistantService()
 		svc.SetExecutor(executor)
@@ -636,7 +637,7 @@ func TestSupplyChainAssistantSourceAuthorizationFailsClosed(t *testing.T) {
 		}
 		return answer
 	}
-	defaultExecutor := service.NewCRMAssistantReadOnlyExecutor(f.db)
+	defaultExecutor := service.NewCRMAssistantReadOnlyExecutor()
 	for _, call := range []service.CRMAssistantToolCall{
 		{Name: service.CRMAssistantToolSupplyChainItems},
 		{Name: service.CRMAssistantToolSupplyChainMatches},
@@ -653,14 +654,14 @@ func TestSupplyChainAssistantSourceAuthorizationFailsClosed(t *testing.T) {
 			t.Fatalf("未装配逐来源授权不得返回客户知识证据: %+v", answer)
 		}
 	}
-	deniedExecutor := service.NewCRMAssistantReadOnlyExecutor(f.db)
-	deniedExecutor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(f.db, &supplyChainAssistantSourceAuthorizerStub{allowedAccounts: map[string]bool{}}))
+	deniedExecutor := service.NewCRMAssistantReadOnlyExecutor()
+	deniedExecutor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(repository.NewSupplyChainAssistantStoreWithDB(f.db), &supplyChainAssistantSourceAuthorizerStub{allowedAccounts: map[string]bool{}}))
 	deniedAnswer := runWithExecutor(deniedExecutor, service.CRMAssistantToolCall{Name: service.CRMAssistantToolSupplyChainItems})
 	if strings.Contains(fmt.Sprintf("%+v", deniedAnswer), "需要上海美业抖音投流") {
 		t.Fatalf("逐来源授权拒绝不得返回原话: %+v", deniedAnswer)
 	}
-	failingExecutor := service.NewCRMAssistantReadOnlyExecutor(f.db)
-	failingExecutor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(f.db, &supplyChainAssistantSourceAuthorizerStub{allowedAccounts: map[string]bool{"101": true}, err: errors.New("来源授权服务不可用")}))
+	failingExecutor := service.NewCRMAssistantReadOnlyExecutor()
+	failingExecutor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(repository.NewSupplyChainAssistantStoreWithDB(f.db), &supplyChainAssistantSourceAuthorizerStub{allowedAccounts: map[string]bool{"101": true}, err: errors.New("来源授权服务不可用")}))
 	failingAnswer := runWithExecutor(failingExecutor, service.CRMAssistantToolCall{Name: service.CRMAssistantToolSupplyChainCustomerKnowledge})
 	if strings.Contains(fmt.Sprintf("%+v", failingAnswer), "预算8000元") || failingAnswer.Status == "ok" {
 		t.Fatalf("来源授权服务错误必须失败关闭: %+v", failingAnswer)
@@ -693,8 +694,8 @@ func TestSupplyChainAssistantExternalEventAndForgedManualCannotBypassSourceAutho
 			t.Fatalf("prepare evidence failed: %v", err)
 		}
 	}
-	executor := service.NewCRMAssistantReadOnlyExecutor(f.db)
-	executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolset(f.db))
+	executor := service.NewCRMAssistantReadOnlyExecutor()
+	executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolset(repository.NewSupplyChainAssistantStoreWithDB(f.db)))
 	svc := service.NewCRMAssistantService()
 	svc.SetExecutor(executor)
 	svc.SetModel(&supplyChainAssistantMovingModel{})
@@ -723,7 +724,7 @@ func TestSupplyChainAssistantAdminRoleWithoutPersonalScopeFailsClosed(t *testing
 		TenantID: f.tenantID, EmployeeID: admin.ID, SessionID: "admin-no-grants",
 		CustomerDataScope: service.CustomerDataScope{UserID: admin.ID, AllAccounts: true},
 	}
-	toolset := service.NewSupplyChainAssistantToolset(f.db)
+	toolset := service.NewSupplyChainAssistantToolset(repository.NewSupplyChainAssistantStoreWithDB(f.db))
 	evidence, err := toolset.Execute(f.ctx, scope, service.CRMAssistantToolCall{Name: service.CRMAssistantToolSupplyChainItems})
 	if err == nil && len(evidence) != 0 {
 		t.Fatalf("admin without personal object grants must not read supply-chain items: %+v", evidence)
@@ -761,7 +762,7 @@ func TestSupplyChainAssistantAssemblyContractExposesRequiredTools(t *testing.T) 
 			t.Fatalf("必需工具 %s 未真实装配或被拒绝: %+v", required[i], record)
 		}
 	}
-	unavailable := service.NewCRMAssistantReadOnlyExecutor(nil)
+	unavailable := service.NewCRMAssistantReadOnlyExecutor()
 	svcNoDB := service.NewCRMAssistantService()
 	svcNoDB.SetExecutor(unavailable)
 	svcNoDB.SetModel(&supplyChainAssistantMovingModel{})

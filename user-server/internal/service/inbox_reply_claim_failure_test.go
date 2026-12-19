@@ -168,7 +168,7 @@ func TestAIReplyRecovery_ReplyClaimFailureRetriesOriginalTask(t *testing.T) {
 }
 
 func TestInboxIngress_RecheckPreservesReplyBatchNamespace(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.TenantConfigParam{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
 		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1}, nil

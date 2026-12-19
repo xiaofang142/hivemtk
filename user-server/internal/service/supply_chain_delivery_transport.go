@@ -2,16 +2,11 @@ package service
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/repository"
-
-	"gorm.io/gorm"
 )
 
 type supplyChainProductionChannelTransport struct {
@@ -26,78 +21,24 @@ type supplyChainProductionChannelTransport struct {
 	sendTelegram    func(context.Context, *model.TelegramAccount, string, string) error
 }
 
-func NewSupplyChainProductionChannelTransport(database *gorm.DB) SupplyChainProductionChannelTransport {
-	employeeNotify := repository.NewEmployeeNotifyRepositoryWithDB(database)
-	weComAccounts := repository.NewWeComAccountRepository()
-	weComAccounts.SetDB(context.Background(), database)
-	feishuAccounts := repository.NewFeishuAccountRepositoryWithDB(database)
-	telegramAccounts := repository.NewTelegramAccountRepositoryWithDB(database)
-	feishuMessages := repository.NewFeishuMessageRepositoryWithDB(database)
-	feishuIntegration := NewFeishuIntegrationService(feishuAccounts, feishuMessages)
-	telegramIntegration := NewTelegramIntegrationService(telegramAccounts)
-	weComService := NewWeComService()
+type SupplyChainProductionChannelTransportDependencies struct {
+	PreferenceFor   func(context.Context, uint) (*model.EmployeeNotifyPreference, error)
+	TenantSenderFor func(context.Context, string) (*model.TenantNotifySender, error)
+	WeComFor        func(context.Context, uint) (*model.WeComAccount, error)
+	FeishuFor       func(context.Context, uint) (*model.FeishuAccount, error)
+	TelegramFor     func(context.Context, uint) (*model.TelegramAccount, error)
+	SendInApp       func(context.Context, SupplyChainOutboxSendRequest) error
+	SendWeCom       func(context.Context, *model.WeComAccount, string, string) error
+	SendFeishu      func(context.Context, *model.FeishuAccount, string, string) error
+	SendTelegram    func(context.Context, *model.TelegramAccount, string, string) error
+}
+
+func NewSupplyChainProductionChannelTransport(dependencies SupplyChainProductionChannelTransportDependencies) SupplyChainProductionChannelTransport {
 	return &supplyChainProductionChannelTransport{
-		preferenceFor:   employeeNotify.GetPreference,
-		tenantSenderFor: employeeNotify.GetTenantSender,
-		weComFor:        weComAccounts.GetByID,
-		feishuFor:       feishuAccounts.GetByID,
-		telegramFor:     telegramAccounts.GetByID,
-		sendInApp: func(ctx context.Context, request SupplyChainOutboxSendRequest) error {
-			metadata, err := json.Marshal(struct {
-				SchemaVersion  string `json:"schema_version"`
-				DeliveryID     uint64 `json:"delivery_id"`
-				EventID        string `json:"event_id"`
-				NotificationID string `json:"notification_id"`
-				PairID         string `json:"pair_id"`
-				RecipientID    uint64 `json:"recipient_id"`
-			}{
-				SchemaVersion:  "hivemtk.supply_chain.v1",
-				DeliveryID:     request.DeliveryID,
-				EventID:        request.EventID,
-				NotificationID: request.NotificationID,
-				PairID:         request.PairID,
-				RecipientID:    request.RecipientID,
-			})
-			if err != nil {
-				return err
-			}
-			if !NotifyBusiness(ctx, &model.Notification{
-				TenantID: request.TenantID,
-				UserID:   request.EmployeeUserID,
-				Type:     "supply_chain_lead",
-				Title:    request.Title,
-				Content:  request.Body,
-				Link:     request.DetailLink,
-				Source:   model.NotificationSourceLocal,
-				Level:    model.NotificationLevelInfo,
-				Metadata: string(metadata),
-			}) {
-				return errors.New("in-app notification notifier unavailable")
-			}
-			return nil
-		},
-		sendWeCom: func(ctx context.Context, account *model.WeComAccount, identity, content string) error {
-			_, err := weComService.SendAppMessage(ctx, account, &WeComSendMessageRequest{
-				ToUser:  identity,
-				MsgType: "text",
-				Content: content,
-			})
-			return err
-		},
-		sendFeishu: func(ctx context.Context, account *model.FeishuAccount, identity, content string) error {
-			receiveType := "open_id"
-			if strings.HasPrefix(identity, "oc_") {
-				receiveType = "chat_id"
-			}
-			return feishuIntegration.SendMessage(ctx, account.ID, identity, content, receiveType, "")
-		},
-		sendTelegram: func(ctx context.Context, account *model.TelegramAccount, identity, content string) error {
-			chatID, err := strconv.ParseInt(strings.TrimSpace(identity), 10, 64)
-			if err != nil || chatID == 0 {
-				return errors.New("invalid telegram recipient identity")
-			}
-			return telegramIntegration.SendMessage(ctx, account.ID, chatID, content)
-		},
+		preferenceFor: dependencies.PreferenceFor, tenantSenderFor: dependencies.TenantSenderFor,
+		weComFor: dependencies.WeComFor, feishuFor: dependencies.FeishuFor, telegramFor: dependencies.TelegramFor,
+		sendInApp: dependencies.SendInApp, sendWeCom: dependencies.SendWeCom,
+		sendFeishu: dependencies.SendFeishu, sendTelegram: dependencies.SendTelegram,
 	}
 }
 

@@ -545,7 +545,7 @@ func TestSCAcceptancePersonalScopeQueryAndAssistantIsolation(t *testing.T) {
 		"zhang": {"A", "B", "C"}, "li": {"D", "E", "F"},
 		"both": {"A", "B", "C", "D", "E", "F"},
 	})
-	toolset := service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(fixture.db, sourceAuthorizer)
+	toolset := service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(repository.NewSupplyChainAssistantStoreWithDB(fixture.db), sourceAuthorizer)
 	zhangScope := fixture.assistantScope("zhang", "A", "B", "C")
 	zhangItems, err := toolset.Execute(fixture.ctx, zhangScope, service.CRMAssistantToolCall{Name: service.CRMAssistantToolSupplyChainItems})
 	if err != nil {

@@ -42,10 +42,11 @@ func newSupplyChainEmployeeEvidenceAuthorizer(database *gorm.DB) service.SupplyC
 }
 
 func newCRMAssistantReadOnlyExecutorForProduction(database *gorm.DB) *service.CRMAssistantReadOnlyExecutor {
-	executor := service.NewCRMAssistantReadOnlyExecutor(database)
+	executor := service.NewCRMAssistantReadOnlyExecutor()
 	if database != nil {
 		acl := newSupplyChainSourceACL(database)
-		executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(database, acl))
+		store := repository.NewSupplyChainAssistantStoreWithDB(database)
+		executor.SetSupplyChainAssistant(service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(store, acl))
 	}
 	return executor
 }

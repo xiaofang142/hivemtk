@@ -7,11 +7,8 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
-	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
-
-	"gorm.io/gorm"
 )
 
 type CRMAssistantReadOnlyExecutor struct {
@@ -21,18 +18,11 @@ type CRMAssistantReadOnlyExecutor struct {
 	supplyChain *SupplyChainAssistantToolset
 }
 
-func NewCRMAssistantReadOnlyExecutor(databases ...*gorm.DB) *CRMAssistantReadOnlyExecutor {
-	var database *gorm.DB
-	if len(databases) > 0 {
-		database = databases[0]
-	} else {
-		database = _db.GetDB()
-	}
+func NewCRMAssistantReadOnlyExecutor() *CRMAssistantReadOnlyExecutor {
 	return &CRMAssistantReadOnlyExecutor{
-		permission:  NewCustomerPermissionService(),
-		crm360:      NewCRM360Service(),
-		reminders:   repository.NewFollowUpReminderRepository(),
-		supplyChain: NewSupplyChainAssistantToolset(database),
+		permission: NewCustomerPermissionService(),
+		crm360:     NewCRM360Service(),
+		reminders:  repository.NewFollowUpReminderRepository(),
 	}
 }
 
