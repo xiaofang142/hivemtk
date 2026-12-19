@@ -128,6 +128,9 @@ func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryT
 		if err := transaction.Create(&history).Error; err != nil {
 			return ErrSupplyChainOutboxUnavailable
 		}
+		if err := synchronizeSupplyChainNotificationEventStatus(transaction, write.TenantID, delivery.RecipientID); err != nil {
+			return err
+		}
 		updated = delivery
 		return nil
 	})
@@ -135,6 +138,78 @@ func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryT
 		return nil, nil, err
 	}
 	return &updated, &history, nil
+}
+
+func synchronizeSupplyChainNotificationEventStatus(transaction *gorm.DB, tenantID uint, recipientID uint64) error {
+	var recipient model.SupplyChainNotificationRecipient
+	if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, recipientID).First(&recipient).Error; err != nil {
+		return ErrSupplyChainOutboxUnavailable
+	}
+	var event model.SupplyChainNotificationEvent
+	if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND id = ?", tenantID, recipient.NotificationID).First(&event).Error; err != nil {
+		return ErrSupplyChainOutboxUnavailable
+	}
+	if event.Status == "failed" {
+		return nil
+	}
+	var deliveries []model.SupplyChainOutboxDelivery
+	if err := transaction.Table("supply_chain_outbox_deliveries AS deliveries").
+		Select("deliveries.status").
+		Joins("JOIN supply_chain_notification_recipients AS recipients ON recipients.tenant_id = deliveries.tenant_id AND recipients.id = deliveries.recipient_id").
+		Where("deliveries.tenant_id = ? AND recipients.notification_id = ?", tenantID, event.ID).
+		Find(&deliveries).Error; err != nil {
+		return ErrSupplyChainOutboxUnavailable
+	}
+	if len(deliveries) == 0 {
+		return ErrSupplyChainOutboxUnavailable
+	}
+	status := supplyChainNotificationEventStatus(deliveries)
+	if event.Status == status {
+		return nil
+	}
+	if err := transaction.Model(&model.SupplyChainNotificationEvent{}).
+		Where("tenant_id = ? AND id = ?", tenantID, event.ID).
+		Update("status", status).Error; err != nil {
+		return ErrSupplyChainOutboxUnavailable
+	}
+	return nil
+}
+
+func supplyChainNotificationEventStatus(deliveries []model.SupplyChainOutboxDelivery) string {
+	hasPending := false
+	hasUnknown := false
+	hasSuccessfulDelivery := false
+	allFailed := true
+	for _, delivery := range deliveries {
+		switch delivery.Status {
+		case "pending":
+			hasPending = true
+			allFailed = false
+		case "unknown":
+			hasUnknown = true
+			allFailed = false
+		case "sent", "delivered":
+			hasSuccessfulDelivery = true
+			allFailed = false
+		case "failed":
+		default:
+			return "pending"
+		}
+	}
+	if hasUnknown {
+		return "unknown"
+	}
+	if hasPending {
+		return "pending"
+	}
+	if allFailed {
+		return "failed"
+	}
+	if hasSuccessfulDelivery {
+		return "sent"
+	}
+	return "pending"
 }
 
 func (repository *supplyChainOutboxDeliveryRepository) available(ctx context.Context, tenantID uint) bool {
