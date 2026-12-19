@@ -13,7 +13,7 @@ export function updateSupplyChainAgent(payload) {
 }
 
 export function deleteSupplyChainAgent(payload) {
-  return http.delete('/api/supply-chain/config/agents', undefined, { data: payload })
+  return http.delete(`/api/supply-chain/config/agents/${encodeURIComponent(payload.agent_id)}`, undefined, { data: payload })
 }
 
 export function listSupplyChainBindings() {

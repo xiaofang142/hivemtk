@@ -147,8 +147,8 @@ describe('supplyChain API', () => {
     await listSupplyChainNotificationGroups()
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/account-notification-groups')
 
-    const payload = { agent_id: 1, expected_version: 2, reason: '删除停用定义' }
+    const payload = { agent_id: 'agent/with?reserved#chars', expected_version: 2, reason: '删除停用定义' }
     await deleteSupplyChainAgent(payload)
-    expect(http.delete).toHaveBeenCalledWith('/api/supply-chain/config/agents', undefined, { data: payload })
+    expect(http.delete).toHaveBeenCalledWith('/api/supply-chain/config/agents/agent%2Fwith%3Freserved%23chars', undefined, { data: payload })
   })
 })
