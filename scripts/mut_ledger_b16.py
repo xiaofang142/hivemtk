@@ -73,12 +73,12 @@ BAK_SUFFIX = ".b16bak"
 
 # 变异定义：(名字, 文件, 原文, 替身, 必须点名的用例)
 MUTS = [
-    ("M1 prepared 台账写失败不再拦下 send", "executor.go",
+    ("M1 prepared 台账写失败不再拦下 send", "executor_dispatch.go",
      '\t\t\treturn nil, fmt.Errorf("post_comment 未提交（prepared 台账未落，点击从未发生，本会话写能力已降级）: %w", err)',
      '\t\t\t_ = err',
      {"TestWSE2E_LedgerWriteFailureAbortsBeforeSend",
       "TestWSE2E_LedgerWriteFailureDegradesRestOfSession"}),
-    ("M2 会话级降级检查摘掉", "executor.go",
+    ("M2 会话级降级检查摘掉", "executor_step.go",
      "\t\tif why, broken := e.ledgerBrokenReason(session.ID); broken {",
      '\t\tif why, broken := "", false; broken {',
      {"TestWSE2E_LedgerWriteFailureDegradesRestOfSession"}),
@@ -94,13 +94,13 @@ MUTS = [
      "\t\tif stepCouldBeSubmit(step) {",
      "\t\tif false && stepCouldBeSubmit(step) {",
      {"TestWSE2E_UnknownLocatorTableTreatedAsWrite", "TestClassifyStepEffectThreeStates"}),
-    ("M6 越点未落账的步仍可报成功", "executor.go",
+    ("M6 越点未落账的步仍可报成功", "executor_dispatch.go",
      "\t\tif ledgerErr := errors.Join(sentLedgerErr, finalLedgerErr); ledgerErr != nil {",
      "\t\tif ledgerErr := errors.Join(sentLedgerErr, finalLedgerErr); false && ledgerErr != nil {",
      {"TestWSE2E_SentLedgerGapStillBlocksRetryRound"}),
     # M7 钉的是调用点实参：M3 已在 helper 里证明「不记缺口会漏」，但 helper 正确、
     # 调用点传 crossed=false 同样是漏——两处任一处松掉都必须有人红。
-    ("M7 sent 落账调用点不再标 crossed", "executor.go",
+    ("M7 sent 落账调用点不再标 crossed", "executor_dispatch.go",
      "model.StepSubmitSent, textHash, true)",
      "model.StepSubmitSent, textHash, false)",
      {"TestWSE2E_SentLedgerGapStillBlocksRetryRound"}),
@@ -130,22 +130,21 @@ def order_swap_mutation():
     于是 `sentLedgerErr` 声明两次、编译期就被抬走（executor.go:1010: no new variables），
     那是注码自身的缺陷，不是顺序锁抓住了缺陷。
     """
-    p = os.path.join(SVC, "executor.go")
+    p = os.path.join(SVC, "executor_dispatch.go")
     src = open(p, encoding="utf-8").read()
     i = src.index("\t\tif isSendGateReject(sendErr) {")
-    k = src.index("\t\t}\n", i) + len("\t\t}\n")
+    k = src.index("\n\t\t}\n", i) + len("\n\t\t}\n")
     j = src.index("sentLedgerErr := e.recordSubmitState", i)
     j_end = src.index("\n", j)
     gate_block = src[i:k]
     tail = src[k:j]
     sent_line = src[j:j_end+1]
-    # old 必须是**连续**片段（首轮我把 tail 结尾的缩进 rstrip 掉再拼 sent 行，锚点当场 0 命中）
-    return ("M8 闸门早返挪到落 sent 之后", "executor.go",
-            src[i:j_end+1], sent_line + gate_block + tail.rstrip() + "\n",
+    return ("M8 闸门早返挪到落 sent 之后", "executor_dispatch.go",
+            src[i:j_end+1], tail + sent_line + gate_block,
             {"TestSendGateOrderedBeforeSentLedger"})
 
 
-SRC = ["executor.go", "write_ledger.go"]
+SRC = ["executor.go", "executor_dispatch.go", "executor_step.go", "write_ledger.go"]
 RUN_RE = re.compile(r"^=== RUN\s+(\S+)", re.M)
 FAIL_RE = re.compile(r"^--- FAIL:\s+(\S+)", re.M)
 SKIP_RE = re.compile(r"^--- SKIP:\s+(\S+)", re.M)

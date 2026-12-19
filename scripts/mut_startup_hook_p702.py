@@ -131,7 +131,7 @@ def main() -> int:
                     env["POSTGRES_TEST_PASSWORD"] = line.split("=", 1)[1].strip()
                     break
     env["POSTGRES_TEST_PORT"] = env.get("POSTGRES_TEST_PORT") or "8232"
-    env["GOFLAGS"] = "-mod=mod"
+    env["GOFLAGS"] = "-p=1 -mod=mod"
     print(f"逐格日志目录：{LOGDIR}")
 
     with open(SRC, encoding="utf-8") as fh:
@@ -179,7 +179,7 @@ def main() -> int:
             print(f"[{label}] ANCHOR-MISS（补丁没落地）")
             broken += 1
             continue
-        with open(safe_resolve(SRC, ROOT), "w", encoding="utf-8") as fh:
+        with open(safe_resolve(os.path.relpath(SRC, ROOT), ROOT), "w", encoding="utf-8") as fh:
             fh.write(mutated)
         proc = subprocess.run(
             ["go", "test", "./internal/pkg/db/", "-run", f"^{TEST}$", "-count=1"],
@@ -204,7 +204,7 @@ def main() -> int:
                 print("      " + ln.strip())
             killed += 1
 
-        with open(safe_resolve(SRC, ROOT), "w", encoding="utf-8") as fh:
+        with open(safe_resolve(os.path.relpath(SRC, ROOT), ROOT), "w", encoding="utf-8") as fh:
             fh.write(original)   # 每刀用完立刻还原
         if md5(SRC) != orig_md5:
             print(f"[{label}] RESTORE-MISMATCH：这一格还原后的字节与基线不同，立刻停手")

@@ -28,6 +28,7 @@ NOT_A_BATTERY = {
                 "重定向落盘；`mut_ingest_dedup_r23.py` 的代码里没有仓库内落点（只在 docstring 里"
                 "引用这一族），故它不进成员名单——这条登记同时是本门的一处口径盲区：argv 指进树内"
                 "的一次性读数不会有驱动归属",
+    "MenuRouteAudit": "`scripts/menu-route-role-audit.py` 是静态取证器，不执行源码变异；其名册不属于反向变异电池。",
 }
 DEFERRED = {
     "mut_send_verify_b24.py": (

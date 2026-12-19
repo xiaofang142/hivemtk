@@ -78,15 +78,15 @@ EXPECT_RAN = len(TESTS)
 # (名字, 文件, 原文, 替身, 必须点名的用例)
 MUTS = [
     # —— 批16 电池没覆盖到的那道真闸门 ——
-    ("M9 D7 post_comment 确认闸门摘掉", "executor.go",
-     "\t\tif task.RequireConfirm {\n\t\t\tout, why := e.waitForConfirm(",
-     "\t\tif false && task.RequireConfirm {\n\t\t\tout, why := e.waitForConfirm(",
+    ("M9 D7 post_comment 确认闸门摘掉", "executor_dispatch.go",
+     "\t\tif task.RequireConfirm {\n\t\t\tout, why := e.awaitConfirmGate(",
+     "\t\tif false && task.RequireConfirm {\n\t\t\tout, why := e.awaitConfirmGate(",
      {"TestWSE2E_D7GateHoldsSendUntilConfirmed", "TestWSE2E_D7AbortBeforeConfirmNeverSends"}),
 
     # —— B1：0 行受影响必须算失败 ——
     ("M10 台账 0 行受影响放回 nil", "step.go",
-     "\tif res.RowsAffected == 0 {",
-     "\tif false && res.RowsAffected == 0 {",
+    '\tif res.RowsAffected == 0 {\n\t\treturn fmt.Errorf("台账写入命中 0 行',
+     '\tif false && res.RowsAffected == 0 {\n\t\treturn fmt.Errorf("台账写入命中 0 行',
      {"TestLedgerUpdateOnMissingRowFails"}),
 
     # —— B2：缺口不得再挂自动重试（三个独立落点各一刀）——
@@ -137,7 +137,7 @@ MUTS = [
      "\tledgerWriteAttempts  = 3",
      "\tledgerWriteAttempts  = 1",
      {"TestTransientLedgerWriteFailureRecoversWithoutGap"}),
-    ("M19 通用写步「命令成功即绿」不受台账约束", "executor.go",
+    ("M19 通用写步「命令成功即绿」不受台账约束", "executor_step.go",
      "\t\t\tif ledgerErr != nil {\n\t\t\t\tmsg := fmt.Sprintf(\"写步已下发但台账未落",
      "\t\t\tif false && ledgerErr != nil {\n\t\t\t\tmsg := fmt.Sprintf(\"写步已下发但台账未落",
      {"TestGenericWriteStepLedgerFailureJudgedRed"}),
@@ -148,6 +148,8 @@ EQUIV = {}
 
 FILES = {
     "executor.go": safe_resolve(os.path.join(os.path.relpath(SVC, ROOT), "executor.go"), ROOT),
+    "executor_dispatch.go": safe_resolve(os.path.join(os.path.relpath(SVC, ROOT), "executor_dispatch.go"), ROOT),
+    "executor_step.go": safe_resolve(os.path.join(os.path.relpath(SVC, ROOT), "executor_step.go"), ROOT),
     "write_ledger.go": safe_resolve(os.path.join(os.path.relpath(SVC, ROOT), "write_ledger.go"), ROOT),
     "feedback.go": safe_resolve(os.path.join(os.path.relpath(SVC, ROOT), "feedback.go"), ROOT),
     "step.go": safe_resolve(os.path.join(os.path.relpath(REPOLAYER, ROOT), "step.go"), ROOT),
@@ -220,7 +222,7 @@ def recover_stale_backups(used):
     """上一次电池若被中途 kill，注码现场会留在工作树里（.bak 还在）。
     先按备份还原再算基线 md5，否则基线取的就是**被注码的**文本，之后每次「还原」都在还原缺陷。"""
     for f in used:
-        bak = FILES[f] + BAK_SUFFIX
+        bak = os.fspath(FILES[f]) + BAK_SUFFIX
         if os.path.exists(bak):
             shutil.copy2(bak, FILES[f])
             os.remove(bak)
@@ -269,7 +271,7 @@ def main():
     for f in used:
         p = FILES[f]
         base[f] = md5(p)
-        backups[f] = p + BAK_SUFFIX
+        backups[f] = os.fspath(p) + BAK_SUFFIX
         shutil.copy2(p, backups[f])
     print("注码目标目录: " + ROOT)
     print("基线 md5: " + "  ".join(f"{f}={base[f][:8]}" for f in used))
