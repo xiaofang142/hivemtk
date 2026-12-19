@@ -62,7 +62,7 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	write.BeforeState = strings.TrimSpace(write.BeforeState)
 	write.AfterState = strings.TrimSpace(write.AfterState)
 	write.IdempotencyKey = strings.TrimSpace(write.IdempotencyKey)
-	if notificationID == "" || write.ActorUserID == 0 || write.CustomerID == "" || write.Action == "delivered" ||
+	if notificationID == "" || write.ActorUserID == 0 || (write.CustomerID == "" && !supplyChainEmployeeObservationActionRecord(write.Action)) || write.Action == "delivered" ||
 		!validSupplyChainEmployeeAction(write.Action) || len(write.Reason) > 500 ||
 		len(write.BeforeState) > 24 || len(write.AfterState) > 24 || len(write.IdempotencyKey) > 128 {
 		return nil, ErrSupplyChainEmployeeActionInvalid
@@ -193,7 +193,7 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 			break
 		}
 	}
-	if !customerFound {
+	if !customerFound && write.CustomerID != "" {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
 	if write.EvidenceID != "" {
@@ -206,8 +206,11 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 		}
 		evidenceCustomerMatches := false
 		for _, item := range pairItems {
-			if item.ID == evidence.ItemID && item.CustomerID == write.CustomerID {
+			if item.ID == evidence.ItemID && (write.CustomerID == "" || item.CustomerID == write.CustomerID) {
 				evidenceCustomerMatches = true
+				if write.CustomerID == "" {
+					write.CustomerID = item.CustomerID
+				}
 				break
 			}
 		}
@@ -317,6 +320,15 @@ func supplyChainEmployeeTransitionAllowed(current, next string) bool {
 func validSupplyChainEmployeeAction(action string) bool {
 	switch action {
 	case "accepted", "rejected", "interested", "dismissed", "claimed", "assigned", "qualified", "contacted", "resolved", "reopened", "read", "opened", "source_clicked", "evidence_accessed":
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainEmployeeObservationActionRecord(action string) bool {
+	switch action {
+	case "read", "opened", "source_clicked", "evidence_accessed":
 		return true
 	default:
 		return false

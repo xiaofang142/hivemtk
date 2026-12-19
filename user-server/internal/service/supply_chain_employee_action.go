@@ -44,6 +44,10 @@ type SupplyChainEmployeeActionContextAuthorizer interface {
 	AuthorizeSupplyChainEmployeeAction(context.Context, SupplyChainEmployeeActionAuthorizationRequest) (bool, error)
 }
 
+type SupplyChainEmployeeActionCustomerResolver interface {
+	ResolveSupplyChainEmployeeActionCustomer(context.Context, SupplyChainEmployeeActionAuthorizationRequest) (string, error)
+}
+
 type SupplyChainEmployeeActionService interface {
 	RecordSupplyChainEmployeeAction(context.Context, SupplyChainEmployeeActionRequest) (*model.SupplyChainEmployeeAction, error)
 }
@@ -70,7 +74,9 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 	request.EvidenceID = strings.TrimSpace(request.EvidenceID)
 	request.CustomerID = strings.TrimSpace(request.CustomerID)
 	request.IdempotencyKey = strings.TrimSpace(request.IdempotencyKey)
-	if request.NotificationID == "" || request.CustomerID == "" || request.ActorUserID == 0 ||
+	observation := SupplyChainEmployeeObservationAction(request.Action)
+	if request.NotificationID == "" || request.ActorUserID == 0 ||
+		(!observation && request.CustomerID == "") ||
 		!supplyChainEmployeeActionAllowed(request.Action) ||
 		len(request.Reason) > 500 || len(request.BeforeState) > 24 || len(request.AfterState) > 24 ||
 		len(request.IdempotencyKey) > 128 {
@@ -82,7 +88,6 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 	if request.Action == "dismissed" && request.Reason == "" {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
-	observation := supplyChainEmployeeObservationAction(request.Action)
 	if observation && request.BeforeState != request.AfterState {
 		return nil, ErrSupplyChainEmployeeActionInvalid
 	}
@@ -112,6 +117,15 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 	} else if !contextAuthorized {
 		return nil, ErrSupplyChainEmployeeActionUnavailable
 	}
+	if observation && request.CustomerID == "" {
+		if resolver, ok := service.authorizer.(SupplyChainEmployeeActionCustomerResolver); ok {
+			derivedCustomer, err := resolver.ResolveSupplyChainEmployeeActionCustomer(ctx, authorizationRequest)
+			if err != nil || strings.TrimSpace(derivedCustomer) == "" {
+				return nil, ErrSupplyChainEmployeeActionUnavailable
+			}
+			request.CustomerID = strings.TrimSpace(derivedCustomer)
+		}
+	}
 	write := repository.SupplyChainEmployeeEventWrite{
 		ActorUserID: request.ActorUserID, Action: request.Action, CustomerID: request.CustomerID,
 		EvidenceID: request.EvidenceID, Reason: request.Reason, IdempotencyKey: request.IdempotencyKey,
@@ -119,7 +133,7 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 	return service.repository.RecordEmployeeAction(ctx, request.TenantID, request.NotificationID, write)
 }
 
-func supplyChainEmployeeObservationAction(action string) bool {
+func SupplyChainEmployeeObservationAction(action string) bool {
 	switch action {
 	case "read", "opened", "source_clicked", "evidence_accessed":
 		return true

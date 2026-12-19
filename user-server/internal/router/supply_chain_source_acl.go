@@ -878,33 +878,60 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 	if err != nil || !groupCurrent || !identityBound {
 		return false, err
 	}
-	for _, item := range []model.SupplyChainItem{buyerItem, sellerItem} {
-		customerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, item.CustomerID)
-		if err != nil {
-			return false, err
-		}
-		if !customerAllowed || !supplyChainCustomerScopeAllowsAccount(scope, item.SourceAccountID) {
+	buyerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, buyerItem.CustomerID)
+	if err != nil {
+		return false, err
+	}
+	buyerAllowed = buyerAllowed && supplyChainCustomerScopeAllowsAccount(scope, buyerItem.SourceAccountID)
+	sellerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, sellerItem.CustomerID)
+	if err != nil {
+		return false, err
+	}
+	sellerAllowed = sellerAllowed && supplyChainCustomerScopeAllowsAccount(scope, sellerItem.SourceAccountID)
+	observation := service.SupplyChainEmployeeObservationAction(request.Action)
+	if !buyerAllowed && !sellerAllowed {
+		return false, nil
+	}
+	if !observation && (!buyerAllowed || !sellerAllowed) {
+		return false, nil
+	}
+	customerID := strings.TrimSpace(request.CustomerID)
+	if customerID == "" {
+		if !observation || (buyerAllowed && sellerAllowed) {
 			return false, nil
 		}
-		var evidenceRows []model.SupplyChainItemEvidence
-		if err := acl.database.WithContext(ctx).
-			Where("tenant_id = ? AND item_id = ?", request.TenantID, item.ID).Find(&evidenceRows).Error; err != nil {
-			return false, err
-		}
-		for _, evidence := range evidenceRows {
-			if evidence.TenantID != request.TenantID || evidence.ItemID != item.ID ||
-				(item.CurrentRevision > 0 && evidence.ItemRevision > item.CurrentRevision) {
+	} else if customerID != buyerItem.CustomerID && customerID != sellerItem.CustomerID {
+		return false, nil
+	} else if observation {
+		switch customerID {
+		case buyerItem.CustomerID:
+			if !buyerAllowed {
 				return false, nil
 			}
-			allowed, err := acl.supplyChainACLEvidenceAllowed(ctx, request.TenantID, request.ActorUserID, scope, item, evidence)
-			if err != nil || !allowed {
-				return false, err
+		case sellerItem.CustomerID:
+			if !sellerAllowed {
+				return false, nil
 			}
 		}
 	}
-	customerID := strings.TrimSpace(request.CustomerID)
-	if customerID == "" || (customerID != buyerItem.CustomerID && customerID != sellerItem.CustomerID) {
-		return false, nil
+	if !observation {
+		for _, item := range []model.SupplyChainItem{buyerItem, sellerItem} {
+			var evidenceRows []model.SupplyChainItemEvidence
+			if err := acl.database.WithContext(ctx).
+				Where("tenant_id = ? AND item_id = ?", request.TenantID, item.ID).Find(&evidenceRows).Error; err != nil {
+				return false, err
+			}
+			for _, evidence := range evidenceRows {
+				if evidence.TenantID != request.TenantID || evidence.ItemID != item.ID ||
+					(item.CurrentRevision > 0 && evidence.ItemRevision > item.CurrentRevision) {
+					return false, nil
+				}
+				allowed, err := acl.supplyChainACLEvidenceAllowed(ctx, request.TenantID, request.ActorUserID, scope, item, evidence)
+				if err != nil || !allowed {
+					return false, err
+				}
+			}
+		}
 	}
 	if evidenceID := strings.TrimSpace(request.EvidenceID); evidenceID != "" {
 		var evidence model.SupplyChainItemEvidence
@@ -918,14 +945,22 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 		}
 		matchedItem := model.SupplyChainItem{}
 		matched := false
-		for _, item := range []model.SupplyChainItem{buyerItem, sellerItem} {
-			if evidence.ItemID == item.ID {
-				matchedItem = item
+		matchedAllowed := false
+		for _, side := range []struct {
+			item    model.SupplyChainItem
+			allowed bool
+		}{
+			{item: buyerItem, allowed: buyerAllowed},
+			{item: sellerItem, allowed: sellerAllowed},
+		} {
+			if evidence.ItemID == side.item.ID {
+				matchedItem = side.item
 				matched = true
+				matchedAllowed = side.allowed
 				break
 			}
 		}
-		if !matched || matchedItem.CustomerID != customerID || evidence.TenantID != request.TenantID ||
+		if !matched || !matchedAllowed || (customerID != "" && matchedItem.CustomerID != customerID) || evidence.TenantID != request.TenantID ||
 			(itemRevisionBeyondCurrent(matchedItem.CurrentRevision, evidence.ItemRevision)) {
 			return false, nil
 		}
@@ -935,6 +970,56 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 		}
 	}
 	return true, nil
+}
+
+func (acl *supplyChainSourceACL) ResolveSupplyChainEmployeeActionCustomer(ctx context.Context, request service.SupplyChainEmployeeActionAuthorizationRequest) (string, error) {
+	allowed, err := acl.AuthorizeSupplyChainEmployeeAction(ctx, request)
+	if err != nil || !allowed {
+		return "", err
+	}
+	event, _, err := acl.notificationEvent(ctx, request.TenantID, request.NotificationID)
+	if err != nil || strings.TrimSpace(event.PairID) == "" {
+		return "", err
+	}
+	var pair model.SupplyChainMatchPair
+	err = acl.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", request.TenantID, event.PairID).First(&pair).Error
+	if err != nil {
+		return "", err
+	}
+	scope, ok, err := acl.resolveViewerScope(ctx, request.TenantID, request.ActorUserID)
+	if err != nil || !ok {
+		return "", err
+	}
+	now := time.Now().UTC()
+	var customers []string
+	for _, side := range []struct {
+		itemID   string
+		role     string
+		revision uint
+	}{
+		{itemID: pair.BuyerItemID, role: model.SupplyChainRoleBuyer, revision: pair.BuyerRevision},
+		{itemID: pair.SellerItemID, role: model.SupplyChainRoleSeller, revision: pair.SellerRevision},
+	} {
+		item, current, itemErr := acl.currentPairItem(ctx, request.TenantID, side.itemID, side.role, side.revision, now)
+		if itemErr != nil {
+			return "", itemErr
+		}
+		if !current {
+			continue
+		}
+		customerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, item.CustomerID)
+		if err != nil {
+			return "", err
+		}
+		if customerAllowed && supplyChainCustomerScopeAllowsAccount(scope, item.SourceAccountID) {
+			customers = append(customers, item.CustomerID)
+		}
+	}
+	if len(customers) != 1 {
+		return "", nil
+	}
+	return customers[0], nil
 }
 
 func itemRevisionBeyondCurrent(current, evidenceRevision uint) bool {
