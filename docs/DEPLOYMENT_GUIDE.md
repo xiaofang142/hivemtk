@@ -314,6 +314,28 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | `LEAD_CONTEXT_WINDOW_ROUNDS` | 十进制正整数，默认 `12` 轮；空、非整数或非正数用默认值，大于 `50` 截为 `50` | 两层流水线建立周期策略时读取，写入冻结策略的 `WindowRounds`；调整不会重写已有周期的冻结策略。只控制线索周期上下文轮数，不改变消息触发阈值；扩大窗口会增加上下文读取与推理负载，仍受分片和总预算限制。读取点：[轮数解析](../user-server/internal/service/lead_two_layer.go) · [周期策略](../user-server/internal/service/lead_analysis_cycle.go)。 |
 | `LEAD_REACT_TIMEOUT_MS` | 十进制正整数，单位毫秒，默认 `90000`；空、非整数或非正数用默认值，有效正值按 `5000`–`110000` 毫秒限制 | 每次线索 ReAct 只读取证循环开始时读取，最多 3 轮共享总预算，父 context 可以更早取消；不是单次模型请求的独立超时，也不延长周期租约。过短会产生 `timeout` 降级并阻止不完整判定完成，调大需核对上游模型延迟和周期处理时间。读取点：[ReAct 预算与循环](../user-server/internal/service/lead_react.go)。 |
 
+#### 供应链 worker 的进程级配置
+
+以下设置均为进程级环境变量，不是租户参数。默认保持关闭；仅记录其解析规则，不表示本轮验收允许启用。提取 worker 还要求模型版本、数据依赖和可用模型路由。匹配及 outbox dispatch 各自独立控制。outbox dispatch 开启本身不会发送外部消息；实际发送还需要单独的 sender 开关及至少一个受支持渠道。合成验收以外不得将渠道指向真实收件人。
+
+| 变量 | 类型、默认与解析 | 用途、限制 |
+|---|---|---|
+| `SUPPLY_CHAIN_EXTRACTION_ENABLED` | 布尔开关，默认关闭；提取 worker 接受去首尾空白、忽略大小写后的 `true`、`1`、`on`、`yes`、`enabled` | 请求启用供应链事实提取；仍需非空模型版本及可用依赖/模型路由，否则 worker 不会启动。 |
+| `SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION` | 字符串，默认空 | 冻结提取任务使用的模型版本标识；空值会阻止生产提取 worker 启用。 |
+| `SUPPLY_CHAIN_EXTRACTION_MODEL` | 字符串，默认空 | 可选的提取模型请求覆盖；空值不提供该覆盖。模型提供方与路由仍由既有 LLM dispatcher 配置决定。 |
+| `SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS` | 十进制整数，默认 `120` 秒；有效范围 `1`–`3600`，空值、非整数或越界时回退默认值 | 提取任务租约时长。 |
+| `SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS` | 十进制整数，默认 `30000` 毫秒；有效范围 `100`–`600000`，空值、非整数或越界时回退默认值 | 单次提取模型调用超时预算。 |
+| `SUPPLY_CHAIN_EXTRACTION_MAX_ATTEMPTS` | 十进制整数，默认 `3`；有效范围 `1`–`20`，空值、非整数或越界时回退默认值 | 提取任务最大尝试次数。 |
+| `SUPPLY_CHAIN_EXTRACTION_CONTEXT_CHARS` | 十进制整数，默认 `12000`；有效范围 `256`–`1000000`，空值、非整数或越界时回退默认值 | 提取上下文字符预算。 |
+| `SUPPLY_CHAIN_MATCH_ENABLED` | 布尔开关，默认关闭；接受去空白并忽略大小写后的 `true`、`1`、`yes`、`on` | 请求启动匹配 worker。 |
+| `SUPPLY_CHAIN_OUTBOX_ENABLED` | 布尔开关，默认关闭；解析规则同匹配开关 | 请求启动 outbox dispatch。即使开启，也不等同于允许渠道发送。 |
+| `SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS` | 十进制整数，默认 `5` 秒；有效范围 `1`–`3600`，空值、非整数或越界时回退默认值 | worker 轮询间隔。 |
+| `SUPPLY_CHAIN_WORKER_BATCH_SIZE` | 十进制整数，默认 `50`；有效范围 `1`–`500`，空值、非整数或越界时回退默认值 | 每轮 worker/outbox 处理数量上限。 |
+| `SUPPLY_CHAIN_OUTBOX_SEND_ENABLED` | 布尔开关，默认关闭；解析规则同匹配开关 | sender 的独立总开关；关闭时即使 dispatch 开启也不会构造渠道 sender。 |
+| `SUPPLY_CHAIN_OUTBOX_CHANNELS` | 逗号分隔的渠道白名单，默认空；仅识别 `in_app`、`wecom`、`feishu`、`telegram`，逐项去空白并忽略大小写 | sender 开关开启且至少一个值有效时才配置对应渠道；空列表或无效列表保持 sender 关闭。 |
+
+提取开关接受的 `enabled` 不适用于匹配、outbox dispatch 和 sender 开关。调整任一键均须先核对对应验收门、合成租户和受控接收路径；本表不是启用或外发操作指南。
+
 > **换掉"已经装好的那台"的超管口令，不能靠重跑 bootstrap。** `SEED_PASSWORD=… bash scripts/bootstrap.sh`
 > 只在**新装 / 库里还没有 admin 行**时决定口令；存量实例上它三重失效：`system_users` 上有 v3_36.0 装的两把守卫触发器
 > （`trg_guard_initial_admin_password` 拒绝对 id=1 的 `password` 做任何 UPDATE，`trg_guard_initial_admin_delete` 拒删 id=1，

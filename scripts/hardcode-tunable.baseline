@@ -401,3 +401,5 @@ HTTPIngestMaxBodySize
 AgentSchedulerLeadWindow
 AgentSchedulerQuotaInterval
 ReplyBatchPendingTimeout
+
+SupplyChainMatchTaskStateMaxAttempts

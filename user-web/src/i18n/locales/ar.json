@@ -1488,7 +1488,6 @@
     "description": "الوصف",
     "filterByAction": "تصفية حسب الإجراء",
     "passwordMismatch": "كلمتا المرور غير متطابقتين",
-    "passwordTooShort": "يجب أن تكون كلمة المرور 6 أحرف على الأقل",
     "operationSuccess": "تمت العملية بنجاح",
     "operationFailed": "فشلت العملية",
     "confirmResetPassword": "[AR] Are you sure to reset this account's password? The old password will be invalidated immediately.",

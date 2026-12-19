@@ -311,7 +311,6 @@
     "description": "説明",
     "filterByAction": "操作でフィルター",
     "passwordMismatch": "パスワードが一致しません",
-    "passwordTooShort": "パスワードは6文字以上で入力してください",
     "operationSuccess": "操作成功",
     "operationFailed": "操作失敗",
     "confirmResetPassword": "[JA] Are you sure to reset this account's password? The old password will be invalidated immediately.",

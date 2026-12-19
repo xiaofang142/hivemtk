@@ -311,7 +311,6 @@
     "description": "Description",
     "filterByAction": "Filter by Action",
     "passwordMismatch": "The two passwords do not match",
-    "passwordTooShort": "La contraseña debe tener al menos 6 caracteres",
     "operationSuccess": "Operation successful",
     "operationFailed": "Operation failed",
     "confirmToggle": "Are you sure to {enabled} this account?",
