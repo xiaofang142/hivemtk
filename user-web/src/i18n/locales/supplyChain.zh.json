@@ -367,6 +367,7 @@
       "restrictedDescription": "当前账号没有该线索双方及来源权限，仅显示安全待办提示，不展示隐藏客户、规格、价格、匹配数量或原话。",
       "missingContext": "请填写通知 ID 与触发客户 ID",
       "loadFailed": "加载员工线索失败",
+      "notFound": "通知不存在或已失效",
       "links": "关联入口",
       "customer360Link": "打开客户 360",
       "crmProfileLink": "打开 CRM 资料",

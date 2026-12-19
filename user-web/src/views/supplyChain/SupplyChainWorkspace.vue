@@ -1957,13 +1957,13 @@ async function loadLeadContext({ recordOpen = true } = {}) {
     payload = await supplyChainApi.getSupplyChainNotificationDetail(notificationId, recipientId)
   } catch (error) {
     const status = error?.status || error?.response?.status
-    if (status === 403 || status === 404) {
+    if (status === 403) {
       lead.detail = normalizeLeadDetail({ kind: 'safe_task', task: t('supplyChain.workspace.lead.safeTaskDefault') })
       lead.loaded = true
       lead.loading = false
       return false
     }
-    lead.error = errorText(error, 'supplyChain.workspace.lead.loadFailed')
+    lead.error = errorText(error, status === 404 ? 'supplyChain.workspace.lead.notFound' : 'supplyChain.workspace.lead.loadFailed')
     lead.loaded = false
     lead.loading = false
     ElMessage.error(lead.error)
@@ -2001,7 +2001,11 @@ async function markNotificationRead() {
     return
   }
   try {
-    const response = await supplyChainApi.markSupplyChainNotificationRead(lead.notificationId)
+    const response = await supplyChainApi.markSupplyChainNotificationRead(lead.notificationId, {
+      before_state: lead.status,
+      after_state: lead.status,
+      reason: 'read'
+    })
     lead.notificationRead = true
     appendTimeline('read', lead.status, lead.status, '', response)
     ElMessage.success(t('supplyChain.workspace.actions.readSuccess'))
@@ -2030,8 +2034,23 @@ async function onSourceClick(evidence, customerId, destination) {
     })
     appendTimeline('source_clicked', lead.status, lead.status, '', response)
     ElMessage.success(t('supplyChain.workspace.actions.sourceSuccess'))
+    if (evidence?.evidence_id) {
+      try {
+        await supplyChainApi.recordSupplyChainEmployeeAction(lead.notificationId, {
+          action: 'evidence_accessed',
+          customer_id: targetCustomerId,
+          evidence_id: evidence.evidence_id,
+          before_state: lead.status,
+          after_state: lead.status,
+          reason: '查看来源证据'
+        })
+      } catch {
+        // 证据查看审计失败不阻断导航，来源点击已留痕。
+      }
+    }
   } catch (error) {
     ElMessage.error(errorText(error, 'supplyChain.workspace.errors.operationFailed'))
+    return
   }
   navigateEvidence(targetCustomerId, evidence, destination)
 }

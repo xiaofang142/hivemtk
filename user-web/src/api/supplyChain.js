@@ -1,5 +1,4 @@
 import { http } from '@/utils/request'
-import { notificationApi } from '@/api/notification'
 
 export function listSupplyChainAgents() {
   return http.get('/api/supply-chain/config/agents')
@@ -71,8 +70,11 @@ export function getSupplyChainNotificationDetail(notificationId, recipientId) {
   )
 }
 
-export function markSupplyChainNotificationRead(notificationId) {
-  return notificationApi.markRead(encodeURIComponent(notificationId))
+export function markSupplyChainNotificationRead(notificationId, payload = {}) {
+  return http.post(
+    `/api/supply-chain/notifications/${encodeURIComponent(notificationId)}/read`,
+    payload
+  )
 }
 
 export function recordSupplyChainEmployeeAction(notificationId, payload) {

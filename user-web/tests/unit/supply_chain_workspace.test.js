@@ -561,8 +561,11 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
 
     await wrapper.get('[data-testid="lead-mark-read"]').trigger('click')
     await settle(wrapper)
-    expect(supplyChainApi.markSupplyChainNotificationRead).toHaveBeenCalledWith('notif-1')
-    expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
+    expect(supplyChainApi.markSupplyChainNotificationRead).toHaveBeenCalledWith('notif-1', expect.objectContaining({
+      before_state: 'unprocessed',
+      after_state: 'unprocessed',
+      reason: 'read'
+    }))
     expect(wrapper.get('[data-testid="lead-read-state"]').text()).toBe('已读')
     expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
   })

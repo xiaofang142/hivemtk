@@ -98,7 +98,7 @@ describe('supplyChain API', () => {
 
   it('通知已读、打开、来源点击与业务处置使用彼此独立的接口或动作', async () => {
     await markSupplyChainNotificationRead('notif-1')
-    expect(http.post).toHaveBeenCalledWith('/api/auth/notifications/notif-1/read')
+    expect(http.post).toHaveBeenCalledWith('/api/supply-chain/notifications/notif-1/read', {})
 
     await recordSupplyChainEmployeeAction('notif-1', { action: 'claimed', customer_id: 'cust-1', before_state: 'unprocessed', after_state: 'claimed' })
     expect(http.post).toHaveBeenCalledWith('/api/supply-chain/notifications/notif-1/actions', {
