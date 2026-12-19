@@ -608,13 +608,15 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 			invalidateAgentContexts(*oldID)
 		}
 	}
-	needsDisplay, err := channelAccountRequiresDisplay(ctx, s.channels, tenantID, in.ChannelID)
-	if err != nil {
-		return err
-	}
-	if needsDisplay && s.displayChannels != nil {
-		if err := s.displayChannels.EnsureForLinkedAccount(ctx, tenantID, id, strings.TrimSpace(in.Name)); err != nil {
-			return fmt.Errorf("补齐账号展示配置失败: %w", err)
+	if s.displayChannels != nil && s.channels != nil {
+		needsDisplay, err := channelAccountRequiresDisplay(ctx, s.channels, tenantID, in.ChannelID)
+		if err != nil {
+			return err
+		}
+		if needsDisplay {
+			if err := s.displayChannels.EnsureForLinkedAccount(ctx, tenantID, id, strings.TrimSpace(in.Name)); err != nil {
+				return fmt.Errorf("补齐账号展示配置失败: %w", err)
+			}
 		}
 	}
 	return nil

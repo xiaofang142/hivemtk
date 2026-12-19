@@ -21,7 +21,7 @@ func NewWebDisplayChannelBackfillMigration(db *gorm.DB) *WebDisplayChannelBackfi
 	return &WebDisplayChannelBackfillMigration{db: db}
 }
 
-func (*WebDisplayChannelBackfillMigration) Version() string { return "v3.175.0" }
+func (*WebDisplayChannelBackfillMigration) Version() string { return "v3.179.0" }
 
 func (*WebDisplayChannelBackfillMigration) Name() string {
 	return "Web 渠道账号展示配置回填"
