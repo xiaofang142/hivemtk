@@ -16,6 +16,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func supplyChainNotificationDetailBool(value bool) *bool {
+	return &value
+}
+
+func supplyChainNotificationDetailUint64(value uint64) *uint64 {
+	return &value
+}
+
 type supplyChainNotificationDetailServiceStub struct {
 	calls   int
 	request service.SupplyChainNotificationDetailRequest
@@ -50,6 +58,7 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 		EventStatus: "notified", EventViewLevel: "full", TemplateVersion: 1, GroupVersion: 5,
 		PairID: "pair-1", PairStatus: "notified", FitClass: "fit", QualificationJSON: `{"hard":"pass"}`,
 		PriceReason: "预算内", MatchScopeID: "scope-1", MatchScopeVersion: 2,
+		MatchExists: supplyChainNotificationDetailBool(true), MatchCount: supplyChainNotificationDetailUint64(1),
 		Buyer: &service.SupplyChainNotificationSideSummary{
 			TenantID: 19, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
 			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业", Price: "预算8000", TimeLocation: "12月21日上海",
@@ -88,7 +97,8 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 	if data["event_status"] != "notified" || data["event_view_level"] != "full" || data["template_version"] != float64(1) ||
 		data["group_version"] != float64(5) || data["pair_id"] != "pair-1" || data["pair_status"] != "notified" ||
 		data["fit_class"] != "fit" || data["qualification_json"] != `{"hard":"pass"}` || data["price_reason"] != "预算内" ||
-		data["match_scope_id"] != "scope-1" || data["match_scope_version"] != float64(2) {
+		data["match_scope_id"] != "scope-1" || data["match_scope_version"] != float64(2) ||
+		data["match_exists"] != true || data["match_count"] != float64(1) {
 		t.Fatalf("detail metadata is wrong: %s", recorder.Body.String())
 	}
 	buyer, ok := data["buyer"].(map[string]any)
@@ -148,7 +158,7 @@ func TestSupplyChainNotificationDetailControllerSafeTaskAndUniformDenial(t *test
 		if _, exists := envelope.Data["seller"]; exists {
 			t.Fatalf("safe task must not include seller: %s", recorder.Body.String())
 		}
-		for _, key := range []string{"event_status", "event_view_level", "template_version", "group_version", "pair_id", "pair_status", "fit_class", "qualification_json", "price_reason", "match_scope_id", "match_scope_version"} {
+		for _, key := range []string{"event_status", "event_view_level", "template_version", "group_version", "pair_id", "pair_status", "fit_class", "qualification_json", "price_reason", "match_scope_id", "match_scope_version", "match_exists", "match_count"} {
 			if _, exists := envelope.Data[key]; exists {
 				t.Fatalf("safe task must not include %s: %s", key, recorder.Body.String())
 			}
