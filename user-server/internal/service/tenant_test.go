@@ -93,6 +93,9 @@ func TestTenantService_Register_Success(t *testing.T) {
 	if got.Token == "" {
 		t.Error("应直接签发登录令牌")
 	}
+	if got.UserID == 0 {
+		t.Error("响应 user_id 应非零，供注册后刷新恢复会话")
+	}
 
 	// 租户行落库且状态正常
 	var tn model.Tenant
@@ -124,6 +127,12 @@ func TestTenantService_Register_Success(t *testing.T) {
 	if admin.Role != model.SystemUserRoleAdmin {
 		t.Errorf("开户管理员角色应为 admin，实为 %q", admin.Role)
 	}
+	if got.UserID != admin.ID {
+		t.Errorf("响应 user_id 应为开户管理员 %d，实为 %d", admin.ID, got.UserID)
+	}
+	if admin.RealName != req.LegalPerson {
+		t.Errorf("管理员真实姓名应取负责人 %q，实为 %q", req.LegalPerson, admin.RealName)
+	}
 	if admin.Password == req.Password {
 		t.Error("密码必须哈希存储")
 	}
@@ -135,6 +144,24 @@ func TestTenantService_Register_Success(t *testing.T) {
 	}
 	if claims.TenantID != got.TenantID {
 		t.Errorf("令牌租户应为 %d，实为 %d", got.TenantID, claims.TenantID)
+	}
+}
+
+// TestTenantService_Register_InvalidUnifiedSocialCreditCode 统一社会信用代码非空时必须为 18 位合法字符
+func TestTenantService_Register_InvalidUnifiedSocialCreditCode(t *testing.T) {
+	withTenantMode(t, tenant.ModeOn)
+	setupTenantTestDB(t)
+	svc := NewTenantService()
+
+	for _, code := range []string{"123", "91330100MA2XXXXX1I", "91330100ma2xxxxx1a"} {
+		t.Run(code, func(t *testing.T) {
+			req := validRegisterReq()
+			req.LicenseNo = code
+			_, err := svc.RegisterTenant(context.Background(), req, "10.0.0.6", "TestUA/1.0")
+			if code := mustBizCode(t, err); code != bizerr.CodeModuleRegistrationIncomplete {
+				t.Errorf("期望开户登记校验错误 %d，实为 %d", bizerr.CodeModuleRegistrationIncomplete, code)
+			}
+		})
 	}
 }
 

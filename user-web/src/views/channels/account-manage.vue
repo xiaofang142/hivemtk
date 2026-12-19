@@ -265,6 +265,8 @@
           <el-input
             v-model="form.name"
             placeholder="请输入账号名称"
+            maxlength="100"
+            show-word-limit
           />
         </el-form-item>
         <el-form-item
@@ -274,6 +276,8 @@
           <el-input
             v-model="form.self_identify_name"
             :placeholder="$t('channels.senderNameMarkPlaceholder')"
+            maxlength="100"
+            show-word-limit
           />
           <span class="hint">{{ $t('channels.senderNameMarkHint') }}</span>
         </el-form-item>
@@ -282,6 +286,8 @@
             v-model="form.remark"
             type="textarea"
             :rows="2"
+            maxlength="500"
+            show-word-limit
           />
         </el-form-item>
         <el-form-item label="负责人">

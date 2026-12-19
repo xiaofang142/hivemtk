@@ -145,12 +145,21 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		if name == "" {
 			return ErrChannelAccountInvalid
 		}
+		if err := validateChannelAccountTextLengths(name, "", ""); err != nil {
+			return err
+		}
 		updates["name"] = name
 	}
 	if in.Remark != nil {
+		if err := validateChannelAccountTextLengths("", "", *in.Remark); err != nil {
+			return err
+		}
 		updates["remark"] = *in.Remark
 	}
 	if in.SelfIdentifyName != nil {
+		if err := validateChannelAccountTextLengths("", *in.SelfIdentifyName, ""); err != nil {
+			return err
+		}
 		updates["self_identify_name"] = *in.SelfIdentifyName
 	}
 	var accountType *string

@@ -10,6 +10,7 @@
             v-model="filter.asset_type"
             placeholder="全部"
             clearable
+            @change="searchAssets"
           >
             <el-option
               label="智能体角色"
@@ -31,6 +32,10 @@
               label="行业 SOP"
               value="industry_sop"
             />
+            <el-option
+              label="浏览器扩展"
+              value="browser_extension"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="行业">
@@ -38,6 +43,7 @@
             v-model="filter.industry"
             placeholder="全部"
             clearable
+            @change="searchAssets"
           >
             <el-option
               v-for="i in industries"
@@ -187,7 +193,8 @@ const typeLabel = (t) =>
     sales_script: '销冠话术',
     ab_test_plan: 'AB 测试',
     marketing_workflow: '工作流',
-    industry_sop: '行业 SOP'
+    industry_sop: '行业 SOP',
+    browser_extension: '浏览器扩展'
   }[t] || t)
 
 const typeColor = (t) =>
@@ -196,7 +203,8 @@ const typeColor = (t) =>
     sales_script: 'success',
     ab_test_plan: 'warning',
     marketing_workflow: 'info',
-    industry_sop: 'danger'
+    industry_sop: 'danger',
+    browser_extension: 'success'
   }[t] || '')
 
 let listRequest = 0

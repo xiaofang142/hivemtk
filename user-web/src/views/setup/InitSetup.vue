@@ -88,7 +88,9 @@
           >
             <el-input
               v-model="adminForm.password"
-              type="text"
+              type="password"
+              show-password
+              autocomplete="new-password"
               :placeholder="$t('setup.adminPasswordHint2')"
               size="large"
             />
@@ -102,7 +104,9 @@
           >
             <el-input
               v-model="adminForm.confirmPassword"
-              type="text"
+              type="password"
+              show-password
+              autocomplete="new-password"
               :placeholder="$t('setup.errPasswordConfirm')"
               size="large"
             />
@@ -174,6 +178,7 @@
           >
             <el-input
               v-model="adminForm.license_no"
+              maxlength="18"
               :placeholder="$t('setup.regLicenseHint')"
               size="large"
               clearable
@@ -343,6 +348,16 @@ const adminRules = {
   // 地址：003 T012 起为开户登记必填项
   address: [
     { required: true, message: t('setup.errAddressRequired'), trigger: 'blur' }
+  ],
+  license_no: [
+    {
+      validator: (rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized || /^[0-9A-HJ-NPQRTUWXY]{18}$/.test(normalized)) return callback()
+        callback(new Error('统一社会信用代码格式不正确，应为 18 位数字或大写字母（不含 I、O、S、V、Z）'))
+      },
+      trigger: 'blur'
+    }
   ]
 }
 

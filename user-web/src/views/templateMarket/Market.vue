@@ -15,7 +15,7 @@
             v-if="userStore.isLoggedIn"
             type="primary"
             size="small"
-            @click="publishVisible = true"
+            @click="setPublishVisible(true)"
           >
             {{ tmT('templateMarketPage.publishCta') }}
           </el-button>
@@ -224,10 +224,11 @@
     <!-- 发布入口（S-22）：提审落审核台，审核通过自动上橱窗。
          v-if 门保证匿名橱窗（含单测挂载）不会实例化表单组件。 -->
     <el-dialog
-      v-model="publishVisible"
+      :model-value="publishVisible"
       :title="tmT('templateMarketPage.publishTitle')"
       width="560px"
       destroy-on-close
+      @update:model-value="setPublishVisible"
     >
       <PublishForm
         v-if="publishVisible"
@@ -235,7 +236,7 @@
         @submitted="onSubmitted"
       />
       <template #footer>
-        <el-button @click="publishVisible = false">
+        <el-button @click="setPublishVisible(false)">
           {{ tmT('templateMarketPage.cancelBtn') }}
         </el-button>
         <el-button
@@ -251,8 +252,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import i18n from '@/i18n'
@@ -302,8 +303,27 @@ const detail = ref(null)
 // 发布入口（S-22）
 const publishVisible = ref(false)
 const route = useRoute()
+const router = useRouter()
 const publishing = ref(false)
 const publishFormRef = ref()
+
+function setPublishVisible(visible) {
+  if (visible && !userStore.isLoggedIn) return
+  publishVisible.value = visible
+  if (!visible && route.query.publish !== undefined) {
+    const query = { ...route.query }
+    delete query.publish
+    router.replace({ path: route.path, query })
+  }
+}
+
+watch(
+  [() => route.query.publish, () => userStore.isLoggedIn],
+  ([publish, loggedIn]) => {
+    if (publish === '1' && loggedIn) publishVisible.value = true
+  },
+  { immediate: true }
+)
 
 const filter = reactive({ kind: '', category: '', keyword: '' })
 
@@ -344,7 +364,7 @@ async function doPublish () {
   publishing.value = true
   try {
     await publishFormRef.value.submit()
-    publishVisible.value = false
+    setPublishVisible(false)
   } catch (e) {
     if (e?.message) ElMessage.error(e.message)
   } finally {
@@ -358,9 +378,6 @@ function onSubmitted () {
 }
 
 onMounted(async () => {
-  // 从「我的发布/订单」点「我要发布」会带 ?publish=1 直接打开发布表单，
-  // 省掉"先进市场页再点一次发布"的一跳。
-  if (route.query.publish === '1' && userStore.isLoggedIn) publishVisible.value = true
   // 分类与列表并行拉；分类拉不到不阻塞列表（筛选器空着也能逛）。
   try {
     categories.value = await marketCategories({ _silent: true })

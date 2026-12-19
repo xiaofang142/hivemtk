@@ -208,7 +208,9 @@
             >
               <el-input
                 v-model="pwdForm.oldPassword"
-                type="text"
+                type="password"
+                show-password
+                autocomplete="current-password"
                 placeholder="请输入当前密码"
               />
             </el-form-item>
@@ -218,7 +220,9 @@
             >
               <el-input
                 v-model="pwdForm.newPassword"
-                type="text"
+                type="password"
+                show-password
+                autocomplete="new-password"
                 placeholder="至少 8 位，含大小写字母+数字"
               />
             </el-form-item>
@@ -228,7 +232,9 @@
             >
               <el-input
                 v-model="pwdForm.confirmPassword"
-                type="text"
+                type="password"
+                show-password
+                autocomplete="new-password"
                 placeholder="再次输入新密码"
                 @keyup.enter="onChangePassword"
               />
@@ -660,7 +666,7 @@ const roleTagType = computed(() => {
 const rules = {
   real_name: [
     { required: true, message: '请输入姓名', trigger: 'blur' },
-    { min: 2, max: 32, message: '姓名长度需为 2-32 个字符', trigger: 'blur' }
+    { min: 2, max: 50, message: '姓名长度需为 2-50 个字符', trigger: 'blur' }
   ],
   email: [
     { required: true, message: '请输入邮箱', trigger: 'blur' },

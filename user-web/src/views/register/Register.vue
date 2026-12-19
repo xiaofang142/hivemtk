@@ -70,7 +70,9 @@
           >
             <el-input
               v-model="form.password"
-              type="text"
+              type="password"
+              show-password
+              autocomplete="new-password"
               :placeholder="openingTenant ? i18n.global.t('密码长度 8-64 位') : i18n.global.t('setup.adminPasswordHint2')"
             />
           </el-form-item>
@@ -80,7 +82,9 @@
           >
             <el-input
               v-model="form.confirmPassword"
-              type="text"
+              type="password"
+              show-password
+              autocomplete="new-password"
               data-testid="register-confirm-password"
             />
           </el-form-item>
@@ -146,10 +150,14 @@
               placeholder="中国大陆手机号，可加 +86 前缀"
             />
           </el-form-item>
-          <el-form-item label="统一社会信用代码">
+          <el-form-item
+            label="统一社会信用代码"
+            prop="license_no"
+          >
             <el-input
               v-model="form.license_no"
-              placeholder="选填，建议填写以便后续快速核验"
+              maxlength="18"
+              placeholder="选填，填写后须为 18 位数字或大写字母"
             />
           </el-form-item>
           <el-form-item
@@ -309,6 +317,16 @@ const regRules = {
     { required: true, message: '请输入手机号', trigger: 'blur' },
     { pattern: /^(?:\+?86)?1[3-9]\d{9}$/, message: '手机号格式不正确（中国大陆手机号，兼容 +86）', trigger: 'blur' }
   ],
+  license_no: [
+    {
+      validator: (_rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized || /^[0-9A-HJ-NPQRTUWXY]{18}$/.test(normalized)) return callback()
+        return callback(new Error('统一社会信用代码应为 18 位数字或大写字母（不含 I、O、S、V、Z）'))
+      },
+      trigger: 'blur'
+    }
+  ],
   address: [{ required: true, message: '请输入通信地址', trigger: 'blur' }]
 }
 
@@ -318,7 +336,7 @@ async function next () {
     if (!ok) return
   }
   if (step.value === 1) {
-    const ok = await validateGroup(registrationFormRef, ['company_name', 'real_name', 'phone', 'address'])
+    const ok = await validateGroup(registrationFormRef, ['company_name', 'real_name', 'phone', 'license_no', 'address'])
     if (!ok) return
   }
   step.value++
@@ -342,7 +360,7 @@ async function submit () {
     step.value = 0
     return
   }
-  const registrationValid = await validateGroup(registrationFormRef, ['company_name', 'real_name', 'phone', 'address'])
+  const registrationValid = await validateGroup(registrationFormRef, ['company_name', 'real_name', 'phone', 'license_no', 'address'])
   if (!registrationValid) {
     step.value = 1
     return
@@ -471,6 +489,7 @@ async function submitOpenTenant () {
   const token = res?.token || res?.data?.token || ''
   if (token) {
     userStore.login({
+      id: res?.user_id ?? res?.data?.user_id ?? '',
       username: form.username,
       email: form.email,
       role: 'admin',

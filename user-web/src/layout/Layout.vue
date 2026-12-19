@@ -320,7 +320,14 @@ const activeSubMenu = computed(() => navigationTrail.value.at(-1)?.path || '')
 watch(activeTopMenu, () => destroyModuleTour())
 
 const breadcrumb = computed(() => {
-  const onChildPage = activeSubMenu.value && activeSubMenu.value !== getNavigationPath(route)
+  const activeNode = navigationTrail.value.at(-1)
+  const navigationPath = getNavigationPath(route)
+  const equivalentPaths = [
+    activeNode?.path,
+    ...(activeNode?.connectorPaths || []),
+    ...(activeNode?.channelPaths || [])
+  ].filter(Boolean)
+  const onChildPage = activeNode && !equivalentPaths.includes(navigationPath)
   const crumbs = navigationTrail.value.map((node, index, trail) => ({
     key: node.key,
     label: t('menu.' + node.key),
@@ -447,10 +454,14 @@ onMounted(async () => {
   } catch (error) {
     console.error('初始化请求配置失败:', error)
   }
-  permissionStore.ensureMenus().catch(() => {})
+  if (userStore.isLoggedIn) permissionStore.ensureMenus().catch(() => {})
 
   loadUnreadCount()
   unreadTimer = setInterval(loadUnreadCount, 30000)
+})
+
+watch(() => userStore.isLoggedIn, (loggedIn) => {
+  if (loggedIn) permissionStore.ensureMenus().catch(() => {})
 })
 
 onUnmounted(() => {

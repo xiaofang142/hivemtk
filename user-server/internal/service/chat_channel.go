@@ -25,6 +25,7 @@ import (
 var ErrChatChannelNotFound = errors.New("渠道不存在")
 
 type chatChannelStore interface {
+	Create(ctx context.Context, channel *model.ChatChannel) error
 	CreateWithAccount(ctx context.Context, channel *model.ChatChannel, account *model.ChannelAccount) error
 	Updates(ctx context.Context, id uint, updates map[string]any) error
 	UpdateField(ctx context.Context, id uint, field string, value any) error
@@ -305,6 +306,53 @@ func (s *ChatChannelService) Create(ctx context.Context, req *CreateChannelReque
 		AppKey:    appKey,
 		AppSecret: appSecret,
 	}, nil
+}
+
+// EnsureForLinkedAccount 为已存在的渠道账号补齐唯一展示配置，不改变账号所属渠道。
+func (s *ChatChannelService) EnsureForLinkedAccount(ctx context.Context, tenantID, accountID uint, accountName string) error {
+	if s == nil || tenantID == 0 || accountID == 0 {
+		return errors.New("展示渠道参数无效")
+	}
+	channelCtx := tenant.OnlyTenant(ctx, tenantID)
+	linked, ok := s.repo.(chatChannelLinkedAccountStore)
+	if !ok {
+		return errors.New("展示渠道仓储未配置关联账号查询")
+	}
+	if _, err := linked.GetByLinkedAccountID(channelCtx, accountID); err == nil {
+		return nil
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) && !errors.Is(err, ErrChatChannelNotFound) {
+		return err
+	}
+	appKey, err := generateAppKey()
+	if err != nil {
+		return fmt.Errorf("生成 AppKey 失败: %w", err)
+	}
+	appSecret, err := generateAppSecret()
+	if err != nil {
+		return fmt.Errorf("生成 AppSecret 失败: %w", err)
+	}
+	name := strings.TrimSpace(accountName)
+	if name == "" {
+		name = "Web Widget"
+	}
+	channel := &model.ChatChannel{
+		TenantID:            tenantID,
+		ChannelID:           uuid.NewString(),
+		ChannelName:         name,
+		AppKey:              appKey,
+		AppSecretHash:       hashAppSecret(appSecret),
+		WidgetColor:         "#1989fa",
+		WidgetPosition:      "bottom-right",
+		WidgetTitle:         "在线客服",
+		Status:              model.ChatChannelStatusActive,
+		AutoAssign:          true,
+		ConfidenceThreshold: 0.70,
+		LinkedAccountID:     &accountID,
+	}
+	if err := s.repo.Create(channelCtx, channel); err != nil {
+		return fmt.Errorf("创建展示渠道失败: %w", err)
+	}
+	return nil
 }
 
 // Update 更新渠道（不重置 AppKey/AppSecret）

@@ -68,7 +68,20 @@ func (r *NotificationRepository) List(ctx context.Context, q NotificationListQue
 		tx = tx.Where("level = ?", q.Level)
 	}
 	if q.IsRead != nil {
-		tx = tx.Where("is_read = ?", *q.IsRead)
+		// 平台公告的已读按当前用户回执（notification_reads）判定，本地通知按行上
+		// is_read 判定。筛选条件必须进入 SQL，否则 Count 与分页会在错误的集合上
+		// 切分，applyReadState 只能在分页之后改写当前页的展示状态。
+		if *q.IsRead {
+			tx = tx.Where(
+				"(type = ? AND EXISTS (SELECT 1 FROM notification_reads nr WHERE nr.tenant_id = notifications.tenant_id AND nr.notification_id = notifications.id AND nr.user_id = ?)) OR (type <> ? AND is_read = ?)",
+				model.NotificationTypePlatformNotice, q.UserID, model.NotificationTypePlatformNotice, true,
+			)
+		} else {
+			tx = tx.Where(
+				"(type = ? AND NOT EXISTS (SELECT 1 FROM notification_reads nr WHERE nr.tenant_id = notifications.tenant_id AND nr.notification_id = notifications.id AND nr.user_id = ?)) OR (type <> ? AND is_read = ?)",
+				model.NotificationTypePlatformNotice, q.UserID, model.NotificationTypePlatformNotice, false,
+			)
+		}
 	}
 	if q.Keyword != "" {
 		like := "%" + q.Keyword + "%"

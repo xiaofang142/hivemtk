@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/pkg/tenant"
+)
+
+var (
+	ErrChannelDisplayConfigMissing   = errors.New("账号未关联有效展示配置")
+	ErrChannelDisplayConfigAmbiguous = errors.New("账号关联的展示配置不唯一")
 )
 
 // ChannelAccountView 识别码解析出的渠道账号视图（middleware 自有，不从 service 取类型）。
@@ -88,10 +94,13 @@ func IdentifyCodeResolve() gin.HandlerFunc {
 
 		acc, err := identifyCodeResolverVar.ResolveChannelAccountByIdentifyCode(c.Request.Context(), code)
 		if err != nil || acc == nil {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"code":    401,
-				"message": "渠道识别码无效",
-			})
+			status, message := http.StatusUnauthorized, "渠道识别码无效"
+			if errors.Is(err, ErrChannelDisplayConfigMissing) {
+				status, message = http.StatusForbidden, "账号未关联有效展示配置"
+			} else if errors.Is(err, ErrChannelDisplayConfigAmbiguous) {
+				status, message = http.StatusConflict, "账号关联的展示配置不唯一"
+			}
+			c.JSON(status, gin.H{"code": status, "message": message})
 			c.Abort()
 			return
 		}

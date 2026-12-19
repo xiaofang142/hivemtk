@@ -84,17 +84,25 @@ func (c *RagProductController) Create(ctx *gin.Context) {
 
 func (c *RagProductController) Update(ctx *gin.Context) {
 	id := ctx.Param("id")
-	var p model.RagProduct
-	if err := ctx.ShouldBindJSON(&p); err != nil {
+	var payload struct {
+		*model.RagProduct
+		IsActive *bool `json:"is_active"`
+	}
+	payload.RagProduct = &model.RagProduct{}
+	if err := ctx.ShouldBindJSON(&payload); err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	p.ID = id
-	if err := c.svc.Update(ctx.Request.Context(), &p); err != nil {
+	if payload.IsActive != nil {
+		payload.RagProduct.IsActive = *payload.IsActive
+		payload.RagProduct.IsActiveSet = true
+	}
+	payload.ID = id
+	if err := c.svc.Update(ctx.Request.Context(), payload.RagProduct); err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, model.SanitizeRagProductForResponse(&p), "ok")
+	response.Success(ctx, model.SanitizeRagProductForResponse(payload.RagProduct), "ok")
 }
 
 func (c *RagProductController) Delete(ctx *gin.Context) {

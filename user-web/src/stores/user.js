@@ -66,7 +66,7 @@ export const useUserStore = defineStore('user', () => {
     if (token.value) return Promise.resolve(true)
     if (!userInfo.value.id) return Promise.resolve(false)
     if (!restorePromise) {
-      restorePromise = (async () => {
+      const pending = (async () => {
         try {
           const raw = (await import('axios')).default
           const res = await raw.get('/api/auth/current-user', { withCredentials: true })
@@ -78,11 +78,16 @@ export const useUserStore = defineStore('user', () => {
           }
           logout()
           return false
-        } catch {
-          logout()
+        } catch (error) {
+          const status = error?.response?.status
+          if (status === 401 || status === 403) logout()
           return false
         }
       })()
+      restorePromise = pending
+      pending.finally(() => {
+        if (!cookieSession.value && restorePromise === pending) restorePromise = null
+      })
     }
     return restorePromise
   }

@@ -119,6 +119,13 @@ describe('register/Register.vue 租户代码', () => {
     expect(wrapper.find('input[placeholder*="加入已有商户"]').exists()).toBe(false)
   })
 
+  it('密码与确认密码默认掩码', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    const wrapper = await mountRegister()
+    expect(wrapper.find('input[placeholder*="8"]').attributes('type')).toBe('password')
+    expect(wrapper.find('[data-testid="register-confirm-password"]').attributes('type')).toBe('password')
+  })
+
   it.each([
     ['私域用户名特殊字符', false, '', '!!!', 'Hive@Test123'],
     ['私域用户名超过二十位', false, '', 'a'.repeat(21), 'Hive@Test123'],
@@ -232,6 +239,7 @@ describe('register/Register.vue 租户代码', () => {
     await wrapper.find('input[placeholder*="营业执照"]').setValue('甲')
     await wrapper.find('input[placeholder*="负责人/法人姓名"]').setValue('张')
     await wrapper.get('input[placeholder*="中国大陆手机号"]').setValue('010-00000000')
+    await wrapper.find('input[placeholder*="选填，填写后须为"]').setValue('123')
     await clickNext(wrapper)
 
     expect(wrapper.find('input[placeholder*="营业执照"]').isVisible()).toBe(true)
@@ -239,13 +247,15 @@ describe('register/Register.vue 租户代码', () => {
       const errors = wrapper.findAll('.el-form-item__error').map((error) => error.text())
       expect(errors).toEqual(expect.arrayContaining([
         '名称长度需为 2-100 个字符', '姓名长度需为 2-32 个字符',
-        '手机号格式不正确（中国大陆手机号，兼容 +86）'
+        '手机号格式不正确（中国大陆手机号，兼容 +86）',
+        '统一社会信用代码应为 18 位数字或大写字母（不含 I、O、S、V、Z）'
       ]))
     })
     expect(httpMock.post).not.toHaveBeenCalled()
 
     await fillRegistration(wrapper)
     await wrapper.get('input[placeholder*="中国大陆手机号"]').setValue('+8613800138000')
+    await wrapper.find('input[placeholder*="选填，填写后须为"]').setValue('91330100MA2XXXXX1A')
     await clickNext(wrapper)
     expect(wrapper.find('input[type="checkbox"]').isVisible()).toBe(true)
     expect(httpMock.post).not.toHaveBeenCalled()
@@ -308,7 +318,7 @@ describe('register/Register.vue 租户代码', () => {
   it('留空租户代码 → 仍走 /api/tenant/register 开户路径', async () => {
     tenantApi.isMultiTenant.mockResolvedValue(true)
     httpMock.post.mockResolvedValue({
-      tenant_id: 30, tenant_code: 'tnew123', token: 'jwt-open'
+      tenant_id: 30, tenant_code: 'tnew123', user_id: 31, token: 'jwt-open'
     })
 
     const wrapper = await mountRegister()
@@ -324,6 +334,8 @@ describe('register/Register.vue 租户代码', () => {
     expect(joinCall, '不应调用 /api/auth/register').toBeFalsy()
     expect(openCall[1].tenant_code).toBeUndefined()
     expect(openCall[1].legal_person).toBe('张负责人')
+    expect(userStoreMock.login).toHaveBeenCalled()
+    expect(userStoreMock.login.mock.calls[0][0].id).toBe(31)
   })
 
   it('私域形态提交 → 走 /api/auth/register 且不带 tenant_code', async () => {
