@@ -338,7 +338,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 	if dispatchContext.Template == nil || dispatchContext.Template.TenantID != tenantID ||
 		dispatchContext.Template.TemplateKey != dispatchContext.Event.Channel ||
 		dispatchContext.Template.Version != uint(dispatchContext.Event.TemplateVersion) ||
-		dispatchContext.Template.Status != "active" {
+		dispatchContext.Template.Status == "draft" {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_unavailable", nil
 	}
 	buyerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{

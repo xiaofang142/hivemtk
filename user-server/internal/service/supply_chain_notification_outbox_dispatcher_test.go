@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -404,6 +405,82 @@ func TestSupplyChainOutboxDispatcherRequiresVisibilityAuthorizer(t *testing.T) {
 	for _, delivery := range fixture.outboxDeliveries(t) {
 		if delivery.Status != "pending" || delivery.AttemptCount != 0 {
 			t.Fatalf("unavailable dispatcher must leave pending untouched: %+v", delivery)
+		}
+	}
+}
+
+func TestSupplyChainOutboxDispatcherRendersFrozenArchivedTemplate(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	variables := []SupplyChainNotificationVariableSchema{{
+		Name: SupplyChainNotificationDispatchVariableDetailURL, Type: SupplyChainNotificationVariableTypeLink,
+		Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256,
+	}}
+	raw, err := json.Marshal(variables)
+	if err != nil {
+		fixture.t.Fatal(err)
+	}
+	fixture.create(&model.SupplyChainNotificationTemplateRevision{
+		ID: "worker-template-wecom-2", TenantID: fixture.tenantID, TemplateKey: "wecom", Version: 2,
+		Title: "二号模板标题", Body: "二号模板 {{ detail_url }}",
+		VariableSchemaJSON: string(raw), SensitivityPolicy: "internal", Status: "active", CreatedBy: fixture.admin.ID,
+	})
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateState{}).
+		Where("tenant_id = ? AND template_key = ?", fixture.tenantID, "wecom").
+		Updates(map[string]any{"active_version": 2, "version": 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateRevision{}).
+		Where("tenant_id = ? AND template_key = ? AND version = ?", fixture.tenantID, "wecom", 1).
+		Update("status", "archived").Error; err != nil {
+		t.Fatal(err)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Listed != 2 || report.Sent != 2 || report.Denied != 0 || report.Failed != 0 {
+		t.Fatalf("pending events frozen on archived revision must still deliver: %+v", report)
+	}
+	for _, request := range sender.requests {
+		if request.TemplateVersion != 1 || !strings.Contains(request.Body, "/supply-chain/notifications/") {
+			t.Fatalf("frozen template must render the pinned revision: %+v", request)
+		}
+	}
+}
+
+func TestSupplyChainOutboxDispatcherRejectsDraftTemplate(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateRevision{}).
+		Where("tenant_id = ? AND template_key = ? AND version = ?", fixture.tenantID, "wecom", 1).
+		Update("status", "draft").Error; err != nil {
+		t.Fatal(err)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Denied == 0 || report.Sent != 0 {
+		t.Fatalf("draft revision frozen on event must be denied: %+v", report)
+	}
+	for _, delivery := range fixture.outboxDeliveries(t) {
+		if delivery.Status != "failed" || delivery.FailureCode != "delivery_permanent_failure" {
+			t.Fatalf("draft revision must be denied terminally with preflight_template_unavailable reason: %+v", delivery)
+		}
+		var histories []model.SupplyChainOutboxDeliveryHistory
+		if err := fixture.db.WithContext(fixture.ctx).
+			Where("tenant_id = ?", fixture.tenantID).Find(&histories).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, history := range histories {
+			if history.Reason != "preflight_template_unavailable" {
+				t.Fatalf("draft revision denial must record template_unavailable reason: %+v", history)
+			}
 		}
 	}
 }
