@@ -880,7 +880,9 @@
     >
       <div data-testid="agent-delete-dialog">
         <p>{{ agentDeleteDialog.name }}</p>
-        <p class="card-hint">{{ t('supplyChain.agents.deleteHint') }}</p>
+        <p class="card-hint">
+          {{ t('supplyChain.agents.deleteHint') }}
+        </p>
         <el-input
           v-model="agentDeleteDialog.reason"
           data-testid="agent-delete-reason"

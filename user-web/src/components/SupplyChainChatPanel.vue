@@ -88,7 +88,9 @@
           data-testid="supply-chain-chat-item"
         >
           <div class="item-head">
-            <el-tag size="small">{{ roleLabel(entry.role) }}</el-tag>
+            <el-tag size="small">
+              {{ roleLabel(entry.role) }}
+            </el-tag>
             <strong>{{ entry.title }}</strong>
             <span class="muted">#{{ entry.customer_id }} · {{ entry.customer_name }}</span>
           </div>
