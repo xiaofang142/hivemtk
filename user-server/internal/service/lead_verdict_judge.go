@@ -12,7 +12,7 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-const leadVerdictMaxTokens = 4096
+const leadVerdictMaxTokens = 1024
 
 type LeadVerdictJudge interface {
 	JudgeVerdict(ctx context.Context, jctx *LeadJudgeContext, recall LeadRecallResult) (*LeadVerdict, error)

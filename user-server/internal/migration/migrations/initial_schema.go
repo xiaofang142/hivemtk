@@ -459,11 +459,8 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewSupplyChainAuthorizationIntegrityMigration(db))
 	register(NewSupplyChainMatchTaskStatesMigration(db))
 	register(NewSupplyChainExtractionContextMigration(db))
+	register(NewSupplyChainSubstantiveRevisionMigration(db))
 	register(NewRemoveTokenRouterRoutesMigration(db))
 	register(NewRequeueIsolatedLeadReceiptsMigration(db))
-	register(NewRestoreLLMRouteFallbackMigration(db))
-	register(NewPreferMerchantSensenovaRouteMigration(db))
-	register(NewLeadProviderFallbackTruthMigration(db))
-	register(NewRequeueStaleRunningLeadCyclesMigration(db))
 	register(NewWebDisplayChannelBackfillMigration(db))
 }

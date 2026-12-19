@@ -11,7 +11,7 @@ import (
 // leadDetectMaxTokens 单路检测的输出预算。检测输出只有十几个 JSON 字段，
 // 2048 足够；若模型不支持关思考，思考文本（线上实测 reasoning_len=2323）
 // 也不会因此被截断。输入侧不是约束：该模型已登记为 1M 上下文。
-const leadDetectMaxTokens = 4096
+const leadDetectMaxTokens = 2048
 
 func LeadDetectionContextSignals(in DetectionInput) IntentContextSignals {
 	text := ""

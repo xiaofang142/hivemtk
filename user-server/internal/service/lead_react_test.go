@@ -605,8 +605,8 @@ func TestBuildLeadReactTask_RejectsInvalidFrozenScope(t *testing.T) {
 }
 
 func TestLeadReactTask_TimeoutConstantBounded(t *testing.T) {
-	if leadReactTimeout <= 0 || leadReactTimeout > 4*time.Minute {
-		t.Fatalf("ReAct 超时必须有界（≤4m），实际 %v", leadReactTimeout)
+	if leadReactTimeout <= 0 || leadReactTimeout > 2*time.Minute {
+		t.Fatalf("ReAct 超时必须有界（≤2m），实际 %v", leadReactTimeout)
 	}
 }
 
