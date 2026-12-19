@@ -445,10 +445,10 @@ func (worker *SupplyChainMatchWorker) publishPair(ctx context.Context, tenantID 
 	}
 	write := repository.SupplyChainNotificationPublicationWrite{
 		TenantID: tenantID, PairID: pair.PairID,
-		BuyerItemID: buyerStored.Item.ID, BuyerRevision: buyerStored.Item.CurrentRevision,
-		SellerItemID: sellerStored.Item.ID, SellerRevision: sellerStored.Item.CurrentRevision,
+		BuyerItemID: buyerStored.Item.ID, BuyerRevision: buyerStored.Revision.Revision,
+		SellerItemID: sellerStored.Item.ID, SellerRevision: sellerStored.Revision.Revision,
 		MatchScopeID: matchResult.ScopeID, MatchScopeVersion: matchResult.ScopeVersion,
-		MaterialEventID: supplyChainMatchWorkerMaterialEventID(pair.PairID, buyerStored.Item.CurrentRevision, sellerStored.Item.CurrentRevision),
+		MaterialEventID: supplyChainMatchWorkerMaterialEventID(pair.PairID, buyerStored.Revision.Revision, sellerStored.Revision.Revision),
 		BuyerProof:      buyerProof, SellerProof: sellerProof, Notifications: notifications, Now: now,
 	}
 	publication, err := worker.config.PublicationRepository.PublishSupplyChainNotification(ctx, write)
@@ -489,9 +489,15 @@ func (worker *SupplyChainMatchWorker) loadCurrentPairItem(ctx context.Context, t
 	if err != nil || stored == nil {
 		return nil, SupplyChainMatchWorkerFailureItemNotCurrent
 	}
-	if stored.Item.TenantID != tenantID || stored.Item.ID != itemID || stored.Item.Role != role ||
-		stored.Item.CurrentRevision != revision || stored.Revision.TenantID != tenantID ||
-		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != stored.Item.CurrentRevision {
+	if stored.Item.TenantID != tenantID || stored.Item.ID != itemID || stored.Item.Role != role {
+		return nil, SupplyChainMatchWorkerFailureItemNotCurrent
+	}
+	pinnedRevision := stored.Item.CurrentRevision
+	if stored.Item.SubstantiveRevision > 0 && stored.Item.SubstantiveRevision < stored.Item.CurrentRevision {
+		pinnedRevision = stored.Item.SubstantiveRevision
+	}
+	if stored.Item.CurrentRevision != revision && pinnedRevision != revision || stored.Revision.TenantID != tenantID ||
+		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != pinnedRevision {
 		return nil, SupplyChainMatchWorkerFailureItemNotCurrent
 	}
 	if supplyChainMatchRuntimeStoredItemStateReason(stored, tenantID, now) != "" {
@@ -616,7 +622,7 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 				return nil, SupplyChainMatchWorkerFailureAccountNotReady
 			}
 			notifications = append(notifications, repository.SupplyChainNotificationEventWrite{
-				NotificationID:   supplyChainMatchWorkerNotificationID(tenantID, buyerStored.Item.ID, buyerStored.Item.CurrentRevision, sellerStored.Item.ID, sellerStored.Item.CurrentRevision, side.accountID, accountContext.Group.GroupID, accountContext.Group.Version, channel),
+				NotificationID:   supplyChainMatchWorkerNotificationID(tenantID, buyerStored.Item.ID, buyerStored.Revision.Revision, sellerStored.Item.ID, sellerStored.Revision.Revision, side.accountID, accountContext.Group.GroupID, accountContext.Group.Version, channel),
 				ChannelAccountID: side.accountID, GroupID: accountContext.Group.GroupID,
 				GroupVersion: accountContext.Group.Version, TemplateVersion: template.Version,
 				Channel: channel, Recipients: recipients,

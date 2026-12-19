@@ -11,11 +11,20 @@ import (
 
 type accountGroupRepositoryFake struct {
 	group      *model.SupplyChainAccountNotificationGroup
+	groups     []model.SupplyChainAccountNotificationGroup
 	accountIDs []string
 	reason     string
 	members    []uint
 	accounts   []model.SupplyChainAccountGroupSnapshot
 	updateCall int
+}
+
+func (fake *accountGroupRepositoryFake) IsTenantAdmin(_ context.Context, _ uint, _ uint) (bool, error) {
+	return true, nil
+}
+
+func (fake *accountGroupRepositoryFake) ListGroups(_ context.Context, _ uint) ([]model.SupplyChainAccountNotificationGroup, error) {
+	return fake.groups, nil
 }
 
 func (fake *accountGroupRepositoryFake) FindGroup(_ context.Context, _ uint, groupID string) (*model.SupplyChainAccountNotificationGroup, error) {
@@ -123,5 +132,22 @@ func TestSupplyChainAccountGroupService_CreatesOneGroupForExplicitAccountSet(t *
 	}
 	if result.Version != 1 || result.GroupID != "server-generated-group" || len(fake.accountIDs) != 6 || fake.accountIDs[0] != "31" {
 		t.Fatalf("new group must use a server group ID at version one for the sorted account set: group=%+v accounts=%v", result, fake.accountIDs)
+	}
+}
+
+func TestSupplyChainAccountGroupService_ListRequiresAdminAndTenantScope(t *testing.T) {
+	fake := &accountGroupRepositoryFake{groups: []model.SupplyChainAccountNotificationGroup{{TenantID: 7, GroupID: "group-a"}}}
+	svc := NewSupplyChainAccountGroupService(fake)
+	ctx := tenant.OnlyTenant(context.Background(), 7)
+	groups, err := svc.List(ctx, 23, 7)
+	if err != nil {
+		t.Fatalf("admin list must succeed: %v", err)
+	}
+	if len(groups) != 1 || groups[0].GroupID != "group-a" {
+		t.Fatalf("unexpected groups: %+v", groups)
+	}
+	denied := tenant.OnlyTenant(context.Background(), 8)
+	if _, err := svc.List(denied, 23, 7); !errors.Is(err, ErrSupplyChainMatchTenantScopeMismatch) {
+		t.Fatalf("cross-tenant list must be rejected, got %v", err)
 	}
 }

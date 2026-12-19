@@ -43,7 +43,7 @@ func (migration *SupplyChainMatchTaskStatesMigration) Up(ctx context.Context) er
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_match_task_state ON supply_chain_match_task_states (tenant_id, task_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_supply_chain_match_task_state_due ON supply_chain_match_task_states (tenant_id, status)`,
 		`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_supply_chain_match_task_state_task_tenant') THEN ALTER TABLE supply_chain_match_task_states ADD CONSTRAINT fk_supply_chain_match_task_state_task_tenant FOREIGN KEY (tenant_id, task_id) REFERENCES supply_chain_tasks (tenant_id, id); END IF; END $$`,
-		`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_supply_chain_match_task_state_status') THEN ALTER TABLE supply_chain_match_task_states ADD CONSTRAINT ck_supply_chain_match_task_state_status CHECK (status IN ('completed', 'retryable')); END IF; END $$`,
+		`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_supply_chain_match_task_state_status') THEN ALTER TABLE supply_chain_match_task_states ADD CONSTRAINT ck_supply_chain_match_task_state_status CHECK (status IN ('completed', 'retryable', 'exhausted')); END IF; END $$`,
 	} {
 		if err := database.Exec(statement).Error; err != nil {
 			return fmt.Errorf("apply supply-chain match task state statement: %w", err)

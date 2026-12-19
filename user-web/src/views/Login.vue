@@ -68,7 +68,9 @@
           <el-form-item prop="password">
             <el-input
               v-model="loginForm.password"
-              type="text"
+              type="password"
+              show-password
+              autocomplete="current-password"
               :placeholder="t('core.login.password')"
               prefix-icon="Lock"
               size="large"

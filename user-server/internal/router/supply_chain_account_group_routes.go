@@ -14,5 +14,6 @@ func RegisterSupplyChainAccountGroupRoutes(auth *gin.RouterGroup, database *gorm
 	groupController := controller.NewSupplyChainAccountGroupController(
 		service.NewSupplyChainAccountGroupService(repository.NewSupplyChainAccountGroupRepositoryWithDB(database)),
 	)
+	auth.GET("/supply-chain/account-notification-groups", middleware.RequireAdminMiddleware(), groupController.List)
 	auth.PUT("/supply-chain/account-notification-groups/members", middleware.RequireAdminMiddleware(), groupController.ReplaceMembers)
 }

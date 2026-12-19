@@ -69,3 +69,29 @@ func TestSupplyChainAccountGroupRepository_ReplaceMembersRejectsDisabledChannelA
 		t.Fatalf("disabled account must not create group, got %d", groups)
 	}
 }
+
+func TestSupplyChainAccountGroupRepository_ListGroupsReturnsTenantScopedAscending(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.SupplyChainAccountNotificationGroup{}).WithContext(ctx)
+	admin := model.SystemUser{TenantID: 7, Username: "supply-chain-group-list-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}
+	if err := database.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range []model.SupplyChainAccountNotificationGroup{
+		{TenantID: 7, GroupID: "group-b", Version: 1, CreatedBy: admin.ID},
+		{TenantID: 7, GroupID: "group-a", Version: 2, CreatedBy: admin.ID},
+		{TenantID: 8, GroupID: "group-foreign", Version: 1, CreatedBy: admin.ID},
+	} {
+		if err := database.Create(&group).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	groupRepository := repository.NewSupplyChainAccountGroupRepositoryWithDB(database)
+	groups, err := groupRepository.ListGroups(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 2 || groups[0].GroupID != "group-a" || groups[1].GroupID != "group-b" {
+		t.Fatalf("list must return only current tenant groups ordered by group id, got %+v", groups)
+	}
+}

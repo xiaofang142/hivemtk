@@ -334,6 +334,23 @@ router.beforeEach(async (to, from, next) => {
     }
   }
 
+  if (isPublic) {
+    const userStore = useUserStore()
+    if (userStoreEarly.token || userStoreEarly.userInfo?.id) {
+      try {
+        const restored = await userStore.restoreSession()
+        if (restored && userStore.isLoggedIn) {
+          await rtEnsureLoaded()
+          await usePermissionStore().ensureMenus()
+        }
+      } catch {
+        if (userStoreEarly.token || userStoreEarly.userInfo?.id) {
+          return
+        }
+      }
+    }
+  }
+
   if (isPublic && to.name === 'NotFound') {
     const { initialized } = await ensureBootstrap()
     if (!initialized) {

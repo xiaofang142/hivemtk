@@ -82,21 +82,26 @@ func (SupplyChainMatchScopeAuditEvent) TableName() string {
 }
 
 type SupplyChainItem struct {
-	ID              string     `gorm:"type:varchar(64);primaryKey" json:"id"`
-	TenantID        uint       `gorm:"not null;index:idx_supply_chain_item_scope,priority:1" json:"tenant_id"`
-	CustomerID      string     `gorm:"type:varchar(128);not null;index:idx_supply_chain_item_scope,priority:2" json:"customer_id"`
-	Role            string     `gorm:"type:varchar(8);not null;check:supply_chain_item_role,role IN ('buyer','seller');index:idx_supply_chain_item_scope,priority:3" json:"role"`
-	SourceAccountID string     `gorm:"type:varchar(128);not null;default:'';index:idx_supply_chain_item_scope,priority:4" json:"source_account_id"`
-	PrincipalType   string     `gorm:"type:varchar(24);not null;default:'unknown'" json:"principal_type"`
-	Status          string     `gorm:"type:varchar(24);not null;default:'review_required';index:idx_supply_chain_item_scope,priority:5" json:"status"`
-	CurrentRevision uint       `gorm:"not null;default:0" json:"current_revision"`
-	ValidFrom       *time.Time `json:"valid_from,omitempty"`
-	ValidUntil      *time.Time `json:"valid_until,omitempty"`
-	CreatedAt       time.Time  `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt       time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
+	ID                  string     `gorm:"type:varchar(64);primaryKey" json:"id"`
+	TenantID            uint       `gorm:"not null;index:idx_supply_chain_item_scope,priority:1" json:"tenant_id"`
+	CustomerID          string     `gorm:"type:varchar(128);not null;index:idx_supply_chain_item_scope,priority:2" json:"customer_id"`
+	Role                string     `gorm:"type:varchar(8);not null;check:supply_chain_item_role,role IN ('buyer','seller');index:idx_supply_chain_item_scope,priority:3" json:"role"`
+	SourceAccountID     string     `gorm:"type:varchar(128);not null;default:'';index:idx_supply_chain_item_scope,priority:4" json:"source_account_id"`
+	PrincipalType       string     `gorm:"type:varchar(24);not null;default:'unknown'" json:"principal_type"`
+	Status              string     `gorm:"type:varchar(24);not null;default:'review_required';index:idx_supply_chain_item_scope,priority:5" json:"status"`
+	CurrentRevision     uint       `gorm:"not null;default:0" json:"current_revision"`
+	SubstantiveRevision uint       `gorm:"not null;default:0" json:"substantive_revision"`
+	ValidFrom           *time.Time `json:"valid_from,omitempty"`
+	ValidUntil          *time.Time `json:"valid_until,omitempty"`
+	CreatedAt           time.Time  `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt           time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
 func (SupplyChainItem) TableName() string { return "supply_chain_items" }
+
+func (item SupplyChainItem) GetSupplyChainItemRevisionPointers() (uint, uint) {
+	return item.CurrentRevision, item.SubstantiveRevision
+}
 
 type SupplyChainItemRevision struct {
 	ID                   uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
@@ -116,6 +121,7 @@ type SupplyChainItemRevision struct {
 	ExtractionTaskID     string    `gorm:"type:varchar(64);not null;default:'';index:idx_supply_chain_revision_task,priority:1" json:"extraction_task_id"`
 	ModelVersion         string    `gorm:"type:varchar(128);not null;default:''" json:"model_version"`
 	ManualSource         string    `gorm:"type:varchar(64);not null;default:''" json:"manual_source"`
+	SubstantiveHash      string    `gorm:"type:char(64);not null;default:''" json:"substantive_hash"`
 	ContentHash          string    `gorm:"type:char(64);not null;default:''" json:"content_hash"`
 	CreatedAt            time.Time `gorm:"autoCreateTime" json:"created_at"`
 }

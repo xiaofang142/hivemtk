@@ -3,15 +3,10 @@
     v-slot="{ Component }"
     :name="embedded ? 'list' : 'default'"
   >
-    <transition
-      name="fade"
-      mode="out-in"
-    >
-      <component
-        :is="Component"
-        :key="mainKey"
-      />
-    </transition>
+    <component
+      :is="Component"
+      :key="mainKey"
+    />
   </router-view>
 
   <el-drawer
@@ -98,17 +93,3 @@ provide(listEditorContext, {
 })
 </script>
 
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.25s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .fade-enter-active,
-  .fade-leave-active { transition: none; }
-}
-</style>

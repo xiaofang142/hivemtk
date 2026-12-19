@@ -10,11 +10,23 @@
         class="hc-search"
         size="large"
         placeholder="搜索文章…"
-        clearable
         @input="onSearch"
       >
         <template #prefix>
           <el-icon><Search /></el-icon>
+        </template>
+        <template
+          v-if="keyword"
+          #suffix
+        >
+          <button
+            type="button"
+            class="hc-clear"
+            aria-label="清空搜索"
+            @click="clearSearch"
+          >
+            <el-icon><Close /></el-icon>
+          </button>
         </template>
       </el-input>
     </header>
@@ -136,7 +148,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import i18n from '@/i18n'
-import { Search, ArrowLeft } from '@element-plus/icons-vue'
+import { Search, ArrowLeft, Close } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
@@ -227,6 +239,11 @@ const onSearch = () => {
   loading.value = true
   searchTimer = setTimeout(loadArticles, 350)
 }
+const clearSearch = () => {
+  if (!keyword.value) return
+  keyword.value = ''
+  onSearch()
+}
 const setCat = (category) => {
   activeCat.value = category
   return loadArticles()
@@ -273,6 +290,20 @@ onUnmounted(() => {
 .hc-header h1 { margin: 0 0 6px; font-size: 30px; }
 .hc-sub { margin: 0 0 20px; opacity: .85; }
 .hc-search { max-width: 560px; }
+.hc-clear {
+  border: 0;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 4px;
+}
+.hc-clear:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
 .hc-body { max-width: 1080px; margin: 24px auto; display: flex; gap: 20px; padding: 0 16px; }
 .hc-cats { width: 200px; flex-shrink: 0; }
 .cat { padding: 10px 14px; border-radius: 8px; cursor: pointer; color: #475569; margin-bottom: 4px; background: #fff; }

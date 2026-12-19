@@ -9,6 +9,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -73,14 +74,35 @@ type SupplyChainItemAdminService interface {
 	TransitionItemStatus(context.Context, uint, string, SupplyChainItemStatusRequest) (*model.SupplyChainItem, error)
 }
 
-type supplyChainItemAdminService struct {
-	repository repository.SupplyChainItemRepository
-	authorizer SupplyChainManualItemAuthorizer
-	now        func() time.Time
+type SupplyChainMatchRecomputeQueue interface {
+	QueueSupplyChainMatchRecompute(context.Context, uint, []string) error
 }
 
-func NewSupplyChainItemAdminService(itemRepository repository.SupplyChainItemRepository, authorizer SupplyChainManualItemAuthorizer) SupplyChainItemAdminService {
-	return &supplyChainItemAdminService{repository: itemRepository, authorizer: authorizer, now: time.Now}
+type supplyChainItemAdminService struct {
+	repository     repository.SupplyChainItemRepository
+	authorizer     SupplyChainManualItemAuthorizer
+	recomputeQueue SupplyChainMatchRecomputeQueue
+	now            func() time.Time
+}
+
+func NewSupplyChainItemAdminService(itemRepository repository.SupplyChainItemRepository, authorizer SupplyChainManualItemAuthorizer, queues ...SupplyChainMatchRecomputeQueue) SupplyChainItemAdminService {
+	service := &supplyChainItemAdminService{repository: itemRepository, authorizer: authorizer, now: time.Now}
+	for _, queue := range queues {
+		if queue != nil {
+			service.recomputeQueue = queue
+			break
+		}
+	}
+	return service
+}
+
+func (service *supplyChainItemAdminService) queueMatchRecompute(ctx context.Context, tenantID uint, itemID string) {
+	if service == nil || service.recomputeQueue == nil {
+		return
+	}
+	if err := service.recomputeQueue.QueueSupplyChainMatchRecompute(ctx, tenantID, []string{itemID}); err != nil {
+		logger.Warnf("supply-chain match recompute queue failed after item write (tenant=%d item=%s): %v", tenantID, itemID, err)
+	}
 }
 
 func (service *supplyChainItemAdminService) CreateManualItem(ctx context.Context, actorUserID uint, request SupplyChainManualItemRequest) (*model.SupplyChainItem, error) {
@@ -108,6 +130,7 @@ func (service *supplyChainItemAdminService) CreateManualItem(ctx context.Context
 	if item == nil {
 		return nil, ErrSupplyChainItemAdminUnavailable
 	}
+	service.queueMatchRecompute(ctx, tenantID, item.ID)
 	return item, nil
 }
 
@@ -143,6 +166,7 @@ func (service *supplyChainItemAdminService) AppendManualItemRevision(ctx context
 	if item == nil {
 		return nil, ErrSupplyChainItemAdminUnavailable
 	}
+	service.queueMatchRecompute(ctx, tenantID, item.ID)
 	return item, nil
 }
 
@@ -184,6 +208,7 @@ func (service *supplyChainItemAdminService) TransitionItemStatus(ctx context.Con
 	if item == nil {
 		return nil, ErrSupplyChainItemAdminUnavailable
 	}
+	service.queueMatchRecompute(ctx, tenantID, item.ID)
 	return item, nil
 }
 

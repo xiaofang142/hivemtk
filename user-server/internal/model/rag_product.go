@@ -90,6 +90,7 @@ type RagProduct struct {
 	ChunkOverlap            int                     `json:"chunk_overlap" gorm:"default:100"`
 	SimilarityThreshold     float64                 `json:"similarity_threshold" gorm:"default:0.6"`
 	IsActive                bool                    `json:"is_active" gorm:"default:true"`
+	IsActiveSet             bool                    `json:"-" gorm:"-"`
 	Status                  int                     `json:"status" gorm:"default:1"`
 	DocCount                int                     `json:"doc_count" gorm:"default:0"`
 	ChunkCount              int64                   `json:"chunk_count" gorm:"default:0"`

@@ -53,6 +53,7 @@ type RegisterTenantRequest struct {
 type RegisterTenantResponse struct {
 	TenantID   uint   `json:"tenant_id"`
 	TenantCode string `json:"tenant_code"`
+	UserID     uint   `json:"user_id"`
 	Token      string `json:"token"`
 }
 
@@ -168,7 +169,7 @@ func (s *TenantService) RegisterTenant(ctx context.Context, req RegisterTenantRe
 			Status:    1,
 			Enabled:   true,
 			DataScope: model.DefaultDataScopeForRole(model.SystemUserRoleAdmin),
-			RealName:  name,
+			RealName:  strings.TrimSpace(req.LegalPerson),
 		}
 		// 用户名租户内唯一：新租户 ID 尚未生成，此刻查重无意义，
 		// 该语义由 (tenant_id, username) 复合唯一索引在库层兜底（T008 原位重建）。
@@ -200,6 +201,7 @@ func (s *TenantService) RegisterTenant(ctx context.Context, req RegisterTenantRe
 		return &RegisterTenantResponse{
 			TenantID:   t.ID,
 			TenantCode: t.Code,
+			UserID:     admin.ID,
 			Token:      token,
 		}, nil
 	}
@@ -441,6 +443,9 @@ func validateRegulatoryFields(req RegisterTenantRequest) error {
 	if !tenantPhonePattern.MatchString(strings.TrimSpace(req.Phone)) {
 		return bizerr.New(bizerr.CodeModuleRegistrationIncomplete, "联系电话格式不正确")
 	}
+	if err := validateUnifiedSocialCreditCode(req.LicenseNo); err != nil {
+		return bizerr.New(bizerr.CodeModuleRegistrationIncomplete, err.Error())
+	}
 	if !req.RegulatoryAck {
 		return bizerr.New(bizerr.CodeModuleRegistrationIncomplete,
 			"请先阅读并确认平台监管责任告知")
@@ -455,6 +460,19 @@ func validateRegulatoryFields(req RegisterTenantRequest) error {
 // 现统一为中国大陆手机号（兼容 +86/86 前缀）。平台端
 // tenant_registration_service.phonePattern 与本正则必须同步修改（同源口径）。
 var tenantPhonePattern = regexp.MustCompile(`^(?:\+?86)?1[3-9]\d{9}$`)
+
+var unifiedSocialCreditCodePattern = regexp.MustCompile(`^[0-9A-HJ-NPQRTUWXY]{18}$`)
+
+func validateUnifiedSocialCreditCode(code string) error {
+	normalized := strings.TrimSpace(code)
+	if normalized == "" {
+		return nil
+	}
+	if !unifiedSocialCreditCodePattern.MatchString(normalized) {
+		return errors.New("统一社会信用代码格式不正确，应为 18 位数字或大写字母（不含 I、O、S、V、Z）")
+	}
+	return nil
+}
 
 const initialTenantCodePrefix = "local-"
 

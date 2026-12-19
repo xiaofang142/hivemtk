@@ -39,6 +39,11 @@ type SupplyChainMatchRunRecallRequest struct {
 	TriggerRole          string
 	TargetRole           string
 	AuthorizedAccountIDs []string
+	KeywordTokens        []string
+	Category             string
+	Currency             string
+	PriceUnit            string
+	Location             string
 	Cursor               string
 	Limit                int
 }
@@ -192,9 +197,13 @@ func (repository *supplyChainMatchRunRepository) LoadSupplyChainMatchStoredItem(
 	if item.CurrentRevision == 0 {
 		return nil, ErrSupplyChainMatchRunInvalid
 	}
+	revisionNumber := item.CurrentRevision
+	if item.SubstantiveRevision > 0 && item.SubstantiveRevision < item.CurrentRevision {
+		revisionNumber = item.SubstantiveRevision
+	}
 	var revision model.SupplyChainItemRevision
 	err = repository.database.WithContext(ctx).
-		Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, item.ID, item.CurrentRevision).
+		Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, item.ID, revisionNumber).
 		First(&revision).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrSupplyChainMatchRunInvalid
@@ -204,7 +213,7 @@ func (repository *supplyChainMatchRunRepository) LoadSupplyChainMatchStoredItem(
 	}
 	var evidence []model.SupplyChainItemEvidence
 	err = repository.database.WithContext(ctx).
-		Where("tenant_id = ? AND item_id = ? AND item_revision = ?", tenantID, item.ID, item.CurrentRevision).
+		Where("tenant_id = ? AND item_id = ? AND item_revision = ?", tenantID, item.ID, revisionNumber).
 		Order("id ASC").Find(&evidence).Error
 	if err != nil {
 		return nil, err
@@ -240,18 +249,99 @@ func (repository *supplyChainMatchRunRepository) RecallSupplyChainMatchCandidate
 	}
 	sort.Strings(accounts)
 	cursor := strings.TrimSpace(request.Cursor)
+	tokens := make([]string, 0, len(request.KeywordTokens))
+	for _, rawToken := range request.KeywordTokens {
+		token := strings.ToLower(strings.TrimSpace(rawToken))
+		if token == "" {
+			continue
+		}
+		if len(token) > 64 {
+			token = token[:64]
+		}
+		tokens = append(tokens, token)
+	}
+	like := func(value string) string {
+		return "%" + strings.ReplaceAll(strings.ToLower(value), "%", "\\.%") + "%"
+	}
+	// Hybrid projection-backed recall: keyword/structured filters run against the
+	// projection index first; the base scan still covers items whose projection
+	// row is missing or stale so recall coverage never silently shrinks. Both
+	// sides keep the authorization filters (tenant/role/status/accounts) and the
+	// cursor pagination, merged and deduplicated by item ID.
+	recallPage := SupplyChainMatchRunRecallPage{}
+	if len(tokens) > 0 {
+		projectionQuery := repository.database.WithContext(ctx).
+			Table("supply_chain_item_projections AS projections").
+			Joins("JOIN supply_chain_items AS items ON items.tenant_id = projections.tenant_id AND items.id = projections.item_id").
+			Where("projections.tenant_id = ? AND projections.role = ? AND projections.status = ? AND projections.source_account_id IN ?", request.TenantID, request.TargetRole, model.SupplyChainStatusActive, accounts).
+			Where("items.current_revision = projections.revision").
+			Where("items.id > ?", cursor)
+		keywordClauses := make([]string, 0, len(tokens))
+		keywordArgs := make([]any, 0, len(tokens))
+		for _, token := range tokens {
+			keywordClauses = append(keywordClauses, "projections.keyword_text LIKE ?")
+			keywordArgs = append(keywordArgs, like(token))
+		}
+		projectionQuery = projectionQuery.Where(strings.Join(keywordClauses, " OR "), keywordArgs...)
+		if category := strings.TrimSpace(request.Category); category != "" {
+			projectionQuery = projectionQuery.Where("LOWER(projections.specification_text) LIKE ?", like(category))
+		}
+		if currency := strings.TrimSpace(request.Currency); currency != "" {
+			projectionQuery = projectionQuery.Where("UPPER(projections.currency) = ?", strings.ToUpper(currency))
+		}
+		if unit := strings.TrimSpace(request.PriceUnit); unit != "" {
+			projectionQuery = projectionQuery.Where("LOWER(projections.unit) = ?", strings.ToLower(unit))
+		}
+		if location := strings.TrimSpace(request.Location); location != "" {
+			projectionQuery = projectionQuery.Where("LOWER(projections.location_text) LIKE ?", like(location))
+		}
+		var projectedItems []model.SupplyChainItem
+		if err := projectionQuery.Select("items.*").Order("items.id ASC").Limit(request.Limit + 1).Find(&projectedItems).Error; err != nil {
+			return SupplyChainMatchRunRecallPage{}, err
+		}
+		recallPage = supplyChainMatchRunRecallPageFromItems(projectedItems, request.Limit)
+		if len(recallPage.Candidates) >= request.Limit {
+			return recallPage, nil
+		}
+		baseItems, err := supplyChainMatchRunRecallBaseItems(ctx, repository, request, cursor, accounts, request.Limit-len(recallPage.Candidates)+1)
+		if err != nil {
+			return SupplyChainMatchRunRecallPage{}, err
+		}
+		basePage := supplyChainMatchRunRecallPageFromItems(baseItems, request.Limit-len(recallPage.Candidates))
+		merged := append(append([]SupplyChainMatchRunRecallCandidate{}, recallPage.Candidates...), basePage.Candidates...)
+		page := SupplyChainMatchRunRecallPage{Candidates: merged, HasMore: recallPage.HasMore || basePage.HasMore, NextCursor: basePage.NextCursor}
+		if page.NextCursor == "" {
+			page.NextCursor = recallPage.NextCursor
+		}
+		return page, nil
+	}
+	baseItems, err := supplyChainMatchRunRecallBaseItems(ctx, repository, request, cursor, accounts, request.Limit+1)
+	if err != nil {
+		return SupplyChainMatchRunRecallPage{}, err
+	}
+	return supplyChainMatchRunRecallPageFromItems(baseItems, request.Limit), nil
+}
+
+func supplyChainMatchRunRecallBaseItems(ctx context.Context, repository *supplyChainMatchRunRepository, request SupplyChainMatchRunRecallRequest, cursor string, accounts []string, limit int) ([]model.SupplyChainItem, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
 	query := repository.database.WithContext(ctx).
 		Where("tenant_id = ? AND role = ? AND status = ? AND source_account_id IN ?", request.TenantID, request.TargetRole, model.SupplyChainStatusActive, accounts)
 	if cursor != "" {
 		query = query.Where("id > ?", cursor)
 	}
 	var items []model.SupplyChainItem
-	if err := query.Order("id ASC").Limit(request.Limit + 1).Find(&items).Error; err != nil {
-		return SupplyChainMatchRunRecallPage{}, err
+	if err := query.Order("id ASC").Limit(limit).Find(&items).Error; err != nil {
+		return nil, err
 	}
-	hasMore := len(items) > request.Limit
+	return items, nil
+}
+
+func supplyChainMatchRunRecallPageFromItems(items []model.SupplyChainItem, limit int) SupplyChainMatchRunRecallPage {
+	hasMore := len(items) > limit
 	if hasMore {
-		items = items[:request.Limit]
+		items = items[:limit]
 	}
 	page := SupplyChainMatchRunRecallPage{HasMore: hasMore}
 	for _, item := range items {
@@ -264,7 +354,7 @@ func (repository *supplyChainMatchRunRepository) RecallSupplyChainMatchCandidate
 	if hasMore && len(items) > 0 {
 		page.NextCursor = items[len(items)-1].ID
 	}
-	return page, nil
+	return page
 }
 
 func (repository *supplyChainMatchRunRepository) PersistSupplyChainMatchRun(ctx context.Context, write SupplyChainMatchRunWrite) (*SupplyChainMatchRunPersistResult, error) {

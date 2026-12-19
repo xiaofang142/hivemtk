@@ -251,3 +251,67 @@ func TestSupplyChainItemRepository_RejectsInvalidManualWritesAtomically(t *testi
 		t.Fatalf("invalid manual writes created %d revisions", revisionCount)
 	}
 }
+
+func TestSupplyChainItemRepository_StatusTransitionKeepsSubstantiveRevisionPinned(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 86)
+	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 86, supplyChainManualItemWrite())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.SubstantiveRevision != 1 {
+		t.Fatalf("expected substantive revision 1 on create, got %d", item.SubstantiveRevision)
+	}
+	var firstRevision model.SupplyChainItemRevision
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND item_id = ? AND revision = ?", 86, item.ID, 1).First(&firstRevision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if firstRevision.SubstantiveHash == "" {
+		t.Fatal("first revision must carry substantive hash")
+	}
+
+	updated, err := itemRepository.TransitionSupplyChainItemStatus(ctx, 86, item.ID, "active", "status_active", "operator-9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.SubstantiveRevision != 1 {
+		t.Fatalf("status-only transition must keep substantive revision pinned, got %d", updated.SubstantiveRevision)
+	}
+	var secondRevision model.SupplyChainItemRevision
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND item_id = ? AND revision = ?", 86, item.ID, 2).First(&secondRevision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if secondRevision.SubstantiveHash != firstRevision.SubstantiveHash {
+		t.Fatalf("status-only revision must reuse substantive hash: %s vs %s", secondRevision.SubstantiveHash, firstRevision.SubstantiveHash)
+	}
+
+	substantiveAppend := supplyChainManualItemWrite()
+	substantiveAppend.ExpectedVersion = updated.CurrentRevision
+	substantiveAppend.Status = "active"
+	substantiveAppend.Title = "采购合成钢材（加急）"
+	substantiveAppend.Price = "每吨人民币9000元"
+	appended, err := itemRepository.AppendManualSupplyChainRevision(ctx, 86, item.ID, substantiveAppend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if appended.SubstantiveRevision != 3 || appended.CurrentRevision != 3 {
+		t.Fatalf("substantive append must advance both pointers, got substantive=%d current=%d", appended.SubstantiveRevision, appended.CurrentRevision)
+	}
+
+	nonSubstantiveAppend := substantiveAppend
+	nonSubstantiveAppend.ExpectedVersion = appended.CurrentRevision
+	nonSubstantiveAppend.Title = "采购合成钢材（加急） "
+	reAppended, err := itemRepository.AppendManualSupplyChainRevision(ctx, 86, item.ID, nonSubstantiveAppend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reAppended.SubstantiveRevision != 3 || reAppended.CurrentRevision != 4 {
+		t.Fatalf("whitespace-only append must not advance substantive pointer, got substantive=%d current=%d", reAppended.SubstantiveRevision, reAppended.CurrentRevision)
+	}
+}

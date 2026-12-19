@@ -33,7 +33,7 @@ func leadReactDispatchRequest(task LeadReactTask, system string, messages []llm.
 		Scenario:              llm.ScenarioLowCost,
 		SystemPrompt:          system,
 		Messages:              messages,
-		MaxTokens:             512,
+		MaxTokens:             2048,
 		Temperature:           0.2,
 		DisableThinking:       true,
 		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioLeadReact),

@@ -56,6 +56,13 @@ func NewChannelAccountRepositoryWithDB(gormDB *gorm.DB) ChannelAccountRepository
 
 func (r *channelAccountRepo) Available() bool { return r != nil && r.db != nil }
 
+func (r *channelAccountRepo) ChatChannelRepository() *ChatChannelRepository {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	return NewChatChannelRepositoryWithDB(r.db)
+}
+
 func applyChannelEditionGate(ctx context.Context, q *gorm.DB) *gorm.DB {
 	if edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return q

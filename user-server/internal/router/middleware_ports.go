@@ -2,10 +2,12 @@ package router
 
 import (
 	"context"
+	"errors"
 
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"gorm.io/gorm"
@@ -87,6 +89,12 @@ func (r channelAccountIdentifyResolver) ResolveChannelAccountByIdentifyCode(ctx 
 	channelCtx := tenant.OnlyTenant(ctx, resolved.TenantID)
 	ch, err := r.chatSvc.GetByLinkedAccountID(channelCtx, resolved.AccountID)
 	if err != nil {
+		if errors.Is(err, service.ErrChatChannelNotFound) || errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, middleware.ErrChannelDisplayConfigMissing
+		}
+		if errors.Is(err, repository.ErrChatChannelBindingAmbiguous) {
+			return nil, middleware.ErrChannelDisplayConfigAmbiguous
+		}
 		return nil, err
 	}
 	if ch == nil || ch.TenantID != resolved.TenantID || ch.LinkedAccountID == nil || *ch.LinkedAccountID != resolved.AccountID {

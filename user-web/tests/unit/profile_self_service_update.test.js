@@ -109,6 +109,19 @@ describe('Profile.vue 自助资料更新', () => {
     wrapper.unmount()
   })
 
+  it('密码输入框默认掩码，姓名规则允许 2-50 个字符', async () => {
+    const wrapper = await mountProfile()
+    try {
+      expect(wrapper.find('input[placeholder="请输入当前密码"]').attributes('type')).toBe('password')
+      expect(wrapper.find('input[placeholder="至少 8 位，含大小写字母+数字"]').attributes('type')).toBe('password')
+      expect(wrapper.find('input[placeholder="再次输入新密码"]').attributes('type')).toBe('password')
+      const realNameRule = wrapper.vm.rules.real_name.find((rule) => rule.max !== undefined)
+      expect(realNameRule?.max).toBe(50)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('静态判据：保存处理函数不再出现管理员写口 /api/users/', async () => {
     const fs = await import('node:fs')
     const path = await import('node:path')

@@ -259,3 +259,27 @@ func TestGetChatChannelID_AcceptsBothTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestIdentifyCodeResolve_DisplayConfigErrorsAreDistinct(t *testing.T) {
+	cases := []struct {
+		name    string
+		err     error
+		code    int
+		message string
+	}{
+		{"missing", ErrChannelDisplayConfigMissing, http.StatusForbidden, "账号未关联有效展示配置"},
+		{"ambiguous", ErrChannelDisplayConfigAmbiguous, http.StatusConflict, "账号关联的展示配置不唯一"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newIdentifyTestRouter(&stubIdentifyResolver{err: tc.err})
+			req := httptest.NewRequest(http.MethodGet, "/probe", nil)
+			req.Header.Set("X-Channel-Identify-Code", "cwc_ok")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.message) {
+				t.Fatalf("status=%d body=%s, want %d %s", w.Code, w.Body.String(), tc.code, tc.message)
+			}
+		})
+	}
+}

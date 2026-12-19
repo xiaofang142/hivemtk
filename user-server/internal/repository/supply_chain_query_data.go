@@ -103,25 +103,30 @@ type SupplyChainQueryDataEvidence struct {
 }
 
 type SupplyChainQueryDataItem struct {
-	ItemID          string
-	CustomerID      string
-	CustomerName    string
-	Role            string
-	SourceAccountID string
-	Title           string
-	Specification   string
-	Price           string
-	PriceMin        string
-	PriceMax        string
-	Currency        string
-	Unit            string
-	Location        string
-	ValidFrom       *time.Time
-	ValidUntil      *time.Time
-	Historical      bool
-	Status          string
-	CurrentRevision uint
-	Evidence        []SupplyChainQueryDataEvidence
+	ItemID              string
+	CustomerID          string
+	CustomerName        string
+	Role                string
+	SourceAccountID     string
+	Title               string
+	Specification       string
+	Price               string
+	PriceMin            string
+	PriceMax            string
+	Currency            string
+	Unit                string
+	Location            string
+	ValidFrom           *time.Time
+	ValidUntil          *time.Time
+	Historical          bool
+	Status              string
+	CurrentRevision     uint
+	SubstantiveRevision uint
+	Evidence            []SupplyChainQueryDataEvidence
+}
+
+func (item SupplyChainQueryDataItem) GetSupplyChainItemRevisionPointers() (uint, uint) {
+	return item.CurrentRevision, item.SubstantiveRevision
 }
 
 type SupplyChainQueryDataPair struct {
@@ -273,7 +278,8 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
 			Location: "", ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil,
 			Historical: historical, Status: row.Status, CurrentRevision: row.CurrentRevision,
-			Evidence: []SupplyChainQueryDataEvidence{},
+			SubstantiveRevision: row.SubstantiveRevision,
+			Evidence:            []SupplyChainQueryDataEvidence{},
 		})
 	}
 	return items, nil
@@ -296,7 +302,8 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 	}
 	latest := make(map[string]model.SupplyChainItemRevision, len(items))
 	for _, revision := range revisions {
-		if item, exists := itemMapByID(items, revision.ItemID); exists && revision.Revision == item.CurrentRevision {
+		if item, exists := itemMapByID(items, revision.ItemID); exists &&
+			(revision.Revision == item.CurrentRevision || (item.SubstantiveRevision > 0 && revision.Revision == item.SubstantiveRevision)) {
 			latest[revision.ItemID] = revision
 		}
 	}
@@ -562,19 +569,23 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 	}
 	now := time.Now().UTC()
 	scopeVersions := supplyChainPairScopeVersions(rows)
+	liveGroups := map[string]bool{}
 	if len(scopeVersions) > 0 {
 		var authorizations []model.SupplyChainMatchScopeAuthorization
 		scopeIDs := make([]string, 0, len(scopeVersions))
 		for scopeKey := range scopeVersions {
 			scopeIDs = append(scopeIDs, scopeKey.ID)
 		}
-		if err := provider.database.WithContext(ctx).
-			Where("tenant_id = ? AND id IN ?", tenantID, scopeIDs).
-			Find(&authorizations).Error; err != nil {
+		authorizations, err := provider.loadSupplyChainScopeAuthorizations(ctx, tenantID, scopeIDs)
+		if err != nil {
 			return nil, err
 		}
 		for _, authorization := range authorizations {
 			scopeVersions[supplyChainScopeVersionKey{ID: authorization.ID, Version: authorization.Version}] = authorization
+		}
+		liveGroups, err = supplyChainLiveScopeGroups(ctx, provider.database, tenantID, authorizations)
+		if err != nil {
+			return nil, err
 		}
 	}
 	pairs := make([]SupplyChainQueryDataPair, 0, len(rows))
@@ -584,13 +595,120 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 		if !buyerExists || !sellerExists || buyer.Role != model.SupplyChainRoleBuyer || seller.Role != model.SupplyChainRoleSeller ||
 			row.BuyerItemID == row.SellerItemID || buyer.Historical || seller.Historical ||
 			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
-			row.BuyerRevision != buyer.CurrentRevision || row.SellerRevision != seller.CurrentRevision ||
-			!supplyChainPairScopeActive(tenantID, row, scopeVersions, now) {
+			row.BuyerRevision != supplyChainQueryVisibleRevision(buyer) || row.SellerRevision != supplyChainQueryVisibleRevision(seller) ||
+			!supplyChainPairScopeActive(tenantID, row, scopeVersions, now, liveGroups) {
 			continue
 		}
 		pairs = append(pairs, SupplyChainQueryDataPair{PairID: row.ID, BuyerItemID: row.BuyerItemID, SellerItemID: row.SellerItemID})
 	}
 	return pairs, nil
+}
+
+func (provider *SupplyChainQueryDataProvider) loadSupplyChainScopeAuthorizations(ctx context.Context, tenantID uint, scopeIDs []string) ([]model.SupplyChainMatchScopeAuthorization, error) {
+	var authorizations []model.SupplyChainMatchScopeAuthorization
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND id IN ?", tenantID, scopeIDs).
+		Find(&authorizations).Error; err != nil {
+		return nil, err
+	}
+	return authorizations, nil
+}
+
+func supplyChainQueryVisibleRevision(item interface {
+	GetSupplyChainItemRevisionPointers() (uint, uint)
+}) uint {
+	current, substantive := item.GetSupplyChainItemRevisionPointers()
+	if substantive > 0 {
+		return substantive
+	}
+	return current
+}
+
+// supplyChainLiveScopeGroups reports which scope group IDs still have a live
+// binding chain: an enabled binding pinned at the scope's group version whose
+// agent is active and whose channel account is enabled. Missing group IDs make
+// dependent pairs fail closed.
+func supplyChainLiveScopeGroups(ctx context.Context, database *gorm.DB, tenantID uint, authorizations []model.SupplyChainMatchScopeAuthorization) (map[string]bool, error) {
+	type groupVersionKey struct {
+		GroupID  string
+		GroupVer uint
+	}
+	required := make(map[groupVersionKey]bool)
+	for _, authorization := range authorizations {
+		if strings.TrimSpace(authorization.GrantedToGroupID) == "" || authorization.GroupVersion == 0 {
+			continue
+		}
+		required[groupVersionKey{GroupID: strings.TrimSpace(authorization.GrantedToGroupID), GroupVer: authorization.GroupVersion}] = true
+	}
+	live := make(map[string]bool, len(required))
+	if len(required) == 0 || database == nil || tenantID == 0 {
+		return live, nil
+	}
+	groupIDs := make([]string, 0, len(required))
+	for key := range required {
+		groupIDs = append(groupIDs, key.GroupID)
+	}
+	var bindings []model.SupplyChainAccountBinding
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND account_group_id IN ? AND enabled = ?", tenantID, groupIDs, true).
+		Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	if len(bindings) == 0 {
+		return live, nil
+	}
+	agentIDs := make([]uint64, 0, len(bindings))
+	for _, binding := range bindings {
+		agentIDs = append(agentIDs, binding.AgentID)
+	}
+	var agents []model.SupplyChainAgent
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, agentIDs, model.SupplyChainStatusActive).
+		Find(&agents).Error; err != nil {
+		return nil, err
+	}
+	activeAgents := make(map[uint64]bool, len(agents))
+	for _, agent := range agents {
+		if agent.Version == 0 {
+			continue
+		}
+		activeAgents[agent.ID] = true
+	}
+	channelAccountIDs := make([]uint, 0, len(bindings))
+	for _, binding := range bindings {
+		if !activeAgents[binding.AgentID] {
+			continue
+		}
+		if parsed, err := strconv.ParseUint(strings.TrimSpace(binding.ChannelAccountID), 10, 32); err == nil && parsed > 0 {
+			channelAccountIDs = append(channelAccountIDs, uint(parsed))
+		}
+	}
+	enabledAccounts := map[uint]bool{}
+	if len(channelAccountIDs) > 0 {
+		var accounts []model.ChannelAccount
+		if err := database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, channelAccountIDs, 1).
+			Find(&accounts).Error; err != nil {
+			return nil, err
+		}
+		for _, account := range accounts {
+			enabledAccounts[account.ID] = true
+		}
+	}
+	for _, binding := range bindings {
+		if !activeAgents[binding.AgentID] {
+			continue
+		}
+		parsed, err := strconv.ParseUint(strings.TrimSpace(binding.ChannelAccountID), 10, 32)
+		if err != nil || parsed == 0 || !enabledAccounts[uint(parsed)] {
+			continue
+		}
+		key := groupVersionKey{GroupID: strings.TrimSpace(binding.AccountGroupID), GroupVer: binding.AccountGroupVersion}
+		if required[key] {
+			live[key.GroupID] = true
+		}
+	}
+	return live, nil
 }
 
 type supplyChainScopeVersionKey struct {
@@ -618,6 +736,7 @@ func supplyChainPairScopeActive(
 	pair model.SupplyChainMatchPair,
 	scopes map[supplyChainScopeVersionKey]model.SupplyChainMatchScopeAuthorization,
 	now time.Time,
+	liveGroups map[string]bool,
 ) bool {
 	if pair.TenantID != tenantID || pair.InvalidatedAt != nil || pair.MatchScopeID == nil || pair.MatchScopeVersion == nil {
 		return false
@@ -642,6 +761,9 @@ func supplyChainPairScopeActive(
 		return false
 	}
 	if authorization.ExpiresAt != nil && !now.Before(*authorization.ExpiresAt) {
+		return false
+	}
+	if !liveGroups[strings.TrimSpace(authorization.GrantedToGroupID)] {
 		return false
 	}
 	return true

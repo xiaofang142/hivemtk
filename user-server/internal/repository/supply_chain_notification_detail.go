@@ -224,7 +224,7 @@ func loadSupplyChainNotificationDetailSide(
 	}
 	itemStatus := strings.TrimSpace(item.Status)
 	now := time.Now().UTC()
-	historical := itemStatus != model.SupplyChainStatusActive || item.CurrentRevision != revision ||
+	historical := itemStatus != model.SupplyChainStatusActive || supplyChainQueryVisibleRevision(item) != revision ||
 		(item.ValidFrom != nil && now.Before(*item.ValidFrom)) ||
 		(item.ValidUntil != nil && !now.Before(*item.ValidUntil))
 	var revisionRow model.SupplyChainItemRevision

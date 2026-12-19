@@ -883,6 +883,9 @@ func validateSelfRegisterFields(req RegisterRequest) error {
 	if !tenantPhonePattern.MatchString(strings.TrimSpace(req.Phone)) {
 		return bizerr.New(bizerr.CodeModuleRegistrationIncomplete, "联系电话格式不正确")
 	}
+	if err := validateUnifiedSocialCreditCode(req.LicenseNo); err != nil {
+		return bizerr.New(bizerr.CodeModuleRegistrationIncomplete, err.Error())
+	}
 	if !req.RegulatoryAck {
 		return bizerr.New(bizerr.CodeModuleRegistrationIncomplete,
 			"Please read and confirm the platform regulatory notice first")
@@ -982,6 +985,9 @@ func (s *AuthService) InitAdminWithRegistration(ctx context.Context,
 	username, password, email, realName, phone, companyName, licenseNo, address string,
 	regulatoryAck bool, agreementVersion, clientIP, userAgent string) (*InitAdminRegistration, error) {
 
+	if err := validateUnifiedSocialCreditCode(licenseNo); err != nil {
+		return nil, err
+	}
 	companyName = strings.TrimSpace(companyName)
 	if companyName == "" {
 		companyName = strings.TrimSpace(realName) + " 的私有部署"

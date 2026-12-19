@@ -741,8 +741,7 @@ func (s *LLMRoutingService) Usage(ctx context.Context, window string) (*UsageSum
 	if window == "" {
 		window = "all"
 	}
-	enabledProviders := llm.GetGlobalDispatcher().GetEnabledProviderNames()
-	stats, err := llm.QueryScenarioStats(ctx, window, 200, enabledProviders)
+	stats, err := llm.QueryScenarioStats(ctx, window, 200, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -783,6 +782,8 @@ func (s *LLMRoutingService) Usage(ctx context.Context, window string) (*UsageSum
 	for _, pr := range providerMap {
 		summary.ByProvider = append(summary.ByProvider, *pr)
 	}
+	sort.Slice(summary.ByScenario, func(i, j int) bool { return summary.ByScenario[i].Scenario < summary.ByScenario[j].Scenario })
+	sort.Slice(summary.ByProvider, func(i, j int) bool { return summary.ByProvider[i].Provider < summary.ByProvider[j].Provider })
 	if s.dispatcher != nil {
 		providers := s.dispatcher.GetAllProviders()
 		for _, p := range providers {

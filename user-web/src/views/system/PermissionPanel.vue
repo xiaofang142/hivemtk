@@ -55,7 +55,9 @@
         >
           <el-input
             v-model="form.password"
-            type="text"
+            type="password"
+            show-password
+            autocomplete="new-password"
             style="width: 240px"
             :placeholder="t('permission.newPassword')"
             clearable
@@ -67,7 +69,9 @@
         >
           <el-input
             v-model="form.confirmPassword"
-            type="text"
+            type="password"
+            show-password
+            autocomplete="new-password"
             style="width: 240px"
             :placeholder="t('permission.confirmPassword')"
             clearable
@@ -229,6 +233,10 @@ const form = reactive({
   confirmPassword: ''
 })
 
+const isStrongPassword = (value) => typeof value === 'string' &&
+  value.length >= 8 && value.length <= 64 &&
+  /[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value)
+
 const formRules = {
   userId: [
     { required: true, message: () => t('permission.targetUserId'), trigger: 'blur' },
@@ -236,7 +244,13 @@ const formRules = {
   ],
   password: [
     { required: true, message: () => t('permission.newPassword'), trigger: 'blur' },
-    { min: 6, message: () => t('permission.passwordTooShort'), trigger: 'blur' }
+    {
+      validator: (_rule, value, callback) => {
+        if (isStrongPassword(value)) return callback()
+        return callback(new Error('密码需为 8-64 位，且包含大小写字母和数字'))
+      },
+      trigger: 'blur'
+    }
   ],
   confirmPassword: [
     { required: true, message: () => t('permission.confirmPassword'), trigger: 'blur' },

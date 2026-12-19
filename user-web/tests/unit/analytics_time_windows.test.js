@@ -54,10 +54,20 @@ async function changeRange(range) {
 
 describe('线索统计日期口径', () => {
   beforeEach(() => {
+    const now = new Date()
+    const todayKey = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     api.statistics.mockResolvedValue([{ type: 3, total: 12, verify_total: 11 }])
     api.getLeadMiningClueStats.mockResolvedValue({ by_lead_role: [{ lead_role: 'supply', total: 12 }], by_channel: [{ source_channel: '线下渠道', total: 12 }] })
     api.list.mockResolvedValue({ total: 1, list: [{ type: 3, create_time: Math.floor(Date.now() / 1000) }] })
-    api.statisticsRange.mockResolvedValue({ by_type: [{ type: 3, total: 4, verify_total: 3 }], by_lead_role: [{ lead_role: 'demand', total: 4 }], by_channel: [{ source_channel: '本地渠道', total: 4 }] })
+    api.statisticsRange.mockResolvedValue({
+      by_type: [{ type: 3, total: 4, verify_total: 3 }],
+      by_lead_role: [{ lead_role: 'demand', total: 4 }],
+      by_channel: [{ source_channel: '本地渠道', total: 4 }],
+      today_by_type: [{ type: 3, total: 1 }],
+      today_total: 1,
+      month_total: 1,
+      daily: [{ day: todayKey, total: 1 }]
+    })
   })
 
   it('区间统计按渠道汇总，不把未查询的本月和趋势填零，清空恢复当前窗口', async () => {
@@ -65,10 +75,11 @@ describe('线索统计日期口径', () => {
     await changeRange(['2026-02-01', '2026-02-05'])
     expect(api.statisticsRange).toHaveBeenCalledWith(windowDates[0].getTime() / 1000, new Date(2026, 1, 5, 23, 59, 59).getTime() / 1000)
     expect(wrapper.get('.stats-row').text()).toContain('75%')
-    expect(wrapper.get('.stats-row').text()).not.toContain('本月新增')
-    expect(wrapper.get('.el-table').text()).not.toContain('今日新增')
+    expect(wrapper.get('.stats-row').text()).toContain('本月新增')
+    expect(wrapper.get('.el-table').text()).toContain('今日新增')
     expect([...charts.values()].find(option => option.series[0].type === 'pie').series[0].data).toEqual([{ name: '本地渠道', value: 4 }])
     await changeRange(null)
+    expect(api.statisticsRange).toHaveBeenLastCalledWith(0, 0)
     expect(wrapper.get('.stats-row').text()).toMatch(/本月新增\s*1/)
     expect(wrapper.get('.el-table tbody td:last-child').text()).toBe('1')
     expect([...charts.values()].find(option => option.series[0].type === 'line').series[0].data.at(-1)).toBe(1)
@@ -98,13 +109,16 @@ describe('线索统计日期口径', () => {
   })
 
   it('先发起的趋势请求最后返回不能覆盖选定区间', async () => {
-    let resolveDaily
-    api.list.mockReturnValueOnce(new Promise(resolve => { resolveDaily = resolve }))
+    let resolveFirst
+    api.statisticsRange.mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve }))
     await mountPage(Statistics)
     await changeRange(['2026-02-01', '2026-02-05'])
-    resolveDaily({ list: [], total: 0 })
+    resolveFirst({
+      by_type: [{ type: 3, total: 12, verify_total: 11 }],
+      by_lead_role: [{ lead_role: 'supply', total: 12 }],
+      by_channel: [{ source_channel: '线下渠道', total: 12 }]
+    })
     await settle(wrapper)
-    expect(wrapper.get('.stats-row').text()).not.toContain('本月新增')
     expect(wrapper.get('.stats-row').text()).toContain('75%')
     expect(wrapper.get('.role-grid').text()).toContain('需求方4')
   })

@@ -15,7 +15,7 @@ import (
 // 是关思考（DisableThinking）而不是靠预留硬扛——推理型模型会先把预算耗在思考文本上。
 // 输入侧不设顾虑：deepseek-v4.1-flash-1017 是 1M 上下文 / 384K 输出，
 // 已登记在 knownProviderModels，判定请求（约 10KB）占用可以忽略。
-const leadJudgeMaxTokens = 2048
+const leadJudgeMaxTokens = 4096
 
 func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentConversationContext) []DetectionMessage {
 	if view == nil {

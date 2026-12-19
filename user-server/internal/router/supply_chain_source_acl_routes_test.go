@@ -702,6 +702,74 @@ func TestSupplyChainACLRoutesEmployeeActionAllowsEvidenceAndManualAndFailsClosed
 	})
 }
 
+func TestSupplyChainACLRoutesEmployeeActionSingleSideObservationAllowed(t *testing.T) {
+	t.Run("single-side recipient opened action succeeds with derived customer", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.buyerOnlyUserID, fixture.notificationID, fmt.Sprintf(`{"action":"opened"}`))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("single-side opened action must succeed, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		var envelope supplyChainACLEmployeeActionEnvelope
+		if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("decode action response: %v body=%s", err, recorder.Body.String())
+		}
+		if envelope.Code != 0 || envelope.Data.Action != "opened" || envelope.Data.CustomerID != fixture.buyerCustomerID ||
+			envelope.Data.ActorUserID != fixture.buyerOnlyUserID {
+			t.Fatalf("unexpected opened action response: %+v", envelope)
+		}
+		if fixture.countEmployeeActions() != 1 {
+			t.Fatal("single-side opened action must persist exactly one action")
+		}
+	})
+	t.Run("single-side recipient read action succeeds", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.buyerOnlyUserID, fixture.notificationID, fmt.Sprintf(`{"action":"read"}`))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("single-side read action must succeed, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		if fixture.countEmployeeActions() != 1 {
+			t.Fatal("single-side read action must persist exactly one action")
+		}
+	})
+	t.Run("single-side recipient own-side evidence allowed", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.buyerOnlyUserID, fixture.notificationID, fixture.evidenceActionBody("acl-evidence-buyer-731"))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("single-side own-side evidence access must succeed, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		var envelope supplyChainACLEmployeeActionEnvelope
+		if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("decode action response: %v body=%s", err, recorder.Body.String())
+		}
+		if envelope.Data.CustomerID != fixture.buyerCustomerID {
+			t.Fatalf("customer must derive from allowed side: %+v", envelope.Data)
+		}
+		if fixture.countEmployeeActions() != 1 {
+			t.Fatal("own-side evidence access must persist exactly one action")
+		}
+	})
+	t.Run("single-side recipient other-side evidence denied", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.buyerOnlyUserID, fixture.notificationID, fmt.Sprintf(`{"action":"evidence_accessed","evidence_id":%q}`, "acl-evidence-seller-731"))
+		if recorder.Code == http.StatusOK {
+			t.Fatalf("other-side evidence access must be rejected: %s", recorder.Body.String())
+		}
+		if fixture.countEmployeeActions() != 0 {
+			t.Fatal("rejected other-side evidence access must not persist action")
+		}
+	})
+	t.Run("single-side recipient business action still denied", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.buyerOnlyUserID, fixture.notificationID, fmt.Sprintf(`{"action":"claimed","customer_id":%q,"reason":"认领"}`, fixture.buyerCustomerID))
+		if recorder.Code == http.StatusOK {
+			t.Fatalf("single-side business action must be rejected: %s", recorder.Body.String())
+		}
+		if fixture.countEmployeeActions() != 0 {
+			t.Fatal("rejected business action must not persist")
+		}
+	})
+}
+
 func TestSupplyChainACLRoutesEmployeeActionComputesStateAndRejectsSystemEvents(t *testing.T) {
 	t.Run("business action ignores client before and after state", func(t *testing.T) {
 		fixture := newSupplyChainACLRoutesFixture(t)

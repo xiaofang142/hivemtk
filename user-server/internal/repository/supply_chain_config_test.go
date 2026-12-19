@@ -207,3 +207,69 @@ func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *tes
 		t.Fatalf("disabled account must not persist binding, got %d", bindings)
 	}
 }
+
+func TestSupplyChainConfigRepository_DeleteAgentRequiresAdminVersionAndNoEnabledBinding(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+
+	created, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{TenantID: 7, Name: "待删除智能体"}, "initial create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: created.ID, TenantID: 7, Name: "待删除智能体", Status: model.SupplyChainStatusActive}, 1, "activate"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 9, "stale delete"); !errors.Is(err, repository.ErrSupplyChainConfigVersionConflict) {
+		t.Fatalf("stale version must conflict, got %v", err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 0, "missing version"); !errors.Is(err, repository.ErrSupplyChainConfigVersionConflict) {
+		t.Fatalf("missing expected version must conflict, got %v", err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID)+9999, 1, "unknown agent"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
+		t.Fatalf("unknown agent must be not found, got %v", err)
+	}
+
+	binding := model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: "77", AgentID: created.ID, AccountGroupID: "group-77", AccountGroupVersion: 1, Enabled: true, Version: 1}
+	if err := database.Create(&binding).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 2, "binding still enabled"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("enabled binding must block delete, got %v", err)
+	}
+	if err := database.Model(&model.SupplyChainAccountBinding{}).Where("tenant_id = ? AND id = ?", 7, binding.ID).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 8, uint(created.ID), 2, "cross tenant"); !errors.Is(err, repository.ErrSupplyChainConfigUnavailable) {
+		t.Fatalf("cross-tenant delete must fail closed, got %v", err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 2, "release delete"); err != nil {
+		t.Fatal(err)
+	}
+	var deleted model.SupplyChainAgent
+	if err := database.Where("tenant_id = ? AND id = ?", 7, created.ID).First(&deleted).Error; err != nil {
+		t.Fatal(err)
+	}
+	if deleted.Status != model.SupplyChainStatusRevoked || deleted.Version != 3 {
+		t.Fatalf("delete must revoke and advance version, got %+v", deleted)
+	}
+	var bindingRows []model.SupplyChainAccountBinding
+	if err := database.Where("tenant_id = ?", 7).Find(&bindingRows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(bindingRows) != 1 || bindingRows[0].AgentID != 0 {
+		t.Fatalf("disabled binding referencing deleted agent must be released, got %+v", bindingRows)
+	}
+	var audits []model.SupplyChainConfigAudit
+	if err := database.Where("action = ?", "delete_agent").Find(&audits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) != 1 || audits[0].ActorUserID != admin.ID || audits[0].OldVersion != 2 || audits[0].NewVersion != 3 {
+		t.Fatalf("delete audit must be recorded once, got %+v", audits)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 3, "repeat delete"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
+		t.Fatalf("already revoked agent must be not found, got %v", err)
+	}
+}

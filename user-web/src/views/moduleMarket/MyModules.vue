@@ -35,9 +35,9 @@
             <div class="value small">
               <el-tag
                 size="small"
-                :type="platformEnabled ? 'success' : 'info'"
+                :type="platformEnabled === true ? 'success' : 'info'"
               >
-                {{ platformEnabled ? '已连接' : '未连接' }}
+                {{ platformEnabled === null ? '检测中' : (platformEnabled ? '已连接' : '未连接') }}
               </el-tag>
             </div>
             <el-button
@@ -63,7 +63,7 @@
         <div class="card-header">
           <span>平台模型余额（按 token 预付费，输入/输出分别扣减）</span>
           <el-button
-            v-if="platformEnabled"
+            v-if="platformEnabled === true"
             size="small"
             type="primary"
             :disabled="!llmCloudOwned"
@@ -75,7 +75,7 @@
       </template>
 
       <el-alert
-        v-if="!platformEnabled && !wallet.exists"
+        v-if="platformEnabled === false && !wallet.exists"
         type="info"
         :closable="false"
         title="平台未连接"
@@ -142,7 +142,7 @@
         :closable="false"
       />
       <div
-        v-if="!platformEnabled && wallet.exists && wallet.updated_at"
+        v-if="platformEnabled === false && wallet.exists && wallet.updated_at"
         class="wallet-synced-at"
       >
         离线展示：以上余额同步于 {{ fmtTime(wallet.updated_at) }}（平台恢复连接后自动刷新）
@@ -460,8 +460,9 @@ const planVisible = ref(false)
 const planLoading = ref(false)
 const ordering = ref(false)
 const loading = ref(false)
+const initialized = ref(false)
 const syncing = ref(false)
-const platformEnabled = ref(true)
+const platformEnabled = ref(null)
 
 const cashierVisible = ref(false)
 const cashierOrderNo = ref('')
@@ -511,6 +512,7 @@ async function fetch () {
     await loadLLM()
   } finally {
     loading.value = false
+    initialized.value = true
   }
 }
 
@@ -518,7 +520,7 @@ async function loadLLM () {
   try {
     wallet.value = (await llmWallet({ _silent: true })) || {}
   } catch { wallet.value = {} }
-  if (!platformEnabled.value) return
+  if (platformEnabled.value !== true) return
   try {
     plans.value = (await llmPlans({ _silent: true }))?.list || []
   } catch { plans.value = [] }

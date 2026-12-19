@@ -246,6 +246,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 	} else if sourceErr != nil {
 		return worker.failClaimedTask(ctx, tenantID, task, result, true, failureCode)
 	}
+	existingItems := worker.loadExistingSemanticItems(ctx, tenantID, source)
 	snapshot, err := worker.taskRepository.LoadSupplyChainExtractionResult(ctx, tenantID, taskID)
 	if err != nil {
 		return worker.failClaimedTask(ctx, tenantID, task, result, true, SupplyChainExtractionFailurePersistenceFailed)
@@ -260,7 +261,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if decodeErr != nil {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 		}
-		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload)
+		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload, existingItems)
 		if buildFailure != "" {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, buildFailure)
 		}
@@ -292,7 +293,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if payload.Sellers == nil {
 			payload.Sellers = []SupplyChainExtractionModelItem{}
 		}
-		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload)
+		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload, existingItems)
 		if buildFailure != "" {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, buildFailure)
 		}
@@ -327,7 +328,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 			if decodeErr != nil {
 				return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 			}
-			reusedDrafts, reuseFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, savedVersion, savedPayload)
+			reusedDrafts, reuseFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, savedVersion, savedPayload, existingItems)
 			if reuseFailure != "" {
 				return worker.failClaimedTask(ctx, tenantID, task, result, false, reuseFailure)
 			}
@@ -657,6 +658,26 @@ func supplyChainTaskWorkerContextSourceValid(source *model.MessageHub, tenantID 
 	return false
 }
 
+func (worker *SupplyChainExtractionWorker) loadExistingSemanticItems(ctx context.Context, tenantID uint, source *model.MessageHub) []SupplyChainExistingSemanticItem {
+	if source == nil {
+		return nil
+	}
+	items := make([]SupplyChainExistingSemanticItem, 0, 8)
+	for _, role := range []string{model.SupplyChainRoleBuyer, model.SupplyChainRoleSeller} {
+		rows, err := worker.taskRepository.ListSupplyChainExistingSemanticItems(ctx, tenantID, strings.TrimSpace(source.SenderID), role, strings.TrimSpace(source.AccountID))
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			items = append(items, SupplyChainExistingSemanticItem{
+				TenantID: tenantID, ItemID: row.ItemID, CustomerID: row.CustomerID, Role: row.Role,
+				SourceAccountID: row.SourceAccountID, Title: row.Title, CurrentRevision: row.CurrentRevision, Status: row.Status,
+			})
+		}
+	}
+	return items
+}
+
 func (worker *SupplyChainExtractionWorker) callModel(ctx context.Context, task *model.SupplyChainTask, sources []model.MessageHub) (SupplyChainExtractionModelOutput, error) {
 	input := SupplyChainExtractionModelInput{
 		TenantID: task.TenantID, TaskID: task.ID, AgentID: task.AgentID,
@@ -746,7 +767,7 @@ func supplyChainExtractionModelVersionValid(version string) bool {
 	return version != "" && len(version) <= 128 && supplyChainTextValid(version)
 }
 
-func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.MessageHub, contextMessages []model.MessageHub, modelVersion string, payload supplyChainExtractionResultPayload) ([]SupplyChainNormalizedDraft, string) {
+func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.MessageHub, contextMessages []model.MessageHub, modelVersion string, payload supplyChainExtractionResultPayload, existingItems []SupplyChainExistingSemanticItem) ([]SupplyChainNormalizedDraft, string) {
 	if task == nil || source == nil || len(contextMessages) == 0 || !supplyChainExtractionModelVersionValid(modelVersion) {
 		return nil, SupplyChainExtractionFailureModelOutputInvalid
 	}
@@ -772,7 +793,7 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 			draft.TaskID = task.ID
 			draft.Ordinal = ordinal
 			draft.ModelVersion = modelVersion
-			if failure := applySupplyChainExtractionSemantics(&draft, item, source, totalItems, task); failure != "" {
+			if failure := applySupplyChainExtractionSemantics(&draft, item, source, totalItems, task, existingItems); failure != "" {
 				return failure
 			}
 			if !validateSupplyChainTaskDraftEvidence(draft, source, contextMessages) {
@@ -1034,7 +1055,7 @@ func supplyChainModelItemDraftFields(role string, item SupplyChainExtractionMode
 	return fields, ""
 }
 
-func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item SupplyChainExtractionModelItem, source *model.MessageHub, totalItems int, task *model.SupplyChainTask) string {
+func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item SupplyChainExtractionModelItem, source *model.MessageHub, totalItems int, task *model.SupplyChainTask, existingItems []SupplyChainExistingSemanticItem) string {
 	if draft == nil || source == nil || task == nil {
 		return SupplyChainExtractionFailureModelOutputInvalid
 	}
@@ -1191,6 +1212,7 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		TenantID: task.TenantID, CustomerID: source.SenderID, Role: draft.Role, SourceAccountID: source.AccountID,
 		Title: draft.Title, Intent: associationIntent,
 		LinkedItemID: item.LinkedItemID, ExpectedRevision: item.ExpectedRevision,
+		ExistingItems: existingItems,
 	})
 	if associationErr != nil {
 		if associationIntent == SupplyChainAssociationCreateNew {
@@ -1199,11 +1221,20 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		allowsActivation = false
 		desiredStatus = SupplyChainSemanticStatusReviewRequired
 		requiresReview = true
-	} else if associationDecision.RequiresReview || associationDecision.Action == SupplyChainAssociationActionReviewRequired ||
-		associationDecision.Action == SupplyChainAssociationActionCorrectItem {
-		allowsActivation = false
-		desiredStatus = SupplyChainSemanticStatusReviewRequired
-		requiresReview = true
+	} else {
+		draft.AssociationAction = associationDecision.Action
+		if associationDecision.PreservesLinkedItem {
+			draft.LinkedItemID = associationDecision.LinkedItemID
+		}
+		if associationDecision.VerifiedRevision {
+			draft.ExpectedRevision = item.ExpectedRevision
+		}
+		if associationDecision.RequiresReview || associationDecision.Action == SupplyChainAssociationActionReviewRequired ||
+			associationDecision.Action == SupplyChainAssociationActionCorrectItem {
+			allowsActivation = false
+			desiredStatus = SupplyChainSemanticStatusReviewRequired
+			requiresReview = true
+		}
 	}
 	if decision.RequiresLinkedItem && strings.TrimSpace(item.LinkedItemID) == "" {
 		allowsActivation = false

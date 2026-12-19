@@ -19,7 +19,7 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := testutil.NewTestDB(t)
+	database := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := tenant.WithTenantID(context.Background(), 73)
 	if err := migrations.NewSupplyChainMigration(database).Up(ctx); err != nil {
 		t.Fatal(err)
@@ -45,6 +45,18 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 		AccountIDsJSON: `["employee-account"]`, Version: 1, Status: model.SupplyChainStatusActive, EffectiveAt: &effectiveAt,
 	}
 	if err := database.WithContext(ctx).Create(&scopeAuthorization).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainAgent{ID: 73, TenantID: 73, Name: "employee-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.ChannelAccount{ID: 73, TenantID: 73, ChannelID: 1, Name: "employee-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainAccountBinding{
+		TenantID: 73, ChannelAccountID: "73", AgentID: 73,
+		AccountGroupID: "employee-group", AccountGroupVersion: 1, Enabled: true, Version: 1,
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	pairScopeID := scopeAuthorization.ID

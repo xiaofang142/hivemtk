@@ -1234,3 +1234,102 @@ func TestSupplyChainExtractionWorker_ProductionFailClosedAndDueBatch(t *testing.
 		}
 	})
 }
+
+func TestSupplyChainExtractionWorker_VerifiedCorrectionAppendsRevisionOnLinkedItem(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-correct-base")
+	fixture.setSourceContent("我需要上海美业抖音信息流投放，预算人民币8000元/项目。")
+	baseItem := SupplyChainExtractionModelItem{
+		Title: "抖音信息流投放", ProductServiceType: "抖音信息流投放", Description: "上海美业抖音信息流投放",
+		Price: "预算人民币8000元/项目",
+		PriceFact: &SupplyChainExtractionModelPriceFact{
+			Kind: "budget", Currency: "CNY", Amount: "8000", Unit: "元",
+			BillingPeriod: "project", TaxIncluded: "included", RawExpression: "预算人民币8000元/项目",
+		},
+		Evidence: []SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", "抖音信息流投放"),
+			workerModelEvidence("product_service_type", "抖音信息流投放"),
+			workerModelEvidence("description", "上海美业抖音信息流投放"),
+			workerModelEvidence("price", "预算人民币8000元/项目"),
+		},
+	}
+	baseOutput := SupplyChainExtractionModelOutput{ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{baseItem}, Sellers: []SupplyChainExtractionModelItem{}}
+	baseWorker := fixture.worker(&supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{baseOutput}}, nil, nil)
+	baseResult, baseErr := baseWorker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if baseErr != nil || baseResult == nil || baseResult.Status != model.SupplyChainStatusComplete || len(baseResult.ItemIDs) != 1 {
+		t.Fatalf("基础提取失败: result=%+v err=%v", baseResult, baseErr)
+	}
+	linkedItem, _ := fixture.loadItem(baseResult.ItemIDs[0])
+	if linkedItem.CurrentRevision != 1 || linkedItem.Status != model.SupplyChainStatusActive {
+		t.Fatalf("基础条目状态错误: %+v", linkedItem)
+	}
+
+	// 同库克隆第二条任务与消息行，避免新建 fixture 时清空已持久化条目
+	occurredAt := fixture.now.Add(-time.Minute)
+	correctionHub := model.MessageHub{
+		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: supplyChainWorkerAccountID,
+		ConversationID: "conversation-task-correct-fix", MsgID: "msg-task-correct-fix",
+		Direction: "inbound", Status: "received", MsgType: "text",
+		SenderID: supplyChainWorkerCustomerID, SenderName: "合成客户",
+		Content: "更正一下，预算改成人民币9000元/项目。", Visibility: "private",
+		SentAt: occurredAt, OccurredAt: &occurredAt,
+	}
+	fixture.mustCreate(&correctionHub)
+	correctionTask := model.SupplyChainTask{
+		ID: "task-correct-fix", TenantID: supplyChainWorkerTenantID, EventID: "event-task-correct-fix",
+		SystemMessageID: uint64(correctionHub.ID), ChannelAccountID: supplyChainWorkerAccountID,
+		AgentID: fixture.agent.ID, AgentVersion: fixture.agent.Version, ConfigurationVersion: fixture.binding.Version,
+		AuthorizationID: fixture.scope.ID, AuthorizationVersion: fixture.scope.Version,
+		AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version,
+		Status: model.SupplyChainStatusPending,
+	}
+	fixture.mustCreate(&correctionTask)
+	correctedItem := baseItem
+	correctedItem.Price = "预算人民币9000元/项目"
+	correctedItem.PriceFact = &SupplyChainExtractionModelPriceFact{
+		Kind: "budget", Currency: "CNY", Amount: "9000", Unit: "元",
+		BillingPeriod: "project", TaxIncluded: "included", RawExpression: "预算人民币9000元/项目",
+	}
+	correctedItem.Evidence = []SupplyChainExtractionModelEvidence{
+		workerModelEvidence("title", "预算改成人民币9000元/项目"),
+		workerModelEvidence("product_service_type", "预算改成人民币9000元/项目"),
+		workerModelEvidence("description", "预算改成人民币9000元/项目"),
+		workerModelEvidence("price", "预算改成人民币9000元/项目"),
+	}
+	correctedItem.AssociationIntent = string(SupplyChainAssociationCorrectItem)
+	correctedItem.LinkedItemID = linkedItem.ID
+	correctedItem.ExpectedRevision = linkedItem.CurrentRevision
+	correctionOutput := SupplyChainExtractionModelOutput{ModelVersion: "synthetic-model-v2", Buyers: []SupplyChainExtractionModelItem{correctedItem}, Sellers: []SupplyChainExtractionModelItem{}}
+	correctionWorker := fixture.worker(&supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{correctionOutput}}, nil, nil)
+	correctionResult, correctionErr := correctionWorker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, "task-correct-fix")
+	if correctionErr != nil || correctionResult == nil || correctionResult.Status != model.SupplyChainStatusComplete || len(correctionResult.ItemIDs) != 1 {
+		t.Fatalf("更正提取失败: result=%+v err=%v", correctionResult, correctionErr)
+	}
+	if correctionResult.ItemIDs[0] != linkedItem.ID {
+		t.Fatalf("更正必须复用原条目: got=%s want=%s", correctionResult.ItemIDs[0], linkedItem.ID)
+	}
+	updatedItem, updatedRevision := fixture.loadItem(correctionResult.ItemIDs[0])
+	if updatedItem.CurrentRevision != 2 {
+		t.Fatalf("更正应推进修订号: %+v", updatedItem)
+	}
+	if updatedItem.Status != SupplyChainSemanticStatusReviewRequired || updatedRevision.StatusReason != "normalized_review_required" {
+		t.Fatalf("更正条目必须人工复核: item=%+v revision=%+v", updatedItem, updatedRevision)
+	}
+	if updatedRevision.ExtractionTaskID != "task-correct-fix" || updatedRevision.ModelVersion != "synthetic-model-v2" {
+		t.Fatalf("修订未记录来源任务与模型版本: %+v", updatedRevision)
+	}
+	price := decodeSupplyChainWorkerJSON(fixture.t, updatedRevision.PriceJSON)
+	if price["amount"] != "9000" {
+		t.Fatalf("更正价格未落地: %s", updatedRevision.PriceJSON)
+	}
+	var taskItems []model.SupplyChainTaskItem
+	if err := fixture.db.WithContext(tenant.WithSystemScope(fixture.ctx)).
+		Where("tenant_id = ? AND task_id = ?", supplyChainWorkerTenantID, "task-correct-fix").Find(&taskItems).Error; err != nil || len(taskItems) != 1 {
+		t.Fatalf("任务条目映射错误: %v", err)
+	}
+	if taskItems[0].ItemID != linkedItem.ID {
+		t.Fatalf("任务条目应映射到原条目: %+v", taskItems[0])
+	}
+	if fixture.countRows(&model.SupplyChainItem{}, "") != 1 {
+		t.Fatalf("更正不应新建条目: %d", fixture.countRows(&model.SupplyChainItem{}, ""))
+	}
+}

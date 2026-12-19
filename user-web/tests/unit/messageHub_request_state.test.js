@@ -74,6 +74,22 @@ describe('消息中台请求和详情状态', () => {
     expect(api.pushMessage).toHaveBeenCalledTimes(1)
     validate.mockRestore()
   })
+  it('手动推送将数字账号 ID 归一化为字符串', async () => {
+    await page()
+    wrapper.vm.openPushDialog()
+    await settleBody()
+    wrapper.vm.pushForm.platform = 'web_embed'
+    wrapper.vm.pushForm.account_id = 31
+    wrapper.vm.pushForm.direction = 'inbound'
+    wrapper.vm.pushForm.msg_type = 'text'
+    wrapper.vm.pushForm.content = 'hello'
+    vi.spyOn(wrapper.vm.pushFormRef, 'validate').mockResolvedValue(true)
+    api.pushMessage.mockResolvedValue({ id: 100 })
+    api.getMessages.mockResolvedValue({ list: [], total: 0 })
+    await wrapper.vm.submitPush()
+    expect(api.pushMessage).toHaveBeenCalledTimes(1)
+    expect(api.pushMessage.mock.calls[0][0].account_id).toBe('31')
+  })
   it('未读筛选中标记成功刷新列表和统计', async () => {
     await page()
     api.markRead.mockResolvedValue({ updated: 1 })

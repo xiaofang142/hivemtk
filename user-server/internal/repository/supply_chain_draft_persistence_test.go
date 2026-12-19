@@ -387,7 +387,7 @@ func TestSupplyChainDraftRepository_RejectsMissingOrMismatchedTask(t *testing.T)
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-missing", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 813, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 913, Platform: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 	})
@@ -709,4 +709,120 @@ func supplyChainDraftTestDatabase(t *testing.T) *gorm.DB {
 		t.Fatalf("应用供应链正式迁移失败: %v", err)
 	}
 	return database
+}
+
+func TestSupplyChainDraftRepository_AppendsVerifiedCorrectionRevisionOnLinkedItem(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+
+	createSupplyChainDraftTask(t, database, 71, "task-811", 911, "17")
+	correctionTaskDraft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-811", Ordinal: 1, ModelVersion: "synthetic-model-v1",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 911, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC),
+		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百二十件合金部件",
+		Evidence: []repository.SupplyChainEvidenceWrite{
+			{Field: "title", Quote: "合金部件"}, {Field: "description", Quote: "需要一百二十件合金部件"},
+		},
+	})
+	created, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, correctionTaskDraft)
+	if err != nil {
+		t.Fatalf("保存原始材料草稿失败: %v", err)
+	}
+
+	createSupplyChainCorrectionTaskRows(t, database, 71, "task-812", 912)
+	correctedDraft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-812", Ordinal: 1, ModelVersion: "synthetic-model-v2",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 912, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC),
+		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百五十件合金部件",
+		AssociationAction: "correct_item", LinkedItemID: created.ID, ExpectedRevision: 1,
+		Status: "review_required", StatusReason: "normalized_review_required",
+		Evidence: []repository.SupplyChainEvidenceWrite{
+			{Field: "title", Quote: "合金部件"}, {Field: "description", Quote: "需要一百五十件合金部件"},
+		},
+	})
+	corrected, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, correctedDraft)
+	if err != nil {
+		t.Fatalf("保存更正草稿失败: %v", err)
+	}
+	if corrected.ID != created.ID {
+		t.Fatalf("更正必须写回既有项，期望 %s 实际 %s", created.ID, corrected.ID)
+	}
+	if corrected.CurrentRevision != 2 {
+		t.Fatalf("更正后修订版本期望 2 实际 %d", corrected.CurrentRevision)
+	}
+	var revisions []model.SupplyChainItemRevision
+	if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("tenant_id = ? AND item_id = ?", 71, created.ID).Order("revision ASC").Find(&revisions).Error; err != nil || len(revisions) != 2 {
+		t.Fatalf("期望两条修订记录，数量=%d err=%v", len(revisions), err)
+	}
+	if revisions[1].Revision != 2 || revisions[1].ExtractionTaskID != "task-812" || revisions[1].ModelVersion != "synthetic-model-v2" {
+		t.Fatalf("更正修订元数据错误: %+v", revisions[1])
+	}
+	var taskItems []model.SupplyChainTaskItem
+	if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("tenant_id = ? AND item_id = ?", 71, created.ID).Find(&taskItems).Error; err != nil || len(taskItems) != 2 {
+		t.Fatalf("期望两条任务项映射，数量=%d err=%v", len(taskItems), err)
+	}
+
+	createSupplyChainCorrectionTaskRows(t, database, 71, "task-813", 913)
+	mismatchedDraft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-813", Ordinal: 1, ModelVersion: "synthetic-model-v2",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 913, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC),
+		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百六十件合金部件",
+		AssociationAction: "correct_item", LinkedItemID: created.ID, ExpectedRevision: 1,
+		Status: "review_required", StatusReason: "normalized_review_required",
+		Evidence: []repository.SupplyChainEvidenceWrite{
+			{Field: "title", Quote: "合金部件"}, {Field: "description", Quote: "需要一百六十件合金部件"},
+		},
+	})
+	if _, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, mismatchedDraft); err == nil {
+		t.Fatalf("过期期望修订必须被拒绝")
+	}
+	var revisionCount int64
+	if err := database.WithContext(tenant.WithSystemScope(ctx)).Model(&model.SupplyChainItemRevision{}).
+		Where("tenant_id = ? AND item_id = ?", 71, created.ID).Count(&revisionCount).Error; err != nil || revisionCount != 2 {
+		t.Fatalf("拒绝后不得新增修订，数量=%d err=%v", revisionCount, err)
+	}
+}
+
+func createSupplyChainCorrectionTaskRows(t *testing.T, database *gorm.DB, tenantID uint, taskID string, messageID uint64) {
+	t.Helper()
+	ctx := tenant.WithSystemScope(context.Background())
+	var base model.SupplyChainTask
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, "task-811").First(&base).Error; err != nil {
+		t.Fatalf("读取基准提取任务失败: %v", err)
+	}
+	var hubBase model.MessageHub
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, uint(911)).First(&hubBase).Error; err != nil {
+		t.Fatalf("读取基准来源消息失败: %v", err)
+	}
+	occurredAt := time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC)
+	hub := hubBase
+	hub.ID = uint(messageID)
+	hub.MsgID = "msg-" + taskID
+	hub.SentAt = occurredAt
+	hub.OccurredAt = &occurredAt
+	if err := database.WithContext(ctx).Create(&hub).Error; err != nil {
+		t.Fatalf("创建更正来源消息失败: %v", err)
+	}
+	leaseUntil := supplyChainDraftTestNow().Add(time.Hour)
+	task := base
+	task.ID = taskID
+	task.EventID = "event-" + taskID
+	task.SystemMessageID = messageID
+	task.LeaseToken = supplyChainDraftTestLeaseToken(taskID)
+	task.LeaseUntil = &leaseUntil
+	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
+		t.Fatalf("创建更正提取任务失败: %v", err)
+	}
 }

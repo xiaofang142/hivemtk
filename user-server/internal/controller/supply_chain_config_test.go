@@ -44,6 +44,10 @@ func (stub *configServiceStub) PreviewBinding(_ context.Context, tenantID, actor
 	stub.tenantID, stub.actor, stub.accountID = tenantID, actor, accountID
 	return nil, stub.err
 }
+func (stub *configServiceStub) DeleteAgent(_ context.Context, actor uint, request service.SupplyChainAgentDeleteRequest) error {
+	stub.actor, stub.request = actor, request
+	return stub.err
+}
 
 func supplyChainConfigTestContext(method, target, body string, tenantID uint) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)

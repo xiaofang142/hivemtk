@@ -538,14 +538,23 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 		outcome.addInvalidation(state.tenantID, state.now, "", triggerItemID, reason)
 		return outcome
 	}
+	if triggerStored.Item.SubstantiveRevision > 0 && triggerStored.Item.SubstantiveRevision < triggerStored.Item.CurrentRevision {
+		outcome.result.Status = SupplyChainMatchRunStatusNoMatch
+		outcome.result.Revision = int64(triggerStored.Item.SubstantiveRevision)
+		outcome.result.Role = triggerStored.Item.Role
+		outcome.result.CustomerID = triggerStored.Item.CustomerID
+		outcome.result.SourceAccountID = triggerStored.Item.SourceAccountID
+		return outcome
+	}
+	triggerVisibleRevision := supplyChainMatchRuntimeVisibleRevision(triggerStored.Item)
 	if triggerStored.Revision.TenantID != state.tenantID || triggerStored.Revision.ItemID != triggerStored.Item.ID ||
-		triggerStored.Revision.Revision != triggerStored.Item.CurrentRevision {
+		triggerStored.Revision.Revision != triggerVisibleRevision {
 		outcome.result.Status = SupplyChainMatchRunStatusNoMatch
 		outcome.result.FailureCode = SupplyChainMatchRunFailureItemUnavailable
 		outcome.addInvalidation(state.tenantID, state.now, "", triggerItemID, SupplyChainMatchRunFailureItemUnavailable)
 		return outcome
 	}
-	outcome.result.Revision = int64(triggerStored.Item.CurrentRevision)
+	outcome.result.Revision = int64(triggerVisibleRevision)
 	outcome.result.Role = triggerStored.Item.Role
 	outcome.result.CustomerID = triggerStored.Item.CustomerID
 	outcome.result.SourceAccountID = triggerStored.Item.SourceAccountID
@@ -589,7 +598,7 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 	if triggerStored.Item.Role == model.SupplyChainRoleSeller {
 		targetRole = model.SupplyChainRoleBuyer
 	}
-	recalled := service.collectSupplyChainMatchRecall(ctx, state, outcome, triggerItemID, triggerStored.Item.Role, targetRole)
+	recalled := service.collectSupplyChainMatchRecall(ctx, state, outcome, triggerItemID, triggerStored.Item.Role, targetRole, triggerFacts)
 	if outcome.result.Status == SupplyChainMatchRunStatusTechnicalFailure {
 		return outcome
 	}
@@ -713,6 +722,7 @@ func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
 	triggerItemID string,
 	triggerRole string,
 	targetRole string,
+	triggerFacts *supplyChainMatchRuntimeRevisionFacts,
 ) []repository.SupplyChainMatchRunRecallCandidate {
 	pageSize := service.RecallPageSize
 	if pageSize <= 0 {
@@ -723,12 +733,14 @@ func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
 	seenCandidates := make(map[string]struct{})
 	recalled := make([]repository.SupplyChainMatchRunRecallCandidate, 0)
 	for {
-		page, err := service.recall.RecallSupplyChainMatchCandidates(ctx, repository.SupplyChainMatchRunRecallRequest{
+		recallRequest := repository.SupplyChainMatchRunRecallRequest{
 			TenantID: state.tenantID, TriggerItemID: triggerItemID,
 			TriggerRole: triggerRole, TargetRole: targetRole,
 			AuthorizedAccountIDs: append([]string(nil), state.accountList...),
 			Cursor:               cursor, Limit: pageSize,
-		})
+		}
+		supplyChainMatchRuntimeFillRecallFilters(&recallRequest, triggerRole, triggerFacts)
+		page, err := service.recall.RecallSupplyChainMatchCandidates(ctx, recallRequest)
 		if err != nil {
 			outcome.result.Status = SupplyChainMatchRunStatusTechnicalFailure
 			outcome.result.FailureCode = SupplyChainMatchRunFailureRecallFailed
@@ -762,6 +774,52 @@ func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
 		cursor = nextCursor
 	}
 	return recalled
+}
+
+func supplyChainMatchRuntimeFillRecallFilters(request *repository.SupplyChainMatchRunRecallRequest, triggerRole string, facts *supplyChainMatchRuntimeRevisionFacts) {
+	if facts == nil {
+		return
+	}
+	buyer := facts.Buyer
+	seller := facts.Seller
+	if triggerRole == model.SupplyChainRoleBuyer {
+		request.Category = strings.TrimSpace(buyer.Category)
+		request.Location = strings.TrimSpace(buyer.Location)
+		request.Currency = strings.TrimSpace(buyer.Budget.Currency)
+		request.PriceUnit = strings.TrimSpace(buyer.Budget.Unit)
+		request.KeywordTokens = supplyChainMatchRuntimeRecallTokens(
+			buyer.Category, buyer.Location, buyer.DeliveryMode,
+			buyer.Budget.Unit, buyer.Preferences, buyer.HardConstraints,
+		)
+		return
+	}
+	request.Category = strings.TrimSpace(seller.Category)
+	request.Location = strings.TrimSpace(seller.Location)
+	request.Currency = strings.TrimSpace(seller.Price.Currency)
+	request.PriceUnit = strings.TrimSpace(seller.Price.Unit)
+	request.KeywordTokens = supplyChainMatchRuntimeRecallTokens(
+		seller.Category, seller.Location, seller.DeliveryMode,
+		seller.Price.Unit, seller.Attributes, seller.HardConstraints,
+	)
+}
+
+func supplyChainMatchRuntimeRecallTokens(values ...any) []string {
+	tokens := make([]string, 0, 16)
+	for _, value := range values {
+		switch typed := value.(type) {
+		case string:
+			if token := strings.ToLower(strings.TrimSpace(typed)); token != "" {
+				tokens = append(tokens, token)
+			}
+		case []string:
+			for _, item := range typed {
+				if token := strings.ToLower(strings.TrimSpace(item)); token != "" {
+					tokens = append(tokens, token)
+				}
+			}
+		}
+	}
+	return tokens
 }
 
 func (service *SupplyChainMatchRuntimeService) resolveSupplyChainMatchCandidate(
@@ -804,11 +862,12 @@ func (service *SupplyChainMatchRuntimeService) resolveSupplyChainMatchCandidate(
 	if storedCandidate.Item.Role != targetRole {
 		return supplyChainMatchRuntimeResolvedCandidate{}, SupplyChainMatchRunFailureRoleMismatch, nil
 	}
-	if candidate.Revision <= 0 || int64(storedCandidate.Item.CurrentRevision) != candidate.Revision {
+	candidateVisibleRevision := int64(supplyChainMatchRuntimeVisibleRevision(storedCandidate.Item))
+	if candidate.Revision <= 0 || (candidate.Revision != candidateVisibleRevision && candidate.Revision != int64(storedCandidate.Item.CurrentRevision)) {
 		return supplyChainMatchRuntimeResolvedCandidate{}, SupplyChainMatchRunFailureStaleRevision, nil
 	}
 	if storedCandidate.Revision.TenantID != state.tenantID || storedCandidate.Revision.ItemID != storedCandidate.Item.ID ||
-		storedCandidate.Revision.Revision != storedCandidate.Item.CurrentRevision {
+		storedCandidate.Revision.Revision != supplyChainMatchRuntimeVisibleRevision(storedCandidate.Item) {
 		return supplyChainMatchRuntimeResolvedCandidate{}, SupplyChainMatchRunFailureItemUnavailable, nil
 	}
 	if reason := supplyChainMatchRuntimeStoredItemStateReason(storedCandidate, state.tenantID, state.now); reason != "" {
@@ -840,24 +899,32 @@ func (service *SupplyChainMatchRuntimeService) resolveSupplyChainMatchCandidate(
 		outcome.result.FailureCode = SupplyChainMatchRunFailureFactParseFailed
 		return supplyChainMatchRuntimeResolvedCandidate{}, "", nil
 	}
+	triggerVisibleRevision := supplyChainMatchRuntimeVisibleRevision(triggerStored.Item)
 	if triggerStored.Item.Role == model.SupplyChainRoleBuyer {
 		return supplyChainMatchRuntimeResolvedCandidate{
-			buyerItemID: triggerStored.Item.ID, buyerRevision: triggerStored.Item.CurrentRevision,
+			buyerItemID: triggerStored.Item.ID, buyerRevision: triggerVisibleRevision,
 			buyerCustomerID: triggerStored.Item.CustomerID, buyerSourceAccountID: triggerStored.Item.SourceAccountID,
 			buyerFact:    triggerFacts.Buyer,
-			sellerItemID: storedCandidate.Item.ID, sellerRevision: storedCandidate.Item.CurrentRevision,
+			sellerItemID: storedCandidate.Item.ID, sellerRevision: supplyChainMatchRuntimeVisibleRevision(storedCandidate.Item),
 			sellerCustomerID: storedCandidate.Item.CustomerID, sellerSourceAccountID: storedCandidate.Item.SourceAccountID,
 			sellerFact: candidateFacts.Seller,
 		}, "", nil
 	}
 	return supplyChainMatchRuntimeResolvedCandidate{
-		buyerItemID: storedCandidate.Item.ID, buyerRevision: storedCandidate.Item.CurrentRevision,
+		buyerItemID: storedCandidate.Item.ID, buyerRevision: supplyChainMatchRuntimeVisibleRevision(storedCandidate.Item),
 		buyerCustomerID: storedCandidate.Item.CustomerID, buyerSourceAccountID: storedCandidate.Item.SourceAccountID,
 		buyerFact:    candidateFacts.Buyer,
-		sellerItemID: triggerStored.Item.ID, sellerRevision: triggerStored.Item.CurrentRevision,
+		sellerItemID: triggerStored.Item.ID, sellerRevision: triggerVisibleRevision,
 		sellerCustomerID: triggerStored.Item.CustomerID, sellerSourceAccountID: triggerStored.Item.SourceAccountID,
 		sellerFact: triggerFacts.Seller,
 	}, "", nil
+}
+
+func supplyChainMatchRuntimeVisibleRevision(item model.SupplyChainItem) uint {
+	if item.SubstantiveRevision > 0 && item.SubstantiveRevision <= item.CurrentRevision {
+		return item.SubstantiveRevision
+	}
+	return item.CurrentRevision
 }
 
 func (service *SupplyChainMatchRuntimeService) authorizeSupplyChainMatchItem(ctx context.Context, state *supplyChainMatchRuntimeRunState, stored *repository.SupplyChainMatchStoredItem) (bool, error) {
@@ -867,7 +934,7 @@ func (service *SupplyChainMatchRuntimeService) authorizeSupplyChainMatchItem(ctx
 	return service.accessAuthorizer.AuthorizeSupplyChainMatchItem(ctx, SupplyChainMatchItemAuthorizationRequest{
 		TenantID: state.tenantID, ScopeID: state.scopeID, ScopeVersion: state.scopeVersion,
 		GroupID: state.groupID, GroupVersion: state.groupVersion,
-		ItemID: stored.Item.ID, Revision: int64(stored.Item.CurrentRevision),
+		ItemID: stored.Item.ID, Revision: int64(supplyChainMatchRuntimeVisibleRevision(stored.Item)),
 		CustomerID: stored.Item.CustomerID, Role: stored.Item.Role, SourceAccountID: stored.Item.SourceAccountID,
 	})
 }
@@ -889,13 +956,13 @@ func (service *SupplyChainMatchRuntimeService) authorizeSupplyChainMatchSources(
 		return false, nil
 	}
 	for _, evidence := range stored.Evidence {
-		if !supplyChainMatchRuntimeEvidenceEligible(evidence, state.tenantID, stored.Item.ID, stored.Item.CurrentRevision) {
+		if !supplyChainMatchRuntimeEvidenceEligible(evidence, state.tenantID, stored.Item.ID, supplyChainMatchRuntimeVisibleRevision(stored.Item)) {
 			return false, nil
 		}
 		allowed, err := service.accessAuthorizer.AuthorizeSupplyChainMatchSource(ctx, SupplyChainMatchSourceAuthorizationRequest{
 			TenantID: state.tenantID, ScopeID: state.scopeID, ScopeVersion: state.scopeVersion,
 			GroupID: state.groupID, GroupVersion: state.groupVersion,
-			ItemID: stored.Item.ID, Revision: int64(stored.Item.CurrentRevision),
+			ItemID: stored.Item.ID, Revision: int64(supplyChainMatchRuntimeVisibleRevision(stored.Item)),
 			EvidenceID: evidence.ID, SourceType: evidence.SourceType,
 			ChannelAccountID: evidence.ChannelAccountID, ConversationID: evidence.ConversationID,
 			SystemMessageID: evidence.SystemMessageID, ExternalEventID: evidence.ExternalEventID,
@@ -1219,10 +1286,11 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 	hardConstraints := supplyChainMatchRuntimeStringSliceField(constraints, "hard_constraints")
 	specificationAttributes := supplyChainMatchRuntimeStringSliceField(specifications, "attributes")
 	attributes = append(attributes, specificationAttributes...)
+	visibleRevision := int64(supplyChainMatchRuntimeVisibleRevision(item))
 	facts := &supplyChainMatchRuntimeRevisionFacts{
 		Buyer: SupplyChainMatchBuyerFact{
 			TenantID: item.TenantID, ItemID: item.ID, CustomerID: item.CustomerID,
-			Role: item.Role, Revision: int64(item.CurrentRevision), Status: item.Status,
+			Role: item.Role, Revision: visibleRevision, Status: item.Status,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil,
 			Category: category, CategoryUnknown: categoryUnknown,
 			Location: location, LocationUnknown: locationUnknown, DeliveryMode: deliveryMode,
@@ -1231,7 +1299,7 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 		},
 		Seller: SupplyChainMatchSellerFact{
 			TenantID: item.TenantID, ItemID: item.ID, CustomerID: item.CustomerID,
-			Role: item.Role, Revision: int64(item.CurrentRevision), Status: item.Status,
+			Role: item.Role, Revision: visibleRevision, Status: item.Status,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil,
 			Category: category, CategoryUnknown: categoryUnknown,
 			Location: location, LocationUnknown: locationUnknown, DeliveryMode: deliveryMode,

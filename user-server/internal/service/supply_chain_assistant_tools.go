@@ -1164,6 +1164,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		Order("id ASC").Find(&pairRows).Error; err != nil {
 		return SupplyChainAssistantQueryResult{}, err
 	}
+	liveGroups := map[string]bool{}
 	scopeVersions := supplyChainAssistantPairScopeVersions(pairRows)
 	if len(scopeVersions) > 0 {
 		scopeIDs := make([]string, 0, len(scopeVersions))
@@ -1178,6 +1179,13 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		}
 		for _, authorization := range authorizations {
 			scopeVersions[supplyChainAssistantScopeVersionKey{ID: authorization.ID, Version: authorization.Version}] = authorization
+		}
+		live, err := supplyChainAssistantLiveScopeGroups(ctx, p.database, viewer.TenantID, authorizations)
+		if err != nil {
+			return SupplyChainAssistantQueryResult{}, err
+		}
+		for groupID := range live {
+			liveGroups[groupID] = true
 		}
 	}
 	queryPairs := make([]SupplyChainQueryPair, 0, len(pairRows))
@@ -1194,7 +1202,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			buyerBuild.historical || sellerBuild.historical ||
 			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
 			pair.BuyerRevision != buyer.CurrentRevision || pair.SellerRevision != seller.CurrentRevision ||
-			!supplyChainAssistantPairScopeActive(viewer.TenantID, pair, scopeVersions, now) {
+			!supplyChainAssistantPairScopeActive(viewer.TenantID, pair, scopeVersions, now, liveGroups) {
 			continue
 		}
 		queryPairs = append(queryPairs, SupplyChainQueryPair{TenantID: viewer.TenantID, PairID: pair.ID, BuyerItemID: pair.BuyerItemID, SellerItemID: pair.SellerItemID})
@@ -1290,6 +1298,7 @@ func supplyChainAssistantPairScopeActive(
 	pair model.SupplyChainMatchPair,
 	scopes map[supplyChainAssistantScopeVersionKey]model.SupplyChainMatchScopeAuthorization,
 	now time.Time,
+	liveGroups map[string]bool,
 ) bool {
 	if pair.TenantID != tenantID || pair.InvalidatedAt != nil || pair.MatchScopeID == nil || pair.MatchScopeVersion == nil {
 		return false
@@ -1316,7 +1325,97 @@ func supplyChainAssistantPairScopeActive(
 	if authorization.ExpiresAt != nil && !now.Before(*authorization.ExpiresAt) {
 		return false
 	}
+	if !liveGroups[strings.TrimSpace(authorization.GrantedToGroupID)] {
+		return false
+	}
 	return true
+}
+
+// supplyChainAssistantLiveScopeGroups reports which scope group IDs still have
+// a live binding chain: an enabled binding pinned at the scope's group version
+// whose agent is active and whose channel account is enabled. Missing group IDs
+// make dependent pairs fail closed.
+func supplyChainAssistantLiveScopeGroups(ctx context.Context, database *gorm.DB, tenantID uint, authorizations []model.SupplyChainMatchScopeAuthorization) (map[string]bool, error) {
+	type groupVersionKey struct {
+		groupID  string
+		groupVer uint
+	}
+	required := make(map[groupVersionKey]bool)
+	for _, authorization := range authorizations {
+		if strings.TrimSpace(authorization.GrantedToGroupID) == "" || authorization.GroupVersion == 0 {
+			continue
+		}
+		required[groupVersionKey{groupID: strings.TrimSpace(authorization.GrantedToGroupID), groupVer: authorization.GroupVersion}] = true
+	}
+	live := make(map[string]bool, len(required))
+	if len(required) == 0 || database == nil || tenantID == 0 {
+		return live, nil
+	}
+	groupIDs := make([]string, 0, len(required))
+	for key := range required {
+		groupIDs = append(groupIDs, key.groupID)
+	}
+	var bindings []model.SupplyChainAccountBinding
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND account_group_id IN ? AND enabled = ?", tenantID, groupIDs, true).
+		Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	if len(bindings) == 0 {
+		return live, nil
+	}
+	agentIDs := make([]uint64, 0, len(bindings))
+	for _, binding := range bindings {
+		agentIDs = append(agentIDs, binding.AgentID)
+	}
+	var agents []model.SupplyChainAgent
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, agentIDs, model.SupplyChainStatusActive).
+		Find(&agents).Error; err != nil {
+		return nil, err
+	}
+	activeAgents := make(map[uint64]bool, len(agents))
+	for _, agent := range agents {
+		if agent.Version == 0 {
+			continue
+		}
+		activeAgents[agent.ID] = true
+	}
+	channelAccountIDs := make([]uint, 0, len(bindings))
+	for _, binding := range bindings {
+		if !activeAgents[binding.AgentID] {
+			continue
+		}
+		if parsed, err := strconv.ParseUint(strings.TrimSpace(binding.ChannelAccountID), 10, 32); err == nil && parsed > 0 {
+			channelAccountIDs = append(channelAccountIDs, uint(parsed))
+		}
+	}
+	enabledAccounts := map[uint]bool{}
+	if len(channelAccountIDs) > 0 {
+		var accounts []model.ChannelAccount
+		if err := database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, channelAccountIDs, 1).
+			Find(&accounts).Error; err != nil {
+			return nil, err
+		}
+		for _, account := range accounts {
+			enabledAccounts[account.ID] = true
+		}
+	}
+	for _, binding := range bindings {
+		if !activeAgents[binding.AgentID] {
+			continue
+		}
+		parsed, err := strconv.ParseUint(strings.TrimSpace(binding.ChannelAccountID), 10, 32)
+		if err != nil || parsed == 0 || !enabledAccounts[uint(parsed)] {
+			continue
+		}
+		key := groupVersionKey{groupID: strings.TrimSpace(binding.AccountGroupID), groupVer: binding.AccountGroupVersion}
+		if required[key] {
+			live[key.groupID] = true
+		}
+	}
+	return live, nil
 }
 
 func supplyChainAssistantCurrentRevision(items []model.SupplyChainItem, itemID string) uint {

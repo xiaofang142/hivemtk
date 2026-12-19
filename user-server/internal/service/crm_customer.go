@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -134,6 +136,25 @@ func (s *CRMCustomerService) saveCustomer(ctx context.Context, scope CustomerDat
 	return customer, nil
 }
 
+func validateCRMCustomerContact(name, phone, email string) error {
+	if utf8.RuneCountInString(name) > 100 {
+		return fmt.Errorf("%w：客户姓名不能超过100个字符", ErrCRMResourceInput)
+	}
+	if utf8.RuneCountInString(phone) > 20 {
+		return fmt.Errorf("%w：联系电话不能超过20个字符", ErrCRMResourceInput)
+	}
+	if utf8.RuneCountInString(email) > 100 {
+		return fmt.Errorf("%w：邮箱不能超过100个字符", ErrCRMResourceInput)
+	}
+	if email != "" {
+		addr, err := mail.ParseAddress(email)
+		if err != nil || addr.Address != email {
+			return fmt.Errorf("%w：邮箱格式不正确", ErrCRMResourceInput)
+		}
+	}
+	return nil
+}
+
 func (s *CRMCustomerService) applyCustomerFields(ctx context.Context, scope CustomerDataScope, customer *model.Customer, in CRMCustomerSave) error {
 	for _, field := range []struct {
 		parent string
@@ -170,13 +191,25 @@ func (s *CRMCustomerService) applyCustomerFields(ctx context.Context, scope Cust
 		return ErrCRMCustomerForbidden
 	}
 	if in.Name != "" {
-		customer.Name = strings.TrimSpace(in.Name)
+		name := strings.TrimSpace(in.Name)
+		if err := validateCRMCustomerContact(name, "", ""); err != nil {
+			return err
+		}
+		customer.Name = name
 	}
 	if in.PhoneSet || in.Phone != "" {
-		customer.Phone = strings.TrimSpace(in.Phone)
+		phone := strings.TrimSpace(in.Phone)
+		if err := validateCRMCustomerContact("", phone, ""); err != nil {
+			return err
+		}
+		customer.Phone = phone
 	}
 	if in.EmailSet || in.Email != "" {
-		customer.Email = strings.TrimSpace(in.Email)
+		email := strings.TrimSpace(in.Email)
+		if err := validateCRMCustomerContact("", "", email); err != nil {
+			return err
+		}
+		customer.Email = email
 	}
 	if customer.Name == "" && customer.Phone == "" && customer.Email == "" && customer.ID == "" {
 		return ErrCRMResourceInput

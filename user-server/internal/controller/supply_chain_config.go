@@ -3,6 +3,8 @@ package controller
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -72,6 +74,32 @@ func (controller *SupplyChainConfigController) UpdateAgent(ctx *gin.Context) {
 		return
 	}
 	response.Success(ctx, agent, "更新成功")
+}
+
+func (controller *SupplyChainConfigController) DeleteAgent(ctx *gin.Context) {
+	tenantID, ok := channelTenantID(ctx)
+	if !ok {
+		return
+	}
+	agentID, err := strconv.ParseUint(strings.TrimSpace(ctx.Param("agent_id")), 10, 64)
+	if err != nil || agentID == 0 {
+		response.Error(ctx, http.StatusBadRequest, "无效的智能体标识")
+		return
+	}
+	var request service.SupplyChainAgentDeleteRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		response.Error(ctx, http.StatusBadRequest, "无效的请求参数")
+		return
+	}
+	if request.TenantID == 0 {
+		request.TenantID = tenantID
+	}
+	request.AgentID = agentID
+	if err := controller.service.DeleteAgent(ctx.Request.Context(), utils.GetUID(ctx), request); err != nil {
+		respondSupplyChainConfigError(ctx, err)
+		return
+	}
+	response.Success(ctx, nil, "删除成功")
 }
 
 func (controller *SupplyChainConfigController) ListBindings(ctx *gin.Context) {

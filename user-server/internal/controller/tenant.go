@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	bizerr "hivemtk-user/internal/domain/errors"
+	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
@@ -58,6 +59,9 @@ func (c *TenantController) Register(ctx *gin.Context) {
 	if err != nil {
 		tenantFail(ctx, err)
 		return
+	}
+	if resp != nil && resp.Token != "" {
+		middleware.SetAuthCookie(ctx, resp.Token)
 	}
 	response.Success(ctx, resp, "注册成功")
 }

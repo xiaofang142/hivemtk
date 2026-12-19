@@ -18,7 +18,15 @@
             </el-button>
           </div>
         </template>
-        <div class="space-y-2">
+        <div
+          v-loading="workflowLoading"
+          class="space-y-2"
+        >
+          <el-empty
+            v-if="!workflowLoading && workflows.length === 0"
+            description="暂无工作流模板"
+            :image-size="60"
+          />
           <button
             v-for="w in workflows"
             :key="w.id || w.name"
@@ -39,7 +47,7 @@
       </el-card>
 
     
-      <div style="flex:1; display:flex; flex-direction:column; gap:16px">
+      <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:16px">
         <el-card style="flex:1">
           <template #header>
             <div class="flex items-center justify-between">
@@ -364,6 +372,7 @@
                     v-if="t.kind==='control'"
                     size="small"
                     plain
+                    :disabled="busy || !currentWorkflow"
                     @click="addStep(k)"
                   >
                     + {{ t.label }}
@@ -382,6 +391,7 @@
                     v-if="t.kind==='executor'"
                     size="small"
                     plain
+                    :disabled="busy || !currentWorkflow"
                     @click="addStep(k)"
                   >
                     + {{ t.label }}
@@ -512,6 +522,7 @@ const STEP_TYPES = {
 }
 
 const workflows = ref([])
+const workflowLoading = ref(false)
 const currentWorkflow = ref(null)
 const wfName = ref('')
 const steps = ref([])
@@ -549,6 +560,7 @@ const onNewWorkflow = () => {
 }
 
 const addStep = (type) => {
+  if (busy.value || !currentWorkflow.value || !STEP_TYPES[type]) return
   steps.value.push({ type, ...JSON.parse(JSON.stringify(STEP_TYPES[type].default)) })
 }
 
@@ -675,6 +687,7 @@ const execStatusType = (s) => {
 let workflowRequest = 0
 const loadWorkflows = async () => {
   const request = ++workflowRequest
+  workflowLoading.value = true
   try {
     const data = await listWorkflows()
     if (request !== workflowRequest) return
@@ -682,6 +695,8 @@ const loadWorkflows = async () => {
     if (!currentWorkflow.value && workflows.value.length) selectWorkflow(workflows.value[0])
   } catch (e) {
     if (request === workflowRequest && !isUserReportedError(e)) ElMessage.error('工作流列表加载失败')
+  } finally {
+    if (request === workflowRequest) workflowLoading.value = false
   }
 }
 let executionRequest = 0

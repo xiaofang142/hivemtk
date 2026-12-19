@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
@@ -35,7 +36,7 @@ func TestClueRepository_LeadMiningStatsWithRange(t *testing.T) {
 	if stats["truncated"] != false {
 		t.Fatalf("服务端聚合必须 truncated=false，实际 %v", stats["truncated"])
 	}
-	for _, key := range []string{"by_type", "by_lead_role", "by_status", "by_channel", "by_conversation"} {
+	for _, key := range []string{"by_type", "by_lead_role", "by_status", "by_channel", "by_conversation", "today_by_type", "today_total", "month_total", "daily"} {
 		if _, ok := stats[key]; !ok {
 			t.Fatalf("统计缺少维度 %s：%+v", key, stats)
 		}
@@ -65,5 +66,42 @@ func TestClueRepository_ClueStatisticsWithRange(t *testing.T) {
 	all, err := repo.GetClueStatisticsWithRange(ctx, 0, 0)
 	if err != nil || len(all) != 1 || all[0]["total"] != int64(2) {
 		t.Fatalf("无边界聚合期望 2 条：%v %+v", err, all)
+	}
+}
+
+func TestClueRepository_LeadMiningStatsTodayMonthDaily(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.Clue{})
+	repo := NewClueRepositoryWithDB(database)
+	ctx := context.Background()
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.Local
+	}
+	now := time.Now().In(loc)
+	row := &model.Clue{SourceID: "td1", Account: "t1", Type: 3, Name: "today", LeadRole: "demand", Status: "new", SourceChannel: "wechat", CreateTime: now.Unix()}
+	if err := repo.Create(ctx, row); err != nil {
+		t.Fatalf("写入今日夹具失败: %v", err)
+	}
+	stats, err := repo.GetLeadMiningStatsWithRange(ctx, 0, 0)
+	if err != nil {
+		t.Fatalf("聚合失败: %v", err)
+	}
+	if stats["today_total"] != int64(1) {
+		t.Fatalf("今日总数期望 1，实际 %v", stats["today_total"])
+	}
+	if stats["month_total"] != int64(1) {
+		t.Fatalf("本月总数期望 1，实际 %v", stats["month_total"])
+	}
+	todayByType, ok := stats["today_by_type"].([]map[string]any)
+	if !ok || len(todayByType) != 1 {
+		t.Fatalf("今日类型分布异常: %#v", stats["today_by_type"])
+	}
+	daily, ok := stats["daily"].([]map[string]any)
+	if !ok || len(daily) != 30 {
+		t.Fatalf("近30天趋势应有30项: %#v", stats["daily"])
+	}
+	last := daily[len(daily)-1]
+	if last["day"] != now.Format("01-02") || last["total"] != int64(1) {
+		t.Fatalf("今日趋势项异常: %#v", last)
 	}
 }

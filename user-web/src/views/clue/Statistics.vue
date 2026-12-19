@@ -115,7 +115,6 @@
         </el-card>
       </el-col>
       <el-col
-        v-if="!hasRange"
         :xs="12"
         :sm="6"
       >
@@ -172,7 +171,6 @@
     
     <el-row :gutter="16">
       <el-col
-        v-show="!hasRange"
         :xs="24"
         :lg="14"
       >
@@ -319,7 +317,6 @@
           </template>
         </el-table-column>
         <el-table-column
-          v-if="!hasRange"
           prop="today"
           label="今日新增"
           min-width="100"
@@ -333,11 +330,9 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import i18n from '@/i18n'
 import { Refresh, DataLine, CircleCheck, Warning, Plus } from '@element-plus/icons-vue'
 import { safeInit } from '@/utils/echarts'
 import { clueApi } from '@/api/clue'
-import { getLeadMiningClueStats } from '@/api/leadMining'
 import { getClueTypeLabel } from '@/constants/cardPlatform';
 
 const dateRange = ref([])
@@ -370,25 +365,13 @@ const charts = new Map()
 
 const getClueType = (t) => getClueTypeLabel(t)
 
-const fetchClueRows = async (filters, version) => {
-  const pageSize = 500
-  const maxPages = 20
-  const rows = []
-  for (let page = 1; page <= maxPages; page += 1) {
-    const res = await clueApi.list(page, pageSize, filters)
-    if (version !== statisticsVersion) return null
-    const list = Array.isArray(res?.list) ? res.list : []
-    rows.push(...list)
-    const total = Number(res?.total || 0)
-    if (total > 0 && rows.length >= total) return rows
-    if (list.length < pageSize) return total > rows.length ? null : rows
+const fetchRangeStats = async (range) => {
+  let start = 0
+  let end = 0
+  if (Array.isArray(range) && range.length === 2 && range.every(Boolean)) {
+    start = Math.floor(new Date(`${range[0]}T00:00:00`).getTime() / 1000)
+    end = Math.floor(new Date(`${range[1]}T23:59:59`).getTime() / 1000)
   }
-  return null
-}
-
-const fetchRangeStats = async ([startDay, endDay]) => {
-  const start = Math.floor(new Date(`${startDay}T00:00:00`).getTime() / 1000)
-  const end = Math.floor(new Date(`${endDay}T23:59:59`).getTime() / 1000)
   const res = await clueApi.statisticsRange(start, end)
   const data = res?.data?.data ?? res?.data ?? res
   const stats = data || {}
@@ -398,76 +381,58 @@ const fetchRangeStats = async ([startDay, endDay]) => {
   }
 }
 
-const fetchDailyCounts = async (version) => {
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-  const trendStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)
-  const start = Math.floor(Math.min(monthStart.getTime(), trendStart.getTime()) / 1000)
-  const rows = await fetchClueRows({ start, end: Math.floor(now.getTime() / 1000) }, version)
-  if (!rows) return null
-  const daily = new Map()
-  const todayByType = new Map()
-  let monthCount = 0
-  for (const row of rows) {
-    const d = new Date(Number(row.create_time) * 1000)
-    const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    daily.set(key, (daily.get(key) || 0) + 1)
-    if (d >= monthStart) monthCount += 1
-    if (d >= today) {
-      const type = String(row.type)
-      todayByType.set(type, (todayByType.get(type) || 0) + 1)
-    }
+const normalizeTodayByType = (value) => {
+  const result = new Map()
+  if (Array.isArray(value)) {
+    for (const item of value) result.set(String(item.type), Number(item.total || 0))
+  } else if (value && typeof value === 'object') {
+    for (const [key, count] of Object.entries(value)) result.set(String(key), Number(count || 0))
   }
-  return { daily, monthCount, todayByType }
+  return result
+}
+
+const normalizeDaily = (daily) => {
+  const result = new Map()
+  if (Array.isArray(daily)) {
+    for (const item of daily) result.set(String(item.day ?? item.date), Number(item.total ?? item.count ?? 0))
+  } else if (daily && typeof daily === 'object') {
+    for (const [key, count] of Object.entries(daily)) result.set(String(key), Number(count || 0))
+  }
+  return result
 }
 
 const fetchAll = async () => {
   const version = ++statisticsVersion
   loading.value = true
   try {
-    let statsList
-    let lm
-    let counts
-    if (hasRange.value) {
-      const ranged = await fetchRangeStats(dateRange.value)
-      statsList = ranged.typeStats
-      lm = ranged.lmStats
-    } else {
-      const [statsRes, lmStatsRes] = await Promise.all([
-        clueApi.statistics(),
-        getLeadMiningClueStats().catch(() => null)
-      ])
-      statsList = Array.isArray(statsRes) ? statsRes : (statsRes?.list || [])
-      lm = lmStatsRes?.data?.data ?? lmStatsRes?.data ?? lmStatsRes
-      if (version !== statisticsVersion) return
-      counts = await fetchDailyCounts(version).catch(() => null)
-    }
+    const ranged = await fetchRangeStats(hasRange.value ? dateRange.value : null)
     if (version !== statisticsVersion) return
-    if (!hasRange.value && (!counts || !lm)) ElMessage.warning(i18n.global.t('获取统计数据失败'))
+    const statsList = ranged.typeStats
+    const lm = ranged.lmStats || {}
+    const todayByType = normalizeTodayByType(lm.today_by_type)
     typeStats.value = statsList.map((it) => ({
       type: it.type,
       total: Number(it.total || 0),
       verify_total: Number(it.verify_total || 0),
-      today: counts ? counts.todayByType.get(String(it.type)) || 0 : '—'
+      today: it.today !== undefined ? Number(it.today || 0) : (todayByType.get(String(it.type)) || 0)
     }))
-    roleStats.value = Array.isArray(lm?.by_lead_role) ? lm.by_lead_role : []
+    roleStats.value = Array.isArray(lm.by_lead_role) ? lm.by_lead_role : []
 
-    const total = typeStats.value.reduce((s, x) => s + (x.total || 0), 0);
+    const total = typeStats.value.reduce((s, x) => s + (x.total || 0), 0)
     const verified = typeStats.value.reduce((s, x) => s + (x.verify_total || 0), 0)
     summary.value = {
       total,
       verified,
       unverified: total - verified,
       verifyRate: total ? Math.round((verified * 1000) / total) / 10 : 0,
-      thisMonth: counts?.monthCount
+      thisMonth: Number(lm.month_total || 0)
     }
 
-    sourceStats.value = Array.isArray(lm?.by_channel) ? lm.by_channel.map(channel => ({
+    sourceStats.value = Array.isArray(lm.by_channel) ? lm.by_channel.map(channel => ({
       name: channel.source_channel || '—',
       value: Number(channel.total || 0)
     })) : []
-    trendData.value = counts ? buildTrend(counts.daily) : {}
+    trendData.value = buildTrend(normalizeDaily(lm.daily))
 
     await nextTick()
     renderAll()
@@ -518,7 +483,6 @@ const initChart = (refEl) => {
 }
 
 const renderTrend = () => {
-  if (hasRange.value) return
   const el = trendRef.value
   if (!el) return
   const c = initChart(el)

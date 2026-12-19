@@ -33,7 +33,7 @@ func (g *dispatcherLeadSummaryGenerator) Summarize(ctx context.Context, jctx *Le
 		Scenario:              llm.ScenarioLowCost,
 		SystemPrompt:          buildLeadSummarySystemPrompt(jctx, judgement),
 		Messages:              leadJudgeMessagesWithEvidence(jctx),
-		MaxTokens:             512,
+		MaxTokens:             1024,
 		Temperature:           0.2,
 		JSONMode:              true,
 		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioLeadJudge),

@@ -381,6 +381,7 @@
       "restrictedDescription": "The current account lacks access to both sides and sources of this lead. Only a safe task notice is shown without hidden customer, specification, price, match count or excerpt.",
       "missingContext": "Enter notification ID and triggering customer ID",
       "loadFailed": "Failed to load employee lead",
+      "notFound": "Notification not found or expired",
       "links": "Related entries",
       "customer360Link": "Open Customer 360",
       "crmProfileLink": "Open CRM Profile",

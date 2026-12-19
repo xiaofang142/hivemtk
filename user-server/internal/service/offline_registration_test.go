@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -30,6 +31,21 @@ import (
 //
 // 判据放在"租户行真的写出来了"上，而不是"校验函数返回 nil"：
 // 校验通过但没落库，等于留痕不存在。
+func TestOfflineRegistrationRejectsInvalidUnifiedSocialCreditCode(t *testing.T) {
+	svc := NewAuthService()
+	_, err := svc.InitAdminWithRegistration(context.Background(),
+		"offline_admin", "Admin@123456", "boss@example.com",
+		"李四", "13900001111", "某某科技有限公司",
+		"123", "杭州市", true, "2026-10-17.v1",
+		"203.0.113.9", "TestAgent/1.0")
+	if err == nil {
+		t.Fatal("非法统一社会信用代码应被拒")
+	}
+	if !strings.Contains(err.Error(), "统一社会信用代码") {
+		t.Fatalf("错误文案应指出统一社会信用代码，实际: %v", err)
+	}
+}
+
 func TestOfflineRegistrationWritesTenantRow(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.Tenant{}, &model.SystemUser{}, &model.TenantModule{},

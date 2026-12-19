@@ -178,4 +178,15 @@ describe('Login.vue：漏填≠登录失败，真失败仍要出声', () => {
     expect(wrapper.findAll(`input[placeholder="${t('core.login.password')}"]`).length).toBe(1)
     expect(wrapper.findAll('.el-button').filter((b) => b.text() === t('core.login.submit')).length).toBe(1)
   })
+
+  it('密码框默认掩码并支持切换显示', async () => {
+    const wrapper = mountLogin(null)
+    await fill(wrapper)
+    const input = wrapper.find(`input[placeholder="${t('core.login.password')}"]`)
+    expect(input.attributes('type')).toBe('password')
+    const toggle = wrapper.find('.el-input__password')
+    expect(toggle.exists()).toBe(true)
+    await toggle.trigger('click')
+    expect(input.attributes('type')).toBe('text')
+  })
 })
