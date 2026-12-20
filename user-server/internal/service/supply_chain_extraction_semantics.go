@@ -485,17 +485,17 @@ func NormalizeSupplyChainLocationRemote(role string, values map[string]string) (
 			normalized[key] = location
 		case "delivery_mode":
 			mode := strings.ToLower(value)
+			if role == SupplyChainSemanticRoleSeller && mode == SupplyChainMatchDeliveryOnsiteRequired {
+				mode = SupplyChainMatchDeliveryOnsiteOnly
+			}
+			if role == SupplyChainSemanticRoleBuyer && mode == SupplyChainMatchDeliveryOnsiteOnly {
+				mode = SupplyChainMatchDeliveryOnsiteRequired
+			}
 			switch mode {
 			case SupplyChainMatchDeliveryOnsiteRequired, SupplyChainMatchDeliveryRemoteAllowed, SupplyChainMatchDeliveryRemoteOnly,
 				SupplyChainMatchDeliveryOnsiteOnly, SupplyChainMatchDeliveryUnknown:
 			default:
 				return nil, supplyChainSemanticInvalid("交付方式无效")
-			}
-			if role == SupplyChainSemanticRoleBuyer && mode == SupplyChainMatchDeliveryOnsiteOnly {
-				return nil, supplyChainSemanticInvalid("买方交付方式无效")
-			}
-			if role == SupplyChainSemanticRoleSeller && mode == SupplyChainMatchDeliveryOnsiteRequired {
-				return nil, supplyChainSemanticInvalid("卖方交付方式无效")
 			}
 			normalized[key] = mode
 		case "location_unknown":

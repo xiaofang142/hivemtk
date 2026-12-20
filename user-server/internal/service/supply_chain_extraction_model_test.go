@@ -14,6 +14,7 @@ import (
 type supplyChainExtractionModelDispatcherStub struct {
 	requests []llm.DispatchRequest
 	content  string
+	contents []string
 	err      error
 }
 
@@ -22,7 +23,15 @@ func (stub *supplyChainExtractionModelDispatcherStub) DispatchStructured(_ conte
 	if stub.err != nil {
 		return nil, stub.err
 	}
-	return &llm.DispatchResult{Provider: "synthetic-provider", Model: "synthetic-model", Content: stub.content}, nil
+	content := stub.content
+	if len(stub.contents) > 0 {
+		index := len(stub.requests) - 1
+		if index >= len(stub.contents) {
+			index = len(stub.contents) - 1
+		}
+		content = stub.contents[index]
+	}
+	return &llm.DispatchResult{Provider: "synthetic-provider", Model: "synthetic-model", Content: content}, nil
 }
 
 func supplyChainExtractionModelTestInput() SupplyChainExtractionModelInput {
@@ -221,5 +230,24 @@ func TestSupplyChainExtractionLLMModel_RejectsMissingAuthorizedMessagesBeforeDis
 	}
 	if len(dispatcher.requests) != 0 {
 		t.Fatalf("无授权消息不得触发模型调度: %d", len(dispatcher.requests))
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRetriesEmptyOutputWhenMessageHasSupplyDemandCue(t *testing.T) {
+	valid := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"},{"field":"price","quote":"面议","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{`{"buyers":[],"sellers":[]}`, valid}}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil {
+		t.Fatalf("空结果重试后应解析成功: %v", err)
+	}
+	if len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
+		t.Fatalf("期望重试一次并获得买方条目，请求=%d 输出=%+v", len(dispatcher.requests), output)
+	}
+	if len(dispatcher.requests[1].Messages) != len(dispatcher.requests[0].Messages)+1 {
+		t.Fatalf("重试请求应追加一条约束消息: %+v", dispatcher.requests[1].Messages)
+	}
+	if dispatcher.requests[1].RequestIdempotencyKey == dispatcher.requests[0].RequestIdempotencyKey {
+		t.Fatalf("重试请求应使用独立幂等键")
 	}
 }

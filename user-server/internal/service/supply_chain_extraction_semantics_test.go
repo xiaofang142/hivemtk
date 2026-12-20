@@ -1255,3 +1255,14 @@ func TestEvaluateSupplyChainStatusTransitionReactivationAndLegality(t *testing.T
 		}
 	})
 }
+
+func TestNormalizeSupplyChainLocationRemoteMapsRoleEquivalentDeliveryModes(t *testing.T) {
+	seller, err := NormalizeSupplyChainLocationRemote(SupplyChainSemanticRoleSeller, map[string]string{"location": "上海", "delivery_mode": "onsite_required"})
+	if err != nil || seller["delivery_mode"] != SupplyChainMatchDeliveryOnsiteOnly {
+		t.Fatalf("卖方 onsite_required 应规范为 onsite_only: %+v err=%v", seller, err)
+	}
+	buyer, err := NormalizeSupplyChainLocationRemote(SupplyChainSemanticRoleBuyer, map[string]string{"location": "上海", "delivery_mode": "onsite_only"})
+	if err != nil || buyer["delivery_mode"] != SupplyChainMatchDeliveryOnsiteRequired {
+		t.Fatalf("买方 onsite_only 应规范为 onsite_required: %+v err=%v", buyer, err)
+	}
+}
