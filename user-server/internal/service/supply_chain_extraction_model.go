@@ -24,7 +24,7 @@ const supplyChainExtractionLLMSystemPrompt = "你是供应链智能体的事实�
 
 const supplyChainExtractionEmptyRetryInstruction = "上一条回复返回了空数组，但待提取消息中明确包含商品或服务供需、预算或报价信息。请重新提取 buyers 和 sellers 条目；只有确实没有任何商品或服务供需时才输出空数组。请严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
-const supplyChainExtractionEvidenceRetryInstruction = "上一条回复的 evidence 校验失败：quote 必须是 message_ref 对应消息内容中逐字连续出现的原文片段，不能拼接、改写或省略中间文字；message_ref 必须使用输入消息的 ref；所有非空字段必须有对应证据。请严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
+const supplyChainExtractionEvidenceRetryInstruction = "上一条回复的 evidence 校验失败：quote 必须是 message_ref 对应消息内容中逐字连续出现的原文片段，不能拼接、改写或省略中间文字；message_ref 必须使用输入消息的 ref；每个条目必须为所有非空材料字段提供证据，包括 title、product_service_type、description、price、time_window 以及每个 specifications.<规格名>。请严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
 const supplyChainExtractionUserTaskInstruction = "\n请分析上述待提取消息，严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
@@ -802,6 +802,10 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 			conversation = append(conversation, llm.ChatMessage{Role: "assistant", Content: attemptResult.Content}, llm.ChatMessage{Role: "user", Content: supplyChainExtractionShapeRetryInstruction})
 			continue
 		}
+		repairedQuotes := supplyChainExtractionRepairEvidenceQuotes(*attemptPayload.Buyers, *attemptPayload.Sellers, input.Messages)
+		if repairedQuotes > 0 {
+			logger.Ctx(ctx).Info().Str("task_id", input.TaskID).Int("attempt", attempt+1).Int("repaired_quotes", repairedQuotes).Msg("[SupplyChainExtraction] evidence quotes repaired from material fields")
+		}
 		evidenceFailure := supplyChainExtractionEvidenceValidationFailure(*attemptPayload.Buyers, *attemptPayload.Sellers, input.Messages)
 		emptyWithCue := len(*attemptPayload.Buyers) == 0 && len(*attemptPayload.Sellers) == 0 && supplyChainExtractionHasDemandOrSupplyCue(input.Messages)
 		if emptyWithCue {
@@ -817,7 +821,7 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 			if attempt == maxAttempts-1 {
 				return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
 			}
-			conversation = append(conversation, llm.ChatMessage{Role: "assistant", Content: attemptResult.Content}, llm.ChatMessage{Role: "user", Content: supplyChainExtractionEvidenceRetryInstruction})
+			conversation = append(conversation, llm.ChatMessage{Role: "assistant", Content: attemptResult.Content}, llm.ChatMessage{Role: "user", Content: supplyChainExtractionEvidenceRetryInstruction + " 校验失败原因：" + evidenceFailure})
 			continue
 		}
 		payload = attemptPayload
@@ -876,6 +880,83 @@ func validateSupplyChainExtractionModelEvidence(buyers, sellers []SupplyChainExt
 	return supplyChainExtractionEvidenceValidationFailure(buyers, sellers, messages) == ""
 }
 
+func supplyChainExtractionRepairEvidenceQuotes(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) int {
+	messageContentByRef := make(map[string]string, len(messages))
+	for _, message := range messages {
+		messageContentByRef[message.Ref] = message.Content
+	}
+	repaired := 0
+	repairItems := func(items []SupplyChainExtractionModelItem) {
+		for itemIndex := range items {
+			item := &items[itemIndex]
+			for evidenceIndex := range item.Evidence {
+				evidence := &item.Evidence[evidenceIndex]
+				content, exists := messageContentByRef[evidence.MessageRef]
+				if !exists || strings.Contains(content, evidence.Quote) {
+					continue
+				}
+				candidate := supplyChainExtractionMaterialEvidenceFieldValue(*item, normalizeSupplyChainField(evidence.Field))
+				if candidate == "" || candidate == evidence.Quote || !strings.Contains(content, candidate) {
+					continue
+				}
+				evidence.Quote = candidate
+				repaired++
+			}
+		}
+	}
+	repairItems(buyers)
+	repairItems(sellers)
+	return repaired
+}
+
+func supplyChainExtractionMaterialEvidenceFieldValue(item SupplyChainExtractionModelItem, field string) string {
+	switch field {
+	case "title":
+		return item.Title
+	case "product_service_type":
+		return item.ProductServiceType
+	case "description":
+		return item.Description
+	case "price":
+		if strings.TrimSpace(item.Price) != "" {
+			return item.Price
+		}
+		if item.PriceFact != nil {
+			return item.PriceFact.RawExpression
+		}
+	case "time_window":
+		if strings.TrimSpace(item.TimeWindow) != "" {
+			return item.TimeWindow
+		}
+		if item.TimeWindowFact != nil {
+			return item.TimeWindowFact.RawExpression
+		}
+	default:
+		if strings.HasPrefix(field, "specifications.") {
+			for _, specification := range item.Specifications {
+				if normalizeSupplyChainField("specifications."+specification.Name) == field {
+					return specification.Value
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func supplyChainExtractionRequiredEvidenceFields(item SupplyChainExtractionModelItem) []string {
+	fields := []string{"title", "product_service_type", "description"}
+	if strings.TrimSpace(item.Price) != "" || item.PriceFact != nil {
+		fields = append(fields, "price")
+	}
+	if strings.TrimSpace(item.TimeWindow) != "" || item.TimeWindowFact != nil {
+		fields = append(fields, "time_window")
+	}
+	for _, specification := range item.Specifications {
+		fields = append(fields, normalizeSupplyChainField("specifications."+specification.Name))
+	}
+	return fields
+}
+
 func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) string {
 	messageContentByRef := make(map[string]string, len(messages))
 	for _, message := range messages {
@@ -887,18 +968,51 @@ func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChai
 		}
 		messageContentByRef[message.Ref] = message.Content
 	}
-	for role, items := range map[string][]SupplyChainExtractionModelItem{"buyers": buyers, "sellers": sellers} {
-		for index, item := range items {
+	roles := []struct {
+		name  string
+		items []SupplyChainExtractionModelItem
+	}{{"buyers", buyers}, {"sellers", sellers}}
+	for _, role := range roles {
+		for index := range role.items {
+			item := &role.items[index]
+			requiredFields := supplyChainExtractionRequiredEvidenceFields(*item)
+			allowedField := make(map[string]bool, len(requiredFields)+3)
+			for _, field := range requiredFields {
+				allowedField[field] = true
+			}
+			if item.QuantityDelivery != nil {
+				allowedField["quantity_delivery"] = true
+			}
+			if item.LocationRemote != nil {
+				allowedField["location_remote"] = true
+			}
+			if item.Constraints != nil {
+				allowedField["constraints"] = true
+			}
+			seenField := make(map[string]bool, len(item.Evidence))
 			for _, evidence := range item.Evidence {
+				if strings.TrimSpace(evidence.Field) == "" || strings.TrimSpace(evidence.Quote) == "" || strings.TrimSpace(evidence.MessageRef) == "" {
+					return fmt.Sprintf("role=%s item=%d empty_evidence field=%q ref=%q", role.name, index, evidence.Field, evidence.MessageRef)
+				}
 				content, exists := messageContentByRef[evidence.MessageRef]
 				if !exists {
-					return fmt.Sprintf("role=%s item=%d unknown_ref=%q field=%q", role, index, evidence.MessageRef, evidence.Field)
+					return fmt.Sprintf("role=%s item=%d unknown_ref=%q field=%q", role.name, index, evidence.MessageRef, evidence.Field)
 				}
-				if strings.TrimSpace(evidence.Field) == "" || strings.TrimSpace(evidence.Quote) == "" {
-					return fmt.Sprintf("role=%s item=%d empty_evidence field=%q ref=%q", role, index, evidence.Field, evidence.MessageRef)
+				field := normalizeSupplyChainField(evidence.Field)
+				if !allowedField[field] {
+					return fmt.Sprintf("role=%s item=%d unknown_field=%q ref=%q", role.name, index, evidence.Field, evidence.MessageRef)
 				}
+				if seenField[field] {
+					return fmt.Sprintf("role=%s item=%d duplicate_field=%q ref=%q", role.name, index, evidence.Field, evidence.MessageRef)
+				}
+				seenField[field] = true
 				if !strings.Contains(content, evidence.Quote) {
-					return fmt.Sprintf("role=%s item=%d quote_not_found field=%q ref=%q quote=%q", role, index, evidence.Field, evidence.MessageRef, evidence.Quote)
+					return fmt.Sprintf("role=%s item=%d quote_not_found field=%q ref=%q quote=%q", role.name, index, evidence.Field, evidence.MessageRef, evidence.Quote)
+				}
+			}
+			for _, field := range requiredFields {
+				if !seenField[field] {
+					return fmt.Sprintf("role=%s item=%d missing_evidence_field=%q", role.name, index, field)
 				}
 			}
 		}

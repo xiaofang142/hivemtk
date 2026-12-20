@@ -85,11 +85,11 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 }
 
 func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidates(t *testing.T) {
-	content := `{"buyers":[{"title":"抖音投放","product_service_type":"信息流投放","description":"上海美业抖音信息流投放","specifications":[{"name":"平台","value":"抖音"}],"price":"预算人民币8000元/项目","price_fact":{"kind":"budget","currency":"CNY","amount":8000,"unit":"元","billing_period":"project","tax_included":"included","raw":"预算人民币8000元/项目"},"time_window":"下月","time_window_fact":{"raw":"下月"},"quantity_delivery":{"min_quantity":2,"max_quantity":2},"location_remote":{"location":"上海","delivery_mode":"onsite_required"},"constraints":{"preferences":["抖音"],"location_unknown":false},"principal_type":"self","principal_relation":"self","utterance_kind":"active_need","evidence":[{"field":"title","quote":"抖音投放","message_ref":"hub:809"}]}],"sellers":[]}`
+	content := `{"buyers":[{"title":"抖音投放","product_service_type":"信息流投放","description":"上海美业抖音信息流投放","specifications":[{"name":"平台","value":"抖音"}],"price":"预算人民币8000元/项目","price_fact":{"kind":"budget","currency":"CNY","amount":8000,"unit":"元","billing_period":"project","tax_included":"included","raw":"预算人民币8000元/项目"},"time_window":"下月","time_window_fact":{"raw":"下月"},"quantity_delivery":{"min_quantity":2,"max_quantity":2},"location_remote":{"location":"上海","delivery_mode":"onsite_required"},"constraints":{"preferences":["抖音"],"location_unknown":false},"principal_type":"self","principal_relation":"self","utterance_kind":"active_need","evidence":[{"field":"title","quote":"抖音投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"信息流投放","message_ref":"hub:809"},{"field":"description","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"specifications.平台","quote":"抖音","message_ref":"hub:809"},{"field":"price","quote":"预算人民币8000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
 	input := supplyChainExtractionModelTestInput()
-	input.Messages[0].Content = "抖音投放"
+	input.Messages[0].Content = "抖音投放 信息流投放 上海美业抖音信息流投放 预算人民币8000元/项目 下月"
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil {
 		t.Fatalf("扩展结构化输出应解析成功: %v", err)
@@ -112,11 +112,11 @@ func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidate
 }
 
 func TestSupplyChainExtractionLLMModel_AcceptsPriceAndTimeObjects(t *testing.T) {
-	content := `{"buyers":[{"title":"投流","product_service_type":"投流","description":"投流","price":{"kind":"quote","currency":"CNY","min_amount":"6000","max_amount":"7000","unit":"项目","billing_period":"project","tax_included":"excluded","raw":"6000到7000元每项目"},"time_window":{"raw":"明天"},"evidence":[{"field":"title","quote":"投流","message_ref":"hub:809"}]}],"sellers":[]}`
+	content := `{"buyers":[{"title":"投流","product_service_type":"投流","description":"投流","price":{"kind":"quote","currency":"CNY","min_amount":"6000","max_amount":"7000","unit":"项目","billing_period":"project","tax_included":"excluded","raw":"6000到7000元每项目"},"time_window":{"raw":"明天"},"evidence":[{"field":"title","quote":"投流","message_ref":"hub:809"},{"field":"product_service_type","quote":"投流","message_ref":"hub:809"},{"field":"description","quote":"投流","message_ref":"hub:809"},{"field":"price","quote":"6000到7000元每项目","message_ref":"hub:809"},{"field":"time_window","quote":"明天","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
 	input := supplyChainExtractionModelTestInput()
-	input.Messages[0].Content = "投流"
+	input.Messages[0].Content = "投流 6000到7000元每项目 明天"
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil {
 		t.Fatalf("价格时间对象形式应解析成功: %v", err)
@@ -129,17 +129,17 @@ func TestSupplyChainExtractionLLMModel_AcceptsPriceAndTimeObjects(t *testing.T) 
 }
 
 func TestSupplyChainExtractionLLMModelParsesEvidenceMessageReference(t *testing.T) {
-	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:809"}]}],"sellers":[]}`
+	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:809"},{"field":"product_service_type","quote":"设备采购","message_ref":"hub:809"},{"field":"description","quote":"继续采购旧项目设备","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
 
 	input := supplyChainExtractionModelTestInput()
-	input.Messages[0].Content = "旧项目采购"
+	input.Messages[0].Content = "旧项目采购 设备采购 继续采购旧项目设备"
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil {
 		t.Fatalf("带有冻结消息引用的证据应能解析: %v", err)
 	}
-	if len(output.Buyers) != 1 || len(output.Buyers[0].Evidence) != 1 || output.Buyers[0].Evidence[0].MessageRef != "hub:809" {
+	if len(output.Buyers) != 1 || len(output.Buyers[0].Evidence) != 3 || output.Buyers[0].Evidence[0].MessageRef != "hub:809" || output.Buyers[0].Evidence[2].MessageRef != "hub:809" {
 		t.Fatalf("模型证据必须保留其引用的原始消息: %+v", output.Buyers)
 	}
 }
@@ -272,7 +272,7 @@ func TestSupplyChainExtractionLLMModelRejectsEmptyOutputAfterRetryWhenMessageHas
 
 func TestSupplyChainExtractionLLMModelRetriesMissingRequiredArrays(t *testing.T) {
 	missing := `{"buyers":[]}`
-	valid := `{"buyers":[{"title":"合金部件","product_service_type":"合金部件","description":"合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
+	valid := `{"buyers":[{"title":"合金部件","product_service_type":"合金部件","description":"合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{missing, valid}}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
@@ -314,5 +314,43 @@ func TestSupplyChainExtractionLLMModelRejectsEvidenceFailureAfterRetry(t *testin
 	}
 	if len(dispatcher.requests) != 3 {
 		t.Fatalf("证据失败应重试到上限三次，实际 %d", len(dispatcher.requests))
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRepairsStitchedQuoteFromMaterialField(t *testing.T) {
+	content := `{"buyers":[],"sellers":[{"title":"抖音投放","product_service_type":"抖音投放服务","description":"上海美业抖音投放","price":"服务费人民币7000元/项目","time_window":"12月20日起有档期","evidence":[{"field":"title","quote":"抖音投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"上海美业抖音投放","message_ref":"hub:809"},{"field":"description","quote":"上海美业抖音投放","message_ref":"hub:809"},{"field":"price","quote":"服务费人民币7000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"12月20日起有档期，两周","message_ref":"hub:809"}]}]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "上海美业抖音投放，12月20日起有档期，服务费人民币7000元/项目，两周项目"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil || len(output.Sellers) != 1 || len(dispatcher.requests) != 1 {
+		t.Fatalf("连续字段值应能修复拼接证据: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	}
+	var timeWindowQuote string
+	for _, evidence := range output.Sellers[0].Evidence {
+		if evidence.Field == "time_window" {
+			timeWindowQuote = evidence.Quote
+		}
+	}
+	if timeWindowQuote != "12月20日起有档期" {
+		t.Fatalf("时间窗口证据应修复为字段原文片段: %q", timeWindowQuote)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRetriesMissingMaterialEvidence(t *testing.T) {
+	missing := `{"buyers":[{"title":"上海美业抖音信息流投放","product_service_type":"广告投放服务","description":"上海美业抖音信息流投放","price":"服务费预算人民币8000元/项目","time_window":"12月21日开始跑两周","location_remote":{"location":"上海","delivery_mode":"onsite_required"},"evidence":[{"field":"title","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"description","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"price","quote":"服务费预算人民币8000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"12月21日开始跑两周","message_ref":"hub:809"},{"field":"location_remote","quote":"上海","message_ref":"hub:809"}]}],"sellers":[]}`
+	valid := `{"buyers":[{"title":"上海美业抖音信息流投放","product_service_type":"广告投放服务","description":"上海美业抖音信息流投放","price":"服务费预算人民币8000元/项目","time_window":"12月21日开始跑两周","location_remote":{"location":"上海","delivery_mode":"onsite_required"},"evidence":[{"field":"title","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"description","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"price","quote":"服务费预算人民币8000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"12月21日开始跑两周","message_ref":"hub:809"},{"field":"location_remote","quote":"上海","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{missing, valid}}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "我需要上海美业抖音信息流投放，12月21日开始跑两周，服务费预算人民币8000元/项目。"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
+		t.Fatalf("缺失材料证据后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	}
+	retryMessages := dispatcher.requests[1].Messages
+	if len(retryMessages) != 3 || retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "missing_evidence_field") || !strings.Contains(retryMessages[2].Content, "product_service_type") {
+		t.Fatalf("材料证据修正说明应包含缺失字段: %+v", retryMessages)
 	}
 }
