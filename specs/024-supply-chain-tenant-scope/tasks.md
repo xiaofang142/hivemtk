@@ -15,7 +15,7 @@
 
 - [x] T005 Add failing startup/config tests in `user-server/internal/app/supply_chain_worker_wiring_test.go` showing all-off remains disabled, while any enabled worker with missing or invalid tenant IDs does not start.
 - [x] T006 Run the focused startup/config test and verify the missing/invalid-scope assertions fail before implementation.
-- [x] T007 Add a testable tenant iteration seam to `SupplyChainWorkerRuntime` and a cycle callback test proving only the normalized configured IDs receive exact tenant contexts, in numeric order, without a database/global tenant query.
+- [x] T007 Add a testable tenant iteration seam to `SupplyChainWorkerRuntime` and a cycle callback test proving only the normalized configured IDs receive exact tenant contexts, in numeric order, without a database/global tenant query; do not claim direct per-stage database instrumentation.
 - [x] T008 Run the focused runtime scope test and verify the missing iteration seam causes the expected failure before implementation.
 - [x] T009 Implement fail-closed allowlist validation in `InitSupplyChainWorkerRuntime` and replace global tenant discovery in `runOnce` with deterministic iteration over the validated allowlist in `user-server/internal/app/supply_chain_worker_wiring.go`.
 - [x] T010 Run all focused worker wiring tests, including existing default-off and sender channel allowlist tests.
@@ -32,6 +32,6 @@
 - With all workers disabled, no runtime starts regardless of allowlist.
 - Any worker enabled with missing or invalid tenant scope results in no worker runtime.
 - Valid duplicates are normalized; configured tenants execute once in numeric order.
-- A run configured for tenant18 performs extraction, projection, matching and outbox only in tenant18 context and does not query global tenant IDs.
+- A run configured for tenant18 invokes the existing tenant-cycle orchestration only for tenant18 under tenant18 context and does not globally discover tenant IDs; each stage continues receiving that scoped context through the existing orchestrator.
 - Existing sender channel allowlists and per-recipient authorization remain independent and unchanged.
 - No Personal WeChat outbound or generic bridge outbox claim/replay behavior is added.

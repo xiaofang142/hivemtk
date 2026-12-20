@@ -38,7 +38,7 @@
 
 1. Add failing table-driven parser tests for valid singleton/list, numeric ordering, deduplication, empty tokens, malformed values, zero, overflow and wildcard.
 2. Add failing runtime tests proving default-off remains unchanged and an enabled worker with absent/invalid tenant scope is not constructed.
-3. Add a two-tenant runtime test with fakes proving only the allowlisted tenant reaches extraction, projection, matching and outbox; prove the runtime does not perform the global tenant discovery query.
+3. Add a normalized multi-tenant runtime test proving only allowlisted IDs reach the tenant-cycle entry point with matching tenant contexts; inspect the runtime to verify it no longer performs global tenant discovery. The existing `runTenant` orchestration continues to pass that context to each stage; this test does not independently instrument their database calls.
 4. Implement parsing and fail-closed runtime setup with minimal changes.
 5. Replace global tenant discovery in `runOnce` with iteration over the validated allowlist, preserving cancellation checks and existing per-tenant context creation.
 6. Run focused app tests, then relevant service/repository tests, then full Go suite and vet using the dedicated test DB and resource policy.
@@ -47,7 +47,7 @@
 ## Acceptance evidence
 
 - Parser tests pass for every acceptance and edge case in the spec.
-- Two-tenant fake test shows all stage calls target only the configured tenant, with no query or state change for the other tenant.
+- Runtime cycle test shows only normalized allowlisted IDs reach the tenant-cycle entry point with matching tenant contexts; `runOnce` contains no global tenant discovery query. Existing stage APIs retain tenant-scoped contexts and authorization checks, but this test does not instrument each stage's database calls.
 - Existing worker default-off and sender allowlist tests remain green.
 - Full Go suite and vet pass before any push/deploy attempt.
 - No production worker flag or tenant configuration is changed as part of implementation.

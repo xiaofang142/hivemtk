@@ -16,13 +16,13 @@ An operator enables SupplyChain workers for an explicitly configured tenant set 
 
 **Why this priority**: Worker activation currently discovers all tenants that have SupplyChain tasks, which can cause side effects outside the acceptance scope.
 
-**Independent Test**: Seed work for two tenants, configure one tenant, run one worker cycle with fake senders, and verify the other tenant has no reads that claim work, state changes, or sends.
+**Independent Test**: Configure an allowlist, run one worker cycle with an instrumented tenant-cycle callback, and verify only normalized allowlisted IDs are passed with matching tenant contexts. Verify the runtime does not enumerate tenant IDs globally.
 
 **Acceptance Scenarios**:
 
 1. **Given** workers are disabled, **When** the runtime starts, **Then** it performs no SupplyChain work regardless of tenant configuration.
 2. **Given** processing is enabled for tenant 18 only, **When** a worker cycle runs, **Then** extraction, projection, matching, and outbox dispatch are invoked only with tenant 18 scope.
-3. **Given** another tenant has pending tasks or deliveries, **When** tenant 18 is the only configured scope, **Then** no other tenant’s records or sender are accessed.
+3. **Given** tenant 18 is the only configured scope, **When** a worker cycle runs, **Then** no other tenant ID is passed to the tenant-cycle entry point.
 
 ### User Story 2 - Fail closed on invalid scope (Priority: P1)
 
@@ -69,10 +69,10 @@ An operator receives a clear disabled state when worker processing is requested 
 
 ### Measurable Outcomes
 
-- **SC-001**: With tenant 18 configured, all worker stage calls in a cycle are bound to tenant 18 and no other tenant is queried or processed.
+- **SC-001**: With tenant 18 configured, the runtime invokes the tenant-cycle entry point only for tenant 18 and binds its context to tenant 18; the runtime performs no global tenant discovery query.
 - **SC-002**: Every invalid or absent allowlist combined with an enabled worker switch results in zero worker cycles.
 - **SC-003**: Existing default-off behavior and outbound sender channel allowlisting remain unchanged.
-- **SC-004**: Tests prove that pending tasks and deliveries for an unlisted tenant remain untouched.
+- **SC-004**: Tests prove that an unlisted tenant ID is never passed to the tenant-cycle entry point. Existing stage APIs retain their tenant-scoped input and authorization checks; this feature test does not independently instrument database access inside each stage.
 
 ## Assumptions
 

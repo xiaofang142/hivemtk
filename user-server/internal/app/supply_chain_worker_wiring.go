@@ -43,7 +43,7 @@ type supplyChainWorkerRuntimeConfig struct {
 
 func supplyChainWorkerRuntimeConfigFromEnv() supplyChainWorkerRuntimeConfig {
 	return supplyChainWorkerConfigFromValues(
-		supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_EXTRACTION_ENABLED")),
+		supplyChainExtractionWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_EXTRACTION_ENABLED")),
 		supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_MATCH_ENABLED")),
 		supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_OUTBOX_ENABLED")),
 		os.Getenv("SUPPLY_CHAIN_WORKER_TENANT_IDS"),
@@ -271,6 +271,15 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 func supplyChainWorkerEnvEnabled(value string) bool {
 	trimmed := strings.TrimSpace(strings.ToLower(value))
 	return trimmed == "true" || trimmed == "1" || trimmed == "yes" || trimmed == "on"
+}
+
+func supplyChainExtractionWorkerEnvEnabled(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "on", "yes", "enabled":
+		return true
+	default:
+		return false
+	}
 }
 
 func parseSupplyChainWorkerTenantIDs(value string) ([]uint, error) {

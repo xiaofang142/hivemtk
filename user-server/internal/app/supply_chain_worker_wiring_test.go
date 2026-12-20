@@ -113,6 +113,18 @@ func TestSupplyChainWorkerRuntimeConfig_FailsClosedWithoutTenantScope(t *testing
 	}
 }
 
+func TestSupplyChainWorkerRuntimeConfig_AcceptsExtractionEnabledSpelling(t *testing.T) {
+	t.Setenv("SUPPLY_CHAIN_EXTRACTION_ENABLED", " Enabled ")
+	t.Setenv("SUPPLY_CHAIN_MATCH_ENABLED", "")
+	t.Setenv("SUPPLY_CHAIN_OUTBOX_ENABLED", "")
+	t.Setenv("SUPPLY_CHAIN_WORKER_TENANT_IDS", "18")
+
+	config := supplyChainWorkerRuntimeConfigFromEnv()
+	if !config.enabled || !config.start || len(config.tenantIDs) != 1 || config.tenantIDs[0] != 18 {
+		t.Fatalf("worker config = %+v, want extraction enabled for tenant 18", config)
+	}
+}
+
 func TestSupplyChainWorkerRuntime_RunOnceUsesOnlyAllowlistedTenantCycles(t *testing.T) {
 	configuredTenantIDs, err := parseSupplyChainWorkerTenantIDs("27,18,27,2")
 	if err != nil {
