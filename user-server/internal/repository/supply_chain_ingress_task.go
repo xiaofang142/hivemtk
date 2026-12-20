@@ -28,13 +28,11 @@ func (r *MessageHubRepository) WithSupplyChainTaskEnqueue(ctx context.Context, e
 	if r == nil || r.db == nil || ctx == nil || eligible == nil {
 		return r
 	}
-	return r.withAfterInboundCommit(func(commitContext context.Context, hub *model.MessageHub) error {
+	return r.withAfterInboundCreate(func(transactionContext context.Context, transaction *gorm.DB, hub *model.MessageHub) error {
 		if hub == nil || hub.ID == 0 || hub.Direction != "inbound" {
 			return nil
 		}
-		return r.db.WithContext(commitContext).Transaction(func(transaction *gorm.DB) error {
-			return eligible(commitContext, hub, supplyChainTaskTransactionWriter{transaction: transaction})
-		})
+		return eligible(transactionContext, hub, supplyChainTaskTransactionWriter{transaction: transaction})
 	})
 }
 

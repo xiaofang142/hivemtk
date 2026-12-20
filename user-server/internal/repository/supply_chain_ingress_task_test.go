@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
 	"hivemtk-user/internal/migration/migrations"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -16,7 +17,67 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-func TestMessageHubRepository_CreateWithSupplyChainTask_KeepsMessageWhenTaskWriteFails(t *testing.T) {
+func TestMessageHubRepository_CreateWithInboxTx_EnqueuesTaskInMessageTransaction(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.InboxConversation{}, &model.ChannelAccount{}, &model.SupplyChainAgent{}, &model.SupplyChainMatchScopeAuthorization{}, &model.SupplyChainAccountNotificationGroup{}, &model.SupplyChainAccountGroupAssignment{}, &model.SupplyChainTask{})
+	ctx := tenant.OnlyTenant(context.Background(), 41)
+	callbackInvoked := false
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-atomic-ingress-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.SupplyChainAccountNotificationGroup{TenantID: 41, GroupID: "group-41", Version: 3, CreatedBy: 23}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.SupplyChainAccountGroupAssignment{TenantID: 41, ChannelAccountID: "41", GroupID: "group-41", GroupVersion: 3}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.SupplyChainMatchScopeAuthorization{ID: "scope-atomic-41", TenantID: 41, GrantedByUserID: 23, GrantedToGroupID: "group-41", GroupVersion: 3, AccountIDsJSON: `["41"]`, Version: 2, Status: model.SupplyChainStatusActive}).Error; err != nil {
+		t.Fatal(err)
+	}
+	database.Callback().Create().Before("gorm:create").Register("fail_inbox_conversation_for_supply_chain_ingress_test", func(transaction *gorm.DB) {
+		if _, isInboxConversation := transaction.Statement.Dest.(*model.InboxConversation); isInboxConversation {
+			transaction.AddError(errors.New("injected inbox failure"))
+		}
+	})
+	t.Cleanup(func() {
+		_ = database.Callback().Create().Remove("fail_inbox_conversation_for_supply_chain_ingress_test")
+	})
+	hub := supplyChainIngressHub()
+	hub.TenantID = 41
+	hub.AccountID = "41"
+	hubRepository := repository.NewMessageHubRepositoryWithDB(database).WithSupplyChainTaskEnqueue(ctx, func(callbackCtx context.Context, persistedHub *model.MessageHub, writer repository.SupplyChainTaskWriter) error {
+		callbackInvoked = true
+		return writer.EnqueueSupplyChainTask(callbackCtx, persistedHub.TenantID, persistedHub.MsgID, persistedHub.ID,
+			&model.SupplyChainAccountBinding{TenantID: 41, ChannelAccountID: "41", AgentID: 7, AccountGroupID: "group-41", AccountGroupVersion: 3, Enabled: true, Version: 7},
+			&model.SupplyChainMatchScopeAuthorization{ID: "scope-atomic-41", TenantID: 41, GrantedToGroupID: "group-41", GroupVersion: 3, AccountIDsJSON: `["41"]`, Version: 2, Status: model.SupplyChainStatusActive})
+	})
+	inboxRepository := repository.NewInboxConversationRepositoryWithDB(database)
+	err := hubRepository.CreateWithInboxTx(ctx, hub, inboxRepository, repository.UpsertFromMessageInput{
+		Platform: "wechat", AccountID: "41", CustomerID: "customer-41", ConversationID: "conversation-41",
+		LastMessageAt: time.Now(), LastMessageFrom: "customer", LastMessagePreview: hub.Content,
+	})
+	if err == nil {
+		t.Fatal("注入 inbox 写入失败后应返回事务错误")
+	}
+	if !callbackInvoked {
+		t.Fatal("inbox 写入失败前应在同一消息事务内执行供应链任务回调")
+	}
+	var messageCount int64
+	if err := database.Model(&model.MessageHub{}).Where("tenant_id = ? AND msg_id = ?", 41, hub.MsgID).Count(&messageCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	var taskCount int64
+	if err := database.Model(&model.SupplyChainTask{}).Where("tenant_id = ? AND event_id = ?", 41, hub.MsgID).Count(&taskCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if messageCount != 0 || taskCount != 0 {
+		t.Fatalf("事务失败后消息数=%d、任务数=%d，期望均为0", messageCount, taskCount)
+	}
+}
+
+func TestMessageHubRepository_CreateWithSupplyChainTask_RollsBackMessageWhenTaskWriteFails(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.SupplyChainTask{})
 	ctx := tenant.OnlyTenant(context.Background(), 41)
 	hubRepository := repository.NewMessageHubRepositoryWithDB(database).WithSupplyChainTaskEnqueue(ctx, func(context.Context, *model.MessageHub, repository.SupplyChainTaskWriter) error {
@@ -25,15 +86,15 @@ func TestMessageHubRepository_CreateWithSupplyChainTask_KeepsMessageWhenTaskWrit
 	hub := supplyChainIngressHub()
 	hub.TenantID = 41
 
-	if err := hubRepository.Create(ctx, hub); err != nil {
-		t.Fatalf("任务入队失败不得回滚已持久化消息: %v", err)
+	if err := hubRepository.Create(ctx, hub); err == nil {
+		t.Fatal("任务入队失败时应回滚消息事务")
 	}
 	var messageCount int64
 	if err := database.Model(&model.MessageHub{}).Where("tenant_id = ? AND msg_id = ?", 41, hub.MsgID).Count(&messageCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if messageCount != 1 {
-		t.Fatalf("任务入队失败后消息数 = %d，期望 1", messageCount)
+	if messageCount != 0 {
+		t.Fatalf("任务入队失败后消息数 = %d，期望 0", messageCount)
 	}
 	var taskCount int64
 	if err := database.Model(&model.SupplyChainTask{}).Where("tenant_id = ?", 41).Count(&taskCount).Error; err != nil {
