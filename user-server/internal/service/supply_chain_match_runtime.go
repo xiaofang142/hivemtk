@@ -614,6 +614,7 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 			outcome.result.RepairRequired = true
 		}
 		if skipReason != "" {
+			logger.Ctx(ctx).Warn().Uint("tenant_id", state.tenantID).Str("trigger_item_id", triggerItemID).Str("candidate_item_id", candidate.ItemID).Str("target_role", targetRole).Str("skip_reason", skipReason).Msg("[SupplyChainMatch] candidate skipped")
 			outcome.result.FilteredCount++
 			outcome.addSkipped(triggerItemID, candidate, skipReason)
 			if skipReason != SupplyChainMatchRunFailureSelfPairForbidden &&
