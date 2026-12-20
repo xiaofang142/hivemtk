@@ -704,6 +704,7 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 	default:
 		outcome.result.Status = SupplyChainMatchRunStatusNoMatch
 	}
+	logger.Ctx(ctx).Info().Uint("tenant_id", state.tenantID).Str("trigger_item_id", triggerItemID).Int("qualified", outcome.result.QualifiedCount).Int("pending", outcome.result.PendingCount).Int("excluded", outcome.result.ExcludedCount).Int("candidates", outcome.result.CandidateCount).Int("pairs", len(outcome.pairs)).Int("invalidations", len(outcome.invalidations)).Str("status", outcome.result.Status).Msg("[SupplyChainMatch] evaluation summary")
 	return outcome
 }
 
