@@ -603,11 +603,13 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 	for _, candidate := range recalled {
 		entry, skipReason, fatal := service.resolveSupplyChainMatchCandidate(ctx, state, outcome, triggerItemID, triggerStored, triggerFacts, candidate, targetRole)
 		if fatal != nil {
+			logger.Ctx(ctx).Warn().Uint("tenant_id", state.tenantID).Str("trigger_item_id", triggerItemID).Str("candidate_item_id", candidate.ItemID).Str("fatal_status", fatal.fatalStatus).Str("fatal_failure", fatal.fatalFailureCode).Msg("[SupplyChainMatch] candidate fatal")
 			outcome.fatalStatus = fatal.fatalStatus
 			outcome.fatalFailureCode = fatal.fatalFailureCode
 			return outcome
 		}
 		if outcome.result.Status == SupplyChainMatchRunStatusTechnicalFailure {
+			logger.Ctx(ctx).Warn().Uint("tenant_id", state.tenantID).Str("trigger_item_id", triggerItemID).Str("candidate_item_id", candidate.ItemID).Str("failure_code", outcome.result.FailureCode).Msg("[SupplyChainMatch] candidate technical failure")
 			return outcome
 		}
 		if skipReason == SupplyChainMatchRunFailureStaleRevision {
