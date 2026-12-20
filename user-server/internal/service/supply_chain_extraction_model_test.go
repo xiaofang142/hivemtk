@@ -288,29 +288,23 @@ func TestSupplyChainExtractionLLMModelRetriesMissingRequiredArrays(t *testing.T)
 
 func TestSupplyChainExtractionLLMModelRetriesEvidenceFailureWithExactQuoteCorrection(t *testing.T) {
 	stitched := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件采购","message_ref":"hub:809"}]}],"sellers":[]}`
-	valid := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
-	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{stitched, valid}}
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{stitched}}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
-	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
-		t.Fatalf("证据校验失败后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 1 {
+		t.Fatalf("可定位证据问题应本地修复后通过: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
 	}
-	retryMessages := dispatcher.requests[1].Messages
-	if len(retryMessages) != 3 || retryMessages[1].Role != "assistant" || retryMessages[1].Content != stitched ||
-		retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "逐字连续") || !strings.Contains(retryMessages[2].Content, "quote") {
-		t.Fatalf("证据重试消息不正确: %+v", retryMessages)
-	}
-	if dispatcher.requests[1].RequestIdempotencyKey != "task-809-retry1" {
-		t.Fatalf("证据重试幂等键不正确: %s", dispatcher.requests[1].RequestIdempotencyKey)
+	if len(output.Buyers[0].Evidence) < 3 {
+		t.Fatalf("修复后应补齐材料字段证据: %+v", output.Buyers[0].Evidence)
 	}
 }
 
 func TestSupplyChainExtractionLLMModelRejectsEvidenceFailureAfterRetry(t *testing.T) {
-	bad := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件采购","message_ref":"hub:809"}]}],"sellers":[]}`
+	bad := `{"buyers":[{"title":"不存在的标题","product_service_type":"不存在的类型","description":"不存在的描述","evidence":[{"field":"title","quote":"旧标题","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: bad}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
 	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
-		t.Fatalf("证据重试耗尽后必须拒绝: %v", err)
+		t.Fatalf("证据无法修复且重试耗尽后必须拒绝: %v", err)
 	}
 	if len(dispatcher.requests) != 3 {
 		t.Fatalf("证据失败应重试到上限三次，实际 %d", len(dispatcher.requests))
@@ -340,18 +334,20 @@ func TestSupplyChainExtractionLLMModelRepairsStitchedQuoteFromMaterialField(t *t
 
 func TestSupplyChainExtractionLLMModelRetriesMissingMaterialEvidence(t *testing.T) {
 	missing := `{"buyers":[{"title":"上海美业抖音信息流投放","product_service_type":"广告投放服务","description":"上海美业抖音信息流投放","price":"服务费预算人民币8000元/项目","time_window":"12月21日开始跑两周","location_remote":{"location":"上海","delivery_mode":"onsite_required"},"evidence":[{"field":"title","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"description","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"price","quote":"服务费预算人民币8000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"12月21日开始跑两周","message_ref":"hub:809"},{"field":"location_remote","quote":"上海","message_ref":"hub:809"}]}],"sellers":[]}`
-	valid := `{"buyers":[{"title":"上海美业抖音信息流投放","product_service_type":"广告投放服务","description":"上海美业抖音信息流投放","price":"服务费预算人民币8000元/项目","time_window":"12月21日开始跑两周","location_remote":{"location":"上海","delivery_mode":"onsite_required"},"evidence":[{"field":"title","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"description","quote":"我需要上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"price","quote":"服务费预算人民币8000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"12月21日开始跑两周","message_ref":"hub:809"},{"field":"location_remote","quote":"上海","message_ref":"hub:809"}]}],"sellers":[]}`
-	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{missing, valid}}
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{missing}}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
 	input := supplyChainExtractionModelTestInput()
 	input.Messages[0].Content = "我需要上海美业抖音信息流投放，12月21日开始跑两周，服务费预算人民币8000元/项目。"
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
-	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
-		t.Fatalf("缺失材料证据后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 1 {
+		t.Fatalf("可定位的缺失材料证据应自动修复: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
 	}
-	retryMessages := dispatcher.requests[1].Messages
-	if len(retryMessages) != 3 || retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "missing_evidence_field") || !strings.Contains(retryMessages[2].Content, "product_service_type") {
-		t.Fatalf("材料证据修正说明应包含缺失字段: %+v", retryMessages)
+	seen := map[string]bool{}
+	for _, evidence := range output.Buyers[0].Evidence {
+		seen[evidence.Field] = true
+	}
+	if !seen["product_service_type"] {
+		t.Fatalf("修复后应补齐 product_service_type 证据: %+v", output.Buyers[0].Evidence)
 	}
 }
 

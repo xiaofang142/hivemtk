@@ -912,24 +912,140 @@ func supplyChainExtractionRepairEvidenceQuotes(buyers, sellers []SupplyChainExtr
 	repairItems := func(items []SupplyChainExtractionModelItem) {
 		for itemIndex := range items {
 			item := &items[itemIndex]
+			validEvidence := make([]SupplyChainExtractionModelEvidence, 0, len(item.Evidence))
+			seenField := map[string]bool{}
 			for evidenceIndex := range item.Evidence {
-				evidence := &item.Evidence[evidenceIndex]
+				evidence := item.Evidence[evidenceIndex]
+				field := normalizeSupplyChainField(evidence.Field)
+				if field == "" || seenField[field] {
+					continue
+				}
 				content, exists := messageContentByRef[evidence.MessageRef]
-				if !exists || strings.Contains(content, evidence.Quote) {
+				if !exists {
 					continue
 				}
-				candidate := supplyChainExtractionMaterialEvidenceFieldValue(*item, normalizeSupplyChainField(evidence.Field))
-				if candidate == "" || candidate == evidence.Quote || !strings.Contains(content, candidate) {
+				if strings.TrimSpace(evidence.Quote) == "" || !strings.Contains(content, evidence.Quote) {
+					candidate := supplyChainExtractionMaterialEvidenceFieldValue(*item, field)
+					if candidate != "" && strings.Contains(content, candidate) {
+						evidence.Quote = candidate
+						repaired++
+					} else {
+						ref, quote, ok := supplyChainExtractionFindEvidenceQuote(*item, field, messages)
+						if !ok {
+							continue
+						}
+						evidence.MessageRef = ref
+						evidence.Quote = quote
+						repaired++
+					}
+				}
+				evidence.Field = field
+				seenField[field] = true
+				validEvidence = append(validEvidence, evidence)
+			}
+			for _, field := range supplyChainExtractionRequiredEvidenceFields(*item) {
+				if seenField[field] {
 					continue
 				}
-				evidence.Quote = candidate
+				ref, quote, ok := supplyChainExtractionFindEvidenceQuote(*item, field, messages)
+				if ok {
+					validEvidence = append(validEvidence, SupplyChainExtractionModelEvidence{Field: field, Quote: quote, MessageRef: ref})
+					seenField[field] = true
+					repaired++
+					continue
+				}
+				// core text fields must not be cleared; keep missing evidence and let retry/validation report it
+				if field == "title" || field == "product_service_type" || field == "description" {
+					continue
+				}
+				supplyChainExtractionClearUnsupportedField(item, field)
 				repaired++
 			}
+			item.Evidence = validEvidence
 		}
 	}
 	repairItems(buyers)
 	repairItems(sellers)
 	return repaired
+}
+
+func supplyChainExtractionFindEvidenceQuote(item SupplyChainExtractionModelItem, field string, messages []SupplyChainExtractionModelMessage) (string, string, bool) {
+	candidates := []string{strings.TrimSpace(supplyChainExtractionMaterialEvidenceFieldValue(item, field))}
+	switch field {
+	case "description":
+		candidates = append(candidates, strings.TrimSpace(item.Title), strings.TrimSpace(item.ProductServiceType))
+	case "title":
+		candidates = append(candidates, strings.TrimSpace(item.ProductServiceType), strings.TrimSpace(item.Description))
+	case "product_service_type":
+		candidates = append(candidates, strings.TrimSpace(item.Title))
+	}
+	seen := map[string]bool{}
+	for _, candidate := range candidates {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" || seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		for _, message := range messages {
+			if strings.Contains(message.Content, candidate) {
+				return message.Ref, candidate, true
+			}
+		}
+	}
+	// last resort: pick longest common contiguous substring by trying trimmed prefixes/suffixes of original value
+	raw := strings.TrimSpace(supplyChainExtractionMaterialEvidenceFieldValue(item, field))
+	if raw != "" {
+		runes := []rune(raw)
+		for size := len(runes); size > 1; size-- {
+			for start := 0; start+size <= len(runes); start++ {
+				fragment := string(runes[start : start+size])
+				if len([]rune(fragment)) < 4 {
+					continue
+				}
+				for _, message := range messages {
+					if strings.Contains(message.Content, fragment) {
+						return message.Ref, fragment, true
+					}
+				}
+			}
+			if size < len(runes)/2 {
+				break
+			}
+		}
+	}
+	return "", "", false
+}
+
+func supplyChainExtractionClearUnsupportedField(item *SupplyChainExtractionModelItem, field string) {
+	if item == nil {
+		return
+	}
+	switch field {
+	case "title":
+		item.Title = ""
+	case "product_service_type":
+		item.ProductServiceType = ""
+	case "description":
+		item.Description = ""
+	case "price":
+		item.Price = ""
+		item.PriceFact = nil
+	case "time_window":
+		item.TimeWindow = ""
+		item.TimeWindowFact = nil
+	default:
+		if !strings.HasPrefix(field, "specifications.") {
+			return
+		}
+		kept := make([]SupplyChainExtractionModelSpecification, 0, len(item.Specifications))
+		for _, specification := range item.Specifications {
+			if normalizeSupplyChainField("specifications."+specification.Name) == field {
+				continue
+			}
+			kept = append(kept, specification)
+		}
+		item.Specifications = kept
+	}
 }
 
 func supplyChainExtractionMaterialEvidenceFieldValue(item SupplyChainExtractionModelItem, field string) string {
