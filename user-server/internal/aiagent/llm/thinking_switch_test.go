@@ -22,6 +22,8 @@ func TestSupportsThinkingSwitch_MatchesVersionedDeepSeekNames(t *testing.T) {
 		{"deepseek-v4.1-flash-1017", "openai"},
 		{"deepseek-v4.1-flash-1017", "deepseek"},
 		{"DeepSeek-V3", ""},
+		{"sensenova-6.8-flash-lite", "openai"},
+		{"sensenova-6.8-flash-lite", ""},
 	}
 	for _, tc := range accept {
 		if !supportsThinkingSwitch(tc.model, tc.apiType) {
@@ -29,16 +31,15 @@ func TestSupportsThinkingSwitch_MatchesVersionedDeepSeekNames(t *testing.T) {
 		}
 	}
 
-	// thinking 是厂商扩展字段，对不认识它的上游发出去可能直接 400（unknown field），
-	// 因此非 DeepSeek 模型与非 OpenAI 兼容协议族一律不发。
 	reject := []struct {
 		model, apiType string
 	}{
 		{"qwen-plus", "openai"},
-		{"sensenova-6.8-flash-lite", "openai"},
+		{"sensenova-6.8-flash", "openai"},
 		{"other-model", "openai"},
 		{"deepseek-v4.1-flash-1017", "anthropic"},
 		{"deepseek-v4.1-flash-1017", "azure"},
+		{"sensenova-6.8-flash-lite", "anthropic"},
 	}
 	for _, tc := range reject {
 		if supportsThinkingSwitch(tc.model, tc.apiType) {

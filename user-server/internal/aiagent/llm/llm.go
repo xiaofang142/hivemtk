@@ -329,8 +329,8 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	logger.Infof("[LLM] request: model=%s tools=%d tool_choice=%v messages=%d body_len=%d config_tools=%d config_toolchoice=%q",
-		config.Model, len(reqBody.Tools), reqBody.ToolChoice, len(messages), len(bodyBytes), len(config.Tools), config.ToolChoice)
+	logger.Infof("[LLM] request: model=%s tools=%d tool_choice=%v messages=%d body_len=%d max_tokens=%d config_tools=%d config_toolchoice=%q",
+		config.Model, len(reqBody.Tools), reqBody.ToolChoice, len(messages), len(bodyBytes), reqBody.MaxTokens, len(config.Tools), config.ToolChoice)
 
 	if debugDir := os.Getenv("LLM_DEBUG_DUMP_DIR"); debugDir != "" && len(reqBody.Tools) > 0 {
 		if err := os.MkdirAll(debugDir, 0700); err == nil {
@@ -451,7 +451,8 @@ func supportsThinkingSwitch(model, apiType string) bool {
 	default:
 		return false
 	}
-	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "deepseek")
+	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "deepseek") ||
+		strings.Contains(strings.ToLower(strings.TrimSpace(model)), "sensenova-6.8-flash-lite")
 }
 
 func isRejectedUnknownField(status int, body []byte) bool {

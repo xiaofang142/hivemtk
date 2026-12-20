@@ -46,6 +46,7 @@ var knownProviderModels = map[string]knownProviderCapabilities{
 	"deepseek-flash":                         {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
 	"deepseek-v4-flash":                      {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
 	"qwen3.8-max":                            {contextWindow: 1000000, maxInputTokens: 991808, protocolInputLimit: 800000, maxOutputTokens: 131072, reasoningReserveTokens: 4096, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
+	"sensenova-6.8-flash-lite":               {contextWindow: 262144, maxInputTokens: 262144, maxOutputTokens: 65536, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
 	"gemini-4-carbon":                        {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 65536, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeInteraction, nativeSessionAllowed: true},
 	"claude-opus-5.5":                        {contextWindow: 1000000, maxInputTokens: 1000000, maxOutputTokens: 128000, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeMessage, nativeSessionAllowed: true},
 }
