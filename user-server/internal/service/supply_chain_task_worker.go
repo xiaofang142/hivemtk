@@ -1181,6 +1181,9 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		}
 	}
 	modelDesired := strings.TrimSpace(item.DesiredStatus)
+	if strings.EqualFold(modelDesired, "open") {
+		modelDesired = SupplyChainSemanticStatusActive
+	}
 	if modelDesired != "" {
 		if !supplyChainSemanticStatusKnown(modelDesired) {
 			return SupplyChainExtractionFailureModelOutputInvalid

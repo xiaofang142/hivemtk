@@ -354,3 +354,21 @@ func TestSupplyChainExtractionLLMModelRetriesMissingMaterialEvidence(t *testing.
 		t.Fatalf("材料证据修正说明应包含缺失字段: %+v", retryMessages)
 	}
 }
+
+func TestSupplyChainExtractionLLMModelRetriesStrictDecodeFailure(t *testing.T) {
+	extra := `{"buyers":[],"sellers":[],"extra":1}`
+	valid := `{"buyers":[{"title":"合金部件","product_service_type":"合金部件","description":"合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{extra, valid}}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "合金部件"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
+		t.Fatalf("严格解码失败后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	}
+	retryMessages := dispatcher.requests[1].Messages
+	if len(retryMessages) != 3 || retryMessages[1].Role != "assistant" || retryMessages[1].Content != extra ||
+		retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "顶层只允许 buyers 和 sellers") {
+		t.Fatalf("严格解码修正重试消息不正确: %+v", retryMessages)
+	}
+}

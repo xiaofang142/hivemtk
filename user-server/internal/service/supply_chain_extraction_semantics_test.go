@@ -384,6 +384,26 @@ func TestNormalizeSupplyChainPriceDistinguishesKindsAndValidatesCanonical(t *tes
 		t.Fatalf("区间报价十进制边界规范化错误：%+v", quote)
 	}
 
+	aliasedCurrency, err := NormalizeSupplyChainPrice(SupplyChainPriceDraft{
+		Kind: SupplyChainPriceKindBudget, Currency: "人民币", Amount: "8000", MinAmount: "8000.00", MaxAmount: "8000",
+		Unit: "项目", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxUnknown,
+		RawExpression: "服务费预算人民币8000元/项目",
+	})
+	if err != nil {
+		t.Fatalf("人民币币种与相同的金额/区间边界应规范化，实际错误：%v", err)
+	}
+	if aliasedCurrency.Currency != "CNY" || aliasedCurrency.Amount != "8000" || aliasedCurrency.MinAmount != "" || aliasedCurrency.MaxAmount != "" {
+		t.Fatalf("币种别名与等价区间规范化错误：%+v", aliasedCurrency)
+	}
+	equalRange, err := NormalizeSupplyChainPrice(SupplyChainPriceDraft{
+		Kind: SupplyChainPriceKindQuote, Currency: "RMB", MinAmount: "7000", MaxAmount: "7000.00",
+		Unit: "项目", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxUnknown,
+		RawExpression: "人民币7000元/项目",
+	})
+	if err != nil || equalRange.Currency != "CNY" || equalRange.Amount != "7000" || equalRange.MinAmount != "" || equalRange.MaxAmount != "" {
+		t.Fatalf("相等区间应折叠为单一金额：%+v err=%v", equalRange, err)
+	}
+
 	for _, draft := range []SupplyChainPriceDraft{
 		{Kind: SupplyChainPriceKindNegotiable, RawExpression: "面议"},
 		{Kind: SupplyChainPriceKindFree, RawExpression: "免费"},
@@ -402,7 +422,6 @@ func TestNormalizeSupplyChainPriceDistinguishesKindsAndValidatesCanonical(t *tes
 		{Kind: "", RawExpression: "未知"},
 		{Kind: "estimate", RawExpression: "约八千"},
 		{Kind: SupplyChainPriceKindBudget, Currency: "CNY", Amount: "8000", Unit: "元", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded},
-		{Kind: SupplyChainPriceKindBudget, Currency: "人民币", Amount: "8000", Unit: "元", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded, RawExpression: "预算8000"},
 		{Kind: SupplyChainPriceKindBudget, Currency: "CNY", Unit: "元", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded, RawExpression: "预算未知"},
 		{Kind: SupplyChainPriceKindBudget, Currency: "CNY", Amount: "-1", Unit: "元", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded, RawExpression: "预算-1"},
 		{Kind: SupplyChainPriceKindBudget, Currency: "CNY", Amount: "0", Unit: "元", BillingPeriod: SupplyChainBillingPeriodProject, TaxIncluded: SupplyChainPriceTaxIncluded, RawExpression: "预算0"},

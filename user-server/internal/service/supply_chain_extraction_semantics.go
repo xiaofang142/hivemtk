@@ -232,8 +232,8 @@ func NormalizeSupplyChainPrice(draft SupplyChainPriceDraft) (SupplyChainPriceFac
 			RawExpression: rawExpression,
 		}, nil
 	case SupplyChainPriceKindBudget, SupplyChainPriceKindQuote:
-		currency := strings.ToUpper(strings.TrimSpace(draft.Currency))
-		if !supplyChainSemanticCurrencyValid(currency) {
+		currency := normalizeSupplyChainSemanticCurrency(draft.Currency)
+		if currency == "" {
 			return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格币种无效")
 		}
 		unit := normalizeSupplyChainSemanticText(draft.Unit)
@@ -250,9 +250,6 @@ func NormalizeSupplyChainPrice(draft SupplyChainPriceDraft) (SupplyChainPriceFac
 		amountText := strings.TrimSpace(draft.Amount)
 		minText := strings.TrimSpace(draft.MinAmount)
 		maxText := strings.TrimSpace(draft.MaxAmount)
-		if amountText != "" && (minText != "" || maxText != "") {
-			return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格金额与区间不能同时存在")
-		}
 		if amountText == "" && minText == "" && maxText == "" {
 			return SupplyChainPriceFact{}, supplyChainSemanticInvalid("数值价格缺少金额")
 		}
@@ -268,12 +265,32 @@ func NormalizeSupplyChainPrice(draft SupplyChainPriceDraft) (SupplyChainPriceFac
 		if err != nil {
 			return SupplyChainPriceFact{}, err
 		}
-		if minAmount != "" && maxAmount != "" {
-			comparison, err := supplyChainSemanticDecimalCompare(minAmount, maxAmount)
-			if err != nil {
-				return SupplyChainPriceFact{}, err
+		if amount != "" && (minAmount != "" || maxAmount != "") {
+			for _, boundary := range []string{minAmount, maxAmount} {
+				if boundary == "" {
+					continue
+				}
+				comparison, compareErr := supplyChainSemanticDecimalCompare(boundary, amount)
+				if compareErr != nil {
+					return SupplyChainPriceFact{}, compareErr
+				}
+				if comparison != 0 {
+					return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格金额与区间不能同时存在")
+				}
 			}
-			if comparison > 0 {
+			minAmount = ""
+			maxAmount = ""
+		}
+		if amount == "" && minAmount != "" && maxAmount != "" {
+			comparison, compareErr := supplyChainSemanticDecimalCompare(minAmount, maxAmount)
+			if compareErr != nil {
+				return SupplyChainPriceFact{}, compareErr
+			}
+			if comparison == 0 {
+				amount = minAmount
+				minAmount = ""
+				maxAmount = ""
+			} else if comparison > 0 {
 				return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格区间下界不能大于上界")
 			}
 		}
@@ -609,6 +626,32 @@ func supplyChainSemanticPriceKindKnown(kind SupplyChainPriceKind) bool {
 	default:
 		return false
 	}
+}
+
+func normalizeSupplyChainSemanticCurrency(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	switch strings.ToLower(trimmed) {
+	case "人民币", "人民币元", "元人民币", "rmb", "cny", "¥", "￥", "元", "块":
+		return "CNY"
+	case "美元", "美金", "usd", "$":
+		return "USD"
+	case "欧元", "eur", "€":
+		return "EUR"
+	case "英镑", "gbp", "£":
+		return "GBP"
+	case "日元", "日圆", "jpy", "円":
+		return "JPY"
+	case "港币", "港元", "hkd":
+		return "HKD"
+	}
+	upper := strings.ToUpper(trimmed)
+	if supplyChainSemanticCurrencyValid(upper) {
+		return upper
+	}
+	return ""
 }
 
 func supplyChainSemanticCurrencyValid(currency string) bool {
