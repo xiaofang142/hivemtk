@@ -160,38 +160,6 @@ func supplyChainACLValidIdentitySource(identitySource string) bool {
 	}
 }
 
-func (acl *supplyChainSourceACL) accountChannelCode(ctx context.Context, tenantID uint, accountID string) (string, bool, error) {
-	parsed, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 32)
-	if err != nil || parsed == 0 {
-		return "", false, nil
-	}
-	var account model.ChannelAccount
-	err = acl.database.WithContext(ctx).
-		Where("tenant_id = ? AND id = ?", tenantID, uint(parsed)).First(&account).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	if account.TenantID != tenantID || account.ID != uint(parsed) {
-		return "", false, nil
-	}
-	var channel model.Channel
-	err = acl.database.WithContext(ctx).Where("id = ?", account.ChannelID).First(&channel).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	code := strings.ToLower(strings.TrimSpace(channel.Code))
-	if !supplyChainACLValidIdentitySource(code) {
-		return "", false, nil
-	}
-	return code, true, nil
-}
-
 func supplyChainNotificationDetailDeniedAuthorization(
 	request service.SupplyChainNotificationDetailAuthorizationRequest,
 ) service.SupplyChainNotificationDetailAuthorization {
@@ -399,7 +367,7 @@ func (acl *supplyChainSourceACL) notificationGroupCurrent(
 	}
 	if strings.TrimSpace(snapshot.ChannelIdentity) == "" ||
 		snapshot.ChannelIdentity != strings.TrimSpace(recipient.ChannelIdentity) ||
-		strings.ToLower(strings.TrimSpace(snapshot.IdentitySource)) != strings.ToLower(strings.TrimSpace(eventChannelCode)) {
+		!strings.EqualFold(strings.TrimSpace(snapshot.IdentitySource), strings.TrimSpace(eventChannelCode)) {
 		return true, false, nil
 	}
 	var employee model.SystemUser

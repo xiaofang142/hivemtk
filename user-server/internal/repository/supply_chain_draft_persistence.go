@@ -407,9 +407,6 @@ func supplyChainDraftEvidenceRow(tenantID uint, draft SupplyChainDraftWrite, ite
 		if messageRef != "" && messageRef != fmt.Sprintf("hub:%d", systemMessageID) {
 			return model.SupplyChainItemEvidence{}, ErrSupplyChainDraftRepositoryUnavailable
 		}
-		if messageRef == "" {
-			messageRef = fmt.Sprintf("hub:%d", systemMessageID)
-		}
 		if contentHash == "" {
 			contentHash = hex.EncodeToString(quoteHash[:])
 		}

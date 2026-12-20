@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -269,10 +268,6 @@ func (repository *supplyChainAccountGroupRepository) RecordRejectedAction(ctx co
 		return ErrSupplyChainAccountGroupUnavailable
 	}
 	return recordSupplyChainRejectedAction(repository.db, ctx, tenantID, entityType, entityID, actorUserID, action, code)
-}
-
-func accountIDString(accountID uint) string {
-	return strconv.FormatUint(uint64(accountID), 10)
 }
 
 func uniqueSupplyChainGroupStrings(values []string) []string {

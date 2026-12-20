@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -467,10 +467,6 @@ func (repository *supplyChainScopeAdminRepository) RecordRejectedAction(ctx cont
 		return ErrSupplyChainScopeUnavailable
 	}
 	return recordSupplyChainRejectedAction(repository.db, ctx, tenantID, entityType, entityID, actorUserID, action, code)
-}
-
-func newSupplyChainScopeID() string {
-	return uuid.NewString()
 }
 
 func supplyChainScopeTenantAllowed(ctx context.Context, tenantID uint) bool {

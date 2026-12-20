@@ -475,14 +475,7 @@ func validateSupplyChainNotificationTemplate(template SupplyChainNotificationTem
 }
 
 func validateSupplyChainNotificationSnapshot(snapshot SupplyChainNotificationTemplateSnapshot) error {
-	template := SupplyChainNotificationTemplate{
-		TenantID:  snapshot.TenantID,
-		Channel:   snapshot.Channel,
-		Version:   snapshot.Version,
-		Title:     snapshot.Title,
-		Body:      snapshot.Body,
-		Variables: snapshot.Variables,
-	}
+	template := SupplyChainNotificationTemplate(snapshot)
 	if template.TenantID == 0 || template.Version == 0 {
 		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSnapshot, template.TenantID, template.Channel, template.Version, "snapshot")
 	}

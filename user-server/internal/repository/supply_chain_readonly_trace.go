@@ -687,11 +687,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 			if _, exists := groupKeys[supplyChainReadonlyTraceGroupVersionKey{groupID: member.GroupID, version: member.GroupVersion}]; !exists {
 				continue
 			}
-			groupMembers = append(groupMembers, SupplyChainReadonlyTraceGroupMember{
-				GroupID: member.GroupID, GroupVersion: member.GroupVersion, ChannelAccountID: member.ChannelAccountID,
-				EmployeeUserID: member.EmployeeUserID, HasChannelIdentity: member.HasChannelIdentity,
-				IdentitySource: member.IdentitySource, CreatedAt: member.CreatedAt,
-			})
+			groupMembers = append(groupMembers, SupplyChainReadonlyTraceGroupMember(member))
 		}
 	}
 
@@ -1085,10 +1081,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 	}
 	recipientsByNotification := map[string][]SupplyChainReadonlyTraceRecipient{}
 	for _, recipient := range recipientRows {
-		recipientsByNotification[recipient.NotificationID] = append(recipientsByNotification[recipient.NotificationID], SupplyChainReadonlyTraceRecipient{
-			ID: recipient.ID, NotificationID: recipient.NotificationID, EmployeeUserID: recipient.EmployeeUserID,
-			IdentityVersion: recipient.IdentityVersion, HasChannelIdentity: recipient.HasChannelIdentity, CreatedAt: recipient.CreatedAt,
-		})
+		recipientsByNotification[recipient.NotificationID] = append(recipientsByNotification[recipient.NotificationID], SupplyChainReadonlyTraceRecipient(recipient))
 	}
 	deliveriesByRecipient := map[uint64][]SupplyChainReadonlyTraceDelivery{}
 	for _, delivery := range deliveryRows {

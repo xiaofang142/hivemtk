@@ -308,17 +308,7 @@ func SupplyChainPriceValuesEqual(left SupplyChainPriceFact, right SupplyChainPri
 }
 
 func supplyChainPriceFactValid(fact SupplyChainPriceFact) bool {
-	normalized, err := NormalizeSupplyChainPrice(SupplyChainPriceDraft{
-		Kind:          fact.Kind,
-		Currency:      fact.Currency,
-		Amount:        fact.Amount,
-		MinAmount:     fact.MinAmount,
-		MaxAmount:     fact.MaxAmount,
-		Unit:          fact.Unit,
-		BillingPeriod: fact.BillingPeriod,
-		TaxIncluded:   fact.TaxIncluded,
-		RawExpression: fact.RawExpression,
-	})
+	normalized, err := NormalizeSupplyChainPrice(SupplyChainPriceDraft(fact))
 	return err == nil && normalized == fact
 }
 

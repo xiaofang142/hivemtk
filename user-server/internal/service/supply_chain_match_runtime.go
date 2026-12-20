@@ -501,19 +501,6 @@ func (outcome *supplyChainMatchRuntimeTriggerOutcome) addSkipped(triggerItemID s
 	})
 }
 
-func (outcome *supplyChainMatchRuntimeTriggerOutcome) sortedInvalidations() []repository.SupplyChainMatchPairInvalidation {
-	keys := make([]string, 0, len(outcome.invalidations))
-	for key := range outcome.invalidations {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	values := make([]repository.SupplyChainMatchPairInvalidation, 0, len(keys))
-	for _, key := range keys {
-		values = append(values, outcome.invalidations[key])
-	}
-	return values
-}
-
 func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 	ctx context.Context,
 	state *supplyChainMatchRuntimeRunState,

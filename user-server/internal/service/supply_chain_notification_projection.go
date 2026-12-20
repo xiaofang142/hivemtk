@@ -253,7 +253,7 @@ func supplyChainNotificationCanReadSide(proof SupplyChainNotificationObjectVisib
 		source := side.Sources[index]
 		if strings.TrimSpace(sourceProof.EvidenceID) != strings.TrimSpace(source.EvidenceID) ||
 			strings.TrimSpace(sourceProof.AccountID) != strings.TrimSpace(source.AccountID) ||
-			strings.ToLower(strings.TrimSpace(sourceProof.SourceType)) != strings.ToLower(strings.TrimSpace(source.SourceType)) ||
+			!strings.EqualFold(strings.TrimSpace(sourceProof.SourceType), strings.TrimSpace(source.SourceType)) ||
 			strings.TrimSpace(sourceProof.SessionID) != strings.TrimSpace(source.SessionID) ||
 			strings.TrimSpace(sourceProof.MessageID) != strings.TrimSpace(source.MessageID) ||
 			strings.TrimSpace(sourceProof.ExternalEventID) != strings.TrimSpace(source.ExternalEventID) ||

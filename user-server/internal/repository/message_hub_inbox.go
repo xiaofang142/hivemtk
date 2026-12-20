@@ -64,23 +64,6 @@ func (r *MessageHubRepository) withAfterInboundCreate(callback func(context.Cont
 	return &local
 }
 
-func (r *MessageHubRepository) withAfterInboundCommit(callback func(context.Context, *model.MessageHub) error) *MessageHubRepository {
-	if r == nil || callback == nil {
-		return r
-	}
-	local := *r
-	previous := local.afterInboundCommit
-	local.afterInboundCommit = func(ctx context.Context, hub *model.MessageHub) error {
-		if previous != nil {
-			if err := previous(ctx, hub); err != nil {
-				return err
-			}
-		}
-		return callback(ctx, hub)
-	}
-	return &local
-}
-
 func (r *MessageHubRepository) runAfterInboundCommit(ctx context.Context, hub *model.MessageHub) {
 	if r == nil || r.afterInboundCommit == nil || hub == nil || hub.ID == 0 || hub.Direction != "inbound" {
 		return

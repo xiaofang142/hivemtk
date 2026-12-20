@@ -469,20 +469,6 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidence(ctx
 	return nil
 }
 
-func supplyChainQueryEvidenceMessageID(row model.SupplyChainItemEvidence) string {
-	switch strings.TrimSpace(row.SourceType) {
-	case "system_message":
-		if row.SystemMessageID > 0 {
-			return strconv.FormatUint(row.SystemMessageID, 10)
-		}
-		return ""
-	case "external_event":
-		return strings.TrimSpace(row.ExternalEventID)
-	default:
-		return ""
-	}
-}
-
 func supplyChainQueryDataEvidenceFromRow(item SupplyChainQueryDataItem, row model.SupplyChainItemEvidence) (SupplyChainQueryDataEvidence, bool) {
 	sourceType := strings.TrimSpace(row.SourceType)
 	quote := strings.TrimSpace(row.QuoteReference)

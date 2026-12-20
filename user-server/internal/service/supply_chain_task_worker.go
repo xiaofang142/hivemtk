@@ -895,10 +895,10 @@ func supplyChainModelItemDraftFields(role string, item SupplyChainExtractionMode
 		Price: item.Price, TimeWindow: item.TimeWindow,
 	}
 	for _, specification := range item.Specifications {
-		fields.Specifications = append(fields.Specifications, SupplyChainSpecificationDraft{Name: specification.Name, Value: specification.Value})
+		fields.Specifications = append(fields.Specifications, SupplyChainSpecificationDraft(specification))
 	}
 	for _, evidence := range item.Evidence {
-		fields.Evidence = append(fields.Evidence, SupplyChainFieldEvidenceDraft{Field: evidence.Field, Quote: evidence.Quote, MessageRef: evidence.MessageRef})
+		fields.Evidence = append(fields.Evidence, SupplyChainFieldEvidenceDraft(evidence))
 	}
 	if item.PriceFact != nil {
 		raw := item.PriceFact.RawExpression

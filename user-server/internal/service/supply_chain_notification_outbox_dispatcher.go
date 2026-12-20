@@ -476,18 +476,6 @@ func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.Sup
 	return ""
 }
 
-func supplyChainVisibilitySideFull(result SupplyChainNotificationVisibilitySideResult) bool {
-	if !result.Proven || !result.Customer || !result.Item {
-		return false
-	}
-	for _, visible := range result.Sources {
-		if !visible {
-			return false
-		}
-	}
-	return true
-}
-
 func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificationTemplateChannel, revision *model.SupplyChainNotificationTemplateRevision, eventID, detailLink string) (SupplyChainNotificationRenderedNotification, error) {
 	if revision == nil || revision.TenantID != tenantID || revision.TemplateKey != string(channel) || revision.Version == 0 {
 		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSnapshot
