@@ -355,7 +355,9 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
 	}
 	detailLink := "/supply-chain/notifications/" + dispatchContext.Event.ID + "/recipients/" + strconv.FormatUint(dispatchContext.Recipient.ID, 10)
-	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, detailLink)
+	buyerSummary := supplyChainOutboxItemSummary(dispatchContext.BuyerItem, dispatchContext.BuyerRevision)
+	sellerSummary := supplyChainOutboxItemSummary(dispatchContext.SellerItem, dispatchContext.SellerRevision)
+	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, detailLink, buyerSummary, sellerSummary)
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
 	}
@@ -476,7 +478,42 @@ func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.Sup
 	return ""
 }
 
-func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificationTemplateChannel, revision *model.SupplyChainNotificationTemplateRevision, eventID, detailLink string) (SupplyChainNotificationRenderedNotification, error) {
+func supplyChainOutboxItemSummary(item model.SupplyChainItem, revision model.SupplyChainItemRevision) string {
+	parts := []string{}
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			parts = append(parts, v)
+		}
+	}
+	add(revision.Title)
+	add(revision.ProductServiceType)
+	add(revision.Description)
+	var price map[string]any
+	if err := json.Unmarshal([]byte(revision.PriceJSON), &price); err == nil {
+		if raw, _ := price["raw"].(string); strings.TrimSpace(raw) != "" {
+			add("价格:" + raw)
+		}
+	}
+	var tw map[string]any
+	if err := json.Unmarshal([]byte(revision.TimeWindowJSON), &tw); err == nil {
+		if raw, _ := tw["raw"].(string); strings.TrimSpace(raw) != "" {
+			add("时间:" + raw)
+		}
+	}
+	var loc map[string]any
+	if err := json.Unmarshal([]byte(revision.LocationRemoteJSON), &loc); err == nil {
+		if l, _ := loc["location"].(string); strings.TrimSpace(l) != "" {
+			add("地点:" + l)
+		}
+	}
+	if len(parts) == 0 {
+		return item.ID
+	}
+	return strings.Join(parts, " | ")
+}
+
+func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificationTemplateChannel, revision *model.SupplyChainNotificationTemplateRevision, eventID, detailLink, buyerSummary, sellerSummary string) (SupplyChainNotificationRenderedNotification, error) {
 	if revision == nil || revision.TenantID != tenantID || revision.TemplateKey != string(channel) || revision.Version == 0 {
 		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSnapshot
 	}
@@ -500,11 +537,20 @@ func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificat
 	}
 	fields := make([]SupplyChainNotificationFieldValue, 0, len(snapshot.Variables))
 	for _, variable := range snapshot.Variables {
-		if variable.Name == SupplyChainNotificationDispatchVariableDetailURL {
-			fields = append(fields, SupplyChainNotificationFieldValue{
-				Name: variable.Name, Value: detailLink, Sensitivity: variable.Sensitivity, Authorized: true,
-			})
+		value := ""
+		switch variable.Name {
+		case SupplyChainNotificationDispatchVariableDetailURL:
+			value = detailLink
+		case "buyer_summary":
+			value = buyerSummary
+		case "seller_summary":
+			value = sellerSummary
+		default:
+			continue
 		}
+		fields = append(fields, SupplyChainNotificationFieldValue{
+			Name: variable.Name, Value: value, Sensitivity: variable.Sensitivity, Authorized: true,
+		})
 	}
 	return RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
 		TenantID: tenantID, NotificationID: eventID, EventID: eventID, Fields: fields,
