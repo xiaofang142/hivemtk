@@ -331,10 +331,11 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | `SUPPLY_CHAIN_OUTBOX_ENABLED` | 布尔开关，默认关闭；解析规则同匹配开关 | 请求启动 outbox dispatch。即使开启，也不等同于允许渠道发送。 |
 | `SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS` | 十进制整数，默认 `5` 秒；有效范围 `1`–`3600`，空值、非整数或越界时回退默认值 | worker 轮询间隔。 |
 | `SUPPLY_CHAIN_WORKER_BATCH_SIZE` | 十进制整数，默认 `50`；有效范围 `1`–`500`，空值、非整数或越界时回退默认值 | 每轮 worker/outbox 处理数量上限。 |
+| `SUPPLY_CHAIN_WORKER_TENANT_IDS` | 必填于任一 extraction、match 或 outbox worker 开启时；正十进制租户 ID 逗号分隔，拒绝空项、空白、符号、0、溢出、非数字和 `*`；重复 ID 去重并按数值升序处理 | 缺失或任一项无效时，worker runtime 保持关闭；未配置任何 worker 时该值不启动 worker。只限制处理租户，仍需独立满足 sender/channel allowlist 及既有 tenant/account/recipient 授权。读取点：[worker tenant scope](../user-server/internal/app/supply_chain_worker_wiring.go)。 |
 | `SUPPLY_CHAIN_OUTBOX_SEND_ENABLED` | 布尔开关，默认关闭；解析规则同匹配开关 | sender 的独立总开关；关闭时即使 dispatch 开启也不会构造渠道 sender。 |
 | `SUPPLY_CHAIN_OUTBOX_CHANNELS` | 逗号分隔的渠道白名单，默认空；仅识别 `in_app`、`wecom`、`feishu`、`telegram`，逐项去空白并忽略大小写 | sender 开关开启且至少一个值有效时才配置对应渠道；空列表或无效列表保持 sender 关闭。 |
 
-提取开关接受的 `enabled` 不适用于匹配、outbox dispatch 和 sender 开关。调整任一键均须先核对对应验收门、合成租户和受控接收路径；本表不是启用或外发操作指南。
+提取开关接受的 `enabled` 不适用于匹配、outbox dispatch 和 sender 开关。租户 allowlist 是进程级处理范围，配置多个租户时各租户都会被处理；它不能替代 sender/channel/account/recipient 授权。调整任一键均须先核对对应验收门、合成租户和受控接收路径；本表不是启用或外发操作指南。
 
 > **换掉"已经装好的那台"的超管口令，不能靠重跑 bootstrap。** `SEED_PASSWORD=… bash scripts/bootstrap.sh`
 > 只在**新装 / 库里还没有 admin 行**时决定口令；存量实例上它三重失效：`system_users` 上有 v3_36.0 装的两把守卫触发器

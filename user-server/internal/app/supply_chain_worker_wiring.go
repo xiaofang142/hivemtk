@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -20,20 +21,58 @@ import (
 )
 
 type SupplyChainWorkerRuntime struct {
-	database   *gorm.DB
-	extraction *service.SupplyChainExtractionWorker
-	match      *service.SupplyChainMatchWorker
-	matchState repository.SupplyChainMatchTaskStateRepository
-	projection repository.SupplyChainProjectionRepository
-	outbox     *service.SupplyChainOutboxDispatcher
-	interval   time.Duration
-	limit      int
-	cancel     context.CancelFunc
-	done       chan struct{}
+	database       *gorm.DB
+	tenantIDs      []uint
+	extraction     *service.SupplyChainExtractionWorker
+	match          *service.SupplyChainMatchWorker
+	matchState     repository.SupplyChainMatchTaskStateRepository
+	projection     repository.SupplyChainProjectionRepository
+	outbox         *service.SupplyChainOutboxDispatcher
+	runTenantCycle func(context.Context, uint)
+	interval       time.Duration
+	limit          int
+	cancel         context.CancelFunc
+	done           chan struct{}
+}
+
+type supplyChainWorkerRuntimeConfig struct {
+	enabled   bool
+	start     bool
+	tenantIDs []uint
+}
+
+func supplyChainWorkerRuntimeConfigFromEnv() supplyChainWorkerRuntimeConfig {
+	return supplyChainWorkerConfigFromValues(
+		supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_EXTRACTION_ENABLED")),
+		supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_MATCH_ENABLED")),
+		supplyChainWorkerEnvEnabled(os.Getenv("SUPPLY_CHAIN_OUTBOX_ENABLED")),
+		os.Getenv("SUPPLY_CHAIN_WORKER_TENANT_IDS"),
+	)
+}
+
+func supplyChainWorkerConfigFromValues(extractionEnabled, matchEnabled, outboxEnabled bool, tenantIDsValue string) supplyChainWorkerRuntimeConfig {
+	config := supplyChainWorkerRuntimeConfig{enabled: extractionEnabled || matchEnabled || outboxEnabled}
+	if !config.enabled {
+		return config
+	}
+	tenantIDs, err := parseSupplyChainWorkerTenantIDs(tenantIDsValue)
+	if err != nil {
+		return config
+	}
+	config.tenantIDs = tenantIDs
+	config.start = true
+	return config
 }
 
 func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 	if database == nil {
+		return nil
+	}
+	workerConfig := supplyChainWorkerRuntimeConfigFromEnv()
+	if !workerConfig.start {
+		if workerConfig.enabled {
+			logger.Warnf("[SupplyChain] worker runtime disabled: tenant allowlist missing or invalid")
+		}
 		return nil
 	}
 	extraction := service.NewProductionSupplyChainExtractionWorker(service.SupplyChainExtractionWorkerDependencies{
@@ -53,6 +92,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 	visibilityAuthorizer := service.NewSupplyChainProductionNotificationVisibilityAuthorizer(permission, sourcePermissions, matchRepository, time.Now)
 	runtime := &SupplyChainWorkerRuntime{
 		database: database, extraction: extraction,
+		tenantIDs:  workerConfig.tenantIDs,
 		interval:   time.Duration(supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS", 5, 1, 3600)) * time.Second,
 		limit:      supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_BATCH_SIZE", 50, 1, 500),
 		projection: repository.NewSupplyChainProjectionRepositoryWithDB(database),
@@ -122,23 +162,28 @@ func (runtime *SupplyChainWorkerRuntime) start() {
 }
 
 func (runtime *SupplyChainWorkerRuntime) runOnce(ctx context.Context) {
-	if runtime == nil || runtime.database == nil || ctx == nil || ctx.Err() != nil {
+	if runtime == nil || ctx == nil || ctx.Err() != nil {
 		return
 	}
-	var tenantIDs []uint
-	scanCtx := tenant.WithSystemScope(ctx)
-	if err := runtime.database.WithContext(scanCtx).Model(&model.SupplyChainTask{}).
-		Distinct("tenant_id").Order("tenant_id ASC").Pluck("tenant_id", &tenantIDs).Error; err != nil {
-		if ctx.Err() == nil {
-			logger.Warnf("[SupplyChain] list worker tenants failed: %v", err)
+	runTenantCycle := runtime.runTenantCycle
+	if runTenantCycle == nil {
+		if runtime.database == nil {
+			return
 		}
+		runTenantCycle = runtime.runTenant
+	}
+	forEachSupplyChainWorkerTenant(ctx, runtime.tenantIDs, runTenantCycle)
+}
+
+func forEachSupplyChainWorkerTenant(ctx context.Context, tenantIDs []uint, runTenant func(context.Context, uint)) {
+	if ctx == nil || runTenant == nil {
 		return
 	}
 	for _, tenantID := range tenantIDs {
 		if tenantID == 0 || ctx.Err() != nil {
 			continue
 		}
-		runtime.runTenant(ctx, tenantID)
+		runTenant(tenant.WithTenantID(ctx, tenantID), tenantID)
 	}
 }
 
@@ -226,6 +271,31 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 func supplyChainWorkerEnvEnabled(value string) bool {
 	trimmed := strings.TrimSpace(strings.ToLower(value))
 	return trimmed == "true" || trimmed == "1" || trimmed == "yes" || trimmed == "on"
+}
+
+func parseSupplyChainWorkerTenantIDs(value string) ([]uint, error) {
+	if value == "" {
+		return nil, errors.New("tenant allowlist is empty")
+	}
+	unique := make(map[uint]struct{})
+	for _, token := range strings.Split(value, ",") {
+		if token == "" {
+			return nil, errors.New("tenant allowlist contains an empty entry")
+		}
+		parsed, err := strconv.ParseUint(token, 10, 32)
+		if err != nil || parsed == 0 {
+			return nil, errors.New("tenant allowlist contains an invalid identifier")
+		}
+		unique[uint(parsed)] = struct{}{}
+	}
+	tenantIDs := make([]uint, 0, len(unique))
+	for tenantID := range unique {
+		tenantIDs = append(tenantIDs, tenantID)
+	}
+	sort.Slice(tenantIDs, func(left, right int) bool {
+		return tenantIDs[left] < tenantIDs[right]
+	})
+	return tenantIDs, nil
 }
 
 func supplyChainOutboxSenderConfigFromEnv(database *gorm.DB) service.SupplyChainConfiguredChannelSenderConfig {
