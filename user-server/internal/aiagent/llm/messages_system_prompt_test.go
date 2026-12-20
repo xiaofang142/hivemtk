@@ -46,7 +46,7 @@ func TestGenerateWithToolsPreservesSystemPromptWhenMessagesProvided(t *testing.T
 	}
 }
 
-func TestGenerateWithToolsDoesNotDuplicateExplicitSystemMessage(t *testing.T) {
+func TestGenerateWithToolsPrependsSystemPromptBeforeTrailingInstruction(t *testing.T) {
 	var captured struct {
 		Messages []struct {
 			Role    string `json:"role"`
@@ -68,17 +68,23 @@ func TestGenerateWithToolsDoesNotDuplicateExplicitSystemMessage(t *testing.T) {
 		AllowPrivateBaseURL: true, MaxRetries: 1, MaxTokens: 64,
 		SystemPrompt: "system-contract",
 		Messages: []ChatMessage{
-			{Role: "system", Content: "explicit-system"},
 			{Role: "user", Content: "user-data"},
+			{Role: "system", Content: "Return only a valid json object."},
 		},
 	}
 	if _, err := svc.GenerateWithTools(context.Background(), cfg, ""); err != nil {
 		t.Fatalf("GenerateWithTools: %v", err)
 	}
-	if len(captured.Messages) != 2 {
-		t.Fatalf("expected existing system message only, got %+v", captured.Messages)
+	if len(captured.Messages) != 3 {
+		t.Fatalf("expected system, user and instruction messages, got %+v", captured.Messages)
 	}
-	if captured.Messages[0].Content != "explicit-system" {
-		t.Fatalf("explicit system message changed: %+v", captured.Messages)
+	if captured.Messages[0].Role != "system" || captured.Messages[0].Content != "system-contract" {
+		t.Fatalf("main system prompt missing: %+v", captured.Messages)
+	}
+	if captured.Messages[1].Role != "user" || captured.Messages[1].Content != "user-data" {
+		t.Fatalf("user message missing: %+v", captured.Messages)
+	}
+	if captured.Messages[2].Role != "system" || captured.Messages[2].Content != "Return only a valid json object." {
+		t.Fatalf("trailing instruction changed: %+v", captured.Messages)
 	}
 }
