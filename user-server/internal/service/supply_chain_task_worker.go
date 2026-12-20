@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -261,7 +262,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if decodeErr != nil {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 		}
-		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload, existingItems)
+		normalized, buildFailure := buildSupplyChainTaskDrafts(ctx, task, source, contextMessages, modelVersion, payload, existingItems)
 		if buildFailure != "" {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, buildFailure)
 		}
@@ -293,7 +294,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if payload.Sellers == nil {
 			payload.Sellers = []SupplyChainExtractionModelItem{}
 		}
-		normalized, buildFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, modelVersion, payload, existingItems)
+		normalized, buildFailure := buildSupplyChainTaskDrafts(ctx, task, source, contextMessages, modelVersion, payload, existingItems)
 		if buildFailure != "" {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, buildFailure)
 		}
@@ -328,7 +329,7 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 			if decodeErr != nil {
 				return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 			}
-			reusedDrafts, reuseFailure := buildSupplyChainTaskDrafts(task, source, contextMessages, savedVersion, savedPayload, existingItems)
+			reusedDrafts, reuseFailure := buildSupplyChainTaskDrafts(ctx, task, source, contextMessages, savedVersion, savedPayload, existingItems)
 			if reuseFailure != "" {
 				return worker.failClaimedTask(ctx, tenantID, task, result, false, reuseFailure)
 			}
@@ -767,7 +768,7 @@ func supplyChainExtractionModelVersionValid(version string) bool {
 	return version != "" && len(version) <= 128 && supplyChainTextValid(version)
 }
 
-func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.MessageHub, contextMessages []model.MessageHub, modelVersion string, payload supplyChainExtractionResultPayload, existingItems []SupplyChainExistingSemanticItem) ([]SupplyChainNormalizedDraft, string) {
+func buildSupplyChainTaskDrafts(ctx context.Context, task *model.SupplyChainTask, source *model.MessageHub, contextMessages []model.MessageHub, modelVersion string, payload supplyChainExtractionResultPayload, existingItems []SupplyChainExistingSemanticItem) ([]SupplyChainNormalizedDraft, string) {
 	if task == nil || source == nil || len(contextMessages) == 0 || !supplyChainExtractionModelVersionValid(modelVersion) {
 		return nil, SupplyChainExtractionFailureModelOutputInvalid
 	}
@@ -778,6 +779,7 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 		for _, item := range items {
 			fields, failure := supplyChainModelItemDraftFields(role, item, source)
 			if failure != "" {
+				logSupplyChainExtractionBuildFailure(ctx, task, role, failure, item)
 				return failure
 			}
 			var draft SupplyChainNormalizedDraft
@@ -794,6 +796,7 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 			draft.Ordinal = ordinal
 			draft.ModelVersion = modelVersion
 			if failure := applySupplyChainExtractionSemantics(&draft, item, source, totalItems, task, existingItems); failure != "" {
+				logSupplyChainExtractionBuildFailure(ctx, task, role, failure, item)
 				return failure
 			}
 			if !validateSupplyChainTaskDraftEvidence(draft, source, contextMessages) {
@@ -811,6 +814,11 @@ func buildSupplyChainTaskDrafts(task *model.SupplyChainTask, source *model.Messa
 		return nil, failure
 	}
 	return drafts, ""
+}
+
+func logSupplyChainExtractionBuildFailure(ctx context.Context, task *model.SupplyChainTask, role, failure string, item SupplyChainExtractionModelItem) {
+	encoded, _ := json.Marshal(item)
+	logger.Ctx(ctx).Warn().Str("task_id", task.ID).Str("role", role).Str("failure", failure).RawJSON("item", encoded).Msg("[SupplyChainExtraction] task draft build failed")
 }
 
 func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, source *model.MessageHub, contextMessages []model.MessageHub) bool {
