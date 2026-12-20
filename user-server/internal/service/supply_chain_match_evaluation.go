@@ -520,8 +520,27 @@ func evaluateSupplyChainMatchCategory(buyer SupplyChainMatchBuyerFact, seller Su
 		return
 	}
 	if !strings.EqualFold(buyerCategory, sellerCategory) {
-		reasons.addIncompatible(SupplyChainMatchReasonCategoryMismatch, "类别不符合")
+		if supplyChainMatchCategoryCompatible(buyerCategory, sellerCategory) {
+			return
+		}
+		reasons.addPending(SupplyChainMatchReasonCategoryMismatch, "类别不完全一致，待确认")
 	}
+}
+
+func supplyChainMatchCategoryCompatible(buyerCategory, sellerCategory string) bool {
+	normalize := func(v string) string {
+		r := strings.NewReplacer("服务", "", "业务", "", "项目", "", " ", "", "　", "", "/", "", "、", "", "，", ",")
+		return strings.ToLower(r.Replace(strings.TrimSpace(v)))
+	}
+	b := normalize(buyerCategory)
+	s := normalize(sellerCategory)
+	if b == "" || s == "" {
+		return false
+	}
+	if b == s || strings.Contains(b, s) || strings.Contains(s, b) {
+		return true
+	}
+	return false
 }
 
 func evaluateSupplyChainMatchLocationAndDelivery(buyer SupplyChainMatchBuyerFact, seller SupplyChainMatchSellerFact, reasons *supplyChainMatchReasonSet) {
