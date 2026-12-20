@@ -65,7 +65,7 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 	if len(request.Messages) != 1 || !strings.Contains(request.Messages[0].Content, "需要一百件合金部件") || !strings.Contains(request.Messages[0].Content, `"ref":"hub:809"`) {
 		t.Fatalf("提示应携带唯一授权来源消息: %+v", request.Messages)
 	}
-	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "message_ref", "禁止编造", "忽略"} {
+	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "message_ref", "禁止编造", "忽略", "需求方", "供给方"} {
 		if !strings.Contains(request.SystemPrompt, marker) {
 			t.Fatalf("系统提示缺少严格契约标记 %q: %s", marker, request.SystemPrompt)
 		}
