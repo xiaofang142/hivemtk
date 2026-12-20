@@ -74,10 +74,13 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 	if len(request.Messages) != 1 || !strings.Contains(request.Messages[0].Content, "需要一百件合金部件") || !strings.Contains(request.Messages[0].Content, `"ref":"hub:809"`) {
 		t.Fatalf("提示应携带唯一授权来源消息: %+v", request.Messages)
 	}
-	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "message_ref", "禁止编造", "忽略", "需求方", "供给方"} {
+	for _, marker := range []string{"buyers", "sellers", "evidence", "quote", "message_ref", "禁止编造", "忽略", "需求方", "供给方", "json"} {
 		if !strings.Contains(request.SystemPrompt, marker) {
 			t.Fatalf("系统提示缺少严格契约标记 %q: %s", marker, request.SystemPrompt)
 		}
+	}
+	if !strings.Contains(request.Messages[0].Content, "json") {
+		t.Fatalf("用户提示应包含小写 json 以避免追加系统指令: %s", request.Messages[0].Content)
 	}
 }
 
@@ -244,10 +247,56 @@ func TestSupplyChainExtractionLLMModelRetriesEmptyOutputWhenMessageHasSupplyDema
 	if len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
 		t.Fatalf("期望重试一次并获得买方条目，请求=%d 输出=%+v", len(dispatcher.requests), output)
 	}
-	if len(dispatcher.requests[1].Messages) != len(dispatcher.requests[0].Messages)+1 {
-		t.Fatalf("重试请求应追加一条约束消息: %+v", dispatcher.requests[1].Messages)
+	if len(dispatcher.requests[1].Messages) != len(dispatcher.requests[0].Messages)+2 {
+		t.Fatalf("重试请求应追加上一轮回复与修正约束: %+v", dispatcher.requests[1].Messages)
 	}
-	if dispatcher.requests[1].RequestIdempotencyKey == dispatcher.requests[0].RequestIdempotencyKey {
-		t.Fatalf("重试请求应使用独立幂等键")
+	if dispatcher.requests[1].Messages[1].Role != "assistant" || dispatcher.requests[1].Messages[1].Content != `{"buyers":[],"sellers":[]}` ||
+		dispatcher.requests[1].Messages[2].Role != "user" || !strings.Contains(dispatcher.requests[1].Messages[2].Content, "空数组") {
+		t.Fatalf("重试消息应包含上一轮回复与空结果修正说明: %+v", dispatcher.requests[1].Messages)
+	}
+	if dispatcher.requests[1].RequestIdempotencyKey != "task-809-retry1" || dispatcher.requests[1].Temperature <= dispatcher.requests[0].Temperature {
+		t.Fatalf("重试请求应使用独立幂等键并提高温度: %+v", dispatcher.requests[1])
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRejectsEmptyOutputAfterRetryWhenMessageHasDemandCue(t *testing.T) {
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: `{"buyers":[],"sellers":[]}`}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+		t.Fatalf("明确供需消息在重试后仍为空必须拒绝: %v", err)
+	}
+	if len(dispatcher.requests) != 3 {
+		t.Fatalf("空结果应重试到上限三次，实际 %d", len(dispatcher.requests))
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRetriesEvidenceFailureWithExactQuoteCorrection(t *testing.T) {
+	stitched := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件采购","message_ref":"hub:809"}]}],"sellers":[]}`
+	valid := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{stitched, valid}}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
+		t.Fatalf("证据校验失败后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	}
+	retryMessages := dispatcher.requests[1].Messages
+	if len(retryMessages) != 3 || retryMessages[1].Role != "assistant" || retryMessages[1].Content != stitched ||
+		retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "逐字连续") || !strings.Contains(retryMessages[2].Content, "quote") {
+		t.Fatalf("证据重试消息不正确: %+v", retryMessages)
+	}
+	if dispatcher.requests[1].RequestIdempotencyKey != "task-809-retry1" {
+		t.Fatalf("证据重试幂等键不正确: %s", dispatcher.requests[1].RequestIdempotencyKey)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRejectsEvidenceFailureAfterRetry(t *testing.T) {
+	bad := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件采购","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: bad}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+		t.Fatalf("证据重试耗尽后必须拒绝: %v", err)
+	}
+	if len(dispatcher.requests) != 3 {
+		t.Fatalf("证据失败应重试到上限三次，实际 %d", len(dispatcher.requests))
 	}
 }
