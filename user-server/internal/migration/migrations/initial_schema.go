@@ -465,4 +465,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewWebDisplayChannelBackfillMigration(db))
 	register(NewSupplyChainManualDeliveryReconciliationMigration(db))
 	register(NewSupplyChainAccountGroupSnapshotIdentityIndexMigration(db))
+	register(NewSupplyChainSchemaRepairMigration(db))
 }

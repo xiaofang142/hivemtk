@@ -21,7 +21,7 @@ func NewSupplyChainExtractionContextMigration(database *gorm.DB) *SupplyChainExt
 	return &SupplyChainExtractionContextMigration{db: database}
 }
 
-func (*SupplyChainExtractionContextMigration) Version() string { return "v3.175.0" }
+func (*SupplyChainExtractionContextMigration) Version() string { return "v3.177.0" }
 
 func (*SupplyChainExtractionContextMigration) Name() string { return "供应链提取上下文快照" }
 
