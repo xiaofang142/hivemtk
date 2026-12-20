@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -589,6 +590,7 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 	if outcome.result.Status == SupplyChainMatchRunStatusTechnicalFailure {
 		return outcome
 	}
+	logSupplyChainMatchRecallDebug(ctx, state.tenantID, triggerItemID, triggerStored.Item.Role, targetRole, state.accountList, triggerFacts, len(recalled), outcome.result)
 	if len(recalled) == 0 {
 		if supplyChainMatchRuntimeTriggerFactsInsufficient(triggerStored.Item.Role, triggerFacts) {
 			outcome.result.Status = SupplyChainMatchRunStatusInsufficientInformation
@@ -700,6 +702,27 @@ func (service *SupplyChainMatchRuntimeService) runSupplyChainMatchTrigger(
 		outcome.result.Status = SupplyChainMatchRunStatusNoMatch
 	}
 	return outcome
+}
+
+func logSupplyChainMatchRecallDebug(ctx context.Context, tenantID uint, triggerItemID, triggerRole, targetRole string, accounts []string, facts *supplyChainMatchRuntimeRevisionFacts, recalled int, result SupplyChainMatchTriggerResult) {
+	cat := ""
+	loc := ""
+	cur := ""
+	unit := ""
+	if facts != nil {
+		if triggerRole == model.SupplyChainRoleBuyer {
+			cat = facts.Buyer.Category
+			loc = facts.Buyer.Location
+			cur = facts.Buyer.Budget.Currency
+			unit = facts.Buyer.Budget.Unit
+		} else {
+			cat = facts.Seller.Category
+			loc = facts.Seller.Location
+			cur = facts.Seller.Price.Currency
+			unit = facts.Seller.Price.Unit
+		}
+	}
+	logger.Ctx(ctx).Info().Uint("tenant_id", tenantID).Str("trigger_item_id", triggerItemID).Str("trigger_role", triggerRole).Str("target_role", targetRole).Strs("accounts", accounts).Str("category", cat).Str("location", loc).Str("currency", cur).Str("unit", unit).Int("recalled", recalled).Int("pages", result.Pages).Str("status_hint", result.Status).Str("failure_code", result.FailureCode).Bool("recall_complete", result.RecallComplete).Msg("[SupplyChainMatch] recall debug")
 }
 
 func (service *SupplyChainMatchRuntimeService) collectSupplyChainMatchRecall(
