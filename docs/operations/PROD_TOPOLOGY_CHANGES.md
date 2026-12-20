@@ -1,5 +1,12 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-20 · 供应链智能体候选 API 发布（链 A）
+
+- 13:10:14 发布 `1abf6948e`（33 个 `user-server` 提交）；官方 deploy script 使用 `--skip-tests`。本机此前对相同 Go 源码树完成 `GOMAXPROCS=2 make vet && GOMAXPROCS=2 make test-go`，测试目标为 `mtk-postgres-test`（`127.0.0.1:8217/user_db_test`）；本次部署没有重新执行全量测试。部署脚本中的本轮 `go vet ./...` 通过。
+- Linux amd64、CGO-disabled 二进制与 HEAD revision 一致；本地及远端 SHA-256 均为 `3cd33e07a98dfe5c485b48907ac3c128359786441bb212bea6f8dbaf7ddee8fa`。生产部署前 schema SHA-256 为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`；部署前二进制 SHA-256 前缀 `da0838c8386b59b2`。
+- 回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261220-130929`；容器镜像 `sha256:8d547f936940670ba6041f625844fb774992f08125a0a6774096b8148ab2ca7e`，容器启动 `2026-12-20T05:09:59.223857079Z`。容器内健康检查通过；公网 `/api/health` 返回 HTTP 成功、`code=0`、`status=ok`；公开默认口令探针返回 401；deploy state JSON 校验通过。
+- 部署状态文件 `deploy/.api-deploy-state.json` 记录 `deployed_sha=1abf6948ed93334b14e480361191bab1705a83ef`、`failure_action=rollback` 及上述回滚点。D11/D12 租户18广告与家教端到端验收尚未完成，不以健康检查代替业务验收。
+
 ## 2026-12-17 · 跨工作区集成代码 API 发布（链 A）
 
 - 21:22:26 链 A 发布 `13ab0d5a7`（66 个 `user-server` 提交）；`go vet`、DB 认证预检、全包禁缓存串行 `go test ./... -count=1 -p 1 -timeout 3000s` 均通过。Linux amd64 二进制内嵌 revision 与 HEAD 一致，双端 SHA-256 为 `1d97d5378bd3958d7c1f0d1cb7f04e646329478ab6122ce600c73769e8fe3081`。
