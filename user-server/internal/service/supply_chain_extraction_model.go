@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 var (
@@ -761,6 +762,7 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 	var payload supplyChainExtractionStructuredPayload
 	result, err := model.dispatcher.DispatchStructured(ctx, request, &payload)
 	if err != nil {
+		logger.Ctx(ctx).Warn().Str("task_id", input.TaskID).Err(err).Msg("[SupplyChainExtraction] model dispatch failed")
 		if supplyChainExtractionModelOutputError(err) {
 			return SupplyChainExtractionModelOutput{}, fmt.Errorf("%w: %v", ErrSupplyChainExtractionModelOutputInvalid, err)
 		}
@@ -769,6 +771,7 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 	if result == nil {
 		return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
 	}
+	logger.Ctx(ctx).Info().Str("task_id", input.TaskID).Str("provider", result.Provider).Str("model", result.Model).Int("content_len", len(result.Content)).Str("content", result.Content).Msg("[SupplyChainExtraction] model output")
 	if strings.TrimSpace(result.Content) != "" {
 		decoded, decodeErr := decodeSupplyChainExtractionStructuredContent(result.Content)
 		if decodeErr != nil {
