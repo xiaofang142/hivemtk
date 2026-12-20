@@ -241,8 +241,12 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 
 	var messages []chatMessage
 	if len(config.Messages) > 0 {
-		messages = make([]chatMessage, 0, len(config.Messages))
+		messages = make([]chatMessage, 0, len(config.Messages)+1)
+		hasSystemMessage := false
 		for _, m := range config.Messages {
+			if m.Role == "system" && strings.TrimSpace(m.Content) != "" {
+				hasSystemMessage = true
+			}
 			nm := m.Name
 			if nm != "" {
 				nm = sanitizeToolName(nm)
@@ -254,6 +258,9 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 				Name:       nm,
 				ToolCalls:  toChatToolCalls(m.ToolCalls),
 			})
+		}
+		if config.SystemPrompt != "" && !hasSystemMessage {
+			messages = append([]chatMessage{{Role: "system", Content: config.SystemPrompt}}, messages...)
 		}
 	} else {
 		messages = []chatMessage{}
