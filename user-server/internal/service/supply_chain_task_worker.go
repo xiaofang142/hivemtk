@@ -790,6 +790,8 @@ func buildSupplyChainTaskDrafts(ctx context.Context, task *model.SupplyChainTask
 				draft, err = NormalizeSupplyChainSellerDraftWithContext(SupplyChainSellerDraftInput{Role: model.SupplyChainRoleSeller, SupplyChainDraftFields: fields}, *source, contextMessages)
 			}
 			if err != nil {
+				encoded, _ := json.Marshal(item)
+				logger.Ctx(ctx).Warn().Str("task_id", task.ID).Str("role", role).Err(err).RawJSON("item", encoded).Msg("[SupplyChainExtraction] draft normalization failed")
 				return SupplyChainExtractionFailureEvidenceInvalid
 			}
 			draft.TaskID = task.ID
@@ -800,6 +802,8 @@ func buildSupplyChainTaskDrafts(ctx context.Context, task *model.SupplyChainTask
 				return failure
 			}
 			if !validateSupplyChainTaskDraftEvidence(draft, source, contextMessages) {
+				encoded, _ := json.Marshal(draft)
+				logger.Ctx(ctx).Warn().Str("task_id", task.ID).Str("role", role).RawJSON("draft", encoded).Msg("[SupplyChainExtraction] draft evidence validation failed")
 				return SupplyChainExtractionFailureEvidenceInvalid
 			}
 			drafts = append(drafts, draft)

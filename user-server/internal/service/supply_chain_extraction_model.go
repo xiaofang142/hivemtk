@@ -28,6 +28,8 @@ const supplyChainExtractionEvidenceRetryInstruction = "上一条回复的 eviden
 
 const supplyChainExtractionUserTaskInstruction = "\n请分析上述待提取消息，严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
+const supplyChainExtractionShapeRetryInstruction = "上一条回复不是完整的 json 对象：必须同时包含 buyers 和 sellers 两个数组字段，没有条目时输出空数组 []。请基于原消息重新输出完整 json 对象，并确保每个 evidence 的 quote 是 message_ref 指向消息中的逐字连续原文。"
+
 type SupplyChainExtractionModelMessage struct {
 	ID         uint64    `json:"id"`
 	Ref        string    `json:"ref"`
@@ -793,7 +795,12 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 			attemptPayload = decoded
 		}
 		if attemptPayload.Buyers == nil || attemptPayload.Sellers == nil {
-			return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
+			logger.Ctx(ctx).Warn().Str("task_id", input.TaskID).Int("attempt", attempt+1).Bool("buyers_present", attemptPayload.Buyers != nil).Bool("sellers_present", attemptPayload.Sellers != nil).Msg("[SupplyChainExtraction] output missing required arrays")
+			if attempt == maxAttempts-1 {
+				return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
+			}
+			conversation = append(conversation, llm.ChatMessage{Role: "assistant", Content: attemptResult.Content}, llm.ChatMessage{Role: "user", Content: supplyChainExtractionShapeRetryInstruction})
+			continue
 		}
 		evidenceFailure := supplyChainExtractionEvidenceValidationFailure(*attemptPayload.Buyers, *attemptPayload.Sellers, input.Messages)
 		emptyWithCue := len(*attemptPayload.Buyers) == 0 && len(*attemptPayload.Sellers) == 0 && supplyChainExtractionHasDemandOrSupplyCue(input.Messages)

@@ -270,6 +270,22 @@ func TestSupplyChainExtractionLLMModelRejectsEmptyOutputAfterRetryWhenMessageHas
 	}
 }
 
+func TestSupplyChainExtractionLLMModelRetriesMissingRequiredArrays(t *testing.T) {
+	missing := `{"buyers":[]}`
+	valid := `{"buyers":[{"title":"合金部件","product_service_type":"合金部件","description":"合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{missing, valid}}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
+		t.Fatalf("数组缺失后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+	}
+	retryMessages := dispatcher.requests[1].Messages
+	if len(retryMessages) != 3 || retryMessages[1].Role != "assistant" || retryMessages[1].Content != missing ||
+		retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "buyers 和 sellers") {
+		t.Fatalf("数组修正重试消息不正确: %+v", retryMessages)
+	}
+}
+
 func TestSupplyChainExtractionLLMModelRetriesEvidenceFailureWithExactQuoteCorrection(t *testing.T) {
 	stitched := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件采购","message_ref":"hub:809"}]}],"sellers":[]}`
 	valid := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
