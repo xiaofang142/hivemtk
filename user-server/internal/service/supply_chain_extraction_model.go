@@ -780,7 +780,8 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 	if payload.Buyers == nil || payload.Sellers == nil {
 		return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
 	}
-	if !validateSupplyChainExtractionModelEvidence(*payload.Buyers, *payload.Sellers, input.Messages) {
+	if failure := supplyChainExtractionEvidenceValidationFailure(*payload.Buyers, *payload.Sellers, input.Messages); failure != "" {
+		logger.Ctx(ctx).Warn().Str("task_id", input.TaskID).Str("failure", failure).Msg("[SupplyChainExtraction] evidence validation failed")
 		return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
 	}
 	if len(*payload.Buyers) == 0 && len(*payload.Sellers) == 0 && supplyChainExtractionHasDemandOrSupplyCue(input.Messages) {
@@ -803,7 +804,8 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 		if retryPayload.Buyers == nil || retryPayload.Sellers == nil {
 			return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
 		}
-		if !validateSupplyChainExtractionModelEvidence(*retryPayload.Buyers, *retryPayload.Sellers, input.Messages) {
+		if failure := supplyChainExtractionEvidenceValidationFailure(*retryPayload.Buyers, *retryPayload.Sellers, input.Messages); failure != "" {
+			logger.Ctx(ctx).Warn().Str("task_id", input.TaskID).Str("failure", failure).Msg("[SupplyChainExtraction] retry evidence validation failed")
 			return SupplyChainExtractionModelOutput{}, ErrSupplyChainExtractionModelOutputInvalid
 		}
 		payload = retryPayload
@@ -843,27 +845,37 @@ func supplyChainExtractionHasDemandOrSupplyCue(messages []SupplyChainExtractionM
 }
 
 func validateSupplyChainExtractionModelEvidence(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) bool {
+	return supplyChainExtractionEvidenceValidationFailure(buyers, sellers, messages) == ""
+}
+
+func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) string {
 	messageContentByRef := make(map[string]string, len(messages))
 	for _, message := range messages {
 		if message.ID == 0 || message.Ref != fmt.Sprintf("hub:%d", message.ID) || strings.TrimSpace(message.Content) == "" {
-			return false
+			return fmt.Sprintf("invalid_input_message id=%d ref=%q", message.ID, message.Ref)
 		}
 		if _, exists := messageContentByRef[message.Ref]; exists {
-			return false
+			return fmt.Sprintf("duplicate_message_ref ref=%q", message.Ref)
 		}
 		messageContentByRef[message.Ref] = message.Content
 	}
-	for _, items := range [][]SupplyChainExtractionModelItem{buyers, sellers} {
-		for _, item := range items {
+	for role, items := range map[string][]SupplyChainExtractionModelItem{"buyers": buyers, "sellers": sellers} {
+		for index, item := range items {
 			for _, evidence := range item.Evidence {
 				content, exists := messageContentByRef[evidence.MessageRef]
-				if !exists || strings.TrimSpace(evidence.Field) == "" || strings.TrimSpace(evidence.Quote) == "" || !strings.Contains(content, evidence.Quote) {
-					return false
+				if !exists {
+					return fmt.Sprintf("role=%s item=%d unknown_ref=%q field=%q", role, index, evidence.MessageRef, evidence.Field)
+				}
+				if strings.TrimSpace(evidence.Field) == "" || strings.TrimSpace(evidence.Quote) == "" {
+					return fmt.Sprintf("role=%s item=%d empty_evidence field=%q ref=%q", role, index, evidence.Field, evidence.MessageRef)
+				}
+				if !strings.Contains(content, evidence.Quote) {
+					return fmt.Sprintf("role=%s item=%d quote_not_found field=%q ref=%q quote=%q", role, index, evidence.Field, evidence.MessageRef, evidence.Quote)
 				}
 			}
 		}
 	}
-	return true
+	return ""
 }
 
 func decodeSupplyChainExtractionStructuredContent(content string) (supplyChainExtractionStructuredPayload, error) {
