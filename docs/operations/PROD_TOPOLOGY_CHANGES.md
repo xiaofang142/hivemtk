@@ -2417,3 +2417,28 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `assets/index-Dx8qiErF.js` `adf3032c57a20fc9d3b3f97ab9d94d640c03f6d033061cf632cd5a14dc854121`
 - 前端快照：`/www/wwwroot/hivemtk/user-web.snapshot-20261221-115233.tgz`（仅保留最新一份）；rsync 排除 `.user.ini`，其 sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
 - 验证证据：前端相关测试 16 文件 / 400 用例通过；后端 `service`/`controller`/`migration`/`router` 定向回归通过，`repository` 仅受其他会话未提交的 schema 判定改动影响，既有 `TestSupplyChainTaskSchemaAvailableAcceptsAbsentAndCompleteSchemaAndRejectsPartialSchema` 失败，其余通过；本轮未覆盖他人未提交的 `AGENTS.md`、`supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go`。
+
+## 2026-12-21 线上全链路验收与修复（撮合范围全账号、通知模板与详情客户解析）
+
+### 代码提交（均已推送 gitee-upstream/upstream master）
+- `6f45ab2e3` feat(supply-chain): allow all tenant channel accounts in scope grant：撮合范围账号选择改为当前租户全部渠道账号；后端授权允许未绑定/停用绑定的活跃租户账号，绑定账号仍校验分组与版本一致。
+- `f2e407909` fix(supply-chain): allow unbound accounts in tenant scope verification：持久化范围校验器不再要求范围中每个账号都有启用绑定/分组分配，只对已启用绑定校验分组版本与分配；解决选中全部租户账号后匹配被拒绝的问题。
+- `635c1beb2` fix(supply-chain): accept text template variables for notification rendering：模板变量类型兼容 `text`（与 `string` 等价校验），修复生产模板 v3 使用 `Type=text` 导致派发 preflight `template_render_failed`。
+- `aa9ef4c57` fix(supply-chain): resolve notification detail customers by message origin：通知详情与查询客户名称解析不再仅按 `customers.id = item.customer_id`（条目存的是外部发送者 ID），补充按系统消息来源 `(source_account_id, source_conversation_id, source_message_id)` 与 `unified_id` 回查真实客户；详情授权仍保留条目 `CustomerID` 语义。
+
+### 线上发布与核验
+- 前端 `6f45ab2e3`：buildId `6f45ab2e3-1797826553192`，入口 `assets/index-CWPx6nK_.js`，快照 `user-web.snapshot-20261221-121608.tgz`（仅保留最新一份）；本地/远端 index.html `6bdde3f5…`、version.json `345f705b…`、入口 JS `1c7f0d15…` 一致，`.user.ini` sha256 保持 `f0d5eb45…`。
+- 后端最新 `aa9ef4c57`：二进制 sha256 `e043ed5572ba00d7…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-123627`，容器启动 `2026-12-21T04:38:21Z`，健康检查 200、默认口令探针 GREEN；v3.185.0 已 completed，无新增迁移。
+
+### 线上端到端验收结果（tenant 18，测试数据保留供查看）
+- 创建智能体 id=2（`线上验收供应链智能体1221121757`，system prompt 非空，状态 active v2，revision 1/2 均写入 BusinessPrompt）；启用请求省略 system_prompt 成功保留原提示词。
+- 创建渠道账号 id=45（抖音，负责人=18），通过 `PUT /api/supply-chain/config/account-bindings` 绑定 agent 2，binding enabled、auto-tenant-18 version1；渠道账号页/接口均可见。
+- 通过 `POST /api/supply-chain/match-scopes` 使用当前租户全部活跃渠道账号（4/10/11/12/13/21/22/23/27/28/45）授权成功，生成 active scope id `5b0fd166-da10-49a3-8f76-0637729b8f32`。
+- 经 `/api/channelbus/gateway` 注入 3 条合成入站（账户 45 的买方两条、卖方一条），ACK accepted；`supply_chain_tasks` 3 条均 completed attempts=1，提取结果 model_version=supply-chain-extraction-v1；生成 9 个 active 条目与对应证据，投影事件 succeeded。
+- 首次匹配因上述范围校验器拒绝而 0 配对，修复并发布 `f2e407909` 后重跑匹配：任务状态 completed，生成 12 条（随后新增买方再生成 2 条）pair，fit_class pending / status notified。
+- 首次通知派发 24 条因模板 `Type=text` 渲染失败（failed）；修复 `635c1beb2` 后新触发 4 条通知（2 对 pair × feishu/wecom）outbox 均 `sent` attempts=1 history `delivery_sent` accepted；feishu `message_hub` 新增 delivered 出站（id 166127/166128），正文包含模板 v3 渲染的需求方/服务方摘要与详情链接；wecom 发送已 accepted。
+- 修复 `aa9ef4c57` 后通知详情接口返回 200 kind=full（feishu recipient 41、wecom recipient 42 分别对应各自 notification），买方显示“线上验收买方二”、卖方显示“线上验收卖方”；员工 read 动作已持久化（demo action id 记录）。
+
+### 说明
+- 测试智能体/账号/绑定/scope/合成任务条目保留用于线上复查；识别码不在文档中记录。
+- 首次 24 条模板渲染失败通知为验收过程产物，保留 failed 状态不重发；修复后验证成功的 4 条为最终通知效果证据。
