@@ -2500,3 +2500,64 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 本地：gofmt/go vet/定向 go test（编译通过）/前端 eslint/vitest/一次 vite build 通过；部分 DB 用例受本机 POSTGRES 测试库门禁未实跑（非编译回归）。
 - 未触碰他人未提交改动：`AGENTS.md`、`supply_chain_*` 系列。
 - 受限/待产品确认：R142 无删除入口（产品缺口，残留优化记录待核实清理）；R037/R038 路由重定向/未注册；R122/R123/R007/R008/R096-R098 等真实凭据/外发/网关副作用阻塞；测试数据残留（R138品牌e7ba4687-...、R108 draft ID9、G05 p5-1219）待按目标实例核实后清理。
+
+## 2026-12-22 供应链智能体全量审计修复与发布（15 个提交）
+
+### 代码提交（已推送 gitee-upstream / upstream master）
+- `18734b01a` feat(supply-chain): send complete multipart lead notifications
+- `1c4f5e274` feat(ui): integrate customer 360 message locate and supply-chain tags
+- `9f8214469` feat(supply-chain): configure agent description status and extraction model
+- `7b3c7b7aa` feat(supply-chain): scope match authorization per agent
+- `dfe600e19` fix(supply-chain): locate customer messages and expose read-only supply-chain tags
+- `8fa1333c6` fix(ui): clean supply-chain workspace and embed customer workspace dialog
+- `715b583c9` fix(model): register supply-chain match trigger table module owner
+- `f584912ab` feat(ui): restructure supply-chain menus and remove legacy auth pages
+- `4a3d7383f` fix(supply-chain): harden query pagination and assistant proofs
+- `42d85a3b9` fix(ui): fix supply-chain customer 360 panels and notification types
+- `a0bbff1cd` fix(supply-chain): schedule matching for manual item triggers
+- `8bfac3b72` fix(supply-chain): validate extraction evidence fields and remove model authorization
+- `31daf9e7b` fix(supply-chain): audit notification template creation with release reason
+- `5f089523f` fix(supply-chain): resolve merged and deleted customers canonically
+- `d2d242674` fix(supply-chain): enforce owner source checks and explicit visibility scope
+
+### 测试与检查
+- lead-marks：定向 repository/service/controller/router 测试 PASS，静态门 layer-boundary/error-leak 通过，router 内联 L2 告警清除。
+- visible revision：repository/service/router 定向回归 PASS 无 SKIP。
+- outbox claim/lease 与 unknown 聚合：repository/service/migration/app 定向测试 PASS 无 SKIP。
+- 删除智能体保留绑定：repository/service/controller/migration/前端定向测试 PASS 无 SKIP。
+- 通知模板批次 A + 创建审计：service/repository/controller/migration 定向测试 PASS 无 SKIP。
+- auto owner ACL 与显式 scope：repository/service/router 定向及 SupplyChain 回归 PASS 无 SKIP。
+- 合并客户 canonical 解析：repository/service/router/CRM merge 回归 PASS 无 SKIP。
+- 抽取证据字段与 LLM 授权收紧：定向 85 PASS、service SupplyChain 295 PASS 0 FAIL 0 SKIP。
+- 手工条目匹配触发队列：repository/service/app/migration 定向 69 PASS 0 FAIL 0 SKIP。
+- 前端 P1 批次 A：Vitest 9 文件 114 PASS；工作台清理 9 文件 75 PASS；客户 360 前端接入 9 文件 87 PASS；per-agent scope 3 文件 24 PASS；ESLint 改动文件 0 错 0 警。
+- 查询/助手契约加固：4 包定向 271 PASS 0 FAIL 0 SKIP。
+- 菜单重构：Go model/service/migration/router/middleware 定向通过；i18n 覆盖率 100%。
+- 客户 360 后端：service/repository/controller/router 定向 359 PASS 0 SKIP 0 FAIL。
+- 撮合授权 per-agent：repository/service/controller/router/app/migration 定向通过；`-run '^TestSupplyChain'` 相关回归通过，既有基线失败已隔离复现（他人未提交 `supply_chain_ingress_task.go` 导致的 schema 测试失败；4 个既有 `TestSCAcceptance` 基线失败；2 个既有迁移顺序污染失败）。
+- 静态门：check-layer-boundary、check-error-leak、check_model_migration、check-enum-consistency、audit_api_contract --strict、gofmt、git diff --check 均通过（check-architecture 仅存量无关项）。
+
+### 生产发布
+- 后端（链 A）：
+  - commit：`18734b01ab6d2b12c632e4db636e04a879250506`
+  - 发布方式：干净 detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-deploy-20261222`，执行 `HIVE_DEPLOY_STATE_FILE=/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json ./deploy/deploy-api.sh --skip-tests`
+  - 二进制 sha256：`e5138c75e87b3ec52ba4df2669f58a927d3ca890066b4a54b4c5b0fadc94cf9b`
+  - image_id：`sha256:d0f8bc5d1299e4bb71ec6eced9307be68e5c2edfe99ad9b1cdcbd187bc700d6e`
+  - 回滚点：`/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-023537`
+  - 容器启动：`2026-12-21T18:39:00.49359308Z`
+  - 健康检查：本地与公网 `https://workapi.xapptool.cn/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`；默认口令探针 GREEN；message_hub schema sha256 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`
+  - 已应用迁移：v3.187.0、v3.188.0、v3.189.0、v3.190.0、v3.191.0 全部 `completed`（conversation 02:39:10 +08）；v3.186.0 已于 2026-12-21 17:02 上次发布应用。
+- 前端（链 D）：
+  - buildId：`18734b01a-1797878409001`，buildTime：`2026-12-21T18:40:17.257Z`
+  - 入口 JS：`assets/index-CgF7gqzR.js`
+  - 发布快照：`/www/wwwroot/hivemtk/user-web.snapshot-20261222-024035.tgz`（已清理旧快照 20261221-131744、20261221-170709，仅保留最新）
+  - 公网 `https://work.xapptool.cn/index.html` sha256：`d10136e1b425cf20f5a72821610624d00fe7f77b22e8110428bb49a749b0d3be`
+  - 公网 `https://work.xapptool.cn/version.json` sha256：`46cdf70c5d853f0450336be5509c6770407f1e74d3c11c83a7641037b7fac99c`
+  - `.user.ini` sha256 保持：`f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`
+
+### 验证与说明
+- 本地 master 已推送两个远端：`gitee-upstream`、`upstream` 均为 `18734b01ab6d2b12c632e4db636e04a879250506`。
+- 生产配置保持显式授权：tenant 18 的 11 条业务账号授权已按 per-agent 迁移；legacy auto-group scope（`5b0fd166-da10-49a3-8f76-0637729b8f32`）保留供历史数据读取，新任务仅使用按 agent 拆分后的 scope。
+- 生产当前模板为 v1-v3（`render_mode=single`、`sensitivity_policy=safe_task`）；`full_lead` / `multipart` 模板引擎与 `supply_chain_outbox_delivery_parts` 表已上线，待后续配置与全链路测试启用。
+- 未触碰其他会话未提交文件：`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go`。
+- 尚未完成：六账号家教/广告大量业务数据造数与生产全链路测试、通知完整内容模板配置、全角色旅程测试。
