@@ -102,18 +102,18 @@
   },
   "scopes": {
     "title": "授予撮合范围",
-    "hint": "选择授权账号并填写授权原因；授权后仅所选账号参与供需撮合。",
+    "hint": "选择当前租户下的授权账号并填写授权原因；授权后仅所选账号参与供需撮合。",
     "formTitle": "授予撮合范围",
     "grantAccounts": "授权账号",
-    "grantAccountsPlaceholder": "选择授权账号",
+    "grantAccountsPlaceholder": "选择授权账号（当前租户全部渠道账号）",
     "grantReason": "授权原因",
     "grantReasonPlaceholder": "填写授权原因（必填）",
     "grantSubmit": "授予撮合范围",
     "grantSuccess": "撮合范围已授予",
     "validationAccounts": "请选择授权账号",
     "validationReason": "请填写授权原因",
-    "groupMismatch": "所选账号缺少有效的账号绑定分组，请先在渠道账号管理中维护绑定",
-    "emptyBindingHint": "暂无可授权的已绑定账号，请先在渠道账号管理中启用供应链绑定。"
+    "groupMismatch": "所选账号存在不一致的账号绑定分组，请检查渠道账号绑定后重试",
+    "emptyBindingHint": "当前租户暂无可授权的渠道账号。"
   },
   "errors": {
     "permissionDenied": "无权访问供应链配置（需要当前租户管理员权限）",

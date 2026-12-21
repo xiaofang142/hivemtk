@@ -102,18 +102,18 @@
   },
   "scopes": {
     "title": "Match scope grant",
-    "hint": "Select authorized accounts and enter a reason. Only selected accounts participate in supply-demand matching.",
+    "hint": "Select authorized accounts under the current tenant and enter a reason. Only selected accounts participate in supply-demand matching.",
     "formTitle": "Grant match scope",
     "grantAccounts": "Authorized accounts",
-    "grantAccountsPlaceholder": "Select authorized accounts",
+    "grantAccountsPlaceholder": "Select authorized accounts (all tenant channel accounts)",
     "grantReason": "Reason",
     "grantReasonPlaceholder": "Enter grant reason (required)",
     "grantSubmit": "Grant match scope",
     "grantSuccess": "Match scope granted",
     "validationAccounts": "Select at least one authorized account",
     "validationReason": "Enter a grant reason",
-    "groupMismatch": "Selected accounts have no valid binding group; maintain bindings in Channel Accounts first",
-    "emptyBindingHint": "No bound accounts are available for authorization. Enable supply-chain binding in Channel Accounts first."
+    "groupMismatch": "Selected accounts have inconsistent binding groups; check Channel Account bindings and retry",
+    "emptyBindingHint": "No channel accounts are available for authorization in the current tenant."
   },
   "errors": {
     "permissionDenied": "Not authorized to access supply-chain configuration (current tenant administrator required)",

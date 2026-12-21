@@ -341,8 +341,10 @@ import { useI18n } from 'vue-i18n'
 import { channelAccountApi } from '@/api/channelAccount'
 import { listSystemUsers } from '@/api/systemUser'
 import * as supplyChainApi from '@/api/supplyChain'
+import { useUserStore } from '@/stores/user'
 
 const { t } = useI18n({ useScope: 'global' })
+const userStore = useUserStore()
 
 const loadError = ref('')
 const agents = ref([])
@@ -426,11 +428,9 @@ function accountOwnerLabel(account) {
 const scopeAccountOptions = computed(() => {
   const seen = new Set()
   const options = []
-  for (const binding of bindings.value) {
-    const accountID = String(binding.channel_account_id ?? '')
-    if (!binding.enabled || !accountID || seen.has(accountID)) continue
-    const account = accountById.value.get(accountID)
-    if (!account) continue
+  for (const account of accounts.value) {
+    const accountID = String(account?.id ?? '')
+    if (!accountID || seen.has(accountID)) continue
     seen.add(accountID)
     options.push({
       value: accountID,
@@ -632,14 +632,20 @@ async function submitScopeGrant() {
     ElMessage.warning(t('supplyChain.scopes.validationReason'))
     return
   }
-  const selectedBindings = accountIDs.map(id => bindings.value.find(binding => String(binding.channel_account_id) === id && binding.enabled))
-  if (selectedBindings.some(binding => !binding || !binding.account_group_id || !binding.account_group_version)) {
+  const selectedBindings = accountIDs.map(id => bindings.value.find(binding => String(binding.channel_account_id) === id && binding.enabled)).filter(Boolean)
+  if (selectedBindings.some(binding => !binding.account_group_id || !binding.account_group_version)) {
     ElMessage.warning(t('supplyChain.scopes.groupMismatch'))
     return
   }
-  const groupID = selectedBindings[0].account_group_id
-  const groupVersion = Number(selectedBindings[0].account_group_version)
-  if (selectedBindings.some(binding => binding.account_group_id !== groupID || Number(binding.account_group_version) !== groupVersion)) {
+  const groupBinding = selectedBindings[0] || bindings.value.find(binding => binding.account_group_id && binding.account_group_version)
+  if (selectedBindings.some(binding => binding.account_group_id !== groupBinding?.account_group_id || Number(binding.account_group_version) !== Number(groupBinding?.account_group_version))) {
+    ElMessage.warning(t('supplyChain.scopes.groupMismatch'))
+    return
+  }
+  const tenantID = String(userStore.userInfo?.tenant_id ?? userStore.tenant_id ?? '')
+  const groupID = groupBinding?.account_group_id || (tenantID ? `auto-tenant-${tenantID}` : '')
+  const groupVersion = groupBinding?.account_group_version ? Number(groupBinding.account_group_version) : 1
+  if (!groupID) {
     ElMessage.warning(t('supplyChain.scopes.groupMismatch'))
     return
   }

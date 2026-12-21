@@ -195,3 +195,29 @@ func TestSupplyChainScopeAdmin_RecordsForbiddenRejectionAudit(t *testing.T) {
 		t.Fatalf("rejection audit must not carry request body: %+v", rejection)
 	}
 }
+
+func TestSupplyChainScopeAdmin_AllowsActiveTenantAccountWithoutBinding(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	adminRepository := &matchScopeAdminRepositoryFake{
+		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
+		bindings: []model.SupplyChainAccountBinding{
+			{TenantID: 17, ChannelAccountID: "31", AccountGroupID: "auto-tenant-17", AccountGroupVersion: 1, Enabled: true, Version: 1},
+		},
+	}
+	accounts := matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{
+		{ID: 31, TenantID: 17, Status: 1},
+		{ID: 32, TenantID: 17, Status: 1},
+	}}
+	svc := NewSupplyChainScopeAdminService(adminRepository, accounts)
+	result, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
+		TenantID: 17, GroupID: "auto-tenant-17", GroupVersion: 1, AccountIDs: []string{"31", "32"}, Reason: "允许未绑定账号", Version: 1,
+	})
+	if err != nil {
+		t.Fatalf("unbound active tenant account must be allowed in scope grant: %v", err)
+	}
+	if result.AccountIDsJSON != `["31","32"]` {
+		t.Fatalf("unexpected scope accounts: %+v", result)
+	}
+}

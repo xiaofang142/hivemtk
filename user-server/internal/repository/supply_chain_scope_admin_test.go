@@ -307,3 +307,36 @@ func TestSupplyChainWorkerRuntimeRejectsDisabledChannelAccountContext(t *testing
 		t.Fatalf("disabled channel account must fail worker account context, got %v", err)
 	}
 }
+
+func TestSupplyChainScopeAdminRepository_GrantAllowsActiveTenantAccountWithoutBinding(t *testing.T) {
+	database := testutil.NewTestDB(t,
+		&model.SystemUser{}, &model.ChannelAccount{}, &model.SupplyChainAccountNotificationGroup{},
+		&model.SupplyChainMatchScopeAuthorization{}, &model.SupplyChainMatchScopeAuditEvent{},
+	)
+	ctx := tenant.OnlyTenant(context.Background(), 41)
+	t.Cleanup(func() {
+		_ = database.WithContext(tenant.WithSystemScope(context.Background())).Exec("TRUNCATE TABLE supply_chain_match_scope_audit_events, supply_chain_match_scope_authorizations, supply_chain_account_notification_groups, channel_accounts, system_users").Error
+	})
+	if err := database.Create(&model.SystemUser{ID: 23, TenantID: 41, Username: "scope-admin-unbound", Password: "synthetic", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, ChannelID: 1, Name: "synthetic-31", Type: "dm", Status: 1, IdentifyCode: "synthetic-unbound-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.ChannelAccount{ID: 32, TenantID: 41, ChannelID: 1, Name: "synthetic-32", Type: "dm", Status: 1, IdentifyCode: "synthetic-unbound-32", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.SupplyChainAccountNotificationGroup{TenantID: 41, GroupID: "auto-tenant-41", Version: 1, CreatedBy: 23}).Error; err != nil {
+		t.Fatal(err)
+	}
+	repository := NewSupplyChainScopeAdminRepositoryWithDB(database)
+	if _, err := repository.Grant(ctx, model.SupplyChainMatchScopeAuthorization{
+		ID: "scope-unbound", TenantID: 41, GrantedByUserID: 23, GrantedToGroupID: "auto-tenant-41",
+		GroupVersion: 1, AccountIDsJSON: `["31","32"]`, Version: 1, Status: model.SupplyChainStatusActive,
+	}, model.SupplyChainMatchScopeAuditEvent{
+		ID: "audit-unbound", TenantID: 41, AuthorizationID: "scope-unbound", GroupID: "auto-tenant-41",
+		AccountIDsJSON: `["31","32"]`, ActorUserID: 23, Action: "grant", Reason: "unbound allow", ScopeVersion: 1, GroupVersion: 1,
+	}); err != nil {
+		t.Fatalf("scope grant must allow active tenant accounts without bindings: %v", err)
+	}
+}

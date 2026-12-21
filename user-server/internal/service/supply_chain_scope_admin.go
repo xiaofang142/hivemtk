@@ -95,14 +95,16 @@ func (service *supplyChainScopeAdminService) Grant(ctx context.Context, actorUse
 	}
 	bindings, err := service.repository.FindBindings(ctx, request.TenantID, accountIDsAsStrings(accountIDs))
 	if err != nil {
-		return nil, fmt.Errorf("verify account notification groups: %w", err)
-	}
-	if len(bindings) != len(accountIDs) {
-		return nil, ErrSupplyChainMatchAccountInvalid
+		return nil, fmt.Errorf("verify account bindings: %w", err)
 	}
 	for _, binding := range bindings {
-		if binding.TenantID != request.TenantID || !binding.Enabled || binding.Version == 0 ||
-			binding.ChannelAccountID == "" || binding.AccountGroupID != strings.TrimSpace(request.GroupID) ||
+		if binding.TenantID != request.TenantID || binding.ChannelAccountID == "" {
+			return nil, ErrSupplyChainScopeVersionInvalid
+		}
+		if !binding.Enabled {
+			continue
+		}
+		if binding.Version == 0 || binding.AccountGroupID != strings.TrimSpace(request.GroupID) ||
 			binding.AccountGroupVersion != request.GroupVersion {
 			return nil, ErrSupplyChainScopeVersionInvalid
 		}

@@ -138,25 +138,13 @@ func verifyCurrentSupplyChainScopeGroupBindings(transaction *gorm.DB, grant mode
 	if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND channel_account_id IN ?", grant.TenantID, accountIDs).Find(&bindings).Error; err != nil {
 		return err
 	}
-	if len(bindings) != len(accountIDs) {
-		return ErrSupplyChainScopeVersionConflict
-	}
-	bindingIDs := make(map[string]struct{}, len(bindings))
 	for _, binding := range bindings {
-		if !binding.Enabled || binding.AccountGroupID != grant.GrantedToGroupID || binding.AccountGroupVersion != grant.GroupVersion {
+		if !binding.Enabled {
+			continue
+		}
+		if binding.AccountGroupID != grant.GrantedToGroupID || binding.AccountGroupVersion != grant.GroupVersion {
 			return ErrSupplyChainScopeVersionConflict
 		}
-		bindingIDs[binding.ChannelAccountID] = struct{}{}
-	}
-	if err := verifySupplyChainBindingAgentsActive(transaction, grant.TenantID, bindings); err != nil {
-		return err
-	}
-	var assignments []model.SupplyChainAccountGroupAssignment
-	if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND channel_account_id IN ? AND group_id = ? AND group_version = ?", grant.TenantID, accountIDs, grant.GrantedToGroupID, grant.GroupVersion).Find(&assignments).Error; err != nil {
-		return err
-	}
-	if len(assignments) != len(bindingIDs) {
-		return ErrSupplyChainScopeVersionConflict
 	}
 	return nil
 }
@@ -263,12 +251,6 @@ func (repository *supplyChainScopeAdminRepository) FindBindings(ctx context.Cont
 	}
 	var bindings []model.SupplyChainAccountBinding
 	if err := repository.db.WithContext(ctx).Where("tenant_id = ? AND channel_account_id IN ?", tenantID, accountIDs).Order("channel_account_id ASC").Find(&bindings).Error; err != nil {
-		return nil, err
-	}
-	if err := verifySupplyChainBindingAgentsActive(repository.db.WithContext(ctx), tenantID, bindings); err != nil {
-		if errors.Is(err, ErrSupplyChainScopeVersionConflict) {
-			return nil, ErrSupplyChainScopeUnavailable
-		}
 		return nil, err
 	}
 	return bindings, nil

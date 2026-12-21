@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
+import { createPinia } from 'pinia'
 import i18n from '@/i18n'
 import SupplyChainConfig from '@/views/supplyChain/SupplyChainConfig.vue'
 import { createPageTours } from '@/config/onboarding/pageTours'
@@ -60,7 +61,7 @@ afterEach(() => {
 })
 
 async function mountPage() {
-  wrapper = mount(SupplyChainConfig, { global: { plugins: [ElementPlus, i18n] } })
+  wrapper = mount(SupplyChainConfig, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
   await settle(wrapper)
   return wrapper
 }
@@ -138,6 +139,19 @@ describe('供应链智能体管理端配置页', () => {
       account_ids: ['31', '33'], reason: '扩大撮合范围'
     })
     expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.grantSuccess'))
+  })
+
+  it('撮合范围可选择当前租户全部渠道账号，未绑定账号自动使用租户自动分组', async () => {
+    await mountPage()
+    emitSelect('scope-account', ['32'])
+    await settle(wrapper)
+    await wrapper.get('[data-testid="scope-reason"]').setValue('授权未绑定账号')
+    await wrapper.get('[data-testid="scope-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
+      group_id: 'auto-tenant-1', group_version: 1, version: 1,
+      account_ids: ['32'], reason: '授权未绑定账号'
+    })
   })
 
   it('权限不足与普通操作失败使用 i18n 文案', async () => {
