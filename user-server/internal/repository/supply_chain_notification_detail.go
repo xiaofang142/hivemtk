@@ -286,16 +286,24 @@ func loadSupplyChainNotificationDetailSide(
 	if assignment.TenantID != tenantID || assignment.ChannelAccountID != accountID || assignment.GroupID != group.GroupID || assignment.GroupVersion != group.Version {
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
-	var snapshot model.SupplyChainAccountGroupSnapshot
-	snapshotErr := database.WithContext(ctx).
-		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ? AND channel_identity = ? AND LOWER(identity_source) = ?",
-			tenantID, accountID, group.GroupID, group.Version, employeeUserID, recipientIdentity, strings.ToLower(strings.TrimSpace(recipientChannel))).
-		First(&snapshot).Error
 	currentMember := false
-	if snapshotErr == nil {
-		currentMember = snapshot.EmployeeUserID == employeeUserID && snapshot.ChannelIdentity == recipientIdentity
-	} else if !errors.Is(snapshotErr, gorm.ErrRecordNotFound) {
-		return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, snapshotErr)
+	if IsSupplyChainAutoGroupID(group.GroupID) {
+		matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, database, tenantID, accountID, group.GroupID, group.Version, employeeUserID, recipientChannel, recipientIdentity)
+		if ownerErr != nil {
+			return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, ownerErr)
+		}
+		currentMember = matched
+	} else {
+		var snapshot model.SupplyChainAccountGroupSnapshot
+		snapshotErr := database.WithContext(ctx).
+			Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ? AND channel_identity = ? AND LOWER(identity_source) = ?",
+				tenantID, accountID, group.GroupID, group.Version, employeeUserID, recipientIdentity, strings.ToLower(strings.TrimSpace(recipientChannel))).
+			First(&snapshot).Error
+		if snapshotErr == nil {
+			currentMember = snapshot.EmployeeUserID == employeeUserID && snapshot.ChannelIdentity == recipientIdentity
+		} else if !errors.Is(snapshotErr, gorm.ErrRecordNotFound) {
+			return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, snapshotErr)
+		}
 	}
 	accountName, channelName, err := loadSupplyChainNotificationDetailAccountDisplay(ctx, database, tenantID, accountID)
 	if err != nil {

@@ -309,7 +309,13 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 	if channel.ID != 0 {
 		accountContext.ChannelCode = channel.Code
 	}
-	if strings.TrimSpace(accountContext.Binding.AccountGroupID) != "" && accountContext.Binding.AccountGroupVersion > 0 {
+	if IsSupplyChainAutoGroupID(accountContext.Binding.AccountGroupID) && accountContext.Binding.AccountGroupVersion > 0 {
+		snapshots, snapshotErr := loadSupplyChainOwnerSnapshots(ctx, database, tenantID, accountID, accountContext.Binding.AccountGroupID, accountContext.Binding.AccountGroupVersion)
+		if snapshotErr != nil {
+			return nil, ErrSupplyChainWorkerRuntimeUnavailable
+		}
+		accountContext.Snapshots = snapshots
+	} else if strings.TrimSpace(accountContext.Binding.AccountGroupID) != "" && accountContext.Binding.AccountGroupVersion > 0 {
 		if err := database.Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ?", tenantID, accountID, accountContext.Binding.AccountGroupID, accountContext.Binding.AccountGroupVersion).
 			Order("employee_user_id ASC").Find(&accountContext.Snapshots).Error; err != nil {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable

@@ -33,6 +33,14 @@ type SupplyChainAgentUpdateRequest struct {
 	Reason          string `json:"reason"`
 }
 
+type SupplyChainAccountBindingSaveRequest struct {
+	TenantID         uint   `json:"tenant_id"`
+	ChannelAccountID string `json:"channel_account_id"`
+	AgentID          uint64 `json:"agent_id"`
+	Enabled          bool   `json:"enabled"`
+	Reason           string `json:"reason"`
+}
+
 type SupplyChainBindingUpdateRequest struct {
 	TenantID         uint   `json:"tenant_id"`
 	ChannelAccountID string `json:"channel_account_id"`
@@ -62,6 +70,7 @@ type SupplyChainConfigService interface {
 	DeleteAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentDeleteRequest) error
 	ListBindings(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAccountBinding, error)
 	UpdateBinding(ctx context.Context, actorUserID uint, request SupplyChainBindingUpdateRequest) (*model.SupplyChainAccountBinding, error)
+	SaveAccountBinding(ctx context.Context, actorUserID uint, request SupplyChainAccountBindingSaveRequest) (*model.SupplyChainAccountBinding, error)
 	PreviewBinding(ctx context.Context, tenantID, actorUserID uint, channelAccountID string) (*SupplyChainConfigPreview, error)
 }
 
@@ -150,6 +159,16 @@ func (service *supplyChainConfigService) UpdateBinding(ctx context.Context, acto
 	return service.repository.UpsertBinding(ctx, actorUserID, model.SupplyChainAccountBinding{
 		TenantID: request.TenantID, ChannelAccountID: strings.TrimSpace(request.ChannelAccountID), AgentID: request.AgentID,
 	}, request.Enabled, request.ExpectedVersion, strings.TrimSpace(request.Reason))
+}
+
+func (service *supplyChainConfigService) SaveAccountBinding(ctx context.Context, actorUserID uint, request SupplyChainAccountBindingSaveRequest) (*model.SupplyChainAccountBinding, error) {
+	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	if actorUserID == 0 || strings.TrimSpace(request.ChannelAccountID) == "" || request.AgentID == 0 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	return service.repository.SaveAccountBinding(ctx, actorUserID, request.TenantID, strings.TrimSpace(request.ChannelAccountID), request.AgentID, request.Enabled, strings.TrimSpace(request.Reason))
 }
 
 func (service *supplyChainConfigService) PreviewBinding(ctx context.Context, tenantID, actorUserID uint, channelAccountID string) (*SupplyChainConfigPreview, error) {

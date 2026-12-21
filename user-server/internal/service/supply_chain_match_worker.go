@@ -539,7 +539,7 @@ func (worker *SupplyChainMatchWorker) loadAccountContext(ctx context.Context, te
 			return nil, SupplyChainMatchWorkerFailureAccountNotReady
 		}
 		switch SupplyChainNotificationTemplateChannel(channel) {
-		case SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
+		case SupplyChainNotificationChannelInApp, SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu, SupplyChainNotificationChannelTelegram:
 		default:
 			return nil, SupplyChainMatchWorkerFailureAccountNotReady
 		}
@@ -564,6 +564,7 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 		sides = append(sides, accountSide{accountID: sellerAccountID, context: sellerContext})
 	}
 	notifications := make([]repository.SupplyChainNotificationEventWrite, 0, len(sides))
+	notifiedRecipients := make(map[string]bool)
 	for _, side := range sides {
 		accountContext := side.context
 		channels := make(map[string][]model.SupplyChainAccountGroupSnapshot)
@@ -597,13 +598,26 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 					return nil, SupplyChainMatchWorkerFailureAccountNotReady
 				}
 				seenEmployees[snapshot.EmployeeUserID] = true
-				visibility, err := worker.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
-					TenantID: tenantID, EmployeeUserID: snapshot.EmployeeUserID,
-					GroupID: accountContext.Group.GroupID, GroupVersion: accountContext.Group.Version,
-					Buyer: buyerTarget, Seller: sellerTarget,
-				})
-				if err != nil {
-					return nil, SupplyChainMatchWorkerFailureVisibility
+				dedupeKey := strconv.FormatUint(uint64(snapshot.EmployeeUserID), 10) + "|" + channel
+				if repository.IsSupplyChainAutoGroupID(accountContext.Group.GroupID) && notifiedRecipients[dedupeKey] {
+					continue
+				}
+				var visibility SupplyChainNotificationVisibilityResult
+				if repository.IsSupplyChainAutoGroupID(accountContext.Group.GroupID) {
+					visibility = SupplyChainNotificationVisibilityResult{
+						Buyer:  supplyChainOwnerVisibilityResult(buyerTarget),
+						Seller: supplyChainOwnerVisibilityResult(sellerTarget),
+					}
+				} else {
+					var err error
+					visibility, err = worker.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
+						TenantID: tenantID, EmployeeUserID: snapshot.EmployeeUserID,
+						GroupID: accountContext.Group.GroupID, GroupVersion: accountContext.Group.Version,
+						Buyer: buyerTarget, Seller: sellerTarget,
+					})
+					if err != nil {
+						return nil, SupplyChainMatchWorkerFailureVisibility
+					}
 				}
 				buyerProof, ok := supplyChainPublicationVisibilityProof(tenantID, buyerTarget, visibility.Buyer)
 				if !ok {
@@ -617,8 +631,12 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 					EmployeeUserID: snapshot.EmployeeUserID, ChannelIdentity: snapshot.ChannelIdentity,
 					IdentityVersion: 1, BuyerVisibility: buyerProof, SellerVisibility: sellerProof,
 				})
+				notifiedRecipients[dedupeKey] = true
 			}
 			if len(recipients) == 0 {
+				if repository.IsSupplyChainAutoGroupID(accountContext.Group.GroupID) {
+					continue
+				}
 				return nil, SupplyChainMatchWorkerFailureAccountNotReady
 			}
 			notifications = append(notifications, repository.SupplyChainNotificationEventWrite{
@@ -656,6 +674,14 @@ func supplyChainVisibilitySideForStored(stored *repository.SupplyChainMatchStore
 		side.Sources = append(side.Sources, source)
 	}
 	return side
+}
+
+func supplyChainOwnerVisibilityResult(side SupplyChainNotificationVisibilitySide) SupplyChainNotificationVisibilitySideResult {
+	sources := make([]bool, len(side.Sources))
+	for index := range sources {
+		sources[index] = true
+	}
+	return SupplyChainNotificationVisibilitySideResult{Proven: true, Customer: true, Item: true, Sources: sources}
 }
 
 func supplyChainPublicationVisibilityProof(tenantID uint, side SupplyChainNotificationVisibilitySide, result SupplyChainNotificationVisibilitySideResult) (repository.SupplyChainNotificationVisibilityProof, bool) {

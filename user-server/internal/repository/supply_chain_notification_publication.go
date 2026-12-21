@@ -442,12 +442,28 @@ func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyC
 		}
 		return SupplyChainNotificationPublicationRecipientResult{}, err
 	}
-	eventSnapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel)
-	if err != nil {
-		return SupplyChainNotificationPublicationRecipientResult{}, err
-	}
-	if eventSnapshot == nil || eventSnapshot.ChannelIdentity != recipientWrite.ChannelIdentity || eventSnapshot.IdentitySource != notificationWrite.Channel {
-		return SupplyChainNotificationPublicationRecipientResult{}, fmt.Errorf("%w: recipient is not a current group snapshot member", ErrSupplyChainNotificationPublicationConflict)
+	var eventSnapshot *model.SupplyChainAccountGroupSnapshot
+	if IsSupplyChainAutoGroupID(notificationWrite.GroupID) {
+		ctx := transaction.Statement.Context
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel, recipientWrite.ChannelIdentity)
+		if ownerErr != nil {
+			return SupplyChainNotificationPublicationRecipientResult{}, ownerErr
+		}
+		if !matched {
+			return SupplyChainNotificationPublicationRecipientResult{}, fmt.Errorf("%w: recipient is not a current account owner", ErrSupplyChainNotificationPublicationConflict)
+		}
+	} else {
+		var snapshotErr error
+		eventSnapshot, snapshotErr = loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel)
+		if snapshotErr != nil {
+			return SupplyChainNotificationPublicationRecipientResult{}, snapshotErr
+		}
+		if eventSnapshot == nil || eventSnapshot.ChannelIdentity != recipientWrite.ChannelIdentity || eventSnapshot.IdentitySource != notificationWrite.Channel {
+			return SupplyChainNotificationPublicationRecipientResult{}, fmt.Errorf("%w: recipient is not a current group snapshot member", ErrSupplyChainNotificationPublicationConflict)
+		}
 	}
 	recipient := model.SupplyChainNotificationRecipient{
 		TenantID:        write.TenantID,
@@ -567,6 +583,25 @@ func buildSupplyChainNotificationPublicationProjection(transaction *gorm.DB, wri
 }
 
 func supplyChainPublicationRecipientIsMember(transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, proof SupplyChainNotificationSideProof, notificationWrite SupplyChainNotificationEventWrite, recipientWrite SupplyChainNotificationRecipientWrite, eventSnapshot *model.SupplyChainAccountGroupSnapshot) (bool, error) {
+	if IsSupplyChainAutoGroupID(proof.GroupID) {
+		ctx := transaction.Statement.Context
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		for _, accountID := range []string{strings.TrimSpace(write.BuyerProof.AccountID), strings.TrimSpace(write.SellerProof.AccountID), strings.TrimSpace(proof.AccountID)} {
+			if accountID == "" {
+				continue
+			}
+			matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, accountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel, recipientWrite.ChannelIdentity)
+			if ownerErr != nil {
+				return false, ownerErr
+			}
+			if matched {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
 	if proof.AccountID == notificationWrite.ChannelAccountID && proof.GroupID == notificationWrite.GroupID && proof.GroupVersion == notificationWrite.GroupVersion {
 		return eventSnapshot != nil && eventSnapshot.EmployeeUserID == recipientWrite.EmployeeUserID &&
 			eventSnapshot.ChannelIdentity == recipientWrite.ChannelIdentity && eventSnapshot.IdentitySource == notificationWrite.Channel, nil

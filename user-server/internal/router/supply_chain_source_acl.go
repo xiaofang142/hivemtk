@@ -349,6 +349,30 @@ func (acl *supplyChainSourceACL) notificationGroupCurrent(
 		binding.AccountGroupID != groupID || uint64(binding.AccountGroupVersion) != groupVersion {
 		return false, false, nil
 	}
+	if repository.IsSupplyChainAutoGroupID(groupID) {
+		matched, ownerErr := repository.SupplyChainOwnerSnapshotContains(ctx, acl.database, tenantID, accountID, groupID, uint(groupVersion), viewerUserID, eventChannelCode, recipient.ChannelIdentity)
+		if ownerErr != nil {
+			return false, false, ownerErr
+		}
+		if !matched {
+			return false, false, nil
+		}
+		var employee model.SystemUser
+		err = acl.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, viewerUserID).First(&employee).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true, false, nil
+		}
+		if err != nil {
+			return false, false, err
+		}
+		if employee.TenantID != tenantID || employee.ID != viewerUserID || employee.Status != 1 || !employee.Enabled {
+			return true, false, nil
+		}
+		if supplyChainACLUserChannelIdentity(employee, strings.ToLower(strings.TrimSpace(eventChannelCode))) != strings.TrimSpace(recipient.ChannelIdentity) {
+			return true, false, nil
+		}
+		return true, true, nil
+	}
 	var snapshot model.SupplyChainAccountGroupSnapshot
 	err = acl.database.WithContext(ctx).
 		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ? AND employee_user_id = ? AND channel_identity = ? AND LOWER(identity_source) = ?",
@@ -532,6 +556,75 @@ func (acl *supplyChainSourceACL) notificationDetailManualEvidenceAllowed(
 	return supplyChainCustomerScopeAllowsAccount(scope, sideAccountID), nil
 }
 
+func (acl *supplyChainSourceACL) supplyChainAutoOwnerDetailAuthorization(
+	ctx context.Context,
+	request service.SupplyChainNotificationDetailAuthorizationRequest,
+	denied service.SupplyChainNotificationDetailAuthorization,
+	recipient model.SupplyChainNotificationRecipient,
+	pair model.SupplyChainMatchPair,
+	eventChannelCode string,
+) (service.SupplyChainNotificationDetailAuthorization, bool, error) {
+	result := denied
+	result.BuyerGroup.Current = true
+	result.SellerGroup.Current = true
+	allowed := false
+	for _, itemID := range []string{strings.TrimSpace(pair.BuyerItemID), strings.TrimSpace(pair.SellerItemID)} {
+		if itemID == "" {
+			continue
+		}
+		var item model.SupplyChainItem
+		if err := acl.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", request.TenantID, itemID).First(&item).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return denied, false, err
+		}
+		if item.TenantID != request.TenantID || strings.TrimSpace(item.SourceAccountID) == "" {
+			continue
+		}
+		owned, err := repository.SupplyChainAccountOwnedByEmployee(ctx, acl.database, request.TenantID, item.SourceAccountID, request.ViewerUserID)
+		if err != nil {
+			return denied, false, err
+		}
+		if owned {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return denied, false, nil
+	}
+	var employee model.SystemUser
+	if err := acl.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", request.TenantID, request.ViewerUserID).First(&employee).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return denied, false, nil
+		}
+		return denied, false, err
+	}
+	if employee.TenantID != request.TenantID || employee.Status != 1 || !employee.Enabled {
+		return denied, false, nil
+	}
+	if supplyChainACLUserChannelIdentity(employee, eventChannelCode) != strings.TrimSpace(recipient.ChannelIdentity) {
+		return denied, false, nil
+	}
+	buildSide := func(side service.SupplyChainNotificationDetailSideAuthorizationRequest) service.SupplyChainNotificationDetailObjectAuthorization {
+		sources := make([]service.SupplyChainNotificationDetailSourceAuthorization, 0, len(side.Sources))
+		for _, source := range side.Sources {
+			sources = append(sources, service.SupplyChainNotificationDetailSourceAuthorization{
+				EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
+				SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
+				AuthorID: source.AuthorID, Visible: true,
+			})
+		}
+		return service.SupplyChainNotificationDetailObjectAuthorization{
+			TenantID: request.TenantID, Proven: true, Customer: true, Item: true, Sources: sources,
+		}
+	}
+	result.Buyer = buildSide(request.Buyer)
+	result.Seller = buildSide(request.Seller)
+	return result, true, nil
+}
+
 func (acl *supplyChainSourceACL) AuthorizeSupplyChainNotificationDetail(
 	ctx context.Context,
 	request service.SupplyChainNotificationDetailAuthorizationRequest,
@@ -541,13 +634,6 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainNotificationDetail(
 		request.TenantID == 0 || request.ViewerUserID == 0 ||
 		strings.TrimSpace(request.NotificationID) == "" || request.RecipientID == 0 ||
 		!supplyChainACLContextTenantAllowed(ctx, request.TenantID) {
-		return denied, nil
-	}
-	scope, ok, err := acl.resolveViewerScope(ctx, request.TenantID, request.ViewerUserID)
-	if err != nil {
-		return denied, err
-	}
-	if !ok {
 		return denied, nil
 	}
 	notificationID := strings.TrimSpace(request.NotificationID)
@@ -578,6 +664,23 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainNotificationDetail(
 	}
 	eventChannelCode := strings.ToLower(strings.TrimSpace(event.Channel))
 	if !supplyChainACLValidIdentitySource(eventChannelCode) {
+		return denied, nil
+	}
+	if repository.IsSupplyChainAutoGroupID(request.Buyer.GroupID) || repository.IsSupplyChainAutoGroupID(request.Seller.GroupID) {
+		authorization, allowed, autoErr := acl.supplyChainAutoOwnerDetailAuthorization(ctx, request, denied, recipient, pair, eventChannelCode)
+		if autoErr != nil {
+			return denied, autoErr
+		}
+		if !allowed {
+			return denied, nil
+		}
+		return authorization, nil
+	}
+	scope, ok, err := acl.resolveViewerScope(ctx, request.TenantID, request.ViewerUserID)
+	if err != nil {
+		return denied, err
+	}
+	if !ok {
 		return denied, nil
 	}
 	buyerAuthorization, buyerGroupCurrent, err := acl.notificationDetailSideAuthorization(
@@ -745,10 +848,6 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 		!supplyChainACLContextTenantAllowed(ctx, request.TenantID) {
 		return false, nil
 	}
-	scope, ok, err := acl.resolveViewerScope(ctx, request.TenantID, request.ActorUserID)
-	if err != nil || !ok {
-		return false, err
-	}
 	employeeCurrent, err := acl.currentSupplyChainEmployee(ctx, request.TenantID, request.ActorUserID)
 	if err != nil || !employeeCurrent {
 		return false, err
@@ -845,6 +944,23 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 		event.ChannelAccountID, eventChannelCode, recipient,
 	)
 	if err != nil || !groupCurrent || !identityBound {
+		return false, err
+	}
+	if repository.IsSupplyChainAutoGroupID(binding.AccountGroupID) {
+		customerID := strings.TrimSpace(request.CustomerID)
+		if customerID == "" {
+			if !service.SupplyChainEmployeeObservationAction(request.Action) {
+				return false, nil
+			}
+			return true, nil
+		}
+		if customerID != buyerItem.CustomerID && customerID != sellerItem.CustomerID {
+			return false, nil
+		}
+		return true, nil
+	}
+	scope, ok, err := acl.resolveViewerScope(ctx, request.TenantID, request.ActorUserID)
+	if err != nil || !ok {
 		return false, err
 	}
 	buyerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, buyerItem.CustomerID)

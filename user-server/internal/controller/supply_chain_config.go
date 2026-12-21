@@ -136,6 +136,27 @@ func (controller *SupplyChainConfigController) UpdateBinding(ctx *gin.Context) {
 	response.Success(ctx, binding, "更新成功")
 }
 
+func (controller *SupplyChainConfigController) SaveAccountBinding(ctx *gin.Context) {
+	tenantID, ok := channelTenantID(ctx)
+	if !ok {
+		return
+	}
+	var request service.SupplyChainAccountBindingSaveRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		response.Error(ctx, http.StatusBadRequest, "无效的请求参数")
+		return
+	}
+	if request.TenantID == 0 {
+		request.TenantID = tenantID
+	}
+	binding, err := controller.service.SaveAccountBinding(ctx.Request.Context(), utils.GetUID(ctx), request)
+	if err != nil {
+		respondSupplyChainConfigError(ctx, err)
+		return
+	}
+	response.Success(ctx, binding, "保存成功")
+}
+
 func (controller *SupplyChainConfigController) PreviewBinding(ctx *gin.Context) {
 	tenantID, ok := channelTenantID(ctx)
 	if !ok {

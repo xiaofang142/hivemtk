@@ -58,9 +58,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       pageKey: 'supplyChainConfig',
       steps: [
         { element: '.supply-chain-config-page .supply-chain-agents', title: t('navigationGuide.pages.supplyChainConfig.agentsTitle'), description: t('navigationGuide.pages.supplyChainConfig.agents'), side: 'bottom' },
-        { element: '.supply-chain-config-page .supply-chain-bindings', title: t('navigationGuide.pages.supplyChainConfig.bindingsTitle'), description: t('navigationGuide.pages.supplyChainConfig.bindings'), side: 'bottom' },
-        { element: '.supply-chain-config-page .supply-chain-notification-group', title: t('navigationGuide.pages.supplyChainConfig.groupTitle'), description: t('navigationGuide.pages.supplyChainConfig.group'), side: 'top' },
-        { element: '.supply-chain-config-page .supply-chain-match-scopes', title: t('navigationGuide.pages.supplyChainConfig.scopesTitle'), description: t('navigationGuide.pages.supplyChainConfig.scopes'), side: 'top' }
+        { element: '.supply-chain-config-page .supply-chain-bindings', title: t('navigationGuide.pages.supplyChainConfig.bindingsTitle'), description: t('navigationGuide.pages.supplyChainConfig.bindings'), side: 'bottom' }
       ]
     },
     '/customer360/profile-agents': {

@@ -15,6 +15,7 @@ import {
   updateSupplyChainAgent,
   listSupplyChainBindings,
   updateSupplyChainBinding,
+  saveSupplyChainAccountBinding,
   previewSupplyChainBinding,
   replaceSupplyChainAccountNotificationGroupMembers,
   listSupplyChainMatchScopes,
@@ -60,6 +61,10 @@ describe('supplyChain API', () => {
     const payload = { channel_account_id: '31', agent_id: 1, enabled: false, expected_version: 0, reason: '绑定' }
     await updateSupplyChainBinding(payload)
     expect(http.put).toHaveBeenCalledWith('/api/supply-chain/config/bindings', payload)
+
+    const simplePayload = { channel_account_id: '31', agent_id: 1, enabled: true, reason: '授权账号' }
+    await saveSupplyChainAccountBinding(simplePayload)
+    expect(http.put).toHaveBeenCalledWith('/api/supply-chain/config/account-bindings', simplePayload)
 
     await previewSupplyChainBinding('31')
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/bindings/preview', { channel_account_id: '31' })

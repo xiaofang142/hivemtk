@@ -21,5 +21,6 @@ func RegisterSupplyChainConfigRoutes(auth *gin.RouterGroup, database *gorm.DB) {
 	group.DELETE("/agents/:agent_id", configController.DeleteAgent)
 	group.GET("/bindings", configController.ListBindings)
 	group.PUT("/bindings", configController.UpdateBinding)
+	group.PUT("/account-bindings", configController.SaveAccountBinding)
 	group.GET("/bindings/preview", configController.PreviewBinding)
 }

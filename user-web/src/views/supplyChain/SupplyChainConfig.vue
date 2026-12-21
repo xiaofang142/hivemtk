@@ -155,11 +155,20 @@
       >
         <el-table-column
           :label="t('supplyChain.bindings.account')"
-          min-width="160"
+          min-width="190"
           show-overflow-tooltip
         >
           <template #default="{ row }">
             {{ accountLabel(row.channel_account_id) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.bindings.owner')"
+          min-width="180"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ accountOwnerLabel(row.channel_account_id) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -185,30 +194,8 @@
           </template>
         </el-table-column>
         <el-table-column
-          :label="t('supplyChain.bindings.group')"
-          min-width="180"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            {{ row.account_group_id || t('supplyChain.common.unset') }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('supplyChain.bindings.groupVersion')"
-          width="130"
-        >
-          <template #default="{ row }">
-            {{ row.account_group_version ?? 0 }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="version"
-          :label="t('supplyChain.common.version')"
-          width="90"
-        />
-        <el-table-column
           :label="t('supplyChain.common.actions')"
-          width="240"
+          width="180"
           fixed="right"
         >
           <template #default="{ row }">
@@ -227,392 +214,6 @@
               @click="openBindingEdit(row)"
             >
               {{ t('supplyChain.bindings.edit') }}
-            </el-button>
-            <el-button
-              link
-              type="primary"
-              data-testid="binding-group"
-              @click="openGroupFromBinding(row)"
-            >
-              {{ t('supplyChain.bindings.configureGroup') }}
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
-
-    <el-card
-      class="section-gap supply-chain-notification-group"
-      shadow="never"
-    >
-      <template #header>
-        <div class="card-head">
-          <div>
-            <span class="card-title">{{ t('supplyChain.group.title') }}</span>
-            <span class="card-hint">{{ t('supplyChain.group.hint') }}</span>
-          </div>
-        </div>
-      </template>
-      <el-form
-        :model="groupForm"
-        label-width="170px"
-        data-testid="notification-group-form"
-        @submit.prevent
-      >
-        <el-form-item :label="t('supplyChain.group.groupId')">
-          <el-input
-            v-model="groupForm.group_id"
-            data-testid="group-id"
-            :placeholder="t('supplyChain.group.groupIdPlaceholder')"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.group.expectedVersion')"
-          required
-        >
-          <el-input
-            v-model="groupForm.expected_version"
-            data-testid="group-expected-version"
-            type="number"
-            min="1"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.group.accounts')"
-          required
-        >
-          <el-select
-            v-model="groupForm.channel_account_ids"
-            data-testid="group-accounts"
-            multiple
-            filterable
-            :loading="optionsLoading"
-            :placeholder="t('supplyChain.group.accountsPlaceholder')"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="account in accounts"
-              :key="account.id"
-              :label="accountOptionLabel(account)"
-              :value="String(account.id)"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.group.employees')"
-          required
-        >
-          <el-select
-            v-model="groupForm.employee_user_ids"
-            data-testid="group-employees"
-            multiple
-            filterable
-            :loading="optionsLoading"
-            :placeholder="t('supplyChain.group.employeesPlaceholder')"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="employee in employees"
-              :key="employee.id"
-              :label="employeeOptionLabel(employee)"
-              :value="Number(employee.id)"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.group.reason')"
-          required
-        >
-          <el-input
-            v-model="groupForm.reason"
-            data-testid="group-reason"
-            :placeholder="t('supplyChain.group.reasonPlaceholder')"
-          />
-        </el-form-item>
-        <div class="form-footer">
-          <span
-            data-testid="group-options-summary"
-            class="card-hint"
-          >
-            {{ t('supplyChain.group.optionsSummary', { accounts: accounts.length, employees: employees.length }) }}
-          </span>
-          <el-button
-            type="primary"
-            :loading="groupSaving"
-            data-testid="group-submit"
-            @click="submitGroup"
-          >
-            {{ t('supplyChain.group.submit') }}
-          </el-button>
-        </div>
-      </el-form>
-      <el-alert
-        v-if="savedGroup"
-        data-testid="group-saved-result"
-        type="success"
-        :closable="false"
-        :title="t('supplyChain.group.savedResult', { group: savedGroup.group_id || '-', version: savedGroup.version ?? '-' })"
-        class="section-top-gap"
-      />
-    </el-card>
-
-    <el-card
-      class="section-gap supply-chain-notification-group-list"
-      shadow="never"
-    >
-      <template #header>
-        <div class="card-head">
-          <div>
-            <span class="card-title">{{ t('supplyChain.group.listTitle') }}</span>
-            <span class="card-hint">{{ t('supplyChain.group.listHint') }}</span>
-          </div>
-          <el-button
-            type="primary"
-            :loading="groupsLoading"
-            data-testid="group-list-refresh"
-            @click="loadNotificationGroups"
-          >
-            {{ t('supplyChain.group.listRefresh') }}
-          </el-button>
-        </div>
-      </template>
-      <el-alert
-        v-if="groupsError"
-        data-testid="group-list-error"
-        :title="groupsError"
-        type="error"
-        :closable="false"
-        show-icon
-        class="section-gap"
-      />
-      <el-table
-        v-loading="groupsLoading"
-        :data="notificationGroups"
-        border
-        stripe
-        :empty-text="t('supplyChain.group.listEmpty')"
-        data-testid="group-list-table"
-      >
-        <el-table-column
-          :label="t('supplyChain.group.groupId')"
-          min-width="180"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            {{ row.group_id || row.id || t('supplyChain.common.unset') }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('supplyChain.common.version')"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ row.version ?? t('supplyChain.common.unset') }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('supplyChain.group.accounts')"
-          min-width="200"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            {{ scopeAccountLabels(row.channel_account_ids || []) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('supplyChain.group.employees')"
-          min-width="180"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            {{ employeeListLabel(row.employee_user_ids) }}
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
-
-    <el-card
-      class="section-gap supply-chain-match-scopes"
-      shadow="never"
-    >
-      <template #header>
-        <div class="card-head">
-          <div>
-            <span class="card-title">{{ t('supplyChain.scopes.title') }}</span>
-            <span class="card-hint">{{ t('supplyChain.scopes.hint') }}</span>
-          </div>
-        </div>
-      </template>
-      <div class="form-title">
-        {{ t('supplyChain.scopes.formTitle') }}
-      </div>
-      <el-form
-        :model="scopeForm"
-        label-width="170px"
-        data-testid="scope-grant-form"
-        @submit.prevent
-      >
-        <el-form-item
-          :label="t('supplyChain.scopes.grantGroupId')"
-          required
-        >
-          <el-input
-            v-model="scopeForm.group_id"
-            data-testid="scope-group-id"
-            :placeholder="t('supplyChain.scopes.grantGroupIdPlaceholder')"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.scopes.grantGroupVersion')"
-          required
-        >
-          <el-input
-            v-model="scopeForm.group_version"
-            data-testid="scope-group-version"
-            type="number"
-            min="1"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.scopes.grantAccounts')"
-          required
-        >
-          <el-select
-            v-model="scopeForm.account_ids"
-            data-testid="scope-accounts"
-            multiple
-            filterable
-            :loading="optionsLoading"
-            :placeholder="t('supplyChain.scopes.grantAccountsPlaceholder')"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="account in accounts"
-              :key="account.id"
-              :label="accountOptionLabel(account)"
-              :value="String(account.id)"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.scopes.grantVersion')"
-          required
-        >
-          <el-input
-            v-model="scopeForm.version"
-            data-testid="scope-version"
-            type="number"
-            min="1"
-          />
-        </el-form-item>
-        <el-form-item :label="t('supplyChain.scopes.grantExpiresAt')">
-          <el-date-picker
-            v-model="scopeForm.expires_at"
-            data-testid="scope-expires"
-            type="datetime"
-            :placeholder="t('supplyChain.scopes.grantExpiresAt')"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('supplyChain.scopes.grantReason')"
-          required
-        >
-          <el-input
-            v-model="scopeForm.reason"
-            data-testid="scope-reason"
-            :placeholder="t('supplyChain.scopes.grantReasonPlaceholder')"
-          />
-        </el-form-item>
-        <div class="form-footer">
-          <el-button
-            type="primary"
-            :loading="scopeSaving"
-            data-testid="scope-grant-submit"
-            @click="submitScopeGrant"
-          >
-            {{ t('supplyChain.scopes.grantSubmit') }}
-          </el-button>
-        </div>
-      </el-form>
-
-      <div class="form-title section-top-gap">
-        {{ t('supplyChain.scopes.listTitle') }}
-      </div>
-      <el-table
-        v-loading="scopesLoading"
-        :data="scopes"
-        border
-        stripe
-        :empty-text="t('supplyChain.scopes.empty')"
-        data-testid="scopes-table"
-      >
-        <el-table-column
-          prop="id"
-          :label="t('supplyChain.scopes.id')"
-          min-width="180"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          prop="granted_to_group_id"
-          :label="t('supplyChain.scopes.groupId')"
-          min-width="150"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          prop="group_version"
-          :label="t('supplyChain.scopes.groupVersion')"
-          width="120"
-        />
-        <el-table-column
-          :label="t('supplyChain.scopes.accounts')"
-          min-width="200"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            {{ scopeAccountLabels(row.account_ids) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="version"
-          :label="t('supplyChain.scopes.version')"
-          width="100"
-        />
-        <el-table-column
-          :label="t('supplyChain.scopes.status')"
-          width="110"
-        >
-          <template #default="{ row }">
-            <el-tag
-              size="small"
-              :type="scopeStatusTagType(row.status)"
-            >
-              {{ statusLabel(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('supplyChain.scopes.expiresAt')"
-          min-width="170"
-        >
-          <template #default="{ row }">
-            {{ formatDateTime(row.expires_at) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          :label="t('supplyChain.common.actions')"
-          width="100"
-          fixed="right"
-        >
-          <template #default="{ row }">
-            <el-button
-              v-if="row.status === 'active'"
-              link
-              type="danger"
-              data-testid="scope-revoke"
-              @click="openScopeRevoke(row)"
-            >
-              {{ t('supplyChain.scopes.revoke') }}
             </el-button>
           </template>
         </el-table-column>
@@ -743,6 +344,10 @@
               data-testid="binding-account-label"
             >{{ accountLabel(bindingDialog.channel_account_id) }}</span>
           </el-form-item>
+          <el-form-item :label="t('supplyChain.bindings.owner')">
+            <span>{{ accountOwnerLabel(bindingDialog.channel_account_id) }}</span>
+            <span class="card-hint field-hint">{{ t('supplyChain.bindings.ownerHint') }}</span>
+          </el-form-item>
           <el-form-item
             :label="t('supplyChain.bindings.agent')"
             required
@@ -766,14 +371,7 @@
             <el-switch
               v-model="bindingDialog.enabled"
               data-testid="binding-enabled"
-              :disabled="bindingDialog.mode === 'create'"
             />
-            <span
-              v-if="bindingDialog.mode === 'create'"
-              class="card-hint field-hint"
-            >
-              {{ t('supplyChain.bindings.defaultDisabledHint') }}
-            </span>
           </el-form-item>
           <el-form-item
             :label="t('supplyChain.common.reason')"
@@ -785,12 +383,6 @@
               :placeholder="t('supplyChain.common.reasonPlaceholder')"
             />
           </el-form-item>
-          <p
-            v-if="bindingDialog.mode === 'edit'"
-            class="card-hint"
-          >
-            {{ t('supplyChain.bindings.expectedVersion', { version: bindingDialog.expected_version }) }}
-          </p>
         </el-form>
       </div>
       <template #footer>
@@ -832,24 +424,16 @@
             {{ accountLabel(previewDialog.result.channel_account_id || previewDialog.channel_account_id) }}
           </p>
           <p>
+            <span class="detail-label">{{ t('supplyChain.bindings.owner') }}：</span>
+            {{ accountOwnerLabel(previewDialog.result.channel_account_id || previewDialog.channel_account_id) }}
+          </p>
+          <p>
             <span class="detail-label">{{ t('supplyChain.bindings.previewAgentStatus') }}：</span>
             {{ statusLabel(previewDialog.result.agent_status) }}
           </p>
           <p>
-            <span class="detail-label">{{ t('supplyChain.bindings.previewBindingVersion') }}：</span>
-            {{ previewDialog.result.binding_version ?? 0 }}
-          </p>
-          <p>
-            <span class="detail-label">{{ t('supplyChain.bindings.group') }}：</span>
-            {{ previewDialog.result.account_group_id || t('supplyChain.common.unset') }}
-          </p>
-          <p>
-            <span class="detail-label">{{ t('supplyChain.bindings.previewGroupVersion') }}：</span>
-            {{ previewDialog.result.group_version ?? 0 }}
-          </p>
-          <div>
             <span class="detail-label">{{ t('supplyChain.bindings.previewMissing') }}：</span>
-            <div
+            <span
               data-testid="preview-missing"
               class="missing-list"
             >
@@ -864,8 +448,8 @@
                 </el-tag>
               </template>
               <span v-else>{{ t('supplyChain.bindings.previewNoMissing') }}</span>
-            </div>
-          </div>
+            </span>
+          </p>
         </template>
         <p v-else-if="previewDialog.error">
           {{ previewDialog.error }}
@@ -903,47 +487,6 @@
         </el-button>
       </template>
     </el-dialog>
-
-    <el-dialog
-      v-model="revokeDialog.visible"
-      :title="t('supplyChain.scopes.revokeTitle')"
-      width="min(540px, 94vw)"
-    >
-      <div data-testid="scope-revoke-dialog">
-        <p>{{ t('supplyChain.scopes.revokeTarget', { id: revokeDialog.id }) }}</p>
-        <p data-testid="scope-revoke-version">
-          {{ t('supplyChain.scopes.revokeVersion', { version: revokeDialog.version }) }}
-        </p>
-        <el-form
-          label-width="110px"
-          @submit.prevent
-        >
-          <el-form-item
-            :label="t('supplyChain.scopes.revokeReason')"
-            required
-          >
-            <el-input
-              v-model="revokeDialog.reason"
-              data-testid="scope-revoke-reason"
-              :placeholder="t('supplyChain.scopes.revokeReasonPlaceholder')"
-            />
-          </el-form-item>
-        </el-form>
-      </div>
-      <template #footer>
-        <el-button @click="revokeDialog.visible = false">
-          {{ t('supplyChain.common.cancel') }}
-        </el-button>
-        <el-button
-          type="danger"
-          :loading="revokeDialog.saving"
-          data-testid="scope-revoke-submit"
-          @click="submitScopeRevoke"
-        >
-          {{ t('supplyChain.scopes.revokeSubmit') }}
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -952,7 +495,6 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { channelAccountApi } from '@/api/channelAccount'
-import { listSystemUsers } from '@/api/systemUser'
 import * as supplyChainApi from '@/api/supplyChain'
 
 const { t } = useI18n({ useScope: 'global' })
@@ -960,16 +502,9 @@ const { t } = useI18n({ useScope: 'global' })
 const loadError = ref('')
 const agents = ref([])
 const bindings = ref([])
-const scopes = ref([])
 const accounts = ref([])
-const employees = ref([])
 const agentsLoading = ref(false)
 const bindingsLoading = ref(false)
-const scopesLoading = ref(false)
-const optionsLoading = ref(false)
-const groupsLoading = ref(false)
-const groupsError = ref('')
-const notificationGroups = ref([])
 
 const agentDialog = reactive({ visible: false, saving: false, name: '', reason: '' })
 const agentToggleDialog = reactive({ visible: false, saving: false, agent: null, targetStatus: 'active', reason: '' })
@@ -980,17 +515,10 @@ const bindingDialog = reactive({
   mode: 'create',
   channel_account_id: '',
   agent_id: null,
-  enabled: false,
-  expected_version: 0,
+  enabled: true,
   reason: ''
 })
 const previewDialog = reactive({ visible: false, loading: false, result: null, error: '', channel_account_id: '' })
-const groupForm = reactive({ group_id: '', expected_version: 1, channel_account_ids: [], employee_user_ids: [], reason: '' })
-const groupSaving = ref(false)
-const savedGroup = ref(null)
-const scopeForm = reactive({ group_id: '', group_version: 1, account_ids: [], version: 1, expires_at: null, reason: '' })
-const scopeSaving = ref(false)
-const revokeDialog = reactive({ visible: false, saving: false, id: '', version: 0, reason: '' })
 
 const accountById = computed(() => new Map(accounts.value.map(account => [String(account.id), account])))
 const agentById = computed(() => new Map(agents.value.map(agent => [String(agent.id), agent])))
@@ -998,7 +526,7 @@ const boundAccountIDs = computed(() => new Set(bindings.value.map(binding => Str
 const unboundAccounts = computed(() => accounts.value.filter(account => !boundAccountIDs.value.has(String(account.id))))
 const effectiveBindingCount = computed(() => bindings.value.filter(binding => {
   const agent = agentById.value.get(String(binding.agent_id))
-  return !!binding.enabled && !!binding.account_group_id && Number(binding.account_group_version) > 0 && agent?.status === 'active'
+  return !!binding.enabled && agent?.status === 'active'
 }).length)
 const explicitlyEnabled = computed(() => effectiveBindingCount.value > 0)
 const previewMissing = computed(() => Array.isArray(previewDialog.result?.missing) ? previewDialog.result.missing : [])
@@ -1024,24 +552,33 @@ function accountLabel(id) {
   return account?.name ? `${account.name} (#${id})` : `#${id}`
 }
 
+function parseIDs(value) {
+  if (Array.isArray(value)) return value.map(item => String(item))
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value)
+      if (Array.isArray(parsed)) return parsed.map(item => String(item))
+    } catch {
+      return value.split(',').map(item => item.trim()).filter(Boolean)
+    }
+  }
+  return []
+}
+
+function accountOwnerLabel(id) {
+  if (id === null || id === undefined || id === '') return t('supplyChain.bindings.ownerUnset')
+  const account = accountById.value.get(String(id))
+  if (!account) return `#${id}`
+  const owners = parseIDs(account.owner_user_ids)
+  if (!owners.length) return t('supplyChain.bindings.ownerUnset')
+  const names = Array.isArray(account.owner_names) ? account.owner_names : []
+  if (names.length === owners.length) return names.join('、')
+  return owners.map(ownerID => `#${ownerID}`).join('、')
+}
+
 function agentLabel(id) {
   const agent = agentById.value.get(String(id))
   return agent?.name || (id ? `#${id}` : t('supplyChain.common.unset'))
-}
-
-function employeeOptionLabel(employee) {
-  return `${employee.real_name || employee.username || `#${employee.id}`} (#${employee.id})`
-}
-
-function employeeListLabel(value) {
-  const list = Array.isArray(value) ? value : parseAccountIDs(value)
-  if (!list.length) return t('supplyChain.common.unset')
-  const byID = new Map(employees.value.map(employee => [String(employee.id), employee]))
-  return list.map(id => {
-    const employee = byID.get(String(id))
-    if (employee) return employeeOptionLabel(employee)
-    return `#${id}`
-  }).join(', ')
 }
 
 function accountOptionLabel(account) {
@@ -1061,41 +598,10 @@ function agentStatusTagType(status) {
   return 'info'
 }
 
-function scopeStatusTagType(status) {
-  if (status === 'active') return 'success'
-  if (status === 'revoked') return 'danger'
-  return 'info'
-}
-
-function parseAccountIDs(value) {
-  if (Array.isArray(value)) return value.map(id => String(id))
-  if (typeof value === 'string' && value.trim()) {
-    try {
-      const parsed = JSON.parse(value)
-      if (Array.isArray(parsed)) return parsed.map(id => String(id))
-    } catch {
-      return value.split(',').map(item => item.trim()).filter(Boolean)
-    }
-  }
-  return []
-}
-
-function scopeAccountLabels(value) {
-  const ids = parseAccountIDs(value)
-  if (!ids.length) return t('supplyChain.common.unset')
-  return ids.map(id => accountLabel(id)).join(', ')
-}
-
-function formatDateTime(value) {
-  if (!value) return t('supplyChain.common.unset')
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString()
-}
-
 function missingLabel(code) {
-  const known = ['agent', 'agent_active', 'binding_enabled', 'account_notification_group']
+  const known = ['agent', 'agent_active', 'binding_enabled']
   if (known.includes(code)) return t(`supplyChain.bindings.missing.${code}`)
+  if (code === 'account_notification_group') return t('supplyChain.bindings.ownerUnset')
   return t('supplyChain.bindings.missing.unknown', { code })
 }
 
@@ -1117,85 +623,13 @@ async function loadBindings() {
   }
 }
 
-async function loadScopes() {
-  scopesLoading.value = true
-  try {
-    scopes.value = normalizeList(await supplyChainApi.listSupplyChainMatchScopes())
-  } finally {
-    scopesLoading.value = false
-  }
-}
-
 async function loadOptions() {
-  optionsLoading.value = true
-  try {
-    const [accountResult, employeeResult] = await Promise.all([
-      channelAccountApi.listAccounts(),
-      listSystemUsers({ page: 1, size: 200 })
-    ])
-    accounts.value = normalizeList(accountResult)
-    employees.value = normalizeList(employeeResult)
-  } finally {
-    optionsLoading.value = false
-  }
-}
-
-async function loadNotificationGroups() {
-  groupsLoading.value = true
-  groupsError.value = ''
-  try {
-    if (typeof supplyChainApi.listSupplyChainNotificationGroups !== 'function') {
-      throw new Error(t('supplyChain.group.listError'))
-    }
-    notificationGroups.value = normalizeList(await supplyChainApi.listSupplyChainNotificationGroups())
-  } catch (error) {
-    notificationGroups.value = []
-    groupsError.value = resolveErrorText(error, 'supplyChain.group.listError')
-  } finally {
-    groupsLoading.value = false
-  }
-}
-
-function openAgentDelete(row) {
-  Object.assign(agentDeleteDialog, {
-    visible: true,
-    saving: false,
-    id: row.id,
-    name: row.name || `#${row.id}`,
-    version: Number(row.version || 0),
-    reason: ''
-  })
-}
-
-async function submitAgentDelete() {
-  const reason = agentDeleteDialog.reason.trim()
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.agents.validationReason'))
-    return
-  }
-  agentDeleteDialog.saving = true
-  try {
-    if (typeof supplyChainApi.deleteSupplyChainAgent !== 'function') {
-      throw new Error(t('supplyChain.errors.operationFailed'))
-    }
-    await supplyChainApi.deleteSupplyChainAgent({
-      agent_id: agentDeleteDialog.id,
-      expected_version: agentDeleteDialog.version,
-      reason
-    })
-    ElMessage.success(t('supplyChain.agents.deleteSuccess'))
-    agentDeleteDialog.visible = false
-    await loadAgents().catch(() => {})
-  } catch (error) {
-    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
-  } finally {
-    agentDeleteDialog.saving = false
-  }
+  accounts.value = normalizeList(await channelAccountApi.listAccounts())
 }
 
 async function loadAll() {
   loadError.value = ''
-  const results = await Promise.allSettled([loadAgents(), loadBindings(), loadScopes(), loadOptions()])
+  const results = await Promise.allSettled([loadAgents(), loadBindings(), loadOptions()])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) loadError.value = resolveErrorText(failure.reason, 'supplyChain.errors.loadFailed')
 }
@@ -1264,15 +698,48 @@ async function submitAgentToggle() {
   }
 }
 
+function openAgentDelete(row) {
+  Object.assign(agentDeleteDialog, {
+    visible: true,
+    saving: false,
+    id: row.id,
+    name: row.name || `#${row.id}`,
+    version: Number(row.version || 0),
+    reason: ''
+  })
+}
+
+async function submitAgentDelete() {
+  const reason = agentDeleteDialog.reason.trim()
+  if (!reason) {
+    ElMessage.warning(t('supplyChain.agents.validationReason'))
+    return
+  }
+  agentDeleteDialog.saving = true
+  try {
+    await supplyChainApi.deleteSupplyChainAgent({
+      agent_id: agentDeleteDialog.id,
+      expected_version: agentDeleteDialog.version,
+      reason
+    })
+    ElMessage.success(t('supplyChain.agents.deleteSuccess'))
+    agentDeleteDialog.visible = false
+    await loadAgents().catch(() => {})
+  } catch (error) {
+    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
+  } finally {
+    agentDeleteDialog.saving = false
+  }
+}
+
 function openBindingCreate() {
   Object.assign(bindingDialog, {
     visible: true,
     saving: false,
     mode: 'create',
     channel_account_id: '',
-    agent_id: null,
-    enabled: false,
-    expected_version: 0,
+    agent_id: agents.value.find(agent => agent.status === 'active')?.id ?? null,
+    enabled: true,
     reason: ''
   })
 }
@@ -1285,23 +752,17 @@ function openBindingEdit(row) {
     channel_account_id: String(row.channel_account_id),
     agent_id: Number(row.agent_id),
     enabled: !!row.enabled,
-    expected_version: Number(row.version || 0),
     reason: ''
   })
 }
 
 async function submitBinding() {
-  if (bindingDialog.mode === 'create' && !bindingDialog.channel_account_id) {
+  if (!bindingDialog.channel_account_id) {
     ElMessage.warning(t('supplyChain.bindings.validationAccount'))
     return
   }
   if (bindingDialog.agent_id === null || bindingDialog.agent_id === '') {
     ElMessage.warning(t('supplyChain.bindings.validationAgent'))
-    return
-  }
-  const expectedVersion = bindingDialog.mode === 'create' ? 0 : Number(bindingDialog.expected_version)
-  if (bindingDialog.mode === 'edit' && !(expectedVersion > 0)) {
-    ElMessage.warning(t('supplyChain.bindings.validationVersion'))
     return
   }
   const reason = bindingDialog.reason.trim()
@@ -1311,11 +772,13 @@ async function submitBinding() {
   }
   bindingDialog.saving = true
   try {
-    await supplyChainApi.updateSupplyChainBinding({
-      channel_account_id: String(bindingDialog.channel_account_id),
+    if (typeof supplyChainApi.saveSupplyChainAccountBinding !== 'function') {
+      throw new Error(t('supplyChain.errors.operationFailed'))
+    }
+    await supplyChainApi.saveSupplyChainAccountBinding({
+      channel_account_id: bindingDialog.channel_account_id,
       agent_id: Number(bindingDialog.agent_id),
-      enabled: bindingDialog.mode === 'create' ? false : !!bindingDialog.enabled,
-      expected_version: expectedVersion,
+      enabled: !!bindingDialog.enabled,
       reason
     })
     ElMessage.success(t('supplyChain.bindings.saveSuccess'))
@@ -1337,251 +800,28 @@ async function openBindingPreview(row) {
     channel_account_id: String(row.channel_account_id)
   })
   try {
-    previewDialog.result = await supplyChainApi.previewSupplyChainBinding(String(row.channel_account_id))
+    previewDialog.result = await supplyChainApi.previewSupplyChainBinding(row.channel_account_id)
   } catch (error) {
     previewDialog.error = resolveErrorText(error, 'supplyChain.bindings.previewFailed')
-    ElMessage.error(previewDialog.error)
   } finally {
     previewDialog.loading = false
   }
 }
 
-function openGroupFromBinding(row) {
-  groupForm.group_id = row.account_group_id || ''
-  groupForm.expected_version = Number(row.account_group_version) > 0 ? Number(row.account_group_version) : 1
-  groupForm.channel_account_ids = [String(row.channel_account_id)]
-}
-
-async function submitGroup() {
-  const accountIDs = (groupForm.channel_account_ids || []).map(id => String(id).trim()).filter(Boolean)
-  const employeeIDs = (groupForm.employee_user_ids || [])
-    .map(id => Number(id))
-    .filter(id => Number.isFinite(id) && id > 0)
-  const expectedVersion = Number(groupForm.expected_version)
-  const reason = groupForm.reason.trim()
-  if (!accountIDs.length) {
-    ElMessage.warning(t('supplyChain.group.validationAccounts'))
-    return
-  }
-  if (!employeeIDs.length) {
-    ElMessage.warning(t('supplyChain.group.validationEmployees'))
-    return
-  }
-  if (!(expectedVersion > 0)) {
-    ElMessage.warning(t('supplyChain.group.validationVersion'))
-    return
-  }
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.group.validationReason'))
-    return
-  }
-  const payload = {
-    channel_account_ids: accountIDs,
-    expected_version: expectedVersion,
-    employee_user_ids: employeeIDs,
-    reason
-  }
-  const groupID = groupForm.group_id.trim()
-  if (groupID) payload.group_id = groupID
-  groupSaving.value = true
-  try {
-    const saved = await supplyChainApi.replaceSupplyChainAccountNotificationGroupMembers(payload)
-    savedGroup.value = saved || { group_id: groupID, version: expectedVersion }
-    if (saved?.group_id) groupForm.group_id = saved.group_id
-    if (saved?.version) groupForm.expected_version = Number(saved.version)
-    ElMessage.success(t('supplyChain.group.saveSuccess'))
-    await loadBindings().catch(() => {})
-  } catch (error) {
-    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
-  } finally {
-    groupSaving.value = false
-  }
-}
-
-async function submitScopeGrant() {
-  const groupID = scopeForm.group_id.trim()
-  const groupVersion = Number(scopeForm.group_version)
-  const accountIDs = (scopeForm.account_ids || []).map(id => String(id).trim()).filter(Boolean)
-  const version = Number(scopeForm.version)
-  const reason = scopeForm.reason.trim()
-  if (!groupID) {
-    ElMessage.warning(t('supplyChain.scopes.validationGroup'))
-    return
-  }
-  if (!(groupVersion > 0)) {
-    ElMessage.warning(t('supplyChain.scopes.validationGroupVersion'))
-    return
-  }
-  if (!accountIDs.length) {
-    ElMessage.warning(t('supplyChain.scopes.validationAccounts'))
-    return
-  }
-  if (!(version > 0)) {
-    ElMessage.warning(t('supplyChain.scopes.validationVersion'))
-    return
-  }
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.scopes.validationReason'))
-    return
-  }
-  const payload = {
-    group_id: groupID,
-    group_version: groupVersion,
-    account_ids: accountIDs,
-    version,
-    reason
-  }
-  if (scopeForm.expires_at) {
-    const expiresAt = scopeForm.expires_at instanceof Date ? scopeForm.expires_at : new Date(scopeForm.expires_at)
-    if (!Number.isNaN(expiresAt.getTime())) payload.expires_at = expiresAt.toISOString()
-  }
-  scopeSaving.value = true
-  try {
-    await supplyChainApi.grantSupplyChainMatchScope(payload)
-    ElMessage.success(t('supplyChain.scopes.grantSuccess'))
-    scopeForm.reason = ''
-    scopeForm.expires_at = null
-    await loadScopes().catch(() => {})
-  } catch (error) {
-    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
-  } finally {
-    scopeSaving.value = false
-  }
-}
-
-function openScopeRevoke(row) {
-  Object.assign(revokeDialog, {
-    visible: true,
-    saving: false,
-    id: row.id,
-    version: Number(row.version),
-    reason: ''
-  })
-}
-
-async function submitScopeRevoke() {
-  const reason = revokeDialog.reason.trim()
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.scopes.validationRevokeReason'))
-    return
-  }
-  if (!revokeDialog.id || !(Number(revokeDialog.version) > 0)) {
-    ElMessage.warning(t('supplyChain.scopes.validationVersion'))
-    return
-  }
-  revokeDialog.saving = true
-  try {
-    await supplyChainApi.revokeSupplyChainMatchScope(revokeDialog.id, {
-      reason,
-      version: Number(revokeDialog.version)
-    })
-    ElMessage.success(t('supplyChain.scopes.revokeSuccess'))
-    revokeDialog.visible = false
-    await loadScopes().catch(() => {})
-  } catch (error) {
-    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
-  } finally {
-    revokeDialog.saving = false
-  }
-}
-
-onMounted(loadAll)
+onMounted(() => {
+  loadAll()
+})
 </script>
 
 <style scoped>
-.supply-chain-config-page {
-  padding: 16px;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 20px;
-}
-
-.page-sub {
-  margin: 0;
-  color: #606266;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.status-tags {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.section-gap {
-  margin-bottom: 16px;
-}
-
-.section-top-gap {
-  margin-top: 16px;
-}
-
-.card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.card-title {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-  color: #303133;
-}
-
-.card-hint {
-  display: block;
-  margin-top: 4px;
-  color: #909399;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.form-title {
-  margin-bottom: 12px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #303133;
-}
-
-.form-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.field-hint {
-  margin-left: 12px;
-}
-
-.detail-label {
-  color: #606266;
-}
-
-.missing-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-  min-height: 24px;
-}
-
-.missing-tag {
-  margin: 0;
-}
+.supply-chain-config-page { padding: 16px; }
+.page-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+.page-sub { margin: 4px 0 0; color: #909399; }
+.section-gap { margin-bottom: 16px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.card-title { font-weight: 600; }
+.card-hint { color: #909399; font-size: 12px; margin-left: 8px; }
+.field-hint { display: block; margin-left: 0; margin-top: 4px; }
+.missing-list { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.missing-tag { margin-right: 4px; }
 </style>

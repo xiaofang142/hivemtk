@@ -30,6 +30,7 @@ type SupplyChainConfigRepository interface {
 	UpdateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, expectedVersion uint, reason string) (*model.SupplyChainAgent, error)
 	DeleteAgent(ctx context.Context, actorUserID uint, tenantID uint, agentID uint, expectedVersion uint, reason string) error
 	UpsertBinding(ctx context.Context, actorUserID uint, binding model.SupplyChainAccountBinding, enabled bool, expectedVersion uint, reason string) (*model.SupplyChainAccountBinding, error)
+	SaveAccountBinding(ctx context.Context, actorUserID uint, tenantID uint, channelAccountID string, agentID uint64, enabled bool, reason string) (*model.SupplyChainAccountBinding, error)
 }
 
 type supplyChainConfigRepository struct {

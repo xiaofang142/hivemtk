@@ -40,6 +40,10 @@ func (stub *configServiceStub) ListBindings(context.Context, uint, uint) ([]mode
 func (stub *configServiceStub) UpdateBinding(context.Context, uint, service.SupplyChainBindingUpdateRequest) (*model.SupplyChainAccountBinding, error) {
 	return nil, stub.err
 }
+func (stub *configServiceStub) SaveAccountBinding(_ context.Context, actor uint, request service.SupplyChainAccountBindingSaveRequest) (*model.SupplyChainAccountBinding, error) {
+	stub.actor, stub.request = actor, request
+	return nil, stub.err
+}
 func (stub *configServiceStub) PreviewBinding(_ context.Context, tenantID, actor uint, accountID string) (*service.SupplyChainConfigPreview, error) {
 	stub.tenantID, stub.actor, stub.accountID = tenantID, actor, accountID
 	return nil, stub.err

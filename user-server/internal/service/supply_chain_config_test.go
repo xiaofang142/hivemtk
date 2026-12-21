@@ -65,6 +65,14 @@ func (stub *configRepositoryStub) UpsertBinding(_ context.Context, _ uint, bindi
 	binding.Version = 1
 	return &binding, nil
 }
+func (stub *configRepositoryStub) SaveAccountBinding(_ context.Context, _ uint, tenantID uint, channelAccountID string, agentID uint64, enabled bool, reason string) (*model.SupplyChainAccountBinding, error) {
+	stub.calls++
+	stub.bindings = append(stub.bindings, model.SupplyChainAccountBinding{
+		TenantID: tenantID, ChannelAccountID: channelAccountID, AgentID: agentID, Enabled: enabled, Version: 1,
+	})
+	stub.reasons = append(stub.reasons, reason)
+	return &stub.bindings[len(stub.bindings)-1], nil
+}
 
 func TestSupplyChainConfigService_RequiresCurrentTenantAdminAndValidatesRequests(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 17)

@@ -24,6 +24,10 @@ export function updateSupplyChainBinding(payload) {
   return http.put('/api/supply-chain/config/bindings', payload)
 }
 
+export function saveSupplyChainAccountBinding(payload) {
+  return http.put('/api/supply-chain/config/account-bindings', payload)
+}
+
 export function previewSupplyChainBinding(channelAccountId) {
   return http.get('/api/supply-chain/config/bindings/preview', { channel_account_id: channelAccountId })
 }
