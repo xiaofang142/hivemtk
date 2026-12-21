@@ -84,27 +84,31 @@ func (verifier *SupplyChainPersistedMatchScopeVerifier) VerifyMatchScope(ctx con
 	if err != nil {
 		return errors.Join(ErrSupplyChainMatchScopeDenied, err)
 	}
-	if len(bindings) != len(requestedAccountIDs) {
-		return ErrSupplyChainMatchScopeDenied
-	}
-	for _, binding := range bindings {
-		if binding.TenantID != request.TenantID || !binding.Enabled || binding.Version == 0 ||
-			binding.ChannelAccountID == "" || binding.AccountGroupID != authorization.GrantedToGroupID ||
-			binding.AccountGroupVersion != authorization.GroupVersion ||
-			!containsSupplyChainAccountID(requestedAccountIDs, binding.ChannelAccountID) {
-			return ErrSupplyChainMatchScopeDenied
-		}
-	}
 	assignments, err := verifier.reader.FindAssignments(ctx, request.TenantID, requestedAccountIDs)
 	if err != nil {
 		return errors.Join(ErrSupplyChainMatchScopeDenied, err)
 	}
-	if len(assignments) != len(requestedAccountIDs) {
-		return ErrSupplyChainMatchScopeDenied
-	}
+	assignmentByAccount := make(map[string]model.SupplyChainAccountGroupAssignment, len(assignments))
 	for _, assignment := range assignments {
-		if assignment.TenantID != request.TenantID || assignment.GroupID != authorization.GrantedToGroupID ||
-			assignment.GroupVersion != authorization.GroupVersion || !containsSupplyChainAccountID(requestedAccountIDs, assignment.ChannelAccountID) {
+		if assignment.TenantID != request.TenantID || !containsSupplyChainAccountID(requestedAccountIDs, assignment.ChannelAccountID) {
+			continue
+		}
+		assignmentByAccount[strings.TrimSpace(assignment.ChannelAccountID)] = assignment
+	}
+	for _, binding := range bindings {
+		if binding.TenantID != request.TenantID || strings.TrimSpace(binding.ChannelAccountID) == "" ||
+			!containsSupplyChainAccountID(requestedAccountIDs, binding.ChannelAccountID) {
+			return ErrSupplyChainMatchScopeDenied
+		}
+		if !binding.Enabled {
+			continue
+		}
+		if binding.Version == 0 || binding.AccountGroupID != authorization.GrantedToGroupID ||
+			binding.AccountGroupVersion != authorization.GroupVersion {
+			return ErrSupplyChainMatchScopeDenied
+		}
+		assignment, ok := assignmentByAccount[strings.TrimSpace(binding.ChannelAccountID)]
+		if !ok || assignment.GroupID != authorization.GrantedToGroupID || assignment.GroupVersion != authorization.GroupVersion {
 			return ErrSupplyChainMatchScopeDenied
 		}
 	}

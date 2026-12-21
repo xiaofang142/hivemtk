@@ -115,8 +115,6 @@ func TestSupplyChainPersistedScopeVerifier_RejectsStaleOrIncompleteAuthorization
 		{name: "expired grant", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: authorization, bindings: bindings},
 		{name: "stale version", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 3, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour)), bindings: bindings},
 		{name: "revoked grant", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour), func(grant *model.SupplyChainMatchScopeAuthorization) { grant.Status = model.SupplyChainStatusRevoked }), bindings: bindings},
-		{name: "unbound account", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour)), bindings: bindings[:1]},
-		{name: "binding disabled", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour)), bindings: []model.SupplyChainAccountBinding{bindings[0], {TenantID: 17, ChannelAccountID: "32", AccountGroupID: "group-1", Version: 5, AccountGroupVersion: 3}}},
 		{name: "binding group changed", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour)), bindings: []model.SupplyChainAccountBinding{bindings[0], {TenantID: 17, ChannelAccountID: "32", AccountGroupID: "other-group", Enabled: true, Version: 5, AccountGroupVersion: 3}}, assignments: assignments},
 		{name: "assignment group changed while binding is stale", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour), func(grant *model.SupplyChainMatchScopeAuthorization) { grant.GroupVersion = 3 }), bindings: bindings, assignments: []model.SupplyChainAccountGroupAssignment{{TenantID: 17, ChannelAccountID: "31", GroupID: "group-1", GroupVersion: 3}, {TenantID: 17, ChannelAccountID: "32", GroupID: "other-group", GroupVersion: 4}}},
 		{name: "repository unavailable", request: SupplyChainMatchScopeRequest{TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4, ChannelAccountIDs: []string{"31", "32"}}, authorization: activeScopeAt(now.Add(time.Hour)), bindings: bindings, readerError: errors.New("database unavailable")},
@@ -148,4 +146,31 @@ func activeScopeAt(expiresAt time.Time, modify ...func(*model.SupplyChainMatchSc
 		update(&authorization)
 	}
 	return authorization
+}
+
+func TestSupplyChainPersistedScopeVerifier_AllowsTenantAccountsWithoutEnabledBindings(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	now := time.Date(2026, time.December, 18, 12, 0, 0, 0, time.UTC)
+	authorization := activeScopeAt(now.Add(time.Hour), func(grant *model.SupplyChainMatchScopeAuthorization) { grant.GroupVersion = 3 })
+	authorization.AccountIDsJSON = `["31","32","33"]`
+	verifier := NewSupplyChainPersistedMatchScopeVerifier(supplyChainPersistedScopeReaderFake{
+		authorization: authorization,
+		bindings: []model.SupplyChainAccountBinding{
+			{TenantID: 17, ChannelAccountID: "31", AccountGroupID: "group-1", Enabled: true, Version: 2, AccountGroupVersion: 3},
+			{TenantID: 17, ChannelAccountID: "32", AccountGroupID: "group-1", Enabled: false, Version: 5, AccountGroupVersion: 3},
+		},
+		assignments: []model.SupplyChainAccountGroupAssignment{
+			{TenantID: 17, ChannelAccountID: "31", GroupID: "group-1", GroupVersion: 3},
+		},
+		group: model.SupplyChainAccountNotificationGroup{TenantID: 17, GroupID: "group-1", Version: 3},
+	}, func() time.Time { return now })
+	request := SupplyChainMatchScopeRequest{
+		TenantID: 17, ActorUserID: 23, AuthorizationID: "scope-17", Version: 4,
+		ChannelAccountIDs: []string{"31", "32", "33"},
+	}
+	if err := verifier.VerifyMatchScope(tenant.WithTenantID(context.Background(), 17), request); err != nil {
+		t.Fatalf("scope must accept active tenant accounts without enabled bindings: %v", err)
+	}
 }
