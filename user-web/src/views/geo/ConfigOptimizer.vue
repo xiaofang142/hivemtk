@@ -188,6 +188,8 @@
             <el-form-item label="默认生成模型">
               <el-select
                 v-model="config.default_model"
+                clearable
+                placeholder="使用默认模型"
                 style="width: 100%"
               >
                 <el-option
@@ -202,8 +204,10 @@
               <el-select
                 v-model="config.verify_models"
                 multiple
+                clearable
                 collapse-tags
                 collapse-tags-tooltip
+                placeholder="使用默认模型"
                 style="width: 100%"
               >
                 <el-option
@@ -312,18 +316,12 @@ const loadModelOptions = async () => {
       seen.add(o.value)
       return true
     })
-    if (options.length) {
-      if (!config.default_model || !options.some((o) => o.value === config.default_model)) {
-        config.default_model = options[0].value
-      }
-      if (Array.isArray(config.verify_models)) {
-        config.verify_models = config.verify_models.filter((v) =>
-          options.some((o) => o.value === v)
-        )
-      }
-      if (!config.verify_models.length) {
-        config.verify_models = [options[0].value]
-      }
+    const validValues = new Set(modelOptions.value.map((o) => o.value))
+    if (config.default_model && !validValues.has(config.default_model)) {
+      config.default_model = ''
+    }
+    if (Array.isArray(config.verify_models)) {
+      config.verify_models = config.verify_models.filter((v) => validValues.has(v))
     }
   } catch (e) {
     console.warn('加载可用模型列表失败:', e.message)
@@ -414,11 +412,15 @@ const loadConfig = async () => {
     config.advantages = splitCN(res?.advantages);
     config.competitors = splitCN(res?.competitors)
     config.negative_keywords = splitCN(res?.negative_keywords)
-    config.default_model = res?.default_model || config.default_model || modelOptions.value?.[0]?.value || ''
-    const verifyFromDB = splitCN(res?.verify_models)
-    config.verify_models = verifyFromDB.length
-      ? verifyFromDB
-      : (config.verify_models.length ? config.verify_models : (modelOptions.value?.[0] ? [modelOptions.value[0].value] : []))
+    config.default_model = res?.default_model ?? ''
+    config.verify_models = splitCN(res?.verify_models)
+    if (modelOptions.value.length) {
+      const validValues = new Set(modelOptions.value.map((o) => o.value))
+      if (config.default_model && !validValues.has(config.default_model)) {
+        config.default_model = ''
+      }
+      config.verify_models = config.verify_models.filter((v) => validValues.has(v))
+    }
     config.product_category = res?.product_category || ''
     config.target_audience = res?.target_audience || ''
     config.key_features = res?.key_features || ''
@@ -434,10 +436,6 @@ const loadConfig = async () => {
 const handleSave = async () => {
   if (saving.value) return
   const brand = config.brand.trim()
-  if (!brand) {
-    ElMessage.warning('请填写品牌名称')
-    return
-  }
   const domain = config.domain.trim()
   if (domain && !isValidDomain(domain)) {
     ElMessage.warning('请输入有效的官网域名，如 example.com（不含协议、端口或路径）')

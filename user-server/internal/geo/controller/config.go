@@ -40,7 +40,7 @@ func (c *ConfigController) GetConfig(ctx *gin.Context) {
 // PUT /geo/config
 func (c *ConfigController) UpdateConfig(ctx *gin.Context) {
 	var req struct {
-		Brand            string    `json:"brand"`
+		Brand            *string   `json:"brand"`
 		BrandDescription *string   `json:"brand_description"`
 		Advantages       *string   `json:"advantages"`
 		Competitors      *[]string `json:"competitors"`

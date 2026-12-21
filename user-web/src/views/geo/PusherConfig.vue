@@ -291,7 +291,7 @@ async function save() {
     }
     ElMessage.success('已保存')
     dialogVisible.value = false
-    load()
+    await load()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error(e?.response?.data?.message || '保存失败')
   } finally {

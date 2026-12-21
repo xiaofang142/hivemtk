@@ -42,7 +42,8 @@ func (s *ConfigService) GetConfig(ctx context.Context) (*model.GeoConfig, error)
 // 用结构体而不是长参数列表：产品叙事的 5 个字段加进来后，位置参数已经 13 个，
 // 调用点错位不会编译报错（同型 string 太多），排查成本高。
 type ConfigUpdateInput struct {
-	Brand string
+	// Brand 指针：nil=保留，非 nil（可空）=覆盖；空串表示显式清空。
+	Brand *string
 	// DefaultModel/VerifyModels 指针：nil=保留，非 nil（可空）=覆盖。
 	// 默认生成模型此前只存不用，现在由内容生成/优化读取（见 ContentService.resolveProvider）。
 	DefaultModel *string
@@ -74,8 +75,8 @@ func (s *ConfigService) UpdateConfig(ctx context.Context, in ConfigUpdateInput) 
 		}
 		existing = &model.GeoConfig{Language: "zh"}
 	}
-	if in.Brand != "" {
-		existing.BrandName = in.Brand
+	if in.Brand != nil {
+		existing.BrandName = strings.TrimSpace(*in.Brand)
 	}
 	if in.BrandDescription != nil {
 		existing.BrandDescription = strings.TrimSpace(*in.BrandDescription)

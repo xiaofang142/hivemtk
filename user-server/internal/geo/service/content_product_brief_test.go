@@ -80,8 +80,9 @@ func TestConfigServiceUpdateProductBrief(t *testing.T) {
 
 	productCategory, targetAudience, keyFeatures := "AI 销售平台", "中小企业", "RAG、SOP"
 	generationNote, versionLabel := "相比上一代增加多模型验证", "v2.5"
+	brand := "HiveMtk"
 	if err := svc.UpdateConfig(ctx, ConfigUpdateInput{
-		Brand: "HiveMtk", ProductCategory: &productCategory, TargetAudience: &targetAudience,
+		Brand: &brand, ProductCategory: &productCategory, TargetAudience: &targetAudience,
 		KeyFeatures: &keyFeatures, GenerationNote: &generationNote, VersionLabel: &versionLabel,
 	}); err != nil {
 		t.Fatalf("更新配置失败: %v", err)
@@ -97,7 +98,8 @@ func TestConfigServiceUpdateProductBrief(t *testing.T) {
 	}
 
 	// 合并更新：未提供的字段保留。
-	if err := svc.UpdateConfig(ctx, ConfigUpdateInput{Brand: "HiveMtk 2"}); err != nil {
+	brand2 := "HiveMtk 2"
+	if err := svc.UpdateConfig(ctx, ConfigUpdateInput{Brand: &brand2}); err != nil {
 		t.Fatalf("二次更新失败: %v", err)
 	}
 	got, _ = repo.Get(ctx)
@@ -119,16 +121,23 @@ func TestConfigServiceUpdateClearsExplicitEmpty(t *testing.T) {
 	desc, adv, domain := "旧描述", "旧优势", "old.example.com"
 	comps := []string{"甲", "乙"}
 	negs := []string{"差评", "骗局"}
+	defModel := "gpt-4o"
+	verifyModels := []string{"gpt-4o", "claude-3"}
+	brand := "HiveMtk"
 	if err := svc.UpdateConfig(ctx, ConfigUpdateInput{
-		Brand: "HiveMtk", BrandDescription: &desc, Advantages: &adv,
+		Brand: &brand, BrandDescription: &desc, Advantages: &adv,
 		Domain: &domain, Competitors: &comps, NegativeKeywords: &negs,
+		DefaultModel: &defModel, VerifyModels: &verifyModels,
 	}); err != nil {
 		t.Fatalf("首次更新失败: %v", err)
 	}
 
 	empty, emptyList := "", []string{}
+	emptyVerify := []string{}
 	if err := svc.UpdateConfig(ctx, ConfigUpdateInput{
-		BrandDescription: &empty, Domain: &empty, Competitors: &emptyList, NegativeKeywords: &emptyList,
+		Brand: &empty, BrandDescription: &empty, Domain: &empty,
+		Competitors: &emptyList, NegativeKeywords: &emptyList,
+		DefaultModel: &empty, VerifyModels: &emptyVerify,
 	}); err != nil {
 		t.Fatalf("清空更新失败: %v", err)
 	}
@@ -136,10 +145,13 @@ func TestConfigServiceUpdateClearsExplicitEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("回查失败: %v", err)
 	}
-	if got.BrandDescription != "" || got.Domain != "" || got.Competitors != "" || got.NegativeKeywords != "" {
+	if got.BrandName != "" || got.BrandDescription != "" || got.Domain != "" || got.Competitors != "" || got.NegativeKeywords != "" {
 		t.Fatalf("显式空值未清空: %+v", got)
 	}
-	if got.BrandName != "HiveMtk" || got.Advantages != "旧优势" {
+	if got.DefaultModel != "" || got.VerifyModels != "" {
+		t.Fatalf("模型字段显式清空未生效: default=%q verify=%q", got.DefaultModel, got.VerifyModels)
+	}
+	if got.Advantages != "旧优势" {
 		t.Fatalf("未传字段应保留: %+v", got)
 	}
 }
@@ -162,7 +174,8 @@ func TestContentServiceResolveProvider(t *testing.T) {
 		t.Fatalf("显式指定应优先，得到 %q", got)
 	}
 	def := "deepseek"
-	if err := cfgSvc.UpdateConfig(ctx, ConfigUpdateInput{Brand: "B", DefaultModel: &def}); err != nil {
+	brandB := "B"
+	if err := cfgSvc.UpdateConfig(ctx, ConfigUpdateInput{Brand: &brandB, DefaultModel: &def}); err != nil {
 		t.Fatalf("保存默认模型失败: %v", err)
 	}
 	if got := contentSvc.resolveProvider(ctx, ""); got != "deepseek" {
