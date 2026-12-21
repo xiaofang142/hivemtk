@@ -166,6 +166,14 @@ describe('FAQ 归属和匹配', () => {
     expect(router.currentRoute.value.path).toBe('/faq/list')
   })
 
+  it('匹配测试卡片点击后进入列表并触发匹配入口', async () => {
+    await mountPage('/faq')
+    await wrapper.get('.el-col:nth-child(2) .entry-card').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/faq/list')
+    expect(router.currentRoute.value.redirectedFrom?.query?.match).toBe('1')
+  })
+
   it('通用匹配独立选择智能体并按结果 DTO 展示置信度和空结果', async () => {
     fetchAgents.mockResolvedValue({ list: [active, owner], total: 2 })
     http.post.mockResolvedValueOnce([matchedFaq]).mockResolvedValueOnce([])

@@ -45,6 +45,7 @@
         <el-card
           shadow="hover"
           class="entry-card"
+          @click="$router.push({ path: '/faq/list', query: { match: '1' } })"
         >
           <div class="entry-icon">
             <el-icon><Aim /></el-icon>
@@ -58,7 +59,6 @@
           <el-button
             type="primary"
             plain
-            @click="$router.push({ path: '/faq/list', query: { match: '1' } })"
           >
             {{ t('faqAudit.open') }}
             <el-icon class="el-icon--right">
@@ -71,6 +71,7 @@
         <el-card
           shadow="hover"
           class="entry-card"
+          @click="$router.push('/faq/list')"
         >
           <div class="entry-icon">
             <el-icon><Connection /></el-icon>
@@ -84,7 +85,6 @@
           <el-button
             type="primary"
             plain
-            @click="$router.push('/faq/list')"
           >
             {{ t('faqAudit.manageFaq') }}
             <el-icon class="el-icon--right">
