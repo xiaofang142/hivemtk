@@ -2405,3 +2405,15 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 测试：
   - 前端相关 16 个测试文件 400 用例全部通过（含 supply_chain_config、api_supplyChain、account_manage_supply_chain_binding 及渠道账号相关测试），耗时 27.13s。
   - 后端定向 `SupplyChain|Registry|Initial`：service/controller/migration/router 全部通过（service 34.866s、controller 1.192s、migration 0.082s、router 18.140s）；repository 仅既有他人未提交 schema 改动导致 `TestSupplyChainTaskSchemaAvailableAcceptsAbsentAndCompleteSchemaAndRejectsPartialSchema` 失败，本轮新增提示词 loader 测试通过。
+
+### 2026-12-21 11:50 生产发布登记（供应链配置页五点简化 v3.185.0）
+
+- 代码提交：`e220ed144`（`feat(supply-chain): simplify config with agent prompts and account binding`，已推送 `gitee-upstream`/`upstream`）。
+- 后端部署：`deploy/deploy-api.sh --skip-tests` 从 clean worktree 构建；二进制 sha256=`bcc4c07d0bbfe98e…`，内嵌 revision `e220ed144`；回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-114722`；容器启动 `2026-12-21T03:50:32.699485252Z`；容器内与公网 health 返回 `status=ok`（database/embedding/inference/migration/redis 检查均 ok），未登录 `PUT /api/supply-chain/config/account-bindings` 返回 401。
+- 数据迁移：`v3.185.0`（`供应链智能体用户提示词`）在 `2026-12-21 11:50:41.760554+08` 完成，`migration_records.status=completed`、`error_message` 为空；为 `supply_chain_agents` 增加 `system_prompt` 列。
+- 前端部署（链 D）：buildId=`e220ed144-1797825120323`，buildTime=`2026-12-21T03:52:08.339Z`，入口 `assets/index-Dx8qiErF.js`；本地/远端 sha256：
+  - `index.html` `cc02137f6bac5cc56070de995e4e2c52722d835549ce8d03c5217c142b191268`
+  - `version.json` `50ca9f90e008885e6ea1331d7e4f97e06b9a76c1d28ad7907b36d8566a3a0dc3`
+  - `assets/index-Dx8qiErF.js` `adf3032c57a20fc9d3b3f97ab9d94d640c03f6d033061cf632cd5a14dc854121`
+- 前端快照：`/www/wwwroot/hivemtk/user-web.snapshot-20261221-115233.tgz`（仅保留最新一份）；rsync 排除 `.user.ini`，其 sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- 验证证据：前端相关测试 16 文件 / 400 用例通过；后端 `service`/`controller`/`migration`/`router` 定向回归通过，`repository` 仅受其他会话未提交的 schema 判定改动影响，既有 `TestSupplyChainTaskSchemaAvailableAcceptsAbsentAndCompleteSchemaAndRejectsPartialSchema` 失败，其余通过；本轮未覆盖他人未提交的 `AGENTS.md`、`supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go`。
