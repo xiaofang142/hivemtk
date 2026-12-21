@@ -429,7 +429,14 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryCustomerName
 		names[customer.ID] = customer.Name
 	}
 	for index := range items {
-		items[index].CustomerName = names[items[index].CustomerID]
+		name := names[items[index].CustomerID]
+		if name == "" && strings.TrimSpace(items[index].CustomerID) != "" {
+			customer, err := resolveSupplyChainCustomerForItem(ctx, provider.database, tenantID, items[index].ItemID, items[index].CustomerID, items[index].SourceAccountID)
+			if err == nil && customer != nil {
+				name = customer.Name
+			}
+		}
+		items[index].CustomerName = name
 	}
 	return nil
 }

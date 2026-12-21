@@ -244,15 +244,9 @@ func loadSupplyChainNotificationDetailSide(
 	if revisionRow.TenantID != tenantID || revisionRow.ItemID != itemID || revisionRow.Revision != revision {
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
-	var customer model.Customer
-	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, item.CustomerID).First(&customer).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
-		}
-		return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
-	}
-	if customer.TenantID != tenantID || customer.ID != item.CustomerID || customer.MergedIntoID != "" || strings.TrimSpace(customer.Name) == "" {
-		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
+	customer, err := resolveSupplyChainCustomerForItem(ctx, database, tenantID, item.ID, item.CustomerID, item.SourceAccountID)
+	if err != nil {
+		return SupplyChainNotificationDetailSide{}, err
 	}
 	accountID := strings.TrimSpace(item.SourceAccountID)
 	var binding model.SupplyChainAccountBinding
@@ -382,7 +376,7 @@ func loadSupplyChainNotificationDetailSide(
 		timeLocationParts = append(timeLocationParts, value)
 	}
 	return SupplyChainNotificationDetailSide{
-		TenantID: tenantID, CustomerID: customer.ID, CustomerName: strings.TrimSpace(customer.Name),
+		TenantID: tenantID, CustomerID: item.CustomerID, CustomerName: strings.TrimSpace(customer.Name),
 		Channel: channelName, AccountID: accountID, AccountName: accountName, Role: item.Role,
 		ItemID: item.ID, ItemName: itemName, Specification: specification, Price: price,
 		TimeLocation: strings.Join(timeLocationParts, " "),
