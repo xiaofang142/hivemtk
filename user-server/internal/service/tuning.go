@@ -40,7 +40,7 @@ type TuningService interface {
 
 	ListChampionBaselines(ctx context.Context) ([]model.ChampionBaseline, error)
 
-	ListFeedbackEvents(ctx context.Context, sessionID, signalKey string, page, pageSize int, cursor pagination.Cursor) ([]model.FeedbackEvent, int64, error)
+	ListFeedbackEvents(ctx context.Context, sessionID, signalKey, eventType string, page, pageSize int, cursor pagination.Cursor) ([]model.FeedbackEvent, int64, error)
 	StatsFeedbackEvents(ctx context.Context, since time.Time) (map[string]int64, error)
 
 	ListChampionDialogues(ctx context.Context, intent, industry string, page, pageSize int, cursor pagination.Cursor) ([]model.ChampionDialogue, int64, error)
@@ -170,8 +170,8 @@ func (s *tuningService) ListChampionBaselines(ctx context.Context) ([]model.Cham
 	return s.baselineRepo.ListEnabledModels(ctx)
 }
 
-func (s *tuningService) ListFeedbackEvents(ctx context.Context, sessionID, signalKey string, page, pageSize int, cursor pagination.Cursor) ([]model.FeedbackEvent, int64, error) {
-	return s.feedbackRepo.ListFeedbackEvents(ctx, sessionID, signalKey, page, pageSize, cursor)
+func (s *tuningService) ListFeedbackEvents(ctx context.Context, sessionID, signalKey, eventType string, page, pageSize int, cursor pagination.Cursor) ([]model.FeedbackEvent, int64, error) {
+	return s.feedbackRepo.ListFeedbackEvents(ctx, sessionID, signalKey, eventType, page, pageSize, cursor)
 }
 
 func (s *tuningService) StatsFeedbackEvents(ctx context.Context, since time.Time) (map[string]int64, error) {

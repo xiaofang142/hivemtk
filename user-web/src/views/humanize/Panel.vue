@@ -106,58 +106,59 @@
               width="160"
             />
             <el-table-column
-              prop="rule_score"
-              label="规则评分"
+              prop="evaluator_type"
+              label="评估器"
               width="100"
             >
               <template #default="{ row }">
-                <el-tag :type="confTagType(row.rule_score)">
-                  {{ (row.rule_score || 0).toFixed(3) }}
+                <el-tag :type="row.evaluator_type === 'llm' ? 'primary' : 'info'">
+                  {{ row.evaluator_type === 'llm' ? 'LLM' : '规则' }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column
-              prop="llm_score"
-              label="LLM 评分"
-              width="100"
-            >
-              <template #default="{ row }">
-                {{ (row.llm_score || 0).toFixed(3) }}
-              </template>
-            </el-table-column>
-            <el-table-column
-              prop="final_score"
+              prop="total_score"
               label="综合评分"
               width="100"
             >
               <template #default="{ row }">
                 <el-tag
-                  :type="confTagType(row.final_score)"
+                  :type="confTagType(row.total_score)"
                   effect="dark"
                 >
-                  {{ (row.final_score || 0).toFixed(3) }}
+                  {{ Number(row.total_score || 0).toFixed(3) }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column
-              prop="regenerated"
-              label="是否重生成"
+              prop="passed"
+              label="是否通过"
               width="100"
             >
               <template #default="{ row }">
-                <el-tag :type="row.regenerated ? 'warning' : 'info'">
-                  {{ row.regenerated ? '是' : '否' }}
+                <el-tag :type="row.passed ? 'success' : 'danger'">
+                  {{ row.passed ? '通过' : '未通过' }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column
-              prop="issues"
+              prop="attempt_count"
+              label="重试次数"
+              width="100"
+            >
+              <template #default="{ row }">
+                <el-tag :type="(row.attempt_count || 1) > 1 ? 'warning' : 'info'">
+                  {{ row.attempt_count || 1 }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column
               label="问题标签"
               min-width="180"
             >
               <template #default="{ row }">
                 <el-tag
-                  v-for="tag in (row.issues || [])"
+                  v-for="tag in scoreIssueTags(row)"
                   :key="tag"
                   size="small"
                   type="danger"
@@ -166,7 +167,7 @@
                   {{ tag }}
                 </el-tag>
                 <span
-                  v-if="!row.issues || row.issues.length === 0"
+                  v-if="scoreIssueTags(row).length === 0"
                   class="muted"
                 >-</span>
               </template>
@@ -220,47 +221,49 @@
               width="80"
             />
             <el-table-column
-              prop="scenario"
               label="场景"
-              width="160"
-            />
+              min-width="220"
+            >
+              <template #default="{ row }">
+                {{ baselineScenario(row) }}
+              </template>
+            </el-table-column>
             <el-table-column
-              prop="staff_id"
-              label="销冠 ID"
+              prop="sample_count"
+              label="样本数"
               width="100"
             />
             <el-table-column
-              prop="avg_reward"
-              label="平均奖励"
+              label="平均分"
               width="100"
             >
               <template #default="{ row }">
-                <el-tag :type="confTagType(row.avg_reward)">
-                  {{ (row.avg_reward || 0).toFixed(3) }}
+                <el-tag :type="confTagType(baselineAvg(row))">
+                  {{ baselineAvg(row).toFixed(3) }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column
-              prop="dialogue_count"
-              label="对话数"
-              width="100"
+              prop="version"
+              label="版本"
+              width="80"
             />
             <el-table-column
-              prop="scripts"
-              label="提取话术数"
-              width="100"
+              label="状态"
+              width="90"
             >
               <template #default="{ row }">
-                {{ (row.scripts || []).length }}
+                <el-tag :type="row.enabled ? 'success' : 'info'">
+                  {{ row.enabled ? '启用' : '停用' }}
+                </el-tag>
               </template>
             </el-table-column>
             <el-table-column
-              prop="updated_at"
               label="更新时间"
               width="170"
             >
               <template #default="{ row }">
-                {{ formatTime(row.updated_at) }}
+                {{ formatTime(row.created_at) }}
               </template>
             </el-table-column>
             <el-table-column
@@ -273,7 +276,7 @@
                   size="small"
                   @click="viewBaselineScripts(row)"
                 >
-                  查看话术
+                  查看详情
                 </el-button>
               </template>
             </el-table-column>
@@ -312,14 +315,23 @@
               width="160"
             />
             <el-table-column
-              prop="score"
+              prop="total_score"
               label="评分"
               width="100"
             >
               <template #default="{ row }">
                 <el-tag type="danger">
-                  {{ (row.score || 0).toFixed(3) }}
+                  {{ Number(row.total_score || 0).toFixed(3) }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column
+              prop="sample_type"
+              label="类型"
+              width="140"
+            >
+              <template #default="{ row }">
+                {{ row.sample_type || '-' }}
               </template>
             </el-table-column>
             <el-table-column
@@ -329,13 +341,12 @@
               show-overflow-tooltip
             />
             <el-table-column
-              prop="issues"
               label="问题标签"
               min-width="180"
             >
               <template #default="{ row }">
                 <el-tag
-                  v-for="tag in (row.issues || [])"
+                  v-for="tag in lowQualityIssueTags(row)"
                   :key="tag"
                   size="small"
                   type="danger"
@@ -344,7 +355,7 @@
                   {{ tag }}
                 </el-tag>
                 <span
-                  v-if="!row.issues || row.issues.length === 0"
+                  v-if="lowQualityIssueTags(row).length === 0"
                   class="muted"
                 >-</span>
               </template>
@@ -376,33 +387,20 @@
     
     <el-dialog
       v-model="scriptsDialogVisible"
-      title="销冠基线话术"
+      title="销冠基线详情"
       width="720px"
     >
       <div v-if="currentBaseline">
-        <p><strong>场景：</strong>{{ currentBaseline.scenario }} · <strong>销冠：</strong>{{ currentBaseline.staff_id }} · <strong>平均奖励：</strong>{{ (currentBaseline.avg_reward || 0).toFixed(3) }}</p>
+        <p><strong>场景：</strong>{{ baselineScenario(currentBaseline) }} · <strong>版本：</strong>{{ currentBaseline.version }} · <strong>样本数：</strong>{{ currentBaseline.sample_count }}</p>
         <el-divider />
-        <div
-          v-for="(s, i) in (currentBaseline.scripts || [])"
-          :key="i"
-          class="script-item"
-        >
-          <h4>{{ s.title || '话术 ' + (i + 1) }}</h4>
-          <p class="script-content">
-            {{ s.content }}
-          </p>
-          <p
-            v-if="s.tags"
-            class="muted"
-          >
-            标签：{{ (s.tags || []).join('、') }}
-          </p>
-          <el-divider v-if="i < (currentBaseline.scripts || []).length - 1" />
-        </div>
-        <el-empty
-          v-if="!currentBaseline.scripts || currentBaseline.scripts.length === 0"
-          description="暂无话术"
-        />
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="自然度">{{ Number(currentBaseline.naturalness || 0).toFixed(3) }}</el-descriptions-item>
+          <el-descriptions-item label="简洁度">{{ Number(currentBaseline.conciseness || 0).toFixed(3) }}</el-descriptions-item>
+          <el-descriptions-item label="共情度">{{ Number(currentBaseline.empathy || 0).toFixed(3) }}</el-descriptions-item>
+          <el-descriptions-item label="专业度">{{ Number(currentBaseline.professionalism || 0).toFixed(3) }}</el-descriptions-item>
+          <el-descriptions-item label="说服力">{{ Number(currentBaseline.persuasiveness || 0).toFixed(3) }}</el-descriptions-item>
+          <el-descriptions-item label="标准差">{{ Number(currentBaseline.sample_stddev || 0).toFixed(3) }}</el-descriptions-item>
+        </el-descriptions>
       </div>
     </el-dialog>
   </div>
@@ -513,8 +511,9 @@ function viewBaselineScripts(row) {
 }
 
 function confTagType(v) {
-  if (v >= 0.7) return 'success'
-  if (v >= 0.5) return 'warning'
+  const n = Number(v || 0)
+  if (n >= 0.7) return 'success'
+  if (n >= 0.5) return 'warning'
   return 'danger'
 }
 function formatTime(t) {
@@ -524,6 +523,51 @@ function formatTime(t) {
   } catch {
     return t
   }
+}
+
+function parseJsonMaybe(v) {
+  if (!v) return null
+  if (typeof v === 'object') return v
+  if (typeof v !== 'string') return null
+  try { return JSON.parse(v) } catch { return null }
+}
+
+function scoreIssueTags(row) {
+  if (!row || row.passed) return []
+  const reason = parseJsonMaybe(row.reason_json)
+  if (reason && typeof reason === 'object' && !Array.isArray(reason)) {
+    const tags = Object.entries(reason)
+      .filter(([, msg]) => typeof msg === 'string' && msg.trim() && msg.trim() !== 'ok')
+      .map(([dim]) => dim)
+    if (tags.length) return tags
+  }
+  return ['未通过']
+}
+
+function lowQualityIssueTags(row) {
+  const tags = []
+  if (row?.sample_type) tags.push(String(row.sample_type))
+  const dims = parseJsonMaybe(row?.dimension_scores)
+  if (dims && typeof dims === 'object' && !Array.isArray(dims)) {
+    for (const [k, v] of Object.entries(dims)) {
+      const n = Number(v)
+      if (Number.isFinite(n) && n < 0.6) tags.push(`${k}:${n.toFixed(2)}`)
+    }
+  }
+  return [...new Set(tags)]
+}
+
+function baselineScenario(row) {
+  const parts = [row?.persona, row?.industry, row?.intent].map((x) => (x || '').trim()).filter(Boolean)
+  return parts.length ? parts.join(' / ') : '-'
+}
+
+function baselineAvg(row) {
+  const vals = [row?.naturalness, row?.conciseness, row?.empathy, row?.professionalism, row?.persuasiveness]
+    .map((x) => Number(x))
+    .filter((x) => Number.isFinite(x))
+  if (!vals.length) return 0
+  return vals.reduce((a, b) => a + b, 0) / vals.length
 }
 
 onMounted(async () => {

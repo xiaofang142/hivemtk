@@ -490,20 +490,29 @@
               </template>
             </el-table-column>
             <el-table-column
-              prop="successes"
               label="成功"
               width="80"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.success_trials ?? row.successes ?? 0 }}
+              </template>
+            </el-table-column>
             <el-table-column
-              prop="failures"
               label="失败"
               width="80"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.failures ?? Math.max(0, (row.total_trials ?? row.trials ?? 0) - (row.success_trials ?? row.successes ?? 0)) }}
+              </template>
+            </el-table-column>
             <el-table-column
-              prop="trials"
               label="试验数"
               width="80"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.total_trials ?? row.trials ?? 0 }}
+              </template>
+            </el-table-column>
             <el-table-column
               prop="current_traffic_pct"
               label="当前流量%"

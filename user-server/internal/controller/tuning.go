@@ -222,9 +222,10 @@ func (c *TuningController) ListFeedbackEvents(ctx *gin.Context) {
 	}
 	sessionID := ctx.Query("session_id")
 	signalKey := ctx.Query("signal_key")
+	eventType := ctx.Query("event_type")
 	cursor := cursorpkg.Cursor(ctx.Query("cursor"))
 
-	rows, total, err := c.svc.ListFeedbackEvents(ctx.Request.Context(), sessionID, signalKey, page, pageSize, cursor)
+	rows, total, err := c.svc.ListFeedbackEvents(ctx.Request.Context(), sessionID, signalKey, eventType, page, pageSize, cursor)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询失败，请稍后重试")
 		return

@@ -453,8 +453,8 @@ async function ignoreCluster(row) {
 const detailVisible = ref(false)
 const detail = ref(null)
 async function openDetail(row) {
-  const { data } = await unknownQuestionApi.get(row.id)
-  detail.value = data?.data || data
+  const d = await unknownQuestionApi.get(row.id)
+  detail.value = d?.question ? d : (d?.data || d)
   detailVisible.value = true
 }
 
@@ -488,10 +488,10 @@ async function doAdopt() {
   adopting.value = true
   try {
     const payload = { action: 'adopt', answer: adoptForm.answer, category: adoptForm.category || undefined }
-    const { data } = adoptIsCluster.value
+    const res = adoptIsCluster.value
       ? await unknownQuestionApi.clusterReview(adoptTarget.value.id, payload)
       : await unknownQuestionApi.review(adoptTarget.value.id, payload)
-    const d = data?.data || data
+    const d = res?.data || res
     ElMessage.success(`已采纳并写回 FAQ（faq_id=${d?.faq_id}）`)
     adoptVisible.value = false
     refresh()

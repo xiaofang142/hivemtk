@@ -47,13 +47,16 @@ func NewFeedbackLoopRepository() *FeedbackLoopRepository {
 
 // ListFeedbackEvents 反馈事件分页列表
 // 支持 cursor-based keyset 分页（向后兼容 offset 分页）
-func (r *FeedbackLoopRepository) ListFeedbackEvents(ctx context.Context, sessionID, signalKey string, page, pageSize int, cursor pagination.Cursor) ([]model.FeedbackEvent, int64, error) {
+func (r *FeedbackLoopRepository) ListFeedbackEvents(ctx context.Context, sessionID, signalKey, eventType string, page, pageSize int, cursor pagination.Cursor) ([]model.FeedbackEvent, int64, error) {
 	q := r.db.WithContext(ctx).Model(&model.FeedbackEvent{})
 	if sessionID != "" {
 		q = q.Where("session_id = ?", sessionID)
 	}
 	if signalKey != "" {
 		q = q.Where("signal_key = ?", signalKey)
+	}
+	if eventType != "" {
+		q = q.Where("event_type = ?", eventType)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
