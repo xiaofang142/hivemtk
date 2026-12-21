@@ -22,6 +22,13 @@ vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn() }))
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn() } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
 
+vi.mock('@/api/supplyChain', () => ({
+  listSupplyChainAgents: vi.fn().mockResolvedValue([]),
+  listSupplyChainBindings: vi.fn().mockResolvedValue([]),
+  saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
+}))
+
+
 const agents = [
   { id: 41, name: '销售回复', agent_type: 'sales' },
   { id: 42, name: '客服回复', agent_type: 'customer_service' },

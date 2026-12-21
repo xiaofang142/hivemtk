@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -152,5 +153,62 @@ func TestSupplyChainConfigService_PreviewRequiresAdminAndReportsMissingEnablePre
 	}
 	if _, err := service.NewSupplyChainConfigService(nil).ListAgents(ctx, 17, 23); !errors.Is(err, service.ErrSupplyChainConfigUnavailable) {
 		t.Fatalf("nil repository must be unavailable, got %v", err)
+	}
+}
+
+func TestSupplyChainConfigService_SystemPromptNormalizationAndPreservation(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	stub := &configRepositoryStub{admin: true}
+	configService := service.NewSupplyChainConfigService(stub)
+	created, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "  提示词智能体  ", SystemPrompt: "  规则  ", Reason: "  创建  ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.SystemPrompt != "规则" || stub.createdAgent.SystemPrompt != "规则" {
+		t.Fatalf("create must trim system prompt, got response=%q stub=%q", created.SystemPrompt, stub.createdAgent.SystemPrompt)
+	}
+	updated, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "启用",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stub.updatedAgent.PreserveSystemPrompt || updated.PreserveSystemPrompt != true {
+		t.Fatalf("omitted system_prompt must preserve existing prompt, got %+v", stub.updatedAgent)
+	}
+	nextPrompt := "  新规则  "
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "更新提示词", SystemPrompt: &nextPrompt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.updatedAgent.PreserveSystemPrompt || stub.updatedAgent.SystemPrompt != "新规则" {
+		t.Fatalf("explicit system_prompt must trim and replace, got %+v", stub.updatedAgent)
+	}
+	emptyPrompt := ""
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "清空提示词", SystemPrompt: &emptyPrompt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.updatedAgent.PreserveSystemPrompt || stub.updatedAgent.SystemPrompt != "" {
+		t.Fatalf("explicit empty system_prompt must clear prompt, got %+v", stub.updatedAgent)
+	}
+	callsBefore := stub.calls
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "非法提示词", SystemPrompt: "bad\x00prompt", Reason: "创建",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("NUL system prompt must be rejected, got %v", err)
+	}
+	tooLong := strings.Repeat("长", 4001)
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "超长", SystemPrompt: &tooLong,
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("overlong system prompt must be rejected, got %v", err)
+	}
+	if stub.calls != callsBefore {
+		t.Fatalf("invalid prompt requests must not reach repository, calls before=%d after=%d", callsBefore, stub.calls)
 	}
 }

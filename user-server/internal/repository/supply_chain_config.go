@@ -103,6 +103,7 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 			return err
 		}
 		agent.Name = strings.TrimSpace(agent.Name)
+		agent.SystemPrompt = strings.TrimSpace(agent.SystemPrompt)
 		agent.Status = model.SupplyChainStatusDisabled
 		agent.Version = 1
 		agent.CreatedBy = actorUserID
@@ -178,10 +179,15 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 			}
 		}
 		previousStatus, previousName := updated.Status, updated.Name
+		previousPrompt := updated.SystemPrompt
+		nextPrompt := agent.SystemPrompt
+		if agent.PreserveSystemPrompt {
+			nextPrompt = previousPrompt
+		}
 		nextVersion := updated.Version + 1
 		result := transaction.Model(&model.SupplyChainAgent{}).
 			Where("tenant_id = ? AND id = ? AND version = ?", agent.TenantID, agent.ID, expectedVersion).
-			Updates(map[string]any{"name": name, "status": agent.Status, "version": nextVersion})
+			Updates(map[string]any{"name": name, "status": agent.Status, "system_prompt": nextPrompt, "version": nextVersion})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -190,11 +196,12 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		}
 		updated.Name = name
 		updated.Status = agent.Status
+		updated.SystemPrompt = nextPrompt
 		updated.Version = nextVersion
 		if err := createSupplyChainAgentRevision(transaction, updated, nextVersion, actorUserID); err != nil {
 			return err
 		}
-		detail, err := json.Marshal(map[string]any{"old_name": previousName, "new_name": name, "old_status": previousStatus, "new_status": agent.Status})
+		detail, err := json.Marshal(map[string]any{"old_name": previousName, "new_name": name, "old_status": previousStatus, "new_status": agent.Status, "prompt_changed": previousPrompt != nextPrompt})
 		if err != nil {
 			return err
 		}
@@ -378,6 +385,7 @@ func createSupplyChainAgentRevision(transaction *gorm.DB, agent model.SupplyChai
 	revision := model.SupplyChainAgentRevision{
 		TenantID: agent.TenantID, AgentID: agent.ID, Version: version,
 		Name: agent.Name, Status: agent.Status, CreatedBy: actorUserID,
+		BusinessPrompt:         agent.SystemPrompt,
 		MatchingConditionsJSON: "{}", RecallRankingJSON: "{}", ReviewPolicyJSON: "{}",
 	}
 	return transaction.Create(&revision).Error

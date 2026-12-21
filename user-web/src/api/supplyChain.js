@@ -32,14 +32,6 @@ export function previewSupplyChainBinding(channelAccountId) {
   return http.get('/api/supply-chain/config/bindings/preview', { channel_account_id: channelAccountId })
 }
 
-export function listSupplyChainNotificationGroups() {
-  return http.get('/api/supply-chain/account-notification-groups')
-}
-
-export function replaceSupplyChainAccountNotificationGroupMembers(payload) {
-  return http.put('/api/supply-chain/account-notification-groups/members', payload)
-}
-
 export function listSupplyChainMatchScopes() {
   return http.get('/api/supply-chain/match-scopes')
 }

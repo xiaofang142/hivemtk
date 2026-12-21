@@ -4,11 +4,25 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
+
+const supplyChainAgentSystemPromptMaxRunes = 4000
+
+func normalizeSupplyChainAgentSystemPrompt(raw string) (string, error) {
+	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') {
+		return "", ErrSupplyChainConfigInvalid
+	}
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > supplyChainAgentSystemPromptMaxRunes {
+		return "", ErrSupplyChainConfigInvalid
+	}
+	return trimmed, nil
+}
 
 var (
 	ErrSupplyChainConfigAdminForbidden  = repository.ErrSupplyChainConfigAdminForbidden
@@ -19,18 +33,20 @@ var (
 )
 
 type SupplyChainAgentCreateRequest struct {
-	TenantID uint   `json:"tenant_id"`
-	Name     string `json:"name"`
-	Reason   string `json:"reason"`
+	TenantID     uint   `json:"tenant_id"`
+	Name         string `json:"name"`
+	SystemPrompt string `json:"system_prompt"`
+	Reason       string `json:"reason"`
 }
 
 type SupplyChainAgentUpdateRequest struct {
-	TenantID        uint   `json:"tenant_id"`
-	AgentID         uint64 `json:"agent_id"`
-	Name            string `json:"name"`
-	Status          string `json:"status"`
-	ExpectedVersion uint   `json:"expected_version"`
-	Reason          string `json:"reason"`
+	TenantID        uint    `json:"tenant_id"`
+	AgentID         uint64  `json:"agent_id"`
+	Name            string  `json:"name"`
+	Status          string  `json:"status"`
+	SystemPrompt    *string `json:"system_prompt"`
+	ExpectedVersion uint    `json:"expected_version"`
+	Reason          string  `json:"reason"`
 }
 
 type SupplyChainAccountBindingSaveRequest struct {
@@ -106,8 +122,12 @@ func (service *supplyChainConfigService) CreateAgent(ctx context.Context, actorU
 	if actorUserID == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
 		return nil, ErrSupplyChainConfigInvalid
 	}
+	systemPrompt, err := normalizeSupplyChainAgentSystemPrompt(request.SystemPrompt)
+	if err != nil {
+		return nil, err
+	}
 	return service.repository.CreateAgent(ctx, actorUserID, model.SupplyChainAgent{
-		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name),
+		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name), SystemPrompt: systemPrompt,
 	}, strings.TrimSpace(request.Reason))
 }
 
@@ -121,9 +141,19 @@ func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorU
 	if request.Status != model.SupplyChainStatusDisabled && request.Status != model.SupplyChainStatusActive && request.Status != model.SupplyChainStatusRevoked {
 		return nil, ErrSupplyChainConfigInvalid
 	}
-	return service.repository.UpdateAgent(ctx, actorUserID, model.SupplyChainAgent{
+	agent := model.SupplyChainAgent{
 		ID: request.AgentID, TenantID: request.TenantID, Name: strings.TrimSpace(request.Name), Status: request.Status,
-	}, request.ExpectedVersion, strings.TrimSpace(request.Reason))
+	}
+	if request.SystemPrompt == nil {
+		agent.PreserveSystemPrompt = true
+	} else {
+		systemPrompt, err := normalizeSupplyChainAgentSystemPrompt(*request.SystemPrompt)
+		if err != nil {
+			return nil, err
+		}
+		agent.SystemPrompt = systemPrompt
+	}
+	return service.repository.UpdateAgent(ctx, actorUserID, agent, request.ExpectedVersion, strings.TrimSpace(request.Reason))
 }
 
 func (service *supplyChainConfigService) DeleteAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentDeleteRequest) error {

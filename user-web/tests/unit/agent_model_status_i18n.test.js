@@ -26,6 +26,13 @@ vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => catalo
 vi.mock('@/components/ChannelSelect.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@/components/ReplyGroupGrants.vue', () => ({ default: { template: '<span />' } }))
 
+vi.mock('@/api/supplyChain', () => ({
+  listSupplyChainAgents: vi.fn().mockResolvedValue([]),
+  listSupplyChainBindings: vi.fn().mockResolvedValue([]),
+  saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
+}))
+
+
 const catalog = reactive({ channelById: { 4: { id: 4, code: 'wecom' } }, ensure: api.ensureCatalog, channelLabel: () => 'Channel' })
 const status = {
   requested_model: 'target', registered: 3, enabled: 2, loaded: 2, matching: 1,

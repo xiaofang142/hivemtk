@@ -43,6 +43,7 @@ type SupplyChainTaskWorkerRepository interface {
 	FreezeSupplyChainTaskContext(context.Context, uint, string, string, model.SupplyChainContextSnapshot, time.Time) (*model.SupplyChainTask, error)
 	LoadFrozenSupplyChainContext(context.Context, uint, string, string, time.Time) ([]model.MessageHub, error)
 	ListSupplyChainExistingSemanticItems(ctx context.Context, tenantID uint, customerID, role, sourceAccountID string) ([]SupplyChainExistingItemRow, error)
+	LoadSupplyChainAgentSystemPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
 }
 
 func NewSupplyChainTaskWorkerRepositoryWithDB(database *gorm.DB) SupplyChainTaskWorkerRepository {
@@ -71,6 +72,32 @@ func (repository *supplyChainTaskRepository) ListSupplyChainExistingSemanticItem
 		return nil, err
 	}
 	return rows, nil
+}
+
+func (repository *supplyChainTaskRepository) LoadSupplyChainAgentSystemPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error) {
+	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) || agentID == 0 || agentVersion == 0 {
+		return "", nil
+	}
+	database := repository.db.WithContext(ctx)
+	if database.Migrator().HasTable(&model.SupplyChainAgentRevision{}) {
+		var revision model.SupplyChainAgentRevision
+		err := database.Where("tenant_id = ? AND agent_id = ? AND version = ?", tenantID, agentID, agentVersion).Take(&revision).Error
+		if err == nil {
+			return strings.TrimSpace(revision.BusinessPrompt), nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", err
+		}
+	}
+	var agent model.SupplyChainAgent
+	err := database.Where("tenant_id = ? AND id = ? AND version = ?", tenantID, agentID, agentVersion).Take(&agent).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(agent.SystemPrompt), nil
 }
 
 func supplyChainTaskWorkerTenantValid(ctx context.Context, tenantID uint) bool {

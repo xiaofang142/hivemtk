@@ -17,7 +17,6 @@ import {
   updateSupplyChainBinding,
   saveSupplyChainAccountBinding,
   previewSupplyChainBinding,
-  replaceSupplyChainAccountNotificationGroupMembers,
   listSupplyChainMatchScopes,
   grantSupplyChainMatchScope,
   revokeSupplyChainMatchScope,
@@ -32,7 +31,6 @@ import {
   getSupplyChainNotificationDetail,
   askSupplyChainAssistant,
   askCrmAssistant,
-  listSupplyChainNotificationGroups,
   deleteSupplyChainAgent
 } from '@/api/supplyChain'
 
@@ -70,15 +68,8 @@ describe('supplyChain API', () => {
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/bindings/preview', { channel_account_id: '31' })
   })
 
-  it('通知组与撮合范围接口传递原因、版本和删除请求体', async () => {
-    const groupPayload = { group_id: 'g1', channel_account_ids: ['31'], expected_version: 1, employee_user_ids: [41], reason: '配置通知组' }
-    await replaceSupplyChainAccountNotificationGroupMembers(groupPayload)
-    expect(http.put).toHaveBeenCalledWith('/api/supply-chain/account-notification-groups/members', groupPayload)
-
-    await listSupplyChainMatchScopes()
-    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/match-scopes')
-
-    const grantPayload = { group_id: 'g1', group_version: 1, account_ids: ['31'], version: 1, reason: '授权' }
+  it('简化撮合范围授权只需账号与原因，接口自动补充账号组信息', async () => {
+    const grantPayload = { group_id: 'auto-tenant-1', group_version: 1, account_ids: ['31'], version: 1, reason: '授权账号' }
     await grantSupplyChainMatchScope(grantPayload)
     expect(http.post).toHaveBeenCalledWith('/api/supply-chain/match-scopes', grantPayload)
 
@@ -148,10 +139,7 @@ describe('supplyChain API', () => {
     expect(http.post).toHaveBeenLastCalledWith('/api/manage/crm/assistant/ask', { question: '查客户知识出处' })
   })
 
-  it('配置页通知组列表与删除智能体请求指向对应配置接口', async () => {
-    await listSupplyChainNotificationGroups()
-    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/account-notification-groups')
-
+  it('删除智能体请求编码路径参数并携带审计原因', async () => {
     const payload = { agent_id: 'agent/with?reserved#chars', expected_version: 2, reason: '删除停用定义' }
     await deleteSupplyChainAgent(payload)
     expect(http.delete).toHaveBeenCalledWith('/api/supply-chain/config/agents/agent%2Fwith%3Freserved%23chars', undefined, { data: payload })

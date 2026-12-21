@@ -19,6 +19,13 @@ vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([{ id: 4
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
 
+vi.mock('@/api/supplyChain', () => ({
+  listSupplyChainAgents: vi.fn().mockResolvedValue([]),
+  listSupplyChainBindings: vi.fn().mockResolvedValue([]),
+  saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
+}))
+
+
 const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
 const defaults = {
   group_reply_enabled: false,

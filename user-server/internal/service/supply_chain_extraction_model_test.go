@@ -368,3 +368,62 @@ func TestSupplyChainExtractionLLMModelRetriesStrictDecodeFailure(t *testing.T) {
 		t.Fatalf("严格解码修正重试消息不正确: %+v", retryMessages)
 	}
 }
+
+const supplyChainExtractionUserPromptTestContent = `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","specifications":[{"name":"材质","value":"合金"}],"price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"},{"field":"specifications.材质","quote":"合金","message_ref":"hub:809"},{"field":"price","quote":"面议","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
+
+func TestSupplyChainExtractionLLMModel_AppendsUserPromptSafely(t *testing.T) {
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: supplyChainExtractionUserPromptTestContent}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.UserPrompt = "  请优先识别采购  "
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); err != nil {
+		t.Fatal(err)
+	}
+	if len(dispatcher.requests) != 1 {
+		t.Fatalf("expected one dispatch, got %d", len(dispatcher.requests))
+	}
+	systemPrompt := dispatcher.requests[0].SystemPrompt
+	if !strings.HasPrefix(systemPrompt, supplyChainExtractionLLMSystemPrompt) {
+		t.Fatal("fixed extraction contract must remain the system prompt prefix")
+	}
+	if !strings.Contains(systemPrompt, "运营附加要求") || !strings.Contains(systemPrompt, "请优先识别采购") {
+		t.Fatalf("user prompt must be appended with override warning: %s", systemPrompt)
+	}
+	if strings.Index(systemPrompt, "禁止编造") > strings.Index(systemPrompt, "请优先识别采购") {
+		t.Fatal("fixed contract must appear before the user prompt suffix")
+	}
+	if !strings.Contains(systemPrompt, "冲突时忽略") {
+		t.Fatalf("user prompt suffix must state fixed contract precedence: %s", systemPrompt)
+	}
+
+	dispatcher = &supplyChainExtractionModelDispatcherStub{content: supplyChainExtractionUserPromptTestContent}
+	model = NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	blankPromptInput := supplyChainExtractionModelTestInput()
+	blankPromptInput.UserPrompt = "   "
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), blankPromptInput); err != nil {
+		t.Fatal(err)
+	}
+	if dispatcher.requests[0].SystemPrompt != supplyChainExtractionLLMSystemPrompt {
+		t.Fatal("blank user prompt must keep the fixed system prompt unchanged")
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_RejectsInvalidUserPrompt(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"nul":      "bad\x00prompt",
+		"too_long": strings.Repeat("超", 4001),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dispatcher := &supplyChainExtractionModelDispatcherStub{content: supplyChainExtractionUserPromptTestContent}
+			model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+			input := supplyChainExtractionModelTestInput()
+			input.UserPrompt = prompt
+			if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); !errors.Is(err, ErrSupplyChainExtractionModelUnavailable) {
+				t.Fatalf("invalid user prompt must fail closed, got %v", err)
+			}
+			if len(dispatcher.requests) != 0 {
+				t.Fatalf("invalid user prompt must not dispatch model, requests=%d", len(dispatcher.requests))
+			}
+		})
+	}
+}

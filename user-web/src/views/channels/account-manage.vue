@@ -296,7 +296,7 @@
             multiple
             filterable
             clearable
-            placeholder="选择该账号的负责人（线索通知收件人）"
+            placeholder="选择该账号的负责人（通知收件人）"
             style="width: 100%"
             data-testid="owner-user-select"
           >
@@ -308,7 +308,7 @@
               :disabled="opt.disabled"
             />
           </el-select>
-          <span class="hint">负责人就是该账号线索通知的唯一收件人；其企微/飞书/TG 身份在「人员管理」里配置。历史手填的非员工 ID 会原样保留。</span>
+          <span class="hint">负责人就是该账号通知（线索、供应链等）的唯一收件人；其企微/飞书/TG 身份在「人员管理」里配置。历史手填的非员工 ID 会原样保留。</span>
         </el-form-item>
         <el-form-item label="账号状态">
           <el-switch
@@ -409,6 +409,36 @@
           >
             <el-option
               v-for="a in profileAgents"
+              :key="a.id"
+              :label="a.name"
+              :value="a.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-divider content-position="left">
+          供应链智能体
+        </el-divider>
+        <el-form-item label="启用供应链智能体">
+          <el-switch
+            v-model="form.supplyChainOn"
+            data-testid="supply-chain-enabled"
+            @change="onSupplyChainToggle"
+          />
+          <span class="hint">开启后由所选供应链智能体处理该账号的供需信息，通知发送给账号负责人</span>
+        </el-form-item>
+        <el-form-item
+          v-if="form.supplyChainOn"
+          label="绑定智能体"
+        >
+          <el-select
+            v-model="form.supply_chain_agent_id"
+            clearable
+            placeholder="选择供应链智能体"
+            style="width: 100%"
+            data-testid="supply-chain-agent-select"
+          >
+            <el-option
+              v-for="a in supplyChainAgents"
               :key="a.id"
               :label="a.name"
               :value="a.id"
@@ -652,6 +682,7 @@ import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
 import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
+import { listSupplyChainAgents, listSupplyChainBindings, saveSupplyChainAccountBinding } from '@/api/supplyChain'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
@@ -672,6 +703,8 @@ const accounts = ref([])
 const autoReplyAgents = ref([])
 const leadMiningAgents = ref([])
 const profileAgents = ref([])
+const supplyChainAgents = ref([])
+const supplyChainBindings = ref([])
 const employees = ref([])
 const filter = reactive({ channel_id: null, keyword: '' })
 
@@ -736,13 +769,15 @@ const form = reactive({
   auto_reply_agent_id: null,
   lead_mining_agent_id: null,
   customer_profile_agent_id: null,
+  supplyChainOn: false,
+  supply_chain_agent_id: null,
   ownerUserIDs: [],
   dataScope: ''
 })
 const disabledAccountWithActiveFeatures = computed(() => {
   if (form.statusOn) return false
-  const moduleEnabled = form.autoReplyOn || form.leadMiningOn || form.profileAgentOn ||
-    !!form.auto_reply_agent_id || !!form.lead_mining_agent_id || !!form.customer_profile_agent_id
+  const moduleEnabled = form.autoReplyOn || form.leadMiningOn || form.profileAgentOn || form.supplyChainOn ||
+    !!form.auto_reply_agent_id || !!form.lead_mining_agent_id || !!form.customer_profile_agent_id || !!form.supply_chain_agent_id
   const policyEnabled = Object.keys(defaultMessagePolicy)
     .filter((key) => key.endsWith('_enabled'))
     .some((key) => !!form[key])
@@ -814,6 +849,7 @@ function resetForm() {
     channel_id: null, name: '', remark: '', self_identify_name: '',
     statusOn: true, autoReplyOn: false, leadMiningOn: false, profileAgentOn: false,
     auto_reply_agent_id: null, lead_mining_agent_id: null, customer_profile_agent_id: null,
+    supplyChainOn: false, supply_chain_agent_id: null,
     ownerUserIDs: [], dataScope: ''
   })
 }
@@ -827,6 +863,7 @@ function openCreate() {
 }
 
 function fillAccountForm(row) {
+  const supplyChainBinding = supplyChainBindings.value.find((item) => String(item.channel_account_id) === String(row.id ?? row.channel_account_id ?? ''))
   Object.assign(form, {
     ...messagePolicyFrom(row),
     channel_id: row.channel_id,
@@ -840,6 +877,8 @@ function fillAccountForm(row) {
     auto_reply_agent_id: row.auto_reply_agent_id || null,
     lead_mining_agent_id: row.lead_mining_agent_id || null,
     customer_profile_agent_id: row.customer_profile_agent_id || null,
+    supplyChainOn: !!supplyChainBinding?.enabled,
+    supply_chain_agent_id: supplyChainBinding?.agent_id || null,
     ownerUserIDs: (row.owner_user_ids || []).map(String), dataScope: row.data_scope || ''
   })
   savedGroupReplyEnabled.value = !!row.group_reply_enabled
@@ -852,6 +891,7 @@ async function openEdit(row) {
   fillAccountForm(row)
   dialogVisible.value = true
   try {
+    await loadSupplyChainBindings()
     const detail = await channelAccountApi.getAccount(row.id)
     if (revision !== editRevision || !dialogVisible.value) return
     if (!detail || (detail.id != null && detail.id !== row.id)) throw new Error(t('wecomcs.missingLink'))
@@ -872,6 +912,7 @@ async function openEditByID(rawID) {
   editingId.value = id
   dialogVisible.value = true
   try {
+    await loadSupplyChainBindings()
     const detail = await channelAccountApi.getAccount(id)
     if (revision !== editRevision || !dialogVisible.value) return
     if (!detail || (detail.id != null && Number(detail.id) !== id)) throw new Error(t('wecomcs.missingLink'))
@@ -927,6 +968,34 @@ function onProfileToggle(on) {
   if (!on) form.customer_profile_agent_id = null
 }
 
+function onSupplyChainToggle(on) {
+  if (!on) form.supply_chain_agent_id = null
+}
+
+function normalizeOptionList(payload) {
+  if (Array.isArray(payload)) return payload
+  if (Array.isArray(payload?.list)) return payload.list
+  if (Array.isArray(payload?.data?.list)) return payload.data.list
+  if (Array.isArray(payload?.data)) return payload.data
+  return []
+}
+
+async function loadSupplyChainAgents() {
+  try {
+    supplyChainAgents.value = normalizeOptionList(await listSupplyChainAgents())
+  } catch {
+    ElMessage.warning('加载供应链智能体失败')
+  }
+}
+
+async function loadSupplyChainBindings() {
+  try {
+    supplyChainBindings.value = normalizeOptionList(await listSupplyChainBindings())
+  } catch {
+    ElMessage.warning('加载供应链账号绑定失败')
+  }
+}
+
 async function onSave() {
   if (!detailReady.value || saving.value) return
   if (!form.channel_id || !form.name) {
@@ -949,6 +1018,10 @@ async function onSave() {
     ElMessage.warning(t('请选择智能体'))
     return
   }
+  if (form.supplyChainOn && (!form.supply_chain_agent_id || !supplyChainAgents.value.some(agent => String(agent.id) === String(form.supply_chain_agent_id)))) {
+    ElMessage.warning('请选择供应链智能体')
+    return
+  }
   saving.value = true
   const payload = {
     ...messagePolicyFrom(form),
@@ -964,10 +1037,30 @@ async function onSave() {
     data_scope: form.dataScope || ''
   }
   try {
-    if (editingId.value) {
-      await channelAccountApi.updateAccount(editingId.value, payload)
+    let accountId = editingId.value
+    if (accountId) {
+      await channelAccountApi.updateAccount(accountId, payload)
     } else {
-      await channelAccountApi.createAccount(payload)
+      const created = await channelAccountApi.createAccount(payload)
+      accountId = created?.id ?? created?.data?.id ?? created?.data?.data?.id ?? null
+      if (!accountId) {
+        await loadList()
+        const matched = accounts.value.find(account => String(account.channel_id) === String(form.channel_id) && account.name === form.name && account.self_identify_name === form.self_identify_name)
+        accountId = matched?.id ?? null
+      }
+      if (!accountId) throw new Error('无法获取新建账号 ID')
+      editingId.value = accountId
+    }
+    const existingBinding = supplyChainBindings.value.find(item => String(item.channel_account_id) === String(accountId))
+    if (form.supplyChainOn || existingBinding) {
+      const agentId = form.supplyChainOn ? Number(form.supply_chain_agent_id) : Number(existingBinding?.agent_id ?? form.supply_chain_agent_id)
+      await saveSupplyChainAccountBinding({
+        channel_account_id: String(accountId),
+        agent_id: agentId,
+        enabled: !!form.supplyChainOn,
+        reason: '渠道账号页同步绑定'
+      })
+      await loadSupplyChainBindings()
     }
     ElMessage.success('保存成功')
     dialogVisible.value = false
@@ -1077,6 +1170,8 @@ onMounted(() => {
     agents => agents.filter(agent => agent.agent_type === 'lead_mining'), 'navigationGuide.pages.channelAccount.leadLoadFailed')
   loadAgentOptions(() => customerProfileAgentApi.listAgents({}), profileAgents,
     agents => agents.filter(agent => agent.agent_type === 'customer_profile'), 'navigationGuide.pages.channelAccount.profileLoadFailed')
+  loadSupplyChainAgents()
+  loadSupplyChainBindings()
 })
 </script>
 

@@ -25,6 +25,13 @@ vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([{ id: 4
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
 
+vi.mock('@/api/supplyChain', () => ({
+  listSupplyChainAgents: vi.fn().mockResolvedValue([]),
+  listSupplyChainBindings: vi.fn().mockResolvedValue([]),
+  saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
+}))
+
+
 const endpoint = '/api/wecom/cs-accounts'
 const applications = '/api/wecom/accounts'
 const channel = { id: 2, code: 'wecomcs', name: '企业微信客服', enabled: true }

@@ -2395,3 +2395,13 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 迁移核验：`migration_records` 中 `v3.184.0` `status=completed`，`executed_at=2026-12-21 10:33:20.4611+08`，`executed_by=system`，`error_message` 为空；`v3.183.0` 保持 completed（`2026-12-21 08:44:18.159299+08`）。
 - 数据核验（tenant 18）：4 条 `supply_chain_match_pairs` 均指向 `match_scope_id=2eb322b7-b7c8-4969-8474-b9257202a84d`、`match_scope_version=1`；2 条 `supply_chain_tasks` 均为 `account_group_id=auto-tenant-18`、`account_group_version=1`、`authorization_id=2eb322b7-b7c8-4969-8474-b9257202a84d`、`authorization_version=1`。
 - 验证说明：本轮完整定向回归 service/router/controller/migration 全部通过，repository 仅受其他会话未提交 `supply_chain_ingress_task.go` 影响的 partial-schema 用例失败（其余通过）；前端定向 5 文件 43 用例通过。未覆盖其他会话未提交的 3 个文件。剩余风险与设计决策见本节前述审计记录。
+
+## 2026-12-21 供应链配置页五点简化（用户提示词、渠道绑定统一挂载、范围授权精简）
+
+- 需求：`#/supplyChain/config` 供应链智能体支持用户提示词；渠道账号绑定统一挂载到渠道账号管理页；移除账号授权通知组与通知组列表；授予撮合范围只保留授权账号与授权原因。
+- 实现：
+  - 后端：`SupplyChainAgent` 新增 `system_prompt`（迁移 v3.185.0 加列），创建/更新支持用户提示词（4000 字符上限、拒绝 NUL、更新未传时保留旧值），修订快照写入既有 `SupplyChainAgentRevision.business_prompt`，审计记录 `prompt_changed`。抽取模型固定 JSON/证据契约保持系统提示主体，用户提示词仅作为后置附加要求并声明冲突忽略；worker 按任务 `AgentID/AgentVersion` 读取版本化提示词并传入模型。
+  - 前端：`SupplyChainConfig.vue` 精简为智能体定义（含提示词展示/创建/编辑）与简化版授予撮合范围卡片（仅授权账号多选 + 授权原因，内部自动带当前绑定分组与版本），移除账号绑定卡、通知组/旧范围字段；`account-manage.vue` 在渠道账号表单统一挂载供应链智能体启停/选择，保存账号后调用 `saveSupplyChainAccountBinding` 写入绑定，负责人提示更新为通知收件人语义；`api/supplyChain.js` 删除通知组接口；i18n（zh/en）、navigationGuide 与 pageTours 同步清理。
+- 测试：
+  - 前端相关 16 个测试文件 400 用例全部通过（含 supply_chain_config、api_supplyChain、account_manage_supply_chain_binding 及渠道账号相关测试），耗时 27.13s。
+  - 后端定向 `SupplyChain|Registry|Initial`：service/controller/migration/router 全部通过（service 34.866s、controller 1.192s、migration 0.082s、router 18.140s）；repository 仅既有他人未提交 schema 改动导致 `TestSupplyChainTaskSchemaAvailableAcceptsAbsentAndCompleteSchemaAndRejectsPartialSchema` 失败，本轮新增提示词 loader 测试通过。

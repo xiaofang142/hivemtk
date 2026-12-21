@@ -37,7 +37,14 @@ vi.mock('@/api/material', () => ({
   updateMaterialCategory: vi.fn(),
   deleteMaterialCategory: vi.fn()
 }))
+vi.mock('@/api/supplyChain', () => ({
+  listSupplyChainAgents: vi.fn().mockResolvedValue([]),
+  listSupplyChainBindings: vi.fn().mockResolvedValue([]),
+  saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
+}))
+
 vi.mock('element-plus', async importOriginal => ({
+
   ...await importOriginal(),
   ElMessage: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
   ElMessageBox: { confirm: vi.fn() }

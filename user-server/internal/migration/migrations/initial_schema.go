@@ -468,4 +468,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewSupplyChainSchemaRepairMigration(db))
 	register(NewSupplyChainOwnerGroupMigration(db))
 	register(NewSupplyChainOwnerScopeRebindMigration(db))
+	register(NewSupplyChainAgentSystemPromptMigration(db))
 }

@@ -12,8 +12,7 @@ const supplyChainApi = vi.hoisted(() => ({
   updateSupplyChainAgent: vi.fn(),
   deleteSupplyChainAgent: vi.fn(),
   listSupplyChainBindings: vi.fn(),
-  saveSupplyChainAccountBinding: vi.fn(),
-  previewSupplyChainBinding: vi.fn()
+  grantSupplyChainMatchScope: vi.fn()
 }))
 const channelAccountMock = vi.hoisted(() => ({ listAccounts: vi.fn() }))
 const systemUserMock = vi.hoisted(() => ({ listSystemUsers: vi.fn() }))
@@ -22,8 +21,11 @@ vi.mock('@/api/supplyChain', () => supplyChainApi)
 vi.mock('@/api/channelAccount', () => ({ channelAccountApi: channelAccountMock, default: channelAccountMock }))
 vi.mock('@/api/systemUser', () => systemUserMock)
 
-const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1 }]
-const bindings = [{ id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2 }]
+const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词' }]
+const bindings = [
+  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1', account_group_version: 1 },
+  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1', account_group_version: 1 }
+]
 const accounts = [
   { id: 31, name: '账号甲', owner_user_ids: ['41'], owner_names: ['员工甲'] },
   { id: 32, name: '账号乙', owner_user_ids: [], owner_names: [] },
@@ -42,16 +44,11 @@ beforeEach(() => {
   warningToast = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
   errorToast = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
   supplyChainApi.listSupplyChainAgents.mockResolvedValue(agents)
-  supplyChainApi.createSupplyChainAgent.mockResolvedValue({ id: 9, name: '新智能体', status: 'disabled', version: 1 })
+  supplyChainApi.createSupplyChainAgent.mockResolvedValue({ id: 9, name: '新智能体', status: 'disabled', version: 1, system_prompt: '' })
   supplyChainApi.updateSupplyChainAgent.mockResolvedValue({})
   supplyChainApi.deleteSupplyChainAgent.mockResolvedValue({})
   supplyChainApi.listSupplyChainBindings.mockResolvedValue(bindings)
-  supplyChainApi.saveSupplyChainAccountBinding.mockResolvedValue({})
-  supplyChainApi.previewSupplyChainBinding.mockResolvedValue({
-    tenant_id: 1, channel_account_id: '31', agent_id: 1, agent_status: 'active',
-    binding_version: 2, enabled: true, account_group_id: 'auto-tenant-1', group_version: 1,
-    effective_enabled: true, missing: []
-  })
+  supplyChainApi.grantSupplyChainMatchScope.mockResolvedValue({})
   channelAccountMock.listAccounts.mockResolvedValue({ list: accounts, total: accounts.length })
   systemUserMock.listSystemUsers.mockResolvedValue({ list: [{ id: 41, real_name: '员工甲', username: 'emp41' }, { id: 42, real_name: '员工乙', username: 'emp42' }], total: 2 })
 })
@@ -73,30 +70,46 @@ function emitSelect(testId, value) {
 }
 
 describe('供应链智能体管理端配置页', () => {
-  it('默认关闭且只展示智能体与账号绑定，不加载旧通知组和范围授权', async () => {
+  it('默认关闭并展示智能体与撮合范围授权，不展示账号绑定与通知组', async () => {
     await mountPage()
     expect(wrapper.get('[data-testid="supply-chain-default-state"]').text()).toBe('默认关闭')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('合成智能体')
-    expect(wrapper.get('[data-testid="bindings-table"]').text()).toContain('账号甲')
-    expect(wrapper.get('[data-testid="bindings-table"]').text()).toContain('员工甲')
-    expect(wrapper.find('[data-testid="scopes-table"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('历史提示词')
+    expect(wrapper.find('[data-testid="bindings-table"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="notification-group-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-account"]').exists()).toBe(true)
     expect(supplyChainApi.listSupplyChainAgents).toHaveBeenCalledTimes(1)
     expect(supplyChainApi.listSupplyChainBindings).toHaveBeenCalledTimes(1)
-    expect(supplyChainApi.saveSupplyChainAccountBinding).not.toHaveBeenCalled()
   })
 
-  it('创建智能体与启停携带原因和版本', async () => {
+  it('创建智能体携带用户提示词，编辑时提交提示词与版本', async () => {
     await mountPage()
     await wrapper.get('[data-testid="agent-create-open"]').trigger('click')
     await settle(wrapper)
     await wrapper.get('[data-testid="agent-name"]').setValue('新智能体')
+    await wrapper.get('[data-testid="agent-system-prompt"]').setValue('重点关注上海客户')
     await wrapper.get('[data-testid="agent-reason"]').setValue('初始配置')
     await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
     await settle(wrapper)
-    expect(supplyChainApi.createSupplyChainAgent).toHaveBeenCalledWith({ name: '新智能体', reason: '初始配置' })
+    expect(supplyChainApi.createSupplyChainAgent).toHaveBeenCalledWith({
+      name: '新智能体', system_prompt: '重点关注上海客户', reason: '初始配置'
+    })
     expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.createSuccess'))
 
+    await wrapper.get('[data-testid="agent-edit"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-system-prompt"]').setValue('优先识别高预算需求')
+    await wrapper.get('[data-testid="agent-reason"]').setValue('更新提示词')
+    await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith({
+      agent_id: 1, name: '合成智能体', status: 'disabled', expected_version: 1,
+      system_prompt: '优先识别高预算需求', reason: '更新提示词'
+    })
+  })
+
+  it('启停智能体携带原因与版本', async () => {
+    await mountPage()
     await wrapper.get('[data-testid="agent-toggle"]').trigger('click')
     await settle(wrapper)
     await wrapper.get('[data-testid="agent-toggle-submit"]').trigger('click')
@@ -110,43 +123,21 @@ describe('供应链智能体管理端配置页', () => {
     })
   })
 
-  it('账号绑定只用下拉选择账号和智能体并展示负责人，不提交组或版本字段', async () => {
+  it('授予撮合范围只填写授权账号与授权原因，并自动带出账号组与版本', async () => {
     await mountPage()
-    await wrapper.get('[data-testid="binding-create-open"]').trigger('click')
+    await wrapper.get('[data-testid="scope-submit"]').trigger('click')
     await settle(wrapper)
-    emitSelect('binding-account', '33')
-    emitSelect('binding-agent', 1)
+    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.validationAccounts'))
+    emitSelect('scope-account', ['31', '33'])
     await settle(wrapper)
-    expect(wrapper.get('[data-testid="binding-dialog"]').text()).toContain('员工乙')
-    await wrapper.get('[data-testid="binding-reason"]').setValue('授权账号')
-    await wrapper.get('[data-testid="binding-submit"]').trigger('click')
+    await wrapper.get('[data-testid="scope-reason"]').setValue('扩大撮合范围')
+    await wrapper.get('[data-testid="scope-submit"]').trigger('click')
     await settle(wrapper)
-    expect(supplyChainApi.saveSupplyChainAccountBinding).toHaveBeenCalledWith({
-      channel_account_id: '33', agent_id: 1, enabled: true, reason: '授权账号'
+    expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
+      group_id: 'auto-tenant-1', group_version: 1, version: 1,
+      account_ids: ['31', '33'], reason: '扩大撮合范围'
     })
-    const payload = supplyChainApi.saveSupplyChainAccountBinding.mock.calls[0][0]
-    expect(payload).not.toHaveProperty('tenant_id')
-    expect(payload).not.toHaveProperty('expected_version')
-    expect(payload).not.toHaveProperty('account_group_id')
-    expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.bindings.saveSuccess'))
-  })
-
-  it('编辑绑定回填并预览负责人', async () => {
-    await mountPage()
-    await wrapper.get('[data-testid="binding-edit"]').trigger('click')
-    await settle(wrapper)
-    await wrapper.get('[data-testid="binding-enabled"]').trigger('click')
-    await wrapper.get('[data-testid="binding-reason"]').setValue('停用绑定')
-    await wrapper.get('[data-testid="binding-submit"]').trigger('click')
-    await settle(wrapper)
-    expect(supplyChainApi.saveSupplyChainAccountBinding).toHaveBeenCalledWith({
-      channel_account_id: '31', agent_id: 1, enabled: false, reason: '停用绑定'
-    })
-    await wrapper.get('[data-testid="binding-preview"]').trigger('click')
-    await settle(wrapper)
-    expect(supplyChainApi.previewSupplyChainBinding).toHaveBeenCalledWith('31')
-    expect(wrapper.get('[data-testid="preview-effective"]').text()).toBe('启用')
-    expect(wrapper.get('[data-testid="binding-preview-dialog"]').text()).toContain('员工甲')
+    expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.grantSuccess'))
   })
 
   it('权限不足与普通操作失败使用 i18n 文案', async () => {

@@ -16,14 +16,16 @@ const (
 )
 
 type SupplyChainAgent struct {
-	ID        uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
-	TenantID  uint      `gorm:"not null;uniqueIndex:uq_supply_chain_agent_name,priority:1" json:"tenant_id"`
-	Name      string    `gorm:"type:varchar(120);not null;uniqueIndex:uq_supply_chain_agent_name,priority:2" json:"name"`
-	Status    string    `gorm:"type:varchar(16);not null;default:'disabled'" json:"status"`
-	Version   uint      `gorm:"not null;default:1" json:"version"`
-	CreatedBy uint      `gorm:"not null;default:0" json:"created_by"`
-	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+	ID                   uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID             uint      `gorm:"not null;uniqueIndex:uq_supply_chain_agent_name,priority:1" json:"tenant_id"`
+	Name                 string    `gorm:"type:varchar(120);not null;uniqueIndex:uq_supply_chain_agent_name,priority:2" json:"name"`
+	Status               string    `gorm:"type:varchar(16);not null;default:'disabled'" json:"status"`
+	Version              uint      `gorm:"not null;default:1" json:"version"`
+	SystemPrompt         string    `gorm:"type:text;not null;default:''" json:"system_prompt"`
+	PreserveSystemPrompt bool      `gorm:"-" json:"-"`
+	CreatedBy            uint      `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt            time.Time `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt            time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
 func (SupplyChainAgent) TableName() string { return "supply_chain_agents" }

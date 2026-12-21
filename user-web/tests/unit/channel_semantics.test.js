@@ -20,6 +20,13 @@ vi.mock('@/api/channelCatalog', () => ({ default: {
 } }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
 
+vi.mock('@/api/supplyChain', () => ({
+  listSupplyChainAgents: vi.fn().mockResolvedValue([]),
+  listSupplyChainBindings: vi.fn().mockResolvedValue([]),
+  saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
+}))
+
+
 beforeEach(() => {
   i18n.global.locale.value = 'zh'
   vi.clearAllMocks()
