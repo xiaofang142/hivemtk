@@ -88,6 +88,11 @@ export function recordSupplyChainEmployeeAction(notificationId, payload) {
   )
 }
 
+export function getSupplyChainLeadMarks(messageIds = []) {
+  const ids = (messageIds || []).filter(Boolean).join(',')
+  return http.get('/api/supply-chain/lead-marks', { message_ids: ids })
+}
+
 export function openSupplyChainLead(notificationId, payload) {
   return recordSupplyChainEmployeeAction(notificationId, { ...payload, action: 'opened' })
 }
