@@ -269,26 +269,44 @@ func TestSupplyChainExtractionLLMModelRejectsEvidenceWithoutMessageReference(t *
 	}
 }
 
-func TestSupplyChainExtractionLLMModelRejectsUnknownEvidenceFields(t *testing.T) {
-	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:808","unexpected":"value"}]}],"sellers":[]}`
+func TestSupplyChainExtractionLLMModelIgnoresUnknownEvidenceFields(t *testing.T) {
+	content := `{"buyers":[{"title":"旧项目采购","product_service_type":"设备采购","description":"继续采购旧项目设备","evidence":[{"field":"title","quote":"旧项目采购","message_ref":"hub:809","unexpected":"value"},{"field":"product_service_type","quote":"设备采购","message_ref":"hub:809"},{"field":"description","quote":"继续采购旧项目设备","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "旧项目采购 设备采购 继续采购旧项目设备"
 
-	if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
-		t.Fatalf("证据中的未知字段必须被拒绝: %v", err)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("证据中的额外未知字段应被忽略并解析成功: %v", err)
+	}
+	if len(output.Buyers) != 1 || len(output.Buyers[0].Evidence) != 3 || len(dispatcher.requests) != 1 {
+		t.Fatalf("未知证据字段不应影响已知字段解析: requests=%d output=%+v", len(dispatcher.requests), output)
 	}
 }
 
-func TestSupplyChainExtractionLLMModel_RejectsUnknownNestedFields(t *testing.T) {
-	for _, content := range []string{
-		`{"buyers":[{"title":"x","product_service_type":"x","description":"x","price_fact":{"kind":"budget","unknown":1},"evidence":[]}],"sellers":[]}`,
-		`{"buyers":[{"title":"x","product_service_type":"x","description":"x","location_remote":{"location":"上海","unexpected":true},"evidence":[]}],"sellers":[]}`,
-	} {
-		dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
-		model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
-		if _, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput()); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
-			t.Fatalf("未知嵌套字段必须严格拒绝: %v", err)
-		}
+func TestSupplyChainExtractionLLMModelIgnoresUnknownTopLevelItemAndNestedFields(t *testing.T) {
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要100件合金部件","specifications":[{"name":"材质","value":"合金","extra_spec":"ignored"}],"price":"面议","price_fact":{"kind":"budget","unknown":1},"time_window":"下月","time_window_fact":{"raw":"下月","unexpected":"x"},"quantity_delivery":{"min_quantity":100,"unit":"件","extra":true},"location_remote":{"location":"上海","delivery_mode":"onsite_required","unexpected":true},"constraints":{"preferences":["环保"],"unexpected":true},"unexpected_item_field":"ignored","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要100件合金部件","message_ref":"hub:809"},{"field":"specifications.材质","quote":"合金","message_ref":"hub:809"},{"field":"price","quote":"面议","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"},{"field":"quantity_delivery","quote":"100件","message_ref":"hub:809"},{"field":"location_remote","quote":"上海现场","message_ref":"hub:809"},{"field":"constraints","quote":"偏好环保","message_ref":"hub:809"}]}],"sellers":[],"sellers_note":"额外说明"}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "需要100件合金部件，材质合金，价格面议，下月交付，上海现场，偏好环保"
+
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("额外未知字段应被忽略并解析成功: %v", err)
+	}
+	if len(dispatcher.requests) != 1 || len(output.Buyers) != 1 || len(output.Sellers) != 0 {
+		t.Fatalf("额外未知字段不应触发重试: requests=%d output=%+v", len(dispatcher.requests), output)
+	}
+	buyer := output.Buyers[0]
+	if buyer.Title != "合金部件采购" || buyer.Price != "面议" || buyer.TimeWindow != "下月" ||
+		len(buyer.Specifications) != 1 || buyer.PriceFact == nil || buyer.PriceFact.Kind != "budget" ||
+		buyer.TimeWindowFact == nil || buyer.TimeWindowFact.RawExpression != "下月" ||
+		buyer.QuantityDelivery == nil || buyer.QuantityDelivery.MinQuantity != "100" || buyer.QuantityDelivery.Unit != "件" ||
+		buyer.LocationRemote == nil || buyer.LocationRemote.Location != "上海" || buyer.LocationRemote.DeliveryMode != "onsite_required" ||
+		buyer.Constraints == nil || len(buyer.Constraints.Preferences) != 1 || buyer.Constraints.Preferences[0] != "环保" {
+		t.Fatalf("额外未知字段场景下已知字段解析错误: %+v", buyer)
 	}
 }
 
@@ -300,7 +318,8 @@ func TestSupplyChainExtractionLLMModel_RejectsInvalidStructuredOutput(t *testing
 	}{
 		{name: "missing sellers", content: `{"buyers":[]}`},
 		{name: "malformed json", content: `{"buyers":[}`},
-		{name: "unknown field", content: `{"buyers":[],"sellers":[],"extra":1}`},
+		{name: "trailing json", content: `{"buyers":[],"sellers":[]}{"extra":1}`},
+		{name: "known field type error", content: `{"buyers":[{"title":123,"product_service_type":"x","description":"x"}],"sellers":[]}`},
 		{name: "dispatcher output sentinel", err: fmt.Errorf("%w: invalid json", llm.ErrLLMOutputInvalid)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -372,6 +391,36 @@ func TestSupplyChainExtractionLLMModelRejectsEmptyOutputAfterRetryWhenMessageHas
 	}
 	if len(dispatcher.requests) != 3 {
 		t.Fatalf("空结果应重试到上限三次，实际 %d", len(dispatcher.requests))
+	}
+}
+
+func TestSupplyChainExtractionLLMModelAcceptsEmptyOutputForPureQuestion(t *testing.T) {
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: `{"buyers":[],"sellers":[]}`}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "有人需要拼团买课吗？"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("纯疑问句空输出应直接成功: %v", err)
+	}
+	if len(dispatcher.requests) != 1 || output.Buyers == nil || output.Sellers == nil || len(output.Buyers) != 0 || len(output.Sellers) != 0 {
+		t.Fatalf("纯疑问句应仅调用一次并返回空数组: requests=%d output=%+v", len(dispatcher.requests), output)
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRejectsEmptyOutputWhenOneMessageIsNotQuestion(t *testing.T) {
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: `{"buyers":[],"sellers":[]}`}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages = []SupplyChainExtractionModelMessage{
+		{ID: 809, Ref: "hub:809", AuthorID: "customer-23", OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Content: "有人需要拼团买课吗？"},
+		{ID: 810, Ref: "hub:810", AuthorID: "customer-24", OccurredAt: time.Date(2026, 12, 18, 9, 1, 0, 0, time.UTC), Content: "需要采购100件合金部件"},
+	}
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+		t.Fatalf("多消息中任一非疑问供需 cue 仍应校验并拒绝空输出: %v", err)
+	}
+	if len(dispatcher.requests) != 3 {
+		t.Fatalf("多消息中非疑问供需 cue 空输出应重试三次，实际 %d", len(dispatcher.requests))
 	}
 }
 
@@ -456,21 +505,21 @@ func TestSupplyChainExtractionLLMModelRetriesMissingMaterialEvidence(t *testing.
 	}
 }
 
-func TestSupplyChainExtractionLLMModelRetriesStrictDecodeFailure(t *testing.T) {
-	extra := `{"buyers":[],"sellers":[],"extra":1}`
+func TestSupplyChainExtractionLLMModelRetriesKnownFieldTypeDecodeFailure(t *testing.T) {
+	invalid := `{"buyers":[{"title":123,"product_service_type":"x","description":"x"}],"sellers":[]}`
 	valid := `{"buyers":[{"title":"合金部件","product_service_type":"合金部件","description":"合金部件","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
-	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{extra, valid}}
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{invalid, valid}}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
 	input := supplyChainExtractionModelTestInput()
 	input.Messages[0].Content = "合金部件"
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil || len(output.Buyers) != 1 || len(dispatcher.requests) != 2 {
-		t.Fatalf("严格解码失败后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
+		t.Fatalf("已知字段类型错误后应按修正说明重试成功: err=%v requests=%d output=%+v", err, len(dispatcher.requests), output)
 	}
 	retryMessages := dispatcher.requests[1].Messages
-	if len(retryMessages) != 3 || retryMessages[1].Role != "assistant" || retryMessages[1].Content != extra ||
+	if len(retryMessages) != 3 || retryMessages[1].Role != "assistant" || retryMessages[1].Content != invalid ||
 		retryMessages[2].Role != "user" || !strings.Contains(retryMessages[2].Content, "顶层只允许 buyers 和 sellers") {
-		t.Fatalf("严格解码修正重试消息不正确: %+v", retryMessages)
+		t.Fatalf("结构解码修正重试消息不正确: %+v", retryMessages)
 	}
 }
 

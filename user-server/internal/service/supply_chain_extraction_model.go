@@ -80,7 +80,7 @@ func (evidence *SupplyChainExtractionModelEvidence) UnmarshalJSON(data []byte) e
 		MessageRef string `json:"message_ref"`
 	}
 	var wire wireEvidence
-	if err := decodeSupplyChainStrictJSON(data, &wire); err != nil {
+	if err := decodeSupplyChainJSONDocument(data, &wire); err != nil {
 		return err
 	}
 	if strings.TrimSpace(wire.Field) == "" || strings.TrimSpace(wire.Quote) == "" || strings.TrimSpace(wire.MessageRef) == "" {
@@ -112,13 +112,6 @@ func (fact *SupplyChainExtractionModelPriceFact) UnmarshalJSON(data []byte) erro
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
-	}
-	for key := range fields {
-		switch key {
-		case "kind", "currency", "amount", "min_amount", "max_amount", "unit", "billing_period", "billing_basis", "billing", "tax_included", "raw", "raw_expression":
-		default:
-			return fmt.Errorf("unknown price_fact field %q", key)
-		}
 	}
 	decode := func(key string) (string, error) {
 		raw, exists := fields[key]
@@ -197,13 +190,6 @@ func (fact *SupplyChainExtractionModelTimeWindowFact) UnmarshalJSON(data []byte)
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for key := range fields {
-		switch key {
-		case "raw", "raw_expression", "expression", "start", "end", "granularity", "timezone", "time_zone", "unknown":
-		default:
-			return fmt.Errorf("unknown time_window_fact field %q", key)
-		}
-	}
 	decode := func(key string) (string, error) {
 		raw, exists := fields[key]
 		if !exists {
@@ -278,13 +264,6 @@ func (value *SupplyChainExtractionModelQuantityDelivery) UnmarshalJSON(data []by
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for key := range fields {
-		switch key {
-		case "min_quantity", "min", "max_quantity", "max", "quantity", "unit", "quantity_unknown":
-		default:
-			return fmt.Errorf("unknown quantity_delivery field %q", key)
-		}
-	}
 	decode := func(key string) (string, error) {
 		raw, exists := fields[key]
 		if !exists {
@@ -339,13 +318,6 @@ func (value *SupplyChainExtractionModelLocationRemote) UnmarshalJSON(data []byte
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for key := range fields {
-		switch key {
-		case "location", "city", "delivery_mode", "mode", "location_unknown":
-		default:
-			return fmt.Errorf("unknown location_remote field %q", key)
-		}
-	}
 	decode := func(key string) (string, error) {
 		raw, exists := fields[key]
 		if !exists {
@@ -397,13 +369,6 @@ func (value *SupplyChainExtractionModelConstraints) UnmarshalJSON(data []byte) e
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
-	}
-	for key := range fields {
-		switch key {
-		case "preferences", "attributes", "hard_constraints", "category_unknown", "location_unknown", "quantity_unknown", "time_window_unknown":
-		default:
-			return fmt.Errorf("unknown constraints field %q", key)
-		}
 	}
 	decodeList := func(key string) ([]string, error) {
 		raw, exists := fields[key]
@@ -507,7 +472,6 @@ func (item *SupplyChainExtractionModelItem) UnmarshalJSON(data []byte) error {
 	}
 	var wire wireItem
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&wire); err != nil {
 		return err
 	}
@@ -556,7 +520,7 @@ func (item *SupplyChainExtractionModelItem) UnmarshalJSON(data []byte) error {
 	}
 	if len(bytes.TrimSpace(wire.PriceFact)) > 0 && string(bytes.TrimSpace(wire.PriceFact)) != "null" {
 		var fact SupplyChainExtractionModelPriceFact
-		if err := decodeSupplyChainStrictJSON(wire.PriceFact, &fact); err != nil {
+		if err := decodeSupplyChainJSONDocument(wire.PriceFact, &fact); err != nil {
 			return err
 		}
 		item.PriceFact = &fact
@@ -573,7 +537,7 @@ func (item *SupplyChainExtractionModelItem) UnmarshalJSON(data []byte) error {
 	}
 	if len(bytes.TrimSpace(wire.TimeWindowFact)) > 0 && string(bytes.TrimSpace(wire.TimeWindowFact)) != "null" {
 		var fact SupplyChainExtractionModelTimeWindowFact
-		if err := decodeSupplyChainStrictJSON(wire.TimeWindowFact, &fact); err != nil {
+		if err := decodeSupplyChainJSONDocument(wire.TimeWindowFact, &fact); err != nil {
 			return err
 		}
 		item.TimeWindowFact = &fact
@@ -595,7 +559,7 @@ func decodeSupplyChainModelPriceField(raw json.RawMessage) (string, *SupplyChain
 	}
 	if trimmed[0] == '{' {
 		var fact SupplyChainExtractionModelPriceFact
-		if err := decodeSupplyChainStrictJSON(trimmed, &fact); err != nil {
+		if err := decodeSupplyChainJSONDocument(trimmed, &fact); err != nil {
 			return "", nil, err
 		}
 		return "", &fact, nil
@@ -617,7 +581,7 @@ func decodeSupplyChainModelTimeWindowField(raw json.RawMessage) (string, *Supply
 	}
 	if trimmed[0] == '{' {
 		var fact SupplyChainExtractionModelTimeWindowFact
-		if err := decodeSupplyChainStrictJSON(trimmed, &fact); err != nil {
+		if err := decodeSupplyChainJSONDocument(trimmed, &fact); err != nil {
 			return "", nil, err
 		}
 		return "", &fact, nil
@@ -625,9 +589,8 @@ func decodeSupplyChainModelTimeWindowField(raw json.RawMessage) (string, *Supply
 	return "", nil, errors.New("invalid time_window field")
 }
 
-func decodeSupplyChainStrictJSON(raw []byte, target any) error {
+func decodeSupplyChainJSONDocument(raw []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
@@ -909,8 +872,27 @@ func (model *SupplyChainExtractionLLMModel) dispatchExtraction(ctx context.Conte
 	return result, nil
 }
 
+func supplyChainExtractionMessageIsPureQuestion(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	if strings.HasSuffix(trimmed, "?") || strings.HasSuffix(trimmed, "？") {
+		return true
+	}
+	for _, suffix := range []string{"吗", "呢", "么"} {
+		if strings.HasSuffix(trimmed, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func supplyChainExtractionHasDemandOrSupplyCue(messages []SupplyChainExtractionModelMessage) bool {
 	for _, message := range messages {
+		if supplyChainExtractionMessageIsPureQuestion(message.Content) {
+			continue
+		}
 		for _, cue := range []string{"需要", "想找", "求购", "采购", "提供", "承接", "出售", "出租", "求租", "招聘", "求职", "报价", "预算", "元", "面议", "服务", "老师", "家教", "广告", "投放", "投流", "剪辑", "设计", "装修", "维修", "课程", "培训", "费用", "收费", "付费", "免费"} {
 			if strings.Contains(message.Content, cue) {
 				return true
@@ -1161,7 +1143,6 @@ func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChai
 
 func decodeSupplyChainExtractionStructuredContent(content string) (supplyChainExtractionStructuredPayload, error) {
 	decoder := json.NewDecoder(strings.NewReader(content))
-	decoder.DisallowUnknownFields()
 	var payload supplyChainExtractionStructuredPayload
 	if err := decoder.Decode(&payload); err != nil {
 		return supplyChainExtractionStructuredPayload{}, err
