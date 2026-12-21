@@ -64,12 +64,11 @@
           min-width="180"
         />
         <el-table-column
-          prop="scenario"
           label="场景"
           width="100"
         >
           <template #default="{ row }">
-            <el-tag>{{ getScenarioText(row.scenario) }}</el-tag>
+            <el-tag>{{ getScenarioText(row.scenario || row.journey_stage) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column
@@ -79,30 +78,31 @@
           show-overflow-tooltip
         />
         <el-table-column
-          prop="useCount"
           label="使用次数"
           width="100"
-        />
+        >
+          <template #default="{ row }">
+            {{ row.usage_count ?? row.useCount ?? 0 }}
+          </template>
+        </el-table-column>
         <el-table-column
-          prop="effectiveness"
           label="效果评分"
           width="120"
         >
           <template #default="{ row }">
             <el-rate
-              v-model="row.effectiveness"
+              :model-value="Number(row.effectiveness_score ?? row.effectiveness ?? 0)"
               disabled
               size="small"
             />
           </template>
         </el-table-column>
         <el-table-column
-          prop="updatedAt"
           label="更新时间"
           width="180"
         >
           <template #default="{ row }">
-            {{ fmtTime(row.updatedAt) }}
+            {{ fmtTime(row.updated_at || row.updatedAt) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -299,8 +299,8 @@ const loadCategories = async () => {
 
 const filteredScripts = computed(() => {
   let result = scripts.value
-  if (filterScenario.value) result = result.filter(s => s.scenario === filterScenario.value)
-  if (searchKeyword.value) result = result.filter(s => s.title.includes(searchKeyword.value))
+  if (filterScenario.value) result = result.filter(s => (s.scenario || s.journey_stage) === filterScenario.value)
+  if (searchKeyword.value) result = result.filter(s => (s.title || '').includes(searchKeyword.value))
   return result
 })
 
@@ -326,7 +326,13 @@ const showCreateDialog = () => {
 }
 
 const editScript = (row) => {
-  form.value = { ...row }
+  form.value = {
+    ...row,
+    scenario: row.scenario || row.journey_stage || 'opening',
+    tags: row.tags || '',
+    variables: Array.isArray(row.variables) ? row.variables.join(',') : (row.variables || ''),
+    remark: row.remark || ''
+  }
   dialogTitle.value = '编辑话术'
   dialogVisible.value = true
 }
@@ -340,6 +346,7 @@ const submitForm = async () => {
         title: form.value.title,
         category: form.value.category,
         scenario: form.value.scenario || '',
+        journey_stage: form.value.scenario || '',
         content: form.value.content,
         variables: (form.value.variables || '')
           .split(',').map(s => String(s).trim()).filter(Boolean),

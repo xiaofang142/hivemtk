@@ -1149,6 +1149,28 @@ const openCreateDialog = () => {
   sopDialogVisible.value = true
 }
 
+const extractSopNodes = (detail) => {
+  if (Array.isArray(detail?.nodes) && detail.nodes.length) return detail.nodes
+  if (Array.isArray(detail?.sop_graph?.nodes)) return detail.sop_graph.nodes
+  return []
+}
+
+const extractTriggerIntent = (detail) => {
+  if (detail?.trigger_intent) return detail.trigger_intent
+  const intents = detail?.trigger_config?.intents
+  if (Array.isArray(intents) && intents.length) return String(intents[0] || '')
+  if (detail?.trigger_config?.intent) return String(detail.trigger_config.intent)
+  return detail?.scenario || ''
+}
+
+const getSopNodeCount = (row) => {
+  if (Array.isArray(row?.nodes)) return row.nodes.length
+  if (Array.isArray(row?.sop_graph?.nodes)) return row.sop_graph.nodes.length
+  return row?.node_count || 0
+}
+
+const getSopTriggerIntent = (row) => extractTriggerIntent(row)
+
 const openEditDialog = async (row) => {
   resetSopForm()
   editingSop.value = row
@@ -1158,15 +1180,18 @@ const openEditDialog = async (row) => {
     sopForm.value = {
       name: detail.name || '',
       description: detail.description || '',
-      trigger_intent: detail.trigger_intent || '',
-      status: detail.status || 'draft',
-      nodes: (detail.nodes || []).map(n => ({
+      trigger_intent: extractTriggerIntent(detail),
+      status: detail.status || (detail.is_active === false ? 'inactive' : 'active'),
+      nodes: extractSopNodes(detail).map(n => ({
         id: n.id || '',
         type: n.type || 'message',
         name: n.name || '',
-        action: n.action || ''
+        action: n.action || n?.config?.action || '',
+        next: Array.isArray(n.next) ? n.next : [],
+        config: n.config || {}
       }))
     }
+    editingSop.value = detail
     sopDialogVisible.value = true
   } catch (e) {
     ElMessage.error('加载 SOP 详情失败：' + (e.message || '未知错误'))
@@ -1178,20 +1203,41 @@ const saveSop = async () => {
     ElMessage.warning(i18n.global.t('请输入 SOP 名称'))
     return
   }
-  saving.value = true
-  try {
-    const data = {
-      name: sopForm.value.name,
-      description: sopForm.value.description,
-      trigger_intent: sopForm.value.trigger_intent,
-      status: sopForm.value.status,
-      nodes: sopForm.value.nodes.filter(n => n.id || n.name).map(n => ({
+  const triggerIntent = (sopForm.value.trigger_intent || '').trim()
+  const nodes = sopForm.value.nodes
+    .filter(n => n.id || n.name)
+    .map(n => {
+      const config = { ...(n.config || {}) }
+      if (n.action) config.action = n.action
+      const node = {
         id: n.id || '',
         type: n.type || 'message',
         name: n.name || '',
-        action: n.action || '',
-        next: n.next || []
-      }))
+        next: Array.isArray(n.next) ? n.next : []
+      }
+      if (Object.keys(config).length) node.config = config
+      if (n.action) node.action = n.action
+      return node
+    })
+  saving.value = true
+  try {
+    const existingGraph = editingSop.value?.sop_graph && typeof editingSop.value.sop_graph === 'object'
+      ? editingSop.value.sop_graph
+      : {}
+    const data = {
+      name: sopForm.value.name,
+      description: sopForm.value.description,
+      scenario: triggerIntent || sopForm.value.name,
+      trigger_type: triggerIntent ? 'intent' : 'manual',
+      trigger_config: triggerIntent ? { intents: [triggerIntent] } : {},
+      status: sopForm.value.status,
+      trigger_intent: triggerIntent,
+      nodes,
+      sop_graph: {
+        ...existingGraph,
+        nodes,
+        edges: Array.isArray(existingGraph.edges) ? existingGraph.edges : []
+      }
     }
     if (editingSop.value.id) {
       await sopApi.update(editingSop.value.id, data)

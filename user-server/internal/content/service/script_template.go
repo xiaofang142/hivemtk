@@ -42,28 +42,35 @@ func NewScriptTemplateService(deps ScriptTemplateDeps) *ScriptTemplateService {
 
 // CreateScriptTemplateRequest 创建话术模板请求
 type CreateScriptTemplateRequest struct {
-	Name      string   `json:"name"`
-	Category  string   `json:"category" binding:"required"`
-	Title     string   `json:"title" binding:"required"`
-	Content   string   `json:"content" binding:"required"`
-	Variables []string `json:"variables"`
-	Tags      string   `json:"tags"`
-	IsPublic  bool     `json:"is_public"`
+	Name         string   `json:"name"`
+	Category     string   `json:"category" binding:"required"`
+	Title        string   `json:"title" binding:"required"`
+	Content      string   `json:"content" binding:"required"`
+	Variables    []string `json:"variables"`
+	Tags         string   `json:"tags"`
+	IsPublic     bool     `json:"is_public"`
+	Scenario     string   `json:"scenario"`
+	JourneyStage string   `json:"journey_stage"`
 }
 
 // CreateTemplate 创建话术模板
 func (s *ScriptTemplateService) CreateTemplate(ctx context.Context, createdBy uint, req *CreateScriptTemplateRequest) (*model.ScriptTemplate, error) {
 	variables, _ := json.Marshal(req.Variables)
+	journeyStage := strings.TrimSpace(req.JourneyStage)
+	if journeyStage == "" {
+		journeyStage = strings.TrimSpace(req.Scenario)
+	}
 
 	template := &model.ScriptTemplate{
-		Category:  req.Category,
-		Name:      req.Name,
-		Title:     req.Title,
-		Content:   req.Content,
-		Variables: string(variables),
-		Tags:      req.Tags,
-		IsPublic:  req.IsPublic,
-		CreatedBy: createdBy,
+		Category:     req.Category,
+		Name:         req.Name,
+		Title:        req.Title,
+		Content:      req.Content,
+		Variables:    string(variables),
+		Tags:         req.Tags,
+		IsPublic:     req.IsPublic,
+		JourneyStage: journeyStage,
+		CreatedBy:    createdBy,
 	}
 
 	if err := s.templateRepo.Create(ctx, template); err != nil {
@@ -92,6 +99,7 @@ type UpdateTemplateRequest struct {
 	Variables    []string `json:"variables"`
 	Tags         string   `json:"tags"`
 	JourneyStage string   `json:"journey_stage"`
+	Scenario     string   `json:"scenario"`
 	IsPublic     bool     `json:"is_public"`
 }
 
@@ -123,7 +131,13 @@ func (s *ScriptTemplateService) UpdateTemplate(ctx context.Context, id uint, req
 		template.Variables = string(variables)
 	}
 	template.Tags = req.Tags
-	template.JourneyStage = req.JourneyStage
+	journeyStage := strings.TrimSpace(req.JourneyStage)
+	if journeyStage == "" {
+		journeyStage = strings.TrimSpace(req.Scenario)
+	}
+	if journeyStage != "" || req.JourneyStage != "" || req.Scenario != "" {
+		template.JourneyStage = journeyStage
+	}
 	template.IsPublic = req.IsPublic
 
 	if err := s.templateRepo.Update(ctx, template); err != nil {

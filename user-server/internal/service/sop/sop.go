@@ -164,10 +164,42 @@ func (s *SOPService) TemplateFromActiveAsset(ctx context.Context, scenario strin
 	return nil, false
 }
 
+func (s *SOPService) normalizeCreateRequest(req *CreateRequest) {
+	if req == nil {
+		return
+	}
+	if len(req.SOPGraph.Nodes) == 0 && len(req.Nodes) > 0 {
+		req.SOPGraph.Nodes = req.Nodes
+	}
+	if req.Scenario == "" {
+		if req.TriggerIntent != "" {
+			req.Scenario = req.TriggerIntent
+		} else {
+			req.Scenario = req.Name
+		}
+	}
+	if req.TriggerIntent != "" {
+		if req.TriggerType == "" {
+			req.TriggerType = SOPTriggerIntent
+		}
+		if req.TriggerConfig == nil {
+			req.TriggerConfig = map[string]any{}
+		}
+		if _, ok := req.TriggerConfig["intents"]; !ok {
+			req.TriggerConfig["intents"] = []any{req.TriggerIntent}
+		}
+	}
+	if req.TriggerType == "" {
+		req.TriggerType = SOPTriggerAuto
+	}
+}
+
 func (s *SOPService) Create(ctx context.Context, req *CreateRequest) (*model.SOPAgent, error) {
+	s.normalizeCreateRequest(req)
 	if len(req.SOPGraph.Nodes) == 0 {
 		if tpl, ok := s.TemplateFromActiveAsset(ctx, req.Scenario); ok && tpl != nil {
 			req = tpl
+			s.normalizeCreateRequest(req)
 		}
 	}
 	if err := s.validateGraph(ctx, &req.SOPGraph); err != nil {
@@ -190,9 +222,9 @@ func (s *SOPService) Create(ctx context.Context, req *CreateRequest) (*model.SOP
 	if err := ValidateSOPTriggerConfigEntryPolicy(model.JSONMap(req.TriggerConfig)); err != nil {
 		return nil, err
 	}
-	graphData, _ := json.Marshal(req.SOPGraph)
-	if req.TriggerType == "" {
-		req.TriggerType = SOPTriggerAuto
+	graphData, err := json.Marshal(req.SOPGraph)
+	if err != nil {
+		return nil, fmt.Errorf("marshal SOPGraph: %w", err)
 	}
 	triggerMap := toJSONMap(req.TriggerConfig)
 	abMap := model.JSONMap{}
@@ -206,6 +238,12 @@ func (s *SOPService) Create(ctx context.Context, req *CreateRequest) (*model.SOP
 			return nil, fmt.Errorf("unmarshal ABTestConfig: %w", err)
 		}
 	}
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	} else if req.Status != "" {
+		isActive = req.Status == "active"
+	}
 	agent := &model.SOPAgent{
 
 		Name:          req.Name,
@@ -217,7 +255,7 @@ func (s *SOPService) Create(ctx context.Context, req *CreateRequest) (*model.SOP
 		Priority:      req.Priority,
 		ABTestConfig:  abMap,
 		CreatedBy:     req.CreatedBy,
-		IsActive:      true,
+		IsActive:      isActive,
 	}
 	if agent.TriggerConfig == nil {
 		agent.TriggerConfig = model.JSONMap{}
@@ -225,10 +263,12 @@ func (s *SOPService) Create(ctx context.Context, req *CreateRequest) (*model.SOP
 	if err := s.agentRepo.Create(ctx, agent); err != nil {
 		return nil, err
 	}
+	enrichSOPAgent(agent)
 	return agent, nil
 }
 
 func (s *SOPService) Update(ctx context.Context, id uint, req *CreateRequest) (*model.SOPAgent, error) {
+	s.normalizeCreateRequest(req)
 	if err := s.validateGraph(ctx, &req.SOPGraph); err != nil {
 		return nil, err
 	}
@@ -268,10 +308,16 @@ func (s *SOPService) Update(ctx context.Context, id uint, req *CreateRequest) (*
 	agent.SOPGraph = toJSONMapBytes(graphData)
 	agent.Priority = req.Priority
 	agent.ABTestConfig = abMap
+	if req.IsActive != nil {
+		agent.IsActive = *req.IsActive
+	} else if req.Status != "" {
+		agent.IsActive = req.Status == "active"
+	}
 	agent.Version++
 	if err := s.agentRepo.Save(ctx, agent); err != nil {
 		return nil, err
 	}
+	enrichSOPAgent(agent)
 	return agent, nil
 }
 
@@ -283,7 +329,7 @@ func (s *SOPService) Get(ctx context.Context, id uint) (*model.SOPAgent, error) 
 		}
 		return nil, err
 	}
-	agent.Status = agentStatusString(agent.IsActive)
+	enrichSOPAgent(agent)
 	return agent, nil
 }
 
@@ -293,7 +339,7 @@ func (s *SOPService) List(ctx context.Context, scenario, status, keyword string,
 		return nil, 0, err
 	}
 	for i := range list {
-		list[i].Status = agentStatusString(list[i].IsActive)
+		enrichSOPAgent(&list[i])
 	}
 	return list, total, nil
 }
@@ -303,6 +349,33 @@ func agentStatusString(active bool) string {
 		return "active"
 	}
 	return "inactive"
+}
+
+func enrichSOPAgent(agent *model.SOPAgent) {
+	if agent == nil {
+		return
+	}
+	agent.Status = agentStatusString(agent.IsActive)
+	if agent.TriggerIntent == "" {
+		if intents, ok := agent.TriggerConfig["intents"].([]any); ok && len(intents) > 0 {
+			if s, ok := intents[0].(string); ok {
+				agent.TriggerIntent = s
+			}
+		}
+		if agent.TriggerIntent == "" {
+			if s, ok := agent.TriggerConfig["intent"].(string); ok {
+				agent.TriggerIntent = s
+			}
+		}
+		if agent.TriggerIntent == "" && agent.Scenario != "" {
+			agent.TriggerIntent = agent.Scenario
+		}
+	}
+	if len(agent.Nodes) == 0 {
+		if nodes, ok := agent.SOPGraph["nodes"].([]any); ok {
+			agent.Nodes = nodes
+		}
+	}
 }
 
 func (s *SOPService) Delete(ctx context.Context, id uint) error {

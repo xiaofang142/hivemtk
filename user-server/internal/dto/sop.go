@@ -83,12 +83,17 @@ type SOPABTestConfig struct {
 // CreateRequest 创建 SOP 请求
 type CreateRequest struct {
 	Name          string          `json:"name" binding:"required"`
-	Scenario      string          `json:"scenario" binding:"required"`
+	Scenario      string          `json:"scenario"`
 	Description   string          `json:"description"`
 	TriggerType   string          `json:"trigger_type"`
 	TriggerConfig map[string]any  `json:"trigger_config"`
-	SOPGraph      SOPGraph        `json:"sop_graph" binding:"required"`
+	SOPGraph      SOPGraph        `json:"sop_graph"`
 	Priority      int             `json:"priority"`
 	ABTestConfig  SOPABTestConfig `json:"ab_test_config,omitempty"`
 	CreatedBy     uint            `json:"created_by"`
+
+	TriggerIntent string    `json:"trigger_intent"`
+	Status        string    `json:"status"`
+	Nodes         []SOPNode `json:"nodes"`
+	IsActive      *bool     `json:"is_active"`
 }

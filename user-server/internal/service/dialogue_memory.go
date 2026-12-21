@@ -321,6 +321,49 @@ func (s *DialogueMemoryService) BuildContext(ctx context.Context, sessionID, _ s
 	return s.BuildSessionContext(ctx, memory)
 }
 
+func formatObjectionsForContext(objections []any) string {
+	parts := make([]string, 0, len(objections))
+	for _, item := range objections {
+		switch v := item.(type) {
+		case map[string]any:
+			content := strings.TrimSpace(fmt.Sprint(v["content"]))
+			objectionType := strings.TrimSpace(fmt.Sprint(v["type"]))
+			timeValue := strings.TrimSpace(fmt.Sprint(v["time"]))
+			if content == "" || content == "<nil>" {
+				content = strings.TrimSpace(fmt.Sprint(v["objection"]))
+			}
+			if content == "" || content == "<nil>" {
+				content = "未知异议"
+			}
+			label := content
+			if objectionType != "" && objectionType != "<nil>" {
+				label = objectionType + "：" + label
+			}
+			if timeValue != "" && timeValue != "<nil>" {
+				label = label + "（" + timeValue + "）"
+			}
+			parts = append(parts, label)
+		case string:
+			v = strings.TrimSpace(v)
+			if v != "" {
+				parts = append(parts, v)
+			}
+		default:
+			if item == nil {
+				continue
+			}
+			text := strings.TrimSpace(fmt.Sprint(item))
+			if text != "" && text != "<nil>" {
+				parts = append(parts, text)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "无"
+	}
+	return strings.Join(parts, "；")
+}
+
 func (s *DialogueMemoryService) BuildSessionContext(ctx context.Context, long *model.DialogueMemory) (string, error) {
 	if long == nil {
 		return "", ErrCustomerSessionNotFound
@@ -341,7 +384,7 @@ func (s *DialogueMemoryService) BuildSessionContext(ctx context.Context, long *m
 		sb.WriteString(fmt.Sprintf("需求: %s\n", long.Demand))
 	}
 	if len(long.Objections) > 0 {
-		sb.WriteString(fmt.Sprintf("历史异议: %v\n", long.Objections))
+		sb.WriteString("历史异议: " + formatObjectionsForContext(long.Objections) + "\n")
 	}
 	if long.PurchaseIntent != "" {
 		sb.WriteString(fmt.Sprintf("购买意向: %s\n", long.PurchaseIntent))
@@ -463,7 +506,7 @@ func (s *DialogueMemoryService) updateLongTermSummary(ctx context.Context, mem *
 
 【已有摘要】: %s
 【已有事实】: %v
-【历史异议】: %v
+【历史异议】: %s
 【意图轨迹】: %v
 【近期消息】:
 %s
@@ -473,7 +516,7 @@ func (s *DialogueMemoryService) updateLongTermSummary(ctx context.Context, mem *
   "summary": "50-120 字的对话摘要（务必精简，避免过长）",
   "key_facts": {"key": "value"},
   "next_action_suggestion": "建议下一步动作"
-}`, mem.Summary, mem.KeyFacts, mem.Objections, mem.IntentTrail, strings.Join(lines, "\n"))
+}`, mem.Summary, mem.KeyFacts, formatObjectionsForContext(mem.Objections), mem.IntentTrail, strings.Join(lines, "\n"))
 
 	req := llm.DispatchRequest{
 		Scenario:    llm.ScenarioLongSummary,
