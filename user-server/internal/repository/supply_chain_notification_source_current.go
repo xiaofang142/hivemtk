@@ -106,7 +106,20 @@ func CurrentSupplyChainNotificationAccountBinding(
 		return model.SupplyChainAccountBinding{}, false, err
 	}
 	if binding.TenantID != tenantID || binding.ChannelAccountID != accountID || !binding.Enabled ||
-		binding.Version == 0 || strings.TrimSpace(binding.AccountGroupID) == "" || binding.AccountGroupVersion == 0 {
+		binding.Version == 0 || strings.TrimSpace(binding.AccountGroupID) == "" || binding.AccountGroupVersion == 0 || binding.AgentID == 0 {
+		return model.SupplyChainAccountBinding{}, false, nil
+	}
+	var agent model.SupplyChainAgent
+	err = database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND status = ?", tenantID, binding.AgentID, model.SupplyChainStatusActive).
+		First(&agent).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.SupplyChainAccountBinding{}, false, nil
+	}
+	if err != nil {
+		return model.SupplyChainAccountBinding{}, false, err
+	}
+	if agent.TenantID != tenantID || agent.ID != binding.AgentID || agent.Version == 0 || agent.Status != model.SupplyChainStatusActive {
 		return model.SupplyChainAccountBinding{}, false, nil
 	}
 	var group model.SupplyChainAccountNotificationGroup

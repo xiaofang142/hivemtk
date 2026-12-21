@@ -3,6 +3,8 @@ package controller
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -66,7 +68,16 @@ func (controller *SupplyChainScopeAdminController) List(ctx *gin.Context) {
 	if !ok {
 		return
 	}
-	grants, err := controller.service.List(ctx.Request.Context(), utils.GetUID(ctx), tenantID)
+	var agentID uint64
+	if rawAgentID := strings.TrimSpace(ctx.Query("agent_id")); rawAgentID != "" {
+		parsed, err := strconv.ParseUint(rawAgentID, 10, 64)
+		if err != nil || parsed == 0 {
+			response.Error(ctx, http.StatusBadRequest, "无效的授权参数")
+			return
+		}
+		agentID = parsed
+	}
+	grants, err := controller.service.List(ctx.Request.Context(), utils.GetUID(ctx), tenantID, agentID)
 	if err != nil {
 		respondSupplyChainScopeError(ctx, err)
 		return
@@ -80,9 +91,9 @@ func respondSupplyChainScopeError(ctx *gin.Context, err error) {
 		response.Error(ctx, http.StatusForbidden, "无权操作该租户的匹配范围")
 	case errors.Is(err, service.ErrSupplyChainMatchTenantContextMissing), errors.Is(err, service.ErrSupplyChainMatchActorRequired):
 		response.Error(ctx, http.StatusUnauthorized, "缺少认证用户或租户上下文")
-	case errors.Is(err, service.ErrSupplyChainMatchAccountsRequired), errors.Is(err, service.ErrSupplyChainMatchAccountInvalid), errors.Is(err, service.ErrSupplyChainScopeReasonRequired), errors.Is(err, service.ErrSupplyChainScopeGroupRequired), errors.Is(err, service.ErrSupplyChainScopeExpiryInvalid), errors.Is(err, service.ErrSupplyChainScopeVersionInvalid):
+	case errors.Is(err, service.ErrSupplyChainMatchAccountsRequired), errors.Is(err, service.ErrSupplyChainMatchAccountInvalid), errors.Is(err, service.ErrSupplyChainScopeReasonRequired), errors.Is(err, service.ErrSupplyChainScopeGroupRequired), errors.Is(err, service.ErrSupplyChainScopeAgentRequired), errors.Is(err, service.ErrSupplyChainScopeAgentInvalid), errors.Is(err, service.ErrSupplyChainScopeAccountBindingInvalid), errors.Is(err, service.ErrSupplyChainScopeExpiryInvalid), errors.Is(err, service.ErrSupplyChainScopeVersionInvalid):
 		response.Error(ctx, http.StatusBadRequest, "无效的授权参数")
-	case errors.Is(err, service.ErrSupplyChainScopeNotFound):
+	case errors.Is(err, service.ErrSupplyChainScopeNotFound), errors.Is(err, service.ErrSupplyChainScopeAgentNotFound):
 		response.Error(ctx, http.StatusNotFound, "授权记录不存在")
 	case errors.Is(err, service.ErrSupplyChainScopeVersionConflict):
 		response.Error(ctx, http.StatusConflict, "授权版本已变更，请刷新后重试")

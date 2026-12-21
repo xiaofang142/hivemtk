@@ -68,10 +68,7 @@ func (repository *supplyChainTaskRepository) ClaimSupplyChainTask(ctx context.Co
 		if err != nil {
 			return err
 		}
-		if task.ConfigurationVersion != binding.Version || task.AgentID != binding.AgentID ||
-			task.AgentVersion != 0 && task.AgentVersion != agent.Version ||
-			task.AuthorizationID != authorization.ID || task.AuthorizationVersion != authorization.Version ||
-			task.AccountGroupID != binding.AccountGroupID || task.AccountGroupVersion != binding.AccountGroupVersion {
+		if !supplyChainTaskAuthorizationCurrent(task, binding, authorization, agent) {
 			if err := cancelSupplyChainTask(transaction, tenantID, &task, expiredLease, "authorization_changed"); err != nil {
 				return err
 			}
@@ -135,10 +132,7 @@ func (repository *supplyChainTaskRepository) RevalidateSupplyChainTaskLease(ctx 
 		if err != nil {
 			return err
 		}
-		if task.ConfigurationVersion != binding.Version || task.AgentID != binding.AgentID ||
-			task.AgentVersion != 0 && task.AgentVersion != agent.Version ||
-			task.AuthorizationID != authorization.ID || task.AuthorizationVersion != authorization.Version ||
-			task.AccountGroupID != binding.AccountGroupID || task.AccountGroupVersion != binding.AccountGroupVersion {
+		if !supplyChainTaskAuthorizationCurrent(task, binding, authorization, agent) {
 			if err := cancelSupplyChainRunningTask(transaction, tenantID, task.ID, leaseToken, "authorization_changed"); err != nil {
 				return err
 			}
@@ -193,6 +187,31 @@ func cancelSupplyChainRunningTask(transaction *gorm.DB, tenantID uint, taskID, l
 	return nil
 }
 
+func supplyChainTaskAuthorizationCurrent(
+	task model.SupplyChainTask,
+	binding *model.SupplyChainAccountBinding,
+	authorization *model.SupplyChainMatchScopeAuthorization,
+	agent *model.SupplyChainAgent,
+) bool {
+	if binding == nil || authorization == nil || agent == nil {
+		return false
+	}
+	if task.ConfigurationVersion != binding.Version || task.AgentID != binding.AgentID ||
+		task.AgentVersion != 0 && task.AgentVersion != agent.Version ||
+		task.AuthorizationID != authorization.ID || task.AuthorizationVersion != authorization.Version {
+		return false
+	}
+	if authorization.AgentID > 0 {
+		return authorization.AgentID == binding.AgentID &&
+			authorization.GrantedToGroupID == binding.AccountGroupID &&
+			authorization.GroupVersion == binding.AccountGroupVersion &&
+			task.AccountGroupID == binding.AccountGroupID &&
+			task.AccountGroupVersion == binding.AccountGroupVersion
+	}
+	return task.AccountGroupID == authorization.GrantedToGroupID &&
+		task.AccountGroupVersion == authorization.GroupVersion
+}
+
 func loadSupplyChainTaskAuthorization(transaction *gorm.DB, tenantID uint, accountID, authorizationID string, now time.Time) (*model.SupplyChainAccountBinding, *model.SupplyChainMatchScopeAuthorization, *model.SupplyChainAgent, error) {
 	var binding model.SupplyChainAccountBinding
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND channel_account_id = ? AND enabled AND account_group_id <> ''", tenantID, accountID).First(&binding).Error; err != nil {
@@ -221,13 +240,33 @@ func loadSupplyChainTaskAuthorization(transaction *gorm.DB, tenantID uint, accou
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND id = ? AND granted_to_group_id = ? AND group_version = ? AND account_ids_json @> ?::jsonb AND status = ? AND (effective_at IS NULL OR effective_at <= ?) AND (expires_at IS NULL OR expires_at > ?)", tenantID, authorizationID, binding.AccountGroupID, binding.AccountGroupVersion, string(accountIDJSON), model.SupplyChainStatusActive, now, now).First(&authorization).Error; err != nil {
+	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("tenant_id = ? AND id = ? AND account_ids_json @> ?::jsonb AND status = ? AND (effective_at IS NULL OR effective_at <= ?) AND (expires_at IS NULL OR expires_at > ?)",
+			tenantID, authorizationID, string(accountIDJSON), model.SupplyChainStatusActive, now, now).
+		First(&authorization).Error; err != nil {
 		return nil, nil, nil, err
 	}
+	if authorization.AgentID > 0 {
+		if authorization.AgentID != binding.AgentID {
+			return nil, nil, nil, gorm.ErrRecordNotFound
+		}
+		if authorization.GrantedToGroupID != binding.AccountGroupID ||
+			authorization.GroupVersion != binding.AccountGroupVersion ||
+			authorization.GrantedToGroupID != SupplyChainAgentAutoGroupID(tenantID, authorization.AgentID) {
+			return nil, nil, nil, gorm.ErrRecordNotFound
+		}
+	} else if strings.TrimSpace(authorization.GrantedToGroupID) == "" || authorization.GroupVersion == 0 {
+		return nil, nil, nil, gorm.ErrRecordNotFound
+	}
 	var activeScopes []model.SupplyChainMatchScopeAuthorization
-	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
-		Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", tenantID, binding.AccountGroupID, model.SupplyChainStatusActive).
-		Find(&activeScopes).Error; err != nil {
+	activeQuery := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("tenant_id = ? AND status = ?", tenantID, model.SupplyChainStatusActive)
+	if authorization.AgentID > 0 {
+		activeQuery = activeQuery.Where("agent_id = ?", authorization.AgentID)
+	} else {
+		activeQuery = activeQuery.Where("granted_to_group_id = ?", authorization.GrantedToGroupID)
+	}
+	if err := activeQuery.Find(&activeScopes).Error; err != nil {
 		return nil, nil, nil, err
 	}
 	if len(activeScopes) != 1 || activeScopes[0].ID != authorization.ID || activeScopes[0].Version != authorization.Version {

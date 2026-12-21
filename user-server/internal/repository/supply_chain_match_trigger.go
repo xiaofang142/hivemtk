@@ -225,6 +225,8 @@ func resolveSupplyChainMatchItemAuthorization(transaction *gorm.DB, tenantID uin
 	if scope.TenantID != tenantID || strings.TrimSpace(scope.ID) == "" || scope.Version == 0 || scope.GrantedByUserID == 0 ||
 		scope.GrantedToGroupID != binding.AccountGroupID || scope.GroupVersion != binding.AccountGroupVersion ||
 		scope.GroupVersion != group.Version || scope.Status != model.SupplyChainStatusActive ||
+		scope.AgentID == 0 || scope.AgentID != binding.AgentID ||
+		scope.GrantedToGroupID != SupplyChainAgentAutoGroupID(tenantID, scope.AgentID) ||
 		(scope.EffectiveAt != nil && now.Before(*scope.EffectiveAt)) ||
 		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
 		return nil, nil, nil, ErrSupplyChainMatchItemScopeUnavailable

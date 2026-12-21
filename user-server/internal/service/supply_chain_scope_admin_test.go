@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
@@ -52,7 +53,12 @@ type matchScopeAdminRepositoryFake struct {
 	tenantAdmin   bool
 	adminTenantID uint
 	adminUserID   uint
+	agent         *model.SupplyChainAgent
+	agentErr      error
+	groupVersion  uint
 	bindings      []model.SupplyChainAccountBinding
+	listRows      []model.SupplyChainMatchScopeAuthorization
+	listAgentID   uint64
 	rejections    []supplyChainRejectionRecord
 }
 
@@ -83,8 +89,11 @@ func (fake *matchScopeAdminRepositoryFake) RecordRejectedAction(_ context.Contex
 	fake.rejections = append(fake.rejections, supplyChainRejectionRecord{tenantID: tenantID, entityType: entityType, entityID: entityID, actorID: actorUserID, action: action, code: code})
 	return nil
 }
-
-func (fake *matchScopeAdminRepositoryFake) List(context.Context, uint) ([]model.SupplyChainMatchScopeAuthorization, error) {
+func (fake *matchScopeAdminRepositoryFake) List(_ context.Context, _ uint, agentID uint64) ([]model.SupplyChainMatchScopeAuthorization, error) {
+	fake.listAgentID = agentID
+	if fake.listRows != nil {
+		return fake.listRows, nil
+	}
 	return []model.SupplyChainMatchScopeAuthorization{fake.grant}, nil
 }
 func (fake *matchScopeAdminRepositoryFake) FindScope(context.Context, uint, string, uint) (*model.SupplyChainMatchScopeAuthorization, error) {
@@ -93,8 +102,27 @@ func (fake *matchScopeAdminRepositoryFake) FindScope(context.Context, uint, stri
 func (fake *matchScopeAdminRepositoryFake) FindBindings(context.Context, uint, []string) ([]model.SupplyChainAccountBinding, error) {
 	return fake.bindings, nil
 }
+func (fake *matchScopeAdminRepositoryFake) ListBindings(context.Context, uint) ([]model.SupplyChainAccountBinding, error) {
+	return fake.bindings, nil
+}
+func (fake *matchScopeAdminRepositoryFake) FindAgent(context.Context, uint, uint64) (*model.SupplyChainAgent, error) {
+	if fake.agentErr != nil {
+		return nil, fake.agentErr
+	}
+	if fake.agent != nil {
+		return fake.agent, nil
+	}
+	return &model.SupplyChainAgent{ID: 7, TenantID: 17, Status: model.SupplyChainStatusActive, Version: 1}, nil
+}
+func (fake *matchScopeAdminRepositoryFake) EnsureAgentNotificationGroup(_ context.Context, tenantID uint, agentID uint64, actorUserID uint) (*model.SupplyChainAccountNotificationGroup, error) {
+	version := fake.groupVersion
+	if version == 0 {
+		version = 1
+	}
+	return &model.SupplyChainAccountNotificationGroup{TenantID: tenantID, GroupID: repository.SupplyChainAgentAutoGroupID(tenantID, agentID), Version: version, CreatedBy: actorUserID}, nil
+}
 
-func TestSupplyChainScopeAdmin_GrantValidatesContextAndAccountIDs(t *testing.T) {
+func TestSupplyChainScopeAdmin_GrantDerivesAgentGroupAndSplitsExplicitAccounts(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
@@ -102,52 +130,107 @@ func TestSupplyChainScopeAdmin_GrantValidatesContextAndAccountIDs(t *testing.T) 
 	repo := &matchScopeAdminRepositoryFake{
 		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
 		bindings: []model.SupplyChainAccountBinding{
-			{TenantID: 17, ChannelAccountID: "31", AccountGroupID: "group-1", AccountGroupVersion: 3, Enabled: true, Version: 1},
-			{TenantID: 17, ChannelAccountID: "32", AccountGroupID: "group-1", AccountGroupVersion: 3, Enabled: true, Version: 1},
+			{TenantID: 17, ChannelAccountID: "31", AgentID: 7, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Enabled: true, Version: 1},
+			{TenantID: 17, ChannelAccountID: "33", AgentID: 8, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 8), AccountGroupVersion: 1, Enabled: true, Version: 1},
 		},
 	}
-	accounts := matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{{ID: 31, TenantID: 17, Status: 1}, {ID: 32, TenantID: 17, Status: 1}}}
+	accounts := matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{
+		{ID: 31, TenantID: 17, Status: 1},
+		{ID: 32, TenantID: 17, Status: 1},
+	}}
 	svc := NewSupplyChainScopeAdminService(repo, accounts)
 	expires := time.Now().Add(time.Hour)
 	result, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
-		TenantID: 17, GroupID: "group-1", GroupVersion: 3, AccountIDs: []string{" 031 ", "32"}, Reason: "approved", ExpiresAt: &expires, Version: 1,
+		TenantID: 17, AgentID: 7, GroupID: "ignored-client-group", GroupVersion: 99, Version: 9,
+		AccountIDs: []string{" 031 ", "32"}, Reason: "approved", ExpiresAt: &expires,
 	})
 	if err != nil {
 		t.Fatalf("valid grant failed: %v", err)
 	}
-	if result.GrantedByUserID != 23 || result.TenantID != 17 || repo.audit.ActorUserID != 23 || repo.audit.Action != "grant" {
-		t.Fatalf("grant/audit identity mismatch: grant=%+v audit=%+v", result, repo.audit)
+	expectedGroup := repository.SupplyChainAgentAutoGroupID(17, 7)
+	if result.GrantedByUserID != 23 || result.TenantID != 17 || result.AgentID != 7 ||
+		result.GrantedToGroupID != expectedGroup || result.GroupVersion != 1 || result.Version != 1 {
+		t.Fatalf("grant identity/group mismatch: %+v", result)
 	}
-	if repo.grant.AccountIDsJSON != `["31","32"]` || result.Version != 1 || result.GroupVersion != 3 ||
-		repo.audit.ScopeVersion != 1 || repo.audit.GroupVersion != 3 {
-		t.Fatalf("grant scope/version mismatch: %+v", result)
+	if result.AccountIDsJSON != `["31","32"]` || result.ExplicitAccountIDsJSON != `["32"]` {
+		t.Fatalf("grant effective/explicit accounts mismatch: %+v", result)
+	}
+	if repo.audit.ActorUserID != 23 || repo.audit.Action != "grant" || repo.audit.AgentID != 7 ||
+		repo.audit.ExplicitAccountIDsJSON != `["32"]` || repo.audit.GroupID != expectedGroup ||
+		repo.audit.ScopeVersion != 1 || repo.audit.GroupVersion != 1 {
+		t.Fatalf("grant audit mismatch: %+v", repo.audit)
 	}
 }
 
-func TestSupplyChainScopeAdmin_RejectsSystemScopeAndForeignAccounts(t *testing.T) {
+func TestSupplyChainScopeAdmin_GrantAllowsBoundAccountsWithoutExplicitRequest(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
+	repo := &matchScopeAdminRepositoryFake{
+		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
+		bindings: []model.SupplyChainAccountBinding{
+			{TenantID: 17, ChannelAccountID: "31", AgentID: 7, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Enabled: true, Version: 1},
+		},
+	}
+	svc := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{{ID: 31, TenantID: 17, Status: 1}}})
+	result, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
+		TenantID: 17, AgentID: 7, Reason: "bound only",
+	})
+	if err != nil {
+		t.Fatalf("bound accounts only grant must succeed: %v", err)
+	}
+	if result.AccountIDsJSON != `["31"]` || result.ExplicitAccountIDsJSON != `[]` {
+		t.Fatalf("bound only grant accounts mismatch: %+v", result)
+	}
+}
 
+func TestSupplyChainScopeAdmin_RejectsInvalidGrantContextsAgentsAndAccounts(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	validAccounts := matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{
+		{ID: 31, TenantID: 17, Status: 1},
+		{ID: 32, TenantID: 17, Status: 1},
+	}}
+	validBindings := []model.SupplyChainAccountBinding{
+		{TenantID: 17, ChannelAccountID: "31", AgentID: 7, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Enabled: true, Version: 1},
+		{TenantID: 17, ChannelAccountID: "32", AgentID: 8, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 8), AccountGroupVersion: 1, Enabled: true, Version: 1},
+	}
 	tests := []struct {
 		name        string
-		ctx         context.Context
-		accounts    matchScopeAccountRepositoryFake
+		reqCtx      context.Context
 		tenantAdmin bool
+		agent       *model.SupplyChainAgent
+		agentErr    error
+		accounts    matchScopeAccountRepositoryFake
+		bindings    []model.SupplyChainAccountBinding
+		request     SupplyChainScopeGrantRequest
 		want        error
 	}{
-		{name: "system scope", ctx: tenant.WithSystemScope(tenant.WithTenantID(context.Background(), 17)), accounts: matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{{ID: 31, TenantID: 17, Status: 1}}}, tenantAdmin: true, want: ErrSupplyChainMatchSystemScopeForbidden},
-		{name: "foreign account", ctx: tenant.WithTenantID(context.Background(), 17), accounts: matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{}}, tenantAdmin: true, want: ErrSupplyChainMatchAccountInvalid},
-		{name: "non admin actor", ctx: tenant.WithTenantID(context.Background(), 17), accounts: matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{{ID: 31, TenantID: 17, Status: 1}}}, want: ErrSupplyChainScopeAdminForbidden},
+		{name: "system scope", reqCtx: tenant.WithSystemScope(ctx), tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainMatchSystemScopeForbidden},
+		{name: "non admin actor", reqCtx: ctx, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainScopeAdminForbidden},
+		{name: "missing agent", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainScopeAgentRequired},
+		{name: "agent not found", reqCtx: ctx, tenantAdmin: true, agentErr: gorm.ErrRecordNotFound, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainScopeAgentNotFound},
+		{name: "revoked agent", reqCtx: ctx, tenantAdmin: true, agent: &model.SupplyChainAgent{ID: 7, TenantID: 17, Status: model.SupplyChainStatusRevoked, Version: 2}, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainScopeAgentInvalid},
+		{name: "foreign account", reqCtx: ctx, tenantAdmin: true, accounts: matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{}}, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainMatchAccountInvalid},
+		{name: "account bound to other agent", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"32"}, Reason: "approved"}, want: ErrSupplyChainScopeAccountBindingInvalid},
+		{name: "missing reason", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: " "}, want: ErrSupplyChainScopeReasonRequired},
+		{name: "expired", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved", ExpiresAt: func() *time.Time { value := time.Now().Add(-time.Minute); return &value }()}, want: ErrSupplyChainScopeExpiryInvalid},
+		{name: "empty effective accounts", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, bindings: []model.SupplyChainAccountBinding{}, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, Reason: "approved"}, want: ErrSupplyChainMatchAccountsRequired},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			repository := &matchScopeAdminRepositoryFake{
-				tenantAdmin: test.tenantAdmin, adminTenantID: 17, adminUserID: 23,
-				bindings: []model.SupplyChainAccountBinding{{TenantID: 17, ChannelAccountID: "31", AccountGroupID: "group-1", AccountGroupVersion: 3, Enabled: true, Version: 1}},
+			bindings := test.bindings
+			if bindings == nil {
+				bindings = validBindings
 			}
-			svc := NewSupplyChainScopeAdminService(repository, test.accounts)
-			_, err := svc.Grant(test.ctx, 23, SupplyChainScopeGrantRequest{TenantID: 17, GroupID: "group-1", GroupVersion: 3, AccountIDs: []string{"31"}, Reason: "approved", Version: 1})
+			repo := &matchScopeAdminRepositoryFake{
+				tenantAdmin: test.tenantAdmin, adminTenantID: 17, adminUserID: 23,
+				agent: test.agent, agentErr: test.agentErr, bindings: bindings,
+			}
+			svc := NewSupplyChainScopeAdminService(repo, test.accounts)
+			_, err := svc.Grant(test.reqCtx, 23, test.request)
 			if !errors.Is(err, test.want) {
 				t.Fatalf("期望拒绝原因 %v，实际 %v", test.want, err)
 			}
@@ -155,20 +238,14 @@ func TestSupplyChainScopeAdmin_RejectsSystemScopeAndForeignAccounts(t *testing.T
 	}
 }
 
-func TestSupplyChainScopeAdmin_RejectsClientGroupVersionThatDoesNotMatchBinding(t *testing.T) {
+func TestSupplyChainScopeAdmin_GrantRequiresActiveAccountRows(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
-	adminRepository := &matchScopeAdminRepositoryFake{
-		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
-		bindings: []model.SupplyChainAccountBinding{{TenantID: 17, ChannelAccountID: "31", AccountGroupID: "group-1", AccountGroupVersion: 4, Enabled: true, Version: 1}},
-	}
-	service := NewSupplyChainScopeAdminService(adminRepository, matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{{ID: 31, TenantID: 17, Status: 1}}})
-	_, err := service.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
-		TenantID: 17, GroupID: "group-1", GroupVersion: 3, AccountIDs: []string{"31"}, Reason: "approved", Version: 1,
-	})
-	if !errors.Is(err, ErrSupplyChainScopeVersionInvalid) {
-		t.Fatalf("expected stale group version rejection, got %v", err)
+	repo := &matchScopeAdminRepositoryFake{tenantAdmin: true, adminTenantID: 17, adminUserID: 23, bindings: []model.SupplyChainAccountBinding{{TenantID: 17, ChannelAccountID: "31", AgentID: 7, Enabled: true, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Version: 1}}}
+	svc := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{{ID: 31, TenantID: 17, Status: 0}}})
+	if _, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}); !errors.Is(err, ErrSupplyChainMatchAccountInvalid) {
+		t.Fatalf("disabled account must be rejected, got %v", err)
 	}
 }
 
@@ -177,9 +254,9 @@ func TestSupplyChainScopeAdmin_RecordsForbiddenRejectionAudit(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	repo := &matchScopeAdminRepositoryFake{tenantAdmin: false, adminTenantID: 17, adminUserID: 23}
-	service := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{})
-	_, err := service.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
-		TenantID: 17, GroupID: "group-1", GroupVersion: 3, AccountIDs: []string{"31"}, Reason: "sensitive business reason body", Version: 1,
+	svc := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{})
+	_, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
+		TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "sensitive business reason body",
 	})
 	if !errors.Is(err, ErrSupplyChainScopeAdminForbidden) {
 		t.Fatalf("non-admin grant must remain forbidden, got %v", err)
@@ -196,28 +273,20 @@ func TestSupplyChainScopeAdmin_RecordsForbiddenRejectionAudit(t *testing.T) {
 	}
 }
 
-func TestSupplyChainScopeAdmin_AllowsActiveTenantAccountWithoutBinding(t *testing.T) {
+func TestSupplyChainScopeAdmin_ListFiltersByAgent(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
-	adminRepository := &matchScopeAdminRepositoryFake{
+	repo := &matchScopeAdminRepositoryFake{
 		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
-		bindings: []model.SupplyChainAccountBinding{
-			{TenantID: 17, ChannelAccountID: "31", AccountGroupID: "auto-tenant-17", AccountGroupVersion: 1, Enabled: true, Version: 1},
-		},
+		listRows: []model.SupplyChainMatchScopeAuthorization{{ID: "scope-7", TenantID: 17, AgentID: 7, AgentName: "agent-seven"}},
 	}
-	accounts := matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{
-		{ID: 31, TenantID: 17, Status: 1},
-		{ID: 32, TenantID: 17, Status: 1},
-	}}
-	svc := NewSupplyChainScopeAdminService(adminRepository, accounts)
-	result, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
-		TenantID: 17, GroupID: "auto-tenant-17", GroupVersion: 1, AccountIDs: []string{"31", "32"}, Reason: "允许未绑定账号", Version: 1,
-	})
+	svc := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{})
+	rows, err := svc.List(tenant.WithTenantID(context.Background(), 17), 23, 17, 7)
 	if err != nil {
-		t.Fatalf("unbound active tenant account must be allowed in scope grant: %v", err)
+		t.Fatal(err)
 	}
-	if result.AccountIDsJSON != `["31","32"]` {
-		t.Fatalf("unexpected scope accounts: %+v", result)
+	if repo.listAgentID != 7 || len(rows) != 1 || rows[0].AgentName != "agent-seven" {
+		t.Fatalf("list agent filter/name mismatch: agentID=%d rows=%+v", repo.listAgentID, rows)
 	}
 }

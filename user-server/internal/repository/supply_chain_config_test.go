@@ -113,7 +113,6 @@ func TestSupplyChainConfigRepository_BindingRequiresActiveAgentAndCurrentGroup(t
 	database, ctx := supplyChainConfigTestDatabase(t)
 	admin, _, _ := createSupplyChainConfigUsers(t, database)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
-	groupRepository := repository.NewSupplyChainAccountGroupRepositoryWithDB(database)
 
 	channel := model.Channel{TenantID: 7, Name: "合成渠道", Code: "wecom", Enabled: true}
 	if err := database.Create(&channel).Error; err != nil {
@@ -128,49 +127,43 @@ func TestSupplyChainConfigRepository_BindingRequiresActiveAgentAndCurrentGroup(t
 	if err != nil {
 		t.Fatal(err)
 	}
+	agentGroupID := repository.SupplyChainAgentAutoGroupID(7, agent.ID)
 	binding, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, false, 0, "create binding")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding.Enabled || binding.Version != 1 || binding.AccountGroupID != "" || binding.AccountGroupVersion != 0 {
-		t.Fatalf("new binding must default disabled without group, got %+v", binding)
+	if binding.Enabled || binding.Version != 1 || binding.AccountGroupID != agentGroupID || binding.AccountGroupVersion != 1 {
+		t.Fatalf("new binding must default disabled with agent group, got %+v", binding)
 	}
-	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, true, 1, "enable before group"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
+	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, true, 1, "enable disabled agent"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
 		t.Fatalf("enabling disabled agent must fail validation, got %v", err)
 	}
 	agent, err = configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: agent.ID, TenantID: 7, Name: "绑定智能体", Status: model.SupplyChainStatusActive}, 1, "activate agent")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, true, 1, "enable before group"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
-		t.Fatalf("enabling without current group assignment must fail validation, got %v", err)
-	}
-	group, err := groupRepository.ReplaceMembers(ctx, admin.ID, model.SupplyChainAccountNotificationGroup{TenantID: 7, Version: 1}, []string{accountID}, []uint{admin.ID}, "assign group")
+	enabled, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, true, 1, "enable binding")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("enabling binding with auto agent group must succeed: %v", err)
 	}
-	current, err := configRepository.FindBinding(ctx, 7, accountID)
-	if err != nil || current == nil {
-		t.Fatalf("binding lookup failed: %v", err)
-	}
-	if current.AccountGroupID != group.GroupID || current.AccountGroupVersion != group.Version || current.Version != 2 {
-		t.Fatalf("account group assignment must advance binding state, got %+v group=%+v", current, group)
-	}
-	enabled, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, true, current.Version, "enable binding")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !enabled.Enabled || enabled.Version != 3 || enabled.AccountGroupID != group.GroupID {
+	if !enabled.Enabled || enabled.Version != 2 || enabled.AccountGroupID != agentGroupID || enabled.AccountGroupVersion != 1 {
 		t.Fatalf("enabled binding state is incorrect: %+v", enabled)
 	}
-	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, false, 2, "stale disable"); !errors.Is(err, repository.ErrSupplyChainConfigVersionConflict) {
+	var assignment model.SupplyChainAccountGroupAssignment
+	if err := database.Where("tenant_id = ? AND channel_account_id = ?", 7, accountID).First(&assignment).Error; err != nil {
+		t.Fatalf("agent group assignment missing: %v", err)
+	}
+	if assignment.GroupID != agentGroupID || assignment.GroupVersion != 1 {
+		t.Fatalf("agent group assignment mismatch: %+v", assignment)
+	}
+	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, false, 1, "stale disable"); !errors.Is(err, repository.ErrSupplyChainConfigVersionConflict) {
 		t.Fatalf("stale binding update must conflict, got %v", err)
 	}
-	disabled, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, false, 3, "disable binding")
+	disabled, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID}, false, enabled.Version, "disable binding")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if disabled.Enabled || disabled.Version != 4 {
+	if disabled.Enabled || disabled.Version != 3 {
 		t.Fatalf("disable must advance version and clear enabled, got %+v", disabled)
 	}
 	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: "not-a-number", AgentID: agent.ID}, false, 0, "invalid account"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
@@ -180,7 +173,7 @@ func TestSupplyChainConfigRepository_BindingRequiresActiveAgentAndCurrentGroup(t
 	if err := database.Where("entity_type = ? AND entity_id = ?", "binding", accountID).Order("id ASC").Find(&audits).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(audits) != 3 || audits[0].Action != "create_binding" || audits[1].Action != "update_binding" || audits[2].Action != "update_binding" || audits[0].NewVersion != 1 || audits[1].NewVersion != 3 || audits[2].NewVersion != 4 {
+	if len(audits) != 3 || audits[0].Action != "create_binding" || audits[1].Action != "update_binding" || audits[2].Action != "update_binding" || audits[0].NewVersion != 1 || audits[1].NewVersion != 2 || audits[2].NewVersion != 3 {
 		t.Fatalf("binding audit sequence is incorrect: %+v", audits)
 	}
 }

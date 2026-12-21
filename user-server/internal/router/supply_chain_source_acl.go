@@ -971,18 +971,10 @@ func (acl *supplyChainSourceACL) supplyChainAutoOwnerPairCurrent(
 		!authorizedAccounts[strings.TrimSpace(counterpartItem.SourceAccountID)] {
 		return false, nil
 	}
-	scopeGroupMatched := false
 	for _, binding := range []model.SupplyChainAccountBinding{evidenceBinding, counterpartBinding} {
-		if scope.GrantedToGroupID != binding.AccountGroupID {
-			continue
-		}
-		if scope.GroupVersion != binding.AccountGroupVersion {
+		if !repository.SupplyChainMatchScopeMatchesBinding(scope, binding) {
 			return false, nil
 		}
-		scopeGroupMatched = true
-	}
-	if !scopeGroupMatched {
-		return false, nil
 	}
 	return true, nil
 }

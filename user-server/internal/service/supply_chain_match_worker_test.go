@@ -324,6 +324,7 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 	})
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
+		&model.EmployeeNotifyPreference{},
 		&model.BusinessAccountAuthorization{},
 		&model.ChannelAccountAuthorization{},
 		&model.Channel{},
@@ -391,8 +392,8 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.create(&fixture.employee)
 	fixture.channel = model.Channel{TenantID: fixture.tenantID, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}
 	fixture.create(&fixture.channel)
-	fixture.buyerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "买方账号", Type: "dm", Status: 1, IdentifyCode: "worker-buyer-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-	fixture.sellerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "卖方账号", Type: "dm", Status: 1, IdentifyCode: "worker-seller-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	fixture.buyerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "买方账号", Type: "dm", Status: 1, IdentifyCode: "worker-buyer-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
+	fixture.sellerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "卖方账号", Type: "dm", Status: 1, IdentifyCode: "worker-seller-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
 	fixture.create(&fixture.buyerAccount)
 	fixture.create(&fixture.sellerAccount)
 	fixture.buyerAccountID = fmt.Sprintf("%d", fixture.buyerAccount.ID)
@@ -401,7 +402,7 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, Channel: "wecom", AccountID: fixture.sellerAccountID, Scope: "read"})
 	fixture.agent = model.SupplyChainAgent{TenantID: fixture.tenantID, Name: "worker-agent", Status: model.SupplyChainStatusActive, Version: 1}
 	fixture.create(&fixture.agent)
-	fixture.group = model.SupplyChainAccountNotificationGroup{TenantID: fixture.tenantID, GroupID: "worker-group", Version: 2, CreatedBy: fixture.admin.ID}
+	fixture.group = model.SupplyChainAccountNotificationGroup{TenantID: fixture.tenantID, GroupID: repository.SupplyChainAgentAutoGroupID(fixture.tenantID, fixture.agent.ID), Version: 1, CreatedBy: fixture.admin.ID}
 	fixture.create(&fixture.group)
 	fixture.create(&model.SupplyChainAccountBinding{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, AgentID: fixture.agent.ID, AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version, Enabled: true, Version: 3})
 	fixture.create(&model.SupplyChainAccountBinding{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, AgentID: fixture.agent.ID, AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version, Enabled: true, Version: 4})
@@ -412,10 +413,11 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	effective := fixture.now.Add(-time.Hour)
 	expires := fixture.now.Add(time.Hour)
 	fixture.scope = model.SupplyChainMatchScopeAuthorization{
-		ID: "worker-scope", TenantID: fixture.tenantID, GrantedByUserID: fixture.admin.ID,
+		ID: "worker-scope", TenantID: fixture.tenantID, AgentID: fixture.agent.ID, GrantedByUserID: fixture.admin.ID,
 		GrantedToGroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
-		AccountIDsJSON: fmt.Sprintf(`["%s","%s"]`, fixture.buyerAccountID, fixture.sellerAccountID),
-		Version:        1, Status: model.SupplyChainStatusActive, EffectiveAt: &effective, ExpiresAt: &expires,
+		ExplicitAccountIDsJSON: "[]",
+		AccountIDsJSON:         fmt.Sprintf(`["%s","%s"]`, fixture.buyerAccountID, fixture.sellerAccountID),
+		Version:                1, Status: model.SupplyChainStatusActive, EffectiveAt: &effective, ExpiresAt: &expires,
 	}
 	fixture.create(&fixture.scope)
 	fixture.seedTemplate()
@@ -521,6 +523,46 @@ func (fixture *supplyChainRuntimeFixture) seedTemplate() {
 	})
 }
 
+func newSupplyChainLegacyGroupRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
+	t.Helper()
+	fixture := newSupplyChainRuntimeFixture(t)
+	legacyGroupID := "worker-legacy-group"
+	fixture.create(&model.SupplyChainAccountNotificationGroup{TenantID: fixture.tenantID, GroupID: legacyGroupID, Version: 1, CreatedBy: fixture.admin.ID})
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountBinding{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Updates(map[string]any{"account_group_id": legacyGroupID, "account_group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountGroupAssignment{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Updates(map[string]any{"group_id": legacyGroupID, "group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountGroupSnapshot{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Updates(map[string]any{"group_id": legacyGroupID, "group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scope.ID).
+		Updates(map[string]any{"agent_id": 0, "granted_to_group_id": legacyGroupID, "group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
+		Updates(map[string]any{"account_group_id": legacyGroupID, "account_group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	fixture.group.GroupID = legacyGroupID
+	fixture.group.Version = 1
+	fixture.scope.AgentID = 0
+	fixture.scope.GrantedToGroupID = legacyGroupID
+	fixture.scope.GroupVersion = 1
+	fixture.task.AccountGroupID = legacyGroupID
+	fixture.task.AccountGroupVersion = 1
+	return fixture
+}
+
 func (fixture *supplyChainRuntimeFixture) clock() time.Time {
 	return fixture.now
 }
@@ -600,7 +642,7 @@ func TestSupplyChainMatchWorkerDisabledFailsClosedWithoutWrites(t *testing.T) {
 }
 
 func TestSupplyChainMatchWorkerPublishesPendingOutboxWithoutSending(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	visibility := &supplyChainWorkerVisibilityStub{}
 	worker := NewSupplyChainMatchWorker(fixture.config(visibility))
 	result, err := worker.RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
@@ -766,7 +808,7 @@ func TestSupplyChainMatchWorkerExcludesRevokedStaleExpiredCrossTenantAndSelfPair
 }
 
 func TestSupplyChainMatchWorkerVisibleRevisionPublicationAndAdapters(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	setVisible := func(item *model.SupplyChainItem, current, substantive uint) {
 		t.Helper()
 		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).

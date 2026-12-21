@@ -257,7 +257,19 @@ func loadSupplyChainNotificationDetailSide(
 		return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
 	}
 	if binding.TenantID != tenantID || binding.ChannelAccountID != accountID || !binding.Enabled || binding.Version == 0 ||
-		strings.TrimSpace(binding.AccountGroupID) == "" || binding.AccountGroupVersion == 0 {
+		strings.TrimSpace(binding.AccountGroupID) == "" || binding.AccountGroupVersion == 0 || binding.AgentID == 0 {
+		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
+	}
+	var agent model.SupplyChainAgent
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND status = ?", tenantID, binding.AgentID, model.SupplyChainStatusActive).
+		First(&agent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
+		}
+		return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+	}
+	if agent.TenantID != tenantID || agent.ID != binding.AgentID || agent.Version == 0 {
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
 	var group model.SupplyChainAccountNotificationGroup
@@ -512,18 +524,15 @@ func verifySupplyChainNotificationDetailScope(
 	if scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt) {
 		return ErrSupplyChainNotificationDetailForbidden
 	}
-	groupMatched := false
-	for _, side := range []SupplyChainNotificationDetailSide{buyer, seller} {
-		if scope.GrantedToGroupID != side.GroupID {
-			continue
-		}
-		if uint64(scope.GroupVersion) != side.GroupVersion {
+	if scope.AgentID > 0 {
+		if scope.GrantedToGroupID != SupplyChainAgentAutoGroupID(tenantID, scope.AgentID) {
 			return ErrSupplyChainNotificationDetailForbidden
 		}
-		groupMatched = true
-	}
-	if !groupMatched {
-		return ErrSupplyChainNotificationDetailForbidden
+		for _, side := range []SupplyChainNotificationDetailSide{buyer, seller} {
+			if scope.GrantedToGroupID != side.GroupID || uint64(scope.GroupVersion) != side.GroupVersion {
+				return ErrSupplyChainNotificationDetailForbidden
+			}
+		}
 	}
 	var accountIDs []string
 	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &accountIDs); err != nil {

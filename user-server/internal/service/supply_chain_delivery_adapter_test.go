@@ -87,7 +87,7 @@ func TestSupplyChainConfiguredChannelSenderAmbiguousTransportErrorBecomesUnknown
 }
 
 func TestSupplyChainOutboxDispatcherWithDefaultProductionAdapterFailsVisibly(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	sender := NewSupplyChainConfiguredChannelSender(SupplyChainConfiguredChannelSenderConfig{})
 	now := fixture.now.Add(time.Minute)

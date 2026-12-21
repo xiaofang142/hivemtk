@@ -159,35 +159,86 @@
         </div>
       </template>
       <el-form
-        label-width="110px"
+        label-width="140px"
         @submit.prevent
       >
-        <el-form-item :label="t('supplyChain.scopes.grantAccounts')">
+        <el-form-item :label="t('supplyChain.scopes.selectAgent')">
           <el-select
-            v-model="scopeForm.account_ids"
-            multiple
+            v-model="scopeForm.agent_id"
             filterable
-            clearable
-            collapse-tags
-            collapse-tags-tooltip
-            :disabled="!scopeAccountOptions.length"
-            :placeholder="t('supplyChain.scopes.grantAccountsPlaceholder')"
+            :placeholder="t('supplyChain.scopes.selectAgentPlaceholder')"
             style="width: 100%"
-            data-testid="scope-account"
+            data-testid="scope-agent"
+            @change="handleScopeAgentChange"
           >
             <el-option
-              v-for="option in scopeAccountOptions"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
+              v-for="agent in scopeAgentOptions"
+              :key="agent.id"
+              :label="agent.name || `#${agent.id}`"
+              :value="String(agent.id)"
+              :disabled="agent.status === 'revoked'"
             />
           </el-select>
-          <span
-            v-if="!scopeAccountOptions.length"
-            class="field-hint"
+        </el-form-item>
+        <el-form-item :label="t('supplyChain.scopes.boundAccounts')">
+          <div
+            class="scope-tags"
+            data-testid="scope-bound-accounts"
           >
-            {{ t('supplyChain.scopes.emptyBindingHint') }}
-          </span>
+            <el-tag
+              v-for="accountID in scopeBoundAccountIDs"
+              :key="accountID"
+              type="info"
+              size="small"
+            >
+              {{ accountLabel(accountID) }}
+            </el-tag>
+            <span
+              v-if="!scopeBoundAccountIDs.length"
+              class="field-hint"
+            >
+              {{ t('supplyChain.scopes.boundAccountsEmpty') }}
+            </span>
+          </div>
+        </el-form-item>
+        <el-form-item :label="t('supplyChain.scopes.extraAccounts')">
+          <div class="scope-extra-accounts">
+            <el-select
+              v-model="scopeForm.account_ids"
+              multiple
+              filterable
+              clearable
+              collapse-tags
+              collapse-tags-tooltip
+              :disabled="!scopeForm.agent_id || !scopeAccountOptions.length"
+              :placeholder="t('supplyChain.scopes.extraAccountsPlaceholder')"
+              style="width: 100%"
+              data-testid="scope-account"
+            >
+              <el-option
+                v-for="option in scopeAccountOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+            <div class="scope-actions">
+              <el-button
+                size="small"
+                :disabled="!scopeForm.agent_id || !scopeAccountOptions.length"
+                data-testid="scope-select-all"
+                @click="selectAllScopeAccounts"
+              >
+                {{ t('supplyChain.scopes.selectAllAvailable') }}
+              </el-button>
+              <span
+                v-if="scopeForm.agent_id && !scopeAccountOptions.length"
+                class="field-hint"
+              >
+                {{ t('supplyChain.scopes.emptyBindingHint') }}
+              </span>
+            </div>
+          </div>
         </el-form-item>
         <el-form-item :label="t('supplyChain.scopes.grantReason')">
           <el-input
@@ -198,18 +249,162 @@
             data-testid="scope-reason"
           />
         </el-form-item>
+        <el-form-item :label="t('supplyChain.scopes.expiresAt')">
+          <el-date-picker
+            v-model="scopeForm.expires_at"
+            type="datetime"
+            value-format="YYYY-MM-DDTHH:mm:ss[Z]"
+            :placeholder="t('supplyChain.scopes.expiresAtPlaceholder')"
+            style="width: 100%"
+            data-testid="scope-expires-at"
+          />
+        </el-form-item>
         <el-form-item>
-          <el-button
-            type="primary"
-            :loading="scopeSaving"
-            data-testid="scope-submit"
-            @click="submitScopeGrant"
-          >
-            {{ t('supplyChain.scopes.grantSubmit') }}
-          </el-button>
+          <div>
+            <el-button
+              type="primary"
+              :loading="scopeSaving"
+              data-testid="scope-submit"
+              @click="submitScopeGrant"
+            >
+              {{ t('supplyChain.scopes.grantSubmit') }}
+            </el-button>
+            <span class="field-hint">{{ t('supplyChain.scopes.formHint') }}</span>
+          </div>
         </el-form-item>
       </el-form>
+
+      <el-divider />
+
+      <div class="scope-records-head">
+        <span class="card-title">{{ t('supplyChain.scopes.recordsTitle') }}</span>
+        <span class="card-hint">{{ t('supplyChain.scopes.recordsHint') }}</span>
+      </div>
+      <el-table
+        v-loading="scopesLoading"
+        :data="scopeRecords"
+        border
+        stripe
+        :empty-text="t('supplyChain.scopes.noRecords')"
+        data-testid="scope-records-table"
+      >
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.agent')"
+          min-width="160"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ scopeAgentLabel(row) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.effectiveAccounts')"
+          min-width="200"
+        >
+          <template #default="{ row }">
+            {{ scopeAccountsLabel(row.account_ids) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.explicitAccounts')"
+          min-width="160"
+        >
+          <template #default="{ row }">
+            {{ scopeAccountsLabel(row.explicit_account_ids) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.version')"
+          width="90"
+        >
+          <template #default="{ row }">
+            {{ row.version }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.effectiveAt')"
+          width="170"
+        >
+          <template #default="{ row }">
+            {{ formatScopeTime(row.effective_at) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.expiresAt')"
+          width="170"
+        >
+          <template #default="{ row }">
+            {{ formatScopeTime(row.expires_at) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.status')"
+          width="100"
+        >
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="scopeStatusTagType(row.status)"
+            >
+              {{ statusLabel(row.status) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.scopes.columns.actions')"
+          width="110"
+          fixed="right"
+        >
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'active'"
+              link
+              type="danger"
+              data-testid="scope-revoke"
+              @click="openScopeRevoke(row)"
+            >
+              {{ t('supplyChain.scopes.revoke') }}
+            </el-button>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
+      </el-table>
     </el-card>
+
+    <el-dialog
+      v-model="scopeRevokeDialog.visible"
+      :title="t('supplyChain.scopes.revokeTitle')"
+      width="480px"
+      data-testid="scope-revoke-dialog"
+    >
+      <p class="dialog-hint">
+        {{ t('supplyChain.scopes.revokeHint', { agent: scopeAgentLabel(scopeRevokeDialog.row || {}) }) }}
+      </p>
+      <el-form label-width="90px">
+        <el-form-item :label="t('supplyChain.scopes.revokeReason')">
+          <el-input
+            v-model="scopeRevokeDialog.reason"
+            maxlength="500"
+            show-word-limit
+            :placeholder="t('supplyChain.scopes.revokeReasonPlaceholder')"
+            data-testid="scope-revoke-reason"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="scopeRevokeDialog.visible = false">
+          {{ t('supplyChain.common.cancel') }}
+        </el-button>
+        <el-button
+          type="danger"
+          :loading="scopeRevokeDialog.saving"
+          data-testid="scope-revoke-submit"
+          @click="submitScopeRevoke"
+        >
+          {{ t('supplyChain.scopes.revokeSubmit') }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="agentDialog.visible"
@@ -344,10 +539,8 @@ import { useI18n } from 'vue-i18n'
 import { channelAccountApi } from '@/api/channelAccount'
 import { listSystemUsers } from '@/api/systemUser'
 import * as supplyChainApi from '@/api/supplyChain'
-import { useUserStore } from '@/stores/user'
 
 const { t } = useI18n({ useScope: 'global' })
-const userStore = useUserStore()
 
 const loadError = ref('')
 const agents = ref([])
@@ -356,7 +549,9 @@ const accounts = ref([])
 const employees = ref([])
 const agentsLoading = ref(false)
 const bindingsLoading = ref(false)
+const scopesLoading = ref(false)
 const scopeSaving = ref(false)
+const scopeRecords = ref([])
 
 const agentDialog = reactive({
   visible: false,
@@ -369,11 +564,13 @@ const agentDialog = reactive({
 })
 const agentToggleDialog = reactive({ visible: false, saving: false, agent: null, targetStatus: 'active', reason: '' })
 const agentDeleteDialog = reactive({ visible: false, saving: false, id: null, name: '', version: 0, reason: '' })
-const scopeForm = reactive({ account_ids: [], reason: '' })
+const scopeForm = reactive({ agent_id: '', account_ids: [], reason: '', expires_at: null })
+const scopeRevokeDialog = reactive({ visible: false, saving: false, row: null, reason: '' })
 
 const accountById = computed(() => new Map(accounts.value.map(account => [String(account.id), account])))
 const employeeById = computed(() => new Map(employees.value.map(employee => [String(employee.id), employee])))
 const agentById = computed(() => new Map(agents.value.map(agent => [String(agent.id), agent])))
+const bindingByAccount = computed(() => new Map(bindings.value.map(binding => [String(binding.channel_account_id), binding])))
 
 const effectiveBindingCount = computed(() => bindings.value.filter(binding => {
   const agent = agentById.value.get(String(binding.agent_id))
@@ -428,13 +625,48 @@ function accountOwnerLabel(account) {
   return t('supplyChain.bindings.ownerUnset')
 }
 
+const scopeAgentOptions = computed(() => {
+  const seen = new Set()
+  const options = []
+  for (const agent of agents.value) {
+    const agentID = String(agent?.id ?? '')
+    if (!agentID || seen.has(agentID)) continue
+    seen.add(agentID)
+    options.push(agent)
+  }
+  return options
+})
+
+const scopeBoundAccountIDs = computed(() => {
+  if (!scopeForm.agent_id) return []
+  const ids = []
+  const seen = new Set()
+  for (const binding of bindings.value) {
+    const accountID = String(binding.channel_account_id ?? '')
+    if (!accountID || seen.has(accountID)) continue
+    if (!binding.enabled || String(binding.agent_id) !== String(scopeForm.agent_id)) continue
+    if (Number(accountById.value.get(accountID)?.status ?? 1) !== 1) continue
+    seen.add(accountID)
+    ids.push(accountID)
+  }
+  return ids.sort()
+})
+
 const scopeAccountOptions = computed(() => {
+  if (!scopeForm.agent_id) return []
   const seen = new Set()
   const options = []
   for (const account of accounts.value) {
     const accountID = String(account?.id ?? '')
     if (!accountID || seen.has(accountID)) continue
     seen.add(accountID)
+    if (Number(account?.status ?? 1) !== 1) continue
+    const binding = bindingByAccount.value.get(accountID)
+    if (binding) {
+      const bindingAgentID = String(binding.agent_id ?? '')
+      if (bindingAgentID !== String(scopeForm.agent_id)) continue
+      if (binding.enabled) continue
+    }
     options.push({
       value: accountID,
       label: `${accountLabel(accountID)} · ${accountOwnerLabel(account)}`
@@ -452,6 +684,41 @@ function agentStatusTagType(status) {
   if (status === 'active') return 'success'
   if (status === 'revoked') return 'danger'
   return 'info'
+}
+
+function scopeStatusTagType(status) {
+  if (status === 'active') return 'success'
+  if (status === 'revoked') return 'danger'
+  return 'info'
+}
+
+function scopeAgentLabel(row) {
+  if (!row) return '-'
+  const name = row.agent_name || agentById.value.get(String(row.agent_id))?.name
+  if (name) return name
+  if (row.agent_id) return t('supplyChain.scopes.unknownAgent', { id: row.agent_id })
+  return t('supplyChain.scopes.unknownAgent', { id: 0 })
+}
+
+function scopeAccountsLabel(rawValue) {
+  const ids = parseIDs(rawValue)
+  if (!ids.length) return '-'
+  return ids.map(id => accountLabel(id)).join('、')
+}
+
+function formatScopeTime(value) {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString()
+}
+
+function handleScopeAgentChange() {
+  scopeForm.account_ids = []
+}
+
+function selectAllScopeAccounts() {
+  scopeForm.account_ids = scopeAccountOptions.value.map(option => option.value)
 }
 
 async function loadAgents() {
@@ -472,6 +739,15 @@ async function loadBindings() {
   }
 }
 
+async function loadScopes() {
+  scopesLoading.value = true
+  try {
+    scopeRecords.value = normalizeList(await supplyChainApi.listSupplyChainMatchScopes())
+  } finally {
+    scopesLoading.value = false
+  }
+}
+
 async function loadOptions() {
   const [accountResult, employeeResult] = await Promise.all([
     channelAccountApi.listAccounts(),
@@ -483,7 +759,7 @@ async function loadOptions() {
 
 async function loadAll() {
   loadError.value = ''
-  const results = await Promise.allSettled([loadAgents(), loadBindings(), loadOptions()])
+  const results = await Promise.allSettled([loadAgents(), loadBindings(), loadScopes(), loadOptions()])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) loadError.value = resolveErrorText(failure.reason, 'supplyChain.errors.loadFailed')
 }
@@ -625,49 +901,69 @@ async function submitAgentDelete() {
 }
 
 async function submitScopeGrant() {
-  const accountIDs = scopeForm.account_ids.map(id => String(id)).filter(Boolean)
-  const reason = scopeForm.reason.trim()
-  if (!accountIDs.length) {
+  const agentID = String(scopeForm.agent_id || '').trim()
+  if (!agentID) {
+    ElMessage.warning(t('supplyChain.scopes.validationAgent'))
+    return
+  }
+  const availableExtraIDs = new Set(scopeAccountOptions.value.map(option => option.value))
+  const accountIDs = scopeForm.account_ids.map(id => String(id)).filter(id => availableExtraIDs.has(id))
+  if (!scopeBoundAccountIDs.value.length && !accountIDs.length) {
     ElMessage.warning(t('supplyChain.scopes.validationAccounts'))
     return
   }
+  const reason = scopeForm.reason.trim()
   if (!reason) {
     ElMessage.warning(t('supplyChain.scopes.validationReason'))
-    return
-  }
-  const selectedBindings = accountIDs.map(id => bindings.value.find(binding => String(binding.channel_account_id) === id && binding.enabled)).filter(Boolean)
-  if (selectedBindings.some(binding => !binding.account_group_id || !binding.account_group_version)) {
-    ElMessage.warning(t('supplyChain.scopes.groupMismatch'))
-    return
-  }
-  const groupBinding = selectedBindings[0] || bindings.value.find(binding => binding.account_group_id && binding.account_group_version)
-  if (selectedBindings.some(binding => binding.account_group_id !== groupBinding?.account_group_id || Number(binding.account_group_version) !== Number(groupBinding?.account_group_version))) {
-    ElMessage.warning(t('supplyChain.scopes.groupMismatch'))
-    return
-  }
-  const tenantID = String(userStore.userInfo?.tenant_id ?? userStore.tenant_id ?? '')
-  const groupID = groupBinding?.account_group_id || (tenantID ? `auto-tenant-${tenantID}` : '')
-  const groupVersion = groupBinding?.account_group_version ? Number(groupBinding.account_group_version) : 1
-  if (!groupID) {
-    ElMessage.warning(t('supplyChain.scopes.groupMismatch'))
     return
   }
   scopeSaving.value = true
   try {
     await supplyChainApi.grantSupplyChainMatchScope({
-      group_id: groupID,
-      group_version: groupVersion,
-      version: 1,
+      agent_id: Number(agentID),
       account_ids: accountIDs,
-      reason
+      reason,
+      expires_at: scopeForm.expires_at || null
     })
     ElMessage.success(t('supplyChain.scopes.grantSuccess'))
     scopeForm.account_ids = []
     scopeForm.reason = ''
+    scopeForm.expires_at = null
+    await Promise.allSettled([loadScopes(), loadBindings()])
   } catch (error) {
     ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
   } finally {
     scopeSaving.value = false
+  }
+}
+
+function openScopeRevoke(row) {
+  scopeRevokeDialog.row = row
+  scopeRevokeDialog.reason = ''
+  scopeRevokeDialog.visible = true
+}
+
+async function submitScopeRevoke() {
+  const row = scopeRevokeDialog.row
+  if (!row) return
+  const reason = scopeRevokeDialog.reason.trim()
+  if (!reason) {
+    ElMessage.warning(t('supplyChain.scopes.validationRevokeReason'))
+    return
+  }
+  scopeRevokeDialog.saving = true
+  try {
+    await supplyChainApi.revokeSupplyChainMatchScope(row.id, {
+      reason,
+      version: Number(row.version)
+    })
+    ElMessage.success(t('supplyChain.scopes.revokeSuccess'))
+    scopeRevokeDialog.visible = false
+    await Promise.allSettled([loadScopes(), loadBindings()])
+  } catch (error) {
+    ElMessage.error(resolveErrorText(error, 'supplyChain.errors.operationFailed'))
+  } finally {
+    scopeRevokeDialog.saving = false
   }
 }
 
@@ -686,4 +982,8 @@ onMounted(loadAll)
 .card-hint { margin-left: 12px; color: #909399; font-size: 12px; }
 .field-hint { display: block; margin-top: 4px; color: #909399; font-size: 12px; }
 .dialog-hint { margin: 0 0 12px; color: #606266; font-size: 13px; }
+.scope-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scope-extra-accounts { width: 100%; }
+.scope-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.scope-records-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 </style>

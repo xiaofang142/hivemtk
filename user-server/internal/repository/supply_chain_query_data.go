@@ -759,8 +759,26 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 			row.BuyerItemID == row.SellerItemID || buyer.Historical || seller.Historical ||
 			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
 			row.BuyerRevision != SupplyChainVisibleRevision(buyer.CurrentRevision, buyer.SubstantiveRevision) ||
-			row.SellerRevision != SupplyChainVisibleRevision(seller.CurrentRevision, seller.SubstantiveRevision) ||
-			!supplyChainPairScopeActive(tenantID, row, scopeVersions, now, liveGroups) {
+			row.SellerRevision != SupplyChainVisibleRevision(seller.CurrentRevision, seller.SubstantiveRevision) {
+			continue
+		}
+		pairScopeActive := supplyChainPairScopeActive(tenantID, row, scopeVersions, now, liveGroups)
+		if !pairScopeActive && row.MatchScopeID != nil && row.MatchScopeVersion != nil {
+			scope, exists := scopeVersions[supplyChainScopeVersionKey{ID: strings.TrimSpace(*row.MatchScopeID), Version: *row.MatchScopeVersion}]
+			if exists && scope.AgentID == 0 && !liveGroups[strings.TrimSpace(scope.GrantedToGroupID)] &&
+				IsSupplyChainAutoGroupIDForTenant(tenantID, scope.GrantedToGroupID) {
+				legacyCurrent, legacyErr := supplyChainLegacyScopeCurrentForAccounts(
+					ctx, provider.database, tenantID, scope, buyer.SourceAccountID, seller.SourceAccountID,
+				)
+				if legacyErr != nil {
+					return nil, legacyErr
+				}
+				if legacyCurrent && supplyChainPairScopeActive(tenantID, row, scopeVersions, now, map[string]bool{scope.GrantedToGroupID: true}) {
+					pairScopeActive = true
+				}
+			}
+		}
+		if !pairScopeActive {
 			continue
 		}
 		pairs = append(pairs, SupplyChainQueryDataPair{PairID: row.ID, BuyerItemID: row.BuyerItemID, SellerItemID: row.SellerItemID})
@@ -863,6 +881,72 @@ func supplyChainLiveScopeGroups(ctx context.Context, database *gorm.DB, tenantID
 		}
 	}
 	return live, nil
+}
+
+func supplyChainLegacyScopeCurrentForAccounts(
+	ctx context.Context,
+	database *gorm.DB,
+	tenantID uint,
+	authorization model.SupplyChainMatchScopeAuthorization,
+	accountIDs ...string,
+) (bool, error) {
+	if database == nil || tenantID == 0 || authorization.AgentID != 0 || len(accountIDs) == 0 {
+		return false, nil
+	}
+	authorized := make(map[string]struct{})
+	var rawAccounts []string
+	if err := json.Unmarshal([]byte(authorization.AccountIDsJSON), &rawAccounts); err != nil {
+		return false, nil
+	}
+	for _, raw := range rawAccounts {
+		if accountID, ok := canonicalSupplyChainAgentScopeAccountID(raw); ok {
+			authorized[accountID] = struct{}{}
+		}
+	}
+	canonicalAccountIDs := make([]string, 0, len(accountIDs))
+	for _, raw := range accountIDs {
+		accountID, ok := canonicalSupplyChainAgentScopeAccountID(raw)
+		if !ok {
+			return false, nil
+		}
+		if _, exists := authorized[accountID]; !exists {
+			return false, nil
+		}
+		canonicalAccountIDs = append(canonicalAccountIDs, accountID)
+	}
+	var bindings []model.SupplyChainAccountBinding
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND channel_account_id IN ?", tenantID, canonicalAccountIDs).
+		Find(&bindings).Error; err != nil {
+		return false, err
+	}
+	if len(bindings) != len(canonicalAccountIDs) {
+		return false, nil
+	}
+	for _, binding := range bindings {
+		if binding.TenantID != tenantID || !binding.Enabled || binding.Version == 0 || binding.AgentID == 0 {
+			return false, nil
+		}
+		if _, err := loadSupplyChainEnabledChannelAccount(database, tenantID, binding.ChannelAccountID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return false, nil
+			}
+			return false, err
+		}
+		var agent model.SupplyChainAgent
+		if err := database.WithContext(ctx).
+			Where("tenant_id = ? AND id = ? AND status = ?", tenantID, binding.AgentID, model.SupplyChainStatusActive).
+			First(&agent).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return false, nil
+			}
+			return false, err
+		}
+		if agent.TenantID != tenantID || agent.ID != binding.AgentID || agent.Version == 0 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 type supplyChainScopeVersionKey struct {

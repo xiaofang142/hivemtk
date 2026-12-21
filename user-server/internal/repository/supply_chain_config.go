@@ -327,6 +327,7 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 		if enabled && agent.Status != model.SupplyChainStatusActive {
 			return ErrSupplyChainConfigInvalid
 		}
+		agentGroupID := SupplyChainAgentAutoGroupID(binding.TenantID, binding.AgentID)
 		var current model.SupplyChainAccountBinding
 		err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("tenant_id = ? AND channel_account_id = ?", binding.TenantID, binding.ChannelAccountID).
@@ -337,15 +338,27 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 			}
 			result = model.SupplyChainAccountBinding{
 				TenantID: binding.TenantID, ChannelAccountID: binding.ChannelAccountID,
-				AgentID: binding.AgentID, AccountGroupID: "", AccountGroupVersion: 0,
+				AgentID: binding.AgentID, AccountGroupID: agentGroupID, AccountGroupVersion: 1,
 				Enabled: false, Version: 1,
 			}
 			if err := transaction.Create(&result).Error; err != nil {
 				return err
 			}
-			return createSupplyChainConfigAudit(transaction, binding.TenantID, "binding", binding.ChannelAccountID, actorUserID, "create_binding", reason, 0, 1, map[string]any{
+			if err := createSupplyChainConfigAudit(transaction, binding.TenantID, "binding", binding.ChannelAccountID, actorUserID, "create_binding", reason, 0, 1, map[string]any{
 				"agent_id": binding.AgentID, "enabled": false,
-			})
+			}); err != nil {
+				return err
+			}
+			if err := synchronizeSupplyChainAutoOwnerConfiguration(ctx, transaction, actorUserID, binding.TenantID); err != nil {
+				return err
+			}
+			if err := reconcileSupplyChainAgentScopesAfterBindingChange(ctx, transaction, binding.TenantID, actorUserID, reason); err != nil {
+				return err
+			}
+			if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, result.ID).First(&result).Error; err != nil {
+				return err
+			}
+			return nil
 		}
 		if err != nil {
 			return err
@@ -353,16 +366,14 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 		if expectedVersion == 0 || current.Version != expectedVersion {
 			return ErrSupplyChainConfigVersionConflict
 		}
-		autoManaged := IsSupplyChainAutoGroupIDForTenant(binding.TenantID, current.AccountGroupID)
-		if enabled && !autoManaged {
-			if err := verifySupplyChainConfigBindingGroup(transaction, current); err != nil {
-				return err
-			}
-		}
 		nextVersion := current.Version + 1
 		update := transaction.Model(&model.SupplyChainAccountBinding{}).
 			Where("tenant_id = ? AND id = ? AND version = ?", binding.TenantID, current.ID, expectedVersion).
-			Updates(map[string]any{"agent_id": binding.AgentID, "enabled": enabled, "version": nextVersion})
+			Updates(map[string]any{
+				"agent_id": binding.AgentID, "enabled": enabled,
+				"account_group_id": agentGroupID, "account_group_version": 1,
+				"version": nextVersion,
+			})
 		if update.Error != nil {
 			return update.Error
 		}
@@ -377,14 +388,17 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 		}
 		current.AgentID = binding.AgentID
 		current.Enabled = enabled
+		current.AccountGroupID = agentGroupID
+		current.AccountGroupVersion = 1
 		current.Version = nextVersion
-		if autoManaged {
-			if err := synchronizeSupplyChainAutoOwnerConfiguration(ctx, transaction, actorUserID, binding.TenantID); err != nil {
-				return err
-			}
-			if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, current.ID).First(&current).Error; err != nil {
-				return err
-			}
+		if err := synchronizeSupplyChainAutoOwnerConfiguration(ctx, transaction, actorUserID, binding.TenantID); err != nil {
+			return err
+		}
+		if err := reconcileSupplyChainAgentScopesAfterBindingChange(ctx, transaction, binding.TenantID, actorUserID, reason); err != nil {
+			return err
+		}
+		if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, current.ID).First(&current).Error; err != nil {
+			return err
 		}
 		result = current
 		return nil

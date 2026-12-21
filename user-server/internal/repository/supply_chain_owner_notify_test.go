@@ -2,7 +2,6 @@ package repository_test
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,27 +71,25 @@ func TestSupplyChainConfigRepository_SaveAccountBindingUsesOwnerGroupAndNoManual
 	if err != nil {
 		t.Fatal(err)
 	}
-	autoGroupID := repository.SupplyChainAutoGroupID(7)
-	if !binding.Enabled || binding.AccountGroupID != autoGroupID || binding.AccountGroupVersion != 1 {
-		t.Fatalf("binding must use implicit owner group without manual version, got %+v", binding)
+	agentGroupID := repository.SupplyChainAgentAutoGroupID(7, agent.ID)
+	if !binding.Enabled || binding.AccountGroupID != agentGroupID || binding.AccountGroupVersion != 1 {
+		t.Fatalf("binding must use agent auto owner group without manual version, got %+v", binding)
 	}
 	var assignment model.SupplyChainAccountGroupAssignment
 	if err := database.Where("tenant_id = ? AND channel_account_id = ?", 7, accountID).First(&assignment).Error; err != nil {
 		t.Fatal(err)
 	}
-	if assignment.GroupID != autoGroupID || assignment.GroupVersion != 1 {
-		t.Fatalf("account assignment must point to implicit owner group, got %+v", assignment)
+	if assignment.GroupID != agentGroupID || assignment.GroupVersion != 1 {
+		t.Fatalf("account assignment must point to agent auto owner group, got %+v", assignment)
 	}
-	var scope model.SupplyChainMatchScopeAuthorization
-	if err := database.Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", 7, autoGroupID, model.SupplyChainStatusActive).First(&scope).Error; err != nil {
+	var activeScopeCount int64
+	if err := database.Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND agent_id = ? AND status = ?", 7, agent.ID, model.SupplyChainStatusActive).
+		Count(&activeScopeCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	var scopedAccounts []string
-	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &scopedAccounts); err != nil {
-		t.Fatal(err)
-	}
-	if scope.Version != 1 || len(scopedAccounts) != 1 || scopedAccounts[0] != accountID {
-		t.Fatalf("auto scope must contain enabled account with stable internal version, got %+v accounts=%v", scope, scopedAccounts)
+	if activeScopeCount != 0 {
+		t.Fatalf("binding save must not create authorization implicitly, active=%d", activeScopeCount)
 	}
 	contextRepository := repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(database)
 	accountContext, err := contextRepository.LoadSupplyChainNotificationAccountContext(ctx, 7, accountID)
@@ -144,14 +141,5 @@ func TestSupplyChainConfigRepository_SaveAccountBindingUsesOwnerGroupAndNoManual
 	}
 	if assignmentCount != 0 {
 		t.Fatalf("disabled account must lose group assignment, count=%d", assignmentCount)
-	}
-	var activeScopeCount int64
-	if err := database.Model(&model.SupplyChainMatchScopeAuthorization{}).
-		Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", 7, autoGroupID, model.SupplyChainStatusActive).
-		Count(&activeScopeCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if activeScopeCount != 0 {
-		t.Fatalf("disabling the last account must revoke the auto scope, active=%d", activeScopeCount)
 	}
 }

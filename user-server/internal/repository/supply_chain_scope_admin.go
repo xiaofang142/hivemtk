@@ -26,8 +26,11 @@ type SupplyChainScopeAdminRepository interface {
 	IsTenantAdmin(ctx context.Context, tenantID, userID uint) (bool, error)
 	Grant(ctx context.Context, grant model.SupplyChainMatchScopeAuthorization, audit model.SupplyChainMatchScopeAuditEvent) (*model.SupplyChainMatchScopeAuthorization, error)
 	Revoke(ctx context.Context, tenantID uint, id string, actorUserID uint, reason string, version uint) (*model.SupplyChainMatchScopeAuthorization, error)
-	List(ctx context.Context, tenantID uint) ([]model.SupplyChainMatchScopeAuthorization, error)
+	List(ctx context.Context, tenantID uint, agentID uint64) ([]model.SupplyChainMatchScopeAuthorization, error)
 	FindBindings(ctx context.Context, tenantID uint, accountIDs []string) ([]model.SupplyChainAccountBinding, error)
+	ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error)
+	FindAgent(ctx context.Context, tenantID uint, agentID uint64) (*model.SupplyChainAgent, error)
+	EnsureAgentNotificationGroup(ctx context.Context, tenantID uint, agentID uint64, actorUserID uint) (*model.SupplyChainAccountNotificationGroup, error)
 }
 
 type SupplyChainMatchScopeRepository interface {
@@ -35,6 +38,7 @@ type SupplyChainMatchScopeRepository interface {
 	FindBindings(ctx context.Context, tenantID uint, accountIDs []string) ([]model.SupplyChainAccountBinding, error)
 	FindAssignments(ctx context.Context, tenantID uint, accountIDs []string) ([]model.SupplyChainAccountGroupAssignment, error)
 	FindNotificationGroup(ctx context.Context, tenantID uint, groupID string) (*model.SupplyChainAccountNotificationGroup, error)
+	FindAgent(ctx context.Context, tenantID uint, agentID uint64) (*model.SupplyChainAgent, error)
 }
 
 type supplyChainScopeAdminRepository struct {
@@ -77,7 +81,7 @@ func (repository *supplyChainScopeAdminRepository) Grant(ctx context.Context, gr
 		}
 		var superseded []model.SupplyChainMatchScopeAuthorization
 		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", grant.TenantID, grant.GrantedToGroupID, model.SupplyChainStatusActive).
+			Where("tenant_id = ? AND agent_id = ? AND status = ?", grant.TenantID, grant.AgentID, model.SupplyChainStatusActive).
 			Find(&superseded).Error; err != nil {
 			return err
 		}
@@ -92,6 +96,24 @@ func (repository *supplyChainScopeAdminRepository) Grant(ctx context.Context, gr
 		}
 		if err := transaction.Create(&grant).Error; err != nil {
 			return err
+		}
+		if audit.AgentID == 0 {
+			audit.AgentID = grant.AgentID
+		}
+		if audit.ExplicitAccountIDsJSON == "" {
+			audit.ExplicitAccountIDsJSON = grant.ExplicitAccountIDsJSON
+		}
+		if audit.GroupID == "" {
+			audit.GroupID = grant.GrantedToGroupID
+		}
+		if audit.AccountIDsJSON == "" {
+			audit.AccountIDsJSON = grant.AccountIDsJSON
+		}
+		if audit.GroupVersion == 0 {
+			audit.GroupVersion = grant.GroupVersion
+		}
+		if audit.ScopeVersion == 0 {
+			audit.ScopeVersion = grant.Version
 		}
 		if err := transaction.Create(&audit).Error; err != nil {
 			return err
@@ -109,12 +131,46 @@ func (repository *supplyChainScopeAdminRepository) Grant(ctx context.Context, gr
 }
 
 func verifyCurrentSupplyChainScopeGroupBindings(transaction *gorm.DB, grant model.SupplyChainMatchScopeAuthorization) error {
-	if transaction == nil || grant.TenantID == 0 || grant.GrantedToGroupID == "" || grant.GroupVersion == 0 {
+	if transaction == nil || grant.TenantID == 0 || grant.AgentID == 0 || grant.GrantedToGroupID == "" || grant.GroupVersion == 0 {
+		return ErrSupplyChainScopeVersionConflict
+	}
+	if grant.GrantedToGroupID != SupplyChainAgentAutoGroupID(grant.TenantID, grant.AgentID) {
+		return ErrSupplyChainScopeVersionConflict
+	}
+	var agent model.SupplyChainAgent
+	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("tenant_id = ? AND id = ?", grant.TenantID, grant.AgentID).First(&agent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrSupplyChainScopeVersionConflict
+		}
+		return err
+	}
+	if agent.TenantID != grant.TenantID || agent.ID != grant.AgentID || agent.Version == 0 || agent.Status == model.SupplyChainStatusRevoked {
 		return ErrSupplyChainScopeVersionConflict
 	}
 	var accountIDs []string
 	if err := json.Unmarshal([]byte(grant.AccountIDsJSON), &accountIDs); err != nil || len(accountIDs) == 0 {
 		return ErrSupplyChainScopeVersionConflict
+	}
+	accountIDs = uniqueSortedSupplyChainAgentScopeAccounts(accountIDs)
+	if len(accountIDs) == 0 {
+		return ErrSupplyChainScopeVersionConflict
+	}
+	effectiveAccounts := make(map[string]struct{}, len(accountIDs))
+	for _, accountID := range accountIDs {
+		effectiveAccounts[accountID] = struct{}{}
+		if _, err := loadSupplyChainEnabledChannelAccount(transaction, grant.TenantID, accountID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyChainScopeVersionConflict
+			}
+			return err
+		}
+	}
+	explicitAccounts := parseSupplyChainAgentScopeAccountList(grant.ExplicitAccountIDsJSON)
+	for _, accountID := range explicitAccounts {
+		if _, exists := effectiveAccounts[accountID]; !exists {
+			return ErrSupplyChainScopeVersionConflict
+		}
 	}
 	var group model.SupplyChainAccountNotificationGroup
 	if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND group_id = ?", grant.TenantID, grant.GrantedToGroupID).First(&group).Error; err != nil {
@@ -126,21 +182,39 @@ func verifyCurrentSupplyChainScopeGroupBindings(transaction *gorm.DB, grant mode
 	if group.Version != grant.GroupVersion {
 		return ErrSupplyChainScopeVersionConflict
 	}
-	for _, accountID := range accountIDs {
-		if _, err := loadSupplyChainEnabledChannelAccount(transaction, grant.TenantID, accountID); err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrSupplyChainScopeVersionConflict
-			}
-			return err
-		}
-	}
 	var bindings []model.SupplyChainAccountBinding
 	if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND channel_account_id IN ?", grant.TenantID, accountIDs).Find(&bindings).Error; err != nil {
 		return err
 	}
+	enabledAccountIDs := make(map[string]struct{})
 	for _, binding := range bindings {
 		if !binding.Enabled {
 			continue
+		}
+		if binding.AgentID != grant.AgentID || binding.AccountGroupID != grant.GrantedToGroupID ||
+			binding.AccountGroupVersion != grant.GroupVersion || binding.Version == 0 {
+			return ErrSupplyChainScopeVersionConflict
+		}
+		enabledAccountIDs[binding.ChannelAccountID] = struct{}{}
+	}
+	for _, accountID := range explicitAccounts {
+		if _, bound := enabledAccountIDs[accountID]; bound {
+			return ErrSupplyChainScopeVersionConflict
+		}
+	}
+	var agentBindings []model.SupplyChainAccountBinding
+	if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND agent_id = ? AND enabled = ?", grant.TenantID, grant.AgentID, true).
+		Find(&agentBindings).Error; err != nil {
+		return err
+	}
+	for _, binding := range agentBindings {
+		accountID, ok := canonicalSupplyChainAgentScopeAccountID(binding.ChannelAccountID)
+		if !ok {
+			continue
+		}
+		if _, included := effectiveAccounts[accountID]; !included {
+			return ErrSupplyChainScopeVersionConflict
 		}
 		if binding.AccountGroupID != grant.GrantedToGroupID || binding.AccountGroupVersion != grant.GroupVersion {
 			return ErrSupplyChainScopeVersionConflict
@@ -201,16 +275,51 @@ func requireSupplyChainTenantAdmin(transaction *gorm.DB, ctx context.Context, te
 	return result.Error
 }
 
-func (repository *supplyChainScopeAdminRepository) List(ctx context.Context, tenantID uint) ([]model.SupplyChainMatchScopeAuthorization, error) {
+func (repository *supplyChainScopeAdminRepository) List(ctx context.Context, tenantID uint, agentID uint64) ([]model.SupplyChainMatchScopeAuthorization, error) {
 	if repository == nil || repository.db == nil {
 		return nil, ErrSupplyChainScopeUnavailable
 	}
 	if !supplyChainScopeTenantAllowed(ctx, tenantID) {
 		return nil, ErrSupplyChainScopeUnavailable
 	}
+	query := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if agentID > 0 {
+		query = query.Where("agent_id = ?", agentID)
+	}
 	var grants []model.SupplyChainMatchScopeAuthorization
-	if err := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("created_at DESC, id DESC").Find(&grants).Error; err != nil {
+	if err := query.Order("created_at DESC, id DESC").Find(&grants).Error; err != nil {
 		return nil, err
+	}
+	agentIDs := make([]uint64, 0)
+	seen := make(map[uint64]struct{})
+	for _, grant := range grants {
+		if grant.AgentID == 0 {
+			continue
+		}
+		if _, exists := seen[grant.AgentID]; exists {
+			continue
+		}
+		seen[grant.AgentID] = struct{}{}
+		agentIDs = append(agentIDs, grant.AgentID)
+	}
+	if len(agentIDs) > 0 {
+		var agents []model.SupplyChainAgent
+		if err := repository.db.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ?", tenantID, agentIDs).
+			Find(&agents).Error; err != nil {
+			return nil, err
+		}
+		names := make(map[uint64]string, len(agents))
+		for _, agent := range agents {
+			if agent.TenantID == tenantID {
+				names[agent.ID] = agent.Name
+			}
+		}
+		for index := range grants {
+			if name, exists := names[grants[index].AgentID]; exists {
+				grants[index].AgentName = name
+			}
+		}
 	}
 	return grants, nil
 }
@@ -225,9 +334,14 @@ func (repository *supplyChainScopeAdminRepository) FindScope(ctx context.Context
 	}
 	if authorization.Status == model.SupplyChainStatusActive {
 		var active []model.SupplyChainMatchScopeAuthorization
-		if err := repository.db.WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}).
-			Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", tenantID, authorization.GrantedToGroupID, model.SupplyChainStatusActive).
-			Find(&active).Error; err != nil {
+		activeQuery := repository.db.WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("tenant_id = ? AND status = ?", tenantID, model.SupplyChainStatusActive)
+		if authorization.AgentID > 0 {
+			activeQuery = activeQuery.Where("agent_id = ?", authorization.AgentID)
+		} else {
+			activeQuery = activeQuery.Where("granted_to_group_id = ?", authorization.GrantedToGroupID)
+		}
+		if err := activeQuery.Find(&active).Error; err != nil {
 			return nil, err
 		}
 		if len(active) != 1 || active[0].ID != authorization.ID || active[0].Version != authorization.Version {
@@ -254,6 +368,52 @@ func (repository *supplyChainScopeAdminRepository) FindBindings(ctx context.Cont
 		return nil, err
 	}
 	return bindings, nil
+}
+
+func (repository *supplyChainScopeAdminRepository) ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || tenantID == 0 {
+		return nil, ErrSupplyChainScopeUnavailable
+	}
+	var bindings []model.SupplyChainAccountBinding
+	if err := repository.db.WithContext(ctx).
+		Where("tenant_id = ?", tenantID).
+		Order("channel_account_id ASC").
+		Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	return bindings, nil
+}
+
+func (repository *supplyChainScopeAdminRepository) FindAgent(ctx context.Context, tenantID uint, agentID uint64) (*model.SupplyChainAgent, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || tenantID == 0 || agentID == 0 {
+		return nil, ErrSupplyChainScopeUnavailable
+	}
+	var agent model.SupplyChainAgent
+	if err := repository.db.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", tenantID, agentID).
+		First(&agent).Error; err != nil {
+		return nil, err
+	}
+	return &agent, nil
+}
+
+func (repository *supplyChainScopeAdminRepository) EnsureAgentNotificationGroup(ctx context.Context, tenantID uint, agentID uint64, actorUserID uint) (*model.SupplyChainAccountNotificationGroup, error) {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || tenantID == 0 || agentID == 0 {
+		return nil, ErrSupplyChainScopeUnavailable
+	}
+	var group *model.SupplyChainAccountNotificationGroup
+	err := repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		ensured, err := ensureSupplyChainAgentNotificationGroup(ctx, transaction, tenantID, agentID, actorUserID)
+		if err != nil {
+			return err
+		}
+		group = ensured
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return group, nil
 }
 
 func (repository *supplyChainScopeAdminRepository) FindAssignments(ctx context.Context, tenantID uint, accountIDs []string) ([]model.SupplyChainAccountGroupAssignment, error) {
@@ -349,7 +509,8 @@ func revokeSupplyChainScopeCascade(transaction *gorm.DB, tenantID uint, scope *m
 	}
 	audit := model.SupplyChainMatchScopeAuditEvent{
 		ID: uuid.NewString(), TenantID: tenantID, AuthorizationID: scope.ID,
-		GroupID: scope.GrantedToGroupID, AccountIDsJSON: scope.AccountIDsJSON,
+		AgentID: scope.AgentID, GroupID: scope.GrantedToGroupID,
+		AccountIDsJSON: scope.AccountIDsJSON, ExplicitAccountIDsJSON: scope.ExplicitAccountIDsJSON,
 		ActorUserID: actorUserID, Action: "revoke", Reason: reason,
 		ScopeVersion: nextVersion, GroupVersion: scope.GroupVersion, AuditCorrelationID: scope.AuditCorrelationID,
 	}

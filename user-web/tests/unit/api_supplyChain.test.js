@@ -17,6 +17,7 @@ import {
   updateSupplyChainBinding,
   saveSupplyChainAccountBinding,
   previewSupplyChainBinding,
+  listSupplyChainMatchScopes,
   grantSupplyChainMatchScope,
   revokeSupplyChainMatchScope,
   searchSupplyChain,
@@ -67,8 +68,13 @@ describe('supplyChain API', () => {
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/bindings/preview', { channel_account_id: '31' })
   })
 
-  it('简化撮合范围授权只需账号与原因，接口自动补充账号组信息', async () => {
-    const grantPayload = { group_id: 'auto-tenant-1', group_version: 1, account_ids: ['31'], version: 1, reason: '授权账号' }
+  it('撮合授权按智能体读取记录与提交，撤销携带版本和原因', async () => {
+    await listSupplyChainMatchScopes()
+    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/match-scopes')
+    await listSupplyChainMatchScopes({ agent_id: 7 })
+    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/match-scopes', { agent_id: 7 })
+
+    const grantPayload = { agent_id: 7, account_ids: ['31'], reason: '授权账号', expires_at: null }
     await grantSupplyChainMatchScope(grantPayload)
     expect(http.post).toHaveBeenCalledWith('/api/supply-chain/match-scopes', grantPayload)
 

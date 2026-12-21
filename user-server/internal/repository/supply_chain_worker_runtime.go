@@ -304,9 +304,14 @@ func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDisp
 			current := true
 			if scope.TenantID == tenantID && scope.Status == model.SupplyChainStatusActive {
 				var activeScopes []model.SupplyChainMatchScopeAuthorization
-				if err := database.Clauses(clause.Locking{Strength: "SHARE"}).
-					Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", tenantID, scope.GrantedToGroupID, model.SupplyChainStatusActive).
-					Find(&activeScopes).Error; err != nil {
+				activeQuery := database.Clauses(clause.Locking{Strength: "SHARE"}).
+					Where("tenant_id = ? AND status = ?", tenantID, model.SupplyChainStatusActive)
+				if scope.AgentID > 0 {
+					activeQuery = activeQuery.Where("agent_id = ?", scope.AgentID)
+				} else {
+					activeQuery = activeQuery.Where("granted_to_group_id = ?", scope.GrantedToGroupID)
+				}
+				if err := activeQuery.Find(&activeScopes).Error; err != nil {
 					return nil, ErrSupplyChainWorkerRuntimeUnavailable
 				}
 				current = len(activeScopes) == 1 && activeScopes[0].ID == scope.ID && activeScopes[0].Version == scope.Version

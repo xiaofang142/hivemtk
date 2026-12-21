@@ -53,6 +53,14 @@ func (reader supplyChainMatchRunScopeReader) FindNotificationGroup(ctx context.C
 	return &group, nil
 }
 
+func (reader supplyChainMatchRunScopeReader) FindAgent(ctx context.Context, tenantID uint, agentID uint64) (*model.SupplyChainAgent, error) {
+	var agent model.SupplyChainAgent
+	if err := reader.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, agentID).First(&agent).Error; err != nil {
+		return nil, err
+	}
+	return &agent, nil
+}
+
 type supplyChainMatchRunAllowAuthorizer struct{}
 
 func (supplyChainMatchRunAllowAuthorizer) AuthorizeSupplyChainMatchItem(context.Context, service.SupplyChainMatchItemAuthorizationRequest) (bool, error) {

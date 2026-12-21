@@ -584,11 +584,16 @@ func validateSupplyChainMatchRunCurrentScope(transaction *gorm.DB, write SupplyC
 	if err != nil {
 		return nil, err
 	}
-	if scope.Status != model.SupplyChainStatusActive || scope.GrantedToGroupID != write.GroupID ||
-		scope.GroupVersion != write.GroupVersion ||
+	if scope.Status != model.SupplyChainStatusActive ||
 		(scope.EffectiveAt != nil && write.Now.Before(*scope.EffectiveAt)) ||
 		(scope.ExpiresAt != nil && !write.Now.Before(*scope.ExpiresAt)) {
 		return nil, fmt.Errorf("%w: scope is not current", ErrSupplyChainMatchRunAuthorizationDenied)
+	}
+	if scope.AgentID > 0 {
+		if scope.GrantedToGroupID != write.GroupID || scope.GroupVersion != write.GroupVersion ||
+			scope.GrantedToGroupID != SupplyChainAgentAutoGroupID(write.TenantID, scope.AgentID) {
+			return nil, fmt.Errorf("%w: scope is not current", ErrSupplyChainMatchRunAuthorizationDenied)
+		}
 	}
 	accounts, err := supplyChainMatchRunScopeAccounts(scope.AccountIDsJSON)
 	if err != nil {

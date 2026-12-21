@@ -77,24 +77,25 @@ func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReen
 		TenantID: 7, ChannelAccountID: accountID, AgentID: agent.ID, AccountGroupID: repository.SupplyChainAutoGroupID(7), AccountGroupVersion: 1,
 	}, true, disabled.Version, "reenable via legacy")
 	if err != nil {
-		t.Fatalf("legacy UpsertBinding must re-enable auto-managed binding: %v", err)
+		t.Fatalf("legacy UpsertBinding must re-enable agent-managed binding: %v", err)
 	}
-	if !legacy.Enabled || legacy.Version != disabled.Version+1 || legacy.AccountGroupID != repository.SupplyChainAutoGroupID(7) {
+	agentGroupID := repository.SupplyChainAgentAutoGroupID(7, agent.ID)
+	if !legacy.Enabled || legacy.Version != disabled.Version+1 || legacy.AccountGroupID != agentGroupID {
 		t.Fatalf("unexpected legacy reenable result: %+v", legacy)
 	}
 	if err := database.Model(&model.SupplyChainAccountGroupAssignment{}).Where("tenant_id = ? AND channel_account_id = ?", 7, accountID).Count(&assignmentCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if assignmentCount != 1 {
-		t.Fatalf("legacy reenable must restore auto assignment, got %d", assignmentCount)
+		t.Fatalf("legacy reenable must restore agent assignment, got %d", assignmentCount)
 	}
 	var activeScopeCount int64
 	if err := database.Model(&model.SupplyChainMatchScopeAuthorization{}).
-		Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", 7, repository.SupplyChainAutoGroupID(7), model.SupplyChainStatusActive).
+		Where("tenant_id = ? AND agent_id = ? AND status = ?", 7, agent.ID, model.SupplyChainStatusActive).
 		Count(&activeScopeCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if activeScopeCount != 1 {
-		t.Fatalf("legacy reenable must restore active auto scope, got %d", activeScopeCount)
+	if activeScopeCount != 0 {
+		t.Fatalf("reenable must not create authorization implicitly, got %d", activeScopeCount)
 	}
 }

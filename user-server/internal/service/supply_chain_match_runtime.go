@@ -517,12 +517,18 @@ func supplyChainMatchRuntimeValidateScopeAuthorization(
 ) (map[string]struct{}, []string, string) {
 	if scope == nil || scope.TenantID != tenantID || scope.ID != scopeID ||
 		scope.Version != scopeVersion || scope.Version == 0 || scope.Status != model.SupplyChainStatusActive ||
-		strings.TrimSpace(groupID) == "" || scope.GrantedToGroupID != groupID ||
-		scope.GroupVersion == 0 || scope.GroupVersion != groupVersion ||
+		strings.TrimSpace(groupID) == "" ||
+		scope.GroupVersion == 0 ||
 		scope.GrantedByUserID == 0 ||
 		(scope.EffectiveAt != nil && now.Before(*scope.EffectiveAt)) ||
 		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
 		return nil, nil, SupplyChainMatchRunFailureScopeDenied
+	}
+	if scope.AgentID > 0 {
+		if scope.GrantedToGroupID != groupID || scope.GroupVersion != groupVersion ||
+			scope.GrantedToGroupID != repository.SupplyChainAgentAutoGroupID(tenantID, scope.AgentID) {
+			return nil, nil, SupplyChainMatchRunFailureScopeDenied
+		}
 	}
 	var rawAccountIDs []string
 	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &rawAccountIDs); err != nil || len(rawAccountIDs) == 0 {

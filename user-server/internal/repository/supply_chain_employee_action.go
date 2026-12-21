@@ -147,7 +147,28 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 		return nil, ErrSupplyChainEmployeeActionUnavailable
 	}
 	if !supplyChainPairScopeActive(tenantID, pair, scopeMap, time.Now().UTC(), liveGroups) {
-		return nil, ErrSupplyChainEmployeeActionInvalid
+		if scopeAuthorization.AgentID != 0 || !IsSupplyChainAutoGroupIDForTenant(tenantID, scopeAuthorization.GrantedToGroupID) {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
+		var pairSourceAccounts []model.SupplyChainItem
+		if err := repository.database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ?", tenantID, []string{pair.BuyerItemID, pair.SellerItemID}).
+			Find(&pairSourceAccounts).Error; err != nil {
+			return nil, ErrSupplyChainEmployeeActionUnavailable
+		}
+		if len(pairSourceAccounts) != 2 {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
+		legacyCurrent, legacyErr := supplyChainLegacyScopeCurrentForAccounts(
+			ctx, repository.database, tenantID, scopeAuthorization,
+			pairSourceAccounts[0].SourceAccountID, pairSourceAccounts[1].SourceAccountID,
+		)
+		if legacyErr != nil {
+			return nil, ErrSupplyChainEmployeeActionUnavailable
+		}
+		if !legacyCurrent {
+			return nil, ErrSupplyChainEmployeeActionInvalid
+		}
 	}
 	buyerItemID := pair.BuyerItemID
 	sellerItemID := pair.SellerItemID

@@ -179,11 +179,17 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) verifyScopeAccount
 	}
 	now := authorizer.nowFn().UTC()
 	if scope == nil || scope.TenantID != tenantID || scope.ID != strings.TrimSpace(scopeID) || scope.Version != scopeVersion ||
-		scope.Status != model.SupplyChainStatusActive || scope.GrantedToGroupID == "" || scope.GrantedToGroupID != strings.TrimSpace(groupID) ||
-		scope.GroupVersion != groupVersion || scope.GrantedByUserID == 0 ||
+		scope.Status != model.SupplyChainStatusActive || scope.GrantedToGroupID == "" ||
+		scope.GroupVersion == 0 || scope.GrantedByUserID == 0 ||
 		(scope.EffectiveAt != nil && now.Before(*scope.EffectiveAt)) ||
 		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
 		return false, nil
+	}
+	if scope.AgentID > 0 {
+		if scope.GrantedToGroupID != strings.TrimSpace(groupID) || scope.GroupVersion != groupVersion ||
+			scope.GrantedToGroupID != repository.SupplyChainAgentAutoGroupID(tenantID, scope.AgentID) {
+			return false, nil
+		}
 	}
 	var rawAccounts []string
 	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &rawAccounts); err != nil {

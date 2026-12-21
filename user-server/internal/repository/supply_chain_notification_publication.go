@@ -283,6 +283,16 @@ func validateSupplyChainNotificationSideProof(transaction *gorm.DB, tenantID uin
 	if !binding.Enabled || binding.AccountGroupID != proof.GroupID || binding.AccountGroupVersion != proof.GroupVersion || binding.Version != proof.BindingVersion {
 		return fmt.Errorf("%w: binding is not current", ErrSupplyChainNotificationPublicationConflict)
 	}
+	var agent model.SupplyChainAgent
+	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND id = ?", tenantID, binding.AgentID).First(&agent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("%w: agent is not current", ErrSupplyChainNotificationPublicationConflict)
+		}
+		return err
+	}
+	if agent.TenantID != tenantID || agent.ID != binding.AgentID || agent.Status != model.SupplyChainStatusActive || agent.Version == 0 {
+		return fmt.Errorf("%w: agent is not current", ErrSupplyChainNotificationPublicationConflict)
+	}
 	var group model.SupplyChainAccountNotificationGroup
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id = ? AND group_id = ?", tenantID, proof.GroupID).First(&group).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -327,18 +337,15 @@ func validateSupplyChainNotificationScope(transaction *gorm.DB, write SupplyChai
 	if !authorizedAccounts[write.BuyerProof.AccountID] || !authorizedAccounts[write.SellerProof.AccountID] {
 		return fmt.Errorf("%w: match scope does not cover both accounts", ErrSupplyChainNotificationPublicationConflict)
 	}
-	scopeGroupMatched := false
-	for _, proof := range []SupplyChainNotificationSideProof{write.BuyerProof, write.SellerProof} {
-		if scope.GrantedToGroupID != proof.GroupID {
-			continue
+	if scope.AgentID > 0 {
+		if scope.GrantedToGroupID != SupplyChainAgentAutoGroupID(write.TenantID, scope.AgentID) {
+			return fmt.Errorf("%w: match scope agent group is invalid", ErrSupplyChainNotificationPublicationConflict)
 		}
-		if scope.GroupVersion != proof.GroupVersion {
-			return fmt.Errorf("%w: match scope group version is stale", ErrSupplyChainNotificationPublicationConflict)
+		for _, proof := range []SupplyChainNotificationSideProof{write.BuyerProof, write.SellerProof} {
+			if scope.GrantedToGroupID != proof.GroupID || scope.GroupVersion != proof.GroupVersion {
+				return fmt.Errorf("%w: match scope group does not match side group", ErrSupplyChainNotificationPublicationConflict)
+			}
 		}
-		scopeGroupMatched = true
-	}
-	if !scopeGroupMatched {
-		return fmt.Errorf("%w: match scope group does not match side group", ErrSupplyChainNotificationPublicationConflict)
 	}
 	return nil
 }

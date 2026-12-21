@@ -80,7 +80,7 @@ func TestSupplyChainCandidateScopeFiltersBeforeRankingUsingParticipation(t *test
 	if len(participation.calls) != 4 {
 		t.Fatalf("每个同租户且范围内的候选两侧都应核验参与资格，得到 %d 次", len(participation.calls))
 	}
-	if participation.calls[0].TenantID != 17 || participation.calls[0].ScopeVersion != 4 || participation.calls[0].GroupID != "notice-group" || participation.calls[0].GroupVersion != 8 {
+	if participation.calls[0].TenantID != 17 || participation.calls[0].ScopeVersion != 4 || participation.calls[0].GroupID != "auto-tenant-17-agent-3" || participation.calls[0].GroupVersion != 8 {
 		t.Fatalf("参与判断缺少当前租户范围和组版本，得到 %+v", participation.calls[0])
 	}
 }
@@ -106,6 +106,7 @@ func TestSupplyChainCandidateScopeRejectsInvalidAdminScope(t *testing.T) {
 		{name: "unknown group version", mutate: func(scope *SupplyChainCandidateActorScope) { scope.GroupVersion = 0 }},
 		{name: "stale authorization group version", mutate: func(scope *SupplyChainCandidateActorScope) { scope.Authorization.GroupVersion-- }},
 		{name: "unknown scope version", mutate: func(scope *SupplyChainCandidateActorScope) { scope.Authorization.Version = 0 }},
+		{name: "legacy scope rejected", mutate: func(scope *SupplyChainCandidateActorScope) { scope.Authorization.AgentID = 0 }},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -177,9 +178,9 @@ func (stub *supplyChainCandidateParticipationSequenceStub) CanParticipate(contex
 func supplyChainCandidateScopeFixture(now, expiresAt time.Time) SupplyChainCandidateActorScope {
 	effectiveAt := now.Add(-time.Minute)
 	return SupplyChainCandidateActorScope{
-		TenantID: 17, ActorUserID: 23, GroupID: "notice-group", GroupVersion: 8,
+		TenantID: 17, ActorUserID: 23, GroupID: "auto-tenant-17-agent-3", GroupVersion: 8,
 		Authorization: model.SupplyChainMatchScopeAuthorization{
-			ID: "scope-a", TenantID: 17, GrantedToGroupID: "notice-group", GroupVersion: 8,
+			ID: "scope-a", TenantID: 17, AgentID: 3, GrantedToGroupID: "auto-tenant-17-agent-3", GroupVersion: 8,
 			AccountIDsJSON: `["account-a","account-d","account-e"]`, Version: 4,
 			Status: model.SupplyChainStatusActive, EffectiveAt: &effectiveAt, ExpiresAt: &expiresAt,
 		},
@@ -210,8 +211,8 @@ func TestSupplyChainCandidateScopeParticipatesWithoutInitiatorPersonalACL(t *tes
 		t.Fatalf("发起人个人读取范围狭窄也不得过滤租户授权的后台撮合候选，得到 candidates=%#v error=%v", got, err)
 	}
 	if !reflect.DeepEqual(participation.calls, []SupplyChainCandidateParticipationRequest{
-		{TenantID: 17, ScopeID: "scope-a", ScopeVersion: 4, GroupID: "notice-group", GroupVersion: 8, Item: candidate.Buyer},
-		{TenantID: 17, ScopeID: "scope-a", ScopeVersion: 4, GroupID: "notice-group", GroupVersion: 8, Item: candidate.Seller},
+		{TenantID: 17, ScopeID: "scope-a", ScopeVersion: 4, GroupID: "auto-tenant-17-agent-3", GroupVersion: 8, Item: candidate.Buyer},
+		{TenantID: 17, ScopeID: "scope-a", ScopeVersion: 4, GroupID: "auto-tenant-17-agent-3", GroupVersion: 8, Item: candidate.Seller},
 	}) {
 		t.Fatalf("后台参与判断应只依据租户授权和条目来源，得到 %+v", participation.calls)
 	}

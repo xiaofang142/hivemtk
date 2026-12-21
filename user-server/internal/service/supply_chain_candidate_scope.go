@@ -10,6 +10,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 )
 
 var (
@@ -136,8 +137,10 @@ func (service *SupplyChainCandidateScopeService) candidateCanParticipate(
 func supplyChainCandidateAuthorizedAccounts(scope SupplyChainCandidateActorScope, now time.Time) (map[string]struct{}, error) {
 	authorization := scope.Authorization
 	if scope.TenantID == 0 || authorization.TenantID != scope.TenantID || authorization.ID == "" ||
-		authorization.Version == 0 || scope.GroupID == "" || scope.GroupVersion == 0 ||
-		authorization.GrantedToGroupID != scope.GroupID || authorization.GroupVersion != scope.GroupVersion || authorization.Status != model.SupplyChainStatusActive ||
+		authorization.Version == 0 || authorization.AgentID == 0 || scope.GroupID == "" || scope.GroupVersion == 0 ||
+		authorization.GrantedToGroupID != scope.GroupID || authorization.GroupVersion != scope.GroupVersion ||
+		authorization.GrantedToGroupID != repository.SupplyChainAgentAutoGroupID(scope.TenantID, authorization.AgentID) ||
+		authorization.Status != model.SupplyChainStatusActive ||
 		(authorization.EffectiveAt != nil && now.Before(*authorization.EffectiveAt)) ||
 		(authorization.ExpiresAt != nil && !now.Before(*authorization.ExpiresAt)) {
 		return nil, ErrSupplyChainCandidateScopeDenied

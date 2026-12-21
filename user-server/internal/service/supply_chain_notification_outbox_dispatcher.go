@@ -595,6 +595,9 @@ func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.Sup
 		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
 		return "scope_not_current"
 	}
+	if scope.AgentID > 0 && scope.GrantedToGroupID != repository.SupplyChainAgentAutoGroupID(tenantID, scope.AgentID) {
+		return "scope_not_current"
+	}
 	var rawAccounts []string
 	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &rawAccounts); err != nil || len(rawAccounts) == 0 {
 		return "scope_not_current"
@@ -610,18 +613,14 @@ func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.Sup
 	if !accounts[dispatchContext.BuyerItem.SourceAccountID] || !accounts[dispatchContext.SellerItem.SourceAccountID] {
 		return "scope_not_current"
 	}
-	scopeGroupMatched := false
-	for _, accountContext := range []*repository.SupplyChainNotificationAccountContext{buyerContext, sellerContext} {
-		if scope.GrantedToGroupID != accountContext.Group.GroupID {
-			continue
+	if scope.AgentID > 0 {
+		for _, accountContext := range []*repository.SupplyChainNotificationAccountContext{buyerContext, sellerContext} {
+			if scope.GrantedToGroupID != accountContext.Group.GroupID ||
+				scope.GroupVersion != accountContext.Group.Version ||
+				accountContext.Binding.AgentID != scope.AgentID {
+				return "scope_not_current"
+			}
 		}
-		if scope.GroupVersion != accountContext.Group.Version {
-			return "scope_not_current"
-		}
-		scopeGroupMatched = true
-	}
-	if !scopeGroupMatched {
-		return "scope_not_current"
 	}
 	return ""
 }

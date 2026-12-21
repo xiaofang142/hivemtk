@@ -191,6 +191,7 @@ type scAcceptancePersistedScopeReader interface {
 	FindBindings(context.Context, uint, []string) ([]model.SupplyChainAccountBinding, error)
 	FindAssignments(context.Context, uint, []string) ([]model.SupplyChainAccountGroupAssignment, error)
 	FindNotificationGroup(context.Context, uint, string) (*model.SupplyChainAccountNotificationGroup, error)
+	FindAgent(context.Context, uint, uint64) (*model.SupplyChainAgent, error)
 }
 
 type scAcceptanceMatchAccessAuthorizer struct {
@@ -325,6 +326,7 @@ func scAcceptanceNewBaseFixture(t *testing.T) *scAcceptanceFixture {
 	})
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
+		&model.EmployeeNotifyPreference{},
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.Customer{},
@@ -495,23 +497,23 @@ func (fixture *scAcceptanceFixture) seedConfiguration() {
 		fixture.t.Fatalf("activate synthetic agent: %v", err)
 	}
 	fixture.agent = *updatedAgent
-	groupService := service.NewSupplyChainAccountGroupService(repository.NewSupplyChainAccountGroupRepositoryWithDB(fixture.db))
 	accountIDs := make([]string, 0, len(scAcceptanceAccountKeys))
+	accountNumericIDs := make([]uint, 0, len(scAcceptanceAccountKeys))
+	ownerIDs := model.JSONStrings{
+		strconv.FormatUint(uint64(fixture.users["admin"].ID), 10),
+		strconv.FormatUint(uint64(fixture.users["both"].ID), 10),
+		strconv.FormatUint(uint64(fixture.users["sideA"].ID), 10),
+		strconv.FormatUint(uint64(fixture.users["sideD"].ID), 10),
+	}
 	for _, key := range scAcceptanceAccountKeys {
 		accountIDs = append(accountIDs, fixture.accountIDs[key])
+		accountNumericIDs = append(accountNumericIDs, fixture.accounts[key].ID)
 	}
-	group, err := groupService.Replace(fixture.ctx, admin.ID, service.SupplyChainAccountGroupReplaceRequest{
-		TenantID: fixture.tenantID, ChannelAccountIDs: accountIDs, ExpectedVersion: 1,
-		EmployeeUserIDs: []uint{
-			fixture.users["admin"].ID, fixture.users["both"].ID,
-			fixture.users["sideA"].ID, fixture.users["sideD"].ID,
-		},
-		Reason: "合成验收创建六账号通知组",
-	})
-	if err != nil {
-		fixture.t.Fatalf("create synthetic notification group: %v", err)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id IN ?", fixture.tenantID, accountNumericIDs).
+		Update("owner_user_ids", ownerIDs).Error; err != nil {
+		fixture.t.Fatalf("assign synthetic account owners: %v", err)
 	}
-	fixture.group = *group
 	currentBindings, err := configService.ListBindings(fixture.ctx, fixture.tenantID, admin.ID)
 	if err != nil {
 		fixture.t.Fatalf("list synthetic bindings: %v", err)
@@ -532,12 +534,48 @@ func (fixture *scAcceptanceFixture) seedConfiguration() {
 			fixture.bindings[key] = *enabled
 		}
 	}
-	var groupAudit model.SupplyChainAccountGroupAudit
-	if err := fixture.db.WithContext(fixture.ctx).
-		Where("tenant_id = ? AND group_id = ?", fixture.tenantID, fixture.group.GroupID).
-		Order("id DESC").First(&groupAudit).Error; err != nil {
-		fixture.t.Fatalf("load synthetic group audit: %v", err)
+	autoGroupID := repository.SupplyChainAgentAutoGroupID(fixture.tenantID, fixture.agent.ID)
+	group, err := repository.NewSupplyChainAccountGroupRepositoryWithDB(fixture.db).FindGroup(fixture.ctx, fixture.tenantID, autoGroupID)
+	if err != nil || group == nil {
+		fixture.t.Fatalf("load synthetic agent notification group: %v", err)
 	}
+	fixture.group = *group
+	memberUsers := []model.SystemUser{
+		fixture.users["admin"], fixture.users["both"],
+		fixture.users["sideA"], fixture.users["sideD"],
+	}
+	for _, accountID := range accountIDs {
+		for _, member := range memberUsers {
+			for _, identitySource := range []string{"wecom", "feishu", "telegram"} {
+				fixture.create(fixture.ctx, &model.SupplyChainAccountGroupSnapshot{
+					TenantID: fixture.tenantID, ChannelAccountID: accountID,
+					GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+					EmployeeUserID:  member.ID,
+					ChannelIdentity: fixture.employeeIdentityForChannel(scAcceptanceFindUserKey(fixture, member.ID), identitySource),
+					IdentitySource:  identitySource,
+				})
+			}
+		}
+	}
+	accountIDsJSON, err := json.Marshal(accountIDs)
+	if err != nil {
+		fixture.t.Fatal(err)
+	}
+	memberIDs := make([]uint, 0, len(memberUsers))
+	for _, member := range memberUsers {
+		memberIDs = append(memberIDs, member.ID)
+	}
+	newMemberIDsJSON, err := json.Marshal(memberIDs)
+	if err != nil {
+		fixture.t.Fatal(err)
+	}
+	groupAudit := model.SupplyChainAccountGroupAudit{
+		TenantID: fixture.tenantID, GroupID: fixture.group.GroupID, ActorUserID: admin.ID,
+		Action: "members_replace", Reason: "合成验收创建六账号通知组",
+		AccountIDsJSON: string(accountIDsJSON), OldMemberIDsJSON: "[]", NewMemberIDsJSON: string(newMemberIDsJSON),
+		OldGroupVersion: 0, NewGroupVersion: fixture.group.Version,
+	}
+	fixture.create(fixture.ctx, &groupAudit)
 	fixture.groupAudit = groupAudit
 }
 
@@ -563,7 +601,7 @@ func (fixture *scAcceptanceFixture) grantSixAccountScope() model.SupplyChainMatc
 	}
 	group := fixture.currentGroup()
 	scope, err := scopeService.Grant(fixture.ctx, fixture.users["admin"].ID, service.SupplyChainScopeGrantRequest{
-		TenantID: fixture.tenantID, GroupID: group.GroupID, AccountIDs: accountIDs,
+		TenantID: fixture.tenantID, AgentID: fixture.agent.ID, GroupID: group.GroupID, AccountIDs: accountIDs,
 		Reason: "合成验收授予六账号撮合范围", Version: 1, GroupVersion: group.Version,
 	})
 	if err != nil {

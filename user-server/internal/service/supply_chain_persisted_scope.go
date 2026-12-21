@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 )
 
 type SupplyChainPersistedScopeReader interface {
@@ -19,6 +20,7 @@ type SupplyChainPersistedScopeReader interface {
 	FindBindings(ctx context.Context, tenantID uint, accountIDs []string) ([]model.SupplyChainAccountBinding, error)
 	FindAssignments(ctx context.Context, tenantID uint, accountIDs []string) ([]model.SupplyChainAccountGroupAssignment, error)
 	FindNotificationGroup(ctx context.Context, tenantID uint, groupID string) (*model.SupplyChainAccountNotificationGroup, error)
+	FindAgent(ctx context.Context, tenantID uint, agentID uint64) (*model.SupplyChainAgent, error)
 }
 
 type SupplyChainPersistedMatchScopeVerifier struct {
@@ -59,9 +61,24 @@ func (verifier *SupplyChainPersistedMatchScopeVerifier) VerifyMatchScope(ctx con
 	now := verifier.nowFn()
 	if authorization == nil || authorization.ID != request.AuthorizationID || authorization.TenantID != request.TenantID ||
 		authorization.Version != request.Version || authorization.Status != model.SupplyChainStatusActive ||
-		authorization.GrantedToGroupID == "" || (authorization.EffectiveAt != nil && now.Before(*authorization.EffectiveAt)) ||
+		authorization.GrantedToGroupID == "" || authorization.GroupVersion == 0 ||
+		(authorization.EffectiveAt != nil && now.Before(*authorization.EffectiveAt)) ||
 		(authorization.ExpiresAt != nil && !now.Before(*authorization.ExpiresAt)) {
 		return ErrSupplyChainMatchScopeDenied
+	}
+	legacyScope := authorization.AgentID == 0
+	if !legacyScope {
+		if repository.SupplyChainAgentAutoGroupID(request.TenantID, authorization.AgentID) != authorization.GrantedToGroupID {
+			return ErrSupplyChainMatchScopeDenied
+		}
+		agent, err := verifier.reader.FindAgent(ctx, request.TenantID, authorization.AgentID)
+		if err != nil {
+			return errors.Join(ErrSupplyChainMatchScopeDenied, err)
+		}
+		if agent == nil || agent.TenantID != request.TenantID || agent.ID != authorization.AgentID ||
+			agent.Status != model.SupplyChainStatusActive || agent.Version == 0 {
+			return ErrSupplyChainMatchScopeDenied
+		}
 	}
 	group, err := verifier.reader.FindNotificationGroup(ctx, request.TenantID, authorization.GrantedToGroupID)
 	if err != nil {
@@ -95,6 +112,23 @@ func (verifier *SupplyChainPersistedMatchScopeVerifier) VerifyMatchScope(ctx con
 		}
 		assignmentByAccount[strings.TrimSpace(assignment.ChannelAccountID)] = assignment
 	}
+	activeAgentCache := make(map[uint64]bool)
+	agentActive := func(agentID uint64) (bool, error) {
+		if agentID == 0 {
+			return false, nil
+		}
+		if active, exists := activeAgentCache[agentID]; exists {
+			return active, nil
+		}
+		agent, agentErr := verifier.reader.FindAgent(ctx, request.TenantID, agentID)
+		if agentErr != nil {
+			return false, agentErr
+		}
+		active := agent != nil && agent.TenantID == request.TenantID && agent.ID == agentID &&
+			agent.Status == model.SupplyChainStatusActive && agent.Version > 0
+		activeAgentCache[agentID] = active
+		return active, nil
+	}
 	for _, binding := range bindings {
 		if binding.TenantID != request.TenantID || strings.TrimSpace(binding.ChannelAccountID) == "" ||
 			!containsSupplyChainAccountID(requestedAccountIDs, binding.ChannelAccountID) {
@@ -103,7 +137,25 @@ func (verifier *SupplyChainPersistedMatchScopeVerifier) VerifyMatchScope(ctx con
 		if !binding.Enabled {
 			continue
 		}
-		if binding.Version == 0 || binding.AccountGroupID != authorization.GrantedToGroupID ||
+		if binding.Version == 0 || binding.AccountGroupID == "" || binding.AccountGroupVersion == 0 {
+			return ErrSupplyChainMatchScopeDenied
+		}
+		if legacyScope {
+			active, agentErr := agentActive(binding.AgentID)
+			if agentErr != nil {
+				return errors.Join(ErrSupplyChainMatchScopeDenied, agentErr)
+			}
+			if !active {
+				return ErrSupplyChainMatchScopeDenied
+			}
+			assignment, ok := assignmentByAccount[strings.TrimSpace(binding.ChannelAccountID)]
+			if !ok || assignment.GroupID != binding.AccountGroupID || assignment.GroupVersion != binding.AccountGroupVersion {
+				return ErrSupplyChainMatchScopeDenied
+			}
+			continue
+		}
+		if binding.AgentID != authorization.AgentID ||
+			binding.AccountGroupID != authorization.GrantedToGroupID ||
 			binding.AccountGroupVersion != authorization.GroupVersion {
 			return ErrSupplyChainMatchScopeDenied
 		}

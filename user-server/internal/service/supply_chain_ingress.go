@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/repository"
 )
 
 func supplyChainIngressEligible(
@@ -30,10 +31,12 @@ func supplyChainIngressEligible(
 	}
 	if binding.ChannelAccountID != hub.AccountID || !binding.Enabled || binding.AccountGroupID == "" ||
 		binding.AccountGroupID != authorization.GrantedToGroupID ||
-		binding.AccountGroupVersion == 0 || binding.AccountGroupVersion != authorization.GroupVersion {
+		binding.AccountGroupVersion == 0 || binding.AccountGroupVersion != authorization.GroupVersion ||
+		authorization.AgentID == 0 || binding.AgentID != authorization.AgentID {
 		return false
 	}
-	if authorization.Status != model.SupplyChainStatusActive || authorization.ID == "" || authorization.Version == 0 {
+	if authorization.Status != model.SupplyChainStatusActive || authorization.ID == "" || authorization.Version == 0 ||
+		authorization.GrantedToGroupID != repository.SupplyChainAgentAutoGroupID(authorization.TenantID, authorization.AgentID) {
 		return false
 	}
 	if authorization.EffectiveAt != nil && now.Before(*authorization.EffectiveAt) {

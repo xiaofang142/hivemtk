@@ -32,8 +32,11 @@ export function previewSupplyChainBinding(channelAccountId) {
   return http.get('/api/supply-chain/config/bindings/preview', { channel_account_id: channelAccountId })
 }
 
-export function listSupplyChainMatchScopes() {
-  return http.get('/api/supply-chain/match-scopes')
+export function listSupplyChainMatchScopes(params = {}) {
+  if (!params || Object.keys(params).length === 0) {
+    return http.get('/api/supply-chain/match-scopes')
+  }
+  return http.get('/api/supply-chain/match-scopes', params)
 }
 
 export function grantSupplyChainMatchScope(payload) {

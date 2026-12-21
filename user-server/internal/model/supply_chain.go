@@ -46,18 +46,21 @@ type SupplyChainAccountBinding struct {
 func (SupplyChainAccountBinding) TableName() string { return "supply_chain_account_bindings" }
 
 type SupplyChainMatchScopeAuthorization struct {
-	ID                 string     `gorm:"type:varchar(64);primaryKey;uniqueIndex:uq_supply_chain_scope_tenant_version,priority:2" json:"id"`
-	TenantID           uint       `gorm:"not null;uniqueIndex:uq_supply_chain_scope_tenant_version,priority:1;index:idx_supply_chain_scope_tenant_status,priority:1" json:"tenant_id"`
-	GrantedByUserID    uint       `gorm:"not null" json:"granted_by_user_id"`
-	GrantedToGroupID   string     `gorm:"type:varchar(128);not null" json:"granted_to_group_id"`
-	GroupVersion       uint       `gorm:"not null;default:0" json:"group_version"`
-	AccountIDsJSON     string     `gorm:"type:jsonb;not null;default:'[]'" json:"account_ids"`
-	Version            uint       `gorm:"not null;default:1;uniqueIndex:uq_supply_chain_scope_tenant_version,priority:3" json:"version"`
-	Status             string     `gorm:"type:varchar(16);not null;default:'disabled';index:idx_supply_chain_scope_tenant_status,priority:2" json:"status"`
-	EffectiveAt        *time.Time `json:"effective_at,omitempty"`
-	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
-	AuditCorrelationID string     `gorm:"type:varchar(128);not null;default:''" json:"audit_correlation_id"`
-	CreatedAt          time.Time  `gorm:"autoCreateTime" json:"created_at"`
+	ID                     string     `gorm:"type:varchar(64);primaryKey;uniqueIndex:uq_supply_chain_scope_tenant_version,priority:2" json:"id"`
+	TenantID               uint       `gorm:"not null;uniqueIndex:uq_supply_chain_scope_tenant_version,priority:1;index:idx_supply_chain_scope_tenant_status,priority:1;index:idx_supply_chain_scope_tenant_agent,priority:1" json:"tenant_id"`
+	AgentID                uint64     `gorm:"not null;default:0;index:idx_supply_chain_scope_tenant_agent,priority:2" json:"agent_id"`
+	AgentName              string     `gorm:"-" json:"agent_name,omitempty"`
+	GrantedByUserID        uint       `gorm:"not null" json:"granted_by_user_id"`
+	GrantedToGroupID       string     `gorm:"type:varchar(128);not null" json:"granted_to_group_id"`
+	GroupVersion           uint       `gorm:"not null;default:0" json:"group_version"`
+	ExplicitAccountIDsJSON string     `gorm:"type:jsonb;not null;default:'[]'" json:"explicit_account_ids"`
+	AccountIDsJSON         string     `gorm:"type:jsonb;not null;default:'[]'" json:"account_ids"`
+	Version                uint       `gorm:"not null;default:1;uniqueIndex:uq_supply_chain_scope_tenant_version,priority:3" json:"version"`
+	Status                 string     `gorm:"type:varchar(16);not null;default:'disabled';index:idx_supply_chain_scope_tenant_status,priority:2" json:"status"`
+	EffectiveAt            *time.Time `json:"effective_at,omitempty"`
+	ExpiresAt              *time.Time `json:"expires_at,omitempty"`
+	AuditCorrelationID     string     `gorm:"type:varchar(128);not null;default:''" json:"audit_correlation_id"`
+	CreatedAt              time.Time  `gorm:"autoCreateTime" json:"created_at"`
 }
 
 func (SupplyChainMatchScopeAuthorization) TableName() string {
@@ -65,18 +68,20 @@ func (SupplyChainMatchScopeAuthorization) TableName() string {
 }
 
 type SupplyChainMatchScopeAuditEvent struct {
-	ID                 string    `gorm:"type:varchar(64);primaryKey" json:"id"`
-	TenantID           uint      `gorm:"not null;index:idx_supply_chain_scope_audit,priority:1" json:"tenant_id"`
-	AuthorizationID    string    `gorm:"type:varchar(64);not null;index:idx_supply_chain_scope_audit,priority:2" json:"authorization_id"`
-	GroupID            string    `gorm:"type:varchar(128);not null;default:''" json:"group_id"`
-	AccountIDsJSON     string    `gorm:"type:jsonb;not null;default:'[]'" json:"account_ids"`
-	ActorUserID        uint      `gorm:"not null" json:"actor_user_id"`
-	Action             string    `gorm:"type:varchar(24);not null" json:"action"`
-	Reason             string    `gorm:"type:text;not null;default:''" json:"reason"`
-	ScopeVersion       uint      `gorm:"not null;default:1" json:"scope_version"`
-	GroupVersion       uint      `gorm:"not null;default:0" json:"group_version"`
-	OccurredAt         time.Time `gorm:"not null;autoCreateTime" json:"occurred_at"`
-	AuditCorrelationID string    `gorm:"type:varchar(128);not null;default:''" json:"audit_correlation_id"`
+	ID                     string    `gorm:"type:varchar(64);primaryKey" json:"id"`
+	TenantID               uint      `gorm:"not null;index:idx_supply_chain_scope_audit,priority:1" json:"tenant_id"`
+	AuthorizationID        string    `gorm:"type:varchar(64);not null;index:idx_supply_chain_scope_audit,priority:2" json:"authorization_id"`
+	AgentID                uint64    `gorm:"not null;default:0" json:"agent_id"`
+	GroupID                string    `gorm:"type:varchar(128);not null;default:''" json:"group_id"`
+	AccountIDsJSON         string    `gorm:"type:jsonb;not null;default:'[]'" json:"account_ids"`
+	ExplicitAccountIDsJSON string    `gorm:"type:jsonb;not null;default:'[]'" json:"explicit_account_ids"`
+	ActorUserID            uint      `gorm:"not null" json:"actor_user_id"`
+	Action                 string    `gorm:"type:varchar(24);not null" json:"action"`
+	Reason                 string    `gorm:"type:text;not null;default:''" json:"reason"`
+	ScopeVersion           uint      `gorm:"not null;default:1" json:"scope_version"`
+	GroupVersion           uint      `gorm:"not null;default:0" json:"group_version"`
+	OccurredAt             time.Time `gorm:"not null;autoCreateTime" json:"occurred_at"`
+	AuditCorrelationID     string    `gorm:"type:varchar(128);not null;default:''" json:"audit_correlation_id"`
 }
 
 func (SupplyChainMatchScopeAuditEvent) TableName() string {

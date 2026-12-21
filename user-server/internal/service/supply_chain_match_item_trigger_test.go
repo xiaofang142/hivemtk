@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -112,7 +113,7 @@ func TestSupplyChainMatchItemTriggerWorkerMatchesManualItemsIdempotently(t *test
 		t.Fatalf("unexpected manual pair status: %+v", pair)
 	}
 	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainRecommendationContribution{}) != 2 ||
-		fixture.count(&model.SupplyChainNotificationEvent{}) != 2 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 2 {
+		fixture.count(&model.SupplyChainNotificationEvent{}) != 1 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 1 {
 		t.Fatalf("manual trigger publication counts wrong pair=%d contribution=%d event=%d outbox=%d",
 			fixture.count(&model.SupplyChainMatchPair{}), fixture.count(&model.SupplyChainRecommendationContribution{}),
 			fixture.count(&model.SupplyChainNotificationEvent{}), fixture.count(&model.SupplyChainOutboxDelivery{}))
@@ -145,8 +146,8 @@ func TestSupplyChainMatchItemTriggerWorkerMatchesManualItemsIdempotently(t *test
 	if len(duplicateResults) != 1 || duplicateResults[0].TriggerStatus != model.SupplyChainMatchItemTriggerStatusCompleted {
 		t.Fatalf("duplicate trigger must complete idempotently: %+v", duplicateResults)
 	}
-	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainNotificationEvent{}) != 2 ||
-		fixture.count(&model.SupplyChainOutboxDelivery{}) != 2 {
+	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainNotificationEvent{}) != 1 ||
+		fixture.count(&model.SupplyChainOutboxDelivery{}) != 1 {
 		t.Fatalf("duplicate trigger must not duplicate rows pair=%d event=%d outbox=%d",
 			fixture.count(&model.SupplyChainMatchPair{}), fixture.count(&model.SupplyChainNotificationEvent{}),
 			fixture.count(&model.SupplyChainOutboxDelivery{}))
@@ -272,7 +273,7 @@ func TestSupplyChainMatchItemTriggerWorkerBackoffExhaustionAndRecovery(t *testin
 	channelAccount := model.ChannelAccount{
 		ID: 70199, TenantID: fixture.tenantID, ChannelID: fixture.channel.ID,
 		Name: "未绑定补齐账号", Type: "dm", Status: 1,
-		IdentifyCode: "worker-missing-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
+		IdentifyCode: "worker-missing-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)},
 	}
 	fixture.create(&channelAccount)
 	fixture.create(&model.SupplyChainAccountBinding{

@@ -39,18 +39,22 @@ func TestSupplyChainIngressEligibility(t *testing.T) {
 	binding := &model.SupplyChainAccountBinding{
 		TenantID:            hub.TenantID,
 		ChannelAccountID:    hub.AccountID,
-		AccountGroupID:      "synthetic-group-1",
+		AgentID:             3,
+		AccountGroupID:      "auto-tenant-4-agent-3",
 		AccountGroupVersion: 1,
 		Enabled:             true,
+		Version:             1,
 	}
 	authorization := &model.SupplyChainMatchScopeAuthorization{
-		ID:               "synthetic-scope-1",
-		TenantID:         hub.TenantID,
-		GrantedToGroupID: binding.AccountGroupID,
-		GroupVersion:     binding.AccountGroupVersion,
-		AccountIDsJSON:   string(accountIDs),
-		Version:          1,
-		Status:           model.SupplyChainStatusActive,
+		ID:                     "synthetic-scope-1",
+		TenantID:               hub.TenantID,
+		AgentID:                3,
+		GrantedToGroupID:       binding.AccountGroupID,
+		GroupVersion:           binding.AccountGroupVersion,
+		ExplicitAccountIDsJSON: "[]",
+		AccountIDsJSON:         string(accountIDs),
+		Version:                1,
+		Status:                 model.SupplyChainStatusActive,
 	}
 
 	tests := []struct {

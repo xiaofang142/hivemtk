@@ -142,7 +142,7 @@ func TestSCAcceptanceAdminGrantRevokeAuditAndCrossTenantRejections(t *testing.T)
 		accountIDs = append(accountIDs, fixture.accountIDs[key])
 	}
 	grantRequest := service.SupplyChainScopeGrantRequest{
-		TenantID: fixture.tenantID, GroupID: fixture.group.GroupID, AccountIDs: accountIDs,
+		TenantID: fixture.tenantID, AgentID: fixture.agent.ID, GroupID: fixture.group.GroupID, AccountIDs: accountIDs,
 		Reason: "合成验收尝试授权", Version: 1, GroupVersion: fixture.group.Version,
 	}
 	if _, err := scopeService.Grant(fixture.ctx, zhang.ID, grantRequest); !errors.Is(err, service.ErrSupplyChainScopeAdminForbidden) {
@@ -176,15 +176,15 @@ func TestSCAcceptanceAdminGrantRevokeAuditAndCrossTenantRejections(t *testing.T)
 	if _, err := scopeService.Grant(tenant.WithSystemScope(fixture.ctx), admin.ID, grantRequest); !errors.Is(err, service.ErrSupplyChainMatchSystemScopeForbidden) {
 		t.Fatalf("system scope grant must be forbidden, got %v", err)
 	}
-	versionForged := grantRequest
-	versionForged.Version = 2
-	if _, err := scopeService.Grant(fixture.ctx, admin.ID, versionForged); !errors.Is(err, service.ErrSupplyChainScopeVersionInvalid) {
-		t.Fatalf("forged scope version must be rejected, got %v", err)
+	missingAgent := grantRequest
+	missingAgent.AgentID = 0
+	if _, err := scopeService.Grant(fixture.ctx, admin.ID, missingAgent); !errors.Is(err, service.ErrSupplyChainScopeAgentRequired) {
+		t.Fatalf("missing grant agent must be rejected, got %v", err)
 	}
-	staleGroup := grantRequest
-	staleGroup.GroupVersion = fixture.group.Version + 1
-	if _, err := scopeService.Grant(fixture.ctx, admin.ID, staleGroup); !errors.Is(err, service.ErrSupplyChainScopeVersionInvalid) {
-		t.Fatalf("stale group version grant must be rejected, got %v", err)
+	unknownAgent := grantRequest
+	unknownAgent.AgentID = 999999
+	if _, err := scopeService.Grant(fixture.ctx, admin.ID, unknownAgent); !errors.Is(err, service.ErrSupplyChainScopeAgentNotFound) {
+		t.Fatalf("unknown grant agent must be rejected, got %v", err)
 	}
 	foreignAccount := grantRequest
 	foreignAccount.AccountIDs = append(append([]string(nil), accountIDs...), fixture.otherAccountID)
@@ -196,24 +196,21 @@ func TestSCAcceptanceAdminGrantRevokeAuditAndCrossTenantRejections(t *testing.T)
 	if _, err := scopeService.Grant(fixture.ctx, admin.ID, missingReason); !errors.Is(err, service.ErrSupplyChainScopeReasonRequired) {
 		t.Fatalf("missing grant reason must be rejected, got %v", err)
 	}
-	missingGroup := grantRequest
-	missingGroup.GroupID = ""
-	if _, err := scopeService.Grant(fixture.ctx, admin.ID, missingGroup); !errors.Is(err, service.ErrSupplyChainScopeGroupRequired) {
-		t.Fatalf("missing grant group must be rejected, got %v", err)
-	}
 	if fixture.countRows(&model.SupplyChainMatchScopeAuthorization{}) != 0 || fixture.countRows(&model.SupplyChainMatchScopeAuditEvent{}) != 0 {
 		t.Fatal("denied grant variants must leave no scope or audit rows")
 	}
 
 	scope := fixture.grantSixAccountScope()
-	if scope.TenantID != fixture.tenantID || scope.GrantedByUserID != admin.ID ||
+	if scope.TenantID != fixture.tenantID || scope.AgentID != fixture.agent.ID || scope.GrantedByUserID != admin.ID ||
 		scope.GrantedToGroupID != fixture.group.GroupID || scope.GroupVersion != fixture.group.Version ||
 		scope.Version != 1 || scope.Status != model.SupplyChainStatusActive ||
+		scope.ExplicitAccountIDsJSON != "[]" ||
 		!scAcceptanceSameStringSet(scope.AccountIDsJSON, accountIDs) {
 		t.Fatalf("granted scope binding is incorrect: %+v", scope)
 	}
 	grantAudit := fixture.scopeAudit
 	if grantAudit.TenantID != fixture.tenantID || grantAudit.AuthorizationID != scope.ID ||
+		grantAudit.AgentID != fixture.agent.ID || grantAudit.ExplicitAccountIDsJSON != "[]" ||
 		grantAudit.GroupID != fixture.group.GroupID || !scAcceptanceSameStringSet(grantAudit.AccountIDsJSON, accountIDs) ||
 		grantAudit.ActorUserID != admin.ID || grantAudit.Action != "grant" ||
 		grantAudit.Reason != "合成验收授予六账号撮合范围" || grantAudit.ScopeVersion != 1 ||
@@ -242,11 +239,11 @@ func TestSCAcceptanceAdminGrantRevokeAuditAndCrossTenantRejections(t *testing.T)
 			t.Fatalf("snapshot identity mismatch: %+v", snapshot)
 		}
 	}
-	listed, err := scopeService.List(fixture.ctx, admin.ID, fixture.tenantID)
+	listed, err := scopeService.List(fixture.ctx, admin.ID, fixture.tenantID, 0)
 	if err != nil || len(listed) != 1 || listed[0].ID != scope.ID {
 		t.Fatalf("admin scope list mismatch: %+v err=%v", listed, err)
 	}
-	if _, err := scopeService.List(fixture.ctx, zhang.ID, fixture.tenantID); !errors.Is(err, service.ErrSupplyChainScopeAdminForbidden) {
+	if _, err := scopeService.List(fixture.ctx, zhang.ID, fixture.tenantID, 0); !errors.Is(err, service.ErrSupplyChainScopeAdminForbidden) {
 		t.Fatalf("non-admin list must be forbidden, got %v", err)
 	}
 
@@ -1643,7 +1640,7 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	}
 	scopeService := service.NewSupplyChainScopeAdminService(scopeRepository, repository.NewChannelAccountRepositoryWithDB(fixture.db))
 	newScope, err := scopeService.Grant(fixture.ctx, admin.ID, service.SupplyChainScopeGrantRequest{
-		TenantID: fixture.tenantID, GroupID: fixture.group.GroupID, AccountIDs: accountIDs,
+		TenantID: fixture.tenantID, AgentID: fixture.agent.ID, GroupID: fixture.group.GroupID, AccountIDs: accountIDs,
 		Reason: "合成验收显式授权含账号G", Version: 1, GroupVersion: fixture.group.Version,
 	})
 	if err != nil {

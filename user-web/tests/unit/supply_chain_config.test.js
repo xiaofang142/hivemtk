@@ -13,7 +13,9 @@ const supplyChainApi = vi.hoisted(() => ({
   updateSupplyChainAgent: vi.fn(),
   deleteSupplyChainAgent: vi.fn(),
   listSupplyChainBindings: vi.fn(),
-  grantSupplyChainMatchScope: vi.fn()
+  listSupplyChainMatchScopes: vi.fn(),
+  grantSupplyChainMatchScope: vi.fn(),
+  revokeSupplyChainMatchScope: vi.fn()
 }))
 const channelAccountMock = vi.hoisted(() => ({ listAccounts: vi.fn() }))
 const systemUserMock = vi.hoisted(() => ({ listSystemUsers: vi.fn() }))
@@ -24,13 +26,25 @@ vi.mock('@/api/systemUser', () => systemUserMock)
 
 const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词' }]
 const bindings = [
-  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1', account_group_version: 1 },
-  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1', account_group_version: 1 }
+  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1 },
+  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1 }
 ]
 const accounts = [
-  { id: 31, name: '账号甲', owner_user_ids: ['41'], owner_names: ['员工甲'] },
-  { id: 32, name: '账号乙', owner_user_ids: [], owner_names: [] },
-  { id: 33, name: '账号丙', owner_user_ids: ['42'], owner_names: ['员工乙'] }
+  { id: 31, name: '账号甲', status: 1, owner_user_ids: ['41'], owner_names: ['员工甲'] },
+  { id: 32, name: '账号乙', status: 1, owner_user_ids: [], owner_names: [] },
+  { id: 33, name: '账号丙', status: 1, owner_user_ids: ['42'], owner_names: ['员工乙'] }
+]
+const scopes = [
+  {
+    id: 'scope-active', tenant_id: 1, agent_id: 1, agent_name: '合成智能体',
+    account_ids: '["31","32","33"]', explicit_account_ids: '["32"]',
+    version: 1, status: 'active', effective_at: '2026-12-20T00:00:00Z', expires_at: null
+  },
+  {
+    id: 'scope-revoked', tenant_id: 1, agent_id: 1, agent_name: '合成智能体',
+    account_ids: '["31"]', explicit_account_ids: '[]',
+    version: 2, status: 'revoked', effective_at: '2026-12-19T00:00:00Z', expires_at: null
+  }
 ]
 
 let wrapper
@@ -49,7 +63,9 @@ beforeEach(() => {
   supplyChainApi.updateSupplyChainAgent.mockResolvedValue({})
   supplyChainApi.deleteSupplyChainAgent.mockResolvedValue({})
   supplyChainApi.listSupplyChainBindings.mockResolvedValue(bindings)
+  supplyChainApi.listSupplyChainMatchScopes.mockResolvedValue(scopes)
   supplyChainApi.grantSupplyChainMatchScope.mockResolvedValue({})
+  supplyChainApi.revokeSupplyChainMatchScope.mockResolvedValue({})
   channelAccountMock.listAccounts.mockResolvedValue({ list: accounts, total: accounts.length })
   systemUserMock.listSystemUsers.mockResolvedValue({ list: [{ id: 41, real_name: '员工甲', username: 'emp41' }, { id: 42, real_name: '员工乙', username: 'emp42' }], total: 2 })
 })
@@ -71,16 +87,28 @@ function emitSelect(testId, value) {
 }
 
 describe('供应链智能体管理端配置页', () => {
-  it('默认关闭并展示智能体与撮合范围授权，不展示账号绑定与通知组', async () => {
+  it('默认关闭并展示智能体与按智能体撮合授权记录，不展示账号绑定与通知组', async () => {
     await mountPage()
     expect(wrapper.get('[data-testid="supply-chain-default-state"]').text()).toBe('默认关闭')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('合成智能体')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('历史提示词')
     expect(wrapper.find('[data-testid="bindings-table"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="notification-group-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-agent"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="scope-account"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="scope-records-table"]').text()).toContain('合成智能体')
+    expect(wrapper.get('[data-testid="scope-records-table"]').text()).toContain('已撤销')
     expect(supplyChainApi.listSupplyChainAgents).toHaveBeenCalledTimes(1)
     expect(supplyChainApi.listSupplyChainBindings).toHaveBeenCalledTimes(1)
+    expect(supplyChainApi.listSupplyChainMatchScopes).toHaveBeenCalledTimes(1)
+  })
+
+  it('未选择智能体不可提交授权', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="scope-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.validationAgent'))
+    expect(supplyChainApi.grantSupplyChainMatchScope).not.toHaveBeenCalled()
   })
 
   it('创建智能体携带用户提示词，编辑时提交提示词与版本', async () => {
@@ -124,34 +152,85 @@ describe('供应链智能体管理端配置页', () => {
     })
   })
 
-  it('授予撮合范围只填写授权账号与授权原因，并自动带出账号组与版本', async () => {
+  it('选择智能体后展示只读绑定账号，并按 agent_id 提交额外授权账号与原因', async () => {
     await mountPage()
-    await wrapper.get('[data-testid="scope-submit"]').trigger('click')
+    emitSelect('scope-agent', '1')
     await settle(wrapper)
-    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.validationAccounts'))
-    emitSelect('scope-account', ['31', '33'])
+    expect(wrapper.get('[data-testid="scope-bound-accounts"]').text()).toContain('账号甲')
+    expect(wrapper.get('[data-testid="scope-bound-accounts"]').text()).toContain('账号丙')
+    expect(wrapper.get('[data-testid="scope-bound-accounts"]').text()).not.toContain('账号乙')
+    emitSelect('scope-account', ['32'])
     await settle(wrapper)
     await wrapper.get('[data-testid="scope-reason"]').setValue('扩大撮合范围')
     await wrapper.get('[data-testid="scope-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
-      group_id: 'auto-tenant-1', group_version: 1, version: 1,
-      account_ids: ['31', '33'], reason: '扩大撮合范围'
+      agent_id: 1, account_ids: ['32'], reason: '扩大撮合范围', expires_at: null
     })
     expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.grantSuccess'))
+    expect(supplyChainApi.listSupplyChainMatchScopes).toHaveBeenCalledTimes(2)
   })
 
-  it('撮合范围可选择当前租户全部渠道账号，未绑定账号自动使用租户自动分组', async () => {
+  it('绑定账号自动纳入，仅选智能体有绑定账号时也可授权', async () => {
     await mountPage()
-    emitSelect('scope-account', ['32'])
+    emitSelect('scope-agent', '1')
     await settle(wrapper)
-    await wrapper.get('[data-testid="scope-reason"]').setValue('授权未绑定账号')
+    await wrapper.get('[data-testid="scope-reason"]').setValue('仅绑定账号授权')
     await wrapper.get('[data-testid="scope-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
-      group_id: 'auto-tenant-1', group_version: 1, version: 1,
-      account_ids: ['32'], reason: '授权未绑定账号'
+      agent_id: 1, account_ids: [], reason: '仅绑定账号授权', expires_at: null
     })
+  })
+
+  it('额外授权仅列同租户启用且未绑定其他智能体的账号，并支持选择全部可用账号', async () => {
+    supplyChainApi.listSupplyChainAgents.mockResolvedValue([
+      ...agents,
+      { id: 2, name: '第二智能体', status: 'active', version: 1, system_prompt: '' }
+    ])
+    supplyChainApi.listSupplyChainBindings.mockResolvedValue([
+      ...bindings,
+      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1 }
+    ])
+    channelAccountMock.listAccounts.mockResolvedValue({
+      list: [
+        ...accounts,
+        { id: 34, name: '其他智能体账号', status: 1, owner_user_ids: [], owner_names: [] },
+        { id: 35, name: '停用账号', status: 0, owner_user_ids: [], owner_names: [] }
+      ],
+      total: 5
+    })
+    await mountPage()
+    emitSelect('scope-agent', '1')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="scope-select-all"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="scope-reason"]').setValue('管理员全选可用账号')
+    await wrapper.get('[data-testid="scope-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
+      agent_id: 1, account_ids: ['32'], reason: '管理员全选可用账号', expires_at: null
+    })
+  })
+
+  it('授权记录仅对 active 记录展示撤销入口，二次确认填写原因后调用撤销并刷新列表', async () => {
+    await mountPage()
+    expect(wrapper.findAll('[data-testid="scope-revoke"]')).toHaveLength(1)
+    await wrapper.get('[data-testid="scope-revoke"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.find('[data-testid="scope-revoke-dialog"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="scope-revoke-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.validationRevokeReason'))
+    expect(supplyChainApi.revokeSupplyChainMatchScope).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="scope-revoke-reason"]').setValue('重复授权清理')
+    await wrapper.get('[data-testid="scope-revoke-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.revokeSupplyChainMatchScope).toHaveBeenCalledWith('scope-active', {
+      reason: '重复授权清理', version: 1
+    })
+    expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.scopes.revokeSuccess'))
+    expect(supplyChainApi.listSupplyChainMatchScopes).toHaveBeenCalledTimes(2)
   })
 
   it('权限不足与普通操作失败使用 i18n 文案', async () => {

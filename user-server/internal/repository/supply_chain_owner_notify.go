@@ -2,15 +2,12 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -23,8 +20,46 @@ func SupplyChainAutoGroupID(tenantID uint) string {
 	return fmt.Sprintf("%s%d", supplyChainAutoGroupIDPrefix, tenantID)
 }
 
+func SupplyChainAgentAutoGroupID(tenantID uint, agentID uint64) string {
+	return fmt.Sprintf("%s%d-agent-%d", supplyChainAutoGroupIDPrefix, tenantID, agentID)
+}
+
+func SupplyChainAgentIDFromAutoGroupID(tenantID uint, groupID string) (uint64, bool) {
+	if tenantID == 0 {
+		return 0, false
+	}
+	prefix := SupplyChainAutoGroupID(tenantID) + "-agent-"
+	trimmed := strings.TrimSpace(groupID)
+	if !strings.HasPrefix(trimmed, prefix) {
+		return 0, false
+	}
+	parsed, err := strconv.ParseUint(strings.TrimPrefix(trimmed, prefix), 10, 64)
+	if err != nil || parsed == 0 {
+		return 0, false
+	}
+	return parsed, true
+}
+
 func IsSupplyChainAutoGroupIDForTenant(tenantID uint, groupID string) bool {
-	return tenantID > 0 && strings.TrimSpace(groupID) == SupplyChainAutoGroupID(tenantID)
+	if tenantID <= 0 {
+		return false
+	}
+	trimmed := strings.TrimSpace(groupID)
+	if trimmed == SupplyChainAutoGroupID(tenantID) {
+		return true
+	}
+	_, ok := SupplyChainAgentIDFromAutoGroupID(tenantID, trimmed)
+	return ok
+}
+
+func SupplyChainMatchScopeMatchesBinding(scope model.SupplyChainMatchScopeAuthorization, binding model.SupplyChainAccountBinding) bool {
+	if scope.AgentID == 0 {
+		return true
+	}
+	return scope.AgentID == binding.AgentID &&
+		scope.GrantedToGroupID == binding.AccountGroupID &&
+		scope.GroupVersion == binding.AccountGroupVersion &&
+		scope.GrantedToGroupID == SupplyChainAgentAutoGroupID(scope.TenantID, scope.AgentID)
 }
 
 func supplyChainOwnerChannelIdentity(user *model.SystemUser, channel string) string {
@@ -219,6 +254,43 @@ func SupplyChainOwnerSnapshotContains(
 	return supplyChainOwnerSnapshotContains(ctx, database, tenantID, accountID, groupID, groupVersion, employeeUserID, channel, identity)
 }
 
+func ensureSupplyChainAgentNotificationGroup(
+	ctx context.Context,
+	transaction *gorm.DB,
+	tenantID uint,
+	agentID uint64,
+	actorUserID uint,
+) (*model.SupplyChainAccountNotificationGroup, error) {
+	if transaction == nil || tenantID == 0 || agentID == 0 {
+		return nil, ErrSupplyChainConfigUnavailable
+	}
+	groupID := SupplyChainAgentAutoGroupID(tenantID, agentID)
+	var group model.SupplyChainAccountNotificationGroup
+	err := transaction.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND group_id = ?", tenantID, groupID).First(&group).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		group = model.SupplyChainAccountNotificationGroup{
+			TenantID: tenantID, GroupID: groupID, Version: 1, CreatedBy: actorUserID,
+		}
+		if err := transaction.WithContext(ctx).Create(&group).Error; err != nil {
+			return nil, err
+		}
+		return &group, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if group.Version != 1 {
+		if err := transaction.WithContext(ctx).Model(&model.SupplyChainAccountNotificationGroup{}).
+			Where("tenant_id = ? AND group_id = ?", tenantID, groupID).
+			Updates(map[string]any{"version": 1}).Error; err != nil {
+			return nil, err
+		}
+		group.Version = 1
+	}
+	return &group, nil
+}
+
 func synchronizeSupplyChainAutoOwnerConfiguration(
 	ctx context.Context,
 	transaction *gorm.DB,
@@ -228,58 +300,39 @@ func synchronizeSupplyChainAutoOwnerConfiguration(
 	if transaction == nil || tenantID == 0 || actorUserID == 0 {
 		return ErrSupplyChainConfigUnavailable
 	}
-	groupID := SupplyChainAutoGroupID(tenantID)
-	var group model.SupplyChainAccountNotificationGroup
-	err := transaction.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("tenant_id = ? AND group_id = ?", tenantID, groupID).First(&group).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		group = model.SupplyChainAccountNotificationGroup{
-			TenantID: tenantID, GroupID: groupID, Version: 1, CreatedBy: actorUserID,
-		}
-		if err := transaction.WithContext(ctx).Create(&group).Error; err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	} else if group.Version != 1 {
-		if err := transaction.WithContext(ctx).Model(&model.SupplyChainAccountNotificationGroup{}).
-			Where("tenant_id = ? AND group_id = ?", tenantID, groupID).
-			Updates(map[string]any{"version": 1}).Error; err != nil {
-			return err
-		}
-		group.Version = 1
-	}
-
 	var bindings []model.SupplyChainAccountBinding
-	if err := transaction.WithContext(ctx).Where("tenant_id = ?", tenantID).Find(&bindings).Error; err != nil {
+	if err := transaction.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("id ASC").Find(&bindings).Error; err != nil {
 		return err
 	}
-	enabledAccountIDs := make([]string, 0, len(bindings))
-	enabledSet := make(map[string]bool)
 	for index := range bindings {
 		binding := &bindings[index]
-		accountID := strings.TrimSpace(binding.ChannelAccountID)
-		if _, ok := supplyChainConfigChannelAccountID(accountID); !ok {
+		accountID, ok := supplyChainConfigChannelAccountID(strings.TrimSpace(binding.ChannelAccountID))
+		if !ok || binding.AgentID == 0 {
 			continue
+		}
+		groupID := SupplyChainAgentAutoGroupID(tenantID, binding.AgentID)
+		if _, err := ensureSupplyChainAgentNotificationGroup(ctx, transaction, tenantID, binding.AgentID, actorUserID); err != nil {
+			return err
 		}
 		if binding.AccountGroupID != groupID || binding.AccountGroupVersion != 1 {
 			if err := transaction.WithContext(ctx).Model(&model.SupplyChainAccountBinding{}).
 				Where("tenant_id = ? AND id = ?", tenantID, binding.ID).
-				Updates(map[string]any{"account_group_id": groupID, "account_group_version": 1}).Error; err != nil {
+				Updates(map[string]any{
+					"account_group_id": groupID, "account_group_version": 1, "version": gorm.Expr("version + 1"),
+				}).Error; err != nil {
 				return err
 			}
 			binding.AccountGroupID = groupID
 			binding.AccountGroupVersion = 1
+			binding.Version++
 		}
 		if binding.Enabled {
-			enabledAccountIDs = append(enabledAccountIDs, accountID)
-			enabledSet[accountID] = true
 			var assignment model.SupplyChainAccountGroupAssignment
 			err := transaction.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("tenant_id = ? AND channel_account_id = ?", tenantID, accountID).First(&assignment).Error
+				Where("tenant_id = ? AND channel_account_id = ?", tenantID, strconv.FormatUint(uint64(accountID), 10)).First(&assignment).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				assignment = model.SupplyChainAccountGroupAssignment{
-					TenantID: tenantID, ChannelAccountID: accountID, GroupID: groupID, GroupVersion: 1,
+					TenantID: tenantID, ChannelAccountID: strconv.FormatUint(uint64(accountID), 10), GroupID: groupID, GroupVersion: 1,
 				}
 				if err := transaction.WithContext(ctx).Create(&assignment).Error; err != nil {
 					return err
@@ -293,65 +346,11 @@ func synchronizeSupplyChainAutoOwnerConfiguration(
 					return err
 				}
 			}
-		} else {
-			if err := transaction.WithContext(ctx).
-				Where("tenant_id = ? AND channel_account_id = ?", tenantID, accountID).
-				Delete(&model.SupplyChainAccountGroupAssignment{}).Error; err != nil {
-				return err
-			}
-		}
-	}
-	sort.Strings(enabledAccountIDs)
-	accountJSON, err := json.Marshal(enabledAccountIDs)
-	if err != nil {
-		return err
-	}
-	var scopes []model.SupplyChainMatchScopeAuthorization
-	if err := transaction.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("tenant_id = ? AND status = ?", tenantID, model.SupplyChainStatusActive).
-		Find(&scopes).Error; err != nil {
-		return err
-	}
-	var autoScope *model.SupplyChainMatchScopeAuthorization
-	for index := range scopes {
-		scope := &scopes[index]
-		if scope.GrantedToGroupID == groupID {
-			autoScope = scope
-			continue
-		}
-		if err := transaction.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
-			Where("tenant_id = ? AND id = ?", tenantID, scope.ID).
-			Updates(map[string]any{"status": model.SupplyChainStatusRevoked, "version": scope.Version + 1}).Error; err != nil {
+		} else if err := transaction.WithContext(ctx).
+			Where("tenant_id = ? AND channel_account_id = ?", tenantID, strconv.FormatUint(uint64(accountID), 10)).
+			Delete(&model.SupplyChainAccountGroupAssignment{}).Error; err != nil {
 			return err
 		}
-	}
-	if len(enabledAccountIDs) == 0 {
-		if autoScope != nil {
-			if err := transaction.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
-				Where("tenant_id = ? AND id = ?", tenantID, autoScope.ID).
-				Updates(map[string]any{"status": model.SupplyChainStatusRevoked, "account_ids_json": string(accountJSON)}).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if autoScope == nil {
-		now := time.Now().UTC()
-		scope := model.SupplyChainMatchScopeAuthorization{
-			ID: uuid.NewString(), TenantID: tenantID, GrantedByUserID: actorUserID,
-			GrantedToGroupID: groupID, GroupVersion: 1, AccountIDsJSON: string(accountJSON),
-			Version: 1, Status: model.SupplyChainStatusActive, EffectiveAt: &now,
-			AuditCorrelationID: uuid.NewString(),
-		}
-		if err := transaction.WithContext(ctx).Create(&scope).Error; err != nil {
-			return err
-		}
-		return nil
-	}
-	if err := transaction.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
-		Where("tenant_id = ? AND id = ?", tenantID, autoScope.ID).
-		Updates(map[string]any{"account_ids_json": string(accountJSON)}).Error; err != nil {
-		return err
 	}
 	return nil
 }
@@ -399,6 +398,7 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 		if enabled && agent.Status != model.SupplyChainStatusActive {
 			return ErrSupplyChainConfigInvalid
 		}
+		agentGroupID := SupplyChainAgentAutoGroupID(tenantID, agentID)
 		var current model.SupplyChainAccountBinding
 		err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("tenant_id = ? AND channel_account_id = ?", tenantID, strings.TrimSpace(channelAccountID)).
@@ -407,7 +407,7 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 			result = model.SupplyChainAccountBinding{
 				TenantID: tenantID, ChannelAccountID: strings.TrimSpace(channelAccountID),
 				AgentID: agentID, Enabled: enabled, Version: 1,
-				AccountGroupID: SupplyChainAutoGroupID(tenantID), AccountGroupVersion: 1,
+				AccountGroupID: agentGroupID, AccountGroupVersion: 1,
 			}
 			if err := transaction.Create(&result).Error; err != nil {
 				return err
@@ -420,9 +420,8 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 		} else if err != nil {
 			return err
 		} else {
-			autoGroupID := SupplyChainAutoGroupID(tenantID)
 			if current.AgentID == agentID && current.Enabled == enabled &&
-				current.AccountGroupID == autoGroupID && current.AccountGroupVersion == 1 {
+				current.AccountGroupID == agentGroupID && current.AccountGroupVersion == 1 {
 				result = current
 			} else {
 				nextVersion := current.Version + 1
@@ -433,7 +432,7 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 					Where("tenant_id = ? AND id = ?", tenantID, current.ID).
 					Updates(map[string]any{
 						"agent_id": agentID, "enabled": enabled,
-						"account_group_id": autoGroupID, "account_group_version": 1,
+						"account_group_id": agentGroupID, "account_group_version": 1,
 						"version": nextVersion,
 					}).Error; err != nil {
 					return err
@@ -441,7 +440,7 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 				oldVersion := current.Version
 				current.AgentID = agentID
 				current.Enabled = enabled
-				current.AccountGroupID = autoGroupID
+				current.AccountGroupID = agentGroupID
 				current.AccountGroupVersion = 1
 				current.Version = nextVersion
 				result = current
@@ -453,6 +452,9 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 			}
 		}
 		if err := synchronizeSupplyChainAutoOwnerConfiguration(ctx, transaction, actorUserID, tenantID); err != nil {
+			return err
+		}
+		if err := reconcileSupplyChainAgentScopesAfterBindingChange(ctx, transaction, tenantID, actorUserID, reason); err != nil {
 			return err
 		}
 		if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, result.ID).First(&result).Error; err != nil {

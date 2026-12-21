@@ -14,12 +14,6 @@ func configureSupplyChainRuntimeFixtureAutoOwner(t *testing.T, fixture *supplyCh
 	if err := fixture.db.WithContext(fixture.ctx).AutoMigrate(&model.EmployeeNotifyPreference{}); err != nil {
 		t.Fatal(err)
 	}
-	autoGroupID := repository.SupplyChainAutoGroupID(fixture.tenantID)
-	if err := fixture.db.WithContext(fixture.ctx).Create(&model.SupplyChainAccountNotificationGroup{
-		TenantID: fixture.tenantID, GroupID: autoGroupID, Version: 1, CreatedBy: fixture.admin.ID,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
 	encodedOwnerIDs := make(model.JSONStrings, 0, len(ownerIDs))
 	for _, ownerID := range ownerIDs {
 		encodedOwnerIDs = append(encodedOwnerIDs, fmt.Sprintf("%d", ownerID))
@@ -27,26 +21,6 @@ func configureSupplyChainRuntimeFixtureAutoOwner(t *testing.T, fixture *supplyCh
 	if err := fixture.db.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
 		Where("tenant_id = ? AND id IN ?", fixture.tenantID, []uint{fixture.buyerAccount.ID, fixture.sellerAccount.ID}).
 		Update("owner_user_ids", encodedOwnerIDs).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountBinding{}).
-		Where("tenant_id = ?", fixture.tenantID).
-		Updates(map[string]any{"account_group_id": autoGroupID, "account_group_version": 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountGroupAssignment{}).
-		Where("tenant_id = ?", fixture.tenantID).
-		Updates(map[string]any{"group_id": autoGroupID, "group_version": 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
-		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scope.ID).
-		Updates(map[string]any{"granted_to_group_id": autoGroupID, "group_version": 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
-		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
-		Updates(map[string]any{"account_group_id": autoGroupID, "account_group_version": 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 }

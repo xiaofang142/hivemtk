@@ -53,39 +53,10 @@ func (fixture *supplyChainRuntimeFixture) publishPendingOutboxDeliveries(t *test
 func newSupplyChainAutoOwnerOutboxFixture(t *testing.T) *supplyChainRuntimeFixture {
 	t.Helper()
 	fixture := newSupplyChainRuntimeFixture(t)
-	if err := fixture.db.WithContext(fixture.ctx).AutoMigrate(&model.EmployeeNotifyPreference{}); err != nil {
-		t.Fatal(err)
-	}
-	autoGroupID := repository.SupplyChainAutoGroupID(fixture.tenantID)
-	if err := fixture.db.WithContext(fixture.ctx).Create(&model.SupplyChainAccountNotificationGroup{
-		TenantID: fixture.tenantID, GroupID: autoGroupID, Version: 1, CreatedBy: fixture.admin.ID,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
 	ownerIDs := model.JSONStrings{strconv.FormatUint(uint64(fixture.employee.ID), 10)}
 	if err := fixture.db.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
 		Where("tenant_id = ? AND id IN ?", fixture.tenantID, []uint{fixture.buyerAccount.ID, fixture.sellerAccount.ID}).
 		Update("owner_user_ids", ownerIDs).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountBinding{}).
-		Where("tenant_id = ?", fixture.tenantID).
-		Updates(map[string]any{"account_group_id": autoGroupID, "account_group_version": 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountGroupAssignment{}).
-		Where("tenant_id = ?", fixture.tenantID).
-		Updates(map[string]any{"group_id": autoGroupID, "group_version": 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
-		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scope.ID).
-		Updates(map[string]any{"granted_to_group_id": autoGroupID, "group_version": 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
-		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
-		Updates(map[string]any{"account_group_id": autoGroupID, "account_group_version": 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	return fixture
@@ -113,7 +84,7 @@ func (fixture *supplyChainRuntimeFixture) outboxDeliveries(t *testing.T) []model
 }
 
 func TestSupplyChainOutboxDispatcherDisabledFailsClosedWithoutSending(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	deliveries := fixture.publishPendingOutbox(t)
 	sender := &supplyChainDispatcherSenderStub{}
 	dispatcher := NewSupplyChainOutboxDispatcher(SupplyChainOutboxDispatcherConfig{})
@@ -133,7 +104,7 @@ func TestSupplyChainOutboxDispatcherDisabledFailsClosedWithoutSending(t *testing
 }
 
 func TestSupplyChainOutboxDispatcherSendsOnceAndRecordsHistory(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	deliveries := fixture.publishPendingOutbox(t)
 	sender := &supplyChainDispatcherSenderStub{}
 	now := fixture.now.Add(time.Minute)
@@ -182,7 +153,7 @@ func TestSupplyChainOutboxDispatcherSendsOnceAndRecordsHistory(t *testing.T) {
 }
 
 func TestSupplyChainOutboxDispatcherConfirmedBecomesDelivered(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	sender := &supplyChainDispatcherSenderStub{send: func(SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error) {
 		return SupplyChainOutboxSendResult{Outcome: SupplyChainDeliveryOutcomeConfirmed}, nil
@@ -200,7 +171,7 @@ func TestSupplyChainOutboxDispatcherConfirmedBecomesDelivered(t *testing.T) {
 }
 
 func TestSupplyChainOutboxDispatcherRetriesPendingThenSendsWithSameIdempotencyKey(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	calls := 0
 	sender := &supplyChainDispatcherSenderStub{send: func(SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error) {
@@ -245,7 +216,7 @@ func TestSupplyChainOutboxDispatcherRetriesPendingThenSendsWithSameIdempotencyKe
 }
 
 func TestSupplyChainOutboxDispatcherUnknownIsTerminalManualReconciliation(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	pairsBefore := fixture.count(&model.SupplyChainMatchPair{})
 	contributionsBefore := fixture.count(&model.SupplyChainRecommendationContribution{})
@@ -283,7 +254,7 @@ func TestSupplyChainOutboxDispatcherUnknownIsTerminalManualReconciliation(t *tes
 }
 
 func TestSupplyChainOutboxDispatcherSenderNotSendableFailsVisibly(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	sender := &supplyChainDispatcherSenderStub{send: func(SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error) {
 		return SupplyChainOutboxSendResult{NotSendable: true, Reason: "channel_transport_unavailable"}, nil
@@ -316,7 +287,7 @@ func TestSupplyChainOutboxDispatcherSenderNotSendableFailsVisibly(t *testing.T) 
 
 func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidity(t *testing.T) {
 	t.Run("group version changed", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountNotificationGroup{}).
 			Where("tenant_id = ? AND group_id = ?", fixture.tenantID, fixture.group.GroupID).
@@ -326,7 +297,7 @@ func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidit
 		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
 	})
 	t.Run("membership removed", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).
 			Delete(&model.SupplyChainAccountGroupSnapshot{}).Error; err != nil {
@@ -335,7 +306,7 @@ func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidit
 		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
 	})
 	t.Run("scope revoked", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
 			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scope.ID).
@@ -345,7 +316,7 @@ func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidit
 		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
 	})
 	t.Run("item expired", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
 			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.sellerItem.ID).
@@ -355,7 +326,7 @@ func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidit
 		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
 	})
 	t.Run("unproven acl delivers generic safe task", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		pairsBefore := fixture.count(&model.SupplyChainMatchPair{})
 		contributionsBefore := fixture.count(&model.SupplyChainRecommendationContribution{})
@@ -456,7 +427,7 @@ func TestSupplyChainOutboxDispatcherVisibleRevisionPreflight(t *testing.T) {
 		}
 	}
 	t.Run("non-substantive revision keeps pending outbox sendable", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		upgradeItems(t, fixture, 2, 1)
 		sender := &supplyChainDispatcherSenderStub{}
@@ -470,7 +441,7 @@ func TestSupplyChainOutboxDispatcherVisibleRevisionPreflight(t *testing.T) {
 		}
 	})
 	t.Run("substantive revision rejects old pair preflight", func(t *testing.T) {
-		fixture := newSupplyChainRuntimeFixture(t)
+		fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 		fixture.publishPendingOutbox(t)
 		upgradeItems(t, fixture, 3, 3)
 		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
@@ -478,7 +449,7 @@ func TestSupplyChainOutboxDispatcherVisibleRevisionPreflight(t *testing.T) {
 }
 
 func TestSupplyChainOutboxDispatcherRequiresVisibilityAuthorizer(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	sender := &supplyChainDispatcherSenderStub{}
 	config := fixture.dispatcherConfig(sender, nil, fixture.now.Add(time.Minute))
@@ -497,7 +468,7 @@ func TestSupplyChainOutboxDispatcherRequiresVisibilityAuthorizer(t *testing.T) {
 }
 
 func TestSupplyChainOutboxDispatcherRendersFrozenArchivedTemplate(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	variables := []SupplyChainNotificationVariableSchema{{
 		Name: SupplyChainNotificationDispatchVariableDetailURL, Type: SupplyChainNotificationVariableTypeLink,
@@ -539,7 +510,7 @@ func TestSupplyChainOutboxDispatcherRendersFrozenArchivedTemplate(t *testing.T) 
 }
 
 func TestSupplyChainOutboxDispatcherRejectsDisabledTemplateState(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateState{}).
 		Where("tenant_id = ? AND template_key = ?", fixture.tenantID, "wecom").
@@ -575,7 +546,7 @@ func TestSupplyChainOutboxDispatcherRejectsDisabledTemplateState(t *testing.T) {
 }
 
 func TestSupplyChainOutboxDispatcherAllowsPendingWhenTemplateStateMissing(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND template_key = ?", fixture.tenantID, "wecom").
 		Delete(&model.SupplyChainNotificationTemplateState{}).Error; err != nil {
@@ -593,7 +564,7 @@ func TestSupplyChainOutboxDispatcherAllowsPendingWhenTemplateStateMissing(t *tes
 }
 
 func TestSupplyChainOutboxDispatcherRendersPascalCaseProductionSchema(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	productionSchema := `[{"Name":"buyer_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":1000},` +
 		`{"Name":"seller_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":1000},` +
@@ -624,7 +595,7 @@ func TestSupplyChainOutboxDispatcherRendersPascalCaseProductionSchema(t *testing
 }
 
 func TestSupplyChainOutboxDispatcherRejectsDraftTemplate(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateRevision{}).
 		Where("tenant_id = ? AND template_key = ? AND version = ?", fixture.tenantID, "wecom", 1).
@@ -680,7 +651,7 @@ func updateSupplyChainDispatcherSummaryTemplate(t *testing.T, fixture *supplyCha
 }
 
 func TestSupplyChainOutboxDispatcherSummaryTemplateFailsClosedWithoutVisibility(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	updateSupplyChainDispatcherSummaryTemplate(t, fixture)
 	sender := &supplyChainDispatcherSenderStub{}
@@ -700,7 +671,7 @@ func TestSupplyChainOutboxDispatcherSummaryTemplateFailsClosedWithoutVisibility(
 }
 
 func TestSupplyChainOutboxDispatcherSummaryTemplateRendersWhenVisibilityProven(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)
 	updateSupplyChainDispatcherSummaryTemplate(t, fixture)
 	sender := &supplyChainDispatcherSenderStub{}
@@ -891,7 +862,7 @@ func (sender *supplyChainConcurrentSender) Send(_ context.Context, request Suppl
 }
 
 func TestSupplyChainOutboxDispatcherClaimsBeforeSendWithConfiguredLease(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	deliveries := fixture.publishPendingOutbox(t)
 	now := fixture.now.Add(time.Minute)
 	lease := 30 * time.Second
@@ -931,7 +902,7 @@ func TestSupplyChainOutboxDispatcherClaimsBeforeSendWithConfiguredLease(t *testi
 }
 
 func TestSupplyChainOutboxDispatcherSendsPendingPeerAfterUnknownDelivery(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	secondEmployee := model.SystemUser{
 		TenantID: fixture.tenantID, Username: "worker-employee-peer", Password: "synthetic",
 		Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "worker-employee-peer-wecom",
@@ -1051,7 +1022,7 @@ func TestSupplyChainOutboxDispatcherSendsPendingPeerAfterUnknownDelivery(t *test
 }
 
 func TestSupplyChainOutboxDispatcherConcurrentWorkersSendEachDeliveryOnce(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	deliveries := fixture.publishPendingOutbox(t)
 	now := fixture.now.Add(time.Minute)
 	store := &supplyChainBarrierDispatchStore{
@@ -1109,7 +1080,7 @@ func TestSupplyChainOutboxDispatcherConcurrentWorkersSendEachDeliveryOnce(t *tes
 }
 
 func TestSupplyChainOutboxDispatcherRecoversExpiredClaimAsUnknownWithoutSending(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	deliveries := fixture.publishPendingOutbox(t)
 	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id <> ?", fixture.tenantID, deliveries[0].ID).
 		Delete(&model.SupplyChainOutboxDelivery{}).Error; err != nil {
@@ -1210,7 +1181,7 @@ func TestSupplyChainOutboxDispatcherRecoversExpiredClaimAsUnknownWithoutSending(
 }
 
 func TestSupplyChainOutboxDispatcherDoesNotRecoverUnexpiredClaim(t *testing.T) {
-	fixture := newSupplyChainRuntimeFixture(t)
+	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	deliveries := fixture.publishPendingOutbox(t)
 	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id <> ?", fixture.tenantID, deliveries[0].ID).
 		Delete(&model.SupplyChainOutboxDelivery{}).Error; err != nil {
