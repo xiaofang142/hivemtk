@@ -666,6 +666,28 @@ func TestSupplyChainNotificationDispatchRequiresCurrentChannelIdentity(t *testin
 	}
 }
 
+func TestSupplyChainNotificationDispatchUsesSharedRuntimeFieldValues(t *testing.T) {
+	input := supplyChainNotificationDispatchFixtureForTest(t)
+	result := PlanSupplyChainNotificationDispatch(input)
+	if len(result.Outbox) != 1 {
+		t.Fatalf("expected one planned outbox, got %#v", result.Outbox)
+	}
+	snapshot, err := input.Templates.SnapshotVersion(71, SupplyChainNotificationChannelFeishu, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := supplyChainNotificationRuntimeFieldValues(input.Channels[0].DetailLink, "", "", snapshot.Variables)
+	expected, err := RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
+		TenantID: 71, NotificationID: "notification-1", EventID: "event-1", Fields: fields,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Outbox[0].Notification, expected) {
+		t.Fatalf("dispatch planner must share runtime field builder: got %#v want %#v", result.Outbox[0].Notification, expected)
+	}
+}
+
 func TestSupplyChainNotificationDispatchPlansEachRecipientChannelIdempotently(t *testing.T) {
 	input := supplyChainNotificationDispatchFixtureForTest(t)
 	supplyChainNotificationDispatchPublishForTest(

@@ -160,8 +160,7 @@ func (controller *SupplyChainNotificationTemplateController) Preview(ctx *gin.Co
 
 func respondSupplyChainNotificationTemplateError(ctx *gin.Context, err error) {
 	switch {
-	case errors.Is(err, service.ErrSupplyChainNotificationTemplateUnauthorized),
-		errors.Is(err, service.ErrSupplyChainNotificationTemplateStorageUnavailable):
+	case errors.Is(err, service.ErrSupplyChainNotificationTemplateUnauthorized):
 		response.Error(ctx, http.StatusUnauthorized, "未授权")
 	case errors.Is(err, service.ErrSupplyChainNotificationTemplateForbidden):
 		response.Error(ctx, http.StatusForbidden, "无权限")
@@ -171,18 +170,26 @@ func respondSupplyChainNotificationTemplateError(ctx *gin.Context, err error) {
 		errors.Is(err, service.ErrSupplyChainNotificationTemplateInvalidVersion),
 		errors.Is(err, service.ErrSupplyChainNotificationTemplateInvalidSnapshot),
 		errors.Is(err, service.ErrSupplyChainNotificationTemplateSensitiveVariableForbidden),
+		errors.Is(err, service.ErrSupplyChainNotificationTemplateUnknownChannel),
+		errors.Is(err, service.ErrSupplyChainNotificationVariableMissing),
+		errors.Is(err, service.ErrSupplyChainNotificationVariableUnauthorized),
+		errors.Is(err, service.ErrSupplyChainNotificationVariableTypeMismatch),
+		errors.Is(err, service.ErrSupplyChainNotificationVariableTooLong),
+		errors.Is(err, service.ErrSupplyChainNotificationLinkInvalid),
+		errors.Is(err, service.ErrSupplyChainNotificationBodyTooLong),
+		errors.Is(err, service.ErrSupplyChainNotificationTokenForbidden),
 		errors.Is(err, service.ErrSupplyChainNotificationViewModelInvalid):
 		response.Error(ctx, http.StatusBadRequest, "无效的请求参数")
 	case errors.Is(err, service.ErrSupplyChainNotificationTemplateDuplicateVersion),
-		errors.Is(err, service.ErrSupplyChainNotificationTemplateStorageConflict):
-		response.Error(ctx, http.StatusConflict, "版本已存在")
+		errors.Is(err, service.ErrSupplyChainNotificationTemplateStorageConflict),
+		errors.Is(err, service.ErrSupplyChainNotificationTemplateDisabled),
+		errors.Is(err, service.ErrSupplyChainNotificationTemplateNotPublished):
+		response.Error(ctx, http.StatusConflict, "版本已存在或模板未启用")
 	case errors.Is(err, service.ErrSupplyChainNotificationTemplateUnknownVersion),
-		errors.Is(err, service.ErrSupplyChainNotificationTemplateUnknownChannel),
 		errors.Is(err, service.ErrSupplyChainNotificationTemplateStorageNotFound):
 		response.Error(ctx, http.StatusNotFound, "模板不存在")
-	case errors.Is(err, service.ErrSupplyChainNotificationTemplateDisabled),
-		errors.Is(err, service.ErrSupplyChainNotificationTemplateNotPublished):
-		response.Error(ctx, http.StatusConflict, "模板未启用")
+	case errors.Is(err, service.ErrSupplyChainNotificationTemplateStorageUnavailable):
+		response.Error(ctx, http.StatusServiceUnavailable, "服务暂不可用")
 	default:
 		response.Error(ctx, http.StatusInternalServerError, "服务异常")
 	}

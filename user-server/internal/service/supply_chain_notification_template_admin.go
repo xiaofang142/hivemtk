@@ -67,16 +67,17 @@ func (service *supplyChainNotificationTemplateService) Create(ctx context.Contex
 		return nil, err
 	}
 	request.TemplateKey = strings.TrimSpace(request.TemplateKey)
+	request.SensitivityPolicy = strings.TrimSpace(request.SensitivityPolicy)
 	if request.Version == 0 || strings.TrimSpace(request.Title) == "" || strings.TrimSpace(request.Body) == "" ||
 		strings.TrimSpace(request.SensitivityPolicy) == "" {
 		return nil, ErrSupplyChainNotificationTemplateInvalidRequest
 	}
 	channel := SupplyChainNotificationTemplateChannel(request.TemplateKey)
-	registry := NewSupplyChainNotificationTemplateRegistry()
-	if err := registry.CreateVersion(SupplyChainNotificationTemplate{
+	template := SupplyChainNotificationTemplate{
 		TenantID: request.TenantID, Channel: channel, Version: request.Version,
 		Title: request.Title, Body: request.Body, Variables: request.Variables,
-	}); err != nil {
+	}
+	if err := validateSupplyChainNotificationRuntimeTemplate(template, request.SensitivityPolicy); err != nil {
 		return nil, err
 	}
 	schema, err := json.Marshal(request.Variables)
@@ -100,6 +101,21 @@ func (service *supplyChainNotificationTemplateService) Publish(ctx context.Conte
 	}
 	if !validSupplyChainNotificationTemplateReason(reason) {
 		return nil, ErrSupplyChainNotificationTemplateInvalidRequest
+	}
+	revision, err := service.repository.GetRevision(ctx, tenantID, templateKey, version)
+	if err != nil {
+		return nil, supplyChainNotificationTemplateServiceError(err)
+	}
+	var variables []SupplyChainNotificationVariableSchema
+	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &variables); err != nil {
+		return nil, supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, tenantID, SupplyChainNotificationTemplateChannel(templateKey), uint32(version), "variable_schema")
+	}
+	template := SupplyChainNotificationTemplate{
+		TenantID: revision.TenantID, Channel: SupplyChainNotificationTemplateChannel(revision.TemplateKey),
+		Version: uint32(revision.Version), Title: revision.Title, Body: revision.Body, Variables: variables,
+	}
+	if err := validateSupplyChainNotificationRuntimeTemplate(template, revision.SensitivityPolicy); err != nil {
+		return nil, err
 	}
 	release, err := service.repository.PublishRevision(ctx, tenantID, actorUserID, templateKey, version, reason)
 	if err != nil {

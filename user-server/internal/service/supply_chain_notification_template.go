@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -71,12 +72,45 @@ var (
 )
 
 type SupplyChainNotificationVariableSchema struct {
-	Name        string
-	Type        SupplyChainNotificationVariableType
-	Required    bool
-	Sensitivity SupplyChainNotificationSensitivity
-	MinLength   int
-	MaxLength   int
+	Name        string                              `json:"name"`
+	Type        SupplyChainNotificationVariableType `json:"type"`
+	Required    bool                                `json:"required"`
+	Sensitivity SupplyChainNotificationSensitivity  `json:"sensitivity"`
+	MinLength   int                                 `json:"min_length"`
+	MaxLength   int                                 `json:"max_length"`
+}
+
+func (schema *SupplyChainNotificationVariableSchema) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	var decoded SupplyChainNotificationVariableSchema
+	for _, field := range []struct {
+		snakeCase  string
+		pascalCase string
+		target     any
+	}{
+		{"name", "Name", &decoded.Name},
+		{"type", "Type", &decoded.Type},
+		{"required", "Required", &decoded.Required},
+		{"sensitivity", "Sensitivity", &decoded.Sensitivity},
+		{"min_length", "MinLength", &decoded.MinLength},
+		{"max_length", "MaxLength", &decoded.MaxLength},
+	} {
+		raw, exists := fields[field.snakeCase]
+		if !exists {
+			raw, exists = fields[field.pascalCase]
+		}
+		if !exists {
+			continue
+		}
+		if err := json.Unmarshal(raw, field.target); err != nil {
+			return err
+		}
+	}
+	*schema = decoded
+	return nil
 }
 
 type SupplyChainNotificationTemplate struct {
@@ -98,27 +132,27 @@ type SupplyChainNotificationTemplateSnapshot struct {
 }
 
 type SupplyChainNotificationFieldValue struct {
-	Name        string
-	Value       string
-	Sensitivity SupplyChainNotificationSensitivity
-	Authorized  bool
+	Name        string                             `json:"name"`
+	Value       string                             `json:"value"`
+	Sensitivity SupplyChainNotificationSensitivity `json:"sensitivity"`
+	Authorized  bool                               `json:"authorized"`
 }
 
 type SupplyChainNotificationSafeViewModel struct {
-	TenantID       uint
-	NotificationID string
-	EventID        string
-	Fields         []SupplyChainNotificationFieldValue
+	TenantID       uint                                `json:"tenant_id"`
+	NotificationID string                              `json:"notification_id"`
+	EventID        string                              `json:"event_id"`
+	Fields         []SupplyChainNotificationFieldValue `json:"fields"`
 }
 
 type SupplyChainNotificationRenderedNotification struct {
-	TenantID        uint
-	Channel         SupplyChainNotificationTemplateChannel
-	TemplateVersion uint32
-	NotificationID  string
-	EventID         string
-	Title           string
-	Body            string
+	TenantID        uint                                   `json:"tenant_id"`
+	Channel         SupplyChainNotificationTemplateChannel `json:"channel"`
+	TemplateVersion uint32                                 `json:"template_version"`
+	NotificationID  string                                 `json:"notification_id"`
+	EventID         string                                 `json:"event_id"`
+	Title           string                                 `json:"title"`
+	Body            string                                 `json:"body"`
 }
 
 type SupplyChainNotificationTemplateReleaseRecord struct {
@@ -671,6 +705,110 @@ func supplyChainNotificationTemplateError(
 	reason string,
 ) error {
 	return fmt.Errorf("%w: tenant=%d channel=%s version=%d reason=%s", base, tenantID, channel, version, reason)
+}
+
+const (
+	supplyChainNotificationSensitivityPolicySafeTask = "safe_task"
+	supplyChainNotificationVariableBuyerSummary      = "buyer_summary"
+	supplyChainNotificationVariableSellerSummary     = "seller_summary"
+)
+
+var supplyChainNotificationRuntimeVariableTypes = map[string]map[SupplyChainNotificationVariableType]bool{
+	SupplyChainNotificationDispatchVariableDetailURL: {
+		SupplyChainNotificationVariableTypeLink: true,
+	},
+	supplyChainNotificationVariableBuyerSummary: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	supplyChainNotificationVariableSellerSummary: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+}
+
+func supplyChainNotificationRuntimeVariableTypeAllowed(name string, variableType SupplyChainNotificationVariableType) bool {
+	allowedTypes, exists := supplyChainNotificationRuntimeVariableTypes[name]
+	return exists && allowedTypes[variableType]
+}
+
+func supplyChainNotificationRuntimeFieldValues(
+	detailURL string,
+	buyerSummary string,
+	sellerSummary string,
+	variables []SupplyChainNotificationVariableSchema,
+) []SupplyChainNotificationFieldValue {
+	runtimeValues := map[string]string{
+		SupplyChainNotificationDispatchVariableDetailURL: detailURL,
+		supplyChainNotificationVariableBuyerSummary:      buyerSummary,
+		supplyChainNotificationVariableSellerSummary:     sellerSummary,
+	}
+	fields := make([]SupplyChainNotificationFieldValue, 0, len(variables))
+	for _, variable := range variables {
+		value, exists := runtimeValues[variable.Name]
+		if !exists {
+			continue
+		}
+		fields = append(fields, SupplyChainNotificationFieldValue{
+			Name: variable.Name, Value: value, Sensitivity: variable.Sensitivity, Authorized: true,
+		})
+	}
+	return fields
+}
+
+func validateSupplyChainNotificationRuntimeTemplate(template SupplyChainNotificationTemplate, sensitivityPolicy string) error {
+	if template.TenantID == 0 {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "tenant")
+	}
+	if template.Version == 0 {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidVersion, template.TenantID, template.Channel, template.Version, "version")
+	}
+	if err := validateSupplyChainNotificationTemplate(template); err != nil {
+		return err
+	}
+	if strings.TrimSpace(sensitivityPolicy) != supplyChainNotificationSensitivityPolicySafeTask {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "sensitivity_policy")
+	}
+	for _, variable := range template.Variables {
+		if !supplyChainNotificationRuntimeVariableTypeAllowed(variable.Name, variable.Type) {
+			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
+		}
+	}
+	fields := make([]SupplyChainNotificationFieldValue, 0, len(template.Variables))
+	for _, variable := range template.Variables {
+		exampleValue, exists := supplyChainNotificationRuntimeExampleValue(variable)
+		if !exists {
+			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
+		}
+		fields = append(fields, SupplyChainNotificationFieldValue{
+			Name: variable.Name, Value: exampleValue, Sensitivity: variable.Sensitivity, Authorized: true,
+		})
+	}
+	_, err := RenderSupplyChainNotificationTemplate(SupplyChainNotificationTemplateSnapshot{
+		TenantID: template.TenantID, Channel: template.Channel, Version: template.Version,
+		Title: template.Title, Body: template.Body, Variables: cloneSupplyChainNotificationVariables(template.Variables),
+	}, SupplyChainNotificationSafeViewModel{
+		TenantID: template.TenantID, NotificationID: "template-validation", EventID: "template-validation", Fields: fields,
+	})
+	return err
+}
+
+func supplyChainNotificationRuntimeExampleValue(variable SupplyChainNotificationVariableSchema) (string, bool) {
+	length := variable.MinLength
+	if length < 1 {
+		length = 1
+	}
+	if length > variable.MaxLength {
+		return "", false
+	}
+	switch variable.Type {
+	case SupplyChainNotificationVariableTypeLink:
+		return "/" + strings.Repeat("a", length-1), true
+	case SupplyChainNotificationVariableTypeText, SupplyChainNotificationVariableTypeString:
+		return strings.Repeat("a", length), true
+	default:
+		return "", false
+	}
 }
 
 func cloneSupplyChainNotificationTemplate(template SupplyChainNotificationTemplate) SupplyChainNotificationTemplate {

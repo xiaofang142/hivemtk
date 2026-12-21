@@ -553,17 +553,7 @@ func (planner *supplyChainNotificationDispatchPlanner) render(
 		}
 		return SupplyChainNotificationRenderedNotification{}, SupplyChainNotificationDispatchReasonTemplateUnavailable
 	}
-	fields := make([]SupplyChainNotificationFieldValue, 0, len(snapshot.Variables))
-	for _, variable := range snapshot.Variables {
-		if variable.Name == SupplyChainNotificationDispatchVariableDetailURL {
-			fields = append(fields, SupplyChainNotificationFieldValue{
-				Name:        variable.Name,
-				Value:       channelPlan.DetailLink,
-				Sensitivity: variable.Sensitivity,
-				Authorized:  true,
-			})
-		}
-	}
+	fields := supplyChainNotificationRuntimeFieldValues(channelPlan.DetailLink, "", "", snapshot.Variables)
 	viewModel := SupplyChainNotificationSafeViewModel{
 		TenantID:       planner.baseline.TenantID,
 		NotificationID: planner.result.NotificationID,

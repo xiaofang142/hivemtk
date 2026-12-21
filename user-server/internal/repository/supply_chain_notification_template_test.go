@@ -3,6 +3,8 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
 	"testing"
 
 	"hivemtk-user/internal/migration/migrations"
@@ -124,5 +126,90 @@ func TestSupplyChainNotificationTemplateRepository_PublishRollbackAndDisableTrac
 	releases, err := repositoryInstance.ListReleases(ctx, 73, "feishu")
 	if err != nil || len(releases) != 4 {
 		t.Fatalf("unexpected release history: %+v err=%v", releases, err)
+	}
+}
+
+func TestSupplyChainNotificationTemplateRepository_ListRevisionsRejectsInvalidTemplateKey(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	repositoryInstance := supplyChainNotificationTemplateTestDatabase(t)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	for _, templateKey := range []string{"", " ", "sms", "WeCom"} {
+		if _, err := repositoryInstance.ListRevisions(ctx, 71, templateKey); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateInvalid) {
+			t.Fatalf("invalid template key %q must map to invalid, got %v", templateKey, err)
+		}
+	}
+}
+
+func TestSupplyChainNotificationTemplateRepository_GetRevisionIsTenantScoped(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	repositoryInstance := supplyChainNotificationTemplateTestDatabase(t)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	created, err := repositoryInstance.CreateRevision(ctx, 9, model.SupplyChainNotificationTemplateRevision{
+		TenantID: 71, TemplateKey: "wecom", Version: 1, Title: "合成标题", Body: "合成正文 {{detail_url}}",
+		VariableSchemaJSON: `[{"name":"detail_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":256}]`,
+		SensitivityPolicy:  "safe_task",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := repositoryInstance.GetRevision(ctx, 71, "wecom", 1)
+	if err != nil || loaded == nil || loaded.ID != created.ID || loaded.TenantID != 71 || loaded.TemplateKey != "wecom" ||
+		loaded.Version != 1 || loaded.SensitivityPolicy != "safe_task" || !strings.Contains(loaded.VariableSchemaJSON, `"detail_url"`) {
+		t.Fatalf("unexpected loaded revision: %+v err=%v", loaded, err)
+	}
+	if _, err := repositoryInstance.GetRevision(ctx, 71, "wecom", 2); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateNotFound) {
+		t.Fatalf("missing revision must map to not found, got %v", err)
+	}
+	if _, err := repositoryInstance.GetRevision(ctx, 71, "sms", 1); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateInvalid) {
+		t.Fatalf("invalid template key must map to invalid, got %v", err)
+	}
+	otherTenantCtx := tenant.WithTenantID(context.Background(), 72)
+	if _, err := repositoryInstance.GetRevision(otherTenantCtx, 72, "wecom", 1); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateNotFound) {
+		t.Fatalf("cross-tenant revision read must be not found, got %v", err)
+	}
+}
+
+func TestSupplyChainNotificationTemplateRepository_CreateRevisionConcurrentUniqueConflict(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	repositoryInstance := supplyChainNotificationTemplateTestDatabase(t)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	revision := model.SupplyChainNotificationTemplateRevision{
+		TenantID: 71, TemplateKey: "wecom", Version: 1, Title: "合成标题", Body: "合成正文 {{detail_url}}",
+		VariableSchemaJSON: `[{"name":"detail_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":256}]`,
+		SensitivityPolicy:  "safe_task",
+	}
+	const workers = 8
+	start := make(chan struct{})
+	results := make(chan error, workers)
+	successes := make(chan struct{}, workers)
+	var waitGroup sync.WaitGroup
+	for index := 0; index < workers; index++ {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			<-start
+			created, err := repositoryInstance.CreateRevision(ctx, 9, revision)
+			if err == nil {
+				if created == nil || created.ID == "" {
+					results <- errors.New("created revision missing identity")
+					return
+				}
+				successes <- struct{}{}
+				return
+			}
+			results <- err
+		}()
+	}
+	close(start)
+	waitGroup.Wait()
+	close(results)
+	close(successes)
+	if len(successes) != 1 {
+		t.Fatalf("concurrent create must persist exactly one revision, got %d successes", len(successes))
+	}
+	for err := range results {
+		if !errors.Is(err, repository.ErrSupplyChainNotificationTemplateConflict) {
+			t.Fatalf("losing concurrent create must map to conflict, got %v", err)
+		}
 	}
 }

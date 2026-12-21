@@ -490,6 +490,91 @@ func TestSupplyChainOutboxDispatcherRendersFrozenArchivedTemplate(t *testing.T) 
 	}
 }
 
+func TestSupplyChainOutboxDispatcherRejectsDisabledTemplateState(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateState{}).
+		Where("tenant_id = ? AND template_key = ?", fixture.tenantID, "wecom").
+		Updates(map[string]any{"disabled": true, "version": 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Listed != 2 || report.Denied != 2 || report.Sent != 0 || len(sender.requests) != 0 {
+		t.Fatalf("disabled template state must deny pending outbox: report=%+v requests=%d", report, len(sender.requests))
+	}
+	for _, delivery := range fixture.outboxDeliveries(t) {
+		if delivery.Status != "failed" || delivery.AttemptCount != 1 || delivery.FailureCode != SupplyChainDeliveryFailurePermanent {
+			t.Fatalf("disabled template denial must become terminal failed: %+v", delivery)
+		}
+	}
+	var histories []model.SupplyChainOutboxDeliveryHistory
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Find(&histories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(histories) != 2 {
+		t.Fatalf("expected two denial history rows, got %d", len(histories))
+	}
+	for _, history := range histories {
+		if history.Reason != "preflight_template_disabled" {
+			t.Fatalf("disabled template denial reason mismatch: %+v", history)
+		}
+	}
+}
+
+func TestSupplyChainOutboxDispatcherAllowsPendingWhenTemplateStateMissing(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND template_key = ?", fixture.tenantID, "wecom").
+		Delete(&model.SupplyChainNotificationTemplateState{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Listed != 2 || report.Sent != 2 || report.Denied != 0 || len(sender.requests) != 2 {
+		t.Fatalf("missing template state must remain compatible: report=%+v requests=%d", report, len(sender.requests))
+	}
+}
+
+func TestSupplyChainOutboxDispatcherRendersPascalCaseProductionSchema(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	productionSchema := `[{"Name":"buyer_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":1000},` +
+		`{"Name":"seller_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":1000},` +
+		`{"Name":"detail_url","Type":"link","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":512}]`
+	result := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateRevision{}).
+		Where("tenant_id = ? AND template_key = ? AND version = ?", fixture.tenantID, "wecom", 1).
+		Updates(map[string]any{
+			"body":                 "需求 {{ buyer_summary }}，供给 {{ seller_summary }}，请登录 {{ detail_url }} 查看。",
+			"variable_schema_json": productionSchema,
+		})
+	if result.Error != nil || result.RowsAffected != 1 {
+		t.Fatalf("update production schema fixture failed: rows=%d err=%v", result.RowsAffected, result.Error)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Listed != 2 || report.Sent != 2 || report.Denied != 0 || len(sender.requests) != 2 {
+		t.Fatalf("PascalCase production schema must render in outbox: report=%+v requests=%d", report, len(sender.requests))
+	}
+	for _, request := range sender.requests {
+		if !strings.Contains(request.Body, "抖音信息流投放") || !strings.Contains(request.Body, "/supply-chain/notifications/") {
+			t.Fatalf("PascalCase production schema rendered unexpected body: %+v", request)
+		}
+	}
+}
+
 func TestSupplyChainOutboxDispatcherRejectsDraftTemplate(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)

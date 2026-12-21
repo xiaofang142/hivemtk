@@ -25,6 +25,7 @@ var (
 
 type SupplyChainNotificationTemplateRepository interface {
 	CreateRevision(ctx context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision) (*model.SupplyChainNotificationTemplateRevision, error)
+	GetRevision(ctx context.Context, tenantID uint, templateKey string, version uint) (*model.SupplyChainNotificationTemplateRevision, error)
 	ListRevisions(ctx context.Context, tenantID uint, templateKey string) ([]model.SupplyChainNotificationTemplateRevision, error)
 	PublishRevision(ctx context.Context, tenantID uint, actorUserID uint, templateKey string, version uint, reason string) (*model.SupplyChainNotificationTemplateRelease, error)
 	RollbackRevision(ctx context.Context, tenantID uint, actorUserID uint, templateKey string, version uint, reason string) (*model.SupplyChainNotificationTemplateRelease, error)
@@ -68,14 +69,40 @@ func (repository *supplyChainNotificationTemplateRepository) CreateRevision(ctx 
 	revision.Status = "draft"
 	revision.CreatedBy = actorUserID
 	if err := repository.db.WithContext(ctx).Create(&revision).Error; err != nil {
+		if isDuplicateKeyErr(err) || strings.Contains(err.Error(), "23505") {
+			return nil, ErrSupplyChainNotificationTemplateConflict
+		}
 		return nil, fmt.Errorf("%w: %v", ErrSupplyChainNotificationTemplateUnavailable, err)
 	}
 	return &revision, nil
 }
 
-func (repository *supplyChainNotificationTemplateRepository) ListRevisions(ctx context.Context, tenantID uint, templateKey string) ([]model.SupplyChainNotificationTemplateRevision, error) {
-	if repository == nil || repository.db == nil || !supplyChainNotificationTemplateTenantAllowed(ctx, tenantID) || !validSupplyChainNotificationTemplateKey(templateKey) {
+func (repository *supplyChainNotificationTemplateRepository) GetRevision(ctx context.Context, tenantID uint, templateKey string, version uint) (*model.SupplyChainNotificationTemplateRevision, error) {
+	if repository == nil || repository.db == nil || !supplyChainNotificationTemplateTenantAllowed(ctx, tenantID) {
 		return nil, ErrSupplyChainNotificationTemplateUnavailable
+	}
+	if !validSupplyChainNotificationTemplateKey(templateKey) || version == 0 {
+		return nil, ErrSupplyChainNotificationTemplateInvalid
+	}
+	var revision model.SupplyChainNotificationTemplateRevision
+	err := repository.db.WithContext(ctx).
+		Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, templateKey, version).
+		First(&revision).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrSupplyChainNotificationTemplateNotFound
+	}
+	if err != nil {
+		return nil, ErrSupplyChainNotificationTemplateUnavailable
+	}
+	return &revision, nil
+}
+
+func (repository *supplyChainNotificationTemplateRepository) ListRevisions(ctx context.Context, tenantID uint, templateKey string) ([]model.SupplyChainNotificationTemplateRevision, error) {
+	if repository == nil || repository.db == nil || !supplyChainNotificationTemplateTenantAllowed(ctx, tenantID) {
+		return nil, ErrSupplyChainNotificationTemplateUnavailable
+	}
+	if !validSupplyChainNotificationTemplateKey(templateKey) {
+		return nil, ErrSupplyChainNotificationTemplateInvalid
 	}
 	var revisions []model.SupplyChainNotificationTemplateRevision
 	if err := repository.db.WithContext(ctx).Where("tenant_id = ? AND template_key = ?", tenantID, templateKey).Order("version ASC").Find(&revisions).Error; err != nil {

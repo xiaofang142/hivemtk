@@ -392,6 +392,9 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 	if denial := supplyChainOutboxScopeDenial(tenantID, dispatchContext, buyerContext, sellerContext, now); denial != "" {
 		return SupplyChainNotificationRenderedNotification{}, "", denial, nil
 	}
+	if dispatchContext.TemplateState != nil && dispatchContext.TemplateState.Disabled {
+		return SupplyChainNotificationRenderedNotification{}, "", "template_disabled", nil
+	}
 	if dispatchContext.Template == nil || dispatchContext.Template.TenantID != tenantID ||
 		dispatchContext.Template.TemplateKey != dispatchContext.Event.Channel ||
 		dispatchContext.Template.Version != uint(dispatchContext.Event.TemplateVersion) ||
@@ -595,7 +598,7 @@ func supplyChainOutboxTemplateDeclaresSummaries(revision *model.SupplyChainNotif
 		return true
 	}
 	for _, variable := range variables {
-		if variable.Name == "buyer_summary" || variable.Name == "seller_summary" {
+		if variable.Name == supplyChainNotificationVariableBuyerSummary || variable.Name == supplyChainNotificationVariableSellerSummary {
 			return true
 		}
 	}
@@ -659,23 +662,7 @@ func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificat
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, err
 	}
-	fields := make([]SupplyChainNotificationFieldValue, 0, len(snapshot.Variables))
-	for _, variable := range snapshot.Variables {
-		value := ""
-		switch variable.Name {
-		case SupplyChainNotificationDispatchVariableDetailURL:
-			value = detailLink
-		case "buyer_summary":
-			value = buyerSummary
-		case "seller_summary":
-			value = sellerSummary
-		default:
-			continue
-		}
-		fields = append(fields, SupplyChainNotificationFieldValue{
-			Name: variable.Name, Value: value, Sensitivity: variable.Sensitivity, Authorized: true,
-		})
-	}
+	fields := supplyChainNotificationRuntimeFieldValues(detailLink, buyerSummary, sellerSummary, snapshot.Variables)
 	return RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
 		TenantID: tenantID, NotificationID: eventID, EventID: eventID, Fields: fields,
 	})

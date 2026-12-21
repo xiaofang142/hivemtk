@@ -96,6 +96,7 @@ type SupplyChainOutboxDispatchContext struct {
 	SellerAccount  *SupplyChainNotificationAccountContext
 	Employee       model.SystemUser
 	Template       *model.SupplyChainNotificationTemplateRevision
+	TemplateState  *model.SupplyChainNotificationTemplateState
 	Scope          *model.SupplyChainMatchScopeAuthorization
 }
 
@@ -283,6 +284,15 @@ func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDisp
 		err := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, contextRow.Event.Channel, contextRow.Event.TemplateVersion).First(&revision).Error
 		if err == nil {
 			contextRow.Template = &revision
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainWorkerRuntimeUnavailable
+		}
+	}
+	if validSupplyChainNotificationTemplateKey(contextRow.Event.Channel) {
+		var state model.SupplyChainNotificationTemplateState
+		err := database.Where("tenant_id = ? AND template_key = ?", tenantID, contextRow.Event.Channel).First(&state).Error
+		if err == nil {
+			contextRow.TemplateState = &state
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		}

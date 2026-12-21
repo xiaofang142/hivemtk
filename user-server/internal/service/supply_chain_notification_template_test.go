@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -459,5 +460,230 @@ func TestSupplyChainNotificationTemplate_TextVariableTypeRendersAsString(t *test
 	}
 	if !strings.Contains(rendered.Body, "买方摘要") || !strings.Contains(rendered.Body, "卖方摘要") {
 		t.Fatalf("unexpected rendered body: %s", rendered.Body)
+	}
+}
+
+func TestSupplyChainNotificationTemplateVariableSchemaJSONContract(t *testing.T) {
+	schema := SupplyChainNotificationVariableSchema{
+		Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeText, Required: true,
+		Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 3, MaxLength: 500,
+	}
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"name", "type", "required", "sensitivity", "min_length", "max_length"} {
+		if _, exists := keys[key]; !exists {
+			t.Fatalf("marshaled schema missing snake_case key %q: %s", key, raw)
+		}
+	}
+	for _, key := range []string{"Name", "Type", "Required", "Sensitivity", "MinLength", "MaxLength"} {
+		if _, exists := keys[key]; exists {
+			t.Fatalf("marshaled schema must not contain PascalCase key %q: %s", key, raw)
+		}
+	}
+	var fromSnake SupplyChainNotificationVariableSchema
+	if err := json.Unmarshal([]byte(`{"name":"detail_url","type":"link","required":true,"sensitivity":"internal","min_length":4,"max_length":256}`), &fromSnake); err != nil {
+		t.Fatal(err)
+	}
+	if fromSnake != (SupplyChainNotificationVariableSchema{Name: "detail_url", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 4, MaxLength: 256}) {
+		t.Fatalf("snake_case schema decoded incorrectly: %+v", fromSnake)
+	}
+	var fromPascal SupplyChainNotificationVariableSchema
+	if err := json.Unmarshal([]byte(`{"Name":"seller_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":2,"MaxLength":700}`), &fromPascal); err != nil {
+		t.Fatal(err)
+	}
+	if fromPascal != (SupplyChainNotificationVariableSchema{Name: "seller_summary", Type: SupplyChainNotificationVariableTypeText, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 2, MaxLength: 700}) {
+		t.Fatalf("PascalCase schema decoded incorrectly: %+v", fromPascal)
+	}
+	var mixed SupplyChainNotificationVariableSchema
+	if err := json.Unmarshal([]byte(`{"Name":"legacy_name","name":"snake_name","MinLength":1,"min_length":9,"MaxLength":99,"max_length":99}`), &mixed); err != nil {
+		t.Fatal(err)
+	}
+	if mixed.Name != "snake_name" || mixed.MinLength != 9 || mixed.MaxLength != 99 {
+		t.Fatalf("snake_case keys must take precedence over PascalCase keys: %+v", mixed)
+	}
+	fieldRaw, err := json.Marshal(SupplyChainNotificationFieldValue{Name: "detail_url", Value: "/x", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"name", "value", "sensitivity", "authorized"} {
+		if !strings.Contains(string(fieldRaw), `"`+key+`"`) {
+			t.Fatalf("field value JSON missing %q tag: %s", key, fieldRaw)
+		}
+	}
+	viewRaw, err := json.Marshal(SupplyChainNotificationSafeViewModel{
+		TenantID: 17, NotificationID: "n-1", EventID: "e-1",
+		Fields: []SupplyChainNotificationFieldValue{{Name: "detail_url", Value: "/x", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"tenant_id", "notification_id", "event_id", "fields"} {
+		if !strings.Contains(string(viewRaw), `"`+key+`"`) {
+			t.Fatalf("view model JSON missing %q tag: %s", key, viewRaw)
+		}
+	}
+	renderedRaw, err := json.Marshal(SupplyChainNotificationRenderedNotification{
+		TenantID: 17, Channel: SupplyChainNotificationChannelWeCom, TemplateVersion: 2,
+		NotificationID: "n-1", EventID: "e-1", Title: "标题", Body: "正文",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"tenant_id", "channel", "template_version", "notification_id", "event_id", "title", "body"} {
+		if !strings.Contains(string(renderedRaw), `"`+key+`"`) {
+			t.Fatalf("rendered notification JSON missing %q tag: %s", key, renderedRaw)
+		}
+	}
+	if strings.Contains(string(renderedRaw), `"TemplateVersion"`) {
+		t.Fatalf("rendered notification must not expose PascalCase tags: %s", renderedRaw)
+	}
+}
+
+func TestSupplyChainNotificationTemplateProductionPascalCaseSchemaFixtureRenders(t *testing.T) {
+	productionSchema := `[{"Name":"buyer_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":1000},{"Name":"seller_summary","Type":"text","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":1000},{"Name":"detail_url","Type":"link","Required":true,"Sensitivity":"internal","MinLength":1,"MaxLength":512}]`
+	for version := uint32(1); version <= 3; version++ {
+		var variables []SupplyChainNotificationVariableSchema
+		if err := json.Unmarshal([]byte(productionSchema), &variables); err != nil {
+			t.Fatalf("version %d production schema must decode: %v", version, err)
+		}
+		if len(variables) != 3 || variables[0].Name != "buyer_summary" || variables[0].Type != SupplyChainNotificationVariableTypeText ||
+			variables[0].MinLength != 1 || variables[0].MaxLength != 1000 || variables[2].Name != "detail_url" || variables[2].MaxLength != 512 {
+			t.Fatalf("version %d production schema decoded incorrectly: %+v", version, variables)
+		}
+		registry := NewSupplyChainNotificationTemplateRegistry()
+		template := SupplyChainNotificationTemplate{
+			TenantID: 17, Channel: SupplyChainNotificationChannelWeCom, Version: version,
+			Title:     "供应链撮合线索待处理",
+			Body:      "需求 {{ buyer_summary }}，供给 {{ seller_summary }}，详情 {{ detail_url }}",
+			Variables: variables,
+		}
+		if err := registry.CreateVersion(template); err != nil {
+			t.Fatalf("version %d production template create: %v", version, err)
+		}
+		if err := registry.PublishVersion(17, SupplyChainNotificationChannelWeCom, version); err != nil {
+			t.Fatalf("version %d production template publish: %v", version, err)
+		}
+		snapshot, err := registry.SnapshotActive(17, SupplyChainNotificationChannelWeCom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := supplyChainNotificationRuntimeFieldValues("/supply-chain/notifications/evt/recipients/1", "买方摘要", "卖方摘要", snapshot.Variables)
+		rendered, err := RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
+			TenantID: 17, NotificationID: "notice-1", EventID: "event-1", Fields: fields,
+		})
+		if err != nil {
+			t.Fatalf("version %d production template must render: %v", version, err)
+		}
+		if !strings.Contains(rendered.Body, "买方摘要") || !strings.Contains(rendered.Body, "卖方摘要") || !strings.Contains(rendered.Body, "/supply-chain/notifications/evt/recipients/1") {
+			t.Fatalf("version %d production template rendered unexpected body: %s", version, rendered.Body)
+		}
+	}
+}
+
+func TestSupplyChainNotificationTemplateRuntimeValidationWhitelistTypesAndPolicy(t *testing.T) {
+	validVariables := func() []SupplyChainNotificationVariableSchema {
+		return []SupplyChainNotificationVariableSchema{
+			{Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeText, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1000},
+			{Name: "seller_summary", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1000},
+			{Name: "detail_url", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 512},
+		}
+	}
+	templateFor := func(channel SupplyChainNotificationTemplateChannel, body string, variables []SupplyChainNotificationVariableSchema) SupplyChainNotificationTemplate {
+		return SupplyChainNotificationTemplate{
+			TenantID: 17, Channel: channel, Version: 1, Title: "供应链线索", Body: body, Variables: variables,
+		}
+	}
+	for _, channel := range []SupplyChainNotificationTemplateChannel{
+		SupplyChainNotificationChannelInApp,
+		SupplyChainNotificationChannelFeishu,
+		SupplyChainNotificationChannelWeCom,
+		SupplyChainNotificationChannelTelegram,
+	} {
+		if err := validateSupplyChainNotificationRuntimeTemplate(templateFor(channel, "需求 {{ buyer_summary }} 供给 {{ seller_summary }} 详情 {{ detail_url }}", validVariables()), "safe_task"); err != nil {
+			t.Fatalf("channel %s must accept whitelisted text/string/link schema: %v", channel, err)
+		}
+	}
+	rejectCases := []struct {
+		name     string
+		template SupplyChainNotificationTemplate
+		policy   string
+	}{
+		{
+			name: "unknown variable name",
+			template: templateFor(SupplyChainNotificationChannelWeCom, "账号 {{ account_name }} 详情 {{ detail_url }}", []SupplyChainNotificationVariableSchema{
+				{Name: "account_name", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 32},
+				{Name: "detail_url", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256},
+			}),
+			policy: "safe_task",
+		},
+		{
+			name: "detail url wrong type",
+			template: templateFor(SupplyChainNotificationChannelWeCom, "详情 {{ detail_url }}", []SupplyChainNotificationVariableSchema{
+				{Name: "detail_url", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256},
+			}),
+			policy: "safe_task",
+		},
+		{
+			name: "buyer summary wrong type",
+			template: templateFor(SupplyChainNotificationChannelWeCom, "需求 {{ buyer_summary }}", []SupplyChainNotificationVariableSchema{
+				{Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256},
+			}),
+			policy: "safe_task",
+		},
+		{
+			name: "seller summary integer type",
+			template: templateFor(SupplyChainNotificationChannelWeCom, "供给 {{ seller_summary }}", []SupplyChainNotificationVariableSchema{
+				{Name: "seller_summary", Type: SupplyChainNotificationVariableTypeInteger, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256},
+			}),
+			policy: "safe_task",
+		},
+		{
+			name:     "unsafe sensitivity policy",
+			template: templateFor(SupplyChainNotificationChannelWeCom, "需求 {{ buyer_summary }} 供给 {{ seller_summary }} 详情 {{ detail_url }}", validVariables()),
+			policy:   "internal",
+		},
+		{
+			name:     "empty sensitivity policy",
+			template: templateFor(SupplyChainNotificationChannelWeCom, "需求 {{ buyer_summary }} 供给 {{ seller_summary }} 详情 {{ detail_url }}", validVariables()),
+			policy:   "",
+		},
+	}
+	for _, test := range rejectCases {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateSupplyChainNotificationRuntimeTemplate(test.template, test.policy)
+			if !errors.Is(err, ErrSupplyChainNotificationTemplateInvalidSchema) {
+				t.Fatalf("expected invalid schema rejection, got %v", err)
+			}
+		})
+	}
+	oversizedBody := templateFor(SupplyChainNotificationChannelFeishu, strings.Repeat("长", 1001)+"{{ detail_url }}", []SupplyChainNotificationVariableSchema{
+		{Name: "detail_url", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256},
+	})
+	if err := validateSupplyChainNotificationRuntimeTemplate(oversizedBody, "safe_task"); !errors.Is(err, ErrSupplyChainNotificationBodyTooLong) {
+		t.Fatalf("dry-run render must reject oversized channel body, got %v", err)
+	}
+}
+
+func TestSupplyChainNotificationTemplateRuntimeFieldValuesSharedBuilder(t *testing.T) {
+	variables := []SupplyChainNotificationVariableSchema{
+		{Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeText, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1000},
+		{Name: "detail_url", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 512},
+		{Name: "seller_summary", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1000},
+		{Name: "account_name", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 32},
+	}
+	fields := supplyChainNotificationRuntimeFieldValues("/supply-chain/notifications/e/r/1", "买方摘要", "卖方摘要", variables)
+	want := []SupplyChainNotificationFieldValue{
+		{Name: "buyer_summary", Value: "买方摘要", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true},
+		{Name: "detail_url", Value: "/supply-chain/notifications/e/r/1", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true},
+		{Name: "seller_summary", Value: "卖方摘要", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true},
+	}
+	if !reflect.DeepEqual(fields, want) {
+		t.Fatalf("shared runtime field construction mismatch: got %#v want %#v", fields, want)
 	}
 }
