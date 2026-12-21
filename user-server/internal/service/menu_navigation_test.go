@@ -70,7 +70,7 @@ func TestMenuNavigation_ExistingLeafGrantsSurviveMoves(t *testing.T) {
 
 func TestMenuNavigation_MovedAdminLeavesStayDenied(t *testing.T) {
 	for _, role := range []string{model.SystemRoleCodeCustomerService, model.SystemRoleCodeStaff} {
-		repo := newFakeMenuRepo(map[string][]string{role: {"systemMaterialLibrary", "automationCenter", "messageHub", "businessAccountAuth", "wecomAccount"}}, 5)
+		repo := newFakeMenuRepo(map[string][]string{role: {"systemMaterialLibrary", "automationCenter", "messageHub", "supplyChainConfig", "wecomAccount"}}, 5)
 		svc := NewMenuServiceWithRepo(repo)
 		grants, err := svc.GrantProvider(context.Background(), role)
 		if err != nil {

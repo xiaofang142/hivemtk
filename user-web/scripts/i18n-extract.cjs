@@ -83,8 +83,7 @@ async function localCatalogs() {
   const { crmCompanyMessages } = await import('../src/i18n/crmCompanyMessages.js');
   const { crmCustomerFileMessages } = await import('../src/i18n/crmCustomerFileMessages.js');
   const { crmDedupeMessages } = await import('../src/i18n/crmDedupeMessages.js');
-  const { accountGrantMessages } = await import('../src/views/businessAccountAuth/messages.js');
-  const catalogs = { crmResourceMessages, crmSearchMessages, crmCompanyMessages, crmCustomerFileMessages, crmDedupeMessages, accountGrantMessages };
+  const catalogs = { crmResourceMessages, crmSearchMessages, crmCompanyMessages, crmCustomerFileMessages, crmDedupeMessages };
   for (const [translator, labels] of Object.entries({ followupText: crmFollowupMessages, commerceText: crmCommerceMessages })) {
     const keys = index => Object.fromEntries(Object.entries(labels).filter(([, pair]) => pair[index]));
     catalogs[translator] = { zh: keys(0), en: keys(1) };

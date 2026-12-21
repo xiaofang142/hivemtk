@@ -194,8 +194,10 @@ describe('用户端菜单展示与路由上下文', () => {
     const geo = group('geoTools', [settings, keywords], keywords.path)
 
     expect(getMenuLanding(group('analytics', [geo]))).toBe(keywords.path)
-    expect(getMenuLanding(group('analytics', [group('geoTools', [settings], keywords.path)])))
+    expect(getMenuLanding(group('analytics', [group('geoTools', [settings])])))
       .toBe(settings.path)
+    expect(getMenuLanding(group('analytics', [group('geoTools', [settings], keywords.path)])))
+      .toBe(keywords.path)
   })
 
   it('并发菜单加载调用都等待同一个授权请求完成', async () => {

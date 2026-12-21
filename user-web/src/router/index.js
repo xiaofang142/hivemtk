@@ -62,7 +62,7 @@ const moduleNames = [
   'abExperiment', 'batchOperation', 'churnPrediction',
   'customReport', 'customer360', 'customerEvent', 'customerSession',
   "oneid",
-  'businessAccountAuth', 'customerImportJob', 'aiInsightDraft', 'crossAccountSearch',
+  'customerImportJob', 'aiInsightDraft', 'crossAccountSearch',
   'dashboardScreen', 'integration', 'marketingFlow', 'operationLog',
   'ragProductConfig', 'scriptTemplate', 'userSegment',
   'community', 'platformAccount', 'messageHub',
@@ -93,7 +93,6 @@ const moduleNames = [
   "tuning",
   "systemUser",
   "role",
-  "permission",
   "glossary", 'i18nStats',
   "ops",
   "geoTools",
@@ -151,6 +150,14 @@ const routes = [
   {
     path: '/oneid',
     redirect: '/oneid/list'
+  },
+  {
+    path: '/system/permissions',
+    redirect: '/system/users'
+  },
+  {
+    path: '/businessAccountAuth/list',
+    redirect: '/channels/accounts'
   },
   {
     path: '/:pathMatch(.*)*',
@@ -249,7 +256,7 @@ router.beforeEach(async (to, from, next) => {
   const routeLoaded = await ensureRouteLoaded(to.path);
 
   if (to.path.startsWith('/system/')) {
-    const extraModules = ['ragProductConfig', 'systemUser', 'role', 'permission']
+    const extraModules = ['ragProductConfig', 'systemUser', 'role']
     for (const modName of extraModules) {
       if (loadedModules.has(modName)) continue
       try {

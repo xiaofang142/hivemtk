@@ -40,13 +40,13 @@ func TestMenuNavigation_AllLeafKeysAndPathsPreserved(t *testing.T) {
 	// 只是不再占侧栏位置（企微聚合与客服渠道已被渠道账号/渠道目录覆盖）。
 	// 2026-12-07 消息旅程监测（/message-journey）：新增 1 个 admin 叶子，
 	// 是任务四要求的整链路排障入口，不是业务页重复。204 → 205。
-	const want = "586ab2ec65493a0d38adb2f837e83205d9d95c9803c4502dd33a71d88ddeca75"
-	if len(leaves) != 209 || got != want {
-		t.Fatalf("209 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
+	const want = "b1f923a9b20427e7478853f0f94032a325860546fd6c7c2e1ac997c090003b07"
+	if len(leaves) != 207 || got != want {
+		t.Fatalf("207 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
 	}
 	sort.Strings(paths)
 	got = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(paths, "\n"))))
-	const wantPaths = "aabefef30be90360c9e293ceceabe49bba2133ce6346d176e739ede82d983bec"
+	const wantPaths = "34148f7979b6582e8638fe0bb860502fe08bf51fec7b147554dd690a62e39eb3"
 	if len(paths) != 214 || got != wantPaths {
 		t.Fatalf("含带页目录的 214 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
 	}
@@ -67,9 +67,9 @@ func TestMenuNavigation_AllRoleCeilingsPreserved(t *testing.T) {
 		count  int
 		digest string
 	}{
-		{SystemRoleCodeAdmin, 258, "0ab405843fa2d8521c05f16f6b2db7f1a1bce58e9a4143f7bf18a41a8a96052e"},
-		{SystemRoleCodeCustomerService, 63, "806c153f6bf63da321b2e4ed98c2a1333cca53596011b3545fd9f57302f3f970"},
-		{SystemRoleCodeStaff, 69, "6991f21f62b6efcca7f6d8fca65416c7d3aaa422c66cb078fdf9720c90e7ee08"},
+		{SystemRoleCodeAdmin, 258, "f84528d2e4222ba21cb34f9d5d9310f0bfff8d4c2e36370692576160a97b4b10"},
+		{SystemRoleCodeCustomerService, 65, "dd29c4db464f5fe9d4c6583338383fe16812faa1a915d1fb5614f87e5d555ed4"},
+		{SystemRoleCodeStaff, 71, "7acf0ba7acea3c3359f4fc136ad164ec5d5695e88cadaa04dac225a0b8a373ce"},
 	}
 	for _, tc := range cases {
 		var keys []string
@@ -105,7 +105,9 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 	parents := map[string]string{
 		"channelManage": "channels", "channelAccount": "channels", "channelIdentifyCode": "channels",
 		"inbox": "workspace", "approvalTask": "workspace", "badCase": "workspace",
-		"customerProfileAgents": "customer", "supplyChain": "customer", "customerIdentity": "customer",
+		"customer360": "customer", "customer360SupplyChain": "customer360",
+		"supplyChainConfig": "customer360SupplyChain", "supplyChainWorkspace": "customer360SupplyChain",
+		"customerProfileAgents": "customer", "customerIdentity": "customer",
 		"customerDataGroup": "customer", "customerInsightGroup": "customer", "salesOpsGroup": "customer",
 		"customerImportJob": "customerDataGroup", "aiInsightDraft": "customerDataGroup",
 		"crossAccountSearch": "customerDataGroup", "customerEvent": "customerDataGroup", "crmMaster": "customerDataGroup",
@@ -123,8 +125,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 		"faqKb": "knowledge", "knowledgeBase": "knowledge", "sopTemplate": "knowledge", "sopTemplateMarket": "knowledge",
 		"sopAgent": "agentSupport", "aiToolManagement": "agentSupport",
 		"confidencePanel": "agentPassive", "humanizePanel": "agentPassive", "feedbackLoopPanel": "agentPassive",
-		"businessAccountAuth": "teamGroup",
-		"messageHub":          "siteConfig", "messageHubDashboard": "siteConfig", "browserAutomation": "system",
+		"messageHub": "siteConfig", "messageHubDashboard": "siteConfig", "browserAutomation": "system",
 		"operationLog": "siteConfig", "securityAudit": "siteConfig", "geoDecisionReport": "geoProd",
 	}
 	for key, wantParent := range parents {
@@ -157,6 +158,10 @@ func TestMenuNavigation_BusinessLabelsAndPaths(t *testing.T) {
 		"automationCenter": {"客服自动化", "/system/automation-hub"},
 		"geoCrawlerStats":  {"UA 探测记录", "/geo-tools/crawler-stats"},
 		"teamGroup":        {"团队与权限", ""}, "siteConfig": {"系统配置与运维", ""},
+		"customer360":            {"客户 360", "/customer360/list"},
+		"customer360SupplyChain": {"供应链", "/customer360/supply-chain"},
+		"supplyChainConfig":      {"供应链智能体", "/supplyChain/config"},
+		"supplyChainWorkspace":   {"供应链工作台", "/supplyChain/workspace"},
 	}
 	for key, expected := range want {
 		node, _, hits := menuNodeWithParent(key)
@@ -173,8 +178,8 @@ func TestMenuNavigation_BusinessLabelsAndPaths(t *testing.T) {
 // 这是重组前真实注册表的全部非 admin 叶子上界；迁移目录不能静默放宽或收窄权限。
 func TestMenuNavigation_LeafRoleCeilingsPreserved(t *testing.T) {
 	wantByRole := map[string]string{
-		SystemRoleCodeCustomerService: `agentStatus aiAgentList aiSuggestion approvalTask assetMarket badCase clueList clueStatistics conversionFunnel csatDashboard customReport customer360 customerConsents customerEvent customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb inbox intentRecognition knowledgeBase kuaishouStats myAssets quickReply ragOverview scriptTemplate scriptTemplateAbStats sessionTag smsDrafts smsJobs smsList syncLog tiktokStats xianyuStats xiaohongshuStats`,
-		SystemRoleCodeStaff:           `abExperiment aiAgentList aiProductivity approvalTask assetMarket badCase churnPrediction clueList clueStatistics cohortPath confidencePanel conversionFunnel customReport customer360 customerConsents customerEvent customerJourney customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb feedbackLoopPanel humanizePanel inbox intentRecognition knowledgeBase kuaishouStats llmRouting llmUsageReport myAssets ragOverview scriptTemplate scriptTemplateAbStats smsDrafts smsJobs smsList syncLog tagSegmentation tiktokStats userSegment xianyuStats xiaohongshuStats`,
+		SystemRoleCodeCustomerService: `agentStatus aiAgentList aiSuggestion approvalTask assetMarket badCase clueList clueStatistics conversionFunnel csatDashboard customReport customerConsents customerEvent customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb inbox intentRecognition knowledgeBase kuaishouStats myAssets quickReply ragOverview scriptTemplate scriptTemplateAbStats sessionTag smsDrafts smsJobs smsList supplyChainWorkspace syncLog tiktokStats xianyuStats xiaohongshuStats`,
+		SystemRoleCodeStaff:           `abExperiment aiAgentList aiProductivity approvalTask assetMarket badCase churnPrediction clueList clueStatistics cohortPath confidencePanel conversionFunnel customReport customerConsents customerEvent customerJourney customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb feedbackLoopPanel humanizePanel inbox intentRecognition knowledgeBase kuaishouStats llmRouting llmUsageReport myAssets ragOverview scriptTemplate scriptTemplateAbStats smsDrafts smsJobs smsList supplyChainWorkspace syncLog tagSegmentation tiktokStats userSegment xianyuStats xiaohongshuStats`,
 	}
 	for role, expected := range wantByRole {
 		t.Run(role, func(t *testing.T) {
@@ -301,14 +306,38 @@ func TestMenuNavigation_MovedLeafModuleOwnersPreserved(t *testing.T) {
 		"objectionList": ModuleAISales, "personaList": ModuleAISales, "commerceOperations": ModuleReachSocial,
 		"faqKb": ModuleKnowledge, "knowledgeBase": ModuleAISales, "sopTemplate": ModuleAISales, "sopTemplateMarket": ModuleAISales,
 		"confidencePanel": ModuleAISales, "humanizePanel": ModuleAISales, "feedbackLoopPanel": ModuleAISales,
-		"automationCenter": ModuleCore, "systemMaterialLibrary": ModuleCore, "businessAccountAuth": ModuleCustomer,
+		"automationCenter": ModuleCore, "systemMaterialLibrary": ModuleCore,
 		"messageHub": ModuleInbox, "messageHubDashboard": ModuleInbox,
 		"customerSession": ModuleInbox, "agentStatus": ModuleInbox, "reachPipeline": ModuleReachAuto,
 		"geoDecisionReport": ModuleGEO, "browserAutomation": ModuleBrowserAutomation,
+		"customer360SupplyChain": ModuleCustomer, "supplyChainConfig": ModuleCustomer, "supplyChainWorkspace": ModuleCustomer,
 	}
 	for key, expected := range want {
 		if owner := OwnerOfMenuKey(key); owner != expected {
 			t.Errorf("%s 应仍归属 %s，实际 %s", key, expected, owner)
 		}
+	}
+}
+
+func TestMenuNavigation_SupplyChainHierarchyAndLegacyAuthNodesRemoved(t *testing.T) {
+	for _, removed := range []string{"permissionManage", "businessAccountAuth", "supplyChain"} {
+		if ExistsMenuKey(removed) {
+			t.Errorf("%s 已从菜单注册表除名，不应仍可查到", removed)
+		}
+	}
+	adminEligible := EligibleMenuKeys(SystemRoleCodeAdmin)
+	staffEligible := EligibleMenuKeys(SystemRoleCodeStaff)
+	for _, key := range []string{"customer360", "customer360SupplyChain", "supplyChainConfig", "supplyChainWorkspace"} {
+		if _, ok := adminEligible[key]; !ok {
+			t.Errorf("admin 应获得菜单 %s", key)
+		}
+	}
+	for _, key := range []string{"customer360", "customer360SupplyChain", "supplyChainWorkspace"} {
+		if _, ok := staffEligible[key]; !ok {
+			t.Errorf("staff 应获得菜单 %s", key)
+		}
+	}
+	if _, ok := staffEligible["supplyChainConfig"]; ok {
+		t.Errorf("staff 不应获得超管专属菜单 supplyChainConfig")
 	}
 }

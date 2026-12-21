@@ -7,7 +7,7 @@ import fs from 'fs'
  * 权限系统 UI 多角色验证测试 (阶段 9 - 第 2 轮)
  *
  * 核心验证目标：
- *  - admin 登录后能进入 /system/users /system/roles /system/permissions 三个子页面
+ *  - admin 登录后能进入 /system/users /system/roles 两个子页面，旧 /system/permissions 重定向到 /system/users
  *  - 客服 (customer_service) 直接访问这三个子页面应被前端路由拦截
  *  - admin 顶栏"系统设置"下能看到"团队"菜单及其 3 个子项
  *
@@ -320,8 +320,8 @@ test.describe('权限系统 UI 多角色验证', () => {
     _print('  ✓ 侧边栏"团队"菜单可见')
   })
 
-  // ----- 3. admin 团队菜单下能看到 3 个子项 -----
-  test('3. admin 团队菜单下能看到 3 个子项（人员/角色/授权）', async ({ page }) => {
+  // ----- 3. admin 团队菜单下能看到 2 个子项 -----
+  test('3. admin 团队菜单下能看到 2 个子项（人员/角色）', async ({ page }) => {
     test.setTimeout(60000)
     await webLogin(page, 'admin', adminPassword, adminToken, adminUserInfo)
     await page.waitForTimeout(1000)
@@ -337,7 +337,7 @@ test.describe('权限系统 UI 多角色验证', () => {
     }
     await page.screenshot({ path: `${SCREENSHOT_DIR}/admin-team-expanded.png`, fullPage: true })
 
-    const expectedItems = ['人员管理', '角色管理', '授权管理']
+    const expectedItems = ['人员管理', '角色管理']
     const asideText = await page.locator('.app-aside').innerText()
     const result = {}
     for (const item of expectedItems) {
@@ -398,28 +398,19 @@ test.describe('权限系统 UI 多角色验证', () => {
     expect(hash).toContain('/system/roles')
   })
 
-  // ----- 6. admin 点击"授权管理"能进入 /system/permissions -----
-  test('6. admin 点击"授权管理"能进入 /system/permissions', async ({ page }) => {
+  // ----- 6. 旧授权管理地址 /system/permissions 重定向到 /system/users -----
+  test('6. 旧地址 /system/permissions 重定向到 /system/users', async ({ page }) => {
     test.setTimeout(60000)
     await webLogin(page, 'admin', adminPassword, adminToken, adminUserInfo)
     await page.waitForTimeout(1000)
 
-    await clickTopMenu(page, '系统设置')
-    await page.waitForTimeout(500)
-    const teamMenu = page.locator('.app-aside').locator(`text=团队`).first()
-    if (await teamMenu.count() > 0) {
-      await teamMenu.click()
-      await page.waitForTimeout(800)
-    }
-
-    const permItem = page.locator('.app-aside').locator(`text=授权管理`).first()
-    await permItem.click()
+    await page.goto(`${BASE}/#/system/permissions`)
     await page.waitForTimeout(2000)
     await page.screenshot({ path: `${SCREENSHOT_DIR}/admin-permissions-page.png`, fullPage: true })
 
     const hash = await page.evaluate(() => window.location.hash)
-    _print(`  点击后 hash: ${hash}`)
-    expect(hash).toContain('/system/permissions')
+    _print(`  旧地址访问后 hash: ${hash}`)
+    expect(hash).toContain('/system/users')
   })
 
   // ----- 7. 客服登录后顶栏/侧边栏不可见团队菜单 -----

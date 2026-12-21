@@ -13,6 +13,10 @@ export default [
     meta: { title: '客户同意与偏好', group: 'customer', icon: 'DocumentChecked', requiresAuth: true }
   },
   {
+    path: '/customer360/supply-chain',
+    redirect: { path: '/customer360/list', query: { tab: 'supplyChain' } }
+  },
+  {
     path: '/customer360/profile-agents',
     name: 'CustomerProfileAgents',
     component: () => import('@/views/customer360/ProfileAgents.vue'),

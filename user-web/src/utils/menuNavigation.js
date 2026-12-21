@@ -134,8 +134,8 @@ export function projectNavigation(menus) {
 
 export function getMenuLanding(menu, excludedPath) {
   if (!menu) return ''
-  if (!menu.children?.length) return menu.path !== excludedPath ? menu.path || '' : ''
-  if (menu.path && menu.path !== excludedPath && getNavigationPaths(menu.children).includes(menu.path)) return menu.path
+  if (menu.path && menu.path !== excludedPath) return menu.path
+  if (!menu.children?.length) return ''
   for (const child of menu.children) {
     const path = getMenuLanding(child, excludedPath)
     if (path) return path
@@ -180,10 +180,25 @@ function findConnectorsTrail(nodes, path, parents = []) {
   return null
 }
 
+function findMenuPathTrail(nodes, path, parents = []) {
+  for (const node of nodes) {
+    const trail = [...parents, node]
+    if (node.path === path) return trail
+    if (node.children?.length) {
+      const found = findMenuPathTrail(node.children, path, trail)
+      if (found) return found
+    }
+  }
+  return null
+}
+
 export function findNavigationTrail(menus, route) {
   const path = getNavigationPath(route)
   const trails = new Map(Array.from(menuTrails(menus), trail => [trail.at(-1).path, trail]))
   if (trails.has(path)) return trails.get(path)
+
+  const menuPath = findMenuPathTrail(menus, path)
+  if (menuPath) return menuPath
 
   const channels = findChannelsTrail(menus, path)
   if (channels) return channels

@@ -12,7 +12,7 @@
     标题与图标用父节点（分类语义）。
   -->
   <el-menu-item
-    v-if="menu.children?.length === 1"
+    v-if="menu.children?.length === 1 && !menu.children[0].children?.length && (!menu.path || menu.path === menu.children[0].path)"
     :index="menu.children[0].path"
   >
     <el-icon><component :is="resolveRouteIcon(menu.icon || menu.children[0].icon || 'Document')" /></el-icon>
@@ -25,7 +25,13 @@
   >
     <template #title>
       <el-icon><component :is="resolveRouteIcon(menu.icon)" /></el-icon>
-      <span>{{ t('menu.' + menu.key) }}</span>
+      <span
+        :class="{ 'submenu-label-link': !!menu.path }"
+        :role="menu.path ? 'link' : undefined"
+        :tabindex="menu.path ? 0 : undefined"
+        @click="navigateGroup"
+        @keydown.enter="navigateGroup"
+      >{{ t('menu.' + menu.key) }}</span>
     </template>
 
     
@@ -48,17 +54,26 @@
 </template>
 
 <script setup>
+import { getCurrentInstance } from 'vue'
 import { resolveRouteIcon } from '@/utils/iconMap'
 
 import i18n from '@/i18n'
 const t = i18n.global.t
+const instance = getCurrentInstance()
 
-defineProps({
+const props = defineProps({
   menu: {
     type: Object,
     required: true
   }
 })
+
+const navigateGroup = (event) => {
+  if (!props.menu.path) return
+  event.stopPropagation()
+  event.preventDefault()
+  instance?.appContext.config.globalProperties.$router?.push(props.menu.path)
+}
 </script>
 
 <style lang="scss" scoped>
