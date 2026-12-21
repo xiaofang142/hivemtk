@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"hivemtk-user/internal/repository"
@@ -275,8 +276,15 @@ func (s *SalesPersonaService) ListStaffs(ctx context.Context) ([]map[string]any,
 	}
 	out := make([]map[string]any, len(rows))
 	for i, r := range rows {
+		name := r.AgentName
+		if name == "" {
+			name = strconv.FormatUint(uint64(r.AgentID), 10)
+		}
 		out[i] = map[string]any{
+			"id":            r.AgentID,
 			"staff_id":      r.AgentID,
+			"name":          name,
+			"staff_name":    name,
 			"session_count": r.Count,
 		}
 	}

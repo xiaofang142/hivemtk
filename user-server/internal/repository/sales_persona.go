@@ -218,8 +218,9 @@ func (r *SalesPersonaRepository) SessionCloseByStaff(ctx context.Context, staffI
 }
 
 type StaffSessionCount struct {
-	AgentID uint  `gorm:"column:agent_id"`
-	Count   int64 `gorm:"column:count"`
+	AgentID   uint   `gorm:"column:agent_id"`
+	AgentName string `gorm:"column:agent_name"`
+	Count     int64  `gorm:"column:count"`
 }
 
 func (r *SalesPersonaRepository) ListTopStaffsBySession(ctx context.Context) ([]StaffSessionCount, error) {
@@ -228,7 +229,7 @@ func (r *SalesPersonaRepository) ListTopStaffsBySession(ctx context.Context) ([]
 	}
 	var rows []StaffSessionCount
 	err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Select("agent_id, COUNT(*) as count").
+		Select("agent_id, MAX(agent_name) as agent_name, COUNT(*) as count").
 		Where("agent_id > 0").
 		Group("agent_id").
 		Order("count DESC").

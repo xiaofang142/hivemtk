@@ -138,10 +138,9 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { driver } from 'driver.js'
-import 'driver.js/dist/driver.css'
 import { getCustomerMessages } from '@/api/customer360.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
@@ -180,7 +179,6 @@ const located = ref(false)
 const failed = ref(false)
 const loading = ref(false)
 const controls = ref(null)
-let guide
 let pending
 
 const channelName = channel => catalog.channelLabel(channel) || channel || '—'
@@ -194,8 +192,10 @@ function speakerLabel(item) {
   return inbound(item) ? text.value.customer : text.value.team
 }
 function showGuide() {
-  guide = driver()
-  guide.highlight({ element: controls.value, popover: { title: text.value.title, description: text.value.guide } })
+  ElMessageBox.alert(text.value.guide, text.value.title, {
+    confirmButtonText: locale.value.startsWith('zh') ? '知道了' : 'OK',
+    customClass: 'crm-source-guide-dialog'
+  }).catch(() => {})
 }
 function changeSource(key) {
   selectedKey.value = key
@@ -246,7 +246,6 @@ watch([() => props.customerId, initialAccount], () => {
 }, { immediate: true })
 onBeforeUnmount(() => {
   pending?.abort()
-  guide?.destroy()
 })
 </script>
 

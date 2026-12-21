@@ -40,15 +40,21 @@
             @row-click="selectStaff"
           >
             <el-table-column
-              prop="id"
               label="ID"
               width="80"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.id || row.staff_id || '-' }}
+              </template>
+            </el-table-column>
             <el-table-column
-              prop="name"
               label="姓名"
               min-width="120"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.name || row.staff_name || row.agent_name || '-' }}
+              </template>
+            </el-table-column>
             <el-table-column
               label="综合分"
               width="100"
@@ -302,9 +308,9 @@
               >
                 <el-option
                   v-for="s in otherStaffs"
-                  :key="s.id"
-                  :label="`${s.name} (${Math.round(s.overall_score || s.overallScore || 0)}分)`"
-                  :value="s.id"
+                  :key="s.id || s.staff_id"
+                  :label="`${s.name || s.staff_name || s.id || s.staff_id} (${Math.round(s.overall_score || s.overallScore || 0)}分)`"
+                  :value="s.id || s.staff_id"
                 />
               </el-select>
               <div
@@ -415,9 +421,11 @@ const svgRadius = 150
 const filteredStaffs = computed(() => {
   if (!search.value) return staffs.value
   const kw = search.value.toLowerCase()
-  return staffs.value.filter(
-    (s) => String(s.id).includes(kw) || s.name?.toLowerCase().includes(kw)
-  )
+  return staffs.value.filter((s) => {
+    const id = s.id || s.staff_id
+    const name = s.name || s.staff_name || ''
+    return String(id ?? '').includes(kw) || name.toLowerCase().includes(kw)
+  })
 })
 
 const otherStaffs = computed(() => {

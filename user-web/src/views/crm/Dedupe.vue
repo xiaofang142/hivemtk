@@ -50,7 +50,7 @@
             multiple
             collapse-tags
             clearable
-            :placeholder="label('customer')"
+            :placeholder="scopePlaceholder"
             class="scope-select"
           >
             <el-option
@@ -342,6 +342,13 @@ import { isUserReportedError } from '@/utils/errorReporting'
 
 const { t, locale } = useI18n({ useScope: 'local', messages: crmDedupeMessages, missingWarn: false, fallbackWarn: false })
 const label = key => t(`dedupe.${key}`)
+const scopePlaceholder = computed(() => {
+  const translated = t('dedupe.scopeHint')
+  if (translated && translated !== 'dedupe.scopeHint') return translated
+  return String(locale.value || '').startsWith('zh')
+    ? '默认扫描客户，可选关联档案类型'
+    : 'Default: customers; optionally add related record types'
+})
 const fieldLabel = field => Object.hasOwn(crmDedupeMessages.zh.dedupe, field) ? label(field) : field
 const sides = ['left', 'right']
 const entityOptions = ['Contact', 'Supplier', 'ServiceProvider']
