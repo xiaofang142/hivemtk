@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,7 @@ func RegisterSupplyChainQueryRoutes(auth *gin.RouterGroup, database *gorm.DB) {
 	group.GET("/customer360", queryController.Customer360)
 	group.GET("/chat", queryController.Chat)
 	group.GET("/items", queryController.Items)
+	group.GET("/lead-marks", supplyChainLeadMarksHandler(database))
 }
 
 type supplyChainQueryRouteExecutor struct {
@@ -318,4 +320,89 @@ func sortedUniqueSupplyChainQueryStrings(values []string) []string {
 	}
 	sort.Strings(unique)
 	return unique
+}
+
+type supplyChainLeadMark struct {
+	MessageHubID int64    `json:"message_hub_id"`
+	IsLead       bool     `json:"is_supply_chain_lead"`
+	Roles        []string `json:"roles"`
+	ItemCount    int64    `json:"item_count"`
+}
+
+func supplyChainLeadMarksHandler(database *gorm.DB) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		tenantID, ok := tenant.FromContext(ctx.Request.Context())
+		if !ok || tenantID == 0 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "tenant required"})
+			return
+		}
+		raw := strings.TrimSpace(ctx.Query("message_ids"))
+		if raw == "" {
+			ctx.JSON(http.StatusOK, gin.H{"items": []supplyChainLeadMark{}})
+			return
+		}
+		parts := strings.Split(raw, ",")
+		ids := make([]int64, 0, len(parts))
+		seen := map[int64]bool{}
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			n, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || n <= 0 || seen[n] {
+				continue
+			}
+			seen[n] = true
+			ids = append(ids, n)
+		}
+		if len(ids) == 0 {
+			ctx.JSON(http.StatusOK, gin.H{"items": []supplyChainLeadMark{}})
+			return
+		}
+		type row struct {
+			MessageHubID int64
+			Role         string
+			ItemCount    int64
+		}
+		var rows []row
+		err := database.WithContext(ctx.Request.Context()).Raw(`
+			SELECT t.source_message_id AS message_hub_id, i.role AS role, COUNT(DISTINCT i.id) AS item_count
+			FROM supply_chain_tasks t
+			JOIN supply_chain_task_items ti ON ti.tenant_id=t.tenant_id AND ti.task_id=t.id
+			JOIN supply_chain_items i ON i.tenant_id=ti.tenant_id AND i.id=ti.item_id
+			WHERE t.tenant_id=? AND t.source_message_id IN ?
+			GROUP BY t.source_message_id, i.role
+		`, tenantID, ids).Scan(&rows).Error
+		if err != nil {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		byID := map[int64]*supplyChainLeadMark{}
+		for _, r := range rows {
+			m := byID[r.MessageHubID]
+			if m == nil {
+				m = &supplyChainLeadMark{MessageHubID: r.MessageHubID, IsLead: true}
+				byID[r.MessageHubID] = m
+			}
+			m.ItemCount += r.ItemCount
+			exists := false
+			for _, role := range m.Roles {
+				if role == r.Role {
+					exists = true
+					break
+				}
+			}
+			if !exists {
+				m.Roles = append(m.Roles, r.Role)
+			}
+		}
+		out := make([]supplyChainLeadMark, 0, len(byID))
+		for _, id := range ids {
+			if m, ok := byID[id]; ok {
+				out = append(out, *m)
+			}
+		}
+		ctx.JSON(http.StatusOK, gin.H{"items": out})
+	}
 }

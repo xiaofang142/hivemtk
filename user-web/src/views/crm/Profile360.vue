@@ -345,6 +345,31 @@
         </el-card>
         <el-card shadow="never">
           <template #header>
+            供应链资料库（需求 / 服务）
+          </template>
+          <div v-loading="supplyLoading">
+            <div style="font-weight:600;margin:8px 0;">需求资料库（买方）</div>
+            <el-table :data="supplyBuyerItems" size="small" empty-text="暂无需求资料" style="margin-bottom:16px;">
+              <el-table-column prop="title" label="需求标题" min-width="160" />
+              <el-table-column prop="product_service_type" label="类型" min-width="120" />
+              <el-table-column prop="description" label="需求描述" min-width="220" show-overflow-tooltip />
+              <el-table-column prop="price_summary" label="价格/预算" min-width="140" />
+              <el-table-column prop="status" label="状态" min-width="90" />
+              <el-table-column prop="source_account_id" label="来源账号" min-width="100" />
+            </el-table>
+            <div style="font-weight:600;margin:8px 0;">服务/产品资料库（卖方）</div>
+            <el-table :data="supplySellerItems" size="small" empty-text="暂无服务资料">
+              <el-table-column prop="title" label="服务标题" min-width="160" />
+              <el-table-column prop="product_service_type" label="类型" min-width="120" />
+              <el-table-column prop="description" label="服务描述" min-width="220" show-overflow-tooltip />
+              <el-table-column prop="price_summary" label="报价" min-width="140" />
+              <el-table-column prop="status" label="状态" min-width="90" />
+              <el-table-column prop="source_account_id" label="来源账号" min-width="100" />
+            </el-table>
+          </div>
+        </el-card>
+        <el-card shadow="never">
+          <template #header>
             {{ t('history') }}
           </template>
           <div v-if="sectionError('merge_history')">
@@ -397,6 +422,7 @@ import { parseQuery, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
 import { getCustomerEvents } from '@/api/customer360'
+import { listSupplyChainItems } from '@/api/supplyChain'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { isUserReportedError } from '@/utils/errorReporting'
 import CRMIndustrySearch from './CRMIndustrySearch.vue'
@@ -425,7 +451,43 @@ const timelineError = ref('')
 const events = ref([])
 const suggestions = ref([])
 const aiLoading = ref(false)
+const supplyBuyerItems = ref([])
+const supplySellerItems = ref([])
+const supplyLoading = ref(false)
 let generation = 0
+
+async function loadSupplyChainMaterials(id) {
+  supplyBuyerItems.value = []
+  supplySellerItems.value = []
+  if (!id) return
+  supplyLoading.value = true
+  try {
+    const [buyer, seller] = await Promise.all([
+      listSupplyChainItems({ customer_id: id, role: 'buyer', page: 1, page_size: 20 }),
+      listSupplyChainItems({ customer_id: id, role: 'seller', page: 1, page_size: 20 })
+    ])
+    const norm = (res) => (res?.items || res?.data?.items || res?.list || []).map((it) => {
+      const rev = it.current_revision || it.revision || it
+      const price = rev.price || rev.price_json || it.price || {}
+      const raw = typeof price === 'string' ? price : (price.raw || [price.currency, price.amount || price.min_amount, price.unit].filter(Boolean).join(' '))
+      return {
+        ...it,
+        title: rev.title || it.title || '',
+        product_service_type: rev.product_service_type || it.product_service_type || '',
+        description: rev.description || it.description || '',
+        price_summary: raw || it.price_summary || '',
+        status: it.status || rev.status || ''
+      }
+    })
+    supplyBuyerItems.value = norm(buyer)
+    supplySellerItems.value = norm(seller)
+  } catch (_) {
+    supplyBuyerItems.value = []
+    supplySellerItems.value = []
+  } finally {
+    supplyLoading.value = false
+  }
+}
 
 function sectionError(key) {
   const state = view.value?.sub_states?.[key]
@@ -484,6 +546,7 @@ async function loadView() {
       return
     }
     view.value = response
+    loadSupplyChainMaterials(id)
     if (route.hash === '#crm-sources') await showSource()
   } catch (failure) {
     if (generation !== current) return
