@@ -296,6 +296,7 @@
               :customer-id="String(current.id)"
               :session-id="String(route.query?.session_id || '')"
               :message-id="String(route.query?.message_id || '')"
+              auto-load
             />
             <CRMSourceHistory
               v-if="activeTab === 'communications'"
