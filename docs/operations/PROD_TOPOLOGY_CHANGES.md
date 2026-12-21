@@ -6,6 +6,8 @@
 - 备份二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-084319`；容器启动 `2026-12-21T00:44:09.348090724Z`；部署前 schema 身份 `f587c2eebcb56fc6…`；迁移 `v3.183.0` 于 `2026-12-21 08:44:18+08` 状态 `completed`。线上 tenant 18 两个既有绑定已转换为 `auto-tenant-18` 隐式负责人组，账号 `23`、`4` 均在活动认证 scope `active` 中，分配关系 2 条；负责人均为用户 18，运行期按员工/渠道去重。
 - 健康检查：容器内通过、公网 `/api/health` HTTP 200 `status=ok`、默认口令探针 GREEN；`PUT /api/supply-chain/config/account-bindings` 未登录返回 401（路由存在），`GET /api/supply-chain/config/bindings` 返回 401。
 - 链 D 前端发布：源码 `9b752cff5`，buildId `9b752cff5-1797813997238`，入口 `assets/index-BUVAcAFa.js`，快照 `user-web.snapshot-20261221-084642.tgz`；构建后 dist rsync 至 `/www/wwwroot/hivemtk/user-web/`（`.user.ini` 保护文件排除），公网入口与本地一致且 HTTP 200。前端配置页移除通知组/撮合范围版本输入，仅保留智能体、账号绑定（可检索账号下拉、负责人展示）与成员管理工作台入口。
+- 09:36 链 A 补发 `577480031`（修复负责人外部补发渠道、站内通知旧外部钩子重复、隐式组派发跳过个人 ACL 预检、无来源账号时不误用负责人路由）；本地与远端二进制 SHA-256 `0243e12fe23bbb1829cee4edcc08780224d76edf577bb34ead344f4b10d64e7d`，容器启动 `2026-12-21T01:36:05.87994168Z`，回滚点 `user-server.bak-20261221-093436`，健康检查与默认口令探针通过，新路由 `PUT /api/supply-chain/config/account-bindings` 未登录 401。
+- 全面回归：前端 `vitest run` 308 文件 3332 用例全部通过；后端定向回归 `internal/repository -run SupplyChain`、`internal/router -run SupplyChain`、`internal/controller -run SupplyChain`、`internal/service -run 'SupplyChain|LeadNotify|EmployeeNotify'` 全部通过；同步修正 `category_mismatch` 待确认行为对应的 4 个旧测试断言（提交 `9d813468c`，纯测试提交未触发 API 重发）。`go vet` 受影响包与层级边界检查通过。
 
 ## 2026-12-20 · 供应链智能体候选 API 发布（链 A）
 
