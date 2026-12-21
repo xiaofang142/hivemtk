@@ -120,7 +120,7 @@ func (service *supplyChainEmployeeActionService) RecordSupplyChainEmployeeAction
 	if observation && request.CustomerID == "" {
 		if resolver, ok := service.authorizer.(SupplyChainEmployeeActionCustomerResolver); ok {
 			derivedCustomer, err := resolver.ResolveSupplyChainEmployeeActionCustomer(ctx, authorizationRequest)
-			if err != nil || strings.TrimSpace(derivedCustomer) == "" {
+			if err != nil {
 				return nil, ErrSupplyChainEmployeeActionUnavailable
 			}
 			request.CustomerID = strings.TrimSpace(derivedCustomer)

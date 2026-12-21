@@ -175,3 +175,45 @@ func TestMessageHubHistory_RecentCustomerMessagesKeepsTriggerScopeAndAuthor(t *t
 		}
 	}
 }
+
+func TestMessageHubHistory_InboundCustomerMessagesExcludeOutboundAndPreserveLimit(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{})
+	repository := NewMessageHubRepositoryWithDB(database)
+	ctx := tenant.OnlyTenant(context.Background(), 53)
+	occurredAt := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	rows := []model.MessageHub{
+		{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "old inbound", MsgID: "inbound-1", SentAt: occurredAt.Add(-time.Hour), OccurredAt: timePointer(occurredAt.Add(-time.Hour))},
+		{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "bot reply", MsgID: "outbound-1", SentAt: occurredAt.Add(-30 * time.Minute), OccurredAt: timePointer(occurredAt.Add(-30 * time.Minute))},
+		{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "trigger", MsgID: "inbound-2", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)},
+	}
+	for index := range rows {
+		if err := database.WithContext(ctx).Create(&rows[index]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index := 0; index < 100; index++ {
+		row := model.MessageHub{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "filler", MsgID: fmt.Sprintf("outbound-filler-%d", index), SentAt: occurredAt.Add(time.Duration(index+1) * time.Second), OccurredAt: timePointer(occurredAt.Add(time.Duration(index+1) * time.Second))}
+		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	messages, err := repository.ListRecentCustomerInboundMessages(ctx, &rows[2], 2)
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("inbound-only history must not let outbound messages occupy the window: count=%d err=%v", len(messages), err)
+	}
+	if messages[0].ID != rows[2].ID || messages[1].ID != rows[0].ID {
+		t.Fatalf("unexpected inbound-only ordering: %+v", messages)
+	}
+	groupOrigin := model.MessageHub{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "group", GroupID: "g1", IsGroup: true, Direction: "inbound", SenderID: "member", ReceiverID: "group", Content: "group trigger", MsgID: "group-inbound", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)}
+	if err := database.WithContext(ctx).Create(&groupOrigin).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupOther := model.MessageHub{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "group", GroupID: "g1", IsGroup: true, Direction: "inbound", SenderID: "other", ReceiverID: "group", Content: "other member", MsgID: "group-other", SentAt: occurredAt.Add(-time.Minute), OccurredAt: timePointer(occurredAt.Add(-time.Minute))}
+	if err := database.WithContext(ctx).Create(&groupOther).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupMessages, err := repository.ListRecentCustomerInboundMessages(ctx, &groupOrigin, 20)
+	if err != nil || len(groupMessages) != 1 || groupMessages[0].ID != groupOrigin.ID {
+		t.Fatalf("group inbound context must stay scoped to trigger sender: %+v err=%v", groupMessages, err)
+	}
+}

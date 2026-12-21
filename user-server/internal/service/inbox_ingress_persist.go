@@ -281,14 +281,44 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			if !tenantBound || tenant.IsSystemScope(callbackCtx) || callbackTenantID != persistedHub.TenantID {
 				return nil
 			}
-			binding, authorization, configurationVersion, authorizationErr := writer.FindSupplyChainTaskAuthorization(callbackCtx, persistedHub.TenantID, persistedHub.AccountID)
-			if authorizationErr != nil || !supplyChainIngressEligible(event, persistedHub, trustedLive, backfill, binding, authorization, now) {
-				return authorizationErr
+			namespace := ""
+			if persistedHub.Extra != nil {
+				namespace, _ = persistedHub.Extra["account_namespace"].(string)
+			}
+			canonicalAccountID, accountValid, identityErr := s.hubRepo.SupplyChainCanonicalAccountID(
+				callbackCtx, persistedHub.TenantID, persistedHub.Platform, namespace, persistedHub.AccountID,
+			)
+			if identityErr != nil {
+				logger.Ctx(callbackCtx).Warn().Err(identityErr).
+					Str("channel", event.Channel).Str("account_id", persistedHub.AccountID).
+					Msg("[SupplyChain] 入队账号身份映射失败，已跳过任务")
+				return nil
+			}
+			if !accountValid {
+				return nil
+			}
+			supplyChainHub := *persistedHub
+			supplyChainHub.AccountID = canonicalAccountID
+			binding, authorization, configurationVersion, authorizationErr := writer.FindSupplyChainTaskAuthorization(callbackCtx, supplyChainHub.TenantID, supplyChainHub.AccountID)
+			if authorizationErr != nil {
+				logger.Ctx(callbackCtx).Warn().Err(authorizationErr).
+					Str("channel", event.Channel).Str("account_id", supplyChainHub.AccountID).
+					Msg("[SupplyChain] 入站任务授权校验失败，保留入站消息")
+				return nil
+			}
+			if !supplyChainIngressEligible(event, &supplyChainHub, trustedLive, backfill, binding, authorization, now) {
+				return nil
 			}
 			if binding == nil || authorization == nil || binding.Version != configurationVersion {
 				return nil
 			}
-			return writer.EnqueueSupplyChainTask(callbackCtx, persistedHub.TenantID, event.EventID, persistedHub.ID, binding, authorization)
+			if err := writer.EnqueueSupplyChainTask(callbackCtx, supplyChainHub.TenantID, event.EventID, supplyChainHub.ID, binding, authorization); err != nil {
+				logger.Ctx(callbackCtx).Warn().Err(err).
+					Str("channel", event.Channel).Str("account_id", supplyChainHub.AccountID).
+					Msg("[SupplyChain] 入站任务入队失败，保留入站消息")
+				return nil
+			}
+			return nil
 		})
 
 		if s.inboxSvc != nil && hub.Direction == "inbound" {

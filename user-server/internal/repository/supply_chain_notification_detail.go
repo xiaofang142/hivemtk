@@ -287,7 +287,7 @@ func loadSupplyChainNotificationDetailSide(
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
 	currentMember := false
-	if IsSupplyChainAutoGroupID(group.GroupID) {
+	if IsSupplyChainAutoGroupIDForTenant(tenantID, group.GroupID) {
 		matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, database, tenantID, accountID, group.GroupID, group.Version, employeeUserID, recipientChannel, recipientIdentity)
 		if ownerErr != nil {
 			return SupplyChainNotificationDetailSide{}, errors.Join(ErrSupplyChainNotificationDetailUnavailable, ownerErr)
@@ -408,25 +408,26 @@ func supplyChainNotificationDetailEvidenceMessageID(row model.SupplyChainItemEvi
 }
 
 func loadSupplyChainNotificationDetailAccountDisplay(ctx context.Context, database *gorm.DB, tenantID uint, accountID string) (string, string, error) {
-	accountName := accountID
-	channelName := "unknown"
-	parsed, parseErr := strconv.ParseUint(accountID, 10, 32)
+	parsed, parseErr := strconv.ParseUint(strings.TrimSpace(accountID), 10, 32)
 	if parseErr != nil || parsed == 0 {
-		return accountName, channelName, nil
+		return "", "", ErrSupplyChainNotificationDetailForbidden
 	}
 	var account model.ChannelAccount
-	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, uint(parsed)).First(&account).Error; err != nil {
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND status = 1", tenantID, uint(parsed)).First(&account).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return accountName, channelName, nil
+			return "", "", ErrSupplyChainNotificationDetailForbidden
 		}
 		return "", "", errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
 	}
-	if account.TenantID != tenantID {
+	if account.TenantID != tenantID || uint(account.ID) != uint(parsed) || account.Status != 1 {
 		return "", "", ErrSupplyChainNotificationDetailForbidden
 	}
-	if name := strings.TrimSpace(account.Name); name != "" {
-		accountName = name
+	accountName := strings.TrimSpace(account.Name)
+	if accountName == "" {
+		accountName = accountID
 	}
+	channelName := "unknown"
 	var channel model.Channel
 	if err := database.WithContext(ctx).Where("id = ?", account.ChannelID).First(&channel).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

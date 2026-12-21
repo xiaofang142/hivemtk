@@ -309,7 +309,7 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 	if channel.ID != 0 {
 		accountContext.ChannelCode = channel.Code
 	}
-	if IsSupplyChainAutoGroupID(accountContext.Binding.AccountGroupID) && accountContext.Binding.AccountGroupVersion > 0 {
+	if IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Binding.AccountGroupID) && accountContext.Binding.AccountGroupVersion > 0 {
 		snapshots, snapshotErr := loadSupplyChainOwnerSnapshots(ctx, database, tenantID, accountID, accountContext.Binding.AccountGroupID, accountContext.Binding.AccountGroupVersion)
 		if snapshotErr != nil {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable

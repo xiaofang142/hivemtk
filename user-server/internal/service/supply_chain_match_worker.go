@@ -599,11 +599,11 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 				}
 				seenEmployees[snapshot.EmployeeUserID] = true
 				dedupeKey := strconv.FormatUint(uint64(snapshot.EmployeeUserID), 10) + "|" + channel
-				if repository.IsSupplyChainAutoGroupID(accountContext.Group.GroupID) && notifiedRecipients[dedupeKey] {
+				if repository.IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Group.GroupID) && notifiedRecipients[dedupeKey] {
 					continue
 				}
 				var visibility SupplyChainNotificationVisibilityResult
-				if repository.IsSupplyChainAutoGroupID(accountContext.Group.GroupID) {
+				if repository.IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Group.GroupID) {
 					visibility = SupplyChainNotificationVisibilityResult{
 						Buyer:  supplyChainOwnerVisibilityResult(buyerTarget),
 						Seller: supplyChainOwnerVisibilityResult(sellerTarget),
@@ -634,7 +634,7 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 				notifiedRecipients[dedupeKey] = true
 			}
 			if len(recipients) == 0 {
-				if repository.IsSupplyChainAutoGroupID(accountContext.Group.GroupID) {
+				if repository.IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Group.GroupID) {
 					continue
 				}
 				return nil, SupplyChainMatchWorkerFailureAccountNotReady

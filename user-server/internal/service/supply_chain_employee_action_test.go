@@ -80,6 +80,42 @@ func TestSupplyChainEmployeeActionService_ValidatesTenantActorAndDismissReason(t
 	}
 }
 
+type employeeActionResolverStub struct {
+	employeeActionContextAuthorizerStub
+	customer string
+	err      error
+	calls    int
+}
+
+func (stub *employeeActionResolverStub) ResolveSupplyChainEmployeeActionCustomer(_ context.Context, _ service.SupplyChainEmployeeActionAuthorizationRequest) (string, error) {
+	stub.calls++
+	return stub.customer, stub.err
+}
+
+func TestSupplyChainEmployeeActionService_AllowsObservationWithoutDerivedCustomer(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	ctx := tenant.WithTenantID(context.Background(), 19)
+	repositoryStub := &employeeActionRecordingRepository{}
+	authorizerStub := &employeeActionResolverStub{employeeActionContextAuthorizerStub: employeeActionContextAuthorizerStub{allowed: true}}
+	actionService := service.NewSupplyChainEmployeeActionService(repositoryStub, authorizerStub)
+	for _, action := range []string{"read", "opened", "source_clicked"} {
+		request := service.SupplyChainEmployeeActionRequest{
+			TenantID: 19, NotificationID: "notification-1", ActorUserID: 23,
+			Action: action, BeforeState: "unhandled", AfterState: "unhandled",
+		}
+		if _, err := actionService.RecordSupplyChainEmployeeAction(ctx, request); err != nil {
+			t.Fatalf("观察动作 %s 无可派生客户时应成功: %v", action, err)
+		}
+	}
+	if repositoryStub.calls != 3 || repositoryStub.write.CustomerID != "" || authorizerStub.calls != 3 {
+		t.Fatalf("观察动作空客户须保留空客户记录: calls=%d write=%+v resolver=%d", repositoryStub.calls, repositoryStub.write, authorizerStub.calls)
+	}
+}
+
 type employeeActionAuthorizerStub struct {
 	allowed bool
 	calls   int

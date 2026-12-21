@@ -484,3 +484,65 @@ func TestSupplyChainOutboxDispatcherRejectsDraftTemplate(t *testing.T) {
 		}
 	}
 }
+
+func updateSupplyChainDispatcherSummaryTemplate(t *testing.T, fixture *supplyChainRuntimeFixture) {
+	t.Helper()
+	variables := []SupplyChainNotificationVariableSchema{
+		{Name: SupplyChainNotificationDispatchVariableDetailURL, Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 256},
+		{Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1024},
+		{Name: "seller_summary", Type: SupplyChainNotificationVariableTypeString, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1024},
+	}
+	raw, err := json.Marshal(variables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainNotificationTemplateRevision{}).
+		Where("tenant_id = ? AND template_key = ? AND version = ?", fixture.tenantID, "wecom", 1).
+		Updates(map[string]any{
+			"body":                 "需求 {{ buyer_summary }}，匹配供给 {{ seller_summary }}，请登录 {{ detail_url }} 查看。",
+			"variable_schema_json": string(raw),
+		})
+	if result.Error != nil || result.RowsAffected != 1 {
+		t.Fatalf("update summary template failed: rows=%d err=%v", result.RowsAffected, result.Error)
+	}
+}
+
+func TestSupplyChainOutboxDispatcherSummaryTemplateFailsClosedWithoutVisibility(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	updateSupplyChainDispatcherSummaryTemplate(t, fixture)
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{deny: true}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Listed != 2 || report.Denied != 2 || report.Sent != 0 || len(sender.requests) != 0 {
+		t.Fatalf("summary template must fail closed without complete visibility: report=%+v requests=%d", report, len(sender.requests))
+	}
+	for _, delivery := range fixture.outboxDeliveries(t) {
+		if delivery.Status != "failed" || delivery.AttemptCount != 1 || delivery.FailureCode != SupplyChainDeliveryFailurePermanent {
+			t.Fatalf("summary visibility denial must become terminal failed: %+v", delivery)
+		}
+	}
+}
+
+func TestSupplyChainOutboxDispatcherSummaryTemplateRendersWhenVisibilityProven(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	fixture.publishPendingOutbox(t)
+	updateSupplyChainDispatcherSummaryTemplate(t, fixture)
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Sent != 2 || report.Denied != 0 || len(sender.requests) != 2 {
+		t.Fatalf("proven visibility must render summaries: report=%+v requests=%d", report, len(sender.requests))
+	}
+	for _, request := range sender.requests {
+		if !strings.Contains(request.Body, "抖音信息流投放") || !strings.Contains(request.Body, "/supply-chain/notifications/") {
+			t.Fatalf("summary template did not render expected summaries: %+v", request)
+		}
+	}
+}

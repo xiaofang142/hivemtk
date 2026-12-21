@@ -214,14 +214,16 @@ func (repository *supplyChainTaskRepository) ListDueSupplyChainTaskIDs(ctx conte
 }
 
 func (repository *supplyChainTaskRepository) ListRecentSupplyChainContextMessages(ctx context.Context, origin *model.MessageHub, limit int) ([]model.MessageHub, error) {
-	if repository == nil || repository.db == nil {
+	if repository == nil || repository.db == nil || origin == nil {
 		return nil, ErrSupplyChainContextUnavailable
 	}
-	messages, err := NewMessageHubRepositoryWithDB(repository.db).ListRecentCustomerMessages(ctx, origin, limit)
+	queryOrigin := *origin
+	queryOrigin.AccountID = supplyChainMessageQueryAccountID(origin)
+	messages, err := NewMessageHubRepositoryWithDB(repository.db).ListRecentCustomerInboundMessages(ctx, &queryOrigin, limit)
 	if err != nil {
 		return nil, err
 	}
-	return messages, nil
+	return repository.canonicalizeMessages(ctx, origin.TenantID, messages)
 }
 
 func (repository *supplyChainTaskRepository) FreezeSupplyChainTaskContext(ctx context.Context, tenantID uint, taskID, leaseToken string, snapshot model.SupplyChainContextSnapshot, now time.Time) (*model.SupplyChainTask, error) {
@@ -331,7 +333,18 @@ func (repository *supplyChainTaskRepository) LoadFrozenSupplyChainContext(ctx co
 	orderedMessages := make([]model.MessageHub, 0, len(snapshot.Messages))
 	for _, reference := range snapshot.Messages {
 		message, exists := storedByID[reference.ID]
-		if !exists || message.TenantID != tenantID || message.ID == 0 || message.Platform != reference.Platform || message.AccountID != reference.AccountID || message.ConversationID != reference.ConversationID || message.SenderID != reference.SenderID || message.Direction != reference.Direction || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
+		if !exists {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		canonical, valid, err := canonicalizeSupplyChainMessageHub(ctx, repository.db, tenantID, &message)
+		if err != nil {
+			return nil, err
+		}
+		if !valid {
+			return nil, ErrSupplyChainContextUnavailable
+		}
+		message = *canonical
+		if message.TenantID != tenantID || message.ID == 0 || message.Platform != reference.Platform || message.AccountID != reference.AccountID || message.ConversationID != reference.ConversationID || message.SenderID != reference.SenderID || message.Direction != reference.Direction || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
 			return nil, ErrSupplyChainContextUnavailable
 		}
 		occurredAt := message.OccurredAt
@@ -370,7 +383,7 @@ func (store *SupplyChainExtractionSourceStore) ReauthorizeSupplyChainSource(ctx 
 	}
 	var hub model.MessageHub
 	err := store.database.WithContext(ctx).
-		Where("tenant_id = ? AND id = ? AND account_id = ? AND direction = ?", tenantID, systemMessageID, accountID, "inbound").
+		Where("tenant_id = ? AND id = ? AND direction = ?", tenantID, systemMessageID, "inbound").
 		First(&hub).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrSupplyChainExtractionSourceUnavailable
@@ -378,8 +391,16 @@ func (store *SupplyChainExtractionSourceStore) ReauthorizeSupplyChainSource(ctx 
 	if err != nil {
 		return nil, err
 	}
+	canonical, valid, err := canonicalizeSupplyChainMessageHub(ctx, store.database, tenantID, &hub)
+	if err != nil {
+		return nil, err
+	}
+	if !valid || canonical.AccountID != accountID {
+		return nil, ErrSupplyChainExtractionSourceUnavailable
+	}
+	hub = *canonical
 	if hub.TenantID != tenantID || hub.ID == 0 || uint64(hub.ID) != systemMessageID ||
-		hub.AccountID != accountID || hub.Direction != "inbound" || hub.RecalledAt != nil ||
+		hub.Direction != "inbound" || hub.RecalledAt != nil ||
 		strings.TrimSpace(hub.Platform) == "" || strings.TrimSpace(hub.ConversationID) == "" ||
 		strings.TrimSpace(hub.SenderID) == "" || strings.TrimSpace(hub.Content) == "" {
 		return nil, ErrSupplyChainExtractionSourceUnavailable

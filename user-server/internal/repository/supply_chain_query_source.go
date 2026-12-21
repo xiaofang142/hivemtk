@@ -76,12 +76,35 @@ func (store *SupplyChainQuerySourceStore) LoadSupplyChainQuerySourceMessage(
 		if err != nil {
 			return nil, err
 		}
-		return &hub, nil
+		canonical, valid, canonicalErr := canonicalizeSupplyChainMessageHub(ctx, database, tenantID, &hub)
+		if canonicalErr != nil {
+			return nil, canonicalErr
+		}
+		if !valid || canonical.AccountID != accountID {
+			return nil, nil
+		}
+		return canonical, nil
+	}
+	queryAccountID := accountID
+	if parsedAccountID, parseErr := strconv.ParseUint(accountID, 10, 32); parseErr == nil && parsedAccountID > 0 {
+		var account model.ChannelAccount
+		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, uint(parsedAccountID)).First(&account).Error; err == nil {
+			var channel model.Channel
+			if err := database.WithContext(ctx).Where("id = ?", account.ChannelID).First(&channel).Error; err == nil {
+				code := strings.ToLower(strings.TrimSpace(channel.Code))
+				if _, platformChannel := platformAccountSources[code]; platformChannel {
+					if platformAccountID, lookupErr := (&platformChannelAccountRepo{db: database}).
+						PlatformAccountIDFor(ctx, code, uint(parsedAccountID)); lookupErr == nil {
+						queryAccountID = strconv.FormatUint(uint64(platformAccountID), 10)
+					}
+				}
+			}
+		}
 	}
 	var rows []model.MessageHub
 	err := database.WithContext(ctx).
 		Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = ?",
-			tenantID, accountID, sessionID, messageID, "inbound").
+			tenantID, queryAccountID, sessionID, messageID, "inbound").
 		Limit(2).Find(&rows).Error
 	if err != nil {
 		return nil, err
@@ -89,7 +112,14 @@ func (store *SupplyChainQuerySourceStore) LoadSupplyChainQuerySourceMessage(
 	if len(rows) != 1 {
 		return nil, nil
 	}
-	return &rows[0], nil
+	canonical, valid, canonicalErr := canonicalizeSupplyChainMessageHub(ctx, database, tenantID, &rows[0])
+	if canonicalErr != nil {
+		return nil, canonicalErr
+	}
+	if !valid || canonical.AccountID != accountID {
+		return nil, nil
+	}
+	return canonical, nil
 }
 
 func (store *SupplyChainQuerySourceStore) LoadSupplyChainQuerySourceCustomers(

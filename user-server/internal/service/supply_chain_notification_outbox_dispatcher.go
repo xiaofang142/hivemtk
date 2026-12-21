@@ -347,18 +347,27 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 	sellerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
 		Item: dispatchContext.SellerItem, Revision: dispatchContext.SellerRevision, Evidence: dispatchContext.SellerEvidence,
 	})
-	if !repository.IsSupplyChainAutoGroupID(eventAccount.Group.GroupID) {
-		if _, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
+	summariesAuthorized := repository.IsSupplyChainAutoGroupIDForTenant(tenantID, eventAccount.Group.GroupID)
+	if !summariesAuthorized {
+		visibility, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
 			TenantID: tenantID, EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
 			GroupID: eventAccount.Group.GroupID, GroupVersion: eventAccount.Group.Version,
 			Buyer: buyerTarget, Seller: sellerTarget,
-		}); err != nil {
+		})
+		if err != nil {
 			return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
 		}
+		summariesAuthorized = supplyChainOutboxVisibilityComplete(visibility, len(buyerTarget.Sources), len(sellerTarget.Sources))
 	}
 	detailLink := "/supply-chain/notifications/" + dispatchContext.Event.ID + "/recipients/" + strconv.FormatUint(dispatchContext.Recipient.ID, 10)
-	buyerSummary := supplyChainOutboxItemSummary(dispatchContext.BuyerItem, dispatchContext.BuyerRevision)
-	sellerSummary := supplyChainOutboxItemSummary(dispatchContext.SellerItem, dispatchContext.SellerRevision)
+	buyerSummary := ""
+	sellerSummary := ""
+	if summariesAuthorized {
+		buyerSummary = supplyChainOutboxItemSummary(dispatchContext.BuyerItem, dispatchContext.BuyerRevision)
+		sellerSummary = supplyChainOutboxItemSummary(dispatchContext.SellerItem, dispatchContext.SellerRevision)
+	} else if supplyChainOutboxTemplateDeclaresSummaries(dispatchContext.Template) {
+		return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
+	}
 	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, detailLink, buyerSummary, sellerSummary)
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
@@ -478,6 +487,37 @@ func supplyChainOutboxScopeDenial(tenantID uint, dispatchContext *repository.Sup
 		return "scope_not_current"
 	}
 	return ""
+}
+
+func supplyChainOutboxVisibilityComplete(result SupplyChainNotificationVisibilityResult, buyerSources, sellerSources int) bool {
+	sideComplete := func(side SupplyChainNotificationVisibilitySideResult, expectedSources int) bool {
+		if !side.Proven || !side.Customer || !side.Item || expectedSources <= 0 || len(side.Sources) != expectedSources {
+			return false
+		}
+		for _, visible := range side.Sources {
+			if !visible {
+				return false
+			}
+		}
+		return true
+	}
+	return sideComplete(result.Buyer, buyerSources) && sideComplete(result.Seller, sellerSources)
+}
+
+func supplyChainOutboxTemplateDeclaresSummaries(revision *model.SupplyChainNotificationTemplateRevision) bool {
+	if revision == nil {
+		return false
+	}
+	var variables []SupplyChainNotificationVariableSchema
+	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &variables); err != nil {
+		return true
+	}
+	for _, variable := range variables {
+		if variable.Name == "buyer_summary" || variable.Name == "seller_summary" {
+			return true
+		}
+	}
+	return false
 }
 
 func supplyChainOutboxItemSummary(item model.SupplyChainItem, revision model.SupplyChainItemRevision) string {

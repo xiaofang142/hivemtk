@@ -329,7 +329,8 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 		if expectedVersion == 0 || current.Version != expectedVersion {
 			return ErrSupplyChainConfigVersionConflict
 		}
-		if enabled {
+		autoManaged := IsSupplyChainAutoGroupIDForTenant(binding.TenantID, current.AccountGroupID)
+		if enabled && !autoManaged {
 			if err := verifySupplyChainConfigBindingGroup(transaction, current); err != nil {
 				return err
 			}
@@ -353,6 +354,14 @@ func (repository *supplyChainConfigRepository) UpsertBinding(ctx context.Context
 		current.AgentID = binding.AgentID
 		current.Enabled = enabled
 		current.Version = nextVersion
+		if autoManaged {
+			if err := synchronizeSupplyChainAutoOwnerConfiguration(ctx, transaction, actorUserID, binding.TenantID); err != nil {
+				return err
+			}
+			if err := transaction.Where("tenant_id = ? AND id = ?", binding.TenantID, current.ID).First(&current).Error; err != nil {
+				return err
+			}
+		}
 		result = current
 		return nil
 	})

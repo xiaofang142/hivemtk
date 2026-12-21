@@ -30,6 +30,7 @@ const (
 	SupplyChainNotificationPublicationViewFull     = "full"
 	SupplyChainNotificationPublicationViewSafeTask = "safe_task"
 	supplyChainNotificationPublicationSafeTaskText = "有一条新的供需线索待处理"
+	supplyChainNotificationPublicationMaxEvents = 8
 )
 
 type SupplyChainNotificationPublicationWrite struct {
@@ -443,7 +444,7 @@ func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyC
 		return SupplyChainNotificationPublicationRecipientResult{}, err
 	}
 	var eventSnapshot *model.SupplyChainAccountGroupSnapshot
-	if IsSupplyChainAutoGroupID(notificationWrite.GroupID) {
+	if IsSupplyChainAutoGroupIDForTenant(write.TenantID, notificationWrite.GroupID) {
 		ctx := transaction.Statement.Context
 		if ctx == nil {
 			ctx = context.Background()
@@ -583,7 +584,7 @@ func buildSupplyChainNotificationPublicationProjection(transaction *gorm.DB, wri
 }
 
 func supplyChainPublicationRecipientIsMember(transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, proof SupplyChainNotificationSideProof, notificationWrite SupplyChainNotificationEventWrite, recipientWrite SupplyChainNotificationRecipientWrite, eventSnapshot *model.SupplyChainAccountGroupSnapshot) (bool, error) {
-	if IsSupplyChainAutoGroupID(proof.GroupID) {
+	if IsSupplyChainAutoGroupIDForTenant(write.TenantID, proof.GroupID) {
 		ctx := transaction.Statement.Context
 		if ctx == nil {
 			ctx = context.Background()
@@ -703,7 +704,7 @@ func validSupplyChainNotificationPublicationWrite(write SupplyChainNotificationP
 	if !validSupplyChainNotificationSideProof(write.TenantID, write.BuyerProof) || !validSupplyChainNotificationSideProof(write.TenantID, write.SellerProof) {
 		return false
 	}
-	if len(write.Notifications) == 0 || len(write.Notifications) > 6 {
+	if len(write.Notifications) == 0 || len(write.Notifications) > supplyChainNotificationPublicationMaxEvents {
 		return false
 	}
 	seenAccounts := make(map[string]bool, len(write.Notifications))

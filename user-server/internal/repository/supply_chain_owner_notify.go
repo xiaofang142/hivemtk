@@ -23,8 +23,8 @@ func SupplyChainAutoGroupID(tenantID uint) string {
 	return fmt.Sprintf("%s%d", supplyChainAutoGroupIDPrefix, tenantID)
 }
 
-func IsSupplyChainAutoGroupID(groupID string) bool {
-	return strings.HasPrefix(strings.TrimSpace(groupID), supplyChainAutoGroupIDPrefix)
+func IsSupplyChainAutoGroupIDForTenant(tenantID uint, groupID string) bool {
+	return tenantID > 0 && strings.TrimSpace(groupID) == SupplyChainAutoGroupID(tenantID)
 }
 
 func supplyChainOwnerChannelIdentity(user *model.SystemUser, channel string) string {
@@ -99,7 +99,7 @@ func loadSupplyChainOwnerSnapshots(
 	groupID string,
 	groupVersion uint,
 ) ([]model.SupplyChainAccountGroupSnapshot, error) {
-	if database == nil || tenantID == 0 || strings.TrimSpace(accountID) == "" {
+	if database == nil || tenantID == 0 || strings.TrimSpace(accountID) == "" || !IsSupplyChainAutoGroupIDForTenant(tenantID, groupID) || groupVersion == 0 {
 		return nil, ErrSupplyChainWorkerRuntimeUnavailable
 	}
 	parsedAccountID, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 32)
@@ -108,7 +108,7 @@ func loadSupplyChainOwnerSnapshots(
 	}
 	var account model.ChannelAccount
 	if err := database.WithContext(ctx).
-		Where("tenant_id = ? AND id = ?", tenantID, uint(parsedAccountID)).
+		Where("tenant_id = ? AND id = ? AND status = 1", tenantID, uint(parsedAccountID)).
 		First(&account).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -189,7 +189,7 @@ func SupplyChainAccountOwnedByEmployee(ctx context.Context, database *gorm.DB, t
 	}
 	var account model.ChannelAccount
 	if err := database.WithContext(ctx).
-		Where("tenant_id = ? AND id = ?", tenantID, uint(parsedAccountID)).
+		Where("tenant_id = ? AND id = ? AND status = 1", tenantID, uint(parsedAccountID)).
 		First(&account).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
@@ -419,29 +419,36 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 		} else if err != nil {
 			return err
 		} else {
-			nextVersion := current.Version + 1
-			if nextVersion == 0 {
-				nextVersion = 1
-			}
-			if err := transaction.Model(&model.SupplyChainAccountBinding{}).
-				Where("tenant_id = ? AND id = ?", tenantID, current.ID).
-				Updates(map[string]any{
+			autoGroupID := SupplyChainAutoGroupID(tenantID)
+			if current.AgentID == agentID && current.Enabled == enabled &&
+				current.AccountGroupID == autoGroupID && current.AccountGroupVersion == 1 {
+				result = current
+			} else {
+				nextVersion := current.Version + 1
+				if nextVersion == 0 {
+					nextVersion = 1
+				}
+				if err := transaction.Model(&model.SupplyChainAccountBinding{}).
+					Where("tenant_id = ? AND id = ?", tenantID, current.ID).
+					Updates(map[string]any{
+						"agent_id": agentID, "enabled": enabled,
+						"account_group_id": autoGroupID, "account_group_version": 1,
+						"version": nextVersion,
+					}).Error; err != nil {
+					return err
+				}
+				oldVersion := current.Version
+				current.AgentID = agentID
+				current.Enabled = enabled
+				current.AccountGroupID = autoGroupID
+				current.AccountGroupVersion = 1
+				current.Version = nextVersion
+				result = current
+				if err := createSupplyChainConfigAudit(transaction, tenantID, "binding", result.ChannelAccountID, actorUserID, "update_binding", reason, oldVersion, nextVersion, map[string]any{
 					"agent_id": agentID, "enabled": enabled,
-					"account_group_id": SupplyChainAutoGroupID(tenantID), "account_group_version": 1,
-					"version": nextVersion,
-				}).Error; err != nil {
-				return err
-			}
-			current.AgentID = agentID
-			current.Enabled = enabled
-			current.AccountGroupID = SupplyChainAutoGroupID(tenantID)
-			current.AccountGroupVersion = 1
-			current.Version = nextVersion
-			result = current
-			if err := createSupplyChainConfigAudit(transaction, tenantID, "binding", result.ChannelAccountID, actorUserID, "update_binding", reason, current.Version-1, nextVersion, map[string]any{
-				"agent_id": agentID, "enabled": enabled,
-			}); err != nil {
-				return err
+				}); err != nil {
+					return err
+				}
 			}
 		}
 		if err := synchronizeSupplyChainAutoOwnerConfiguration(ctx, transaction, actorUserID, tenantID); err != nil {

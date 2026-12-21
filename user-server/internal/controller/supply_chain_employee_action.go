@@ -72,7 +72,7 @@ func (controller *SupplyChainEmployeeActionController) record(ctx *gin.Context, 
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, service.ErrSupplyChainEmployeeActionUnavailable) {
-			status = http.StatusUnauthorized
+			status = http.StatusForbidden
 		} else if errors.Is(err, service.ErrSupplyChainEmployeeActionInvalid) {
 			status = http.StatusBadRequest
 		}
