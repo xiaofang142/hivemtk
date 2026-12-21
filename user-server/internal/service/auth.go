@@ -449,6 +449,22 @@ func (s *AuthService) UpdateOwnProfile(ctx context.Context, userID uint, req *Up
 		return nil, errors.New("修改资料失败")
 	}
 
+	req.RealName = strings.TrimSpace(req.RealName)
+	req.Email = strings.TrimSpace(req.Email)
+	req.Phone = strings.TrimSpace(req.Phone)
+	if req.RealName == "" {
+		return nil, errors.New("姓名不能为空")
+	}
+	if nameLen := len([]rune(req.RealName)); nameLen < 2 || nameLen > 50 {
+		return nil, errors.New("姓名长度需为 2-50 个字符")
+	}
+	if req.Email == "" {
+		return nil, errors.New("邮箱不能为空")
+	}
+	if req.Phone == "" {
+		return nil, errors.New("手机号不能为空")
+	}
+
 	if req.Email != current.Email {
 		exists, err := s.systemUserRepo.EmailExists(ctx, req.Email, userID)
 		if err != nil {

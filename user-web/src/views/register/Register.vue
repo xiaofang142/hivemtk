@@ -306,16 +306,37 @@ const rules = computed(() => ({
 
 const regRules = {
   company_name: [
-    { required: true, message: '请输入公司名称', trigger: 'blur' },
-    { min: 2, max: 100, message: '名称长度需为 2-100 个字符', trigger: 'blur' }
+    {
+      validator: (_rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized) return callback(new Error('请输入公司名称'))
+        if (normalized.length < 2 || normalized.length > 100) return callback(new Error('名称长度需为 2-100 个字符'))
+        return callback()
+      },
+      trigger: 'blur'
+    }
   ],
   real_name: [
-    { required: true, message: '请输入负责人/法人姓名', trigger: 'blur' },
-    { min: 2, max: 32, message: '姓名长度需为 2-32 个字符', trigger: 'blur' }
+    {
+      validator: (_rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized) return callback(new Error('请输入负责人/法人姓名'))
+        if (normalized.length < 2 || normalized.length > 32) return callback(new Error('姓名长度需为 2-32 个字符'))
+        return callback()
+      },
+      trigger: 'blur'
+    }
   ],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
-    { pattern: /^(?:\+?86)?1[3-9]\d{9}$/, message: '手机号格式不正确（中国大陆手机号，兼容 +86）', trigger: 'blur' }
+    {
+      validator: (_rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized) return callback(new Error('请输入手机号'))
+        if (!/^(?:\+?86)?1[3-9]\d{9}$/.test(normalized)) return callback(new Error('手机号格式不正确（中国大陆手机号，兼容 +86）'))
+        return callback()
+      },
+      trigger: 'blur'
+    }
   ],
   license_no: [
     {
@@ -327,15 +348,40 @@ const regRules = {
       trigger: 'blur'
     }
   ],
-  address: [{ required: true, message: '请输入通信地址', trigger: 'blur' }]
+  address: [
+    {
+      validator: (_rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized) return callback(new Error('请输入通信地址'))
+        return callback()
+      },
+      trigger: 'blur'
+    }
+  ]
+}
+
+function normalizeAccountFields () {
+  form.username = String(form.username || '').trim()
+  form.email = String(form.email || '').trim()
+  form.tenant_code = String(form.tenant_code || '').trim()
+}
+
+function normalizeRegistrationFields () {
+  form.company_name = String(form.company_name || '').trim()
+  form.real_name = String(form.real_name || '').trim()
+  form.phone = String(form.phone || '').trim()
+  form.license_no = String(form.license_no || '').trim()
+  form.address = String(form.address || '').trim()
 }
 
 async function next () {
   if (step.value === 0) {
+    normalizeAccountFields()
     const ok = await validateGroup(accountFormRef, ['username', 'password', 'confirmPassword', 'email'])
     if (!ok) return
   }
   if (step.value === 1) {
+    normalizeRegistrationFields()
     const ok = await validateGroup(registrationFormRef, ['company_name', 'real_name', 'phone', 'license_no', 'address'])
     if (!ok) return
   }
@@ -355,11 +401,13 @@ async function submit () {
     ElMessage.warning('请先阅读并确认平台监管责任告知')
     return
   }
+  normalizeAccountFields()
   const accountValid = await validateGroup(accountFormRef, ['username', 'password', 'confirmPassword', 'email'])
   if (!accountValid) {
     step.value = 0
     return
   }
+  normalizeRegistrationFields()
   const registrationValid = await validateGroup(registrationFormRef, ['company_name', 'real_name', 'phone', 'license_no', 'address'])
   if (!registrationValid) {
     step.value = 1

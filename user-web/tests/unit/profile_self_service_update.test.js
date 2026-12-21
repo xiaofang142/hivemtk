@@ -115,8 +115,13 @@ describe('Profile.vue 自助资料更新', () => {
       expect(wrapper.find('input[placeholder="请输入当前密码"]').attributes('type')).toBe('password')
       expect(wrapper.find('input[placeholder="至少 8 位，含大小写字母+数字"]').attributes('type')).toBe('password')
       expect(wrapper.find('input[placeholder="再次输入新密码"]').attributes('type')).toBe('password')
-      const realNameRule = wrapper.vm.rules.real_name.find((rule) => rule.max !== undefined)
-      expect(realNameRule?.max).toBe(50)
+      const realNameRule = wrapper.vm.rules.real_name[0]
+      const run = (value) => new Promise((resolve) => realNameRule.validator({}, value, (err) => resolve(err)))
+      expect(await run('ab')).toBeUndefined()
+      expect(await run('a'.repeat(50))).toBeUndefined()
+      expect((await run('a'))?.message).toBe('姓名长度需为 2-50 个字符')
+      expect((await run('a'.repeat(51)))?.message).toBe('姓名长度需为 2-50 个字符')
+      expect((await run('   '))?.message).toBe('请输入姓名')
     } finally {
       wrapper.unmount()
     }

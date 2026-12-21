@@ -665,8 +665,15 @@ const roleTagType = computed(() => {
 
 const rules = {
   real_name: [
-    { required: true, message: '请输入姓名', trigger: 'blur' },
-    { min: 2, max: 50, message: '姓名长度需为 2-50 个字符', trigger: 'blur' }
+    {
+      validator: (_rule, value, callback) => {
+        const normalized = String(value || '').trim()
+        if (!normalized) return callback(new Error('请输入姓名'))
+        if (normalized.length < 2 || normalized.length > 50) return callback(new Error('姓名长度需为 2-50 个字符'))
+        return callback()
+      },
+      trigger: 'blur'
+    }
   ],
   email: [
     { required: true, message: '请输入邮箱', trigger: 'blur' },
@@ -752,6 +759,9 @@ const loadProfile = async () => {
 const onSave = async () => {
   if (!formRef.value) return
   try {
+    form.real_name = String(form.real_name || '').trim()
+    form.email = String(form.email || '').trim()
+    form.phone = String(form.phone || '').trim()
     await formRef.value.validate()
     saving.value = true
     await http.put('/api/auth/profile', {
