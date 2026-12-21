@@ -10,9 +10,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// GeoSchemaTemplateRepository Schema 模板库仓储
 type GeoSchemaTemplateRepository interface {
-	List(ctx context.Context, page, limit int) ([]*model.GeoSchemaTemplate, int64, error)
+	List(ctx context.Context, page, limit int, pageType string, schemaType string) ([]*model.GeoSchemaTemplate, int64, error)
 	GetByID(ctx context.Context, id string) (*model.GeoSchemaTemplate, error)
 	Create(ctx context.Context, tpl *model.GeoSchemaTemplate) error
 	Update(ctx context.Context, tpl *model.GeoSchemaTemplate) error
@@ -30,10 +29,16 @@ func NewGeoSchemaTemplateRepositoryWithDB(db *gorm.DB) GeoSchemaTemplateReposito
 	return &geoSchemaTemplateRepo{db: db}
 }
 
-func (r *geoSchemaTemplateRepo) List(ctx context.Context, page, limit int) ([]*model.GeoSchemaTemplate, int64, error) {
+func (r *geoSchemaTemplateRepo) List(ctx context.Context, page, limit int, pageType string, schemaType string) ([]*model.GeoSchemaTemplate, int64, error) {
 	var list []*model.GeoSchemaTemplate
 	var total int64
 	q := r.db.WithContext(ctx).Model(&model.GeoSchemaTemplate{})
+	if pageType != "" {
+		q = q.Where("page_type = ?", pageType)
+	}
+	if schemaType != "" {
+		q = q.Where("schema_type = ?", schemaType)
+	}
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}

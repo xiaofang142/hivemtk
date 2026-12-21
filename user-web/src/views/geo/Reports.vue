@@ -380,7 +380,7 @@ const daysParam = () => {
 const loadFormat = async () => {
   formatLoading.value = true
   try {
-    const res = await geoApi.getContentFormatAttribution(daysParam())
+    const res = await geoApi.getContentFormatAttribution({ days: daysParam(), ...dateParams() })
     formatRows.value = res?.rows || []
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error(e.message || '内容格式归因加载失败')

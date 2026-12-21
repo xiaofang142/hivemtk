@@ -24,6 +24,7 @@ type GeoQueryChainRepository interface {
 	BindOneIDToChain(ctx context.Context, chainID, oneID string) (int64, error)
 	// ListSince 列出近 N 天的思维链行（内容类型归因读侧；created_at 窗口）。
 	ListSince(ctx context.Context, since time.Time) ([]*model.GeoQueryChain, error)
+	ListBetween(ctx context.Context, since, until time.Time) ([]*model.GeoQueryChain, error)
 }
 
 type geoQueryChainRepository struct{ db *gorm.DB }
@@ -98,6 +99,16 @@ func (r *geoQueryChainRepository) ListSince(ctx context.Context, since time.Time
 	err := r.db.WithContext(ctx).
 		Where("created_at >= ?", since).
 		Order("created_at ASC").Limit(50000).Find(&rows).Error
+	return rows, err
+}
+
+func (r *geoQueryChainRepository) ListBetween(ctx context.Context, since, until time.Time) ([]*model.GeoQueryChain, error) {
+	var rows []*model.GeoQueryChain
+	q := r.db.WithContext(ctx).Where("created_at >= ?", since)
+	if !until.IsZero() {
+		q = q.Where("created_at < ?", until)
+	}
+	err := q.Order("created_at ASC").Limit(50000).Find(&rows).Error
 	return rows, err
 }
 

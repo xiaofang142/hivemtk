@@ -34,8 +34,7 @@ func NewSchemaTemplateService(repo repository.GeoSchemaTemplateRepository) *Sche
 	return &SchemaTemplateService{repo: repo}
 }
 
-// List 分页查询；limit 上限 200。
-func (s *SchemaTemplateService) List(ctx context.Context, page, limit int) ([]*model.GeoSchemaTemplate, int64, error) {
+func (s *SchemaTemplateService) List(ctx context.Context, page, limit int, pageType string, schemaType string) ([]*model.GeoSchemaTemplate, int64, error) {
 	if page <= 0 {
 		page = 1
 	}
@@ -45,7 +44,7 @@ func (s *SchemaTemplateService) List(ctx context.Context, page, limit int) ([]*m
 	if limit > 200 {
 		limit = 200
 	}
-	return s.repo.List(ctx, page, limit)
+	return s.repo.List(ctx, page, limit, strings.TrimSpace(pageType), strings.TrimSpace(schemaType))
 }
 
 func (s *SchemaTemplateService) Get(ctx context.Context, id string) (*model.GeoSchemaTemplate, error) {

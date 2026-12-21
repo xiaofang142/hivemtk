@@ -109,7 +109,7 @@ func (c *ReportController) ContentFormatAttribution(ctx *gin.Context) {
 		return
 	}
 	days, _ := strconv.Atoi(ctx.DefaultQuery("days", strconv.Itoa(reporting.DefaultWindowDays(ctx.Request.Context()))))
-	res, err := c.analyticsSvc.GetContentFormatAttribution(ctx.Request.Context(), days)
+	res, err := c.analyticsSvc.GetContentFormatAttribution(ctx.Request.Context(), days, ctx.Query("start_date"), ctx.Query("end_date"))
 	if err != nil {
 		response.Error(ctx, http.StatusInternalServerError, "内容类型归因分析失败: "+err.Error())
 		return

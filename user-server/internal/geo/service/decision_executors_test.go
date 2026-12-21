@@ -55,6 +55,10 @@ func (r *stubChainRepo) ListSince(_ context.Context, _ time.Time) ([]*model.GeoQ
 	return r.rows, nil
 }
 
+func (r *stubChainRepo) ListBetween(_ context.Context, _ time.Time, _ time.Time) ([]*model.GeoQueryChain, error) {
+	return r.rows, nil
+}
+
 type stubTaskRepo struct{ rows []*model.GeoContentTask }
 
 func (r *stubTaskRepo) Create(_ context.Context, t *model.GeoContentTask) error {

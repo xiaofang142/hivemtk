@@ -211,8 +211,11 @@ export const geoApi = {
     return http.get('/api/geo/reports/api-costs', params)
   },
 
-  getContentFormatAttribution(days = 30) {
-    return http.get('/api/geo/reports/content-format', { days })
+  getContentFormatAttribution(params = 30) {
+    if (typeof params === 'number') {
+      return http.get('/api/geo/reports/content-format', { days: params })
+    }
+    return http.get('/api/geo/reports/content-format', params)
   },
 
   getConfig() {

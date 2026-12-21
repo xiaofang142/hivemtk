@@ -154,8 +154,11 @@
         <el-form-item label="Hugo 路径">
           <el-input
             v-model="form.hugo_path"
-            placeholder="/data/hivemtk-site"
+            placeholder="/tmp/hivemtk-geo-sites/<tenant_id>/my-site"
           />
+          <div class="field-hint">
+            必须位于服务端 GEO_SITE_ROOT 的当前租户子目录下。
+          </div>
         </el-form-item>
         <el-form-item label="Git 仓库">
           <el-input
@@ -198,6 +201,7 @@
 import { ref, onMounted } from 'vue'
 import { geoApi } from '@/api/geo'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const list = ref([])
 const page = ref(1)
@@ -260,7 +264,7 @@ async function load() {
     list.value = res?.list || []
     total.value = res?.total || 0
   } catch (e) {
-    ElMessage.error(requestErrorMessage(e, '站点列表加载失败'))
+    if (!isUserReportedError(e)) ElMessage.error(requestErrorMessage(e, '站点列表加载失败'))
   } finally {
     loading.value = false
   }
@@ -313,7 +317,7 @@ async function save() {
     dialogVisible.value = false
     await load()
   } catch (e) {
-    ElMessage.error(requestErrorMessage(e, '保存失败'))
+    if (!isUserReportedError(e)) ElMessage.error(requestErrorMessage(e, '保存失败'))
   } finally {
     saving.value = false
   }
@@ -332,7 +336,7 @@ async function remove(row) {
     ElMessage.success('已删除')
     await load()
   } catch (e) {
-    ElMessage.error(requestErrorMessage(e, '删除失败'))
+    if (!isUserReportedError(e)) ElMessage.error(requestErrorMessage(e, '删除失败'))
   } finally {
     deletingId.value = ''
   }

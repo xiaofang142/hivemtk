@@ -191,14 +191,29 @@ type ContentFormatAttributionReport struct {
 	Rows []ContentFormatAttributionRow `json:"rows"`
 }
 
-func (s *GeoDecisionAnalyticsService) GetContentFormatAttribution(ctx context.Context, days int) (*ContentFormatAttributionReport, error) {
+func (s *GeoDecisionAnalyticsService) GetContentFormatAttribution(ctx context.Context, days int, startDate, endDate string) (*ContentFormatAttributionReport, error) {
 	if days <= 0 || days > 90 {
 		days = reporting.DefaultWindowDays(ctx)
 	}
 	if s.chainRepo == nil {
 		return &ContentFormatAttributionReport{Days: days, Rows: []ContentFormatAttributionRow{}}, nil
 	}
-	rows, err := s.chainRepo.ListSince(ctx, time.Now().AddDate(0, 0, -days))
+	var (
+		rows []*model.GeoQueryChain
+		err  error
+	)
+	start, startErr := time.Parse("2006-01-02", strings.TrimSpace(startDate))
+	end, endErr := time.Parse("2006-01-02", strings.TrimSpace(endDate))
+	if startErr == nil && endErr == nil {
+		if end.Before(start) {
+			end = start
+		}
+		until := end.AddDate(0, 0, 1)
+		rows, err = s.chainRepo.ListBetween(ctx, start, until)
+		days = int(until.Sub(start).Hours() / 24)
+	} else {
+		rows, err = s.chainRepo.ListSince(ctx, time.Now().AddDate(0, 0, -days))
+	}
 	if err != nil {
 		return nil, err
 	}

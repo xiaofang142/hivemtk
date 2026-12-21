@@ -60,7 +60,7 @@ func TestGeoSchemaTemplateRepository_TenantScoped(t *testing.T) {
 		t.Fatalf("租户 B 创建失败: %v", err)
 	}
 
-	listA, totalA, err := repo.List(ctxA, 1, 20)
+	listA, totalA, err := repo.List(ctxA, 1, 20, "", "")
 	if err != nil {
 		t.Fatalf("租户 A 列表失败: %v", err)
 	}
@@ -126,5 +126,54 @@ func TestGeoSchemaTemplateRepository_停用值不被列默认值覆盖(t *testin
 	}
 	if got.Active {
 		t.Fatal("显式 active=false 落库变成了 true")
+	}
+}
+
+func TestGeoSchemaTemplateRepository_ListFilters(t *testing.T) {
+	db := gstSetupDB(t)
+	repo := NewGeoSchemaTemplateRepositoryWithDB(db)
+	ctxA := tenant.WithTenantID(context.Background(), gstTenantA)
+
+	if err := repo.Create(ctxA, &model.GeoSchemaTemplate{
+		PageType: "article", SchemaType: "Article", TemplateJSON: datatypes.JSON(`{"@type":"Article"}`), Active: true,
+	}); err != nil {
+		t.Fatalf("create article: %v", err)
+	}
+	if err := repo.Create(ctxA, &model.GeoSchemaTemplate{
+		PageType: "faq", SchemaType: "FAQPage", TemplateJSON: datatypes.JSON(`{"@type":"FAQPage"}`), Active: true,
+	}); err != nil {
+		t.Fatalf("create faq: %v", err)
+	}
+
+	list, total, err := repo.List(ctxA, 1, 20, "article", "")
+	if err != nil {
+		t.Fatalf("list by page_type: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].PageType != "article" {
+		t.Fatalf("page_type filter mismatch: total=%d list=%+v", total, list)
+	}
+
+	list, total, err = repo.List(ctxA, 1, 20, "", "FAQPage")
+	if err != nil {
+		t.Fatalf("list by schema_type: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].SchemaType != "FAQPage" {
+		t.Fatalf("schema_type filter mismatch: total=%d list=%+v", total, list)
+	}
+
+	list, total, err = repo.List(ctxA, 1, 20, "guide", "")
+	if err != nil {
+		t.Fatalf("list no match: %v", err)
+	}
+	if total != 0 || len(list) != 0 {
+		t.Fatalf("expected empty: total=%d list=%+v", total, list)
+	}
+
+	list, total, err = repo.List(ctxA, 1, 20, "faq", "FAQPage")
+	if err != nil {
+		t.Fatalf("list both filters: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].PageType != "faq" || list[0].SchemaType != "FAQPage" {
+		t.Fatalf("both filters mismatch: total=%d list=%+v", total, list)
 	}
 }

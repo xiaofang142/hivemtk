@@ -1,14 +1,15 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/geo/service"
 	"hivemtk-user/internal/pkg/errhttp"
 	"hivemtk-user/internal/pkg/utils/response"
 
-	"encoding/json"
 	"github.com/gin-gonic/gin"
 )
 
@@ -44,7 +45,9 @@ func (r schemaTemplateRequest) toInput() service.SchemaTemplateInput {
 func (c *GeoSchemaTemplateController) List(ctx *gin.Context) {
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(ctx.DefaultQuery("limit", "20"))
-	list, total, err := c.svc.List(ctx.Request.Context(), page, limit)
+	pageType := strings.TrimSpace(ctx.Query("page_type"))
+	schemaType := strings.TrimSpace(ctx.Query("schema_type"))
+	list, total, err := c.svc.List(ctx.Request.Context(), page, limit, pageType, schemaType)
 	if err != nil {
 		response.Error(ctx, http.StatusInternalServerError, err.Error())
 		return
