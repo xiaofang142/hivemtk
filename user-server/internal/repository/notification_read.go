@@ -57,7 +57,7 @@ func (r *NotificationReadRepository) MarkRead(ctx context.Context, tenantID, not
 	}).Create(row).Error
 }
 
-// MarkAllRead 把该租户下、该用户的所有平台消息标记为已读，返回写入条数。
+// MarkAllRead 把该租户下、该用户可见的所有平台消息标记为已读，返回写入条数。
 func (r *NotificationReadRepository) MarkAllRead(ctx context.Context, tenantID, userID uint) (int64, error) {
 	if r == nil || r.db == nil {
 		return 0, nil
@@ -68,6 +68,7 @@ func (r *NotificationReadRepository) MarkAllRead(ctx context.Context, tenantID, 
 	var ids []uint
 	err := r.db.WithContext(ctx).Model(&model.Notification{}).
 		Where("tenant_id = ? AND type = ?", tenantID, model.NotificationTypePlatformNotice).
+		Where("user_id = 0 OR user_id = ?", userID).
 		Where("id NOT IN (?)",
 			r.db.WithContext(ctx).Model(&model.NotificationRead{}).
 				Select("notification_id").
@@ -130,6 +131,7 @@ func (r *NotificationReadRepository) CountUnread(ctx context.Context, tenantID, 
 	var count int64
 	err := r.db.WithContext(ctx).Model(&model.Notification{}).
 		Where("tenant_id = ? AND type = ?", tenantID, model.NotificationTypePlatformNotice).
+		Where("user_id = 0 OR user_id = ?", userID).
 		Where("id NOT IN (?)",
 			r.db.WithContext(ctx).Model(&model.NotificationRead{}).
 				Select("notification_id").

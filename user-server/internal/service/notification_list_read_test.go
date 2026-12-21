@@ -142,3 +142,63 @@ func TestNotificationService_ListReadFilterPagination(t *testing.T) {
 		t.Fatalf("两页合计应覆盖 3 条未读，实际 %d", len(seen))
 	}
 }
+
+func TestNotificationService_MarkAllReadThenUnreadCountAndFilter(t *testing.T) {
+	database := setupNoticeTestDB(t)
+	repo, readRepo := newNoticeRepoForTest(t, database)
+	svc := newNotificationServiceForTest(repo, readRepo)
+	ctx := tenant.WithTenantID(context.Background(), 1)
+
+	for i := 0; i < 5; i++ {
+		n := &model.Notification{
+			UserID: 0, Type: model.NotificationTypePlatformNotice,
+			Title: fmt.Sprintf("平台公告-%d", i), Source: model.NotificationSourcePlatform, SourceMsgID: int64(1000 + i),
+		}
+		if _, err := repo.UpsertFromPlatform(ctx, n); err != nil {
+			t.Fatalf("投递平台公告失败: %v", err)
+		}
+		if i < 2 {
+			if err := readRepo.MarkRead(ctx, 1, n.ID, 11); err != nil {
+				t.Fatalf("写回执失败: %v", err)
+			}
+		}
+	}
+	for i := 0; i < 3; i++ {
+		n := &model.Notification{UserID: 0, Type: model.NotificationTypeInfo, Title: fmt.Sprintf("本地-%d", i), Source: model.NotificationSourceLocal}
+		if err := repo.Create(ctx, n); err != nil {
+			t.Fatalf("写本地通知失败: %v", err)
+		}
+	}
+
+	unreadBefore, err := svc.CountUnread(ctx, 11)
+	if err != nil {
+		t.Fatalf("统计未读失败: %v", err)
+	}
+	if unreadBefore != 6 {
+		t.Fatalf("标记前未读应为 6，实际 %d", unreadBefore)
+	}
+
+	marked, err := svc.MarkAllRead(ctx, 11)
+	if err != nil {
+		t.Fatalf("标记全部已读失败: %v", err)
+	}
+	if marked != 6 {
+		t.Fatalf("标记数量应为 6，实际 %d", marked)
+	}
+
+	unreadAfter, err := svc.CountUnread(ctx, 11)
+	if err != nil {
+		t.Fatalf("统计未读失败: %v", err)
+	}
+	if unreadAfter != 0 {
+		t.Fatalf("标记后未读应为 0，实际 %d", unreadAfter)
+	}
+
+	resp, err := svc.List(ctx, NotificationListRequest{UserID: 11, Page: 1, Size: 20, IsRead: boolPtr(false)})
+	if err != nil {
+		t.Fatalf("查询未读列表失败: %v", err)
+	}
+	if resp.Total != 0 || len(resp.List) != 0 {
+		t.Fatalf("标记后未读列表应为空，实际 total=%d len=%d", resp.Total, len(resp.List))
+	}
+}

@@ -549,21 +549,14 @@ const onMarkAllRead = async () => {
   try {
     await notificationApi.markAllRead()
     allReadVersion += 1
-    unreadRequestVersion += 1
-    pendingUnreadRequestVersion = null
     list.value.forEach(notification => {
       notification.is_read = true
       readNotificationIds.add(notification.id)
     })
     if (filter.is_read === 0) {
-      listRequestVersion += 1
-      loading.value = false
-      list.value = []
-      total.value = 0
       page.value = 1
     }
-    computeStats()
-    stats.value.unread = 0
+    await loadList()
     ElMessage.success(i18n.global.t('已全部标记为已读'))
   } catch (err) {
     ElMessage.error('操作失败：' + (err?.message || err))
