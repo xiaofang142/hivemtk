@@ -16,9 +16,11 @@ const supplyChainApi = vi.hoisted(() => ({
   previewSupplyChainBinding: vi.fn()
 }))
 const channelAccountMock = vi.hoisted(() => ({ listAccounts: vi.fn() }))
+const systemUserMock = vi.hoisted(() => ({ listSystemUsers: vi.fn() }))
 
 vi.mock('@/api/supplyChain', () => supplyChainApi)
 vi.mock('@/api/channelAccount', () => ({ channelAccountApi: channelAccountMock, default: channelAccountMock }))
+vi.mock('@/api/systemUser', () => systemUserMock)
 
 const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1 }]
 const bindings = [{ id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2 }]
@@ -51,6 +53,7 @@ beforeEach(() => {
     effective_enabled: true, missing: []
   })
   channelAccountMock.listAccounts.mockResolvedValue({ list: accounts, total: accounts.length })
+  systemUserMock.listSystemUsers.mockResolvedValue({ list: [{ id: 41, real_name: '员工甲', username: 'emp41' }, { id: 42, real_name: '员工乙', username: 'emp42' }], total: 2 })
 })
 
 afterEach(() => {

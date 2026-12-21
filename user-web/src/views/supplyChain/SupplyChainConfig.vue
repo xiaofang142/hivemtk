@@ -495,6 +495,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { channelAccountApi } from '@/api/channelAccount'
+import { listSystemUsers } from '@/api/systemUser'
 import * as supplyChainApi from '@/api/supplyChain'
 
 const { t } = useI18n({ useScope: 'global' })
@@ -503,6 +504,7 @@ const loadError = ref('')
 const agents = ref([])
 const bindings = ref([])
 const accounts = ref([])
+const employees = ref([])
 const agentsLoading = ref(false)
 const bindingsLoading = ref(false)
 
@@ -521,6 +523,7 @@ const bindingDialog = reactive({
 const previewDialog = reactive({ visible: false, loading: false, result: null, error: '', channel_account_id: '' })
 
 const accountById = computed(() => new Map(accounts.value.map(account => [String(account.id), account])))
+const employeeById = computed(() => new Map(employees.value.map(employee => [String(employee.id), employee])))
 const agentById = computed(() => new Map(agents.value.map(agent => [String(agent.id), agent])))
 const boundAccountIDs = computed(() => new Set(bindings.value.map(binding => String(binding.channel_account_id))))
 const unboundAccounts = computed(() => accounts.value.filter(account => !boundAccountIDs.value.has(String(account.id))))
@@ -571,9 +574,15 @@ function accountOwnerLabel(id) {
   if (!account) return `#${id}`
   const owners = parseIDs(account.owner_user_ids)
   if (!owners.length) return t('supplyChain.bindings.ownerUnset')
-  const names = Array.isArray(account.owner_names) ? account.owner_names : []
-  if (names.length === owners.length) return names.join('、')
-  return owners.map(ownerID => `#${ownerID}`).join('、')
+  const names = owners.map(ownerID => {
+    const employee = employeeById.value.get(ownerID)
+    if (employee) return employee.real_name || employee.username || `#${ownerID}`
+    return `#${ownerID}`
+  })
+  if (Array.isArray(account.owner_names) && account.owner_names.length === owners.length) {
+    return account.owner_names.join('、')
+  }
+  return names.join('、')
 }
 
 function agentLabel(id) {
@@ -624,7 +633,12 @@ async function loadBindings() {
 }
 
 async function loadOptions() {
-  accounts.value = normalizeList(await channelAccountApi.listAccounts())
+  const [accountResult, employeeResult] = await Promise.all([
+    channelAccountApi.listAccounts(),
+    listSystemUsers({ page: 1, size: 200 })
+  ])
+  accounts.value = normalizeList(accountResult)
+  employees.value = normalizeList(employeeResult)
 }
 
 async function loadAll() {
