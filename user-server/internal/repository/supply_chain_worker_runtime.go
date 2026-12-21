@@ -82,22 +82,30 @@ func (repository *supplyChainNotificationAccountContextRepository) LoadSupplyCha
 }
 
 type SupplyChainOutboxDispatchContext struct {
-	Delivery       model.SupplyChainOutboxDelivery
-	Recipient      model.SupplyChainNotificationRecipient
-	Event          model.SupplyChainNotificationEvent
-	Pair           model.SupplyChainMatchPair
-	BuyerItem      model.SupplyChainItem
-	BuyerRevision  model.SupplyChainItemRevision
-	BuyerEvidence  []model.SupplyChainItemEvidence
-	SellerItem     model.SupplyChainItem
-	SellerRevision model.SupplyChainItemRevision
-	SellerEvidence []model.SupplyChainItemEvidence
-	BuyerAccount   *SupplyChainNotificationAccountContext
-	SellerAccount  *SupplyChainNotificationAccountContext
-	Employee       model.SystemUser
-	Template       *model.SupplyChainNotificationTemplateRevision
-	TemplateState  *model.SupplyChainNotificationTemplateState
-	Scope          *model.SupplyChainMatchScopeAuthorization
+	Delivery           model.SupplyChainOutboxDelivery
+	Recipient          model.SupplyChainNotificationRecipient
+	Event              model.SupplyChainNotificationEvent
+	Pair               model.SupplyChainMatchPair
+	BuyerItem          model.SupplyChainItem
+	BuyerRevision      model.SupplyChainItemRevision
+	BuyerEvidence      []model.SupplyChainItemEvidence
+	SellerItem         model.SupplyChainItem
+	SellerRevision     model.SupplyChainItemRevision
+	SellerEvidence     []model.SupplyChainItemEvidence
+	BuyerAccount       *SupplyChainNotificationAccountContext
+	SellerAccount      *SupplyChainNotificationAccountContext
+	Employee           model.SystemUser
+	Template           *model.SupplyChainNotificationTemplateRevision
+	TemplateState      *model.SupplyChainNotificationTemplateState
+	Scope              *model.SupplyChainMatchScopeAuthorization
+	BuyerCustomer      *model.Customer
+	SellerCustomer     *model.Customer
+	BuyerTags          []SupplyChainNotificationCustomerTag
+	SellerTags         []SupplyChainNotificationCustomerTag
+	BuyerItems         []SupplyChainNotificationContentItem
+	SellerItems        []SupplyChainNotificationContentItem
+	BuyerItemsOmitted  int
+	SellerItemsOmitted int
 }
 
 type SupplyChainOutboxClaimWrite struct {
@@ -116,6 +124,7 @@ type SupplyChainOutboxDispatchRepository interface {
 	LoadSupplyChainOutboxDispatchContext(context.Context, uint, uint64) (*SupplyChainOutboxDispatchContext, error)
 	ClaimSupplyChainOutboxDelivery(context.Context, SupplyChainOutboxClaimWrite) (bool, error)
 	ListExpiredSupplyChainOutboxClaims(context.Context, uint, time.Time, int) ([]model.SupplyChainOutboxDelivery, error)
+	SupplyChainOutboxPartStore
 }
 
 type supplyChainOutboxDispatchRepository struct {
@@ -146,6 +155,61 @@ func (repository *supplyChainOutboxDispatchRepository) ApplySupplyChainDeliveryT
 		return nil, nil, ErrSupplyChainWorkerRuntimeUnavailable
 	}
 	return repository.outbox.ApplySupplyChainDeliveryTransition(ctx, write)
+}
+
+func (repository *supplyChainOutboxDispatchRepository) EnsureSupplyChainOutboxDeliveryParts(ctx context.Context, write SupplyChainOutboxPartEnsureWrite) ([]model.SupplyChainOutboxDeliveryPart, error) {
+	if repository == nil || repository.database == nil || repository.outbox == nil {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	concrete, ok := repository.outbox.(*supplyChainOutboxDeliveryRepository)
+	if !ok {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	return concrete.EnsureSupplyChainOutboxDeliveryParts(ctx, write)
+}
+
+func (repository *supplyChainOutboxDispatchRepository) ListSupplyChainOutboxDeliveryParts(ctx context.Context, tenantID uint, deliveryID uint64) ([]model.SupplyChainOutboxDeliveryPart, error) {
+	if repository == nil || repository.database == nil || repository.outbox == nil {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	concrete, ok := repository.outbox.(*supplyChainOutboxDeliveryRepository)
+	if !ok {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	return concrete.ListSupplyChainOutboxDeliveryParts(ctx, tenantID, deliveryID)
+}
+
+func (repository *supplyChainOutboxDispatchRepository) ClaimSupplyChainOutboxDeliveryPart(ctx context.Context, write SupplyChainOutboxPartClaimWrite) (bool, error) {
+	if repository == nil || repository.database == nil || repository.outbox == nil {
+		return false, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	concrete, ok := repository.outbox.(*supplyChainOutboxDeliveryRepository)
+	if !ok {
+		return false, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	return concrete.ClaimSupplyChainOutboxDeliveryPart(ctx, write)
+}
+
+func (repository *supplyChainOutboxDispatchRepository) ListExpiredSupplyChainOutboxDeliveryPartClaims(ctx context.Context, tenantID uint, now time.Time, limit int) ([]model.SupplyChainOutboxDeliveryPart, error) {
+	if repository == nil || repository.database == nil || repository.outbox == nil {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	concrete, ok := repository.outbox.(*supplyChainOutboxDeliveryRepository)
+	if !ok {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	return concrete.ListExpiredSupplyChainOutboxDeliveryPartClaims(ctx, tenantID, now, limit)
+}
+
+func (repository *supplyChainOutboxDispatchRepository) ApplySupplyChainOutboxDeliveryPartTransition(ctx context.Context, write SupplyChainOutboxPartTransitionWrite) (*model.SupplyChainOutboxDeliveryPart, *model.SupplyChainOutboxDeliveryHistory, error) {
+	if repository == nil || repository.database == nil || repository.outbox == nil {
+		return nil, nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	concrete, ok := repository.outbox.(*supplyChainOutboxDeliveryRepository)
+	if !ok {
+		return nil, nil, ErrSupplyChainWorkerRuntimeUnavailable
+	}
+	return concrete.ApplySupplyChainOutboxDeliveryPartTransition(ctx, write)
 }
 
 func (repository *supplyChainOutboxDispatchRepository) ListDueSupplyChainOutboxDeliveries(ctx context.Context, tenantID uint, now time.Time, limit int) ([]model.SupplyChainOutboxDelivery, error) {
@@ -296,6 +360,9 @@ func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDisp
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		}
+	}
+	if err := loadSupplyChainOutboxFullContent(ctx, repository.database, tenantID, contextRow); err != nil {
+		return nil, ErrSupplyChainWorkerRuntimeUnavailable
 	}
 	if contextRow.Pair.MatchScopeID != nil && contextRow.Pair.MatchScopeVersion != nil && strings.TrimSpace(*contextRow.Pair.MatchScopeID) != "" && *contextRow.Pair.MatchScopeVersion > 0 {
 		var scope model.SupplyChainMatchScopeAuthorization

@@ -420,7 +420,7 @@ func mustSupplyChainNotificationSnapshot(t *testing.T, registry *SupplyChainNoti
 
 func assertSupplyChainNotificationRenderEmpty(t *testing.T, label string, rendered SupplyChainNotificationRenderedNotification) {
 	t.Helper()
-	if rendered != (SupplyChainNotificationRenderedNotification{}) {
+	if !reflect.DeepEqual(rendered, SupplyChainNotificationRenderedNotification{}) {
 		t.Fatalf("%s 失败关闭时不得输出部分文本，得到 %#v", label, rendered)
 	}
 }

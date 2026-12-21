@@ -189,6 +189,28 @@ func (repository *supplyChainOutboxDeliveryRepository) ManuallyResolveUnknownSup
 			}
 			return ErrSupplyChainOutboxUnavailable
 		}
+		if transaction.Migrator().HasTable(&model.SupplyChainOutboxDeliveryPart{}) {
+			var parts []model.SupplyChainOutboxDeliveryPart
+			if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("tenant_id = ? AND delivery_id = ?", write.TenantID, write.DeliveryID).
+				Order("part_index ASC").Find(&parts).Error; err != nil {
+				return ErrSupplyChainOutboxUnavailable
+			}
+			if len(parts) > 0 {
+				resolvedHistory, resolveErr := resolveSupplyChainMultipartManualResolution(transaction, write, &delivery, parts)
+				if resolveErr != nil {
+					return resolveErr
+				}
+				history = *resolvedHistory
+				if err := synchronizeSupplyChainNotificationEventStatus(transaction, write.TenantID, delivery.RecipientID); err != nil {
+					return err
+				}
+				if err := transaction.Where("tenant_id = ? AND id = ?", write.TenantID, write.DeliveryID).First(&updated).Error; err != nil {
+					return ErrSupplyChainOutboxUnavailable
+				}
+				return nil
+			}
+		}
 		if delivery.Status != "unknown" {
 			return ErrSupplyChainOutboxConflict
 		}

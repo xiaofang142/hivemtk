@@ -73,7 +73,7 @@ var customerOwnedTables = []string{
 	"supply_chain_match_task_states", "supply_chain_notification_events",
 	"supply_chain_notification_recipients", "supply_chain_notification_template_releases",
 	"supply_chain_notification_template_revisions", "supply_chain_notification_template_states",
-	"supply_chain_outbox_deliveries", "supply_chain_outbox_delivery_history",
+	"supply_chain_outbox_deliveries", "supply_chain_outbox_delivery_history", "supply_chain_outbox_delivery_parts",
 	"supply_chain_projection_events", "supply_chain_recommendation_contributions",
 	"supply_chain_task_items", "supply_chain_tasks", "supply_chain_trace_events",
 	"supply_chain_customer_profile_projections",

@@ -58,6 +58,12 @@ func (repository *supplyChainNotificationTemplateRepository) CreateRevision(ctx 
 		!validSupplyChainNotificationTemplateReason(reason) {
 		return nil, ErrSupplyChainNotificationTemplateInvalid
 	}
+	if strings.TrimSpace(revision.RenderMode) == "" {
+		revision.RenderMode = supplyChainNotificationRenderModeSingle
+	}
+	if !validSupplyChainNotificationTemplateRenderMode(revision.RenderMode) {
+		return nil, ErrSupplyChainNotificationTemplateInvalid
+	}
 	revision.ID = newSupplyChainNotificationTemplateID()
 	revision.Status = "draft"
 	revision.CreatedBy = actorUserID
@@ -335,6 +341,20 @@ func newSupplyChainNotificationTemplateID() string {
 func validSupplyChainNotificationTemplateReason(reason string) bool {
 	trimmed := strings.TrimSpace(reason)
 	return trimmed != "" && len(trimmed) <= 500
+}
+
+const (
+	supplyChainNotificationRenderModeSingle    = "single"
+	supplyChainNotificationRenderModeMultipart = "multipart"
+)
+
+func validSupplyChainNotificationTemplateRenderMode(renderMode string) bool {
+	switch strings.TrimSpace(renderMode) {
+	case supplyChainNotificationRenderModeSingle, supplyChainNotificationRenderModeMultipart:
+		return true
+	default:
+		return false
+	}
 }
 
 func validSupplyChainNotificationTemplateKey(templateKey string) bool {

@@ -32,6 +32,9 @@ func newSupplyChainOutboxDeliveryFixture(t *testing.T, tenantID uint) (*model.Su
 	if err := migrations.NewSupplyChainManualDeliveryReconciliationMigration(database).Up(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := migrations.NewSupplyChainOutboxDeliveryPartsMigration(database).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 	fixtureSuffix := fmt.Sprintf("-%d-%d", tenantID, time.Now().UnixNano())
 	buyer := model.SupplyChainItem{ID: "outbox-buyer" + fixtureSuffix, TenantID: tenantID, CustomerID: "outbox-customer-buyer" + fixtureSuffix, Role: model.SupplyChainRoleBuyer}
 	seller := model.SupplyChainItem{ID: "outbox-seller" + fixtureSuffix, TenantID: tenantID, CustomerID: "outbox-customer-seller" + fixtureSuffix, Role: model.SupplyChainRoleSeller}

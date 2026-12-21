@@ -308,6 +308,7 @@ type SupplyChainOutboxDeliveryHistory struct {
 	ID                    uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	TenantID              uint      `gorm:"not null;index:idx_supply_chain_delivery_history,priority:1" json:"tenant_id"`
 	DeliveryID            uint64    `gorm:"not null;index:idx_supply_chain_delivery_history,priority:2" json:"delivery_id"`
+	PartIndex             uint      `gorm:"not null;default:0" json:"part_index"`
 	RecipientID           uint64    `gorm:"not null" json:"recipient_id"`
 	AttemptKey            string    `gorm:"type:varchar(160);not null;default:''" json:"attempt_key"`
 	Outcome               string    `gorm:"type:varchar(32);not null" json:"outcome"`

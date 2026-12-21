@@ -11,6 +11,7 @@ type SupplyChainNotificationTemplateRevision struct {
 	Body               string    `gorm:"type:text;not null" json:"body"`
 	VariableSchemaJSON string    `gorm:"type:jsonb;not null;default:'{}'" json:"variable_schema"`
 	SensitivityPolicy  string    `gorm:"type:varchar(32);not null;default:'safe_task'" json:"sensitivity_policy"`
+	RenderMode         string    `gorm:"type:varchar(16);not null;default:'single'" json:"render_mode"`
 	Status             string    `gorm:"type:varchar(16);not null;default:'draft'" json:"status"`
 	CreatedBy          uint      `gorm:"not null" json:"created_by"`
 	CreatedAt          time.Time `gorm:"autoCreateTime" json:"created_at"`

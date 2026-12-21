@@ -474,4 +474,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewSupplyChainMatchItemTriggersMigration(db))
 	register(NewSupplyChainMenuRestructureMigration(db))
 	register(NewSupplyChainPerAgentScopeMigration(db))
+	register(NewSupplyChainOutboxDeliveryPartsMigration(db))
 }

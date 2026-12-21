@@ -150,7 +150,7 @@ func TestSupplyChainNotificationTemplateControllerCreateBindsSnakeCaseVariablesA
 			{"name":"seller_summary","type":"string","required":true,"sensitivity":"internal","min_length":3,"max_length":600},
 			{"name":"detail_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":256}
 		],
-		"sensitivity_policy":"safe_task","reason":"initial"
+		"sensitivity_policy":"safe_task","render_mode":"multipart","reason":"initial"
 	}`
 	ctx, recorder := supplyChainNotificationTemplateTestContext(http.MethodPost, "/supply-chain/notification-templates", body, 17)
 	controller.Create(ctx)
@@ -158,7 +158,8 @@ func TestSupplyChainNotificationTemplateControllerCreateBindsSnakeCaseVariablesA
 		t.Fatalf("create should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	request := stub.createRequest
-	if request.TenantID != 17 || request.TemplateKey != "wecom" || request.SensitivityPolicy != "safe_task" || len(request.Variables) != 3 || request.Reason != "initial" {
+	if request.TenantID != 17 || request.TemplateKey != "wecom" || request.SensitivityPolicy != "safe_task" ||
+		request.RenderMode != "multipart" || len(request.Variables) != 3 || request.Reason != "initial" {
 		t.Fatalf("create body not bound correctly: %+v", request)
 	}
 	if request.Variables[0].Name != "buyer_summary" || request.Variables[0].Type != service.SupplyChainNotificationVariableTypeText ||

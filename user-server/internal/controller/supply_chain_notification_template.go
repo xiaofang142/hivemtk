@@ -29,6 +29,7 @@ type supplyChainNotificationTemplateCreateBody struct {
 	Body              string                                          `json:"body"`
 	Variables         []service.SupplyChainNotificationVariableSchema `json:"variables"`
 	SensitivityPolicy string                                          `json:"sensitivity_policy"`
+	RenderMode        string                                          `json:"render_mode"`
 	Reason            string                                          `json:"reason"`
 }
 
@@ -77,7 +78,7 @@ func (controller *SupplyChainNotificationTemplateController) Create(ctx *gin.Con
 	revision, err := controller.service.Create(ctx.Request.Context(), utils.GetUID(ctx), service.SupplyChainNotificationTemplateCreateRequest{
 		TenantID: request.TenantID, TemplateKey: request.TemplateKey, Version: request.Version,
 		Title: request.Title, Body: request.Body, Variables: request.Variables,
-		SensitivityPolicy: request.SensitivityPolicy, Reason: request.Reason,
+		SensitivityPolicy: request.SensitivityPolicy, RenderMode: request.RenderMode, Reason: request.Reason,
 	})
 	if err != nil {
 		respondSupplyChainNotificationTemplateError(ctx, err)

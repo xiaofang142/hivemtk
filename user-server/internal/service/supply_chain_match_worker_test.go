@@ -330,6 +330,8 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.Customer{},
+		&model.CustomerTag{},
+		&model.CustomerTagAssignment{},
 		&model.MessageHub{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
@@ -351,6 +353,7 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 		&model.SupplyChainNotificationRecipient{},
 		&model.SupplyChainOutboxDelivery{},
 		&model.SupplyChainOutboxDeliveryHistory{},
+		&model.SupplyChainOutboxDeliveryPart{},
 		&model.SupplyChainEmployeeAction{},
 		&model.SupplyChainTraceEvent{},
 		&model.SupplyChainConfigAudit{},
@@ -366,6 +369,9 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 		t.Fatal(err)
 	}
 	if err := migrations.NewSupplyChainMatchItemTriggersMigration(database).Up(tenant.WithTenantID(context.Background(), 701)); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.NewSupplyChainOutboxDeliveryPartsMigration(database).Up(tenant.WithTenantID(context.Background(), 701)); err != nil {
 		t.Fatal(err)
 	}
 	fixture := &supplyChainRuntimeFixture{

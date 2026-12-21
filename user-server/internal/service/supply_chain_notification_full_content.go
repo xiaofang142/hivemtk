@@ -1,0 +1,299 @@
+package service
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/repository"
+)
+
+func supplyChainCleanContentText(value string) string {
+	value = strings.ReplaceAll(value, "\r", " ")
+	value = strings.ReplaceAll(value, "\x00", "")
+	return strings.TrimSpace(value)
+}
+
+func supplyChainFormatCustomerProfile(
+	roleLabel string,
+	customer *model.Customer,
+	tags []repository.SupplyChainNotificationCustomerTag,
+	account *repository.SupplyChainNotificationAccountContext,
+) string {
+	lines := []string{roleLabel}
+	add := func(label string, value string) {
+		value = supplyChainCleanContentText(value)
+		if value != "" {
+			lines = append(lines, label+"："+value)
+		}
+	}
+	add("客户ID", customer.ID)
+	add("统一ID", customer.UnifiedID)
+	add("客户名", customer.Name)
+	add("电话", customer.Phone)
+	add("邮箱", customer.Email)
+	add("WhatsApp", customer.WhatsAppPhone)
+	add("微信号", customer.WechatOpenID)
+	add("个人微信", customer.PersonalWXOpenID)
+	add("飞书OpenID", customer.FeishuOpenID)
+	add("企业微信外部联系人", customer.WeComExternalID)
+	add("抖音OpenID", customer.DouyinOpenID)
+	add("TikTok", customer.TikTokOpenID)
+	add("快手", customer.KuaishouOpenID)
+	add("小红书", customer.XiaohongshuID)
+	add("闲鱼", customer.XianyuID)
+	add("QQ", customer.QQOpenID)
+	if customer.TelegramChatID != 0 {
+		add("TelegramChatID", strconv.FormatInt(customer.TelegramChatID, 10))
+	}
+	add("Telegram用户名", customer.TelegramUsername)
+	add("来源渠道", customer.SourceChannel)
+	add("来源账号", customer.SourceAccountID)
+	add("来源会话", customer.SourceConversationID)
+	add("来源消息", customer.SourceMessageID)
+	add("行业", customer.Industry)
+	add("业务类型", customer.BusinessType)
+	add("需求分类", customer.RequirementCategory)
+	if customer.RFMScore != 0 {
+		add("RFM评分", strconv.Itoa(customer.RFMScore))
+	}
+	add("流失风险", customer.ChurnRisk)
+	if customer.OwnerAgentID != nil {
+		add("归属智能体ID", strconv.FormatUint(uint64(*customer.OwnerAgentID), 10))
+	}
+	if customer.CompanyID != nil {
+		add("公司ID", strconv.FormatInt(*customer.CompanyID, 10))
+	}
+	if customer.OwnerUserID != nil {
+		add("负责人ID", strconv.FormatUint(uint64(*customer.OwnerUserID), 10))
+	}
+	if customer.FirstTouchAt != nil && !customer.FirstTouchAt.IsZero() {
+		add("首次触达时间", customer.FirstTouchAt.UTC().Format(time.RFC3339))
+	}
+	if customer.LastTouchAt != nil && !customer.LastTouchAt.IsZero() {
+		add("最近触达时间", customer.LastTouchAt.UTC().Format(time.RFC3339))
+	}
+	if flattened := supplyChainFlattenJSONStable(customer.CustomAttributes); flattened != "无" {
+		add("自定义属性", flattened)
+	}
+	if customer.Tags != "" && customer.Tags != "[]" {
+		if rawTags := model.GetCustomerTags(customer); len(rawTags) > 0 {
+			add("客户标签列表", strings.Join(rawTags, "、"))
+		}
+	}
+	if len(tags) > 0 {
+		tagParts := make([]string, 0, len(tags))
+		for _, tag := range tags {
+			name := supplyChainCleanContentText(tag.Name)
+			if name == "" {
+				continue
+			}
+			category := supplyChainCleanContentText(tag.Category)
+			source := supplyChainCleanContentText(tag.Source)
+			tagParts = append(tagParts, fmt.Sprintf("%s（分类=%s，来源=%s）", name, category, source))
+		}
+		if len(tagParts) > 0 {
+			add("客户标签", strings.Join(tagParts, "；"))
+		}
+	}
+	if account != nil {
+		accountID := strings.TrimSpace(account.Binding.ChannelAccountID)
+		if accountID == "" && account.Account.ID != 0 {
+			accountID = strconv.FormatUint(uint64(account.Account.ID), 10)
+		}
+		accountName := supplyChainCleanContentText(account.Account.Name)
+		if accountName == "" {
+			accountName = accountID
+		}
+		add("渠道账号名", accountName)
+		add("渠道", account.ChannelCode)
+		add("渠道账号ID", accountID)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func supplyChainFormatContentItems(
+	title string,
+	items []repository.SupplyChainNotificationContentItem,
+	omitted int,
+) string {
+	lines := []string{fmt.Sprintf("%s（展示 %d 条）", title, len(items))}
+	for index, contentItem := range items {
+		item := contentItem.Item
+		revision := contentItem.Revision
+		entryLabel := fmt.Sprintf("[%d] 当前有效条目", index+1)
+		if index == 0 {
+			entryLabel = fmt.Sprintf("[%d] 配对定版条目", index+1)
+		}
+		lines = append(lines, entryLabel)
+		add := func(label string, value string) {
+			value = supplyChainCleanContentText(value)
+			if value != "" {
+				lines = append(lines, label+"："+value)
+			}
+		}
+		add("条目ID", item.ID)
+		add("角色", item.Role)
+		add("宿主类型", item.PrincipalType)
+		add("状态", item.Status)
+		visibleRevision := repository.SupplyChainItemVisibleRevision(item)
+		add("当前版本", strconv.FormatUint(uint64(item.CurrentRevision), 10))
+		add("实质版本", strconv.FormatUint(uint64(item.SubstantiveRevision), 10))
+		add("可见版本", strconv.FormatUint(uint64(visibleRevision), 10))
+		add("条目版本", strconv.FormatUint(uint64(revision.Revision), 10))
+		if item.ValidFrom != nil && !item.ValidFrom.IsZero() {
+			add("生效时间", item.ValidFrom.UTC().Format(time.RFC3339))
+		}
+		if item.ValidUntil != nil && !item.ValidUntil.IsZero() {
+			add("失效时间", item.ValidUntil.UTC().Format(time.RFC3339))
+		}
+		add("来源账号ID", item.SourceAccountID)
+		if contentItem.Account != nil {
+			accountName := supplyChainCleanContentText(contentItem.Account.Account.Name)
+			if accountName == "" {
+				accountName = strings.TrimSpace(item.SourceAccountID)
+			}
+			add("渠道账号名", accountName)
+			add("渠道", contentItem.Account.ChannelCode)
+		}
+		add("标题", revision.Title)
+		add("产品服务类型", revision.ProductServiceType)
+		add("描述", revision.Description)
+		add("规格参数", supplyChainFlattenJSONStable(revision.SpecificationsJSON))
+		add("数量交付", supplyChainFlattenJSONStable(revision.QuantityDeliveryJSON))
+		add("价格", supplyChainFlattenJSONStable(revision.PriceJSON))
+		add("时间窗口", supplyChainFlattenJSONStable(revision.TimeWindowJSON))
+		add("地点与远程", supplyChainFlattenJSONStable(revision.LocationRemoteJSON))
+		add("约束条件", supplyChainFlattenJSONStable(revision.ConstraintsJSON))
+		add("状态原因", revision.StatusReason)
+		if len(contentItem.Evidence) == 0 {
+			lines = append(lines, "来源证据：无")
+		} else {
+			lines = append(lines, fmt.Sprintf("来源证据（%d 条）：", len(contentItem.Evidence)))
+		}
+		for evidenceIndex, evidence := range contentItem.Evidence {
+			messageID := strings.TrimSpace(evidence.ExternalEventID)
+			if strings.TrimSpace(evidence.SourceType) == "system_message" && evidence.SystemMessageID > 0 {
+				messageID = strconv.FormatUint(evidence.SystemMessageID, 10)
+			}
+			evidenceLine := fmt.Sprintf(
+				"  证据[%d]：证据ID=%s；来源类型=%s；账号=%s；会话=%s；消息=%s；作者=%s；时间=%s；支持字段=%s；摘录=%s",
+				evidenceIndex+1,
+				supplyChainCleanContentText(evidence.ID),
+				supplyChainCleanContentText(evidence.SourceType),
+				supplyChainCleanContentText(evidence.ChannelAccountID),
+				supplyChainCleanContentText(evidence.ConversationID),
+				supplyChainCleanContentText(messageID),
+				supplyChainCleanContentText(evidence.AuthorID),
+				evidence.OccurredAt.UTC().Format(time.RFC3339),
+				supplyChainCleanContentText(evidence.SupportedField),
+				supplyChainCleanContentText(evidence.QuoteReference),
+			)
+			lines = append(lines, evidenceLine)
+		}
+	}
+	if omitted > 0 {
+		lines = append(lines, fmt.Sprintf("说明：当前有效条目总数为 %d 条，已明确省略 %d 条未展示。", len(items)+omitted, omitted))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func supplyChainFormatMatchSummary(pair model.SupplyChainMatchPair, scope *model.SupplyChainMatchScopeAuthorization) string {
+	lines := []string{"匹配结论"}
+	add := func(label string, value string) {
+		value = supplyChainCleanContentText(value)
+		if value != "" {
+			lines = append(lines, label+"："+value)
+		}
+	}
+	add("配对ID", pair.ID)
+	add("配对状态", pair.Status)
+	add("匹配分类", pair.FitClass)
+	add("资格结论", supplyChainFlattenJSONStable(pair.QualificationJSON))
+	add("价格说明", pair.PriceReason)
+	if pair.MatchScopeID != nil {
+		add("匹配范围ID", *pair.MatchScopeID)
+	}
+	if pair.MatchScopeVersion != nil {
+		add("匹配范围版本", strconv.FormatUint(uint64(*pair.MatchScopeVersion), 10))
+	}
+	if scope != nil {
+		add("授权通知组", scope.GrantedToGroupID)
+		add("授权组版本", strconv.FormatUint(uint64(scope.GroupVersion), 10))
+		if scope.AgentID > 0 {
+			add("授权智能体ID", strconv.FormatUint(scope.AgentID, 10))
+		}
+		add("授权范围账号", supplyChainFlattenJSONStable(scope.AccountIDsJSON))
+	}
+	add("匹配数量", "1")
+	return strings.Join(lines, "\n")
+}
+
+func supplyChainFlattenJSONStable(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return "无"
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return supplyChainCleanContentText(raw)
+	}
+	parts := make([]string, 0)
+	supplyChainFlattenJSONValue("", value, &parts)
+	if len(parts) == 0 {
+		return "无"
+	}
+	return strings.Join(parts, "；")
+}
+
+func supplyChainFlattenJSONValue(prefix string, value any, parts *[]string) {
+	switch typed := value.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			nextPrefix := key
+			if prefix != "" {
+				nextPrefix = prefix + "." + key
+			}
+			supplyChainFlattenJSONValue(nextPrefix, typed[key], parts)
+		}
+	case []any:
+		for index, item := range typed {
+			nextPrefix := fmt.Sprintf("[%d]", index)
+			if prefix != "" {
+				nextPrefix = fmt.Sprintf("%s[%d]", prefix, index)
+			}
+			supplyChainFlattenJSONValue(nextPrefix, item, parts)
+		}
+	case string:
+		cleaned := supplyChainCleanContentText(typed)
+		if cleaned != "" {
+			if prefix == "" {
+				*parts = append(*parts, cleaned)
+			} else {
+				*parts = append(*parts, prefix+"="+cleaned)
+			}
+		}
+	case json.Number:
+		if prefix == "" {
+			*parts = append(*parts, typed.String())
+		} else {
+			*parts = append(*parts, prefix+"="+typed.String())
+		}
+	case float64:
+		*parts = append(*parts, prefix+"="+strconv.FormatFloat(typed, 'f', -1, 64))
+	case bool:
+		*parts = append(*parts, prefix+"="+strconv.FormatBool(typed))
+	case nil:
+	}
+}

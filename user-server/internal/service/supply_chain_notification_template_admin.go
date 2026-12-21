@@ -28,6 +28,7 @@ type SupplyChainNotificationTemplateCreateRequest struct {
 	Body              string
 	Variables         []SupplyChainNotificationVariableSchema
 	SensitivityPolicy string
+	RenderMode        string
 	Reason            string
 }
 
@@ -68,15 +69,21 @@ func (service *supplyChainNotificationTemplateService) Create(ctx context.Contex
 	}
 	request.TemplateKey = strings.TrimSpace(request.TemplateKey)
 	request.SensitivityPolicy = strings.TrimSpace(request.SensitivityPolicy)
+	request.RenderMode = strings.TrimSpace(request.RenderMode)
+	if request.RenderMode == "" {
+		request.RenderMode = SupplyChainNotificationRenderModeSingle
+	}
 	reason := strings.TrimSpace(request.Reason)
 	if request.Version == 0 || strings.TrimSpace(request.Title) == "" || strings.TrimSpace(request.Body) == "" ||
-		strings.TrimSpace(request.SensitivityPolicy) == "" || !validSupplyChainNotificationTemplateReason(reason) {
+		strings.TrimSpace(request.SensitivityPolicy) == "" || !supplyChainNotificationRenderModeValid(request.RenderMode) ||
+		!validSupplyChainNotificationTemplateReason(reason) {
 		return nil, ErrSupplyChainNotificationTemplateInvalidRequest
 	}
 	channel := SupplyChainNotificationTemplateChannel(request.TemplateKey)
 	template := SupplyChainNotificationTemplate{
 		TenantID: request.TenantID, Channel: channel, Version: request.Version,
 		Title: request.Title, Body: request.Body, Variables: request.Variables,
+		SensitivityPolicy: request.SensitivityPolicy, RenderMode: request.RenderMode,
 	}
 	if err := validateSupplyChainNotificationRuntimeTemplate(template, request.SensitivityPolicy); err != nil {
 		return nil, err
@@ -88,7 +95,7 @@ func (service *supplyChainNotificationTemplateService) Create(ctx context.Contex
 	revision, err := service.repository.CreateRevision(ctx, actorUserID, model.SupplyChainNotificationTemplateRevision{
 		TenantID: request.TenantID, TemplateKey: request.TemplateKey, Version: uint(request.Version),
 		Title: request.Title, Body: request.Body, VariableSchemaJSON: string(schema),
-		SensitivityPolicy: request.SensitivityPolicy,
+		SensitivityPolicy: request.SensitivityPolicy, RenderMode: request.RenderMode,
 	}, reason)
 	if err != nil {
 		return nil, supplyChainNotificationTemplateServiceError(err)
@@ -114,6 +121,7 @@ func (service *supplyChainNotificationTemplateService) Publish(ctx context.Conte
 	template := SupplyChainNotificationTemplate{
 		TenantID: revision.TenantID, Channel: SupplyChainNotificationTemplateChannel(revision.TemplateKey),
 		Version: uint32(revision.Version), Title: revision.Title, Body: revision.Body, Variables: variables,
+		SensitivityPolicy: revision.SensitivityPolicy, RenderMode: revision.RenderMode,
 	}
 	if err := validateSupplyChainNotificationRuntimeTemplate(template, revision.SensitivityPolicy); err != nil {
 		return nil, err
@@ -185,11 +193,16 @@ func (service *supplyChainNotificationTemplateService) Preview(ctx context.Conte
 	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &variables); err != nil {
 		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidRequest
 	}
-	registry := NewSupplyChainNotificationTemplateRegistry()
-	if err := registry.CreateVersion(SupplyChainNotificationTemplate{
+	template := SupplyChainNotificationTemplate{
 		TenantID: tenantID, Channel: SupplyChainNotificationTemplateChannel(templateKey),
 		Version: uint32(revision.Version), Title: revision.Title, Body: revision.Body, Variables: variables,
-	}); err != nil {
+		SensitivityPolicy: revision.SensitivityPolicy, RenderMode: revision.RenderMode,
+	}
+	if err := validateSupplyChainNotificationRuntimeTemplate(template, revision.SensitivityPolicy); err != nil {
+		return SupplyChainNotificationRenderedNotification{}, err
+	}
+	registry := NewSupplyChainNotificationTemplateRegistry()
+	if err := registry.CreateVersion(template); err != nil {
 		return SupplyChainNotificationRenderedNotification{}, err
 	}
 	return registry.PreviewVersion(tenantID, SupplyChainNotificationTemplateChannel(templateKey), uint32(revision.Version), viewModel)

@@ -40,6 +40,8 @@ type SupplyChainOutboxSendRequest struct {
 	Title            string
 	Body             string
 	DetailLink       string
+	PartIndex        uint
+	PartCount        uint
 }
 
 type SupplyChainOutboxSendResult struct {
@@ -155,6 +157,37 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 		}
 		report.Recovered++
 	}
+	partStore, hasPartStore := dispatcher.config.Store.(repository.SupplyChainOutboxPartStore)
+	if hasPartStore {
+		expiredParts, expiredPartErr := partStore.ListExpiredSupplyChainOutboxDeliveryPartClaims(ctx, tenantID, now, dispatcher.config.BatchSize)
+		if expiredPartErr != nil {
+			return report, expiredPartErr
+		}
+		for _, stale := range expiredParts {
+			if stale.TenantID != tenantID || stale.DeliveryID == 0 || stale.PartIndex == 0 || stale.Status != "pending" || stale.ClaimToken == "" {
+				report.Skipped++
+				continue
+			}
+			attemptKey := supplyChainOutboxAttemptKey(stale.IdempotencyKey, stale.AttemptCount)
+			_, _, recoverErr := partStore.ApplySupplyChainOutboxDeliveryPartTransition(ctx, repository.SupplyChainOutboxPartTransitionWrite{
+				TenantID: tenantID, DeliveryID: stale.DeliveryID, PartIndex: stale.PartIndex,
+				ExpectedStatus: stale.Status, ExpectedAttempts: int(stale.AttemptCount),
+				ExpectedLastAttemptKey: stale.LastAttemptKey, ExpectedClaimToken: stale.ClaimToken,
+				NextStatus: string(SupplyChainDeliveryUnknown), Attempts: int(stale.AttemptCount) + 1,
+				LastAttemptKey: attemptKey, FailureCode: SupplyChainDeliveryFailureClaimLeaseExpired,
+				Outcome: string(SupplyChainDeliveryOutcomeTimeout), AuditAction: SupplyChainDeliveryAuditManualReconciliation,
+				Reason: "dispatch_claim_lease_expired_outcome_unknown", LastAttemptAt: &now, OccurredAt: now,
+			})
+			if recoverErr != nil {
+				if errors.Is(recoverErr, repository.ErrSupplyChainOutboxConflict) {
+					report.Conflicts++
+					continue
+				}
+				return report, recoverErr
+			}
+			report.Recovered++
+		}
+	}
 	deliveries, err := dispatcher.config.Store.ListDueSupplyChainOutboxDeliveries(ctx, tenantID, now, dispatcher.config.BatchSize)
 	if err != nil {
 		return report, err
@@ -194,6 +227,23 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 				return report, applyErr
 			}
 			report.Denied++
+			continue
+		}
+		if rendered.RenderMode == SupplyChainNotificationRenderModeMultipart || len(rendered.Parts) > 0 {
+			if !hasPartStore {
+				if _, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, "", "preflight_multipart_store_unavailable", now); applyErr != nil {
+					if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
+						report.Conflicts++
+						continue
+					}
+					return report, applyErr
+				}
+				report.Denied++
+				continue
+			}
+			if dispatchErr := dispatcher.dispatchMultipartDelivery(ctx, tenantID, dispatchContext, rendered, detailLink, now, partStore, &report); dispatchErr != nil {
+				return report, dispatchErr
+			}
 			continue
 		}
 		channel := SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel)
@@ -403,6 +453,20 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		dispatchContext.Template.Status == "draft" {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_unavailable", nil
 	}
+	variables, policy, renderMode, templateErr := supplyChainOutboxTemplateDetails(dispatchContext.Template)
+	if templateErr != nil {
+		return SupplyChainNotificationRenderedNotification{}, "", "template_schema_invalid", nil
+	}
+	template := SupplyChainNotificationTemplate{
+		TenantID: dispatchContext.Template.TenantID, Channel: SupplyChainNotificationTemplateChannel(dispatchContext.Template.TemplateKey),
+		Version: uint32(dispatchContext.Template.Version), Title: dispatchContext.Template.Title,
+		Body: dispatchContext.Template.Body, Variables: variables,
+		SensitivityPolicy: policy, RenderMode: renderMode,
+	}
+	if templateErr := supplyChainOutboxValidateTemplate(template, policy); templateErr != nil {
+		return SupplyChainNotificationRenderedNotification{}, "", "template_schema_invalid", nil
+	}
+	fullContent := policy == SupplyChainNotificationSensitivityPolicyFullLead || supplyChainOutboxVariablesUseFullContent(variables)
 	buyerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
 		Item: dispatchContext.BuyerItem, Revision: dispatchContext.BuyerRevision, Evidence: dispatchContext.BuyerEvidence,
 	})
@@ -410,7 +474,9 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		Item: dispatchContext.SellerItem, Revision: dispatchContext.SellerRevision, Evidence: dispatchContext.SellerEvidence,
 	})
 	var summariesAuthorized bool
+	autoOwnerPath := false
 	if repository.IsSupplyChainAutoGroupIDForTenant(tenantID, eventAccount.Group.GroupID) {
+		autoOwnerPath = true
 		authorized, authorizeErr := dispatcher.autoOwnerSummariesAuthorized(ctx, tenantID, dispatchContext)
 		if authorizeErr != nil || !authorized {
 			summariesAuthorized = false
@@ -429,15 +495,36 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		summariesAuthorized = supplyChainOutboxVisibilityComplete(visibility, len(buyerTarget.Sources), len(sellerTarget.Sources))
 	}
 	detailLink := supplyChainNotificationDetailLink(ctx, dispatchContext.Event.ID, dispatchContext.Recipient.ID)
+	if fullContent {
+		fullLink, ok := supplyChainNotificationFullDetailLink(ctx, dispatchContext.Event.ID, dispatchContext.Recipient.ID)
+		if !ok {
+			return SupplyChainNotificationRenderedNotification{}, "", "detail_url_unavailable", nil
+		}
+		detailLink = fullLink
+	}
 	buyerSummary := ""
 	sellerSummary := ""
 	if summariesAuthorized {
 		buyerSummary = supplyChainOutboxItemSummary(dispatchContext.BuyerItem, dispatchContext.BuyerRevision)
 		sellerSummary = supplyChainOutboxItemSummary(dispatchContext.SellerItem, dispatchContext.SellerRevision)
-	} else if supplyChainOutboxTemplateDeclaresSummaries(dispatchContext.Template) {
+	} else if fullContent || supplyChainOutboxTemplateDeclaresSummaries(dispatchContext.Template) {
 		return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
 	}
-	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, detailLink, buyerSummary, sellerSummary)
+	runtimeValues := map[string]string{
+		SupplyChainNotificationDispatchVariableDetailURL: detailLink,
+		SupplyChainNotificationVariableBuyerSummary:      buyerSummary,
+		SupplyChainNotificationVariableSellerSummary:     sellerSummary,
+	}
+	if fullContent {
+		fullValues, denial := dispatcher.supplyChainFullContentRuntimeValues(ctx, tenantID, dispatchContext, autoOwnerPath, now)
+		if denial != "" {
+			return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+		}
+		for name, value := range fullValues {
+			runtimeValues[name] = value
+		}
+	}
+	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, runtimeValues)
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
 	}
@@ -691,18 +778,66 @@ func supplyChainOutboxItemSummary(item model.SupplyChainItem, revision model.Sup
 	return strings.Join(parts, " | ")
 }
 
-func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificationTemplateChannel, revision *model.SupplyChainNotificationTemplateRevision, eventID, detailLink, buyerSummary, sellerSummary string) (SupplyChainNotificationRenderedNotification, error) {
-	if revision == nil || revision.TenantID != tenantID || revision.TemplateKey != string(channel) || revision.Version == 0 {
-		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSnapshot
+func supplyChainOutboxTemplateDetails(revision *model.SupplyChainNotificationTemplateRevision) ([]SupplyChainNotificationVariableSchema, string, string, error) {
+	if revision == nil || revision.TenantID == 0 || revision.Version == 0 {
+		return nil, "", "", ErrSupplyChainNotificationTemplateInvalidSnapshot
 	}
 	var variables []SupplyChainNotificationVariableSchema
 	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &variables); err != nil {
-		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSchema
+		return nil, "", "", ErrSupplyChainNotificationTemplateInvalidSchema
+	}
+	policy := strings.TrimSpace(revision.SensitivityPolicy)
+	renderMode := strings.TrimSpace(revision.RenderMode)
+	if renderMode == "" {
+		renderMode = SupplyChainNotificationRenderModeSingle
+	}
+	if !supplyChainNotificationRenderModeValid(renderMode) {
+		return nil, "", "", ErrSupplyChainNotificationTemplateInvalidSchema
+	}
+	return variables, policy, renderMode, nil
+}
+
+func supplyChainOutboxVariablesUseFullContent(variables []SupplyChainNotificationVariableSchema) bool {
+	for _, variable := range variables {
+		if supplyChainNotificationVariableIsFullContent(variable.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func supplyChainOutboxValidateTemplate(template SupplyChainNotificationTemplate, policy string) error {
+	if policy == SupplyChainNotificationSensitivityPolicySafeTask || policy == SupplyChainNotificationSensitivityPolicyFullLead {
+		return validateSupplyChainNotificationRuntimeTemplate(template, policy)
+	}
+	if policy != "internal" {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "sensitivity_policy")
+	}
+	template.SensitivityPolicy = policy
+	if err := validateSupplyChainNotificationTemplate(template); err != nil {
+		return err
+	}
+	for _, variable := range template.Variables {
+		if !supplyChainNotificationRuntimeVariableTypeAllowed(variable.Name, variable.Type) || supplyChainNotificationVariableIsFullContent(variable.Name) {
+			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
+		}
+	}
+	return nil
+}
+
+func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificationTemplateChannel, revision *model.SupplyChainNotificationTemplateRevision, eventID string, runtimeValues map[string]string) (SupplyChainNotificationRenderedNotification, error) {
+	if revision == nil || revision.TenantID != tenantID || revision.TemplateKey != string(channel) || revision.Version == 0 {
+		return SupplyChainNotificationRenderedNotification{}, ErrSupplyChainNotificationTemplateInvalidSnapshot
+	}
+	variables, policy, renderMode, err := supplyChainOutboxTemplateDetails(revision)
+	if err != nil {
+		return SupplyChainNotificationRenderedNotification{}, err
 	}
 	registry := NewSupplyChainNotificationTemplateRegistry()
 	if err := registry.CreateVersion(SupplyChainNotificationTemplate{
 		TenantID: tenantID, Channel: channel, Version: uint32(revision.Version),
 		Title: revision.Title, Body: revision.Body, Variables: variables,
+		SensitivityPolicy: policy, RenderMode: renderMode,
 	}); err != nil {
 		return SupplyChainNotificationRenderedNotification{}, err
 	}
@@ -713,7 +848,7 @@ func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificat
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, err
 	}
-	fields := supplyChainNotificationRuntimeFieldValues(detailLink, buyerSummary, sellerSummary, snapshot.Variables)
+	fields := supplyChainNotificationRuntimeFieldValuesAll(runtimeValues, snapshot.Variables)
 	return RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
 		TenantID: tenantID, NotificationID: eventID, EventID: eventID, Fields: fields,
 	})

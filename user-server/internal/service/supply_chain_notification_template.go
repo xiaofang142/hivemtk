@@ -20,6 +20,31 @@ const (
 	SupplyChainNotificationChannelTelegram SupplyChainNotificationTemplateChannel = "telegram"
 )
 
+const (
+	SupplyChainNotificationRenderModeSingle    = "single"
+	SupplyChainNotificationRenderModeMultipart = "multipart"
+)
+
+const (
+	SupplyChainNotificationSensitivityPolicySafeTask = "safe_task"
+	SupplyChainNotificationSensitivityPolicyFullLead = "full_lead"
+)
+
+const (
+	SupplyChainNotificationVariableBuyerSummary  = "buyer_summary"
+	SupplyChainNotificationVariableSellerSummary = "seller_summary"
+	SupplyChainNotificationVariableBuyerProfile  = "buyer_profile"
+	SupplyChainNotificationVariableBuyerItems    = "buyer_items"
+	SupplyChainNotificationVariableSellerProfile = "seller_profile"
+	SupplyChainNotificationVariableSellerItems   = "seller_items"
+	SupplyChainNotificationVariableMatchSummary  = "match_summary"
+)
+
+const (
+	supplyChainNotificationFullContentVariableMaxLength = 200000
+	supplyChainNotificationMultipartMaxPages            = 20
+)
+
 type SupplyChainNotificationVariableType string
 
 const (
@@ -69,7 +94,7 @@ var (
 	supplyChainNotificationPlaceholderPattern = regexp.MustCompile(`\{\{\s*([a-z][a-z0-9_]*)\s*\}\}`)
 	supplyChainNotificationVariablePattern    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	supplyChainNotificationBearerPattern      = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`)
-	supplyChainNotificationTokenQueryPattern  = regexp.MustCompile(`(?i)(?:^|[?&;\s])(?:access_token|id_token|auth_token|refresh_token|token)\s*=`)
+	supplyChainNotificationTokenQueryPattern  = regexp.MustCompile(`(?i)(?:^|[?&;\s])(?:access_token|id_token|auth_token|refresh_token|token|auth|authorization|bearer|secret)\s*=`)
 )
 
 type SupplyChainNotificationVariableSchema struct {
@@ -115,21 +140,25 @@ func (schema *SupplyChainNotificationVariableSchema) UnmarshalJSON(data []byte) 
 }
 
 type SupplyChainNotificationTemplate struct {
-	TenantID  uint
-	Channel   SupplyChainNotificationTemplateChannel
-	Version   uint32
-	Title     string
-	Body      string
-	Variables []SupplyChainNotificationVariableSchema
+	TenantID          uint
+	Channel           SupplyChainNotificationTemplateChannel
+	Version           uint32
+	Title             string
+	Body              string
+	Variables         []SupplyChainNotificationVariableSchema
+	SensitivityPolicy string
+	RenderMode        string
 }
 
 type SupplyChainNotificationTemplateSnapshot struct {
-	TenantID  uint
-	Channel   SupplyChainNotificationTemplateChannel
-	Version   uint32
-	Title     string
-	Body      string
-	Variables []SupplyChainNotificationVariableSchema
+	TenantID          uint
+	Channel           SupplyChainNotificationTemplateChannel
+	Version           uint32
+	Title             string
+	Body              string
+	Variables         []SupplyChainNotificationVariableSchema
+	SensitivityPolicy string
+	RenderMode        string
 }
 
 type SupplyChainNotificationFieldValue struct {
@@ -146,6 +175,13 @@ type SupplyChainNotificationSafeViewModel struct {
 	Fields         []SupplyChainNotificationFieldValue `json:"fields"`
 }
 
+type SupplyChainNotificationRenderedPart struct {
+	Index uint   `json:"index"`
+	Total uint   `json:"total"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 type SupplyChainNotificationRenderedNotification struct {
 	TenantID        uint                                   `json:"tenant_id"`
 	Channel         SupplyChainNotificationTemplateChannel `json:"channel"`
@@ -154,6 +190,8 @@ type SupplyChainNotificationRenderedNotification struct {
 	EventID         string                                 `json:"event_id"`
 	Title           string                                 `json:"title"`
 	Body            string                                 `json:"body"`
+	RenderMode      string                                 `json:"render_mode,omitempty"`
+	Parts           []SupplyChainNotificationRenderedPart  `json:"parts,omitempty"`
 }
 
 type SupplyChainNotificationTemplateReleaseRecord struct {
@@ -318,12 +356,14 @@ func (registry *SupplyChainNotificationTemplateRegistry) SnapshotVersion(tenantI
 		return SupplyChainNotificationTemplateSnapshot{}, supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateUnknownVersion, tenantID, channel, version, "snapshot")
 	}
 	return SupplyChainNotificationTemplateSnapshot{
-		TenantID:  template.TenantID,
-		Channel:   template.Channel,
-		Version:   template.Version,
-		Title:     template.Title,
-		Body:      template.Body,
-		Variables: cloneSupplyChainNotificationVariables(template.Variables),
+		TenantID:          template.TenantID,
+		Channel:           template.Channel,
+		Version:           template.Version,
+		Title:             template.Title,
+		Body:              template.Body,
+		Variables:         cloneSupplyChainNotificationVariables(template.Variables),
+		SensitivityPolicy: template.SensitivityPolicy,
+		RenderMode:        template.RenderMode,
 	}, nil
 }
 
@@ -410,6 +450,24 @@ func RenderSupplyChainNotificationTemplate(
 	if supplyChainNotificationContainsToken(title) || supplyChainNotificationContainsToken(body) {
 		return SupplyChainNotificationRenderedNotification{}, supplyChainNotificationTemplateError(ErrSupplyChainNotificationTokenForbidden, snapshot.TenantID, snapshot.Channel, snapshot.Version, "token")
 	}
+	renderMode := supplyChainNotificationEffectiveRenderMode(snapshot.RenderMode)
+	if renderMode == SupplyChainNotificationRenderModeMultipart {
+		parts, partErr := supplyChainNotificationPaginateMultipart(snapshot.Channel, title, body)
+		if partErr != nil {
+			return SupplyChainNotificationRenderedNotification{}, supplyChainNotificationTemplateError(ErrSupplyChainNotificationBodyTooLong, snapshot.TenantID, snapshot.Channel, snapshot.Version, "parts")
+		}
+		return SupplyChainNotificationRenderedNotification{
+			TenantID:        snapshot.TenantID,
+			Channel:         snapshot.Channel,
+			TemplateVersion: snapshot.Version,
+			NotificationID:  viewModel.NotificationID,
+			EventID:         viewModel.EventID,
+			Title:           title,
+			Body:            body,
+			RenderMode:      SupplyChainNotificationRenderModeMultipart,
+			Parts:           parts,
+		}, nil
+	}
 	limit, _ := supplyChainNotificationChannelLimit(snapshot.Channel)
 	if utf8.RuneCountInString(title)+1+utf8.RuneCountInString(body) > limit {
 		return SupplyChainNotificationRenderedNotification{}, supplyChainNotificationTemplateError(ErrSupplyChainNotificationBodyTooLong, snapshot.TenantID, snapshot.Channel, snapshot.Version, "length")
@@ -422,6 +480,7 @@ func RenderSupplyChainNotificationTemplate(
 		EventID:         viewModel.EventID,
 		Title:           title,
 		Body:            body,
+		RenderMode:      SupplyChainNotificationRenderModeSingle,
 	}, nil
 }
 
@@ -453,6 +512,12 @@ func validateSupplyChainNotificationFieldValue(
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationVariableTypeMismatch, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
 		}
 	case SupplyChainNotificationVariableTypeLink:
+		if snapshot.SensitivityPolicy == SupplyChainNotificationSensitivityPolicyFullLead && variable.Name == SupplyChainNotificationDispatchVariableDetailURL {
+			if !validSupplyChainNotificationFullLeadLink(field.Value) {
+				return supplyChainNotificationTemplateError(ErrSupplyChainNotificationLinkInvalid, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
+			}
+			break
+		}
 		if !validSupplyChainNotificationLink(field.Value) {
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationLinkInvalid, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
 		}
@@ -469,6 +534,9 @@ func validateSupplyChainNotificationTemplate(template SupplyChainNotificationTem
 	if strings.TrimSpace(template.Title) == "" || strings.TrimSpace(template.Body) == "" {
 		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "content")
 	}
+	if !supplyChainNotificationRenderModeValid(template.RenderMode) {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "render_mode")
+	}
 	if len(template.Variables) == 0 {
 		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "variables")
 	}
@@ -478,13 +546,27 @@ func validateSupplyChainNotificationTemplate(template SupplyChainNotificationTem
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
 		}
 		seen[variable.Name] = true
+		maxLength := 4096
+		if supplyChainNotificationVariableIsFullContent(variable.Name) {
+			maxLength = supplyChainNotificationFullContentVariableMaxLength
+		}
 		if !validSupplyChainNotificationVariableType(variable.Type) || !validSupplyChainNotificationSensitivity(variable.Sensitivity) ||
-			variable.MaxLength <= 0 || variable.MaxLength > 4096 || variable.MinLength < 0 || variable.MinLength > variable.MaxLength {
+			variable.MaxLength <= 0 || variable.MaxLength > maxLength || variable.MinLength < 0 || variable.MinLength > variable.MaxLength {
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
 		}
 		if variable.Sensitivity == SupplyChainNotificationSensitivitySensitive && template.Channel != SupplyChainNotificationChannelInApp {
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateSensitiveVariableForbidden, template.TenantID, template.Channel, template.Version, variable.Name)
 		}
+	}
+	usesFullContent := false
+	for name := range seen {
+		if supplyChainNotificationVariableIsFullContent(name) {
+			usesFullContent = true
+			break
+		}
+	}
+	if usesFullContent && template.SensitivityPolicy != SupplyChainNotificationSensitivityPolicyFullLead {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "sensitivity_policy")
 	}
 	combined := template.Title + "\n" + template.Body
 	if !supplyChainNotificationPlaceholdersWellFormed(combined) {
@@ -618,6 +700,20 @@ func validSupplyChainNotificationLink(value string) bool {
 	return validSupplyChainNotificationQuery(parsed.Query())
 }
 
+func validSupplyChainNotificationFullLeadLink(value string) bool {
+	if !validSupplyChainNotificationLink(value) {
+		return false
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil {
+		return false
+	}
+	if !strings.HasPrefix(parsed.Fragment, "/supply-chain/notifications/") {
+		return false
+	}
+	return validSupplyChainNotificationFragment(parsed.Fragment)
+}
+
 func validSupplyChainNotificationPathSegments(path string) bool {
 	for _, segment := range strings.Split(path, "/") {
 		if segment == ".." || segment == "." {
@@ -630,7 +726,8 @@ func validSupplyChainNotificationPathSegments(path string) bool {
 func validSupplyChainNotificationQuery(query url.Values) bool {
 	for key := range query {
 		lowerKey := strings.ToLower(key)
-		if strings.Contains(lowerKey, "token") || lowerKey == "auth" || lowerKey == "authorization" {
+		if strings.Contains(lowerKey, "token") || strings.Contains(lowerKey, "bearer") || strings.Contains(lowerKey, "secret") ||
+			lowerKey == "auth" || lowerKey == "authorization" {
 			return false
 		}
 	}
@@ -709,23 +806,70 @@ func supplyChainNotificationTemplateError(
 }
 
 const (
-	supplyChainNotificationSensitivityPolicySafeTask = "safe_task"
-	supplyChainNotificationVariableBuyerSummary      = "buyer_summary"
-	supplyChainNotificationVariableSellerSummary     = "seller_summary"
+	supplyChainNotificationSensitivityPolicySafeTask = SupplyChainNotificationSensitivityPolicySafeTask
+	supplyChainNotificationVariableBuyerSummary      = SupplyChainNotificationVariableBuyerSummary
+	supplyChainNotificationVariableSellerSummary     = SupplyChainNotificationVariableSellerSummary
 )
 
 var supplyChainNotificationRuntimeVariableTypes = map[string]map[SupplyChainNotificationVariableType]bool{
 	SupplyChainNotificationDispatchVariableDetailURL: {
 		SupplyChainNotificationVariableTypeLink: true,
 	},
-	supplyChainNotificationVariableBuyerSummary: {
+	SupplyChainNotificationVariableBuyerSummary: {
 		SupplyChainNotificationVariableTypeText:   true,
 		SupplyChainNotificationVariableTypeString: true,
 	},
-	supplyChainNotificationVariableSellerSummary: {
+	SupplyChainNotificationVariableSellerSummary: {
 		SupplyChainNotificationVariableTypeText:   true,
 		SupplyChainNotificationVariableTypeString: true,
 	},
+	SupplyChainNotificationVariableBuyerProfile: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	SupplyChainNotificationVariableBuyerItems: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	SupplyChainNotificationVariableSellerProfile: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	SupplyChainNotificationVariableSellerItems: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	SupplyChainNotificationVariableMatchSummary: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+}
+
+func supplyChainNotificationVariableIsFullContent(name string) bool {
+	switch name {
+	case SupplyChainNotificationVariableBuyerProfile, SupplyChainNotificationVariableBuyerItems,
+		SupplyChainNotificationVariableSellerProfile, SupplyChainNotificationVariableSellerItems,
+		SupplyChainNotificationVariableMatchSummary:
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainNotificationRenderModeValid(renderMode string) bool {
+	switch strings.TrimSpace(renderMode) {
+	case "", SupplyChainNotificationRenderModeSingle, SupplyChainNotificationRenderModeMultipart:
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainNotificationEffectiveRenderMode(renderMode string) string {
+	if strings.TrimSpace(renderMode) == SupplyChainNotificationRenderModeMultipart {
+		return SupplyChainNotificationRenderModeMultipart
+	}
+	return SupplyChainNotificationRenderModeSingle
 }
 
 func supplyChainNotificationRuntimeVariableTypeAllowed(name string, variableType SupplyChainNotificationVariableType) bool {
@@ -741,9 +885,16 @@ func supplyChainNotificationRuntimeFieldValues(
 ) []SupplyChainNotificationFieldValue {
 	runtimeValues := map[string]string{
 		SupplyChainNotificationDispatchVariableDetailURL: detailURL,
-		supplyChainNotificationVariableBuyerSummary:      buyerSummary,
-		supplyChainNotificationVariableSellerSummary:     sellerSummary,
+		SupplyChainNotificationVariableBuyerSummary:      buyerSummary,
+		SupplyChainNotificationVariableSellerSummary:     sellerSummary,
 	}
+	return supplyChainNotificationRuntimeFieldValuesAll(runtimeValues, variables)
+}
+
+func supplyChainNotificationRuntimeFieldValuesAll(
+	runtimeValues map[string]string,
+	variables []SupplyChainNotificationVariableSchema,
+) []SupplyChainNotificationFieldValue {
 	fields := make([]SupplyChainNotificationFieldValue, 0, len(variables))
 	for _, variable := range variables {
 		value, exists := runtimeValues[variable.Name]
@@ -764,20 +915,25 @@ func validateSupplyChainNotificationRuntimeTemplate(template SupplyChainNotifica
 	if template.Version == 0 {
 		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidVersion, template.TenantID, template.Channel, template.Version, "version")
 	}
+	policy := strings.TrimSpace(sensitivityPolicy)
+	if policy != SupplyChainNotificationSensitivityPolicySafeTask && policy != SupplyChainNotificationSensitivityPolicyFullLead {
+		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "sensitivity_policy")
+	}
+	template.SensitivityPolicy = policy
 	if err := validateSupplyChainNotificationTemplate(template); err != nil {
 		return err
-	}
-	if strings.TrimSpace(sensitivityPolicy) != supplyChainNotificationSensitivityPolicySafeTask {
-		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, "sensitivity_policy")
 	}
 	for _, variable := range template.Variables {
 		if !supplyChainNotificationRuntimeVariableTypeAllowed(variable.Name, variable.Type) {
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
 		}
+		if policy == SupplyChainNotificationSensitivityPolicySafeTask && supplyChainNotificationVariableIsFullContent(variable.Name) {
+			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
+		}
 	}
 	fields := make([]SupplyChainNotificationFieldValue, 0, len(template.Variables))
 	for _, variable := range template.Variables {
-		exampleValue, exists := supplyChainNotificationRuntimeExampleValue(variable)
+		exampleValue, exists := supplyChainNotificationRuntimeExampleValue(variable, policy)
 		if !exists {
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationTemplateInvalidSchema, template.TenantID, template.Channel, template.Version, variable.Name)
 		}
@@ -788,13 +944,14 @@ func validateSupplyChainNotificationRuntimeTemplate(template SupplyChainNotifica
 	_, err := RenderSupplyChainNotificationTemplate(SupplyChainNotificationTemplateSnapshot{
 		TenantID: template.TenantID, Channel: template.Channel, Version: template.Version,
 		Title: template.Title, Body: template.Body, Variables: cloneSupplyChainNotificationVariables(template.Variables),
+		SensitivityPolicy: policy, RenderMode: supplyChainNotificationEffectiveRenderMode(template.RenderMode),
 	}, SupplyChainNotificationSafeViewModel{
 		TenantID: template.TenantID, NotificationID: "template-validation", EventID: "template-validation", Fields: fields,
 	})
 	return err
 }
 
-func supplyChainNotificationRuntimeExampleValue(variable SupplyChainNotificationVariableSchema) (string, bool) {
+func supplyChainNotificationRuntimeExampleValue(variable SupplyChainNotificationVariableSchema, policy string) (string, bool) {
 	length := variable.MinLength
 	if length < 1 {
 		length = 1
@@ -804,6 +961,9 @@ func supplyChainNotificationRuntimeExampleValue(variable SupplyChainNotification
 	}
 	switch variable.Type {
 	case SupplyChainNotificationVariableTypeLink:
+		if policy == SupplyChainNotificationSensitivityPolicyFullLead {
+			return "https://example.com/#/supply-chain/notifications/template-validation/recipients/1", true
+		}
 		return "/" + strings.Repeat("a", length-1), true
 	case SupplyChainNotificationVariableTypeText, SupplyChainNotificationVariableTypeString:
 		return strings.Repeat("a", length), true
@@ -814,12 +974,14 @@ func supplyChainNotificationRuntimeExampleValue(variable SupplyChainNotification
 
 func cloneSupplyChainNotificationTemplate(template SupplyChainNotificationTemplate) SupplyChainNotificationTemplate {
 	return SupplyChainNotificationTemplate{
-		TenantID:  template.TenantID,
-		Channel:   template.Channel,
-		Version:   template.Version,
-		Title:     template.Title,
-		Body:      template.Body,
-		Variables: cloneSupplyChainNotificationVariables(template.Variables),
+		TenantID:          template.TenantID,
+		Channel:           template.Channel,
+		Version:           template.Version,
+		Title:             template.Title,
+		Body:              template.Body,
+		Variables:         cloneSupplyChainNotificationVariables(template.Variables),
+		SensitivityPolicy: template.SensitivityPolicy,
+		RenderMode:        template.RenderMode,
 	}
 }
 
