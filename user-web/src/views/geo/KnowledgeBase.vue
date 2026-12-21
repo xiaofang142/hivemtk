@@ -299,17 +299,25 @@ const loadEntityTotal = async () => {
   } catch { entityTotal.value = 0 }
 }
 
+const MAX_KB_UPLOAD_BYTES = 10 * 1024 * 1024
+let uploadHandling = false
 const onUpload = async (file) => {
-  const rawFile = file.raw || file
-  const ext = (rawFile.name || '').split('.').pop()?.toLowerCase() || '';
-  const isText = ['txt', 'md', 'markdown', 'json'].includes(ext) ||
-    rawFile.type?.startsWith('text/') ||
-    rawFile.type === 'application/json'
-  if (!isText) {
-    ElMessage.warning('仅支持 txt / md / json 等文本文件')
-    return false
-  }
+  if (uploadHandling) return false
+  uploadHandling = true
   try {
+    const rawFile = file.raw || file
+    const ext = (rawFile.name || '').split('.').pop()?.toLowerCase() || ''
+    const isText = ['txt', 'md', 'markdown', 'json'].includes(ext) ||
+      rawFile.type?.startsWith('text/') ||
+      rawFile.type === 'application/json'
+    if (!isText) {
+      ElMessage.warning('仅支持 txt / md / json 等文本文件')
+      return false
+    }
+    if (rawFile.size > MAX_KB_UPLOAD_BYTES) {
+      ElMessage.warning('文件大小不能超过 10MB')
+      return false
+    }
     const content = await new Promise((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result || ''))
@@ -327,6 +335,8 @@ const onUpload = async (file) => {
     await loadDocs()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error(e?.message || '上传失败')
+  } finally {
+    uploadHandling = false
   }
   return false
 }
