@@ -655,3 +655,46 @@ func TestSupplyChainNotificationDetailRepositoryReadIsReadOnly(t *testing.T) {
 		t.Fatalf("detail read changed persisted state: before=%s after=%s", before, after)
 	}
 }
+
+func TestSupplyChainNotificationDetailRepositoryResolvesMergedCustomerCanonically(t *testing.T) {
+	fixture := newSupplyChainNotificationDetailFixture(t)
+	primary := model.Customer{TenantID: fixture.tenantID, ID: "detail-merged-primary-93", UnifiedID: "detail:merged:primary:93", Name: "合并主客户", SourceAccountID: fixture.buyerAccountID}
+	if err := fixture.database.WithContext(fixture.ctx).Create(&primary).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.Customer{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+		UpdateColumn("merged_into_id", primary.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(fixture.ctx).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+		Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	record, err := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database).
+		LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+	if err != nil {
+		t.Fatalf("load merged customer detail: %v", err)
+	}
+	if record.Buyer.CustomerID != primary.ID || record.Buyer.CustomerName != primary.Name {
+		t.Fatalf("merged buyer customer must resolve canonical, got %+v", record.Buyer)
+	}
+	if record.Seller.CustomerID != fixture.sellerCustomerID || record.Seller.CustomerName != "卖方乙" {
+		t.Fatalf("seller must remain canonical, got %+v", record.Seller)
+	}
+}
+
+func TestSupplyChainNotificationDetailRepositoryRejectsDeletedCustomer(t *testing.T) {
+	fixture := newSupplyChainNotificationDetailFixture(t)
+	if err := fixture.database.WithContext(fixture.ctx).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+		Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database).
+		LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+	if !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) {
+		t.Fatalf("deleted customer detail must be forbidden, got %v", err)
+	}
+}

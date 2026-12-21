@@ -160,6 +160,23 @@ func applySupplyChainItemIndexEvent(transaction *gorm.DB, tenantID uint, event *
 		ContentHash: revision.ContentHash, ModelVersion: revision.ModelVersion,
 		EvidenceCount: uint(len(facts)),
 	}
+	if transaction.Migrator().HasTable(&model.Customer{}) {
+		ctx := supplyChainProjectionContext(transaction)
+		customer, resolveErr := resolveSupplyChainCustomerForItem(ctx, transaction, tenantID, item.ID, item.CustomerID, item.SourceAccountID)
+		if resolveErr == nil && customer != nil {
+			projection.CustomerID = customer.ID
+		} else if resolveErr != nil {
+			if errors.Is(resolveErr, ErrSupplyChainCustomerDeleted) || errors.Is(resolveErr, ErrSupplyChainCustomerResolutionInvalid) {
+				if err := transaction.Where("tenant_id = ? AND item_id = ?", tenantID, itemID).Delete(&model.SupplyChainItemProjection{}).Error; err != nil {
+					return err
+				}
+				return nil
+			}
+			if !errors.Is(resolveErr, ErrSupplyChainNotificationDetailForbidden) && !errors.Is(resolveErr, gorm.ErrRecordNotFound) {
+				return resolveErr
+			}
+		}
+	}
 	specifications := map[string]any{}
 	_ = json.Unmarshal([]byte(revision.SpecificationsJSON), &specifications)
 	projection.SpecificationText = supplyChainProjectionFlattenJSON(specifications)
@@ -205,7 +222,32 @@ func applySupplyChainItemIndexEvent(transaction *gorm.DB, tenantID uint, event *
 }
 
 func applySupplyChainCustomerProfileEvent(transaction *gorm.DB, tenantID uint, event *model.SupplyChainProjectionEvent) error {
-	customerID := strings.TrimSpace(event.AggregateID)
+	originalCustomerID := strings.TrimSpace(event.AggregateID)
+	customerID := originalCustomerID
+	if transaction.Migrator().HasTable(&model.Customer{}) {
+		ctx := supplyChainProjectionContext(transaction)
+		customer, resolveErr := ResolveSupplyChainCustomerByID(ctx, transaction, tenantID, originalCustomerID)
+		if resolveErr == nil && customer != nil {
+			customerID = customer.ID
+		} else if resolveErr != nil {
+			if errors.Is(resolveErr, ErrSupplyChainCustomerDeleted) || errors.Is(resolveErr, ErrSupplyChainCustomerResolutionInvalid) {
+				if err := transaction.Where("tenant_id = ? AND customer_id = ?", tenantID, originalCustomerID).
+					Delete(&model.SupplyChainCustomerProfileProjection{}).Error; err != nil {
+					return err
+				}
+				return nil
+			}
+			if !errors.Is(resolveErr, ErrSupplyChainNotificationDetailForbidden) && !errors.Is(resolveErr, gorm.ErrRecordNotFound) {
+				return resolveErr
+			}
+		}
+	}
+	if customerID != originalCustomerID {
+		if err := transaction.Where("tenant_id = ? AND customer_id = ?", tenantID, originalCustomerID).
+			Delete(&model.SupplyChainCustomerProfileProjection{}).Error; err != nil {
+			return err
+		}
+	}
 	var projections []model.SupplyChainItemProjection
 	if err := transaction.Where("tenant_id = ? AND customer_id = ?", tenantID, customerID).
 		Order("item_id ASC").Find(&projections).Error; err != nil {
@@ -304,6 +346,13 @@ func (repository *supplyChainProjectionRepository) RebuildSupplyChainProjections
 		return 0, err
 	}
 	return count, nil
+}
+
+func supplyChainProjectionContext(transaction *gorm.DB) context.Context {
+	if transaction != nil && transaction.Statement != nil && transaction.Statement.Context != nil {
+		return transaction.Statement.Context
+	}
+	return context.Background()
 }
 
 func supplyChainProjectionFlattenJSON(values map[string]any) string {

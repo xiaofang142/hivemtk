@@ -114,6 +114,7 @@ func newSupplyChainMatchRunFixture(t *testing.T) (*gorm.DB, repository.SupplyCha
 	ctx := tenant.WithTenantID(context.Background(), fixture.tenantID)
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
+		&model.Customer{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainMatchScopeAuthorization{},
@@ -178,6 +179,14 @@ func newSupplyChainMatchRunFixture(t *testing.T) (*gorm.DB, repository.SupplyCha
 	}
 	if err := database.WithContext(ctx).Create(&scope).Error; err != nil {
 		t.Fatal(err)
+	}
+	for _, customer := range []model.Customer{
+		{TenantID: fixture.tenantID, ID: "customer-buyer-131", UnifiedID: "match-run:buyer:131", Name: "买方客户", SourceAccountID: fixture.buyerAccount},
+		{TenantID: fixture.tenantID, ID: "customer-seller-131", UnifiedID: "match-run:seller:131", Name: "卖方客户", SourceAccountID: fixture.sellerAccount},
+	} {
+		if err := database.WithContext(ctx).Create(&customer).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	buyer := model.SupplyChainItem{
 		ID: fixture.buyerItemID, TenantID: fixture.tenantID, CustomerID: "customer-buyer-131",
@@ -382,6 +391,11 @@ func TestSupplyChainMatchRunService_PersistsBidirectionalPairIdempotentlyAndInva
 
 func TestSupplyChainMatchRunRepository_RecallCoversAllAuthorizedPages(t *testing.T) {
 	database, matchRepository, ctx, fixture := newSupplyChainMatchRunFixture(t)
+	if err := database.WithContext(ctx).Create(&model.Customer{
+		TenantID: fixture.tenantID, ID: "customer-paging-131", UnifiedID: "match-run:paging:131", Name: "分页客户", SourceAccountID: "11",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	expected := []string{fixture.sellerItemID}
 	for index, accountID := range []string{"11", "12", "11", "12", "11"} {
 		itemID := "seller-paging-" + string(rune('a'+index)) + "-131"
@@ -649,5 +663,49 @@ func assertSupplyChainMatchRunRowCounts(t *testing.T, ctx context.Context, datab
 		if count != check.want {
 			t.Fatalf("%s count=%d want=%d", check.name, count, check.want)
 		}
+	}
+}
+
+func TestSupplyChainMatchRunRepository_RecallCanonicalizesMergedAndExcludesDeletedCustomers(t *testing.T) {
+	database, matchRepository, ctx, fixture := newSupplyChainMatchRunFixture(t)
+	create := func(row any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	create(&model.Customer{TenantID: fixture.tenantID, ID: "recall-primary-131", UnifiedID: "recall:primary:131", Name: "召回主客户", SourceAccountID: "11"})
+	create(&model.Customer{TenantID: fixture.tenantID, ID: "recall-secondary-131", UnifiedID: "recall:secondary:131", Name: "召回副客户", SourceAccountID: "11", MergedIntoID: "recall-primary-131"})
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, "recall-secondary-131").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	create(&model.Customer{TenantID: fixture.tenantID, ID: "recall-deleted-131", UnifiedID: "recall:deleted:131", Name: "召回已删除", SourceAccountID: "11"})
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, "recall-deleted-131").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	create(&model.SupplyChainItem{ID: "recall-item-merged", TenantID: fixture.tenantID, CustomerID: "recall-secondary-131", Role: model.SupplyChainRoleSeller, SourceAccountID: "11", Status: model.SupplyChainStatusActive, CurrentRevision: 1})
+	create(&model.SupplyChainItem{ID: "recall-item-deleted", TenantID: fixture.tenantID, CustomerID: "recall-deleted-131", Role: model.SupplyChainRoleSeller, SourceAccountID: "11", Status: model.SupplyChainStatusActive, CurrentRevision: 1})
+	page, err := matchRepository.RecallSupplyChainMatchCandidates(ctx, repository.SupplyChainMatchRunRecallRequest{
+		TenantID: fixture.tenantID, TriggerItemID: fixture.buyerItemID,
+		TriggerRole: model.SupplyChainRoleBuyer, TargetRole: model.SupplyChainRoleSeller,
+		AuthorizedAccountIDs: []string{"11", "12"}, Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("recall candidates: %v", err)
+	}
+	foundMerged := false
+	for _, candidate := range page.Candidates {
+		if candidate.ItemID == "recall-item-deleted" {
+			t.Fatalf("deleted customer item must be excluded from recall: %+v", candidate)
+		}
+		if candidate.ItemID == "recall-item-merged" {
+			foundMerged = true
+			if candidate.CustomerID != "recall-primary-131" {
+				t.Fatalf("merged recall candidate must use canonical customer, got %+v", candidate)
+			}
+		}
+	}
+	if !foundMerged {
+		t.Fatalf("merged customer item must remain recallable: %+v", page.Candidates)
 	}
 }

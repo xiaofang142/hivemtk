@@ -404,3 +404,64 @@ func TestSupplyChainQueryProofProviderRejectsTenantViewerAndSystemScopeMismatch(
 		})
 	}
 }
+
+func TestSupplyChainQueryProofProviderCanonicalizesMergedAndRejectsDeletedCustomers(t *testing.T) {
+	fixture := newSupplyChainQueryProofFixture(t)
+	ctx := tenant.WithTenantID(context.Background(), fixture.tenantID)
+	primary := model.Customer{
+		TenantID: fixture.tenantID, ID: "query-merged-primary-71", UnifiedID: "qq:query-merged-primary",
+		Name: "合并主客户", SourceAccountID: "101", Industry: "广告", CRMOrigins: "[]",
+	}
+	if err := fixture.database.WithContext(ctx).Create(&primary).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(ctx).Model(&model.Customer{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.customerA.ID).
+		UpdateColumn("merged_into_id", primary.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.customerA.ID).
+		Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(fixture.database, nil)
+	resolved, err := provider.ResolveQueryCustomerID(ctx, fixture.tenantID, fixture.customerA.ID)
+	if err != nil || resolved != primary.ID {
+		t.Fatalf("merged target customer must resolve canonical, got %q err=%v", resolved, err)
+	}
+	permission := service.NewCustomerPermissionService()
+	sourceResolver := service.NewSupplyChainQuerySourcePermissionResolver(permission, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.database))
+	proofProvider := &supplyChainCustomerPermissionProofProvider{permission: permission, sourcePermissions: sourceResolver}
+	proofs, err := proofProvider.LoadSupplyChainQueryProofs(ctx, repository.SupplyChainQueryProofRequest{
+		TenantID: fixture.tenantID, ViewerUserID: fixture.adminUserID,
+		CustomerIDs: []string{primary.ID, fixture.customerA.ID},
+	})
+	if err != nil {
+		t.Fatalf("load query proofs failed: %v", err)
+	}
+	if len(proofs.Customers) != 2 {
+		t.Fatalf("unexpected customer proofs: %+v", proofs.Customers)
+	}
+	if proofs.Customers[0].CustomerID != primary.ID || !proofs.Customers[0].Allowed {
+		t.Fatalf("canonical primary customer proof must be allowed: %+v", proofs.Customers[0])
+	}
+	if proofs.Customers[1].CustomerID != fixture.customerA.ID || proofs.Customers[1].Allowed {
+		t.Fatalf("merged secondary customer proof must be denied: %+v", proofs.Customers[1])
+	}
+	if err := fixture.database.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.customerB.ID).
+		Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	deletedProofs, err := proofProvider.LoadSupplyChainQueryProofs(ctx, repository.SupplyChainQueryProofRequest{
+		TenantID: fixture.tenantID, ViewerUserID: fixture.adminUserID,
+		CustomerIDs: []string{fixture.customerB.ID},
+	})
+	if err != nil {
+		t.Fatalf("load deleted customer proof failed: %v", err)
+	}
+	if len(deletedProofs.Customers) != 1 || deletedProofs.Customers[0].Allowed {
+		t.Fatalf("deleted customer proof must be denied: %+v", deletedProofs.Customers)
+	}
+}

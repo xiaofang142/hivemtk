@@ -992,3 +992,91 @@ func TestSupplyChainACLRoutesAssistantProductionSourceAuthorizer(t *testing.T) {
 		}
 	})
 }
+
+func TestSupplyChainACLRoutesCanonicalizesMergedCustomerAndRejectsDeleted(t *testing.T) {
+	t.Run("merged customer uses canonical for detail and action", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		var buyerOrigin model.Customer
+		if err := fixture.database.WithContext(fixture.ctx).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).First(&buyerOrigin).Error; err != nil {
+			t.Fatal(err)
+		}
+		originsJSON, err := json.Marshal([]model.Customer{buyerOrigin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		primary := model.Customer{
+			TenantID: fixture.tenantID, ID: "acl-merged-primary-731", UnifiedID: "qq:acl-merged-primary-731",
+			Name: "合并主客户", SourceChannel: "qq", SourceAccountID: "201",
+			SourceConversationID: "conv-buyer", SourceMessageID: "msg-buyer-731",
+			Industry: "广告", QQOpenID: "acl-member-buyer", CRMOrigins: string(originsJSON),
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Create(&primary).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.Customer{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+			UpdateColumn("merged_into_id", primary.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.database.WithContext(fixture.ctx).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+			Delete(&model.Customer{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		recorder := fixture.detailRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.bothRecipientID)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("merged customer detail must succeed, got %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		envelope := decodeSupplyChainACLDetail(t, recorder)
+		if envelope.Data.Kind != service.SupplyChainNotificationFullView || envelope.Data.Buyer == nil ||
+			envelope.Data.Buyer.CustomerID != primary.ID || envelope.Data.Buyer.CustomerName != primary.Name {
+			t.Fatalf("merged customer detail must expose canonical customer: %s", recorder.Body.String())
+		}
+		if strings.Contains(recorder.Body.String(), "买方甲") {
+			t.Fatalf("merged old customer name leaked: %s", recorder.Body.String())
+		}
+		actionRecorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.evidenceActionBody("acl-evidence-buyer-731"))
+		if actionRecorder.Code != http.StatusOK {
+			t.Fatalf("merged customer action must succeed, got %d body=%s", actionRecorder.Code, actionRecorder.Body.String())
+		}
+		if fixture.countEmployeeActions() != 1 {
+			t.Fatalf("merged customer action must persist once, got %d", fixture.countEmployeeActions())
+		}
+		acl := newSupplyChainSourceACL(fixture.database)
+		resolvedCustomer, err := acl.ResolveSupplyChainEmployeeActionCustomer(fixture.ctx, service.SupplyChainEmployeeActionAuthorizationRequest{
+			TenantID: fixture.tenantID, ActorUserID: fixture.buyerOnlyUserID, NotificationID: fixture.notificationID,
+			Action: "opened",
+		})
+		if err != nil || resolvedCustomer != primary.ID {
+			t.Fatalf("action customer resolution must return canonical customer, got %q err=%v", resolvedCustomer, err)
+		}
+	})
+	t.Run("deleted customer detail and action fail closed", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		if err := fixture.database.WithContext(fixture.ctx).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+			Delete(&model.Customer{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		detailRecorder := fixture.detailRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.bothRecipientID)
+		if detailRecorder.Code == http.StatusOK {
+			envelope := decodeSupplyChainACLDetail(t, detailRecorder)
+			if envelope.Data.Kind != service.SupplyChainNotificationSafeTaskView || envelope.Data.Buyer != nil || envelope.Data.Seller != nil {
+				t.Fatalf("deleted customer detail must not expose content: %s", detailRecorder.Body.String())
+			}
+		}
+		if strings.Contains(detailRecorder.Body.String(), "买方甲") || strings.Contains(detailRecorder.Body.String(), "买方原话需要上海投流") {
+			t.Fatalf("deleted customer detail leaked content: %s", detailRecorder.Body.String())
+		}
+		actionRecorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.evidenceActionBody("acl-evidence-buyer-731"))
+		if actionRecorder.Code == http.StatusOK || fixture.countEmployeeActions() != 0 {
+			t.Fatalf("deleted customer action must be rejected: %d body=%s", actionRecorder.Code, actionRecorder.Body.String())
+		}
+		acl := newSupplyChainSourceACL(fixture.database)
+		allowed, err := acl.AuthorizeSupplyChainEmployeeEvidence(fixture.ctx, fixture.tenantID, fixture.bothUserID, "acl-evidence-buyer-731")
+		if err != nil || allowed {
+			t.Fatalf("deleted customer evidence must be denied, allowed=%t err=%v", allowed, err)
+		}
+	})
+}

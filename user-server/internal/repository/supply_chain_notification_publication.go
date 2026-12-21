@@ -179,6 +179,12 @@ func (repository *supplyChainNotificationPublicationRepository) PublishSupplyCha
 		if err != nil {
 			return err
 		}
+		if err := resolveSupplyChainPublicationItemCustomer(ctx, transaction, write.TenantID, &buyerItem); err != nil {
+			return err
+		}
+		if err := resolveSupplyChainPublicationItemCustomer(ctx, transaction, write.TenantID, &sellerItem); err != nil {
+			return err
+		}
 		if err := validateSupplyChainNotificationSideProof(transaction, write.TenantID, buyerItem, write.BuyerProof); err != nil {
 			return err
 		}
@@ -237,6 +243,30 @@ func loadSupplyChainPublicationItem(transaction *gorm.DB, tenantID uint, itemID 
 		return model.SupplyChainItem{}, err
 	}
 	return item, nil
+}
+
+func resolveSupplyChainPublicationItemCustomer(ctx context.Context, transaction *gorm.DB, tenantID uint, item *model.SupplyChainItem) error {
+	if item == nil || strings.TrimSpace(item.CustomerID) == "" {
+		return nil
+	}
+	if !transaction.Migrator().HasTable(&model.Customer{}) {
+		return nil
+	}
+	customer, err := resolveSupplyChainCustomerForItem(ctx, transaction, tenantID, item.ID, item.CustomerID, item.SourceAccountID)
+	if err == nil && customer != nil {
+		item.CustomerID = customer.ID
+		return nil
+	}
+	if err != nil {
+		if errors.Is(err, ErrSupplyChainCustomerDeleted) || errors.Is(err, ErrSupplyChainCustomerResolutionInvalid) {
+			return fmt.Errorf("%w: customer is not current", ErrSupplyChainNotificationPublicationConflict)
+		}
+		if errors.Is(err, ErrSupplyChainNotificationDetailForbidden) || errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 func validateSupplyChainNotificationSideProof(transaction *gorm.DB, tenantID uint, item model.SupplyChainItem, proof SupplyChainNotificationSideProof) error {

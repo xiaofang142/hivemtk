@@ -829,3 +829,70 @@ func TestSupplyChainAssistantAssemblyContractExposesRequiredTools(t *testing.T) 
 		t.Fatal("自然语言入口必须选择供应链工具")
 	}
 }
+
+func TestSupplyChainAssistantResolvesMergedCustomerCanonicallyAndHidesDeleted(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	primary := model.Customer{TenantID: f.tenantID, ID: "cust-merged-primary", UnifiedID: "cust-merged-primary", Name: "合并主客户", SourceAccountID: "101", Industry: "广告"}
+	if err := f.db.WithContext(f.sys).Create(&primary).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.WithContext(f.sys).Model(&model.Customer{}).
+		Where("tenant_id = ? AND id = ?", f.tenantID, "cust-jia").
+		UpdateColumn("merged_into_id", primary.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.WithContext(f.sys).Where("tenant_id = ? AND id = ?", f.tenantID, "cust-jia").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	deletedCustomer := model.Customer{TenantID: f.tenantID, ID: "cust-removed", UnifiedID: "cust-removed", Name: "已删除旧客户", SourceAccountID: "101", Industry: "广告"}
+	if err := f.db.WithContext(f.sys).Create(&deletedCustomer).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.WithContext(f.sys).Where("tenant_id = ? AND id = ?", f.tenantID, deletedCustomer.ID).Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.WithContext(f.sys).Create(&model.SupplyChainItem{
+		ID: "item-deleted-customer", TenantID: f.tenantID, CustomerID: deletedCustomer.ID,
+		Role: "buyer", SourceAccountID: "101", PrincipalType: "self", Status: "active", CurrentRevision: 1,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.WithContext(f.sys).Create(&model.SupplyChainItemRevision{
+		TenantID: f.tenantID, ItemID: "item-deleted-customer", Revision: 1,
+		Title: "已删除客户条目", ProductServiceType: "投流", Description: "不应出现", PriceJSON: `{"raw":"预算1000"}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewCRMAssistantService()
+	svc.SetExecutor(f.scopedExecutor("101", "102"))
+	svc.SetModel(&supplyChainAssistantMovingModel{})
+	svc.SetAudit(service.NewCRMAssistantOperationAudit())
+	answer, err := svc.Ask(f.ctx, f.scope("101", "102"), "查询", []service.CRMAssistantToolCall{
+		{Name: service.CRMAssistantToolSupplyChainItems, CustomerID: "cust-jia"},
+	})
+	if err != nil {
+		t.Fatalf("merged customer assistant query failed: %v", err)
+	}
+	if answer.Status != "ok" || len(answer.Evidence) == 0 {
+		t.Fatalf("merged customer assistant query must return evidence: %+v", answer)
+	}
+	foundBuyer := false
+	for _, evidence := range answer.Evidence {
+		if evidence.ItemID == "item-deleted-customer" || evidence.CustomerID == deletedCustomer.ID {
+			t.Fatalf("deleted customer item must be hidden: %+v", evidence)
+		}
+		if evidence.ItemID == "item-buyer-1" {
+			foundBuyer = true
+			if evidence.CustomerID != primary.ID || !strings.Contains(evidence.Snippet, "合并主客户") {
+				t.Fatalf("merged customer item must use canonical customer: %+v", evidence)
+			}
+		}
+	}
+	if !foundBuyer {
+		t.Fatalf("merged customer item missing from evidence: %+v", answer.Evidence)
+	}
+	rendered := fmt.Sprintf("%+v", answer)
+	if strings.Contains(rendered, "甲客户") || strings.Contains(rendered, "已删除旧客户") || strings.Contains(rendered, "item-deleted-customer") {
+		t.Fatalf("assistant leaked stale or deleted customer content: %s", rendered)
+	}
+}

@@ -445,7 +445,7 @@ func (t *SupplyChainAssistantToolset) supplyChainEvidence(ctx context.Context, v
 	if input.Pagination.BuyerPage < 1 || input.Pagination.BuyerPageSize < 1 || input.Pagination.SellerPage < 1 || input.Pagination.SellerPageSize < 1 {
 		input.Pagination = SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 100, SellerPage: 1, SellerPageSize: 100}
 	}
-	if options.CustomerID != "" || options.ItemID != "" {
+	if input.Target == nil && (options.CustomerID != "" || options.ItemID != "") {
 		input.Target = &SupplyChainQueryTarget{CustomerID: options.CustomerID, ItemID: options.ItemID}
 	}
 	projection, err := ProjectSupplyChainQuery(input)
@@ -945,7 +945,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		var customer *model.Customer
 		if customerID != "" {
 			loaded, err := p.permission.GetByIDScoped(ctx, viewer.Scope, customerID)
-			if err == nil && loaded != nil && loaded.TenantID == viewer.TenantID && loaded.ID == customerID {
+			if err == nil && loaded != nil && loaded.TenantID == viewer.TenantID && loaded.ID == customerID &&
+				loaded.MergedIntoID == "" && !loaded.DeletedAt.Valid && strings.TrimSpace(loaded.Name) != "" {
 				customer = loaded
 				proof.Allowed = true
 			} else if err != nil && !errors.Is(err, ErrCRMCustomerForbidden) && !errors.Is(err, repository.ErrRepositoryRecordNotFound) {
@@ -1003,6 +1004,21 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			(item.Role != SupplyChainQueryRoleBuyer && item.Role != SupplyChainQueryRoleSeller) || item.TenantID != viewer.TenantID {
 			continue
 		}
+		resolvedCustomer, err := p.store.ResolveSupplyChainCustomer(ctx, viewer.TenantID, item.ID, item.CustomerID, item.SourceAccountID)
+		if err != nil {
+			if errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) ||
+				errors.Is(err, repository.ErrSupplyChainCustomerDeleted) ||
+				errors.Is(err, repository.ErrSupplyChainCustomerResolutionInvalid) ||
+				errors.Is(err, repository.ErrRepositoryRecordNotFound) {
+				continue
+			}
+			return SupplyChainAssistantQueryResult{}, err
+		}
+		if resolvedCustomer == nil || resolvedCustomer.TenantID != viewer.TenantID || resolvedCustomer.MergedIntoID != "" ||
+			resolvedCustomer.DeletedAt.Valid || strings.TrimSpace(resolvedCustomer.Name) == "" {
+			continue
+		}
+		item.CustomerID = resolvedCustomer.ID
 		itemMap[item.ID] = item
 		itemBuilds[item.ID] = &itemBuild{
 			item: item, revision: revisionByItem[item.ID], historical: supplyChainAssistantItemHistorical(item, now), valid: true,
@@ -1229,7 +1245,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			customerName = customer.Name
 		}
 		facts = append(facts, SupplyChainAssistantKnowledgeFact{
-			TenantID: viewer.TenantID, FactID: fact.ID, CustomerID: fact.CustomerID, CustomerName: customerName,
+			TenantID: viewer.TenantID, FactID: fact.ID, CustomerID: build.item.CustomerID, CustomerName: customerName,
 			ItemID: fact.ItemID, ItemRevision: fact.ItemRevision, EvidenceID: fact.EvidenceID,
 			Field: fact.Field, Value: fact.Value, SourceType: fact.SourceType,
 			AccountID: source.AccountID, SessionID: source.SessionID, MessageID: source.MessageID, AuthorID: source.AuthorID,
@@ -1245,8 +1261,20 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		pageSize = 100
 	}
 	var target *SupplyChainQueryTarget
-	if strings.TrimSpace(options.CustomerID) != "" || strings.TrimSpace(options.ItemID) != "" {
-		target = &SupplyChainQueryTarget{CustomerID: strings.TrimSpace(options.CustomerID), ItemID: strings.TrimSpace(options.ItemID)}
+	targetCustomerID := strings.TrimSpace(options.CustomerID)
+	if targetCustomerID != "" {
+		resolvedTarget, resolveErr := p.store.ResolveSupplyChainCustomer(ctx, viewer.TenantID, "", targetCustomerID, "")
+		if resolveErr == nil && resolvedTarget != nil && resolvedTarget.TenantID == viewer.TenantID {
+			targetCustomerID = resolvedTarget.ID
+		} else if resolveErr != nil && !errors.Is(resolveErr, repository.ErrSupplyChainNotificationDetailForbidden) &&
+			!errors.Is(resolveErr, repository.ErrSupplyChainCustomerDeleted) &&
+			!errors.Is(resolveErr, repository.ErrSupplyChainCustomerResolutionInvalid) &&
+			!errors.Is(resolveErr, repository.ErrRepositoryRecordNotFound) {
+			return SupplyChainAssistantQueryResult{}, resolveErr
+		}
+	}
+	if targetCustomerID != "" || strings.TrimSpace(options.ItemID) != "" {
+		target = &SupplyChainQueryTarget{CustomerID: targetCustomerID, ItemID: strings.TrimSpace(options.ItemID)}
 	}
 	input := SupplyChainQueryInput{
 		Surface: SupplyChainQuerySurfaceAssistant,

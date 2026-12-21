@@ -183,7 +183,8 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 	if err := provider.attachSupplyChainQueryRevisionDetails(ctx, tenantID, items); err != nil {
 		return nil, err
 	}
-	if err := provider.attachSupplyChainQueryCustomerNames(ctx, tenantID, items); err != nil {
+	items, err = provider.attachSupplyChainQueryCustomerNames(ctx, tenantID, items)
+	if err != nil {
 		return nil, err
 	}
 	if err := provider.attachSupplyChainQueryEvidence(ctx, tenantID, items); err != nil {
@@ -235,30 +236,37 @@ func (provider *SupplyChainQueryDataProvider) ResolveQueryCustomerID(ctx context
 	if customerID == "" || provider == nil || provider.database == nil {
 		return customerID, nil
 	}
-	var customer model.Customer
-	err := provider.database.WithContext(ctx).
-		Where("tenant_id = ? AND id = ? AND merged_into_id = ?", tenantID, customerID, "").
-		First(&customer).Error
-	if err == nil && customer.TenantID == tenantID && strings.TrimSpace(customer.Name) != "" {
+	customer, err := resolveSupplyChainCustomerByIDLookup(ctx, provider.database, tenantID, customerID)
+	if err == nil && customer != nil {
 		return customer.ID, nil
 	}
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil {
+		if errors.Is(err, ErrSupplyChainCustomerDeleted) || errors.Is(err, ErrSupplyChainCustomerResolutionInvalid) {
+			return "", errors.Join(ErrSupplyChainQueryDataInvalid, err)
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) && !errors.Is(err, ErrSupplyChainNotificationDetailForbidden) {
+			return "", err
+		}
+	}
+	var items []model.SupplyChainItem
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND customer_id = ?", tenantID, customerID).
+		Order("id ASC").Limit(20).Find(&items).Error; err != nil {
 		return "", err
 	}
-	var item model.SupplyChainItem
-	err = provider.database.WithContext(ctx).
-		Where("tenant_id = ? AND customer_id = ?", tenantID, customerID).
-		Order("id ASC").First(&item).Error
-	if err == nil {
+	for _, item := range items {
 		resolved, resolveErr := resolveSupplyChainCustomerForItem(ctx, provider.database, tenantID, item.ID, item.CustomerID, item.SourceAccountID)
 		if resolveErr == nil && resolved != nil {
 			return resolved.ID, nil
 		}
-		if resolveErr != nil && !errors.Is(resolveErr, ErrSupplyChainNotificationDetailForbidden) {
-			return "", resolveErr
+		if resolveErr != nil {
+			if errors.Is(resolveErr, ErrSupplyChainCustomerDeleted) || errors.Is(resolveErr, ErrSupplyChainCustomerResolutionInvalid) {
+				return "", errors.Join(ErrSupplyChainQueryDataInvalid, resolveErr)
+			}
+			if !errors.Is(resolveErr, ErrSupplyChainNotificationDetailForbidden) && !errors.Is(resolveErr, gorm.ErrRecordNotFound) {
+				return "", resolveErr
+			}
 		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", err
 	}
 	return customerID, nil
 }
@@ -290,9 +298,14 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	}
 	if customerID != "" {
 		customerIDs := []string{customerID}
-		var customer model.Customer
-		err := provider.database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, customerID).First(&customer).Error
-		if err == nil {
+		customer, err := resolveSupplyChainCustomerByIDLookup(ctx, provider.database, tenantID, customerID)
+		if err == nil && customer != nil {
+			originIDs, originErr := supplyChainCustomerOriginIDs(ctx, provider.database, tenantID, customer.ID)
+			if originErr != nil {
+				return nil, originErr
+			}
+			customerIDs = append(customerIDs, customer.ID)
+			customerIDs = append(customerIDs, originIDs...)
 			unifiedID := strings.TrimSpace(customer.UnifiedID)
 			if unifiedID != "" {
 				customerIDs = append(customerIDs, unifiedID)
@@ -300,8 +313,16 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 					customerIDs = append(customerIDs, unifiedID[index+1:])
 				}
 			}
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
+		} else if err != nil {
+			if errors.Is(err, ErrSupplyChainCustomerDeleted) {
+				return []SupplyChainQueryDataItem{}, nil
+			}
+			if errors.Is(err, ErrSupplyChainCustomerResolutionInvalid) {
+				return nil, errors.Join(ErrSupplyChainQueryDataInvalid, err)
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) && !errors.Is(err, ErrSupplyChainNotificationDetailForbidden) {
+				return nil, err
+			}
 		}
 		query = query.Where("customer_id IN ?", uniqueSupplyChainQueryStrings(customerIDs))
 	}
@@ -455,7 +476,7 @@ func supplyChainQueryJSONScalar(value any) string {
 	}
 }
 
-func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryCustomerNames(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
+func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryCustomerNames(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) ([]SupplyChainQueryDataItem, error) {
 	customerIDs := uniqueSupplyChainQueryStrings(func() []string {
 		values := make([]string, 0, len(items))
 		for _, item := range items {
@@ -463,33 +484,39 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryCustomerName
 		}
 		return values
 	}())
-	if len(customerIDs) == 0 {
-		return nil
-	}
 	var customers []model.Customer
-	if err := provider.database.WithContext(ctx).
-		Where("tenant_id = ? AND id IN ?", tenantID, customerIDs).
-		Find(&customers).Error; err != nil {
-		return err
+	if len(customerIDs) > 0 {
+		if err := provider.database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ?", tenantID, customerIDs).
+			Find(&customers).Error; err != nil {
+			return nil, err
+		}
 	}
 	names := make(map[string]string, len(customers))
 	for _, customer := range customers {
 		names[customer.ID] = customer.Name
 	}
-	for index := range items {
-		name := names[items[index].CustomerID]
-		if strings.TrimSpace(items[index].CustomerID) != "" {
-			customer, err := resolveSupplyChainCustomerForItem(ctx, provider.database, tenantID, items[index].ItemID, items[index].CustomerID, items[index].SourceAccountID)
+	result := make([]SupplyChainQueryDataItem, 0, len(items))
+	for _, item := range items {
+		name := names[item.CustomerID]
+		if strings.TrimSpace(item.CustomerID) != "" {
+			customer, err := resolveSupplyChainCustomerForItem(ctx, provider.database, tenantID, item.ItemID, item.CustomerID, item.SourceAccountID)
 			if err == nil && customer != nil {
-				items[index].CustomerID = customer.ID
+				item.CustomerID = customer.ID
 				name = customer.Name
-			} else if err != nil && !errors.Is(err, ErrSupplyChainNotificationDetailForbidden) {
-				return err
+			} else if err != nil {
+				if errors.Is(err, ErrSupplyChainCustomerDeleted) || errors.Is(err, ErrSupplyChainCustomerResolutionInvalid) {
+					continue
+				}
+				if !errors.Is(err, ErrSupplyChainNotificationDetailForbidden) && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, err
+				}
 			}
 		}
-		items[index].CustomerName = name
+		item.CustomerName = name
+		result = append(result, item)
 	}
-	return nil
+	return result, nil
 }
 
 func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidence(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {

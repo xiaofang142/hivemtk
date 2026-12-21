@@ -224,6 +224,9 @@ func (service *supplyChainItemAdminService) authorizeSupplyChainManualItem(ctx c
 		return ErrSupplyChainItemAdminForbidden
 	}
 	allowed, err := service.authorizer.AuthorizeSupplyChainManualItem(ctx, authorization)
+	if errors.Is(err, ErrSupplyChainItemAdminInvalid) {
+		return ErrSupplyChainItemAdminInvalid
+	}
 	if err != nil || !allowed {
 		return ErrSupplyChainItemAdminForbidden
 	}

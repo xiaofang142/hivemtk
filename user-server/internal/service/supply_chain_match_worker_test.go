@@ -983,3 +983,94 @@ func TestSupplyChainProductionNotificationVisibilityAuthorizerAdminWithoutExplic
 		t.Fatalf("admin role without explicit object grants must be proven but fully denied, got %+v", result)
 	}
 }
+
+func TestSupplyChainProductionAdaptersCanonicalizeMergedCustomerAndRejectDeleted(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	originsJSON, err := json.Marshal([]model.Customer{fixture.buyerCustomer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary := model.Customer{
+		TenantID: fixture.tenantID, ID: "worker-merged-primary", UnifiedID: "worker:merged:primary",
+		Name: "合并主客户", SourceChannel: "wechat", SourceAccountID: fixture.buyerAccountID,
+		SourceConversationID: "worker-buyer-conv", SourceMessageID: "worker-buyer-msg",
+		Industry: "美业", CRMOrigins: string(originsJSON),
+	}
+	fixture.create(&primary)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.Customer{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomer.ID).
+		UpdateColumn("merged_into_id", primary.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomer.ID).
+		Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	matchRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(fixture.db)
+	scopeReader := fixture.scopeReader()
+	accessAuthorizer := NewSupplyChainProductionMatchAccessAuthorizer(
+		matchRepository, scopeReader, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db), fixture.clock,
+	)
+	itemAllowed, err := accessAuthorizer.AuthorizeSupplyChainMatchItem(fixture.ctx, SupplyChainMatchItemAuthorizationRequest{
+		TenantID: fixture.tenantID, ScopeID: fixture.scope.ID, ScopeVersion: fixture.scope.Version,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		ItemID: fixture.buyerItem.ID, Revision: 1, CustomerID: primary.ID,
+		Role: model.SupplyChainRoleBuyer, SourceAccountID: fixture.buyerAccountID,
+	})
+	if err != nil || !itemAllowed {
+		t.Fatalf("merged customer item must allow canonical request, allowed=%t err=%v", itemAllowed, err)
+	}
+	permission := NewCustomerPermissionService()
+	sourceResolver := NewSupplyChainQuerySourcePermissionResolver(permission, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db))
+	visibility := NewSupplyChainProductionNotificationVisibilityAuthorizer(permission, sourceResolver, matchRepository, fixture.clock)
+	request := SupplyChainNotificationVisibilityRequest{
+		TenantID: fixture.tenantID, EmployeeUserID: fixture.admin.ID,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		Buyer: SupplyChainNotificationVisibilitySide{
+			CustomerID: fixture.buyerCustomer.ID, ItemID: fixture.buyerItem.ID, SourceAccountID: fixture.buyerAccountID,
+			Sources: []SupplyChainNotificationVisibilitySource{{
+				AccountID: fixture.buyerEvidence.ChannelAccountID, SessionID: fixture.buyerEvidence.ConversationID,
+				MessageID: fmt.Sprintf("%d", fixture.buyerEvidence.SystemMessageID), AuthorID: fixture.buyerEvidence.AuthorID,
+			}},
+		},
+		Seller: SupplyChainNotificationVisibilitySide{
+			CustomerID: fixture.sellerCustomer.ID, ItemID: fixture.sellerItem.ID, SourceAccountID: fixture.sellerAccountID,
+			Sources: []SupplyChainNotificationVisibilitySource{{
+				AccountID: fixture.sellerEvidence.ChannelAccountID, SessionID: fixture.sellerEvidence.ConversationID,
+				MessageID: fmt.Sprintf("%d", fixture.sellerEvidence.SystemMessageID), AuthorID: fixture.sellerEvidence.AuthorID,
+			}},
+		},
+	}
+	result, err := visibility.AuthorizeSupplyChainNotificationVisibility(fixture.ctx, request)
+	if err != nil {
+		t.Fatalf("authorize merged visibility: %v", err)
+	}
+	if !result.Buyer.Customer || !result.Buyer.Item || !result.Buyer.Proven || len(result.Buyer.Sources) != 1 || !result.Buyer.Sources[0] {
+		t.Fatalf("merged customer buyer side must remain visible canonically: %+v", result.Buyer)
+	}
+	if !result.Seller.Customer || !result.Seller.Item || len(result.Seller.Sources) != 1 || !result.Seller.Sources[0] {
+		t.Fatalf("active seller side must remain visible: %+v", result.Seller)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.sellerCustomer.ID).
+		Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	deletedVisibility, err := visibility.AuthorizeSupplyChainNotificationVisibility(fixture.ctx, request)
+	if err != nil {
+		t.Fatalf("authorize deleted visibility: %v", err)
+	}
+	if deletedVisibility.Seller.Customer || deletedVisibility.Seller.Item || len(deletedVisibility.Seller.Sources) != 1 || deletedVisibility.Seller.Sources[0] {
+		t.Fatalf("deleted customer seller side must fail closed: %+v", deletedVisibility.Seller)
+	}
+	deletedItemAllowed, err := accessAuthorizer.AuthorizeSupplyChainMatchItem(fixture.ctx, SupplyChainMatchItemAuthorizationRequest{
+		TenantID: fixture.tenantID, ScopeID: fixture.scope.ID, ScopeVersion: fixture.scope.Version,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		ItemID: fixture.sellerItem.ID, Revision: 1, CustomerID: fixture.sellerCustomer.ID,
+		Role: model.SupplyChainRoleSeller, SourceAccountID: fixture.sellerAccountID,
+	})
+	if err != nil || deletedItemAllowed {
+		t.Fatalf("deleted customer item must be denied, allowed=%t err=%v", deletedItemAllowed, err)
+	}
+}

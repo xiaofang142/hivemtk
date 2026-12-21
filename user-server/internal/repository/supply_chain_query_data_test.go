@@ -964,3 +964,109 @@ func TestSupplyChainQueryDataProviderResolvesCRMCustomerAndLegacySenderIdentifie
 		}
 	}
 }
+
+func TestSupplyChainQueryDataProviderCanonicalizesMergedCustomersAndExcludesDeleted(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	create := func(value any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(value).Error; err != nil {
+			t.Fatalf("seed fixture failed: %v", err)
+		}
+	}
+	create(&model.Customer{TenantID: 71, ID: "merge-primary", UnifiedID: "merge:primary", Name: "合并主客户", SourceAccountID: "account-a"})
+	create(&model.Customer{TenantID: 71, ID: "merge-secondary", UnifiedID: "merge:secondary", Name: "合并旧名称", SourceAccountID: "account-b", MergedIntoID: "merge-primary"})
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 71, "merge-secondary").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	create(&model.Customer{TenantID: 71, ID: "deleted-customer", UnifiedID: "deleted:customer", Name: "已删除旧客户名", SourceAccountID: "account-a"})
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 71, "deleted-customer").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	items := []model.SupplyChainItem{
+		{ID: "item-merge-primary", TenantID: 71, CustomerID: "merge-primary", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-a", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+		{ID: "item-merge-secondary", TenantID: 71, CustomerID: "merge-secondary", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-b", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+		{ID: "item-deleted-customer", TenantID: 71, CustomerID: "deleted-customer", Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-a", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+	}
+	for index := range items {
+		create(&items[index])
+		create(&model.SupplyChainItemRevision{
+			TenantID: 71, ItemID: items[index].ID, Revision: 1,
+			Title: "合并客户条目" + items[index].ID, ProductServiceType: "投流", Description: "合并客户条目",
+			SpecificationsJSON: `{}`, PriceJSON: `{"raw":"预算1000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("6", 64),
+		})
+	}
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"merge-primary": true, "deleted-customer": true, "customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	resolved, err := provider.ResolveQueryCustomerID(ctx, 71, "merge-secondary")
+	if err != nil || resolved != "merge-primary" {
+		t.Fatalf("merged query customer must resolve canonical primary, got %q err=%v", resolved, err)
+	}
+	if _, err := provider.ResolveQueryCustomerID(ctx, 71, "deleted-customer"); !errors.Is(err, repository.ErrSupplyChainQueryDataInvalid) {
+		t.Fatalf("deleted query customer must be rejected, got %v", err)
+	}
+	for _, customerID := range []string{"merge-primary", "merge-secondary"} {
+		proofStub.last = repository.SupplyChainQueryProofRequest{}
+		data, loadErr := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+			ViewerUserID: 1001, AccountIDs: viewerAccounts, CustomerID: customerID,
+		})
+		if loadErr != nil {
+			t.Fatalf("load by %q failed: %v", customerID, loadErr)
+		}
+		if len(data.Items) != 2 {
+			t.Fatalf("load by %q must return both merged origins, got %+v", customerID, data.Items)
+		}
+		for _, item := range data.Items {
+			if item.CustomerID != "merge-primary" || item.CustomerName != "合并主客户" {
+				t.Fatalf("load by %q must canonicalize item customer, got %+v", customerID, item)
+			}
+		}
+		if len(proofStub.last.CustomerIDs) != 1 || proofStub.last.CustomerIDs[0] != "merge-primary" {
+			t.Fatalf("proof request must use canonical customer, got %+v", proofStub.last.CustomerIDs)
+		}
+		projection := supplyChainQueryProjectionFromData(t, data, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceCustomer360,
+			&service.SupplyChainQueryTarget{CustomerID: resolved}, supplyChainQueryDefaultPagination(), false)
+		if projection.Buyer.TotalItems != 2 || projection.Buyer.TotalCustomers != 1 {
+			t.Fatalf("merged customers must count once, got buyer=%+v", projection.Buyer)
+		}
+		if strings.Contains(supplyChainQueryRendered(projection), "合并旧名称") {
+			t.Fatal("merged secondary customer name leaked")
+		}
+	}
+	deletedData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts, CustomerID: "deleted-customer",
+	})
+	if err != nil || len(deletedData.Items) != 0 {
+		t.Fatalf("deleted customer filter must yield no items, items=%+v err=%v", deletedData.Items, err)
+	}
+	allData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPrimary := false
+	foundSecondary := false
+	for _, item := range allData.Items {
+		if item.ItemID == "item-deleted-customer" || item.CustomerID == "deleted-customer" {
+			t.Fatalf("deleted customer item must be excluded: %+v", item)
+		}
+		if item.ItemID == "item-merge-primary" && item.CustomerID == "merge-primary" && item.CustomerName == "合并主客户" {
+			foundPrimary = true
+		}
+		if item.ItemID == "item-merge-secondary" && item.CustomerID == "merge-primary" && item.CustomerName == "合并主客户" {
+			foundSecondary = true
+		}
+	}
+	if !foundPrimary || !foundSecondary {
+		t.Fatalf("merged items must be visible under canonical customer: primary=%v secondary=%v", foundPrimary, foundSecondary)
+	}
+	if strings.Contains(supplyChainQueryRendered(allData), "已删除旧客户名") || strings.Contains(supplyChainQueryRendered(allData), "item-deleted-customer") {
+		t.Fatal("deleted customer item leaked")
+	}
+}

@@ -163,3 +163,95 @@ func supplyChainProjectionTestContains(value, fragment string) bool {
 	}
 	return false
 }
+
+func TestSupplyChainProjectionWorkerCanonicalizesMergedCustomerAndHidesDeleted(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	const tenantID uint = 79
+	database := testutil.NewTestDB(t,
+		&model.Customer{},
+		&model.SupplyChainItem{}, &model.SupplyChainItemRevision{}, &model.SupplyChainItemEvidence{},
+		&model.SupplyChainKnowledgeFact{}, &model.SupplyChainProjectionEvent{},
+		&model.SupplyChainItemProjection{}, &model.SupplyChainCustomerProfileProjection{},
+	)
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	if err := migrations.NewSupplyChainMigration(database).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	create := func(row any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(row).Error; err != nil {
+			t.Fatalf("seed fixture failed: %v", err)
+		}
+	}
+	create(&model.Customer{TenantID: tenantID, ID: "proj-primary-79", UnifiedID: "proj:primary:79", Name: "合并主客户", SourceAccountID: "acct-79"})
+	create(&model.Customer{TenantID: tenantID, ID: "proj-secondary-79", UnifiedID: "proj:secondary:79", Name: "合并副客户", SourceAccountID: "acct-79", MergedIntoID: "proj-primary-79"})
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, "proj-secondary-79").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	create(&model.Customer{TenantID: tenantID, ID: "proj-deleted-79", UnifiedID: "proj:deleted:79", Name: "已删除客户", SourceAccountID: "acct-79"})
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, "proj-deleted-79").Delete(&model.Customer{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	items := []model.SupplyChainItem{
+		{ID: "proj-item-primary", TenantID: tenantID, CustomerID: "proj-primary-79", Role: model.SupplyChainRoleBuyer, SourceAccountID: "acct-79", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+		{ID: "proj-item-merged", TenantID: tenantID, CustomerID: "proj-secondary-79", Role: model.SupplyChainRoleBuyer, SourceAccountID: "acct-79", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+		{ID: "proj-item-deleted", TenantID: tenantID, CustomerID: "proj-deleted-79", Role: model.SupplyChainRoleBuyer, SourceAccountID: "acct-79", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+	}
+	for index := range items {
+		create(&items[index])
+		create(&model.SupplyChainItemRevision{
+			TenantID: tenantID, ItemID: items[index].ID, Revision: 1,
+			Title: "投影条目" + items[index].ID, ProductServiceType: "投流", Description: "投影描述",
+			SpecificationsJSON: `{}`, PriceJSON: `{"raw":"1000"}`, TimeWindowJSON: `{}`, LocationRemoteJSON: `{}`, ConstraintsJSON: `{}`,
+		})
+		create(&model.SupplyChainProjectionEvent{
+			TenantID: tenantID, EventKey: "item-index:" + items[index].ID + ":1",
+			Kind: "item_index", AggregateType: "item", AggregateID: items[index].ID,
+			AggregateRevision: 1, Status: "pending",
+		})
+	}
+	create(&model.SupplyChainProjectionEvent{
+		TenantID: tenantID, EventKey: "customer-profile-merged:proj-secondary-79",
+		Kind: "customer_profile", AggregateType: "customer", AggregateID: "proj-secondary-79",
+		AggregateRevision: 1, Status: "pending",
+	})
+	projectionRepository := repository.NewSupplyChainProjectionRepositoryWithDB(database)
+	report, err := projectionRepository.ProcessPendingSupplyChainProjectionEvents(ctx, tenantID, time.Now().UTC(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Processed != 4 || report.Succeeded != 4 || report.Failed != 0 {
+		t.Fatalf("unexpected projection report: %+v", report)
+	}
+	var stored []model.SupplyChainItemProjection
+	if err := database.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("item_id ASC").Find(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 2 {
+		t.Fatalf("deleted customer item projection must be absent, got %+v", stored)
+	}
+	for _, projection := range stored {
+		if projection.CustomerID != "proj-primary-79" {
+			t.Fatalf("merged item projection must use canonical customer, got %+v", projection)
+		}
+	}
+	var primaryProfile model.SupplyChainCustomerProfileProjection
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND customer_id = ?", tenantID, "proj-primary-79").First(&primaryProfile).Error; err != nil {
+		t.Fatal(err)
+	}
+	if primaryProfile.ItemCount != 2 || primaryProfile.BuyerCount != 2 || primaryProfile.ActiveCount != 2 {
+		t.Fatalf("canonical customer profile must aggregate merged items once: %+v", primaryProfile)
+	}
+	var secondaryProfiles int64
+	if err := database.WithContext(ctx).Model(&model.SupplyChainCustomerProfileProjection{}).
+		Where("tenant_id = ? AND customer_id = ?", tenantID, "proj-secondary-79").Count(&secondaryProfiles).Error; err != nil {
+		t.Fatal(err)
+	}
+	if secondaryProfiles != 0 {
+		t.Fatalf("merged secondary profile must be invalidated, got %d", secondaryProfiles)
+	}
+}

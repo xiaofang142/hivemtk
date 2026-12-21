@@ -438,6 +438,7 @@ func newSupplyChainPublicationFixtureWithAccounts(t *testing.T, buyerAccountID, 
 		&model.SystemUser{},
 		&model.EmployeeNotifyPreference{},
 		&model.ChannelAccount{},
+		&model.Customer{},
 		&model.MessageHub{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
@@ -928,4 +929,54 @@ func assertSupplyChainPublicationRowCounts(t *testing.T, ctx context.Context, da
 		t.Fatalf("row counts pair=%d contribution=%d notification=%d recipient=%d outbox=%d, want %d/%d/%d/%d/%d",
 			pairCount, contributionCount, notificationCount, recipientCount, outboxCount, pairs, contributions, notifications, recipients, outboxes)
 	}
+}
+
+func TestSupplyChainNotificationPublicationCanonicalizesMergedCustomerAndRejectsDeleted(t *testing.T) {
+	t.Run("merged customer publication uses canonical identity", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainPublicationFixture(t)
+		primary := model.Customer{TenantID: fixture.tenantID, ID: "publication-merged-primary-91", UnifiedID: "publication:merged:primary:91", Name: "合并主客户", SourceAccountID: fixture.buyerAccountID}
+		if err := database.WithContext(ctx).Create(&primary).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.WithContext(ctx).Create(&model.Customer{
+			TenantID: fixture.tenantID, ID: fixture.buyerCustomerID, UnifiedID: "publication:buyer:merged:91", Name: "合并副客户", SourceAccountID: fixture.buyerAccountID, MergedIntoID: primary.ID,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).Delete(&model.Customer{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.WithContext(ctx).Create(&model.Customer{
+			TenantID: fixture.tenantID, ID: fixture.sellerCustomerID, UnifiedID: "publication:seller:91", Name: "卖方客户", SourceAccountID: fixture.sellerAccountID,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		result, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if err != nil {
+			t.Fatalf("publish merged customer supply-chain notification: %v", err)
+		}
+		if !containsSupplyChainContribution(result.Contributions, primary.ID, "buyer") ||
+			!containsSupplyChainContribution(result.Contributions, fixture.sellerCustomerID, "seller") {
+			t.Fatalf("publication contributions must use canonical customer, got %+v", result.Contributions)
+		}
+		recipient := supplyChainPublicationRecipientResult(result.Notifications[0].Recipients, fixture.bothEmployeeID)
+		if recipient.Projection.Buyer == nil || recipient.Projection.Buyer.CustomerID != primary.ID {
+			t.Fatalf("publication projection must use canonical customer, got %+v", recipient.Projection)
+		}
+	})
+	t.Run("deleted customer publication is rejected", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainPublicationFixture(t)
+		if err := database.WithContext(ctx).Create(&model.Customer{
+			TenantID: fixture.tenantID, ID: fixture.buyerCustomerID, UnifiedID: "publication:buyer:deleted:91", Name: "已删除买方", SourceAccountID: fixture.buyerAccountID,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).Delete(&model.Customer{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		_, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if !errors.Is(err, repository.ErrSupplyChainNotificationPublicationConflict) {
+			t.Fatalf("deleted customer publication must fail closed, got %v", err)
+		}
+	})
 }

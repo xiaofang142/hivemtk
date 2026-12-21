@@ -24,6 +24,7 @@ type SupplyChainAssistantDataStore interface {
 	CountSuppliersAfter(context.Context, uint, int64) (int64, error)
 	ListServiceProvidersAfter(context.Context, uint, int64, int) ([]model.ServiceProvider, error)
 	CountServiceProvidersAfter(context.Context, uint, int64) (int64, error)
+	ResolveSupplyChainCustomer(context.Context, uint, string, string, string) (*model.Customer, error)
 }
 
 type SupplyChainAssistantStore struct {
@@ -234,6 +235,14 @@ func (store *SupplyChainAssistantStore) CountServiceProvidersAfter(ctx context.C
 	var count int64
 	err = database.Model(&model.ServiceProvider{}).Where("tenant_id = ? AND deleted_at IS NULL AND id > ?", tenantID, lastID).Count(&count).Error
 	return count, err
+}
+
+func (store *SupplyChainAssistantStore) ResolveSupplyChainCustomer(ctx context.Context, tenantID uint, itemID string, customerID string, sourceAccountID string) (*model.Customer, error) {
+	database, err := store.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return resolveSupplyChainCustomerForItem(ctx, database, tenantID, itemID, customerID, sourceAccountID)
 }
 
 var ErrSupplyChainAssistantStoreUnavailable = gorm.ErrInvalidDB

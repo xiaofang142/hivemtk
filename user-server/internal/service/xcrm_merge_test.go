@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -222,4 +223,97 @@ func TestXCRM10LateRelationFailureRestoresEveryOwner(t *testing.T) {
 	require.NoError(t, database.First(&unchanged, "id = ?", primary.ID).Error)
 	require.Equal(t, "[]", unchanged.CRMOrigins)
 	require.Empty(t, unchanged.Phone)
+}
+
+func TestXCRM11MergeSyncsSupplyChainProjectionsAndProfile(t *testing.T) {
+	database, ctx, primary, secondary := xcrmMergeFixture(t,
+		&model.SupplyChainItem{},
+		&model.SupplyChainItemProjection{},
+		&model.SupplyChainCustomerProfileProjection{},
+		&model.SupplyChainProjectionEvent{},
+	)
+	items := []model.SupplyChainItem{
+		{ID: "merge-sc-item-primary", TenantID: 1, CustomerID: primary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: primary.SourceAccountID, Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+		{ID: "merge-sc-item-secondary", TenantID: 1, CustomerID: secondary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: secondary.SourceAccountID, Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+	}
+	for index := range items {
+		require.NoError(t, database.WithContext(ctx).Create(&items[index]).Error)
+	}
+	projections := []model.SupplyChainItemProjection{
+		{TenantID: 1, ItemID: items[0].ID, Revision: 1, CustomerID: primary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: items[0].SourceAccountID, Status: model.SupplyChainStatusActive, KeywordText: "primary"},
+		{TenantID: 1, ItemID: items[1].ID, Revision: 1, CustomerID: secondary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: items[1].SourceAccountID, Status: model.SupplyChainStatusActive, KeywordText: "secondary"},
+	}
+	require.NoError(t, database.WithContext(ctx).Create(&projections).Error)
+	require.NoError(t, database.WithContext(ctx).Create(&model.SupplyChainCustomerProfileProjection{
+		TenantID: 1, CustomerID: secondary.ID, ItemCount: 1, BuyerCount: 1, ActiveCount: 1, SummaryJSON: "{}",
+	}).Error)
+	svc := NewCustomerDedupeService()
+	merged, err := svc.Merge(ctx, CustomerDataScope{UserID: 9, AllAccounts: true}, primary.ID, secondary.ID, "合并操作员", "同一人", "manual")
+	require.NoError(t, err)
+	require.Equal(t, primary.ID, merged.ID)
+	var storedItems []model.SupplyChainItem
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND id IN ?", 1, []string{items[0].ID, items[1].ID}).Order("id ASC").Find(&storedItems).Error)
+	require.Len(t, storedItems, 2)
+	customerByItem := map[string]string{}
+	for _, item := range storedItems {
+		customerByItem[item.ID] = item.CustomerID
+	}
+	require.Equal(t, primary.ID, customerByItem[items[0].ID])
+	require.Equal(t, secondary.ID, customerByItem[items[1].ID])
+	var storedProjections []model.SupplyChainItemProjection
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ?", 1).Order("item_id ASC").Find(&storedProjections).Error)
+	require.Len(t, storedProjections, 2)
+	for _, projection := range storedProjections {
+		require.Equal(t, primary.ID, projection.CustomerID)
+	}
+	var secondaryProfiles int64
+	require.NoError(t, database.WithContext(ctx).Model(&model.SupplyChainCustomerProfileProjection{}).
+		Where("tenant_id = ? AND customer_id = ?", 1, secondary.ID).Count(&secondaryProfiles).Error)
+	require.Equal(t, int64(0), secondaryProfiles)
+	var pendingEvent model.SupplyChainProjectionEvent
+	require.NoError(t, database.WithContext(ctx).
+		Where("tenant_id = ? AND kind = ? AND aggregate_id = ? AND status = ?", 1, "customer_profile", primary.ID, "pending").
+		First(&pendingEvent).Error)
+	require.Greater(t, pendingEvent.AggregateRevision, uint(0))
+	projectionRepository := repository.NewSupplyChainProjectionRepositoryWithDB(database)
+	report, err := projectionRepository.ProcessPendingSupplyChainProjectionEvents(ctx, 1, time.Now().UTC(), 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Processed)
+	require.Equal(t, 1, report.Succeeded)
+	var primaryProfile model.SupplyChainCustomerProfileProjection
+	require.NoError(t, database.WithContext(ctx).
+		Where("tenant_id = ? AND customer_id = ?", 1, primary.ID).First(&primaryProfile).Error)
+	require.Equal(t, uint(2), primaryProfile.ItemCount)
+	require.Equal(t, uint(2), primaryProfile.BuyerCount)
+	require.Equal(t, uint(2), primaryProfile.ActiveCount)
+}
+
+func TestXCRM11DeleteInvalidatesSupplyChainProjections(t *testing.T) {
+	database, ctx, primary, _ := xcrmMergeFixture(t,
+		&model.SupplyChainItem{},
+		&model.SupplyChainItemProjection{},
+		&model.SupplyChainCustomerProfileProjection{},
+		&model.SupplyChainProjectionEvent{},
+	)
+	item := model.SupplyChainItem{ID: "delete-sc-item", TenantID: 1, CustomerID: primary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: primary.SourceAccountID, Status: model.SupplyChainStatusActive, CurrentRevision: 1}
+	require.NoError(t, database.WithContext(ctx).Create(&item).Error)
+	require.NoError(t, database.WithContext(ctx).Create(&model.SupplyChainItemProjection{
+		TenantID: 1, ItemID: item.ID, Revision: 1, CustomerID: primary.ID, Role: model.SupplyChainRoleBuyer,
+		SourceAccountID: item.SourceAccountID, Status: model.SupplyChainStatusActive, KeywordText: "delete",
+	}).Error)
+	require.NoError(t, database.WithContext(ctx).Create(&model.SupplyChainCustomerProfileProjection{
+		TenantID: 1, CustomerID: primary.ID, ItemCount: 1, BuyerCount: 1, ActiveCount: 1, SummaryJSON: "{}",
+	}).Error)
+	crmService := &CRMCustomerService{
+		permission: NewCustomerPermissionService(),
+		customers:  repository.NewCustomerRepository(),
+	}
+	require.NoError(t, crmService.Delete(ctx, CustomerDataScope{UserID: 9, AllAccounts: true}, primary.ID))
+	var projectionCount, profileCount int64
+	require.NoError(t, database.WithContext(ctx).Model(&model.SupplyChainItemProjection{}).
+		Where("tenant_id = ? AND item_id = ?", 1, item.ID).Count(&projectionCount).Error)
+	require.Equal(t, int64(0), projectionCount)
+	require.NoError(t, database.WithContext(ctx).Model(&model.SupplyChainCustomerProfileProjection{}).
+		Where("tenant_id = ? AND customer_id = ?", 1, primary.ID).Count(&profileCount).Error)
+	require.Equal(t, int64(0), profileCount)
 }

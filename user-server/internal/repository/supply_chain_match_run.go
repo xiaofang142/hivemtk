@@ -266,45 +266,97 @@ func (repository *supplyChainMatchRunRepository) RecallSupplyChainMatchCandidate
 	// sides keep the authorization filters (tenant/role/status/accounts) and the
 	// cursor pagination, merged and deduplicated by item ID.
 	recallPage := SupplyChainMatchRunRecallPage{}
+	recallCache := make(map[string]string)
+	collectRecallItems := func(fetch func(string, int) ([]model.SupplyChainItem, error), startCursor string, want int) ([]model.SupplyChainItem, error) {
+		if want <= 0 {
+			return nil, nil
+		}
+		collected := make([]model.SupplyChainItem, 0, want)
+		scanCursor := startCursor
+		for len(collected) < want {
+			remaining := want - len(collected)
+			batchLimit := remaining
+			if batchLimit < 8 {
+				batchLimit = 8
+			}
+			rawItems, err := fetch(scanCursor, batchLimit)
+			if err != nil {
+				return nil, err
+			}
+			if len(rawItems) == 0 {
+				break
+			}
+			for _, item := range rawItems {
+				canonicalCustomerID, valid, validErr := repository.supplyChainRecallItemCustomerValid(ctx, request.TenantID, item, recallCache)
+				if validErr != nil {
+					return nil, validErr
+				}
+				if !valid {
+					continue
+				}
+				item.CustomerID = canonicalCustomerID
+				collected = append(collected, item)
+				if len(collected) >= want {
+					break
+				}
+			}
+			if len(collected) >= want || len(rawItems) < batchLimit {
+				break
+			}
+			scanCursor = rawItems[len(rawItems)-1].ID
+		}
+		return collected, nil
+	}
+	fetchBaseItems := func(fetchCursor string, fetchLimit int) ([]model.SupplyChainItem, error) {
+		return supplyChainMatchRunRecallBaseItems(ctx, repository, request, fetchCursor, accounts, fetchLimit)
+	}
 	if len(tokens) > 0 {
-		projectionQuery := repository.database.WithContext(ctx).
-			Table("supply_chain_item_projections AS projections").
-			Joins("JOIN supply_chain_items AS items ON items.tenant_id = projections.tenant_id AND items.id = projections.item_id").
-			Where("projections.tenant_id = ? AND projections.role = ? AND projections.status = ? AND projections.source_account_id IN ?", request.TenantID, request.TargetRole, model.SupplyChainStatusActive, accounts).
-			Where("items.current_revision = projections.revision").
-			Where("items.id > ?", cursor)
-		keywordClauses := make([]string, 0, len(tokens))
-		keywordArgs := make([]any, 0, len(tokens))
-		for _, token := range tokens {
-			keywordClauses = append(keywordClauses, "projections.keyword_text LIKE ?")
-			keywordArgs = append(keywordArgs, like(token))
+		fetchProjectedItems := func(fetchCursor string, fetchLimit int) ([]model.SupplyChainItem, error) {
+			projectionQuery := repository.database.WithContext(ctx).
+				Table("supply_chain_item_projections AS projections").
+				Joins("JOIN supply_chain_items AS items ON items.tenant_id = projections.tenant_id AND items.id = projections.item_id").
+				Where("projections.tenant_id = ? AND projections.role = ? AND projections.status = ? AND projections.source_account_id IN ?", request.TenantID, request.TargetRole, model.SupplyChainStatusActive, accounts).
+				Where("items.current_revision = projections.revision").
+				Where("items.id > ?", fetchCursor)
+			keywordClauses := make([]string, 0, len(tokens))
+			keywordArgs := make([]any, 0, len(tokens))
+			for _, token := range tokens {
+				keywordClauses = append(keywordClauses, "projections.keyword_text LIKE ?")
+				keywordArgs = append(keywordArgs, like(token))
+			}
+			projectionQuery = projectionQuery.Where(strings.Join(keywordClauses, " OR "), keywordArgs...)
+			if category := strings.TrimSpace(request.Category); category != "" {
+				projectionQuery = projectionQuery.Where("LOWER(projections.specification_text) LIKE ?", like(category))
+			}
+			if currency := strings.TrimSpace(request.Currency); currency != "" {
+				projectionQuery = projectionQuery.Where("UPPER(projections.currency) = ?", strings.ToUpper(currency))
+			}
+			if unit := strings.TrimSpace(request.PriceUnit); unit != "" {
+				projectionQuery = projectionQuery.Where("LOWER(projections.unit) = ?", strings.ToLower(unit))
+			}
+			if location := strings.TrimSpace(request.Location); location != "" {
+				projectionQuery = projectionQuery.Where("LOWER(projections.location_text) LIKE ?", like(location))
+			}
+			var projectedItems []model.SupplyChainItem
+			if err := projectionQuery.Select("items.*").Order("items.id ASC").Limit(fetchLimit).Find(&projectedItems).Error; err != nil {
+				return nil, err
+			}
+			return projectedItems, nil
 		}
-		projectionQuery = projectionQuery.Where(strings.Join(keywordClauses, " OR "), keywordArgs...)
-		if category := strings.TrimSpace(request.Category); category != "" {
-			projectionQuery = projectionQuery.Where("LOWER(projections.specification_text) LIKE ?", like(category))
-		}
-		if currency := strings.TrimSpace(request.Currency); currency != "" {
-			projectionQuery = projectionQuery.Where("UPPER(projections.currency) = ?", strings.ToUpper(currency))
-		}
-		if unit := strings.TrimSpace(request.PriceUnit); unit != "" {
-			projectionQuery = projectionQuery.Where("LOWER(projections.unit) = ?", strings.ToLower(unit))
-		}
-		if location := strings.TrimSpace(request.Location); location != "" {
-			projectionQuery = projectionQuery.Where("LOWER(projections.location_text) LIKE ?", like(location))
-		}
-		var projectedItems []model.SupplyChainItem
-		if err := projectionQuery.Select("items.*").Order("items.id ASC").Limit(request.Limit + 1).Find(&projectedItems).Error; err != nil {
+		projectedItems, err := collectRecallItems(fetchProjectedItems, cursor, request.Limit+1)
+		if err != nil {
 			return SupplyChainMatchRunRecallPage{}, err
 		}
 		recallPage = supplyChainMatchRunRecallPageFromItems(projectedItems, request.Limit)
 		if len(recallPage.Candidates) >= request.Limit {
 			return recallPage, nil
 		}
-		baseItems, err := supplyChainMatchRunRecallBaseItems(ctx, repository, request, cursor, accounts, request.Limit-len(recallPage.Candidates)+1)
+		remaining := request.Limit - len(recallPage.Candidates)
+		baseItems, err := collectRecallItems(fetchBaseItems, cursor, remaining+1)
 		if err != nil {
 			return SupplyChainMatchRunRecallPage{}, err
 		}
-		basePage := supplyChainMatchRunRecallPageFromItems(baseItems, request.Limit-len(recallPage.Candidates))
+		basePage := supplyChainMatchRunRecallPageFromItems(baseItems, remaining)
 		merged := append(append([]SupplyChainMatchRunRecallCandidate{}, recallPage.Candidates...), basePage.Candidates...)
 		page := SupplyChainMatchRunRecallPage{Candidates: merged, HasMore: recallPage.HasMore || basePage.HasMore, NextCursor: basePage.NextCursor}
 		if page.NextCursor == "" {
@@ -312,11 +364,43 @@ func (repository *supplyChainMatchRunRepository) RecallSupplyChainMatchCandidate
 		}
 		return page, nil
 	}
-	baseItems, err := supplyChainMatchRunRecallBaseItems(ctx, repository, request, cursor, accounts, request.Limit+1)
+	baseItems, err := collectRecallItems(fetchBaseItems, cursor, request.Limit+1)
 	if err != nil {
 		return SupplyChainMatchRunRecallPage{}, err
 	}
 	return supplyChainMatchRunRecallPageFromItems(baseItems, request.Limit), nil
+}
+
+func (repository *supplyChainMatchRunRepository) supplyChainRecallItemCustomerValid(ctx context.Context, tenantID uint, item model.SupplyChainItem, cache map[string]string) (string, bool, error) {
+	customerID := strings.TrimSpace(item.CustomerID)
+	if customerID == "" {
+		return "", false, nil
+	}
+	cacheKey := strings.TrimSpace(item.ID) + "\x00" + customerID
+	if cached, exists := cache[cacheKey]; exists {
+		if cached == "" {
+			return "", false, nil
+		}
+		return cached, true, nil
+	}
+	customer, err := resolveSupplyChainCustomerForItem(ctx, repository.database, tenantID, item.ID, customerID, item.SourceAccountID)
+	if err != nil {
+		if errors.Is(err, ErrSupplyChainNotificationDetailForbidden) ||
+			errors.Is(err, ErrSupplyChainCustomerDeleted) ||
+			errors.Is(err, ErrSupplyChainCustomerResolutionInvalid) ||
+			errors.Is(err, gorm.ErrRecordNotFound) {
+			cache[cacheKey] = ""
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if customer == nil || customer.TenantID != tenantID || customer.MergedIntoID != "" ||
+		customer.DeletedAt.Valid || strings.TrimSpace(customer.Name) == "" {
+		cache[cacheKey] = ""
+		return "", false, nil
+	}
+	cache[cacheKey] = customer.ID
+	return customer.ID, true, nil
 }
 
 func supplyChainMatchRunRecallBaseItems(ctx context.Context, repository *supplyChainMatchRunRepository, request SupplyChainMatchRunRecallRequest, cursor string, accounts []string, limit int) ([]model.SupplyChainItem, error) {

@@ -66,12 +66,23 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) AuthorizeSupplyCha
 	visibleRevision := repository.SupplyChainItemVisibleRevision(stored.Item)
 	if stored.Item.TenantID != request.TenantID || stored.Item.ID != request.ItemID ||
 		stored.Item.Role != request.Role || int64(visibleRevision) != request.Revision ||
-		stored.Item.CustomerID != request.CustomerID || stored.Item.SourceAccountID != request.SourceAccountID ||
+		stored.Item.SourceAccountID != request.SourceAccountID ||
 		stored.Revision.TenantID != request.TenantID || stored.Revision.ItemID != stored.Item.ID ||
 		stored.Revision.Revision != visibleRevision {
 		return false, nil
 	}
 	if supplyChainMatchRuntimeStoredItemStateReason(stored, request.TenantID, authorizer.nowFn().UTC()) != "" {
+		return false, nil
+	}
+	storedCustomerID, storedCustomerOK, err := supplyChainCanonicalCustomerID(ctx, request.TenantID, stored.Item.ID, stored.Item.CustomerID, stored.Item.SourceAccountID)
+	if err != nil {
+		return false, err
+	}
+	requestCustomerID, requestCustomerOK, err := supplyChainCanonicalCustomerID(ctx, request.TenantID, request.ItemID, request.CustomerID, request.SourceAccountID)
+	if err != nil {
+		return false, err
+	}
+	if !storedCustomerOK || !requestCustomerOK || storedCustomerID != requestCustomerID {
 		return false, nil
 	}
 	return true, nil
@@ -100,6 +111,13 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) AuthorizeSupplyCha
 		int64(visibleRevision) != request.Revision || stored.Revision.TenantID != request.TenantID ||
 		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != visibleRevision ||
 		supplyChainMatchRuntimeStoredItemStateReason(stored, request.TenantID, authorizer.nowFn().UTC()) != "" {
+		return false, nil
+	}
+	_, customerOK, err := supplyChainCanonicalCustomerID(ctx, request.TenantID, stored.Item.ID, stored.Item.CustomerID, stored.Item.SourceAccountID)
+	if err != nil {
+		return false, err
+	}
+	if !customerOK {
 		return false, nil
 	}
 	var evidence *model.SupplyChainItemEvidence
@@ -298,13 +316,18 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) Authori
 
 func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) authorizeSide(ctx context.Context, tenantID uint, employeeUserID uint, scope CustomerDataScope, side SupplyChainNotificationVisibilitySide) (SupplyChainNotificationVisibilitySideResult, error) {
 	result := SupplyChainNotificationVisibilitySideResult{Proven: true, Sources: make([]bool, len(side.Sources))}
-	if strings.TrimSpace(side.CustomerID) != "" {
-		customer, err := authorizer.permission.GetByIDScoped(ctx, scope, strings.TrimSpace(side.CustomerID))
+	canonicalSideCustomerID, sideCustomerOK, err := supplyChainCanonicalCustomerID(ctx, tenantID, "", side.CustomerID, "")
+	if err != nil {
+		return SupplyChainNotificationVisibilitySideResult{}, err
+	}
+	if sideCustomerOK {
+		customer, err := authorizer.permission.GetByIDScoped(ctx, scope, canonicalSideCustomerID)
 		if err != nil {
 			if !errors.Is(err, ErrCRMCustomerForbidden) && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return SupplyChainNotificationVisibilitySideResult{}, err
 			}
-		} else if customer != nil && customer.TenantID == tenantID && customer.ID == strings.TrimSpace(side.CustomerID) && customer.MergedIntoID == "" {
+		} else if customer != nil && customer.TenantID == tenantID && customer.ID == canonicalSideCustomerID &&
+			customer.MergedIntoID == "" && !customer.DeletedAt.Valid {
 			result.Customer = true
 		}
 	}
@@ -315,12 +338,18 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) authori
 				return SupplyChainNotificationVisibilitySideResult{}, err
 			}
 		} else if stored != nil && stored.Item.TenantID == tenantID && stored.Item.ID == strings.TrimSpace(side.ItemID) &&
-			stored.Item.CustomerID == strings.TrimSpace(side.CustomerID) && stored.Item.SourceAccountID == strings.TrimSpace(side.SourceAccountID) &&
+			stored.Item.SourceAccountID == strings.TrimSpace(side.SourceAccountID) &&
 			stored.Revision.TenantID == tenantID && stored.Revision.ItemID == stored.Item.ID &&
 			stored.Revision.Revision == repository.SupplyChainItemVisibleRevision(stored.Item) &&
 			supplyChainMatchRuntimeStoredItemStateReason(stored, tenantID, authorizer.nowFn().UTC()) == "" &&
 			supplyChainVisibilityScopeAllowsAccount(scope, side.SourceAccountID) {
-			result.Item = true
+			canonicalItemCustomerID, itemCustomerOK, customerErr := supplyChainCanonicalCustomerID(ctx, tenantID, stored.Item.ID, stored.Item.CustomerID, stored.Item.SourceAccountID)
+			if customerErr != nil {
+				return SupplyChainNotificationVisibilitySideResult{}, customerErr
+			}
+			if sideCustomerOK && itemCustomerOK && canonicalSideCustomerID == canonicalItemCustomerID {
+				result.Item = true
+			}
 		}
 	}
 	for index, source := range side.Sources {
@@ -344,6 +373,35 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) authori
 		result.Sources[index] = allowed
 	}
 	return result, nil
+}
+
+func supplyChainCanonicalCustomerID(ctx context.Context, tenantID uint, itemID string, customerID string, sourceAccountID string) (string, bool, error) {
+	customerID = strings.TrimSpace(customerID)
+	if customerID == "" || tenantID == 0 {
+		return "", false, nil
+	}
+	var customer *model.Customer
+	var err error
+	if strings.TrimSpace(itemID) != "" {
+		customer, err = repository.ResolveSupplyChainCustomerForItemFromContext(ctx, tenantID, itemID, customerID, sourceAccountID)
+	} else {
+		customer, err = repository.ResolveSupplyChainCustomerByIDFromContext(ctx, tenantID, customerID)
+	}
+	if err != nil {
+		if errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) ||
+			errors.Is(err, repository.ErrSupplyChainCustomerDeleted) ||
+			errors.Is(err, repository.ErrSupplyChainCustomerResolutionInvalid) ||
+			errors.Is(err, repository.ErrRepositoryRecordNotFound) ||
+			errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if customer == nil || customer.TenantID != tenantID || customer.MergedIntoID != "" ||
+		customer.DeletedAt.Valid || strings.TrimSpace(customer.Name) == "" {
+		return "", false, nil
+	}
+	return customer.ID, true, nil
 }
 
 func supplyChainVisibilityScopeAllowsAccount(scope CustomerDataScope, accountID string) bool {

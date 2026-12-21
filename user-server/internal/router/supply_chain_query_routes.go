@@ -259,7 +259,8 @@ func (provider *supplyChainCustomerPermissionProofProvider) LoadSupplyChainQuery
 	for _, customerID := range request.CustomerIDs {
 		allowed := false
 		if loaded, lookupErr := provider.permission.GetByIDScoped(ctx, scope, customerID); lookupErr == nil {
-			allowed = loaded != nil && loaded.TenantID == request.TenantID
+			allowed = loaded != nil && loaded.TenantID == request.TenantID && loaded.ID == customerID &&
+				loaded.MergedIntoID == "" && !loaded.DeletedAt.Valid
 		} else if !errors.Is(lookupErr, service.ErrCRMCustomerForbidden) && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
 			return repository.SupplyChainQueryProofSet{}, lookupErr
 		}

@@ -47,7 +47,8 @@ func (authorizer *supplyChainManualItemAuthorizer) AuthorizeSupplyChainManualIte
 	}
 	customerID := strings.TrimSpace(authorization.CustomerID)
 	sourceAccountID := strings.TrimSpace(authorization.SourceAccountID)
-	if itemID := strings.TrimSpace(authorization.ItemID); itemID != "" {
+	itemID := strings.TrimSpace(authorization.ItemID)
+	if itemID != "" {
 		var item model.SupplyChainItem
 		err := authorizer.database.WithContext(ctx).
 			Select("id", "tenant_id", "customer_id", "source_account_id").
@@ -68,6 +69,37 @@ func (authorizer *supplyChainManualItemAuthorizer) AuthorizeSupplyChainManualIte
 	if customerID == "" || sourceAccountID == "" {
 		return false, nil
 	}
+	var customer *model.Customer
+	if itemID != "" {
+		resolved, err := repository.ResolveSupplyChainCustomerForItem(ctx, authorizer.database, authorization.TenantID, itemID, customerID, sourceAccountID)
+		if err != nil {
+			if errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) || errors.Is(err, repository.ErrSupplyChainCustomerDeleted) ||
+				errors.Is(err, repository.ErrSupplyChainCustomerResolutionInvalid) || errors.Is(err, gorm.ErrRecordNotFound) {
+				return false, service.ErrSupplyChainItemAdminInvalid
+			}
+			return false, err
+		}
+		customer = resolved
+		if customer == nil || customer.TenantID != authorization.TenantID || customer.MergedIntoID != "" || customer.DeletedAt.Valid ||
+			strings.TrimSpace(customer.Name) == "" {
+			return false, service.ErrSupplyChainItemAdminInvalid
+		}
+		customerID = customer.ID
+	} else {
+		resolved, err := repository.ResolveSupplyChainCustomerByID(ctx, authorizer.database, authorization.TenantID, customerID)
+		if err != nil {
+			if errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) || errors.Is(err, repository.ErrSupplyChainCustomerDeleted) ||
+				errors.Is(err, repository.ErrSupplyChainCustomerResolutionInvalid) || errors.Is(err, gorm.ErrRecordNotFound) {
+				return false, service.ErrSupplyChainItemAdminInvalid
+			}
+			return false, err
+		}
+		if resolved == nil || resolved.TenantID != authorization.TenantID || resolved.ID != customerID ||
+			resolved.MergedIntoID != "" || resolved.DeletedAt.Valid || strings.TrimSpace(resolved.Name) == "" {
+			return false, service.ErrSupplyChainItemAdminInvalid
+		}
+		customer = resolved
+	}
 	scope, err := authorizer.permission.ResolveSupplyChainObjectScope(ctx, authorization.ActorUserID)
 	if err != nil {
 		return false, err
@@ -79,20 +111,20 @@ func (authorizer *supplyChainManualItemAuthorizer) AuthorizeSupplyChainManualIte
 	if !supplyChainCustomerScopeAllowsAccount(scope, sourceAccountID) {
 		return false, nil
 	}
-	customer, err := authorizer.permission.GetByIDScoped(ctx, scope, customerID)
+	scoped, err := authorizer.permission.GetByIDScoped(ctx, scope, customerID)
 	if err != nil {
 		if errors.Is(err, service.ErrCRMCustomerForbidden) || errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
 		}
 		return false, err
 	}
-	if customer == nil || customer.TenantID != authorization.TenantID || customer.ID != customerID ||
-		customer.MergedIntoID != "" || customer.DeletedAt.Valid {
+	if scoped == nil || scoped.TenantID != authorization.TenantID || scoped.ID != customerID ||
+		scoped.MergedIntoID != "" || scoped.DeletedAt.Valid {
 		return false, nil
 	}
 	ownerUserID := uint(0)
-	if customer.OwnerUserID != nil {
-		ownerUserID = *customer.OwnerUserID
+	if scoped.OwnerUserID != nil {
+		ownerUserID = *scoped.OwnerUserID
 	}
-	return authorizer.permission.AllowsWrite(scope, sourceAccountID, customer.Industry, ownerUserID), nil
+	return authorizer.permission.AllowsWrite(scope, sourceAccountID, scoped.Industry, ownerUserID), nil
 }

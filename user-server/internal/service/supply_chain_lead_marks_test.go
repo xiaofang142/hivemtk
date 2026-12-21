@@ -419,3 +419,31 @@ func TestSupplyChainLeadMarkServiceRejectsInvalidRequestsAndPropagatesErrors(t *
 		t.Fatalf("customer resolution backend error must be propagated")
 	}
 }
+
+func TestSupplyChainLeadMarkServiceMergesCanonicalCustomerAndExcludesDeleted(t *testing.T) {
+	fixture := newSupplyChainLeadMarkServiceFixture(t)
+	ctx := tenant.WithTenantID(context.Background(), fixture.tenantID)
+	leadMarkService, stub := newSupplyChainLeadMarkServiceUnderTest(fixture)
+	stub.hubs = map[int64]model.MessageHub{int64(fixture.hubA.ID): fixture.hubA}
+	stub.customers = map[string]*model.Customer{
+		supplyChainLeadMarkCustomerFixtureKey("item-valid", fixture.customerA.ID, "101"):      &fixture.customerA,
+		supplyChainLeadMarkCustomerFixtureKey("item-merged", "lead-customer-merged", "101"):   &fixture.customerA,
+		supplyChainLeadMarkCustomerFixtureKey("item-deleted", "lead-customer-deleted", "101"): nil,
+	}
+	stub.candidates = []repository.SupplyChainLeadMarkCandidateRow{
+		{MessageHubID: int64(fixture.hubA.ID), TaskChannelAccountID: "101", ItemID: "item-valid", ItemRole: model.SupplyChainRoleBuyer, ItemCustomerID: fixture.customerA.ID, ItemSourceAccountID: "101"},
+		{MessageHubID: int64(fixture.hubA.ID), TaskChannelAccountID: "101", ItemID: "item-merged", ItemRole: model.SupplyChainRoleSeller, ItemCustomerID: "lead-customer-merged", ItemSourceAccountID: "101"},
+		{MessageHubID: int64(fixture.hubA.ID), TaskChannelAccountID: "101", ItemID: "item-deleted", ItemRole: model.SupplyChainRoleBuyer, ItemCustomerID: "lead-customer-deleted", ItemSourceAccountID: "101"},
+	}
+	marks, err := leadMarkService.ListSupplyChainLeadMarks(ctx, service.SupplyChainLeadMarkRequest{
+		TenantID: fixture.tenantID, ViewerUserID: fixture.viewerUserID,
+		MessageHubIDs: []int64{int64(fixture.hubA.ID)},
+	})
+	if err != nil {
+		t.Fatalf("list lead marks failed: %v", err)
+	}
+	if len(marks) != 1 || marks[0].MessageHubID != int64(fixture.hubA.ID) ||
+		marks[0].ItemCount != 2 || len(marks[0].Roles) != 2 {
+		t.Fatalf("merged canonical items must aggregate and deleted item must be excluded: %+v", marks)
+	}
+}

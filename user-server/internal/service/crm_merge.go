@@ -264,6 +264,9 @@ func (s *CustomerService) mergeLockedCustomers(ctx context.Context, primary, sec
 	if err := s.migrateCustomerEvents(ctx, secondary.ID, primary.ID); err != nil {
 		return fmt.Errorf("迁移事件失败: %w", err)
 	}
+	if err := repository.SyncSupplyChainCustomerMerge(ctx, primary.ID, secondary.ID); err != nil {
+		return fmt.Errorf("同步供应链客户合并失败: %w", err)
+	}
 	return s.repo.Delete(ctx, secondary.ID)
 }
 

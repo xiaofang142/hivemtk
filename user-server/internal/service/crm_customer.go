@@ -246,7 +246,10 @@ func (s *CRMCustomerService) Delete(ctx context.Context, scope CustomerDataScope
 		if err != nil {
 			return err
 		}
-		return s.customers.Delete(tx, customer.ID)
+		if err := s.customers.Delete(tx, customer.ID); err != nil {
+			return err
+		}
+		return repository.InvalidateSupplyChainCustomer(tx, customer.ID)
 	})
 }
 
