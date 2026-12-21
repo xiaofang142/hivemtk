@@ -56,6 +56,20 @@ func (store *SupplyChainAssistantStore) ListItems(ctx context.Context, tenantID 
 	return rows, err
 }
 
+func (store *SupplyChainAssistantStore) ListItemsAfter(ctx context.Context, tenantID uint, afterID string, limit int) ([]model.SupplyChainItem, error) {
+	if limit <= 0 {
+		return []model.SupplyChainItem{}, nil
+	}
+	database, err := store.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []model.SupplyChainItem
+	err = database.Where("tenant_id = ? AND id > ?", tenantID, strings.TrimSpace(afterID)).
+		Order("id ASC").Limit(limit).Find(&rows).Error
+	return rows, err
+}
+
 func (store *SupplyChainAssistantStore) ListItemRevisions(ctx context.Context, tenantID uint, itemIDs []string) ([]model.SupplyChainItemRevision, error) {
 	database, err := store.db(ctx)
 	if err != nil {

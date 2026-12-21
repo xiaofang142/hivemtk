@@ -350,6 +350,70 @@ func TestSupplyChainQueryDataProviderRejectsInvalidContextAndMissingProofs(t *te
 	}
 }
 
+func TestSupplyChainQueryDataProviderFailsClosedForEmptyAccountScope(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	for _, accountIDs := range [][]string{nil, {}, {"", "   "}} {
+		data, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+			ViewerUserID: 1001, AccountIDs: accountIDs,
+		})
+		if err != nil {
+			t.Fatalf("空账号集合不应报错，账号=%#v err=%v", accountIDs, err)
+		}
+		if len(data.Items) != 0 || len(data.Pairs) != 0 {
+			t.Fatalf("空账号集合必须 fail-closed 返回空，账号=%#v items=%+v pairs=%+v", accountIDs, data.Items, data.Pairs)
+		}
+	}
+}
+
+func TestSupplyChainAssistantStoreListItemsAfterLimitsAndPaginates(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	ctx := tenant.WithTenantID(context.Background(), 93)
+	for _, itemID := range []string{"assistant-item-a", "assistant-item-b", "assistant-item-c"} {
+		if err := database.WithContext(ctx).Create(&model.SupplyChainItem{
+			ID: itemID, TenantID: 93, CustomerID: "assistant-customer", Role: model.SupplyChainRoleBuyer,
+			SourceAccountID: "assistant-account", Status: model.SupplyChainStatusActive, CurrentRevision: 1,
+		}).Error; err != nil {
+			t.Fatalf("seed assistant item failed: %v", err)
+		}
+	}
+	if err := database.WithContext(tenant.WithTenantID(context.Background(), 94)).Create(&model.SupplyChainItem{
+		ID: "assistant-item-other-tenant", TenantID: 94, CustomerID: "assistant-customer", Role: model.SupplyChainRoleBuyer,
+		SourceAccountID: "assistant-account", Status: model.SupplyChainStatusActive, CurrentRevision: 1,
+	}).Error; err != nil {
+		t.Fatalf("seed other tenant item failed: %v", err)
+	}
+	store := repository.NewSupplyChainAssistantStoreWithDB(database)
+	empty, err := store.ListItemsAfter(ctx, 93, "", 0)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("non-positive limit must return empty, items=%+v err=%v", empty, err)
+	}
+	first, err := store.ListItemsAfter(ctx, 93, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 2 || first[0].ID != "assistant-item-a" || first[1].ID != "assistant-item-b" {
+		t.Fatalf("limit/cursor first page wrong: %+v", first)
+	}
+	second, err := store.ListItemsAfter(ctx, 93, first[1].ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 1 || second[0].ID != "assistant-item-c" {
+		t.Fatalf("limit/cursor second page wrong: %+v", second)
+	}
+	all, err := store.ListItems(ctx, 93)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("legacy ListItems must remain compatible: items=%+v err=%v", all, err)
+	}
+}
+
 func TestSupplyChainQueryDataProviderScopesTenantAndProjectsOnlyAuthorizedItems(t *testing.T) {
 	database := supplyChainQueryTestDatabase(t)
 	createSupplyChainQueryFixture(t, database)

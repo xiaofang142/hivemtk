@@ -34,6 +34,16 @@ const (
 
 	SupplyChainQueryRoleBuyer  = "buyer"
 	SupplyChainQueryRoleSeller = "seller"
+
+	SupplyChainQuerySearchModeKeywordStructured = "keyword_structured"
+
+	SupplyChainQueryCoverageComplete              = "complete"
+	SupplyChainQueryCoverageKeywordStructuredOnly = "keyword_structured_only"
+	SupplyChainQueryCoveragePartial               = "partial"
+	SupplyChainQueryCoverageRestricted            = "restricted"
+
+	SupplyChainQueryMaxPage     = 100000
+	SupplyChainQueryMaxPageSize = 100
 )
 
 type SupplyChainQueryViewerScope struct {
@@ -142,6 +152,7 @@ type SupplyChainQueryTarget struct {
 
 type SupplyChainQueryInput struct {
 	Surface           string
+	SearchMode        string
 	Viewer            SupplyChainQueryViewerScope
 	Proofs            SupplyChainQueryPermissionProofs
 	Items             []SupplyChainQueryItem
@@ -191,6 +202,9 @@ type SupplyChainQueryProjectedSide struct {
 	PriceMax         string
 	Currency         string
 	Unit             string
+	Location         string
+	ValidFrom        *time.Time
+	ValidUntil       *time.Time
 	Evidence         []SupplyChainQueryProjectedEvidence
 	SourceRestricted bool
 }
@@ -242,13 +256,14 @@ type supplyChainQueryProofIndex struct {
 }
 
 type supplyChainQueryVisibleItem struct {
-	side       SupplyChainQueryProjectedSide
-	historical bool
-	matches    []SupplyChainQueryProjectedMatch
+	side           SupplyChainQueryProjectedSide
+	historical     bool
+	matches        []SupplyChainQueryProjectedMatch
+	matchesFilters bool
 }
 
 func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProjection, error) {
-	if !supplyChainQuerySurfaceValid(input.Surface) || !supplyChainQueryPaginationValid(input.Pagination) {
+	if !supplyChainQuerySurfaceValid(input.Surface) || !supplyChainQuerySearchModeValid(input.SearchMode) || !supplyChainQueryPaginationValid(input.Pagination) {
 		return nil, ErrSupplyChainQueryInputInvalid
 	}
 	scope, scopeAccounts, err := supplyChainQueryNormalizeScope(input.Viewer)
@@ -314,13 +329,28 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		if !ok {
 			continue
 		}
-		if !supplyChainQueryItemMatchesFilters(item, side, filters, validFrom, validUntil) {
-			continue
-		}
 		visible[item.ItemID] = &supplyChainQueryVisibleItem{
-			side:       side,
-			historical: item.Historical,
-			matches:    []SupplyChainQueryProjectedMatch{},
+			side:           side,
+			historical:     item.Historical,
+			matches:        []SupplyChainQueryProjectedMatch{},
+			matchesFilters: supplyChainQueryItemMatchesFilters(item, side, filters, validFrom, validUntil),
+		}
+	}
+	if target != nil {
+		targetVisible := false
+		for _, item := range visible {
+			if supplyChainQueryItemMatchesTarget(item.side, target) {
+				targetVisible = true
+				break
+			}
+		}
+		if !targetVisible {
+			return supplyChainQueryRestrictedProjection(scope.TenantID, input.Surface, taskStatus, input.Pagination), nil
+		}
+	}
+	for itemID, item := range visible {
+		if !item.matchesFilters {
+			delete(visible, itemID)
 		}
 	}
 	for _, pair := range pairs {
@@ -350,14 +380,15 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 				targeted[itemID] = item
 			}
 		}
-		if len(targeted) == 0 {
-			return supplyChainQueryRestrictedProjection(scope.TenantID, input.Surface, taskStatus, input.Pagination), nil
-		}
 		visible = targeted
 	}
 	buyerItems := make([]SupplyChainQueryProjectedItem, 0, len(visible))
 	sellerItems := make([]SupplyChainQueryProjectedItem, 0, len(visible))
+	sourceRestricted := false
 	for _, item := range visible {
+		if item.side.SourceRestricted {
+			sourceRestricted = true
+		}
 		projected := SupplyChainQueryProjectedItem{
 			SupplyChainQueryProjectedSide: supplyChainQueryCloneSide(item.side),
 			Historical:                    item.historical,
@@ -382,10 +413,14 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	status := supplyChainQueryStatus(buyerPage.TotalItems+sellerPage.TotalItems, taskStatus)
 	coverage := input.Coverage
 	if coverage == "" {
-		coverage = "complete"
-		if input.Surface == SupplyChainQuerySurfaceSearch {
-			coverage = "keyword_structured_only"
+		coverage = SupplyChainQueryCoverageComplete
+		if input.Surface == SupplyChainQuerySurfaceSearch || input.SearchMode == SupplyChainQuerySearchModeKeywordStructured {
+			coverage = SupplyChainQueryCoverageKeywordStructuredOnly
 		}
+	}
+	truncated := input.Truncated || sourceRestricted || buyerPage.HasMore || sellerPage.HasMore
+	if truncated && coverage == SupplyChainQueryCoverageComplete {
+		coverage = SupplyChainQueryCoveragePartial
 	}
 	return &SupplyChainQueryProjection{
 		TenantID:   scope.TenantID,
@@ -395,7 +430,7 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		Buyer:      buyerPage,
 		Seller:     sellerPage,
 		Coverage:   coverage,
-		Truncated:  input.Truncated,
+		Truncated:  truncated,
 	}, nil
 }
 
@@ -518,9 +553,22 @@ func supplyChainQuerySurfaceValid(surface string) bool {
 	}
 }
 
+func supplyChainQuerySearchModeValid(mode string) bool {
+	switch mode {
+	case "", SupplyChainQuerySearchModeKeywordStructured:
+		return true
+	default:
+		return false
+	}
+}
+
 func supplyChainQueryPaginationValid(pagination SupplyChainQueryPagination) bool {
-	return pagination.BuyerPage >= 1 && pagination.BuyerPageSize >= 1 &&
-		pagination.SellerPage >= 1 && pagination.SellerPageSize >= 1
+	return supplyChainQueryPageValid(pagination.BuyerPage, pagination.BuyerPageSize) &&
+		supplyChainQueryPageValid(pagination.SellerPage, pagination.SellerPageSize)
+}
+
+func supplyChainQueryPageValid(page, pageSize int) bool {
+	return page >= 1 && page <= SupplyChainQueryMaxPage && pageSize >= 1 && pageSize <= SupplyChainQueryMaxPageSize
 }
 
 func supplyChainQueryNormalizeScope(scope SupplyChainQueryViewerScope) (SupplyChainQueryViewerScope, map[string]struct{}, error) {
@@ -758,6 +806,9 @@ func supplyChainQueryProjectSide(
 		PriceMax:         item.PriceMax,
 		Currency:         item.Currency,
 		Unit:             item.Unit,
+		Location:         item.Location,
+		ValidFrom:        item.ValidFrom,
+		ValidUntil:       item.ValidUntil,
 		Evidence:         evidence,
 		SourceRestricted: sourceRestricted,
 	}, true
@@ -835,23 +886,38 @@ func supplyChainQueryBuildPage(
 	for _, item := range items {
 		customers[item.CustomerID] = struct{}{}
 	}
-	start := (page - 1) * pageSize
-	if start > len(items) {
-		start = len(items)
+	total := int64(len(items))
+	if page < 1 {
+		page = 1
 	}
-	end := start + pageSize
-	if end > len(items) {
-		end = len(items)
+	if pageSize < 1 {
+		pageSize = 1
+	}
+	size := int64(pageSize)
+	pageIndex := int64(page - 1)
+	start := total
+	if pageIndex <= total/size {
+		start = pageIndex * size
+	}
+	if start < 0 {
+		start = 0
+	}
+	if start > total {
+		start = total
+	}
+	end := total
+	if size <= total-start {
+		end = start + size
 	}
 	pageItems := make([]SupplyChainQueryProjectedItem, 0, end-start)
-	pageItems = append(pageItems, items[start:end]...)
+	pageItems = append(pageItems, items[int(start):int(end)]...)
 	return SupplyChainQueryListPage{
 		Role:           role,
 		Page:           page,
 		PageSize:       pageSize,
 		TotalItems:     len(items),
 		TotalCustomers: len(customers),
-		HasMore:        end < len(items),
+		HasMore:        end < total,
 		Items:          pageItems,
 	}
 }
@@ -883,6 +949,6 @@ func supplyChainQueryRestrictedProjection(
 		TaskStatus: taskStatus,
 		Buyer:      supplyChainQueryBuildPage(SupplyChainQueryRoleBuyer, nil, pagination.BuyerPage, pagination.BuyerPageSize),
 		Seller:     supplyChainQueryBuildPage(SupplyChainQueryRoleSeller, nil, pagination.SellerPage, pagination.SellerPageSize),
-		Coverage:   "restricted",
+		Coverage:   SupplyChainQueryCoverageRestricted,
 	}
 }

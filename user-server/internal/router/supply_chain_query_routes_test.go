@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -15,7 +17,24 @@ import (
 	"hivemtk-user/internal/service"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+type supplyChainQuerySQLCapture struct {
+	queries []string
+}
+
+func (capture *supplyChainQuerySQLCapture) LogMode(logger.LogLevel) logger.Interface {
+	return capture
+}
+
+func (capture *supplyChainQuerySQLCapture) Info(context.Context, string, ...interface{})  {}
+func (capture *supplyChainQuerySQLCapture) Warn(context.Context, string, ...interface{})  {}
+func (capture *supplyChainQuerySQLCapture) Error(context.Context, string, ...interface{}) {}
+func (capture *supplyChainQuerySQLCapture) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	sql, _ := fc()
+	capture.queries = append(capture.queries, sql)
+}
 
 type supplyChainQueryProofFixture struct {
 	database       *gorm.DB
@@ -195,6 +214,96 @@ func (fixture *supplyChainQueryProofFixture) loadProofs(t *testing.T, tenantID, 
 		TenantID: tenantID, ViewerUserID: viewerUserID,
 		AccountIDs: accountIDs, CustomerIDs: customerIDs, Sources: sources,
 	})
+}
+
+func TestSupplyChainQueryRouteExecutorPushesCanonicalCustomerIDIntoRepository(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(previous)
+	})
+	database := testutil.NewTestDB(t,
+		&model.SystemUser{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.BusinessAccountAuthorization{}, &model.ChannelAccountAuthorization{},
+		&model.Customer{}, &model.MessageHub{},
+		&model.SupplyChainItem{}, &model.SupplyChainItemRevision{}, &model.SupplyChainItemEvidence{},
+		&model.SupplyChainMatchPair{}, &model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainAgent{}, &model.SupplyChainAccountBinding{}, &model.SupplyChainTask{},
+	)
+	if database == nil {
+		t.Fatal("test database unavailable")
+	}
+	const tid = uint(71)
+	const adminID = uint(7)
+	ctx := tenant.WithTenantID(context.Background(), tid)
+	create := func(value any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(value).Error; err != nil {
+			t.Fatalf("seed fixture failed: %v", err)
+		}
+	}
+	create(&model.SystemUser{TenantID: tid, ID: adminID, Username: "query-route-admin", Password: "x", Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1})
+	create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	create(&model.ChannelAccount{TenantID: tid, ID: 101, ChannelID: 1, Name: "账号甲", IdentifyCode: "route-code-a", DataScope: "{}", Status: 1})
+	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, Channel: "wecom", AccountID: "101", Scope: "read"})
+	primary := model.Customer{TenantID: tid, ID: "route-customer-a", UnifiedID: "qq:route-a", Name: "路由客户甲", SourceAccountID: "101", Industry: "广告", CRMOrigins: "[]"}
+	secondary := model.Customer{TenantID: tid, ID: "route-customer-b", UnifiedID: "qq:route-b", Name: "路由客户乙", SourceAccountID: "101", Industry: "广告", CRMOrigins: "[]"}
+	create(&primary)
+	create(&secondary)
+	items := []model.SupplyChainItem{
+		{ID: "route-item-a", TenantID: tid, CustomerID: primary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: "101", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+		{ID: "route-item-b", TenantID: tid, CustomerID: secondary.ID, Role: model.SupplyChainRoleBuyer, SourceAccountID: "101", Status: model.SupplyChainStatusActive, CurrentRevision: 1},
+	}
+	for index := range items {
+		create(&items[index])
+		create(&model.SupplyChainItemRevision{
+			TenantID: tid, ItemID: items[index].ID, Revision: 1,
+			Title: "路由条目" + items[index].ID, ProductServiceType: "投流", Description: "路由条目",
+			SpecificationsJSON: `{}`, PriceJSON: `{"raw":"预算1000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("7", 64),
+		})
+	}
+	capture := &supplyChainQuerySQLCapture{}
+	database.Logger = capture
+	permission := service.NewCustomerPermissionService()
+	sourcePermissions := service.NewSupplyChainQuerySourcePermissionResolver(
+		permission, repository.NewSupplyChainQuerySourceStoreWithDB(database),
+	)
+	executor := &supplyChainQueryRouteExecutor{
+		permission:      permission,
+		channelAccounts: repository.NewChannelAccountRepositoryWithDB(database),
+		dataProvider: repository.NewSupplyChainQueryDataProviderWithDB(database, &supplyChainCustomerPermissionProofProvider{
+			permission: permission, sourcePermissions: sourcePermissions,
+		}),
+	}
+	projection, err := executor.QuerySupplyChainView(ctx, tid, adminID, controller.SupplyChainQueryViewRequest{
+		Surface: service.SupplyChainQuerySurfaceCustomer360, SearchMode: service.SupplyChainQuerySearchModeKeywordStructured,
+		CustomerID: primary.ID,
+		Pagination: service.SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 10, SellerPage: 1, SellerPageSize: 10},
+	})
+	if err != nil {
+		t.Fatalf("query view failed: %v", err)
+	}
+	if projection.Status != service.SupplyChainQueryStatusMatched || projection.Buyer.TotalItems != 1 ||
+		len(projection.Buyer.Items) != 1 || projection.Buyer.Items[0].ItemID != "route-item-a" {
+		t.Fatalf("customer pushdown projection wrong: %+v", projection)
+	}
+	if projection.Coverage != service.SupplyChainQueryCoverageKeywordStructuredOnly {
+		t.Fatalf("search mode must reach service coverage semantics: %q", projection.Coverage)
+	}
+	pushed := false
+	for _, query := range capture.queries {
+		if strings.Contains(query, "supply_chain_items") && strings.Contains(query, "customer_id IN") {
+			if !strings.Contains(query, primary.ID) {
+				t.Fatalf("customer pushdown query missing canonical id: %s", query)
+			}
+			pushed = true
+			break
+		}
+	}
+	if !pushed {
+		t.Fatalf("router must push canonical customer_id into repository query, queries=%v", capture.queries)
+	}
 }
 
 func TestSupplyChainQueryProofProviderResolvesSourcesForViewerScope(t *testing.T) {

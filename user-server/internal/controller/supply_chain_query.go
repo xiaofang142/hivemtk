@@ -105,27 +105,27 @@ func (controller *SupplyChainQueryController) query(ctx *gin.Context, surface st
 }
 
 func parseSupplyChainQueryViewRequest(ctx *gin.Context, surface string) (SupplyChainQueryViewRequest, error) {
-	page, err := parseSupplyChainQueryPageInt(ctx, "page", 1, 0)
+	page, err := parseSupplyChainQueryPageInt(ctx, "page", 1, service.SupplyChainQueryMaxPage)
 	if err != nil {
 		return SupplyChainQueryViewRequest{}, err
 	}
-	pageSize, err := parseSupplyChainQueryPageInt(ctx, "page_size", 20, 100)
+	pageSize, err := parseSupplyChainQueryPageInt(ctx, "page_size", 20, service.SupplyChainQueryMaxPageSize)
 	if err != nil {
 		return SupplyChainQueryViewRequest{}, err
 	}
-	buyerPage, err := parseSupplyChainQueryPageInt(ctx, "buyer_page", page, 0)
+	buyerPage, err := parseSupplyChainQueryPageInt(ctx, "buyer_page", page, service.SupplyChainQueryMaxPage)
 	if err != nil {
 		return SupplyChainQueryViewRequest{}, err
 	}
-	buyerPageSize, err := parseSupplyChainQueryPageInt(ctx, "buyer_page_size", pageSize, 100)
+	buyerPageSize, err := parseSupplyChainQueryPageInt(ctx, "buyer_page_size", pageSize, service.SupplyChainQueryMaxPageSize)
 	if err != nil {
 		return SupplyChainQueryViewRequest{}, err
 	}
-	sellerPage, err := parseSupplyChainQueryPageInt(ctx, "seller_page", page, 0)
+	sellerPage, err := parseSupplyChainQueryPageInt(ctx, "seller_page", page, service.SupplyChainQueryMaxPage)
 	if err != nil {
 		return SupplyChainQueryViewRequest{}, err
 	}
-	sellerPageSize, err := parseSupplyChainQueryPageInt(ctx, "seller_page_size", pageSize, 100)
+	sellerPageSize, err := parseSupplyChainQueryPageInt(ctx, "seller_page_size", pageSize, service.SupplyChainQueryMaxPageSize)
 	if err != nil {
 		return SupplyChainQueryViewRequest{}, err
 	}
@@ -146,7 +146,7 @@ func parseSupplyChainQueryViewRequest(ctx *gin.Context, surface string) (SupplyC
 		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
 	}
 	searchMode := strings.TrimSpace(ctx.Query("search_mode"))
-	if searchMode != "" && searchMode != "keyword_structured" {
+	if searchMode != "" && searchMode != service.SupplyChainQuerySearchModeKeywordStructured {
 		return SupplyChainQueryViewRequest{}, service.ErrSupplyChainQueryInputInvalid
 	}
 	validFrom := strings.TrimSpace(ctx.Query("valid_from"))
@@ -273,6 +273,13 @@ type supplyChainQueryItemResponse struct {
 	Title             string                             `json:"title"`
 	Specification     string                             `json:"specification"`
 	Price             string                             `json:"price"`
+	PriceMin          string                             `json:"price_min"`
+	PriceMax          string                             `json:"price_max"`
+	Currency          string                             `json:"currency"`
+	Unit              string                             `json:"unit"`
+	Location          string                             `json:"location"`
+	ValidFrom         string                             `json:"valid_from,omitempty"`
+	ValidUntil        string                             `json:"valid_until,omitempty"`
 	SourceRestricted  bool                               `json:"source_restricted"`
 	Historical        bool                               `json:"historical"`
 	Evidence          []supplyChainQueryEvidenceResponse `json:"evidence"`
@@ -289,6 +296,13 @@ type supplyChainQueryCounterpartResponse struct {
 	Title            string                             `json:"title"`
 	Specification    string                             `json:"specification"`
 	Price            string                             `json:"price"`
+	PriceMin         string                             `json:"price_min"`
+	PriceMax         string                             `json:"price_max"`
+	Currency         string                             `json:"currency"`
+	Unit             string                             `json:"unit"`
+	Location         string                             `json:"location"`
+	ValidFrom        string                             `json:"valid_from,omitempty"`
+	ValidUntil       string                             `json:"valid_until,omitempty"`
 	SourceRestricted bool                               `json:"source_restricted"`
 	Evidence         []supplyChainQueryEvidenceResponse `json:"evidence"`
 }
@@ -332,6 +346,8 @@ func newSupplyChainQueryPageResponse(page service.SupplyChainQueryListPage) supp
 			ItemID: item.ItemID, CustomerID: item.CustomerID, CustomerName: item.CustomerName,
 			Role: item.Role, SourceAccountID: item.SourceAccountID, Title: item.Title,
 			Specification: item.Specification, Price: item.Price,
+			PriceMin: item.PriceMin, PriceMax: item.PriceMax, Currency: item.Currency, Unit: item.Unit,
+			Location: item.Location, ValidFrom: formatSupplyChainQueryTime(item.ValidFrom), ValidUntil: formatSupplyChainQueryTime(item.ValidUntil),
 			SourceRestricted: item.SourceRestricted, Historical: item.Historical,
 			Evidence: newSupplyChainQueryEvidenceResponse(item.Evidence), Matches: matches,
 			VisibleMatchCount: item.VisibleMatchCount,
@@ -348,9 +364,19 @@ func newSupplyChainQueryCounterpartResponse(side service.SupplyChainQueryProject
 	return supplyChainQueryCounterpartResponse{
 		ItemID: side.ItemID, CustomerID: side.CustomerID, CustomerName: side.CustomerName,
 		Role: side.Role, SourceAccountID: side.SourceAccountID, Title: side.Title,
-		Specification: side.Specification, Price: side.Price, SourceRestricted: side.SourceRestricted,
-		Evidence: newSupplyChainQueryEvidenceResponse(side.Evidence),
+		Specification: side.Specification, Price: side.Price,
+		PriceMin: side.PriceMin, PriceMax: side.PriceMax, Currency: side.Currency, Unit: side.Unit,
+		Location: side.Location, ValidFrom: formatSupplyChainQueryTime(side.ValidFrom), ValidUntil: formatSupplyChainQueryTime(side.ValidUntil),
+		SourceRestricted: side.SourceRestricted,
+		Evidence:         newSupplyChainQueryEvidenceResponse(side.Evidence),
 	}
+}
+
+func formatSupplyChainQueryTime(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339)
 }
 
 func newSupplyChainQueryEvidenceResponse(evidence []service.SupplyChainQueryProjectedEvidence) []supplyChainQueryEvidenceResponse {

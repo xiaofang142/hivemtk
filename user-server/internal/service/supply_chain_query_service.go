@@ -11,6 +11,7 @@ type SupplyChainQueryRequest struct {
 	UserID            uint
 	AccountIDs        []string
 	Surface           string
+	SearchMode        string
 	Target            *SupplyChainQueryTarget
 	Filters           SupplyChainQueryFilters
 	Pagination        SupplyChainQueryPagination
@@ -48,6 +49,7 @@ func (service *supplyChainQueryService) QuerySupplyChain(ctx context.Context, re
 		return nil, err
 	}
 	loaded.Surface = request.Surface
+	loaded.SearchMode = request.SearchMode
 	loaded.Viewer = SupplyChainQueryViewerScope{
 		TenantID: request.TenantID, UserID: request.UserID,
 		AccountIDs: append([]string(nil), request.AccountIDs...), IncludeHistorical: request.IncludeHistorical,

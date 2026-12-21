@@ -84,8 +84,8 @@ type SupplyChainAssistantKnowledgeFact struct {
 type SupplyChainAssistantQueryResult struct {
 	Input          SupplyChainQueryInput
 	KnowledgeFacts []SupplyChainAssistantKnowledgeFact
-	Coverage       string
-	Truncated      bool
+	Coverage       string `json:"coverage"`
+	Truncated      bool   `json:"truncated"`
 }
 
 type SupplyChainAssistantEntityQuery struct {
@@ -114,8 +114,14 @@ type SupplyChainAssistantEntityRecord struct {
 type SupplyChainAssistantEntityResult struct {
 	Proofs    SupplyChainQueryPermissionProofs
 	Records   []SupplyChainAssistantEntityRecord
-	Coverage  string
-	Truncated bool
+	Coverage  string `json:"coverage"`
+	Truncated bool   `json:"truncated"`
+}
+
+type SupplyChainAssistantToolOutput struct {
+	Evidence  []CRMAssistantEvidence `json:"evidence"`
+	Coverage  string                 `json:"coverage"`
+	Truncated bool                   `json:"truncated"`
 }
 
 type SupplyChainAssistantDataProvider interface {
@@ -297,15 +303,23 @@ func supplyChainAssistantQuotedValue(question string) string {
 }
 
 func (t *SupplyChainAssistantToolset) Execute(ctx context.Context, scope CRMAssistantScope, call CRMAssistantToolCall) ([]CRMAssistantEvidence, error) {
+	output, err := t.ExecuteWithOutput(ctx, scope, call)
+	if err != nil {
+		return nil, err
+	}
+	return output.Evidence, nil
+}
+
+func (t *SupplyChainAssistantToolset) ExecuteWithOutput(ctx context.Context, scope CRMAssistantScope, call CRMAssistantToolCall) (SupplyChainAssistantToolOutput, error) {
 	if t == nil || t.provider == nil {
-		return nil, ErrSupplyChainAssistantUnavailable
+		return SupplyChainAssistantToolOutput{}, ErrSupplyChainAssistantUnavailable
 	}
 	if !crmAssistantScopeValid(ctx, scope) {
-		return nil, ErrAssistantForbidden
+		return SupplyChainAssistantToolOutput{}, ErrAssistantForbidden
 	}
 	kind, ok := supplyChainAssistantToolAliases[call.Name]
 	if !ok {
-		return nil, ErrAssistantToolDenied
+		return SupplyChainAssistantToolOutput{}, ErrAssistantToolDenied
 	}
 	viewer := SupplyChainAssistantViewer{TenantID: scope.TenantID, UserID: scope.EmployeeID, Scope: scope.CustomerDataScope}
 	keyword := strings.TrimSpace(supplyChainAssistantFirstNonEmpty(call.Keyword, call.Query, call.Ref))
@@ -321,9 +335,21 @@ func (t *SupplyChainAssistantToolset) Execute(ctx context.Context, scope CRMAssi
 		}
 		result, err := t.provider.SearchSupplyChainAssistantEntities(ctx, viewer, kind, query)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrSupplyChainAssistantQueryFailed, err)
+			return SupplyChainAssistantToolOutput{}, fmt.Errorf("%w: %v", ErrSupplyChainAssistantQueryFailed, err)
 		}
-		return supplyChainAssistantEntityEvidence(viewer, kind, result, keyword, limit)
+		evidence, truncated, err := supplyChainAssistantEntityEvidence(viewer, kind, result, keyword, limit)
+		if err != nil {
+			return SupplyChainAssistantToolOutput{}, err
+		}
+		coverage := strings.TrimSpace(result.Coverage)
+		if coverage == "" {
+			coverage = SupplyChainQueryCoverageComplete
+		}
+		truncated = truncated || result.Truncated
+		if truncated && coverage == SupplyChainQueryCoverageComplete {
+			coverage = SupplyChainQueryCoveragePartial
+		}
+		return SupplyChainAssistantToolOutput{Evidence: evidence, Coverage: coverage, Truncated: truncated}, nil
 	case "items", "matches", "knowledge":
 		role := strings.ToLower(strings.TrimSpace(call.Role))
 		if role != SupplyChainQueryRoleBuyer && role != SupplyChainQueryRoleSeller {
@@ -342,11 +368,11 @@ func (t *SupplyChainAssistantToolset) Execute(ctx context.Context, scope CRMAssi
 		}
 		result, err := t.provider.LoadSupplyChainAssistantQuery(ctx, viewer, options)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrSupplyChainAssistantQueryFailed, err)
+			return SupplyChainAssistantToolOutput{}, fmt.Errorf("%w: %v", ErrSupplyChainAssistantQueryFailed, err)
 		}
 		return t.supplyChainEvidence(ctx, viewer, kind, options, result, keyword, limit)
 	default:
-		return nil, ErrAssistantToolDenied
+		return SupplyChainAssistantToolOutput{}, ErrAssistantToolDenied
 	}
 }
 
@@ -359,33 +385,35 @@ func supplyChainAssistantFirstNonEmpty(values ...string) string {
 	return ""
 }
 
-func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind string, result SupplyChainAssistantEntityResult, keyword string, limit int) ([]CRMAssistantEvidence, error) {
+func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind string, result SupplyChainAssistantEntityResult, keyword string, limit int) ([]CRMAssistantEvidence, bool, error) {
 	if len(result.Records) == 0 {
-		return []CRMAssistantEvidence{}, nil
+		return []CRMAssistantEvidence{}, false, nil
 	}
 	if !result.Proofs.Tenant.Current || result.Proofs.Tenant.TenantID != viewer.TenantID {
-		return nil, ErrSupplyChainQueryProofInvalid
+		return nil, false, ErrSupplyChainQueryProofInvalid
 	}
 	accounts := map[string]bool{}
 	for _, proof := range result.Proofs.Accounts {
-		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID || !proof.Current {
-			return nil, ErrSupplyChainQueryProofInvalid
+		proof.AccountID = strings.TrimSpace(proof.AccountID)
+		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID || proof.AccountID == "" || !proof.Current {
+			return nil, false, ErrSupplyChainQueryProofInvalid
 		}
 		if _, exists := accounts[proof.AccountID]; exists {
-			return nil, ErrSupplyChainQueryProofInvalid
+			return nil, false, ErrSupplyChainQueryProofInvalid
 		}
 		if proof.Allowed && !supplyChainAssistantAccountAllowed(viewer.Scope, proof.AccountID) {
-			return nil, ErrSupplyChainQueryProofInvalid
+			return nil, false, ErrSupplyChainQueryProofInvalid
 		}
 		accounts[proof.AccountID] = proof.Allowed
 	}
 	customers := map[string]bool{}
 	for _, proof := range result.Proofs.Customers {
-		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID || !proof.Current {
-			return nil, ErrSupplyChainQueryProofInvalid
+		proof.CustomerID = strings.TrimSpace(proof.CustomerID)
+		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID || proof.CustomerID == "" || !proof.Current {
+			return nil, false, ErrSupplyChainQueryProofInvalid
 		}
 		if _, exists := customers[proof.CustomerID]; exists {
-			return nil, ErrSupplyChainQueryProofInvalid
+			return nil, false, ErrSupplyChainQueryProofInvalid
 		}
 		customers[proof.CustomerID] = proof.Allowed
 	}
@@ -399,10 +427,8 @@ func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind 
 		label = "服务商"
 	}
 	out := make([]CRMAssistantEvidence, 0, limit)
+	truncated := false
 	for _, record := range result.Records {
-		if len(out) >= limit {
-			break
-		}
 		if record.TenantID != viewer.TenantID || record.Kind != kind || strings.TrimSpace(record.ID) == "" {
 			continue
 		}
@@ -412,76 +438,148 @@ func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind 
 		if !supplyChainAssistantValuesMatch(tokens, record.Name, record.Role, record.Remark, record.Tags, record.CustomerName, record.CustomerID) {
 			continue
 		}
+		if len(out) >= limit {
+			truncated = true
+			break
+		}
 		snippet := crmAssistantEvidenceSnippet(label, record.Name, "角色", record.Role, "关联客户", record.CustomerName, "备注", record.Remark, "账号", record.AccountID, "来源", record.Source, record.SourceRef)
 		out = append(out, CRMAssistantEvidence{
 			Ref: prefix + record.ID, Source: source, AccountID: record.AccountID, Snippet: snippet,
 			ObjectType: kind, CustomerID: record.CustomerID, PermissionStatus: "allowed",
 		})
 	}
-	return out, nil
+	return out, truncated, nil
 }
 
-func (t *SupplyChainAssistantToolset) supplyChainEvidence(ctx context.Context, viewer SupplyChainAssistantViewer, kind string, options SupplyChainAssistantQueryOptions, result SupplyChainAssistantQueryResult, keyword string, limit int) ([]CRMAssistantEvidence, error) {
-	if len(result.Input.Items) == 0 && len(result.Input.Pairs) == 0 && len(result.KnowledgeFacts) == 0 {
-		return []CRMAssistantEvidence{}, nil
+func supplyChainAssistantValidateQueryProofs(viewer SupplyChainAssistantViewer, proofs SupplyChainQueryPermissionProofs) error {
+	if !proofs.Tenant.Current || proofs.Tenant.TenantID != viewer.TenantID {
+		return ErrSupplyChainQueryProofInvalid
 	}
+	accountIDs := make(map[string]struct{}, len(proofs.Accounts))
+	for _, proof := range proofs.Accounts {
+		accountID := strings.TrimSpace(proof.AccountID)
+		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID || accountID == "" {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		if _, exists := accountIDs[accountID]; exists {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		accountIDs[accountID] = struct{}{}
+		if proof.Allowed && (!proof.Current || !supplyChainAssistantAccountAllowed(viewer.Scope, accountID)) {
+			return ErrSupplyChainQueryProofInvalid
+		}
+	}
+	customerIDs := make(map[string]struct{}, len(proofs.Customers))
+	for _, proof := range proofs.Customers {
+		customerID := strings.TrimSpace(proof.CustomerID)
+		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID || customerID == "" {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		if _, exists := customerIDs[customerID]; exists {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		customerIDs[customerID] = struct{}{}
+		if proof.Allowed && !proof.Current {
+			return ErrSupplyChainQueryProofInvalid
+		}
+	}
+	sourceKeys := make(map[supplyChainQuerySourceKey]struct{}, len(proofs.Sources))
+	for _, proof := range proofs.Sources {
+		accountID := strings.TrimSpace(proof.AccountID)
+		sessionID := strings.TrimSpace(proof.SessionID)
+		messageID := strings.TrimSpace(proof.MessageID)
+		authorID := strings.TrimSpace(proof.AuthorID)
+		if proof.TenantID != viewer.TenantID || proof.ViewerUserID != viewer.UserID ||
+			accountID == "" || sessionID == "" || messageID == "" || authorID == "" {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		key := supplyChainQuerySourceKey{AccountID: accountID, SessionID: sessionID, MessageID: messageID, AuthorID: authorID}
+		if _, exists := sourceKeys[key]; exists {
+			return ErrSupplyChainQueryProofInvalid
+		}
+		sourceKeys[key] = struct{}{}
+		if proof.Allowed && (!proof.Current || !supplyChainAssistantAccountAllowed(viewer.Scope, accountID)) {
+			return ErrSupplyChainQueryProofInvalid
+		}
+	}
+	return nil
+}
+
+func (t *SupplyChainAssistantToolset) supplyChainEvidence(ctx context.Context, viewer SupplyChainAssistantViewer, kind string, options SupplyChainAssistantQueryOptions, result SupplyChainAssistantQueryResult, keyword string, limit int) (SupplyChainAssistantToolOutput, error) {
 	if result.Input.Viewer.TenantID != viewer.TenantID || result.Input.Viewer.UserID != viewer.UserID {
-		return nil, ErrSupplyChainQueryScopeInvalid
+		return SupplyChainAssistantToolOutput{}, ErrSupplyChainQueryScopeInvalid
 	}
-	for _, proof := range result.Input.Proofs.Accounts {
-		if proof.Current && proof.Allowed && !supplyChainAssistantAccountAllowed(viewer.Scope, proof.AccountID) {
-			return nil, ErrSupplyChainQueryProofInvalid
-		}
+	if err := supplyChainAssistantValidateQueryProofs(viewer, result.Input.Proofs); err != nil {
+		return SupplyChainAssistantToolOutput{}, err
 	}
-	for _, proof := range result.Input.Proofs.Sources {
-		if proof.Current && proof.Allowed && !supplyChainAssistantAccountAllowed(viewer.Scope, proof.AccountID) {
-			return nil, ErrSupplyChainQueryProofInvalid
-		}
+	coverage := strings.TrimSpace(result.Coverage)
+	if coverage == "" {
+		coverage = SupplyChainQueryCoverageComplete
+	}
+	if len(result.Input.Items) == 0 && len(result.Input.Pairs) == 0 && len(result.KnowledgeFacts) == 0 {
+		return SupplyChainAssistantToolOutput{Evidence: []CRMAssistantEvidence{}, Coverage: coverage, Truncated: result.Truncated}, nil
 	}
 	input := result.Input
 	input.Surface = SupplyChainQuerySurfaceAssistant
 	input.IncludeHistorical = options.IncludeHistorical
 	input.Viewer.IncludeHistorical = options.IncludeHistorical
-	if input.Pagination.BuyerPage < 1 || input.Pagination.BuyerPageSize < 1 || input.Pagination.SellerPage < 1 || input.Pagination.SellerPageSize < 1 {
-		input.Pagination = SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 100, SellerPage: 1, SellerPageSize: 100}
+	if input.Pagination.BuyerPage < 1 || input.Pagination.BuyerPage > SupplyChainQueryMaxPage ||
+		input.Pagination.BuyerPageSize < 1 || input.Pagination.BuyerPageSize > SupplyChainQueryMaxPageSize {
+		input.Pagination.BuyerPage = 1
+		input.Pagination.BuyerPageSize = SupplyChainQueryMaxPageSize
+	}
+	if input.Pagination.SellerPage < 1 || input.Pagination.SellerPage > SupplyChainQueryMaxPage ||
+		input.Pagination.SellerPageSize < 1 || input.Pagination.SellerPageSize > SupplyChainQueryMaxPageSize {
+		input.Pagination.SellerPage = 1
+		input.Pagination.SellerPageSize = SupplyChainQueryMaxPageSize
 	}
 	if input.Target == nil && (options.CustomerID != "" || options.ItemID != "") {
 		input.Target = &SupplyChainQueryTarget{CustomerID: options.CustomerID, ItemID: options.ItemID}
 	}
+	input.Coverage = result.Coverage
+	input.Truncated = result.Truncated
 	projection, err := ProjectSupplyChainQuery(input)
 	if err != nil {
-		return nil, err
+		return SupplyChainAssistantToolOutput{}, err
 	}
 	if projection.Status == SupplyChainQueryStatusFailed {
-		return nil, fmt.Errorf("%w: %s", ErrSupplyChainAssistantQueryFailed, SupplyChainQueryStatusFailed)
+		return SupplyChainAssistantToolOutput{}, fmt.Errorf("%w: %s", ErrSupplyChainAssistantQueryFailed, SupplyChainQueryStatusFailed)
 	}
 	if projection.Status == SupplyChainQueryStatusRestricted {
 		if options.CustomerID != "" || options.ItemID != "" {
-			return nil, ErrAssistantForbidden
+			return SupplyChainAssistantToolOutput{}, ErrAssistantForbidden
 		}
-		return []CRMAssistantEvidence{}, nil
+		return SupplyChainAssistantToolOutput{Evidence: []CRMAssistantEvidence{}, Coverage: projection.Coverage, Truncated: projection.Truncated}, nil
 	}
 	tokens := supplyChainAssistantKeywordTokens(keyword)
+	var evidence []CRMAssistantEvidence
+	var evidenceTruncated bool
 	switch kind {
 	case "items":
-		return supplyChainAssistantItemEvidence(projection, options, tokens, limit), nil
+		evidence, evidenceTruncated = supplyChainAssistantItemEvidence(projection, options, tokens, limit)
 	case "matches":
-		return supplyChainAssistantMatchEvidence(projection, options, tokens, limit), nil
+		evidence, evidenceTruncated = supplyChainAssistantMatchEvidence(projection, options, tokens, limit)
 	case "knowledge":
-		return supplyChainAssistantKnowledgeEvidence(projection, result.KnowledgeFacts, options, tokens, limit), nil
+		evidence, evidenceTruncated = supplyChainAssistantKnowledgeEvidence(projection, result.KnowledgeFacts, options, tokens, limit)
 	default:
-		return nil, ErrAssistantToolDenied
+		return SupplyChainAssistantToolOutput{}, ErrAssistantToolDenied
 	}
+	truncated := projection.Truncated || evidenceTruncated
+	if projection.Coverage != "" {
+		coverage = projection.Coverage
+	}
+	if truncated && coverage == SupplyChainQueryCoverageComplete {
+		coverage = SupplyChainQueryCoveragePartial
+	}
+	return SupplyChainAssistantToolOutput{Evidence: evidence, Coverage: coverage, Truncated: truncated}, nil
 }
 
-func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, tokens []string, limit int) []CRMAssistantEvidence {
+func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, tokens []string, limit int) ([]CRMAssistantEvidence, bool) {
 	out := make([]CRMAssistantEvidence, 0, limit)
+	truncated := false
 	count := 0
 	seenSource := map[string]bool{}
 	appendItem := func(item SupplyChainQueryProjectedItem) {
-		if count >= limit {
-			return
-		}
 		if options.Role != "" && item.Role != options.Role {
 			return
 		}
@@ -491,9 +589,17 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 		if !supplyChainAssistantItemMatches(item, tokens) {
 			return
 		}
+		if count >= limit {
+			truncated = true
+			return
+		}
 		label := "买方"
 		if item.Role == SupplyChainQueryRoleSeller {
 			label = "卖方"
+		}
+		if len(out) >= limit {
+			truncated = true
+			return
 		}
 		snippet := crmAssistantEvidenceSnippet(label, item.Title, "客户", item.CustomerName, "规格", item.Specification, "价格", item.Price, "状态", supplyChainAssistantItemState(item.Historical, item.SourceRestricted))
 		out = append(out, CRMAssistantEvidence{
@@ -506,6 +612,10 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 			if seenSource[ref] {
 				continue
 			}
+			if len(out) >= limit {
+				truncated = true
+				break
+			}
 			seenSource[ref] = true
 			out = append(out, supplyChainAssistantSourceEvidence(item, evidence, ref))
 		}
@@ -517,7 +627,7 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 	for _, item := range projection.Seller.Items {
 		appendItem(item)
 	}
-	return out
+	return out, truncated
 }
 
 func supplyChainAssistantItemState(historical, restricted bool) string {
@@ -550,8 +660,9 @@ func supplyChainAssistantSourceEvidence(item SupplyChainQueryProjectedItem, evid
 	}
 }
 
-func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, tokens []string, limit int) []CRMAssistantEvidence {
+func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, tokens []string, limit int) ([]CRMAssistantEvidence, bool) {
 	out := make([]CRMAssistantEvidence, 0, limit)
+	truncated := false
 	seenPairs := map[string]bool{}
 	seenSource := map[string]bool{}
 	count := 0
@@ -563,7 +674,7 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 			return
 		}
 		for _, match := range item.Matches {
-			if count >= limit || seenPairs[match.PairID] {
+			if seenPairs[match.PairID] {
 				continue
 			}
 			counterpart := match.Counterpart
@@ -574,6 +685,10 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 				continue
 			}
 			if options.ItemID != "" && item.ItemID != options.ItemID && counterpart.ItemID != options.ItemID {
+				continue
+			}
+			if count >= limit || len(out) >= limit {
+				truncated = true
 				continue
 			}
 			seenPairs[match.PairID] = true
@@ -600,6 +715,10 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 				if seenSource[ref] {
 					continue
 				}
+				if len(out) >= limit {
+					truncated = true
+					break
+				}
 				seenSource[ref] = true
 				out = append(out, supplyChainAssistantSourceEvidence(item, evidence, ref))
 			}
@@ -607,6 +726,10 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 				ref := "supply_chain_evidence:" + counterpart.ItemID + ":" + evidence.MessageID
 				if seenSource[ref] {
 					continue
+				}
+				if len(out) >= limit {
+					truncated = true
+					break
 				}
 				seenSource[ref] = true
 				out = append(out, supplyChainAssistantSourceEvidence(SupplyChainQueryProjectedItem{SupplyChainQueryProjectedSide: counterpart}, evidence, ref))
@@ -620,7 +743,7 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 	for _, item := range projection.Seller.Items {
 		appendMatches(item)
 	}
-	return out
+	return out, truncated
 }
 
 type supplyChainAssistantSourceIdentity struct {
@@ -630,7 +753,7 @@ type supplyChainAssistantSourceIdentity struct {
 	AuthorID  string
 }
 
-func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjection, facts []SupplyChainAssistantKnowledgeFact, options SupplyChainAssistantQueryOptions, tokens []string, limit int) []CRMAssistantEvidence {
+func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjection, facts []SupplyChainAssistantKnowledgeFact, options SupplyChainAssistantQueryOptions, tokens []string, limit int) ([]CRMAssistantEvidence, bool) {
 	items := map[string]SupplyChainQueryProjectedItem{}
 	allowedSources := map[string]map[supplyChainAssistantSourceIdentity]SupplyChainQueryProjectedEvidence{}
 	indexItem := func(item SupplyChainQueryProjectedItem) {
@@ -651,12 +774,10 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 		indexItem(item)
 	}
 	out := make([]CRMAssistantEvidence, 0, limit)
+	truncated := false
 	seenSource := map[string]bool{}
 	count := 0
 	for _, fact := range facts {
-		if count >= limit {
-			break
-		}
 		if fact.TenantID != projection.TenantID {
 			continue
 		}
@@ -681,6 +802,10 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 		if !supplyChainAssistantValuesMatch(tokens, fact.Field, fact.Value, fact.SourceType, item.Title, item.CustomerName) {
 			continue
 		}
+		if count >= limit || len(out) >= limit {
+			truncated = true
+			break
+		}
 		ref := "customer_knowledge:" + strconv.FormatUint(fact.FactID, 10)
 		if fact.FactID == 0 {
 			ref = "customer_knowledge:" + fact.ItemID + ":" + fact.EvidenceID + ":" + fact.Field
@@ -693,12 +818,16 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 		})
 		sourceRef := "supply_chain_evidence:" + item.ItemID + ":" + evidence.MessageID
 		if !seenSource[sourceRef] {
-			seenSource[sourceRef] = true
-			out = append(out, supplyChainAssistantSourceEvidence(item, evidence, sourceRef))
+			if len(out) >= limit {
+				truncated = true
+			} else {
+				seenSource[sourceRef] = true
+				out = append(out, supplyChainAssistantSourceEvidence(item, evidence, sourceRef))
+			}
 		}
 		count++
 	}
-	return out
+	return out, truncated
 }
 
 func supplyChainAssistantItemMatches(item SupplyChainQueryProjectedItem, tokens []string) bool {
@@ -812,6 +941,15 @@ type SupplyChainAssistantSourceAuthorizer interface {
 	AuthorizeSupplyChainAssistantSource(context.Context, SupplyChainAssistantSourceAuthorization) (bool, error)
 }
 
+type supplyChainAssistantPagedItemStore interface {
+	ListItemsAfter(context.Context, uint, string, int) ([]model.SupplyChainItem, error)
+}
+
+const (
+	supplyChainAssistantItemBatchSize = 200
+	supplyChainAssistantMaxItems      = 500
+)
+
 type supplyChainAssistantDatabaseProvider struct {
 	store            repository.SupplyChainAssistantDataStore
 	permission       *CustomerPermissionService
@@ -854,9 +992,13 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 	if p.nowFn != nil {
 		now = p.nowFn()
 	}
-	items, err := p.store.ListItems(ctx, viewer.TenantID)
+	items, itemsTruncated, err := p.loadSupplyChainAssistantItems(ctx, viewer.TenantID)
 	if err != nil {
 		return SupplyChainAssistantQueryResult{}, err
+	}
+	coverage := SupplyChainQueryCoverageComplete
+	if itemsTruncated {
+		coverage = SupplyChainQueryCoveragePartial
 	}
 	if len(items) == 0 {
 		return SupplyChainAssistantQueryResult{
@@ -865,11 +1007,12 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 				Viewer:            SupplyChainQueryViewerScope{TenantID: viewer.TenantID, UserID: viewer.UserID, IncludeHistorical: options.IncludeHistorical},
 				Proofs:            SupplyChainQueryPermissionProofs{Tenant: SupplyChainQueryTenantPermissionProof{TenantID: viewer.TenantID, Current: true}},
 				Task:              SupplyChainQueryTaskState{TenantID: viewer.TenantID, Status: SupplyChainQueryTaskStatusNone},
-				Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 100, SellerPage: 1, SellerPageSize: 100},
+				Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: SupplyChainQueryMaxPageSize, SellerPage: 1, SellerPageSize: SupplyChainQueryMaxPageSize},
 				IncludeHistorical: options.IncludeHistorical,
-				Coverage:          "complete",
+				Coverage:          coverage,
+				Truncated:         itemsTruncated,
 			},
-			Coverage: "complete",
+			Coverage: coverage, Truncated: itemsTruncated,
 		}, nil
 	}
 	itemIDs := make([]string, 0, len(items))
@@ -1024,6 +1167,9 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			item: item, revision: revisionByItem[item.ID], historical: supplyChainAssistantItemHistorical(item, now), valid: true,
 		}
 		ensureAccount(item.SourceAccountID)
+		if _, err := ensureCustomer(item.CustomerID); err != nil {
+			return SupplyChainAssistantQueryResult{}, err
+		}
 	}
 	evidenceByItem := map[string][]model.SupplyChainItemEvidence{}
 	for _, row := range evidenceRows {
@@ -1152,6 +1298,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		}
 		revision := build.revision
 		price := supplyChainAssistantJSONRaw(revision.PriceJSON, "raw")
+		priceMin, priceMax, currency, unit := supplyChainAssistantPriceDetails(revision.PriceJSON)
+		location := supplyChainAssistantLocationText(revision.LocationRemoteJSON)
 		specification := crmAssistantEvidenceSnippet(revision.ProductServiceType, revision.Description, revision.SpecificationsJSON)
 		if revision.SpecificationsJSON == "{}" || revision.SpecificationsJSON == "" {
 			specification = crmAssistantEvidenceSnippet(revision.ProductServiceType, revision.Description)
@@ -1164,6 +1312,8 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 			TenantID: viewer.TenantID, ItemID: build.item.ID, CustomerID: build.item.CustomerID,
 			CustomerName: customerName, Role: build.item.Role, SourceAccountID: build.item.SourceAccountID,
 			Title: revision.Title, Specification: specification, Price: price,
+			PriceMin: priceMin, PriceMax: priceMax, Currency: currency, Unit: unit, Location: location,
+			ValidFrom: build.item.ValidFrom, ValidUntil: build.item.ValidUntil,
 			Historical: build.historical, Evidence: build.evidence,
 		})
 	}
@@ -1260,6 +1410,9 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 	if pageSize < 100 {
 		pageSize = 100
 	}
+	if pageSize > SupplyChainQueryMaxPageSize {
+		pageSize = SupplyChainQueryMaxPageSize
+	}
 	var target *SupplyChainQueryTarget
 	targetCustomerID := strings.TrimSpace(options.CustomerID)
 	if targetCustomerID != "" {
@@ -1291,11 +1444,114 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		Target:            target,
 		Pagination:        SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: pageSize, SellerPage: 1, SellerPageSize: pageSize},
 		IncludeHistorical: options.IncludeHistorical,
-		Coverage:          "complete",
+		Coverage:          coverage,
+		Truncated:         itemsTruncated,
 	}
 	return SupplyChainAssistantQueryResult{
-		Input: input, KnowledgeFacts: facts, Coverage: "complete", Truncated: false,
+		Input: input, KnowledgeFacts: facts, Coverage: coverage, Truncated: itemsTruncated,
 	}, nil
+}
+
+func (p *supplyChainAssistantDatabaseProvider) loadSupplyChainAssistantItems(ctx context.Context, tenantID uint) ([]model.SupplyChainItem, bool, error) {
+	if pagedStore, ok := p.store.(supplyChainAssistantPagedItemStore); ok {
+		items := make([]model.SupplyChainItem, 0, supplyChainAssistantItemBatchSize)
+		afterID := ""
+		for len(items) < supplyChainAssistantMaxItems {
+			batchSize := supplyChainAssistantItemBatchSize
+			if remaining := supplyChainAssistantMaxItems - len(items); batchSize > remaining {
+				batchSize = remaining
+			}
+			rows, err := pagedStore.ListItemsAfter(ctx, tenantID, afterID, batchSize)
+			if err != nil {
+				return nil, false, err
+			}
+			if len(rows) == 0 {
+				return items, false, nil
+			}
+			items = append(items, rows...)
+			afterID = rows[len(rows)-1].ID
+			if len(rows) < batchSize {
+				return items, false, nil
+			}
+			if len(items) >= supplyChainAssistantMaxItems {
+				extra, err := pagedStore.ListItemsAfter(ctx, tenantID, afterID, 1)
+				if err != nil {
+					return nil, false, err
+				}
+				return items, len(extra) > 0, nil
+			}
+		}
+		return items, false, nil
+	}
+	items, err := p.store.ListItems(ctx, tenantID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(items) > supplyChainAssistantMaxItems {
+		return items[:supplyChainAssistantMaxItems], true, nil
+	}
+	return items, false, nil
+}
+
+func supplyChainAssistantPriceDetails(rawJSON string) (string, string, string, string) {
+	fields := map[string]any{}
+	decoder := json.NewDecoder(strings.NewReader(strings.TrimSpace(rawJSON)))
+	decoder.UseNumber()
+	if decoder.Decode(&fields) != nil {
+		return "", "", "", ""
+	}
+	minimum := supplyChainAssistantJSONScalar(fields["min_amount"])
+	maximum := supplyChainAssistantJSONScalar(fields["max_amount"])
+	if amount := supplyChainAssistantJSONScalar(fields["amount"]); amount != "" {
+		if minimum == "" {
+			minimum = amount
+		}
+		if maximum == "" {
+			maximum = amount
+		}
+	}
+	return minimum, maximum, supplyChainAssistantJSONScalar(fields["currency"]), supplyChainAssistantJSONScalar(fields["unit"])
+}
+
+func supplyChainAssistantJSONScalar(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case json.Number:
+		return typed.String()
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		return ""
+	}
+}
+
+func supplyChainAssistantLocationText(rawJSON string) string {
+	raw := strings.TrimSpace(rawJSON)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	decoded := map[string]any{}
+	if json.Unmarshal([]byte(raw), &decoded) != nil {
+		return raw
+	}
+	if location, ok := decoded["location"].(string); ok && strings.TrimSpace(location) != "" {
+		return strings.TrimSpace(location)
+	}
+	keys := make([]string, 0, len(decoded))
+	for key := range decoded {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		value := supplyChainAssistantJSONScalar(decoded[key])
+		if value == "" {
+			continue
+		}
+		parts = append(parts, key+"="+value)
+	}
+	return strings.Join(parts, " ")
 }
 
 type supplyChainAssistantScopeVersionKey struct {
@@ -1508,10 +1764,10 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 				break
 			}
 			for _, row := range rows {
-				lastID = row.ID
 				if len(records) >= limit {
 					break
 				}
+				lastID = row.ID
 				record := SupplyChainAssistantEntityRecord{
 					ID: strconv.FormatInt(row.ID, 10), Name: row.Name, Role: row.Role,
 					Remark: row.Remark, Tags: row.Tags, Source: row.Source, SourceRef: row.SourceRef,
@@ -1542,10 +1798,10 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 				break
 			}
 			for _, row := range rows {
-				lastID = row.ID
 				if len(records) >= limit {
 					break
 				}
+				lastID = row.ID
 				record := SupplyChainAssistantEntityRecord{
 					ID: strconv.FormatInt(row.ID, 10), Name: row.Name, Role: row.Role,
 					Remark: row.Remark, Tags: row.Tags, Source: row.Source, SourceRef: row.SourceRef,

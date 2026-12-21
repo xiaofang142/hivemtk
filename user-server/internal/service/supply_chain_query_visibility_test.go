@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -632,6 +633,125 @@ func TestProjectSupplyChainQueryDoesNotSearchRestrictedEvidence(t *testing.T) {
 	if projection.Buyer.TotalItems != 0 || projection.Buyer.TotalCustomers != 0 || len(projection.Buyer.Items) != 0 {
 		t.Fatalf("无权证据不得通过关键词筛选暴露条目存在性，得到 %#v", projection.Buyer)
 	}
+}
+
+func TestProjectSupplyChainQueryRejectsOversizedPaginationWithoutPanic(t *testing.T) {
+	cases := []struct {
+		name       string
+		buyerPage  int
+		buyerSize  int
+		sellerPage int
+		sellerSize int
+	}{
+		{"max int page", math.MaxInt, 10, 1, 10},
+		{"max int page size", 1, math.MaxInt, 1, 10},
+		{"oversized page", SupplyChainQueryMaxPage + 1, 10, 1, 10},
+		{"oversized seller page", 1, 10, SupplyChainQueryMaxPage + 1, 10},
+		{"oversized page size", 1, SupplyChainQueryMaxPageSize + 1, 1, 10},
+		{"oversized seller page size", 1, 10, 1, SupplyChainQueryMaxPageSize + 1},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+			input.Pagination = SupplyChainQueryPagination{
+				BuyerPage: testCase.buyerPage, BuyerPageSize: testCase.buyerSize,
+				SellerPage: testCase.sellerPage, SellerPageSize: testCase.sellerSize,
+			}
+			projection, err := ProjectSupplyChainQuery(input)
+			if !errors.Is(err, ErrSupplyChainQueryInputInvalid) || projection != nil {
+				t.Fatalf("超限分页必须拒绝：projection=%#v error=%v", projection, err)
+			}
+		})
+	}
+	t.Run("build page clamps max int", func(t *testing.T) {
+		items := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+		projection, err := ProjectSupplyChainQuery(items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := supplyChainQueryBuildPage(SupplyChainQueryRoleBuyer, projection.Buyer.Items, math.MaxInt, math.MaxInt)
+		if len(page.Items) != 0 || page.HasMore || page.TotalItems != 3 {
+			t.Fatalf("极大页码必须夹紧且不 panic：%#v", page)
+		}
+	})
+}
+
+func TestProjectSupplyChainQueryDistinguishesFilterNoMatchFromRestrictedTarget(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	target := SupplyChainQueryTarget{ItemID: "item-buyer-1"}
+	input.Target = &target
+	input.Filters = SupplyChainQueryFilters{Keyword: "不存在的关键词"}
+	filtered, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("目标存在但筛选无命中不应失败：%v", err)
+	}
+	if filtered.Status != SupplyChainQueryStatusNoVisibleMatch || filtered.Buyer.TotalItems != 0 || filtered.Seller.TotalItems != 0 {
+		t.Fatalf("筛选无命中必须返回 no_visible_match：%#v", filtered)
+	}
+	restrictedInput := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	hiddenTarget := SupplyChainQueryTarget{ItemID: "item-buyer-hidden"}
+	restrictedInput.Target = &hiddenTarget
+	restricted, err := ProjectSupplyChainQuery(restrictedInput)
+	if err != nil {
+		t.Fatalf("无权目标不应失败：%v", err)
+	}
+	if restricted.Status != SupplyChainQueryStatusRestricted || restricted.Coverage != SupplyChainQueryCoverageRestricted {
+		t.Fatalf("target 无命中必须返回 restricted：%#v", restricted)
+	}
+}
+
+func TestProjectSupplyChainQuerySetsSearchModeCoverageAndTruncation(t *testing.T) {
+	t.Run("keyword structured mode on customer360", func(t *testing.T) {
+		input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceCustomer360)
+		input.SearchMode = SupplyChainQuerySearchModeKeywordStructured
+		projection, err := ProjectSupplyChainQuery(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if projection.Coverage != SupplyChainQueryCoverageKeywordStructuredOnly || projection.Truncated {
+			t.Fatalf("keyword_structured 模式必须影响覆盖语义：coverage=%q truncated=%v", projection.Coverage, projection.Truncated)
+		}
+	})
+	t.Run("unknown search mode rejected", func(t *testing.T) {
+		input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+		input.SearchMode = "semantic"
+		if projection, err := ProjectSupplyChainQuery(input); !errors.Is(err, ErrSupplyChainQueryInputInvalid) || projection != nil {
+			t.Fatalf("未知检索模式必须拒绝：projection=%#v error=%v", projection, err)
+		}
+	})
+	t.Run("source restriction marks partial and truncated", func(t *testing.T) {
+		input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceCustomer360)
+		input.Proofs.Sources[1].Allowed = false
+		projection, err := ProjectSupplyChainQuery(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if projection.Coverage != SupplyChainQueryCoveragePartial || !projection.Truncated {
+			t.Fatalf("来源受限必须标记 partial/truncated：coverage=%q truncated=%v", projection.Coverage, projection.Truncated)
+		}
+	})
+	t.Run("pagination marks truncated", func(t *testing.T) {
+		input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceCustomer360)
+		input.Pagination = SupplyChainQueryPagination{BuyerPage: 1, BuyerPageSize: 1, SellerPage: 1, SellerPageSize: 1}
+		projection, err := ProjectSupplyChainQuery(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if projection.Coverage != SupplyChainQueryCoveragePartial || !projection.Truncated || !projection.Buyer.HasMore {
+			t.Fatalf("分页截断必须标记 truncated：%#v", projection)
+		}
+	})
+	t.Run("input truncation preserved", func(t *testing.T) {
+		input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceCustomer360)
+		input.Truncated = true
+		projection, err := ProjectSupplyChainQuery(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !projection.Truncated || projection.Coverage != SupplyChainQueryCoveragePartial {
+			t.Fatalf("数据源截断必须保留：coverage=%q truncated=%v", projection.Coverage, projection.Truncated)
+		}
+	})
 }
 
 func TestProjectSupplyChainQueryReportsKeywordOnlyCoverage(t *testing.T) {

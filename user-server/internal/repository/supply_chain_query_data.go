@@ -282,11 +282,13 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	itemID string,
 	includeHistorical bool,
 ) ([]SupplyChainQueryDataItem, error) {
-	query := provider.database.WithContext(ctx).Model(&model.SupplyChainItem{}).Where("tenant_id = ?", tenantID)
 	scopedAccounts := uniqueSupplyChainQueryStrings(accountIDs)
-	if len(scopedAccounts) > 0 {
-		query = query.Where("source_account_id IN ?", scopedAccounts)
+	if len(scopedAccounts) == 0 {
+		return []SupplyChainQueryDataItem{}, nil
 	}
+	query := provider.database.WithContext(ctx).Model(&model.SupplyChainItem{}).
+		Where("tenant_id = ?", tenantID).
+		Where("source_account_id IN ?", scopedAccounts)
 	if role != "" {
 		query = query.Where("role = ?", role)
 	}

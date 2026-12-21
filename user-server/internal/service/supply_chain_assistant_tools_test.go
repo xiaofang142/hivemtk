@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -827,6 +828,210 @@ func TestSupplyChainAssistantAssemblyContractExposesRequiredTools(t *testing.T) 
 	calls := service.PlanCRMAssistantToolCalls("查这个供应商的产品、服务商的报价和客户知识出处。")
 	if len(calls) == 0 {
 		t.Fatal("自然语言入口必须选择供应链工具")
+	}
+}
+
+func TestSupplyChainAssistantKeepsItemsWithoutEvidence(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	owner := f.userID
+	if err := f.db.WithContext(f.sys).Create(&model.Customer{
+		TenantID: f.tenantID, ID: "cust-no-evidence", UnifiedID: "cust-no-evidence", Name: "无证据客户",
+		SourceAccountID: "101", Industry: "广告", OwnerUserID: &owner, CRMOrigins: "[]",
+	}).Error; err != nil {
+		t.Fatalf("prepare customer failed: %v", err)
+	}
+	if err := f.db.WithContext(f.sys).Create(&model.SupplyChainItem{
+		ID: "item-no-evidence", TenantID: f.tenantID, CustomerID: "cust-no-evidence",
+		Role: "buyer", SourceAccountID: "101", PrincipalType: "self", Status: "active", CurrentRevision: 1,
+	}).Error; err != nil {
+		t.Fatalf("prepare item failed: %v", err)
+	}
+	if err := f.db.WithContext(f.sys).Create(&model.SupplyChainItemRevision{
+		TenantID: f.tenantID, ItemID: "item-no-evidence", Revision: 1,
+		Title: "无证据投流需求", ProductServiceType: "投流", Description: "没有来源证据的合法条目",
+		SpecificationsJSON: `{}`, PriceJSON: `{"raw":"预算1000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("5", 64),
+	}).Error; err != nil {
+		t.Fatalf("prepare revision failed: %v", err)
+	}
+	toolset := service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(
+		repository.NewSupplyChainAssistantStoreWithDB(f.db), f.allowSourceAuthorizer("101", "102"),
+	)
+	output, err := toolset.ExecuteWithOutput(f.ctx, f.scope("101", "102"), service.CRMAssistantToolCall{
+		Name: service.CRMAssistantToolSupplyChainItems, Limit: 20,
+	})
+	if err != nil {
+		t.Fatalf("assistant items query failed: %v", err)
+	}
+	found := false
+	for _, evidence := range output.Evidence {
+		if evidence.ItemID == "item-no-evidence" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("item without evidence must keep its customer proof and remain visible: %+v", output.Evidence)
+	}
+}
+
+func TestSupplyChainAssistantRejectsForgedQueryProofs(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	baseProofs := func() service.SupplyChainQueryPermissionProofs {
+		return service.SupplyChainQueryPermissionProofs{
+			Tenant: service.SupplyChainQueryTenantPermissionProof{TenantID: f.tenantID, Current: true},
+			Accounts: []service.SupplyChainQueryAccountPermissionProof{{
+				TenantID: f.tenantID, ViewerUserID: f.userID, AccountID: "101", Current: true, Allowed: true,
+			}},
+			Customers: []service.SupplyChainQueryCustomerPermissionProof{{
+				TenantID: f.tenantID, ViewerUserID: f.userID, CustomerID: "cust-jia", Current: true, Allowed: true,
+			}},
+		}
+	}
+	baseInput := func(proofs service.SupplyChainQueryPermissionProofs) service.SupplyChainQueryInput {
+		return service.SupplyChainQueryInput{
+			Surface: service.SupplyChainQuerySurfaceAssistant,
+			Viewer:  service.SupplyChainQueryViewerScope{TenantID: f.tenantID, UserID: f.userID, AccountIDs: []string{"101"}},
+			Proofs:  proofs,
+			Items: []service.SupplyChainQueryItem{{
+				TenantID: f.tenantID, ItemID: "item-proof", CustomerID: "cust-jia", CustomerName: "甲客户",
+				Role: "buyer", SourceAccountID: "101", Title: "投流", Price: "8000",
+			}},
+			Task: service.SupplyChainQueryTaskState{TenantID: f.tenantID, Status: service.SupplyChainQueryTaskStatusNone},
+			Pagination: service.SupplyChainQueryPagination{
+				BuyerPage: 1, BuyerPageSize: 10, SellerPage: 1, SellerPageSize: 10,
+			},
+			Coverage: service.SupplyChainQueryCoverageComplete,
+		}
+	}
+	sourceProof := func(mutate func(*service.SupplyChainQuerySourcePermissionProof)) service.SupplyChainQuerySourcePermissionProof {
+		proof := service.SupplyChainQuerySourcePermissionProof{
+			TenantID: f.tenantID, ViewerUserID: f.userID, AccountID: "101",
+			SessionID: "conv-a", MessageID: "101", AuthorID: "author-a", Current: true, Allowed: true,
+		}
+		mutate(&proof)
+		return proof
+	}
+	cases := []struct {
+		name   string
+		mutate func(*service.SupplyChainQueryPermissionProofs)
+	}{
+		{"account wrong tenant", func(proofs *service.SupplyChainQueryPermissionProofs) { proofs.Accounts[0].TenantID = f.otherTenant }},
+		{"account wrong viewer", func(proofs *service.SupplyChainQueryPermissionProofs) { proofs.Accounts[0].ViewerUserID = f.userID + 1 }},
+		{"account allowed stale", func(proofs *service.SupplyChainQueryPermissionProofs) { proofs.Accounts[0].Current = false }},
+		{"account allowed outside scope", func(proofs *service.SupplyChainQueryPermissionProofs) {
+			proofs.Accounts = append(proofs.Accounts, service.SupplyChainQueryAccountPermissionProof{
+				TenantID: f.tenantID, ViewerUserID: f.userID, AccountID: "102", Current: true, Allowed: true,
+			})
+		}},
+		{"customer wrong tenant", func(proofs *service.SupplyChainQueryPermissionProofs) { proofs.Customers[0].TenantID = f.otherTenant }},
+		{"customer wrong viewer", func(proofs *service.SupplyChainQueryPermissionProofs) {
+			proofs.Customers[0].ViewerUserID = f.userID + 1
+		}},
+		{"customer allowed stale", func(proofs *service.SupplyChainQueryPermissionProofs) { proofs.Customers[0].Current = false }},
+		{"source wrong tenant", func(proofs *service.SupplyChainQueryPermissionProofs) {
+			proofs.Sources = append(proofs.Sources, sourceProof(func(proof *service.SupplyChainQuerySourcePermissionProof) { proof.TenantID = f.otherTenant }))
+		}},
+		{"source wrong viewer", func(proofs *service.SupplyChainQueryPermissionProofs) {
+			proofs.Sources = append(proofs.Sources, sourceProof(func(proof *service.SupplyChainQuerySourcePermissionProof) { proof.ViewerUserID = f.userID + 1 }))
+		}},
+		{"source allowed stale", func(proofs *service.SupplyChainQueryPermissionProofs) {
+			proofs.Sources = append(proofs.Sources, sourceProof(func(proof *service.SupplyChainQuerySourcePermissionProof) { proof.Current = false }))
+		}},
+		{"source allowed outside scope", func(proofs *service.SupplyChainQueryPermissionProofs) {
+			proofs.Sources = append(proofs.Sources, sourceProof(func(proof *service.SupplyChainQuerySourcePermissionProof) { proof.AccountID = "102" }))
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			proofs := baseProofs()
+			testCase.mutate(&proofs)
+			provider := &supplyChainAssistantStubProvider{queryResult: service.SupplyChainAssistantQueryResult{
+				Input: baseInput(proofs), Coverage: service.SupplyChainQueryCoverageComplete,
+			}}
+			toolset := service.NewSupplyChainAssistantToolsetWithProvider(provider, service.NewCustomerPermissionService())
+			output, err := toolset.ExecuteWithOutput(f.ctx, f.scope("101"), service.CRMAssistantToolCall{
+				Name: service.CRMAssistantToolSupplyChainItems,
+			})
+			if !errors.Is(err, service.ErrSupplyChainQueryProofInvalid) || len(output.Evidence) != 0 {
+				t.Fatalf("越权或不完整的证明必须拒绝：evidence=%+v err=%v", output.Evidence, err)
+			}
+		})
+	}
+}
+
+func TestSupplyChainAssistantEntityTruncatesAccuratelyAtLimit(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	toolset := service.NewSupplyChainAssistantToolsetWithSourceAuthorizer(
+		repository.NewSupplyChainAssistantStoreWithDB(f.db), f.allowSourceAuthorizer("101", "102"),
+	)
+	output, err := toolset.ExecuteWithOutput(f.ctx, f.scope("101", "102"), service.CRMAssistantToolCall{
+		Name: service.CRMAssistantToolQuerySupplier, Limit: 1,
+	})
+	if err != nil {
+		t.Fatalf("supplier query failed: %v", err)
+	}
+	if len(output.Evidence) != 1 || !output.Truncated {
+		t.Fatalf("实体结果达到 limit 且仍有剩余行时必须标记截断：%+v", output)
+	}
+	if !strings.Contains(output.Evidence[0].Ref, "supplier:1") {
+		t.Fatalf("limit 应返回首条授权供应商：%+v", output.Evidence)
+	}
+}
+
+func TestSupplyChainAssistantCapsEvidenceByLimitAndExposesCoverage(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	manualEvidence := func(id, excerpt string) service.SupplyChainQueryEvidence {
+		return service.SupplyChainQueryEvidence{
+			TenantID: f.tenantID, EvidenceID: id, SourceType: "manual", SourceAccountID: "101",
+			SessionID: "manual", MessageID: "manual:" + id, AuthorID: "operator", Excerpt: excerpt,
+		}
+	}
+	provider := &supplyChainAssistantStubProvider{queryResult: service.SupplyChainAssistantQueryResult{
+		Input: service.SupplyChainQueryInput{
+			Surface: service.SupplyChainQuerySurfaceAssistant,
+			Viewer:  service.SupplyChainQueryViewerScope{TenantID: f.tenantID, UserID: f.userID, AccountIDs: []string{"101"}},
+			Proofs: service.SupplyChainQueryPermissionProofs{
+				Tenant: service.SupplyChainQueryTenantPermissionProof{TenantID: f.tenantID, Current: true},
+				Accounts: []service.SupplyChainQueryAccountPermissionProof{{
+					TenantID: f.tenantID, ViewerUserID: f.userID, AccountID: "101", Current: true, Allowed: true,
+				}},
+				Customers: []service.SupplyChainQueryCustomerPermissionProof{{
+					TenantID: f.tenantID, ViewerUserID: f.userID, CustomerID: "cust-jia", Current: true, Allowed: true,
+				}},
+			},
+			Items: []service.SupplyChainQueryItem{{
+				TenantID: f.tenantID, ItemID: "item-cap", CustomerID: "cust-jia", CustomerName: "甲客户",
+				Role: "buyer", SourceAccountID: "101", Title: "投流", Price: "8000",
+				Evidence: []service.SupplyChainQueryEvidence{
+					manualEvidence("ev-cap-1", "原话一"),
+					manualEvidence("ev-cap-2", "原话二"),
+					manualEvidence("ev-cap-3", "原话三"),
+				},
+			}},
+			Task: service.SupplyChainQueryTaskState{TenantID: f.tenantID, Status: service.SupplyChainQueryTaskStatusNone},
+			Pagination: service.SupplyChainQueryPagination{
+				BuyerPage: 1, BuyerPageSize: 10, SellerPage: 1, SellerPageSize: 10,
+			},
+			Coverage: service.SupplyChainQueryCoverageComplete,
+		},
+		Coverage: service.SupplyChainQueryCoverageComplete,
+	}}
+	toolset := service.NewSupplyChainAssistantToolsetWithProvider(provider, service.NewCustomerPermissionService())
+	output, err := toolset.ExecuteWithOutput(f.ctx, f.scope("101"), service.CRMAssistantToolCall{
+		Name: service.CRMAssistantToolSupplyChainItems, Limit: 2,
+	})
+	if err != nil {
+		t.Fatalf("items query failed: %v", err)
+	}
+	if len(output.Evidence) != 2 || !output.Truncated || output.Coverage != service.SupplyChainQueryCoveragePartial {
+		t.Fatalf("证据输出不得超过 limit 且超限必须标记截断：%+v", output)
+	}
+	payload, err := json.Marshal(output)
+	if err != nil {
+		t.Fatalf("marshal output failed: %v", err)
+	}
+	rendered := string(payload)
+	if !strings.Contains(rendered, `"coverage":`) || !strings.Contains(rendered, `"truncated":true`) {
+		t.Fatalf("助手输出必须包含 snake_case coverage/truncated：%s", rendered)
 	}
 }
 

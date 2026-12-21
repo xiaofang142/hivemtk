@@ -8,12 +8,21 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
+
+func supplyChainQueryTestTime(value string) *time.Time {
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		panic(err)
+	}
+	return &parsed
+}
 
 type supplyChainQueryExecutorStub struct {
 	calls      int
@@ -60,6 +69,9 @@ func sampleSupplyChainQueryProjection() *service.SupplyChainQueryProjection {
 					ItemID: "item-buyer-1", CustomerID: "customer-jia", CustomerName: "买方甲",
 					Role: service.SupplyChainQueryRoleBuyer, SourceAccountID: "account-a",
 					Title: "抖音投流", Specification: "上海美业", Price: "预算8000",
+					PriceMin: "6000", PriceMax: "8000", Currency: "CNY", Unit: "项目",
+					Location: "上海", ValidFrom: supplyChainQueryTestTime("2026-01-01"),
+					ValidUntil:       supplyChainQueryTestTime("2026-12-31"),
 					SourceRestricted: true,
 					Evidence: []service.SupplyChainQueryProjectedEvidence{{
 						SourceAccountID: "account-a", SessionID: "session-buyer-1",
@@ -73,6 +85,9 @@ func sampleSupplyChainQueryProjection() *service.SupplyChainQueryProjection {
 						ItemID: "item-seller-1", CustomerID: "customer-yi", CustomerName: "卖方乙",
 						Role: service.SupplyChainQueryRoleSeller, SourceAccountID: "account-b",
 						Title: "投流报价", Specification: "上海美业", Price: "报价7000",
+						PriceMin: "7000", PriceMax: "7000", Currency: "CNY", Unit: "项目",
+						Location: "上海", ValidFrom: supplyChainQueryTestTime("2026-01-01"),
+						ValidUntil: supplyChainQueryTestTime("2026-12-31"),
 					},
 				}},
 				VisibleMatchCount: 1,
@@ -141,12 +156,20 @@ func TestSupplyChainQueryControllerQueriesAllSurfacesWithAuthenticatedIdentityAn
 			}
 			item := items[0].(map[string]any)
 			if item["item_id"] != "item-buyer-1" || item["title"] != "抖音投流" || item["source_restricted"] != true ||
-				item["visible_match_count"] != float64(1) {
+				item["visible_match_count"] != float64(1) ||
+				item["price_min"] != "6000" || item["price_max"] != "8000" ||
+				item["currency"] != "CNY" || item["unit"] != "项目" ||
+				item["location"] != "上海" ||
+				item["valid_from"] != "2026-01-01T00:00:00Z" || item["valid_until"] != "2026-12-31T00:00:00Z" {
 				t.Fatalf("item response fields are wrong: %s", recorder.Body.String())
 			}
 			matches := item["matches"].([]any)
 			counterpart := matches[0].(map[string]any)["counterpart"].(map[string]any)
-			if counterpart["item_id"] != "item-seller-1" || counterpart["customer_name"] != "卖方乙" {
+			if counterpart["item_id"] != "item-seller-1" || counterpart["customer_name"] != "卖方乙" ||
+				counterpart["price_min"] != "7000" || counterpart["price_max"] != "7000" ||
+				counterpart["currency"] != "CNY" || counterpart["unit"] != "项目" ||
+				counterpart["location"] != "上海" ||
+				counterpart["valid_from"] != "2026-01-01T00:00:00Z" || counterpart["valid_until"] != "2026-12-31T00:00:00Z" {
 				t.Fatalf("match counterpart response is wrong: %s", recorder.Body.String())
 			}
 			if strings.Contains(recorder.Body.String(), "隐藏") {
@@ -302,6 +325,51 @@ func TestSupplyChainQueryControllerRejectsInvalidQueryParameters(t *testing.T) {
 				t.Fatalf("invalid query must return 400 without executor call: status=%d calls=%d body=%s", recorder.Code, stub.calls, recorder.Body.String())
 			}
 		})
+	}
+}
+
+func TestSupplyChainQueryControllerRejectsOversizedPaginationWithoutPanic(t *testing.T) {
+	cases := []string{
+		"page=100001",
+		"buyer_page=100001",
+		"seller_page=100001",
+		"page=9223372036854775807",
+		"buyer_page=9223372036854775807",
+		"seller_page_size=101",
+		"buyer_page_size=101",
+	}
+	for _, query := range cases {
+		t.Run(query, func(t *testing.T) {
+			stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+			controller := NewSupplyChainQueryController(stub)
+			ctx, recorder := supplyChainQueryTestContext(http.MethodGet, "/api/supply-chain/search?"+query, 17, 23)
+			controller.Search(ctx)
+			if recorder.Code != http.StatusBadRequest || stub.calls != 0 {
+				t.Fatalf("超限分页必须拒绝且不 panic：查询=%s 状态=%d 调用数=%d 响应=%s", query, recorder.Code, stub.calls, recorder.Body.String())
+			}
+		})
+	}
+}
+
+func TestSupplyChainQueryControllerPassesCoverageAndTruncated(t *testing.T) {
+	stub := &supplyChainQueryExecutorStub{projection: sampleSupplyChainQueryProjection()}
+	stub.projection.Coverage = service.SupplyChainQueryCoveragePartial
+	stub.projection.Truncated = true
+	controller := NewSupplyChainQueryController(stub)
+	ctx, recorder := supplyChainQueryTestContext(http.MethodGet, "/api/supply-chain/search?search_mode=keyword_structured", 17, 23)
+	controller.Search(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("查询失败：状态=%d 响应=%s", recorder.Code, recorder.Body.String())
+	}
+	var envelope struct {
+		Code int            `json:"code"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("invalid response json: %v body=%s", err, recorder.Body.String())
+	}
+	if envelope.Data["coverage"] != service.SupplyChainQueryCoveragePartial || envelope.Data["truncated"] != true {
+		t.Fatalf("覆盖与截断状态必须透传：%s", recorder.Body.String())
 	}
 }
 
