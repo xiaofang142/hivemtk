@@ -4,6 +4,10 @@ export function listSupplyChainAgents() {
   return http.get('/api/supply-chain/config/agents')
 }
 
+export function listSupplyChainAgentModels() {
+  return http.get('/api/llm/models', { purpose: 'agent' })
+}
+
 export function createSupplyChainAgent(payload) {
   return http.post('/api/supply-chain/config/agents', payload)
 }

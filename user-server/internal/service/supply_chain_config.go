@@ -12,6 +12,9 @@ import (
 )
 
 const supplyChainAgentSystemPromptMaxRunes = 4000
+const supplyChainAgentDescriptionMaxRunes = 1000
+const supplyChainAgentExtractionModelMaxLength = 128
+const supplyChainAgentReasonMaxLength = 500
 
 func normalizeSupplyChainAgentSystemPrompt(raw string) (string, error) {
 	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') {
@@ -24,25 +27,64 @@ func normalizeSupplyChainAgentSystemPrompt(raw string) (string, error) {
 	return trimmed, nil
 }
 
+func normalizeSupplyChainAgentDescription(raw string) (string, error) {
+	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') {
+		return "", ErrSupplyChainConfigInvalid
+	}
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > supplyChainAgentDescriptionMaxRunes {
+		return "", ErrSupplyChainConfigInvalid
+	}
+	return trimmed, nil
+}
+
+func normalizeSupplyChainAgentExtractionModel(raw string) (string, error) {
+	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') {
+		return "", ErrSupplyChainConfigInvalid
+	}
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) > supplyChainAgentExtractionModelMaxLength {
+		return "", ErrSupplyChainConfigInvalid
+	}
+	return trimmed, nil
+}
+
+func supplyChainAgentRequestReason(rawReason, operation string) string {
+	if trimmed := strings.TrimSpace(rawReason); trimmed != "" {
+		return trimmed
+	}
+	return "ui_operation:" + operation
+}
+
 var (
-	ErrSupplyChainConfigAdminForbidden  = repository.ErrSupplyChainConfigAdminForbidden
-	ErrSupplyChainConfigNotFound        = repository.ErrSupplyChainConfigNotFound
-	ErrSupplyChainConfigVersionConflict = repository.ErrSupplyChainConfigVersionConflict
-	ErrSupplyChainConfigUnavailable     = repository.ErrSupplyChainConfigUnavailable
-	ErrSupplyChainConfigInvalid         = errors.New("supply-chain config request invalid")
+	ErrSupplyChainConfigAdminForbidden   = repository.ErrSupplyChainConfigAdminForbidden
+	ErrSupplyChainConfigNotFound         = repository.ErrSupplyChainConfigNotFound
+	ErrSupplyChainConfigVersionConflict  = repository.ErrSupplyChainConfigVersionConflict
+	ErrSupplyChainConfigUnavailable      = repository.ErrSupplyChainConfigUnavailable
+	ErrSupplyChainConfigInvalid          = errors.New("supply-chain config request invalid")
+	ErrSupplyChainConfigModelUnavailable = errors.New("supply-chain config model options unavailable")
 )
 
+type SupplyChainAgentModelCatalog interface {
+	ListAvailableAgentModels(ctx context.Context) ([]AgentModelOption, error)
+}
+
 type SupplyChainAgentCreateRequest struct {
-	TenantID     uint   `json:"tenant_id"`
-	Name         string `json:"name"`
-	SystemPrompt string `json:"system_prompt"`
-	Reason       string `json:"reason"`
+	TenantID        uint   `json:"tenant_id"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	ExtractionModel string `json:"extraction_model"`
+	SystemPrompt    string `json:"system_prompt"`
+	Status          string `json:"status"`
+	Reason          string `json:"reason"`
 }
 
 type SupplyChainAgentUpdateRequest struct {
 	TenantID        uint    `json:"tenant_id"`
 	AgentID         uint64  `json:"agent_id"`
 	Name            string  `json:"name"`
+	Description     *string `json:"description"`
+	ExtractionModel *string `json:"extraction_model"`
 	Status          string  `json:"status"`
 	SystemPrompt    *string `json:"system_prompt"`
 	ExpectedVersion uint    `json:"expected_version"`
@@ -98,11 +140,35 @@ type SupplyChainAgentDeleteRequest struct {
 }
 
 type supplyChainConfigService struct {
-	repository repository.SupplyChainConfigRepository
+	repository   repository.SupplyChainConfigRepository
+	modelCatalog SupplyChainAgentModelCatalog
 }
 
-func NewSupplyChainConfigService(repository repository.SupplyChainConfigRepository) SupplyChainConfigService {
-	return &supplyChainConfigService{repository: repository}
+func NewSupplyChainConfigService(configRepository repository.SupplyChainConfigRepository, modelCatalogs ...SupplyChainAgentModelCatalog) SupplyChainConfigService {
+	var modelCatalog SupplyChainAgentModelCatalog
+	if len(modelCatalogs) > 0 {
+		modelCatalog = modelCatalogs[0]
+	}
+	return &supplyChainConfigService{repository: configRepository, modelCatalog: modelCatalog}
+}
+
+func (service *supplyChainConfigService) validateSupplyChainAgentExtractionModel(ctx context.Context, extractionModel string) error {
+	if extractionModel == "" {
+		return nil
+	}
+	if service == nil || service.modelCatalog == nil {
+		return ErrSupplyChainConfigModelUnavailable
+	}
+	options, err := service.modelCatalog.ListAvailableAgentModels(ctx)
+	if err != nil {
+		return ErrSupplyChainConfigModelUnavailable
+	}
+	for _, option := range options {
+		if strings.TrimSpace(option.Model) == extractionModel && option.Enabled {
+			return nil
+		}
+	}
+	return ErrSupplyChainConfigInvalid
 }
 
 func (service *supplyChainConfigService) ListAgents(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAgent, error) {
@@ -119,30 +185,66 @@ func (service *supplyChainConfigService) CreateAgent(ctx context.Context, actorU
 	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
 		return nil, ErrSupplyChainConfigUnavailable
 	}
-	if actorUserID == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+	if actorUserID == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || len(request.Reason) > supplyChainAgentReasonMaxLength {
 		return nil, ErrSupplyChainConfigInvalid
+	}
+	if request.Status != "" && request.Status != model.SupplyChainStatusDisabled && request.Status != model.SupplyChainStatusActive {
+		return nil, ErrSupplyChainConfigInvalid
+	}
+	description, err := normalizeSupplyChainAgentDescription(request.Description)
+	if err != nil {
+		return nil, err
+	}
+	extractionModel, err := normalizeSupplyChainAgentExtractionModel(request.ExtractionModel)
+	if err != nil {
+		return nil, err
+	}
+	if err := service.validateSupplyChainAgentExtractionModel(ctx, extractionModel); err != nil {
+		return nil, err
 	}
 	systemPrompt, err := normalizeSupplyChainAgentSystemPrompt(request.SystemPrompt)
 	if err != nil {
 		return nil, err
 	}
 	return service.repository.CreateAgent(ctx, actorUserID, model.SupplyChainAgent{
-		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name), SystemPrompt: systemPrompt,
-	}, strings.TrimSpace(request.Reason))
+		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name),
+		Description: description, ExtractionModel: extractionModel, SystemPrompt: systemPrompt,
+	}, supplyChainAgentRequestReason(request.Reason, "create"))
 }
 
 func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error) {
 	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
 		return nil, ErrSupplyChainConfigUnavailable
 	}
-	if actorUserID == 0 || request.AgentID == 0 || request.ExpectedVersion == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+	if actorUserID == 0 || request.AgentID == 0 || request.ExpectedVersion == 0 || strings.TrimSpace(request.Name) == "" || len(strings.TrimSpace(request.Name)) > 120 || len(request.Reason) > supplyChainAgentReasonMaxLength {
 		return nil, ErrSupplyChainConfigInvalid
 	}
-	if request.Status != model.SupplyChainStatusDisabled && request.Status != model.SupplyChainStatusActive && request.Status != model.SupplyChainStatusRevoked {
+	if request.Status != model.SupplyChainStatusDisabled && request.Status != model.SupplyChainStatusActive {
 		return nil, ErrSupplyChainConfigInvalid
 	}
 	agent := model.SupplyChainAgent{
 		ID: request.AgentID, TenantID: request.TenantID, Name: strings.TrimSpace(request.Name), Status: request.Status,
+	}
+	if request.Description == nil {
+		agent.PreserveDescription = true
+	} else {
+		description, err := normalizeSupplyChainAgentDescription(*request.Description)
+		if err != nil {
+			return nil, err
+		}
+		agent.Description = description
+	}
+	if request.ExtractionModel == nil {
+		agent.PreserveExtractionModel = true
+	} else {
+		extractionModel, err := normalizeSupplyChainAgentExtractionModel(*request.ExtractionModel)
+		if err != nil {
+			return nil, err
+		}
+		if err := service.validateSupplyChainAgentExtractionModel(ctx, extractionModel); err != nil {
+			return nil, err
+		}
+		agent.ExtractionModel = extractionModel
 	}
 	if request.SystemPrompt == nil {
 		agent.PreserveSystemPrompt = true
@@ -153,17 +255,17 @@ func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorU
 		}
 		agent.SystemPrompt = systemPrompt
 	}
-	return service.repository.UpdateAgent(ctx, actorUserID, agent, request.ExpectedVersion, strings.TrimSpace(request.Reason))
+	return service.repository.UpdateAgent(ctx, actorUserID, agent, request.ExpectedVersion, supplyChainAgentRequestReason(request.Reason, "update"))
 }
 
 func (service *supplyChainConfigService) DeleteAgent(ctx context.Context, actorUserID uint, request SupplyChainAgentDeleteRequest) error {
 	if !supplyChainConfigTenantAllowed(ctx, request.TenantID) || service == nil || service.repository == nil {
 		return ErrSupplyChainConfigUnavailable
 	}
-	if actorUserID == 0 || request.AgentID == 0 || request.ExpectedVersion == 0 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
+	if actorUserID == 0 || request.AgentID == 0 || request.ExpectedVersion == 0 || len(request.Reason) > supplyChainAgentReasonMaxLength {
 		return ErrSupplyChainConfigInvalid
 	}
-	return service.repository.DeleteAgent(ctx, actorUserID, request.TenantID, uint(request.AgentID), request.ExpectedVersion, strings.TrimSpace(request.Reason))
+	return service.repository.DeleteAgent(ctx, actorUserID, request.TenantID, uint(request.AgentID), request.ExpectedVersion, supplyChainAgentRequestReason(request.Reason, "delete"))
 }
 
 func (service *supplyChainConfigService) ListBindings(ctx context.Context, tenantID, actorUserID uint) ([]model.SupplyChainAccountBinding, error) {

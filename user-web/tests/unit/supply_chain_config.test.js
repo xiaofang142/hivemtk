@@ -9,6 +9,7 @@ import { settle } from './settle-helper'
 
 const supplyChainApi = vi.hoisted(() => ({
   listSupplyChainAgents: vi.fn(),
+  listSupplyChainAgentModels: vi.fn(),
   createSupplyChainAgent: vi.fn(),
   updateSupplyChainAgent: vi.fn(),
   deleteSupplyChainAgent: vi.fn(),
@@ -24,7 +25,12 @@ vi.mock('@/api/supplyChain', () => supplyChainApi)
 vi.mock('@/api/channelAccount', () => ({ channelAccountApi: channelAccountMock, default: channelAccountMock }))
 vi.mock('@/api/systemUser', () => systemUserMock)
 
-const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词' }]
+const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词', description: '负责合成客户撮合', extraction_model: 'deepseek-chat' }]
+const agentModels = [
+  { model: 'deepseek-chat', enabled: true },
+  { model: 'gpt-4o-mini', enabled: true },
+  { model: 'disabled-model', enabled: false }
+]
 const bindings = [
   { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1 },
   { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1 }
@@ -59,6 +65,7 @@ beforeEach(() => {
   warningToast = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
   errorToast = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
   supplyChainApi.listSupplyChainAgents.mockResolvedValue(agents)
+  supplyChainApi.listSupplyChainAgentModels.mockResolvedValue(agentModels)
   supplyChainApi.createSupplyChainAgent.mockResolvedValue({ id: 9, name: '新智能体', status: 'disabled', version: 1, system_prompt: '' })
   supplyChainApi.updateSupplyChainAgent.mockResolvedValue({})
   supplyChainApi.deleteSupplyChainAgent.mockResolvedValue({})
@@ -91,6 +98,8 @@ describe('供应链智能体管理端配置页', () => {
     await mountPage()
     expect(wrapper.get('[data-testid="supply-chain-default-state"]').text()).toBe('默认关闭')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('合成智能体')
+    expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('负责合成客户撮合')
+    expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('deepseek-chat')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('历史提示词')
     expect(wrapper.find('[data-testid="bindings-table"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="notification-group-form"]').exists()).toBe(false)
@@ -99,8 +108,19 @@ describe('供应链智能体管理端配置页', () => {
     expect(wrapper.get('[data-testid="scope-records-table"]').text()).toContain('合成智能体')
     expect(wrapper.get('[data-testid="scope-records-table"]').text()).toContain('已撤销')
     expect(supplyChainApi.listSupplyChainAgents).toHaveBeenCalledTimes(1)
+    expect(supplyChainApi.listSupplyChainAgentModels).toHaveBeenCalledTimes(1)
     expect(supplyChainApi.listSupplyChainBindings).toHaveBeenCalledTimes(1)
     expect(supplyChainApi.listSupplyChainMatchScopes).toHaveBeenCalledTimes(1)
+  })
+
+  it('智能体表格空说明与空模型展示回退文案', async () => {
+    supplyChainApi.listSupplyChainAgents.mockResolvedValue([
+      { id: 3, name: '默认配置智能体', status: 'disabled', version: 1, system_prompt: '', description: '', extraction_model: '' }
+    ])
+    await mountPage()
+    const table = wrapper.get('[data-testid="agents-table"]').text()
+    expect(table).toContain('未设置')
+    expect(table).toContain('默认（环境配置）')
   })
 
   it('未选择智能体不可提交授权', async () => {
@@ -111,45 +131,108 @@ describe('供应链智能体管理端配置页', () => {
     expect(supplyChainApi.grantSupplyChainMatchScope).not.toHaveBeenCalled()
   })
 
-  it('创建智能体携带用户提示词，编辑时提交提示词与版本', async () => {
+  it('创建智能体携带说明、模型与提示词，编辑时提交状态、说明、模型与版本', async () => {
     await mountPage()
     await wrapper.get('[data-testid="agent-create-open"]').trigger('click')
     await settle(wrapper)
+    expect(wrapper.find('[data-testid="agent-reason"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-status"]').findComponent({ name: 'ElSelect' }).props('disabled')).toBe(true)
     await wrapper.get('[data-testid="agent-name"]').setValue('新智能体')
+    await wrapper.get('[data-testid="agent-description"]').setValue('重点关注上海客户')
+    emitSelect('agent-model', 'deepseek-chat')
+    await settle(wrapper)
     await wrapper.get('[data-testid="agent-system-prompt"]').setValue('重点关注上海客户')
-    await wrapper.get('[data-testid="agent-reason"]').setValue('初始配置')
     await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.createSupplyChainAgent).toHaveBeenCalledWith({
-      name: '新智能体', system_prompt: '重点关注上海客户', reason: '初始配置'
+      name: '新智能体',
+      description: '重点关注上海客户',
+      extraction_model: 'deepseek-chat',
+      status: 'disabled',
+      system_prompt: '重点关注上海客户'
     })
+    expect(supplyChainApi.createSupplyChainAgent.mock.calls[0][0]).not.toHaveProperty('reason')
     expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.createSuccess'))
 
     await wrapper.get('[data-testid="agent-edit"]').trigger('click')
     await settle(wrapper)
+    expect(wrapper.find('[data-testid="agent-reason"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-description"]').element.value).toBe('负责合成客户撮合')
+    emitSelect('agent-status', 'active')
+    emitSelect('agent-model', 'deepseek-chat')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-description"]').setValue('更新后的说明')
     await wrapper.get('[data-testid="agent-system-prompt"]').setValue('优先识别高预算需求')
-    await wrapper.get('[data-testid="agent-reason"]').setValue('更新提示词')
     await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith({
-      agent_id: 1, name: '合成智能体', status: 'disabled', expected_version: 1,
-      system_prompt: '优先识别高预算需求', reason: '更新提示词'
+      agent_id: 1,
+      name: '合成智能体',
+      description: '更新后的说明',
+      extraction_model: 'deepseek-chat',
+      status: 'active',
+      expected_version: 1,
+      system_prompt: '优先识别高预算需求'
     })
+    expect(supplyChainApi.updateSupplyChainAgent.mock.calls[0][0]).not.toHaveProperty('reason')
   })
 
-  it('启停智能体携带原因与版本', async () => {
+  it('编辑时可将抽取模型清空回退默认模型', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="agent-edit"]').trigger('click')
+    await settle(wrapper)
+    emitSelect('agent-model', '')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith(expect.objectContaining({
+      agent_id: 1, extraction_model: ''
+    }))
+  })
+
+  it('启停智能体直接确认并提交状态与版本，不传原因', async () => {
     await mountPage()
     await wrapper.get('[data-testid="agent-toggle"]').trigger('click')
     await settle(wrapper)
+    expect(wrapper.find('[data-testid="agent-toggle-reason"]').exists()).toBe(false)
     await wrapper.get('[data-testid="agent-toggle-submit"]').trigger('click')
     await settle(wrapper)
-    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.validationReason'))
-    await wrapper.get('[data-testid="agent-toggle-reason"]').setValue('管理员启用')
-    await wrapper.get('[data-testid="agent-toggle-submit"]').trigger('click')
-    await settle(wrapper)
+    expect(warningToast).not.toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.validationReason'))
     expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith({
-      agent_id: 1, name: '合成智能体', status: 'active', expected_version: 1, reason: '管理员启用'
+      agent_id: 1, name: '合成智能体', status: 'active', expected_version: 1
     })
+    expect(supplyChainApi.updateSupplyChainAgent.mock.calls[0][0]).not.toHaveProperty('reason')
+    expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.toggleSuccess'))
+  })
+
+  it('撤销智能体直接确认并提交版本，不传原因', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="agent-delete"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.find('[data-testid="agent-delete-reason"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="agent-delete-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.deleteSupplyChainAgent).toHaveBeenCalledWith({
+      agent_id: 1, expected_version: 1
+    })
+    expect(supplyChainApi.deleteSupplyChainAgent.mock.calls[0][0]).not.toHaveProperty('reason')
+    expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.deleteSuccess'))
+  })
+
+  it('模型列表加载失败不阻塞智能体列表并显示默认模型告警', async () => {
+    supplyChainApi.listSupplyChainAgentModels.mockRejectedValueOnce({ status: 500 })
+    await mountPage()
+    expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('合成智能体')
+    expect(wrapper.find('[data-testid="supply-chain-load-error"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="agent-create-open"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="agent-model-load-failed"]').text()).toBe(i18n.global.t('supplyChain.agents.modelLoadFailed'))
+    await wrapper.get('[data-testid="agent-name"]').setValue('默认模型智能体')
+    await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.createSupplyChainAgent).toHaveBeenCalledWith(expect.objectContaining({
+      name: '默认模型智能体', extraction_model: ''
+    }))
   })
 
   it('选择智能体后展示只读绑定账号，并按 agent_id 提交额外授权账号与原因', async () => {
@@ -244,7 +327,6 @@ describe('供应链智能体管理端配置页', () => {
     await wrapper.get('[data-testid="agent-create-open"]').trigger('click')
     await settle(wrapper)
     await wrapper.get('[data-testid="agent-name"]').setValue('失败智能体')
-    await wrapper.get('[data-testid="agent-reason"]').setValue('验证失败提示')
     await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
     await settle(wrapper)
     expect(errorToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.errors.operationFailed'))
@@ -272,6 +354,10 @@ describe('供应链智能体管理端配置页', () => {
     expect(i18n.global.t('supplyChain.agents.delete')).toBe('Revoke')
     expect(i18n.global.t('supplyChain.agents.deleteTitle')).toBe('Revoke agent')
     expect(i18n.global.t('supplyChain.agents.deleteSuccess')).toBe('Agent revoked')
+    expect(i18n.global.t('supplyChain.agents.description')).toBe('Description')
+    expect(i18n.global.t('supplyChain.agents.model')).toBe('Extraction model')
+    expect(i18n.global.t('supplyChain.agents.modelDefault')).toBe('Default (environment config)')
+    expect(i18n.global.t('supplyChain.agents.modelLoadFailed')).toContain('Failed to load models')
     expect(wrapper.text()).not.toContain('supplyChain.')
     const tour = createPageTours(i18n.global.t)['/supplyChain/config']
     expect(tour).toBeDefined()

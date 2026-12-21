@@ -84,6 +84,30 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 	}
 }
 
+func TestSupplyChainExtractionLLMModel_RequestModelOverridesDefaultAndFallsBack(t *testing.T) {
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","specifications":[{"name":"材质","value":"合金"}],"price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"},{"field":"specifications.材质","quote":"合金","message_ref":"hub:809"},{"field":"price","quote":"面议","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "env-default-model", dispatcher)
+
+	input := supplyChainExtractionModelTestInput()
+	input.RequestModel = "  agent-revision-model  "
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); err != nil {
+		t.Fatalf("agent revision model extraction failed: %v", err)
+	}
+	if len(dispatcher.requests) != 1 || dispatcher.requests[0].Model != "agent-revision-model" {
+		t.Fatalf("agent revision request model must override default, got %+v", dispatcher.requests)
+	}
+
+	dispatcher.requests = nil
+	input.RequestModel = "   "
+	if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); err != nil {
+		t.Fatalf("default model extraction failed: %v", err)
+	}
+	if len(dispatcher.requests) != 1 || dispatcher.requests[0].Model != "env-default-model" {
+		t.Fatalf("empty request model must fall back to constructor default, got %+v", dispatcher.requests)
+	}
+}
+
 func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidates(t *testing.T) {
 	content := `{"buyers":[{"title":"抖音投放","product_service_type":"信息流投放","description":"上海美业抖音信息流投放","specifications":[{"name":"平台","value":"抖音"}],"price":"预算人民币8000元/项目","price_fact":{"kind":"budget","currency":"CNY","amount":8000,"unit":"元","billing_period":"project","tax_included":"included","raw":"预算人民币8000元/项目"},"time_window":"下月","time_window_fact":{"raw":"下月"},"quantity_delivery":{"min_quantity":2,"max_quantity":2},"location_remote":{"location":"上海","delivery_mode":"onsite_required"},"constraints":{"preferences":["抖音"],"location_unknown":false},"principal_type":"self","principal_relation":"self","utterance_kind":"active_need","evidence":[{"field":"title","quote":"抖音投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"信息流投放","message_ref":"hub:809"},{"field":"description","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"specifications.平台","quote":"抖音","message_ref":"hub:809"},{"field":"price","quote":"预算人民币8000元/项目","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}

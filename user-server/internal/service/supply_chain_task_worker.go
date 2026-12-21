@@ -680,14 +680,15 @@ func (worker *SupplyChainExtractionWorker) loadExistingSemanticItems(ctx context
 }
 
 func (worker *SupplyChainExtractionWorker) callModel(ctx context.Context, task *model.SupplyChainTask, sources []model.MessageHub) (SupplyChainExtractionModelOutput, error) {
-	userPrompt, promptErr := worker.taskRepository.LoadSupplyChainAgentSystemPrompt(ctx, task.TenantID, task.AgentID, task.AgentVersion)
-	if promptErr != nil {
-		return SupplyChainExtractionModelOutput{}, fmt.Errorf("%w: load agent prompt: %v", ErrSupplyChainExtractionModelUnavailable, promptErr)
+	runtimeConfig, configErr := worker.taskRepository.LoadSupplyChainAgentRuntimeConfig(ctx, task.TenantID, task.AgentID, task.AgentVersion)
+	if configErr != nil {
+		return SupplyChainExtractionModelOutput{}, fmt.Errorf("%w: load agent config: %v", ErrSupplyChainExtractionModelUnavailable, configErr)
 	}
 	input := SupplyChainExtractionModelInput{
 		TenantID: task.TenantID, TaskID: task.ID, AgentID: task.AgentID,
 		AgentConfigurationVersion: task.ConfigurationVersion,
-		UserPrompt:                userPrompt,
+		UserPrompt:                runtimeConfig.SystemPrompt,
+		RequestModel:              runtimeConfig.ExtractionModel,
 		Messages:                  make([]SupplyChainExtractionModelMessage, 0, len(sources)),
 	}
 	for _, source := range sources {

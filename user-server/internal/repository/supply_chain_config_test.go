@@ -472,3 +472,125 @@ func TestSupplyChainConfigRepository_DeleteAgentConcurrentWithEnableBindingSeria
 		t.Fatalf("exactly one concurrent operation must succeed, delete=%v enable=%v", deleteErr, enableErr)
 	}
 }
+
+func TestSupplyChainConfigRepository_AgentDescriptionModelAndDefaultAuditReasons(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+
+	created, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		TenantID: 7, Name: "  模型配置智能体  ", Description: "  初始说明  ",
+		ExtractionModel: "  deepseek-chat  ", SystemPrompt: "  业务提示  ",
+	}, "   ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Status != model.SupplyChainStatusDisabled || created.Description != "初始说明" || created.ExtractionModel != "deepseek-chat" {
+		t.Fatalf("created agent must default disabled and trim description/model, got %+v", created)
+	}
+	agents, err := configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].Description != "初始说明" || agents[0].ExtractionModel != "deepseek-chat" {
+		t.Fatalf("list agents must return latest revision description/model, got %+v", agents)
+	}
+	var createAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ?", 7, "create_agent").First(&createAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if createAudit.Reason != "ui_operation:create" {
+		t.Fatalf("empty create reason must use default audit reason, got %q", createAudit.Reason)
+	}
+
+	updated, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "模型配置智能体", Status: model.SupplyChainStatusActive,
+		Description: "更新说明", ExtractionModel: "gpt-4o-mini", PreserveSystemPrompt: true,
+	}, created.Version, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != model.SupplyChainStatusActive || updated.Description != "更新说明" || updated.ExtractionModel != "gpt-4o-mini" ||
+		updated.SystemPrompt != "业务提示" || updated.Version != 2 {
+		t.Fatalf("update must persist description/model and preserve omitted prompt, got %+v", updated)
+	}
+	var revisions []model.SupplyChainAgentRevision
+	if err := database.Where("tenant_id = ? AND agent_id = ?", 7, created.ID).Order("version ASC").Find(&revisions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(revisions) != 2 || revisions[0].Description != "初始说明" || revisions[0].ExtractionModel != "deepseek-chat" ||
+		revisions[1].Description != "更新说明" || revisions[1].ExtractionModel != "gpt-4o-mini" || revisions[1].BusinessPrompt != "业务提示" {
+		t.Fatalf("revision history must persist description/model per version, got %+v", revisions)
+	}
+	var updateAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ? AND new_version = ?", 7, "update_agent", 2).First(&updateAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updateAudit.Reason != "ui_operation:update" {
+		t.Fatalf("empty update reason must use default audit reason, got %q", updateAudit.Reason)
+	}
+
+	preserved, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "模型配置智能体", Status: model.SupplyChainStatusDisabled,
+		PreserveDescription: true, PreserveExtractionModel: true, PreserveSystemPrompt: true,
+	}, updated.Version, "  停用  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preserved.Description != "更新说明" || preserved.ExtractionModel != "gpt-4o-mini" || preserved.SystemPrompt != "业务提示" {
+		t.Fatalf("omitted fields must preserve latest revision values, got %+v", preserved)
+	}
+	cleared, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "模型配置智能体", Status: model.SupplyChainStatusActive,
+		Description: "", ExtractionModel: "", PreserveSystemPrompt: true,
+	}, preserved.Version, "清空配置")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Description != "" || cleared.ExtractionModel != "" || cleared.Status != model.SupplyChainStatusActive {
+		t.Fatalf("explicit empty fields must clear description/model, got %+v", cleared)
+	}
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "模型配置智能体", Status: model.SupplyChainStatusRevoked, PreserveSystemPrompt: true,
+	}, cleared.Version, "尝试直接撤销"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("update must reject revoked status, got %v", err)
+	}
+	agents, err = configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].Description != "" || agents[0].ExtractionModel != "" {
+		t.Fatalf("list agents must reflect cleared latest revision, got %+v", agents)
+	}
+
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "模型配置智能体", Status: model.SupplyChainStatusActive,
+		Description: "撤销前说明", ExtractionModel: "deepseek-chat", PreserveSystemPrompt: true,
+	}, cleared.Version, "恢复模型配置"); err != nil {
+		t.Fatal(err)
+	}
+	agents, err = configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].Version != 5 {
+		t.Fatalf("unexpected agent version before delete: %+v", agents)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 5, ""); err != nil {
+		t.Fatal(err)
+	}
+	var deleteAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ?", 7, "delete_agent").First(&deleteAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if deleteAudit.Reason != "ui_operation:delete" {
+		t.Fatalf("empty delete reason must use default audit reason, got %q", deleteAudit.Reason)
+	}
+	var revokedRevision model.SupplyChainAgentRevision
+	if err := database.Where("tenant_id = ? AND agent_id = ? AND version = ?", 7, created.ID, 6).First(&revokedRevision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if revokedRevision.Status != model.SupplyChainStatusRevoked || revokedRevision.Description != "撤销前说明" || revokedRevision.ExtractionModel != "deepseek-chat" {
+		t.Fatalf("revoked revision must preserve latest description/model, got %+v", revokedRevision)
+	}
+}

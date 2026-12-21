@@ -44,6 +44,13 @@ type SupplyChainTaskWorkerRepository interface {
 	LoadFrozenSupplyChainContext(context.Context, uint, string, string, time.Time) ([]model.MessageHub, error)
 	ListSupplyChainExistingSemanticItems(ctx context.Context, tenantID uint, customerID, role, sourceAccountID string) ([]SupplyChainExistingItemRow, error)
 	LoadSupplyChainAgentSystemPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
+	LoadSupplyChainAgentRuntimeConfig(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (SupplyChainAgentRuntimeConfig, error)
+}
+
+type SupplyChainAgentRuntimeConfig struct {
+	SystemPrompt    string
+	Description     string
+	ExtractionModel string
 }
 
 func NewSupplyChainTaskWorkerRepositoryWithDB(database *gorm.DB) SupplyChainTaskWorkerRepository {
@@ -75,29 +82,41 @@ func (repository *supplyChainTaskRepository) ListSupplyChainExistingSemanticItem
 }
 
 func (repository *supplyChainTaskRepository) LoadSupplyChainAgentSystemPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error) {
+	config, err := repository.LoadSupplyChainAgentRuntimeConfig(ctx, tenantID, agentID, agentVersion)
+	if err != nil {
+		return "", err
+	}
+	return config.SystemPrompt, nil
+}
+
+func (repository *supplyChainTaskRepository) LoadSupplyChainAgentRuntimeConfig(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (SupplyChainAgentRuntimeConfig, error) {
 	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) || agentID == 0 || agentVersion == 0 {
-		return "", nil
+		return SupplyChainAgentRuntimeConfig{}, nil
 	}
 	database := repository.db.WithContext(ctx)
 	if database.Migrator().HasTable(&model.SupplyChainAgentRevision{}) {
 		var revision model.SupplyChainAgentRevision
 		err := database.Where("tenant_id = ? AND agent_id = ? AND version = ?", tenantID, agentID, agentVersion).Take(&revision).Error
 		if err == nil {
-			return strings.TrimSpace(revision.BusinessPrompt), nil
+			return SupplyChainAgentRuntimeConfig{
+				SystemPrompt:    strings.TrimSpace(revision.BusinessPrompt),
+				Description:     strings.TrimSpace(revision.Description),
+				ExtractionModel: strings.TrimSpace(revision.ExtractionModel),
+			}, nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", err
+			return SupplyChainAgentRuntimeConfig{}, err
 		}
 	}
 	var agent model.SupplyChainAgent
 	err := database.Where("tenant_id = ? AND id = ? AND version = ?", tenantID, agentID, agentVersion).Take(&agent).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", nil
+		return SupplyChainAgentRuntimeConfig{}, nil
 	}
 	if err != nil {
-		return "", err
+		return SupplyChainAgentRuntimeConfig{}, err
 	}
-	return strings.TrimSpace(agent.SystemPrompt), nil
+	return SupplyChainAgentRuntimeConfig{SystemPrompt: strings.TrimSpace(agent.SystemPrompt)}, nil
 }
 
 func supplyChainTaskWorkerTenantValid(ctx context.Context, tenantID uint) bool {

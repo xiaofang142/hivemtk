@@ -78,6 +78,25 @@ func (repository *supplyChainConfigRepository) ListAgents(ctx context.Context, t
 	if err := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("id ASC").Find(&agents).Error; err != nil {
 		return nil, err
 	}
+	if len(agents) == 0 || !repository.db.Migrator().HasTable(&model.SupplyChainAgentRevision{}) {
+		return agents, nil
+	}
+	var revisions []model.SupplyChainAgentRevision
+	if err := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("agent_id ASC, version DESC").Find(&revisions).Error; err != nil {
+		return nil, err
+	}
+	latestRevisionByAgentID := make(map[uint64]model.SupplyChainAgentRevision, len(agents))
+	for _, revision := range revisions {
+		if _, exists := latestRevisionByAgentID[revision.AgentID]; !exists {
+			latestRevisionByAgentID[revision.AgentID] = revision
+		}
+	}
+	for index := range agents {
+		if revision, exists := latestRevisionByAgentID[agents[index].ID]; exists {
+			agents[index].Description = strings.TrimSpace(revision.Description)
+			agents[index].ExtractionModel = strings.TrimSpace(revision.ExtractionModel)
+		}
+	}
 	return agents, nil
 }
 
@@ -93,7 +112,7 @@ func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context,
 }
 
 func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, reason string) (*model.SupplyChainAgent, error) {
-	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, agent.TenantID) || actorUserID == 0 || strings.TrimSpace(agent.Name) == "" || strings.TrimSpace(reason) == "" {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, agent.TenantID) || actorUserID == 0 || strings.TrimSpace(agent.Name) == "" {
 		return nil, ErrSupplyChainConfigUnavailable
 	}
 	var created model.SupplyChainAgent
@@ -103,6 +122,8 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 		}
 		agent.Name = strings.TrimSpace(agent.Name)
 		agent.SystemPrompt = strings.TrimSpace(agent.SystemPrompt)
+		agent.Description = strings.TrimSpace(agent.Description)
+		agent.ExtractionModel = strings.TrimSpace(agent.ExtractionModel)
 		agent.Status = model.SupplyChainStatusDisabled
 		agent.Version = 1
 		agent.CreatedBy = actorUserID
@@ -125,7 +146,7 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 		}
 		audit := model.SupplyChainConfigAudit{
 			TenantID: agent.TenantID, EntityType: "agent", EntityID: supplyChainAgentID(agent.ID),
-			ActorUserID: actorUserID, Action: "create_agent", Reason: strings.TrimSpace(reason),
+			ActorUserID: actorUserID, Action: "create_agent", Reason: supplyChainAgentOperationReason(reason, "create"),
 			OldVersion: 0, NewVersion: 1, DetailJSON: string(detail),
 		}
 		if err := transaction.Create(&audit).Error; err != nil {
@@ -144,10 +165,10 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 }
 
 func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, actorUserID uint, agent model.SupplyChainAgent, expectedVersion uint, reason string) (*model.SupplyChainAgent, error) {
-	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, agent.TenantID) || actorUserID == 0 || agent.ID == 0 || expectedVersion == 0 || strings.TrimSpace(reason) == "" {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, agent.TenantID) || actorUserID == 0 || agent.ID == 0 || expectedVersion == 0 {
 		return nil, ErrSupplyChainConfigUnavailable
 	}
-	if agent.Status != model.SupplyChainStatusDisabled && agent.Status != model.SupplyChainStatusActive && agent.Status != model.SupplyChainStatusRevoked {
+	if agent.Status != model.SupplyChainStatusDisabled && agent.Status != model.SupplyChainStatusActive {
 		return nil, ErrSupplyChainConfigInvalid
 	}
 	if strings.TrimSpace(agent.Name) == "" {
@@ -180,11 +201,28 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 				return ErrSupplyChainConfigVersionConflict
 			}
 		}
+		previousRevision, err := loadLatestSupplyChainAgentRevision(transaction, agent.TenantID, agent.ID)
+		if err != nil {
+			return err
+		}
+		previousDescription, previousExtractionModel := "", ""
+		if previousRevision != nil {
+			previousDescription = strings.TrimSpace(previousRevision.Description)
+			previousExtractionModel = strings.TrimSpace(previousRevision.ExtractionModel)
+		}
 		previousStatus, previousName := updated.Status, updated.Name
 		previousPrompt := updated.SystemPrompt
 		nextPrompt := agent.SystemPrompt
 		if agent.PreserveSystemPrompt {
 			nextPrompt = previousPrompt
+		}
+		nextDescription := strings.TrimSpace(agent.Description)
+		if agent.PreserveDescription {
+			nextDescription = previousDescription
+		}
+		nextExtractionModel := strings.TrimSpace(agent.ExtractionModel)
+		if agent.PreserveExtractionModel {
+			nextExtractionModel = previousExtractionModel
 		}
 		nextVersion := updated.Version + 1
 		result := transaction.Model(&model.SupplyChainAgent{}).
@@ -199,17 +237,23 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		updated.Name = name
 		updated.Status = agent.Status
 		updated.SystemPrompt = nextPrompt
+		updated.Description = nextDescription
+		updated.ExtractionModel = nextExtractionModel
 		updated.Version = nextVersion
 		if err := createSupplyChainAgentRevision(transaction, updated, nextVersion, actorUserID); err != nil {
 			return err
 		}
-		detail, err := json.Marshal(map[string]any{"old_name": previousName, "new_name": name, "old_status": previousStatus, "new_status": agent.Status, "prompt_changed": previousPrompt != nextPrompt})
+		detail, err := json.Marshal(map[string]any{
+			"old_name": previousName, "new_name": name, "old_status": previousStatus, "new_status": agent.Status,
+			"prompt_changed": previousPrompt != nextPrompt, "description_changed": previousDescription != nextDescription,
+			"extraction_model_changed": previousExtractionModel != nextExtractionModel,
+		})
 		if err != nil {
 			return err
 		}
 		audit := model.SupplyChainConfigAudit{
 			TenantID: agent.TenantID, EntityType: "agent", EntityID: supplyChainAgentID(agent.ID),
-			ActorUserID: actorUserID, Action: "update_agent", Reason: strings.TrimSpace(reason),
+			ActorUserID: actorUserID, Action: "update_agent", Reason: supplyChainAgentOperationReason(reason, "update"),
 			OldVersion: expectedVersion, NewVersion: nextVersion, DetailJSON: string(detail),
 		}
 		if err := transaction.Create(&audit).Error; err != nil {
@@ -230,7 +274,7 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 }
 
 func (repository *supplyChainConfigRepository) DeleteAgent(ctx context.Context, actorUserID uint, tenantID uint, agentID uint, expectedVersion uint, reason string) error {
-	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || tenantID == 0 || agentID == 0 || actorUserID == 0 || strings.TrimSpace(reason) == "" {
+	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) || tenantID == 0 || agentID == 0 || actorUserID == 0 {
 		return ErrSupplyChainConfigUnavailable
 	}
 	err := repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
@@ -277,10 +321,18 @@ func (repository *supplyChainConfigRepository) DeleteAgent(ctx context.Context, 
 		previousStatus := agent.Status
 		agent.Status = model.SupplyChainStatusRevoked
 		agent.Version = nextVersion
+		latestRevision, err := loadLatestSupplyChainAgentRevision(transaction, tenantID, uint64(agentID))
+		if err != nil {
+			return err
+		}
+		if latestRevision != nil {
+			agent.Description = strings.TrimSpace(latestRevision.Description)
+			agent.ExtractionModel = strings.TrimSpace(latestRevision.ExtractionModel)
+		}
 		if err := createSupplyChainAgentRevision(transaction, agent, agent.Version, actorUserID); err != nil {
 			return err
 		}
-		return createSupplyChainConfigAudit(transaction, tenantID, "agent", supplyChainAgentID(uint64(agentID)), actorUserID, "delete_agent", reason, expectedVersion, nextVersion, map[string]any{
+		return createSupplyChainConfigAudit(transaction, tenantID, "agent", supplyChainAgentID(uint64(agentID)), actorUserID, "delete_agent", supplyChainAgentOperationReason(reason, "delete"), expectedVersion, nextVersion, map[string]any{
 			"name": agent.Name, "previous_status": previousStatus, "new_status": agent.Status,
 		})
 	})
@@ -416,10 +468,34 @@ func createSupplyChainAgentRevision(transaction *gorm.DB, agent model.SupplyChai
 	revision := model.SupplyChainAgentRevision{
 		TenantID: agent.TenantID, AgentID: agent.ID, Version: version,
 		Name: agent.Name, Status: agent.Status, CreatedBy: actorUserID,
+		Description:            strings.TrimSpace(agent.Description),
+		ExtractionModel:        strings.TrimSpace(agent.ExtractionModel),
 		BusinessPrompt:         agent.SystemPrompt,
 		MatchingConditionsJSON: "{}", RecallRankingJSON: "{}", ReviewPolicyJSON: "{}",
 	}
 	return transaction.Create(&revision).Error
+}
+
+func loadLatestSupplyChainAgentRevision(transaction *gorm.DB, tenantID uint, agentID uint64) (*model.SupplyChainAgentRevision, error) {
+	if transaction == nil || !transaction.Migrator().HasTable(&model.SupplyChainAgentRevision{}) {
+		return nil, nil
+	}
+	var revision model.SupplyChainAgentRevision
+	err := transaction.Where("tenant_id = ? AND agent_id = ?", tenantID, agentID).Order("version DESC").Take(&revision).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &revision, nil
+}
+
+func supplyChainAgentOperationReason(rawReason, operation string) string {
+	if trimmed := strings.TrimSpace(rawReason); trimmed != "" {
+		return trimmed
+	}
+	return "ui_operation:" + operation
 }
 
 func (repository *supplyChainConfigRepository) RecordRejectedAction(ctx context.Context, tenantID uint, entityType, entityID string, actorUserID uint, action, code string) error {

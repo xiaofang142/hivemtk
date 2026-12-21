@@ -82,6 +82,24 @@
           show-overflow-tooltip
         />
         <el-table-column
+          :label="t('supplyChain.agents.description')"
+          min-width="180"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ row.description && row.description.trim() ? row.description : t('supplyChain.common.unset') }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('supplyChain.agents.model')"
+          min-width="150"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ row.extraction_model && row.extraction_model.trim() ? row.extraction_model : t('supplyChain.agents.modelDefault') }}
+          </template>
+        </el-table-column>
+        <el-table-column
           :label="t('supplyChain.agents.systemPrompt')"
           min-width="200"
           show-overflow-tooltip
@@ -422,6 +440,61 @@
             data-testid="agent-name"
           />
         </el-form-item>
+        <el-form-item :label="t('supplyChain.agents.description')">
+          <el-input
+            v-model="agentDialog.description"
+            type="textarea"
+            :rows="2"
+            maxlength="1000"
+            show-word-limit
+            :placeholder="t('supplyChain.agents.descriptionPlaceholder')"
+            data-testid="agent-description"
+          />
+        </el-form-item>
+        <el-form-item :label="t('supplyChain.agents.status')">
+          <el-select
+            v-model="agentDialog.status"
+            :disabled="agentDialog.mode === 'create'"
+            style="width: 100%"
+            data-testid="agent-status"
+          >
+            <el-option
+              :label="t('supplyChain.status.disabled')"
+              value="disabled"
+            />
+            <el-option
+              :label="t('supplyChain.status.active')"
+              value="active"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('supplyChain.agents.model')">
+          <el-select
+            v-model="agentDialog.extraction_model"
+            filterable
+            clearable
+            :placeholder="t('supplyChain.agents.modelPlaceholder')"
+            style="width: 100%"
+            data-testid="agent-model"
+          >
+            <el-option
+              :label="t('supplyChain.agents.modelDefault')"
+              value=""
+            />
+            <el-option
+              v-for="option in agentModelSelectOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+          <span class="field-hint">{{ t('supplyChain.agents.modelHint') }}</span>
+          <span
+            v-if="modelLoadFailed"
+            class="field-hint"
+            data-testid="agent-model-load-failed"
+          >{{ t('supplyChain.agents.modelLoadFailed') }}</span>
+        </el-form-item>
         <el-form-item :label="t('supplyChain.agents.systemPrompt')">
           <el-input
             v-model="agentDialog.system_prompt"
@@ -433,14 +506,6 @@
             data-testid="agent-system-prompt"
           />
           <span class="field-hint">{{ t('supplyChain.agents.systemPromptHint') }}</span>
-        </el-form-item>
-        <el-form-item :label="t('supplyChain.common.reason')">
-          <el-input
-            v-model="agentDialog.reason"
-            maxlength="500"
-            :placeholder="t('supplyChain.common.reasonPlaceholder')"
-            data-testid="agent-reason"
-          />
         </el-form-item>
       </el-form>
       <span
@@ -471,16 +536,6 @@
       <p class="dialog-hint">
         {{ agentToggleDialog.targetStatus === 'active' ? t('supplyChain.agents.toggleHintEnable') : t('supplyChain.agents.toggleHintDisable') }}
       </p>
-      <el-form label-width="80px">
-        <el-form-item :label="t('supplyChain.common.reason')">
-          <el-input
-            v-model="agentToggleDialog.reason"
-            maxlength="500"
-            :placeholder="t('supplyChain.common.reasonPlaceholder')"
-            data-testid="agent-toggle-reason"
-          />
-        </el-form-item>
-      </el-form>
       <template #footer>
         <el-button @click="agentToggleDialog.visible = false">
           {{ t('supplyChain.common.cancel') }}
@@ -505,16 +560,6 @@
       <p class="dialog-hint">
         {{ t('supplyChain.agents.deleteHint', { name: agentDeleteDialog.name }) }}
       </p>
-      <el-form label-width="80px">
-        <el-form-item :label="t('supplyChain.common.reason')">
-          <el-input
-            v-model="agentDeleteDialog.reason"
-            maxlength="500"
-            :placeholder="t('supplyChain.common.reasonPlaceholder')"
-            data-testid="agent-delete-reason"
-          />
-        </el-form-item>
-      </el-form>
       <template #footer>
         <el-button @click="agentDeleteDialog.visible = false">
           {{ t('supplyChain.common.cancel') }}
@@ -544,6 +589,8 @@ const { t } = useI18n({ useScope: 'global' })
 
 const loadError = ref('')
 const agents = ref([])
+const agentModelOptions = ref([])
+const modelLoadFailed = ref(false)
 const bindings = ref([])
 const accounts = ref([])
 const employees = ref([])
@@ -559,11 +606,13 @@ const agentDialog = reactive({
   mode: 'create',
   agent: null,
   name: '',
-  system_prompt: '',
-  reason: ''
+  description: '',
+  extraction_model: '',
+  status: 'disabled',
+  system_prompt: ''
 })
-const agentToggleDialog = reactive({ visible: false, saving: false, agent: null, targetStatus: 'active', reason: '' })
-const agentDeleteDialog = reactive({ visible: false, saving: false, id: null, name: '', version: 0, reason: '' })
+const agentToggleDialog = reactive({ visible: false, saving: false, agent: null, targetStatus: 'active' })
+const agentDeleteDialog = reactive({ visible: false, saving: false, id: null, name: '', version: 0 })
 const scopeForm = reactive({ agent_id: '', account_ids: [], reason: '', expires_at: null })
 const scopeRevokeDialog = reactive({ visible: false, saving: false, row: null, reason: '' })
 
@@ -571,6 +620,11 @@ const accountById = computed(() => new Map(accounts.value.map(account => [String
 const employeeById = computed(() => new Map(employees.value.map(employee => [String(employee.id), employee])))
 const agentById = computed(() => new Map(agents.value.map(agent => [String(agent.id), agent])))
 const bindingByAccount = computed(() => new Map(bindings.value.map(binding => [String(binding.channel_account_id), binding])))
+const agentModelSelectOptions = computed(() => {
+  const selected = String(agentDialog.extraction_model || '').trim()
+  if (!selected || agentModelOptions.value.some(option => option.value === selected)) return agentModelOptions.value
+  return [...agentModelOptions.value, { value: selected, label: selected }]
+})
 
 const effectiveBindingCount = computed(() => bindings.value.filter(binding => {
   const agent = agentById.value.get(String(binding.agent_id))
@@ -721,6 +775,26 @@ function selectAllScopeAccounts() {
   scopeForm.account_ids = scopeAccountOptions.value.map(option => option.value)
 }
 
+async function loadAgentModels() {
+  modelLoadFailed.value = false
+  try {
+    const payload = await supplyChainApi.listSupplyChainAgentModels()
+    const seen = new Set()
+    agentModelOptions.value = normalizeList(payload)
+      .filter(option => option && option.enabled && String(option.model || '').trim())
+      .reduce((options, option) => {
+        const value = String(option.model).trim()
+        if (seen.has(value)) return options
+        seen.add(value)
+        options.push({ value, label: value })
+        return options
+      }, [])
+  } catch {
+    agentModelOptions.value = []
+    modelLoadFailed.value = true
+  }
+}
+
 async function loadAgents() {
   agentsLoading.value = true
   try {
@@ -759,13 +833,16 @@ async function loadOptions() {
 
 async function loadAll() {
   loadError.value = ''
-  const results = await Promise.allSettled([loadAgents(), loadBindings(), loadScopes(), loadOptions()])
+  const results = await Promise.allSettled([loadAgents(), loadAgentModels(), loadBindings(), loadScopes(), loadOptions()])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) loadError.value = resolveErrorText(failure.reason, 'supplyChain.errors.loadFailed')
 }
 
 function openAgentCreate() {
-  Object.assign(agentDialog, { visible: true, saving: false, mode: 'create', agent: null, name: '', system_prompt: '', reason: '' })
+  Object.assign(agentDialog, {
+    visible: true, saving: false, mode: 'create', agent: null,
+    name: '', description: '', extraction_model: '', status: 'disabled', system_prompt: ''
+  })
 }
 
 function openAgentEdit(row) {
@@ -775,28 +852,31 @@ function openAgentEdit(row) {
     mode: 'edit',
     agent: row,
     name: row.name || '',
-    system_prompt: row.system_prompt || '',
-    reason: ''
+    description: row.description || '',
+    extraction_model: row.extraction_model || '',
+    status: row.status === 'active' ? 'active' : 'disabled',
+    system_prompt: row.system_prompt || ''
   })
 }
 
 function validateAgentDialog() {
   const name = agentDialog.name.trim()
-  const reason = agentDialog.reason.trim()
+  const description = String(agentDialog.description || '').trim()
+  const extractionModel = String(agentDialog.extraction_model || '').trim()
   const systemPrompt = agentDialog.system_prompt.trim()
   if (!name) {
     ElMessage.warning(t('supplyChain.agents.validationName'))
     return null
   }
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.agents.validationReason'))
+  if (Array.from(description).length > 1000 || description.includes('\u0000')) {
+    ElMessage.warning(t('supplyChain.agents.validationDescription'))
     return null
   }
   if (Array.from(systemPrompt).length > 4000 || systemPrompt.includes('\u0000')) {
     ElMessage.warning(t('supplyChain.agents.validationPrompt'))
     return null
   }
-  return { name, reason, systemPrompt }
+  return { name, description, extractionModel, systemPrompt }
 }
 
 async function submitAgent() {
@@ -809,17 +889,20 @@ async function submitAgent() {
       await supplyChainApi.updateSupplyChainAgent({
         agent_id: row.id,
         name: validated.name,
-        status: row.status,
+        description: validated.description,
+        extraction_model: validated.extractionModel,
+        status: agentDialog.status,
         expected_version: Number(row.version),
-        system_prompt: validated.systemPrompt,
-        reason: validated.reason
+        system_prompt: validated.systemPrompt
       })
       ElMessage.success(t('supplyChain.agents.editSuccess'))
     } else {
       await supplyChainApi.createSupplyChainAgent({
         name: validated.name,
-        system_prompt: validated.systemPrompt,
-        reason: validated.reason
+        description: validated.description,
+        extraction_model: validated.extractionModel,
+        status: 'disabled',
+        system_prompt: validated.systemPrompt
       })
       ElMessage.success(t('supplyChain.agents.createSuccess'))
     }
@@ -835,26 +918,19 @@ async function submitAgent() {
 function openAgentToggle(row) {
   agentToggleDialog.agent = row
   agentToggleDialog.targetStatus = row.status === 'active' ? 'disabled' : 'active'
-  agentToggleDialog.reason = ''
   agentToggleDialog.visible = true
 }
 
 async function submitAgentToggle() {
   const row = agentToggleDialog.agent
   if (!row) return
-  const reason = agentToggleDialog.reason.trim()
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.agents.validationReason'))
-    return
-  }
   agentToggleDialog.saving = true
   try {
     await supplyChainApi.updateSupplyChainAgent({
       agent_id: row.id,
       name: row.name,
       status: agentToggleDialog.targetStatus,
-      expected_version: Number(row.version),
-      reason
+      expected_version: Number(row.version)
     })
     ElMessage.success(t('supplyChain.agents.toggleSuccess'))
     agentToggleDialog.visible = false
@@ -872,23 +948,16 @@ function openAgentDelete(row) {
     saving: false,
     id: row.id,
     name: row.name || `#${row.id}`,
-    version: row.version,
-    reason: ''
+    version: row.version
   })
 }
 
 async function submitAgentDelete() {
-  const reason = agentDeleteDialog.reason.trim()
-  if (!reason) {
-    ElMessage.warning(t('supplyChain.agents.validationReason'))
-    return
-  }
   agentDeleteDialog.saving = true
   try {
     await supplyChainApi.deleteSupplyChainAgent({
       agent_id: agentDeleteDialog.id,
-      expected_version: Number(agentDeleteDialog.version),
-      reason
+      expected_version: Number(agentDeleteDialog.version)
     })
     ElMessage.success(t('supplyChain.agents.deleteSuccess'))
     agentDeleteDialog.visible = false

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -9,15 +10,20 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
+var ErrAgentModelCatalogUnavailable = errors.New("agent model catalog unavailable")
+
 type AgentModelOption struct {
 	Model   string `json:"model"`
 	Enabled bool   `json:"enabled"`
 }
 
-func (s *LLMRoutingService) ListAgentModels(ctx context.Context) []AgentModelOption {
+func (s *LLMRoutingService) ListAvailableAgentModels(ctx context.Context) ([]AgentModelOption, error) {
+	if s == nil || s.dispatcher == nil {
+		return nil, ErrAgentModelCatalogUnavailable
+	}
 	tenantID, hasTenant := tenant.FromContext(ctx)
-	if s.dispatcher == nil || (tenant.IsMultiTenant() && !hasTenant) {
-		return []AgentModelOption{}
+	if tenant.IsMultiTenant() && (!hasTenant || tenantID == 0) {
+		return nil, ErrAgentModelCatalogUnavailable
 	}
 	options := make([]AgentModelOption, 0)
 	seen := make(map[string]bool)
@@ -36,5 +42,13 @@ func (s *LLMRoutingService) ListAgentModels(ctx context.Context) []AgentModelOpt
 		options = append(options, AgentModelOption{Model: model, Enabled: true})
 	}
 	sort.Slice(options, func(i, j int) bool { return options[i].Model < options[j].Model })
+	return options, nil
+}
+
+func (s *LLMRoutingService) ListAgentModels(ctx context.Context) []AgentModelOption {
+	options, err := s.ListAvailableAgentModels(ctx)
+	if err != nil {
+		return []AgentModelOption{}
+	}
 	return options
 }

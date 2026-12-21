@@ -31,8 +31,9 @@ func (stub *configServiceStub) CreateAgent(_ context.Context, actor uint, reques
 	stub.actor, stub.request = actor, request
 	return stub.createResult, stub.err
 }
-func (stub *configServiceStub) UpdateAgent(context.Context, uint, service.SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error) {
-	return nil, stub.err
+func (stub *configServiceStub) UpdateAgent(_ context.Context, actor uint, request service.SupplyChainAgentUpdateRequest) (*model.SupplyChainAgent, error) {
+	stub.actor, stub.request = actor, request
+	return stub.createResult, stub.err
 }
 func (stub *configServiceStub) ListBindings(context.Context, uint, uint) ([]model.SupplyChainAccountBinding, error) {
 	return nil, stub.err
@@ -75,8 +76,45 @@ func TestSupplyChainConfigController_CreateUsesAuthenticatedIdentityAndDefaultsT
 		t.Fatalf("create should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	request, ok := stub.request.(service.SupplyChainAgentCreateRequest)
-	if !ok || stub.actor != 23 || request.TenantID != 17 || request.Name != "合成智能体" {
+	if !ok || stub.actor != 23 || request.TenantID != 17 || request.Name != "合成智能体" || request.Reason != "approved" {
 		t.Fatalf("authenticated identity and defaulted tenant were not passed: actor=%d request=%+v", stub.actor, stub.request)
+	}
+}
+
+func TestSupplyChainConfigController_AgentDescriptionModelStatusWithoutReason(t *testing.T) {
+	stub := &configServiceStub{createResult: &model.SupplyChainAgent{
+		ID: 101, TenantID: 17, Name: "模型智能体", Description: "说明", ExtractionModel: "deepseek-chat",
+		Status: model.SupplyChainStatusActive, Version: 2,
+	}}
+	controller := NewSupplyChainConfigController(stub)
+	ctx, recorder := supplyChainConfigTestContext(http.MethodPut, "/supply-chain/config/agents",
+		`{"agent_id":101,"name":"模型智能体","description":"说明","extraction_model":"deepseek-chat","status":"active","expected_version":1}`, 17)
+	controller.UpdateAgent(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update should succeed without reason, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	request, ok := stub.request.(service.SupplyChainAgentUpdateRequest)
+	if !ok || stub.actor != 23 || request.TenantID != 17 || request.AgentID != 101 || request.Name != "模型智能体" ||
+		request.Description == nil || *request.Description != "说明" || request.ExtractionModel == nil || *request.ExtractionModel != "deepseek-chat" ||
+		request.Status != model.SupplyChainStatusActive || request.ExpectedVersion != 1 || request.Reason != "" {
+		t.Fatalf("update request binding mismatch: actor=%d request=%+v", stub.actor, stub.request)
+	}
+	for _, responseText := range []string{`"description":"说明"`, `"extraction_model":"deepseek-chat"`} {
+		if !strings.Contains(recorder.Body.String(), responseText) {
+			t.Fatalf("response must include agent metadata %s: %s", responseText, recorder.Body.String())
+		}
+	}
+	stub.request = nil
+	ctx, recorder = supplyChainConfigTestContext(http.MethodPost, "/supply-chain/config/agents",
+		`{"name":"合成智能体","description":"说明","extraction_model":"deepseek-chat","system_prompt":"提示","status":"disabled"}`, 17)
+	controller.CreateAgent(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("create should succeed without reason, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	createRequest, ok := stub.request.(service.SupplyChainAgentCreateRequest)
+	if !ok || createRequest.Description != "说明" || createRequest.ExtractionModel != "deepseek-chat" || createRequest.SystemPrompt != "提示" ||
+		createRequest.Status != model.SupplyChainStatusDisabled || createRequest.Reason != "" {
+		t.Fatalf("create request binding mismatch: %+v", stub.request)
 	}
 }
 
@@ -143,6 +181,7 @@ func TestSupplyChainConfigController_MapsDomainErrorsAndPreviewQuery(t *testing.
 		{name: "invalid", err: service.ErrSupplyChainConfigInvalid, status: http.StatusBadRequest},
 		{name: "conflict", err: service.ErrSupplyChainConfigVersionConflict, status: http.StatusConflict},
 		{name: "notfound", err: service.ErrSupplyChainConfigNotFound, status: http.StatusNotFound},
+		{name: "modelUnavailable", err: service.ErrSupplyChainConfigModelUnavailable, status: http.StatusServiceUnavailable},
 		{name: "unexpected", err: errors.New("synthetic storage failure"), status: http.StatusInternalServerError},
 	}
 	for _, test := range cases {

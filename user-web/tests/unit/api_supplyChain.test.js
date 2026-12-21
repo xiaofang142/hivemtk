@@ -11,6 +11,7 @@ vi.mock('@/utils/request', () => ({ http }))
 
 import {
   listSupplyChainAgents,
+  listSupplyChainAgentModels,
   createSupplyChainAgent,
   updateSupplyChainAgent,
   listSupplyChainBindings,
@@ -43,11 +44,19 @@ describe('supplyChain API', () => {
     await listSupplyChainAgents()
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/agents')
 
-    const createPayload = { name: '智能体', reason: '创建' }
+    await listSupplyChainAgentModels()
+    expect(http.get).toHaveBeenCalledWith('/api/llm/models', { purpose: 'agent' })
+
+    const createPayload = {
+      name: '智能体', description: '负责撮合', extraction_model: 'deepseek-chat', status: 'disabled', system_prompt: '提示'
+    }
     await createSupplyChainAgent(createPayload)
     expect(http.post).toHaveBeenCalledWith('/api/supply-chain/config/agents', createPayload)
 
-    const updatePayload = { agent_id: 1, name: '智能体', status: 'active', expected_version: 1, reason: '启用' }
+    const updatePayload = {
+      agent_id: 1, name: '智能体', description: '更新说明', extraction_model: 'deepseek-chat',
+      status: 'active', expected_version: 1, system_prompt: '提示'
+    }
     await updateSupplyChainAgent(updatePayload)
     expect(http.put).toHaveBeenCalledWith('/api/supply-chain/config/agents', updatePayload)
   })
@@ -139,8 +148,8 @@ describe('supplyChain API', () => {
     expect(supplyChainApi.askSupplyChainAssistant).toBeUndefined()
   })
 
-  it('删除智能体请求编码路径参数并携带审计原因', async () => {
-    const payload = { agent_id: 'agent/with?reserved#chars', expected_version: 2, reason: '删除停用定义' }
+  it('删除智能体请求编码路径参数并携带期望版本', async () => {
+    const payload = { agent_id: 'agent/with?reserved#chars', expected_version: 2 }
     await deleteSupplyChainAgent(payload)
     expect(http.delete).toHaveBeenCalledWith('/api/supply-chain/config/agents/agent%2Fwith%3Freserved%23chars', undefined, { data: payload })
   })

@@ -56,6 +56,7 @@ func newSupplyChainWorkerFixture(t *testing.T, taskID string) *supplyChainWorker
 		&model.MessageHub{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
+		&model.SupplyChainAgentRevision{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainAccountNotificationGroup{},
@@ -1465,5 +1466,42 @@ func TestSupplyChainExtractionWorker_VerifiedCorrectionAppendsRevisionOnLinkedIt
 	}
 	if fixture.countRows(&model.SupplyChainItem{}, "") != 1 {
 		t.Fatalf("更正不应新建条目: %d", fixture.countRows(&model.SupplyChainItem{}, ""))
+	}
+}
+
+func TestSupplyChainExtractionWorker_LoadsRevisionExtractionModelAndPrompt(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-runtime-model")
+	revision := model.SupplyChainAgentRevision{
+		TenantID: supplyChainWorkerTenantID, AgentID: fixture.agent.ID, Version: fixture.agent.Version,
+		Name: fixture.agent.Name, Status: fixture.agent.Status, Description: "修订说明",
+		ExtractionModel: "revision-model", BusinessPrompt: "仅提取合金部件",
+		MatchingConditionsJSON: "{}", RecallRankingJSON: "{}", ReviewPolicyJSON: "{}",
+	}
+	fixture.mustCreate(&revision)
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{workerBuyerAlloyItem()}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete {
+		t.Fatalf("worker with revision config failed: result=%+v err=%v", result, err)
+	}
+	if len(stub.inputs) != 1 || stub.inputs[0].RequestModel != "revision-model" || stub.inputs[0].UserPrompt != "仅提取合金部件" {
+		t.Fatalf("worker must pass revision extraction model and prompt to model input: %+v", stub.inputs)
+	}
+}
+
+func TestSupplyChainExtractionWorker_LeavesRequestModelEmptyWithoutRevision(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-no-revision-model")
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{workerBuyerAlloyItem()}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete {
+		t.Fatalf("worker without revision failed: result=%+v err=%v", result, err)
+	}
+	if len(stub.inputs) != 1 || stub.inputs[0].RequestModel != "" || stub.inputs[0].UserPrompt != "" {
+		t.Fatalf("worker without revision must leave model empty for env fallback: %+v", stub.inputs)
 	}
 }

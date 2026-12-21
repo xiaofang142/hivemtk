@@ -89,9 +89,6 @@ func TestSupplyChainConfigService_RequiresCurrentTenantAdminAndValidatesRequests
 	if _, err := configService.ListAgents(ctx, 17, 23); !errors.Is(err, service.ErrSupplyChainConfigAdminForbidden) {
 		t.Fatalf("non-admin list must be forbidden, got %v", err)
 	}
-	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{TenantID: 17, Name: "合成智能体"}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
-		t.Fatalf("missing reason must be rejected, got %v", err)
-	}
 	if _, err := configService.CreateAgent(ctx, 0, service.SupplyChainAgentCreateRequest{TenantID: 17, Name: "合成智能体", Reason: "approved"}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
 		t.Fatalf("missing actor must be rejected, got %v", err)
 	}
@@ -176,8 +173,8 @@ func TestSupplyChainConfigService_DeleteAgentValidatesRequestAndPropagatesReposi
 	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 0, ExpectedVersion: 3, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
 		t.Fatalf("missing agent id must be rejected, got %v", err)
 	}
-	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "   "}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
-		t.Fatalf("missing reason must be rejected, got %v", err)
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: strings.Repeat("长", 501)}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("overlong reason must be rejected, got %v", err)
 	}
 	if err := configService.DeleteAgent(tenant.WithTenantID(context.Background(), 18), 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigUnavailable) {
 		t.Fatalf("cross-tenant delete must fail closed, got %v", err)
@@ -282,4 +279,158 @@ func TestSupplyChainConfigService_SystemPromptNormalizationAndPreservation(t *te
 	if stub.calls != callsBefore {
 		t.Fatalf("invalid prompt requests must not reach repository, calls before=%d after=%d", callsBefore, stub.calls)
 	}
+}
+
+type configModelCatalogStub struct {
+	options []service.AgentModelOption
+	err     error
+	calls   int
+}
+
+func (stub *configModelCatalogStub) ListAvailableAgentModels(context.Context) ([]service.AgentModelOption, error) {
+	stub.calls++
+	return stub.options, stub.err
+}
+
+func TestSupplyChainConfigService_AgentDescriptionModelAndStatusValidation(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	catalog := &configModelCatalogStub{options: []service.AgentModelOption{
+		{Model: "enabled-model", Enabled: true},
+		{Model: "disabled-model", Enabled: false},
+	}}
+	stub := &configRepositoryStub{admin: true}
+	configService := service.NewSupplyChainConfigService(stub, catalog)
+
+	created, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "  模型智能体  ", Description: "  合成说明  ",
+		ExtractionModel: "  enabled-model  ", SystemPrompt: "  提示  ", Reason: "   ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Description != "合成说明" || created.ExtractionModel != "enabled-model" || stub.createdAgent.Description != "合成说明" ||
+		stub.createdAgent.ExtractionModel != "enabled-model" || stub.reasons[len(stub.reasons)-1] != "ui_operation:create" {
+		t.Fatalf("create must persist description/model and default reason, got created=%+v agent=%+v reason=%q", created, stub.createdAgent, stub.reasons[len(stub.reasons)-1])
+	}
+	if catalog.calls != 1 {
+		t.Fatalf("model validation must query catalog once, got %d", catalog.calls)
+	}
+
+	callsBefore := stub.calls
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "未知模型", ExtractionModel: "missing-model",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("unknown model must be rejected as invalid, got %v", err)
+	}
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "禁用模型", ExtractionModel: "disabled-model",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("disabled model must be rejected as invalid, got %v", err)
+	}
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "超长说明", Description: strings.Repeat("说", 1001),
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("overlong description must be rejected, got %v", err)
+	}
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "空字符说明", Description: "bad\x00description",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("NUL description must be rejected, got %v", err)
+	}
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "超长模型", ExtractionModel: strings.Repeat("m", 129),
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("overlong extraction model must be rejected, got %v", err)
+	}
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "已撤销状态", Status: model.SupplyChainStatusRevoked,
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("create must reject revoked status, got %v", err)
+	}
+	if stub.calls != callsBefore {
+		t.Fatalf("invalid create requests must not reach repository, got %d calls", stub.calls-callsBefore)
+	}
+
+	defaultModelCreate, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "默认模型智能体",
+	})
+	if err != nil || defaultModelCreate.ExtractionModel != "" {
+		t.Fatalf("empty extraction model must use environment default without catalog query: %+v err=%v", defaultModelCreate, err)
+	}
+	if catalog.calls != 3 {
+		t.Fatalf("empty model must not query catalog, got %d calls", catalog.calls)
+	}
+
+	updated, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 1, Description: stringPointer("  更新说明  "), ExtractionModel: stringPointer("  "), Reason: "  ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != model.SupplyChainStatusActive || stub.updatedAgent.Description != "更新说明" ||
+		stub.updatedAgent.ExtractionModel != "" || stub.updatedAgent.PreserveExtractionModel ||
+		stub.updatedAgent.PreserveDescription || stub.reasons[len(stub.reasons)-1] != "ui_operation:update" {
+		t.Fatalf("update must clear model and store description/status with default reason, got updated=%+v agent=%+v reason=%q", updated, stub.updatedAgent, stub.reasons[len(stub.reasons)-1])
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "模型智能体", Status: model.SupplyChainStatusDisabled, ExpectedVersion: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !stub.updatedAgent.PreserveDescription || !stub.updatedAgent.PreserveExtractionModel || !stub.updatedAgent.PreserveSystemPrompt {
+		t.Fatalf("omitted fields must preserve existing values, got %+v", stub.updatedAgent)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "模型智能体", Status: model.SupplyChainStatusRevoked, ExpectedVersion: 3,
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("update must reject revoked status, got %v", err)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 3, ExtractionModel: stringPointer("missing-model"),
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("update unknown model must be rejected, got %v", err)
+	}
+
+	callsBefore = stub.calls
+	unavailableService := service.NewSupplyChainConfigService(stub, &configModelCatalogStub{err: errors.New("catalog down")})
+	if _, err := unavailableService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "目录失败", ExtractionModel: "enabled-model",
+	}); !errors.Is(err, service.ErrSupplyChainConfigModelUnavailable) {
+		t.Fatalf("catalog failure must fail closed, got %v", err)
+	}
+	nilCatalogService := service.NewSupplyChainConfigService(stub)
+	if _, err := nilCatalogService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "无目录", ExtractionModel: "enabled-model",
+	}); !errors.Is(err, service.ErrSupplyChainConfigModelUnavailable) {
+		t.Fatalf("missing catalog must fail closed, got %v", err)
+	}
+	if stub.calls != callsBefore {
+		t.Fatalf("catalog failures must not reach repository, got %d calls", stub.calls-callsBefore)
+	}
+
+	deleteCallsBefore := stub.calls
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{
+		TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.reasons[len(stub.reasons)-1] != "ui_operation:delete" || stub.calls != deleteCallsBefore+1 {
+		t.Fatalf("delete without reason must use default reason, got reasons=%v calls=%d", stub.reasons, stub.calls-deleteCallsBefore)
+	}
+	if _, err := configService.UpdateBinding(ctx, 23, service.SupplyChainBindingUpdateRequest{
+		TenantID: 17, ChannelAccountID: "31", AgentID: 101, Enabled: false, ExpectedVersion: 1, Reason: " ",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("binding update must still require reason, got %v", err)
+	}
+	if _, err := configService.SaveAccountBinding(ctx, 23, service.SupplyChainAccountBindingSaveRequest{
+		TenantID: 17, ChannelAccountID: "31", AgentID: 101, Enabled: false, Reason: " ",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("account binding save must still require reason, got %v", err)
+	}
+}
+
+func stringPointer(value string) *string {
+	return &value
 }

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"hivemtk-user/internal/app"
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/repository"
@@ -11,8 +12,9 @@ import (
 )
 
 func RegisterSupplyChainConfigRoutes(auth *gin.RouterGroup, database *gorm.DB) {
+	modelCatalog := service.NewLLMRoutingService(app.GetGlobalDispatcher(), repository.NewLLMProviderRepository())
 	configController := controller.NewSupplyChainConfigController(
-		service.NewSupplyChainConfigService(repository.NewSupplyChainConfigRepositoryWithDB(database)),
+		service.NewSupplyChainConfigService(repository.NewSupplyChainConfigRepositoryWithDB(database), modelCatalog),
 	)
 	group := auth.Group("/supply-chain/config", middleware.RequireAdminMiddleware())
 	group.GET("/agents", configController.ListAgents)

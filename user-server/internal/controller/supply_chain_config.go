@@ -178,6 +178,8 @@ func respondSupplyChainConfigError(ctx *gin.Context, err error) {
 		response.Error(ctx, http.StatusUnauthorized, "缺少供应链配置上下文")
 	case errors.Is(err, service.ErrSupplyChainConfigInvalid):
 		response.Error(ctx, http.StatusBadRequest, "无效的供应链配置")
+	case errors.Is(err, service.ErrSupplyChainConfigModelUnavailable):
+		response.Error(ctx, http.StatusServiceUnavailable, "供应链模型配置暂不可用")
 	case errors.Is(err, service.ErrSupplyChainConfigVersionConflict):
 		response.Error(ctx, http.StatusConflict, "供应链配置版本冲突")
 	case errors.Is(err, service.ErrSupplyChainConfigNotFound):
