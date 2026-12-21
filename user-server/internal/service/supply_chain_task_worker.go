@@ -997,14 +997,15 @@ func supplyChainModelItemDraftFields(role string, item SupplyChainExtractionMode
 	}
 	if item.QuantityDelivery != nil {
 		values := map[string]string{}
-		if strings.TrimSpace(item.QuantityDelivery.MinQuantity) != "" {
-			values["min_quantity"] = item.QuantityDelivery.MinQuantity
-		}
-		if strings.TrimSpace(item.QuantityDelivery.MaxQuantity) != "" {
-			values["max_quantity"] = item.QuantityDelivery.MaxQuantity
-		}
 		if strings.TrimSpace(item.QuantityDelivery.Quantity) != "" {
 			values["quantity"] = item.QuantityDelivery.Quantity
+		} else {
+			if strings.TrimSpace(item.QuantityDelivery.MinQuantity) != "" {
+				values["min_quantity"] = item.QuantityDelivery.MinQuantity
+			}
+			if strings.TrimSpace(item.QuantityDelivery.MaxQuantity) != "" {
+				values["max_quantity"] = item.QuantityDelivery.MaxQuantity
+			}
 		}
 		if strings.TrimSpace(item.QuantityDelivery.Unit) != "" {
 			values["unit"] = item.QuantityDelivery.Unit

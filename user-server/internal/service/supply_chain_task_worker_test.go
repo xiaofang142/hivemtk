@@ -473,6 +473,117 @@ func TestSupplyChainExtractionWorker_PersistsStructuredSemanticFactsAndActivates
 	}
 }
 
+func TestSupplyChainExtractionModelItemDraftFieldsNormalizesQuantityDelivery(t *testing.T) {
+	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	source := &model.MessageHub{
+		ID: 809, TenantID: 71, AccountID: "account-17", ConversationID: "conversation-4",
+		Platform: "synthetic", SenderID: "customer-23", Direction: "inbound",
+		Content: "需要20位达人", SentAt: occurredAt, OccurredAt: &occurredAt,
+	}
+	for _, test := range []struct {
+		name             string
+		quantityDelivery *SupplyChainExtractionModelQuantityDelivery
+		want             map[string]string
+	}{
+		{
+			name: "quantity_and_equal_range",
+			quantityDelivery: &SupplyChainExtractionModelQuantityDelivery{
+				Quantity: "20", MinQuantity: "20", MaxQuantity: "20", Unit: "位达人",
+			},
+			want: map[string]string{"quantity": "20", "unit": "位达人"},
+		},
+		{
+			name: "quantity_with_conflicting_range",
+			quantityDelivery: &SupplyChainExtractionModelQuantityDelivery{
+				Quantity: "20", MinQuantity: "10", MaxQuantity: "30", Unit: "位达人",
+			},
+			want: map[string]string{"quantity": "20", "unit": "位达人"},
+		},
+		{
+			name: "quantity_with_reversed_range_and_unknown",
+			quantityDelivery: &SupplyChainExtractionModelQuantityDelivery{
+				Quantity: "20", MinQuantity: "30", MaxQuantity: "10", Unit: "位达人", QuantityUnknown: true,
+			},
+			want: map[string]string{"quantity": "20", "unit": "位达人", "quantity_unknown": "true"},
+		},
+		{
+			name: "range_only",
+			quantityDelivery: &SupplyChainExtractionModelQuantityDelivery{
+				MinQuantity: "2", MaxQuantity: "5", Unit: "件",
+			},
+			want: map[string]string{"min_quantity": "2", "max_quantity": "5", "unit": "件"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			item := SupplyChainExtractionModelItem{
+				Title: "达人投放", ProductServiceType: "达人投放", Description: "需要20位达人",
+				QuantityDelivery: test.quantityDelivery,
+			}
+			fields, failure := supplyChainModelItemDraftFields(model.SupplyChainRoleSeller, item, source)
+			if failure != "" {
+				t.Fatalf("数量交付归一不应失败: %s", failure)
+			}
+			if len(fields.QuantityDelivery) != len(test.want) {
+				t.Fatalf("数量交付字段数量错误: %+v 期望 %+v", fields.QuantityDelivery, test.want)
+			}
+			for key, want := range test.want {
+				if fields.QuantityDelivery[key] != want {
+					t.Fatalf("数量交付字段 %s=%q 期望 %q: %+v", key, fields.QuantityDelivery[key], want, fields.QuantityDelivery)
+				}
+			}
+		})
+	}
+	t.Run("empty_map", func(t *testing.T) {
+		normalized, err := NormalizeSupplyChainQuantityDelivery(map[string]string{})
+		if err != nil || normalized == nil || len(normalized) != 0 {
+			t.Fatalf("空数量交付 map 应保持空结果: %+v err=%v", normalized, err)
+		}
+	})
+	t.Run("empty_quantity_delivery", func(t *testing.T) {
+		item := SupplyChainExtractionModelItem{
+			Title: "达人投放", ProductServiceType: "达人投放", Description: "需要20位达人",
+			QuantityDelivery: &SupplyChainExtractionModelQuantityDelivery{},
+		}
+		fields, failure := supplyChainModelItemDraftFields(model.SupplyChainRoleSeller, item, source)
+		if failure != "" || fields.QuantityDelivery == nil || len(fields.QuantityDelivery) != 0 {
+			t.Fatalf("空数量交付对象应保持空结果: %+v failure=%s", fields.QuantityDelivery, failure)
+		}
+	})
+}
+
+func TestSupplyChainExtractionWorker_PrefersExactQuantityOverRange(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-quantity-range")
+	fixture.setSourceContent("需要20位达人做达人投放，预算面议，下月交付")
+	item := SupplyChainExtractionModelItem{
+		Title: "达人投放", ProductServiceType: "达人投放", Description: "需要20位达人",
+		Price: "预算面议", TimeWindow: "下月",
+		QuantityDelivery: &SupplyChainExtractionModelQuantityDelivery{
+			Quantity: "20", MinQuantity: "20", MaxQuantity: "20", Unit: "位达人",
+		},
+		Evidence: []SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", "达人投放"),
+			workerModelEvidence("product_service_type", "达人投放"),
+			workerModelEvidence("description", "需要20位达人"),
+			workerModelEvidence("price", "预算面议"),
+			workerModelEvidence("time_window", "下月交付"),
+			workerModelEvidence("quantity_delivery", "20位达人"),
+		},
+	}
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Buyers: []SupplyChainExtractionModelItem{item}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || result.ContractStatus != SupplyChainExtractionContractStatusSucceeded || result.ItemCount != 1 {
+		t.Fatalf("数量与区间同时给出时提取不应失败: result=%+v err=%v", result, err)
+	}
+	_, revision := fixture.loadItem(result.ItemIDs[0])
+	quantity := decodeSupplyChainWorkerJSON(t, revision.QuantityDeliveryJSON)
+	if len(quantity) != 2 || quantity["quantity"] != "20" || quantity["unit"] != "位达人" {
+		t.Fatalf("应保留精确数量与单位并忽略区间: %s", revision.QuantityDeliveryJSON)
+	}
+}
+
 func TestSupplyChainExtractionWorker_BlocksThirdPartyNegativeResolvedAndCorrectionFromActivation(t *testing.T) {
 	run := func(t *testing.T, taskID string, content string, role string, item SupplyChainExtractionModelItem, wantStatus string, wantPrincipal string, wantRelation string) model.SupplyChainItem {
 		t.Helper()
