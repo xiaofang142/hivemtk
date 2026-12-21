@@ -2442,3 +2442,31 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 ### 说明
 - 测试智能体/账号/绑定/scope/合成任务条目保留用于线上复查；识别码不在文档中记录。
 - 首次 24 条模板渲染失败通知为验收过程产物，保留 failed 状态不重发；修复后验证成功的 4 条为最终通知效果证据。
+
+## 2026-12-21 客户 360 关联跳转、通知完整详情链接与全链路测试
+
+### 代码提交（均已推送 gitee-upstream/upstream master）
+- `4a00e3ee6` feat(supply-chain): link notifications fully and connect customer 360 navigation
+  - 通知：`supplyChainNotificationDetailLink` 使用合法 https 前端基址（参数中心 `urls.frontend_url` 优先，其次环境变量 `FRONTEND_URL`）生成 `https://<frontend>/#/supply-chain/notifications/<event>/recipients/<recipient>`，无合法基址时回退相对路径；模板链接校验允许安全 `#/` fragment，继续拒绝 javascript/http/未授权 query/路径穿越/反斜杠/相对 hash；模板变量 `detail_url`、发送请求 `DetailLink` 与站内通知 `Notification.Link` 共用。
+  - 客户 ID 映射：供应链条目仍以外部发送者 ID 存储，但查询/通知详情/授权按 CRM 客户 UUID 解析。`resolveSupplyChainCustomerForItem` 增加按 `unified_id` 首冒号后缀反查真实客户；`ResolveQueryCustomerID` 兼容 UUID 与 legacy sender ID；`customer360` 查询先加载授权范围内条目与配对再按目标客户过滤，保留对侧配对信息；通知详情 buyer/seller `customer_id` 返回 CRM UUID，ACL 同时兼容解析后 UUID 与历史原始值。
+  - 前端：客户 360 供应链面板客户名/匹配对方/来源历史/消息中心原文可点击跳转真实客户；沟通记录面板匹配对方可跳转，来源历史带 account_id/session_id/message_id/author_id；客户 360 初始化与监听 `tab=communications`，自动加载沟通记录并按会话/消息过滤；匹配对方链接统一使用 CRM UUID。
+- `5a990c350` fix(user-web): auto-load customer 360 communication history（补充 `auto-load`，来源历史点击后直接加载线索与撮合）。
+- `5c5e90a25` fix(supply-chain): ignore non-https frontend param for notification links（生产参数中心 `urls.frontend_url` 全局值为 `http://localhost:3000`，非 https 不再覆盖 `FRONTEND_URL=https://work.xapptool.cn`；合法 https 参数仍按租户优先）。
+
+### 测试与检查
+- 后端：
+  - `go test ./internal/repository -run 'TestSupplyChainQueryDataProvider' -count=1` 通过，新增 `TestSupplyChainQueryDataProviderResolvesCRMCustomerAndLegacySenderIdentifiers` 覆盖 `customers.id=UUID`、`unified_id=douyin:<senderID>`、条目 `customer_id=senderID` 的过滤与证明请求解析。
+  - `go test ./internal/repository ./internal/service ./internal/router -run 'SupplyChain(Query|Notification|Customer|Employee|Action|Detail|Source)' -count=1` 通过；`go test ./internal/service ./internal/router -run SupplyChain -count=1` 通过（service 59.139s、router 31.561s）。
+  - 通知链接补充测试：合法前端 hash 完整链接、无效基址回退、参数中心非 https 值回退到环境变量、合法 https 参数优先、恶意 fragment/链接拒绝；`go test ./internal/service -run 'TestSupplyChainNotificationDetailLink|TestSupplyChainNotificationTemplateAllowsSafeFrontendHashLinkOnly' -count=1` 通过。
+- 前端：`npx vitest run tests/unit/supply_chain_entries.test.js tests/unit/supply_chain_workspace.test.js tests/unit/customer360* tests/unit/supply_chain_*.test.js` 9 文件 95 用例通过；最终改动后定向 3 文件 31 用例通过。
+
+### 生产发布
+- 后端最终代码 `5c5e90a25`：通过 clean worktree 执行 `deploy/deploy-api.sh --skip-tests`；二进制 sha256=`73ff028c17db31e3…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-132239`；容器启动 `2026-12-21T05:28:36.665002059Z`；容器内及公网健康检查通过，默认口令探针 GREEN；无新增迁移。
+- 前端最终代码 `5a990c350`：buildId `5a990c350-1797830255000`，buildTime `2026-12-21T05:17:41.931Z`，入口 `assets/index-C9u2RI4a.js`；快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261221-131744.tgz`（仅保留最新一份）；本地/远端 sha256 一致：`index.html` `2263271df1227b792178f359d9631ce0b30f386ddee2e0d8ec5d394ebf161a67`、`version.json` `ba3884eeb9f37af69f92f7408ec1614255e2b3341189e497d30df70ac49c6c49`；`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- 生产授权配置：因供应链对象范围按显式 `business_account_authorizations` 授权（admin 角色不自动放行，保持既有安全模型），为 tenant 18 管理员 user_id=18 保存 11 条活跃渠道账号 read 授权（记录 id 3–13，覆盖账号 4/10/11/12/13/21/22/23/27/28/45）。
+
+### 线上逐元素验证（ego-browser TaskSpace `hivemtk-online`，显式元素操作）
+- API：`/api/supply-chain/customer360?customer_id=fa419bcf-c98a-4ab1-8073-fcbf1c736ffc&include_historical=true` 返回 `status=matched`、buyer `total_items=1`、客户 UUID `fa419bcf-c98a-4ab1-8073-fcbf1c736ffc`、`线上验收买方二`、可见匹配 2，对侧 `customer_id` 为 CRM UUID（`b4e6be29-404b-48de-9fd0-603c877cdf36` `线上验收卖方` 等）；传 legacy sender ID `sc-online-buyer2-1221123132` 返回相同 CRM 客户结果；卖方 UUID `b4e6be29-404b-48de-9fd0-603c877cdf36` 返回 seller `total_items=2`、匹配对侧为 CRM UUID；`/api/supply-chain/chat?customer_id=<买方UUID>` 返回 `status=matched` 与 2 条匹配。
+- 页面：打开买方客户 360 的「供应链需求与资源」面板显示买方条目与匹配对方「线上验收卖方」；点击匹配对方按钮跳转到 `https://work.xapptool.cn/#/customer360/list?id=b4e6be29-404b-48de-9fd0-603c877cdf36&tab=supplyChain` 并显示卖方客户页。回到买方页面点击证据「CRM 来源历史」跳转到 `tab=communications` 且带 `account_id=45&session_id=sc-online-conv-1221123132-buyer2&message_id=166123&author_id=sc-online-buyer2-1221123132`，沟通记录自动加载并显示关联条目、可见匹配 2 与匹配对方链接；点击沟通面板匹配对方按钮跳转到卖方客户 UUID 页面。
+- 通知完整链接：生产 `FRONTEND_URL=https://work.xapptool.cn`，参数中心非 https 默认值已由 `5c5e90a25` 回退逻辑忽略；新增单测验证输出为 `https://work.xapptool.cn/#/supply-chain/notifications/<event>/recipients/<recipient>` 且通过模板链接校验，不指向 API 域。本轮未发送新的真实外发消息。
+- 说明：未覆盖其他会话未提交的 `AGENTS.md`、`supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go` 及并行前端改动。
