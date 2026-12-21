@@ -69,6 +69,7 @@ var customerOwnedTables = []string{
 	"supply_chain_item_evidence", "supply_chain_item_projections", "supply_chain_item_revisions",
 	"supply_chain_items", "supply_chain_knowledge_facts", "supply_chain_match_pairs",
 	"supply_chain_match_scope_audit_events", "supply_chain_match_scope_authorizations",
+	"supply_chain_match_item_triggers",
 	"supply_chain_match_task_states", "supply_chain_notification_events",
 	"supply_chain_notification_recipients", "supply_chain_notification_template_releases",
 	"supply_chain_notification_template_revisions", "supply_chain_notification_template_states",
