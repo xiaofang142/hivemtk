@@ -233,6 +233,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { listCompetitors, createCompetitor, updateCompetitor, deleteCompetitor } from '@/api/geoProbe.js'
 
 const list = ref([])
@@ -293,10 +294,14 @@ function addPath() {
 }
 
 async function onSave() {
-  if (!form.value.name || !form.value.domain) {
+  const name = (form.value.name || '').trim()
+  const domain = (form.value.domain || '').trim()
+  if (!name || !domain) {
     ElMessage.warning('名称和域名必填')
     return
   }
+  form.value.name = name
+  form.value.domain = domain
   saving.value = true
   try {
     if (editing.value) {
@@ -309,7 +314,7 @@ async function onSave() {
     dialogVisible.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.response?.data?.message || '保存失败')
+    if (!isUserReportedError(e)) ElMessage.error(e?.response?.data?.message || '保存失败')
   } finally {
     saving.value = false
   }

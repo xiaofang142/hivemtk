@@ -96,6 +96,8 @@ func normalizeCompetitorPaths(paths []string) ([]string, error) {
 }
 
 func (s *GeoCompetitorService) CreateCompetitor(ctx context.Context, dto CompetitorDTO) (*CompetitorDTO, error) {
+	dto.Name = strings.TrimSpace(dto.Name)
+	dto.Domain = strings.TrimSpace(dto.Domain)
 	if dto.Name == "" || dto.Domain == "" {
 		return nil, fmt.Errorf("name and domain are required")
 	}
@@ -138,8 +140,13 @@ func (s *GeoCompetitorService) UpdateCompetitor(ctx context.Context, id uint, dt
 	if err != nil {
 		return nil, err
 	}
+	dto.Name = strings.TrimSpace(dto.Name)
+	if dto.Name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
 	// 域名为空表示保持原域名（部分更新语义）：前端编辑竞品时经常只改优先级/路径，
 	// 不重新输入域名；强制要求会逼调用方回填 domain，缺省即 400。
+	dto.Domain = strings.TrimSpace(dto.Domain)
 	domain := c.Domain
 	if dto.Domain != "" {
 		domain, err = normalizeCompetitorDomain(dto.Domain)
