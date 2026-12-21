@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
 
@@ -542,6 +544,71 @@ func TestSupplyChainMigrationEnforcesOutboxDeliveryHistoryConstraintsAndImmutabi
 	})
 	if mutationError == nil {
 		t.Fatal("投递历史不可修改")
+	}
+}
+
+func TestSupplyChainMigration_RejectsBindingAgentZeroAndCrossTenantReferences(t *testing.T) {
+	database := testutil.NewTestDB(t)
+	ctx := tenant.WithTenantID(t.Context(), 912021)
+	if err := NewSupplyChainMigration(database).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var validated bool
+	if err := database.Raw("SELECT convalidated FROM pg_constraint WHERE conname = ? AND conrelid = 'supply_chain_account_bindings'::regclass", "fk_supply_chain_binding_agent_tenant").Scan(&validated).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !validated {
+		t.Fatal("binding agent foreign key must be validated")
+	}
+	agent := model.SupplyChainAgent{TenantID: 912021, Name: "binding-fk-agent", Status: model.SupplyChainStatusActive}
+	if err := database.Create(&agent).Error; err != nil {
+		t.Fatal(err)
+	}
+	var binding model.SupplyChainAccountBinding
+	if err := database.Transaction(func(transaction *gorm.DB) error {
+		if err := transaction.Exec("SET LOCAL session_replication_role = 'origin'").Error; err != nil {
+			return err
+		}
+		binding = model.SupplyChainAccountBinding{TenantID: 912021, ChannelAccountID: "binding-fk-account", AgentID: agent.ID, Version: 1}
+		return transaction.Create(&binding).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name    string
+		agentID uint64
+	}{
+		{name: "zero agent id", agentID: 0},
+		{name: "missing agent", agentID: agent.ID + 2000},
+	}
+	for _, test := range cases {
+		err := database.Transaction(func(transaction *gorm.DB) error {
+			if err := transaction.Exec("SET LOCAL session_replication_role = 'origin'").Error; err != nil {
+				return err
+			}
+			return transaction.Exec("UPDATE supply_chain_account_bindings SET agent_id = ? WHERE tenant_id = ? AND id = ?", test.agentID, 912021, binding.ID).Error
+		})
+		var postgresError *pgconn.PgError
+		if !errors.As(err, &postgresError) || postgresError.Code != "23503" {
+			t.Fatalf("%s update must violate binding agent foreign key with 23503, got %v", test.name, err)
+		}
+	}
+	crossTenantError := database.Transaction(func(transaction *gorm.DB) error {
+		if err := transaction.Exec("SET LOCAL session_replication_role = 'origin'").Error; err != nil {
+			return err
+		}
+		return transaction.Exec("INSERT INTO supply_chain_account_bindings (tenant_id, channel_account_id, agent_id) VALUES (?, ?, ?)", 912022, "binding-fk-cross-account", agent.ID).Error
+	})
+	var postgresError *pgconn.PgError
+	if !errors.As(crossTenantError, &postgresError) || postgresError.Code != "23503" {
+		t.Fatalf("cross-tenant binding insert must violate foreign key with 23503, got %v", crossTenantError)
+	}
+	var stored model.SupplyChainAccountBinding
+	if err := database.Where("tenant_id = ? AND id = ?", 912021, binding.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.AgentID != agent.ID {
+		t.Fatalf("rejected binding updates must leave agent id intact, got %d", stored.AgentID)
 	}
 }
 

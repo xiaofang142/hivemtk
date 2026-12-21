@@ -134,7 +134,55 @@ describe('渠道账号绑定供应链智能体', () => {
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
       expect(saveSupplyChainAccountBinding).not.toHaveBeenCalled()
-      expect(ElMessage.warning).toHaveBeenCalledWith('请选择供应链智能体')
+      expect(ElMessage.warning).toHaveBeenCalledWith('请选择已启用的供应链智能体')
+    } finally { wrapper.unmount() }
+  })
+
+  it('非启用供应链智能体选项禁用且校验拦截保存', async () => {
+    listSupplyChainAgents.mockResolvedValue([
+      { id: 75, name: '供应链智能体', status: 'active', version: 1 },
+      { id: 76, name: '已撤销智能体', status: 'revoked', version: 3 },
+      { id: 77, name: '已停用智能体', status: 'disabled', version: 1 }
+    ])
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="supply-chain-enabled"]').trigger('click')
+      await settle(wrapper)
+      const options = wrapper.findAll('select[aria-label="选择供应链智能体"] option')
+      expect(options.find(option => option.text() === '供应链智能体').attributes('disabled')).toBeUndefined()
+      expect(options.find(option => option.text() === '已撤销智能体').attributes('disabled')).not.toBeUndefined()
+      expect(options.find(option => option.text() === '已停用智能体').attributes('disabled')).not.toBeUndefined()
+      await wrapper.get('select[aria-label="选择供应链智能体"]').setValue('76')
+      await settle(wrapper)
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      expect(saveSupplyChainAccountBinding).not.toHaveBeenCalled()
+      expect(ElMessage.warning).toHaveBeenCalledWith('请选择已启用的供应链智能体')
+    } finally { wrapper.unmount() }
+  })
+
+  it('关闭供应链开关保存时保留已有绑定智能体且不提交零值', async () => {
+    listSupplyChainAgents.mockResolvedValue([
+      { id: 75, name: '供应链智能体', status: 'revoked', version: 3 }
+    ])
+    listSupplyChainBindings.mockResolvedValue([
+      { id: 9, channel_account_id: '1', agent_id: 75, enabled: false, version: 2 }
+    ])
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await settle(wrapper)
+      await clickButton(wrapper, '保存')
+      expect(saveSupplyChainAccountBinding).toHaveBeenCalledWith({
+        channel_account_id: '1',
+        agent_id: 75,
+        enabled: false,
+        reason: '渠道账号页同步绑定'
+      })
+      expect(saveSupplyChainAccountBinding.mock.calls.some(([payload]) => payload.agent_id === 0)).toBe(false)
     } finally { wrapper.unmount() }
   })
 })

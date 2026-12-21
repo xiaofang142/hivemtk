@@ -118,6 +118,7 @@
               link
               type="primary"
               data-testid="agent-edit"
+              :disabled="row.status === 'revoked'"
               @click="openAgentEdit(row)"
             >
               {{ t('supplyChain.agents.edit') }}
@@ -126,6 +127,7 @@
               link
               type="primary"
               data-testid="agent-toggle"
+              :disabled="row.status === 'revoked'"
               @click="openAgentToggle(row)"
             >
               {{ row.status === 'active' ? t('supplyChain.agents.disable') : t('supplyChain.agents.enable') }}
@@ -134,6 +136,7 @@
               link
               type="danger"
               data-testid="agent-delete"
+              :disabled="row.status === 'revoked'"
               @click="openAgentDelete(row)"
             >
               {{ t('supplyChain.agents.delete') }}

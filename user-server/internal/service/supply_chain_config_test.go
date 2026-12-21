@@ -12,25 +12,32 @@ import (
 )
 
 type configRepositoryStub struct {
-	admin          bool
-	agents         []model.SupplyChainAgent
-	bindings       []model.SupplyChainAccountBinding
-	binding        *model.SupplyChainAccountBinding
-	createdAgent   model.SupplyChainAgent
-	updatedAgent   model.SupplyChainAgent
-	upserted       model.SupplyChainAccountBinding
-	reasons        []string
-	deletedAgentID uint
-	err            error
-	calls          int
+	admin           bool
+	agents          []model.SupplyChainAgent
+	bindings        []model.SupplyChainAccountBinding
+	binding         *model.SupplyChainAccountBinding
+	createdAgent    model.SupplyChainAgent
+	updatedAgent    model.SupplyChainAgent
+	upserted        model.SupplyChainAccountBinding
+	reasons         []string
+	deletedAgentID  uint
+	deletedTenantID uint
+	deletedActorID  uint
+	deletedVersion  uint
+	err             error
+	calls           int
 }
 
 func (stub *configRepositoryStub) IsTenantAdmin(context.Context, uint, uint) (bool, error) {
 	return stub.admin, nil
 }
 
-func (stub *configRepositoryStub) DeleteAgent(_ context.Context, _ uint, _ uint, agentID uint, _ uint, reason string) error {
+func (stub *configRepositoryStub) DeleteAgent(_ context.Context, actor uint, tenantID uint, agentID uint, expectedVersion uint, reason string) error {
+	stub.calls++
+	stub.deletedActorID = actor
+	stub.deletedTenantID = tenantID
 	stub.deletedAgentID = agentID
+	stub.deletedVersion = expectedVersion
 	stub.reasons = append(stub.reasons, reason)
 	return stub.err
 }
@@ -153,6 +160,70 @@ func TestSupplyChainConfigService_PreviewRequiresAdminAndReportsMissingEnablePre
 	}
 	if _, err := service.NewSupplyChainConfigService(nil).ListAgents(ctx, 17, 23); !errors.Is(err, service.ErrSupplyChainConfigUnavailable) {
 		t.Fatalf("nil repository must be unavailable, got %v", err)
+	}
+}
+
+func TestSupplyChainConfigService_DeleteAgentValidatesRequestAndPropagatesRepositoryErrors(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	stub := &configRepositoryStub{admin: true}
+	configService := service.NewSupplyChainConfigService(stub)
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 0, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("zero expected version must be rejected, got %v", err)
+	}
+	if err := configService.DeleteAgent(ctx, 0, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("missing actor must be rejected, got %v", err)
+	}
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 0, ExpectedVersion: 3, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("missing agent id must be rejected, got %v", err)
+	}
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "   "}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("missing reason must be rejected, got %v", err)
+	}
+	if err := configService.DeleteAgent(tenant.WithTenantID(context.Background(), 18), 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigUnavailable) {
+		t.Fatalf("cross-tenant delete must fail closed, got %v", err)
+	}
+	if stub.calls != 0 {
+		t.Fatalf("invalid delete requests must not reach repository, got %d calls", stub.calls)
+	}
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 3, Reason: "  撤销  "}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.deletedActorID != 23 || stub.deletedTenantID != 17 || stub.deletedAgentID != 101 || stub.deletedVersion != 3 || stub.reasons[len(stub.reasons)-1] != "撤销" {
+		t.Fatalf("delete must pass authenticated identity and trimmed request, got %+v", stub)
+	}
+	stub.err = service.ErrSupplyChainConfigVersionConflict
+	if err := configService.DeleteAgent(ctx, 23, service.SupplyChainAgentDeleteRequest{TenantID: 17, AgentID: 101, ExpectedVersion: 4, Reason: "撤销"}); !errors.Is(err, service.ErrSupplyChainConfigVersionConflict) {
+		t.Fatalf("repository version conflict must propagate, got %v", err)
+	}
+}
+
+func TestSupplyChainConfigService_PreviewBindingReportsRevokedAgent(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	stub := &configRepositoryStub{
+		admin: true,
+		binding: &model.SupplyChainAccountBinding{
+			TenantID: 17, ChannelAccountID: "31", AgentID: 101, Version: 4, Enabled: true,
+			AccountGroupID: "group-1", AccountGroupVersion: 2,
+		},
+		agents: []model.SupplyChainAgent{{ID: 101, TenantID: 17, Status: model.SupplyChainStatusRevoked}},
+	}
+	configService := service.NewSupplyChainConfigService(stub)
+	preview, err := configService.PreviewBinding(ctx, 17, 23, "31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.AgentStatus != model.SupplyChainStatusRevoked || preview.EffectiveEnabled || len(preview.Missing) != 1 || preview.Missing[0] != "agent_active" {
+		t.Fatalf("revoked agent preview must be reported not effective, got %+v", preview)
+	}
+	stub.binding = &model.SupplyChainAccountBinding{
+		TenantID: 17, ChannelAccountID: "32", AgentID: 101, Version: 1, Enabled: false,
+	}
+	preview, err = configService.PreviewBinding(ctx, 17, 23, "32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.AgentStatus != model.SupplyChainStatusRevoked || preview.EffectiveEnabled || len(preview.Missing) != 3 {
+		t.Fatalf("disabled revoked binding preview must report all missing prerequisites, got %+v", preview)
 	}
 }
 

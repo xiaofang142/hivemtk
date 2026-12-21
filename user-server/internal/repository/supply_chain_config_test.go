@@ -2,9 +2,11 @@ package repository_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -20,6 +22,7 @@ func supplyChainConfigTestDatabase(t *testing.T) (*gorm.DB, context.Context) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
+		&model.EmployeeNotifyPreference{},
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
@@ -30,6 +33,9 @@ func supplyChainConfigTestDatabase(t *testing.T) (*gorm.DB, context.Context) {
 		&model.SupplyChainAccountGroupSnapshot{},
 		&model.SupplyChainAccountGroupAudit{},
 		&model.SupplyChainConfigAudit{},
+		&model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainNotificationTemplateState{},
+		&model.SupplyChainNotificationTemplateRevision{},
 	).WithContext(ctx)
 	return database, ctx
 }
@@ -210,14 +216,14 @@ func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *tes
 
 func TestSupplyChainConfigRepository_DeleteAgentRequiresAdminVersionAndNoEnabledBinding(t *testing.T) {
 	database, ctx := supplyChainConfigTestDatabase(t)
-	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	admin, staff, foreignAdmin := createSupplyChainConfigUsers(t, database)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
 
-	created, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{TenantID: 7, Name: "待删除智能体"}, "initial create")
+	created, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{TenantID: 7, Name: "待删除智能体", SystemPrompt: "保留业务提示词"}, "initial create")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: created.ID, TenantID: 7, Name: "待删除智能体", Status: model.SupplyChainStatusActive}, 1, "activate"); err != nil {
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: created.ID, TenantID: 7, Name: "待删除智能体", Status: model.SupplyChainStatusActive, PreserveSystemPrompt: true}, 1, "activate"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,8 +233,24 @@ func TestSupplyChainConfigRepository_DeleteAgentRequiresAdminVersionAndNoEnabled
 	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 0, "missing version"); !errors.Is(err, repository.ErrSupplyChainConfigVersionConflict) {
 		t.Fatalf("missing expected version must conflict, got %v", err)
 	}
-	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID)+9999, 1, "unknown agent"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID)+9999, 2, "unknown agent"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
 		t.Fatalf("unknown agent must be not found, got %v", err)
+	}
+	if err := configRepository.DeleteAgent(ctx, staff.ID, 7, uint(created.ID), 2, "staff delete"); !errors.Is(err, repository.ErrSupplyChainConfigAdminForbidden) {
+		t.Fatalf("non-admin delete must be forbidden, got %v", err)
+	}
+	if err := configRepository.DeleteAgent(ctx, foreignAdmin.ID, 7, uint(created.ID), 2, "foreign admin delete"); !errors.Is(err, repository.ErrSupplyChainConfigAdminForbidden) {
+		t.Fatalf("cross-tenant administrator must be forbidden, got %v", err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 8, uint(created.ID), 2, "cross tenant"); !errors.Is(err, repository.ErrSupplyChainConfigUnavailable) {
+		t.Fatalf("cross-tenant delete must fail closed, got %v", err)
+	}
+	var rejectedAudits []model.SupplyChainConfigAudit
+	if err := database.Where("action = ? AND reason = ?", "delete_agent", "forbidden").Order("id ASC").Find(&rejectedAudits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rejectedAudits) != 2 || rejectedAudits[0].ActorUserID != staff.ID || rejectedAudits[1].ActorUserID != foreignAdmin.ID || rejectedAudits[0].EntityType != "agent" || rejectedAudits[0].EntityID != strconv.FormatUint(uint64(created.ID), 10) {
+		t.Fatalf("rejected delete attempts must be audited, got %+v", rejectedAudits)
 	}
 
 	binding := model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: "77", AgentID: created.ID, AccountGroupID: "group-77", AccountGroupVersion: 1, Enabled: true, Version: 1}
@@ -238,13 +260,28 @@ func TestSupplyChainConfigRepository_DeleteAgentRequiresAdminVersionAndNoEnabled
 	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 2, "binding still enabled"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
 		t.Fatalf("enabled binding must block delete, got %v", err)
 	}
+	var unchangedAgent model.SupplyChainAgent
+	if err := database.Where("tenant_id = ? AND id = ?", 7, created.ID).First(&unchangedAgent).Error; err != nil {
+		t.Fatal(err)
+	}
+	var unchangedBinding model.SupplyChainAccountBinding
+	if err := database.Where("tenant_id = ? AND id = ?", 7, binding.ID).First(&unchangedBinding).Error; err != nil {
+		t.Fatal(err)
+	}
+	if unchangedAgent.Status != model.SupplyChainStatusActive || unchangedAgent.Version != 2 || !unchangedBinding.Enabled || unchangedBinding.Version != 1 || unchangedBinding.AgentID != created.ID {
+		t.Fatalf("rejected delete must not mutate agent or binding, agent=%+v binding=%+v", unchangedAgent, unchangedBinding)
+	}
+	var versionsBeforeDelete int64
+	if err := database.Model(&model.SupplyChainAgentRevision{}).Where("tenant_id = ? AND agent_id = ?", 7, created.ID).Count(&versionsBeforeDelete).Error; err != nil {
+		t.Fatal(err)
+	}
+	if versionsBeforeDelete != 2 {
+		t.Fatalf("rejected delete must not create revisions, got %d", versionsBeforeDelete)
+	}
 	if err := database.Model(&model.SupplyChainAccountBinding{}).Where("tenant_id = ? AND id = ?", 7, binding.ID).Update("enabled", false).Error; err != nil {
 		t.Fatal(err)
 	}
 
-	if err := configRepository.DeleteAgent(ctx, admin.ID, 8, uint(created.ID), 2, "cross tenant"); !errors.Is(err, repository.ErrSupplyChainConfigUnavailable) {
-		t.Fatalf("cross-tenant delete must fail closed, got %v", err)
-	}
 	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 2, "release delete"); err != nil {
 		t.Fatal(err)
 	}
@@ -252,24 +289,193 @@ func TestSupplyChainConfigRepository_DeleteAgentRequiresAdminVersionAndNoEnabled
 	if err := database.Where("tenant_id = ? AND id = ?", 7, created.ID).First(&deleted).Error; err != nil {
 		t.Fatal(err)
 	}
-	if deleted.Status != model.SupplyChainStatusRevoked || deleted.Version != 3 {
+	if deleted.Status != model.SupplyChainStatusRevoked || deleted.Version != 3 || deleted.SystemPrompt != "保留业务提示词" {
 		t.Fatalf("delete must revoke and advance version, got %+v", deleted)
 	}
 	var bindingRows []model.SupplyChainAccountBinding
 	if err := database.Where("tenant_id = ?", 7).Find(&bindingRows).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(bindingRows) != 1 || bindingRows[0].AgentID != 0 {
-		t.Fatalf("disabled binding referencing deleted agent must be released, got %+v", bindingRows)
+	if len(bindingRows) != 1 || bindingRows[0].AgentID != created.ID || bindingRows[0].Enabled || bindingRows[0].Version != 1 || bindingRows[0].AccountGroupID != "group-77" {
+		t.Fatalf("revoked agent binding must retain agent reference, enabled and version, got %+v", bindingRows)
+	}
+	var revisions []model.SupplyChainAgentRevision
+	if err := database.Where("tenant_id = ? AND agent_id = ?", 7, created.ID).Order("version ASC").Find(&revisions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(revisions) != 3 || revisions[2].Version != 3 || revisions[2].Status != model.SupplyChainStatusRevoked || revisions[2].BusinessPrompt != "保留业务提示词" || revisions[2].Name != "待删除智能体" || revisions[2].CreatedBy != admin.ID {
+		t.Fatalf("revocation must append a revoked revision preserving prompt, got %+v", revisions)
 	}
 	var audits []model.SupplyChainConfigAudit
-	if err := database.Where("action = ?", "delete_agent").Find(&audits).Error; err != nil {
+	if err := database.Where("action = ? AND reason = ?", "delete_agent", "release delete").Find(&audits).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(audits) != 1 || audits[0].ActorUserID != admin.ID || audits[0].OldVersion != 2 || audits[0].NewVersion != 3 {
 		t.Fatalf("delete audit must be recorded once, got %+v", audits)
 	}
+	detail := map[string]any{}
+	if err := json.Unmarshal([]byte(audits[0].DetailJSON), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail["name"] != "待删除智能体" || detail["previous_status"] != model.SupplyChainStatusActive || detail["new_status"] != model.SupplyChainStatusRevoked {
+		t.Fatalf("delete audit detail is incorrect: %s", audits[0].DetailJSON)
+	}
 	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 3, "repeat delete"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
 		t.Fatalf("already revoked agent must be not found, got %v", err)
+	}
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: created.ID, TenantID: 7, Name: "待删除智能体", Status: model.SupplyChainStatusActive, PreserveSystemPrompt: true}, 3, "revive revoked"); !errors.Is(err, repository.ErrSupplyChainConfigNotFound) {
+		t.Fatalf("revoked agent must not be revived by update, got %v", err)
+	}
+	var finalAgent model.SupplyChainAgent
+	if err := database.Where("tenant_id = ? AND id = ?", 7, created.ID).First(&finalAgent).Error; err != nil {
+		t.Fatal(err)
+	}
+	var finalRevisions int64
+	if err := database.Model(&model.SupplyChainAgentRevision{}).Where("tenant_id = ? AND agent_id = ?", 7, created.ID).Count(&finalRevisions).Error; err != nil {
+		t.Fatal(err)
+	}
+	var finalDeleteAudits int64
+	if err := database.Model(&model.SupplyChainConfigAudit{}).Where("action = ? AND reason = ?", "delete_agent", "release delete").Count(&finalDeleteAudits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if finalAgent.Status != model.SupplyChainStatusRevoked || finalAgent.Version != 3 || finalRevisions != 3 || finalDeleteAudits != 1 {
+		t.Fatalf("repeat delete and revive attempts must have no side effects, agent=%+v revisions=%d audits=%d", finalAgent, finalRevisions, finalDeleteAudits)
+	}
+}
+
+func TestSupplyChainConfigRepository_RevokedAgentBindingRules(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+	channel := model.Channel{TenantID: 7, Name: "撤销测试渠道", Code: "wecom", Enabled: true}
+	if err := database.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountIDs := make([]string, 0, 2)
+	for index, name := range []string{"撤销账号甲", "撤销账号乙"} {
+		account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: name, Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "revoked-binding-account-" + strconv.Itoa(index)}
+		if err := database.Create(&account).Error; err != nil {
+			t.Fatal(err)
+		}
+		accountIDs = append(accountIDs, strconv.FormatUint(uint64(account.ID), 10))
+	}
+	agent, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{TenantID: 7, Name: "撤销绑定智能体", SystemPrompt: "撤销测试提示词"}, "create agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err = configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: agent.ID, TenantID: 7, Name: "撤销绑定智能体", Status: model.SupplyChainStatusActive, PreserveSystemPrompt: true}, agent.Version, "activate agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountIDs[0], AgentID: agent.ID}, false, 0, "create disabled binding"); err != nil {
+		t.Fatal(err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(agent.ID), agent.Version, "revoke with disabled binding"); err != nil {
+		t.Fatal(err)
+	}
+	revokedUpsert, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountIDs[0], AgentID: agent.ID}, false, 1, "keep revoked binding disabled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revokedUpsert.AgentID != agent.ID || revokedUpsert.Enabled || revokedUpsert.Version != 2 {
+		t.Fatalf("revoked agent binding must remain savable when disabled, got %+v", revokedUpsert)
+	}
+	if _, err := configRepository.UpsertBinding(ctx, admin.ID, model.SupplyChainAccountBinding{TenantID: 7, ChannelAccountID: accountIDs[0], AgentID: agent.ID}, true, revokedUpsert.Version, "enable revoked binding"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("enabling binding for revoked agent must be rejected, got %v", err)
+	}
+	savedDisabled, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountIDs[1], agent.ID, false, "save disabled binding for revoked agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedDisabled.AgentID != agent.ID || savedDisabled.Enabled || savedDisabled.Version != 1 {
+		t.Fatalf("revoked agent binding must be savable disabled through account binding save, got %+v", savedDisabled)
+	}
+	if _, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountIDs[1], agent.ID, true, "enable revoked binding through account save"); !errors.Is(err, repository.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("enabling revoked agent binding through account save must be rejected, got %v", err)
+	}
+	var stored model.SupplyChainAccountBinding
+	if err := database.Where("tenant_id = ? AND channel_account_id = ?", 7, accountIDs[1]).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.AgentID != agent.ID || stored.Enabled || stored.Version != 1 {
+		t.Fatalf("rejected enable must not mutate revoked binding, got %+v", stored)
+	}
+	var deleted model.SupplyChainAgent
+	if err := database.Where("tenant_id = ? AND id = ?", 7, agent.ID).First(&deleted).Error; err != nil {
+		t.Fatal(err)
+	}
+	if deleted.Status != model.SupplyChainStatusRevoked || deleted.Version != 3 {
+		t.Fatalf("revoked agent must remain revoked, got %+v", deleted)
+	}
+}
+
+func TestSupplyChainConfigRepository_DeleteAgentConcurrentWithEnableBindingSerializes(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+	channel := model.Channel{TenantID: 7, Name: "并发撤销渠道", Code: "wecom", Enabled: true}
+	if err := database.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "并发撤销账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "concurrent-revoke-account"}
+	if err := database.Create(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountID := strconv.FormatUint(uint64(account.ID), 10)
+	agent, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{TenantID: 7, Name: "并发撤销智能体"}, "create agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err = configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{ID: agent.ID, TenantID: 7, Name: "并发撤销智能体", Status: model.SupplyChainStatusActive}, agent.Version, "activate agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, false, "seed disabled binding"); err != nil {
+		t.Fatal(err)
+	}
+
+	var barrier, done sync.WaitGroup
+	barrier.Add(2)
+	done.Add(2)
+	var deleteErr, enableErr error
+	go func() {
+		defer done.Done()
+		barrier.Done()
+		barrier.Wait()
+		deleteErr = configRepository.DeleteAgent(ctx, admin.ID, 7, uint(agent.ID), agent.Version, "concurrent revoke")
+	}()
+	go func() {
+		defer done.Done()
+		barrier.Done()
+		barrier.Wait()
+		_, enableErr = configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, true, "concurrent enable")
+	}()
+	done.Wait()
+
+	var storedAgent model.SupplyChainAgent
+	if err := database.Where("tenant_id = ? AND id = ?", 7, agent.ID).First(&storedAgent).Error; err != nil {
+		t.Fatal(err)
+	}
+	var storedBinding model.SupplyChainAccountBinding
+	if err := database.Where("tenant_id = ? AND channel_account_id = ?", 7, accountID).First(&storedBinding).Error; err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case deleteErr == nil:
+		if !errors.Is(enableErr, repository.ErrSupplyChainConfigInvalid) {
+			t.Fatalf("delete winning must reject binding enable, delete=%v enable=%v", deleteErr, enableErr)
+		}
+		if storedAgent.Status != model.SupplyChainStatusRevoked || storedAgent.Version != 3 || storedBinding.Enabled || storedBinding.AgentID != agent.ID || storedBinding.Version != 1 {
+			t.Fatalf("delete winning must preserve disabled binding and revoke agent, agent=%+v binding=%+v", storedAgent, storedBinding)
+		}
+	case enableErr == nil:
+		if !errors.Is(deleteErr, repository.ErrSupplyChainConfigInvalid) {
+			t.Fatalf("enable winning must reject delete, delete=%v enable=%v", deleteErr, enableErr)
+		}
+		if storedAgent.Status != model.SupplyChainStatusActive || storedAgent.Version != 2 || !storedBinding.Enabled || storedBinding.AgentID != agent.ID || storedBinding.Version != 2 {
+			t.Fatalf("enable winning must keep active agent and enabled binding, agent=%+v binding=%+v", storedAgent, storedBinding)
+		}
+	default:
+		t.Fatalf("exactly one concurrent operation must succeed, delete=%v enable=%v", deleteErr, enableErr)
 	}
 }

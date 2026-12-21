@@ -80,6 +80,58 @@ func TestSupplyChainConfigController_CreateUsesAuthenticatedIdentityAndDefaultsT
 	}
 }
 
+func TestSupplyChainConfigController_DeleteAgentUsesPathIdentityAndBody(t *testing.T) {
+	stub := &configServiceStub{}
+	controller := NewSupplyChainConfigController(stub)
+	ctx, recorder := supplyChainConfigTestContext(http.MethodDelete, "/supply-chain/config/agents/101", `{"expected_version":3,"reason":"撤销"}`, 17)
+	ctx.Params = gin.Params{{Key: "agent_id", Value: "101"}}
+	controller.DeleteAgent(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("delete should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	request, ok := stub.request.(service.SupplyChainAgentDeleteRequest)
+	if !ok || stub.actor != 23 || request.TenantID != 17 || request.AgentID != 101 || request.ExpectedVersion != 3 || request.Reason != "撤销" {
+		t.Fatalf("delete must bind path and body with authenticated identity: actor=%d request=%+v", stub.actor, stub.request)
+	}
+}
+
+func TestSupplyChainConfigController_DeleteAgentRejectsInvalidPathAndMapsErrors(t *testing.T) {
+	controller := NewSupplyChainConfigController(&configServiceStub{})
+	ctx, recorder := supplyChainConfigTestContext(http.MethodDelete, "/supply-chain/config/agents/abc", `{"expected_version":3,"reason":"撤销"}`, 17)
+	ctx.Params = gin.Params{{Key: "agent_id", Value: "abc"}}
+	controller.DeleteAgent(ctx)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid agent id must be bad request, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	cases := []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{name: "forbidden", err: service.ErrSupplyChainConfigAdminForbidden, status: http.StatusForbidden},
+		{name: "unavailable", err: service.ErrSupplyChainConfigUnavailable, status: http.StatusUnauthorized},
+		{name: "invalid", err: service.ErrSupplyChainConfigInvalid, status: http.StatusBadRequest},
+		{name: "conflict", err: service.ErrSupplyChainConfigVersionConflict, status: http.StatusConflict},
+		{name: "notfound", err: service.ErrSupplyChainConfigNotFound, status: http.StatusNotFound},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &configServiceStub{err: test.err}
+			controller := NewSupplyChainConfigController(stub)
+			ctx, recorder := supplyChainConfigTestContext(http.MethodDelete, "/supply-chain/config/agents/101", `{"expected_version":3,"reason":"撤销"}`, 17)
+			ctx.Params = gin.Params{{Key: "agent_id", Value: "101"}}
+			controller.DeleteAgent(ctx)
+			if recorder.Code != test.status {
+				t.Fatalf("expected status %d, got %d body=%s", test.status, recorder.Code, recorder.Body.String())
+			}
+			request, ok := stub.request.(service.SupplyChainAgentDeleteRequest)
+			if !ok || stub.actor != 23 || request.AgentID != 101 || request.ExpectedVersion != 3 {
+				t.Fatalf("failed delete must pass parsed request: actor=%d request=%+v", stub.actor, stub.request)
+			}
+		})
+	}
+}
+
 func TestSupplyChainConfigController_MapsDomainErrorsAndPreviewQuery(t *testing.T) {
 	cases := []struct {
 		name   string

@@ -171,10 +171,28 @@ describe('供应链智能体管理端配置页', () => {
     expect(errorToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.errors.operationFailed'))
   })
 
+  it('已撤销智能体的操作按钮禁用并按撤销语义展示文案', async () => {
+    supplyChainApi.listSupplyChainAgents.mockResolvedValue([
+      { id: 2, name: '已撤销智能体', status: 'revoked', version: 3, system_prompt: '' }
+    ])
+    await mountPage()
+    expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('已撤销')
+    for (const testId of ['agent-edit', 'agent-toggle', 'agent-delete']) {
+      expect(wrapper.get(`[data-testid="${testId}"]`).element.disabled).toBe(true)
+    }
+    expect(wrapper.get('[data-testid="agent-delete"]').text()).toBe('撤销')
+    expect(i18n.global.t('supplyChain.agents.deleteTitle')).toBe('撤销智能体')
+    expect(i18n.global.t('supplyChain.agents.deleteHint')).toContain('保留原智能体引用')
+    expect(i18n.global.t('supplyChain.agents.deleteSuccess')).toBe('智能体已撤销')
+  })
+
   it('英文语言包使用本地化文案，页面导览锚点全部存在', async () => {
     i18n.global.locale.value = 'en'
     await mountPage()
     expect(wrapper.get('[data-testid="supply-chain-default-state"]').text()).toBe('Off by default')
+    expect(i18n.global.t('supplyChain.agents.delete')).toBe('Revoke')
+    expect(i18n.global.t('supplyChain.agents.deleteTitle')).toBe('Revoke agent')
+    expect(i18n.global.t('supplyChain.agents.deleteSuccess')).toBe('Agent revoked')
     expect(wrapper.text()).not.toContain('supplyChain.')
     const tour = createPageTours(i18n.global.t)['/supplyChain/config']
     expect(tour).toBeDefined()

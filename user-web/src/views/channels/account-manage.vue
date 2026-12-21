@@ -442,6 +442,7 @@
               :key="a.id"
               :label="a.name"
               :value="a.id"
+              :disabled="a.status !== 'active'"
             />
           </el-select>
         </el-form-item>
@@ -1018,8 +1019,9 @@ async function onSave() {
     ElMessage.warning(t('请选择智能体'))
     return
   }
-  if (form.supplyChainOn && (!form.supply_chain_agent_id || !supplyChainAgents.value.some(agent => String(agent.id) === String(form.supply_chain_agent_id)))) {
-    ElMessage.warning('请选择供应链智能体')
+  const selectedSupplyChainAgent = supplyChainAgents.value.find(agent => String(agent.id) === String(form.supply_chain_agent_id))
+  if (form.supplyChainOn && (!form.supply_chain_agent_id || !selectedSupplyChainAgent || selectedSupplyChainAgent.status !== 'active')) {
+    ElMessage.warning('请选择已启用的供应链智能体')
     return
   }
   saving.value = true
@@ -1052,12 +1054,19 @@ async function onSave() {
       editingId.value = accountId
     }
     const existingBinding = supplyChainBindings.value.find(item => String(item.channel_account_id) === String(accountId))
-    if (form.supplyChainOn || existingBinding) {
-      const agentId = form.supplyChainOn ? Number(form.supply_chain_agent_id) : Number(existingBinding?.agent_id ?? form.supply_chain_agent_id)
+    if (form.supplyChainOn) {
       await saveSupplyChainAccountBinding({
         channel_account_id: String(accountId),
-        agent_id: agentId,
-        enabled: !!form.supplyChainOn,
+        agent_id: Number(form.supply_chain_agent_id),
+        enabled: true,
+        reason: '渠道账号页同步绑定'
+      })
+      await loadSupplyChainBindings()
+    } else if (existingBinding && Number(existingBinding.agent_id) > 0) {
+      await saveSupplyChainAccountBinding({
+        channel_account_id: String(accountId),
+        agent_id: Number(existingBinding.agent_id),
+        enabled: false,
         reason: '渠道账号页同步绑定'
       })
       await loadSupplyChainBindings()

@@ -389,7 +389,8 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 			return ErrSupplyChainConfigInvalid
 		}
 		var agent model.SupplyChainAgent
-		if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, agentID).First(&agent).Error; err != nil {
+		if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("tenant_id = ? AND id = ?", tenantID, agentID).First(&agent).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrSupplyChainConfigNotFound
 			}
