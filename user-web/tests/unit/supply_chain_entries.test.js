@@ -338,7 +338,7 @@ describe('供应链能力接入既有入口', () => {
 })
 
 describe('供应链路由语义', () => {
-  it('支持后端出站通知详情路径并传递通知与接收人参数，同时兼容旧路径', async () => {
+  it('支持后端出站通知详情路径并传递通知与接收人参数，旧路径重定向到规范通知路径', async () => {
     const routes = (await import('@/router/modules/supplyChain.js')).default
     const canonical = routes.find(route => route.path === '/supply-chain/notifications/:notificationId/recipients/:recipientId')
     expect(canonical).toBeDefined()
@@ -349,19 +349,82 @@ describe('供应链路由语义', () => {
       recipientId: '42',
       customerId: ''
     })
+    const legacyRecipient = routes.find(route => route.name === 'SupplyChainLeadRecipientDetail')
+    expect(legacyRecipient.component).toBeUndefined()
+    expect(legacyRecipient.redirect({ params: { notificationId: 'notif-old', recipientId: '42' }, query: { customer_id: 'cust-jia' } })).toEqual({
+      path: '/supply-chain/notifications/notif-old/recipients/42',
+      query: { customer_id: 'cust-jia' }
+    })
     const legacy = routes.find(route => route.name === 'SupplyChainLeadDetail')
     expect(legacy.path).toBe('/supplyChain/leads/:notificationId')
-    expect(legacy.props({ params: { notificationId: 'notif-old' }, query: { recipient_id: '42', customer_id: 'cust-jia' } })).toEqual({
-      initialMode: 'lead',
-      notificationId: 'notif-old',
-      recipientId: '42',
-      customerId: 'cust-jia'
+    expect(legacy.component).toBeUndefined()
+    expect(legacy.redirect({ params: { notificationId: 'notif-old' }, query: { recipient_id: '42', customer_id: 'cust-jia' } })).toEqual({
+      path: '/supply-chain/notifications/notif-old/recipients/42',
+      query: { recipient_id: '42', customer_id: 'cust-jia' }
+    })
+    expect(legacy.redirect({ params: { notificationId: 'notif-old' }, query: { customer_id: 'cust-jia' } })).toEqual({
+      path: '/supplyChain/workspace',
+      query: { customer_id: 'cust-jia', mode: 'lead', notification_id: 'notif-old' }
     })
     const workspace = routes.find(route => route.name === 'SupplyChainWorkspace')
     expect(workspace.meta.requiresAdmin).not.toBe(true)
     expect(legacy.meta.requiresAdmin).not.toBe(true)
+    expect(legacyRecipient.meta.requiresAdmin).not.toBe(true)
     expect(canonical.meta.requiresAdmin).not.toBe(true)
     const config = routes.find(route => route.name === 'SupplyChainConfig')
     expect(config.meta.requiresAdmin).toBe(true)
+  })
+})
+
+describe('供应链面板打开工作台的页面上下文', () => {
+  it('客户 360 面板在行内工作台模式只发出打开事件，不跳转路由', async () => {
+    const opened = vi.fn()
+    router = makeRouter()
+    await router.push('/customer360/list?id=cust-jia')
+    await router.isReady()
+    wrapper = mount(SupplyChainCustomerPanel, {
+      props: { customerId: 'cust-jia', sourceAccountId: 'acc-a', inlineWorkspace: true },
+      attrs: { onOpenWorkspace: opened },
+      global: { plugins: [router, ElementPlus, i18n] }
+    })
+    await settle(wrapper)
+    await wrapper.get('[data-testid="supply-chain-workspace-link"]').trigger('click')
+    await settle(wrapper)
+    expect(opened).toHaveBeenCalledWith({
+      customerId: 'cust-jia',
+      sourceAccountId: 'acc-a',
+      mode: 'customer360'
+    })
+    expect(router.currentRoute.value.path).toBe('/customer360/list')
+  })
+
+  it('独立使用的面板仍可跳转工作台路由', async () => {
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-jia', sourceAccountId: 'acc-a' })
+    await wrapper.get('[data-testid="supply-chain-workspace-link"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/supplyChain/workspace')
+    expect(router.currentRoute.value.query).toEqual({ mode: 'customer360', customer_id: 'cust-jia' })
+  })
+
+  it('沟通面板行内模式发出事件不跳转，独立使用保持原路由', async () => {
+    const opened = vi.fn()
+    router = makeRouter()
+    await router.push('/customer360/list?id=cust-jia')
+    await router.isReady()
+    wrapper = mount(SupplyChainChatPanel, {
+      props: { customerId: 'cust-jia', sessionId: 'sess-1', messageId: 'msg-1', inlineWorkspace: true },
+      attrs: { onOpenWorkspace: opened },
+      global: { plugins: [router, ElementPlus, i18n] }
+    })
+    await settle(wrapper)
+    await wrapper.get('[data-testid="supply-chain-chat-workspace-link"]').trigger('click')
+    await settle(wrapper)
+    expect(opened).toHaveBeenCalledWith({
+      customerId: 'cust-jia',
+      sessionId: 'sess-1',
+      messageId: 'msg-1',
+      mode: 'chat'
+    })
+    expect(router.currentRoute.value.path).toBe('/customer360/list')
   })
 })

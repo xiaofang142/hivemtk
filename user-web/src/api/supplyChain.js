@@ -96,10 +96,3 @@ export function clickSupplyChainSource(notificationId, payload) {
 export function askCrmAssistant(payload) {
   return http.post('/api/manage/crm/assistant/ask', payload)
 }
-
-export function askSupplyChainAssistant(questionOrPayload, options = {}) {
-  const payload = typeof questionOrPayload === 'string'
-    ? { question: questionOrPayload, ...options }
-    : { ...(questionOrPayload || {}) }
-  return askCrmAssistant(payload)
-}

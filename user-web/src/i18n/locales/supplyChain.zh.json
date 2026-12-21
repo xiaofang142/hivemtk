@@ -122,14 +122,12 @@
   },
   "workspace": {
     "title": "供应链智能体工作台",
-    "subtitle": "按当前员工权限查看买方需求、卖方服务、客户 360 双清单、客户搜索、聊天线索与员工查证处置；打开、已读和来源点击不会改变业务处置状态。",
+    "subtitle": "按当前权限查看买方需求、卖方服务、客户 360 双清单、客户搜索与沟通记录线索；只读查询不会改变业务处置状态。",
     "modes": {
       "library": "需求/服务库",
       "customer360": "客户 360",
       "search": "客户搜索",
-      "chat": "沟通记录",
-      "lead": "员工线索",
-      "assistant": "AI 助手"
+      "chat": "沟通记录"
     },
     "common": {
       "id": "ID",
@@ -173,7 +171,9 @@
       "load": "加载",
       "collapse": "收起",
       "expand": "展开",
-      "pair": "配对"
+      "pair": "配对",
+      "location": "地点",
+      "validity": "有效期"
     },
     "status": {
       "matched": "已有可见匹配",
@@ -235,7 +235,8 @@
       "actionSuccess": "处置已记录",
       "readSuccess": "已标记为已读",
       "openSuccess": "已记录打开线索",
-      "sourceSuccess": "已记录来源点击"
+      "sourceSuccess": "已记录来源点击",
+      "evidenceReason": "查看来源证据"
     },
     "library": {
       "title": "买方需求库 / 卖方服务库",
@@ -329,24 +330,16 @@
     "lead": {
       "title": "员工线索详情与处置",
       "hint": "通知已读、打开详情、点击来源与业务处置分别记录事件；打开与点击不会自动变更业务状态，也不会向客户外发消息。",
-      "notificationId": "通知 ID",
       "notificationIdPlaceholder": "输入通知 ID",
-      "customerId": "触发客户 ID",
       "customerIdPlaceholder": "输入触发客户 ID",
       "load": "打开线索",
       "readState": "通知状态",
       "timeline": "处理时间线",
-      "triggerTitle": "触发客户与条目",
-      "counterpartTitle": "对方匹配客户与条目",
       "matchStatus": "匹配状态",
-      "compareConclusion": "规格价格可比结论",
-      "evidenceTitle": "双方来源证据",
       "restrictedTitle": "受限泛化待办",
       "restrictedDescription": "当前账号没有该线索双方及来源权限，仅显示安全待办提示，不展示隐藏客户、规格、价格、匹配数量或原话。",
-      "missingContext": "请填写通知 ID 与触发客户 ID",
       "loadFailed": "加载员工线索失败",
       "notFound": "通知不存在或已失效",
-      "links": "关联入口",
       "customer360Link": "打开客户 360",
       "crmProfileLink": "打开 CRM 资料",
       "sourceHistoryLink": "打开 CRM 来源历史",
@@ -357,10 +350,8 @@
       "notificationRead": "已读",
       "notificationReadLabel": "标记通知已读",
       "openDetail": "记录打开详情",
-      "sourceRestricted": "来源受限",
       "compareSame": "规格可比：{spec}；价格：{price}",
       "submitFailed": "处置提交失败",
-      "recipientId": "通知接收人 ID",
       "recipientIdPlaceholder": "输入接收人 ID",
       "detailKind": "详情视图",
       "safeTaskKind": "安全待办",
@@ -386,30 +377,6 @@
       "validationReason": "请填写忽略原因",
       "validationCustomer": "请输入客户 ID",
       "validationChatPair": "会话 ID 与消息 ID 必须同时填写"
-    },
-    "assistant": {
-      "title": "供应链个人助手",
-      "hint": "自然语言提交只读问题，回答只来自服务端工具取证；不创建条目、不发送通知、不增加推荐引用次数。",
-      "placeholder": "例如：谁能承接这条投流需求？查这个供应商的产品和客户知识出处。",
-      "submit": "提问",
-      "statusLabel": "回答状态",
-      "session": "会话",
-      "toolCalls": "工具调用",
-      "allowed": "已执行",
-      "denied": "已拒绝",
-      "evidenceRef": "证据引用",
-      "evidence": "检索证据",
-      "noEvidence": "无可展示证据",
-      "degraded": "未形成有证据的回答",
-      "degradedDescription": "服务端未返回足够证据，不能编造结论；请调整问题或检查权限后重试。",
-      "modelUnavailable": "模型不可用，未生成回答。",
-      "itemId": "条目 ID",
-      "validationQuestion": "请输入要查询的问题",
-      "statuses": {
-        "ok": "已完成",
-        "degraded_no_evidence": "无证据降级",
-        "model_unavailable": "模型不可用"
-      }
     }
   },
   "entries": {

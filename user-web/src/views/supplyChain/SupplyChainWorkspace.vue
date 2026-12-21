@@ -1,6 +1,12 @@
 <template>
-  <div class="supply-chain-workspace-page">
-    <div class="page-head">
+  <div
+    class="supply-chain-workspace-page"
+    :class="{ 'is-embedded': isEmbedded }"
+  >
+    <div
+      v-if="!isEmbedded && activeMode !== 'lead'"
+      class="page-head"
+    >
       <div>
         <h2 class="page-title">
           {{ t('supplyChain.workspace.title') }}
@@ -11,7 +17,7 @@
       </div>
       <div class="mode-switch">
         <el-button
-          v-for="mode in modes"
+          v-for="mode in visibleModes"
           :key="mode"
           :type="activeMode === mode ? 'primary' : 'default'"
           :data-testid="`mode-${mode}`"
@@ -89,6 +95,7 @@
           :placeholder="t('supplyChain.workspace.library.keywordPlaceholder')"
           clearable
           style="width: 240px"
+          @keyup.enter="applyLibraryFilter"
         />
         <el-checkbox
           v-model="libraryFilter.includeHistorical"
@@ -115,6 +122,7 @@
         class="section-gap"
       />
       <div
+        v-if="!libraryError"
         class="list-summary"
         data-testid="library-summary"
       >
@@ -124,14 +132,15 @@
             ? t('supplyChain.workspace.common.buyerCount', { customers: libraryPage.total_customers, items: libraryPage.total_items })
             : t('supplyChain.workspace.common.sellerCount', { customers: libraryPage.total_customers, items: libraryPage.total_items }) }}
         </span>
-        <span>{{ t('supplyChain.workspace.library.defaultActiveHint') }}</span>
+        <span v-if="libraryFilter.status === 'active'">{{ t('supplyChain.workspace.library.defaultActiveHint') }}</span>
       </div>
       <el-table
+        v-if="!libraryError"
         v-loading="libraryLoading"
         :data="libraryItems"
         border
         stripe
-        :empty-text="t('supplyChain.workspace.library.empty')"
+        :empty-text="libraryLoading ? t('supplyChain.workspace.common.loading') : t('supplyChain.workspace.library.empty')"
         data-testid="library-table"
       >
         <el-table-column
@@ -264,6 +273,7 @@
 
     <el-card
       v-if="activeMode === 'customer360'"
+      v-loading="c360.loading"
       class="section-gap"
       shadow="never"
       data-testid="workspace-customer360"
@@ -310,7 +320,7 @@
         class="section-gap"
       />
       <el-alert
-        v-if="c360Restricted"
+        v-else-if="c360Restricted"
         data-testid="customer360-restricted"
         :title="t('supplyChain.workspace.customer360.restrictedTitle')"
         :description="t('supplyChain.workspace.customer360.restrictedDescription')"
@@ -395,8 +405,17 @@
                 </div>
                 <div class="muted">
                   {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+                  {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
                   {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id }}
+                </div>
+                <div
+                  v-if="itemLocationText(item) || itemValidityText(item)"
+                  class="muted"
+                  data-testid="customer360-item-meta"
+                >
+                  <span v-if="itemLocationText(item)">{{ t('supplyChain.workspace.common.location') }}: {{ itemLocationText(item) }}</span>
+                  <span v-if="itemLocationText(item) && itemValidityText(item)"> · </span>
+                  <span v-if="itemValidityText(item)">{{ t('supplyChain.workspace.common.validity') }}: {{ itemValidityText(item) }}</span>
                 </div>
                 <div
                   v-for="(evidence, index) in item.evidence || []"
@@ -422,7 +441,7 @@
                     class="match-line"
                   >
                     <span>{{ roleLabel(match.counterpart.role) }} · {{ match.counterpart.customer_name }} · {{ match.counterpart.title }}</span>
-                    <span class="muted">{{ match.counterpart.specification }} / {{ match.counterpart.price }}</span>
+                    <span class="muted">{{ match.counterpart.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
                     <el-tag
                       v-if="match.counterpart.source_restricted"
                       size="small"
@@ -504,8 +523,17 @@
                 </div>
                 <div class="muted">
                   {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+                  {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
                   {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id }}
+                </div>
+                <div
+                  v-if="itemLocationText(item) || itemValidityText(item)"
+                  class="muted"
+                  data-testid="customer360-item-meta"
+                >
+                  <span v-if="itemLocationText(item)">{{ t('supplyChain.workspace.common.location') }}: {{ itemLocationText(item) }}</span>
+                  <span v-if="itemLocationText(item) && itemValidityText(item)"> · </span>
+                  <span v-if="itemValidityText(item)">{{ t('supplyChain.workspace.common.validity') }}: {{ itemValidityText(item) }}</span>
                 </div>
                 <div
                   v-for="(evidence, index) in item.evidence || []"
@@ -531,7 +559,7 @@
                     class="match-line"
                   >
                     <span>{{ roleLabel(match.counterpart.role) }} · {{ match.counterpart.customer_name }} · {{ match.counterpart.title }}</span>
-                    <span class="muted">{{ match.counterpart.specification }} / {{ match.counterpart.price }}</span>
+                    <span class="muted">{{ match.counterpart.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
                     <el-tag
                       v-if="match.counterpart.source_restricted"
                       size="small"
@@ -1163,7 +1191,7 @@
       <template v-if="lead.loaded">
         <div class="lead-toolbar">
           <div>
-            <span class="detail-label">{{ t('supplyChain.workspace.lead.readState') }}：</span>
+            <span class="detail-label">{{ t('supplyChain.workspace.lead.readState') }}:</span>
             <el-tag
               data-testid="lead-read-state"
               :type="lead.notificationRead ? 'success' : 'info'"
@@ -1185,7 +1213,7 @@
             {{ t('supplyChain.workspace.lead.openDetail') }}
           </el-button>
           <div>
-            <span class="detail-label">{{ t('supplyChain.workspace.common.status') }}：</span>
+            <span class="detail-label">{{ t('supplyChain.workspace.common.status') }}:</span>
             <el-tag
               data-testid="lead-status"
               type="warning"
@@ -1194,7 +1222,7 @@
             </el-tag>
           </div>
           <div>
-            <span class="detail-label">{{ t('supplyChain.workspace.lead.detailKind') }}：</span>
+            <span class="detail-label">{{ t('supplyChain.workspace.lead.detailKind') }}:</span>
             <el-tag
               data-testid="lead-detail-kind"
               :type="leadRestricted ? 'warning' : 'success'"
@@ -1448,46 +1476,33 @@
         </el-card>
       </template>
     </el-card>
-
-    <el-card
-      v-if="activeMode === 'assistant'"
-      class="section-gap"
-      shadow="never"
-      data-testid="workspace-assistant"
-    >
-      <template #header>
-        <div class="card-head">
-          <div>
-            <span class="card-title">{{ t('supplyChain.workspace.assistant.title') }}</span>
-            <span class="card-hint">{{ t('supplyChain.workspace.assistant.hint') }}</span>
-          </div>
-        </div>
-      </template>
-      <SupplyChainAssistantPanel />
-    </el-card>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
-import SupplyChainAssistantPanel from '@/components/SupplyChainAssistantPanel.vue'
+import { itemLocationText, itemValidityText, priceText } from '@/utils/supplyChainItem'
 
 const props = defineProps({
   initialMode: { type: String, default: '' },
   notificationId: { type: String, default: '' },
   recipientId: { type: String, default: '' },
-  customerId: { type: String, default: '' }
+  customerId: { type: String, default: '' },
+  sourceAccountId: { type: String, default: '' },
+  embedded: { type: Boolean, default: false }
 })
+const emit = defineEmits(['open-customer'])
 
 const { t } = useI18n({ useScope: 'global' })
 const route = useRoute()
 const router = useRouter()
 
-const modes = ['library', 'customer360', 'search', 'chat', 'lead', 'assistant']
+const visibleModes = ['library', 'customer360', 'search', 'chat']
+const allModes = [...visibleModes, 'lead']
 const itemStatuses = ['active', 'review_required', 'paused', 'fulfilled', 'withdrawn', 'expired', 'archived']
 const pageSize = 20
 const loadError = ref('')
@@ -1497,11 +1512,31 @@ function queryText(value) {
   return value === null || value === undefined ? '' : String(value)
 }
 
+const isEmbedded = computed(() => Boolean(
+  props.embedded ||
+  ['1', 'true', 'yes'].includes(queryText(route?.query?.embedded).trim().toLowerCase())
+))
+
+function hasNotificationContext() {
+  return Boolean(
+    queryText(route?.params?.notificationId) ||
+    queryText(route?.query?.notification_id) ||
+    queryText(route?.query?.notificationId) ||
+    props.notificationId ||
+    queryText(route?.params?.recipientId) ||
+    queryText(route?.query?.recipient_id) ||
+    queryText(route?.query?.recipientId) ||
+    props.recipientId
+  )
+}
+
 function resolveMode() {
+  if (isEmbedded.value) return 'customer360'
   const routeMode = queryText(route?.query?.mode)
-  if (modes.includes(props.initialMode)) return props.initialMode
-  if (modes.includes(routeMode)) return routeMode
-  if (queryText(route?.params?.notificationId) || queryText(route?.query?.notification_id) || props.notificationId || queryText(route?.params?.recipientId) || queryText(route?.query?.recipient_id)) return 'lead'
+  if (visibleModes.includes(routeMode)) return routeMode
+  if (routeMode === 'lead' && hasNotificationContext()) return 'lead'
+  if (allModes.includes(props.initialMode)) return props.initialMode
+  if (hasNotificationContext()) return 'lead'
   return 'library'
 }
 
@@ -1577,7 +1612,12 @@ function sourceQuery(evidence) {
 
 function navigateCustomer(customerId) {
   if (!customerId) return
-  pushRoute({ path: '/customer360/list', query: { id: String(customerId) } })
+  const targetId = String(customerId)
+  if (isEmbedded.value) {
+    emit('open-customer', targetId)
+    return
+  }
+  pushRoute({ path: '/customer360/list', query: { id: targetId } })
 }
 
 function navigateCrmProfile(customerId, evidence) {
@@ -1612,16 +1652,21 @@ const libraryFilters = reactive({
 const libraryData = ref(normalizeProjection({}, 'search'))
 const libraryLoading = ref(false)
 const libraryError = ref('')
+const libraryLoaded = ref(false)
+let libraryRequestVersion = 0
 const libraryFilter = computed(() => libraryFilters[libraryRole.value])
 const libraryPage = computed(() => libraryRole.value === 'buyer' ? libraryData.value.buyer : libraryData.value.seller)
 const libraryItems = computed(() => libraryPage.value.items)
 
 async function loadLibrary() {
+  const version = ++libraryRequestVersion
   libraryLoading.value = true
   libraryError.value = ''
+  loadError.value = ''
+  const activeRole = libraryRole.value
   const activeFilter = libraryFilter.value
   const params = {
-    role: libraryRole.value,
+    role: activeRole,
     include_historical: activeFilter.includeHistorical,
     buyer_page: libraryFilters.buyer.page,
     buyer_page_size: pageSize,
@@ -1631,12 +1676,24 @@ async function loadLibrary() {
   if (activeFilter.status) params.status = activeFilter.status
   if (activeFilter.keyword.trim()) params.keyword = activeFilter.keyword.trim()
   try {
-    libraryData.value = normalizeProjection(await supplyChainApi.listSupplyChainItems(params), 'search')
+    const projection = normalizeProjection(await supplyChainApi.listSupplyChainItems(params), 'search')
+    if (version !== libraryRequestVersion) return null
+    libraryData.value = projection
+    libraryFilters.buyer.page = projection.buyer.page
+    libraryFilters.seller.page = projection.seller.page
+    libraryLoaded.value = true
+    return true
   } catch (error) {
-    libraryError.value = errorText(error, 'supplyChain.workspace.errors.loadFailed')
-    ElMessage.error(libraryError.value)
+    if (version !== libraryRequestVersion) return null
+    const message = errorText(error, 'supplyChain.workspace.errors.loadFailed')
+    libraryError.value = message
+    loadError.value = message
+    libraryData.value = normalizeProjection({}, 'search')
+    libraryLoaded.value = false
+    ElMessage.error(message)
+    return false
   } finally {
-    libraryLoading.value = false
+    if (version === libraryRequestVersion) libraryLoading.value = false
   }
 }
 
@@ -1645,15 +1702,33 @@ function applyLibraryFilter() {
   loadLibrary()
 }
 
-function changeLibraryPage(delta) {
-  const nextPage = libraryFilter.value.page + delta
+async function changeLibraryPage(delta) {
+  const activeFilter = libraryFilter.value
+  const previousPage = activeFilter.page
+  const nextPage = previousPage + delta
   if (nextPage < 1) return
-  libraryFilter.value.page = nextPage
-  loadLibrary()
+  if (delta > 0 && !libraryPage.value.has_more) return
+  activeFilter.page = nextPage
+  const result = await loadLibrary()
+  if (result === false) activeFilter.page = previousPage
 }
 
+const incomingCustomerId = computed(() => String(
+  props.customerId ||
+  queryText(route?.query?.customer_id) ||
+  queryText(route?.query?.customerId) ||
+  queryText(route?.query?.id) ||
+  ''
+).trim())
+const incomingSourceAccountId = computed(() => String(
+  props.sourceAccountId ||
+  queryText(route?.query?.source_account_id) ||
+  queryText(route?.query?.account_id) ||
+  ''
+).trim())
+
 const c360 = reactive({
-  customerId: props.customerId || queryText(route?.query?.customer_id) || queryText(route?.query?.id),
+  customerId: incomingCustomerId.value,
   includeHistorical: false,
   loading: false,
   error: '',
@@ -1662,32 +1737,60 @@ const c360 = reactive({
   pages: { buyer: 1, seller: 1 }
 })
 const c360Restricted = computed(() => c360.data.status === 'restricted')
+let c360LoadVersion = 0
+
+function resetCustomer360View() {
+  c360LoadVersion += 1
+  c360.pages.buyer = 1
+  c360.pages.seller = 1
+  c360.loading = false
+  c360.error = ''
+  c360.loaded = false
+  c360.data = normalizeProjection({}, 'customer360')
+}
 
 async function loadCustomer360Page() {
   const customerId = String(c360.customerId || '').trim()
   if (!customerId) {
-    c360.error = t('supplyChain.workspace.errors.validationCustomer')
-    return
+    const message = t('supplyChain.workspace.errors.validationCustomer')
+    c360.error = message
+    c360.loading = false
+    c360.loaded = false
+    c360.data = normalizeProjection({}, 'customer360')
+    return false
   }
+  const version = ++c360LoadVersion
   c360.loading = true
   c360.error = ''
+  loadError.value = ''
+  const params = {
+    customer_id: customerId,
+    include_historical: c360.includeHistorical,
+    buyer_page: c360.pages.buyer,
+    buyer_page_size: pageSize,
+    seller_page: c360.pages.seller,
+    seller_page_size: pageSize
+  }
+  if (incomingSourceAccountId.value) params.account_id = incomingSourceAccountId.value
   try {
-    const payload = await supplyChainApi.getSupplyChainCustomer360({
-      customer_id: customerId,
-      include_historical: c360.includeHistorical,
-      buyer_page: c360.pages.buyer,
-      buyer_page_size: pageSize,
-      seller_page: c360.pages.seller,
-      seller_page_size: pageSize
-    })
-    c360.data = normalizeProjection(payload, 'customer360')
+    const projection = normalizeProjection(await supplyChainApi.getSupplyChainCustomer360(params), 'customer360')
+    if (version !== c360LoadVersion) return null
+    c360.data = projection
+    c360.pages.buyer = projection.buyer.page
+    c360.pages.seller = projection.seller.page
     c360.loaded = true
+    return true
   } catch (error) {
-    c360.error = errorText(error, 'supplyChain.workspace.customer360.loadFailed')
+    if (version !== c360LoadVersion) return null
+    const message = errorText(error, 'supplyChain.workspace.customer360.loadFailed')
+    c360.error = message
+    loadError.value = message
     c360.data = normalizeProjection({}, 'customer360')
-    ElMessage.error(c360.error)
+    c360.loaded = false
+    ElMessage.error(message)
+    return false
   } finally {
-    c360.loading = false
+    if (version === c360LoadVersion) c360.loading = false
   }
 }
 
@@ -1697,13 +1800,15 @@ function reloadCustomer360() {
   loadCustomer360Page()
 }
 
-function changeCustomer360Page(role, delta) {
+async function changeCustomer360Page(role, delta) {
   const page = c360.data[role]
-  const nextPage = c360.pages[role] + delta
+  const previousPage = c360.pages[role]
+  const nextPage = previousPage + delta
   if (nextPage < 1) return
   if (delta > 0 && !page.has_more) return
   c360.pages[role] = nextPage
-  loadCustomer360Page()
+  const result = await loadCustomer360Page()
+  if (result === false) c360.pages[role] = previousPage
 }
 
 const searchFilters = reactive({
@@ -1784,13 +1889,24 @@ function coverageLabel(coverage) {
 async function loadSearch() {
   searchLoading.value = true
   searchError.value = ''
+  loadError.value = ''
   try {
-    searchResult.value = normalizeProjection(await supplyChainApi.searchSupplyChain(searchParams()), 'search')
+    const projection = normalizeProjection(await supplyChainApi.searchSupplyChain(searchParams()), 'search')
+    searchResult.value = projection
+    searchFilters.pages.buyer = projection.buyer.page
+    searchFilters.pages.seller = projection.seller.page
     searchLoaded.value = true
     searchExpanded.value = new Set()
+    return true
   } catch (error) {
-    searchError.value = errorText(error, 'supplyChain.workspace.errors.loadFailed')
-    ElMessage.error(searchError.value)
+    const message = errorText(error, 'supplyChain.workspace.errors.loadFailed')
+    searchError.value = message
+    loadError.value = message
+    searchResult.value = normalizeProjection({}, 'search')
+    searchLoaded.value = false
+    searchExpanded.value = new Set()
+    ElMessage.error(message)
+    return false
   } finally {
     searchLoading.value = false
   }
@@ -1821,12 +1937,14 @@ function resetSearch() {
   loadSearch()
 }
 
-function changeSearchPage(role, delta) {
-  const nextPage = searchFilters.pages[role] + delta
+async function changeSearchPage(role, delta) {
+  const previousPage = searchFilters.pages[role]
+  const nextPage = previousPage + delta
   if (nextPage < 1) return
   if (delta > 0 && !searchResult.value[role].has_more) return
   searchFilters.pages[role] = nextPage
-  loadSearch()
+  const succeeded = await loadSearch()
+  if (!succeeded) searchFilters.pages[role] = previousPage
 }
 
 function toggleSearchGroup(customerId) {
@@ -1852,10 +1970,14 @@ async function loadChat() {
   const messageId = chatFilters.messageId.trim()
   if ((sessionId && !messageId) || (!sessionId && messageId)) {
     chatError.value = t('supplyChain.workspace.errors.validationChatPair')
+    chatResult.value = normalizeProjection({}, 'chat')
+    chatLoaded.value = false
+    chatExpanded.value = new Set()
     return
   }
   chatLoading.value = true
   chatError.value = ''
+  loadError.value = ''
   const params = {}
   if (sessionId && messageId) {
     params.session_id = sessionId
@@ -1866,8 +1988,13 @@ async function loadChat() {
     chatLoaded.value = true
     chatExpanded.value = new Set()
   } catch (error) {
-    chatError.value = errorText(error, 'supplyChain.workspace.errors.loadFailed')
-    ElMessage.error(chatError.value)
+    const message = errorText(error, 'supplyChain.workspace.errors.loadFailed')
+    chatError.value = message
+    loadError.value = message
+    chatResult.value = normalizeProjection({}, 'chat')
+    chatLoaded.value = false
+    chatExpanded.value = new Set()
+    ElMessage.error(message)
   } finally {
     chatLoading.value = false
   }
@@ -2109,18 +2236,14 @@ async function onSourceClick(evidence, customerId, destination) {
     appendTimeline('source_clicked', lead.status, lead.status, '', response)
     ElMessage.success(t('supplyChain.workspace.actions.sourceSuccess'))
     if (evidence?.evidence_id) {
-      try {
-        await supplyChainApi.recordSupplyChainEmployeeAction(lead.notificationId, {
-          action: 'evidence_accessed',
-          customer_id: targetCustomerId,
-          evidence_id: evidence.evidence_id,
-          before_state: lead.status,
-          after_state: lead.status,
-          reason: '查看来源证据'
-        })
-      } catch {
-        // 证据查看审计失败不阻断导航，来源点击已留痕。
-      }
+      await supplyChainApi.recordSupplyChainEmployeeAction(lead.notificationId, {
+        action: 'evidence_accessed',
+        customer_id: targetCustomerId,
+        evidence_id: evidence.evidence_id,
+        before_state: lead.status,
+        after_state: lead.status,
+        reason: t('supplyChain.workspace.actions.evidenceReason')
+      }).catch(() => null)
     }
   } catch (error) {
     ElMessage.error(errorText(error, 'supplyChain.workspace.errors.operationFailed'))
@@ -2197,29 +2320,109 @@ async function submitDismiss() {
   }
 }
 
-function switchMode(mode) {
-  activeMode.value = mode
-  if (mode === 'search' && !searchLoaded.value) loadSearch()
-  if (mode === 'chat' && !chatLoaded.value) loadChat()
-  if (mode === 'customer360' && c360.customerId && !c360.loaded) loadCustomer360Page()
-  if (mode === 'lead' && !lead.loaded) {
-    const hasContext = String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()
-    if (hasContext) loadLeadContext()
+function ensureModeLoaded(mode) {
+  if (mode === 'library') {
+    if (!libraryLoaded.value) loadLibrary()
+    return
+  }
+  if (mode === 'customer360') {
+    if (c360.customerId && !c360.loaded) loadCustomer360Page()
+    return
+  }
+  if (mode === 'search') {
+    if (!searchLoaded.value) loadSearch()
+    return
+  }
+  if (mode === 'chat') {
+    if (!chatLoaded.value) loadChat()
+    return
+  }
+  if (mode === 'lead') {
+    if (!lead.loaded && String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()) {
+      loadLeadContext()
+    }
   }
 }
 
-onMounted(() => {
-  if (activeMode.value === 'library') {
-    loadLibrary()
-  } else if (activeMode.value === 'customer360' && c360.customerId) {
-    loadCustomer360Page()
-  } else if (activeMode.value === 'search') {
-    loadSearch()
-  } else if (activeMode.value === 'chat') {
-    loadChat()
-  } else if (activeMode.value === 'lead' && String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()) {
-    loadLeadContext()
+function syncModeQuery(mode) {
+  if (isEmbedded.value) return
+  if (queryText(route?.query?.mode) === mode) return
+  const query = { ...(route?.query || {}), mode }
+  const navigate = typeof router?.replace === 'function'
+    ? router.replace.bind(router)
+    : router?.push?.bind(router)
+  if (!navigate) return
+  Promise.resolve(navigate({ path: route?.path || '/supplyChain/workspace', query, hash: route?.hash })).catch(() => {})
+}
+
+function switchMode(mode) {
+  if (isEmbedded.value || !visibleModes.includes(mode)) return
+  activeMode.value = mode
+  loadError.value = ''
+  syncModeQuery(mode)
+  ensureModeLoaded(mode)
+}
+
+function syncLeadContextFromRoute() {
+  const notificationId = props.notificationId || queryText(route?.params?.notificationId) || queryText(route?.query?.notification_id) || queryText(route?.query?.notificationId)
+  const recipientId = props.recipientId || queryText(route?.params?.recipientId) || queryText(route?.query?.recipient_id) || queryText(route?.query?.recipientId)
+  const customerId = props.customerId || queryText(route?.query?.customer_id) || queryText(route?.query?.customerId)
+  const changed = lead.notificationId !== notificationId || lead.recipientId !== recipientId || (customerId && lead.customerId !== customerId)
+  if (!changed) return false
+  lead.notificationId = notificationId
+  lead.recipientId = recipientId
+  if (customerId) lead.customerId = customerId
+  return true
+}
+
+watch([incomingCustomerId, incomingSourceAccountId], ([nextCustomerId, nextSourceAccountId], [previousCustomerId, previousSourceAccountId]) => {
+  const customerChanged = nextCustomerId !== previousCustomerId
+  const sourceChanged = nextSourceAccountId !== previousSourceAccountId
+  if (!customerChanged && !sourceChanged) return
+  if (customerChanged) c360.customerId = nextCustomerId
+  resetCustomer360View()
+  if (activeMode.value === 'customer360' && nextCustomerId) loadCustomer360Page()
+})
+
+watch(isEmbedded, (embedded) => {
+  if (!embedded) return
+  if (activeMode.value !== 'customer360') {
+    activeMode.value = 'customer360'
+    loadError.value = ''
   }
+  ensureModeLoaded('customer360')
+})
+
+watch(
+  () => [
+    queryText(route?.query?.mode),
+    queryText(route?.params?.notificationId),
+    queryText(route?.params?.recipientId),
+    queryText(route?.query?.notification_id),
+    queryText(route?.query?.notificationId),
+    queryText(route?.query?.recipient_id),
+    queryText(route?.query?.recipientId)
+  ],
+  () => {
+    if (isEmbedded.value) {
+      if (activeMode.value !== 'customer360') activeMode.value = 'customer360'
+      return
+    }
+    const nextMode = resolveMode()
+    if (nextMode !== activeMode.value) {
+      activeMode.value = nextMode
+      loadError.value = ''
+      ensureModeLoaded(nextMode)
+    }
+    if (nextMode === 'lead' && syncLeadContextFromRoute() && !lead.loading) {
+      if (String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()) loadLeadContext()
+    }
+  }
+)
+
+onMounted(() => {
+  if (isEmbedded.value) activeMode.value = 'customer360'
+  ensureModeLoaded(activeMode.value)
 })
 </script>
 
@@ -2227,6 +2430,10 @@ onMounted(() => {
 .supply-chain-workspace-page {
   padding: 16px;
   min-width: 0;
+}
+
+.supply-chain-workspace-page.is-embedded {
+  padding: 0;
 }
 
 .page-head {

@@ -1,9 +1,13 @@
-const leadProps = route => ({
+const notificationDetailProps = route => ({
   initialMode: 'lead',
   notificationId: route.params.notificationId || '',
   recipientId: route.params.recipientId || route.query.recipient_id || route.query.recipientId || '',
   customerId: route.query.customer_id || ''
 })
+
+function notificationDetailPath(notificationId, recipientId) {
+  return `/supply-chain/notifications/${encodeURIComponent(String(notificationId || ''))}/recipients/${encodeURIComponent(String(recipientId || ''))}`
+}
 
 export default [
   {
@@ -22,21 +26,34 @@ export default [
     path: '/supply-chain/notifications/:notificationId/recipients/:recipientId',
     name: 'SupplyChainNotificationDetail',
     component: () => import('@/views/supplyChain/SupplyChainWorkspace.vue'),
-    props: leadProps,
+    props: notificationDetailProps,
     meta: { title: '供应链线索详情', group: 'customer', icon: 'Connection', requiresAuth: true, supplyChainEmployee: true }
   },
   {
     path: '/supplyChain/leads/:notificationId/recipients/:recipientId',
     name: 'SupplyChainLeadRecipientDetail',
-    component: () => import('@/views/supplyChain/SupplyChainWorkspace.vue'),
-    props: leadProps,
+    redirect: to => ({
+      path: notificationDetailPath(to.params.notificationId, to.params.recipientId),
+      query: to.query
+    }),
     meta: { title: '供应链线索详情', group: 'customer', icon: 'Connection', requiresAuth: true, supplyChainEmployee: true }
   },
   {
     path: '/supplyChain/leads/:notificationId',
     name: 'SupplyChainLeadDetail',
-    component: () => import('@/views/supplyChain/SupplyChainWorkspace.vue'),
-    props: leadProps,
+    redirect: to => {
+      const recipientId = to.query.recipient_id || to.query.recipientId
+      if (recipientId) {
+        return {
+          path: notificationDetailPath(to.params.notificationId, recipientId),
+          query: to.query
+        }
+      }
+      return {
+        path: '/supplyChain/workspace',
+        query: { ...to.query, mode: 'lead', notification_id: to.params.notificationId }
+      }
+    },
     meta: { title: '供应链线索详情', group: 'customer', icon: 'Connection', requiresAuth: true, supplyChainEmployee: true }
   }
 ]

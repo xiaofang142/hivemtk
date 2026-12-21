@@ -155,7 +155,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
@@ -165,11 +165,14 @@ const props = defineProps({
   sessionId: { type: String, default: '' },
   messageId: { type: String, default: '' },
   refreshKey: { type: [String, Number], default: '' },
-  autoLoad: { type: Boolean, default: false }
+  autoLoad: { type: Boolean, default: false },
+  inlineWorkspace: { type: Boolean, default: false }
 })
 
+const emit = defineEmits(['open-workspace'])
 const { t } = useI18n({ useScope: 'global' })
 const router = useRouter()
+const instance = getCurrentInstance()
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
@@ -276,7 +279,18 @@ function openMessageHub(evidence) {
   pushRoute({ path: '/messageHub/list', query: sourceQuery(evidence) })
 }
 
+function hasOpenWorkspaceListener() {
+  return Boolean(instance?.vnode?.props?.onOpenWorkspace)
+}
+
 function openWorkspace() {
+  emit('open-workspace', {
+    customerId: String(props.customerId || ''),
+    sessionId: String(props.sessionId || ''),
+    messageId: String(props.messageId || ''),
+    mode: 'chat'
+  })
+  if (props.inlineWorkspace || hasOpenWorkspaceListener()) return
   const query = { mode: 'chat' }
   if (props.customerId) query.customer_id = String(props.customerId)
   if (props.sessionId) query.session_id = String(props.sessionId)

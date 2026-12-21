@@ -12,7 +12,6 @@ const supplyChainApi = vi.hoisted(() => ({
   searchSupplyChain: vi.fn(),
   getSupplyChainChat: vi.fn(),
   getSupplyChainNotificationDetail: vi.fn(),
-  askSupplyChainAssistant: vi.fn(),
   markSupplyChainNotificationRead: vi.fn(),
   openSupplyChainLead: vi.fn(),
   clickSupplyChainSource: vi.fn(),
@@ -140,7 +139,17 @@ function makeRouter() {
     routes: [
       { path: '/supplyChain/workspace', name: 'SupplyChainWorkspace', component: SupplyChainWorkspace },
       { path: '/supplyChain/leads/:notificationId', name: 'SupplyChainLeadDetail', component: SupplyChainWorkspace },
-      { path: '/supply-chain/notifications/:notificationId/recipients/:recipientId', name: 'SupplyChainNotificationDetail', component: SupplyChainWorkspace },
+      {
+        path: '/supply-chain/notifications/:notificationId/recipients/:recipientId',
+        name: 'SupplyChainNotificationDetail',
+        component: SupplyChainWorkspace,
+        props: route => ({
+          initialMode: 'lead',
+          notificationId: route.params.notificationId || '',
+          recipientId: route.params.recipientId || route.query.recipient_id || route.query.recipientId || '',
+          customerId: route.query.customer_id || ''
+        })
+      },
       { path: '/customer360/list', name: 'Customer360List', component: { template: '<div />' } },
       { path: '/crm/profile360/:id?', name: 'CRMProfile360', component: { template: '<div />' } },
       { path: '/messageHub/list', name: 'MessageHubList', component: { template: '<div />' } }
@@ -221,7 +230,6 @@ beforeEach(() => {
   supplyChainApi.searchSupplyChain.mockResolvedValue(projection())
   supplyChainApi.getSupplyChainChat.mockResolvedValue(projection({ surface: 'chat' }))
   supplyChainApi.getSupplyChainNotificationDetail.mockResolvedValue(fullDetail())
-  supplyChainApi.askSupplyChainAssistant.mockResolvedValue({ session_id: 'sess-a', status: 'ok', text: '有证据的回答', tool_calls: [], evidence: [] })
   supplyChainApi.markSupplyChainNotificationRead.mockResolvedValue({})
   supplyChainApi.openSupplyChainLead.mockResolvedValue({ id: 'action-open' })
   supplyChainApi.clickSupplyChainSource.mockResolvedValue({ id: 'action-source' })
@@ -563,13 +571,12 @@ describe('供应链智能体工作台：沟通记录', () => {
 describe('供应链智能体工作台：员工线索详情与处置', () => {
   async function openLead(detail = null) {
     if (detail) supplyChainApi.getSupplyChainNotificationDetail.mockResolvedValueOnce(detail)
-    await mountPage()
-    await wrapper.get('[data-testid="mode-lead"]').trigger('click')
-    await wrapper.get('[data-testid="lead-notification-id"]').setValue('notif-1')
-    await wrapper.get('[data-testid="lead-recipient-id"]').setValue('42')
-    await wrapper.get('[data-testid="lead-customer-id"]').setValue('cust-jia')
-    await wrapper.get('[data-testid="lead-load"]').trigger('click')
-    await settle(wrapper)
+    await mountPage('/supplyChain/workspace', {
+      initialMode: 'lead',
+      notificationId: 'notif-1',
+      recipientId: '42',
+      customerId: 'cust-jia'
+    })
   }
 
   it('加载真实通知详情并记录 opened、已读记录 read，均不改变业务状态', async () => {
@@ -723,8 +730,7 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
   })
 
   it('缺少接收人时不调用详情或伪造成功', async () => {
-    await mountPage()
-    await wrapper.get('[data-testid="mode-lead"]').trigger('click')
+    await mountPage('/supplyChain/workspace', { initialMode: 'lead' })
     await wrapper.get('[data-testid="lead-notification-id"]').setValue('notif-1')
     await wrapper.get('[data-testid="lead-customer-id"]').setValue('cust-jia')
     await wrapper.get('[data-testid="lead-load"]').trigger('click')
@@ -746,8 +752,8 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
   })
 
-  it('兼容旧线索路径并从查询读取接收人', async () => {
-    await mountPage('/supplyChain/leads/notif-old?recipient_id=42&customer_id=cust-jia')
+  it('隐藏线索模式兼容查询参数上下文并自动加载', async () => {
+    await mountPage('/supplyChain/workspace?mode=lead&notification_id=notif-old&recipient_id=42&customer_id=cust-jia')
     expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-old', '42')
     expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-old', expect.objectContaining({ customer_id: 'cust-jia' }))
   })
@@ -776,31 +782,228 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
   })
 })
 
-describe('供应链智能体工作台：个人助手入口', () => {
-  it('提交自然语言问题并展示工具结果、证据与无权限错误', async () => {
-    supplyChainApi.askSupplyChainAssistant.mockResolvedValueOnce({
-      session_id: 'sess-a',
-      status: 'ok',
-      text: '有证据的回答',
-      tool_calls: [{ name: 'supply_chain.query_matches', allowed: true, evidence_ref: 'ev-1' }],
-      evidence: [{ ref: 'ev-1', source: 'supply_chain', object_type: 'supply_chain_item', item_id: 'item-b1', customer_id: 'cust-jia', snippet: '需要上海美业投流' }]
-    })
+describe('供应链智能体工作台：入口范围与交互修复', () => {
+  it('不再展示个人助手与员工线索模式入口', async () => {
     await mountPage()
-    expect(wrapper.get('[data-testid="mode-assistant"]').text()).toBe('AI 助手')
-    await wrapper.get('[data-testid="mode-assistant"]').trigger('click')
-    await settle(wrapper)
-    await wrapper.get('[data-testid="supply-chain-assistant-question"]').setValue('谁能承接甲的投流？')
-    await wrapper.get('[data-testid="supply-chain-assistant-submit"]').trigger('click')
-    await settle(wrapper)
-    expect(supplyChainApi.askSupplyChainAssistant).toHaveBeenCalledWith({ question: '谁能承接甲的投流？' })
-    expect(wrapper.get('[data-testid="supply-chain-assistant-answer"]').text()).toBe('有证据的回答')
-    expect(wrapper.get('[data-testid="supply-chain-assistant-tool-call"]').text()).toContain('supply_chain.query_matches')
-    expect(wrapper.get('[data-testid="supply-chain-assistant-evidence"]').text()).toContain('需要上海美业投流')
+    expect(wrapper.find('[data-testid="mode-assistant"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="mode-lead"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workspace-assistant"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid^="mode-"]').map(node => node.attributes('data-testid'))).toEqual([
+      'mode-library',
+      'mode-customer360',
+      'mode-search',
+      'mode-chat'
+    ])
+    expect(wrapper.text()).not.toContain('AI 助手')
+    expect(wrapper.text()).not.toContain('员工线索')
+  })
 
-    supplyChainApi.askSupplyChainAssistant.mockRejectedValueOnce({ status: 403 })
-    await wrapper.get('[data-testid="supply-chain-assistant-submit"]').trigger('click')
+  it('从 route.query 初始化模式，切换模式写回 query，切回 library 时加载数据', async () => {
+    await mountPage('/supplyChain/workspace?mode=search')
+    expect(wrapper.find('[data-testid="workspace-search"]').exists()).toBe(true)
+    expect(supplyChainApi.searchSupplyChain).toHaveBeenCalledTimes(1)
+    expect(supplyChainApi.listSupplyChainItems).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="mode-library"]').trigger('click')
     await settle(wrapper)
-    expect(wrapper.get('[data-testid="supply-chain-assistant-error"]').text()).toBe(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
-    expect(wrapper.find('[data-testid="supply-chain-assistant-answer"]').exists()).toBe(false)
+    expect(router.currentRoute.value.query.mode).toBe('library')
+    expect(supplyChainApi.listSupplyChainItems).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="workspace-library"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="mode-chat"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.query.mode).toBe('chat')
+    expect(supplyChainApi.getSupplyChainChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('embedded 固定客户 360 模式、隐藏页头与模式切换，响应客户与来源账号变化并重置页码', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({
+      surface: 'customer360',
+      buyer: {
+        role: 'buyer',
+        page: 1,
+        page_size: 20,
+        total_items: 2,
+        total_customers: 1,
+        has_more: true,
+        items: [buyerItem]
+      }
+    }))
+    await mountPage('/customer360/list?id=cust-jia', {
+      embedded: true,
+      initialMode: 'search',
+      customerId: 'cust-jia',
+      sourceAccountId: 'acc-a'
+    })
+    expect(wrapper.find('.page-head').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid^="mode-"]')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="workspace-customer360"]').exists()).toBe(true)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      account_id: 'acc-a',
+      buyer_page: 1,
+      seller_page: 1
+    }))
+
+    await wrapper.get('[data-testid="customer360-buyer-next"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      buyer_page: 2
+    }))
+
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({
+      surface: 'customer360',
+      buyer: { role: 'buyer', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 0, total_customers: 0, has_more: false, items: [] }
+    }))
+    await wrapper.setProps({ customerId: 'cust-new', sourceAccountId: 'acc-b' })
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-new',
+      account_id: 'acc-b',
+      buyer_page: 1,
+      seller_page: 1
+    }))
+    expect(wrapper.get('[data-testid="customer360-customer-id"]').element.value).toBe('cust-new')
+  })
+
+  it('route.query 的客户与来源账号变化时重载并重置页码', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({
+      surface: 'customer360',
+      buyer: { role: 'buyer', page: 1, page_size: 20, total_items: 2, total_customers: 1, has_more: true, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] }
+    }))
+    await mountPage('/supplyChain/workspace?mode=customer360&customer_id=cust-jia&source_account_id=acc-a')
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-testid="customer360-buyer-next"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({ customer_id: 'cust-jia', buyer_page: 2 }))
+
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({ surface: 'customer360' }))
+    await router.push('/supplyChain/workspace?mode=customer360&customer_id=cust-other&source_account_id=acc-b')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-other',
+      account_id: 'acc-b',
+      buyer_page: 1,
+      seller_page: 1
+    }))
+  })
+
+  it('library 关键词支持 Enter 提交，错误清理旧表，默认有效提示仅 active 筛选显示', async () => {
+    await mountPage()
+    expect(wrapper.get('[data-testid="library-summary"]').text()).toContain(i18n.global.t('supplyChain.workspace.library.defaultActiveHint'))
+    await wrapper.get('[data-testid="library-keyword"]').setValue('投流')
+    await wrapper.get('[data-testid="library-keyword"]').trigger('keyup.enter')
+    await settle(wrapper)
+    expect(supplyChainApi.listSupplyChainItems).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '投流', role: 'buyer' }))
+
+    emitSelect('library-status', 'paused')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-summary"]').text()).not.toContain(i18n.global.t('supplyChain.workspace.library.defaultActiveHint'))
+
+    supplyChainApi.listSupplyChainItems.mockRejectedValueOnce({ status: 403 })
+    await wrapper.get('[data-testid="library-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-error"]').text()).toContain(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
+    expect(wrapper.get('[data-testid="workspace-load-error"]').text()).toContain(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
+    expect(wrapper.find('[data-testid="library-table"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('抖音投流需求')
+  })
+
+  it('分页失败回滚页码，服务端 page 回写', async () => {
+    supplyChainApi.listSupplyChainItems.mockResolvedValueOnce(projection({
+      buyer: { role: 'buyer', page: 1, page_size: 20, total_items: 50, total_customers: 4, has_more: true, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] }
+    }))
+    await mountPage()
+    supplyChainApi.listSupplyChainItems.mockResolvedValueOnce(projection({
+      buyer: { role: 'buyer', page: 3, page_size: 20, total_items: 50, total_customers: 4, has_more: true, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] }
+    }))
+    await wrapper.get('[data-testid="library-next"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-page"]').text()).toContain('3')
+
+    supplyChainApi.listSupplyChainItems.mockRejectedValueOnce(new Error('分页失败'))
+    await wrapper.get('[data-testid="library-next"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-error"]').text()).toContain('分页失败')
+    expect(wrapper.get('[data-testid="library-page"]').text()).toContain('3')
+
+    supplyChainApi.listSupplyChainItems.mockResolvedValue(projection())
+    await wrapper.get('[data-testid="library-refresh"]').trigger('click')
+    await settle(wrapper)
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({
+      surface: 'customer360',
+      buyer: { role: 'buyer', page: 1, page_size: 20, total_items: 2, total_customers: 1, has_more: true, items: [buyerItem] },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 1, total_customers: 1, has_more: false, items: [sellerItem] }
+    }))
+    await wrapper.get('[data-testid="mode-customer360"]').trigger('click')
+    await wrapper.get('[data-testid="customer360-customer-id"]').setValue('cust-jia')
+    await wrapper.get('[data-testid="customer360-load"]').trigger('click')
+    await settle(wrapper)
+    supplyChainApi.getSupplyChainCustomer360.mockRejectedValueOnce(new Error('客户分页失败'))
+    await wrapper.get('[data-testid="customer360-buyer-next"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="customer360-error"]').text()).toContain('客户分页失败')
+    expect(wrapper.find('[data-testid="customer360-buyer"]').exists()).toBe(false)
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({ surface: 'customer360' }))
+    await wrapper.get('[data-testid="customer360-load"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      buyer_page: 1,
+      seller_page: 1
+    }))
+  })
+
+  it('搜索失败清空旧结果与空态，Search 分页失败回滚页码', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="mode-search"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.find('[data-testid="search-group-cust-jia"]').exists()).toBe(true)
+    supplyChainApi.searchSupplyChain.mockRejectedValueOnce(new Error('搜索失败'))
+    await wrapper.get('[data-testid="search-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="search-error"]').text()).toContain('搜索失败')
+    expect(wrapper.find('[data-testid="search-group-cust-jia"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="search-empty"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="search-totals"]').exists()).toBe(false)
+  })
+
+  it('客户 360 展示结构化价格、地点与有效期', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({
+      surface: 'customer360',
+      buyer: {
+        role: 'buyer',
+        page: 1,
+        page_size: 20,
+        total_items: 1,
+        total_customers: 1,
+        has_more: false,
+        items: [{
+          ...buyerItem,
+          price: '预算8000',
+          price_min: '7000',
+          price_max: '8000',
+          currency: 'CNY',
+          unit: '项目',
+          location: '上海',
+          valid_from: '2026-01-01T00:00:00Z',
+          valid_until: '2026-12-31T00:00:00Z'
+        }]
+      },
+      seller: { role: 'seller', page: 1, page_size: 20, total_items: 0, total_customers: 0, has_more: false, items: [] }
+    }))
+    await mountPage('/supplyChain/workspace?mode=customer360&customer_id=cust-jia')
+    const text = wrapper.get('[data-testid="customer360-buyer"]').text()
+    expect(text).toContain('预算8000 (CNY 7000-8000/项目)')
+    expect(text).toContain(i18n.global.t('supplyChain.workspace.common.location'))
+    expect(text).toContain('上海')
+    expect(text).toContain(i18n.global.t('supplyChain.workspace.common.validity'))
+    expect(text).toContain('2026-01-01')
+    expect(text).toContain('2026-12-31')
   })
 })

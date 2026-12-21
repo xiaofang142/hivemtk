@@ -297,6 +297,8 @@
               :session-id="String(route.query?.session_id || '')"
               :message-id="String(route.query?.message_id || '')"
               auto-load
+              inline-workspace
+              @open-workspace="openSupplyChainWorkspace"
             />
             <CRMSourceHistory
               v-if="activeTab === 'communications'"
@@ -314,6 +316,8 @@
               v-if="activeTab === 'supplyChain' && current"
               :customer-id="String(current.id)"
               :source-account-id="selectedAccount"
+              inline-workspace
+              @open-workspace="openSupplyChainWorkspace"
             />
             <div
               v-if="activeTab === 'supplyChain' && current"
@@ -322,7 +326,7 @@
               <el-button
                 type="primary"
                 data-testid="customer360-supply-chain-workspace"
-                @click="openSupplyChainWorkspace"
+                @click="openSupplyChainWorkspace()"
               >
                 {{ $t('supplyChain.entries.openWorkspace') }}
               </el-button>
@@ -528,6 +532,24 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="supplyChainWorkspaceVisible"
+      :title="$t('supplyChain.entries.openWorkspace')"
+      width="90%"
+      top="5vh"
+      destroy-on-close
+      class="customer360-supply-chain-workspace-dialog"
+    >
+      <SupplyChainWorkspace
+        v-if="supplyChainWorkspaceVisible && current"
+        embedded
+        initial-mode="customer360"
+        :customer-id="String(current.id)"
+        :source-account-id="selectedAccount"
+        @open-customer="openCustomerFromWorkspace"
+      />
+    </el-dialog>
   </div>
 </template>
 
@@ -541,6 +563,7 @@ import { tagText } from './customerTagText'
 import CRMSourceHistory from '@/views/crm/CRMSourceHistory.vue'
 import SupplyChainCustomerPanel from '@/components/SupplyChainCustomerPanel.vue'
 import SupplyChainChatPanel from '@/components/SupplyChainChatPanel.vue'
+import SupplyChainWorkspace from '@/views/supplyChain/SupplyChainWorkspace.vue'
 import { createSession, sendMessage } from '@/api/customerSession.js'
 import CustomerCommerce from './CustomerCommerce.vue'
 import { commerceText } from './commerceText'
@@ -593,12 +616,17 @@ function openCrmProfile() {
     router.push({ name: 'CrmProfile360', params: { id: current.value.id }, query: { source_account_id: selectedAccount.value || undefined } })
   })
 }
+const supplyChainWorkspaceVisible = ref(false)
 function openSupplyChainWorkspace() {
   if (!current.value) return
-  router.push({
-    path: '/supplyChain/workspace',
-    query: { mode: 'customer360', customer_id: String(current.value.id) }
-  })
+  supplyChainWorkspaceVisible.value = true
+}
+function openCustomerFromWorkspace(customerId) {
+  const id = String(customerId || '').trim()
+  if (!id) return
+  supplyChainWorkspaceVisible.value = false
+  if (String(current.value?.id || '') === id) return
+  router.push({ path: '/customer360/list', query: { id, tab: 'supplyChain' } })
 }
 const activeTab = ref('basic')
 const behaviors = ref([])
@@ -725,6 +753,7 @@ const resetCustomerSelection = (customerId = null) => {
   behaviors.value = []
   eventsError.value = ''
   companyRelations.value = []
+  supplyChainWorkspaceVisible.value = false
   contactVisible.value = false
   contactForm.value = { content: '' }
   submittingContact.value = false

@@ -122,14 +122,12 @@
   },
   "workspace": {
     "title": "Supply Chain Agent Workspace",
-    "subtitle": "View buyer needs, seller services, customer 360 dual lists, customer search, chat leads and employee verification under current permissions. Read, open and source clicks never change business disposition status.",
+    "subtitle": "View buyer needs, seller services, customer 360 dual lists, customer search and chat message leads under current permissions. Read-only queries never change business disposition status.",
     "modes": {
       "library": "Needs / Services Library",
       "customer360": "Customer 360",
       "search": "Customer Search",
-      "chat": "Chat Messages",
-      "lead": "Employee Leads",
-      "assistant": "Assistant"
+      "chat": "Chat Messages"
     },
     "common": {
       "id": "ID",
@@ -173,7 +171,9 @@
       "load": "Load",
       "collapse": "Collapse",
       "expand": "Expand",
-      "pair": "Pair"
+      "pair": "Pair",
+      "location": "Location",
+      "validity": "Validity"
     },
     "status": {
       "matched": "Visible matches available",
@@ -235,7 +235,8 @@
       "actionSuccess": "Disposition recorded",
       "readSuccess": "Marked as read",
       "openSuccess": "Lead open recorded",
-      "sourceSuccess": "Source click recorded"
+      "sourceSuccess": "Source click recorded",
+      "evidenceReason": "View source evidence"
     },
     "library": {
       "title": "Buyer Needs / Seller Services Library",
@@ -329,24 +330,16 @@
     "lead": {
       "title": "Employee Lead Detail and Disposition",
       "hint": "Notification read, detail open, source click and business dispositions are recorded as separate events. Opening and clicking never change business status or send messages to customers.",
-      "notificationId": "Notification ID",
       "notificationIdPlaceholder": "Enter notification ID",
-      "customerId": "Triggering customer ID",
       "customerIdPlaceholder": "Enter triggering customer ID",
       "load": "Open lead",
       "readState": "Notification state",
       "timeline": "Processing timeline",
-      "triggerTitle": "Triggering customer and items",
-      "counterpartTitle": "Matched counterpart customer and items",
       "matchStatus": "Match status",
-      "compareConclusion": "Specification / price comparison",
-      "evidenceTitle": "Source evidence from both sides",
       "restrictedTitle": "Restricted generic task",
       "restrictedDescription": "The current account lacks access to both sides and sources of this lead. Only a safe task notice is shown without hidden customer, specification, price, match count or excerpt.",
-      "missingContext": "Enter notification ID and triggering customer ID",
       "loadFailed": "Failed to load employee lead",
       "notFound": "Notification not found or expired",
-      "links": "Related entries",
       "customer360Link": "Open Customer 360",
       "crmProfileLink": "Open CRM Profile",
       "sourceHistoryLink": "Open CRM Source History",
@@ -357,10 +350,8 @@
       "notificationRead": "Read",
       "notificationReadLabel": "Mark notification read",
       "openDetail": "Record lead open",
-      "sourceRestricted": "Source restricted",
       "compareSame": "Specification comparison: {spec}; price: {price}",
       "submitFailed": "Failed to submit disposition",
-      "recipientId": "Notification recipient ID",
       "recipientIdPlaceholder": "Enter recipient ID",
       "detailKind": "Detail view",
       "safeTaskKind": "Safe task",
@@ -386,30 +377,6 @@
       "validationReason": "Enter a dismissal reason",
       "validationCustomer": "Enter a customer ID",
       "validationChatPair": "Session ID and message ID must be provided together"
-    },
-    "assistant": {
-      "title": "Supply-Chain Personal Assistant",
-      "hint": "Submit a natural-language read-only question. Answers come only from server tool evidence; nothing creates items, sends notifications or increases recommendation counts.",
-      "placeholder": "Example: who can deliver this ad-traffic need? Check this supplier offer and customer knowledge sources.",
-      "submit": "Ask",
-      "statusLabel": "Answer status",
-      "session": "Session",
-      "toolCalls": "Tool calls",
-      "allowed": "Executed",
-      "denied": "Denied",
-      "evidenceRef": "Evidence ref",
-      "evidence": "Retrieved evidence",
-      "noEvidence": "No displayable evidence",
-      "degraded": "No evidence-backed answer",
-      "degradedDescription": "The server returned insufficient evidence, so no conclusion is fabricated. Adjust the question or check permissions and retry.",
-      "modelUnavailable": "The model is unavailable; no answer was generated.",
-      "itemId": "Item ID",
-      "validationQuestion": "Enter a question",
-      "statuses": {
-        "ok": "Completed",
-        "degraded_no_evidence": "Degraded without evidence",
-        "model_unavailable": "Model unavailable"
-      }
     }
   },
   "entries": {

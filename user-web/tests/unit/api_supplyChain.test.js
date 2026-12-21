@@ -17,7 +17,6 @@ import {
   updateSupplyChainBinding,
   saveSupplyChainAccountBinding,
   previewSupplyChainBinding,
-  listSupplyChainMatchScopes,
   grantSupplyChainMatchScope,
   revokeSupplyChainMatchScope,
   searchSupplyChain,
@@ -29,10 +28,10 @@ import {
   openSupplyChainLead,
   clickSupplyChainSource,
   getSupplyChainNotificationDetail,
-  askSupplyChainAssistant,
   askCrmAssistant,
   deleteSupplyChainAgent
 } from '@/api/supplyChain'
+import * as supplyChainApi from '@/api/supplyChain'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -128,15 +127,10 @@ describe('supplyChain API', () => {
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/notifications/notif%2F1/recipients/42')
   })
 
-  it('个人助手使用管理端只读问答接口并原样传递载荷', async () => {
+  it('CRM 助手使用管理端只读问答接口并原样传递载荷，供应链个人助手入口已移除', async () => {
     await askCrmAssistant({ question: '谁能承接投流需求？' })
     expect(http.post).toHaveBeenCalledWith('/api/manage/crm/assistant/ask', { question: '谁能承接投流需求？' })
-
-    await askSupplyChainAssistant({ question: '查供应商报价' })
-    expect(http.post).toHaveBeenLastCalledWith('/api/manage/crm/assistant/ask', { question: '查供应商报价' })
-
-    await askSupplyChainAssistant('查客户知识出处')
-    expect(http.post).toHaveBeenLastCalledWith('/api/manage/crm/assistant/ask', { question: '查客户知识出处' })
+    expect(supplyChainApi.askSupplyChainAssistant).toBeUndefined()
   })
 
   it('删除智能体请求编码路径参数并携带审计原因', async () => {

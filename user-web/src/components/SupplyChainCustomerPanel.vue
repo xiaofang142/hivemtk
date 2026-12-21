@@ -142,6 +142,15 @@
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
             </div>
             <div
+              v-if="itemLocationText(item) || itemValidityText(item)"
+              class="muted"
+              data-testid="supply-chain-item-meta"
+            >
+              <span v-if="itemLocationText(item)">{{ t('supplyChain.workspace.common.location') }}: {{ itemLocationText(item) }}</span>
+              <span v-if="itemLocationText(item) && itemValidityText(item)"> · </span>
+              <span v-if="itemValidityText(item)">{{ t('supplyChain.workspace.common.validity') }}: {{ itemValidityText(item) }}</span>
+            </div>
+            <div
               v-for="(evidence, index) in item.evidence || []"
               :key="index"
               class="evidence-line"
@@ -260,6 +269,15 @@
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
             </div>
             <div
+              v-if="itemLocationText(item) || itemValidityText(item)"
+              class="muted"
+              data-testid="supply-chain-item-meta"
+            >
+              <span v-if="itemLocationText(item)">{{ t('supplyChain.workspace.common.location') }}: {{ itemLocationText(item) }}</span>
+              <span v-if="itemLocationText(item) && itemValidityText(item)"> · </span>
+              <span v-if="itemValidityText(item)">{{ t('supplyChain.workspace.common.validity') }}: {{ itemValidityText(item) }}</span>
+            </div>
+            <div
               v-for="(evidence, index) in item.evidence || []"
               :key="index"
               class="evidence-line"
@@ -332,19 +350,23 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
+import { itemLocationText, itemValidityText, priceText } from '@/utils/supplyChainItem'
 
 const props = defineProps({
   customerId: { type: String, default: '' },
   sourceAccountId: { type: String, default: '' },
-  autoLoad: { type: Boolean, default: true }
+  autoLoad: { type: Boolean, default: true },
+  inlineWorkspace: { type: Boolean, default: false }
 })
 
+const emit = defineEmits(['open-workspace'])
 const { t } = useI18n({ useScope: 'global' })
 const router = useRouter()
+const instance = getCurrentInstance()
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
@@ -380,27 +402,6 @@ function errorText(failure) {
   const status = failure?.status || failure?.response?.status
   if (status === 401 || status === 403) return t('supplyChain.workspace.errors.permissionDenied')
   return failure?.message || t('supplyChain.workspace.customer360.loadFailed')
-}
-
-function structuredPrice(item) {
-  const priceMin = item?.price_min ?? item?.priceMin ?? ''
-  const priceMax = item?.price_max ?? item?.priceMax ?? ''
-  const currency = item?.currency ?? ''
-  const unit = item?.unit ?? ''
-  if (priceMin === '' && priceMax === '' && currency === '' && unit === '') return ''
-  const range = priceMin && priceMax && String(priceMin) !== String(priceMax)
-    ? `${priceMin}-${priceMax}`
-    : String(priceMin || priceMax || '')
-  const amount = [currency, range].filter(Boolean).join(' ')
-  if (!amount) return unit ? String(unit) : ''
-  return unit ? `${amount}/${unit}` : amount
-}
-
-function priceText(item) {
-  const base = String(item?.price || '').trim()
-  const structured = structuredPrice(item)
-  if (base && structured) return `${base} (${structured})`
-  return base || structured
 }
 
 async function load() {
@@ -464,7 +465,17 @@ function pushRoute(location) {
   Promise.resolve(router?.push?.(location)).catch(() => {})
 }
 
+function hasOpenWorkspaceListener() {
+  return Boolean(instance?.vnode?.props?.onOpenWorkspace)
+}
+
 function openWorkspace() {
+  emit('open-workspace', {
+    customerId: String(props.customerId || ''),
+    sourceAccountId: String(props.sourceAccountId || ''),
+    mode: 'customer360'
+  })
+  if (props.inlineWorkspace || hasOpenWorkspaceListener()) return
   const query = { mode: 'customer360' }
   if (props.customerId) query.customer_id = String(props.customerId)
   pushRoute({ path: '/supplyChain/workspace', query })

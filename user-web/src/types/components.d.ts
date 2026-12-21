@@ -130,7 +130,6 @@ declare module 'vue' {
     SimpleEditor: typeof import('./../components/SimpleEditor/index.vue')['default']
     SubMenuItem: typeof import('./../components/SubMenuItem.vue')['default']
     SubscriptionBanner: typeof import('./../components/SubscriptionBanner.vue')['default']
-    SupplyChainAssistantPanel: typeof import('./../components/SupplyChainAssistantPanel.vue')['default']
     SupplyChainChatPanel: typeof import('./../components/SupplyChainChatPanel.vue')['default']
     SupplyChainCustomerPanel: typeof import('./../components/SupplyChainCustomerPanel.vue')['default']
     SupplyChainSearchPanel: typeof import('./../components/SupplyChainSearchPanel.vue')['default']
