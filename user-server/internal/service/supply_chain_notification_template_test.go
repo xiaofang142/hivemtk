@@ -423,3 +423,41 @@ func assertSupplyChainNotificationRenderEmpty(t *testing.T, label string, render
 		t.Fatalf("%s 失败关闭时不得输出部分文本，得到 %#v", label, rendered)
 	}
 }
+
+func TestSupplyChainNotificationTemplate_TextVariableTypeRendersAsString(t *testing.T) {
+	registry := NewSupplyChainNotificationTemplateRegistry()
+	template := SupplyChainNotificationTemplate{
+		TenantID: 17, Channel: SupplyChainNotificationChannelWeCom, Version: 1,
+		Title: "供应链撮合线索待处理",
+		Body:  "| 类型 | 明细 |\n| --- | --- |\n| 需求方（买方） | {{ buyer_summary }} |\n| 服务方（卖方） | {{ seller_summary }} |\n详情：{{ detail_url }}",
+		Variables: []SupplyChainNotificationVariableSchema{
+			{Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeText, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1000},
+			{Name: "seller_summary", Type: SupplyChainNotificationVariableTypeText, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 1000},
+			{Name: "detail_url", Type: SupplyChainNotificationVariableTypeLink, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 512},
+		},
+	}
+	if err := registry.CreateVersion(template); err != nil {
+		t.Fatalf("text variable type must be accepted: %v", err)
+	}
+	if err := registry.PublishVersion(17, SupplyChainNotificationChannelWeCom, 1); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := registry.SnapshotVersion(17, SupplyChainNotificationChannelWeCom, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := RenderSupplyChainNotificationTemplate(snapshot, SupplyChainNotificationSafeViewModel{
+		TenantID: 17, NotificationID: "notification-1", EventID: "event-1",
+		Fields: []SupplyChainNotificationFieldValue{
+			{Name: "buyer_summary", Value: "买方摘要", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true},
+			{Name: "seller_summary", Value: "卖方摘要", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true},
+			{Name: "detail_url", Value: "/supply-chain/notifications/notification-1/recipients/1", Sensitivity: SupplyChainNotificationSensitivityInternal, Authorized: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("text variables must render: %v", err)
+	}
+	if !strings.Contains(rendered.Body, "买方摘要") || !strings.Contains(rendered.Body, "卖方摘要") {
+		t.Fatalf("unexpected rendered body: %s", rendered.Body)
+	}
+}

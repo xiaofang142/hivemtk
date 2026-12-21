@@ -23,6 +23,7 @@ type SupplyChainNotificationVariableType string
 
 const (
 	SupplyChainNotificationVariableTypeString  SupplyChainNotificationVariableType = "string"
+	SupplyChainNotificationVariableTypeText    SupplyChainNotificationVariableType = "text"
 	SupplyChainNotificationVariableTypeInteger SupplyChainNotificationVariableType = "integer"
 	SupplyChainNotificationVariableTypeLink    SupplyChainNotificationVariableType = "link"
 )
@@ -408,7 +409,7 @@ func validateSupplyChainNotificationFieldValue(
 		return supplyChainNotificationTemplateError(ErrSupplyChainNotificationVariableMissing, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
 	}
 	switch variable.Type {
-	case SupplyChainNotificationVariableTypeString:
+	case SupplyChainNotificationVariableTypeString, SupplyChainNotificationVariableTypeText:
 		if strings.ContainsAny(field.Value, "\x00\r") {
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationVariableTypeMismatch, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
 		}
@@ -614,7 +615,7 @@ func supplyChainNotificationChannelLimit(channel SupplyChainNotificationTemplate
 
 func validSupplyChainNotificationVariableType(variableType SupplyChainNotificationVariableType) bool {
 	switch variableType {
-	case SupplyChainNotificationVariableTypeString, SupplyChainNotificationVariableTypeInteger, SupplyChainNotificationVariableTypeLink:
+	case SupplyChainNotificationVariableTypeString, SupplyChainNotificationVariableTypeText, SupplyChainNotificationVariableTypeInteger, SupplyChainNotificationVariableTypeLink:
 		return true
 	default:
 		return false
