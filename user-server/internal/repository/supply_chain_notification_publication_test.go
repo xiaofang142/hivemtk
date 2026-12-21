@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -421,6 +422,11 @@ func TestSupplyChainNotificationPublicationRejectsConflictingOutboxIdempotencyKe
 
 func newSupplyChainPublicationFixture(t *testing.T) (*gorm.DB, context.Context, supplyChainPublicationFixture) {
 	t.Helper()
+	return newSupplyChainPublicationFixtureWithAccounts(t, "publication-buyer-account-91", "publication-seller-account-91")
+}
+
+func newSupplyChainPublicationFixtureWithAccounts(t *testing.T, buyerAccountID, sellerAccountID string) (*gorm.DB, context.Context, supplyChainPublicationFixture) {
+	t.Helper()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() {
 		tenant.ResetRegistryForTest()
@@ -430,6 +436,9 @@ func newSupplyChainPublicationFixture(t *testing.T) (*gorm.DB, context.Context, 
 	ctx := tenant.OnlyTenant(context.Background(), tenantID)
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
+		&model.EmployeeNotifyPreference{},
+		&model.ChannelAccount{},
+		&model.MessageHub{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
 		&model.SupplyChainMatchScopeAuthorization{},
@@ -464,8 +473,8 @@ func newSupplyChainPublicationFixture(t *testing.T) (*gorm.DB, context.Context, 
 		sellerItemID:         "publication-seller-item-91",
 		buyerCustomerID:      "publication-buyer-customer-91",
 		sellerCustomerID:     "publication-seller-customer-91",
-		buyerAccountID:       "publication-buyer-account-91",
-		sellerAccountID:      "publication-seller-account-91",
+		buyerAccountID:       buyerAccountID,
+		sellerAccountID:      sellerAccountID,
 		groupID:              "publication-group-91",
 		groupVersion:         4,
 		buyerBindingVersion:  7,
@@ -551,6 +560,24 @@ func newSupplyChainPublicationFixture(t *testing.T) (*gorm.DB, context.Context, 
 		},
 	}
 	if err := database.WithContext(ctx).Create(&evidences).Error; err != nil {
+		t.Fatal(err)
+	}
+	occurred := time.Now().UTC().Add(-time.Hour)
+	hubs := []model.MessageHub{
+		{
+			ID: uint(fixture.buyerMessageID), TenantID: tenantID, Platform: "wechat",
+			AccountID: fixture.buyerAccountID, ConversationID: fixture.buyerConversationID,
+			MsgID: "publication-buyer-msg-91", Direction: "inbound", MsgType: "text",
+			SenderID: fixture.buyerCustomerID, Content: "buyer source message", SentAt: occurred,
+		},
+		{
+			ID: uint(fixture.sellerMessageID), TenantID: tenantID, Platform: "wechat",
+			AccountID: fixture.sellerAccountID, ConversationID: fixture.sellerConversationID,
+			MsgID: "publication-seller-msg-91", Direction: "inbound", MsgType: "text",
+			SenderID: fixture.sellerCustomerID, Content: "seller source message", SentAt: occurred,
+		},
+	}
+	if err := database.WithContext(ctx).Create(&hubs).Error; err != nil {
 		t.Fatal(err)
 	}
 	effective := time.Now().UTC().Add(-time.Hour)
@@ -721,6 +748,117 @@ func TestSupplyChainNotificationPublicationRequiresEverySourceProofForFullView(t
 			}
 		}
 	}
+}
+
+func TestSupplyChainNotificationPublicationAutoOwnerChecksCurrentMembershipAndSources(t *testing.T) {
+	t.Run("current owner and source publishes full", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainAutoPublicationFixture(t)
+		result, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if err != nil {
+			t.Fatalf("publish auto owner notification: %v", err)
+		}
+		both := supplyChainPublicationRecipientResult(result.Notifications[0].Recipients, fixture.bothEmployeeID)
+		if both.Projection.Kind != repository.SupplyChainNotificationPublicationViewFull || both.Projection.Buyer == nil || both.Projection.Seller == nil {
+			t.Fatalf("current auto owner with current source must receive full projection: %+v", both.Projection)
+		}
+	})
+	t.Run("owner removed rejects", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainAutoPublicationFixture(t)
+		if err := database.WithContext(ctx).Model(&model.ChannelAccount{}).
+			Where("tenant_id = ? AND id IN ?", fixture.tenantID, []uint{9301, 9302}).
+			Update("owner_user_ids", model.JSONStrings{strconv.FormatUint(uint64(fixture.sellerEmployeeID), 10)}).Error; err != nil {
+			t.Fatal(err)
+		}
+		_, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if !errors.Is(err, repository.ErrSupplyChainNotificationPublicationConflict) {
+			t.Fatalf("removed owner must conflict, got %v", err)
+		}
+		assertSupplyChainPublicationRowCounts(t, ctx, database, fixture.tenantID, 0, 0, 0, 0, 0)
+	})
+	t.Run("disabled account rejects", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainAutoPublicationFixture(t)
+		if err := database.WithContext(ctx).Model(&model.ChannelAccount{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, 9301).
+			Update("status", 0).Error; err != nil {
+			t.Fatal(err)
+		}
+		_, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if !errors.Is(err, repository.ErrSupplyChainNotificationPublicationConflict) {
+			t.Fatalf("disabled owner account must conflict, got %v", err)
+		}
+		assertSupplyChainPublicationRowCounts(t, ctx, database, fixture.tenantID, 0, 0, 0, 0, 0)
+	})
+	t.Run("disabled binding rejects", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainAutoPublicationFixture(t)
+		if err := database.WithContext(ctx).Model(&model.SupplyChainAccountBinding{}).
+			Where("tenant_id = ? AND channel_account_id = ?", fixture.tenantID, "9301").
+			Update("enabled", false).Error; err != nil {
+			t.Fatal(err)
+		}
+		_, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if !errors.Is(err, repository.ErrSupplyChainNotificationPublicationConflict) {
+			t.Fatalf("disabled owner binding must conflict, got %v", err)
+		}
+		assertSupplyChainPublicationRowCounts(t, ctx, database, fixture.tenantID, 0, 0, 0, 0, 0)
+	})
+	t.Run("recalled source degrades to safe task", func(t *testing.T) {
+		database, ctx, fixture := newSupplyChainAutoPublicationFixture(t)
+		if err := database.WithContext(ctx).Model(&model.MessageHub{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerMessageID).
+			Update("recalled_at", time.Now().UTC()).Error; err != nil {
+			t.Fatal(err)
+		}
+		result, err := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database).PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+		if err != nil {
+			t.Fatalf("recalled source should degrade without writing full: %v", err)
+		}
+		for _, recipient := range result.Notifications[0].Recipients {
+			if recipient.Projection.Kind != repository.SupplyChainNotificationPublicationViewSafeTask ||
+				recipient.Projection.Buyer != nil || recipient.Projection.Seller != nil {
+				t.Fatalf("recalled source must degrade projection to safe task: %+v", recipient.Projection)
+			}
+		}
+	})
+}
+
+func newSupplyChainAutoPublicationFixture(t *testing.T) (*gorm.DB, context.Context, supplyChainPublicationFixture) {
+	t.Helper()
+	database, ctx, fixture := newSupplyChainPublicationFixtureWithAccounts(t, "9301", "9302")
+	ownerIDs := model.JSONStrings{
+		strconv.FormatUint(uint64(fixture.bothEmployeeID), 10),
+		strconv.FormatUint(uint64(fixture.buyerEmployeeID), 10),
+		strconv.FormatUint(uint64(fixture.sellerEmployeeID), 10),
+	}
+	accounts := []model.ChannelAccount{
+		{TenantID: fixture.tenantID, ID: 9301, ChannelID: 1, Name: "auto buyer account", IdentifyCode: "auto-buyer-account-91", Status: 1, DataScope: "{}", OwnerUserIDs: ownerIDs},
+		{TenantID: fixture.tenantID, ID: 9302, ChannelID: 1, Name: "auto seller account", IdentifyCode: "auto-seller-account-91", Status: 1, DataScope: "{}", OwnerUserIDs: ownerIDs},
+	}
+	if err := database.WithContext(ctx).Create(&accounts).Error; err != nil {
+		t.Fatal(err)
+	}
+	autoGroupID := repository.SupplyChainAutoGroupID(fixture.tenantID)
+	if err := database.WithContext(ctx).Model(&model.SupplyChainAccountNotificationGroup{}).
+		Where("tenant_id = ? AND group_id = ?", fixture.tenantID, fixture.groupID).
+		Update("group_id", autoGroupID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainAccountBinding{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Update("account_group_id", autoGroupID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainAccountGroupAssignment{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Update("group_id", autoGroupID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scopeID).
+		Update("granted_to_group_id", autoGroupID).Error; err != nil {
+		t.Fatal(err)
+	}
+	fixture.groupID = autoGroupID
+	return database, ctx, fixture
 }
 
 func supplyChainPublicationPairID(tenantID uint, buyerItemID string, buyerRevision uint, sellerItemID string, sellerRevision uint) string {

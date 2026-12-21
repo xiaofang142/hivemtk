@@ -43,6 +43,7 @@ type SupplyChainMatchWorkerConfig struct {
 	PublicationRepository        repository.SupplyChainNotificationPublicationRepository
 	PublicationContextRepository repository.SupplyChainNotificationAccountContextRepository
 	VisibilityAuthorizer         SupplyChainNotificationVisibilityAuthorizer
+	LiveVerifier                 SupplyChainNotificationLiveVerifier
 	Reranker                     SupplyChainMatchReranker
 	Now                          func() time.Time
 }
@@ -561,6 +562,8 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 	}
 	notifications := make([]repository.SupplyChainNotificationEventWrite, 0, len(sides))
 	notifiedRecipients := make(map[string]bool)
+	autoOwnerVisibilityReady := false
+	var autoOwnerVisibility SupplyChainNotificationVisibilityResult
 	for _, side := range sides {
 		accountContext := side.context
 		channels := make(map[string][]model.SupplyChainAccountGroupSnapshot)
@@ -600,10 +603,19 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 				}
 				var visibility SupplyChainNotificationVisibilityResult
 				if repository.IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Group.GroupID) {
-					visibility = SupplyChainNotificationVisibilityResult{
-						Buyer:  supplyChainOwnerVisibilityResult(buyerTarget),
-						Seller: supplyChainOwnerVisibilityResult(sellerTarget),
+					if !autoOwnerVisibilityReady {
+						buyerVisibility, buyerErr := worker.supplyChainAutoOwnerSideVisibility(ctx, tenantID, buyerStored)
+						if buyerErr != nil {
+							return nil, SupplyChainMatchWorkerFailureVisibility
+						}
+						sellerVisibility, sellerErr := worker.supplyChainAutoOwnerSideVisibility(ctx, tenantID, sellerStored)
+						if sellerErr != nil {
+							return nil, SupplyChainMatchWorkerFailureVisibility
+						}
+						autoOwnerVisibility = SupplyChainNotificationVisibilityResult{Buyer: buyerVisibility, Seller: sellerVisibility}
+						autoOwnerVisibilityReady = true
 					}
+					visibility = autoOwnerVisibility
 				} else {
 					var err error
 					visibility, err = worker.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
@@ -672,12 +684,31 @@ func supplyChainVisibilitySideForStored(stored *repository.SupplyChainMatchStore
 	return side
 }
 
-func supplyChainOwnerVisibilityResult(side SupplyChainNotificationVisibilitySide) SupplyChainNotificationVisibilitySideResult {
-	sources := make([]bool, len(side.Sources))
-	for index := range sources {
-		sources[index] = true
+func (worker *SupplyChainMatchWorker) supplyChainAutoOwnerSideVisibility(
+	ctx context.Context,
+	tenantID uint,
+	stored *repository.SupplyChainMatchStoredItem,
+) (SupplyChainNotificationVisibilitySideResult, error) {
+	if worker == nil || worker.config.LiveVerifier == nil {
+		return SupplyChainNotificationVisibilitySideResult{}, errors.New("supply-chain notification live verifier unavailable")
 	}
-	return SupplyChainNotificationVisibilitySideResult{Proven: true, Customer: true, Item: true, Sources: sources}
+	if stored == nil {
+		return SupplyChainNotificationVisibilitySideResult{Proven: true}, nil
+	}
+	result := SupplyChainNotificationVisibilitySideResult{
+		Proven: true, Customer: true, Item: true,
+		Sources: make([]bool, len(stored.Evidence)),
+	}
+	for index, evidence := range stored.Evidence {
+		current, err := worker.config.LiveVerifier.VerifySupplyChainNotificationSourceCurrent(
+			ctx, tenantID, stored.Item, stored.Revision.Revision, evidence,
+		)
+		if err != nil {
+			return SupplyChainNotificationVisibilitySideResult{}, err
+		}
+		result.Sources[index] = current
+	}
+	return result, nil
 }
 
 func supplyChainPublicationVisibilityProof(tenantID uint, side SupplyChainNotificationVisibilitySide, result SupplyChainNotificationVisibilitySideResult) (repository.SupplyChainNotificationVisibilityProof, bool) {

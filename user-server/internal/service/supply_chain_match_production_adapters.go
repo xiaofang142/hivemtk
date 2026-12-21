@@ -235,6 +235,19 @@ type SupplyChainNotificationVisibilityAuthorizer interface {
 	AuthorizeSupplyChainNotificationVisibility(context.Context, SupplyChainNotificationVisibilityRequest) (SupplyChainNotificationVisibilityResult, error)
 }
 
+type SupplyChainNotificationSourceVerifier interface {
+	VerifySupplyChainNotificationSourceCurrent(context.Context, uint, model.SupplyChainItem, uint, model.SupplyChainItemEvidence) (bool, error)
+}
+
+type SupplyChainNotificationOwnerVerifier interface {
+	VerifySupplyChainAccountOwnedByEmployee(context.Context, uint, string, uint) (bool, error)
+}
+
+type SupplyChainNotificationLiveVerifier interface {
+	SupplyChainNotificationSourceVerifier
+	SupplyChainNotificationOwnerVerifier
+}
+
 type SupplyChainProductionNotificationVisibilityAuthorizer struct {
 	permission        *CustomerPermissionService
 	sourcePermissions *SupplyChainQuerySourcePermissionResolver
@@ -264,11 +277,12 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) Authori
 		strings.TrimSpace(request.GroupID) == "" || request.GroupVersion == 0 {
 		return SupplyChainNotificationVisibilityResult{}, nil
 	}
-	scope, err := authorizer.permission.Resolve(ctx, request.EmployeeUserID)
+	scope, err := authorizer.permission.ResolveSupplyChainObjectScope(ctx, request.EmployeeUserID)
 	if err != nil {
 		return SupplyChainNotificationVisibilityResult{}, err
 	}
-	if scope.UserID != request.EmployeeUserID || (!scope.AllAccounts && !scope.RestrictedAccounts && len(scope.AccountRules) == 0) {
+	if scope.UserID != request.EmployeeUserID || scope.AllAccounts ||
+		(!scope.RestrictedAccounts && len(scope.AccountRules) == 0) {
 		return SupplyChainNotificationVisibilityResult{}, nil
 	}
 	buyer, err := authorizer.authorizeSide(ctx, request.TenantID, request.EmployeeUserID, scope, request.Buyer)
@@ -334,7 +348,7 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) authori
 
 func supplyChainVisibilityScopeAllowsAccount(scope CustomerDataScope, accountID string) bool {
 	if scope.AllAccounts {
-		return true
+		return false
 	}
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {

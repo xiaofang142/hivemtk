@@ -66,6 +66,7 @@ type SupplyChainOutboxDispatcherConfig struct {
 	Store                SupplyChainOutboxDispatchStore
 	Sender               SupplyChainOutboxSender
 	VisibilityAuthorizer SupplyChainNotificationVisibilityAuthorizer
+	LiveVerifier         SupplyChainNotificationLiveVerifier
 	Now                  func() time.Time
 	MaxAttempts          int
 	Backoff              SupplyChainDeliveryBackoff
@@ -116,7 +117,8 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 	if dispatcher == nil || !dispatcher.config.Enabled {
 		return report, ErrSupplyChainOutboxDispatcherDisabled
 	}
-	if dispatcher.config.Store == nil || dispatcher.config.Sender == nil || dispatcher.config.VisibilityAuthorizer == nil || dispatcher.config.Now == nil {
+	if dispatcher.config.Store == nil || dispatcher.config.Sender == nil || dispatcher.config.VisibilityAuthorizer == nil ||
+		dispatcher.config.Now == nil {
 		return report, ErrSupplyChainOutboxDispatcherUnavailable
 	}
 	if !supplyChainMatchRunTenantContext(ctx, tenantID) {
@@ -407,8 +409,15 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 	sellerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
 		Item: dispatchContext.SellerItem, Revision: dispatchContext.SellerRevision, Evidence: dispatchContext.SellerEvidence,
 	})
-	summariesAuthorized := repository.IsSupplyChainAutoGroupIDForTenant(tenantID, eventAccount.Group.GroupID)
-	if !summariesAuthorized {
+	var summariesAuthorized bool
+	if repository.IsSupplyChainAutoGroupIDForTenant(tenantID, eventAccount.Group.GroupID) {
+		authorized, authorizeErr := dispatcher.autoOwnerSummariesAuthorized(ctx, tenantID, dispatchContext)
+		if authorizeErr != nil || !authorized {
+			summariesAuthorized = false
+		} else {
+			summariesAuthorized = true
+		}
+	} else {
 		visibility, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
 			TenantID: tenantID, EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
 			GroupID: eventAccount.Group.GroupID, GroupVersion: eventAccount.Group.Version,
@@ -458,6 +467,49 @@ func supplyChainNotificationFrontendBaseURL(ctx context.Context) string {
 		return base
 	}
 	return ""
+}
+
+func (dispatcher *SupplyChainOutboxDispatcher) autoOwnerSummariesAuthorized(
+	ctx context.Context,
+	tenantID uint,
+	dispatchContext *repository.SupplyChainOutboxDispatchContext,
+) (bool, error) {
+	if dispatcher == nil || dispatcher.config.LiveVerifier == nil || dispatchContext == nil {
+		return false, nil
+	}
+	employeeUserID := dispatchContext.Recipient.EmployeeUserID
+	buyerOwned, err := dispatcher.config.LiveVerifier.VerifySupplyChainAccountOwnedByEmployee(
+		ctx, tenantID, dispatchContext.BuyerItem.SourceAccountID, employeeUserID,
+	)
+	if err != nil {
+		return false, err
+	}
+	sellerOwned, err := dispatcher.config.LiveVerifier.VerifySupplyChainAccountOwnedByEmployee(
+		ctx, tenantID, dispatchContext.SellerItem.SourceAccountID, employeeUserID,
+	)
+	if err != nil || (!buyerOwned && !sellerOwned) {
+		return false, err
+	}
+	if len(dispatchContext.BuyerEvidence) == 0 || len(dispatchContext.SellerEvidence) == 0 {
+		return false, nil
+	}
+	for _, evidence := range dispatchContext.BuyerEvidence {
+		current, currentErr := dispatcher.config.LiveVerifier.VerifySupplyChainNotificationSourceCurrent(
+			ctx, tenantID, dispatchContext.BuyerItem, dispatchContext.BuyerRevision.Revision, evidence,
+		)
+		if currentErr != nil || !current {
+			return false, currentErr
+		}
+	}
+	for _, evidence := range dispatchContext.SellerEvidence {
+		current, currentErr := dispatcher.config.LiveVerifier.VerifySupplyChainNotificationSourceCurrent(
+			ctx, tenantID, dispatchContext.SellerItem, dispatchContext.SellerRevision.Revision, evidence,
+		)
+		if currentErr != nil || !current {
+			return false, currentErr
+		}
+	}
+	return true, nil
 }
 
 func supplyChainOutboxItemDenial(tenantID uint, item model.SupplyChainItem, revision model.SupplyChainItemRevision, evidence []model.SupplyChainItemEvidence, role, expectedItemID string, expectedRevision uint, now time.Time) string {

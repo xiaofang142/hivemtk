@@ -199,7 +199,7 @@ func (repository *supplyChainNotificationPublicationRepository) PublishSupplyCha
 		}
 		result.Contributions = contributions
 		for _, notificationWrite := range write.Notifications {
-			eventResult, err := persistSupplyChainNotificationEvent(transaction, write, notificationWrite, pair.ID, buyerItem, sellerItem)
+			eventResult, err := persistSupplyChainNotificationEvent(ctx, transaction, write, notificationWrite, pair.ID, buyerItem, sellerItem)
 			if err != nil {
 				return err
 			}
@@ -393,7 +393,7 @@ func supplyChainPublicationHasContribution(contributions []model.SupplyChainReco
 	return false
 }
 
-func persistSupplyChainNotificationEvent(transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, notificationWrite SupplyChainNotificationEventWrite, pairID string, buyerItem, sellerItem model.SupplyChainItem) (SupplyChainNotificationPublicationEventResult, error) {
+func persistSupplyChainNotificationEvent(ctx context.Context, transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, notificationWrite SupplyChainNotificationEventWrite, pairID string, buyerItem, sellerItem model.SupplyChainItem) (SupplyChainNotificationPublicationEventResult, error) {
 	event := model.SupplyChainNotificationEvent{
 		ID:               notificationWrite.NotificationID,
 		TenantID:         write.TenantID,
@@ -422,7 +422,7 @@ func persistSupplyChainNotificationEvent(transaction *gorm.DB, write SupplyChain
 	}
 	eventResult := SupplyChainNotificationPublicationEventResult{Event: event}
 	for _, recipientWrite := range notificationWrite.Recipients {
-		recipientResult, err := persistSupplyChainNotificationRecipient(transaction, write, notificationWrite, event, recipientWrite, buyerItem, sellerItem)
+		recipientResult, err := persistSupplyChainNotificationRecipient(ctx, transaction, write, notificationWrite, event, recipientWrite, buyerItem, sellerItem)
 		if err != nil {
 			return SupplyChainNotificationPublicationEventResult{}, err
 		}
@@ -431,7 +431,7 @@ func persistSupplyChainNotificationEvent(transaction *gorm.DB, write SupplyChain
 	return eventResult, nil
 }
 
-func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, notificationWrite SupplyChainNotificationEventWrite, event model.SupplyChainNotificationEvent, recipientWrite SupplyChainNotificationRecipientWrite, buyerItem, sellerItem model.SupplyChainItem) (SupplyChainNotificationPublicationRecipientResult, error) {
+func persistSupplyChainNotificationRecipient(ctx context.Context, transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, notificationWrite SupplyChainNotificationEventWrite, event model.SupplyChainNotificationEvent, recipientWrite SupplyChainNotificationRecipientWrite, buyerItem, sellerItem model.SupplyChainItem) (SupplyChainNotificationPublicationRecipientResult, error) {
 	var employee model.SystemUser
 	if err := transaction.Where("tenant_id = ? AND id = ? AND status = 1 AND enabled = ?", write.TenantID, recipientWrite.EmployeeUserID, true).First(&employee).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -441,9 +441,13 @@ func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyC
 	}
 	var eventSnapshot *model.SupplyChainAccountGroupSnapshot
 	if IsSupplyChainAutoGroupIDForTenant(write.TenantID, notificationWrite.GroupID) {
-		ctx := transaction.Statement.Context
-		if ctx == nil {
-			ctx = context.Background()
+		binding, bindingOK, bindingErr := CurrentSupplyChainNotificationAccountBinding(ctx, transaction, write.TenantID, notificationWrite.ChannelAccountID)
+		if bindingErr != nil {
+			return SupplyChainNotificationPublicationRecipientResult{}, bindingErr
+		}
+		if !bindingOK || binding.AccountGroupID != notificationWrite.GroupID ||
+			binding.AccountGroupVersion != notificationWrite.GroupVersion {
+			return SupplyChainNotificationPublicationRecipientResult{}, fmt.Errorf("%w: recipient account binding is not current", ErrSupplyChainNotificationPublicationConflict)
 		}
 		matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel, recipientWrite.ChannelIdentity)
 		if ownerErr != nil {
@@ -512,7 +516,7 @@ func persistSupplyChainNotificationRecipient(transaction *gorm.DB, write SupplyC
 		}
 		outbox = existing
 	}
-	projection, err := buildSupplyChainNotificationPublicationProjection(transaction, write, notificationWrite, event, recipient, recipientWrite, buyerItem, sellerItem, eventSnapshot)
+	projection, err := buildSupplyChainNotificationPublicationProjection(ctx, transaction, write, notificationWrite, event, recipient, recipientWrite, buyerItem, sellerItem, eventSnapshot)
 	if err != nil {
 		return SupplyChainNotificationPublicationRecipientResult{}, err
 	}
@@ -538,12 +542,12 @@ func loadSupplyChainPublicationGroupSnapshot(transaction *gorm.DB, tenantID uint
 	return &snapshot, nil
 }
 
-func buildSupplyChainNotificationPublicationProjection(transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, notificationWrite SupplyChainNotificationEventWrite, event model.SupplyChainNotificationEvent, recipient model.SupplyChainNotificationRecipient, recipientWrite SupplyChainNotificationRecipientWrite, buyerItem, sellerItem model.SupplyChainItem, eventSnapshot *model.SupplyChainAccountGroupSnapshot) (SupplyChainNotificationPublicationProjection, error) {
-	buyerMember, err := supplyChainPublicationRecipientIsMember(transaction, write, write.BuyerProof, notificationWrite, recipientWrite, eventSnapshot)
+func buildSupplyChainNotificationPublicationProjection(ctx context.Context, transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, notificationWrite SupplyChainNotificationEventWrite, event model.SupplyChainNotificationEvent, recipient model.SupplyChainNotificationRecipient, recipientWrite SupplyChainNotificationRecipientWrite, buyerItem, sellerItem model.SupplyChainItem, eventSnapshot *model.SupplyChainAccountGroupSnapshot) (SupplyChainNotificationPublicationProjection, error) {
+	buyerMember, err := supplyChainPublicationRecipientIsMember(ctx, transaction, write, write.BuyerProof, notificationWrite, recipientWrite, eventSnapshot)
 	if err != nil {
 		return SupplyChainNotificationPublicationProjection{}, err
 	}
-	sellerMember, err := supplyChainPublicationRecipientIsMember(transaction, write, write.SellerProof, notificationWrite, recipientWrite, eventSnapshot)
+	sellerMember, err := supplyChainPublicationRecipientIsMember(ctx, transaction, write, write.SellerProof, notificationWrite, recipientWrite, eventSnapshot)
 	if err != nil {
 		return SupplyChainNotificationPublicationProjection{}, err
 	}
@@ -555,13 +559,21 @@ func buildSupplyChainNotificationPublicationProjection(transaction *gorm.DB, wri
 	if err != nil {
 		return SupplyChainNotificationPublicationProjection{}, err
 	}
+	buyerSourcesCurrent, err := supplyChainPublicationSourcesCurrent(ctx, transaction, write.TenantID, buyerItem, write.BuyerRevision, buyerSources)
+	if err != nil {
+		return SupplyChainNotificationPublicationProjection{}, err
+	}
+	sellerSourcesCurrent, err := supplyChainPublicationSourcesCurrent(ctx, transaction, write.TenantID, sellerItem, write.SellerRevision, sellerSources)
+	if err != nil {
+		return SupplyChainNotificationPublicationProjection{}, err
+	}
 	projection := SupplyChainNotificationPublicationProjection{
 		TenantID:       write.TenantID,
 		NotificationID: event.ID,
 		RecipientID:    recipient.ID,
 		EmployeeUserID: recipient.EmployeeUserID,
 	}
-	full := buyerMember && sellerMember &&
+	full := buyerMember && sellerMember && buyerSourcesCurrent && sellerSourcesCurrent &&
 		supplyChainNotificationVisibilityAllows(recipientWrite.BuyerVisibility, write.TenantID, buyerSources) &&
 		supplyChainNotificationVisibilityAllows(recipientWrite.SellerVisibility, write.TenantID, sellerSources)
 	if !full {
@@ -579,14 +591,30 @@ func buildSupplyChainNotificationPublicationProjection(transaction *gorm.DB, wri
 	return projection, nil
 }
 
-func supplyChainPublicationRecipientIsMember(transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, proof SupplyChainNotificationSideProof, notificationWrite SupplyChainNotificationEventWrite, recipientWrite SupplyChainNotificationRecipientWrite, eventSnapshot *model.SupplyChainAccountGroupSnapshot) (bool, error) {
-	if IsSupplyChainAutoGroupIDForTenant(write.TenantID, proof.GroupID) {
-		ctx := transaction.Statement.Context
-		if ctx == nil {
-			ctx = context.Background()
+func supplyChainPublicationSourcesCurrent(ctx context.Context, transaction *gorm.DB, tenantID uint, item model.SupplyChainItem, revision uint, sources []model.SupplyChainItemEvidence) (bool, error) {
+	if len(sources) == 0 {
+		return false, nil
+	}
+	for _, source := range sources {
+		current, err := SupplyChainNotificationEvidenceCurrent(ctx, transaction, tenantID, item, revision, source)
+		if err != nil || !current {
+			return false, err
 		}
+	}
+	return true, nil
+}
+
+func supplyChainPublicationRecipientIsMember(ctx context.Context, transaction *gorm.DB, write SupplyChainNotificationPublicationWrite, proof SupplyChainNotificationSideProof, notificationWrite SupplyChainNotificationEventWrite, recipientWrite SupplyChainNotificationRecipientWrite, eventSnapshot *model.SupplyChainAccountGroupSnapshot) (bool, error) {
+	if IsSupplyChainAutoGroupIDForTenant(write.TenantID, proof.GroupID) {
 		for _, accountID := range []string{strings.TrimSpace(write.BuyerProof.AccountID), strings.TrimSpace(write.SellerProof.AccountID), strings.TrimSpace(proof.AccountID)} {
 			if accountID == "" {
+				continue
+			}
+			binding, bindingOK, bindingErr := CurrentSupplyChainNotificationAccountBinding(ctx, transaction, write.TenantID, accountID)
+			if bindingErr != nil {
+				return false, bindingErr
+			}
+			if !bindingOK || binding.AccountGroupID != proof.GroupID || binding.AccountGroupVersion != proof.GroupVersion {
 				continue
 			}
 			matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, accountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel, recipientWrite.ChannelIdentity)

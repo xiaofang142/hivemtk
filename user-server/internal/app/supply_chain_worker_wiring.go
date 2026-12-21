@@ -90,6 +90,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 	sourcePermissions := service.NewSupplyChainQuerySourcePermissionResolver(permission, sourceStore)
 	matchRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(database)
 	visibilityAuthorizer := service.NewSupplyChainProductionNotificationVisibilityAuthorizer(permission, sourcePermissions, matchRepository, time.Now)
+	liveVerifier := repository.NewSupplyChainNotificationLiveVerifierWithDB(database)
 	runtime := &SupplyChainWorkerRuntime{
 		database: database, extraction: extraction,
 		tenantIDs:  workerConfig.tenantIDs,
@@ -109,6 +110,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 			PublicationRepository:        repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database),
 			PublicationContextRepository: repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(database),
 			VisibilityAuthorizer:         visibilityAuthorizer,
+			LiveVerifier:                 liveVerifier,
 			Now:                          time.Now,
 		})
 	}
@@ -118,6 +120,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 			Store:                repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database),
 			Sender:               service.NewSupplyChainConfiguredChannelSender(supplyChainOutboxSenderConfigFromEnv(database)),
 			VisibilityAuthorizer: visibilityAuthorizer,
+			LiveVerifier:         liveVerifier,
 			Now:                  time.Now,
 			BatchSize:            runtime.limit,
 		})

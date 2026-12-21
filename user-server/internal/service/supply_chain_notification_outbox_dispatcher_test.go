@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,11 @@ func (stub *supplyChainDispatcherSenderStub) Send(_ context.Context, request Sup
 
 func (fixture *supplyChainRuntimeFixture) publishPendingOutbox(t *testing.T) []model.SupplyChainOutboxDelivery {
 	t.Helper()
+	return fixture.publishPendingOutboxDeliveries(t, 2)
+}
+
+func (fixture *supplyChainRuntimeFixture) publishPendingOutboxDeliveries(t *testing.T, expected int) []model.SupplyChainOutboxDelivery {
+	t.Helper()
 	worker := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{}))
 	result, err := worker.RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
 	if err != nil || result == nil || len(result.Publications) != 1 {
@@ -38,10 +44,51 @@ func (fixture *supplyChainRuntimeFixture) publishPendingOutbox(t *testing.T) []m
 	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Order("id ASC").Find(&deliveries).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(deliveries) != 2 {
-		t.Fatalf("expected two pending outbox rows, got %d", len(deliveries))
+	if len(deliveries) != expected {
+		t.Fatalf("expected %d pending outbox rows, got %d", expected, len(deliveries))
 	}
 	return deliveries
+}
+
+func newSupplyChainAutoOwnerOutboxFixture(t *testing.T) *supplyChainRuntimeFixture {
+	t.Helper()
+	fixture := newSupplyChainRuntimeFixture(t)
+	if err := fixture.db.WithContext(fixture.ctx).AutoMigrate(&model.EmployeeNotifyPreference{}); err != nil {
+		t.Fatal(err)
+	}
+	autoGroupID := repository.SupplyChainAutoGroupID(fixture.tenantID)
+	if err := fixture.db.WithContext(fixture.ctx).Create(&model.SupplyChainAccountNotificationGroup{
+		TenantID: fixture.tenantID, GroupID: autoGroupID, Version: 1, CreatedBy: fixture.admin.ID,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ownerIDs := model.JSONStrings{strconv.FormatUint(uint64(fixture.employee.ID), 10)}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id IN ?", fixture.tenantID, []uint{fixture.buyerAccount.ID, fixture.sellerAccount.ID}).
+		Update("owner_user_ids", ownerIDs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountBinding{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Updates(map[string]any{"account_group_id": autoGroupID, "account_group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountGroupAssignment{}).
+		Where("tenant_id = ?", fixture.tenantID).
+		Updates(map[string]any{"group_id": autoGroupID, "group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.scope.ID).
+		Updates(map[string]any{"granted_to_group_id": autoGroupID, "group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
+		Updates(map[string]any{"account_group_id": autoGroupID, "account_group_version": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	return fixture
 }
 
 func (fixture *supplyChainRuntimeFixture) dispatcherConfig(sender SupplyChainOutboxSender, visibility SupplyChainNotificationVisibilityAuthorizer, now time.Time) SupplyChainOutboxDispatcherConfig {
@@ -49,9 +96,10 @@ func (fixture *supplyChainRuntimeFixture) dispatcherConfig(sender SupplyChainOut
 		Enabled: true,
 		Store:   repository.NewSupplyChainOutboxDispatchRepositoryWithDB(fixture.db),
 		Sender:  sender, VisibilityAuthorizer: visibility, Now: func() time.Time { return now },
-		MaxAttempts: 3,
-		Backoff:     SupplyChainDeliveryBackoff{BaseDelay: time.Minute, Multiplier: 2, MaxDelay: 5 * time.Minute},
-		BatchSize:   50,
+		LiveVerifier: repository.NewSupplyChainNotificationLiveVerifierWithDB(fixture.db),
+		MaxAttempts:  3,
+		Backoff:      SupplyChainDeliveryBackoff{BaseDelay: time.Minute, Multiplier: 2, MaxDelay: 5 * time.Minute},
+		BatchSize:    50,
 	}
 }
 
@@ -669,6 +717,76 @@ func TestSupplyChainOutboxDispatcherSummaryTemplateRendersWhenVisibilityProven(t
 			t.Fatalf("summary template did not render expected summaries: %+v", request)
 		}
 	}
+}
+
+func TestSupplyChainOutboxDispatcherAutoOwnerSummaryRequiresCurrentOwnerAndSources(t *testing.T) {
+	assertDenied := func(t *testing.T, fixture *supplyChainRuntimeFixture) {
+		t.Helper()
+		sender := &supplyChainDispatcherSenderStub{}
+		dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{deny: true}, fixture.now.Add(time.Minute)))
+		report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Listed != 1 || report.Denied != 1 || report.Sent != 0 || len(sender.requests) != 0 {
+			t.Fatalf("auto owner summary without current owner/source must deny: report=%+v requests=%d", report, len(sender.requests))
+		}
+		for _, delivery := range fixture.outboxDeliveries(t) {
+			if delivery.Status != "failed" || delivery.AttemptCount != 1 || delivery.FailureCode != SupplyChainDeliveryFailurePermanent {
+				t.Fatalf("auto owner summary denial must become terminal failed: %+v", delivery)
+			}
+		}
+	}
+	t.Run("current owner and current sources sends summaries", func(t *testing.T) {
+		fixture := newSupplyChainAutoOwnerOutboxFixture(t)
+		fixture.publishPendingOutboxDeliveries(t, 1)
+		updateSupplyChainDispatcherSummaryTemplate(t, fixture)
+		sender := &supplyChainDispatcherSenderStub{}
+		dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{deny: true}, fixture.now.Add(time.Minute)))
+		report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Listed != 1 || report.Sent != 1 || report.Denied != 0 || len(sender.requests) != 1 {
+			t.Fatalf("current auto owner must receive summaries: report=%+v requests=%d", report, len(sender.requests))
+		}
+		if !strings.Contains(sender.requests[0].Body, "抖音信息流投放") || !strings.Contains(sender.requests[0].Body, "/supply-chain/notifications/") {
+			t.Fatalf("auto owner summary did not render expected content: %+v", sender.requests[0])
+		}
+	})
+	t.Run("recalled source denies summaries", func(t *testing.T) {
+		fixture := newSupplyChainAutoOwnerOutboxFixture(t)
+		fixture.publishPendingOutboxDeliveries(t, 1)
+		updateSupplyChainDispatcherSummaryTemplate(t, fixture)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.MessageHub{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerHub.ID).
+			Update("recalled_at", fixture.now).Error; err != nil {
+			t.Fatal(err)
+		}
+		assertDenied(t, fixture)
+	})
+	t.Run("removed owner denies", func(t *testing.T) {
+		fixture := newSupplyChainAutoOwnerOutboxFixture(t)
+		fixture.publishPendingOutboxDeliveries(t, 1)
+		updateSupplyChainDispatcherSummaryTemplate(t, fixture)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
+			Where("tenant_id = ? AND id IN ?", fixture.tenantID, []uint{fixture.buyerAccount.ID, fixture.sellerAccount.ID}).
+			Update("owner_user_ids", model.JSONStrings{strconv.FormatUint(uint64(fixture.admin.ID), 10)}).Error; err != nil {
+			t.Fatal(err)
+		}
+		assertDenied(t, fixture)
+	})
+	t.Run("disabled binding denies", func(t *testing.T) {
+		fixture := newSupplyChainAutoOwnerOutboxFixture(t)
+		fixture.publishPendingOutboxDeliveries(t, 1)
+		updateSupplyChainDispatcherSummaryTemplate(t, fixture)
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainAccountBinding{}).
+			Where("tenant_id = ? AND channel_account_id = ?", fixture.tenantID, fixture.buyerAccountID).
+			Update("enabled", false).Error; err != nil {
+			t.Fatal(err)
+		}
+		assertDenied(t, fixture)
+	})
 }
 
 func TestSupplyChainNotificationDetailLinkUsesFrontendHashRoute(t *testing.T) {

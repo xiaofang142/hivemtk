@@ -392,6 +392,8 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.create(&fixture.sellerAccount)
 	fixture.buyerAccountID = fmt.Sprintf("%d", fixture.buyerAccount.ID)
 	fixture.sellerAccountID = fmt.Sprintf("%d", fixture.sellerAccount.ID)
+	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, Channel: "wecom", AccountID: fixture.buyerAccountID, Scope: "read"})
+	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, Channel: "wecom", AccountID: fixture.sellerAccountID, Scope: "read"})
 	fixture.agent = model.SupplyChainAgent{TenantID: fixture.tenantID, Name: "worker-agent", Status: model.SupplyChainStatusActive, Version: 1}
 	fixture.create(&fixture.agent)
 	fixture.group = model.SupplyChainAccountNotificationGroup{TenantID: fixture.tenantID, GroupID: "worker-group", Version: 2, CreatedBy: fixture.admin.ID}
@@ -544,6 +546,7 @@ func (fixture *supplyChainRuntimeFixture) config(visibility SupplyChainNotificat
 		PublicationRepository:        repository.NewSupplyChainNotificationPublicationRepositoryWithDB(fixture.db),
 		PublicationContextRepository: repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(fixture.db),
 		VisibilityAuthorizer:         visibility, Now: fixture.clock,
+		LiveVerifier: repository.NewSupplyChainNotificationLiveVerifierWithDB(fixture.db),
 	}
 }
 
@@ -937,5 +940,46 @@ func TestSupplyChainProductionNotificationVisibilityAuthorizerUsesCurrentPermiss
 	if !result.Buyer.Proven || result.Buyer.Customer || result.Buyer.Item || len(result.Buyer.Sources) != 1 || result.Buyer.Sources[0] ||
 		!result.Seller.Proven || result.Seller.Customer || result.Seller.Item || len(result.Seller.Sources) != 1 || result.Seller.Sources[0] {
 		t.Fatalf("employee without grants must be proven but denied object/source visibility, got %+v", result)
+	}
+}
+
+func TestSupplyChainProductionNotificationVisibilityAuthorizerAdminWithoutExplicitGrantsIsProvenDenied(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	adminWithoutGrants := model.SystemUser{
+		TenantID: fixture.tenantID, Username: "worker-admin-without-grants", Password: "test-password",
+		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Status: 1, Enabled: true,
+		WeComUserID: "worker-admin-without-grants-wecom",
+	}
+	fixture.create(&adminWithoutGrants)
+	permission := NewCustomerPermissionService()
+	sourceResolver := NewSupplyChainQuerySourcePermissionResolver(permission, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db))
+	authorizer := NewSupplyChainProductionNotificationVisibilityAuthorizer(
+		permission, sourceResolver, repository.NewSupplyChainMatchRunRepositoryWithDB(fixture.db), fixture.clock,
+	)
+	request := SupplyChainNotificationVisibilityRequest{
+		TenantID: fixture.tenantID, EmployeeUserID: adminWithoutGrants.ID,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		Buyer: SupplyChainNotificationVisibilitySide{
+			CustomerID: fixture.buyerCustomer.ID, ItemID: fixture.buyerItem.ID, SourceAccountID: fixture.buyerAccountID,
+			Sources: []SupplyChainNotificationVisibilitySource{{
+				AccountID: fixture.buyerEvidence.ChannelAccountID, SessionID: fixture.buyerEvidence.ConversationID,
+				MessageID: fmt.Sprintf("%d", fixture.buyerEvidence.SystemMessageID), AuthorID: fixture.buyerEvidence.AuthorID,
+			}},
+		},
+		Seller: SupplyChainNotificationVisibilitySide{
+			CustomerID: fixture.sellerCustomer.ID, ItemID: fixture.sellerItem.ID, SourceAccountID: fixture.sellerAccountID,
+			Sources: []SupplyChainNotificationVisibilitySource{{
+				AccountID: fixture.sellerEvidence.ChannelAccountID, SessionID: fixture.sellerEvidence.ConversationID,
+				MessageID: fmt.Sprintf("%d", fixture.sellerEvidence.SystemMessageID), AuthorID: fixture.sellerEvidence.AuthorID,
+			}},
+		},
+	}
+	result, err := authorizer.AuthorizeSupplyChainNotificationVisibility(fixture.ctx, request)
+	if err != nil {
+		t.Fatalf("authorize admin without explicit grants: %v", err)
+	}
+	if !result.Buyer.Proven || result.Buyer.Customer || result.Buyer.Item || len(result.Buyer.Sources) != 1 || result.Buyer.Sources[0] ||
+		!result.Seller.Proven || result.Seller.Customer || result.Seller.Item || len(result.Seller.Sources) != 1 || result.Seller.Sources[0] {
+		t.Fatalf("admin role without explicit object grants must be proven but fully denied, got %+v", result)
 	}
 }
