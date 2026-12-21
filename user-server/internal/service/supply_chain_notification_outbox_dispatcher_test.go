@@ -599,3 +599,25 @@ func TestSupplyChainNotificationTemplateAllowsSafeFrontendHashLinkOnly(t *testin
 		}
 	}
 }
+
+func TestSupplyChainNotificationDetailLinkFallsBackFromInvalidParamToEnvironment(t *testing.T) {
+	svc := newFrontendURLParamFixture(t)
+	t.Setenv("FRONTEND_URL", "https://work.xapptool.cn")
+	t.Setenv("PUBLIC_BASE_URL", "https://workapi.xapptool.cn")
+	if err := svc.UpdateValue(context.Background(), "urls", "frontend_url", "http://localhost:3000", 1); err != nil {
+		t.Fatalf("update invalid frontend url failed: %v", err)
+	}
+	got := supplyChainNotificationDetailLink(context.Background(), "evt-2", 13)
+	want := "https://work.xapptool.cn/#/supply-chain/notifications/evt-2/recipients/13"
+	if got != want {
+		t.Fatalf("invalid param frontend url must fall back to env, got %q want %q", got, want)
+	}
+	if err := svc.UpdateValue(context.Background(), "urls", "frontend_url", "https://param.example.com", 1); err != nil {
+		t.Fatalf("update valid frontend url failed: %v", err)
+	}
+	got = supplyChainNotificationDetailLink(context.Background(), "evt-2", 13)
+	want = "https://param.example.com/#/supply-chain/notifications/evt-2/recipients/13"
+	if got != want {
+		t.Fatalf("valid param frontend url must take precedence, got %q want %q", got, want)
+	}
+}

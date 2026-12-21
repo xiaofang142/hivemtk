@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -378,15 +379,27 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 
 func supplyChainNotificationDetailLink(ctx context.Context, eventID string, recipientID uint64) string {
 	path := "/supply-chain/notifications/" + eventID + "/recipients/" + strconv.FormatUint(recipientID, 10)
-	base := strings.TrimRight(strings.TrimSpace(frontendBaseURL(ctx)), "/")
+	base := supplyChainNotificationFrontendBaseURL(ctx)
 	if base == "" {
 		return path
 	}
-	parsed, err := url.Parse(base)
-	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || len(parsed.Query()) > 0 || parsed.Fragment != "" {
-		return path
-	}
 	return base + "/#/" + strings.TrimPrefix(path, "/")
+}
+
+func supplyChainNotificationFrontendBaseURL(ctx context.Context) string {
+	candidates := []string{
+		strings.TrimSpace(GlobalConfigParam().GetString(ctx, "urls", "frontend_url", "")),
+		strings.TrimSpace(os.Getenv("FRONTEND_URL")),
+	}
+	for _, candidate := range candidates {
+		base := strings.TrimRight(candidate, "/")
+		parsed, err := url.Parse(base)
+		if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || len(parsed.Query()) > 0 || parsed.Fragment != "" {
+			continue
+		}
+		return base
+	}
+	return ""
 }
 
 func supplyChainOutboxItemDenial(tenantID uint, item model.SupplyChainItem, revision model.SupplyChainItemRevision, evidence []model.SupplyChainItemEvidence, role, expectedItemID string, expectedRevision uint, now time.Time) string {
