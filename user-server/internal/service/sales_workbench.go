@@ -433,7 +433,7 @@ func (s *SalesWorkbenchService) GetQuickActions(ctx context.Context, salesID str
 		{ID: "ai_assist", Title: "AI 接管客户", Icon: "robot", URL: "/inbox/list", Badge: 0},
 		{ID: "followup_today", Title: "今日跟进", Icon: "calendar", URL: "/followups/today", Badge: 0},
 		{ID: "lead_pool", Title: "线索池", Icon: "inbox", URL: "/clue/list", Badge: 0},
-		{ID: "dashboard", Title: "我的业绩", Icon: "chart", URL: "/sales-workbench", Badge: 0},
+		{ID: "dashboard", Title: "我的业绩", Icon: "chart", URL: "/sales-cockpit", Badge: 0},
 	}
 }
 

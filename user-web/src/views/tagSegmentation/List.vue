@@ -682,7 +682,11 @@ const refreshAll = () => {
 
 const showTagDialog = (row) => {
   if (row) {
-    tagForm.value = { ...row }
+    tagForm.value = {
+      ...row,
+      type: row.type || row.tag_type || 'manual',
+      category: row.category ?? row.group ?? '',
+    }
     tagDialogTitle.value = '编辑标签'
   } else {
     tagForm.value = { id: 0, name: '', code: '', type: 'manual', category: '', description: '' }

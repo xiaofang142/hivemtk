@@ -560,6 +560,7 @@ import {
 } from '@/constants/customerTag';
 import { getEnabledLabel, getEnabledTagType } from '@/constants/enabled';
 import { useRoute, useRouter } from 'vue-router'
+import { ensureRouteLoaded } from '@/router'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { fmtTime } from '@/utils/time'
 const route = useRoute()
@@ -588,7 +589,9 @@ const selectedAccount = computed(() => String(
 ))
 function openCrmProfile() {
   if (!current.value) return
-  router.push({ name: 'CrmProfile360', params: { id: current.value.id }, query: { source_account_id: selectedAccount.value || undefined } })
+  ensureRouteLoaded('/crm/profile360').then(() => {
+    router.push({ name: 'CrmProfile360', params: { id: current.value.id }, query: { source_account_id: selectedAccount.value || undefined } })
+  })
 }
 function openSupplyChainWorkspace() {
   if (!current.value) return

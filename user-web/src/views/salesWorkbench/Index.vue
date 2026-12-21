@@ -489,6 +489,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { ensureRouteLoaded } from '@/router'
 import { salesWorkbenchApi } from '@/api/salesWorkbench'
 import { useUserStore } from '@/stores/user'
 
@@ -572,10 +573,20 @@ async function loadAll() {
 // 统一的"先解析再跳"：落点在路由表里才 push，否则给提示不进 NotFound。
 // 待办与快链共用 —— 快链 URL 已改指真实落点（A10），保留探活是防未来
 // URL 再漂移时静默 404。
-function goResolved(url, kind) {
-  if (!url?.startsWith('/')) return
-  const r = router.resolve(url)
-  if (r.matched.length) {
+async function goResolved(url, kind) {
+  if (!url?.startsWith('/')) {
+    ElMessage.warning(`该${kind}暂无可用落点`)
+    return
+  }
+  const current = router.currentRoute.value
+  const target = router.resolve(url)
+  if (target.path === current.path && target.fullPath === current.fullPath) {
+    ElMessage.info('已在当前页面')
+    return
+  }
+  await ensureRouteLoaded(url)
+  const resolved = router.resolve(url)
+  if (resolved.matched.length && resolved.name !== 'NotFound') {
     router.push(url)
   } else {
     ElMessage.warning(`该${kind}的落点页尚未交付`)

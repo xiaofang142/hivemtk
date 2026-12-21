@@ -84,7 +84,7 @@ func TestSalesWorkbenchQuickActions(t *testing.T) {
 			t.Errorf("死链回退：%s 仍在响应中", dead)
 		}
 	}
-	for _, alive := range []string{"/dashboard/drafts", "/inbox/list", "/followups/today", "/clue/list", "/sales-workbench"} {
+	for _, alive := range []string{"/dashboard/drafts", "/inbox/list", "/followups/today", "/clue/list", "/sales-cockpit"} {
 		if !strings.Contains(body, alive) {
 			t.Errorf("真实落点缺失：%s", alive)
 		}
