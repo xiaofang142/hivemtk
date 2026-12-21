@@ -8,7 +8,7 @@
     clearable
     :remote-method="search"
     :loading="loading"
-    @visible-change="open => open && search('')"
+    @visible-change="onVisibleChange"
     @update:model-value="value => emit('update:modelValue', value || '')"
   >
     <el-option
@@ -48,8 +48,20 @@ const loading = ref(false)
 const page = ref(1)
 let keyword = ''
 let request = 0
+let activeQuery = null
+let loadedQuery = null
+
+function onVisibleChange(open) {
+  if (open && !loading.value && loadedQuery !== keyword) {
+    search(keyword)
+  }
+}
+
 function search(value) {
-  keyword = value.trim()
+  const next = String(value ?? '').trim()
+  if (activeQuery === next && (loading.value || loadedQuery === next)) return
+  keyword = next
+  activeQuery = next
   return fetchPage(1)
 }
 async function fetchPage(number) {
@@ -66,8 +78,13 @@ async function fetchPage(number) {
     rows.value.push(...(result?.list || []))
     total.value = Number(result?.total || 0)
     page.value = number
+    loadedQuery = keyword
   } catch {
-    if (request === version) ElMessage.error(t('loadFailed'))
+    if (request === version) {
+      activeQuery = null
+      loadedQuery = null
+      ElMessage.error(t('loadFailed'))
+    }
   } finally {
     if (request === version) loading.value = false
   }

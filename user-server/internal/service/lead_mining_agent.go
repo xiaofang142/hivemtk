@@ -144,16 +144,24 @@ func (s *LeadMiningAgentService) Update(ctx context.Context, in *LeadMiningAgent
 	if existing == nil || !strings.EqualFold(existing.AgentType, string(model.AgentTypeLeadMining)) {
 		return nil, errors.New("线索发现智能体不存在")
 	}
-	a.AgentType = string(model.AgentTypeLeadMining)
-	a.AgentCode = existing.AgentCode
-	a.Status = ruleAgentStatus(in.Status, existing.Status)
-	if err := s.repo.Update(ctx, a); err != nil {
+	merged := *existing
+	merged.Name = a.Name
+	merged.Description = a.Description
+	merged.Avatar = a.Avatar
+	merged.AgentType = string(model.AgentTypeLeadMining)
+	merged.AgentMode = normalizeAgentMode(a.AgentMode)
+	merged.Persona = a.Persona
+	merged.SystemPrompt = a.SystemPrompt
+	merged.Greeting = a.Greeting
+	merged.LLMModel = a.LLMModel
+	merged.Status = ruleAgentStatus(in.Status, existing.Status)
+	if err := s.repo.Update(ctx, &merged); err != nil {
 		return nil, err
 	}
 	if err := s.saveRule(ctx, a.ID, in); err != nil {
 		return nil, err
 	}
-	return s.viewFor(ctx, a), nil
+	return s.viewFor(ctx, &merged), nil
 }
 
 func (s *LeadMiningAgentService) saveRule(ctx context.Context, agentID uint, in *LeadMiningAgentInput) error {
