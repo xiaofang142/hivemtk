@@ -1,5 +1,12 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-21 · 供应链通知负责人化与账号级授权发布（链 A + 链 D）
+
+- 链 A 发布 `0f3166730`（2 个 user-server 提交：`07688b7e3` 通知收敛负责人/账号级授权、合并 `d7440220e`）；发布前 `go vet`、交叉编译通过，使用 `--skip-tests`，定向测试已通过（repository 配置/负责人单测、service 负责人通知与配对级视图测试、router 详情配对级授权测试、controller 配置测试），并记录本机缺省基线 4 个 `TestEvaluateSupplyChainMatch...` 等旧断言失败为既有基线问题。本地及远端二进制 SHA-256 `767d253c242a2370ad51f9b9f382aa1771992f8a25209e1e5c74cdb4d29a1c8d`，内嵌 revision `0f3166730`。
+- 备份二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-084319`；容器启动 `2026-12-21T00:44:09.348090724Z`；部署前 schema 身份 `f587c2eebcb56fc6…`；迁移 `v3.183.0` 于 `2026-12-21 08:44:18+08` 状态 `completed`。线上 tenant 18 两个既有绑定已转换为 `auto-tenant-18` 隐式负责人组，账号 `23`、`4` 均在活动认证 scope `active` 中，分配关系 2 条；负责人均为用户 18，运行期按员工/渠道去重。
+- 健康检查：容器内通过、公网 `/api/health` HTTP 200 `status=ok`、默认口令探针 GREEN；`PUT /api/supply-chain/config/account-bindings` 未登录返回 401（路由存在），`GET /api/supply-chain/config/bindings` 返回 401。
+- 链 D 前端发布：源码 `9b752cff5`，buildId `9b752cff5-1797813997238`，入口 `assets/index-BUVAcAFa.js`，快照 `user-web.snapshot-20261221-084642.tgz`；构建后 dist rsync 至 `/www/wwwroot/hivemtk/user-web/`（`.user.ini` 保护文件排除），公网入口与本地一致且 HTTP 200。前端配置页移除通知组/撮合范围版本输入，仅保留智能体、账号绑定（可检索账号下拉、负责人展示）与成员管理工作台入口。
+
 ## 2026-12-20 · 供应链智能体候选 API 发布（链 A）
 
 - 13:10:14 发布 `1abf6948e`（33 个 `user-server` 提交）；官方 deploy script 使用 `--skip-tests`。本机此前对相同 Go 源码树完成 `GOMAXPROCS=2 make vet && GOMAXPROCS=2 make test-go`，测试目标为 `mtk-postgres-test`（`127.0.0.1:8217/user_db_test`）；本次部署没有重新执行全量测试。部署脚本中的本轮 `go vet ./...` 通过。
