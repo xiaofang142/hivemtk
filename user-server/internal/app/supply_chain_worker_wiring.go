@@ -262,8 +262,8 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 		if err != nil && tenantCtx.Err() == nil {
 			logger.Warnf("[SupplyChain] outbox dispatcher failed tenant=%d: %v", tenantID, err)
 		}
-		if report.Sent > 0 || report.Delivered > 0 || report.Unknown > 0 || report.Denied > 0 || report.Failed > 0 {
-			logger.Infof("[SupplyChain] outbox tenant=%d listed=%d sent=%d delivered=%d failed=%d unknown=%d denied=%d blocked=%d", tenantID, report.Listed, report.Sent, report.Delivered, report.Failed, report.Unknown, report.Denied, report.Blocked)
+		if report.Sent > 0 || report.Delivered > 0 || report.Unknown > 0 || report.Denied > 0 || report.Failed > 0 || report.Recovered > 0 {
+			logger.Infof("[SupplyChain] outbox tenant=%d listed=%d sent=%d delivered=%d failed=%d unknown=%d denied=%d blocked=%d recovered=%d", tenantID, report.Listed, report.Sent, report.Delivered, report.Failed, report.Unknown, report.Denied, report.Blocked, report.Recovered)
 		}
 	}
 }

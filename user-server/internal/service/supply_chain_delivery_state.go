@@ -39,6 +39,7 @@ const (
 	SupplyChainDeliveryFailureUnknown              = "delivery_outcome_unknown"
 	SupplyChainDeliveryFailureTimeout              = "delivery_outcome_timeout"
 	SupplyChainDeliveryFailureManualReconciliation = "delivery_manual_reconciliation_required"
+	SupplyChainDeliveryFailureClaimLeaseExpired    = "delivery_claim_lease_expired"
 )
 
 const (

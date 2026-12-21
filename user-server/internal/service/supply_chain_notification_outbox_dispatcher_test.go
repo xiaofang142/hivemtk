@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/migration/migrations"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
 )
@@ -656,5 +658,393 @@ func TestSupplyChainNotificationDetailLinkFallsBackFromInvalidParamToEnvironment
 	want = "https://param.example.com/#/supply-chain/notifications/evt-2/recipients/13"
 	if got != want {
 		t.Fatalf("valid param frontend url must take precedence, got %q want %q", got, want)
+	}
+}
+
+type supplyChainBarrierDispatchStore struct {
+	SupplyChainOutboxDispatchStore
+	barrier *sync.WaitGroup
+}
+
+func (store *supplyChainBarrierDispatchStore) ListDueSupplyChainOutboxDeliveries(ctx context.Context, tenantID uint, now time.Time, limit int) ([]model.SupplyChainOutboxDelivery, error) {
+	deliveries, err := store.SupplyChainOutboxDispatchStore.ListDueSupplyChainOutboxDeliveries(ctx, tenantID, now, limit)
+	if store.barrier != nil {
+		store.barrier.Done()
+		store.barrier.Wait()
+	}
+	return deliveries, err
+}
+
+type supplyChainConcurrentSender struct {
+	mutex    sync.Mutex
+	requests []SupplyChainOutboxSendRequest
+}
+
+func (sender *supplyChainConcurrentSender) Send(_ context.Context, request SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error) {
+	sender.mutex.Lock()
+	sender.requests = append(sender.requests, request)
+	sender.mutex.Unlock()
+	return SupplyChainOutboxSendResult{Outcome: SupplyChainDeliveryOutcomeAccepted}, nil
+}
+
+func TestSupplyChainOutboxDispatcherClaimsBeforeSendWithConfiguredLease(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	deliveries := fixture.publishPendingOutbox(t)
+	now := fixture.now.Add(time.Minute)
+	lease := 30 * time.Second
+	var claimedDuringSend []model.SupplyChainOutboxDelivery
+	sender := &supplyChainDispatcherSenderStub{send: func(request SupplyChainOutboxSendRequest) (SupplyChainOutboxSendResult, error) {
+		var delivery model.SupplyChainOutboxDelivery
+		if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, request.DeliveryID).First(&delivery).Error; err != nil {
+			t.Fatal(err)
+		}
+		claimedDuringSend = append(claimedDuringSend, delivery)
+		return SupplyChainOutboxSendResult{Outcome: SupplyChainDeliveryOutcomeAccepted}, nil
+	}}
+	config := fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, now)
+	config.ClaimLease = lease
+	report, err := NewSupplyChainOutboxDispatcher(config).RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil || report.Sent != 2 || len(sender.requests) != 2 {
+		t.Fatalf("dispatch with configured claim lease: report=%+v err=%v requests=%d", report, err, len(sender.requests))
+	}
+	if len(claimedDuringSend) != 2 {
+		t.Fatalf("sender must observe claimed rows for each delivery, got %d", len(claimedDuringSend))
+	}
+	for _, delivery := range claimedDuringSend {
+		if delivery.Status != "pending" || delivery.ClaimToken == "" || len(delivery.ClaimToken) > 64 ||
+			delivery.LeaseUntil == nil || !delivery.LeaseUntil.Equal(now.Add(lease)) {
+			t.Fatalf("delivery must be claimed with configured lease before send: %+v", delivery)
+		}
+	}
+	stored := fixture.outboxDeliveries(t)
+	if len(stored) != len(deliveries) {
+		t.Fatalf("expected %d deliveries, got %d", len(deliveries), len(stored))
+	}
+	for _, delivery := range stored {
+		if delivery.Status != "sent" || delivery.ClaimToken != "" || delivery.LeaseUntil != nil || delivery.AttemptCount != 1 {
+			t.Fatalf("successful send must clear claim and lease: %+v", delivery)
+		}
+	}
+}
+
+func TestSupplyChainOutboxDispatcherSendsPendingPeerAfterUnknownDelivery(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	secondEmployee := model.SystemUser{
+		TenantID: fixture.tenantID, Username: "worker-employee-peer", Password: "synthetic",
+		Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "worker-employee-peer-wecom",
+	}
+	fixture.create(&secondEmployee)
+	for _, accountID := range []string{fixture.buyerAccountID, fixture.sellerAccountID} {
+		fixture.create(&model.SupplyChainAccountGroupSnapshot{
+			TenantID: fixture.tenantID, ChannelAccountID: accountID, GroupID: fixture.group.GroupID,
+			GroupVersion: fixture.group.Version, EmployeeUserID: secondEmployee.ID,
+			ChannelIdentity: secondEmployee.WeComUserID, IdentitySource: "wecom",
+		})
+	}
+	result, err := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{})).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil || result == nil || result.Status != SupplyChainMatchRunStatusMatched || len(result.Publications) != 1 {
+		t.Fatalf("publish peer recipients: result=%+v err=%v", result, err)
+	}
+	deliveries := fixture.outboxDeliveries(t)
+	if len(deliveries) != 4 {
+		t.Fatalf("expected four pending deliveries across two events, got %d", len(deliveries))
+	}
+	var recipients []model.SupplyChainNotificationRecipient
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Find(&recipients).Error; err != nil {
+		t.Fatal(err)
+	}
+	notificationByRecipientID := make(map[uint64]string, len(recipients))
+	for _, recipient := range recipients {
+		notificationByRecipientID[recipient.ID] = recipient.NotificationID
+	}
+	deliveriesByEvent := make(map[string][]model.SupplyChainOutboxDelivery)
+	for _, delivery := range deliveries {
+		notificationID := notificationByRecipientID[delivery.RecipientID]
+		if notificationID == "" {
+			t.Fatalf("delivery %d has no recipient event", delivery.ID)
+		}
+		deliveriesByEvent[notificationID] = append(deliveriesByEvent[notificationID], delivery)
+	}
+	targetEventID := ""
+	for notificationID, eventDeliveries := range deliveriesByEvent {
+		if len(eventDeliveries) == 2 {
+			targetEventID = notificationID
+			break
+		}
+	}
+	if targetEventID == "" {
+		t.Fatalf("expected an event with two recipient deliveries, got %+v", deliveriesByEvent)
+	}
+	targetDeliveries := deliveriesByEvent[targetEventID]
+	now := fixture.now.Add(time.Minute)
+	for notificationID, eventDeliveries := range deliveriesByEvent {
+		if notificationID == targetEventID {
+			continue
+		}
+		for _, delivery := range eventDeliveries {
+			if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainOutboxDelivery{}).
+				Where("tenant_id = ? AND id = ?", fixture.tenantID, delivery.ID).
+				Updates(map[string]any{"status": "sent", "attempt_count": 1, "last_attempt_key": "attempt-other-" + delivery.IdempotencyKey}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	unknownDelivery := targetDeliveries[0]
+	pendingDelivery := targetDeliveries[1]
+	outboxRepository := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(fixture.db)
+	if _, _, err := outboxRepository.ApplySupplyChainDeliveryTransition(fixture.context(), repository.SupplyChainOutboxTransitionWrite{
+		TenantID: fixture.tenantID, DeliveryID: unknownDelivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0, ExpectedLastAttemptKey: "",
+		NextStatus: "unknown", Attempts: 1, LastAttemptKey: "attempt-unknown-" + unknownDelivery.IdempotencyKey,
+		FailureCode: SupplyChainDeliveryFailureTimeout, Outcome: string(SupplyChainDeliveryOutcomeTimeout),
+		AuditAction: SupplyChainDeliveryAuditManualReconciliation, OccurredAt: now,
+	}); err != nil {
+		t.Fatalf("mark first recipient unknown: %v", err)
+	}
+	var event model.SupplyChainNotificationEvent
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, targetEventID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "pending" {
+		t.Fatalf("unknown delivery must keep event pending while peer delivery is pending, got %q", event.Status)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, now))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatalf("dispatch pending peer: %v", err)
+	}
+	if report.Listed != 1 || report.Sent != 1 || report.Denied != 0 || report.Failed != 0 || report.Unknown != 0 || len(sender.requests) != 1 {
+		t.Fatalf("pending peer must be sent once without preflight denial: report=%+v requests=%d", report, len(sender.requests))
+	}
+	if sender.requests[0].DeliveryID != pendingDelivery.ID {
+		t.Fatalf("sender must send pending peer delivery %d, got %d", pendingDelivery.ID, sender.requests[0].DeliveryID)
+	}
+	var storedPending model.SupplyChainOutboxDelivery
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, pendingDelivery.ID).First(&storedPending).Error; err != nil {
+		t.Fatal(err)
+	}
+	if storedPending.Status != "sent" || storedPending.AttemptCount != 1 || storedPending.ClaimToken != "" || storedPending.LeaseUntil != nil {
+		t.Fatalf("pending peer delivery must become sent once: %+v", storedPending)
+	}
+	var pendingHistory []model.SupplyChainOutboxDeliveryHistory
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND delivery_id = ?", fixture.tenantID, pendingDelivery.ID).Find(&pendingHistory).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(pendingHistory) != 1 || pendingHistory[0].PreviousStatus != "pending" || pendingHistory[0].NextStatus != "sent" ||
+		pendingHistory[0].Outcome != string(SupplyChainDeliveryOutcomeAccepted) || pendingHistory[0].AuditAction != SupplyChainDeliveryAuditSent {
+		t.Fatalf("pending peer must have one successful send history without preflight denial: %+v", pendingHistory)
+	}
+	for _, history := range pendingHistory {
+		if strings.HasPrefix(history.Reason, "preflight_") {
+			t.Fatalf("pending peer must not fail preflight: %+v", history)
+		}
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, targetEventID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "unknown" {
+		t.Fatalf("event with unknown and sent recipients must aggregate unknown, got %q", event.Status)
+	}
+}
+
+func TestSupplyChainOutboxDispatcherConcurrentWorkersSendEachDeliveryOnce(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	deliveries := fixture.publishPendingOutbox(t)
+	now := fixture.now.Add(time.Minute)
+	store := &supplyChainBarrierDispatchStore{
+		SupplyChainOutboxDispatchStore: repository.NewSupplyChainOutboxDispatchRepositoryWithDB(fixture.db),
+		barrier:                        &sync.WaitGroup{},
+	}
+	store.barrier.Add(2)
+	sender := &supplyChainConcurrentSender{}
+	config := fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, now)
+	config.Store = store
+	dispatcherA := NewSupplyChainOutboxDispatcher(config)
+	dispatcherB := NewSupplyChainOutboxDispatcher(config)
+	reports := make([]SupplyChainOutboxDispatchReport, 2)
+	errs := make([]error, 2)
+	var waitGroup sync.WaitGroup
+	for index, dispatcher := range []*SupplyChainOutboxDispatcher{dispatcherA, dispatcherB} {
+		waitGroup.Add(1)
+		go func(slot int, current *SupplyChainOutboxDispatcher) {
+			defer waitGroup.Done()
+			reports[slot], errs[slot] = current.RunOnce(fixture.context(), fixture.tenantID)
+		}(index, dispatcher)
+	}
+	waitGroup.Wait()
+	for index, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent dispatcher %d failed: %v", index, err)
+		}
+	}
+	totalSent := reports[0].Sent + reports[1].Sent
+	totalListed := reports[0].Listed + reports[1].Listed
+	totalSkippedOrConflict := reports[0].Skipped + reports[1].Skipped + reports[0].Conflicts + reports[1].Conflicts
+	if totalSent != len(deliveries) || totalListed != len(deliveries)*2 || totalSkippedOrConflict < len(deliveries) ||
+		len(sender.requests) != len(deliveries) {
+		t.Fatalf("concurrent dispatch must send each delivery once: reports=%+v requests=%d deliveries=%d", reports, len(sender.requests), len(deliveries))
+	}
+	seenDeliveryIDs := make(map[uint64]bool, len(sender.requests))
+	for _, request := range sender.requests {
+		if seenDeliveryIDs[request.DeliveryID] {
+			t.Fatalf("delivery %d was sent more than once", request.DeliveryID)
+		}
+		seenDeliveryIDs[request.DeliveryID] = true
+	}
+	var histories []model.SupplyChainOutboxDeliveryHistory
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ?", fixture.tenantID).Find(&histories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(histories) != len(deliveries) {
+		t.Fatalf("concurrent dispatch must write one history per delivery, got %d", len(histories))
+	}
+	for _, delivery := range fixture.outboxDeliveries(t) {
+		if delivery.Status != "sent" || delivery.AttemptCount != 1 || delivery.ClaimToken != "" || delivery.LeaseUntil != nil || delivery.LastAttemptKey == "" {
+			t.Fatalf("concurrently sent delivery state invalid: %+v", delivery)
+		}
+	}
+}
+
+func TestSupplyChainOutboxDispatcherRecoversExpiredClaimAsUnknownWithoutSending(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	deliveries := fixture.publishPendingOutbox(t)
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id <> ?", fixture.tenantID, deliveries[0].ID).
+		Delete(&model.SupplyChainOutboxDelivery{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	target := deliveries[0]
+	claimNow := fixture.now.Add(time.Minute)
+	claimToken := "stale-claim-token"
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(fixture.db)
+	claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(fixture.context(), repository.SupplyChainOutboxClaimWrite{
+		TenantID: fixture.tenantID, DeliveryID: target.ID, ClaimToken: claimToken,
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: claimNow, LeaseUntil: claimNow.Add(time.Minute),
+	})
+	if err != nil || !claimed {
+		t.Fatalf("claim target delivery: claimed=%t err=%v", claimed, err)
+	}
+	recoveryNow := claimNow.Add(2 * time.Minute)
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, recoveryNow))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil {
+		t.Fatalf("recover expired claim: %v", err)
+	}
+	if report.Recovered != 1 || report.Listed != 0 || report.Sent != 0 || report.Conflicts != 0 || len(sender.requests) != 0 {
+		t.Fatalf("expired claim must recover without sending: report=%+v requests=%d", report, len(sender.requests))
+	}
+	expectedAttemptKey := supplyChainOutboxAttemptKey(target.IdempotencyKey, 0)
+	var stored model.SupplyChainOutboxDelivery
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, target.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "unknown" || stored.AttemptCount != 1 || stored.LastAttemptKey != expectedAttemptKey ||
+		stored.FailureCode != SupplyChainDeliveryFailureClaimLeaseExpired || stored.ClaimToken != "" || stored.LeaseUntil != nil ||
+		stored.NextAttemptAt != nil || stored.LastAttemptAt == nil || !stored.LastAttemptAt.Equal(recoveryNow) {
+		t.Fatalf("recovered delivery state invalid: %+v", stored)
+	}
+	var histories []model.SupplyChainOutboxDeliveryHistory
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND delivery_id = ?", fixture.tenantID, target.ID).Find(&histories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(histories) != 1 || histories[0].PreviousStatus != "pending" || histories[0].NextStatus != "unknown" ||
+		histories[0].Outcome != string(SupplyChainDeliveryOutcomeTimeout) ||
+		histories[0].AuditAction != SupplyChainDeliveryAuditManualReconciliation ||
+		histories[0].FailureCode != SupplyChainDeliveryFailureClaimLeaseExpired ||
+		histories[0].Reason != "dispatch_claim_lease_expired_outcome_unknown" ||
+		histories[0].AttemptKey != expectedAttemptKey || histories[0].Attempts != 1 || !histories[0].OccurredAt.Equal(recoveryNow) {
+		t.Fatalf("recovered delivery history invalid: %+v", histories)
+	}
+	var event model.SupplyChainNotificationEvent
+	recipientID := target.RecipientID
+	var recipient model.SupplyChainNotificationRecipient
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, recipientID).First(&recipient).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, recipient.NotificationID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "unknown" {
+		t.Fatalf("recovered single-recipient event must become unknown, got %q", event.Status)
+	}
+	if _, _, conflictErr := dispatchRepository.ApplySupplyChainDeliveryTransition(fixture.context(), repository.SupplyChainOutboxTransitionWrite{
+		TenantID: fixture.tenantID, DeliveryID: target.ID, ExpectedStatus: "pending", ExpectedAttempts: 0, ExpectedLastAttemptKey: "",
+		ExpectedClaimToken: claimToken, NextStatus: "sent", Attempts: 1, LastAttemptKey: expectedAttemptKey,
+		Outcome: string(SupplyChainDeliveryOutcomeAccepted), AuditAction: SupplyChainDeliveryAuditSent, OccurredAt: recoveryNow,
+	}); !errors.Is(conflictErr, repository.ErrSupplyChainOutboxConflict) {
+		t.Fatalf("original worker write after lease recovery must conflict, got %v", conflictErr)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, target.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "unknown" || stored.AttemptCount != 1 || stored.LastAttemptKey != expectedAttemptKey {
+		t.Fatalf("conflicting original worker write must not overwrite recovered state: %+v", stored)
+	}
+	second, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil || second.Listed != 0 || second.Recovered != 0 || second.Sent != 0 || len(sender.requests) != 0 {
+		t.Fatalf("recovered unknown delivery must not replay: report=%+v err=%v", second, err)
+	}
+	if err := migrations.NewSupplyChainManualDeliveryReconciliationMigration(fixture.db).Up(fixture.context()); err != nil {
+		t.Fatalf("apply manual reconciliation migration: %v", err)
+	}
+	resolved, _, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(fixture.db).ManuallyResolveUnknownSupplyChainDelivery(fixture.context(), repository.SupplyChainOutboxManualResolutionWrite{
+		TenantID: fixture.tenantID, DeliveryID: target.ID, ActorUserID: fixture.admin.ID, NextStatus: "delivered",
+		Reason: "synthetic provider receipt verified", VerificationReference: "receipt://synthetic-claim-lease",
+		OccurredAt: recoveryNow.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("manual resolution after lease expiry: %v", err)
+	}
+	if resolved.Status != "delivered" || resolved.ClaimToken != "" || resolved.LeaseUntil != nil {
+		t.Fatalf("manual resolution must clear claim fields and deliver: %+v", resolved)
+	}
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, recipient.NotificationID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "sent" {
+		t.Fatalf("event after manual delivered resolution must be sent, got %q", event.Status)
+	}
+}
+
+func TestSupplyChainOutboxDispatcherDoesNotRecoverUnexpiredClaim(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	deliveries := fixture.publishPendingOutbox(t)
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id <> ?", fixture.tenantID, deliveries[0].ID).
+		Delete(&model.SupplyChainOutboxDelivery{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	target := deliveries[0]
+	claimNow := fixture.now.Add(time.Minute)
+	leaseUntil := claimNow.Add(2 * time.Minute)
+	claimToken := "live-claim-token"
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(fixture.db)
+	claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(fixture.context(), repository.SupplyChainOutboxClaimWrite{
+		TenantID: fixture.tenantID, DeliveryID: target.ID, ClaimToken: claimToken,
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: claimNow, LeaseUntil: leaseUntil,
+	})
+	if err != nil || !claimed {
+		t.Fatalf("claim target delivery: claimed=%t err=%v", claimed, err)
+	}
+	sender := &supplyChainDispatcherSenderStub{}
+	dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, claimNow.Add(time.Minute)))
+	report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+	if err != nil || report.Recovered != 0 || report.Listed != 0 || len(sender.requests) != 0 {
+		t.Fatalf("unexpired claim must not recover or send: report=%+v err=%v", report, err)
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, target.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "pending" || stored.AttemptCount != 0 || stored.ClaimToken != claimToken ||
+		stored.LeaseUntil == nil || !stored.LeaseUntil.Equal(leaseUntil) {
+		t.Fatalf("unexpired claim must remain untouched: %+v", stored)
+	}
+	var historyCount int64
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainOutboxDeliveryHistory{}).
+		Where("tenant_id = ? AND delivery_id = ?", fixture.tenantID, target.ID).Count(&historyCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if historyCount != 0 {
+		t.Fatalf("unexpired claim must not write history, got %d", historyCount)
 	}
 }

@@ -27,6 +27,7 @@ type SupplyChainOutboxTransitionWrite struct {
 	ExpectedStatus         string
 	ExpectedAttempts       int
 	ExpectedLastAttemptKey string
+	ExpectedClaimToken     string
 	NextStatus             string
 	Attempts               int
 	LastAttemptKey         string
@@ -105,7 +106,8 @@ func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryT
 			}
 			return ErrSupplyChainOutboxUnavailable
 		}
-		if delivery.Status != write.ExpectedStatus || int(delivery.AttemptCount) != write.ExpectedAttempts || delivery.LastAttemptKey != write.ExpectedLastAttemptKey {
+		if delivery.Status != write.ExpectedStatus || int(delivery.AttemptCount) != write.ExpectedAttempts || delivery.LastAttemptKey != write.ExpectedLastAttemptKey ||
+			delivery.ClaimToken != write.ExpectedClaimToken {
 			return ErrSupplyChainOutboxConflict
 		}
 		delivery.Status = write.NextStatus
@@ -114,6 +116,8 @@ func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryT
 		delivery.FailureCode = write.FailureCode
 		delivery.NextAttemptAt = write.NextAttemptAt
 		delivery.LastAttemptAt = write.LastAttemptAt
+		delivery.ClaimToken = ""
+		delivery.LeaseUntil = nil
 		if err := transaction.Model(&model.SupplyChainOutboxDelivery{}).
 			Where("tenant_id = ? AND id = ?", write.TenantID, write.DeliveryID).Updates(map[string]any{
 			"status":           delivery.Status,
@@ -122,6 +126,8 @@ func (repository *supplyChainOutboxDeliveryRepository) ApplySupplyChainDeliveryT
 			"failure_code":     delivery.FailureCode,
 			"next_attempt_at":  delivery.NextAttemptAt,
 			"last_attempt_at":  delivery.LastAttemptAt,
+			"claim_token":      "",
+			"lease_until":      nil,
 		}).Error; err != nil {
 			return ErrSupplyChainOutboxUnavailable
 		}
@@ -192,9 +198,14 @@ func (repository *supplyChainOutboxDeliveryRepository) ManuallyResolveUnknownSup
 		if write.NextStatus == "failed" {
 			delivery.FailureCode = "delivery_manually_confirmed_failed"
 		}
+		delivery.ClaimToken = ""
+		delivery.LeaseUntil = nil
 		if err := transaction.Model(&model.SupplyChainOutboxDelivery{}).
 			Where("tenant_id = ? AND id = ? AND status = ?", write.TenantID, write.DeliveryID, "unknown").
-			Updates(map[string]any{"status": delivery.Status, "failure_code": delivery.FailureCode, "next_attempt_at": nil}).Error; err != nil {
+			Updates(map[string]any{
+				"status": delivery.Status, "failure_code": delivery.FailureCode,
+				"next_attempt_at": nil, "claim_token": "", "lease_until": nil,
+			}).Error; err != nil {
 			return ErrSupplyChainOutboxUnavailable
 		}
 		outcome := "manual-delivered"
@@ -280,11 +291,11 @@ func supplyChainNotificationEventStatus(deliveries []model.SupplyChainOutboxDeli
 			return "pending"
 		}
 	}
-	if hasUnknown {
-		return "unknown"
-	}
 	if hasPending {
 		return "pending"
+	}
+	if hasUnknown {
+		return "unknown"
 	}
 	if allFailed {
 		return "failed"

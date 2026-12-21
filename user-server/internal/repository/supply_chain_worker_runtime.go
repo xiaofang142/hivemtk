@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -98,10 +99,22 @@ type SupplyChainOutboxDispatchContext struct {
 	Scope          *model.SupplyChainMatchScopeAuthorization
 }
 
+type SupplyChainOutboxClaimWrite struct {
+	TenantID               uint
+	DeliveryID             uint64
+	ClaimToken             string
+	ExpectedAttempts       int
+	ExpectedLastAttemptKey string
+	Now                    time.Time
+	LeaseUntil             time.Time
+}
+
 type SupplyChainOutboxDispatchRepository interface {
 	SupplyChainOutboxDeliveryRepository
 	ListDueSupplyChainOutboxDeliveries(context.Context, uint, time.Time, int) ([]model.SupplyChainOutboxDelivery, error)
 	LoadSupplyChainOutboxDispatchContext(context.Context, uint, uint64) (*SupplyChainOutboxDispatchContext, error)
+	ClaimSupplyChainOutboxDelivery(context.Context, SupplyChainOutboxClaimWrite) (bool, error)
+	ListExpiredSupplyChainOutboxClaims(context.Context, uint, time.Time, int) ([]model.SupplyChainOutboxDelivery, error)
 }
 
 type supplyChainOutboxDispatchRepository struct {
@@ -146,13 +159,66 @@ func (repository *supplyChainOutboxDispatchRepository) ListDueSupplyChainOutboxD
 	}
 	var deliveries []model.SupplyChainOutboxDelivery
 	query := repository.database.WithContext(ctx).
-		Where("tenant_id = ? AND status = ?", tenantID, "pending").
+		Where("tenant_id = ? AND status = ? AND claim_token = ''", tenantID, "pending").
 		Where("next_attempt_at IS NULL OR next_attempt_at <= ?", now.UTC()).
 		Order("id ASC").Limit(limit)
 	if err := query.Find(&deliveries).Error; err != nil {
 		return nil, ErrSupplyChainWorkerRuntimeUnavailable
 	}
 	return deliveries, nil
+}
+
+func (repository *supplyChainOutboxDispatchRepository) ClaimSupplyChainOutboxDelivery(ctx context.Context, write SupplyChainOutboxClaimWrite) (bool, error) {
+	if repository == nil || repository.database == nil || !supplyChainWorkerTenantAllowed(ctx, write.TenantID) {
+		return false, ErrSupplyChainOutboxUnavailable
+	}
+	if !validSupplyChainOutboxClaimWrite(write) {
+		return false, ErrSupplyChainOutboxInvalid
+	}
+	now := write.Now.UTC()
+	leaseUntil := write.LeaseUntil.UTC()
+	result := repository.database.WithContext(ctx).Model(&model.SupplyChainOutboxDelivery{}).
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ''", write.TenantID, write.DeliveryID, "pending").
+		Where("(next_attempt_at IS NULL OR next_attempt_at <= ?) AND attempt_count = ? AND last_attempt_key = ?",
+			now, write.ExpectedAttempts, write.ExpectedLastAttemptKey).
+		Updates(map[string]any{
+			"claim_token": write.ClaimToken,
+			"lease_until": leaseUntil,
+			"updated_at":  now,
+		})
+	if result.Error != nil {
+		return false, fmt.Errorf("%w: %v", ErrSupplyChainOutboxUnavailable, result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}
+
+func (repository *supplyChainOutboxDispatchRepository) ListExpiredSupplyChainOutboxClaims(ctx context.Context, tenantID uint, now time.Time, limit int) ([]model.SupplyChainOutboxDelivery, error) {
+	if repository == nil || repository.database == nil || !supplyChainWorkerTenantAllowed(ctx, tenantID) || now.IsZero() {
+		return nil, ErrSupplyChainOutboxUnavailable
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	var deliveries []model.SupplyChainOutboxDelivery
+	query := repository.database.WithContext(ctx).
+		Where("tenant_id = ? AND status = ? AND claim_token <> '' AND lease_until IS NOT NULL AND lease_until <= ?", tenantID, "pending", now.UTC()).
+		Order("lease_until ASC, id ASC").Limit(limit)
+	if err := query.Find(&deliveries).Error; err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSupplyChainOutboxUnavailable, err)
+	}
+	return deliveries, nil
+}
+
+func validSupplyChainOutboxClaimWrite(write SupplyChainOutboxClaimWrite) bool {
+	if write.TenantID == 0 || write.DeliveryID == 0 || strings.TrimSpace(write.ClaimToken) == "" || len(write.ClaimToken) > 64 ||
+		write.ExpectedAttempts < 0 || len(write.ExpectedLastAttemptKey) > 160 || write.Now.IsZero() || write.LeaseUntil.IsZero() ||
+		!write.LeaseUntil.After(write.Now) {
+		return false
+	}
+	return true
 }
 
 func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDispatchContext(ctx context.Context, tenantID uint, deliveryID uint64) (*SupplyChainOutboxDispatchContext, error) {

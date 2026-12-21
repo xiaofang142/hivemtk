@@ -287,6 +287,8 @@ type SupplyChainOutboxDelivery struct {
 	FailureCode    string     `gorm:"type:varchar(64);not null;default:''" json:"failure_code"`
 	NextAttemptAt  *time.Time `json:"next_attempt_at,omitempty"`
 	LastAttemptAt  *time.Time `json:"last_attempt_at,omitempty"`
+	ClaimToken     string     `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	LeaseUntil     *time.Time `gorm:"type:timestamptz" json:"-"`
 	CreatedAt      time.Time  `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt      time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -143,7 +145,7 @@ func TestSupplyChainOutboxDeliveryRepository_AggregatesNotificationEventTerminal
 	}{
 		{name: "all failed", firstStatus: "failed", firstOutcome: "permanent", firstAuditAction: "delivery_failed", secondStatus: "failed", wantEventStatus: "failed"},
 		{name: "unknown outcome", firstStatus: "sent", firstOutcome: "sent", firstAuditAction: "delivery_sent", secondStatus: "unknown", wantEventStatus: "unknown"},
-		{name: "unknown suspends pending recipients", firstStatus: "unknown", firstOutcome: "timeout", firstAuditAction: "delivery_manual_reconciliation_required", secondStatus: "pending", wantEventStatus: "unknown"},
+		{name: "unknown delivery keeps pending recipients schedulable", firstStatus: "unknown", firstOutcome: "timeout", firstAuditAction: "delivery_manual_reconciliation_required", secondStatus: "pending", wantEventStatus: "pending"},
 		{name: "partial success", firstStatus: "sent", firstOutcome: "sent", firstAuditAction: "delivery_sent", secondStatus: "failed", wantEventStatus: "sent"},
 	}
 	for index, testCase := range testCases {
@@ -433,4 +435,392 @@ func manualResolutionWriteWithReason(write repository.SupplyChainOutboxManualRes
 func manualResolutionWriteWithReference(write repository.SupplyChainOutboxManualResolutionWrite, reference string) repository.SupplyChainOutboxManualResolutionWrite {
 	write.VerificationReference = reference
 	return write
+}
+
+func TestSupplyChainOutboxDeliveryRepository_UnknownDeliveryKeepsPendingRecipientEventPendingUntilSent(t *testing.T) {
+	delivery, notificationID, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 101)
+	secondRecipient := model.SupplyChainNotificationRecipient{
+		TenantID: 101, NotificationID: notificationID, EmployeeUserID: 31,
+		ChannelIdentity: "outbox-identity-2" + notificationID, IdentityVersion: 1,
+	}
+	if err := database.WithContext(ctx).Create(&secondRecipient).Error; err != nil {
+		t.Fatal(err)
+	}
+	secondDelivery := model.SupplyChainOutboxDelivery{TenantID: 101, RecipientID: secondRecipient.ID, IdempotencyKey: "outbox-key-2" + notificationID, Status: "pending"}
+	if err := database.WithContext(ctx).Create(&secondDelivery).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	outboxRepository := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database)
+	if _, _, err := outboxRepository.ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 101, DeliveryID: delivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0, ExpectedLastAttemptKey: "",
+		NextStatus: "unknown", Attempts: 1, LastAttemptKey: "attempt-unknown",
+		Outcome: "timeout", AuditAction: "delivery_manual_reconciliation_required", OccurredAt: now,
+	}); err != nil {
+		t.Fatalf("apply unknown transition: %v", err)
+	}
+	loadEventStatus := func() string {
+		t.Helper()
+		var event model.SupplyChainNotificationEvent
+		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 101, notificationID).First(&event).Error; err != nil {
+			t.Fatal(err)
+		}
+		return event.Status
+	}
+	if status := loadEventStatus(); status != "pending" {
+		t.Fatalf("initial unknown delivery with pending recipient must keep event pending, got %q", status)
+	}
+	if _, _, err := outboxRepository.ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 101, DeliveryID: secondDelivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0, ExpectedLastAttemptKey: "",
+		NextStatus: "sent", Attempts: 1, LastAttemptKey: "attempt-sent",
+		Outcome: "sent", AuditAction: "delivery_sent", OccurredAt: now,
+	}); err != nil {
+		t.Fatalf("apply sent transition: %v", err)
+	}
+	if status := loadEventStatus(); status != "unknown" {
+		t.Fatalf("after remaining recipient is sent, event must aggregate unknown, got %q", status)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ClaimsDuePendingDeliveryOnce(t *testing.T) {
+	delivery, _, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 102)
+	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
+	leaseUntil := now.Add(2 * time.Minute)
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database)
+	claim := repository.SupplyChainOutboxClaimWrite{
+		TenantID: 102, DeliveryID: delivery.ID, ClaimToken: "claim-102",
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: leaseUntil,
+	}
+	claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, claim)
+	if err != nil || !claimed {
+		t.Fatalf("due pending delivery claim must succeed: claimed=%t err=%v", claimed, err)
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 102, delivery.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "pending" || stored.ClaimToken != "claim-102" || stored.LeaseUntil == nil || !stored.LeaseUntil.Equal(leaseUntil) {
+		t.Fatalf("claim must record token and lease without changing status: %+v", stored)
+	}
+	secondClaim := claim
+	secondClaim.ClaimToken = "claim-102-second"
+	claimedAgain, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, secondClaim)
+	if err != nil || claimedAgain {
+		t.Fatalf("already claimed delivery must not claim again: claimed=%t err=%v", claimedAgain, err)
+	}
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 102, delivery.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.ClaimToken != "claim-102" || stored.LeaseUntil == nil || !stored.LeaseUntil.Equal(leaseUntil) {
+		t.Fatalf("failed second claim must not overwrite token or lease: %+v", stored)
+	}
+	due, err := dispatchRepository.ListDueSupplyChainOutboxDeliveries(ctx, 102, now, 100)
+	if err != nil || len(due) != 0 {
+		t.Fatalf("claimed delivery must not be listed as due, rows=%d err=%v", len(due), err)
+	}
+	expired, err := dispatchRepository.ListExpiredSupplyChainOutboxClaims(ctx, 102, now.Add(time.Minute), 100)
+	if err != nil || len(expired) != 0 {
+		t.Fatalf("unexpired claim must not be listed as expired, rows=%d err=%v", len(expired), err)
+	}
+	expiredAtLease, err := dispatchRepository.ListExpiredSupplyChainOutboxClaims(ctx, 102, leaseUntil, 100)
+	if err != nil || len(expiredAtLease) != 1 || expiredAtLease[0].ID != delivery.ID || expiredAtLease[0].ClaimToken != "claim-102" {
+		t.Fatalf("claim at lease expiry must be listed, rows=%+v err=%v", expiredAtLease, err)
+	}
+	if _, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(tenant.WithTenantID(context.Background(), 103), repository.SupplyChainOutboxClaimWrite{
+		TenantID: 102, DeliveryID: delivery.ID, ClaimToken: "claim-other-context",
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: leaseUntil,
+	}); !errors.Is(err, repository.ErrSupplyChainOutboxUnavailable) {
+		t.Fatalf("claim with mismatched tenant context must fail closed, got %v", err)
+	}
+	claimedForeign, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(tenant.WithTenantID(context.Background(), 103), repository.SupplyChainOutboxClaimWrite{
+		TenantID: 103, DeliveryID: delivery.ID, ClaimToken: "claim-103",
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: leaseUntil,
+	})
+	if err != nil || claimedForeign {
+		t.Fatalf("claim from another tenant must not match the delivery: claimed=%t err=%v", claimedForeign, err)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ClaimEnforcesConditionsAndParameters(t *testing.T) {
+	delivery, _, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 104)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database)
+	baseClaim := repository.SupplyChainOutboxClaimWrite{
+		TenantID: 104, DeliveryID: delivery.ID, ClaimToken: "claim-104",
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: now.Add(time.Minute),
+	}
+	for _, testCase := range []struct {
+		name  string
+		ctx   context.Context
+		write func() repository.SupplyChainOutboxClaimWrite
+		want  error
+	}{
+		{name: "empty token", ctx: ctx, write: func() repository.SupplyChainOutboxClaimWrite { value := baseClaim; value.ClaimToken = ""; return value }, want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "oversized token", ctx: ctx, write: func() repository.SupplyChainOutboxClaimWrite {
+			value := baseClaim
+			value.ClaimToken = strings.Repeat("t", 65)
+			return value
+		}, want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "zero delivery", ctx: ctx, write: func() repository.SupplyChainOutboxClaimWrite { value := baseClaim; value.DeliveryID = 0; return value }, want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "negative expected attempts", ctx: ctx, write: func() repository.SupplyChainOutboxClaimWrite {
+			value := baseClaim
+			value.ExpectedAttempts = -1
+			return value
+		}, want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "zero now", ctx: ctx, write: func() repository.SupplyChainOutboxClaimWrite {
+			value := baseClaim
+			value.Now = time.Time{}
+			return value
+		}, want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "lease not after now", ctx: ctx, write: func() repository.SupplyChainOutboxClaimWrite {
+			value := baseClaim
+			value.LeaseUntil = now
+			return value
+		}, want: repository.ErrSupplyChainOutboxInvalid},
+		{name: "system scope", ctx: tenant.WithSystemScope(ctx), write: func() repository.SupplyChainOutboxClaimWrite { return baseClaim }, want: repository.ErrSupplyChainOutboxUnavailable},
+		{name: "cross tenant context", ctx: tenant.WithTenantID(context.Background(), 105), write: func() repository.SupplyChainOutboxClaimWrite { return baseClaim }, want: repository.ErrSupplyChainOutboxUnavailable},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(testCase.ctx, testCase.write())
+			if claimed || !errors.Is(err, testCase.want) {
+				t.Fatalf("claim = (%t, %v), want (false, %v)", claimed, err, testCase.want)
+			}
+		})
+	}
+	resetDelivery := func() {
+		t.Helper()
+		if err := database.WithContext(ctx).Model(&model.SupplyChainOutboxDelivery{}).
+			Where("tenant_id = ? AND id = ?", 104, delivery.ID).
+			Updates(map[string]any{"status": "pending", "next_attempt_at": nil, "attempt_count": 0, "last_attempt_key": "", "claim_token": "", "lease_until": nil}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	future := now.Add(time.Hour)
+	if err := database.WithContext(ctx).Model(&model.SupplyChainOutboxDelivery{}).Where("tenant_id = ? AND id = ?", 104, delivery.ID).Update("next_attempt_at", future).Error; err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, baseClaim); err != nil || claimed {
+		t.Fatalf("future next_attempt_at must not be claimed: claimed=%t err=%v", claimed, err)
+	}
+	resetDelivery()
+	attemptMismatch := baseClaim
+	attemptMismatch.ExpectedAttempts = 1
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, attemptMismatch); err != nil || claimed {
+		t.Fatalf("attempt mismatch must not be claimed: claimed=%t err=%v", claimed, err)
+	}
+	lastKeyMismatch := baseClaim
+	lastKeyMismatch.ExpectedLastAttemptKey = "other-attempt"
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, lastKeyMismatch); err != nil || claimed {
+		t.Fatalf("last attempt key mismatch must not be claimed: claimed=%t err=%v", claimed, err)
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainOutboxDelivery{}).Where("tenant_id = ? AND id = ?", 104, delivery.ID).Update("status", "sent").Error; err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, baseClaim); err != nil || claimed {
+		t.Fatalf("non-pending delivery must not be claimed: claimed=%t err=%v", claimed, err)
+	}
+	resetDelivery()
+	if err := database.WithContext(ctx).Model(&model.SupplyChainOutboxDelivery{}).Where("tenant_id = ? AND id = ?", 104, delivery.ID).
+		Updates(map[string]any{"claim_token": "existing-claim", "lease_until": now.Add(time.Minute)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, baseClaim); err != nil || claimed {
+		t.Fatalf("already claimed delivery must not be claimed: claimed=%t err=%v", claimed, err)
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 104, delivery.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.ClaimToken != "existing-claim" {
+		t.Fatalf("existing claim token must remain intact, got %q", stored.ClaimToken)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ConcurrentClaimsOnlyOneWins(t *testing.T) {
+	delivery, _, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 106)
+	now := time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC)
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database)
+	type claimResult struct {
+		token   string
+		claimed bool
+		err     error
+	}
+	const workers = 8
+	results := make(chan claimResult, workers)
+	var waitGroup sync.WaitGroup
+	for index := 0; index < workers; index++ {
+		token := fmt.Sprintf("claim-concurrent-%d", index)
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, repository.SupplyChainOutboxClaimWrite{
+				TenantID: 106, DeliveryID: delivery.ID, ClaimToken: token,
+				ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: now.Add(time.Minute),
+			})
+			results <- claimResult{token: token, claimed: claimed, err: err}
+		}()
+	}
+	waitGroup.Wait()
+	close(results)
+	successes := 0
+	winner := ""
+	for result := range results {
+		if result.err != nil {
+			t.Fatalf("concurrent claim failed: %v", result.err)
+		}
+		if result.claimed {
+			successes++
+			winner = result.token
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("concurrent claims must have exactly one winner, got %d", successes)
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 106, delivery.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.ClaimToken != winner || stored.LeaseUntil == nil {
+		t.Fatalf("stored claim must match unique winner %q: %+v", winner, stored)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_TransitionRequiresClaimTokenAndClearsClaim(t *testing.T) {
+	delivery, notificationID, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 107)
+	now := time.Date(2026, 12, 19, 14, 0, 0, 0, time.UTC)
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database)
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, repository.SupplyChainOutboxClaimWrite{
+		TenantID: 107, DeliveryID: delivery.ID, ClaimToken: "claim-107",
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: now.Add(time.Minute),
+	}); err != nil || !claimed {
+		t.Fatalf("claim delivery: claimed=%t err=%v", claimed, err)
+	}
+	outboxRepository := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database)
+	baseTransition := repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 107, DeliveryID: delivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0, ExpectedLastAttemptKey: "",
+		ExpectedClaimToken: "claim-107", NextStatus: "sent", Attempts: 1, LastAttemptKey: "attempt-107",
+		Outcome: "sent", AuditAction: "delivery_sent", OccurredAt: now,
+	}
+	for _, token := range []string{"", "wrong-claim"} {
+		write := baseTransition
+		write.ExpectedClaimToken = token
+		if _, _, err := outboxRepository.ApplySupplyChainDeliveryTransition(ctx, write); !errors.Is(err, repository.ErrSupplyChainOutboxConflict) {
+			t.Fatalf("transition with claim token %q must conflict, got %v", token, err)
+		}
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 107, delivery.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "pending" || stored.AttemptCount != 0 || stored.ClaimToken != "claim-107" || stored.LeaseUntil == nil {
+		t.Fatalf("conflicting transition must not mutate claimed delivery: %+v", stored)
+	}
+	var historyCount int64
+	if err := database.WithContext(ctx).Model(&model.SupplyChainOutboxDeliveryHistory{}).Where("tenant_id = ? AND delivery_id = ?", 107, delivery.ID).Count(&historyCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if historyCount != 0 {
+		t.Fatalf("conflicting transition must not write history, got %d", historyCount)
+	}
+	updated, history, err := outboxRepository.ApplySupplyChainDeliveryTransition(ctx, baseTransition)
+	if err != nil {
+		t.Fatalf("correct claim token transition: %v", err)
+	}
+	if updated.Status != "sent" || updated.ClaimToken != "" || updated.LeaseUntil != nil || history.AttemptKey != "attempt-107" {
+		t.Fatalf("successful transition must clear claim and lease: delivery=%+v history=%+v", updated, history)
+	}
+	var storedAfter model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 107, delivery.ID).First(&storedAfter).Error; err != nil {
+		t.Fatal(err)
+	}
+	if storedAfter.Status != "sent" || storedAfter.ClaimToken != "" || storedAfter.LeaseUntil != nil {
+		t.Fatalf("stored delivery must clear claim and lease: %+v", storedAfter)
+	}
+	var event model.SupplyChainNotificationEvent
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 107, notificationID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "sent" {
+		t.Fatalf("event status must reflect sent delivery, got %q", event.Status)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_RetryableTransitionClearsClaim(t *testing.T) {
+	delivery, notificationID, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 108)
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database)
+	if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, repository.SupplyChainOutboxClaimWrite{
+		TenantID: 108, DeliveryID: delivery.ID, ClaimToken: "claim-108",
+		ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: now.Add(time.Minute),
+	}); err != nil || !claimed {
+		t.Fatalf("claim delivery: claimed=%t err=%v", claimed, err)
+	}
+	nextAttempt := now.Add(time.Minute)
+	updated, _, err := repository.NewSupplyChainOutboxDeliveryRepositoryWithDB(database).ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+		TenantID: 108, DeliveryID: delivery.ID, ExpectedStatus: "pending", ExpectedAttempts: 0, ExpectedLastAttemptKey: "",
+		ExpectedClaimToken: "claim-108", NextStatus: "pending", Attempts: 1, LastAttemptKey: "attempt-retry-108",
+		FailureCode: "delivery_retryable_failure", NextAttemptAt: &nextAttempt, LastAttemptAt: &now,
+		Outcome: "failed-retryable", AuditAction: "delivery_retry_scheduled", OccurredAt: now,
+	})
+	if err != nil {
+		t.Fatalf("apply retryable transition: %v", err)
+	}
+	if updated.Status != "pending" || updated.AttemptCount != 1 || updated.ClaimToken != "" || updated.LeaseUntil != nil || updated.NextAttemptAt == nil || !updated.NextAttemptAt.Equal(nextAttempt) {
+		t.Fatalf("retryable transition must clear claim and lease while staying pending: %+v", updated)
+	}
+	var stored model.SupplyChainOutboxDelivery
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 108, delivery.ID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "pending" || stored.ClaimToken != "" || stored.LeaseUntil != nil {
+		t.Fatalf("stored retryable delivery must clear claim and lease: %+v", stored)
+	}
+	var event model.SupplyChainNotificationEvent
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", 108, notificationID).First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	if event.Status != "pending" {
+		t.Fatalf("retryable delivery must keep event pending, got %q", event.Status)
+	}
+}
+
+func TestSupplyChainOutboxDeliveryRepository_ListExpiredClaimsOrdersLimitsAndIsolatesTenant(t *testing.T) {
+	delivery, notificationID, ctx, database := newSupplyChainOutboxDeliveryFixture(t, 109)
+	secondRecipient := model.SupplyChainNotificationRecipient{
+		TenantID: 109, NotificationID: notificationID, EmployeeUserID: 32,
+		ChannelIdentity: "outbox-identity-expired-" + notificationID, IdentityVersion: 1,
+	}
+	if err := database.WithContext(ctx).Create(&secondRecipient).Error; err != nil {
+		t.Fatal(err)
+	}
+	secondDelivery := model.SupplyChainOutboxDelivery{TenantID: 109, RecipientID: secondRecipient.ID, IdempotencyKey: "outbox-key-expired-" + notificationID, Status: "pending"}
+	if err := database.WithContext(ctx).Create(&secondDelivery).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 16, 0, 0, 0, time.UTC)
+	dispatchRepository := repository.NewSupplyChainOutboxDispatchRepositoryWithDB(database)
+	for _, claim := range []repository.SupplyChainOutboxClaimWrite{
+		{TenantID: 109, DeliveryID: secondDelivery.ID, ClaimToken: "claim-late", ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: now.Add(2 * time.Minute)},
+		{TenantID: 109, DeliveryID: delivery.ID, ClaimToken: "claim-early", ExpectedAttempts: 0, ExpectedLastAttemptKey: "", Now: now, LeaseUntil: now.Add(time.Minute)},
+	} {
+		if claimed, err := dispatchRepository.ClaimSupplyChainOutboxDelivery(ctx, claim); err != nil || !claimed {
+			t.Fatalf("claim %s: claimed=%t err=%v", claim.ClaimToken, claimed, err)
+		}
+	}
+	expired, err := dispatchRepository.ListExpiredSupplyChainOutboxClaims(ctx, 109, now.Add(3*time.Minute), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(expired) != 2 || expired[0].ID != delivery.ID || expired[1].ID != secondDelivery.ID {
+		t.Fatalf("expired claims must order by lease_until ascending: %+v", expired)
+	}
+	limited, err := dispatchRepository.ListExpiredSupplyChainOutboxClaims(ctx, 109, now.Add(3*time.Minute), 1)
+	if err != nil || len(limited) != 1 || limited[0].ID != delivery.ID {
+		t.Fatalf("expired claim limit must return earliest lease: rows=%+v err=%v", limited, err)
+	}
+	foreignCtx := tenant.WithTenantID(context.Background(), 110)
+	foreign, err := dispatchRepository.ListExpiredSupplyChainOutboxClaims(foreignCtx, 110, now.Add(3*time.Minute), 10)
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("expired claims must isolate tenant: rows=%d err=%v", len(foreign), err)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -158,6 +159,18 @@ func TestSupplyChainScopeAdminRepository_GrantAndRevokeCascadeActiveScopeWork(t 
 	if err := database.Create(&delivery).Error; err != nil {
 		t.Fatal(err)
 	}
+	claimedRecipient := model.SupplyChainNotificationRecipient{TenantID: 41, NotificationID: "notification-first", EmployeeUserID: 25, ChannelIdentity: "synthetic-claimed-identity", IdentityVersion: 1}
+	if err := database.Create(&claimedRecipient).Error; err != nil {
+		t.Fatal(err)
+	}
+	claimedLease := time.Now().UTC().Add(time.Minute)
+	claimedDelivery := model.SupplyChainOutboxDelivery{
+		TenantID: 41, RecipientID: claimedRecipient.ID, IdempotencyKey: "claimed-delivery",
+		Status: "pending", ClaimToken: "in-flight-claim", LeaseUntil: &claimedLease,
+	}
+	if err := database.Create(&claimedDelivery).Error; err != nil {
+		t.Fatal(err)
+	}
 	second, err := repository.Grant(ctx, model.SupplyChainMatchScopeAuthorization{
 		ID: "scope-second", TenantID: 41, GrantedByUserID: 23, GrantedToGroupID: "group-41",
 		GroupVersion: 3, AccountIDsJSON: `["31"]`, Version: 1, Status: model.SupplyChainStatusActive,
@@ -203,6 +216,21 @@ func TestSupplyChainScopeAdminRepository_GrantAndRevokeCascadeActiveScopeWork(t 
 	}
 	if history.PreviousStatus != "pending" || history.NextStatus != "failed" || history.Outcome != "permanent" || history.ActorUserID != 23 || history.AuditAction != "delivery_cancelled_scope_revoked" {
 		t.Fatalf("stopped outbox history mismatch: %+v", history)
+	}
+	var claimedAfter model.SupplyChainOutboxDelivery
+	if err := database.Where("tenant_id = ? AND id = ?", 41, claimedDelivery.ID).First(&claimedAfter).Error; err != nil {
+		t.Fatal(err)
+	}
+	if claimedAfter.Status != "pending" || claimedAfter.ClaimToken != "in-flight-claim" || claimedAfter.LeaseUntil == nil || !claimedAfter.LeaseUntil.Equal(claimedLease) {
+		t.Fatalf("claimed in-flight delivery must be skipped on scope revocation: %+v", claimedAfter)
+	}
+	var claimedHistoryCount int64
+	if err := database.Model(&model.SupplyChainOutboxDeliveryHistory{}).
+		Where("tenant_id = ? AND delivery_id = ?", 41, claimedDelivery.ID).Count(&claimedHistoryCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if claimedHistoryCount != 0 {
+		t.Fatalf("claimed in-flight delivery must not get cancellation history, got %d", claimedHistoryCount)
 	}
 	var event model.SupplyChainNotificationEvent
 	if err := database.Where("tenant_id = ? AND id = ?", 41, "notification-first").First(&event).Error; err != nil || event.Status != "failed" {

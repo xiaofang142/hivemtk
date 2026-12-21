@@ -401,7 +401,7 @@ func revokeSupplyChainScopeCascade(transaction *gorm.DB, tenantID uint, scope *m
 		var pendingOutbox []model.SupplyChainOutboxDelivery
 		if len(recipientIDs) > 0 {
 			if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("tenant_id = ? AND recipient_id IN ? AND status = ?", tenantID, recipientIDs, "pending").
+				Where("tenant_id = ? AND recipient_id IN ? AND status = ? AND claim_token = ''", tenantID, recipientIDs, "pending").
 				Find(&pendingOutbox).Error; err != nil {
 				return model.SupplyChainMatchScopeAuthorization{}, err
 			}
@@ -409,7 +409,7 @@ func revokeSupplyChainScopeCascade(transaction *gorm.DB, tenantID uint, scope *m
 		stoppedEventIDs := make([]string, 0)
 		for _, delivery := range pendingOutbox {
 			update := transaction.Model(&model.SupplyChainOutboxDelivery{}).
-				Where("tenant_id = ? AND id = ? AND status = ?", tenantID, delivery.ID, "pending").
+				Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ''", tenantID, delivery.ID, "pending").
 				Updates(map[string]any{"status": "failed", "failure_code": "authorization_revoked", "next_attempt_at": nil, "updated_at": now})
 			if update.Error != nil {
 				return model.SupplyChainMatchScopeAuthorization{}, update.Error

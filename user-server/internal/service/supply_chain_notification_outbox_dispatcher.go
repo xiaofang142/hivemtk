@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -56,6 +57,8 @@ type SupplyChainOutboxDispatchStore interface {
 	LoadSupplyChainOutboxDispatchContext(context.Context, uint, uint64) (*repository.SupplyChainOutboxDispatchContext, error)
 	GetSupplyChainOutboxDelivery(context.Context, uint, uint64) (*model.SupplyChainOutboxDelivery, error)
 	ApplySupplyChainDeliveryTransition(context.Context, repository.SupplyChainOutboxTransitionWrite) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error)
+	ClaimSupplyChainOutboxDelivery(context.Context, repository.SupplyChainOutboxClaimWrite) (bool, error)
+	ListExpiredSupplyChainOutboxClaims(context.Context, uint, time.Time, int) ([]model.SupplyChainOutboxDelivery, error)
 }
 
 type SupplyChainOutboxDispatcherConfig struct {
@@ -67,6 +70,7 @@ type SupplyChainOutboxDispatcherConfig struct {
 	MaxAttempts          int
 	Backoff              SupplyChainDeliveryBackoff
 	BatchSize            int
+	ClaimLease           time.Duration
 }
 
 type SupplyChainOutboxDispatchReport struct {
@@ -81,6 +85,7 @@ type SupplyChainOutboxDispatchReport struct {
 	Skipped   int
 	Denied    int
 	Conflicts int
+	Recovered int
 }
 
 type SupplyChainOutboxDispatcher struct {
@@ -100,6 +105,9 @@ func NewSupplyChainOutboxDispatcher(config SupplyChainOutboxDispatcherConfig) *S
 	if config.BatchSize <= 0 {
 		config.BatchSize = 100
 	}
+	if config.ClaimLease <= 0 {
+		config.ClaimLease = 5 * time.Minute
+	}
 	return &SupplyChainOutboxDispatcher{config: config}
 }
 
@@ -115,6 +123,36 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 		return report, ErrSupplyChainOutboxDispatcherUnavailable
 	}
 	now := dispatcher.config.Now().UTC()
+	expiredClaims, expiredErr := dispatcher.config.Store.ListExpiredSupplyChainOutboxClaims(ctx, tenantID, now, dispatcher.config.BatchSize)
+	if expiredErr != nil {
+		return report, expiredErr
+	}
+	for _, stale := range expiredClaims {
+		if stale.TenantID != tenantID || stale.ID == 0 || stale.Status != "pending" || stale.ClaimToken == "" {
+			report.Skipped++
+			continue
+		}
+		_, _, recoverErr := dispatcher.config.Store.ApplySupplyChainDeliveryTransition(ctx, repository.SupplyChainOutboxTransitionWrite{
+			TenantID: tenantID, DeliveryID: stale.ID,
+			ExpectedStatus: stale.Status, ExpectedAttempts: int(stale.AttemptCount),
+			ExpectedLastAttemptKey: stale.LastAttemptKey, ExpectedClaimToken: stale.ClaimToken,
+			NextStatus: string(SupplyChainDeliveryUnknown), Attempts: int(stale.AttemptCount) + 1,
+			LastAttemptKey: supplyChainOutboxAttemptKey(stale.IdempotencyKey, stale.AttemptCount),
+			FailureCode:    SupplyChainDeliveryFailureClaimLeaseExpired,
+			Outcome:        string(SupplyChainDeliveryOutcomeTimeout),
+			AuditAction:    SupplyChainDeliveryAuditManualReconciliation,
+			Reason:         "dispatch_claim_lease_expired_outcome_unknown",
+			LastAttemptAt:  &now, OccurredAt: now,
+		})
+		if recoverErr != nil {
+			if errors.Is(recoverErr, repository.ErrSupplyChainOutboxConflict) {
+				report.Conflicts++
+				continue
+			}
+			return report, recoverErr
+		}
+		report.Recovered++
+	}
 	deliveries, err := dispatcher.config.Store.ListDueSupplyChainOutboxDeliveries(ctx, tenantID, now, dispatcher.config.BatchSize)
 	if err != nil {
 		return report, err
@@ -146,7 +184,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 			return report, preflightErr
 		}
 		if denial != "" {
-			if _, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, "preflight_"+denial, now); applyErr != nil {
+			if _, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, "", "preflight_"+denial, now); applyErr != nil {
 				if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
 					report.Conflicts++
 					continue
@@ -168,13 +206,30 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 			TemplateVersion: uint32(dispatchContext.Event.TemplateVersion),
 			Title:           rendered.Title, Body: rendered.Body, DetailLink: detailLink,
 		}
+		claimToken, claimTokenErr := supplyChainOutboxNewClaimToken()
+		if claimTokenErr != nil {
+			return report, claimTokenErr
+		}
+		claimed, claimErr := dispatcher.config.Store.ClaimSupplyChainOutboxDelivery(ctx, repository.SupplyChainOutboxClaimWrite{
+			TenantID: tenantID, DeliveryID: dispatchContext.Delivery.ID, ClaimToken: claimToken,
+			ExpectedAttempts:       int(dispatchContext.Delivery.AttemptCount),
+			ExpectedLastAttemptKey: dispatchContext.Delivery.LastAttemptKey,
+			Now:                    now, LeaseUntil: now.Add(dispatcher.config.ClaimLease),
+		})
+		if claimErr != nil {
+			return report, claimErr
+		}
+		if !claimed {
+			report.Conflicts++
+			continue
+		}
 		sendResult, sendErr := dispatcher.config.Sender.Send(ctx, request)
 		if sendResult.NotSendable {
 			reason := strings.TrimSpace(sendResult.Reason)
 			if reason == "" {
 				reason = "not_sendable"
 			}
-			updated, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, "blocked_"+reason, now)
+			updated, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, SupplyChainDeliveryOutcomePermanent, attemptKey, claimToken, "blocked_"+reason, now)
 			if applyErr != nil {
 				if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
 					report.Conflicts++
@@ -201,7 +256,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 		if reason == "" {
 			reason = string(outcome)
 		}
-		updated, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, outcome, attemptKey, reason, now)
+		updated, _, applyErr := dispatcher.applyOutcome(ctx, dispatchContext.Delivery, outcome, attemptKey, claimToken, reason, now)
 		if applyErr != nil {
 			if errors.Is(applyErr, repository.ErrSupplyChainOutboxConflict) {
 				report.Conflicts++
@@ -227,7 +282,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 	return report, nil
 }
 
-func (dispatcher *SupplyChainOutboxDispatcher) applyOutcome(ctx context.Context, delivery model.SupplyChainOutboxDelivery, outcome SupplyChainDeliveryOutcome, attemptKey, reason string, now time.Time) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
+func (dispatcher *SupplyChainOutboxDispatcher) applyOutcome(ctx context.Context, delivery model.SupplyChainOutboxDelivery, outcome SupplyChainDeliveryOutcome, attemptKey, claimToken, reason string, now time.Time) (*model.SupplyChainOutboxDelivery, *model.SupplyChainOutboxDeliveryHistory, error) {
 	state := SupplyChainDeliveryState(delivery.Status)
 	if !supplyChainDeliveryStateKnown(state) || delivery.TenantID == 0 || delivery.ID == 0 || strings.TrimSpace(attemptKey) == "" {
 		return nil, nil, ErrInvalidSupplyChainDeliveryTransition
@@ -246,8 +301,8 @@ func (dispatcher *SupplyChainOutboxDispatcher) applyOutcome(ctx context.Context,
 	write := repository.SupplyChainOutboxTransitionWrite{
 		TenantID: delivery.TenantID, DeliveryID: delivery.ID,
 		ExpectedStatus: delivery.Status, ExpectedAttempts: int(delivery.AttemptCount),
-		ExpectedLastAttemptKey: delivery.LastAttemptKey,
-		NextStatus:             string(transition.NextState), Attempts: transition.Attempts,
+		ExpectedLastAttemptKey: delivery.LastAttemptKey, ExpectedClaimToken: claimToken,
+		NextStatus: string(transition.NextState), Attempts: transition.Attempts,
 		LastAttemptKey: transition.LastAttemptKey, FailureCode: transition.FailureCode,
 		Outcome: string(outcome), AuditAction: transition.AuditAction,
 		Reason: reason, OccurredAt: now,
@@ -629,6 +684,14 @@ func supplyChainOutboxRenderTemplate(tenantID uint, channel SupplyChainNotificat
 func supplyChainOutboxAttemptKey(idempotencyKey string, attemptCount uint) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", strings.TrimSpace(idempotencyKey), attemptCount+1)))
 	return "scd-" + hex.EncodeToString(sum[:])
+}
+
+func supplyChainOutboxNewClaimToken() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "scd-claim-" + hex.EncodeToString(raw[:]), nil
 }
 
 func supplyChainOutboxDeliveryTerminal(state SupplyChainDeliveryState) bool {
