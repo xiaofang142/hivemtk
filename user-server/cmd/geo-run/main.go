@@ -187,7 +187,7 @@ func main() {
 	defaultModel := "deepseek"
 	verifyModels := []string{"deepseek", "qwen"}
 	_ = configSvc.UpdateConfig(ctx, geoservice.ConfigUpdateInput{
-		Brand:            "HiveMtk",
+		Brand:            &brand,
 		BrandDescription: &brandDesc,
 		Advantages:       &advantagesStr,
 		Competitors:      &competitors,
