@@ -73,6 +73,7 @@ func supplyChainQueryTestDatabase(t *testing.T) *gorm.DB {
 		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
+		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.SupplyChainTask{},
 		&model.SupplyChainOutboxDelivery{},

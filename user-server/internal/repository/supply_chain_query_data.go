@@ -109,6 +109,7 @@ type SupplyChainQueryDataItem struct {
 	Role                string
 	SourceAccountID     string
 	Title               string
+	ProductServiceType  string
 	Specification       string
 	Price               string
 	PriceMin            string
@@ -170,9 +171,17 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 		return nil, ErrSupplyChainQueryDataInvalid
 	}
 	accountID := strings.TrimSpace(request.AccountID)
+	accountAliases := []string(nil)
+	if accountID != "" {
+		resolvedAliases, aliasErr := provider.resolveSupplyChainQueryAccountAliases(ctx, tenantID, accountID)
+		if aliasErr != nil {
+			return nil, aliasErr
+		}
+		accountAliases = resolvedAliases
+	}
 	customerID := strings.TrimSpace(request.CustomerID)
 	itemID := strings.TrimSpace(request.ItemID)
-	items, err := provider.loadSupplyChainQueryItems(ctx, tenantID, request.AccountIDs, role, status, accountID, customerID, itemID, request.IncludeHistorical)
+	items, err := provider.loadSupplyChainQueryItems(ctx, tenantID, request.AccountIDs, role, status, accountAliases, customerID, itemID, request.IncludeHistorical)
 	if err != nil {
 		return nil, err
 	}
@@ -197,11 +206,30 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 	if err != nil {
 		return nil, err
 	}
-	task, err := provider.loadSupplyChainQueryTask(ctx, tenantID, request, accountID)
+	task, err := provider.loadSupplyChainQueryTask(ctx, tenantID, request, accountAliases)
 	if err != nil {
 		return nil, err
 	}
 	proofRequest := buildSupplyChainQueryProofRequest(tenantID, request.ViewerUserID, items)
+	proofCustomerID := customerID
+	if customerID != "" {
+		if resolved, resolveErr := resolveSupplyChainCustomerByIDLookup(ctx, provider.database, tenantID, customerID); resolveErr == nil && resolved != nil {
+			proofCustomerID = resolved.ID
+		}
+	}
+	if proofCustomerID != "" {
+		found := false
+		for _, existingCustomerID := range proofRequest.CustomerIDs {
+			if existingCustomerID == proofCustomerID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			proofRequest.CustomerIDs = append(proofRequest.CustomerIDs, proofCustomerID)
+			sort.Strings(proofRequest.CustomerIDs)
+		}
+	}
 	proofs, err := provider.proofProvider.LoadSupplyChainQueryProofs(ctx, proofRequest)
 	if err != nil {
 		return nil, errors.Join(ErrSupplyChainQueryProofUnavailable, err)
@@ -271,13 +299,61 @@ func (provider *SupplyChainQueryDataProvider) ResolveQueryCustomerID(ctx context
 	return customerID, nil
 }
 
+func (provider *SupplyChainQueryDataProvider) resolveSupplyChainQueryAccountAliases(ctx context.Context, tenantID uint, accountID string) ([]string, error) {
+	accountID = strings.TrimSpace(accountID)
+	aliases := []string{accountID}
+	if provider == nil || provider.database == nil || tenantID == 0 || accountID == "" {
+		return aliases, nil
+	}
+	boundCtx := context.WithValue(ctx, txContextKey{}, provider.database.WithContext(ctx))
+	accountRepository := NewChannelAccountRepositoryWithDB(provider.database)
+	var account *model.ChannelAccount
+	if parsed, parseErr := strconv.ParseUint(accountID, 10, strconv.IntSize); parseErr == nil && parsed > 0 && strconv.FormatUint(parsed, 10) == accountID {
+		accounts, err := accountRepository.GetByIDs(boundCtx, tenantID, []uint{uint(parsed)})
+		if err != nil {
+			return nil, err
+		}
+		if len(accounts) != 1 || accounts[0].TenantID != tenantID || accounts[0].ID != uint(parsed) {
+			return aliases, nil
+		}
+		account = &accounts[0]
+	} else {
+		loaded, err := accountRepository.GetByIdentifyCode(boundCtx, accountID)
+		if errors.Is(err, ErrAmbiguousIdentifyCode) {
+			return aliases, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if loaded == nil || loaded.TenantID != tenantID {
+			return aliases, nil
+		}
+		account = loaded
+	}
+	reader, ok := accountRepository.(CRMAccountReferenceReader)
+	if !ok {
+		return aliases, nil
+	}
+	references, err := reader.GetCRMSourceReferences(boundCtx, tenantID, []uint{account.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, reference := range references[account.ID] {
+		reference = strings.TrimSpace(reference)
+		if reference != "" {
+			aliases = append(aliases, reference)
+		}
+	}
+	return uniqueSupplyChainQueryStrings(aliases), nil
+}
+
 func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	ctx context.Context,
 	tenantID uint,
 	accountIDs []string,
 	role string,
 	status string,
-	accountID string,
+	accountAliases []string,
 	customerID string,
 	itemID string,
 	includeHistorical bool,
@@ -295,8 +371,8 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
-	if accountID != "" {
-		query = query.Where("source_account_id = ?", accountID)
+	if len(accountAliases) > 0 {
+		query = query.Where("source_account_id IN ?", accountAliases)
 	}
 	if customerID != "" {
 		customerIDs := []string{customerID}
@@ -338,9 +414,7 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	now := time.Now().UTC()
 	items := make([]SupplyChainQueryDataItem, 0, len(rows))
 	for _, row := range rows {
-		historical := row.Status != model.SupplyChainStatusActive ||
-			(row.ValidUntil != nil && !now.Before(*row.ValidUntil)) ||
-			(row.ValidFrom != nil && now.Before(*row.ValidFrom))
+		historical := supplyChainQueryItemHistorical(row, now)
 		if historical && !includeHistorical {
 			continue
 		}
@@ -353,6 +427,21 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 		})
 	}
 	return items, nil
+}
+
+func supplyChainQueryItemHistorical(item model.SupplyChainItem, now time.Time) bool {
+	switch item.Status {
+	case "review_required", model.SupplyChainStatusActive, "paused":
+	default:
+		return true
+	}
+	if item.ValidUntil != nil && !now.Before(*item.ValidUntil) {
+		return true
+	}
+	if item.ValidFrom != nil && now.Before(*item.ValidFrom) {
+		return true
+	}
+	return false
 }
 
 func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDetails(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
@@ -384,6 +473,7 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 			continue
 		}
 		items[index].Title = revision.Title
+		items[index].ProductServiceType = strings.TrimSpace(revision.ProductServiceType)
 		items[index].Specification = supplyChainQuerySpecificationText(revision)
 		items[index].Price = supplyChainQueryPriceText(revision.PriceJSON)
 		items[index].PriceMin, items[index].PriceMax, items[index].Currency, items[index].Unit = supplyChainQueryPriceDetails(revision.PriceJSON)
@@ -833,15 +923,15 @@ func supplyChainPairScopeActive(
 	return true
 }
 
-func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryTask(ctx context.Context, tenantID uint, request SupplyChainQueryDataRequest, accountID string) (SupplyChainQueryDataTask, error) {
+func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryTask(ctx context.Context, tenantID uint, request SupplyChainQueryDataRequest, accountAliases []string) (SupplyChainQueryDataTask, error) {
 	accountIDs := uniqueSupplyChainQueryStrings(request.AccountIDs)
 	if len(accountIDs) == 0 {
 		return SupplyChainQueryDataTask{}, nil
 	}
 	query := provider.database.WithContext(ctx).Model(&model.SupplyChainTask{}).
 		Where("tenant_id = ? AND channel_account_id IN ?", tenantID, accountIDs)
-	if accountID != "" {
-		query = query.Where("channel_account_id = ?", accountID)
+	if len(accountAliases) > 0 {
+		query = query.Where("channel_account_id IN ?", accountAliases)
 	}
 	if messageID := strings.TrimSpace(request.MessageID); messageID != "" {
 		if numericID, err := strconv.ParseUint(messageID, 10, 64); err == nil && numericID > 0 {

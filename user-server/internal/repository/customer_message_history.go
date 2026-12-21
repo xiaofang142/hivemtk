@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -151,6 +152,39 @@ func (r *SessionMessageRepository) CustomerMessagePage(ctx context.Context, wind
 	var rows []CustomerMessageRow
 	err := page.Order("occurred_at DESC, sequence DESC, channel DESC, row_id DESC").Limit(window.Limit).Scan(&rows).Error
 	return rows, total, err
+}
+
+func (r *MessageHubRepository) FindCustomerConversationMessage(ctx context.Context, origin *model.MessageHub, reference string) (*model.MessageHub, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrMessageHubHistoryScope
+	}
+	query, err := customerConversation(ctx, r.db, origin)
+	if err != nil {
+		return nil, err
+	}
+	reference = strings.TrimSpace(reference)
+	if reference == "" {
+		return nil, nil
+	}
+	numericReference := reference
+	messageReference := reference
+	if trimmed, ok := strings.CutPrefix(reference, "hub:"); ok {
+		numericReference = strings.TrimSpace(trimmed)
+		messageReference = numericReference
+	}
+	if parsed, parseErr := strconv.ParseUint(numericReference, 10, 64); parseErr == nil && parsed > 0 && strconv.FormatUint(parsed, 10) == numericReference {
+		query = query.Where("id = ?", parsed)
+	} else {
+		query = query.Where("msg_id = ?", messageReference)
+	}
+	var rows []model.MessageHub
+	if err := query.Order("id ASC").Limit(2).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 {
+		return nil, nil
+	}
+	return &rows[0], nil
 }
 
 func (r *MessageHubRepository) CustomerQuoteAuthors(ctx context.Context, origin *model.MessageHub, events []string, sequences []int64) ([]model.MessageHub, error) {

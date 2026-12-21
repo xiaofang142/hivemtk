@@ -23,6 +23,10 @@ var ErrCustomerMessageQuery = errors.New("消息来源或翻页位置无效")
 type CustomerMessageQuery struct {
 	SourceKey       string
 	SourceAccountID string
+	AccountID       string
+	SessionID       string
+	MessageID       string
+	AuthorID        string
 	Cursor          string
 	LocateOrigin    bool
 	Limit           int
@@ -41,11 +45,12 @@ type CustomerMessageSource struct {
 }
 
 type CustomerMessagePage struct {
-	Sources        []CustomerMessageSource `json:"sources"`
-	SourceKey      string                  `json:"source_key"`
-	MessageHistory []*MessageHistoryItem   `json:"message_history"`
-	NextCursor     string                  `json:"next_cursor"`
-	Total          int64                   `json:"total"`
+	Sources          []CustomerMessageSource `json:"sources"`
+	SourceKey        string                  `json:"source_key"`
+	MessageHistory   []*MessageHistoryItem   `json:"message_history"`
+	LocatedMessageID string                  `json:"located_message_id"`
+	NextCursor       string                  `json:"next_cursor"`
+	Total            int64                   `json:"total"`
 }
 
 type customerMessageCursor struct {
@@ -141,9 +146,41 @@ func customerSourceSessions(customer *model.Customer, sessions []*model.Customer
 	return filtered
 }
 
+func normalizeCustomerMessageQuery(query CustomerMessageQuery) (CustomerMessageQuery, error) {
+	query.SourceKey = strings.TrimSpace(query.SourceKey)
+	query.SourceAccountID = strings.TrimSpace(query.SourceAccountID)
+	query.AccountID = strings.TrimSpace(query.AccountID)
+	if query.SourceAccountID == "" {
+		query.SourceAccountID = query.AccountID
+	}
+	if query.AccountID == "" {
+		query.AccountID = query.SourceAccountID
+	}
+	query.SessionID = strings.TrimSpace(query.SessionID)
+	query.MessageID = strings.TrimSpace(query.MessageID)
+	query.AuthorID = strings.TrimSpace(query.AuthorID)
+	query.Cursor = strings.TrimSpace(query.Cursor)
+	if strings.HasPrefix(query.MessageID, "manual:") || strings.EqualFold(query.SessionID, "manual") {
+		query.SessionID = ""
+		query.MessageID = ""
+		query.AuthorID = ""
+	}
+	if query.MessageID != "" && query.Cursor != "" {
+		return CustomerMessageQuery{}, ErrCustomerMessageQuery
+	}
+	if query.MessageID != "" && query.LocateOrigin {
+		return CustomerMessageQuery{}, ErrCustomerMessageQuery
+	}
+	return query, nil
+}
+
 func (s *Customer360Service) GetCustomerMessages(ctx context.Context, id string, actor SessionScope, query CustomerMessageQuery) (*CustomerMessagePage, error) {
 	if actor.UserID == 0 {
 		return nil, ErrCRMCustomerForbidden
+	}
+	query, err := normalizeCustomerMessageQuery(query)
+	if err != nil {
+		return nil, err
 	}
 	customer, err := s.customerRecordByKey(ctx, id)
 	if err != nil {
@@ -174,13 +211,18 @@ func (s *Customer360Service) GetCustomerMessages(ctx context.Context, id string,
 		}
 		return s.customerOriginMessages(ctx, record, scope, query)
 	}
-	if query.SourceKey != "" || query.SourceAccountID != "" || query.LocateOrigin {
+	if query.SourceKey != "" || query.SourceAccountID != "" || query.LocateOrigin ||
+		query.SessionID != "" || query.MessageID != "" || query.AuthorID != "" {
 		return nil, ErrCRMCustomerForbidden
 	}
-	return s.readCustomerMessagePage(ctx, sessions, nil, "", query)
+	return s.readCustomerMessagePage(ctx, sessions, nil, nil, "", query)
 }
 
 func (s *Customer360Service) GetCustomerCommunications(ctx context.Context, id string, scope CustomerDataScope, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	query, err := normalizeCustomerMessageQuery(query)
+	if err != nil {
+		return nil, err
+	}
 	customer, err := s.customerRecordByKey(ctx, id)
 	if err != nil {
 		return nil, err
@@ -191,7 +233,23 @@ func (s *Customer360Service) GetCustomerCommunications(ctx context.Context, id s
 	return s.customerOriginMessages(ctx, customer, scope, query)
 }
 
+type customerMessageOriginCandidate struct {
+	origin   model.Customer
+	verified *model.MessageHub
+	source   CustomerMessageSource
+}
+
+func emptyLocateCustomerMessagePage(sources []CustomerMessageSource, sourceKey string) *CustomerMessagePage {
+	return &CustomerMessagePage{
+		Sources: sources, SourceKey: sourceKey, MessageHistory: []*MessageHistoryItem{}, Total: 0,
+	}
+}
+
 func (s *Customer360Service) customerOriginMessages(ctx context.Context, customer *model.Customer, scope CustomerDataScope, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	query, err := normalizeCustomerMessageQuery(query)
+	if err != nil {
+		return nil, err
+	}
 	if scope.UserID == 0 || tenant.IsSystemScope(ctx) || customer.MergedIntoID != "" {
 		return nil, ErrCRMCustomerForbidden
 	}
@@ -202,22 +260,39 @@ func (s *Customer360Service) customerOriginMessages(ctx context.Context, custome
 	sources := make([]CustomerMessageSource, 0, len(origins))
 	permission := &CustomerPermissionService{}
 	accountRefs := crmSearchAccountRefs(scope, query.SourceAccountID)
-	var selected *model.Customer
-	var anchor *model.MessageHub
-	var key string
+	candidates := make([]customerMessageOriginCandidate, 0, len(origins))
 	for i := range origins {
-		origin := &origins[i]
-		if !permission.CanAccess(scope, origin) {
+		origin := origins[i]
+		if !permission.CanAccess(scope, &origin) {
 			continue
 		}
-		source := customerMessageSource(origin)
-		message, err := s.verifiedMessageOrigin(ctx, origin)
+		source := customerMessageSource(&origin)
+		message, err := s.verifiedMessageOrigin(ctx, &origin)
 		if err != nil {
 			return nil, err
 		}
 		source.Verified = message != nil
 		sources = append(sources, source)
-		if query.SourceKey != "" && source.SourceKey != query.SourceKey || len(accountRefs) != 0 && !containsCRMString(accountRefs, origin.SourceAccountID) {
+		candidates = append(candidates, customerMessageOriginCandidate{origin: origin, verified: message, source: source})
+	}
+	if len(candidates) == 0 {
+		return nil, ErrCRMCustomerForbidden
+	}
+	matchesSourceFilter := func(candidate customerMessageOriginCandidate) bool {
+		if query.SourceKey != "" && candidate.source.SourceKey != query.SourceKey {
+			return false
+		}
+		return len(accountRefs) == 0 || containsCRMString(accountRefs, candidate.origin.SourceAccountID)
+	}
+	if query.MessageID != "" || query.SessionID != "" || query.AuthorID != "" {
+		return s.locateCustomerOriginMessage(ctx, origins, sources, candidates, accountRefs, matchesSourceFilter, query)
+	}
+	var selected *customerMessageOriginCandidate
+	var anchor *model.MessageHub
+	var key string
+	for i := range candidates {
+		candidate := &candidates[i]
+		if !matchesSourceFilter(*candidate) {
 			continue
 		}
 		if selected != nil {
@@ -226,16 +301,86 @@ func (s *Customer360Service) customerOriginMessages(ctx context.Context, custome
 			}
 			continue
 		}
-		selected, anchor, key = origin, message, source.SourceKey
+		selected, anchor, key = candidate, candidate.verified, candidate.source.SourceKey
 	}
 	if selected == nil {
 		return nil, ErrCRMCustomerForbidden
 	}
-	sessions, err := s.sourceMessageSessions(ctx, origins[0].UnifiedID, selected, anchor, len(origins) > 1)
+	sessions, err := s.sourceMessageSessions(ctx, origins[0].UnifiedID, &selected.origin, anchor, len(origins) > 1)
 	if err != nil {
 		return nil, err
 	}
-	page, err := s.readCustomerMessagePage(ctx, sessions, anchor, key, query)
+	target := anchor
+	if !query.LocateOrigin {
+		target = nil
+	}
+	page, err := s.readCustomerMessagePage(ctx, sessions, anchor, target, key, query)
+	if err != nil {
+		return nil, err
+	}
+	page.Sources = sources
+	return page, nil
+}
+
+func (s *Customer360Service) locateCustomerOriginMessage(
+	ctx context.Context,
+	origins []model.Customer,
+	sources []CustomerMessageSource,
+	candidates []customerMessageOriginCandidate,
+	accountRefs []string,
+	matchesSourceFilter func(customerMessageOriginCandidate) bool,
+	query CustomerMessageQuery,
+) (*CustomerMessagePage, error) {
+	var matchedCandidate *customerMessageOriginCandidate
+	var matchedTarget *model.MessageHub
+	var filteredCandidate *customerMessageOriginCandidate
+	for i := range candidates {
+		candidate := &candidates[i]
+		if !matchesSourceFilter(*candidate) {
+			continue
+		}
+		if filteredCandidate == nil {
+			filteredCandidate = candidate
+		}
+		if candidate.verified == nil {
+			continue
+		}
+		if query.SessionID != "" && candidate.verified.ConversationID != query.SessionID {
+			continue
+		}
+		target, err := s.hubRepo.FindCustomerConversationMessage(ctx, candidate.verified, query.MessageID)
+		if err != nil {
+			return nil, err
+		}
+		if target == nil {
+			continue
+		}
+		if len(accountRefs) != 0 && !containsCRMString(accountRefs, target.AccountID) {
+			continue
+		}
+		if query.SessionID != "" && target.ConversationID != query.SessionID {
+			continue
+		}
+		if query.AuthorID != "" && target.SenderID != query.AuthorID {
+			continue
+		}
+		if matchedTarget != nil && matchedTarget.ID != target.ID {
+			return emptyLocateCustomerMessagePage(sources, ""), nil
+		}
+		matchedCandidate, matchedTarget = candidate, target
+	}
+	if matchedCandidate == nil || matchedTarget == nil {
+		sourceKey := ""
+		if filteredCandidate != nil {
+			sourceKey = filteredCandidate.source.SourceKey
+		}
+		return emptyLocateCustomerMessagePage(sources, sourceKey), nil
+	}
+	sessions, err := s.sourceMessageSessions(ctx, origins[0].UnifiedID, &matchedCandidate.origin, matchedCandidate.verified, len(origins) > 1)
+	if err != nil {
+		return nil, err
+	}
+	page, err := s.readCustomerMessagePage(ctx, sessions, matchedCandidate.verified, matchedTarget, matchedCandidate.source.SourceKey, query)
 	if err != nil {
 		return nil, err
 	}
@@ -265,19 +410,26 @@ func (s *Customer360Service) sourceMessageSessions(ctx context.Context, primaryI
 	return sessions, nil
 }
 
-func customerMessageBoundary(query CustomerMessageQuery, sourceKey string, origin *model.MessageHub) (*repository.CustomerMessagePosition, error) {
-	if query.LocateOrigin {
-		if origin == nil || query.Cursor != "" {
+func customerMessageBoundary(query CustomerMessageQuery, sourceKey string, origin, target *model.MessageHub) (*repository.CustomerMessagePosition, error) {
+	if query.LocateOrigin || query.MessageID != "" {
+		if query.Cursor != "" {
 			return nil, ErrCustomerMessageQuery
 		}
-		position := &repository.CustomerMessagePosition{OccurredAt: origin.SentAt, Channel: true, RowID: origin.ID}
-		if origin.OccurredAt != nil {
-			position.OccurredAt = *origin.OccurredAt
-		} else if position.OccurredAt.IsZero() {
-			position.OccurredAt = origin.CreatedAt
+		anchor := target
+		if anchor == nil {
+			anchor = origin
 		}
-		if origin.ClientSeq != nil {
-			position.Sequence = *origin.ClientSeq
+		if anchor == nil {
+			return nil, ErrCustomerMessageQuery
+		}
+		position := &repository.CustomerMessagePosition{OccurredAt: anchor.SentAt, Channel: true, RowID: anchor.ID}
+		if anchor.OccurredAt != nil {
+			position.OccurredAt = *anchor.OccurredAt
+		} else if position.OccurredAt.IsZero() {
+			position.OccurredAt = anchor.CreatedAt
+		}
+		if anchor.ClientSeq != nil {
+			position.Sequence = *anchor.ClientSeq
 		}
 		return position, nil
 	}
@@ -295,8 +447,8 @@ func customerMessageBoundary(query CustomerMessageQuery, sourceKey string, origi
 	return &cursor.Position, nil
 }
 
-func (s *Customer360Service) readCustomerMessagePage(ctx context.Context, sessions []*model.CustomerSession, origin *model.MessageHub, key string, query CustomerMessageQuery) (*CustomerMessagePage, error) {
-	boundary, err := customerMessageBoundary(query, key, origin)
+func (s *Customer360Service) readCustomerMessagePage(ctx context.Context, sessions []*model.CustomerSession, origin, target *model.MessageHub, key string, query CustomerMessageQuery) (*CustomerMessagePage, error) {
+	boundary, err := customerMessageBoundary(query, key, origin, target)
 	if err != nil {
 		return nil, err
 	}
@@ -306,8 +458,9 @@ func (s *Customer360Service) readCustomerMessagePage(ctx context.Context, sessio
 	} else if limit > 200 {
 		limit = 200
 	}
+	locating := query.LocateOrigin || query.MessageID != ""
 	page := &CustomerMessagePage{MessageHistory: []*MessageHistoryItem{}, Sources: []CustomerMessageSource{}, SourceKey: key}
-	window := repository.CustomerMessageWindow{Origin: origin, Before: boundary, Inclusive: query.LocateOrigin, Limit: limit + 1}
+	window := repository.CustomerMessageWindow{Origin: origin, Before: boundary, Inclusive: locating, Limit: limit + 1}
 	bySession := make(map[string]*model.CustomerSession, len(sessions))
 	for _, session := range sessions {
 		if session.SessionID == "" || origin != nil && (origin.IsGroup || session.UserID != "" && session.UserID != origin.SenderID) {
@@ -345,7 +498,11 @@ func (s *Customer360Service) readCustomerMessagePage(ctx context.Context, sessio
 			ReplyToEventID: row.ReplyToEventID, ReplyToSeq: row.ReplyToSeq, QuoteAuthorID: row.QuoteAuthorID, QuoteAuthorName: row.QuoteAuthorName,
 		}
 		if row.Channel {
-			item.ID, item.IsOrigin = fmt.Sprintf("hub:%d", row.RowID), row.RowID == origin.ID
+			item.ID, item.IsOrigin = fmt.Sprintf("hub:%d", row.RowID), origin != nil && row.RowID == origin.ID
+			if target != nil && row.RowID == target.ID {
+				item.IsTarget = true
+				page.LocatedMessageID = item.ID
+			}
 			item.Platform, item.AccountID, item.ConversationID = origin.Platform, origin.AccountID, origin.ConversationID
 			item.MessageID, item.IsGroup, item.GroupID = row.MessageID, origin.IsGroup, origin.GroupID
 			if row.Direction == "outbound" && sessionMessageDirection(item.SenderType) == "inbound" {

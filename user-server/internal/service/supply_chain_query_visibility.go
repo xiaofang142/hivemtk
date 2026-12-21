@@ -42,6 +42,8 @@ const (
 	SupplyChainQueryCoveragePartial               = "partial"
 	SupplyChainQueryCoverageRestricted            = "restricted"
 
+	SupplyChainQueryHintNoVisibleItems = "no_visible_items"
+
 	SupplyChainQueryMaxPage     = 100000
 	SupplyChainQueryMaxPageSize = 100
 )
@@ -104,24 +106,26 @@ type SupplyChainQueryEvidence struct {
 }
 
 type SupplyChainQueryItem struct {
-	TenantID        uint
-	ItemID          string
-	CustomerID      string
-	CustomerName    string
-	Role            string
-	SourceAccountID string
-	Title           string
-	Specification   string
-	Price           string
-	PriceMin        string
-	PriceMax        string
-	Currency        string
-	Unit            string
-	Location        string
-	ValidFrom       *time.Time
-	ValidUntil      *time.Time
-	Historical      bool
-	Evidence        []SupplyChainQueryEvidence
+	TenantID           uint
+	ItemID             string
+	CustomerID         string
+	CustomerName       string
+	Role               string
+	SourceAccountID    string
+	Title              string
+	ProductServiceType string
+	ItemRevision       uint
+	Specification      string
+	Price              string
+	PriceMin           string
+	PriceMax           string
+	Currency           string
+	Unit               string
+	Location           string
+	ValidFrom          *time.Time
+	ValidUntil         *time.Time
+	Historical         bool
+	Evidence           []SupplyChainQueryEvidence
 }
 
 type SupplyChainQueryPair struct {
@@ -190,23 +194,25 @@ type SupplyChainQueryProjectedEvidence struct {
 }
 
 type SupplyChainQueryProjectedSide struct {
-	ItemID           string
-	CustomerID       string
-	CustomerName     string
-	Role             string
-	SourceAccountID  string
-	Title            string
-	Specification    string
-	Price            string
-	PriceMin         string
-	PriceMax         string
-	Currency         string
-	Unit             string
-	Location         string
-	ValidFrom        *time.Time
-	ValidUntil       *time.Time
-	Evidence         []SupplyChainQueryProjectedEvidence
-	SourceRestricted bool
+	ItemID             string
+	CustomerID         string
+	CustomerName       string
+	Role               string
+	SourceAccountID    string
+	Title              string
+	ProductServiceType string
+	ItemRevision       uint
+	Specification      string
+	Price              string
+	PriceMin           string
+	PriceMax           string
+	Currency           string
+	Unit               string
+	Location           string
+	ValidFrom          *time.Time
+	ValidUntil         *time.Time
+	Evidence           []SupplyChainQueryProjectedEvidence
+	SourceRestricted   bool
 }
 
 type SupplyChainQueryProjectedMatch struct {
@@ -236,6 +242,7 @@ type SupplyChainQueryProjection struct {
 	Surface    string
 	Status     string
 	TaskStatus string
+	Hint       string
 	Buyer      SupplyChainQueryListPage
 	Seller     SupplyChainQueryListPage
 	Coverage   string
@@ -336,7 +343,27 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 			matchesFilters: supplyChainQueryItemMatchesFilters(item, side, filters, validFrom, validUntil),
 		}
 	}
-	if target != nil {
+	customerTargetApproved := false
+	if target != nil && target.CustomerID != "" && target.ItemID == "" && target.SessionID == "" && target.MessageID == "" {
+		customerProof, exists := proofs.customers[target.CustomerID]
+		if !exists || !customerProof.Current || !customerProof.Allowed {
+			return supplyChainQueryRestrictedProjection(scope.TenantID, input.Surface, taskStatus, input.Pagination), nil
+		}
+		customerTargetApproved = true
+		for _, item := range input.Items {
+			if item.CustomerID != target.CustomerID {
+				continue
+			}
+			if _, inScope := scopeAccounts[item.SourceAccountID]; !inScope {
+				return supplyChainQueryRestrictedProjection(scope.TenantID, input.Surface, taskStatus, input.Pagination), nil
+			}
+			accountProof, accountProofExists := proofs.accounts[item.SourceAccountID]
+			if !accountProofExists || !accountProof.Current || !accountProof.Allowed {
+				return supplyChainQueryRestrictedProjection(scope.TenantID, input.Surface, taskStatus, input.Pagination), nil
+			}
+		}
+	}
+	if target != nil && !customerTargetApproved {
 		targetVisible := false
 		for _, item := range visible {
 			if supplyChainQueryItemMatchesTarget(item.side, target) {
@@ -411,6 +438,10 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	buyerPage := supplyChainQueryBuildPage(SupplyChainQueryRoleBuyer, buyerItems, input.Pagination.BuyerPage, input.Pagination.BuyerPageSize)
 	sellerPage := supplyChainQueryBuildPage(SupplyChainQueryRoleSeller, sellerItems, input.Pagination.SellerPage, input.Pagination.SellerPageSize)
 	status := supplyChainQueryStatus(buyerPage.TotalItems+sellerPage.TotalItems, taskStatus)
+	hint := ""
+	if target != nil && status == SupplyChainQueryStatusNoVisibleMatch {
+		hint = SupplyChainQueryHintNoVisibleItems
+	}
 	coverage := input.Coverage
 	if coverage == "" {
 		coverage = SupplyChainQueryCoverageComplete
@@ -427,6 +458,7 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		Surface:    input.Surface,
 		Status:     status,
 		TaskStatus: taskStatus,
+		Hint:       hint,
 		Buyer:      buyerPage,
 		Seller:     sellerPage,
 		Coverage:   coverage,
@@ -685,6 +717,7 @@ func supplyChainQueryNormalizeItems(tenantID uint, source []SupplyChainQueryItem
 		item.ItemID = strings.TrimSpace(item.ItemID)
 		item.CustomerID = strings.TrimSpace(item.CustomerID)
 		item.SourceAccountID = strings.TrimSpace(item.SourceAccountID)
+		item.ProductServiceType = strings.TrimSpace(item.ProductServiceType)
 		if item.TenantID != tenantID || item.ItemID == "" || item.CustomerID == "" || item.SourceAccountID == "" ||
 			(item.Role != SupplyChainQueryRoleBuyer && item.Role != SupplyChainQueryRoleSeller) {
 			return nil, nil, ErrSupplyChainQueryInputInvalid
@@ -794,23 +827,25 @@ func supplyChainQueryProjectSide(
 		})
 	}
 	return SupplyChainQueryProjectedSide{
-		ItemID:           item.ItemID,
-		CustomerID:       item.CustomerID,
-		CustomerName:     item.CustomerName,
-		Role:             item.Role,
-		SourceAccountID:  item.SourceAccountID,
-		Title:            item.Title,
-		Specification:    item.Specification,
-		Price:            item.Price,
-		PriceMin:         item.PriceMin,
-		PriceMax:         item.PriceMax,
-		Currency:         item.Currency,
-		Unit:             item.Unit,
-		Location:         item.Location,
-		ValidFrom:        item.ValidFrom,
-		ValidUntil:       item.ValidUntil,
-		Evidence:         evidence,
-		SourceRestricted: sourceRestricted,
+		ItemID:             item.ItemID,
+		CustomerID:         item.CustomerID,
+		CustomerName:       item.CustomerName,
+		Role:               item.Role,
+		SourceAccountID:    item.SourceAccountID,
+		Title:              item.Title,
+		ProductServiceType: item.ProductServiceType,
+		ItemRevision:       item.ItemRevision,
+		Specification:      item.Specification,
+		Price:              item.Price,
+		PriceMin:           item.PriceMin,
+		PriceMax:           item.PriceMax,
+		Currency:           item.Currency,
+		Unit:               item.Unit,
+		Location:           item.Location,
+		ValidFrom:          item.ValidFrom,
+		ValidUntil:         item.ValidUntil,
+		Evidence:           evidence,
+		SourceRestricted:   sourceRestricted,
 	}, true
 }
 

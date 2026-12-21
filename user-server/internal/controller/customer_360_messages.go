@@ -19,9 +19,20 @@ func customerMessageQuery(ctx *gin.Context) (service.CustomerMessageQuery, bool)
 		return service.CustomerMessageQuery{}, false
 	}
 	limit, _ := strconv.Atoi(ctx.Query("limit"))
+	accountID := strings.TrimSpace(ctx.Query("source_account_id"))
+	if accountID == "" {
+		accountID = strings.TrimSpace(ctx.Query("account_id"))
+	}
+	if accountID == "" {
+		accountID = strings.TrimSpace(ctx.Query("profile_account"))
+	}
 	return service.CustomerMessageQuery{
 		SourceKey:       strings.TrimSpace(ctx.Query("source_key")),
-		SourceAccountID: strings.TrimSpace(ctx.Query("source_account_id")),
+		SourceAccountID: accountID,
+		AccountID:       accountID,
+		SessionID:       strings.TrimSpace(ctx.Query("session_id")),
+		MessageID:       strings.TrimSpace(ctx.Query("message_id")),
+		AuthorID:        strings.TrimSpace(ctx.Query("author_id")),
 		Cursor:          strings.TrimSpace(ctx.Query("cursor")),
 		LocateOrigin:    locate,
 		Limit:           limit,

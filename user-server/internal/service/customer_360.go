@@ -172,6 +172,7 @@ type MessageHistoryItem struct {
 	ConversationID  string  `json:"conversation_id,omitempty"`
 	MessageID       string  `json:"message_id,omitempty"`
 	IsOrigin        bool    `json:"is_origin"`
+	IsTarget        bool    `json:"is_target"`
 	IsGroup         bool    `json:"is_group"`
 	GroupID         string  `json:"group_id,omitempty"`
 	Direction       string  `json:"direction"`
@@ -923,7 +924,7 @@ func (s *Customer360Service) buildMessageHistory(ctx context.Context, sessions [
 	if err != nil {
 		return nil, err
 	}
-	page, err := s.readCustomerMessagePage(ctx, sessions, origin, "", CustomerMessageQuery{Limit: 50})
+	page, err := s.readCustomerMessagePage(ctx, sessions, origin, nil, "", CustomerMessageQuery{Limit: 50})
 	if err != nil {
 		return nil, err
 	}

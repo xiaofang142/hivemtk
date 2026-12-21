@@ -319,13 +319,14 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 		return
 	}
 
-	tags, profileTags, manualTags := view.Tags, view.ProfileTags, view.ManualTags
+	tags, profileTags, manualTags, importTags := view.Tags, view.ProfileTags, view.ManualTags, view.ImportTags
 	if len(tags) == 0 {
 		legacyTags, legacyErr := c.userTagSvc.GetUserTags(ctx.Request.Context(), userID)
 		if legacyErr == nil {
 			tags = legacyTags
 			profileTags = []string{}
 			manualTags = legacyTags
+			importTags = []string{}
 		}
 	}
 	if tags == nil {
@@ -336,6 +337,9 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 	}
 	if profileTags == nil {
 		profileTags = []string{}
+	}
+	if importTags == nil {
+		importTags = []string{}
 	}
 	profileTagEvidence, err := c.customer360Service.CustomerTagEvidenceByKey(ctx.Request.Context(), userID)
 	if err != nil {
@@ -348,6 +352,7 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 		"tags":                 tags,
 		"profile_tags":         profileTags,
 		"manual_tags":          manualTags,
+		"import_tags":          importTags,
 		"profile_tag_evidence": profileTagEvidence,
 	}, "获取成功")
 }

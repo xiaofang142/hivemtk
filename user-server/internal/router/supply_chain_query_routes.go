@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ func RegisterSupplyChainQueryRoutes(auth *gin.RouterGroup, database *gorm.DB) {
 		),
 	}
 	queryController := controller.NewSupplyChainQueryController(executor)
+	customerTagsController := controller.NewSupplyChainCustomerTagsController(executor)
 	leadMarkController := controller.NewSupplyChainLeadMarkController(
 		service.NewSupplyChainLeadMarkService(
 			repository.NewSupplyChainLeadMarkRepositoryWithDB(database),
@@ -48,6 +50,7 @@ func RegisterSupplyChainQueryRoutes(auth *gin.RouterGroup, database *gorm.DB) {
 	group.GET("/customer360", queryController.Customer360)
 	group.GET("/chat", queryController.Chat)
 	group.GET("/items", queryController.Items)
+	group.GET("/customer-tags", customerTagsController.CustomerTags)
 	group.GET("/lead-marks", leadMarkController.List)
 }
 
@@ -128,9 +131,130 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 	})
 }
 
+func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainCustomerTags(ctx context.Context, tenantID uint, userID uint, view controller.SupplyChainCustomerTagsViewRequest) (*service.SupplyChainCustomerTags, error) {
+	if executor == nil || executor.permission == nil || executor.channelAccounts == nil || executor.dataProvider == nil {
+		return nil, service.ErrSupplyChainQueryScopeInvalid
+	}
+	if ctx == nil || tenant.IsSystemScope(ctx) || tenantID == 0 || userID == 0 {
+		return nil, service.ErrSupplyChainQueryScopeInvalid
+	}
+	contextTenantID, ok := tenant.FromContext(ctx)
+	if !ok || contextTenantID == 0 || contextTenantID != tenantID {
+		return nil, service.ErrSupplyChainQueryScopeInvalid
+	}
+	customerID := strings.TrimSpace(view.CustomerID)
+	if customerID == "" {
+		return nil, service.ErrSupplyChainQueryInputInvalid
+	}
+	scope, err := executor.permission.ResolveSupplyChainObjectScope(ctx, userID)
+	if err != nil {
+		return nil, service.ErrSupplyChainQueryScopeInvalid
+	}
+	if scope.UserID != userID || (!scope.AllAccounts && !scope.RestrictedAccounts && len(scope.AccountRules) == 0) {
+		return nil, service.ErrSupplyChainQueryScopeInvalid
+	}
+	viewerAccounts, err := executor.resolveViewerAccounts(ctx, tenantID, scope)
+	if err != nil {
+		return nil, err
+	}
+	dataAccounts := append([]string(nil), viewerAccounts...)
+	if !scope.AllAccounts && len(dataAccounts) == 0 {
+		dataAccounts = []string{supplyChainQueryEmptyViewerScopeAccount}
+	}
+	resolvedCustomerID, resolveErr := executor.dataProvider.ResolveQueryCustomerID(ctx, tenantID, customerID)
+	if resolveErr != nil {
+		if errors.Is(resolveErr, repository.ErrSupplyChainQueryDataInvalid) ||
+			errors.Is(resolveErr, repository.ErrSupplyChainCustomerDeleted) ||
+			errors.Is(resolveErr, repository.ErrSupplyChainCustomerResolutionInvalid) ||
+			errors.Is(resolveErr, repository.ErrSupplyChainNotificationDetailForbidden) ||
+			errors.Is(resolveErr, gorm.ErrRecordNotFound) {
+			return nil, service.ErrSupplyChainQueryScopeInvalid
+		}
+		return nil, mapSupplyChainQueryRepositoryError(resolveErr)
+	}
+	data, err := executor.dataProvider.LoadSupplyChainQueryData(ctx, tenantID, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: userID, AccountIDs: dataAccounts, CustomerID: resolvedCustomerID,
+		IncludeHistorical: view.IncludeHistorical,
+	})
+	if err != nil {
+		return nil, mapSupplyChainQueryRepositoryError(err)
+	}
+	customerProofPresent, customerAllowed := false, false
+	for _, proof := range data.Proofs.Customers {
+		if proof.CustomerID != resolvedCustomerID {
+			continue
+		}
+		customerProofPresent = true
+		customerAllowed = proof.Current && proof.Allowed
+		break
+	}
+	if !customerProofPresent {
+		loaded, lookupErr := executor.permission.GetByIDScoped(ctx, scope, resolvedCustomerID)
+		if lookupErr != nil {
+			if errors.Is(lookupErr, service.ErrCRMCustomerForbidden) || errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				return nil, service.ErrSupplyChainQueryScopeInvalid
+			}
+			return nil, lookupErr
+		}
+		customerAllowed = loaded != nil && loaded.TenantID == tenantID && loaded.ID == resolvedCustomerID &&
+			loaded.MergedIntoID == "" && !loaded.DeletedAt.Valid
+	}
+	if !customerAllowed {
+		return nil, service.ErrSupplyChainQueryScopeInvalid
+	}
+	serviceAccounts := append([]string(nil), viewerAccounts...)
+	if scope.AllAccounts {
+		for _, item := range data.Items {
+			serviceAccounts = append(serviceAccounts, item.SourceAccountID)
+			for _, evidence := range item.Evidence {
+				serviceAccounts = append(serviceAccounts, evidence.SourceAccountID)
+			}
+		}
+	}
+	serviceAccounts = sortedUniqueSupplyChainQueryStrings(serviceAccounts)
+	if len(serviceAccounts) == 0 {
+		serviceAccounts = []string{supplyChainQueryEmptyViewerScopeAccount}
+	}
+	loaded := supplyChainQueryServiceInputFromData(data)
+	queryService := service.NewSupplyChainQueryService(supplyChainQueryStaticDataProvider{input: loaded})
+	projectedItems := make([]service.SupplyChainQueryProjectedItem, 0)
+	for page := 1; page <= service.SupplyChainQueryMaxPage; page++ {
+		projection, queryErr := queryService.QuerySupplyChain(ctx, service.SupplyChainQueryRequest{
+			TenantID: tenantID, UserID: userID, AccountIDs: serviceAccounts,
+			Surface: service.SupplyChainQuerySurfaceCustomer360,
+			Target:  &service.SupplyChainQueryTarget{CustomerID: resolvedCustomerID},
+			Pagination: service.SupplyChainQueryPagination{
+				BuyerPage: page, BuyerPageSize: service.SupplyChainQueryMaxPageSize,
+				SellerPage: page, SellerPageSize: service.SupplyChainQueryMaxPageSize,
+			},
+			IncludeHistorical: view.IncludeHistorical,
+		})
+		if queryErr != nil {
+			return nil, queryErr
+		}
+		if projection == nil || projection.Status == service.SupplyChainQueryStatusRestricted {
+			return nil, service.ErrSupplyChainQueryScopeInvalid
+		}
+		projectedItems = append(projectedItems, projection.Buyer.Items...)
+		projectedItems = append(projectedItems, projection.Seller.Items...)
+		if !projection.Buyer.HasMore && !projection.Seller.HasMore {
+			break
+		}
+	}
+	tags := service.BuildSupplyChainCustomerTags(resolvedCustomerID, projectedItems)
+	return &tags, nil
+}
+
 func (executor *supplyChainQueryRouteExecutor) resolveViewerAccounts(ctx context.Context, tenantID uint, scope service.CustomerDataScope) ([]string, error) {
 	accountIDs := append([]string(nil), scope.AccountIDs...)
 	if !scope.AllAccounts {
+		for _, rule := range scope.AccountRules {
+			if scope.RestrictedAccounts && !slices.Contains(scope.AccountIDs, rule.AccountID) {
+				continue
+			}
+			accountIDs = append(accountIDs, rule.AccountID)
+			accountIDs = append(accountIDs, rule.SourceAccountIDs...)
+		}
 		return sortedUniqueSupplyChainQueryStrings(accountIDs), nil
 	}
 	accounts, err := executor.channelAccounts.List(ctx, repository.ChannelAccountListOptions{TenantID: tenantID})
@@ -174,7 +298,9 @@ func supplyChainQueryServiceInputFromData(data *repository.SupplyChainQueryData)
 		converted := service.SupplyChainQueryItem{
 			TenantID: data.TenantID, ItemID: item.ItemID, CustomerID: item.CustomerID,
 			CustomerName: item.CustomerName, Role: item.Role, SourceAccountID: item.SourceAccountID,
-			Title: item.Title, Specification: item.Specification, Price: item.Price, Location: item.Location,
+			Title: item.Title, ProductServiceType: item.ProductServiceType,
+			ItemRevision:  repository.SupplyChainVisibleRevision(item.CurrentRevision, item.SubstantiveRevision),
+			Specification: item.Specification, Price: item.Price, Location: item.Location,
 			PriceMin: item.PriceMin, PriceMax: item.PriceMax, Currency: item.Currency, Unit: item.Unit,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil, Historical: item.Historical,
 		}

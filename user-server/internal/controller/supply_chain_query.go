@@ -248,6 +248,7 @@ type supplyChainQueryProjectionResponse struct {
 	Surface    string                       `json:"surface"`
 	Status     string                       `json:"status"`
 	TaskStatus string                       `json:"task_status"`
+	Hint       string                       `json:"hint,omitempty"`
 	Coverage   string                       `json:"coverage"`
 	Truncated  bool                         `json:"truncated"`
 	Buyer      supplyChainQueryPageResponse `json:"buyer"`
@@ -326,6 +327,7 @@ func newSupplyChainQueryProjectionResponse(projection *service.SupplyChainQueryP
 	return supplyChainQueryProjectionResponse{
 		TenantID: projection.TenantID, Surface: projection.Surface,
 		Status: projection.Status, TaskStatus: projection.TaskStatus,
+		Hint:     projection.Hint,
 		Coverage: projection.Coverage, Truncated: projection.Truncated,
 		Buyer:  newSupplyChainQueryPageResponse(projection.Buyer),
 		Seller: newSupplyChainQueryPageResponse(projection.Seller),
