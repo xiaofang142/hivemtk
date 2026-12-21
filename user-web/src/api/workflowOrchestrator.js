@@ -18,24 +18,24 @@ export const workflowOrchestratorApi = {
     return http.get('/api/workflows/versions', params)
   },
 
-  getVersion(id) {
-    return http.get(`/api/workflows/versions/${id}`)
+  getVersion(id, config) {
+    return http.get(`/api/workflows/versions/${id}`, undefined, config)
   },
 
   createVersion(data) {
     return http.post('/api/workflows/versions', data)
   },
 
-  updateVersion(id, data) {
-    return http.put(`/api/workflows/versions/${id}`, data)
+  updateVersion(id, data, config) {
+    return http.put(`/api/workflows/versions/${id}`, data, config)
   },
 
   deleteVersion(id) {
     return http.delete(`/api/workflows/versions/${id}`)
   },
 
-  publishVersion(id, body) {
-    return http.post(`/api/workflows/versions/${id}/publish`, body)
+  publishVersion(id, body, config) {
+    return http.post(`/api/workflows/versions/${id}/publish`, body, config)
   },
 
   archiveVersion(id) {

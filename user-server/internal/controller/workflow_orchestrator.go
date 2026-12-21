@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/errhttp"
@@ -21,6 +22,18 @@ type WorkflowOrchestratorController struct {
 
 func NewWorkflowOrchestratorController(svc *service.WorkflowOrchestratorService) *WorkflowOrchestratorController {
 	return &WorkflowOrchestratorController{svc: svc}
+}
+
+func workflowValidationMessage(err error) string {
+	msg := err.Error()
+	const prefix = "invalid input: "
+	if strings.HasPrefix(msg, prefix) {
+		msg = strings.TrimPrefix(msg, prefix)
+	}
+	if msg == "" || msg == utils.ErrInvalidInput.Error() {
+		return "工作流定义无效，请检查节点、动作和连线"
+	}
+	return msg
 }
 
 // @Summary      创建工作流版本
@@ -146,6 +159,10 @@ func (c *WorkflowOrchestratorController) UpdateVersion(ctx *gin.Context) {
 			response.Error(ctx, utils.ErrorCodeWorkflowStateConflict, "")
 			return
 		}
+		if errors.Is(err, utils.ErrInvalidInput) {
+			response.Error(ctx, http.StatusBadRequest, workflowValidationMessage(err))
+			return
+		}
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
@@ -184,6 +201,10 @@ func (c *WorkflowOrchestratorController) PublishVersion(ctx *gin.Context) {
 		}
 		if errhttp.IsNotFoundError(err) {
 			response.Error(ctx, http.StatusNotFound, "工作流版本不存在")
+			return
+		}
+		if errors.Is(err, utils.ErrInvalidInput) {
+			response.Error(ctx, http.StatusBadRequest, workflowValidationMessage(err))
 			return
 		}
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")

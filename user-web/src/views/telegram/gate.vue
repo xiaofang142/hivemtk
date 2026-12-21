@@ -351,6 +351,7 @@ const accounts = ref([])
 const filterAccount = ref(null)
 const dialogVisible = ref(false)
 const dialogType = ref('add')
+const gateFormRef = ref(null)
 
 const membersVisible = ref(false)
 const membersLoading = ref(false)
@@ -407,6 +408,9 @@ function handleEdit(row) {
 }
 
 async function handleSave() {
+  if (!gateFormRef.value) return
+  const valid = await gateFormRef.value.validate().catch(() => false)
+  if (!valid) return
   saving.value = true
   try {
     const payload = { ...gateForm }

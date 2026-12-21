@@ -696,7 +696,7 @@ const serializeCanvas = () => {
 }
 
 const checkDraft = async (version, expectedRevision) => {
-  const result = await workflowOrchestratorApi.getVersion(version.id)
+  const result = await workflowOrchestratorApi.getVersion(version.id, { _silent: true })
   const latest = result?.data ?? result
   if (latest?.id !== version.id || latest.status !== 'draft' || latest.revision !== expectedRevision) {
     throw new Error('草稿已变更，请另存当前修改或重新加载版本')
@@ -731,7 +731,7 @@ const saveDraft = async (publish) => {
         changelog: version.changelog,
         definition: payloadDefinition,
         expected_revision: expectedRevision
-      })
+      }, { _silent: true })
       version.revision = expectedRevision + 1
       if (publish) await checkDraft(version, version.revision)
       savedCanvas.value = canvas
@@ -742,7 +742,7 @@ const saveDraft = async (publish) => {
     }
     if (hasChanges.value) throw new Error('画布已变更，请重新确认')
     publishing = true
-    await workflowOrchestratorApi.publishVersion(version.id, { expected_revision: version.revision })
+    await workflowOrchestratorApi.publishVersion(version.id, { expected_revision: version.revision }, { _silent: true })
     version.status = 'published'
     version.revision++
     ElMessage.success('发布成功')
@@ -751,7 +751,7 @@ const saveDraft = async (publish) => {
     ElMessage.error(actionErrorMessage(publish ? '发布' : '保存', e))
     if (publishing) {
       try {
-        const result = await workflowOrchestratorApi.getVersion(version.id)
+        const result = await workflowOrchestratorApi.getVersion(version.id, { _silent: true })
         const latest = result?.data ?? result
         version.status = latest.status
         if (version.revision !== latest.revision) savedCanvas.value = null
