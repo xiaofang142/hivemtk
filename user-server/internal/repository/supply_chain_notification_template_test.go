@@ -12,23 +12,35 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
-func supplyChainNotificationTemplateTestDatabase(t *testing.T) repository.SupplyChainNotificationTemplateRepository {
+func supplyChainNotificationTemplateTestDatabaseWithDB(t *testing.T) (*gorm.DB, repository.SupplyChainNotificationTemplateRepository) {
 	t.Helper()
 	database := testutil.NewTestDB(t,
 		&model.SupplyChainNotificationTemplateRevision{},
 		&model.SupplyChainNotificationTemplateState{},
 		&model.SupplyChainNotificationTemplateRelease{},
 	)
-	if err := migrations.NewSupplyChainMigration(database).Up(tenant.WithTenantID(context.Background(), 1)); err != nil {
+	migrationContext := tenant.WithTenantID(context.Background(), 1)
+	if err := migrations.NewSupplyChainMigration(database).Up(migrationContext); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.NewSupplyChainNotificationTemplateCreateActionMigration(database).Up(migrationContext); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	return repository.NewSupplyChainNotificationTemplateRepositoryWithDB(database)
+	return database, repository.NewSupplyChainNotificationTemplateRepositoryWithDB(database)
+}
+
+func supplyChainNotificationTemplateTestDatabase(t *testing.T) repository.SupplyChainNotificationTemplateRepository {
+	t.Helper()
+	_, templateRepository := supplyChainNotificationTemplateTestDatabaseWithDB(t)
+	return templateRepository
 }
 
 func TestSupplyChainNotificationTemplateRepository_CreateRevisionIsTenantScopedAndUnique(t *testing.T) {
@@ -39,23 +51,33 @@ func TestSupplyChainNotificationTemplateRepository_CreateRevisionIsTenantScopedA
 		TenantID: 71, TemplateKey: "wecom", Version: 1, Title: "合成标题", Body: "合成正文 {{customer_name}}",
 		VariableSchemaJSON: `{"customer_name":"string"}`, SensitivityPolicy: "safe_task",
 	}
-	created, err := repositoryInstance.CreateRevision(ctx, 9, revision)
+	created, err := repositoryInstance.CreateRevision(ctx, 9, revision, "initial draft")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if created.ID == "" || created.CreatedBy != 9 || created.Status != "draft" {
 		t.Fatalf("unexpected created revision: %+v", created)
 	}
-	if _, err := repositoryInstance.CreateRevision(ctx, 9, revision); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateConflict) {
+	releases, err := repositoryInstance.ListReleases(ctx, 71, "wecom")
+	if err != nil || len(releases) != 1 || releases[0].Action != "create" || releases[0].TenantID != 71 ||
+		releases[0].TemplateKey != "wecom" || releases[0].FromVersion != 0 || releases[0].ToVersion != 1 ||
+		releases[0].ActorUserID != 9 || releases[0].Reason != "initial draft" {
+		t.Fatalf("unexpected create release: %+v err=%v", releases, err)
+	}
+	if _, err := repositoryInstance.CreateRevision(ctx, 9, revision, "duplicate draft"); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateConflict) {
 		t.Fatalf("duplicate revision should conflict, got %v", err)
+	}
+	releases, err = repositoryInstance.ListReleases(ctx, 71, "wecom")
+	if err != nil || len(releases) != 1 || releases[0].Action != "create" {
+		t.Fatalf("duplicate revision must not add release: %+v err=%v", releases, err)
 	}
 	crossTenant := revision
 	crossTenant.TenantID = 72
-	if _, err := repositoryInstance.CreateRevision(ctx, 9, crossTenant); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateUnavailable) {
+	if _, err := repositoryInstance.CreateRevision(ctx, 9, crossTenant, "cross tenant draft"); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateUnavailable) {
 		t.Fatalf("cross-tenant revision should be unavailable, got %v", err)
 	}
 	otherTenantCtx := tenant.WithTenantID(context.Background(), 72)
-	if _, err := repositoryInstance.CreateRevision(otherTenantCtx, 9, crossTenant); err != nil {
+	if _, err := repositoryInstance.CreateRevision(otherTenantCtx, 9, crossTenant, "cross tenant draft"); err != nil {
 		t.Fatal(err)
 	}
 	revisions, err := repositoryInstance.ListRevisions(ctx, 71, "wecom")
@@ -66,17 +88,25 @@ func TestSupplyChainNotificationTemplateRepository_CreateRevisionIsTenantScopedA
 	if err != nil || len(otherRevisions) != 1 || otherRevisions[0].TenantID != 72 {
 		t.Fatalf("unexpected other-tenant revisions: %+v err=%v", otherRevisions, err)
 	}
+	otherReleases, err := repositoryInstance.ListReleases(otherTenantCtx, 72, "wecom")
+	if err != nil || len(otherReleases) != 1 || otherReleases[0].Action != "create" || otherReleases[0].TenantID != 72 ||
+		otherReleases[0].Reason != "cross tenant draft" {
+		t.Fatalf("unexpected other-tenant releases: %+v err=%v", otherReleases, err)
+	}
 }
 
 func TestSupplyChainNotificationTemplateRepository_PublishRollbackAndDisableTrackReleases(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	repositoryInstance := supplyChainNotificationTemplateTestDatabase(t)
 	ctx := tenant.WithTenantID(context.Background(), 73)
-	for _, version := range []uint{1, 2} {
+	for _, draft := range []struct {
+		version uint
+		reason  string
+	}{{version: 1, reason: "draft v1"}, {version: 2, reason: "draft v2"}} {
 		_, err := repositoryInstance.CreateRevision(ctx, 9, model.SupplyChainNotificationTemplateRevision{
-			TenantID: 73, TemplateKey: "feishu", Version: version, Title: "合成标题",
+			TenantID: 73, TemplateKey: "feishu", Version: draft.version, Title: "合成标题",
 			Body: "合成正文", VariableSchemaJSON: `{}`, SensitivityPolicy: "safe_task",
-		})
+		}, draft.reason)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,8 +154,17 @@ func TestSupplyChainNotificationTemplateRepository_PublishRollbackAndDisableTrac
 		t.Fatal(err)
 	}
 	releases, err := repositoryInstance.ListReleases(ctx, 73, "feishu")
-	if err != nil || len(releases) != 4 {
+	if err != nil || len(releases) != 6 {
 		t.Fatalf("unexpected release history: %+v err=%v", releases, err)
+	}
+	createReasons := map[string]bool{}
+	for _, release := range releases {
+		if release.Action == "create" {
+			createReasons[release.Reason] = true
+		}
+	}
+	if !createReasons["draft v1"] || !createReasons["draft v2"] || len(createReasons) != 2 {
+		t.Fatalf("create releases must persist draft reasons: %+v", releases)
 	}
 }
 
@@ -148,7 +187,7 @@ func TestSupplyChainNotificationTemplateRepository_GetRevisionIsTenantScoped(t *
 		TenantID: 71, TemplateKey: "wecom", Version: 1, Title: "合成标题", Body: "合成正文 {{detail_url}}",
 		VariableSchemaJSON: `[{"name":"detail_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":256}]`,
 		SensitivityPolicy:  "safe_task",
-	})
+	}, "draft with link")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +227,7 @@ func TestSupplyChainNotificationTemplateRepository_CreateRevisionConcurrentUniqu
 		go func() {
 			defer waitGroup.Done()
 			<-start
-			created, err := repositoryInstance.CreateRevision(ctx, 9, revision)
+			created, err := repositoryInstance.CreateRevision(ctx, 9, revision, "concurrent draft")
 			if err == nil {
 				if created == nil || created.ID == "" {
 					results <- errors.New("created revision missing identity")
@@ -211,5 +250,65 @@ func TestSupplyChainNotificationTemplateRepository_CreateRevisionConcurrentUniqu
 		if !errors.Is(err, repository.ErrSupplyChainNotificationTemplateConflict) {
 			t.Fatalf("losing concurrent create must map to conflict, got %v", err)
 		}
+	}
+	releases, err := repositoryInstance.ListReleases(ctx, 71, "wecom")
+	if err != nil || len(releases) != 1 || releases[0].Action != "create" || releases[0].ActorUserID != 9 ||
+		releases[0].Reason != "concurrent draft" || releases[0].FromVersion != 0 || releases[0].ToVersion != 1 {
+		t.Fatalf("concurrent create must persist exactly one create release: %+v err=%v", releases, err)
+	}
+}
+
+func TestSupplyChainNotificationTemplateRepository_CreateRevisionRejectsInvalidReason(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	repositoryInstance := supplyChainNotificationTemplateTestDatabase(t)
+	ctx := tenant.WithTenantID(context.Background(), 75)
+	revision := model.SupplyChainNotificationTemplateRevision{
+		TenantID: 75, TemplateKey: "wecom", Version: 1, Title: "合成标题", Body: "合成正文",
+		VariableSchemaJSON: `{}`, SensitivityPolicy: "safe_task",
+	}
+	for _, reason := range []string{"", "   ", "\t\n", strings.Repeat("a", 501), strings.Repeat("长", 167)} {
+		if _, err := repositoryInstance.CreateRevision(ctx, 9, revision, reason); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateInvalid) {
+			t.Fatalf("invalid reason %q must map to invalid, got %v", reason, err)
+		}
+	}
+	revisions, err := repositoryInstance.ListRevisions(ctx, 75, "wecom")
+	if err != nil || len(revisions) != 0 {
+		t.Fatalf("invalid reason must not persist revision: %+v err=%v", revisions, err)
+	}
+	releases, err := repositoryInstance.ListReleases(ctx, 75, "wecom")
+	if err != nil || len(releases) != 0 {
+		t.Fatalf("invalid reason must not persist release: %+v err=%v", releases, err)
+	}
+}
+
+func TestSupplyChainNotificationTemplateRepository_CreateRevisionRollsBackWhenReleaseInsertFails(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	database, repositoryInstance := supplyChainNotificationTemplateTestDatabaseWithDB(t)
+	callbackName := "test:fail_supply_chain_template_release_insert"
+	if err := database.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement == nil {
+			return
+		}
+		if _, ok := tx.Statement.Dest.(*model.SupplyChainNotificationTemplateRelease); ok {
+			tx.AddError(errors.New("injected release insert failure"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer database.Callback().Create().Remove(callbackName)
+	ctx := tenant.WithTenantID(context.Background(), 76)
+	revision := model.SupplyChainNotificationTemplateRevision{
+		TenantID: 76, TemplateKey: "wecom", Version: 1, Title: "合成标题", Body: "合成正文",
+		VariableSchemaJSON: `{}`, SensitivityPolicy: "safe_task",
+	}
+	if _, err := repositoryInstance.CreateRevision(ctx, 9, revision, "rollback draft"); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateUnavailable) {
+		t.Fatalf("release insert failure must map to unavailable, got %v", err)
+	}
+	if _, err := repositoryInstance.GetRevision(ctx, 76, "wecom", 1); !errors.Is(err, repository.ErrSupplyChainNotificationTemplateNotFound) {
+		t.Fatalf("failed release insert must roll back revision, got %v", err)
+	}
+	releases, err := repositoryInstance.ListReleases(ctx, 76, "wecom")
+	if err != nil || len(releases) != 0 {
+		t.Fatalf("failed release insert must not persist release: %+v err=%v", releases, err)
 	}
 }

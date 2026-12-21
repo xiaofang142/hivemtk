@@ -11,6 +11,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -157,7 +158,7 @@ func TestSupplyChainNotificationTemplateControllerCreateBindsSnakeCaseVariablesA
 		t.Fatalf("create should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	request := stub.createRequest
-	if request.TenantID != 17 || request.TemplateKey != "wecom" || request.SensitivityPolicy != "safe_task" || len(request.Variables) != 3 {
+	if request.TenantID != 17 || request.TemplateKey != "wecom" || request.SensitivityPolicy != "safe_task" || len(request.Variables) != 3 || request.Reason != "initial" {
 		t.Fatalf("create body not bound correctly: %+v", request)
 	}
 	if request.Variables[0].Name != "buyer_summary" || request.Variables[0].Type != service.SupplyChainNotificationVariableTypeText ||
@@ -186,6 +187,73 @@ func TestSupplyChainNotificationTemplateControllerCreateBindsSnakeCaseVariablesA
 			}
 		})
 	}
+}
+
+func TestSupplyChainNotificationTemplateControllerCreateReasonMapping(t *testing.T) {
+	templateRepository := &supplyChainNotificationTemplateCreateRepositorySpy{}
+	adminChecker := &supplyChainNotificationTemplateAdminCheckerStub{}
+	controller := NewSupplyChainNotificationTemplateController(
+		service.NewSupplyChainNotificationTemplateService(templateRepository, adminChecker),
+	)
+	missingReasonBody := `{
+		"template_key":"in_app","version":1,"title":"标题","body":"正文 {{ buyer_summary }}",
+		"variables":[{"name":"buyer_summary","type":"text","required":true,"sensitivity":"internal","min_length":1,"max_length":100}],
+		"sensitivity_policy":"safe_task"
+	}`
+	ctx, recorder := supplyChainNotificationTemplateTestContext(http.MethodPost, "/supply-chain/notification-templates", missingReasonBody, 17)
+	controller.Create(ctx)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("create without reason must return 400, got %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if templateRepository.createCalls != 0 {
+		t.Fatalf("create without reason must not reach repository, calls=%d", templateRepository.createCalls)
+	}
+	validBody := `{
+		"template_key":"in_app","version":1,"title":"标题","body":"正文 {{ buyer_summary }}",
+		"variables":[{"name":"buyer_summary","type":"text","required":true,"sensitivity":"internal","min_length":1,"max_length":100}],
+		"sensitivity_policy":"safe_task","reason":"initial"
+	}`
+	ctx, recorder = supplyChainNotificationTemplateTestContext(http.MethodPost, "/supply-chain/notification-templates", validBody, 17)
+	controller.Create(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("create with reason must return 200, got %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if templateRepository.createCalls != 1 || templateRepository.createActorID != 23 ||
+		templateRepository.createReason != "initial" || templateRepository.createdTenantID != 17 ||
+		templateRepository.createdTemplateKey != "in_app" {
+		t.Fatalf("create identity and reason not propagated: calls=%d actor=%d reason=%q tenant=%d key=%q",
+			templateRepository.createCalls, templateRepository.createActorID, templateRepository.createReason, templateRepository.createdTenantID, templateRepository.createdTemplateKey)
+	}
+}
+
+type supplyChainNotificationTemplateCreateRepositorySpy struct {
+	repository.SupplyChainNotificationTemplateRepository
+	createCalls        int
+	createActorID      uint
+	createReason       string
+	createdTenantID    uint
+	createdTemplateKey string
+}
+
+func (spy *supplyChainNotificationTemplateCreateRepositorySpy) CreateRevision(_ context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision, reason string) (*model.SupplyChainNotificationTemplateRevision, error) {
+	spy.createCalls++
+	spy.createActorID = actorUserID
+	spy.createReason = reason
+	spy.createdTenantID = revision.TenantID
+	spy.createdTemplateKey = revision.TemplateKey
+	created := revision
+	created.ID = "template-revision-1"
+	created.Status = "draft"
+	created.CreatedBy = actorUserID
+	return &created, nil
+}
+
+type supplyChainNotificationTemplateAdminCheckerStub struct {
+	repository.SupplyChainConfigRepository
+}
+
+func (*supplyChainNotificationTemplateAdminCheckerStub) IsTenantAdmin(context.Context, uint, uint) (bool, error) {
+	return true, nil
 }
 
 func TestSupplyChainNotificationTemplateControllerPreviewUsesSnakeCaseContract(t *testing.T) {

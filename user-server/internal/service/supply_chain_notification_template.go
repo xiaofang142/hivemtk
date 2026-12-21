@@ -40,6 +40,7 @@ const (
 type SupplyChainNotificationTemplateReleaseAction string
 
 const (
+	SupplyChainNotificationTemplateReleaseCreate   SupplyChainNotificationTemplateReleaseAction = "create"
 	SupplyChainNotificationTemplateReleasePublish  SupplyChainNotificationTemplateReleaseAction = "publish"
 	SupplyChainNotificationTemplateReleaseRollback SupplyChainNotificationTemplateReleaseAction = "rollback"
 )

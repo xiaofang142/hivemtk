@@ -24,7 +24,7 @@ var (
 )
 
 type SupplyChainNotificationTemplateRepository interface {
-	CreateRevision(ctx context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision) (*model.SupplyChainNotificationTemplateRevision, error)
+	CreateRevision(ctx context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision, reason string) (*model.SupplyChainNotificationTemplateRevision, error)
 	GetRevision(ctx context.Context, tenantID uint, templateKey string, version uint) (*model.SupplyChainNotificationTemplateRevision, error)
 	ListRevisions(ctx context.Context, tenantID uint, templateKey string) ([]model.SupplyChainNotificationTemplateRevision, error)
 	PublishRevision(ctx context.Context, tenantID uint, actorUserID uint, templateKey string, version uint, reason string) (*model.SupplyChainNotificationTemplateRelease, error)
@@ -48,28 +48,41 @@ func NewSupplyChainNotificationTemplateRepositoryWithDB(database *gorm.DB) *supp
 
 var _ SupplyChainNotificationTemplateRepository = (*supplyChainNotificationTemplateRepository)(nil)
 
-func (repository *supplyChainNotificationTemplateRepository) CreateRevision(ctx context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision) (*model.SupplyChainNotificationTemplateRevision, error) {
+func (repository *supplyChainNotificationTemplateRepository) CreateRevision(ctx context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision, reason string) (*model.SupplyChainNotificationTemplateRevision, error) {
 	if repository == nil || repository.db == nil || !supplyChainNotificationTemplateTenantAllowed(ctx, revision.TenantID) {
 		return nil, ErrSupplyChainNotificationTemplateUnavailable
 	}
 	if actorUserID == 0 || !validSupplyChainNotificationTemplateKey(revision.TemplateKey) || revision.Version == 0 ||
 		strings.TrimSpace(revision.Title) == "" || strings.TrimSpace(revision.Body) == "" ||
-		strings.TrimSpace(revision.SensitivityPolicy) == "" || !json.Valid([]byte(revision.VariableSchemaJSON)) || strings.TrimSpace(revision.VariableSchemaJSON) == "" {
+		strings.TrimSpace(revision.SensitivityPolicy) == "" || !json.Valid([]byte(revision.VariableSchemaJSON)) || strings.TrimSpace(revision.VariableSchemaJSON) == "" ||
+		!validSupplyChainNotificationTemplateReason(reason) {
 		return nil, ErrSupplyChainNotificationTemplateInvalid
-	}
-	var existing model.SupplyChainNotificationTemplateRevision
-	err := repository.db.WithContext(ctx).Where("tenant_id = ? AND template_key = ? AND version = ?", revision.TenantID, revision.TemplateKey, revision.Version).First(&existing).Error
-	if err == nil {
-		return nil, ErrSupplyChainNotificationTemplateConflict
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrSupplyChainNotificationTemplateUnavailable
 	}
 	revision.ID = newSupplyChainNotificationTemplateID()
 	revision.Status = "draft"
 	revision.CreatedBy = actorUserID
-	if err := repository.db.WithContext(ctx).Create(&revision).Error; err != nil {
-		if isDuplicateKeyErr(err) || strings.Contains(err.Error(), "23505") {
+	err := repository.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.SupplyChainNotificationTemplateRevision
+		err := tx.Where("tenant_id = ? AND template_key = ? AND version = ?", revision.TenantID, revision.TemplateKey, revision.Version).First(&existing).Error
+		if err == nil {
+			return ErrSupplyChainNotificationTemplateConflict
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := tx.Create(&revision).Error; err != nil {
+			if isDuplicateKeyErr(err) || strings.Contains(err.Error(), "23505") {
+				return ErrSupplyChainNotificationTemplateConflict
+			}
+			return err
+		}
+		if _, err := recordSupplyChainNotificationTemplateRelease(tx, revision.TenantID, actorUserID, revision.TemplateKey, "create", 0, revision.Version, strings.TrimSpace(reason)); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrSupplyChainNotificationTemplateConflict) {
 			return nil, ErrSupplyChainNotificationTemplateConflict
 		}
 		return nil, fmt.Errorf("%w: %v", ErrSupplyChainNotificationTemplateUnavailable, err)

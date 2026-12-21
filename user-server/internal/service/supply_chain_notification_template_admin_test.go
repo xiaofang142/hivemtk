@@ -14,6 +14,8 @@ import (
 
 type supplyChainNotificationTemplateRepositoryStub struct {
 	createCalls     int
+	createActorID   uint
+	createReason    string
 	createdRevision model.SupplyChainNotificationTemplateRevision
 	createErr       error
 	getCalls        int
@@ -24,8 +26,10 @@ type supplyChainNotificationTemplateRepositoryStub struct {
 	publishErr      error
 }
 
-func (stub *supplyChainNotificationTemplateRepositoryStub) CreateRevision(_ context.Context, _ uint, revision model.SupplyChainNotificationTemplateRevision) (*model.SupplyChainNotificationTemplateRevision, error) {
+func (stub *supplyChainNotificationTemplateRepositoryStub) CreateRevision(_ context.Context, actorUserID uint, revision model.SupplyChainNotificationTemplateRevision, reason string) (*model.SupplyChainNotificationTemplateRevision, error) {
 	stub.createCalls++
+	stub.createActorID = actorUserID
+	stub.createReason = reason
 	stub.createdRevision = revision
 	if stub.createErr != nil {
 		return nil, stub.createErr
@@ -128,6 +132,9 @@ func TestSupplyChainNotificationTemplateServiceCreateValidatesWhitelistTypePolic
 	if created == nil || created.ID == "" || repositoryStub.createCalls != 1 {
 		t.Fatalf("valid create must persist once: created=%+v calls=%d", created, repositoryStub.createCalls)
 	}
+	if repositoryStub.createActorID != 9 || repositoryStub.createReason != "initial" {
+		t.Fatalf("create must pass actor and reason to repository: actor=%d reason=%q", repositoryStub.createActorID, repositoryStub.createReason)
+	}
 	if strings.Contains(repositoryStub.createdRevision.VariableSchemaJSON, `"MinLength"`) ||
 		!strings.Contains(repositoryStub.createdRevision.VariableSchemaJSON, `"min_length":1`) ||
 		!strings.Contains(repositoryStub.createdRevision.VariableSchemaJSON, `"max_length":1000`) {
@@ -215,6 +222,57 @@ func TestSupplyChainNotificationTemplateServiceCreateValidatesWhitelistTypePolic
 				t.Fatalf("invalid template must not reach repository, calls=%d", repositoryStub.createCalls)
 			}
 		})
+	}
+}
+
+func TestSupplyChainNotificationTemplateServiceCreateRequiresValidReason(t *testing.T) {
+	validRequest := func() SupplyChainNotificationTemplateCreateRequest {
+		return SupplyChainNotificationTemplateCreateRequest{
+			TenantID: 71, TemplateKey: "in_app", Version: 1, Title: "供应链线索待处理",
+			Body: "正文 {{ buyer_summary }}",
+			Variables: []SupplyChainNotificationVariableSchema{
+				{Name: "buyer_summary", Type: SupplyChainNotificationVariableTypeText, Required: true, Sensitivity: SupplyChainNotificationSensitivityInternal, MinLength: 1, MaxLength: 100},
+			},
+			SensitivityPolicy: "safe_task", Reason: "initial",
+		}
+	}
+	for _, test := range []struct {
+		name   string
+		reason string
+	}{
+		{name: "missing reason", reason: ""},
+		{name: "blank reason", reason: "   "},
+		{name: "whitespace only reason", reason: " \t\n "},
+		{name: "reason over 500 bytes", reason: strings.Repeat("a", 501)},
+		{name: "multibyte reason over 500 bytes", reason: strings.Repeat("长", 167)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := validRequest()
+			request.Reason = test.reason
+			repositoryStub := &supplyChainNotificationTemplateRepositoryStub{}
+			service := newSupplyChainNotificationTemplateServiceForTest(repositoryStub, nil)
+			_, err := service.Create(supplyChainNotificationTemplateTestContext(), 9, request)
+			if !errors.Is(err, ErrSupplyChainNotificationTemplateInvalidRequest) {
+				t.Fatalf("invalid create reason must return invalid request, got %v", err)
+			}
+			if repositoryStub.createCalls != 0 {
+				t.Fatalf("invalid create reason must not reach repository, calls=%d", repositoryStub.createCalls)
+			}
+		})
+	}
+	request := validRequest()
+	request.Reason = "  approved draft  "
+	repositoryStub := &supplyChainNotificationTemplateRepositoryStub{}
+	service := newSupplyChainNotificationTemplateServiceForTest(repositoryStub, nil)
+	created, err := service.Create(supplyChainNotificationTemplateTestContext(), 9, request)
+	if err != nil {
+		t.Fatalf("valid create reason must succeed: %v", err)
+	}
+	if created == nil || created.ID == "" || repositoryStub.createCalls != 1 {
+		t.Fatalf("valid create must persist once: created=%+v calls=%d", created, repositoryStub.createCalls)
+	}
+	if repositoryStub.createActorID != 9 || repositoryStub.createReason != "approved draft" {
+		t.Fatalf("create must pass trimmed actor and reason to repository: actor=%d reason=%q", repositoryStub.createActorID, repositoryStub.createReason)
 	}
 }
 

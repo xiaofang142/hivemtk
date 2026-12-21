@@ -68,8 +68,9 @@ func (service *supplyChainNotificationTemplateService) Create(ctx context.Contex
 	}
 	request.TemplateKey = strings.TrimSpace(request.TemplateKey)
 	request.SensitivityPolicy = strings.TrimSpace(request.SensitivityPolicy)
+	reason := strings.TrimSpace(request.Reason)
 	if request.Version == 0 || strings.TrimSpace(request.Title) == "" || strings.TrimSpace(request.Body) == "" ||
-		strings.TrimSpace(request.SensitivityPolicy) == "" {
+		strings.TrimSpace(request.SensitivityPolicy) == "" || !validSupplyChainNotificationTemplateReason(reason) {
 		return nil, ErrSupplyChainNotificationTemplateInvalidRequest
 	}
 	channel := SupplyChainNotificationTemplateChannel(request.TemplateKey)
@@ -88,7 +89,7 @@ func (service *supplyChainNotificationTemplateService) Create(ctx context.Contex
 		TenantID: request.TenantID, TemplateKey: request.TemplateKey, Version: uint(request.Version),
 		Title: request.Title, Body: request.Body, VariableSchemaJSON: string(schema),
 		SensitivityPolicy: request.SensitivityPolicy,
-	})
+	}, reason)
 	if err != nil {
 		return nil, supplyChainNotificationTemplateServiceError(err)
 	}
