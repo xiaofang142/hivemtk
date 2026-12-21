@@ -2561,3 +2561,46 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 生产当前模板为 v1-v3（`render_mode=single`、`sensitivity_policy=safe_task`）；`full_lead` / `multipart` 模板引擎与 `supply_chain_outbox_delivery_parts` 表已上线，待后续配置与全链路测试启用。
 - 未触碰其他会话未提交文件：`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go`。
 - 尚未完成：六账号家教/广告大量业务数据造数与生产全链路测试、通知完整内容模板配置、全角色旅程测试。
+
+## 2026-12-22 供应链抽取数量区间修复二次发布与六账号业务场景全链路测试
+
+### 代码提交（已推送 gitee-upstream / upstream master）
+- `f8d1b1109` fix(supply-chain): prefer exact quantity over range in extraction drafts
+  - `supplyChainModelItemDraftFields` 在 `quantity_delivery` 同时提供 `quantity` 与 `min_quantity/max_quantity` 时优先精确数量，避免 `NormalizeSupplyChainQuantityDelivery` 报“数量与区间不能同时存在”导致任务 `model_output_invalid`；补充单元测试与端到端 worker 回归用例。
+- `f9c977123` docs(operations): record supply-chain audit fixes release
+
+### 生产发布（链 A，无新增迁移）
+- commit：`f8d1b11096ee4c9612bc90a54592a6d3bf580b6f`
+- 发布方式：干净 detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-deploy-20261222b`，执行 `HIVE_DEPLOY_STATE_FILE=/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json ./deploy/deploy-api.sh --skip-tests`
+- 发布基线：`18734b01a`；编译二进制 sha256：`500de0f966347b0fd8b007f3b31be2b5c9d75d779ef6a44b30cf8c8880aaafcb`
+- image_id：`sha256:c9d9f4a23223371948cd9279f6060287dfc5c4bcd42c6248094e18edc2ed5a31`
+- 回滚点：`/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-031539`
+- 容器启动：`2026-12-21T19:18:30.27789162Z`；本地/公网健康检查 ok；默认口令探针 GREEN；deploy state 校验通过；deployed_at `2026-12-22T03:18:43+08:00`
+
+### 六账号业务场景配置（生产 tenant 18）
+- 合成渠道账号（均 owner=18，status=1，仅用于验收，不连接真实客户）：
+  - id47 `sc-e2e-20261222-家教-家长-林`（channel 20）
+  - id48 `sc-e2e-20261222-家教-老师-陈`（channel 22）
+  - id49 `sc-e2e-20261222-家教-机构-吴`（channel 23）
+  - id50 `sc-e2e-20261222-广告-客户-甲`（channel 21）
+  - id51 `sc-e2e-20261222-广告-服务商-乙`（channel 35）
+  - id52 `sc-e2e-20261222-广告-反例-丙`（channel 37）
+- 智能体：
+  - id3 `sc-e2e-20261222-家教撮合智能体` active v2 extraction_model `qwen-plus`
+  - id4 `sc-e2e-20261222-广告撮合智能体` active v2 → 抽取失败复测时更新为 v3 extraction_model `qwen-plus`
+- 绑定：47/48/49 → agent3；50/51/52 → agent4
+- 撮合授权（per-agent scope）：agent3 `2ecea358-989d-4325-b6e1-673edde0412a`；agent4 `edc01d31-c33b-4cac-bd25-5e326e11f84f`
+- 通知模板 v4（full_lead / multipart，已发布为 active）：feishu `f387fd69-e796-4970-b48f-361daf4610dc`；wecom `6b5eea50-1e00-4ab0-a7fb-5b4be1bc6a23`
+- 场景上报：6 个账号各 5 条，共 30 条消息经 `POST /api/channelbus/gateway` 上报，全部 HTTP 200 accepted；重放 3 条验证幂等均返回 `duplicate`。
+
+### 全链路测试结果
+- 首轮抽取：30 个任务中 completed 21、failed 9（全部 `model_output_invalid`）；落库 active items 19 条；生成 5 对新匹配对；飞书/企微各 5 个通知事件、合计 10 条 sent，outbox delivery parts 91 条全部 `sent`。
+- 飞书消息中心核验（id 177882-177924，43 条分页消息）：每页均带 `（第 n/N 页）`；完整内容覆盖需求方信息、需求清单明细、服务方信息、服务清单明细、匹配结论与完整详情 URL；5 个完整 URL 均为 `https://work.xapptool.cn/#/supply-chain/notifications/<event>/recipients/<recipient>`。通知详情 API 抽样均 `kind=full`，客户名、条目名、来源数正确。
+- 根因排查：首轮 9 个失败中，`dd3a820c...` 的合法供给草稿因 `quantity_delivery` 同时含 `quantity/min_quantity/max_quantity` 触发校验拒绝；修复部署 `f8d1b1109` 后重放。
+- 修复后重放：重放任务中 48-2、51-4、51-5、51-7、52-8 完成；将 agent4 模型切换为 `qwen-plus` 后重放 50-3 完成，新增 1 条小红书达人种草投放需求并新增 4 对匹配；最终 `supply_chain_match_pairs` notified 25、invalidated 4；通知事件飞书 sent 17/wecom sent 17；outbox deliveries sent 34，parts sent 199。
+- 剩余 3 条消息仍未提取成功并复现：47 的“请问你们有数学老师推荐吗？”、51-6 的“抖音信息流投放代运营供给”、52-9 的“有人需要拼团买课吗？”（模型分别返回 `schema_decode_failed` 或 `empty output with demand or supply cue`）；属于模型结构化输出/负例询问鲁棒性问题，已记录待后续模型调用重试策略优化。
+- 静态门与定向测试：`go test -p 1 -count=1 ./internal/service -run 'SupplyChain(Extraction|TaskWorker|Semantics)'` 43 PASS 0 SKIP；gofmt、git diff --check、layer-boundary、error-leak 通过。
+
+### 说明
+- 沿用他人未提交文件保护：`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go` 未触碰。
+- 生产测试数据保留，供后续核查与回归对比；合成账号识别码仅在测试临时环境中使用，不写入本台账。
