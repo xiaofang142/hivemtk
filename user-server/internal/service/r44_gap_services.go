@@ -345,7 +345,20 @@ func (s *RagEvalGapService) Latest(ctx context.Context) (*model.RagEvalRun, erro
 	if s == nil || s.evalRepo == nil {
 		return nil, fmt.Errorf("service or repository is nil")
 	}
-	return s.evalRepo.LatestRun(ctx)
+	run, err := s.evalRepo.LatestRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if run == nil {
+		run = &model.RagEvalRun{}
+	}
+	if run.EvalSetSize <= 0 && s.gapRepo != nil {
+		n, countErr := s.gapRepo.CountQuestions(ctx, "")
+		if countErr == nil && n > 0 {
+			run.EvalSetSize = int(n)
+		}
+	}
+	return run, nil
 }
 
 // Runs 历史

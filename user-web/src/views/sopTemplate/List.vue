@@ -233,9 +233,18 @@
           </template>
         </el-table-column>
         <el-table-column
+          label="更新时间"
+          width="160"
+        >
+          <template #default="{ row }">
+            {{ formatTime(row.updated_at) }}
+          </template>
+        </el-table-column>
+        <el-table-column
           label="状态"
           width="90"
           align="center"
+          fixed="right"
         >
           <template #default="{ row }">
             <el-switch
@@ -243,14 +252,6 @@
               :loading="row._toggling"
               @change="(v) => onToggle(row, v)"
             />
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="更新时间"
-          width="160"
-        >
-          <template #default="{ row }">
-            {{ formatTime(row.updated_at) }}
           </template>
         </el-table-column>
         <el-table-column

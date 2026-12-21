@@ -276,7 +276,12 @@ async function onUpload(file) {
   uploadLoading.value = true
   try {
     const res = await http.post('/api/rag/eval/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })
-    ElMessage.success(`评估集已上传，导入 ${res?.imported ?? 0} 条`)
+    const imported = Number(res?.imported ?? 0)
+    ElMessage.success(`评估集已上传，导入 ${imported} 条`)
+    if (imported > 0) {
+      if (!latestRun.value) latestRun.value = { eval_set_size: imported }
+      else if (!latestRun.value.eval_set_size) latestRun.value.eval_set_size = imported
+    }
     await load()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error('上传评估集失败: ' + (e?.message || e))

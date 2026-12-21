@@ -171,6 +171,18 @@ func (r *RagEvalGapRepo) ListQuestions(ctx context.Context, productID string) ([
 	return qs, nil
 }
 
+func (r *RagEvalGapRepo) CountQuestions(ctx context.Context, productID string) (int64, error) {
+	var n int64
+	q := r.db.WithContext(ctx).Model(&model.RagEvalQuestion{})
+	if productID != "" {
+		q = q.Where("product_id = ? OR product_id = ''", productID)
+	}
+	if err := q.Count(&n).Error; err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 func (r *RagEvalGapRepo) CreateRunCompleted(ctx context.Context, run *model.RagEvalRun) error {
 	return r.db.WithContext(ctx).Create(run).Error
 }

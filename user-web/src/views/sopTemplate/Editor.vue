@@ -278,7 +278,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Tickets, Document, Setting, Check } from '@element-plus/icons-vue'
 import { sopTemplateApi } from '@/api/sopTemplate'
-import { listEnabledAgents } from '@/api/aiAgent'
+import { listEnabledAgents, getAgent } from '@/api/aiAgent'
 import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { isUserReportedError } from '@/utils/errorReporting'
 
@@ -322,6 +322,22 @@ const form = reactive(getDefaultForm())
 
 const agentOptions = ref([])
 
+const ensureSelectedAgentOption = async (version) => {
+  const agentId = form.agent_id
+  if (!agentId || agentOptions.value.some((a) => String(a.id) === String(agentId))) return
+  try {
+    const agent = await getAgent(agentId)
+    if (version !== editorVersion || !agent) return
+    if (agentOptions.value.some((a) => String(a.id) === String(agent.id))) return
+    const label = agent.name || `ID ${agent.id}`
+    agentOptions.value = [{ id: agent.id, name: label, _missing: !agent.name }, ...agentOptions.value]
+  } catch {
+    if (version !== editorVersion) return
+    if (agentOptions.value.some((a) => String(a.id) === String(agentId))) return
+    agentOptions.value = [{ id: agentId, name: `ID ${agentId}` }, ...agentOptions.value]
+  }
+}
+
 const loadAgentOptions = async (version) => {
   try {
     const res = await listEnabledAgents()
@@ -331,6 +347,7 @@ const loadAgentOptions = async (version) => {
     if (!isEdit.value && !form.agent_id && list.length) {
       form.agent_id = list[0].id
     }
+    await ensureSelectedAgentOption(version)
   } catch (e) {
     if (version === editorVersion && !isUserReportedError(e)) ElMessage.error('加载智能体列表失败')
   }
@@ -382,6 +399,7 @@ const loadDetail = async (id) => {
     for (const key of Object.keys(form)) {
       if (detail[key] != null) form[key] = detail[key]
     }
+    await ensureSelectedAgentOption(version)
   } catch (e) {
     if (version !== editorVersion) return
     loadFailed.value = true
