@@ -89,7 +89,7 @@ func TestSupplyChainExtractionLLMModel_ParsesStructuredFactsAndSemanticCandidate
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
 	input := supplyChainExtractionModelTestInput()
-	input.Messages[0].Content = "抖音投放 信息流投放 上海美业抖音信息流投放 预算人民币8000元/项目 下月"
+	input.Messages[0].Content = "抖音投放 信息流投放 上海美业抖音信息流投放 预算人民币8000元/项目 下月 2个 上海 抖音"
 	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
 	if err != nil {
 		t.Fatalf("扩展结构化输出应解析成功: %v", err)
@@ -142,6 +142,87 @@ func TestSupplyChainExtractionLLMModelParsesEvidenceMessageReference(t *testing.
 	if len(output.Buyers) != 1 || len(output.Buyers[0].Evidence) != 3 || output.Buyers[0].Evidence[0].MessageRef != "hub:809" || output.Buyers[0].Evidence[2].MessageRef != "hub:809" {
 		t.Fatalf("模型证据必须保留其引用的原始消息: %+v", output.Buyers)
 	}
+}
+
+func TestSupplyChainExtractionModelRepairsOrClearsStructuredMaterialEvidence(t *testing.T) {
+	item := SupplyChainExtractionModelItem{
+		Title: "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百件合金部件",
+		QuantityDelivery: &SupplyChainExtractionModelQuantityDelivery{MinQuantity: "100", Unit: "吨"},
+		LocationRemote:   &SupplyChainExtractionModelLocationRemote{Location: "上海", DeliveryMode: "onsite_required"},
+		Constraints:      &SupplyChainExtractionModelConstraints{Preferences: []string{"环保"}},
+		Evidence: []SupplyChainExtractionModelEvidence{
+			{Field: "title", Quote: "合金部件", MessageRef: "hub:809"},
+			{Field: "product_service_type", Quote: "合金部件", MessageRef: "hub:809"},
+			{Field: "description", Quote: "需要一百件合金部件", MessageRef: "hub:809"},
+		},
+	}
+	messages := []SupplyChainExtractionModelMessage{{
+		ID: 809, Ref: "hub:809", AuthorID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
+		Content:    "需要一百件合金部件",
+	}}
+	buyers := []SupplyChainExtractionModelItem{item}
+	validationFailure := supplyChainExtractionEvidenceValidationFailure(buyers, nil, messages)
+	if !strings.Contains(validationFailure, "missing_evidence_field") {
+		t.Fatalf("实质结构化字段缺少证据必须校验失败，实际 %q", validationFailure)
+	}
+	requiredFields := supplyChainExtractionRequiredEvidenceFields(item)
+	for _, wanted := range []string{"quantity_delivery", "location_remote", "constraints"} {
+		found := false
+		for _, field := range requiredFields {
+			if field == wanted {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("实质结构化字段 %q 必须列入必需证据字段: %+v", wanted, requiredFields)
+		}
+	}
+	repairSupplyChainExtractionEvidenceForTest(buyers, messages)
+	repaired := buyers[0]
+	if repaired.QuantityDelivery != nil || repaired.LocationRemote != nil || repaired.Constraints != nil {
+		t.Fatalf("原文未命中的结构化模型值必须清空: %+v", repaired)
+	}
+	if failure := supplyChainExtractionEvidenceValidationFailure(buyers, nil, messages); failure != "" {
+		t.Fatalf("清空未命中结构化字段后应通过校验，实际 %q", failure)
+	}
+	if len(repaired.Evidence) != 3 {
+		t.Fatalf("清空字段后不得残留对应证据: %+v", repaired.Evidence)
+	}
+
+	foundItem := item
+	foundItem.QuantityDelivery = &SupplyChainExtractionModelQuantityDelivery{MinQuantity: "100", Unit: "件"}
+	foundItem.LocationRemote = &SupplyChainExtractionModelLocationRemote{Location: "上海"}
+	foundItem.Constraints = &SupplyChainExtractionModelConstraints{Preferences: []string{"合金"}}
+	foundItem.Evidence = append([]SupplyChainExtractionModelEvidence{}, item.Evidence...)
+	foundBuyers := []SupplyChainExtractionModelItem{foundItem}
+	foundMessages := []SupplyChainExtractionModelMessage{{
+		ID: 809, Ref: "hub:809", AuthorID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
+		Content:    "需要100件合金部件，上海现场，偏好合金",
+	}}
+	repairSupplyChainExtractionEvidenceForTest(foundBuyers, foundMessages)
+	if failure := supplyChainExtractionEvidenceValidationFailure(foundBuyers, nil, foundMessages); failure != "" {
+		t.Fatalf("原文命中的结构化候选应补齐证据并通过校验，实际 %q", failure)
+	}
+	repairedFound := foundBuyers[0]
+	if repairedFound.QuantityDelivery == nil || repairedFound.LocationRemote == nil || repairedFound.Constraints == nil {
+		t.Fatalf("原文命中的结构化模型值不得被清空: %+v", repairedFound)
+	}
+	seen := map[string]bool{}
+	for _, evidence := range repairedFound.Evidence {
+		seen[evidence.Field] = true
+	}
+	for _, field := range []string{"quantity_delivery", "location_remote", "constraints"} {
+		if !seen[field] {
+			t.Fatalf("修复后应补齐 %s 证据: %+v", field, repairedFound.Evidence)
+		}
+	}
+}
+
+func repairSupplyChainExtractionEvidenceForTest(buyers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) {
+	supplyChainExtractionRepairEvidenceQuotes(buyers, nil, messages)
 }
 
 func TestSupplyChainExtractionLLMModelRejectsEvidenceOutsideInput(t *testing.T) {

@@ -1252,17 +1252,30 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 	if err != nil {
 		return nil, err
 	}
+	verifiedEvidenceFields := supplyChainMatchRuntimeVerifiedEvidenceFields(stored.Evidence)
+	quantityDeliveryValues := quantityDelivery
+	locationRemoteValues := locationRemote
+	constraintsValues := constraints
+	if !verifiedEvidenceFields[supplyChainEvidenceFieldQuantityDelivery] {
+		quantityDeliveryValues = map[string]any{}
+	}
+	if !verifiedEvidenceFields[supplyChainEvidenceFieldLocationRemote] {
+		locationRemoteValues = map[string]any{}
+	}
+	if !verifiedEvidenceFields[supplyChainEvidenceFieldConstraints] {
+		constraintsValues = map[string]any{}
+	}
 	category := strings.TrimSpace(revision.ProductServiceType)
 	categoryUnknown := category == "" || supplyChainMatchRuntimeBoolField(constraints, "category_unknown")
-	location := supplyChainMatchRuntimeStringField(locationRemote, "location", "city")
-	deliveryMode := supplyChainMatchRuntimeStringField(locationRemote, "delivery_mode", "mode")
+	location := supplyChainMatchRuntimeStringField(locationRemoteValues, "location", "city")
+	deliveryMode := supplyChainMatchRuntimeStringField(locationRemoteValues, "delivery_mode", "mode")
 	locationUnknown := supplyChainMatchRuntimeBoolField(locationRemote, "location_unknown") ||
 		supplyChainMatchRuntimeBoolField(constraints, "location_unknown")
-	minQuantity := supplyChainMatchRuntimeStringField(quantityDelivery, "min_quantity", "min")
-	maxQuantity := supplyChainMatchRuntimeStringField(quantityDelivery, "max_quantity", "max")
-	quantityUnit := supplyChainMatchRuntimeStringField(quantityDelivery, "unit")
+	minQuantity := supplyChainMatchRuntimeStringField(quantityDeliveryValues, "min_quantity", "min")
+	maxQuantity := supplyChainMatchRuntimeStringField(quantityDeliveryValues, "max_quantity", "max")
+	quantityUnit := supplyChainMatchRuntimeStringField(quantityDeliveryValues, "unit")
 	if minQuantity == "" && maxQuantity == "" {
-		if singleQuantity := supplyChainMatchRuntimeStringField(quantityDelivery, "quantity"); singleQuantity != "" {
+		if singleQuantity := supplyChainMatchRuntimeStringField(quantityDeliveryValues, "quantity"); singleQuantity != "" {
 			minQuantity = singleQuantity
 			maxQuantity = singleQuantity
 		}
@@ -1280,9 +1293,9 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 	if err != nil {
 		return nil, err
 	}
-	preferences := supplyChainMatchRuntimeStringSliceField(constraints, "preferences")
-	attributes := supplyChainMatchRuntimeStringSliceField(constraints, "attributes")
-	hardConstraints := supplyChainMatchRuntimeStringSliceField(constraints, "hard_constraints")
+	preferences := supplyChainMatchRuntimeStringSliceField(constraintsValues, "preferences")
+	attributes := supplyChainMatchRuntimeStringSliceField(constraintsValues, "attributes")
+	hardConstraints := supplyChainMatchRuntimeStringSliceField(constraintsValues, "hard_constraints")
 	specificationAttributes := supplyChainMatchRuntimeStringSliceField(specifications, "attributes")
 	attributes = append(attributes, specificationAttributes...)
 	visibleRevision := int64(repository.SupplyChainItemVisibleRevision(item))
@@ -1316,6 +1329,18 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 		}
 	}
 	return facts, nil
+}
+
+func supplyChainMatchRuntimeVerifiedEvidenceFields(evidence []model.SupplyChainItemEvidence) map[string]bool {
+	fields := make(map[string]bool, len(evidence))
+	for _, row := range evidence {
+		field := normalizeSupplyChainField(row.SupportedField)
+		if field == "" {
+			continue
+		}
+		fields[field] = true
+	}
+	return fields
 }
 
 func supplyChainMatchRuntimeJSONObject(raw string) (map[string]any, error) {

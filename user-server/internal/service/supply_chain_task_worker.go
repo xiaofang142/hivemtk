@@ -838,28 +838,12 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 		(draft.Role != model.SupplyChainRoleBuyer && draft.Role != model.SupplyChainRoleSeller) || len(draft.Evidence) == 0 || len(contextMessages) == 0 {
 		return false
 	}
-	allowedFields := []string{"title", "product_service_type", "description"}
-	if draft.Price != "" || draft.PriceFact != nil {
-		allowedFields = append(allowedFields, "price")
-	}
-	if draft.TimeWindow != "" || draft.TimeWindowFact != nil {
-		allowedFields = append(allowedFields, "time_window")
-	}
 	for _, specification := range draft.Specifications {
 		if specification.Name == "" || specification.Value == "" {
 			return false
 		}
-		allowedFields = append(allowedFields, "specifications."+specification.Name)
 	}
-	if len(draft.QuantityDelivery) > 0 {
-		allowedFields = append(allowedFields, "quantity_delivery")
-	}
-	if len(draft.LocationRemote) > 0 {
-		allowedFields = append(allowedFields, "location_remote")
-	}
-	if len(draft.Constraints) > 0 {
-		allowedFields = append(allowedFields, "constraints")
-	}
+	allowedFields := supplyChainDraftAllowedEvidenceFields(draft)
 	semanticSources := make([]SupplyChainSemanticMessage, 0, len(contextMessages))
 	for index := range contextMessages {
 		contextMessage := &contextMessages[index]
@@ -869,6 +853,7 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 			Direction: contextMessage.Direction, Content: contextMessage.Content, OccurredAt: supplyChainSourceOccurredAt(contextMessage),
 		})
 	}
+	seenFields := make(map[string]struct{}, len(draft.Evidence))
 	for _, evidence := range draft.Evidence {
 		validated, err := ValidateSupplyChainSemanticEvidence(SupplyChainSemanticEvidence{
 			SourceType: SupplyChainSemanticEvidenceModel, Field: evidence.Field, Quote: evidence.Quote,
@@ -876,6 +861,15 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 		}, semanticSources, allowedFields)
 		if err != nil || validated.Field != evidence.Field || validated.Quote != evidence.Quote ||
 			validated.SystemMessageID != evidence.SystemMessageID || validated.MessageRef != evidence.MessageRef {
+			return false
+		}
+		if _, exists := seenFields[validated.Field]; exists {
+			return false
+		}
+		seenFields[validated.Field] = struct{}{}
+	}
+	for _, field := range supplyChainDraftRequiredEvidenceFields(draft) {
+		if _, exists := seenFields[field]; !exists {
 			return false
 		}
 	}
@@ -1081,7 +1075,7 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		candidates = []string{fmt.Sprintf("candidate:%s:1", task.ID)}
 	}
 	decision, err := EvaluateSupplyChainUtterance(SupplyChainUtteranceInput{
-		Text: source.Content, CandidateItemIDs: candidates, ExplicitProxyAuthorization: item.ProxyAuthorization,
+		Text: source.Content, CandidateItemIDs: candidates,
 	})
 	if err != nil {
 		return SupplyChainExtractionFailureModelOutputInvalid
@@ -1097,26 +1091,11 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 	requiresReview := decision.RequiresReview
 	if modelKind != "" && modelKind != decision.Kind {
 		if decision.Kind == SupplyChainUtteranceActiveNeed || decision.Kind == SupplyChainUtteranceContinuationAdd {
-			effectiveKind = modelKind
-			allowsActivation = false
 			switch modelKind {
-			case SupplyChainUtteranceWithdrawal:
-				if totalItems == 1 {
-					desiredStatus = SupplyChainSemanticStatusWithdrawn
-					requiresReview = false
-				} else {
-					desiredStatus = SupplyChainSemanticStatusReviewRequired
-					requiresReview = true
-				}
-			case SupplyChainUtteranceResolved:
-				if totalItems == 1 {
-					desiredStatus = SupplyChainSemanticStatusFulfilled
-					requiresReview = false
-				} else {
-					desiredStatus = SupplyChainSemanticStatusReviewRequired
-					requiresReview = true
-				}
+			case SupplyChainUtteranceActiveNeed, SupplyChainUtteranceWithdrawal, SupplyChainUtteranceResolved:
 			default:
+				effectiveKind = modelKind
+				allowsActivation = false
 				desiredStatus = SupplyChainSemanticStatusReviewRequired
 				requiresReview = true
 			}
@@ -1134,6 +1113,9 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 			relation = "unknown"
 		}
 	}
+	deterministicProxyAuthorized := decision.AllowsActivation &&
+		decision.PrincipalType != SupplyChainSemanticPrincipalSelf &&
+		decision.PrincipalType != SupplyChainSemanticPrincipalUnknown
 	modelPrincipal := strings.ToLower(strings.TrimSpace(item.PrincipalType))
 	modelRelation := strings.ToLower(strings.TrimSpace(item.PrincipalRelation))
 	if modelPrincipal != "" {
@@ -1151,7 +1133,7 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		}
 		principalDecision, principalErr := EvaluateSupplyChainPrincipal(SupplyChainPrincipalInput{
 			PrincipalType: modelPrincipal, Relation: modelRelation,
-			ProxyAuthorization: item.ProxyAuthorization, ClearProxyIntent: item.ProxyAuthorization,
+			ProxyAuthorization: deterministicProxyAuthorized, ClearProxyIntent: deterministicProxyAuthorized,
 		})
 		if principalErr != nil {
 			return SupplyChainExtractionFailureModelOutputInvalid
@@ -1172,10 +1154,9 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 			}
 		}
 	} else {
-		proxyAuthorized := decision.AllowsActivation && principalType != SupplyChainSemanticPrincipalSelf
 		principalDecision, principalErr := EvaluateSupplyChainPrincipal(SupplyChainPrincipalInput{
 			PrincipalType: principalType, Relation: relation,
-			ProxyAuthorization: proxyAuthorized, ClearProxyIntent: proxyAuthorized,
+			ProxyAuthorization: deterministicProxyAuthorized, ClearProxyIntent: deterministicProxyAuthorized,
 		})
 		if principalErr != nil {
 			return SupplyChainExtractionFailureModelOutputInvalid
@@ -1193,30 +1174,10 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		if !supplyChainSemanticStatusKnown(modelDesired) {
 			return SupplyChainExtractionFailureModelOutputInvalid
 		}
-		if modelDesired != SupplyChainSemanticStatusActive {
+		if modelDesired == SupplyChainSemanticStatusReviewRequired {
 			allowsActivation = false
-			switch modelDesired {
-			case SupplyChainSemanticStatusReviewRequired:
-				desiredStatus = SupplyChainSemanticStatusReviewRequired
-				requiresReview = true
-			case SupplyChainSemanticStatusWithdrawn:
-				if totalItems == 1 {
-					desiredStatus = SupplyChainSemanticStatusWithdrawn
-				} else {
-					desiredStatus = SupplyChainSemanticStatusReviewRequired
-					requiresReview = true
-				}
-			case SupplyChainSemanticStatusFulfilled:
-				if totalItems == 1 {
-					desiredStatus = SupplyChainSemanticStatusFulfilled
-				} else {
-					desiredStatus = SupplyChainSemanticStatusReviewRequired
-					requiresReview = true
-				}
-			default:
-				desiredStatus = SupplyChainSemanticStatusReviewRequired
-				requiresReview = true
-			}
+			desiredStatus = SupplyChainSemanticStatusReviewRequired
+			requiresReview = true
 		}
 	}
 	associationIntent := SupplyChainAssociationIntent(strings.TrimSpace(item.AssociationIntent))
@@ -1305,9 +1266,13 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		if transition.Allowed {
 			finalStatus = transition.NextStatus
 		}
-	} else if !allowsActivation && !requiresReview && totalItems == 1 {
+	} else if !allowsActivation && !requiresReview && totalItems == 1 &&
+		(decision.Kind == SupplyChainUtteranceWithdrawal || decision.Kind == SupplyChainUtteranceResolved) {
 		switch desiredStatus {
 		case SupplyChainSemanticStatusWithdrawn:
+			if decision.Kind != SupplyChainUtteranceWithdrawal {
+				break
+			}
 			transition, transitionErr := EvaluateSupplyChainStatusTransition(SupplyChainStatusTransitionInput{
 				CurrentStatus: SupplyChainSemanticStatusReviewRequired, TargetStatus: SupplyChainSemanticStatusWithdrawn,
 				Trigger: SupplyChainStatusTriggerWithdrawalObserved, CurrentRevision: 1,
@@ -1320,6 +1285,9 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 				finalStatus = transition.NextStatus
 			}
 		case SupplyChainSemanticStatusFulfilled:
+			if decision.Kind != SupplyChainUtteranceResolved {
+				break
+			}
 			transition, transitionErr := EvaluateSupplyChainStatusTransition(SupplyChainStatusTransitionInput{
 				CurrentStatus: SupplyChainSemanticStatusReviewRequired, TargetStatus: SupplyChainSemanticStatusFulfilled,
 				Trigger: SupplyChainStatusTriggerResolvedObserved, CurrentRevision: 1,

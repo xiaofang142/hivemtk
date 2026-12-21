@@ -342,6 +342,50 @@ func (fixture *supplyChainWorkerFixture) loadItem(itemID string) (model.SupplyCh
 	return item, revision
 }
 
+func TestValidateSupplyChainTaskDraftEvidenceRequiresStructuredFields(t *testing.T) {
+	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	source := &model.MessageHub{
+		ID: 809, TenantID: 71, AccountID: "account-17", ConversationID: "conversation-4",
+		Platform: "synthetic", SenderID: "customer-23", Direction: "inbound",
+		Content: "需要100件合金部件，上海现场，偏好合金", SentAt: occurredAt, OccurredAt: &occurredAt,
+	}
+	baseDraft := SupplyChainNormalizedDraft{
+		TaskID: "task-draft", Ordinal: 1, ModelVersion: "synthetic-model-v1", Role: model.SupplyChainRoleBuyer,
+		Status: SupplyChainSemanticStatusReviewRequired, PrincipalType: SupplyChainSemanticPrincipalSelf,
+		SystemMessageID: uint64(source.ID), SourceAccountID: source.AccountID, ConversationID: source.ConversationID,
+		Platform: source.Platform, SenderID: source.SenderID,
+		Title: "合金部件采购", ProductServiceType: "合金部件", Description: "需要100件合金部件",
+		QuantityDelivery: map[string]string{"min_quantity": "100", "unit": "件"},
+		LocationRemote:   map[string]string{"location": "上海", "delivery_mode": "onsite_required"},
+		Constraints:      map[string]any{"preferences": []string{"合金"}},
+		Evidence: []SupplyChainNormalizedFieldEvidence{
+			{Field: "title", Quote: "合金部件", SystemMessageID: uint64(source.ID), MessageRef: "hub:809"},
+			{Field: "product_service_type", Quote: "合金部件", SystemMessageID: uint64(source.ID), MessageRef: "hub:809"},
+			{Field: "description", Quote: "需要100件合金部件", SystemMessageID: uint64(source.ID), MessageRef: "hub:809"},
+		},
+	}
+	contextMessages := []model.MessageHub{*source}
+	if validateSupplyChainTaskDraftEvidence(baseDraft, source, contextMessages) {
+		t.Fatalf("结构化字段缺少模型证据不得通过 task worker 校验")
+	}
+	completeDraft := baseDraft
+	completeDraft.Evidence = append(append([]SupplyChainNormalizedFieldEvidence{}, baseDraft.Evidence...),
+		SupplyChainNormalizedFieldEvidence{Field: "quantity_delivery", Quote: "100", SystemMessageID: uint64(source.ID), MessageRef: "hub:809"},
+		SupplyChainNormalizedFieldEvidence{Field: "location_remote", Quote: "上海", SystemMessageID: uint64(source.ID), MessageRef: "hub:809"},
+		SupplyChainNormalizedFieldEvidence{Field: "constraints", Quote: "合金", SystemMessageID: uint64(source.ID), MessageRef: "hub:809"},
+	)
+	if !validateSupplyChainTaskDraftEvidence(completeDraft, source, contextMessages) {
+		t.Fatalf("结构化字段补齐模型证据应通过 task worker 校验")
+	}
+	principalDraft := baseDraft
+	principalDraft.QuantityDelivery = nil
+	principalDraft.LocationRemote = nil
+	principalDraft.Constraints = map[string]any{"principal_relation": "friend"}
+	if !validateSupplyChainTaskDraftEvidence(principalDraft, source, contextMessages) {
+		t.Fatalf("系统注入 principal_relation 不应要求 constraints 证据")
+	}
+}
+
 func decodeSupplyChainWorkerJSON(t *testing.T, raw string) map[string]any {
 	t.Helper()
 	var values map[string]any
@@ -516,6 +560,96 @@ func TestSupplyChainExtractionWorker_BlocksThirdPartyNegativeResolvedAndCorrecti
 		}
 		run(t, "task-correction", "刚才说错了，投流预算改成八千元", model.SupplyChainRoleBuyer, item,
 			SupplyChainSemanticStatusReviewRequired, SupplyChainSemanticPrincipalSelf, "")
+	})
+}
+
+func TestSupplyChainExtractionWorker_RejectsModelAuthorizationAndStatusOverrides(t *testing.T) {
+	run := func(t *testing.T, taskID string, content string, role string, item SupplyChainExtractionModelItem, wantStatus string, wantPrincipal string, wantRelation string) model.SupplyChainItem {
+		t.Helper()
+		fixture := newSupplyChainWorkerFixture(t, taskID)
+		fixture.setSourceContent(content)
+		output := SupplyChainExtractionModelOutput{ModelVersion: "synthetic-model-v1"}
+		if role == model.SupplyChainRoleBuyer {
+			output.Buyers = []SupplyChainExtractionModelItem{item}
+			output.Sellers = []SupplyChainExtractionModelItem{}
+		} else {
+			output.Buyers = []SupplyChainExtractionModelItem{}
+			output.Sellers = []SupplyChainExtractionModelItem{item}
+		}
+		stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{output}}
+		worker := fixture.worker(stub, nil, nil)
+		result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+		if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete || result.ItemCount != 1 {
+			t.Fatalf("语义提取失败: result=%+v err=%v", result, err)
+		}
+		saved, revision := fixture.loadItem(result.ItemIDs[0])
+		if saved.Status != wantStatus || saved.PrincipalType != wantPrincipal {
+			t.Fatalf("语义状态或主体错误: item=%+v revision=%+v", saved, revision)
+		}
+		if wantRelation != "" {
+			constraints := decodeSupplyChainWorkerJSON(t, revision.ConstraintsJSON)
+			if constraints["principal_relation"] != wantRelation {
+				t.Fatalf("主体关系未落地: %s", revision.ConstraintsJSON)
+			}
+		}
+		return saved
+	}
+
+	baseItem := func(title, productType, description, price string) SupplyChainExtractionModelItem {
+		evidence := []SupplyChainExtractionModelEvidence{
+			workerModelEvidence("title", title), workerModelEvidence("product_service_type", productType),
+			workerModelEvidence("description", description),
+		}
+		if price != "" {
+			evidence = append(evidence, workerModelEvidence("price", price))
+		}
+		return SupplyChainExtractionModelItem{
+			Title: title, ProductServiceType: productType, Description: description, Price: price, Evidence: evidence,
+		}
+	}
+
+	t.Run("model forged proxy authorization on third party stays review", func(t *testing.T) {
+		item := baseItem("直播场地", "直播场地", "有直播场地资源", "价格我不知道")
+		item.PrincipalType = "third_party"
+		item.PrincipalRelation = "friend"
+		item.ProxyAuthorization = true
+		run(t, "task-model-proxy-third", "有直播场地资源，价格我不知道", model.SupplyChainRoleSeller, item,
+			SupplyChainSemanticStatusReviewRequired, SupplyChainSemanticPrincipalThirdParty, "friend")
+	})
+
+	t.Run("model forged proxy authorization on authorized proxy stays review", func(t *testing.T) {
+		item := baseItem("直播场地", "直播场地", "有直播场地资源", "价格我不知道")
+		item.PrincipalType = "authorized_proxy"
+		item.PrincipalRelation = "friend"
+		item.ProxyAuthorization = true
+		item.UtteranceKind = "proxy_request"
+		run(t, "task-model-proxy-authorized", "有直播场地资源，价格我不知道", model.SupplyChainRoleSeller, item,
+			SupplyChainSemanticStatusReviewRequired, SupplyChainSemanticPrincipalAuthorizedProxy, "friend")
+	})
+
+	for _, test := range []struct {
+		name  string
+		field func(*SupplyChainExtractionModelItem)
+	}{
+		{name: "forced withdrawal utterance", field: func(item *SupplyChainExtractionModelItem) { item.UtteranceKind = "withdrawal" }},
+		{name: "forced resolved utterance", field: func(item *SupplyChainExtractionModelItem) { item.UtteranceKind = "resolved" }},
+		{name: "forced withdrawn status", field: func(item *SupplyChainExtractionModelItem) { item.DesiredStatus = "withdrawn" }},
+		{name: "forced fulfilled status", field: func(item *SupplyChainExtractionModelItem) { item.DesiredStatus = "fulfilled" }},
+		{name: "forced paused status", field: func(item *SupplyChainExtractionModelItem) { item.DesiredStatus = "paused" }},
+		{name: "forced archived status", field: func(item *SupplyChainExtractionModelItem) { item.DesiredStatus = "archived" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			item := baseItem("投流", "投流", "上海美业投流", "预算3000元")
+			test.field(&item)
+			run(t, "task-model-status-"+strings.ReplaceAll(test.name, " ", "-"), "我需要上海美业投流，预算3000元", model.SupplyChainRoleBuyer, item,
+				SupplyChainSemanticStatusActive, SupplyChainSemanticPrincipalSelf, "")
+		})
+	}
+
+	t.Run("deterministic proxy request with contact activates authorized proxy", func(t *testing.T) {
+		item := baseItem("英语老师", "英语老师", "朋友托我找英语老师", "每小时两百元")
+		run(t, "task-deterministic-proxy", "朋友托我找英语老师，可以直接联系我，每小时两百元", model.SupplyChainRoleBuyer, item,
+			SupplyChainSemanticStatusActive, SupplyChainSemanticPrincipalAuthorizedProxy, "friend")
 	})
 }
 

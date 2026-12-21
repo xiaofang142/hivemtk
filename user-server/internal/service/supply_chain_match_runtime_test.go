@@ -207,7 +207,19 @@ func supplyChainMatchRuntimeBuyerItem(itemID, customerID, sourceAccountID string
 		SystemMessageID: 701, ExternalEventID: "hub:701", AuthorID: customerID,
 		SupportedField: "title", QuoteReference: "synthetic buyer", ContentHash: "hash-" + itemID, OccurredAt: now,
 	}
-	return &repository.SupplyChainMatchStoredItem{Item: item, Revision: revisionRow, Evidence: []model.SupplyChainItemEvidence{evidence}}
+	quantityEvidence := evidence
+	quantityEvidence.ID = "ev-" + itemID + "-quantity_delivery"
+	quantityEvidence.SupportedField = "quantity_delivery"
+	quantityEvidence.QuoteReference = "1"
+	locationEvidence := evidence
+	locationEvidence.ID = "ev-" + itemID + "-location_remote"
+	locationEvidence.SupportedField = "location_remote"
+	locationEvidence.QuoteReference = "上海"
+	constraintsEvidence := evidence
+	constraintsEvidence.ID = "ev-" + itemID + "-constraints"
+	constraintsEvidence.SupportedField = "constraints"
+	constraintsEvidence.QuoteReference = "约束"
+	return &repository.SupplyChainMatchStoredItem{Item: item, Revision: revisionRow, Evidence: []model.SupplyChainItemEvidence{evidence, quantityEvidence, locationEvidence, constraintsEvidence}}
 }
 
 func supplyChainMatchRuntimeSellerItem(itemID, customerID, sourceAccountID string, revision uint) *repository.SupplyChainMatchStoredItem {
@@ -233,7 +245,19 @@ func supplyChainMatchRuntimeSellerItem(itemID, customerID, sourceAccountID strin
 		SystemMessageID: 702, ExternalEventID: "hub:702", AuthorID: customerID,
 		SupportedField: "title", QuoteReference: "synthetic seller", ContentHash: "hash-" + itemID, OccurredAt: now,
 	}
-	return &repository.SupplyChainMatchStoredItem{Item: item, Revision: revisionRow, Evidence: []model.SupplyChainItemEvidence{evidence}}
+	quantityEvidence := evidence
+	quantityEvidence.ID = "ev-" + itemID + "-quantity_delivery"
+	quantityEvidence.SupportedField = "quantity_delivery"
+	quantityEvidence.QuoteReference = "1"
+	locationEvidence := evidence
+	locationEvidence.ID = "ev-" + itemID + "-location_remote"
+	locationEvidence.SupportedField = "location_remote"
+	locationEvidence.QuoteReference = "上海"
+	constraintsEvidence := evidence
+	constraintsEvidence.ID = "ev-" + itemID + "-constraints"
+	constraintsEvidence.SupportedField = "constraints"
+	constraintsEvidence.QuoteReference = "约束"
+	return &repository.SupplyChainMatchStoredItem{Item: item, Revision: revisionRow, Evidence: []model.SupplyChainItemEvidence{evidence, quantityEvidence, locationEvidence, constraintsEvidence}}
 }
 
 func supplyChainMatchRuntimeRecallCandidate(stored *repository.SupplyChainMatchStoredItem) repository.SupplyChainMatchRunRecallCandidate {
@@ -917,6 +941,59 @@ func TestSupplyChainMatchRuntimeRequiresEligibleOwnershipAndCurrentEvidence(t *t
 			}
 		}
 	})
+}
+
+func TestSupplyChainMatchRuntimeDegradesLegacyUnverifiedStructuredFields(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+	buyer := supplyChainMatchRuntimeBuyerItem("buyer-legacy", "customer-a", "10", 1)
+	buyer.Revision.QuantityDeliveryJSON = `{"min_quantity":"50","max_quantity":"50","unit":"件"}`
+	buyer.Revision.LocationRemoteJSON = `{"location":"北京","delivery_mode":"onsite_required"}`
+	buyer.Revision.ConstraintsJSON = `{"preferences":["小红书"],"hard_constraints":["必须北京"],"location_unknown":true,"quantity_unknown":true}`
+	buyer.Evidence = []model.SupplyChainItemEvidence{buyer.Evidence[0]}
+	facts, err := supplyChainMatchRuntimeFactsFromStored(buyer)
+	if err != nil {
+		t.Fatalf("旧条目未验证结构化字段不得导致事实解析失败: %v", err)
+	}
+	if facts.Buyer.Location != "" || facts.Buyer.DeliveryMode != "" ||
+		facts.Buyer.MinQuantity != "" || facts.Buyer.MaxQuantity != "" || facts.Buyer.QuantityUnit != "" ||
+		len(facts.Buyer.Preferences) != 0 || len(facts.Buyer.HardConstraints) != 0 {
+		t.Fatalf("旧条目未验证的结构化字段必须按空处理: %+v", facts.Buyer)
+	}
+	if !facts.Buyer.LocationUnknown || !facts.Buyer.QuantityUnknown {
+		t.Fatalf("旧条目未验证字段的显式未知标记必须保留为未知: %+v", facts.Buyer)
+	}
+
+	verified := supplyChainMatchRuntimeBuyerItem("buyer-verified", "customer-a", "10", 1)
+	verified.Revision.ConstraintsJSON = `{"preferences":["美业"]}`
+	verifiedFacts, err := supplyChainMatchRuntimeFactsFromStored(verified)
+	if err != nil {
+		t.Fatalf("已提供证据的字段应可读取: %v", err)
+	}
+	if verifiedFacts.Buyer.Location != "上海" || verifiedFacts.Buyer.DeliveryMode != "onsite_required" ||
+		verifiedFacts.Buyer.MinQuantity != "1" || verifiedFacts.Buyer.MaxQuantity != "1" ||
+		len(verifiedFacts.Buyer.Preferences) != 1 || verifiedFacts.Buyer.Preferences[0] != "美业" ||
+		verifiedFacts.Buyer.LocationUnknown || verifiedFacts.Buyer.QuantityUnknown {
+		t.Fatalf("已验证结构化字段必须按原值读取: %+v", verifiedFacts.Buyer)
+	}
+
+	seller := supplyChainMatchRuntimeSellerItem("seller-1", "customer-b", "11", 1)
+	store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-legacy"}, buyer, seller)
+	recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+		"buyer-legacy|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+	}}
+	runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+	result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Triggers) != 1 || len(result.Triggers[0].Candidates) != 1 {
+		t.Fatalf("旧条目降级后不得被排除: %+v", result)
+	}
+	candidate := result.Triggers[0].Candidates[0]
+	if !candidate.Publishable || candidate.Status == SupplyChainMatchCandidateStatusExcluded {
+		t.Fatalf("旧条目未验证字段不得导致整条被排除: %+v", candidate)
+	}
 }
 
 func TestSupplyChainMatchRuntimeVisibleRevisionSemantics(t *testing.T) {

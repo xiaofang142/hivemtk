@@ -24,7 +24,7 @@ const supplyChainExtractionLLMSystemPrompt = "你是供应链智能体的事实�
 
 const supplyChainExtractionEmptyRetryInstruction = "上一条回复返回了空数组，但待提取消息中明确包含商品或服务供需、预算或报价信息。请重新提取 buyers 和 sellers 条目；只有确实没有任何商品或服务供需时才输出空数组。请严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
-const supplyChainExtractionEvidenceRetryInstruction = "上一条回复的 evidence 校验失败：quote 必须是 message_ref 对应消息内容中逐字连续出现的原文片段，不能拼接、改写或省略中间文字；message_ref 必须使用输入消息的 ref；每个条目必须为所有非空材料字段提供证据，包括 title、product_service_type、description、price、time_window 以及每个 specifications.<规格名>。请严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
+const supplyChainExtractionEvidenceRetryInstruction = "上一条回复的 evidence 校验失败：quote 必须是 message_ref 对应消息内容中逐字连续出现的原文片段，不能拼接、改写或省略中间文字；message_ref 必须使用输入消息的 ref；每个条目必须为所有非空材料字段提供证据，包括 title、product_service_type、description、price、time_window、quantity_delivery、location_remote、constraints 以及每个 specifications.<规格名>。请严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
 const supplyChainExtractionUserTaskInstruction = "\n请分析上述待提取消息，严格按系统要求只输出包含 buyers 和 sellers 数组的 json 对象，不要输出其他文本。"
 
@@ -970,11 +970,11 @@ func supplyChainExtractionRepairEvidenceQuotes(buyers, sellers []SupplyChainExtr
 					repaired++
 					continue
 				}
-				// core text fields must not be cleared; keep missing evidence and let retry/validation report it
-				if field == "title" || field == "product_service_type" || field == "description" {
+				if field == supplyChainEvidenceFieldTitle || field == supplyChainEvidenceFieldProductServiceType || field == supplyChainEvidenceFieldDescription {
 					continue
 				}
 				supplyChainExtractionClearUnsupportedField(item, field)
+				validEvidence = supplyChainExtractionRemoveEvidenceField(validEvidence, field)
 				repaired++
 			}
 			item.Evidence = validEvidence
@@ -985,39 +985,35 @@ func supplyChainExtractionRepairEvidenceQuotes(buyers, sellers []SupplyChainExtr
 	return repaired
 }
 
-func supplyChainExtractionFindEvidenceQuote(item SupplyChainExtractionModelItem, field string, messages []SupplyChainExtractionModelMessage) (string, string, bool) {
-	candidates := []string{strings.TrimSpace(supplyChainExtractionMaterialEvidenceFieldValue(item, field))}
-	switch field {
-	case "description":
-		candidates = append(candidates, strings.TrimSpace(item.Title), strings.TrimSpace(item.ProductServiceType))
-	case "title":
-		candidates = append(candidates, strings.TrimSpace(item.ProductServiceType), strings.TrimSpace(item.Description))
-	case "product_service_type":
-		candidates = append(candidates, strings.TrimSpace(item.Title))
-	}
-	seen := map[string]bool{}
-	for _, candidate := range candidates {
-		candidate = strings.TrimSpace(candidate)
-		if candidate == "" || seen[candidate] {
+func supplyChainExtractionRemoveEvidenceField(evidence []SupplyChainExtractionModelEvidence, field string) []SupplyChainExtractionModelEvidence {
+	normalizedField := normalizeSupplyChainField(field)
+	kept := make([]SupplyChainExtractionModelEvidence, 0, len(evidence))
+	for _, entry := range evidence {
+		if normalizeSupplyChainField(entry.Field) == normalizedField {
 			continue
 		}
-		seen[candidate] = true
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
+func supplyChainExtractionFindEvidenceQuote(item SupplyChainExtractionModelItem, field string, messages []SupplyChainExtractionModelMessage) (string, string, bool) {
+	candidates := supplyChainExtractionEvidenceFieldCandidates(item, field)
+	for _, candidate := range candidates {
 		for _, message := range messages {
 			if strings.Contains(message.Content, candidate) {
 				return message.Ref, candidate, true
 			}
 		}
 	}
-	// last resort: pick longest common contiguous substring by trying trimmed prefixes/suffixes of original value
-	raw := strings.TrimSpace(supplyChainExtractionMaterialEvidenceFieldValue(item, field))
-	if raw != "" {
+	for _, raw := range candidates {
 		runes := []rune(raw)
 		for size := len(runes); size > 1; size-- {
 			for start := 0; start+size <= len(runes); start++ {
-				fragment := string(runes[start : start+size])
-				if len([]rune(fragment)) < 4 {
+				if size < 4 {
 					continue
 				}
+				fragment := string(runes[start : start+size])
 				for _, message := range messages {
 					if strings.Contains(message.Content, fragment) {
 						return message.Ref, fragment, true
@@ -1049,6 +1045,12 @@ func supplyChainExtractionClearUnsupportedField(item *SupplyChainExtractionModel
 	case "time_window":
 		item.TimeWindow = ""
 		item.TimeWindowFact = nil
+	case "quantity_delivery":
+		item.QuantityDelivery = nil
+	case "location_remote":
+		item.LocationRemote = nil
+	case "constraints":
+		item.Constraints = nil
 	default:
 		if !strings.HasPrefix(field, "specifications.") {
 			return
@@ -1098,20 +1100,6 @@ func supplyChainExtractionMaterialEvidenceFieldValue(item SupplyChainExtractionM
 	return ""
 }
 
-func supplyChainExtractionRequiredEvidenceFields(item SupplyChainExtractionModelItem) []string {
-	fields := []string{"title", "product_service_type", "description"}
-	if strings.TrimSpace(item.Price) != "" || item.PriceFact != nil {
-		fields = append(fields, "price")
-	}
-	if strings.TrimSpace(item.TimeWindow) != "" || item.TimeWindowFact != nil {
-		fields = append(fields, "time_window")
-	}
-	for _, specification := range item.Specifications {
-		fields = append(fields, normalizeSupplyChainField("specifications."+specification.Name))
-	}
-	return fields
-}
-
 func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) string {
 	messageContentByRef := make(map[string]string, len(messages))
 	for _, message := range messages {
@@ -1132,17 +1120,8 @@ func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChai
 			item := &role.items[index]
 			requiredFields := supplyChainExtractionRequiredEvidenceFields(*item)
 			allowedField := make(map[string]bool, len(requiredFields)+3)
-			for _, field := range requiredFields {
+			for _, field := range supplyChainExtractionAllowedEvidenceFields(*item) {
 				allowedField[field] = true
-			}
-			if item.QuantityDelivery != nil {
-				allowedField["quantity_delivery"] = true
-			}
-			if item.LocationRemote != nil {
-				allowedField["location_remote"] = true
-			}
-			if item.Constraints != nil {
-				allowedField["constraints"] = true
 			}
 			seenField := make(map[string]bool, len(item.Evidence))
 			for _, evidence := range item.Evidence {

@@ -180,17 +180,28 @@ func TestEvaluateSupplyChainUtteranceSeparatesNegativeResolvedProxyAndContinuati
 		}
 	})
 
-	t.Run("third party resource with explicit proxy authorization", func(t *testing.T) {
+	t.Run("third party resource ignoring caller proxy flag enters review", func(t *testing.T) {
 		got, err := EvaluateSupplyChainUtterance(SupplyChainUtteranceInput{
 			Text:                       "朋友有老师资源",
 			ExplicitProxyAuthorization: true,
 		})
 		if err != nil {
-			t.Fatalf("有代理授权的第三方资源应可判定，实际错误：%v", err)
+			t.Fatalf("第三方资源应可判定，实际错误：%v", err)
 		}
-		if got.PrincipalType != SupplyChainSemanticPrincipalThirdParty || got.DesiredStatus != SupplyChainSemanticStatusActive ||
-			!got.AllowsActivation || got.RequiresReview || !got.EligibleForRecommendation {
-			t.Fatalf("有明确代理授权时第三方资源可激活且主体仍为第三方，实际为 %+v", got)
+		if got.PrincipalType != SupplyChainSemanticPrincipalThirdParty || got.DesiredStatus != SupplyChainSemanticStatusReviewRequired ||
+			got.AllowsActivation || !got.RequiresReview || got.EligibleForRecommendation {
+			t.Fatalf("调用方传入代理授权标记不得替代原文信号，实际为 %+v", got)
+		}
+	})
+
+	t.Run("third party resource with contact marker but no proxy signal enters review", func(t *testing.T) {
+		got, err := EvaluateSupplyChainUtterance(SupplyChainUtteranceInput{Text: "朋友有老师资源，可以直接联系我"})
+		if err != nil {
+			t.Fatalf("第三方资源应可判定，实际错误：%v", err)
+		}
+		if got.PrincipalType != SupplyChainSemanticPrincipalThirdParty || got.DesiredStatus != SupplyChainSemanticStatusReviewRequired ||
+			got.AllowsActivation || !got.RequiresReview || got.EligibleForRecommendation {
+			t.Fatalf("缺少托付原文信号的第三方资源不得自动激活，实际为 %+v", got)
 		}
 	})
 

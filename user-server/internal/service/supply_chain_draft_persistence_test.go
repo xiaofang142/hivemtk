@@ -175,6 +175,36 @@ func TestSupplyChainDraftPersistence_PropagatesAuthorizationFailure(t *testing.T
 	}
 }
 
+func TestSupplyChainDraftPersistence_RequiresStructuredFieldEvidenceButIgnoresPrincipalRelation(t *testing.T) {
+	message := supplyChainDraftSource(71)
+	authorizer := &supplyChainDraftAuthorizationStub{message: message}
+	writer := &supplyChainDraftWriterStub{item: &model.SupplyChainItem{ID: "item-3", TenantID: 71}}
+	service := NewSupplyChainDraftPersistenceService(authorizer, writer)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+
+	for _, field := range []string{"quantity_delivery", "location_remote", "constraints"} {
+		draft := supplyChainNormalizedDraft(message)
+		switch field {
+		case "quantity_delivery":
+			draft.QuantityDelivery = map[string]string{"min_quantity": "100", "unit": "件"}
+		case "location_remote":
+			draft.LocationRemote = map[string]string{"location": "上海", "delivery_mode": "onsite_required"}
+		case "constraints":
+			draft.Constraints = map[string]any{"preferences": []string{"合金"}}
+		}
+		if _, err := service.PersistNormalizedDraft(ctx, 71, draft); !errors.Is(err, ErrSupplyChainDraftPersistenceDenied) || writer.calls != 0 {
+			t.Fatalf("实质字段 %s 缺少证据必须拒绝持久化，err=%v saves=%d", field, err, writer.calls)
+		}
+	}
+
+	draft := supplyChainNormalizedDraft(message)
+	draft.PrincipalRelation = "friend"
+	draft.Constraints = map[string]any{"principal_relation": "friend"}
+	if _, err := service.PersistNormalizedDraft(ctx, 71, draft); err != nil || writer.calls != 1 {
+		t.Fatalf("系统注入 principal_relation 不应要求 constraints 证据，err=%v saves=%d", err, writer.calls)
+	}
+}
+
 func TestSupplyChainDraftPersistence_PassesLeaseAndStructuredFactsToWriter(t *testing.T) {
 	message := supplyChainDraftSource(71)
 	message.Content = "需要一百件合金部件，材质合金，预算人民币8000元/项目，下月交付"

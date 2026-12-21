@@ -125,7 +125,7 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 		Evidence:         make([]repository.SupplyChainEvidenceWrite, 0, len(draft.Evidence)),
 	}
 	evidenceFields := make(map[string]struct{}, len(draft.Evidence))
-	allowedFields := supplyChainDraftEvidenceFields(draft, status)
+	allowedFields := supplyChainDraftEvidenceFields(draft)
 	for _, specification := range draft.Specifications {
 		if specification.Name == "" || specification.Value == "" {
 			return nil, ErrSupplyChainDraftPersistenceDenied
@@ -178,23 +178,8 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 			AuthorID:        evidenceSource.SenderID,
 		})
 	}
-	for _, field := range []string{"title", "product_service_type", "description"} {
+	for _, field := range supplyChainDraftRequiredEvidenceFields(draft) {
 		if _, exists := evidenceFields[field]; !exists {
-			return nil, ErrSupplyChainDraftPersistenceDenied
-		}
-	}
-	if draft.Price != "" || draft.PriceFact != nil {
-		if _, exists := evidenceFields["price"]; !exists {
-			return nil, ErrSupplyChainDraftPersistenceDenied
-		}
-	}
-	if draft.TimeWindow != "" || draft.TimeWindowFact != nil {
-		if _, exists := evidenceFields["time_window"]; !exists {
-			return nil, ErrSupplyChainDraftPersistenceDenied
-		}
-	}
-	for _, specification := range draft.Specifications {
-		if _, exists := evidenceFields["specifications."+specification.Name]; !exists {
 			return nil, ErrSupplyChainDraftPersistenceDenied
 		}
 	}
@@ -334,29 +319,13 @@ func supplyChainDraftTimeWindowJSON(draft SupplyChainNormalizedDraft, source *mo
 	return string(encoded), nil
 }
 
-func supplyChainDraftEvidenceFields(draft SupplyChainNormalizedDraft, status string) map[string]struct{} {
-	fields := map[string]struct{}{
-		"title": {}, "product_service_type": {}, "description": {},
+func supplyChainDraftEvidenceFields(draft SupplyChainNormalizedDraft) map[string]struct{} {
+	fields := supplyChainDraftAllowedEvidenceFields(draft)
+	allowed := make(map[string]struct{}, len(fields))
+	for _, field := range fields {
+		allowed[field] = struct{}{}
 	}
-	if draft.Price != "" || draft.PriceFact != nil {
-		fields["price"] = struct{}{}
-	}
-	if draft.TimeWindow != "" || draft.TimeWindowFact != nil {
-		fields["time_window"] = struct{}{}
-	}
-	for _, specification := range draft.Specifications {
-		fields["specifications."+specification.Name] = struct{}{}
-	}
-	if len(draft.QuantityDelivery) > 0 {
-		fields["quantity_delivery"] = struct{}{}
-	}
-	if len(draft.LocationRemote) > 0 {
-		fields["location_remote"] = struct{}{}
-	}
-	if len(draft.Constraints) > 0 || status != supplyChainReviewRequired {
-		fields["constraints"] = struct{}{}
-	}
-	return fields
+	return allowed
 }
 
 func supplyChainSourceOccurredAt(source *model.MessageHub) time.Time {

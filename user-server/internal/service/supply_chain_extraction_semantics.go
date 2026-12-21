@@ -1010,6 +1010,7 @@ func EvaluateSupplyChainUtterance(input SupplyChainUtteranceInput) (SupplyChainU
 	text := input.Text
 	contactMarker := supplyChainSemanticContainsAny(text, "联系我", "找我", "对接我", "直接联系", "直接找我", "和我联系")
 	proxySignal := supplyChainSemanticContainsAny(text, "托我", "帮我找", "替我找", "代我找", "帮朋友找", "帮别人找", "帮人找")
+	proxyAuthorized := proxySignal && contactMarker
 	thirdPartySignal := supplyChainSemanticContainsAny(text, "朋友有", "我朋友有", "朋友那边有", "朋友推荐", "朋友介绍", "别人有", "有人有", "亲戚有", "家人有", "同事有", "第三方有")
 	relation := supplyChainSemanticRelation(text)
 	baseDecision := SupplyChainUtteranceDecision{
@@ -1116,7 +1117,6 @@ func EvaluateSupplyChainUtterance(input SupplyChainUtteranceInput) (SupplyChainU
 	if proxySignal {
 		baseDecision.Kind = SupplyChainUtteranceProxyRequest
 		baseDecision.CurrentIntent = true
-		proxyAuthorized := input.ExplicitProxyAuthorization || contactMarker
 		principal, err := EvaluateSupplyChainPrincipal(SupplyChainPrincipalInput{
 			PrincipalType:      SupplyChainSemanticPrincipalAuthorizedProxy,
 			Relation:           relation,
@@ -1141,7 +1141,6 @@ func EvaluateSupplyChainUtterance(input SupplyChainUtteranceInput) (SupplyChainU
 	if thirdPartySignal {
 		baseDecision.Kind = SupplyChainUtteranceThirdPartyResource
 		baseDecision.CurrentIntent = true
-		proxyAuthorized := input.ExplicitProxyAuthorization || contactMarker
 		principal, err := EvaluateSupplyChainPrincipal(SupplyChainPrincipalInput{
 			PrincipalType:      SupplyChainSemanticPrincipalThirdParty,
 			Relation:           relation,
