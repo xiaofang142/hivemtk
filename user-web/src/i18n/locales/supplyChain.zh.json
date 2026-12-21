@@ -128,7 +128,8 @@
       "customer360": "客户 360",
       "search": "客户搜索",
       "chat": "沟通记录",
-      "lead": "员工线索"
+      "lead": "员工线索",
+      "assistant": "AI 助手"
     },
     "common": {
       "id": "ID",
@@ -215,12 +216,17 @@
       "unread": "未读",
       "opened": "打开线索",
       "sourceClicked": "点击来源",
+      "source_clicked": "点击来源",
       "claim": "认领",
+      "claimed": "已认领",
       "qualified": "标记有效",
       "contacted": "标记已联系",
       "dismiss": "忽略",
+      "dismissed": "已忽略",
       "resolve": "标记解决",
+      "resolved": "已解决",
       "reopen": "重新打开",
+      "reopened": "已重新打开",
       "dismissTitle": "忽略线索",
       "dismissReason": "忽略原因",
       "dismissReasonPlaceholder": "请填写忽略原因（必填）",
@@ -259,7 +265,8 @@
       "processingTitle": "条目待识别",
       "processingDescription": "该客户的供应商机仍在识别处理中，请稍后重试。",
       "noMatchTitle": "暂无可见匹配",
-      "loadFailed": "加载客户 360 失败"
+      "loadFailed": "加载客户 360 失败",
+      "retry": "重试"
     },
     "search": {
       "title": "客户搜索（买 / 卖线索）",

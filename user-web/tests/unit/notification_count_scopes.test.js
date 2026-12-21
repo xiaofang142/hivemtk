@@ -82,9 +82,9 @@ describe('通知中心统计口径', () => {
   it('为筛选总数、全部未读和本页类型数显示明确标签', async () => {
     await openNotifications()
     expect(wrapper.findAll('.stats-row .stat-label').map(label => label.text())).toEqual([
-      '筛选结果总数', '全部未读', '本页信息', '本页警告'
+      '筛选结果总数', '全部未读', '本页信息', '本页警告', '本页供应链线索'
     ])
-    expect(statValues()).toEqual(['9679', '9491', '1', '1'])
+    expect(statValues()).toEqual(['9679', '9491', '1', '1', '0'])
     expect(notificationApi.list).toHaveBeenCalledExactlyOnceWith({ page: 1, page_size: 20 })
     expect(notificationApi.unreadCount).toHaveBeenCalledExactlyOnceWith()
   })
@@ -95,7 +95,7 @@ describe('通知中心统计口径', () => {
     expect(notificationApi.markRead).toHaveBeenCalledExactlyOnceWith(101)
     expect(unreadValue()).toBe('9490')
     expect(unreadBadges()).toHaveLength(1)
-    expect(statValues()).toEqual(['9679', '9490', '1', '1'])
+    expect(statValues()).toEqual(['9679', '9490', '1', '1', '0'])
     await viewNotification('未读信息通知')
     expect(notificationApi.markRead).toHaveBeenCalledTimes(1)
     expect(unreadValue()).toBe('9490')
@@ -122,12 +122,12 @@ describe('通知中心统计口径', () => {
     notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[2]], 187))
     await selectReadStatus(1)
     expect(notificationApi.list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, is_read: 1 })
-    expect(statValues()).toEqual(['187', '9491', '0', '0'])
+    expect(statValues()).toEqual(['187', '9491', '0', '0', '0'])
     notificationApi.list.mockResolvedValueOnce(listResponse([{ ...notifications()[0], is_read: true }], 187))
     await wrapper.find('.btn-next').trigger('click')
     await settle(wrapper)
     expect(notificationApi.list).toHaveBeenLastCalledWith({ page: 2, page_size: 20, is_read: 1 })
-    expect(statValues()).toEqual(['187', '9491', '1', '0'])
+    expect(statValues()).toEqual(['187', '9491', '1', '0', '0'])
     expect(notificationApi.unreadCount.mock.calls).toEqual([[], [], []])
   })
 
@@ -142,16 +142,18 @@ describe('通知中心统计口径', () => {
     notificationApi.unreadCount.mockResolvedValueOnce({ count: 0 })
     await viewNotification('未读信息通知')
     expect(wrapper.find('.el-table__body-wrapper').text()).not.toContain('未读信息通知')
-    expect(statValues()).toEqual(['0', '0', '0', '0'])
+    expect(statValues()).toEqual(['0', '0', '0', '0', '0'])
   })
 
   it('未读筛选下全部已读不保留已读行', async () => {
     await openNotifications()
     notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[0]], 1))
     await selectReadStatus(0)
+    notificationApi.list.mockResolvedValueOnce(listResponse([], 0))
+    notificationApi.unreadCount.mockResolvedValueOnce({ count: 0 })
     await allReadButton().trigger('click')
     await settle(wrapper)
-    expect(statValues()).toEqual(['0', '0', '0', '0'])
+    expect(statValues()).toEqual(['0', '0', '0', '0', '0'])
     expect(wrapper.find('.el-table__body-wrapper').text()).not.toContain('未读信息通知')
   })
 
@@ -190,12 +192,12 @@ describe('通知中心统计口径', () => {
     notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[2]], 187))
     notificationApi.unreadCount.mockResolvedValueOnce({ count: 9490 })
     await selectReadStatus(1)
-    expect(statValues()).toEqual(['187', '9490', '0', '0'])
+    expect(statValues()).toEqual(['187', '9490', '0', '0', '0'])
 
     if (completion === 'resolve') olderCount.resolve({ count: 9491 })
     else olderCount.reject(new Error('较早统计失败'))
     await settle(wrapper)
-    expect(statValues()).toEqual(['187', '9490', '0', '0'])
+    expect(statValues()).toEqual(['187', '9490', '0', '0', '0'])
   })
 
   it('旧列表返回不能覆盖较新筛选的列表和总数', async () => {
@@ -208,7 +210,7 @@ describe('通知中心统计口径', () => {
     olderList.resolve(listResponse([notifications()[0]], 9491))
     await settle(wrapper)
 
-    expect(statValues()).toEqual(['187', '9491', '0', '0'])
+    expect(statValues()).toEqual(['187', '9491', '0', '0', '0'])
     expect(wrapper.find('.el-table__body-wrapper').text()).toContain('已读平台通知')
     expect(wrapper.find('.el-table__body-wrapper').text()).not.toContain('未读信息通知')
     expect(notificationApi.unreadCount).toHaveBeenCalledTimes(2)
@@ -229,7 +231,7 @@ describe('通知中心统计口径', () => {
     expect(ElMessage.error).not.toHaveBeenCalled()
     newerList.resolve(listResponse([notifications()[2]], 187))
     await settle(wrapper)
-    expect(statValues()).toEqual(['187', '9491', '0', '0'])
+    expect(statValues()).toEqual(['187', '9491', '0', '0', '0'])
   })
 
   it('刷新已包含在途已读提交时不再次扣减全局未读', async () => {
@@ -288,6 +290,7 @@ describe('通知中心统计口径', () => {
     const olderCount = deferredResponse()
     notificationApi.unreadCount.mockImplementationOnce(() => olderCount.promise)
     await selectReadStatus('')
+    notificationApi.unreadCount.mockResolvedValue({ count: 0 })
     await allReadButton().trigger('click')
     await settle(wrapper)
     expect(unreadValue()).toBe('0')
@@ -315,10 +318,12 @@ describe('通知中心统计口径', () => {
     notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[2]], 187))
     await selectReadStatus(1)
     expect(allReadButton().attributes('disabled')).toBeUndefined()
+    notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[2]], 187))
+    notificationApi.unreadCount.mockResolvedValueOnce({ count: 0 })
     await allReadButton().trigger('click')
     await settle(wrapper)
     expect(notificationApi.markAllRead).toHaveBeenCalledExactlyOnceWith()
-    expect(statValues()).toEqual(['187', '0', '0', '0'])
+    expect(statValues()).toEqual(['187', '0', '0', '0', '0'])
     expect(allReadButton().attributes('disabled')).toBeDefined()
     expect(ElMessage.success).toHaveBeenCalledWith(i18n.global.t('已全部标记为已读'))
   })
@@ -326,6 +331,7 @@ describe('通知中心统计口径', () => {
   it('全局统计不可用时仍可将可见未读全部标记成功并显示零', async () => {
     notificationApi.unreadCount.mockRejectedValueOnce(new Error('模拟未读统计失败'))
     await openNotifications()
+    notificationApi.unreadCount.mockResolvedValueOnce({ count: 0 })
     await allReadButton().trigger('click')
     await settle(wrapper)
     expect(notificationApi.markAllRead).toHaveBeenCalledExactlyOnceWith()
@@ -352,17 +358,34 @@ describe('通知中心统计口径', () => {
     expect(unreadValue()).toBe('0')
   })
 
-  it('切换英文后仍显示四种统计范围，其余已配置语言提供中文兜底', async () => {
+  it('支持供应链线索类型筛选、标签与统计桶', async () => {
+    await openNotifications()
+    notificationApi.list.mockResolvedValueOnce(listResponse([
+      { id: 201, title: '供需线索通知', content: '线索内容', type: 'supply_chain_lead', source: 'local', is_read: false }
+    ], 1))
+    const typeFilter = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    typeFilter.vm.$emit('update:modelValue', 'supply_chain_lead')
+    typeFilter.vm.$emit('change', 'supply_chain_lead')
+    await settle(wrapper)
+    expect(notificationApi.list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, type: 'supply_chain_lead' })
+    const row = wrapper.find('.el-table__body-wrapper tbody tr')
+    expect(row.text()).toContain('供需线索通知')
+    expect(row.find('.el-tag').text()).toBe('供应链线索')
+    expect(row.find('.el-tag').classes()).toContain('el-tag--primary')
+    expect(statValues()).toEqual(['1', '9491', '0', '0', '1'])
+  })
+
+  it('切换英文后仍显示五种统计范围，其余已配置语言提供中文兜底', async () => {
     await openNotifications()
     i18n.global.locale.value = 'en'
     await settle(wrapper)
     expect(wrapper.findAll('.stats-row .stat-label').map(label => label.text())).toEqual([
-      'Matching notifications', 'All unread', 'Info on this page', 'Warnings on this page'
+      'Matching notifications', 'All unread', 'Info on this page', 'Warnings on this page', 'Supply chain leads on this page'
     ])
     for (const locale of i18n.global.availableLocales) {
       const labels = i18n.global.getLocaleMessage(locale).notificationCounts
       expect(labels, locale).toBeDefined()
-      expect(Object.keys(labels)).toEqual(['filteredTotal', 'globalUnread', 'pageInfo', 'pageWarnings', 'unavailable'])
+      expect(Object.keys(labels)).toEqual(['filteredTotal', 'globalUnread', 'pageInfo', 'pageWarnings', 'pageSupplyChainLeads', 'unavailable'])
     }
   })
 })

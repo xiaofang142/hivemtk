@@ -15,6 +15,7 @@ vi.mock('@/api/crm', () => ({ crmApi: { businessDictionary: vi.fn().mockResolved
 vi.mock('@/api/channelCatalog.js', () => ({ default: { catalog: async () => ({ channels: [], accounts: [] }) } }))
 vi.mock('@/api/channelAccount.js', () => ({ default: { listChannels: async () => [] } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: api.query }), useRouter: () => ({ push: api.push }) }))
+vi.mock('@/router', () => ({ ensureRouteLoaded: vi.fn(async () => {}) }))
 
 import Customer from '@/views/customer360/List.vue'
 import ChannelSelect from '@/components/ChannelSelect.vue'

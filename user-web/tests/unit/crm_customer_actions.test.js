@@ -165,6 +165,67 @@ describe('客户列表与详情', () => {
     expect(wrapper.text()).not.toContain('无合并记录')
   })
 
+  it('CRM 360 供应链资料库展示买卖双清单、结构化价格与证据', async () => {
+    const profileResponse = { customer_id: 'A', profile: { basic_info: { user_name: '甲用户' } }, sub_states: {} }
+    http.get.mockImplementation((url, params) => {
+      if (url === '/api/manage/crm/360/A') return Promise.resolve(profileResponse)
+      if (url === '/api/supply-chain/customer360') {
+        return Promise.resolve({
+          status: 'matched',
+          task_status: 'completed',
+          buyer: {
+            page: params?.buyer_page || 1,
+            page_size: 20,
+            total_items: 21,
+            total_customers: 1,
+            has_more: true,
+            items: [{
+              item_id: 'b1', customer_id: 'A', customer_name: '甲用户', role: 'buyer',
+              title: '采购需求甲', specification: '规格甲', price: '预算8000',
+              price_min: '7000', price_max: '8000', currency: 'CNY', unit: '项目',
+              source_account_id: 'acc-1', source_restricted: true, historical: true,
+              evidence: [{ excerpt: '原话甲', session_id: 's1', message_id: 'm1', author_id: 'a1' }],
+              matches: [{ pair_id: 'p1', counterpart: { customer_id: 'B', customer_name: '卖方乙', title: '服务乙', specification: '规格乙', price: '9000' } }],
+              visible_match_count: 1
+            }]
+          },
+          seller: {
+            page: params?.seller_page || 1,
+            page_size: 20,
+            total_items: 1,
+            total_customers: 1,
+            has_more: false,
+            items: [{
+              item_id: 's1', customer_id: 'A', customer_name: '甲用户', role: 'seller',
+              title: '服务甲', specification: '规格乙', price: '报价9000',
+              source_account_id: 'acc-2', source_restricted: false, historical: false,
+              evidence: [], matches: [], visible_match_count: 0
+            }]
+          }
+        })
+      }
+      return Promise.resolve({ list: [], total: 0 })
+    })
+    await mountPage(Profile360, '/crm/profile360/A')
+    await settle(wrapper)
+    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/customer360', expect.objectContaining({
+      customer_id: 'A', include_historical: false, buyer_page: 1, seller_page: 1
+    }))
+    const buyerText = wrapper.get('[data-testid="supply-chain-buyer-list"]').text()
+    expect(buyerText).toContain('采购需求甲')
+    expect(buyerText).toContain('规格甲')
+    expect(buyerText).toContain('预算8000 (CNY 7000-8000/项目)')
+    expect(buyerText).toContain('历史')
+    expect(buyerText).toContain('来源受限')
+    expect(buyerText).toContain('原话甲')
+    expect(buyerText).toContain('卖方乙')
+    expect(buyerText).toContain('可见匹配 1')
+    const sellerText = wrapper.get('[data-testid="supply-chain-seller-list"]').text()
+    expect(sellerText).toContain('服务甲')
+    expect(sellerText).toContain('报价9000')
+    expect(wrapper.find('[data-testid="supply-chain-buyer-pagination"]').exists()).toBe(true)
+  })
+
   it('请求只含一个编码后的客户 ID，拒绝展示错配资料和切换前的建议', async () => {
     http.get.mockResolvedValueOnce({ customer_id: 'B', profile: { basic_info: { user_name: '乙用户' } }, sub_states: {} })
     await mountPage(Profile360, '/crm/profile360/A%23a')

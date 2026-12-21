@@ -128,7 +128,8 @@
       "customer360": "Customer 360",
       "search": "Customer Search",
       "chat": "Chat Messages",
-      "lead": "Employee Leads"
+      "lead": "Employee Leads",
+      "assistant": "Assistant"
     },
     "common": {
       "id": "ID",
@@ -215,12 +216,17 @@
       "unread": "Unread",
       "opened": "Lead opened",
       "sourceClicked": "Source clicked",
+      "source_clicked": "Source clicked",
       "claim": "Claim",
+      "claimed": "Claimed",
       "qualified": "Mark qualified",
       "contacted": "Mark contacted",
       "dismiss": "Dismiss",
+      "dismissed": "Dismissed",
       "resolve": "Mark resolved",
+      "resolved": "Resolved",
       "reopen": "Reopen",
+      "reopened": "Reopened",
       "dismissTitle": "Dismiss lead",
       "dismissReason": "Dismissal reason",
       "dismissReasonPlaceholder": "Enter dismissal reason (required)",
@@ -259,7 +265,8 @@
       "processingTitle": "Items pending recognition",
       "processingDescription": "Supply-demand leads for this customer are being recognized. Try again later.",
       "noMatchTitle": "No visible matches",
-      "loadFailed": "Failed to load Customer 360"
+      "loadFailed": "Failed to load Customer 360",
+      "retry": "Retry"
     },
     "search": {
       "title": "Customer Search (Buy / Sell Leads)",

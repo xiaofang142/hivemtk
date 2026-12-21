@@ -60,12 +60,13 @@ func (n *Notification) TableName() string {
 
 // Notification 通知类型枚举
 const (
-	NotificationTypeInfo           = "info"
-	NotificationTypeWarning        = "warning"
-	NotificationTypeSuccess        = "success"
-	NotificationTypeAnnouncement   = "announcement"
-	NotificationTypeLeadDiscovered = "lead_discovered"
-	NotificationTypeBadCasePending = "bad_case_pending"
+	NotificationTypeInfo            = "info"
+	NotificationTypeWarning         = "warning"
+	NotificationTypeSuccess         = "success"
+	NotificationTypeAnnouncement    = "announcement"
+	NotificationTypeLeadDiscovered  = "lead_discovered"
+	NotificationTypeBadCasePending  = "bad_case_pending"
+	NotificationTypeSupplyChainLead = "supply_chain_lead"
 
 	// NotificationTypePlatformNotice 平台下发的站内消息。
 	//

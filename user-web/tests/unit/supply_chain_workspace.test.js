@@ -625,6 +625,8 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
       session_id: 'sess-1',
       message_id: 'msg-1'
     })
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).toContain('点击来源')
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).not.toContain('source_clicked')
   })
 
   it('认领、有效、联系、忽略必填原因、解决、重开分别触发业务处置并刷新状态与时间线', async () => {
@@ -700,6 +702,8 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     expect(supplyChainApi.markSupplyChainNotificationRead).not.toHaveBeenCalled()
     expect(supplyChainApi.clickSupplyChainSource).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="lead-timeline"]').text()).toContain('认领')
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).toContain('已忽略')
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).not.toContain('dismissed')
   })
 
   it('受限或单侧线索只显示安全泛化待办，不泄漏隐藏客户、规格价格和原话', async () => {
@@ -782,6 +786,7 @@ describe('供应链智能体工作台：个人助手入口', () => {
       evidence: [{ ref: 'ev-1', source: 'supply_chain', object_type: 'supply_chain_item', item_id: 'item-b1', customer_id: 'cust-jia', snippet: '需要上海美业投流' }]
     })
     await mountPage()
+    expect(wrapper.get('[data-testid="mode-assistant"]').text()).toBe('AI 助手')
     await wrapper.get('[data-testid="mode-assistant"]').trigger('click')
     await settle(wrapper)
     await wrapper.get('[data-testid="supply-chain-assistant-question"]').setValue('谁能承接甲的投流？')

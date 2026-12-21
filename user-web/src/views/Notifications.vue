@@ -91,6 +91,19 @@
           </div>
         </el-card>
       </el-col>
+      <el-col :span="6">
+        <el-card
+          shadow="hover"
+          class="stat-card stat-lead"
+        >
+          <div class="stat-value">
+            {{ (stats.byType || {}).supply_chain_lead || 0 }}
+          </div>
+          <div class="stat-label">
+            {{ $t('notificationCounts.pageSupplyChainLeads') }}
+          </div>
+        </el-card>
+      </el-col>
     </el-row>
 
     <el-card shadow="never">
@@ -139,6 +152,10 @@
               <el-option
                 label="待归因坏例"
                 value="bad_case_pending"
+              />
+              <el-option
+                label="供应链线索"
+                value="supply_chain_lead"
               />
             </el-select>
             <el-select
@@ -407,7 +424,7 @@ const detailLinkTarget = computed(() => (isExternalLink(current.value?.link) ? '
 const stats = ref({
   total: 0,
   unread: null,
-  byType: { info: 0, warning: 0, error: 0, success: 0, announcement: 0 }
+  byType: { info: 0, warning: 0, error: 0, success: 0, announcement: 0, supply_chain_lead: 0 }
 })
 
 const hasUnread = computed(() => (stats.value.unread || 0) > 0 || list.value.some(m => !m.is_read))
@@ -422,13 +439,14 @@ const typeLabel = (t) => {
     notification: '通知',
     platform_notice: '平台消息',
     lead_discovered: '线索发现',
-    bad_case_pending: '待归因坏例'
+    bad_case_pending: '待归因坏例',
+    supply_chain_lead: '供应链线索'
   }
   return map[t] || t || '通知'
 }
 
 const typeTagType = (t) => {
-  const map = { info: 'info', warning: 'warning', error: 'danger', success: 'success', announcement: 'primary', platform_notice: 'primary', lead_discovered: 'success', bad_case_pending: 'warning' }
+  const map = { info: 'info', warning: 'warning', error: 'danger', success: 'success', announcement: 'primary', platform_notice: 'primary', lead_discovered: 'success', bad_case_pending: 'warning', supply_chain_lead: 'primary' }
   return map[t] || 'info'
 }
 
@@ -500,7 +518,7 @@ const loadList = async () => {
 
 const computeStats = () => {
   stats.value.total = total.value
-  const byType = { info: 0, warning: 0, error: 0, success: 0, announcement: 0, platform_notice: 0 }
+  const byType = { info: 0, warning: 0, error: 0, success: 0, announcement: 0, platform_notice: 0, supply_chain_lead: 0 }
   list.value.forEach(m => {
     const t = m.type || 'info'
     byType[t] = (byType[t] || 0) + 1
@@ -611,6 +629,9 @@ onMounted(() => {
 .stat-unread .stat-value { color: #EF4444; }
 .stat-info .stat-value { color: #909399; }
 .stat-warning .stat-value { color: #F59E0B; }
+.stat-lead .stat-value { color: #409EFF; }
+.stats-row :deep(.el-col) { flex: 1 1 0 !important; max-width: none !important; }
+@media (max-width: 768px) { .stats-row :deep(.el-col) { flex-basis: calc(50% - 16px) !important; } }
 .detail-content {
   padding: 8px 0;
 }

@@ -140,6 +140,92 @@ describe('供应链能力接入既有入口', () => {
     expect(wrapper.find('[data-testid="supply-chain-buyer-list"]').exists()).toBe(false)
   })
 
+  it('客户 360 面板展示结构化价格、历史与受限标识，并独立翻页', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
+      status: 'matched',
+      task_status: 'completed',
+      buyer: {
+        page: 1,
+        page_size: 20,
+        total_items: 21,
+        total_customers: 1,
+        has_more: true,
+        items: [{ ...buyerItem, price: '预算8000', price_min: '7000', price_max: '8000', currency: 'CNY', unit: '项目', historical: true, source_restricted: true }]
+      },
+      seller: { page: 1, page_size: 20, total_items: 0, total_customers: 0, has_more: false, items: [] }
+    })
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-jia' })
+    const buyerText = wrapper.get('[data-testid="supply-chain-buyer-list"]').text()
+    expect(buyerText).toContain('预算8000 (CNY 7000-8000/项目)')
+    expect(buyerText).toContain('历史')
+    expect(buyerText).toContain('来源受限')
+    expect(wrapper.find('[data-testid="supply-chain-seller-pagination"]').exists()).toBe(false)
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection(
+      { buyer: [{ ...buyerItem, item_id: 'item-b2', title: '第二页需求' }], seller: [] }
+    ))
+    await wrapper.get('[data-testid="supply-chain-buyer-pagination"] .btn-next').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      include_historical: false,
+      buyer_page: 2,
+      seller_page: 1
+    }))
+    expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('第二页需求')
+  })
+
+  it('客户 360 面板加载失败提示可重试，旧客户迟到响应不覆盖新客户', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockRejectedValueOnce(new Error('网络中断'))
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-a' })
+    expect(wrapper.get('[data-testid="supply-chain-customer-error"]').text()).toContain('网络中断')
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection())
+    await wrapper.get('[data-testid="supply-chain-customer-retry"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('抖音投流需求')
+
+    const stale = Promise.withResolvers()
+    supplyChainApi.getSupplyChainCustomer360.mockReturnValueOnce(stale.promise)
+    await wrapper.setProps({ customerId: 'cust-old' })
+    await settle(wrapper)
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce(projection({
+      buyer: [{ ...buyerItem, title: '新客户需求' }],
+      seller: []
+    }))
+    await wrapper.setProps({ customerId: 'cust-new' })
+    await settle(wrapper)
+    stale.resolve(projection({ buyer: [{ ...buyerItem, title: '旧客户需求' }], seller: [] }))
+    await settle(wrapper)
+    const text = wrapper.get('[data-testid="supply-chain-buyer-list"]').text()
+    expect(text).toContain('新客户需求')
+    expect(text).not.toContain('旧客户需求')
+  })
+
+  it('客户 360 面板展示处理中、无匹配与查询失败状态', async () => {
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
+      status: 'no_visible_match', task_status: 'completed',
+      buyer: { total_items: 0, total_customers: 0, items: [] },
+      seller: { total_items: 0, total_customers: 0, items: [] }
+    })
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-empty' })
+    expect(wrapper.get('[data-testid="supply-chain-customer-empty"]').text()).toContain('暂无可见匹配')
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
+      status: 'processing', task_status: 'running',
+      buyer: { total_items: 0, total_customers: 0, items: [] },
+      seller: { total_items: 0, total_customers: 0, items: [] }
+    })
+    await wrapper.get('[data-testid="supply-chain-customer-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="supply-chain-customer-processing"]').text()).toContain('条目待识别')
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
+      status: 'failed', task_status: 'failed',
+      buyer: { total_items: 0, total_customers: 0, items: [] },
+      seller: { total_items: 0, total_customers: 0, items: [] }
+    })
+    await wrapper.get('[data-testid="supply-chain-customer-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="supply-chain-customer-failed"]').text()).toContain('供应链查询失败')
+  })
+
   it('沟通与聊天面板按客户加载原消息关联条目与匹配', async () => {
     await mountWithRouter(SupplyChainChatPanel, { customerId: 'cust-jia', sessionId: 'sess-1' })
     expect(supplyChainApi.getSupplyChainChat).not.toHaveBeenCalled()

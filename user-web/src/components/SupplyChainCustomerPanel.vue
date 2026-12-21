@@ -1,5 +1,6 @@
 <template>
   <section
+    v-loading="loading"
     class="supply-chain-customer-panel"
     data-testid="supply-chain-customer-panel"
   >
@@ -40,7 +41,16 @@
       type="error"
       :closable="false"
       show-icon
-    />
+    >
+      <el-button
+        link
+        type="primary"
+        data-testid="supply-chain-customer-retry"
+        @click="reload"
+      >
+        {{ t('supplyChain.workspace.customer360.retry') }}
+      </el-button>
+    </el-alert>
     <el-alert
       v-else-if="restricted"
       data-testid="supply-chain-customer-restricted"
@@ -128,7 +138,7 @@
                 {{ item.customer_name }}
               </el-button>
               · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
-              {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+              {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
             </div>
             <div
@@ -179,8 +189,23 @@
                 </el-button>
                 · {{ match.counterpart?.title }}
               </span>
-              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
+              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
             </div>
+          </div>
+          <div
+            v-if="data.buyer.total_items > data.buyer.page_size"
+            class="pager"
+            data-testid="supply-chain-buyer-pagination"
+          >
+            <el-pagination
+              small
+              layout="prev, pager, next"
+              :current-page="data.buyer.page"
+              :page-size="data.buyer.page_size"
+              :total="data.buyer.total_items"
+              :disabled="loading"
+              @current-change="changeBuyerPage"
+            />
           </div>
         </div>
         <div
@@ -231,7 +256,7 @@
                 {{ item.customer_name }}
               </el-button>
               · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
-              {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+              {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
             </div>
             <div
@@ -282,8 +307,23 @@
                 </el-button>
                 · {{ match.counterpart?.title }}
               </span>
-              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
+              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
             </div>
+          </div>
+          <div
+            v-if="data.seller.total_items > data.seller.page_size"
+            class="pager"
+            data-testid="supply-chain-seller-pagination"
+          >
+            <el-pagination
+              small
+              layout="prev, pager, next"
+              :current-page="data.seller.page"
+              :page-size="data.seller.page_size"
+              :total="data.seller.total_items"
+              :disabled="loading"
+              @current-change="changeSellerPage"
+            />
           </div>
         </div>
       </div>
@@ -309,14 +349,20 @@ const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
 const includeHistorical = ref(false)
+const buyerPage = ref(1)
+const sellerPage = ref(1)
 const data = ref(normalizeProjection({}))
+let loadVersion = 0
 
 const restricted = computed(() => data.value.status === 'restricted')
 
 function normalizePage(page) {
   return {
+    page: Math.max(1, Number(page?.page) || 1),
+    page_size: Math.max(1, Number(page?.page_size) || 20),
     total_items: Number(page?.total_items) || 0,
     total_customers: Number(page?.total_customers) || 0,
+    has_more: Boolean(page?.has_more),
     items: Array.isArray(page?.items) ? page.items : []
   }
 }
@@ -336,12 +382,35 @@ function errorText(failure) {
   return failure?.message || t('supplyChain.workspace.customer360.loadFailed')
 }
 
+function structuredPrice(item) {
+  const priceMin = item?.price_min ?? item?.priceMin ?? ''
+  const priceMax = item?.price_max ?? item?.priceMax ?? ''
+  const currency = item?.currency ?? ''
+  const unit = item?.unit ?? ''
+  if (priceMin === '' && priceMax === '' && currency === '' && unit === '') return ''
+  const range = priceMin && priceMax && String(priceMin) !== String(priceMax)
+    ? `${priceMin}-${priceMax}`
+    : String(priceMin || priceMax || '')
+  const amount = [currency, range].filter(Boolean).join(' ')
+  if (!amount) return unit ? String(unit) : ''
+  return unit ? `${amount}/${unit}` : amount
+}
+
+function priceText(item) {
+  const base = String(item?.price || '').trim()
+  const structured = structuredPrice(item)
+  if (base && structured) return `${base} (${structured})`
+  return base || structured
+}
+
 async function load() {
   const customerId = String(props.customerId || '').trim()
+  const version = ++loadVersion
   error.value = ''
   if (!customerId) {
     data.value = normalizeProjection({})
     loaded.value = false
+    loading.value = false
     return
   }
   loading.value = true
@@ -349,24 +418,45 @@ async function load() {
     const params = {
       customer_id: customerId,
       include_historical: includeHistorical.value,
-      buyer_page: 1,
+      buyer_page: buyerPage.value,
       buyer_page_size: 20,
-      seller_page: 1,
+      seller_page: sellerPage.value,
       seller_page_size: 20
     }
     if (props.sourceAccountId) params.account_id = props.sourceAccountId
-    data.value = normalizeProjection(await supplyChainApi.getSupplyChainCustomer360(params))
+    const projection = normalizeProjection(await supplyChainApi.getSupplyChainCustomer360(params))
+    if (version !== loadVersion) return
+    data.value = projection
+    buyerPage.value = projection.buyer.page
+    sellerPage.value = projection.seller.page
     loaded.value = true
   } catch (failure) {
+    if (version !== loadVersion) return
     data.value = normalizeProjection({})
     loaded.value = false
     error.value = errorText(failure)
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
 function reload() {
+  buyerPage.value = 1
+  sellerPage.value = 1
+  return load()
+}
+
+function changeBuyerPage(page) {
+  const target = Math.max(1, Number(page) || 1)
+  if (target === buyerPage.value) return
+  buyerPage.value = target
+  return load()
+}
+
+function changeSellerPage(page) {
+  const target = Math.max(1, Number(page) || 1)
+  if (target === sellerPage.value) return
+  sellerPage.value = target
   return load()
 }
 
@@ -411,12 +501,18 @@ onMounted(() => {
 })
 
 watch(() => [props.customerId, props.sourceAccountId], () => {
+  buyerPage.value = 1
+  sellerPage.value = 1
+  data.value = normalizeProjection({})
+  loaded.value = false
+  error.value = ''
   if (props.autoLoad) load()
+  else loadVersion++
 })
 </script>
 
 <style scoped>
-.supply-chain-customer-panel { margin-top: 12px; }
+.supply-chain-customer-panel { margin-top: 12px; min-height: 80px; }
 .panel-head, .list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .panel-hint, .muted { color: #909399; font-size: 12px; }
 .panel-actions { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
@@ -425,5 +521,6 @@ watch(() => [props.customerId, props.sourceAccountId], () => {
 .item-card { border-top: 1px solid #ebeef5; margin-top: 8px; padding-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .item-head, .evidence-line, .match-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .empty-text { padding: 12px 0; color: #909399; text-align: center; }
+.pager { display: flex; justify-content: flex-end; margin-top: 8px; }
 @media (max-width: 900px) { .dual-lists { grid-template-columns: minmax(0, 1fr); } }
 </style>

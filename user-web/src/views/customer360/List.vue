@@ -730,6 +730,13 @@ const resetCustomerSelection = (customerId = null) => {
   submittingContact.value = false
 }
 
+const routeQueryCustomerId = () => {
+  const id = route.query?.id
+  return typeof id === 'string' ? id.trim() : ''
+}
+
+const customerSelectionMatches = (id) => selectingId.value === id || (current.value?.id != null && String(current.value.id) === id)
+
 const selectCustomer = async (row) => {
   resetCustomerSelection(row.id)
   const selectionVersion = customerSelectionVersion
@@ -760,6 +767,18 @@ const selectCustomer = async (row) => {
     if (!isUserReportedError(failure)) ElMessage.error(failure?.message || filterText('loadFailed'))
   }
 }
+
+const syncRouteCustomer = () => {
+  const id = routeQueryCustomerId()
+  if (!id) {
+    resetCustomerSelection()
+    return
+  }
+  if (customerSelectionMatches(id)) return
+  return selectCustomer({ id })
+}
+
+watch(() => route.query?.id, syncRouteCustomer)
 
 const contactCustomer = () => {
   contactForm.value = { content: '' }
@@ -865,8 +884,8 @@ onMounted(async () => {
   catalog.ensure()
   const initialRequest = await loadCustomers()
   if (initialRequest !== listRequestVersion) return
-  const id = route.query?.id
-  if (typeof id === 'string' && id) await selectCustomer({ id })
+  const id = routeQueryCustomerId()
+  if (id && !customerSelectionMatches(id)) await selectCustomer({ id })
 })
 </script>
 

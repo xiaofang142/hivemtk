@@ -382,7 +382,7 @@ func supplyChainOutboxSenderConfigFromEnv(database *gorm.DB) service.SupplyChain
 				}
 				if !service.NotifyBusiness(ctx, &model.Notification{
 					TenantID: request.TenantID, UserID: request.EmployeeUserID,
-					Type: "supply_chain_lead", Title: request.Title, Content: request.Body,
+					Type: model.NotificationTypeSupplyChainLead, Title: request.Title, Content: request.Body,
 					Link: request.DetailLink, Source: model.NotificationSourceLocal,
 					Level: model.NotificationLevelInfo, Metadata: string(metadata),
 				}) {

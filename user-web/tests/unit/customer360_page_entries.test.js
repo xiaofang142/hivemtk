@@ -28,6 +28,7 @@ vi.mock('@/stores/channelCatalog', () => ({
   })
 }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ push }) }))
+vi.mock('@/router', () => ({ ensureRouteLoaded: vi.fn(async () => {}) }))
 
 import CustomerList from '@/views/customer360/List.vue'
 import i18n from '@/i18n'
