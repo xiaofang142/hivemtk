@@ -2494,7 +2494,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 
 ### 线上发布
 - 后端（链A）：从 clean worktree（HEAD=27f7ced6b）执行 `deploy/deploy-api.sh`；二进制 sha256=`e9d7b6eac3375240…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-165951`；容器启动 `2026-12-21T09:01:57.535566245Z`；容器内/公网健康检查通过，默认口令探针 GREEN；无新增迁移。
-- 前端：本轮仅后端/前端源码修复中的前端变更需链D另发（未执行链D构建同步）；用户可见前端修复需前端发版后生效。
+- 前端（链D）：buildId=`f8ea90734-1797843923426`，buildTime=`2026-12-21T09:05:40.599Z`，入口 `assets/index-BzSzydQn.js`；快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261221-170709.tgz`。本地/远端 index 入口一致（`assets/index-BzSzydQn.js`）；`.user.ini` rsync 权限告警无害（宝塔保护）。
 
 ### 验证与说明
 - 本地：gofmt/go vet/定向 go test（编译通过）/前端 eslint/vitest/一次 vite build 通过；部分 DB 用例受本机 POSTGRES 测试库门禁未实跑（非编译回归）。
