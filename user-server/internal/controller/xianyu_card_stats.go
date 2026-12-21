@@ -85,8 +85,7 @@ func (c *XianyuCardStatsController) GetCardStats(ctx *gin.Context) {
 	}
 
 	raw, err := c.service.GetCardStatsRaw(ctx.Request.Context(), uint(cardID), filter.StartDate, filter.EndDate)
-	if err != nil {
-		response.Error(ctx, http.StatusInternalServerError, response.ErrGetFailed)
+	if HandleDBError(ctx, err, "获取闲鱼卡片统计") {
 		return
 	}
 	chart, err := xianyuStatsChart(raw.StatsByDate, filter.GroupBy)
@@ -162,7 +161,7 @@ func (c *XianyuCardStatsController) GetOverallStats(ctx *gin.Context) {
 	}
 	stats, err := c.service.GetOverallStatsRaw(ctx.Request.Context(), filter.StartDate, filter.EndDate)
 	if err != nil {
-		response.Error(ctx, http.StatusInternalServerError, response.ErrGetFailed)
+		response.ErrorFromDB(ctx, err, "获取闲鱼卡片总体统计失败")
 		return
 	}
 	chart, err := xianyuStatsChart(stats.StatsByDate, filter.GroupBy)

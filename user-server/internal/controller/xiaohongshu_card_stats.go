@@ -48,8 +48,15 @@ func (c *XiaohongshuCardStatsController) GetCardStats(ctx *gin.Context) {
 		req.StartDate = timeutil.BusinessDate(now.AddDate(0, 0, -7))
 	}
 
-	if req.GroupBy == "" {
+	switch req.GroupBy {
+	case "day", "week", "month":
+	default:
 		req.GroupBy = "day"
+	}
+
+	if req.StartDate != "" && req.EndDate != "" && req.StartDate > req.EndDate {
+		response.Error(ctx, 400, "无效的统计参数", "start_date 不能晚于 end_date")
+		return
 	}
 
 	stats, err := c.statsService.GetCardStats(ctx.Request.Context(), req)
@@ -77,8 +84,15 @@ func (c *XiaohongshuCardStatsController) GetOverallStats(ctx *gin.Context) {
 		req.StartDate = timeutil.BusinessDate(now.AddDate(0, 0, -30))
 	}
 
-	if req.GroupBy == "" {
+	switch req.GroupBy {
+	case "day", "week", "month":
+	default:
 		req.GroupBy = "day"
+	}
+
+	if req.StartDate != "" && req.EndDate != "" && req.StartDate > req.EndDate {
+		response.Error(ctx, 400, "无效的统计参数", "start_date 不能晚于 end_date")
+		return
 	}
 
 	stats, err := c.statsService.GetOverallStats(ctx.Request.Context(), req)

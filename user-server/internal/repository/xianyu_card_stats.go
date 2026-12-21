@@ -47,6 +47,7 @@ type CardOverallStatsResult struct {
 
 // XianyuCardStatsRepository 闲鱼卡片统计仓库接口
 type XianyuCardStatsRepository interface {
+	GetCardByID(ctx context.Context, cardID uint) (*model.XianyuCard, error)
 	GetCardStats(ctx context.Context, cardID uint, startDate, endDate time.Time) (*CardStatsResult, error)
 	GetOverallStats(ctx context.Context, startDate, endDate time.Time) (*CardOverallStatsResult, error)
 	RecordActivity(ctx context.Context, cardID uint, activityType, ip, userAgent, referer string) error
@@ -59,6 +60,14 @@ type xianyuCardStatsRepository struct {
 // NewXianyuCardStatsRepository 创建闲鱼卡片统计仓库
 func NewXianyuCardStatsRepository(db *gorm.DB) XianyuCardStatsRepository {
 	return &xianyuCardStatsRepository{db: db}
+}
+
+func (r *xianyuCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.XianyuCard, error) {
+	var card model.XianyuCard
+	if err := r.db.WithContext(ctx).First(&card, cardID).Error; err != nil {
+		return nil, err
+	}
+	return &card, nil
 }
 
 func (r *xianyuCardStatsRepository) GetCardStats(ctx context.Context, cardID uint, startDate, endDate time.Time) (*CardStatsResult, error) {
