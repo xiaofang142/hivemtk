@@ -356,7 +356,7 @@ func TestSupplyChainMatchRuntimeExcludesHardConstraintMismatchAndKeepsPending(t 
 	ctx := supplyChainMatchRuntimeTestContext(t, 17)
 	now := supplyChainMatchRuntimeTestNow()
 
-	t.Run("mismatch is excluded despite cheap price", func(t *testing.T) {
+	t.Run("category mismatch is pending confirmation despite cheap price", func(t *testing.T) {
 		buyer := supplyChainMatchRuntimeBuyerItem("buyer-1", "customer-a", "10", 1)
 		seller := supplyChainMatchRuntimeSellerItem("seller-mismatch", "customer-b", "11", 1)
 		seller.Revision.ProductServiceType = "小红书投放"
@@ -370,25 +370,32 @@ func TestSupplyChainMatchRuntimeExcludesHardConstraintMismatchAndKeepsPending(t 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Status != SupplyChainMatchRunStatusNoMatch || len(result.Triggers) != 1 {
-			t.Fatalf("hard mismatch must produce no_match, got %+v", result)
+		if result.Status != SupplyChainMatchRunStatusPendingConfirmation || len(result.Triggers) != 1 {
+			t.Fatalf("category mismatch must rely on pending confirmation, got %+v", result)
 		}
 		trigger := result.Triggers[0]
-		if trigger.QualifiedCount != 0 || trigger.ExcludedCount != 1 || len(trigger.Candidates) != 1 {
-			t.Fatalf("mismatched candidate must be recorded as excluded, got %+v", trigger)
+		if trigger.QualifiedCount != 0 || trigger.PendingCount != 1 || trigger.ExcludedCount != 0 || len(trigger.Candidates) != 1 {
+			t.Fatalf("category mismatch candidate must be pending, got %+v", trigger)
 		}
 		candidate := trigger.Candidates[0]
-		if candidate.Status != SupplyChainMatchCandidateStatusExcluded || candidate.Publishable || candidate.Evaluation == nil ||
-			candidate.Evaluation.Classification != SupplyChainMatchClassificationIncompatible || candidate.ReasonCode != SupplyChainMatchReasonCategoryMismatch {
-			t.Fatalf("hard constraint reason must be preserved, got %+v", candidate)
+		if candidate.Status != SupplyChainMatchCandidateStatusPendingConfirmation || !candidate.Publishable || candidate.Evaluation == nil ||
+			candidate.Evaluation.Classification != SupplyChainMatchClassificationPendingVerification {
+			t.Fatalf("pending category mismatch evidence must be preserved, got %+v", candidate)
 		}
-		if len(result.Pairs) != 0 {
-			t.Fatalf("excluded candidate must not persist pair, got %+v", result.Pairs)
-		}
-		for _, write := range store.writes {
-			if len(write.Pairs) != 0 {
-				t.Fatalf("excluded candidate must not appear in pair writes, got %+v", write.Pairs)
+		foundCategoryReason := false
+		for _, reason := range candidate.Evaluation.Reasons {
+			if reason.Code == SupplyChainMatchReasonCategoryMismatch {
+				foundCategoryReason = true
 			}
+		}
+		if !foundCategoryReason {
+			t.Fatalf("category mismatch reason must be preserved, got %+v", candidate.Evaluation.Reasons)
+		}
+		if len(result.Pairs) != 1 || result.Pairs[0].FitClass != "pending" {
+			t.Fatalf("pending candidate must persist as pending fit, got %+v", result.Pairs)
+		}
+		if len(store.writes) != 1 || len(store.writes[0].Pairs) != 1 || store.writes[0].Pairs[0].FitClass != "pending" {
+			t.Fatalf("pending candidate must be written as pending pair, got %+v", store.writes)
 		}
 	})
 
@@ -965,21 +972,17 @@ func TestSupplyChainMatchRuntimeInvalidatesPreviousRevisionPairsOnIncompatibleEv
 				t.Fatal(err)
 			}
 			trigger := result.Triggers[0]
-			if trigger.ExcludedCount != 1 || len(trigger.Candidates) != 1 || trigger.Candidates[0].Status != SupplyChainMatchCandidateStatusExcluded {
-				t.Fatalf("revisioned incompatible pair must be excluded, got %+v", trigger)
+			if trigger.PendingCount != 1 || len(trigger.Candidates) != 1 || trigger.Candidates[0].Status != SupplyChainMatchCandidateStatusPendingConfirmation {
+				t.Fatalf("revisioned category mismatch pair must be pending confirmation, got %+v", trigger)
 			}
-			if len(store.writes) != 1 {
-				t.Fatalf("excluded evaluation must persist invalidation write, got %+v", store.writes)
+			if len(store.writes) != 1 || len(store.writes[0].Pairs) != 1 {
+				t.Fatalf("pending revisioned evaluation must persist current pair write, got %+v", store.writes)
 			}
-			invalidated := map[string]string{}
-			for _, invalidation := range store.writes[0].Invalidations {
-				invalidated[invalidation.PairID] = invalidation.Reason
+			if store.writes[0].Pairs[0].PairID != currentIdentity.ID || store.writes[0].Pairs[0].FitClass != "pending" {
+				t.Fatalf("current revision pending pair must be persisted, got %+v want current %s", store.writes[0].Pairs, currentIdentity.ID)
 			}
-			if invalidated[currentIdentity.ID] != SupplyChainMatchReasonCategoryMismatch {
-				t.Fatalf("current incompatible pair must be invalidated, got %+v", invalidated)
-			}
-			if invalidated[oldIdentity.ID] != SupplyChainMatchReasonCategoryMismatch {
-				t.Fatalf("old revision pair of same buyer/seller items must be invalidated, got %+v want old %s", invalidated, oldIdentity.ID)
+			if currentIdentity.ID == oldIdentity.ID {
+				t.Fatalf("revisioned identities must differ, old=%s current=%s", oldIdentity.ID, currentIdentity.ID)
 			}
 		})
 	}

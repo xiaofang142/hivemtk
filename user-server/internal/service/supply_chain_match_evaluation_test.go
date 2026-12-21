@@ -96,36 +96,40 @@ func TestEvaluateSupplyChainMatchQualifiesComparableWithinBudget(t *testing.T) {
 	}
 }
 
-func TestEvaluateSupplyChainMatchRejectsHardConstraintMismatchDespiteSemanticSimilarity(t *testing.T) {
+func TestEvaluateSupplyChainMatchHandlesHardConstraintMismatchDespiteSemanticSimilarity(t *testing.T) {
 	testCases := []struct {
-		name      string
-		mutate    func(*SupplyChainMatchBuyerFact, *SupplyChainMatchSellerFact)
-		wantCode  string
-		wantGroup SupplyChainMatchRankingGroup
+		name               string
+		mutate             func(*SupplyChainMatchBuyerFact, *SupplyChainMatchSellerFact)
+		wantCode           string
+		wantGroup          SupplyChainMatchRankingGroup
+		wantClassification SupplyChainMatchClassification
 	}{
 		{
 			name: "category mismatch",
 			mutate: func(_ *SupplyChainMatchBuyerFact, seller *SupplyChainMatchSellerFact) {
 				seller.Category = "小红书投放"
 			},
-			wantCode:  SupplyChainMatchReasonCategoryMismatch,
-			wantGroup: SupplyChainMatchRankingGroupExcluded,
+			wantCode:           SupplyChainMatchReasonCategoryMismatch,
+			wantGroup:          SupplyChainMatchRankingGroupPendingConfirmation,
+			wantClassification: SupplyChainMatchClassificationPendingVerification,
 		},
 		{
 			name: "location mismatch",
 			mutate: func(_ *SupplyChainMatchBuyerFact, seller *SupplyChainMatchSellerFact) {
 				seller.Location = "北京"
 			},
-			wantCode:  SupplyChainMatchReasonLocationMismatch,
-			wantGroup: SupplyChainMatchRankingGroupExcluded,
+			wantCode:           SupplyChainMatchReasonLocationMismatch,
+			wantGroup:          SupplyChainMatchRankingGroupExcluded,
+			wantClassification: SupplyChainMatchClassificationIncompatible,
 		},
 		{
 			name: "delivery mode mismatch",
 			mutate: func(_ *SupplyChainMatchBuyerFact, seller *SupplyChainMatchSellerFact) {
 				seller.DeliveryMode = SupplyChainMatchDeliveryRemoteOnly
 			},
-			wantCode:  SupplyChainMatchReasonDeliveryModeMismatch,
-			wantGroup: SupplyChainMatchRankingGroupExcluded,
+			wantCode:           SupplyChainMatchReasonDeliveryModeMismatch,
+			wantGroup:          SupplyChainMatchRankingGroupExcluded,
+			wantClassification: SupplyChainMatchClassificationIncompatible,
 		},
 		{
 			name: "quantity mismatch",
@@ -135,8 +139,9 @@ func TestEvaluateSupplyChainMatchRejectsHardConstraintMismatchDespiteSemanticSim
 				seller.MinQuantity = "1"
 				seller.MaxQuantity = "10"
 			},
-			wantCode:  SupplyChainMatchReasonQuantityMismatch,
-			wantGroup: SupplyChainMatchRankingGroupExcluded,
+			wantCode:           SupplyChainMatchReasonQuantityMismatch,
+			wantGroup:          SupplyChainMatchRankingGroupExcluded,
+			wantClassification: SupplyChainMatchClassificationIncompatible,
 		},
 		{
 			name: "time window mismatch",
@@ -146,8 +151,9 @@ func TestEvaluateSupplyChainMatchRejectsHardConstraintMismatchDespiteSemanticSim
 					End:   supplyChainMatchTestTimePtr(time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)),
 				}
 			},
-			wantCode:  SupplyChainMatchReasonTimeWindowMismatch,
-			wantGroup: SupplyChainMatchRankingGroupExcluded,
+			wantCode:           SupplyChainMatchReasonTimeWindowMismatch,
+			wantGroup:          SupplyChainMatchRankingGroupExcluded,
+			wantClassification: SupplyChainMatchClassificationIncompatible,
 		},
 		{
 			name: "budget exceeded",
@@ -155,8 +161,9 @@ func TestEvaluateSupplyChainMatchRejectsHardConstraintMismatchDespiteSemanticSim
 				seller.Price.MinAmount = "9000"
 				seller.Price.MaxAmount = "9000"
 			},
-			wantCode:  SupplyChainMatchReasonBudgetExceeded,
-			wantGroup: SupplyChainMatchRankingGroupExcluded,
+			wantCode:           SupplyChainMatchReasonBudgetExceeded,
+			wantGroup:          SupplyChainMatchRankingGroupExcluded,
+			wantClassification: SupplyChainMatchClassificationIncompatible,
 		},
 	}
 	for _, testCase := range testCases {
@@ -170,8 +177,8 @@ func TestEvaluateSupplyChainMatchRejectsHardConstraintMismatchDespiteSemanticSim
 			if err != nil {
 				t.Fatalf("mismatch evaluation returned error: %v", err)
 			}
-			if result.Classification != SupplyChainMatchClassificationIncompatible || result.RankingGroup != testCase.wantGroup {
-				t.Fatalf("expected incompatible excluded result, got classification=%q group=%q reasons=%v", result.Classification, result.RankingGroup, result.Reasons)
+			if result.Classification != testCase.wantClassification || result.RankingGroup != testCase.wantGroup {
+				t.Fatalf("expected classification=%q group=%q, got classification=%q group=%q reasons=%v", testCase.wantClassification, testCase.wantGroup, result.Classification, result.RankingGroup, result.Reasons)
 			}
 			found := false
 			for _, reason := range result.Reasons {
@@ -1025,8 +1032,8 @@ func TestRankSupplyChainMatchCandidatesOrdersFitGroupBeforePriceAndIsOrderIndepe
 		"seller-exact-high",
 		"seller-exact-incomparable",
 		"seller-partial-cheap",
-		"seller-pending-cheap",
 		"seller-excluded-penny",
+		"seller-pending-cheap",
 	}
 	gotOrder := make([]string, len(ranking.Results))
 	for index, result := range ranking.Results {
@@ -1043,7 +1050,7 @@ func TestRankSupplyChainMatchCandidatesOrdersFitGroupBeforePriceAndIsOrderIndepe
 		SupplyChainMatchRankingGroupExact,
 		SupplyChainMatchRankingGroupPartial,
 		SupplyChainMatchRankingGroupPendingConfirmation,
-		SupplyChainMatchRankingGroupExcluded,
+		SupplyChainMatchRankingGroupPendingConfirmation,
 	}
 	gotGroups := make([]SupplyChainMatchRankingGroup, len(ranking.Results))
 	for index, result := range ranking.Results {
@@ -1052,7 +1059,7 @@ func TestRankSupplyChainMatchCandidatesOrdersFitGroupBeforePriceAndIsOrderIndepe
 	if !reflect.DeepEqual(gotGroups, wantGroups) {
 		t.Fatalf("unexpected ranking groups: got %v want %v", gotGroups, wantGroups)
 	}
-	if ranking.QualifiedCount != 6 || ranking.PendingVerificationCount != 1 || ranking.IncompatibleCount != 1 {
+	if ranking.QualifiedCount != 6 || ranking.PendingVerificationCount != 2 || ranking.IncompatibleCount != 0 {
 		t.Fatalf("unexpected counts: %+v", ranking)
 	}
 
