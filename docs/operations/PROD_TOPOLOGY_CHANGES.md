@@ -2470,3 +2470,33 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 页面：打开买方客户 360 的「供应链需求与资源」面板显示买方条目与匹配对方「线上验收卖方」；点击匹配对方按钮跳转到 `https://work.xapptool.cn/#/customer360/list?id=b4e6be29-404b-48de-9fd0-603c877cdf36&tab=supplyChain` 并显示卖方客户页。回到买方页面点击证据「CRM 来源历史」跳转到 `tab=communications` 且带 `account_id=45&session_id=sc-online-conv-1221123132-buyer2&message_id=166123&author_id=sc-online-buyer2-1221123132`，沟通记录自动加载并显示关联条目、可见匹配 2 与匹配对方链接；点击沟通面板匹配对方按钮跳转到卖方客户 UUID 页面。
 - 通知完整链接：生产 `FRONTEND_URL=https://work.xapptool.cn`，参数中心非 https 默认值已由 `5c5e90a25` 回退逻辑忽略；新增单测验证输出为 `https://work.xapptool.cn/#/supply-chain/notifications/<event>/recipients/<recipient>` 且通过模板链接校验，不指向 API 域。本轮未发送新的真实外发消息。
 - 说明：未覆盖其他会话未提交的 `AGENTS.md`、`supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go` 及并行前端改动。
+
+## 2026-12-21 UI审计修复发布（G01-G10 昨日审计问题批量修复）
+
+### 代码提交（已推送 gitee-upstream/upstream master）
+- `c8dc53f44` fix(ui): G04 R050/R052/R053 未知问题详情解包、评分字段对齐、反馈事件类型过滤与Bandit计数字段
+- `b68d38ed0` fix(ui): G04 R054/R055/R049 SOP/话术模板契约兼容归一化、对话记忆异议格式化
+- `dcb543849` fix(ui): G05 R111/R120/R271 SOP模板状态列/评估集题量回填/Agent回填（R127确认为既有32f2f13ae已修）
+- `828592b2d` fix(ui): G07 R099/R108 Telegram Gate表单校验、工作流定义校验400与前端防双toast
+- `af9e883b4` fix(crm): G02 R018/R023 客户画像/线索挖掘Update合并保留未提交字段、CRM公司下拉去重
+- `a3f0615f0` fix(geo): G06 R136/R135/R158 Schema模板后端过滤、部署路径提示对齐、内容格式归因日期口径
+- `fae24d7f2` fix(notification): G10 R005 通知已读可见范围与列表一致、标记后回拉真值
+- `168932318` fix(auth): G10 注册/资料纯空白校验（R001/R002/R004密码显隐已由34ff6f6f4覆盖）
+- `274a153ed` fix(dashboard): G08 R160 大屏构建路由契约修复（SPA跳转不残留）
+- `847f68b4b` fix(crm): G02 R016/R024/R031 客户360跳转、标签类型回填兼容、销售快捷入口路由修正
+- `896250cbb` fix(geo): G06 R131/R145/R134/R138同根因 品牌清空语义、模型空值不回填、Pusher保存后刷新
+- `9189015c8` fix(faq): G05 R251 FAQ入口卡片整卡可点
+- `df374d516` fix(geo): G06 R137 竞品名trim与后端必填校验、前端去重toast
+- `1374acf54` fix(crm): G02 R035/R240/R241 员工列表ID/姓名兼容、去重范围提示、来源追溯说明弹窗
+- `2458fe32d` fix(geo): G06 R143 知识库上传10MB客户端上限与重入防重复提示
+- `0123219a1` fix(cards): G07 R285/R286 闲鱼卡片统计不存在返回404、小红书group_by/日期倒序校验对齐
+- `27f7ced6b` fix(geo): 修复geo-run品牌字段指针类型（适配R131 Brand *string）
+
+### 线上发布
+- 后端（链A）：从 clean worktree（HEAD=27f7ced6b）执行 `deploy/deploy-api.sh`；二进制 sha256=`e9d7b6eac3375240…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261221-165951`；容器启动 `2026-12-21T09:01:57.535566245Z`；容器内/公网健康检查通过，默认口令探针 GREEN；无新增迁移。
+- 前端：本轮仅后端/前端源码修复中的前端变更需链D另发（未执行链D构建同步）；用户可见前端修复需前端发版后生效。
+
+### 验证与说明
+- 本地：gofmt/go vet/定向 go test（编译通过）/前端 eslint/vitest/一次 vite build 通过；部分 DB 用例受本机 POSTGRES 测试库门禁未实跑（非编译回归）。
+- 未触碰他人未提交改动：`AGENTS.md`、`supply_chain_*` 系列。
+- 受限/待产品确认：R142 无删除入口（产品缺口，残留优化记录待核实清理）；R037/R038 路由重定向/未注册；R122/R123/R007/R008/R096-R098 等真实凭据/外发/网关副作用阻塞；测试数据残留（R138品牌e7ba4687-...、R108 draft ID9、G05 p5-1219）待按目标实例核实后清理。
