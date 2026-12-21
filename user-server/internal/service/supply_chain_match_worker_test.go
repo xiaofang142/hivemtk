@@ -339,6 +339,8 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 		&model.SupplyChainItemEvidence{},
 		&model.SupplyChainTask{},
 		&model.SupplyChainTaskItem{},
+		&model.SupplyChainMatchTaskState{},
+		&model.SupplyChainMatchItemTrigger{},
 		&model.SupplyChainMatchPair{},
 		&model.SupplyChainRecommendationContribution{},
 		&model.SupplyChainNotificationEvent{},
@@ -360,6 +362,9 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 		t.Fatal(err)
 	}
 	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 701)); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.NewSupplyChainMatchItemTriggersMigration(database).Up(tenant.WithTenantID(context.Background(), 701)); err != nil {
 		t.Fatal(err)
 	}
 	fixture := &supplyChainRuntimeFixture{
@@ -541,7 +546,7 @@ func (fixture *supplyChainRuntimeFixture) config(visibility SupplyChainNotificat
 		matchRepository, scopeReader, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db), fixture.clock,
 	)
 	return SupplyChainMatchWorkerConfig{
-		Enabled: true, Store: matchRepository, Recall: matchRepository,
+		Enabled: true, Store: matchRepository, ItemTriggers: matchRepository, Recall: matchRepository,
 		ScopeVerifier: verifier, AccessAuthorizer: accessAuthorizer,
 		PublicationRepository:        repository.NewSupplyChainNotificationPublicationRepositoryWithDB(fixture.db),
 		PublicationContextRepository: repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(fixture.db),

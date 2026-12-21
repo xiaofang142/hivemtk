@@ -80,7 +80,7 @@ func (repository *supplyChainItemRepository) CreateManualSupplyChainItem(ctx con
 	}
 	item := &model.SupplyChainItem{
 		ID: uuid.NewString(), TenantID: tenantID, CustomerID: write.CustomerID, Role: write.Role,
-		SourceAccountID: write.SourceAccountID, PrincipalType: "unknown", Status: write.Status,
+		SourceAccountID: write.SourceAccountID, PrincipalType: "self", Status: write.Status,
 		CurrentRevision: 1, SubstantiveRevision: 1, ValidFrom: write.ValidFrom, ValidUntil: write.ValidUntil,
 	}
 	err := repository.database.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
@@ -101,7 +101,10 @@ func (repository *supplyChainItemRepository) CreateManualSupplyChainItem(ctx con
 		if err := transaction.Create(&evidence).Error; err != nil {
 			return err
 		}
-		return appendSupplyChainRevisionDerivedState(transaction, tenantID, item, 1, evidence)
+		if err := appendSupplyChainRevisionDerivedState(transaction, tenantID, item, 1, evidence); err != nil {
+			return err
+		}
+		return upsertSupplyChainMatchItemTrigger(transaction, tenantID, item, time.Now().UTC())
 	})
 	if err != nil {
 		return nil, err
@@ -167,7 +170,7 @@ func (repository *supplyChainItemRepository) AppendManualSupplyChainRevision(ctx
 		updated.Status = write.Status
 		updated.ValidFrom = write.ValidFrom
 		updated.ValidUntil = write.ValidUntil
-		return nil
+		return upsertSupplyChainMatchItemTrigger(transaction, tenantID, &updated, time.Now().UTC())
 	})
 	if err != nil {
 		return nil, err
@@ -252,7 +255,7 @@ func (repository *supplyChainItemRepository) transitionSupplyChainItemStatus(ctx
 		}
 		updated.CurrentRevision = nextRevisionNumber
 		updated.Status = status
-		return nil
+		return upsertSupplyChainMatchItemTrigger(transaction, tenantID, &updated, time.Now().UTC())
 	})
 	if err != nil {
 		return nil, err

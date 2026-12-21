@@ -90,6 +90,7 @@ type SupplyChainMatchPairInvalidation struct {
 type SupplyChainMatchRunWrite struct {
 	TenantID      uint
 	TaskID        string
+	ItemID        string
 	ScopeID       string
 	ScopeVersion  uint
 	GroupID       string
@@ -113,6 +114,7 @@ type SupplyChainMatchRunPersistResult struct {
 }
 
 type SupplyChainMatchRunRepository interface {
+	SupplyChainMatchItemTriggerRepository
 	LoadSupplyChainMatchTask(context.Context, uint, string) (*model.SupplyChainTask, error)
 	LoadSupplyChainMatchScopeAuthorization(context.Context, uint, string, uint) (*model.SupplyChainMatchScopeAuthorization, error)
 	ListSupplyChainMatchTaskItemIDs(context.Context, uint, string) ([]string, error)
@@ -558,9 +560,14 @@ func supplyChainMatchRunTenantContext(ctx context.Context, tenantID uint) bool {
 }
 
 func validSupplyChainMatchRunWrite(write SupplyChainMatchRunWrite) bool {
-	if write.TenantID == 0 || strings.TrimSpace(write.TaskID) == "" || strings.TrimSpace(write.ScopeID) == "" ||
+	hasTask := strings.TrimSpace(write.TaskID) != ""
+	hasItem := strings.TrimSpace(write.ItemID) != ""
+	if write.TenantID == 0 || strings.TrimSpace(write.ScopeID) == "" ||
 		write.ScopeVersion == 0 || strings.TrimSpace(write.GroupID) == "" || write.GroupVersion == 0 ||
-		len(write.Pairs) == 0 && len(write.Invalidations) == 0 {
+		len(write.Pairs) == 0 && len(write.Invalidations) == 0 || hasTask == hasItem {
+		return false
+	}
+	if hasItem && !validSupplyChainMatchRunIdentifier(write.ItemID, 64) {
 		return false
 	}
 	return true
@@ -587,21 +594,39 @@ func validateSupplyChainMatchRunCurrentScope(transaction *gorm.DB, write SupplyC
 	if err != nil {
 		return nil, fmt.Errorf("%w: scope accounts invalid", ErrSupplyChainMatchRunAuthorizationDenied)
 	}
-	var task model.SupplyChainTask
+	if write.TaskID != "" {
+		var task model.SupplyChainTask
+		err = transaction.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("tenant_id = ? AND id = ?", write.TenantID, write.TaskID).First(&task).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("%w: task not found", ErrSupplyChainMatchRunAuthorizationDenied)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if task.AuthorizationID != write.ScopeID || task.AuthorizationVersion != write.ScopeVersion ||
+			task.AccountGroupID != write.GroupID || task.AccountGroupVersion != write.GroupVersion {
+			return nil, fmt.Errorf("%w: task authorization mismatch", ErrSupplyChainMatchRunAuthorizationDenied)
+		}
+		if _, authorized := accounts[task.ChannelAccountID]; !authorized {
+			return nil, fmt.Errorf("%w: task account outside scope", ErrSupplyChainMatchRunAuthorizationDenied)
+		}
+		return accounts, nil
+	}
+	var item model.SupplyChainItem
 	err = transaction.Clauses(clause.Locking{Strength: "SHARE"}).
-		Where("tenant_id = ? AND id = ?", write.TenantID, write.TaskID).First(&task).Error
+		Where("tenant_id = ? AND id = ?", write.TenantID, write.ItemID).First(&item).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, fmt.Errorf("%w: task not found", ErrSupplyChainMatchRunAuthorizationDenied)
+		return nil, fmt.Errorf("%w: item not found", ErrSupplyChainMatchRunConflict)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if task.AuthorizationID != write.ScopeID || task.AuthorizationVersion != write.ScopeVersion ||
-		task.AccountGroupID != write.GroupID || task.AccountGroupVersion != write.GroupVersion {
-		return nil, fmt.Errorf("%w: task authorization mismatch", ErrSupplyChainMatchRunAuthorizationDenied)
+	if item.TenantID != write.TenantID || item.ID != write.ItemID {
+		return nil, fmt.Errorf("%w: item state is not current", ErrSupplyChainMatchRunConflict)
 	}
-	if _, authorized := accounts[task.ChannelAccountID]; !authorized {
-		return nil, fmt.Errorf("%w: task account outside scope", ErrSupplyChainMatchRunAuthorizationDenied)
+	if _, authorized := accounts[strings.TrimSpace(item.SourceAccountID)]; !authorized {
+		return nil, fmt.Errorf("%w: item source outside scope", ErrSupplyChainMatchRunAuthorizationDenied)
 	}
 	return accounts, nil
 }

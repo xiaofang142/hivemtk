@@ -32,11 +32,14 @@ const (
 	SupplyChainMatchWorkerFailureTemplateMissing = "template_unavailable"
 	SupplyChainMatchWorkerFailureVisibility      = "visibility_unproven"
 	SupplyChainMatchWorkerFailurePublication     = "publication_failed"
+	SupplyChainMatchWorkerFailureBinding         = "binding_unavailable"
+	SupplyChainMatchWorkerFailureScope           = "scope_unavailable"
 )
 
 type SupplyChainMatchWorkerConfig struct {
 	Enabled                      bool
 	Store                        SupplyChainMatchRunStore
+	ItemTriggers                 repository.SupplyChainMatchItemTriggerRepository
 	Recall                       SupplyChainMatchRecall
 	ScopeVerifier                SupplyChainMatchScopeVerifier
 	AccessAuthorizer             SupplyChainMatchAccessAuthorizer
@@ -84,13 +87,16 @@ type SupplyChainMatchWorkerPairFailure struct {
 }
 
 type SupplyChainMatchWorkerResult struct {
-	TenantID     uint
-	TaskID       string
-	Status       string
-	FailureCode  string
-	MatchResult  *SupplyChainMatchRunResult
-	Publications []SupplyChainMatchWorkerPublication
-	Failures     []SupplyChainMatchWorkerPairFailure
+	TenantID           uint
+	TaskID             string
+	ItemID             string
+	Status             string
+	FailureCode        string
+	TriggerStatus      string
+	TriggerFailureCode string
+	MatchResult        *SupplyChainMatchRunResult
+	Publications       []SupplyChainMatchWorkerPublication
+	Failures           []SupplyChainMatchWorkerPairFailure
 }
 
 type SupplyChainMatchWorker struct {
@@ -132,30 +138,36 @@ func (worker *SupplyChainMatchWorker) RunTaskMatch(ctx context.Context, tenantID
 		return result, err
 	}
 	result.MatchResult = matchResult
+	worker.applyMatchPublications(ctx, tenantID, result.TaskID, result, matchResult, now)
+	return result, nil
+}
+
+func (worker *SupplyChainMatchWorker) applyMatchPublications(ctx context.Context, tenantID uint, rerankTaskID string, result *SupplyChainMatchWorkerResult, matchResult *SupplyChainMatchRunResult, now time.Time) {
 	if matchResult == nil {
+		result.Status = SupplyChainMatchRunStatusTechnicalFailure
 		result.FailureCode = SupplyChainMatchRunFailureServiceUnavailable
-		return result, nil
+		return
 	}
 	result.Status = matchResult.Status
 	result.FailureCode = matchResult.FailureCode
 	if matchResult.Status != SupplyChainMatchRunStatusMatched && matchResult.Status != SupplyChainMatchRunStatusPendingConfirmation {
-		return result, nil
+		return
 	}
 	if len(matchResult.Pairs) == 0 {
-		return result, nil
+		return
 	}
 	pairs := append([]SupplyChainMatchPairResult(nil), matchResult.Pairs...)
 	if worker.config.Reranker != nil {
-		ordered, rerankFailure := worker.rerankPairs(ctx, tenantID, result.TaskID, pairs, matchResult.Triggers)
+		ordered, rerankFailure := worker.rerankPairs(ctx, tenantID, rerankTaskID, pairs, matchResult.Triggers)
 		if rerankFailure != "" {
 			result.Status = SupplyChainMatchRunStatusTechnicalFailure
 			result.FailureCode = rerankFailure
-			return result, nil
+			return
 		}
 		pairs = ordered
 	}
 	for _, pair := range pairs {
-		publication, failureCode := worker.publishPair(ctx, tenantID, result.TaskID, matchResult, pair, now)
+		publication, failureCode := worker.publishPair(ctx, tenantID, rerankTaskID, matchResult, pair, now)
 		if failureCode != "" {
 			result.Failures = append(result.Failures, SupplyChainMatchWorkerPairFailure{PairID: pair.PairID, FailureCode: failureCode})
 			continue
@@ -166,7 +178,159 @@ func (worker *SupplyChainMatchWorker) RunTaskMatch(ctx context.Context, tenantID
 		result.Status = SupplyChainMatchRunStatusTechnicalFailure
 		result.FailureCode = result.Failures[0].FailureCode
 	}
-	return result, nil
+}
+
+func (worker *SupplyChainMatchWorker) RunDueItemMatches(ctx context.Context, tenantID uint, limit int) ([]*SupplyChainMatchWorkerResult, error) {
+	if worker == nil || !worker.config.Enabled {
+		return nil, ErrSupplyChainMatchWorkerDisabled
+	}
+	if worker.config.Store == nil || worker.config.ItemTriggers == nil || worker.config.Recall == nil || worker.config.ScopeVerifier == nil ||
+		worker.config.AccessAuthorizer == nil || worker.config.PublicationRepository == nil ||
+		worker.config.PublicationContextRepository == nil || worker.config.VisibilityAuthorizer == nil ||
+		worker.config.Now == nil || limit <= 0 {
+		return nil, ErrSupplyChainMatchWorkerUnavailable
+	}
+	if !supplyChainMatchRunTenantContext(ctx, tenantID) {
+		return nil, ErrSupplyChainMatchWorkerUnavailable
+	}
+	now := worker.config.Now().UTC()
+	triggers, err := worker.config.ItemTriggers.ClaimDueSupplyChainMatchItemTriggers(ctx, tenantID, limit, now)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]*SupplyChainMatchWorkerResult, 0, len(triggers))
+	for _, trigger := range triggers {
+		if ctx.Err() != nil {
+			break
+		}
+		results = append(results, worker.runItemTrigger(ctx, tenantID, trigger, now))
+	}
+	return results, nil
+}
+
+func (worker *SupplyChainMatchWorker) runItemTrigger(ctx context.Context, tenantID uint, trigger model.SupplyChainMatchItemTrigger, now time.Time) *SupplyChainMatchWorkerResult {
+	result := &SupplyChainMatchWorkerResult{TenantID: tenantID, ItemID: trigger.ItemID, Status: SupplyChainMatchRunStatusTechnicalFailure}
+	stored, err := worker.config.Store.LoadSupplyChainMatchStoredItem(ctx, tenantID, trigger.ItemID)
+	if err != nil {
+		if errors.Is(err, repository.ErrSupplyChainMatchRunNotFound) || errors.Is(err, repository.ErrSupplyChainMatchRunInvalid) {
+			result.FailureCode = SupplyChainMatchWorkerFailureItemNotCurrent
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureItemNotCurrent, now, result)
+		}
+		result.FailureCode = SupplyChainMatchRunFailureServiceUnavailable
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchRunFailureServiceUnavailable, now, result)
+	}
+	if stored == nil || stored.Item.TenantID != tenantID || stored.Item.ID != trigger.ItemID {
+		result.FailureCode = SupplyChainMatchWorkerFailureItemNotCurrent
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureItemNotCurrent, now, result)
+	}
+	visibleRevision := repository.SupplyChainItemVisibleRevision(stored.Item)
+	if visibleRevision == 0 || stored.Revision.TenantID != tenantID || stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != visibleRevision {
+		result.FailureCode = SupplyChainMatchWorkerFailureItemNotCurrent
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureItemNotCurrent, now, result)
+	}
+	if visibleRevision != trigger.ItemRevision {
+		result.Status = SupplyChainMatchRunStatusNoMatch
+		result.FailureCode = SupplyChainMatchRunFailureStaleRevision
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusCompleted, "", now, result)
+	}
+	if reason := supplyChainMatchRuntimeStoredItemStateReason(stored, tenantID, now); reason != "" {
+		if _, invalidateErr := worker.config.Store.InvalidateSupplyChainMatchPairs(ctx, repository.SupplyChainMatchPairInvalidation{
+			TenantID: tenantID, ItemID: trigger.ItemID, Reason: reason, Now: now,
+		}); invalidateErr != nil {
+			result.FailureCode = SupplyChainMatchRunFailureServiceUnavailable
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchRunFailureServiceUnavailable, now, result)
+		}
+		result.Status = SupplyChainMatchRunStatusNoMatch
+		result.FailureCode = reason
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusCompleted, "", now, result)
+	}
+	authorization, resolveErr := worker.config.ItemTriggers.ResolveSupplyChainMatchItemAuthorization(ctx, tenantID, trigger.ItemID, trigger.ItemRevision, now)
+	if resolveErr != nil {
+		switch {
+		case errors.Is(resolveErr, repository.ErrSupplyChainMatchItemRevisionStale):
+			result.Status = SupplyChainMatchRunStatusNoMatch
+			result.FailureCode = SupplyChainMatchRunFailureStaleRevision
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusCompleted, "", now, result)
+		case errors.Is(resolveErr, repository.ErrSupplyChainMatchItemBindingUnavailable):
+			result.FailureCode = SupplyChainMatchWorkerFailureBinding
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureBinding, now, result)
+		case errors.Is(resolveErr, repository.ErrSupplyChainMatchItemScopeUnavailable):
+			result.FailureCode = SupplyChainMatchWorkerFailureScope
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureScope, now, result)
+		case errors.Is(resolveErr, repository.ErrSupplyChainMatchRunNotFound), errors.Is(resolveErr, repository.ErrSupplyChainMatchRunInvalid), errors.Is(resolveErr, repository.ErrSupplyChainMatchItemNotCurrent):
+			result.FailureCode = SupplyChainMatchWorkerFailureItemNotCurrent
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureItemNotCurrent, now, result)
+		default:
+			result.FailureCode = SupplyChainMatchRunFailureServiceUnavailable
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchRunFailureServiceUnavailable, now, result)
+		}
+	}
+	runtimeService := NewSupplyChainMatchRuntimeService(
+		worker.config.Store, worker.config.Recall, worker.config.ScopeVerifier, worker.config.AccessAuthorizer, worker.config.Now,
+	)
+	matchResult, err := runtimeService.RunItemMatch(ctx, tenantID, trigger.ItemID, trigger.ItemRevision, authorization)
+	if err != nil {
+		result.FailureCode = SupplyChainMatchRunFailureServiceUnavailable
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchRunFailureServiceUnavailable, now, result)
+	}
+	worker.applyMatchPublications(ctx, tenantID, "", result, matchResult, now)
+	if result.Status == SupplyChainMatchRunStatusTechnicalFailure {
+		failureCode := strings.TrimSpace(result.FailureCode)
+		if failureCode == "" {
+			failureCode = SupplyChainMatchRunFailureTechnicalFailure
+		}
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, failureCode, now, result)
+	}
+	if result.Status == SupplyChainMatchRunStatusPermissionDenied {
+		failureCode := strings.TrimSpace(result.FailureCode)
+		switch failureCode {
+		case SupplyChainMatchRunFailureScopeDenied, SupplyChainMatchRunFailureScopeAccountDenied:
+			result.FailureCode = SupplyChainMatchWorkerFailureScope
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchWorkerFailureScope, now, result)
+		case SupplyChainMatchRunFailureAuthorizationUnavailable:
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, SupplyChainMatchRunFailureAuthorizationUnavailable, now, result)
+		default:
+			if failureCode == "" {
+				failureCode = SupplyChainMatchRunFailureItemAuthorizationDenied
+			}
+			result.FailureCode = failureCode
+			return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusCompleted, "", now, result)
+		}
+	}
+	if len(result.Failures) > 0 {
+		failureCode := strings.TrimSpace(result.Failures[0].FailureCode)
+		if failureCode == "" {
+			failureCode = SupplyChainMatchWorkerFailurePublication
+		}
+		result.FailureCode = failureCode
+		return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusRetryable, failureCode, now, result)
+	}
+	return worker.finishItemTrigger(ctx, tenantID, trigger, model.SupplyChainMatchItemTriggerStatusCompleted, "", now, result)
+}
+
+func (worker *SupplyChainMatchWorker) finishItemTrigger(ctx context.Context, tenantID uint, trigger model.SupplyChainMatchItemTrigger, status, failureCode string, now time.Time, result *SupplyChainMatchWorkerResult) *SupplyChainMatchWorkerResult {
+	failureCode = strings.TrimSpace(failureCode)
+	if status == model.SupplyChainMatchItemTriggerStatusCompleted {
+		failureCode = ""
+	}
+	finalStatus := status
+	if finalStatus == model.SupplyChainMatchItemTriggerStatusRetryable && trigger.Attempts >= model.SupplyChainMatchItemTriggerMaxAttempts {
+		finalStatus = model.SupplyChainMatchItemTriggerStatusExhausted
+	}
+	if len(failureCode) > 64 {
+		failureCode = failureCode[:64]
+	}
+	if _, err := worker.config.ItemTriggers.RecordSupplyChainMatchItemTriggerOutcome(
+		ctx, tenantID, trigger.ItemID, trigger.ItemRevision, trigger.Attempts, finalStatus, failureCode, now,
+	); err != nil {
+		result.Status = SupplyChainMatchRunStatusTechnicalFailure
+		if result.FailureCode == "" {
+			result.FailureCode = SupplyChainMatchRunFailureServiceUnavailable
+		}
+	}
+	result.TriggerStatus = finalStatus
+	result.TriggerFailureCode = failureCode
+	return result
 }
 
 func (worker *SupplyChainMatchWorker) rerankPairs(ctx context.Context, tenantID uint, taskID string, pairs []SupplyChainMatchPairResult, triggers []SupplyChainMatchTriggerResult) ([]SupplyChainMatchPairResult, string) {

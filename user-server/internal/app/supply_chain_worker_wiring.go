@@ -104,6 +104,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 		runtime.match = service.NewSupplyChainMatchWorker(service.SupplyChainMatchWorkerConfig{
 			Enabled:                      true,
 			Store:                        matchRepository,
+			ItemTriggers:                 matchRepository,
 			Recall:                       matchRepository,
 			ScopeVerifier:                service.NewSupplyChainPersistedMatchScopeVerifier(scopeReader, time.Now),
 			AccessAuthorizer:             service.NewSupplyChainProductionMatchAccessAuthorizer(matchRepository, scopeReader, sourceStore, time.Now),
@@ -258,6 +259,26 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 			if recordErr := runtime.matchState.RecordSupplyChainMatchTaskState(tenantCtx, tenantID, taskID, status, failureCode); recordErr != nil && tenantCtx.Err() == nil {
 				logger.Warnf("[SupplyChain] record match state failed tenant=%d task=%s: %v", tenantID, taskID, recordErr)
 			}
+		}
+	}
+	if runtime.match != nil {
+		results, err := runtime.match.RunDueItemMatches(tenantCtx, tenantID, runtime.limit)
+		if err != nil && tenantCtx.Err() == nil {
+			logger.Warnf("[SupplyChain] item match trigger worker failed tenant=%d: %v", tenantID, err)
+		} else if len(results) > 0 {
+			completed := 0
+			retryable := 0
+			for _, result := range results {
+				if result == nil {
+					continue
+				}
+				if result.TriggerStatus == model.SupplyChainMatchItemTriggerStatusCompleted {
+					completed++
+				} else if result.TriggerStatus == model.SupplyChainMatchItemTriggerStatusRetryable || result.TriggerStatus == model.SupplyChainMatchItemTriggerStatusExhausted {
+					retryable++
+				}
+			}
+			logger.Infof("[SupplyChain] item match triggers tenant=%d processed=%d completed=%d retryable=%d", tenantID, len(results), completed, retryable)
 		}
 	}
 	if runtime.outbox != nil {

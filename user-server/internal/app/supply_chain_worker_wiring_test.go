@@ -5,10 +5,37 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"hivemtk-user/internal/migration/migrations"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
+
+type supplyChainWiringScopeVerifier struct{}
+
+func (supplyChainWiringScopeVerifier) VerifyMatchScope(context.Context, service.SupplyChainMatchScopeRequest) error {
+	return nil
+}
+
+type supplyChainWiringAccessAuthorizer struct{}
+
+func (supplyChainWiringAccessAuthorizer) AuthorizeSupplyChainMatchItem(context.Context, service.SupplyChainMatchItemAuthorizationRequest) (bool, error) {
+	return true, nil
+}
+
+func (supplyChainWiringAccessAuthorizer) AuthorizeSupplyChainMatchSource(context.Context, service.SupplyChainMatchSourceAuthorizationRequest) (bool, error) {
+	return true, nil
+}
+
+type supplyChainWiringVisibilityAuthorizer struct{}
+
+func (supplyChainWiringVisibilityAuthorizer) AuthorizeSupplyChainNotificationVisibility(context.Context, service.SupplyChainNotificationVisibilityRequest) (service.SupplyChainNotificationVisibilityResult, error) {
+	return service.SupplyChainNotificationVisibilityResult{}, nil
+}
 
 func TestParseSupplyChainWorkerTenantIDs(t *testing.T) {
 	tests := []struct {
@@ -195,5 +222,76 @@ func TestSupplyChainOutboxSenderConfigFromEnv_DefaultClosedAndAllowlisted(t *tes
 	config := supplyChainOutboxSenderConfigFromEnv(nil)
 	if !config.Enabled || config.Transport == nil || !config.Channels[service.SupplyChainNotificationChannelInApp] || config.Channels[service.SupplyChainNotificationTemplateChannel("unsupported")] {
 		t.Fatalf("expected only allowlisted supported channel enabled, config=%+v", config)
+	}
+}
+
+func TestSupplyChainWorkerRuntime_RunTenantConsumesDueItemTriggers(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(previous)
+	})
+	tenantID := uint(912188)
+	database := testutil.NewTestDB(t)
+	systemCtx := tenant.WithSystemScope(context.Background())
+	if err := migrations.NewSupplyChainMigration(database).Up(systemCtx); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(systemCtx); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.NewSupplyChainMatchItemTriggersMigration(database).Up(systemCtx); err != nil {
+		t.Fatal(err)
+	}
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	item := model.SupplyChainItem{
+		ID: "wiring-trigger-item-912188", TenantID: tenantID, CustomerID: "wiring-customer-912188",
+		Role: model.SupplyChainRoleBuyer, SourceAccountID: "91218801", PrincipalType: "self",
+		Status: model.SupplyChainStatusActive, CurrentRevision: 1, SubstantiveRevision: 1,
+	}
+	if err := database.WithContext(ctx).Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainItemRevision{
+		TenantID: tenantID, ItemID: item.ID, Revision: 1,
+		Title: "wiring trigger item", ProductServiceType: "钢材", Description: "wiring trigger item",
+		SpecificationsJSON: "{}", QuantityDeliveryJSON: "{}", LocationRemoteJSON: "{}",
+		PriceJSON: "{}", TimeWindowJSON: "{}", ConstraintsJSON: "{}",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainMatchItemTrigger{
+		TenantID: tenantID, ItemID: item.ID, ItemRevision: 1,
+		Status: model.SupplyChainMatchItemTriggerStatusPending,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	matchRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(database)
+	matchWorker := service.NewSupplyChainMatchWorker(service.SupplyChainMatchWorkerConfig{
+		Enabled:                      true,
+		Store:                        matchRepository,
+		ItemTriggers:                 matchRepository,
+		Recall:                       matchRepository,
+		ScopeVerifier:                supplyChainWiringScopeVerifier{},
+		AccessAuthorizer:             supplyChainWiringAccessAuthorizer{},
+		PublicationRepository:        repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database),
+		PublicationContextRepository: repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(database),
+		VisibilityAuthorizer:         supplyChainWiringVisibilityAuthorizer{},
+		LiveVerifier:                 repository.NewSupplyChainNotificationLiveVerifierWithDB(database),
+		Now:                          func() time.Time { return time.Now().UTC() },
+	})
+	runtime := &SupplyChainWorkerRuntime{
+		database: database, match: matchWorker, limit: 10, tenantIDs: []uint{tenantID},
+	}
+	runtime.runTenant(ctx, tenantID)
+	var trigger model.SupplyChainMatchItemTrigger
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND item_id = ?", tenantID, item.ID).First(&trigger).Error; err != nil {
+		t.Fatal(err)
+	}
+	if trigger.Status != model.SupplyChainMatchItemTriggerStatusRetryable ||
+		trigger.FailureCode != service.SupplyChainMatchWorkerFailureBinding ||
+		trigger.Attempts != 1 || trigger.NextRetryAt == nil {
+		t.Fatalf("worker runtime must consume due trigger and record outcome: %+v", trigger)
 	}
 }

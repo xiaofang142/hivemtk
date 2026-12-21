@@ -5,10 +5,22 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/migration/migrations"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
+
+func supplyChainManualItemTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	database := supplyChainDraftTestDatabase(t)
+	if err := migrations.NewSupplyChainMatchItemTriggersMigration(database).Up(tenant.WithTenantID(context.Background(), 1)); err != nil {
+		t.Fatalf("应用手工条目撮合触发队列表迁移失败: %v", err)
+	}
+	return database
+}
 
 func supplyChainManualItemWrite() repository.SupplyChainManualItemWrite {
 	return repository.SupplyChainManualItemWrite{
@@ -28,7 +40,7 @@ func TestSupplyChainItemRepository_CreateManualItemWithManualEvidence(t *testing
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := supplyChainDraftTestDatabase(t)
+	database := supplyChainManualItemTestDatabase(t)
 	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 81)
 	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 81, supplyChainManualItemWrite())
@@ -68,7 +80,7 @@ func TestSupplyChainItemRepository_AppendManualRevisionPreservesOriginalEvidence
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := supplyChainDraftTestDatabase(t)
+	database := supplyChainManualItemTestDatabase(t)
 	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 82)
 	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 82, supplyChainManualItemWrite())
@@ -118,7 +130,7 @@ func TestSupplyChainItemRepository_TransitionStatusCreatesTraceableManualRevisio
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := supplyChainDraftTestDatabase(t)
+	database := supplyChainManualItemTestDatabase(t)
 	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 83)
 	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 83, supplyChainManualItemWrite())
@@ -160,7 +172,7 @@ func TestSupplyChainItemRepository_EnforcesExpectedVersionAndLegalStatusTransiti
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := supplyChainDraftTestDatabase(t)
+	database := supplyChainManualItemTestDatabase(t)
 	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 85)
 	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 85, supplyChainManualItemWrite())
@@ -208,7 +220,7 @@ func TestSupplyChainItemRepository_RejectsInvalidManualWritesAtomically(t *testi
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := supplyChainDraftTestDatabase(t)
+	database := supplyChainManualItemTestDatabase(t)
 	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 84)
 	for name, mutate := range map[string]func(*repository.SupplyChainManualItemWrite){
@@ -258,7 +270,7 @@ func TestSupplyChainItemRepository_StatusTransitionKeepsSubstantiveRevisionPinne
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	database := supplyChainDraftTestDatabase(t)
+	database := supplyChainManualItemTestDatabase(t)
 	itemRepository := repository.NewSupplyChainItemRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 86)
 	item, err := itemRepository.CreateManualSupplyChainItem(ctx, 86, supplyChainManualItemWrite())

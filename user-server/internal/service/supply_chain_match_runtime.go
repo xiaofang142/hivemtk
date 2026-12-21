@@ -57,6 +57,7 @@ const (
 	SupplyChainMatchRunFailureFactParseFailed           = "fact_parse_failed"
 	SupplyChainMatchRunFailureItemLoadFailed            = "item_load_failed"
 	SupplyChainMatchRunFailurePersistFailed             = "persist_failed"
+	SupplyChainMatchRunFailureTechnicalFailure          = "technical_failure"
 
 	supplyChainMatchRuntimeRecallPageSize = 50
 )
@@ -112,6 +113,7 @@ type SupplyChainMatchRecall interface {
 type SupplyChainMatchRunResult struct {
 	TenantID             uint
 	TaskID               string
+	ItemID               string
 	Status               string
 	FailureCode          string
 	ScopeID              string
@@ -217,6 +219,7 @@ func NewSupplyChainMatchRuntimeService(
 type supplyChainMatchRuntimeRunState struct {
 	tenantID      uint
 	taskID        string
+	itemID        string
 	scopeID       string
 	scopeVersion  uint
 	groupID       string
@@ -326,6 +329,66 @@ func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context,
 		pairs:         make(map[string]repository.SupplyChainMatchPairWrite),
 		invalidations: make(map[string]repository.SupplyChainMatchPairInvalidation),
 	}
+	return service.executeSupplyChainMatchRun(ctx, result, state, itemIDs), nil
+}
+
+func (service *SupplyChainMatchRuntimeService) RunItemMatch(ctx context.Context, tenantID uint, itemID string, expectedRevision uint, authorization *repository.SupplyChainMatchItemAuthorization) (*SupplyChainMatchRunResult, error) {
+	now := time.Now().UTC()
+	if service != nil && service.nowFn != nil {
+		now = service.nowFn().UTC()
+	}
+	result := &SupplyChainMatchRunResult{TenantID: tenantID, ItemID: strings.TrimSpace(itemID), Now: now}
+	if service == nil || service.nowFn == nil || service.store == nil || service.recall == nil {
+		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusTechnicalFailure, SupplyChainMatchRunFailureServiceUnavailable), nil
+	}
+	if !supplyChainMatchRunTenantContext(ctx, tenantID) {
+		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureTenantDenied), nil
+	}
+	if service.scopeVerifier == nil || service.accessAuthorizer == nil {
+		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureAuthorizationUnavailable), nil
+	}
+	trimmedItemID := strings.TrimSpace(itemID)
+	if trimmedItemID == "" || expectedRevision == 0 || authorization == nil ||
+		authorization.TenantID != tenantID || authorization.ItemID != trimmedItemID ||
+		authorization.ItemRevision != expectedRevision || strings.TrimSpace(authorization.SourceAccountID) == "" {
+		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureItemUnavailable), nil
+	}
+	scope := authorization.Scope
+	result.ScopeID = scope.ID
+	result.ScopeVersion = scope.Version
+	result.GroupID = scope.GrantedToGroupID
+	result.GroupVersion = scope.GroupVersion
+	accounts, accountList, scopeReason := supplyChainMatchRuntimeValidateScopeAuthorization(
+		&scope, tenantID, scope.ID, scope.Version, authorization.Group.GroupID, authorization.Group.Version,
+		authorization.SourceAccountID, now,
+	)
+	if scopeReason != "" || strings.TrimSpace(scope.ID) == "" || scope.Version == 0 ||
+		authorization.Binding.TenantID != tenantID || !authorization.Binding.Enabled ||
+		authorization.Binding.AccountGroupID != authorization.Group.GroupID ||
+		authorization.Binding.AccountGroupVersion != authorization.Group.Version ||
+		authorization.Group.TenantID != tenantID || authorization.Group.Version == 0 {
+		result.InvalidatedPairCount = service.invalidateSupplyChainMatchScopePairs(ctx, tenantID, scope.ID, SupplyChainMatchRunFailureScopeDenied, now)
+		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureScopeDenied), nil
+	}
+	scopeAuthorizer := NewSupplyChainMatchScopeAuthorizer(service.scopeVerifier)
+	if err := scopeAuthorizer.Authorize(ctx, SupplyChainMatchScopeRequest{
+		TenantID: tenantID, ActorUserID: scope.GrantedByUserID,
+		AuthorizationID: scope.ID, Version: scope.Version, ChannelAccountIDs: append([]string(nil), accountList...),
+	}); err != nil {
+		result.InvalidatedPairCount = service.invalidateSupplyChainMatchScopePairs(ctx, tenantID, scope.ID, SupplyChainMatchRunFailureScopeDenied, now)
+		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureScopeDenied), nil
+	}
+	state := &supplyChainMatchRuntimeRunState{
+		tenantID: tenantID, itemID: trimmedItemID, scopeID: scope.ID, scopeVersion: scope.Version,
+		groupID: scope.GrantedToGroupID, groupVersion: scope.GroupVersion, accounts: accounts,
+		accountList: accountList, now: now,
+		pairs:         make(map[string]repository.SupplyChainMatchPairWrite),
+		invalidations: make(map[string]repository.SupplyChainMatchPairInvalidation),
+	}
+	return service.executeSupplyChainMatchRun(ctx, result, state, []string{trimmedItemID}), nil
+}
+
+func (service *SupplyChainMatchRuntimeService) executeSupplyChainMatchRun(ctx context.Context, result *SupplyChainMatchRunResult, state *supplyChainMatchRuntimeRunState, itemIDs []string) *SupplyChainMatchRunResult {
 	seenTriggerItems := make(map[string]struct{}, len(itemIDs))
 	for _, triggerItemID := range itemIDs {
 		triggerItemID = strings.TrimSpace(triggerItemID)
@@ -343,7 +406,7 @@ func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context,
 			result.Status = outcome.fatalStatus
 			result.FailureCode = outcome.fatalFailureCode
 			result.Pairs = nil
-			return result, nil
+			return result
 		}
 		if outcome.result.Status == SupplyChainMatchRunStatusTechnicalFailure {
 			continue
@@ -357,10 +420,10 @@ func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context,
 	}
 	if len(state.pairs) > 0 || len(state.invalidations) > 0 {
 		write := repository.SupplyChainMatchRunWrite{
-			TenantID: tenantID, TaskID: task.ID,
-			ScopeID: scope.ID, ScopeVersion: scope.Version,
-			GroupID: scope.GrantedToGroupID, GroupVersion: scope.GroupVersion,
-			Now: now,
+			TenantID: state.tenantID, TaskID: state.taskID, ItemID: state.itemID,
+			ScopeID: state.scopeID, ScopeVersion: state.scopeVersion,
+			GroupID: state.groupID, GroupVersion: state.groupVersion,
+			Now: state.now,
 		}
 		pairIDs := make([]string, 0, len(state.pairs))
 		for pairID := range state.pairs {
@@ -381,10 +444,10 @@ func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context,
 		persisted, persistErr := service.store.PersistSupplyChainMatchRun(ctx, write)
 		if persistErr != nil {
 			if errors.Is(persistErr, repository.ErrSupplyChainMatchRunAuthorizationDenied) {
-				result.InvalidatedPairCount += service.invalidateSupplyChainMatchScopePairs(ctx, tenantID, scope.ID, SupplyChainMatchRunFailureScopeDenied, now)
-				return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureScopeDenied), nil
+				result.InvalidatedPairCount += service.invalidateSupplyChainMatchScopePairs(ctx, state.tenantID, state.scopeID, SupplyChainMatchRunFailureScopeDenied, state.now)
+				return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureScopeDenied)
 			}
-			return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusTechnicalFailure, SupplyChainMatchRunFailurePersistFailed), nil
+			return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusTechnicalFailure, SupplyChainMatchRunFailurePersistFailed)
 		}
 		if persisted != nil {
 			result.InvalidatedPairCount += persisted.InvalidatedCount
@@ -410,7 +473,7 @@ func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context,
 		}
 	}
 	result.Status = supplyChainMatchRuntimeAggregateStatus(result.Triggers)
-	return result, nil
+	return result
 }
 
 func supplyChainMatchRuntimeFailure(result *SupplyChainMatchRunResult, status, failureCode string) *SupplyChainMatchRunResult {
@@ -433,10 +496,29 @@ func supplyChainMatchRuntimeValidateScope(
 	tenantID uint,
 	now time.Time,
 ) (map[string]struct{}, []string, string) {
-	if scope == nil || task == nil || scope.TenantID != tenantID || scope.ID != task.AuthorizationID ||
-		scope.Version != task.AuthorizationVersion || scope.Version == 0 || scope.Status != model.SupplyChainStatusActive ||
-		scope.GrantedToGroupID == "" || scope.GrantedToGroupID != task.AccountGroupID ||
-		scope.GroupVersion == 0 || scope.GroupVersion != task.AccountGroupVersion ||
+	if task == nil {
+		return nil, nil, SupplyChainMatchRunFailureScopeDenied
+	}
+	return supplyChainMatchRuntimeValidateScopeAuthorization(
+		scope, tenantID, task.AuthorizationID, task.AuthorizationVersion,
+		task.AccountGroupID, task.AccountGroupVersion, task.ChannelAccountID, now,
+	)
+}
+
+func supplyChainMatchRuntimeValidateScopeAuthorization(
+	scope *model.SupplyChainMatchScopeAuthorization,
+	tenantID uint,
+	scopeID string,
+	scopeVersion uint,
+	groupID string,
+	groupVersion uint,
+	accountID string,
+	now time.Time,
+) (map[string]struct{}, []string, string) {
+	if scope == nil || scope.TenantID != tenantID || scope.ID != scopeID ||
+		scope.Version != scopeVersion || scope.Version == 0 || scope.Status != model.SupplyChainStatusActive ||
+		strings.TrimSpace(groupID) == "" || scope.GrantedToGroupID != groupID ||
+		scope.GroupVersion == 0 || scope.GroupVersion != groupVersion ||
 		scope.GrantedByUserID == 0 ||
 		(scope.EffectiveAt != nil && now.Before(*scope.EffectiveAt)) ||
 		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
@@ -450,13 +532,13 @@ func supplyChainMatchRuntimeValidateScope(
 	if err != nil || len(accountList) == 0 {
 		return nil, nil, SupplyChainMatchRunFailureScopeDenied
 	}
-	taskAccountID := strings.TrimSpace(task.ChannelAccountID)
-	if taskAccountID == "" || !containsSupplyChainAccountID(accountList, taskAccountID) {
+	trimmedAccountID := strings.TrimSpace(accountID)
+	if trimmedAccountID == "" || !containsSupplyChainAccountID(accountList, trimmedAccountID) {
 		return nil, nil, SupplyChainMatchRunFailureScopeDenied
 	}
 	accounts := make(map[string]struct{}, len(accountList))
-	for _, accountID := range accountList {
-		accounts[accountID] = struct{}{}
+	for _, invariantAccountID := range accountList {
+		accounts[invariantAccountID] = struct{}{}
 	}
 	return accounts, accountList, ""
 }
