@@ -119,7 +119,15 @@
               </el-tag>
             </div>
             <div class="muted">
-              {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-item-customer"
+                @click="openCustomer(item.customer_id)"
+              >
+                {{ item.customer_name }}
+              </el-button>
+              · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
             </div>
@@ -134,6 +142,22 @@
                 {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
                 {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id || t('supplyChain.workspace.common.unset') }}
               </span>
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-evidence-source"
+                @click="openSourceHistory(item.customer_id, evidence)"
+              >
+                {{ t('supplyChain.workspace.common.sourceHistory') }}
+              </el-button>
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-evidence-message-hub"
+                @click="openMessageHub(evidence)"
+              >
+                {{ t('supplyChain.workspace.common.messageHub') }}
+              </el-button>
             </div>
             <div class="match-line">
               {{ t('supplyChain.workspace.common.visibleMatchCount', { count: item.visible_match_count ?? (item.matches || []).length }) }}
@@ -143,7 +167,18 @@
               :key="match.pair_id"
               class="match-line"
             >
-              <span>{{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+              <span>
+                {{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} ·
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="supply-chain-match-counterpart"
+                  @click="openCustomer(match.counterpart?.customer_id)"
+                >
+                  {{ match.counterpart?.customer_name }}
+                </el-button>
+                · {{ match.counterpart?.title }}
+              </span>
               <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
             </div>
           </div>
@@ -187,7 +222,15 @@
               </el-tag>
             </div>
             <div class="muted">
-              {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-item-customer"
+                @click="openCustomer(item.customer_id)"
+              >
+                {{ item.customer_name }}
+              </el-button>
+              · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
             </div>
@@ -202,6 +245,22 @@
                 {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
                 {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id || t('supplyChain.workspace.common.unset') }}
               </span>
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-evidence-source"
+                @click="openSourceHistory(item.customer_id, evidence)"
+              >
+                {{ t('supplyChain.workspace.common.sourceHistory') }}
+              </el-button>
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-evidence-message-hub"
+                @click="openMessageHub(evidence)"
+              >
+                {{ t('supplyChain.workspace.common.messageHub') }}
+              </el-button>
             </div>
             <div class="match-line">
               {{ t('supplyChain.workspace.common.visibleMatchCount', { count: item.visible_match_count ?? (item.matches || []).length }) }}
@@ -211,7 +270,18 @@
               :key="match.pair_id"
               class="match-line"
             >
-              <span>{{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+              <span>
+                {{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} ·
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="supply-chain-match-counterpart"
+                  @click="openCustomer(match.counterpart?.customer_id)"
+                >
+                  {{ match.counterpart?.customer_name }}
+                </el-button>
+                · {{ match.counterpart?.title }}
+              </span>
               <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
             </div>
           </div>
@@ -300,10 +370,40 @@ function reload() {
   return load()
 }
 
+function pushRoute(location) {
+  Promise.resolve(router?.push?.(location)).catch(() => {})
+}
+
 function openWorkspace() {
   const query = { mode: 'customer360' }
   if (props.customerId) query.customer_id = String(props.customerId)
-  Promise.resolve(router?.push?.({ path: '/supplyChain/workspace', query })).catch(() => {})
+  pushRoute({ path: '/supplyChain/workspace', query })
+}
+
+function openCustomer(customerId) {
+  const id = String(customerId || '').trim()
+  if (!id) return
+  pushRoute({ path: '/customer360/list', query: { id, tab: 'supplyChain' } })
+}
+
+function sourceQuery(evidence) {
+  const query = {}
+  if (evidence?.source_account_id) query.account_id = evidence.source_account_id
+  if (evidence?.session_id) query.session_id = evidence.session_id
+  if (evidence?.message_id) query.message_id = evidence.message_id
+  if (evidence?.author_id) query.author_id = evidence.author_id
+  return query
+}
+
+function openSourceHistory(customerId, evidence) {
+  const id = String(customerId || '').trim()
+  if (!id || !evidence) return
+  pushRoute({ path: '/customer360/list', query: { id, tab: 'communications', ...sourceQuery(evidence) } })
+}
+
+function openMessageHub(evidence) {
+  if (!evidence) return
+  pushRoute({ path: '/messageHub/list', query: sourceQuery(evidence) })
 }
 
 onMounted(() => {

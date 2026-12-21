@@ -10,6 +10,10 @@ import (
 	"gorm.io/gorm"
 )
 
+func ResolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, tenantID uint, itemID string, customerID string, sourceAccountID string) (*model.Customer, error) {
+	return resolveSupplyChainCustomerForItem(ctx, database, tenantID, itemID, customerID, sourceAccountID)
+}
+
 func resolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, tenantID uint, itemID string, customerID string, sourceAccountID string) (*model.Customer, error) {
 	if database == nil || tenantID == 0 {
 		return nil, ErrSupplyChainNotificationDetailForbidden
@@ -26,6 +30,22 @@ func resolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, t
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+		}
+		var candidates []model.Customer
+		if err := database.WithContext(ctx).
+			Where("tenant_id = ? AND unified_id LIKE ? AND merged_into_id = ?", tenantID, "%:"+customerID, "").
+			Order("created_at DESC").Limit(20).Find(&candidates).Error; err != nil {
+			return nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+		}
+		for _, candidate := range candidates {
+			unifiedID := strings.TrimSpace(candidate.UnifiedID)
+			separator := strings.Index(unifiedID, ":")
+			if separator < 0 || !strings.EqualFold(strings.TrimSpace(unifiedID[separator+1:]), customerID) {
+				continue
+			}
+			if candidate.TenantID == tenantID && candidate.MergedIntoID == "" && strings.TrimSpace(candidate.Name) != "" {
+				return &candidate, nil
+			}
 		}
 	}
 	if strings.TrimSpace(itemID) == "" {

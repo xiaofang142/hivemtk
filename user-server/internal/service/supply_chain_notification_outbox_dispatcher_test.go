@@ -546,3 +546,56 @@ func TestSupplyChainOutboxDispatcherSummaryTemplateRendersWhenVisibilityProven(t
 		}
 	}
 }
+
+func TestSupplyChainNotificationDetailLinkUsesFrontendHashRoute(t *testing.T) {
+	t.Setenv("FRONTEND_URL", "https://work.xapptool.cn/")
+	t.Setenv("PUBLIC_BASE_URL", "https://workapi.xapptool.cn")
+	SetGlobalForTest(nil)
+
+	got := supplyChainNotificationDetailLink(context.Background(), "evt-1", 12)
+	want := "https://work.xapptool.cn/#/supply-chain/notifications/evt-1/recipients/12"
+	if got != want {
+		t.Fatalf("detail link = %q, want %q", got, want)
+	}
+	if !validSupplyChainNotificationLink(got) {
+		t.Fatalf("detail link must pass template link validation: %q", got)
+	}
+	if strings.Contains(got, "workapi.xapptool.cn") {
+		t.Fatalf("detail link must not target API host: %q", got)
+	}
+}
+
+func TestSupplyChainNotificationDetailLinkFallsBackToRelativeWithoutValidFrontendBase(t *testing.T) {
+	for _, base := range []string{"", "http://work.xapptool.cn", "not-a-url", "https://work.xapptool.cn/?x=1"} {
+		t.Setenv("FRONTEND_URL", base)
+		SetGlobalForTest(nil)
+		got := supplyChainNotificationDetailLink(context.Background(), "evt-1", 12)
+		want := "/supply-chain/notifications/evt-1/recipients/12"
+		if got != want {
+			t.Fatalf("base %q: detail link = %q, want %q", base, got, want)
+		}
+		if !validSupplyChainNotificationLink(got) {
+			t.Fatalf("base %q: relative fallback must pass template link validation", base)
+		}
+	}
+}
+
+func TestSupplyChainNotificationTemplateAllowsSafeFrontendHashLinkOnly(t *testing.T) {
+	if !validSupplyChainNotificationLink("https://work.xapptool.cn/#/supply-chain/notifications/evt-1/recipients/12") {
+		t.Fatal("frontend hash detail link must be accepted")
+	}
+	for _, link := range []string{
+		"https://work.xapptool.cn/#../admin",
+		"https://work.xapptool.cn/#/../admin",
+		"https://work.xapptool.cn/#/supply-chain/notifications?token=abc",
+		"https://work.xapptool.cn/#/supply-chain/notifications?access_token=abc",
+		"https://work.xapptool.cn/#foo",
+		"https://work.xapptool.cn/#/supply-chain\\notifications",
+		"https://user:pass@work.xapptool.cn/#/supply-chain/notifications/evt/recipients/1",
+		"#/supply-chain/notifications/evt-1/recipients/12",
+	} {
+		if validSupplyChainNotificationLink(link) {
+			t.Fatalf("unsafe link must be rejected: %q", link)
+		}
+	}
+}

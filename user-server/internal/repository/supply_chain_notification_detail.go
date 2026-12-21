@@ -376,7 +376,7 @@ func loadSupplyChainNotificationDetailSide(
 		timeLocationParts = append(timeLocationParts, value)
 	}
 	return SupplyChainNotificationDetailSide{
-		TenantID: tenantID, CustomerID: item.CustomerID, CustomerName: strings.TrimSpace(customer.Name),
+		TenantID: tenantID, CustomerID: customer.ID, CustomerName: strings.TrimSpace(customer.Name),
 		Channel: channelName, AccountID: accountID, AccountName: accountName, Role: item.Role,
 		ItemID: item.ID, ItemName: itemName, Specification: specification, Price: price,
 		TimeLocation: strings.Join(timeLocationParts, " "),

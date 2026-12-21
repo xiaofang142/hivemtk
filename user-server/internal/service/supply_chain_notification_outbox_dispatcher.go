@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -359,7 +360,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		}
 		summariesAuthorized = supplyChainOutboxVisibilityComplete(visibility, len(buyerTarget.Sources), len(sellerTarget.Sources))
 	}
-	detailLink := "/supply-chain/notifications/" + dispatchContext.Event.ID + "/recipients/" + strconv.FormatUint(dispatchContext.Recipient.ID, 10)
+	detailLink := supplyChainNotificationDetailLink(ctx, dispatchContext.Event.ID, dispatchContext.Recipient.ID)
 	buyerSummary := ""
 	sellerSummary := ""
 	if summariesAuthorized {
@@ -373,6 +374,19 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
 	}
 	return rendered, detailLink, "", nil
+}
+
+func supplyChainNotificationDetailLink(ctx context.Context, eventID string, recipientID uint64) string {
+	path := "/supply-chain/notifications/" + eventID + "/recipients/" + strconv.FormatUint(recipientID, 10)
+	base := strings.TrimRight(strings.TrimSpace(frontendBaseURL(ctx)), "/")
+	if base == "" {
+		return path
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || len(parsed.Query()) > 0 || parsed.Fragment != "" {
+		return path
+	}
+	return base + "/#/" + strings.TrimPrefix(path, "/")
 }
 
 func supplyChainOutboxItemDenial(tenantID uint, item model.SupplyChainItem, revision model.SupplyChainItemRevision, evidence []model.SupplyChainItemEvidence, role, expectedItemID string, expectedRevision uint, now time.Time) string {

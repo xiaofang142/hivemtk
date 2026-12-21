@@ -414,6 +414,21 @@ func (acl *supplyChainSourceACL) notificationGroupCurrent(
 	return true, true, nil
 }
 
+func (acl *supplyChainSourceACL) resolvedItemCustomerID(ctx context.Context, tenantID uint, item model.SupplyChainItem) (string, error) {
+	customerID := strings.TrimSpace(item.CustomerID)
+	if customerID == "" {
+		return "", nil
+	}
+	customer, err := repository.ResolveSupplyChainCustomerForItem(ctx, acl.database, tenantID, item.ID, customerID, item.SourceAccountID)
+	if err == nil && customer != nil {
+		return customer.ID, nil
+	}
+	if errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) || errors.Is(err, gorm.ErrRecordNotFound) {
+		return customerID, nil
+	}
+	return "", err
+}
+
 func (acl *supplyChainSourceACL) notificationItemCurrent(
 	ctx context.Context,
 	tenantID uint,
@@ -439,8 +454,15 @@ func (acl *supplyChainSourceACL) notificationItemCurrent(
 	if err != nil {
 		return false, err
 	}
-	if item.TenantID != tenantID || item.ID != itemID || item.CustomerID != strings.TrimSpace(side.CustomerID) ||
+	if item.TenantID != tenantID || item.ID != itemID ||
 		item.Role != role || item.SourceAccountID != strings.TrimSpace(side.SourceAccountID) {
+		return false, nil
+	}
+	customerID, err := acl.resolvedItemCustomerID(ctx, tenantID, item)
+	if err != nil {
+		return false, err
+	}
+	if customerID != strings.TrimSpace(side.CustomerID) && item.CustomerID != strings.TrimSpace(side.CustomerID) {
 		return false, nil
 	}
 	var revisionRow model.SupplyChainItemRevision
@@ -919,7 +941,11 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeEvidence(
 			}
 			if itemErr == nil && item.TenantID == tenantID && item.ID == evidence.ItemID &&
 				strings.TrimSpace(item.CustomerID) != "" && strings.TrimSpace(item.SourceAccountID) != "" {
-				customerAllowed, customerErr := acl.customerCurrentlyAllowed(ctx, tenantID, scope, item.CustomerID)
+				customerID, resolveErr := acl.resolvedItemCustomerID(ctx, tenantID, item)
+				if resolveErr != nil {
+					return false, resolveErr
+				}
+				customerAllowed, customerErr := acl.customerCurrentlyAllowed(ctx, tenantID, scope, customerID)
 				if customerErr != nil {
 					return false, customerErr
 				}
@@ -1129,6 +1155,17 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 	if err != nil || !groupCurrent || !identityBound {
 		return false, err
 	}
+	buyerCustomerID, err := acl.resolvedItemCustomerID(ctx, request.TenantID, buyerItem)
+	if err != nil {
+		return false, err
+	}
+	sellerCustomerID, err := acl.resolvedItemCustomerID(ctx, request.TenantID, sellerItem)
+	if err != nil {
+		return false, err
+	}
+	customerMatches := func(requestCustomerID string, item model.SupplyChainItem, resolvedCustomerID string) bool {
+		return requestCustomerID != "" && (requestCustomerID == resolvedCustomerID || requestCustomerID == item.CustomerID)
+	}
 	if repository.IsSupplyChainAutoGroupIDForTenant(request.TenantID, binding.AccountGroupID) {
 		customerID := strings.TrimSpace(request.CustomerID)
 		observation := service.SupplyChainEmployeeObservationAction(request.Action)
@@ -1136,7 +1173,7 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 			if !observation {
 				return false, nil
 			}
-		} else if customerID != buyerItem.CustomerID && customerID != sellerItem.CustomerID {
+		} else if !customerMatches(customerID, buyerItem, buyerCustomerID) && !customerMatches(customerID, sellerItem, sellerCustomerID) {
 			return false, nil
 		}
 		if evidenceID := strings.TrimSpace(request.EvidenceID); evidenceID != "" {
@@ -1177,12 +1214,12 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 	if err != nil || !ok {
 		return false, err
 	}
-	buyerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, buyerItem.CustomerID)
+	buyerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, buyerCustomerID)
 	if err != nil {
 		return false, err
 	}
 	buyerAllowed = buyerAllowed && supplyChainCustomerScopeAllowsAccount(scope, buyerItem.SourceAccountID)
-	sellerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, sellerItem.CustomerID)
+	sellerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, sellerCustomerID)
 	if err != nil {
 		return false, err
 	}
@@ -1199,15 +1236,15 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 		if !observation || (buyerAllowed && sellerAllowed) {
 			return false, nil
 		}
-	} else if customerID != buyerItem.CustomerID && customerID != sellerItem.CustomerID {
+	} else if !customerMatches(customerID, buyerItem, buyerCustomerID) && !customerMatches(customerID, sellerItem, sellerCustomerID) {
 		return false, nil
 	} else if observation {
-		switch customerID {
-		case buyerItem.CustomerID:
+		if customerMatches(customerID, buyerItem, buyerCustomerID) {
 			if !buyerAllowed {
 				return false, nil
 			}
-		case sellerItem.CustomerID:
+		}
+		if customerMatches(customerID, sellerItem, sellerCustomerID) {
 			if !sellerAllowed {
 				return false, nil
 			}
@@ -1259,7 +1296,11 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 				break
 			}
 		}
-		if !matched || !matchedAllowed || (customerID != "" && matchedItem.CustomerID != customerID) || evidence.TenantID != request.TenantID ||
+		matchedCustomerID := buyerCustomerID
+		if matchedItem.ID == sellerItem.ID {
+			matchedCustomerID = sellerCustomerID
+		}
+		if !matched || !matchedAllowed || (customerID != "" && !customerMatches(customerID, matchedItem, matchedCustomerID)) || evidence.TenantID != request.TenantID ||
 			(itemRevisionBeyondCurrent(matchedItem.CurrentRevision, evidence.ItemRevision)) {
 			return false, nil
 		}
@@ -1307,12 +1348,16 @@ func (acl *supplyChainSourceACL) ResolveSupplyChainEmployeeActionCustomer(ctx co
 		if !current {
 			continue
 		}
-		customerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, item.CustomerID)
+		customerID, resolveErr := acl.resolvedItemCustomerID(ctx, request.TenantID, item)
+		if resolveErr != nil {
+			return "", resolveErr
+		}
+		customerAllowed, err := acl.customerCurrentlyAllowed(ctx, request.TenantID, scope, customerID)
 		if err != nil {
 			return "", err
 		}
 		if customerAllowed && supplyChainCustomerScopeAllowsAccount(scope, item.SourceAccountID) {
-			customers = append(customers, item.CustomerID)
+			customers = append(customers, customerID)
 		}
 	}
 	if len(customers) != 1 {

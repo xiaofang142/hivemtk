@@ -555,31 +555,63 @@ func validSupplyChainNotificationLink(value string) bool {
 	if err != nil {
 		return false
 	}
-	if parsed.User != nil || parsed.Fragment != "" {
+	if parsed.User != nil {
 		return false
 	}
 	if parsed.Scheme == "" {
-		if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.Contains(value, "\\") {
+		if parsed.Fragment != "" || !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.Contains(value, "\\") {
 			return false
 		}
 		if parsed.Host != "" {
 			return false
 		}
-		for _, segment := range strings.Split(parsed.Path, "/") {
-			if segment == ".." || segment == "." {
-				return false
-			}
+		if !validSupplyChainNotificationPathSegments(parsed.Path) {
+			return false
 		}
 	} else {
 		if !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
 			return false
 		}
+		if parsed.Fragment != "" {
+			if !validSupplyChainNotificationFragment(parsed.Fragment) {
+				return false
+			}
+		} else if !validSupplyChainNotificationPathSegments(parsed.Path) {
+			return false
+		}
 	}
-	for key := range parsed.Query() {
+	return validSupplyChainNotificationQuery(parsed.Query())
+}
+
+func validSupplyChainNotificationPathSegments(path string) bool {
+	for _, segment := range strings.Split(path, "/") {
+		if segment == ".." || segment == "." {
+			return false
+		}
+	}
+	return true
+}
+
+func validSupplyChainNotificationQuery(query url.Values) bool {
+	for key := range query {
 		lowerKey := strings.ToLower(key)
 		if strings.Contains(lowerKey, "token") || lowerKey == "auth" || lowerKey == "authorization" {
 			return false
 		}
+	}
+	return true
+}
+
+func validSupplyChainNotificationFragment(fragment string) bool {
+	if !strings.HasPrefix(fragment, "/") || strings.ContainsAny(fragment, "\\ ") {
+		return false
+	}
+	parsed, err := url.ParseRequestURI(fragment)
+	if err != nil || parsed.Host != "" || parsed.User != nil {
+		return false
+	}
+	if !validSupplyChainNotificationPathSegments(parsed.Path) || !validSupplyChainNotificationQuery(parsed.Query()) {
+		return false
 	}
 	return true
 }

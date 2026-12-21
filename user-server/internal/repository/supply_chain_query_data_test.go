@@ -832,3 +832,52 @@ func TestSupplyChainQueryDataProviderDoesNotTouchPendingOutbox(t *testing.T) {
 		t.Fatalf("query must not claim or mutate outbox: %+v", stored)
 	}
 }
+
+func TestSupplyChainQueryDataProviderResolvesCRMCustomerAndLegacySenderIdentifiers(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	ctx := tenant.WithTenantID(context.Background(), 91)
+	seed := func(value any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(value).Error; err != nil {
+			t.Fatalf("seed fixture failed: %v", err)
+		}
+	}
+	const crmCustomerID = "fa419bcf-c98a-4ab1-8073-fcbf1c736ffc"
+	const senderID = "sc-online-buyer2-1221123132"
+	seed(&model.Customer{TenantID: 91, ID: crmCustomerID, UnifiedID: "douyin:" + senderID, Name: "解析买方", SourceAccountID: "account-a"})
+	seed(&model.SupplyChainItem{ID: "item-sender", TenantID: 91, CustomerID: senderID, Role: model.SupplyChainRoleBuyer, SourceAccountID: "account-a", Status: "active", CurrentRevision: 1})
+	seed(&model.SupplyChainItemRevision{TenantID: 91, ItemID: "item-sender", Revision: 1, Title: "解析需求", ProductServiceType: "投流", Description: "按统一身份关联", SpecificationsJSON: `{}`, PriceJSON: `{}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("9", 64)})
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true},
+		map[string]bool{crmCustomerID: true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	resolved, err := provider.ResolveQueryCustomerID(ctx, 91, senderID)
+	if err != nil || resolved != crmCustomerID {
+		t.Fatalf("legacy sender id must resolve to CRM customer, got %q err=%v", resolved, err)
+	}
+	resolved, err = provider.ResolveQueryCustomerID(ctx, 91, crmCustomerID)
+	if err != nil || resolved != crmCustomerID {
+		t.Fatalf("CRM customer id must stay unchanged, got %q err=%v", resolved, err)
+	}
+	for _, customerID := range []string{crmCustomerID, senderID} {
+		data, err := provider.LoadSupplyChainQueryData(ctx, 91, repository.SupplyChainQueryDataRequest{
+			ViewerUserID: 1001, AccountIDs: []string{"account-a"}, CustomerID: customerID,
+		})
+		if err != nil {
+			t.Fatalf("load by %q failed: %v", customerID, err)
+		}
+		if len(data.Items) != 1 || data.Items[0].CustomerID != crmCustomerID || data.Items[0].CustomerName != "解析买方" {
+			t.Fatalf("load by %q must project CRM customer, got %#v", customerID, data.Items)
+		}
+		allowed := false
+		for _, proof := range data.Proofs.Customers {
+			if proof.CustomerID == crmCustomerID && proof.Allowed {
+				allowed = true
+			}
+		}
+		if !allowed {
+			t.Fatalf("load by %q must request proof for CRM customer, got %#v", customerID, data.Proofs.Customers)
+		}
+	}
+}

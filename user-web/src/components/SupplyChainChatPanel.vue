@@ -106,7 +106,18 @@
             :key="match.pair_id"
             class="match-line"
           >
-            <span>{{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} · {{ roleLabel(match.counterpart?.role) }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+            <span>
+              {{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} · {{ roleLabel(match.counterpart?.role) }} ·
+              <el-button
+                link
+                type="primary"
+                data-testid="supply-chain-chat-match-counterpart"
+                @click="openCustomer360(match.counterpart?.customer_id)"
+              >
+                {{ match.counterpart?.customer_name }}
+              </el-button>
+              · {{ match.counterpart?.title }}
+            </span>
             <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
           </div>
           <div class="link-row">
@@ -146,6 +157,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
 
 const props = defineProps({
@@ -157,6 +169,7 @@ const props = defineProps({
 })
 
 const { t } = useI18n({ useScope: 'global' })
+const router = useRouter()
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
@@ -243,32 +256,24 @@ function sourceQuery(evidence) {
   return query
 }
 
-function routeHash(path, query = {}) {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
-  }
-  const search = params.toString()
-  return `#${path}${search ? `?${search}` : ''}`
-}
-
-function navigateHash(path, query) {
-  if (typeof window === 'undefined' || !window.location) return
-  window.location.hash = routeHash(path, query)
+function pushRoute(location) {
+  Promise.resolve(router?.push?.(location)).catch(() => {})
 }
 
 function openCustomer360(customerId) {
-  if (!customerId) return
-  navigateHash('/customer360/list', { id: String(customerId) })
+  const id = String(customerId || '').trim()
+  if (!id) return
+  pushRoute({ path: '/customer360/list', query: { id, tab: 'supplyChain' } })
 }
 
 function openSourceHistory(customerId, evidence) {
-  if (!customerId || !evidence) return
-  navigateHash('/customer360/list', { id: String(customerId), tab: 'communications', ...sourceQuery(evidence) })
+  const id = String(customerId || '').trim()
+  if (!id || !evidence) return
+  pushRoute({ path: '/customer360/list', query: { id, tab: 'communications', ...sourceQuery(evidence) } })
 }
 
 function openMessageHub(evidence) {
-  navigateHash('/messageHub/list', sourceQuery(evidence))
+  pushRoute({ path: '/messageHub/list', query: sourceQuery(evidence) })
 }
 
 function openWorkspace() {
@@ -276,7 +281,7 @@ function openWorkspace() {
   if (props.customerId) query.customer_id = String(props.customerId)
   if (props.sessionId) query.session_id = String(props.sessionId)
   if (props.messageId) query.message_id = String(props.messageId)
-  navigateHash('/supplyChain/workspace', query)
+  pushRoute({ path: '/supplyChain/workspace', query })
 }
 
 onMounted(() => {

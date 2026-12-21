@@ -76,7 +76,7 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 	}
 	data, err := executor.dataProvider.LoadSupplyChainQueryData(ctx, tenantID, repository.SupplyChainQueryDataRequest{
 		ViewerUserID: userID, AccountIDs: dataAccounts,
-		AccountID: view.AccountID, CustomerID: view.CustomerID, ItemID: view.ItemID,
+		AccountID: view.AccountID, ItemID: view.ItemID,
 		Role: view.Role, Status: view.Status, MessageID: view.MessageID,
 		IncludeHistorical: view.IncludeHistorical,
 	})
@@ -99,6 +99,13 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 	loaded := supplyChainQueryServiceInputFromData(data)
 	queryService := service.NewSupplyChainQueryService(supplyChainQueryStaticDataProvider{input: loaded})
 	target := supplyChainQueryTargetFromView(view)
+	if target != nil && strings.TrimSpace(target.CustomerID) != "" {
+		customerID, resolveErr := executor.dataProvider.ResolveQueryCustomerID(ctx, tenantID, target.CustomerID)
+		if resolveErr != nil {
+			return nil, mapSupplyChainQueryRepositoryError(resolveErr)
+		}
+		target.CustomerID = customerID
+	}
 	return queryService.QuerySupplyChain(ctx, service.SupplyChainQueryRequest{
 		TenantID: tenantID, UserID: userID, AccountIDs: serviceAccounts,
 		Surface: view.Surface, Target: target, Pagination: view.Pagination,

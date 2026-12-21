@@ -29,7 +29,7 @@ const buyerItem = {
   historical: false,
   visible_match_count: 1,
   evidence: [{ source_account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1', author_id: 'author-a', excerpt: '需要上海美业投流' }],
-  matches: [{ pair_id: 'pair-1', counterpart: { role: 'seller', customer_name: '卖方乙', title: '投流服务报价', specification: '上海美业', price: '报价7000' } }]
+  matches: [{ pair_id: 'pair-1', counterpart: { role: 'seller', customer_id: 'cust-yi', customer_name: '卖方乙', title: '投流服务报价', specification: '上海美业', price: '报价7000' } }]
 }
 const sellerItem = {
   ...buyerItem,
@@ -39,7 +39,7 @@ const sellerItem = {
   title: '投流服务报价',
   price: '报价7000',
   evidence: [{ source_account_id: 'acc-b', session_id: 'sess-2', message_id: 'msg-2', author_id: 'author-b', excerpt: '可承接上海投流报价' }],
-  matches: [{ pair_id: 'pair-1', counterpart: { role: 'buyer', customer_name: '买方甲', title: '抖音投流需求', specification: '上海美业', price: '预算8000' } }]
+  matches: [{ pair_id: 'pair-1', counterpart: { role: 'buyer', customer_id: 'cust-jia', customer_name: '买方甲', title: '抖音投流需求', specification: '上海美业', price: '预算8000' } }]
 }
 
 function projection(roleItems = { buyer: [buyerItem], seller: [sellerItem] }, overrides = {}) {
@@ -107,6 +107,24 @@ describe('供应链能力接入既有入口', () => {
     expect(wrapper.get('[data-testid="supply-chain-seller-list"]').text()).toContain('可承接上海投流报价')
   })
 
+  it('客户 360 面板支持点击查看匹配对方、来源对话与消息中心', async () => {
+    await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-jia' })
+    await wrapper.get('[data-testid="supply-chain-match-counterpart"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/customer360/list')
+    expect(router.currentRoute.value.query).toEqual({ id: 'cust-yi', tab: 'supplyChain' })
+    await wrapper.get('[data-testid="supply-chain-evidence-source"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/customer360/list')
+    expect(router.currentRoute.value.query).toEqual({
+      id: 'cust-jia', tab: 'communications', account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1', author_id: 'author-a'
+    })
+    await wrapper.get('[data-testid="supply-chain-evidence-message-hub"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/messageHub/list')
+    expect(router.currentRoute.value.query).toEqual({ account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1', author_id: 'author-a' })
+  })
+
   it('客户 360 面板受限时只显示泛化提示，不泄漏隐藏清单', async () => {
     supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
       status: 'restricted',
@@ -133,6 +151,21 @@ describe('供应链能力接入既有入口', () => {
     expect(text).toContain('抖音投流需求')
     expect(text).toContain('投流服务报价')
     expect(text).toContain('关联条目 1 条')
+  })
+
+  it('沟通面板匹配对方可点击跳转客户 360 并打开历史对话', async () => {
+    await mountWithRouter(SupplyChainChatPanel, { customerId: 'cust-jia' })
+    await wrapper.get('[data-testid="supply-chain-chat-load"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="supply-chain-chat-match-counterpart"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/customer360/list')
+    expect(router.currentRoute.value.query).toEqual({ id: 'cust-yi', tab: 'supplyChain' })
+    await wrapper.get('[data-testid="supply-chain-chat-source-history"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.query).toEqual({
+      id: 'cust-jia', tab: 'communications', account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1', author_id: 'author-a'
+    })
   })
 
   it('搜索入口面板提交供应链角色与关键词筛选并按客户聚合展示', async () => {

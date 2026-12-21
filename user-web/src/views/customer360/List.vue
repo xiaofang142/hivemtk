@@ -294,6 +294,8 @@
             <SupplyChainChatPanel
               v-if="activeTab === 'communications'"
               :customer-id="String(current.id)"
+              :session-id="String(route.query?.session_id || '')"
+              :message-id="String(route.query?.message_id || '')"
             />
             <CRMSourceHistory
               v-if="activeTab === 'communications'"
@@ -597,8 +599,19 @@ function openSupplyChainWorkspace() {
 const activeTab = ref('basic')
 const behaviors = ref([])
 const companyRelations = ref([])
-if (route.query?.tab === 'followup-records') activeTab.value = 'followup-records'
-if (route.query?.tab === 'supplyChain') activeTab.value = 'supplyChain'
+const requestedTab = String(route.query?.tab || '')
+if (requestedTab === 'followup-records' || requestedTab === 'supplyChain' || requestedTab === 'communications') {
+  activeTab.value = requestedTab
+}
+watch(
+  () => route.query?.tab,
+  (tab) => {
+    const normalized = String(tab || '')
+    if (normalized === 'followup-records' || normalized === 'supplyChain' || normalized === 'communications') {
+      activeTab.value = normalized
+    }
+  }
+)
 const contactVisible = ref(false)
 const contactForm = ref({ content: '' })
 const submittingContact = ref(false)
