@@ -653,6 +653,43 @@ func (fixture supplyChainPublicationFixture) sellerVisibilityProof() repository.
 	}
 }
 
+func TestSupplyChainNotificationPublicationRespectsVisibleRevision(t *testing.T) {
+	database, ctx, fixture := newSupplyChainPublicationFixture(t)
+	for _, itemID := range []string{fixture.buyerItemID, fixture.sellerItemID} {
+		if err := database.WithContext(ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, itemID).
+			Updates(map[string]any{"current_revision": 2, "substantive_revision": 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		revision := model.SupplyChainItemRevision{
+			TenantID: fixture.tenantID, ItemID: itemID, Revision: 2,
+			Title: "non-substantive revision", ProductServiceType: "service", Description: "non-substantive revision",
+		}
+		if err := database.WithContext(ctx).Create(&revision).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repositoryInstance := repository.NewSupplyChainNotificationPublicationRepositoryWithDB(database)
+	result, err := repositoryInstance.PublishSupplyChainNotification(ctx, fixture.buyerWrite())
+	if err != nil {
+		t.Fatalf("publish pinned to visible revision: %v", err)
+	}
+	if result.Pair.BuyerRevision != 1 || result.Pair.SellerRevision != 1 {
+		t.Fatalf("published pair must pin visible revision one: %+v", result.Pair)
+	}
+	both := supplyChainPublicationRecipientResult(result.Notifications[0].Recipients, fixture.bothEmployeeID)
+	if both.Projection.Kind != "full" {
+		t.Fatalf("visible revision one sources must keep full projection: %+v", both.Projection)
+	}
+	nonVisibleWrite := fixture.buyerWrite()
+	nonVisibleWrite.BuyerRevision = 2
+	nonVisibleWrite.PairID = supplyChainPublicationPairID(fixture.tenantID, fixture.buyerItemID, 2, fixture.sellerItemID, 1)
+	if _, err := repositoryInstance.PublishSupplyChainNotification(ctx, nonVisibleWrite); !errors.Is(err, repository.ErrSupplyChainNotificationPublicationConflict) {
+		t.Fatalf("publish pinned to non-visible current revision must conflict, got %v", err)
+	}
+	assertSupplyChainPublicationRowCounts(t, ctx, database, fixture.tenantID, 1, 2, 1, 2, 2)
+}
+
 func TestSupplyChainNotificationPublicationRequiresEverySourceProofForFullView(t *testing.T) {
 	database, ctx, fixture := newSupplyChainPublicationFixture(t)
 	write := fixture.buyerWrite()

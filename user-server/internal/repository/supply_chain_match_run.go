@@ -197,10 +197,7 @@ func (repository *supplyChainMatchRunRepository) LoadSupplyChainMatchStoredItem(
 	if item.CurrentRevision == 0 {
 		return nil, ErrSupplyChainMatchRunInvalid
 	}
-	revisionNumber := item.CurrentRevision
-	if item.SubstantiveRevision > 0 && item.SubstantiveRevision < item.CurrentRevision {
-		revisionNumber = item.SubstantiveRevision
-	}
+	revisionNumber := SupplyChainItemVisibleRevision(item)
 	var revision model.SupplyChainItemRevision
 	err = repository.database.WithContext(ctx).
 		Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, item.ID, revisionNumber).
@@ -348,7 +345,7 @@ func supplyChainMatchRunRecallPageFromItems(items []model.SupplyChainItem, limit
 		page.Candidates = append(page.Candidates, SupplyChainMatchRunRecallCandidate{
 			TenantID: item.TenantID, ItemID: item.ID, Role: item.Role,
 			CustomerID: item.CustomerID, SourceAccountID: item.SourceAccountID,
-			Revision: int64(item.CurrentRevision),
+			Revision: int64(SupplyChainItemVisibleRevision(item)),
 		})
 	}
 	if hasMore && len(items) > 0 {
@@ -594,7 +591,7 @@ func loadSupplyChainMatchRunCurrentItem(transaction *gorm.DB, tenantID uint, ite
 	if err != nil {
 		return model.SupplyChainItem{}, err
 	}
-	if item.Role != role || item.Status != model.SupplyChainStatusActive || item.CurrentRevision != revision ||
+	if item.Role != role || item.Status != model.SupplyChainStatusActive || SupplyChainItemVisibleRevision(item) != revision ||
 		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" {
 		return model.SupplyChainItem{}, fmt.Errorf("%w: item state is not current", ErrSupplyChainMatchRunConflict)
 	}

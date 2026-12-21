@@ -558,6 +558,49 @@ func TestSupplyChainNotificationDetailRepositoryLoadsHistoricalRevisionsAndRejec
 	})
 }
 
+func TestSupplyChainNotificationDetailRepositoryVisibleRevisionMetadata(t *testing.T) {
+	fixture := newSupplyChainNotificationDetailFixture(t)
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerItemID).
+		Updates(map[string]any{"current_revision": 2, "substantive_revision": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Create(&model.SupplyChainItemRevision{
+		TenantID: fixture.tenantID, ItemID: fixture.buyerItemID, Revision: 2,
+		Title: "非实质修订", ProductServiceType: "投流", Description: "非实质修订", PriceJSON: `{"raw":"8900"}`,
+		SpecificationsJSON: `{}`, QuantityDeliveryJSON: `{}`, LocationRemoteJSON: `{}`, TimeWindowJSON: `{}`, ConstraintsJSON: `{}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)
+	record, err := repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+	if err != nil || record == nil {
+		t.Fatalf("non-substantive revision detail must load, record=%+v err=%v", record, err)
+	}
+	if record.Buyer.Historical || record.Seller.Historical || record.Buyer.Price != "预算8000元/项目" {
+		t.Fatalf("non-substantive revision must stay current on visible revision one: %+v", record.Buyer)
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerItemID).
+		Updates(map[string]any{"current_revision": 3, "substantive_revision": 3}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Create(&model.SupplyChainItemRevision{
+		TenantID: fixture.tenantID, ItemID: fixture.buyerItemID, Revision: 3,
+		Title: "实质修订", ProductServiceType: "投流", Description: "实质修订", PriceJSON: `{"raw":"9100"}`,
+		SpecificationsJSON: `{}`, QuantityDeliveryJSON: `{}`, LocationRemoteJSON: `{}`, TimeWindowJSON: `{}`, ConstraintsJSON: `{}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	record, err = repo.LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+	if err != nil || record == nil {
+		t.Fatalf("substantive revision historical detail must load, record=%+v err=%v", record, err)
+	}
+	if !record.Buyer.Historical || record.Seller.Historical || record.Buyer.Price != "预算8000元/项目" {
+		t.Fatalf("substantive revision must mark old pair revision historical: %+v", record.Buyer)
+	}
+}
+
 func TestSupplyChainNotificationDetailRepositoryReadIsReadOnly(t *testing.T) {
 	fixture := newSupplyChainNotificationDetailFixture(t)
 	repo := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database)

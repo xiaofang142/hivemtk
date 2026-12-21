@@ -404,7 +404,7 @@ func supplyChainNotificationFrontendBaseURL(ctx context.Context) string {
 
 func supplyChainOutboxItemDenial(tenantID uint, item model.SupplyChainItem, revision model.SupplyChainItemRevision, evidence []model.SupplyChainItemEvidence, role, expectedItemID string, expectedRevision uint, now time.Time) string {
 	if item.TenantID != tenantID || item.ID == "" || item.ID != expectedItemID || item.Role != role ||
-		item.Status != model.SupplyChainStatusActive || item.CurrentRevision != expectedRevision ||
+		item.Status != model.SupplyChainStatusActive || repository.SupplyChainItemVisibleRevision(item) != expectedRevision ||
 		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" ||
 		revision.TenantID != tenantID || revision.ItemID != item.ID || revision.Revision != expectedRevision {
 		return "item_not_current"

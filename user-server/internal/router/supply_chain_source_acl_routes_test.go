@@ -521,6 +521,92 @@ func TestSupplyChainACLRoutesNotificationDetailAllowsFullAndFailsClosed(t *testi
 	})
 }
 
+func TestSupplyChainACLRoutesVisibleRevisionAuthorization(t *testing.T) {
+	setVisible := func(t *testing.T, fixture *supplyChainACLRoutesFixture, current, substantive uint) {
+		t.Helper()
+		for _, itemID := range []string{fixture.buyerItemID, fixture.sellerItemID} {
+			if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+				Where("tenant_id = ? AND id = ?", fixture.tenantID, itemID).
+				Updates(map[string]any{"current_revision": current, "substantive_revision": substantive}).Error; err != nil {
+				t.Fatal(err)
+			}
+			row := model.SupplyChainItemRevision{
+				TenantID: fixture.tenantID, ItemID: itemID, Revision: current,
+				Title: "修订", ProductServiceType: "投流", Description: "修订",
+				SpecificationsJSON: `{}`, PriceJSON: `{}`, TimeWindowJSON: `{}`, LocationRemoteJSON: `{}`, QuantityDeliveryJSON: `{}`, ConstraintsJSON: `{}`,
+			}
+			if err := fixture.database.WithContext(fixture.ctx).Create(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Run("non-substantive revision allows detail action and customer resolution", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		setVisible(t, fixture, 2, 1)
+		detail := fixture.detailRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.bothRecipientID)
+		if detail.Code != http.StatusOK {
+			t.Fatalf("detail after non-substantive revision must succeed, got %d body=%s", detail.Code, detail.Body.String())
+		}
+		envelope := decodeSupplyChainACLDetail(t, detail)
+		if envelope.Data.Kind != service.SupplyChainNotificationFullView || envelope.Data.Buyer == nil || envelope.Data.Seller == nil ||
+			envelope.Data.Buyer.Historical || envelope.Data.Seller.Historical ||
+			len(envelope.Data.Buyer.Sources) != 1 || envelope.Data.Buyer.Sources[0].Excerpt != "买方原话需要上海投流" {
+			t.Fatalf("detail must stay current on visible revision one: %s", detail.Body.String())
+		}
+		action := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.evidenceActionBody("acl-evidence-buyer-731"))
+		if action.Code != http.StatusOK {
+			t.Fatalf("evidence action after non-substantive revision must succeed, got %d body=%s", action.Code, action.Body.String())
+		}
+		resolved := fixture.actionRequest(fixture.tenantID, fixture.buyerOnlyUserID, fixture.notificationID, `{"action":"opened"}`)
+		if resolved.Code != http.StatusOK {
+			t.Fatalf("customer resolution after non-substantive revision must succeed, got %d body=%s", resolved.Code, resolved.Body.String())
+		}
+		var actionEnvelope supplyChainACLEmployeeActionEnvelope
+		if err := json.Unmarshal(resolved.Body.Bytes(), &actionEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		if actionEnvelope.Data.CustomerID != fixture.buyerCustomerID {
+			t.Fatalf("customer resolution must return buyer customer, got %+v", actionEnvelope.Data)
+		}
+		if fixture.countEmployeeActions() != 2 {
+			t.Fatalf("expected two persisted actions, got %d", fixture.countEmployeeActions())
+		}
+	})
+	t.Run("non-substantive revision allows auto owner evidence", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		setVisible(t, fixture, 2, 1)
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerAccountID).
+			Update("owner_user_ids", model.JSONStrings{strconv.FormatUint(uint64(fixture.sellerOnlyUserID), 10)}).Error; err != nil {
+			t.Fatal(err)
+		}
+		acl := newSupplyChainSourceACL(fixture.database)
+		allowed, err := acl.AuthorizeSupplyChainEmployeeEvidence(fixture.ctx, fixture.tenantID, fixture.sellerOnlyUserID, "acl-evidence-buyer-731")
+		if err != nil || !allowed {
+			t.Fatalf("auto owner evidence must allow visible revision one, allowed=%t err=%v", allowed, err)
+		}
+	})
+	t.Run("substantive revision rejects old pair action and auto owner evidence", func(t *testing.T) {
+		fixture := newSupplyChainACLRoutesFixture(t)
+		setVisible(t, fixture, 3, 3)
+		body := fmt.Sprintf(`{"action":"claimed","customer_id":%q,"reason":"认领"}`, fixture.buyerCustomerID)
+		recorder := fixture.actionRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, body)
+		if recorder.Code == http.StatusOK || fixture.countEmployeeActions() != 0 {
+			t.Fatalf("substantive revision must reject old pair action: %d body=%s", recorder.Code, recorder.Body.String())
+		}
+		if err := fixture.database.WithContext(fixture.ctx).Model(&model.ChannelAccount{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerAccountID).
+			Update("owner_user_ids", model.JSONStrings{strconv.FormatUint(uint64(fixture.sellerOnlyUserID), 10)}).Error; err != nil {
+			t.Fatal(err)
+		}
+		acl := newSupplyChainSourceACL(fixture.database)
+		allowed, err := acl.AuthorizeSupplyChainEmployeeEvidence(fixture.ctx, fixture.tenantID, fixture.sellerOnlyUserID, "acl-evidence-buyer-731")
+		if err != nil || allowed {
+			t.Fatalf("substantive revision must reject old auto owner evidence, allowed=%t err=%v", allowed, err)
+		}
+	})
+}
+
 type supplyChainACLEmployeeActionEnvelope struct {
 	Code int `json:"code"`
 	Data struct {

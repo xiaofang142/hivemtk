@@ -802,6 +802,89 @@ func TestSupplyChainQueryDataProviderFiltersExpiredPairScopesAndKeepsManualEvide
 	}
 }
 
+func TestSupplyChainQueryDataProviderVisibleRevisionProjection(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	for _, itemID := range []string{"item-buyer-1", "item-seller-1"} {
+		if err := database.WithContext(ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", 71, itemID).
+			Updates(map[string]any{"current_revision": 2, "substantive_revision": 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		revision := model.SupplyChainItemRevision{
+			TenantID: 71, ItemID: itemID, Revision: 2,
+			Title: "不可见当前修订", ProductServiceType: "投流", Description: "不可见当前修订",
+			SpecificationsJSON: `{}`, PriceJSON: `{"raw":"不可见价格"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("7", 64),
+		}
+		if err := database.WithContext(ctx).Create(&revision).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.WithContext(ctx).Model(&model.SupplyChainItem{}).
+		Where("tenant_id = ? AND id = ?", 71, "item-buyer-2").
+		Updates(map[string]any{"current_revision": 5, "substantive_revision": 9}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, revision := range []model.SupplyChainItemRevision{
+		{TenantID: 71, ItemID: "item-buyer-2", Revision: 5, Title: "可见当前五", ProductServiceType: "剪辑", Description: "可见当前五", SpecificationsJSON: `{}`, PriceJSON: `{"raw":"预算5000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("5", 64)},
+		{TenantID: 71, ItemID: "item-buyer-2", Revision: 9, Title: "越界实质九", ProductServiceType: "剪辑", Description: "越界实质九", SpecificationsJSON: `{}`, PriceJSON: `{"raw":"预算9000"}`, TimeWindowJSON: `{}`, ContentHash: strings.Repeat("9", 64)},
+	} {
+		if err := database.WithContext(ctx).Create(&revision).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	data, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundBuyer := false
+	foundSeller := false
+	foundFifth := false
+	for _, item := range data.Items {
+		switch item.ItemID {
+		case "item-buyer-1":
+			foundBuyer = true
+			if item.Title != "抖音投流" || item.Price != "预算8000" || len(item.Evidence) != 2 {
+				t.Fatalf("buyer item must project visible revision one: %+v", item)
+			}
+		case "item-seller-1":
+			foundSeller = true
+			if item.Title != "投流报价" || item.Price != "报价7000" {
+				t.Fatalf("seller item must project visible revision one: %+v", item)
+			}
+		case "item-buyer-2":
+			foundFifth = true
+			if item.Title != "可见当前五" || item.Price != "预算5000" {
+				t.Fatalf("substantive beyond current must fall back to current revision five: %+v", item)
+			}
+		}
+		if strings.Contains(item.Title, "不可见") || strings.Contains(item.Title, "越界") {
+			t.Fatalf("non-visible revision leaked into query data: %+v", item)
+		}
+	}
+	if !foundBuyer || !foundSeller || !foundFifth {
+		t.Fatalf("expected projected items missing: buyer=%v seller=%v fifth=%v", foundBuyer, foundSeller, foundFifth)
+	}
+	visiblePair := false
+	for _, pair := range data.Pairs {
+		if pair.PairID == "pair-visible" {
+			visiblePair = true
+		}
+	}
+	if !visiblePair {
+		t.Fatalf("pair pinned to visible revision must stay visible: %+v", data.Pairs)
+	}
+}
+
 func TestSupplyChainQueryDataProviderDoesNotTouchPendingOutbox(t *testing.T) {
 	database := supplyChainQueryTestDatabase(t)
 	createSupplyChainQueryFixture(t, database)

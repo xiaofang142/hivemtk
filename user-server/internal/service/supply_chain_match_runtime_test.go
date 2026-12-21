@@ -240,7 +240,7 @@ func supplyChainMatchRuntimeRecallCandidate(stored *repository.SupplyChainMatchS
 	return repository.SupplyChainMatchRunRecallCandidate{
 		TenantID: stored.Item.TenantID, ItemID: stored.Item.ID, Role: stored.Item.Role,
 		CustomerID: stored.Item.CustomerID, SourceAccountID: stored.Item.SourceAccountID,
-		Revision: int64(stored.Item.CurrentRevision),
+		Revision: int64(repository.SupplyChainItemVisibleRevision(stored.Item)),
 	}
 }
 
@@ -915,6 +915,93 @@ func TestSupplyChainMatchRuntimeRequiresEligibleOwnershipAndCurrentEvidence(t *t
 			if len(write.Pairs) != 0 {
 				t.Fatalf("ineligible trigger must not persist pairs, got %+v", write.Pairs)
 			}
+		}
+	})
+}
+
+func TestSupplyChainMatchRuntimeVisibleRevisionSemantics(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+	setVisible := func(item *repository.SupplyChainMatchStoredItem, current, substantive uint) {
+		t.Helper()
+		item.Item.CurrentRevision = current
+		item.Item.SubstantiveRevision = substantive
+	}
+	t.Run("non-substantive activation matches visible revision", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-visible", "customer-a", "10", 1)
+		seller := supplyChainMatchRuntimeSellerItem("seller-visible", "customer-b", "11", 1)
+		setVisible(buyer, 2, 1)
+		setVisible(seller, 2, 1)
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-visible"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-visible|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != SupplyChainMatchRunStatusMatched || len(result.Pairs) != 1 ||
+			result.Pairs[0].PairStatus != "pending" ||
+			result.Pairs[0].BuyerRevision != 1 || result.Pairs[0].SellerRevision != 1 {
+			t.Fatalf("non-substantive activation must match visible revision one, got %+v", result)
+		}
+		if len(store.writes) != 1 || len(store.writes[0].Pairs) != 1 ||
+			store.writes[0].Pairs[0].BuyerRevision != 1 || store.writes[0].Pairs[0].SellerRevision != 1 {
+			t.Fatalf("persisted pair must pin visible revision one, got %+v", store.writes)
+		}
+	})
+	t.Run("repeated trigger keeps stable pair identity", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-stable", "customer-a", "10", 1)
+		seller := supplyChainMatchRuntimeSellerItem("seller-stable", "customer-b", "11", 2)
+		setVisible(buyer, 4, 1)
+		setVisible(seller, 3, 2)
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-stable"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-stable|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		first, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil || first.Status != SupplyChainMatchRunStatusMatched || len(first.Pairs) != 1 {
+			t.Fatalf("first visible revision match failed: result=%+v err=%v", first, err)
+		}
+		second, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil || second.Status != SupplyChainMatchRunStatusMatched || len(second.Pairs) != 1 {
+			t.Fatalf("repeated visible revision match failed: result=%+v err=%v", second, err)
+		}
+		if first.Pairs[0].PairID == "" || first.Pairs[0].PairID != second.Pairs[0].PairID ||
+			first.Pairs[0].BuyerRevision != 1 || first.Pairs[0].SellerRevision != 2 {
+			t.Fatalf("same visible content must keep stable pair identity: first=%+v second=%+v", first.Pairs[0], second.Pairs[0])
+		}
+	})
+	t.Run("non-visible current revision candidate is stale and invalidates old pair", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-stale", "customer-a", "10", 1)
+		seller := supplyChainMatchRuntimeSellerItem("seller-stale-visible", "customer-b", "11", 1)
+		setVisible(buyer, 2, 1)
+		setVisible(seller, 2, 1)
+		staleCandidate := supplyChainMatchRuntimeRecallCandidate(seller)
+		staleCandidate.Revision = 2
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-stale"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-stale|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{staleCandidate}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Pairs) != 0 || result.Triggers[0].FilteredCount != 1 || len(result.SkippedCandidates) != 1 ||
+			result.SkippedCandidates[0].ReasonCode != SupplyChainMatchRunFailureStaleRevision {
+			t.Fatalf("candidate using non-visible current revision must be stale, got %+v", result)
+		}
+		foundInvalidation := false
+		for _, invalidation := range store.invalidations {
+			if invalidation.ItemID == "seller-stale-visible" && invalidation.Reason == SupplyChainMatchRunFailureStaleRevision {
+				foundInvalidation = true
+			}
+		}
+		if !foundInvalidation {
+			t.Fatalf("stale visible candidate must invalidate old pairs, got %+v", store.invalidations)
 		}
 	})
 }

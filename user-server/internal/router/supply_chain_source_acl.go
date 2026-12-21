@@ -887,7 +887,7 @@ func (acl *supplyChainSourceACL) supplyChainAutoOwnerEvidenceAllowed(
 	}
 	item, err := acl.notificationDetailPairItem(ctx, tenantID, evidence.ItemID)
 	if err != nil || item.ID == "" || strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" ||
-		evidence.ItemRevision != item.CurrentRevision {
+		evidence.ItemRevision != repository.SupplyChainItemVisibleRevision(item) {
 		return false, err
 	}
 	owned, err := repository.SupplyChainAccountOwnedByEmployee(ctx, acl.database, tenantID, item.SourceAccountID, actorUserID)
@@ -1038,9 +1038,10 @@ func (acl *supplyChainSourceACL) currentPairItem(
 	if err != nil {
 		return model.SupplyChainItem{}, false, err
 	}
+	visibleRevision := repository.SupplyChainItemVisibleRevision(item)
 	if item.TenantID != tenantID || item.ID != itemID || item.Role != role || item.Status != model.SupplyChainStatusActive ||
 		strings.TrimSpace(item.CustomerID) == "" || strings.TrimSpace(item.SourceAccountID) == "" ||
-		item.CurrentRevision == 0 || item.CurrentRevision != revision ||
+		visibleRevision == 0 || visibleRevision != revision ||
 		(item.ValidFrom != nil && now.Before(*item.ValidFrom)) ||
 		(item.ValidUntil != nil && !now.Before(*item.ValidUntil)) {
 		return model.SupplyChainItem{}, false, nil

@@ -347,15 +347,16 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDeta
 		Find(&revisions).Error; err != nil {
 		return err
 	}
-	latest := make(map[string]model.SupplyChainItemRevision, len(items))
+	selected := make(map[string]model.SupplyChainItemRevision, len(items))
 	for _, revision := range revisions {
-		if item, exists := itemMapByID(items, revision.ItemID); exists &&
-			(revision.Revision == item.CurrentRevision || (item.SubstantiveRevision > 0 && revision.Revision == item.SubstantiveRevision)) {
-			latest[revision.ItemID] = revision
+		item, exists := itemMapByID(items, revision.ItemID)
+		if !exists || revision.Revision != SupplyChainVisibleRevision(item.CurrentRevision, item.SubstantiveRevision) {
+			continue
 		}
+		selected[revision.ItemID] = revision
 	}
 	for index := range items {
-		revision, exists := latest[items[index].ItemID]
+		revision, exists := selected[items[index].ItemID]
 		if !exists {
 			continue
 		}
@@ -638,7 +639,8 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(
 		if !buyerExists || !sellerExists || buyer.Role != model.SupplyChainRoleBuyer || seller.Role != model.SupplyChainRoleSeller ||
 			row.BuyerItemID == row.SellerItemID || buyer.Historical || seller.Historical ||
 			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
-			row.BuyerRevision != supplyChainQueryVisibleRevision(buyer) || row.SellerRevision != supplyChainQueryVisibleRevision(seller) ||
+			row.BuyerRevision != SupplyChainVisibleRevision(buyer.CurrentRevision, buyer.SubstantiveRevision) ||
+			row.SellerRevision != SupplyChainVisibleRevision(seller.CurrentRevision, seller.SubstantiveRevision) ||
 			!supplyChainPairScopeActive(tenantID, row, scopeVersions, now, liveGroups) {
 			continue
 		}
@@ -655,16 +657,6 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainScopeAuthorizations
 		return nil, err
 	}
 	return authorizations, nil
-}
-
-func supplyChainQueryVisibleRevision(item interface {
-	GetSupplyChainItemRevisionPointers() (uint, uint)
-}) uint {
-	current, substantive := item.GetSupplyChainItemRevisionPointers()
-	if substantive > 0 {
-		return substantive
-	}
-	return current
 }
 
 // supplyChainLiveScopeGroups reports which scope group IDs still have a live

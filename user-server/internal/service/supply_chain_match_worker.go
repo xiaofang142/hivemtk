@@ -492,12 +492,8 @@ func (worker *SupplyChainMatchWorker) loadCurrentPairItem(ctx context.Context, t
 	if stored.Item.TenantID != tenantID || stored.Item.ID != itemID || stored.Item.Role != role {
 		return nil, SupplyChainMatchWorkerFailureItemNotCurrent
 	}
-	pinnedRevision := stored.Item.CurrentRevision
-	if stored.Item.SubstantiveRevision > 0 && stored.Item.SubstantiveRevision < stored.Item.CurrentRevision {
-		pinnedRevision = stored.Item.SubstantiveRevision
-	}
-	if stored.Item.CurrentRevision != revision && pinnedRevision != revision || stored.Revision.TenantID != tenantID ||
-		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != pinnedRevision {
+	if repository.SupplyChainItemVisibleRevision(stored.Item) != revision || stored.Revision.TenantID != tenantID ||
+		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != revision {
 		return nil, SupplyChainMatchWorkerFailureItemNotCurrent
 	}
 	if supplyChainMatchRuntimeStoredItemStateReason(stored, tenantID, now) != "" {

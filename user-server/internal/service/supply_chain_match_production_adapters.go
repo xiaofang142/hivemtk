@@ -60,11 +60,15 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) AuthorizeSupplyCha
 		}
 		return false, err
 	}
-	if stored == nil || stored.Item.TenantID != request.TenantID || stored.Item.ID != request.ItemID ||
-		stored.Item.Role != request.Role || int64(stored.Item.CurrentRevision) != request.Revision ||
+	if stored == nil {
+		return false, nil
+	}
+	visibleRevision := repository.SupplyChainItemVisibleRevision(stored.Item)
+	if stored.Item.TenantID != request.TenantID || stored.Item.ID != request.ItemID ||
+		stored.Item.Role != request.Role || int64(visibleRevision) != request.Revision ||
 		stored.Item.CustomerID != request.CustomerID || stored.Item.SourceAccountID != request.SourceAccountID ||
 		stored.Revision.TenantID != request.TenantID || stored.Revision.ItemID != stored.Item.ID ||
-		stored.Revision.Revision != stored.Item.CurrentRevision {
+		stored.Revision.Revision != visibleRevision {
 		return false, nil
 	}
 	if supplyChainMatchRuntimeStoredItemStateReason(stored, request.TenantID, authorizer.nowFn().UTC()) != "" {
@@ -88,9 +92,13 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) AuthorizeSupplyCha
 		}
 		return false, err
 	}
-	if stored == nil || stored.Item.TenantID != request.TenantID || stored.Item.ID != request.ItemID ||
-		int64(stored.Item.CurrentRevision) != request.Revision || stored.Revision.TenantID != request.TenantID ||
-		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != stored.Item.CurrentRevision ||
+	if stored == nil {
+		return false, nil
+	}
+	visibleRevision := repository.SupplyChainItemVisibleRevision(stored.Item)
+	if stored.Item.TenantID != request.TenantID || stored.Item.ID != request.ItemID ||
+		int64(visibleRevision) != request.Revision || stored.Revision.TenantID != request.TenantID ||
+		stored.Revision.ItemID != stored.Item.ID || stored.Revision.Revision != visibleRevision ||
 		supplyChainMatchRuntimeStoredItemStateReason(stored, request.TenantID, authorizer.nowFn().UTC()) != "" {
 		return false, nil
 	}
@@ -104,7 +112,7 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) AuthorizeSupplyCha
 		break
 	}
 	if evidence == nil || evidence.TenantID != request.TenantID || evidence.ItemID != stored.Item.ID ||
-		evidence.ItemRevision != stored.Item.CurrentRevision || evidence.SourceType != request.SourceType ||
+		evidence.ItemRevision != visibleRevision || evidence.SourceType != request.SourceType ||
 		evidence.ChannelAccountID != request.ChannelAccountID || evidence.ConversationID != request.ConversationID ||
 		evidence.SystemMessageID != request.SystemMessageID || evidence.ExternalEventID != request.ExternalEventID ||
 		evidence.AuthorID != request.AuthorID {
@@ -294,7 +302,8 @@ func (authorizer *SupplyChainProductionNotificationVisibilityAuthorizer) authori
 			}
 		} else if stored != nil && stored.Item.TenantID == tenantID && stored.Item.ID == strings.TrimSpace(side.ItemID) &&
 			stored.Item.CustomerID == strings.TrimSpace(side.CustomerID) && stored.Item.SourceAccountID == strings.TrimSpace(side.SourceAccountID) &&
-			stored.Revision.TenantID == tenantID && stored.Revision.ItemID == stored.Item.ID && stored.Revision.Revision == stored.Item.CurrentRevision &&
+			stored.Revision.TenantID == tenantID && stored.Revision.ItemID == stored.Item.ID &&
+			stored.Revision.Revision == repository.SupplyChainItemVisibleRevision(stored.Item) &&
 			supplyChainMatchRuntimeStoredItemStateReason(stored, tenantID, authorizer.nowFn().UTC()) == "" &&
 			supplyChainVisibilityScopeAllowsAccount(scope, side.SourceAccountID) {
 			result.Item = true

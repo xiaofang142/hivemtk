@@ -390,6 +390,43 @@ func assertSupplyChainDispatcherPreflightDenied(t *testing.T, fixture *supplyCha
 	}
 }
 
+func TestSupplyChainOutboxDispatcherVisibleRevisionPreflight(t *testing.T) {
+	upgradeItems := func(t *testing.T, fixture *supplyChainRuntimeFixture, current, substantive uint) {
+		t.Helper()
+		for _, itemID := range []string{fixture.buyerItem.ID, fixture.sellerItem.ID} {
+			if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+				Where("tenant_id = ? AND id = ?", fixture.tenantID, itemID).
+				Updates(map[string]any{"current_revision": current, "substantive_revision": substantive}).Error; err != nil {
+				t.Fatal(err)
+			}
+			row := model.SupplyChainItemRevision{TenantID: fixture.tenantID, ItemID: itemID, Revision: current, Title: "revision", ProductServiceType: "抖音信息流投放", Description: "revision"}
+			if err := fixture.db.WithContext(fixture.ctx).Create(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Run("non-substantive revision keeps pending outbox sendable", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		fixture.publishPendingOutbox(t)
+		upgradeItems(t, fixture, 2, 1)
+		sender := &supplyChainDispatcherSenderStub{}
+		dispatcher := NewSupplyChainOutboxDispatcher(fixture.dispatcherConfig(sender, &supplyChainWorkerVisibilityStub{}, fixture.now.Add(time.Minute)))
+		report, err := dispatcher.RunOnce(fixture.context(), fixture.tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Listed != 2 || report.Sent != 2 || report.Denied != 0 || report.Failed != 0 || len(sender.requests) != 2 {
+			t.Fatalf("visible revision one must pass preflight after non-substantive revision: %+v requests=%d", report, len(sender.requests))
+		}
+	})
+	t.Run("substantive revision rejects old pair preflight", func(t *testing.T) {
+		fixture := newSupplyChainRuntimeFixture(t)
+		fixture.publishPendingOutbox(t)
+		upgradeItems(t, fixture, 3, 3)
+		assertSupplyChainDispatcherPreflightDenied(t, fixture, &supplyChainWorkerVisibilityStub{})
+	})
+}
+
 func TestSupplyChainOutboxDispatcherRequiresVisibilityAuthorizer(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	fixture.publishPendingOutbox(t)

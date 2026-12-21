@@ -493,6 +493,141 @@ func TestSupplyChainMatchRunRepository_RejectsInvalidPairAndRevokedScope(t *test
 	assertSupplyChainMatchRunRowCounts(t, ctx, database, fixture.tenantID, 0, 0, 0, 0, 0)
 }
 
+func TestSupplyChainMatchRunRepository_VisibleRevisionSemantics(t *testing.T) {
+	database, matchRepository, ctx, fixture := newSupplyChainMatchRunFixture(t)
+	setVisible := func(itemID string, current, substantive uint) {
+		t.Helper()
+		if err := database.WithContext(ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, itemID).
+			Updates(map[string]any{"current_revision": current, "substantive_revision": substantive}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createRevision := func(itemID string, revision uint, title string) {
+		t.Helper()
+		quantity, location, price, timeWindow := supplyChainMatchRunTestBuyerJSON()
+		if itemID == fixture.sellerItemID {
+			quantity, location, price, timeWindow = supplyChainMatchRunTestSellerJSON()
+		}
+		row := model.SupplyChainItemRevision{
+			TenantID: fixture.tenantID, ItemID: itemID, Revision: revision,
+			Title: title, ProductServiceType: "抖音信息流投放", Description: title,
+			SpecificationsJSON: `{}`, QuantityDeliveryJSON: quantity, LocationRemoteJSON: location,
+			PriceJSON: price, TimeWindowJSON: timeWindow, ConstraintsJSON: `{}`,
+		}
+		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createEvidence := func(id, itemID string, revision uint, accountID string) {
+		t.Helper()
+		row := model.SupplyChainItemEvidence{
+			ID: id, TenantID: fixture.tenantID, ItemID: itemID, ItemRevision: revision,
+			SourceType: "system_message", ChannelAccountID: accountID, ConversationID: "conversation-" + itemID,
+			SystemMessageID: uint64(600 + revision), ExternalEventID: "hub:600", AuthorID: "customer-" + itemID,
+			SupportedField: "title", QuoteReference: id, ContentHash: "hash-" + id, OccurredAt: fixture.now,
+		}
+		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setVisible(fixture.buyerItemID, 2, 1)
+	setVisible(fixture.sellerItemID, 2, 1)
+	createRevision(fixture.buyerItemID, 2, "buyer demand rev2")
+	createRevision(fixture.sellerItemID, 2, "seller resource rev2")
+	createEvidence("evidence-buyer-131-r2", fixture.buyerItemID, 2, fixture.buyerAccount)
+	createEvidence("evidence-seller-131-r2", fixture.sellerItemID, 2, fixture.sellerAccount)
+
+	storedBuyer, err := matchRepository.LoadSupplyChainMatchStoredItem(ctx, fixture.tenantID, fixture.buyerItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedBuyer.Revision.Revision != 1 || len(storedBuyer.Evidence) != 1 ||
+		storedBuyer.Evidence[0].ID != "evidence-buyer-131" || storedBuyer.Evidence[0].ItemRevision != 1 {
+		t.Fatalf("stored item must load visible revision one, got revision=%d evidence=%+v", storedBuyer.Revision.Revision, storedBuyer.Evidence)
+	}
+
+	recallPage, err := matchRepository.RecallSupplyChainMatchCandidates(ctx, repository.SupplyChainMatchRunRecallRequest{
+		TenantID: fixture.tenantID, TriggerItemID: fixture.buyerItemID,
+		TriggerRole: model.SupplyChainRoleBuyer, TargetRole: model.SupplyChainRoleSeller,
+		AuthorizedAccountIDs: []string{fixture.sellerAccount}, Limit: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recalledSeller := false
+	for _, candidate := range recallPage.Candidates {
+		if candidate.ItemID != fixture.sellerItemID {
+			continue
+		}
+		recalledSeller = true
+		if candidate.Revision != 1 {
+			t.Fatalf("recall candidate must expose visible revision one, got %+v", candidate)
+		}
+	}
+	if !recalledSeller {
+		t.Fatalf("expected seller candidate in recall page: %+v", recallPage)
+	}
+
+	pairID := func(buyerRevision, sellerRevision uint) string {
+		t.Helper()
+		identity, identityErr := service.NormalizeSupplyChainPairIdentity(
+			service.SupplyChainPairItemIdentity{TenantID: fixture.tenantID, ItemID: fixture.buyerItemID, Role: model.SupplyChainRoleBuyer, Revision: int64(buyerRevision)},
+			service.SupplyChainPairItemIdentity{TenantID: fixture.tenantID, ItemID: fixture.sellerItemID, Role: model.SupplyChainRoleSeller, Revision: int64(sellerRevision)},
+		)
+		if identityErr != nil {
+			t.Fatal(identityErr)
+		}
+		return identity.ID
+	}
+	writePair := func(buyerRevision, sellerRevision uint) repository.SupplyChainMatchRunWrite {
+		return repository.SupplyChainMatchRunWrite{
+			TenantID: fixture.tenantID, TaskID: fixture.taskBuyerID,
+			ScopeID: fixture.scopeID, ScopeVersion: fixture.scopeVersion,
+			GroupID: fixture.groupID, GroupVersion: fixture.groupVersion, Now: fixture.now,
+			Pairs: []repository.SupplyChainMatchPairWrite{{
+				PairID:      pairID(buyerRevision, sellerRevision),
+				BuyerItemID: fixture.buyerItemID, BuyerRevision: buyerRevision,
+				SellerItemID: fixture.sellerItemID, SellerRevision: sellerRevision,
+				BuyerCustomerID: "customer-buyer-131", SellerCustomerID: "customer-seller-131",
+				MatchScopeID: fixture.scopeID, MatchScopeVersion: fixture.scopeVersion,
+				FitClass: "exact", QualificationJSON: `{"classification":"qualified"}`, PriceReason: "comparable",
+			}},
+		}
+	}
+
+	if _, err := matchRepository.PersistSupplyChainMatchRun(ctx, writePair(2, 1)); !errors.Is(err, repository.ErrSupplyChainMatchRunConflict) {
+		t.Fatalf("pair pinned to non-visible current revision must conflict, got %v", err)
+	}
+	if _, err := matchRepository.PersistSupplyChainMatchRun(ctx, writePair(1, 1)); err != nil {
+		t.Fatalf("pair pinned to visible revision must persist: %v", err)
+	}
+	oldPairID := pairID(1, 1)
+
+	setVisible(fixture.buyerItemID, 3, 3)
+	createRevision(fixture.buyerItemID, 3, "buyer demand rev3")
+	createEvidence("evidence-buyer-131-r3", fixture.buyerItemID, 3, fixture.buyerAccount)
+	newPairID := pairID(3, 1)
+	newWrite := writePair(3, 1)
+	if _, err := matchRepository.PersistSupplyChainMatchRun(ctx, newWrite); err != nil {
+		t.Fatalf("substantive revision pair must persist: %v", err)
+	}
+	var oldPair model.SupplyChainMatchPair
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, oldPairID).First(&oldPair).Error; err != nil {
+		t.Fatal(err)
+	}
+	if oldPair.Status != "invalidated" || oldPair.InvalidatedAt == nil {
+		t.Fatalf("old visible pair must be invalidated after substantive revision, got %+v", oldPair)
+	}
+	var newPair model.SupplyChainMatchPair
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, newPairID).First(&newPair).Error; err != nil {
+		t.Fatal(err)
+	}
+	if newPair.Status != "pending" || newPair.BuyerRevision != 3 || newPair.SellerRevision != 1 {
+		t.Fatalf("new substantive pair state wrong: %+v", newPair)
+	}
+}
+
 func assertSupplyChainMatchRunRowCounts(t *testing.T, ctx context.Context, database *gorm.DB, tenantID uint, pairs, contributions, notifications, recipients, outboxes int64) {
 	t.Helper()
 	checks := []struct {

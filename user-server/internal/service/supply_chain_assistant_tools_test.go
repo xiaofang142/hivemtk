@@ -390,6 +390,57 @@ func TestSupplyChainAssistantToolsProductionWiringAllowAndReadOnly(t *testing.T)
 	}
 }
 
+func TestSupplyChainAssistantVisibleRevisionQuery(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	for _, itemID := range []string{"item-buyer-1", "item-seller-1"} {
+		if err := f.db.WithContext(f.sys).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", f.tenantID, itemID).
+			Updates(map[string]any{"current_revision": 2, "substantive_revision": 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		revision := model.SupplyChainItemRevision{
+			TenantID: f.tenantID, ItemID: itemID, Revision: 2,
+			Title: "不可见当前修订", ProductServiceType: "投流", Description: "不可见当前修订",
+			SpecificationsJSON: `{}`, PriceJSON: `{"raw":"不可见价格"}`,
+		}
+		if err := f.db.WithContext(f.sys).Create(&revision).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := service.NewCRMAssistantService()
+	svc.SetExecutor(f.scopedExecutor("101", "102"))
+	svc.SetModel(&supplyChainAssistantMovingModel{})
+	svc.SetAudit(service.NewCRMAssistantOperationAudit())
+	scope := f.scope("101", "102")
+	answerItems, err := svc.Ask(f.ctx, scope, "条目", []service.CRMAssistantToolCall{{Name: service.CRMAssistantToolSupplyChainItems}})
+	if err != nil {
+		t.Fatalf("query visible items: %v", err)
+	}
+	renderedItems := fmt.Sprintf("%+v", answerItems.Evidence)
+	if !strings.Contains(renderedItems, "item-buyer-1") || !strings.Contains(renderedItems, "抖音投流") || !strings.Contains(renderedItems, "预算8000元/项目") {
+		t.Fatalf("assistant must project visible revision one content: %s", renderedItems)
+	}
+	if strings.Contains(renderedItems, "不可见当前修订") || strings.Contains(renderedItems, "不可见价格") {
+		t.Fatalf("assistant leaked non-visible current revision: %s", renderedItems)
+	}
+	answerMatches, err := svc.Ask(f.ctx, scope, "匹配", []service.CRMAssistantToolCall{{Name: service.CRMAssistantToolSupplyChainMatches}})
+	if err != nil {
+		t.Fatalf("query visible matches: %v", err)
+	}
+	renderedMatches := fmt.Sprintf("%+v", answerMatches.Evidence)
+	if !strings.Contains(renderedMatches, "pair-visible") || !strings.Contains(renderedMatches, "item-seller-1") {
+		t.Fatalf("assistant must keep pair pinned to visible revision one: %s", renderedMatches)
+	}
+	answerKnowledge, err := svc.Ask(f.ctx, scope, "知识", []service.CRMAssistantToolCall{{Name: service.CRMAssistantToolSupplyChainCustomerKnowledge}})
+	if err != nil {
+		t.Fatalf("query visible knowledge: %v", err)
+	}
+	renderedKnowledge := fmt.Sprintf("%+v", answerKnowledge.Evidence)
+	if !strings.Contains(renderedKnowledge, "预算") || !strings.Contains(renderedKnowledge, "ev-buyer-1") {
+		t.Fatalf("assistant must keep knowledge fact bound to visible revision one: %s", renderedKnowledge)
+	}
+}
+
 func TestSupplyChainAssistantNaturalLanguagePlanningAndControllerEntry(t *testing.T) {
 	f := setupSupplyChainAssistantFixture(t)
 	plannerCases := []struct {

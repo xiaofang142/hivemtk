@@ -884,7 +884,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 	}
 	revisionByItem := map[string]model.SupplyChainItemRevision{}
 	for _, revision := range revisions {
-		if revision.TenantID == viewer.TenantID && revision.Revision == supplyChainAssistantCurrentRevision(items, revision.ItemID) {
+		if revision.TenantID == viewer.TenantID && revision.Revision == supplyChainAssistantVisibleRevision(items, revision.ItemID) {
 			revisionByItem[revision.ItemID] = revision
 		}
 	}
@@ -1193,10 +1193,12 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		}
 		buyerBuild, buyerBuildExists := itemBuilds[pair.BuyerItemID]
 		sellerBuild, sellerBuildExists := itemBuilds[pair.SellerItemID]
+		buyerVisibleRevision := repository.SupplyChainItemVisibleRevision(buyer)
+		sellerVisibleRevision := repository.SupplyChainItemVisibleRevision(seller)
 		if !buyerBuildExists || !sellerBuildExists || buyerBuild == nil || sellerBuild == nil ||
 			buyerBuild.historical || sellerBuild.historical ||
-			buyer.CurrentRevision == 0 || seller.CurrentRevision == 0 ||
-			pair.BuyerRevision != buyer.CurrentRevision || pair.SellerRevision != seller.CurrentRevision ||
+			buyerVisibleRevision == 0 || sellerVisibleRevision == 0 ||
+			pair.BuyerRevision != buyerVisibleRevision || pair.SellerRevision != sellerVisibleRevision ||
 			!supplyChainAssistantPairScopeActive(viewer.TenantID, pair, scopeVersions, now, liveGroups) {
 			continue
 		}
@@ -1215,7 +1217,7 @@ func (p *supplyChainAssistantDatabaseProvider) LoadSupplyChainAssistantQuery(ctx
 		if !ok || build == nil {
 			continue
 		}
-		if build.item.CurrentRevision > 0 && fact.ItemRevision != build.item.CurrentRevision {
+		if build.item.CurrentRevision > 0 && fact.ItemRevision != repository.SupplyChainItemVisibleRevision(build.item) {
 			continue
 		}
 		source, ok := evidenceSources[fact.EvidenceID]
@@ -1326,10 +1328,10 @@ func supplyChainAssistantPairScopeActive(
 	return true
 }
 
-func supplyChainAssistantCurrentRevision(items []model.SupplyChainItem, itemID string) uint {
+func supplyChainAssistantVisibleRevision(items []model.SupplyChainItem, itemID string) uint {
 	for _, item := range items {
 		if item.ID == itemID {
-			return item.CurrentRevision
+			return repository.SupplyChainItemVisibleRevision(item)
 		}
 	}
 	return 0

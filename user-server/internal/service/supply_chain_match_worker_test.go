@@ -757,6 +757,84 @@ func TestSupplyChainMatchWorkerExcludesRevokedStaleExpiredCrossTenantAndSelfPair
 	})
 }
 
+func TestSupplyChainMatchWorkerVisibleRevisionPublicationAndAdapters(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	setVisible := func(item *model.SupplyChainItem, current, substantive uint) {
+		t.Helper()
+		if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+			Where("tenant_id = ? AND id = ?", fixture.tenantID, item.ID).
+			Updates(map[string]any{"current_revision": current, "substantive_revision": substantive}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createRevision := func(itemID string, revision uint) {
+		t.Helper()
+		row := model.SupplyChainItemRevision{TenantID: fixture.tenantID, ItemID: itemID, Revision: revision, Title: "non-substantive", ProductServiceType: "抖音信息流投放", Description: "non-substantive"}
+		if err := fixture.db.WithContext(fixture.ctx).Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setVisible(&fixture.buyerItem, 2, 1)
+	setVisible(&fixture.sellerItem, 2, 1)
+	createRevision(fixture.buyerItem.ID, 2)
+	createRevision(fixture.sellerItem.ID, 2)
+	visibility := &supplyChainWorkerVisibilityStub{}
+	worker := NewSupplyChainMatchWorker(fixture.config(visibility))
+	result, err := worker.RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run match worker with non-substantive revisions: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusMatched || len(result.Publications) != 1 || len(result.Failures) != 0 {
+		t.Fatalf("non-substantive revisions must still publish, got %+v", result)
+	}
+	if fixture.count(&model.SupplyChainMatchPair{}) != 1 || fixture.count(&model.SupplyChainNotificationEvent{}) != 2 ||
+		fixture.count(&model.SupplyChainNotificationRecipient{}) != 2 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 2 {
+		t.Fatalf("non-substantive publication row counts wrong pair=%d event=%d recipient=%d outbox=%d",
+			fixture.count(&model.SupplyChainMatchPair{}), fixture.count(&model.SupplyChainNotificationEvent{}),
+			fixture.count(&model.SupplyChainNotificationRecipient{}), fixture.count(&model.SupplyChainOutboxDelivery{}))
+	}
+	var pair model.SupplyChainMatchPair
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.pairID()).First(&pair).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pair.BuyerRevision != 1 || pair.SellerRevision != 1 || pair.Status != "notified" {
+		t.Fatalf("published pair must pin visible revision one, got %+v", pair)
+	}
+	matchRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(fixture.db)
+	scopeReader := fixture.scopeReader()
+	authorizer := NewSupplyChainProductionMatchAccessAuthorizer(
+		matchRepository, scopeReader, repository.NewSupplyChainQuerySourceStoreWithDB(fixture.db), fixture.clock,
+	)
+	itemRequest := SupplyChainMatchItemAuthorizationRequest{
+		TenantID: fixture.tenantID, ScopeID: fixture.scope.ID, ScopeVersion: fixture.scope.Version,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		ItemID: fixture.buyerItem.ID, Revision: 1, CustomerID: fixture.buyerCustomer.ID,
+		Role: model.SupplyChainRoleBuyer, SourceAccountID: fixture.buyerAccountID,
+	}
+	sourceRequest := SupplyChainMatchSourceAuthorizationRequest{
+		TenantID: fixture.tenantID, ScopeID: fixture.scope.ID, ScopeVersion: fixture.scope.Version,
+		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
+		ItemID: fixture.buyerItem.ID, Revision: 1, EvidenceID: fixture.buyerEvidence.ID,
+		SourceType: fixture.buyerEvidence.SourceType, ChannelAccountID: fixture.buyerEvidence.ChannelAccountID,
+		ConversationID: fixture.buyerEvidence.ConversationID, SystemMessageID: fixture.buyerEvidence.SystemMessageID,
+		ExternalEventID: fixture.buyerEvidence.ExternalEventID, AuthorID: fixture.buyerEvidence.AuthorID,
+	}
+	if allowed, err := authorizer.AuthorizeSupplyChainMatchItem(fixture.ctx, itemRequest); err != nil || !allowed {
+		t.Fatalf("production item authorizer must allow visible revision one, allowed=%t err=%v", allowed, err)
+	}
+	if allowed, err := authorizer.AuthorizeSupplyChainMatchSource(fixture.ctx, sourceRequest); err != nil || !allowed {
+		t.Fatalf("production source authorizer must allow visible revision one, allowed=%t err=%v", allowed, err)
+	}
+	setVisible(&fixture.buyerItem, 3, 3)
+	createRevision(fixture.buyerItem.ID, 3)
+	if allowed, err := authorizer.AuthorizeSupplyChainMatchItem(fixture.ctx, itemRequest); err != nil || allowed {
+		t.Fatalf("substantive revision must reject old item revision, allowed=%t err=%v", allowed, err)
+	}
+	if allowed, err := authorizer.AuthorizeSupplyChainMatchSource(fixture.ctx, sourceRequest); err != nil || allowed {
+		t.Fatalf("substantive revision must reject old source revision, allowed=%t err=%v", allowed, err)
+	}
+}
+
 func TestSupplyChainMatchWorkerRequiresRealAuthorizationAdapters(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	config := fixture.config(&supplyChainWorkerVisibilityStub{})
