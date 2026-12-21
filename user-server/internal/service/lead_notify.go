@@ -315,6 +315,9 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 				continue
 			}
 			pref, channels, useOwnerChannels := s.ownerNotifyChannels(ctx, uint(ownerUserID))
+			if accountID == 0 {
+				useOwnerChannels = false
+			}
 			if !useOwnerChannels {
 				for _, notifyType := range leadNotifyTypesForRoute(route) {
 					switch notifyType {
@@ -896,7 +899,86 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	detailURL := s.buildLeadNotifyShortLink(ctx, clue.ID)
 	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue, detailURL), clue.SourceChannel)
 	ownerIDs := s.ownerIDsForAccount(ctx, tid, accountID)
+	allOwnersUsePreferences := len(ownerIDs) > 0
+	for _, ownerID := range ownerIDs {
+		uid, parseErr := strconv.ParseUint(strings.TrimSpace(ownerID), 10, strconv.IntSize)
+		if parseErr != nil || uid == 0 {
+			allOwnersUsePreferences = false
+			break
+		}
+		_, _, useOwnerChannels := s.ownerNotifyChannels(ctx, uint(uid))
+		if !useOwnerChannels {
+			allOwnersUsePreferences = false
+			break
+		}
+	}
 	var lastErr error
+	if allOwnersUsePreferences {
+		succeeded := 0
+		for _, ownerID := range ownerIDs {
+			uid, _ := strconv.ParseUint(strings.TrimSpace(ownerID), 10, strconv.IntSize)
+			user, userErr := s.ownerUser(ctx, uint(uid))
+			if userErr != nil || user == nil {
+				lastErr = errors.New("账号负责人不存在或已停用")
+				continue
+			}
+			pref, channels, _ := s.ownerNotifyChannels(ctx, uint(uid))
+			ownerRouteID := leadNotifyOwnerRouteID(accountID)
+			for _, channel := range channels {
+				if channel == model.LeadNotifyChannelInApp {
+					continue
+				}
+				sendAccountID, senderErr := s.resolveEmployeeNotifySenderAccountID(ctx, pref, channel)
+				if senderErr != nil || sendAccountID == 0 {
+					reason := "未设置租户通知发送应用"
+					if senderErr != nil {
+						reason = senderErr.Error()
+					}
+					if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, ownerRouteID, "owner", channel, "", "no_target", reason); err != nil {
+						return err
+					}
+					lastErr = errors.New(reason)
+					continue
+				}
+				if credErr := validateLeadNotifyExternalCredential(ctx, tid, channel, sendAccountID); credErr != nil {
+					if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, ownerRouteID, "owner", channel, "", "no_target", "通知发送应用不可用或已停用"); err != nil {
+						return err
+					}
+					lastErr = credErr
+					continue
+				}
+				identity := leadNotifyUserIdentity(user, channel)
+				if identity == "" {
+					if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, ownerRouteID, "owner", channel, "", model.LeadNotifyStatusNoRecipient, "员工未配置该通道的通知身份"); err != nil {
+						return err
+					}
+					lastErr = errors.New("员工未配置该通道的通知身份")
+					continue
+				}
+				recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
+				item := &model.LeadNotifyOutbox{
+					TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
+					Channel: channel, Recipient: recipient, RouteID: ownerRouteID, RouteScope: "owner",
+					AccountID: sendAccountID, Title: buildLeadNotifyTitle(clue), Content: content, Link: detailURL, MaskPolicy: maskPolicy,
+					IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, recipient, channel),
+				}
+				ok, enqueueErr := s.enqueueAndAttempt(ctx, item)
+				if ok {
+					succeeded++
+				}
+				if enqueueErr != nil {
+					lastErr = enqueueErr
+				}
+			}
+		}
+		if succeeded > 0 {
+			return nil
+		}
+		if lastErr != nil {
+			return lastErr
+		}
+		return errors.New("账号负责人未配置可用外部通知渠道")
+	}
 	for ri := range selected {
 		route := &selected[ri]
 		for _, channel := range leadNotifyTypesForRoute(route) {

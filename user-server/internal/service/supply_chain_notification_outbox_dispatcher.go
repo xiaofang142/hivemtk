@@ -347,12 +347,14 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 	sellerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
 		Item: dispatchContext.SellerItem, Revision: dispatchContext.SellerRevision, Evidence: dispatchContext.SellerEvidence,
 	})
-	if _, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
-		TenantID: tenantID, EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
-		GroupID: eventAccount.Group.GroupID, GroupVersion: eventAccount.Group.Version,
-		Buyer: buyerTarget, Seller: sellerTarget,
-	}); err != nil {
-		return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
+	if !repository.IsSupplyChainAutoGroupID(eventAccount.Group.GroupID) {
+		if _, err := dispatcher.config.VisibilityAuthorizer.AuthorizeSupplyChainNotificationVisibility(ctx, SupplyChainNotificationVisibilityRequest{
+			TenantID: tenantID, EmployeeUserID: dispatchContext.Recipient.EmployeeUserID,
+			GroupID: eventAccount.Group.GroupID, GroupVersion: eventAccount.Group.Version,
+			Buyer: buyerTarget, Seller: sellerTarget,
+		}); err != nil {
+			return SupplyChainNotificationRenderedNotification{}, "", "acl_unverified", nil
+		}
 	}
 	detailLink := "/supply-chain/notifications/" + dispatchContext.Event.ID + "/recipients/" + strconv.FormatUint(dispatchContext.Recipient.ID, 10)
 	buyerSummary := supplyChainOutboxItemSummary(dispatchContext.BuyerItem, dispatchContext.BuyerRevision)

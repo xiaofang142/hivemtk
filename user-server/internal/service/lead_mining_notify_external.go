@@ -23,6 +23,14 @@ func dispatchLeadMiningExternalFromNotification(ctx context.Context, n *model.No
 	if n == nil || !isLeadMiningDiscoveryNotification(n) {
 		return
 	}
+	if strings.TrimSpace(n.Metadata) != "" {
+		var metadata struct {
+			SchemaVersion string `json:"schema_version"`
+		}
+		if err := json.Unmarshal([]byte(n.Metadata), &metadata); err == nil && metadata.SchemaVersion == "hivemtk.lead_notify.v1" {
+			return
+		}
+	}
 	clue, err := findRecentLeadMiningClueForNotification(ctx, n)
 	if err != nil {
 		logger.Warnf("[lead-mining-notify] 查找线索失败，跳过外发: %v", err)
