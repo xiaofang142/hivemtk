@@ -81,7 +81,7 @@
       <el-alert
         v-else-if="data.status === 'no_visible_match'"
         data-testid="supply-chain-customer-empty"
-        :title="t('supplyChain.workspace.customer360.noMatchTitle')"
+        :title="noVisibleItemsHint ? t('supplyChain.workspace.customer360.noVisibleItemsTitle') : t('supplyChain.workspace.customer360.noMatchTitle')"
         type="info"
         :closable="false"
         show-icon
@@ -370,13 +370,14 @@ const instance = getCurrentInstance()
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
-const includeHistorical = ref(false)
+const includeHistorical = ref(true)
 const buyerPage = ref(1)
 const sellerPage = ref(1)
 const data = ref(normalizeProjection({}))
 let loadVersion = 0
 
 const restricted = computed(() => data.value.status === 'restricted')
+const noVisibleItemsHint = computed(() => data.value.status === 'no_visible_match' && Boolean(data.value.hint))
 
 function normalizePage(page) {
   return {
@@ -393,6 +394,7 @@ function normalizeProjection(payload) {
   return {
     status: payload?.status || '',
     task_status: payload?.task_status || 'none',
+    hint: payload?.hint || '',
     buyer: normalizePage(payload?.buyer),
     seller: normalizePage(payload?.seller)
   }
@@ -424,7 +426,6 @@ async function load() {
       seller_page: sellerPage.value,
       seller_page_size: 20
     }
-    if (props.sourceAccountId) params.account_id = props.sourceAccountId
     const projection = normalizeProjection(await supplyChainApi.getSupplyChainCustomer360(params))
     if (version !== loadVersion) return
     data.value = projection
@@ -511,7 +512,7 @@ onMounted(() => {
   if (props.autoLoad) load()
 })
 
-watch(() => [props.customerId, props.sourceAccountId], () => {
+watch(() => props.customerId, () => {
   buyerPage.value = 1
   sellerPage.value = 1
   data.value = normalizeProjection({})

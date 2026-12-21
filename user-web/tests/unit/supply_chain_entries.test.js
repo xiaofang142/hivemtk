@@ -95,9 +95,9 @@ describe('供应链能力接入既有入口', () => {
     await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-jia', sourceAccountId: 'acc-a' })
     expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenCalledWith(expect.objectContaining({
       customer_id: 'cust-jia',
-      account_id: 'acc-a',
-      include_historical: false
+      include_historical: true
     }))
+    expect(supplyChainApi.getSupplyChainCustomer360.mock.lastCall[0]).not.toHaveProperty('account_id')
     expect(wrapper.get('[data-testid="supply-chain-buyer-count"]').text()).toContain('买方客户 1 · 条目 1')
     expect(wrapper.get('[data-testid="supply-chain-seller-count"]').text()).toContain('卖方客户 1 · 条目 1')
     expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('抖音投流需求')
@@ -105,6 +105,14 @@ describe('供应链能力接入既有入口', () => {
     expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('可见匹配 1')
     expect(wrapper.get('[data-testid="supply-chain-seller-list"]').text()).toContain('投流服务报价')
     expect(wrapper.get('[data-testid="supply-chain-seller-list"]').text()).toContain('可承接上海投流报价')
+    const historyToggle = wrapper.findComponent({ name: 'ElCheckbox' })
+    historyToggle.vm.$emit('update:modelValue', false)
+    historyToggle.vm.$emit('change', false)
+    await settle(wrapper)
+    expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      include_historical: false
+    }))
   })
 
   it('客户 360 面板支持点击查看匹配对方、来源对话与消息中心', async () => {
@@ -167,7 +175,7 @@ describe('供应链能力接入既有入口', () => {
     await settle(wrapper)
     expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
       customer_id: 'cust-jia',
-      include_historical: false,
+      include_historical: true,
       buyer_page: 2,
       seller_page: 1
     }))
@@ -208,6 +216,15 @@ describe('供应链能力接入既有入口', () => {
     })
     await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-empty' })
     expect(wrapper.get('[data-testid="supply-chain-customer-empty"]').text()).toContain('暂无可见匹配')
+    supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
+      status: 'no_visible_match', task_status: 'completed', hint: 'no_visible_items',
+      buyer: { total_items: 0, total_customers: 0, items: [] },
+      seller: { total_items: 0, total_customers: 0, items: [] }
+    })
+    await wrapper.get('[data-testid="supply-chain-customer-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="supply-chain-customer-empty"]').text()).toContain('暂无可展示的供应链需求/资源')
+    expect(wrapper.find('[data-testid="supply-chain-customer-restricted"]').exists()).toBe(false)
     supplyChainApi.getSupplyChainCustomer360.mockResolvedValueOnce({
       status: 'processing', task_status: 'running',
       buyer: { total_items: 0, total_customers: 0, items: [] },

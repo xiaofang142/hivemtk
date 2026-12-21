@@ -304,8 +304,25 @@
       "processingTitle": "Items pending recognition",
       "processingDescription": "Supply-demand leads for this customer are being recognized. Try again later.",
       "noMatchTitle": "No visible matches",
+      "noVisibleItemsTitle": "No supply-chain needs or resources to display",
       "loadFailed": "Failed to load Customer 360",
-      "retry": "Retry"
+      "retry": "Retry",
+      "tags": {
+        "title": "Supply-chain extracted tags",
+        "readonlyHint": "Read-only tags from authorized supply-chain items; not editable manual tags",
+        "empty": "No supply-chain extracted tags",
+        "loadFailed": "Failed to load supply-chain tags",
+        "trace": "Source",
+        "openSource": "View message history",
+        "categories": {
+          "role": "Role",
+          "product_service": "Product or service",
+          "location": "Location",
+          "price": "Price",
+          "specification": "Specification",
+          "title": "Title"
+        }
+      }
     },
     "search": {
       "title": "Customer Search (Buy / Sell Leads)",

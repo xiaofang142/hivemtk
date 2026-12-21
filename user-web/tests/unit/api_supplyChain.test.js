@@ -23,6 +23,7 @@ import {
   revokeSupplyChainMatchScope,
   searchSupplyChain,
   getSupplyChainCustomer360,
+  getSupplyChainCustomerTags,
   getSupplyChainChat,
   listSupplyChainItems,
   markSupplyChainNotificationRead,
@@ -98,6 +99,9 @@ describe('supplyChain API', () => {
 
     await getSupplyChainCustomer360({ customer_id: 'cust-1', buyer_page: 1, seller_page: 2 })
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/customer360', { customer_id: 'cust-1', buyer_page: 1, seller_page: 2 })
+
+    await getSupplyChainCustomerTags('cust-1', { include_historical: true })
+    expect(http.get).toHaveBeenCalledWith('/api/supply-chain/customer-tags', { customer_id: 'cust-1', include_historical: true })
 
     await getSupplyChainChat({ session_id: 'sess-1', message_id: 'msg-1' })
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/chat', { session_id: 'sess-1', message_id: 'msg-1' })

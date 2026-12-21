@@ -73,14 +73,21 @@
       <el-button
         link
         type="primary"
-        @click="load('latest')"
+        @click="retry"
       >
         {{ text.retry }}
       </el-button>
     </div>
+    <div
+      v-if="loaded && !failed && locateQuery && !locatedMessageId && messages.length"
+      role="status"
+      class="crm-history-status"
+    >
+      {{ text.locateMissing }}
+    </div>
     <el-empty
-      v-else-if="!loading && !messages.length"
-      :description="text.empty"
+      v-if="!failed && !loading && !messages.length"
+      :description="emptyDescription"
       :image-size="72"
     />
     <el-timeline
@@ -90,11 +97,15 @@
       <el-timeline-item
         v-for="item in messages"
         :key="item.id"
-        :type="item.is_origin ? 'warning' : inbound(item) ? 'primary' : 'success'"
+        :type="isTarget(item) ? 'success' : item.is_origin ? 'warning' : inbound(item) ? 'primary' : 'success'"
+        :class="{ 'crm-history-target-item': isTarget(item) }"
         :timestamp="item.created_at"
         placement="top"
       >
-        <article :class="{ 'crm-history-original': item.is_origin }">
+        <article
+          :class="{ 'crm-history-original': item.is_origin, 'crm-history-target': isTarget(item) }"
+          :data-target-message="isTarget(item) ? 'true' : undefined"
+        >
           <div class="crm-history-speaker">
             <strong>{{ channelName(item.platform) }} - {{ speakerLabel(item) }}</strong>
             <span v-if="item.sender_name || item.sender_id">{{ identityLabel(item.sender_name, item.sender_id) }}</span>
@@ -104,6 +115,13 @@
               type="warning"
             >
               {{ text.original }}
+            </el-tag>
+            <el-tag
+              v-if="isTarget(item)"
+              size="small"
+              type="success"
+            >
+              {{ text.target }}
             </el-tag>
             <span v-if="item.group_id">{{ text.group }} {{ item.group_id }}</span>
           </div>
@@ -144,13 +162,16 @@ import { useRoute } from 'vue-router'
 import { getCustomerMessages } from '@/api/customer360.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
-const props = defineProps({ customerId: { type: String, required: true } })
-const route = useRoute()
-const initialAccount = computed(() => {
-  if ((route.params?.id || route.query?.id) !== props.customerId) return ''
-  const account = route.query?.profile_account ?? route.query?.source_account_id
-  return typeof account === 'string' ? account.trim() : ''
+const props = defineProps({
+  customerId: { type: String, required: true },
+  accountId: { type: String, default: '' },
+  sourceAccountId: { type: String, default: '' },
+  profileAccount: { type: String, default: '' },
+  sessionId: { type: String, default: '' },
+  messageId: { type: String, default: '' },
+  authorId: { type: String, default: '' }
 })
+const route = useRoute()
 const catalog = useChannelCatalogStore()
 const { locale } = useI18n({ useScope: 'global' })
 const text = computed(() => locale.value.startsWith('zh') ? {
@@ -159,6 +180,7 @@ const text = computed(() => locale.value.startsWith('zh') ? {
   review: '来源待复核，暂时无法核实原消息。', failed: '加载沟通记录失败', retry: '重试',
   empty: '暂无沟通记录', customer: '客户', team: '我方', ai: '我方 AI', system: '系统',
   speaker: '群聊发言人', group: '群', quoted: '引用作者', unknown: '未知', original: '原消息',
+  target: '目标消息', locateMissing: '未找到目标消息，可能无权查看或消息不存在',
   older: '查看更早消息', loading: '正在加载沟通记录…', help: '使用说明',
   guide: '选择来源账号和会话，核对原身份与触达时间。定位原文后可继续查看更早消息，或回到最新。'
 } : {
@@ -167,8 +189,35 @@ const text = computed(() => locale.value.startsWith('zh') ? {
   review: 'Source pending review. The original message could not be verified.', failed: 'Could not load history', retry: 'Retry',
   empty: 'No messages', customer: 'Customer', team: 'Our team', ai: 'Our AI', system: 'System',
   speaker: 'Group speaker', group: 'Group', quoted: 'Quoted author', unknown: 'Unknown', original: 'Original message',
+  target: 'Target message', locateMissing: 'Target message not found. It may be inaccessible or no longer exist.',
   older: 'Show older messages', loading: 'Loading messages…', help: 'How to use',
   guide: 'Choose the account and conversation to check the original identity and contact dates. Find the original message, then view older messages or return to the latest.'
+})
+const routeScopedQuery = key => {
+  const routeCustomerId = typeof route.params?.id === 'string' && route.params.id
+    ? route.params.id
+    : route.query?.id
+  if (routeCustomerId && routeCustomerId !== props.customerId) return ''
+  const value = route.query?.[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+const resolvedValue = (propValue, key) => {
+  const direct = typeof propValue === 'string' ? propValue.trim() : ''
+  return direct || routeScopedQuery(key)
+}
+const resolvedQuery = computed(() => {
+  const sourceAccount = resolvedValue(props.sourceAccountId, 'source_account_id')
+  const account = resolvedValue(props.accountId, 'account_id')
+  const profileAccount = resolvedValue(props.profileAccount, 'profile_account')
+  const accountKey = sourceAccount ? 'source_account_id' : account ? 'account_id' : profileAccount ? 'source_account_id' : ''
+  const accountValue = sourceAccount || account || profileAccount
+  return {
+    accountKey,
+    accountValue,
+    sessionId: resolvedValue(props.sessionId, 'session_id'),
+    messageId: resolvedValue(props.messageId, 'message_id'),
+    authorId: resolvedValue(props.authorId, 'author_id')
+  }
 })
 const sources = ref([])
 const selectedKey = ref('')
@@ -176,15 +225,24 @@ const selected = computed(() => sources.value.find(source => source.source_key =
 const messages = ref([])
 const cursor = ref('')
 const located = ref(false)
+const locatedMessageId = ref('')
+const loaded = ref(false)
 const failed = ref(false)
 const loading = ref(false)
+const retryMode = ref('latest')
 const controls = ref(null)
 let pending
+
+const locateQuery = computed(() => Boolean(resolvedQuery.value.messageId))
+const emptyDescription = computed(() => locateQuery.value && loaded.value && !failed.value
+  ? text.value.locateMissing
+  : text.value.empty)
 
 const channelName = channel => catalog.channelLabel(channel) || channel || '—'
 const sourceLabel = source => [channelName(source.source_channel), source.source_account_id, source.source_conversation_id, source.unified_id, source.source_message_id].filter(Boolean).join(' · ')
 const identityLabel = (name, id) => [name, id].filter(Boolean).join(' · ')
 const inbound = item => item.direction ? item.direction === 'inbound' : ['customer', 'visitor', 'user'].includes(item.sender_type?.toLowerCase())
+const isTarget = item => Boolean(item?.is_target) || Boolean(locatedMessageId.value && item?.id === locatedMessageId.value)
 function speakerLabel(item) {
   if (item.sender_type === 'system') return text.value.system
   if (item.is_group) return text.value.speaker
@@ -201,20 +259,42 @@ function changeSource(key) {
   selectedKey.value = key
   load('latest')
 }
+function resetHistory() {
+  pending?.abort()
+  sources.value = []
+  selectedKey.value = ''
+  messages.value = []
+  cursor.value = ''
+  located.value = false
+  locatedMessageId.value = ''
+  loaded.value = false
+  failed.value = false
+  loading.value = false
+  retryMode.value = resolvedQuery.value.messageId ? 'message' : 'latest'
+}
+function buildParams(mode) {
+  const query = resolvedQuery.value
+  const params = { limit: 50 }
+  if (selectedKey.value) params.source_key = selectedKey.value
+  else if (query.accountValue) params[query.accountKey] = query.accountValue
+  if (mode === 'message') {
+    if (query.sessionId) params.session_id = query.sessionId
+    params.message_id = query.messageId
+    if (query.authorId) params.author_id = query.authorId
+  }
+  if (mode === 'origin') params.locate_origin = true
+  if (mode === 'older') params.cursor = cursor.value
+  return params
+}
+function retry() {
+  return load(retryMode.value || 'latest')
+}
 async function load(mode) {
   pending?.abort()
   const request = new AbortController()
   pending = request
-  const params = { limit: 50 }
-  if (selectedKey.value) params.source_key = selectedKey.value
-  else if (initialAccount.value) params.source_account_id = initialAccount.value
-  if (mode === 'older') params.cursor = cursor.value
-  else {
-    messages.value = []
-    cursor.value = ''
-    located.value = mode === 'origin'
-    if (located.value) params.locate_origin = true
-  }
+  retryMode.value = mode
+  const params = buildParams(mode)
   failed.value = false
   loading.value = Boolean(props.customerId)
   if (!props.customerId) return
@@ -225,25 +305,42 @@ async function load(mode) {
       throw new Error('Invalid message history')
     }
     sources.value = page.sources || []
-    selectedKey.value = page.source_key || ''
+    if (mode === 'older') {
+      if (!selectedKey.value) selectedKey.value = page.source_key || ''
+    } else {
+      selectedKey.value = page.source_key || ''
+    }
     messages.value = mode === 'older' ? messages.value.concat(page.message_history) : page.message_history
     cursor.value = page.next_cursor || ''
+    if (mode !== 'older') {
+      locatedMessageId.value = typeof page.located_message_id === 'string' ? page.located_message_id : ''
+      if (mode === 'message') located.value = Boolean(locatedMessageId.value)
+      else if (mode === 'origin') located.value = true
+      else located.value = false
+    }
+    loaded.value = true
   } catch {
     if (request.signal.aborted) return
-    sources.value = []
-    selectedKey.value = ''
-    messages.value = []
-    cursor.value = ''
-    located.value = false
     failed.value = true
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
 }
-watch([() => props.customerId, initialAccount], () => {
-  sources.value = []
-  changeSource('')
-}, { immediate: true })
+watch(
+  [
+    () => props.customerId,
+    () => resolvedQuery.value.accountKey,
+    () => resolvedQuery.value.accountValue,
+    () => resolvedQuery.value.sessionId,
+    () => resolvedQuery.value.messageId,
+    () => resolvedQuery.value.authorId
+  ],
+  () => {
+    resetHistory()
+    if (props.customerId) load(retryMode.value)
+  },
+  { immediate: true }
+)
 onBeforeUnmount(() => {
   pending?.abort()
 })
@@ -259,6 +356,7 @@ onBeforeUnmount(() => {
 .crm-history-evidence dt, .crm-history-quote, small { color: var(--el-text-color-secondary); }
 .crm-history-list { margin-top: 18px; padding-left: 6px; }
 .crm-history-original { border-left: 3px solid var(--el-color-warning); padding-left: 12px; }
+.crm-history-target { border-left: 3px solid var(--el-color-success); padding-left: 12px; background: var(--el-color-success-light-9); border-radius: 4px; }
 .crm-history-quote { padding: 4px 8px; margin-top: 6px; background: var(--el-fill-color-light); }
 .crm-history-status { margin-top: 12px; justify-content: center; }
 p { white-space: pre-wrap; margin: 6px 0; }

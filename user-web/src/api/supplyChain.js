@@ -59,6 +59,10 @@ export function getSupplyChainCustomer360(params = {}) {
   return http.get('/api/supply-chain/customer360', params)
 }
 
+export function getSupplyChainCustomerTags(customerId, params = {}) {
+  return http.get('/api/supply-chain/customer-tags', { customer_id: customerId, ...params })
+}
+
 export function getSupplyChainChat(params = {}) {
   return http.get('/api/supply-chain/chat', params)
 }

@@ -23,6 +23,13 @@ vi.mock('@/api/customer360.js', () => ({
   removeCustomerTag: vi.fn()
 }))
 vi.mock('@/api/integration.js', () => ({ getExternalOrdersByCustomer: api.orders }))
+vi.mock('@/api/supplyChain', () => ({
+  getSupplyChainCustomerTags: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  getSupplyChainCustomer360: vi.fn().mockResolvedValue({}),
+  getSupplyChainChat: vi.fn().mockResolvedValue({}),
+  listSupplyChainItems: vi.fn().mockResolvedValue({ items: [] }),
+  searchSupplyChain: vi.fn().mockResolvedValue({})
+}))
 vi.mock('@/api/customerSession.js', () => ({ createSession: vi.fn(), sendMessage: vi.fn() }))
 vi.mock('@/api/followupRecord.js', () => ({
   followupRecordApi: {
@@ -52,6 +59,7 @@ beforeEach(() => {
   api.detail.mockImplementation(id => Promise.resolve({ basic_info: { user_id: id, user_name: `详情${id}` }, tags: [] }))
   api.events.mockResolvedValue({ events: [] })
   api.orders.mockResolvedValue({ list: [] })
+  api.messages.mockResolvedValue({ sources: [], source_key: '', message_history: [], located_message_id: '', total: 0 })
 })
 
 afterEach(() => {
@@ -125,5 +133,34 @@ describe('客户 360 路由 query.id 同步', () => {
     await settle(wrapper)
     expect(wrapper.find('.customer-header').exists()).toBe(false)
     expect(wrapper.text()).toContain('请从左侧选择客户')
+  })
+
+  it('沟通记录标签透传路由定位参数并自动高亮目标消息', async () => {
+    api.query = reactive({
+      id: 'A',
+      tab: 'communications',
+      account_id: 'acc-1',
+      session_id: 'sess-1',
+      message_id: 'hub:77',
+      author_id: 'author-1'
+    })
+    api.messages.mockResolvedValueOnce({
+      sources: [{ source_key: 'a', source_account_id: 'acc-1', source_channel: 'qq', verified: true }],
+      source_key: 'a',
+      located_message_id: 'hub:77',
+      message_history: [{ id: 'hub:77', is_target: true, platform: 'qq', sender_type: 'customer', content: '供应链证据目标消息' }],
+      next_cursor: '',
+      total: 1
+    })
+    await mountPage()
+    expect(api.messages).toHaveBeenCalledWith('A', expect.objectContaining({
+      account_id: 'acc-1',
+      session_id: 'sess-1',
+      message_id: 'hub:77',
+      author_id: 'author-1'
+    }), expect.any(AbortSignal))
+    expect(api.messages.mock.lastCall[1]).not.toHaveProperty('locate_origin')
+    expect(wrapper.get('[data-target-message="true"]').text()).toContain('供应链证据目标消息')
+    expect(wrapper.text()).toContain('目标消息')
   })
 })

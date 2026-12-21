@@ -304,8 +304,25 @@
       "processingTitle": "条目待识别",
       "processingDescription": "该客户的供应商机仍在识别处理中，请稍后重试。",
       "noMatchTitle": "暂无可见匹配",
+      "noVisibleItemsTitle": "暂无可展示的供应链需求/资源",
       "loadFailed": "加载客户 360 失败",
-      "retry": "重试"
+      "retry": "重试",
+      "tags": {
+        "title": "供应链提取标签",
+        "readonlyHint": "来自授权供应链条目的只读标签，不进入手动标签编辑",
+        "empty": "暂无供应链提取标签",
+        "loadFailed": "供应链标签加载失败",
+        "trace": "溯源",
+        "openSource": "查看沟通记录",
+        "categories": {
+          "role": "角色",
+          "product_service": "产品或服务",
+          "location": "地点",
+          "price": "价格",
+          "specification": "规格",
+          "title": "标题"
+        }
+      }
     },
     "search": {
       "title": "客户搜索（买 / 卖线索）",

@@ -16,11 +16,19 @@ vi.mock('@/api/customer360.js', () => ({
   getCustomerOpportunities: api.opportunities,
   addCustomerTag: vi.fn(), removeCustomerTag: vi.fn()
 }))
+vi.mock('@/api/supplyChain', () => ({
+  getSupplyChainCustomerTags: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  getSupplyChainCustomer360: vi.fn().mockResolvedValue({}),
+  getSupplyChainChat: vi.fn().mockResolvedValue({}),
+  listSupplyChainItems: vi.fn().mockResolvedValue({ items: [] }),
+  searchSupplyChain: vi.fn().mockResolvedValue({})
+}))
 vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: { list: async () => ({ list: [] }) } }))
 vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => ({
   ensure: vi.fn(), channelLabel: value => value, channels: [], allChannels: [], accountOptions: () => []
 }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: { id: 'buyer' } }), useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/router', () => ({ ensureRouteLoaded: vi.fn(async () => {}) }))
 
 const originalLocale = i18n.global.locale.value
 let wrapper

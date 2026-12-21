@@ -6,6 +6,13 @@ import { settle, settleBody } from './settle-helper'
 const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), events: vi.fn(), messages: vi.fn(), orders: vi.fn(), push: vi.fn(), query: {} }))
 vi.mock('@/api/customer360.js', () => ({ getCustomerList: api.list, getCustomerDetail: api.detail, getCustomerEvents: api.events, getCustomerMessages: api.messages, addCustomerTag: vi.fn(), removeCustomerTag: vi.fn() }))
 vi.mock('@/api/integration.js', () => ({ getExternalOrdersByCustomer: api.orders }))
+vi.mock('@/api/supplyChain', () => ({
+  getSupplyChainCustomerTags: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  getSupplyChainCustomer360: vi.fn().mockResolvedValue({}),
+  getSupplyChainChat: vi.fn().mockResolvedValue({}),
+  listSupplyChainItems: vi.fn().mockResolvedValue({ items: [] }),
+  searchSupplyChain: vi.fn().mockResolvedValue({})
+}))
 vi.mock('@/api/customerSession.js', () => ({ createSession: vi.fn(), sendMessage: vi.fn() }))
 vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: {
   list: vi.fn().mockResolvedValue({ list: [] }), create: vi.fn(),

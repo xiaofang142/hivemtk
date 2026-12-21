@@ -303,6 +303,12 @@
             <CRMSourceHistory
               v-if="activeTab === 'communications'"
               :customer-id="String(current.id)"
+              :account-id="routeQueryText('account_id')"
+              :source-account-id="routeQueryText('source_account_id')"
+              :profile-account="routeQueryText('profile_account')"
+              :session-id="routeQueryText('session_id')"
+              :message-id="routeQueryText('message_id')"
+              :author-id="routeQueryText('author_id')"
             />
           </el-card>
         </el-tab-pane>
@@ -397,6 +403,91 @@
                 <span v-if="item.policy_version">{{ $t('profileTagSuggestions.policyVersion', { version: item.policy_version }) }}</span>
               </div>
             </div>
+            <section
+              v-if="!supplyChainTagsRestricted"
+              class="supply-chain-tags"
+              data-testid="supply-chain-customer-tags"
+            >
+              <div class="supply-chain-tags-head">
+                <div>
+                  <strong>{{ $t('supplyChain.workspace.customer360.tags.title') }}</strong>
+                  <span class="supply-chain-tags-hint">{{ $t('supplyChain.workspace.customer360.tags.readonlyHint') }}</span>
+                </div>
+                <el-button
+                  link
+                  type="primary"
+                  :loading="supplyChainTagsLoading"
+                  data-testid="supply-chain-tags-refresh"
+                  @click="refreshSupplyChainTags"
+                >
+                  {{ $t('supplyChain.workspace.common.refresh') }}
+                </el-button>
+              </div>
+              <div
+                v-if="supplyChainTagsError"
+                role="alert"
+                class="supply-chain-tags-error"
+              >
+                {{ supplyChainTagsError }}
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="supply-chain-tags-retry"
+                  @click="refreshSupplyChainTags"
+                >
+                  {{ $t('supplyChain.workspace.customer360.retry') }}
+                </el-button>
+              </div>
+              <div
+                v-else-if="supplyChainTagsLoading && !supplyChainTags.length"
+                class="supply-chain-tags-empty"
+              >
+                {{ $t('supplyChain.workspace.common.loading') }}
+              </div>
+              <div
+                v-else-if="!supplyChainTagsLoading && !supplyChainTags.length"
+                class="supply-chain-tags-empty"
+              >
+                {{ $t('supplyChain.workspace.customer360.tags.empty') }}
+              </div>
+              <div
+                v-for="(item, index) in supplyChainTags"
+                :key="`${item.item_id}:${item.evidence_id}:${item.category}:${item.tag}:${index}`"
+                class="supply-chain-tag-item"
+                data-testid="supply-chain-customer-tag"
+              >
+                <el-tag
+                  size="small"
+                  type="info"
+                >
+                  {{ item.tag }}
+                </el-tag>
+                <span class="supply-chain-tag-meta">{{ supplyChainTagCategoryLabel(item.category) }}</span>
+                <span class="supply-chain-tag-meta">{{ supplyChainTagRoleLabel(item.role) }}</span>
+                <span
+                  v-if="item.excerpt"
+                  class="supply-chain-tag-excerpt"
+                >
+                  {{ item.excerpt }}
+                </span>
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="supply-chain-tag-trace"
+                  @click="openSupplyChainTagWorkspace(item)"
+                >
+                  {{ $t('supplyChain.workspace.customer360.tags.trace') }}: {{ item.item_id }} · {{ item.evidence_id }}
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="supply-chain-tag-source"
+                  @click="openSupplyChainTagSource(item)"
+                >
+                  {{ $t('supplyChain.workspace.customer360.tags.openSource') }}
+                </el-button>
+              </div>
+            </section>
           </el-card>
         </el-tab-pane>
 
@@ -559,6 +650,7 @@ import i18n from '@/i18n'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerList, getCustomerDetail, addCustomerTag, removeCustomerTag, getCustomerEvents } from '@/api/customer360.js'
+import { getSupplyChainCustomerTags } from '@/api/supplyChain'
 import { tagText } from './customerTagText'
 import CRMSourceHistory from '@/views/crm/CRMSourceHistory.vue'
 import SupplyChainCustomerPanel from '@/components/SupplyChainCustomerPanel.vue'
@@ -653,6 +745,11 @@ const pageSize = ref(20)
 
 let listRequestVersion = 0
 let customerSelectionVersion = 0
+let supplyChainTagRequestVersion = 0
+const supplyChainTags = ref([])
+const supplyChainTagsLoading = ref(false)
+const supplyChainTagsError = ref('')
+const supplyChainTagsRestricted = ref(false)
 
 const changeSourceChannel = (channel) => {
   if (channel === filters.value.source_channel) return
@@ -746,6 +843,14 @@ const toCustomerModel = (raw, fallbackId) => {
   }
 };
 
+const resetSupplyChainTags = () => {
+  supplyChainTagRequestVersion += 1
+  supplyChainTags.value = []
+  supplyChainTagsLoading.value = false
+  supplyChainTagsError.value = ''
+  supplyChainTagsRestricted.value = false
+}
+
 const resetCustomerSelection = (customerId = null) => {
   customerSelectionVersion += 1
   selectingId.value = customerId
@@ -757,11 +862,79 @@ const resetCustomerSelection = (customerId = null) => {
   contactVisible.value = false
   contactForm.value = { content: '' }
   submittingContact.value = false
+  resetSupplyChainTags()
 }
 
-const routeQueryCustomerId = () => {
-  const id = route.query?.id
-  return typeof id === 'string' ? id.trim() : ''
+const routeQueryText = key => {
+  const value = route.query?.[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+const routeQueryCustomerId = () => routeQueryText('id')
+
+const loadSupplyChainTags = async (customerId, selectionVersion = customerSelectionVersion) => {
+  const id = String(customerId || '').trim()
+  const version = ++supplyChainTagRequestVersion
+  if (!id) {
+    supplyChainTags.value = []
+    supplyChainTagsLoading.value = false
+    supplyChainTagsError.value = ''
+    supplyChainTagsRestricted.value = false
+    return
+  }
+  supplyChainTagsLoading.value = true
+  supplyChainTagsError.value = ''
+  try {
+    const response = await getSupplyChainCustomerTags(id, { include_historical: true })
+    if (version !== supplyChainTagRequestVersion || selectionVersion !== customerSelectionVersion) return
+    supplyChainTagsRestricted.value = false
+    supplyChainTagsError.value = ''
+    supplyChainTags.value = Array.isArray(response?.items) ? response.items : []
+  } catch (failure) {
+    if (version !== supplyChainTagRequestVersion || selectionVersion !== customerSelectionVersion) return
+    const status = failure?.status || failure?.response?.status
+    if (status === 401 || status === 403) {
+      supplyChainTagsRestricted.value = true
+      supplyChainTags.value = []
+      supplyChainTagsError.value = ''
+      return
+    }
+    supplyChainTagsRestricted.value = false
+    supplyChainTagsError.value = failure?.message || i18n.global.t('supplyChain.workspace.customer360.tags.loadFailed')
+  } finally {
+    if (version === supplyChainTagRequestVersion) supplyChainTagsLoading.value = false
+  }
+}
+
+const refreshSupplyChainTags = () => {
+  if (!current.value?.id) return
+  return loadSupplyChainTags(current.value.id, customerSelectionVersion)
+}
+
+const supplyChainTagCategoryLabel = category => {
+  if (!category) return ''
+  const key = `supplyChain.workspace.customer360.tags.categories.${category}`
+  const label = i18n.global.t(key)
+  return label === key ? category : label
+}
+
+const supplyChainTagRoleLabel = role => {
+  if (!role) return ''
+  const key = `supplyChain.workspace.roles.${role}`
+  const label = i18n.global.t(key)
+  return label === key ? role : label
+}
+
+const openSupplyChainTagWorkspace = () => {
+  openSupplyChainWorkspace()
+}
+
+const openSupplyChainTagSource = () => {
+  if (!current.value?.id) return
+  router.push({
+    path: '/customer360/list',
+    query: { id: String(current.value.id), tab: 'communications' }
+  })
 }
 
 const customerSelectionMatches = (id) => selectingId.value === id || (current.value?.id != null && String(current.value.id) === id)
@@ -769,6 +942,7 @@ const customerSelectionMatches = (id) => selectingId.value === id || (current.va
 const selectCustomer = async (row) => {
   resetCustomerSelection(row.id)
   const selectionVersion = customerSelectionVersion
+  loadSupplyChainTags(row.id, selectionVersion)
   try {
     const [raw, eventsRes] = await Promise.allSettled([
       getCustomerDetail(row.id),
@@ -927,6 +1101,34 @@ onMounted(async () => {
   gap: 10px;
   margin-bottom: 10px;
 }
+.supply-chain-tags {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.supply-chain-tags-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.supply-chain-tags-hint, .supply-chain-tag-meta, .supply-chain-tags-empty {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.supply-chain-tags-hint { margin-left: 8px; }
+.supply-chain-tags-error { margin-top: 8px; color: var(--el-color-danger); font-size: 12px; }
+.supply-chain-tags-empty { margin-top: 8px; }
+.supply-chain-tag-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.supply-chain-tag-excerpt { color: var(--el-text-color-regular); }
 .customer-360-page {
   padding: 20px;
   display: grid;

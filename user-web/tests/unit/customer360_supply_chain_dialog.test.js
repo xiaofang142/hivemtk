@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   orders: vi.fn(),
   followups: vi.fn(),
   supplyChainCustomer360: vi.fn(),
+  supplyChainCustomerTags: vi.fn(),
   push: vi.fn(),
   query: {}
 }))
@@ -26,6 +27,7 @@ vi.mock('@/api/customer360.js', () => ({
 }))
 vi.mock('@/api/supplyChain', () => ({
   getSupplyChainCustomer360: api.supplyChainCustomer360,
+  getSupplyChainCustomerTags: api.supplyChainCustomerTags,
   getSupplyChainChat: vi.fn().mockResolvedValue({}),
   getSupplyChainNotificationDetail: vi.fn(),
   listSupplyChainItems: vi.fn(),
@@ -110,6 +112,7 @@ beforeEach(() => {
   api.orders.mockResolvedValue({ list: [] })
   api.followups.mockResolvedValue({ list: [] })
   api.supplyChainCustomer360.mockResolvedValue(projection())
+  api.supplyChainCustomerTags.mockResolvedValue({ customer_id: 'cust-jia', items: [], total: 0 })
 })
 
 afterEach(() => {

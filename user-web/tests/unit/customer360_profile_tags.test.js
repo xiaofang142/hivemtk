@@ -1,9 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
+import ElementPlus, { ElDialog, ElMessage, ElMessageBox } from 'element-plus'
 import { settle } from './settle-helper'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), addTag: vi.fn(), removeTag: vi.fn() }))
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  detail: vi.fn(),
+  addTag: vi.fn(),
+  removeTag: vi.fn(),
+  supplyChainTags: vi.fn(),
+  supplyChainCustomer360: vi.fn(),
+  push: vi.fn(),
+  query: {}
+}))
 
 vi.mock('@/api/customer360.js', () => ({
   getCustomerList: api.list,
@@ -13,19 +23,33 @@ vi.mock('@/api/customer360.js', () => ({
   addCustomerTag: api.addTag,
   removeCustomerTag: api.removeTag
 }))
+vi.mock('@/api/supplyChain', () => ({
+  getSupplyChainCustomerTags: api.supplyChainTags,
+  getSupplyChainCustomer360: api.supplyChainCustomer360,
+  getSupplyChainChat: vi.fn().mockResolvedValue({}),
+  listSupplyChainItems: vi.fn().mockResolvedValue({ items: [] }),
+  searchSupplyChain: vi.fn().mockResolvedValue({}),
+  getSupplyChainNotificationDetail: vi.fn(),
+  markSupplyChainNotificationRead: vi.fn(),
+  openSupplyChainLead: vi.fn(),
+  clickSupplyChainSource: vi.fn(),
+  recordSupplyChainEmployeeAction: vi.fn()
+}))
 vi.mock('@/api/integration.js', () => ({ getExternalOrdersByCustomer: vi.fn().mockResolvedValue({ list: [] }) }))
 vi.mock('@/api/customerSession.js', () => ({ createSession: vi.fn(), sendMessage: vi.fn() }))
 vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: { list: vi.fn().mockResolvedValue({ list: [] }), create: vi.fn() } }))
 vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => ({ ensure: vi.fn(), channelLabel: value => value }) }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: { id: '97bf216e-f7a9-4680-8fda-50396e54e843' } }),
-  useRouter: () => ({ push: vi.fn() })
+  useRoute: () => api,
+  useRouter: () => ({ push: api.push })
 }))
+vi.mock('@/router', () => ({ ensureRouteLoaded: vi.fn(async () => {}) }))
 
 import CustomerList from '@/views/customer360/List.vue'
 import i18n from '@/i18n'
 
 let wrapper
+const initialLocale = i18n.global.locale.value
 const profileCustomerId = '97bf216e-f7a9-4680-8fda-50396e54e843'
 const otherCustomerId = 'other-customer'
 
@@ -59,6 +83,9 @@ async function clickAddTag() {
 }
 
 beforeEach(() => {
+  i18n.global.locale.value = 'zh'
+  api.query = reactive({ id: profileCustomerId })
+  api.push.mockReset()
   api.list.mockReset()
   api.list.mockResolvedValue({ list: {}, total: 0 })
   api.detail.mockReset()
@@ -66,6 +93,15 @@ beforeEach(() => {
   api.addTag.mockResolvedValue({ tags: [] })
   api.removeTag.mockReset()
   api.removeTag.mockResolvedValue({ tags: [] })
+  api.supplyChainTags.mockReset()
+  api.supplyChainTags.mockResolvedValue({ customer_id: profileCustomerId, items: [], total: 0 })
+  api.supplyChainCustomer360.mockReset()
+  api.supplyChainCustomer360.mockResolvedValue({
+    status: 'no_visible_match',
+    task_status: 'completed',
+    buyer: { page: 1, page_size: 20, total_items: 0, total_customers: 0, has_more: false, items: [] },
+    seller: { page: 1, page_size: 20, total_items: 0, total_customers: 0, has_more: false, items: [] }
+  })
   vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '新标签' })
   api.detail.mockResolvedValue({
     basic_info: { user_id: '97bf216e-f7a9-4680-8fda-50396e54e843', user_name: 'wuli金宝' },
@@ -76,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   wrapper?.unmount()
+  i18n.global.locale.value = initialLocale
   ElMessage.closeAll()
   vi.restoreAllMocks()
 })
@@ -471,5 +508,89 @@ describe('客户360画像标签', () => {
 
     expect(wrapper.get('.customer-header h2').text()).toBe('新详情A')
     expect(displayedTags()).toEqual(['新画像A', '新人工标签'])
+  })
+
+  it('标签页展示只读供应链提取标签与溯源，不并入可编辑标签', async () => {
+    api.supplyChainTags.mockResolvedValueOnce({
+      customer_id: profileCustomerId,
+      total: 2,
+      items: [
+        { tag: '需求方', category: 'role', item_id: 'item-1', item_revision: 2, role: 'buyer', evidence_id: 'ev-1', source_type: 'system_message', excerpt: '需要上海投流' },
+        { tag: '上海', category: 'location', item_id: 'item-1', item_revision: 2, role: 'buyer', evidence_id: 'ev-2', excerpt: '上海美业' }
+      ]
+    })
+    await mountCustomerList()
+    await openTagTab()
+    const section = wrapper.get('[data-testid="supply-chain-customer-tags"]')
+    expect(section.text()).toContain('供应链提取标签')
+    expect(section.text()).toContain('需求方')
+    expect(section.text()).toContain('需要上海投流')
+    expect(section.text()).toContain('上海')
+    expect(section.text()).toContain('item-1')
+    expect(section.text()).toContain('ev-1')
+    expect(section.text()).toContain('角色')
+    expect(section.text()).toContain('买方需求')
+    expect(section.findAll('.el-tag__close')).toHaveLength(0)
+    expect(wrapper.findAll('.customer-header .el-tag').map(tag => tag.text())).not.toContain('需求方')
+    expect(wrapper.vm.current.tags).not.toContain('需求方')
+    await wrapper.get('[data-testid="supply-chain-tag-source"]').trigger('click')
+    expect(api.push).toHaveBeenCalledWith({
+      path: '/customer360/list',
+      query: { id: profileCustomerId, tab: 'communications' }
+    })
+    await wrapper.get('[data-testid="supply-chain-tag-trace"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.findAllComponents(ElDialog).some(dialog => dialog.props('modelValue') === true)).toBe(true)
+  })
+
+  it('客户无供应链标签权限时静默隐藏只读分区，原标签页保持可用', async () => {
+    api.supplyChainTags.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { status: 403 }))
+    await mountCustomerList()
+    await openTagTab()
+    expect(wrapper.find('[data-testid="supply-chain-customer-tags"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('供应链标签加载失败')
+    expect(wrapper.get('.customer-header').text()).toContain('wuli金宝')
+    expect(wrapper.get('#pane-tags').text()).toContain('添加标签')
+  })
+
+  it('供应链标签加载失败给出提示但不阻塞客户详情', async () => {
+    api.supplyChainTags.mockRejectedValueOnce(new Error('供应链标签服务不可用'))
+    await mountCustomerList()
+    await openTagTab()
+    expect(wrapper.get('[data-testid="supply-chain-customer-tags"]').text()).toContain('供应链标签服务不可用')
+    expect(wrapper.get('.customer-header').text()).toContain('wuli金宝')
+    expect(wrapper.get('#pane-tags').text()).toContain('添加标签')
+  })
+
+  it('同路由切换客户重新加载供应链标签，旧客户迟到结果不覆盖新客户', async () => {
+    const first = Promise.withResolvers()
+    api.supplyChainTags
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce({
+        customer_id: otherCustomerId,
+        total: 1,
+        items: [{ tag: 'B标签', category: 'title', item_id: 'item-b', item_revision: 1, role: 'seller', evidence_id: 'ev-b', excerpt: 'B证据' }]
+      })
+    api.detail.mockImplementation(async id => ({
+      basic_info: { user_id: id, user_name: id === otherCustomerId ? '客户B' : '客户A' },
+      tags: []
+    }))
+    await mountCustomerList()
+    expect(wrapper.get('.customer-header h2').text()).toBe('客户A')
+    api.query.id = otherCustomerId
+    await settle(wrapper)
+    expect(api.supplyChainTags).toHaveBeenNthCalledWith(1, profileCustomerId, { include_historical: true })
+    expect(api.supplyChainTags).toHaveBeenNthCalledWith(2, otherCustomerId, { include_historical: true })
+    await openTagTab()
+    expect(wrapper.get('[data-testid="supply-chain-customer-tags"]').text()).toContain('B标签')
+    first.resolve({
+      customer_id: profileCustomerId,
+      total: 1,
+      items: [{ tag: 'A旧标签', category: 'title', item_id: 'item-a', item_revision: 1, role: 'buyer', evidence_id: 'ev-a', excerpt: 'A证据' }]
+    })
+    await settle(wrapper)
+    const section = wrapper.get('[data-testid="supply-chain-customer-tags"]').text()
+    expect(section).toContain('B标签')
+    expect(section).not.toContain('A旧标签')
   })
 })
