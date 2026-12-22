@@ -621,6 +621,25 @@ func TestProjectSupplyChainQueryFiltersVisibleItemsBeforeTotalsAndPagination(t *
 	}
 }
 
+func TestProjectSupplyChainQueryKeepsVisibleCounterpartMatchWhenFilterHitsOneSide(t *testing.T) {
+	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
+	input.Filters = SupplyChainQueryFilters{Keyword: "抖音"}
+	projection, err := ProjectSupplyChainQuery(input)
+	if err != nil {
+		t.Fatalf("关键词命中单侧时不应失败: %v", err)
+	}
+	if projection.Buyer.TotalItems != 1 || projection.Buyer.Items[0].ItemID != "item-buyer-1" {
+		t.Fatalf("买方列表应只保留命中关键词的条目: %#v", projection.Buyer)
+	}
+	if projection.Seller.TotalItems != 0 {
+		t.Fatalf("卖方列表应排除未命中关键词的条目: %#v", projection.Seller)
+	}
+	buyer := projection.Buyer.Items[0]
+	if buyer.VisibleMatchCount != 1 || len(buyer.Matches) != 1 || buyer.Matches[0].PairID != "pair-visible" || buyer.Matches[0].Counterpart.ItemID != "item-seller-1" {
+		t.Fatalf("命中条目的可见匹配不得因对侧未命中关键词而丢失: %#v", buyer.Matches)
+	}
+}
+
 func TestProjectSupplyChainQueryDoesNotSearchRestrictedEvidence(t *testing.T) {
 	input := supplyChainQueryBaseInput(SupplyChainQuerySurfaceSearch)
 	input.Proofs.Sources[1].Allowed = false

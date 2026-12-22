@@ -375,11 +375,6 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 			return supplyChainQueryRestrictedProjection(scope.TenantID, input.Surface, taskStatus, input.Pagination), nil
 		}
 	}
-	for itemID, item := range visible {
-		if !item.matchesFilters {
-			delete(visible, itemID)
-		}
-	}
 	for _, pair := range pairs {
 		buyer, buyerVisible := visible[pair.BuyerItemID]
 		seller, sellerVisible := visible[pair.SellerItemID]
@@ -394,6 +389,11 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 			PairID:      pair.PairID,
 			Counterpart: supplyChainQueryCloneSide(buyer.side),
 		})
+	}
+	for itemID, item := range visible {
+		if !item.matchesFilters {
+			delete(visible, itemID)
+		}
 	}
 	for _, item := range visible {
 		sort.SliceStable(item.matches, func(left, right int) bool {
