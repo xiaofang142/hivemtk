@@ -2751,3 +2751,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 客户 360（客户 `03a0b1d0-72ef-4b8c-bf5b-7e2faff6b742`）标签页：主数据标签区显示「客户标签 / 暂无客户标签」（legacy `inbound` 已隐藏），下方「供应链提取标签」只读分区显示 6 条（价格/规格/地点/产品或服务/标题/角色），溯源按钮只显示摘要文本、无条目/证据 ID。
   - CRM Profile360（同一客户）：基础信息无客户 ID 摘要，标签为「暂无客户标签」；来源历史显示「微信 · sc-e2e-20261222-家教-家长-林 · 来源已核实 · 2026-12-22 10:54:09」、来源身份「来源已核实」、来源账号名称与「客户 / 最终验收家长 / 原消息」正文，无原始消息/会话/地址 ID；另用 `6a02b71a-4de6-4591-ab35-d93e5b335413` 验证标签只显示「暂无客户标签」，无 `inbound` 与客户 ID。
 - 清理：移除中间快照 `user-web.snapshot-20261222-194207.tgz`，保留最新 `user-web.snapshot-20261222-194902.tgz`；本人两个临时 worktree 与已合并分支在收尾时移除；其他会话未提交文件（`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task*.go`）全程未触碰。
+
+## 2026-12-22 供应链工作台 UX 交互修复与线上回归（提交 425186138）
+
+### 实现摘要
+- 工作台：线索模式恢复页头/模式切换；线索与客户 360/CRM/来源历史/Message Hub 链接统一携带 `tab=supplyChain`/来源会话上下文；聊天恢复 `customer_id` 深链并新增买卖独立分页与角色筛选；搜索从路由 query 初始化并支持完整筛选深链/分页快照与请求版本保护；加载错误去除重复全局告警；规格 JSON 转为可读键值文本、价格复用结构化展示并修正括号去重；列表补齐条目状态标签；助手证据去除原始 `ref/source/permission_status` 改显示可读来源/权限；长证据/摘要统一使用可折叠文本（`CollapsibleText`）；线索时间线格式化时间；通知详情自动加载不再自动记录 `opened`，仅显式点击「打开详情」记录一次。
+- 面板与配置：客户 360 面板默认不查历史（`include_historical=false`）、携带来源账号 `account_id` 与独立分页完整参数；搜索面板保留全部筛选条件并携带 `tab=supplyChain` 跳转；聊天面板补充可读规格/价格、长文本折叠、删除与空态冲突；消息中心筛选切换失败清理旧列表并改用 SPA 路由打开内部详情；工作台配置移除智能体 ID 列与账号/负责人/未知智能体 `#id` 回退、限制 notice 仅默认关闭时展示、到期时间改用 Date 转 ISO 避免 8 小时偏移。
+- 客户 360/CRM/收件箱：客户 360 最后活跃时间格式化为本地时间、客户名称不再回退原始 `user_id`、聊天深链仅匹配当前客户时生效、供应链标签溯源按条目来源账号/会话/消息/发言者深链；统一收件箱线索角色按钮携带 `role=buyer|seller` 跳转工作台并按角色筛选；后端 `/api/supply-chain/customer-tags` 补齐来源 `source_account_id/source_account_name/session_id/message_id/author_id/author_name/supported_field/occurred_at` 字段。
+
+### 验证与发布
+- 前端定向测试 14 个文件 216 用例全部 PASS（工作台/配置/入口面板/客户 360 标签与路由/CRM/通知/收件箱/会话草稿/展示工具）；变更文件 ESLint 0 error；`npm run build` PASS。
+- 后端定向测试：`go test ./internal/service ./internal/controller -run 'TestSupplyChainCustomerTags|TestBuildSupplyChainCustomerTags'` PASS；`go vet ./...` PASS。
+- 链 A：clean detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-deploy-ux3`，HEAD `425186138`，部署时间 `2026-12-22T23:21:26+08:00`，二进制 sha256 `7ed0471e6ac39b91…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-232126`，镜像 `sha256:ed57ab661268626e4ca051f3ff1b0bf8c46fb253eca2c83aefb05395c2900a43`，容器启动 `2026-12-22T15:23:01.746218667Z`，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`，健康检查与默认口令探针 GREEN。
+- 链 D：备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261222-232321.tgz` 后 rsync（排除 `.user.ini`）；最终 buildId `425186138-1797953025083`，buildTime `2026-12-22T15:23:48.826Z`；本地/远端/公网 `index.html` sha256 `c55ac90b07203d166fceb5a4cadfaa2fe438549207d90abfb42b0e3365f61445`、`version.json` sha256 `eaef8b042ab4876bf3c24dcdcc38758ee69e251fed4526bc63b0f275b4f95c07`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- 线上 ego-browser 验证（`hivemtk-online`）：公网 `/version.json` 返回 buildId `425186138-1797953025083`；`/api/supply-chain/customer-tags?customer_id=03a0b1d0-72ef-4b8c-bf5b-7e2faff6b742&include_historical=true` 返回 200，条目包含来源账号名称 `sc-e2e-20261222-家教-家长-林`、会话 `final-concise-tutoring-20261222-buyer`、消息 `181344`、发言者 `最终验收家长`、`supported_field=description` 与 `occurred_at=2026-12-22T02:54:09Z`。
+- 清理：部署 worktree 与功能分支清理；未触碰其他会话未提交文件（`AGENTS.md`、`supply_chain_ingress_task*.go`）。
