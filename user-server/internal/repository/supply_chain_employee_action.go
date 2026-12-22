@@ -209,7 +209,7 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 	}
 	customerFound := false
 	for _, item := range pairItems {
-		if item.CustomerID == write.CustomerID {
+		if supplyChainEmployeeItemCustomerMatches(ctx, repository.database, tenantID, item, write.CustomerID) {
 			customerFound = true
 			break
 		}
@@ -227,7 +227,7 @@ func (repository *supplyChainEmployeeActionRepository) RecordEmployeeAction(ctx 
 		}
 		evidenceCustomerMatches := false
 		for _, item := range pairItems {
-			if item.ID == evidence.ItemID && (write.CustomerID == "" || item.CustomerID == write.CustomerID) {
+			if item.ID == evidence.ItemID && (write.CustomerID == "" || supplyChainEmployeeItemCustomerMatches(ctx, repository.database, tenantID, item, write.CustomerID)) {
 				evidenceCustomerMatches = true
 				if write.CustomerID == "" {
 					write.CustomerID = item.CustomerID
@@ -285,6 +285,18 @@ func (repository *supplyChainEmployeeActionRepository) currentSupplyChainEmploye
 		return "unhandled", nil
 	}
 	return latest.AfterState, nil
+}
+
+func supplyChainEmployeeItemCustomerMatches(ctx context.Context, database *gorm.DB, tenantID uint, item model.SupplyChainItem, customerID string) bool {
+	customerID = strings.TrimSpace(customerID)
+	if customerID == "" {
+		return false
+	}
+	if strings.TrimSpace(item.CustomerID) == customerID {
+		return true
+	}
+	resolved, err := resolveSupplyChainCustomerForItem(ctx, database, tenantID, item.ID, item.CustomerID, item.SourceAccountID)
+	return err == nil && resolved != nil && resolved.ID == customerID
 }
 
 func supplyChainEmployeeObservationEvent(action string) bool {

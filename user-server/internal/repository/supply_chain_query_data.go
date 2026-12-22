@@ -347,6 +347,42 @@ func (provider *SupplyChainQueryDataProvider) resolveSupplyChainQueryAccountAlia
 	return uniqueSupplyChainQueryStrings(aliases), nil
 }
 
+func supplyChainQueryCustomerStoredAliases(ctx context.Context, database *gorm.DB, tenantID uint, customerIDs []string) ([]string, error) {
+	ids := uniqueSupplyChainQueryStrings(customerIDs)
+	if database == nil || tenantID == 0 || len(ids) == 0 {
+		return nil, nil
+	}
+	var customers []model.Customer
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id IN ?", tenantID, ids).Find(&customers).Error; err != nil {
+		return nil, err
+	}
+	aliases := make([]string, 0, len(customers))
+	for _, customer := range customers {
+		platform := strings.TrimSpace(customer.SourceChannel)
+		accountID := strings.TrimSpace(customer.SourceAccountID)
+		conversationID := strings.TrimSpace(customer.SourceConversationID)
+		messageID := strings.TrimSpace(customer.SourceMessageID)
+		if platform == "" || accountID == "" || conversationID == "" || messageID == "" {
+			continue
+		}
+		var hub model.MessageHub
+		err := database.WithContext(ctx).
+			Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
+				tenantID, platform, accountID, conversationID, messageID).
+			Take(&hub).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if senderID := strings.TrimSpace(hub.SenderID); senderID != "" {
+			aliases = append(aliases, senderID)
+		}
+	}
+	return uniqueSupplyChainQueryStrings(aliases), nil
+}
+
 func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 	ctx context.Context,
 	tenantID uint,
@@ -391,6 +427,11 @@ func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryItems(
 					customerIDs = append(customerIDs, unifiedID[index+1:])
 				}
 			}
+			storedAliases, aliasErr := supplyChainQueryCustomerStoredAliases(ctx, provider.database, tenantID, append([]string{customer.ID}, originIDs...))
+			if aliasErr != nil {
+				return nil, aliasErr
+			}
+			customerIDs = append(customerIDs, storedAliases...)
 		} else if err != nil {
 			if errors.Is(err, ErrSupplyChainCustomerDeleted) {
 				return []SupplyChainQueryDataItem{}, nil
