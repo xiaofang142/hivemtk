@@ -2766,3 +2766,24 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 链 D：备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261222-232321.tgz` 后 rsync（排除 `.user.ini`）；最终 buildId `425186138-1797953025083`，buildTime `2026-12-22T15:23:48.826Z`；本地/远端/公网 `index.html` sha256 `c55ac90b07203d166fceb5a4cadfaa2fe438549207d90abfb42b0e3365f61445`、`version.json` sha256 `eaef8b042ab4876bf3c24dcdcc38758ee69e251fed4526bc63b0f275b4f95c07`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
 - 线上 ego-browser 验证（`hivemtk-online`）：公网 `/version.json` 返回 buildId `425186138-1797953025083`；`/api/supply-chain/customer-tags?customer_id=03a0b1d0-72ef-4b8c-bf5b-7e2faff6b742&include_historical=true` 返回 200，条目包含来源账号名称 `sc-e2e-20261222-家教-家长-林`、会话 `final-concise-tutoring-20261222-buyer`、消息 `181344`、发言者 `最终验收家长`、`supported_field=description` 与 `occurred_at=2026-12-22T02:54:09Z`。
 - 清理：部署 worktree 与功能分支清理；未触碰其他会话未提交文件（`AGENTS.md`、`supply_chain_ingress_task*.go`）。
+
+## 2026-12-23 供应链六项连续任务：修复、线上多场景/人工旅程与质量监督
+
+### 2026-12-23 代码与提交
+
+- `650658e71 fix(supply-chain): close secondary UX audit gaps`：客户 360 来源账号上下文、CRM 来源历史切换清理/时间格式、工作台模式参数清理、客户面板重载、执行账号（原上一轮提交后）清理。
+- `3fed203ca fix(supply-chain): link follow-up facts and add quality supervision`：后续抽取过滤历史重复、更正/承接/解决关联、`continue_item` 持久化、质量监督 API 与配置页卡片。
+- `fa95143d9 fix(supply-chain): harden multi-role journeys and evidence labels`：通知同源绝对 hash SPA 路由、标签按字段证据选择、工作台沟通角色筛选/处理态/可读规格与折叠/上下文跳转、收件箱线索标记失败重试、配置加载重试、客服会话内嵌聊天自动加载、CRM 合并状态。
+- `613e65e97 fix(supply-chain): ignore budget phrases in hard constraint gate`；`bd935ffba fix(supply-chain): resolve customers for later conversation messages`；`a5efe1a9c fix(supply-chain): link ambiguous follow-up intents safely`；`69f88ec7e fix(supply-chain): normalize per-session billing period`。
+- `e17594b3b fix(supply-chain): surface match failures and sync search deep links`；`61741aa65 test(supply-chain): restore worker wiring coverage`。
+- 全部已推送 `upstream` 与 `gitee-upstream` `master`；主仓其他会话未提交文件未触碰。
+
+### 发布与线上回归台账
+
+- 任务一：前端构建 `650658e71-1797956199816`，备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261223-001644.tgz`，`index.html` sha256 `14e46c86dd50814e9ba05fade23c2b2ffb49b72e9fe73e7710a721124ad6b6dc`，`version.json` sha256 `25ed83bd76a7cc3abffeec481406f263ebab594501c4f8b5b8ece6f14e01161a`；线上只读确认客户 360 来源账号/供应链面板与 CRM 来源时间可读。
+- 任务二：后端 `3fed203ca`，容器启动 `2026-12-22T16:44:48.557225858Z`，二进制 `d726f2456ba95b7d…`，回滚 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261223-004314`；前端构建 `3fed203ca-1797957915205`，备份 `user-web.snapshot-20261223-004520.tgz`，`index.html` `38492b46d0a0843a38abc5859f4433314851d422c1fd413951fc6242f6b12c0a`，`version.json` `43c3c47d547a802ab3f2cf2f9d8f603964ced33e005594e466e288f38254305c`；线上多场景/质量接口验证通过。
+- 任务三：后端 `fa95143d9`，容器启动 `2026-12-22T16:55:15.038397945Z`，二进制 `582a6cf23723a279…`，回滚 `bak-20261223-005341`；前端构建 `fa95143d9-1797958538982`，备份 `user-web.snapshot-20261223-005543.tgz`，`index.html` `3278040b3a3d6ed9b0bfd8f8d04f7018cc107c1db7986f06581bc936459aca06`，`version.json` `4cb6439588c6924984065515406e1042bac31b03f9396e8729973834b04daa12`；线上验证质量卡片与聊天角色筛选；三角色 API 隔离验证。
+- 任务四：四次后端小批次 `613e65e97`（容器 `17:10:06Z`，`5142035c39ecbcb2…`，回滚 `bak-20261223-010835`）、`bd935ffba`（`17:20:33Z`，`dcc60c56cc7a756f…`，`bak-20261223-011900`）、`a5efe1a9c`（`17:26:59Z`，`e2e72e37a13ce1d6…`，`bak-20261223-012529`）、`69f88ec7e`（`17:31:16Z`，`706a4894ef8822af…`，`bak-20261223-012945`）；浏览器 UI 人工配置智能体 5/账号 53、54/scope，上报宠物美容消息并验证买家/卖家配对 `币种、单位与计费口径一致，价格可比且在预算内`、负责人完整详情与 opened/read/claimed 时间线；前端沿用任务三构建（该任务无前端改动）。
+- 任务五：后端 `e17594b3b`（`17:35:48Z`，`1789523603d2f69e…`，回滚 `bak-20261223-013416`）、`61741aa65`（`17:38:46Z`，`9c752cdd5c2c2451…`，回滚 `bak-20261223-013713`）；前端构建 `61741aa65-1797961147805`，备份 `user-web.snapshot-20261223-013912.tgz`，`index.html` `8bfedfd2f53f7e6a5b207c6bd1d5b818cf85d25aa680869203b8e55e4d7f84b7`，`version.json` `7b4651d24665f83da49faa3a7c0bee01eea4e8ca49e9b59ffc55abc1a6654f66`；线上回读版本与质量接口 200。
+- 任务六：仅更新 `docs/供应链智能体/需求规格.md`、`架构与数据流.md`、`模拟验收.md`、`任务清单.md` 及本台账，不改变已部署运行时二进制/前端构建。
+- 测试夹具说明：新增租户 18 测试角色 200（负责人）、201（测试管理员）、202（受限员工）；账号 47–52 负责人改为 200，新建账号 53/54 绑定智能体 5，均已记录在设计与验收文档；通知仅站内投递至 200，未触碰真实客户或外部渠道。
