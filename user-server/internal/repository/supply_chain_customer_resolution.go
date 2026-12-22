@@ -212,6 +212,22 @@ func resolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, t
 		if found {
 			return resolved, nil
 		}
+		if !canonical.IsGroup && strings.TrimSpace(canonical.ConversationID) != "" {
+			candidates = nil
+			if err := database.WithContext(ctx).Unscoped().
+				Where("tenant_id = ? AND source_account_id = ? AND source_conversation_id = ?",
+					tenantID, accountID, strings.TrimSpace(canonical.ConversationID)).
+				Order("created_at DESC").Limit(20).Find(&candidates).Error; err != nil {
+				return nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+			}
+			resolved, found, resolveErr := resolveCandidates(candidates)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			if found {
+				return resolved, nil
+			}
+		}
 		if strings.TrimSpace(canonical.Platform) != "" && strings.TrimSpace(canonical.SenderID) != "" {
 			unifiedID := strings.ToLower(strings.TrimSpace(canonical.Platform)) + ":" + strings.TrimSpace(canonical.SenderID)
 			candidates = nil

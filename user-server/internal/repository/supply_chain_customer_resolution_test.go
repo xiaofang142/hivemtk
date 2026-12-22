@@ -183,6 +183,18 @@ func TestSupplyChainCustomerResolutionSupportsLegacyIdentifiersAndEvidenceFallba
 	if err != nil || resolved == nil || resolved.ID != "evidence-primary" {
 		t.Fatalf("item evidence fallback must resolve canonical primary, got %+v err=%v", resolved, err)
 	}
+	create(&model.Customer{TenantID: 84, ID: "conversation-primary", UnifiedID: "personal_wx_v2:hashed-sender", Name: "会话主", SourceAccountID: "acc-conv", SourceConversationID: "conv-continued", SourceMessageID: "msg-first"})
+	secondHub := model.MessageHub{
+		TenantID: 84, Platform: "personal_wx", AccountID: "acc-conv", ConversationID: "conv-continued",
+		MsgID: "msg-second", Direction: "inbound", SenderID: "sender-continued",
+	}
+	create(&secondHub)
+	create(&model.SupplyChainItem{ID: "conversation-item", TenantID: 84, CustomerID: "sender-continued", Role: model.SupplyChainRoleBuyer, SourceAccountID: "acc-conv", Status: model.SupplyChainStatusActive, CurrentRevision: 2})
+	create(&model.SupplyChainItemEvidence{ID: "conversation-row", TenantID: 84, ItemID: "conversation-item", ItemRevision: 2, SourceType: "system_message", ChannelAccountID: "acc-conv", ConversationID: "conv-continued", SystemMessageID: uint64(secondHub.ID), AuthorID: "sender-continued", SupportedField: "title", QuoteReference: "raw"})
+	resolved, err = repository.ResolveSupplyChainCustomerForItem(ctx, database, 84, "conversation-item", "sender-continued", "acc-conv")
+	if err != nil || resolved == nil || resolved.ID != "conversation-primary" {
+		t.Fatalf("non-group conversation fallback must resolve customer for later messages, got %+v err=%v", resolved, err)
+	}
 	if _, err := repository.ResolveSupplyChainCustomerForItem(ctx, database, 84, "missing-item", "missing-customer", "acc-missing"); !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) {
 		t.Fatalf("missing customer resolution must be forbidden, got %v", err)
 	}
