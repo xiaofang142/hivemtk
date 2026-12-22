@@ -353,7 +353,7 @@ describe('供应链智能体管理端配置页', () => {
     })
   })
 
-  it('额外授权可选可用账号，全选跳过停用与已绑定其他启用智能体的账号', async () => {
+  it('额外授权可选所有生效账号，全选包含绑定其他启用智能体的账号并跳过停用账号', async () => {
     supplyChainApi.listSupplyChainAgents.mockResolvedValue([
       ...agents,
       { id: 2, name: '第二智能体', status: 'active', version: 1, system_prompt: '' }
@@ -380,7 +380,7 @@ describe('供应链智能体管理端配置页', () => {
     await wrapper.get('[data-testid="scope-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
-      agent_id: 1, account_ids: ['32'], reason: '管理员全选可用账号', expires_at: null
+      agent_id: 1, account_ids: ['32', '34'], reason: '管理员全选可用账号', expires_at: null
     })
   })
 
@@ -398,7 +398,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(optionValues).toEqual(expect.arrayContaining(['31', '32']))
   })
 
-  it('额外授权按账号状态与绑定关系禁用并标注，保留其他智能体停用绑定可选', async () => {
+  it('额外授权按账号状态与绑定关系禁用并标注，保留其他智能体启用绑定可选', async () => {
     supplyChainApi.listSupplyChainAgents.mockResolvedValue([
       ...agents,
       { id: 2, name: '第二智能体', status: 'active', version: 1, system_prompt: '' }
@@ -427,7 +427,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(findOption('31').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.autoIncluded'))
     expect(findOption('33').props('disabled')).toBe(true)
     expect(findOption('32').props('disabled')).toBe(false)
-    expect(findOption('34').props('disabled')).toBe(true)
+    expect(findOption('34').props('disabled')).toBe(false)
     expect(findOption('34').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.otherAgentEnabled'))
     expect(findOption('35').props('disabled')).toBe(false)
     expect(findOption('35').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.otherBindingDisabled'))

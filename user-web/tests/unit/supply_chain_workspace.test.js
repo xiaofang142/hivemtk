@@ -23,6 +23,7 @@ vi.mock('@/api/supplyChain', () => supplyChainApi)
 
 const evidenceBuyer = {
   source_account_id: 'acc-a',
+  source_account_name: '买方来源账号',
   session_id: 'sess-1',
   message_id: 'msg-1',
   author_id: 'author-a',
@@ -30,6 +31,7 @@ const evidenceBuyer = {
 }
 const evidenceSeller = {
   source_account_id: 'acc-b',
+  source_account_name: '卖方来源账号',
   session_id: 'sess-2',
   message_id: 'msg-2',
   author_id: 'author-b',
@@ -41,6 +43,7 @@ const counterpartSeller = {
   customer_name: '卖方乙',
   role: 'seller',
   source_account_id: 'acc-b',
+  source_account_name: '卖家账号名称',
   title: '投流服务报价',
   specification: '上海美业',
   price: '报价7000',
@@ -53,6 +56,7 @@ const counterpartBuyer = {
   customer_name: '买方甲',
   role: 'buyer',
   source_account_id: 'acc-a',
+  source_account_name: '买家账号名称',
   title: '抖音投流需求',
   specification: '上海美业',
   price: '预算8000',
@@ -65,6 +69,7 @@ const buyerItem = {
   customer_name: '买方甲',
   role: 'buyer',
   source_account_id: 'acc-a',
+  source_account_name: '买家账号名称',
   title: '抖音投流需求',
   specification: '上海美业',
   price: '预算8000',
@@ -80,6 +85,7 @@ const sellerItem = {
   customer_name: '卖方乙',
   role: 'seller',
   source_account_id: 'acc-b',
+  source_account_name: '卖家账号名称',
   title: '投流服务报价',
   specification: '上海美业',
   price: '报价7000',
@@ -242,6 +248,21 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   vi.restoreAllMocks()
+})
+
+describe('供应链智能体工作台：来源账号名称', () => {
+  it('买卖角色库都展示来源账号名称，证据与匹配对方同样展示名称', async () => {
+    await mountPage()
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买家账号名称 (#acc-a)')
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买方来源账号 (#acc-a)')
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖家账号名称 (#acc-b)')
+
+    emitRadioGroup('library-role', 'seller')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖家账号名称 (#acc-b)')
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖方来源账号 (#acc-b)')
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买家账号名称 (#acc-a)')
+  })
 })
 
 describe('供应链智能体工作台：助手问答入口', () => {

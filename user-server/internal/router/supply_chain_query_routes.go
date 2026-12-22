@@ -302,17 +302,20 @@ func supplyChainQueryServiceInputFromData(data *repository.SupplyChainQueryData)
 		converted := service.SupplyChainQueryItem{
 			TenantID: data.TenantID, ItemID: item.ItemID, CustomerID: item.CustomerID,
 			CustomerName: item.CustomerName, Role: item.Role, SourceAccountID: item.SourceAccountID,
-			Title: item.Title, ProductServiceType: item.ProductServiceType,
+			SourceAccountName: item.SourceAccountName,
+			Title:             item.Title, ProductServiceType: item.ProductServiceType,
 			ItemRevision:  repository.SupplyChainVisibleRevision(item.CurrentRevision, item.SubstantiveRevision),
 			Specification: item.Specification, Price: item.Price, Location: item.Location,
 			PriceMin: item.PriceMin, PriceMax: item.PriceMax, Currency: item.Currency, Unit: item.Unit,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil, Historical: item.Historical,
+			ContextOnly: item.ContextOnly,
 		}
 		for _, evidence := range item.Evidence {
 			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{
 				TenantID: data.TenantID, EvidenceID: evidence.EvidenceID, SourceType: evidence.SourceType,
-				SourceAccountID: evidence.SourceAccountID,
-				SessionID:       evidence.SessionID, MessageID: evidence.MessageID,
+				SourceAccountID:   evidence.SourceAccountID,
+				SourceAccountName: evidence.SourceAccountName,
+				SessionID:         evidence.SessionID, MessageID: evidence.MessageID,
 				AuthorID: evidence.AuthorID, Excerpt: evidence.Excerpt,
 			})
 		}

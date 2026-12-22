@@ -188,10 +188,10 @@ func verifyCurrentSupplyChainScopeGroupBindings(transaction *gorm.DB, grant mode
 	}
 	enabledAccountIDs := make(map[string]struct{})
 	for _, binding := range bindings {
-		if !binding.Enabled {
+		if !binding.Enabled || binding.AgentID != grant.AgentID {
 			continue
 		}
-		if binding.AgentID != grant.AgentID || binding.AccountGroupID != grant.GrantedToGroupID ||
+		if binding.AccountGroupID != grant.GrantedToGroupID ||
 			binding.AccountGroupVersion != grant.GroupVersion || binding.Version == 0 {
 			return ErrSupplyChainScopeVersionConflict
 		}

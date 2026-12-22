@@ -184,6 +184,32 @@ func TestSupplyChainScopeAdmin_GrantAllowsBoundAccountsWithoutExplicitRequest(t 
 	}
 }
 
+func TestSupplyChainScopeAdmin_GrantAllowsEnabledOtherAgentBindingAsExplicitAccount(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	repo := &matchScopeAdminRepositoryFake{
+		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
+		bindings: []model.SupplyChainAccountBinding{
+			{TenantID: 17, ChannelAccountID: "31", AgentID: 7, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Enabled: true, Version: 1},
+			{TenantID: 17, ChannelAccountID: "32", AgentID: 8, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 8), AccountGroupVersion: 1, Enabled: true, Version: 3},
+		},
+	}
+	svc := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{
+		{ID: 31, TenantID: 17, Status: 1},
+		{ID: 32, TenantID: 17, Status: 1},
+	}})
+	result, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
+		TenantID: 17, AgentID: 7, AccountIDs: []string{"32"}, Reason: "cross-agent explicit account",
+	})
+	if err != nil {
+		t.Fatalf("enabled other-agent binding must be grantable explicitly: %v", err)
+	}
+	if result.AccountIDsJSON != `["31","32"]` || result.ExplicitAccountIDsJSON != `["32"]` {
+		t.Fatalf("cross-agent explicit account mismatch: %+v", result)
+	}
+}
+
 func TestSupplyChainScopeAdmin_GrantAllowsDisabledOtherAgentBindingAsExplicitAccount(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
@@ -242,7 +268,6 @@ func TestSupplyChainScopeAdmin_RejectsInvalidGrantContextsAgentsAndAccounts(t *t
 		{name: "agent not found", reqCtx: ctx, tenantAdmin: true, agentErr: gorm.ErrRecordNotFound, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainScopeAgentNotFound},
 		{name: "revoked agent", reqCtx: ctx, tenantAdmin: true, agent: &model.SupplyChainAgent{ID: 7, TenantID: 17, Status: model.SupplyChainStatusRevoked, Version: 2}, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainScopeAgentInvalid},
 		{name: "foreign account", reqCtx: ctx, tenantAdmin: true, accounts: matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{}}, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved"}, want: ErrSupplyChainMatchAccountInvalid},
-		{name: "account bound to other agent", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"32"}, Reason: "approved"}, want: ErrSupplyChainScopeAccountBindingInvalid},
 		{name: "missing reason", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: " "}, want: ErrSupplyChainScopeReasonRequired},
 		{name: "expired", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, AccountIDs: []string{"31"}, Reason: "approved", ExpiresAt: func() *time.Time { value := time.Now().Add(-time.Minute); return &value }()}, want: ErrSupplyChainScopeExpiryInvalid},
 		{name: "empty effective accounts", reqCtx: ctx, tenantAdmin: true, accounts: validAccounts, bindings: []model.SupplyChainAccountBinding{}, request: SupplyChainScopeGrantRequest{TenantID: 17, AgentID: 7, Reason: "approved"}, want: ErrSupplyChainMatchAccountsRequired},

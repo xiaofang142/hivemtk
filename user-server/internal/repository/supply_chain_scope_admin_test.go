@@ -118,6 +118,9 @@ func TestSupplyChainScopeAdminRepository_GrantAndRevokeCascadeActiveScopeWork(t 
 	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, ChannelID: 1, Name: "synthetic-31", Type: "dm", Status: 1, IdentifyCode: "synthetic-scope-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := database.Create(&model.ChannelAccount{ID: 32, TenantID: 41, ChannelID: 1, Name: "synthetic-32", Type: "dm", Status: 1, IdentifyCode: "synthetic-scope-32", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive, Version: 2}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +139,9 @@ func TestSupplyChainScopeAdminRepository_GrantAndRevokeCascadeActiveScopeWork(t 
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAccountBinding{TenantID: 41, ChannelAccountID: "31", AgentID: 7, AccountGroupID: agentGroup, AccountGroupVersion: 1, Enabled: true, Version: 4}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.SupplyChainAccountBinding{TenantID: 41, ChannelAccountID: "32", AgentID: 8, AccountGroupID: otherGroup, AccountGroupVersion: 1, Enabled: true, Version: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainMatchScopeAuthorization{
@@ -196,13 +202,16 @@ func TestSupplyChainScopeAdminRepository_GrantAndRevokeCascadeActiveScopeWork(t 
 	}
 	second, err := repository.Grant(ctx, model.SupplyChainMatchScopeAuthorization{
 		ID: "scope-second", TenantID: 41, AgentID: 7, GrantedByUserID: 23, GrantedToGroupID: agentGroup,
-		GroupVersion: 1, ExplicitAccountIDsJSON: "[]", AccountIDsJSON: `["31"]`, Version: 1, Status: model.SupplyChainStatusActive,
+		GroupVersion: 1, ExplicitAccountIDsJSON: `["32"]`, AccountIDsJSON: `["31","32"]`, Version: 1, Status: model.SupplyChainStatusActive,
 	}, model.SupplyChainMatchScopeAuditEvent{
 		ID: "audit-second", TenantID: 41, AuthorizationID: "scope-second", AgentID: 7, GroupID: agentGroup,
-		AccountIDsJSON: `["31"]`, ExplicitAccountIDsJSON: "[]", ActorUserID: 23, Action: "grant", Reason: "second grant", ScopeVersion: 1, GroupVersion: 1,
+		AccountIDsJSON: `["31","32"]`, ExplicitAccountIDsJSON: `["32"]`, ActorUserID: 23, Action: "grant", Reason: "second grant", ScopeVersion: 1, GroupVersion: 1,
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if second.ExplicitAccountIDsJSON != `["32"]` || second.AccountIDsJSON != `["31","32"]` {
+		t.Fatalf("other-agent bound account must be explicit in grant: %+v", second)
 	}
 	var firstAfter model.SupplyChainMatchScopeAuthorization
 	if err := database.Where("tenant_id = ? AND id = ?", 41, "scope-first").First(&firstAfter).Error; err != nil {

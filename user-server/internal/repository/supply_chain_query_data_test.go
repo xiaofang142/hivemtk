@@ -231,15 +231,17 @@ func supplyChainQueryProjectionFromData(
 	for _, item := range data.Items {
 		converted := service.SupplyChainQueryItem{
 			TenantID: tenantID, ItemID: item.ItemID, CustomerID: item.CustomerID, CustomerName: item.CustomerName,
-			Role: item.Role, SourceAccountID: item.SourceAccountID, Title: item.Title,
-			Specification: item.Specification, Price: item.Price, Location: item.Location,
+			Role: item.Role, SourceAccountID: item.SourceAccountID, SourceAccountName: item.SourceAccountName,
+			Title: item.Title, Specification: item.Specification, Price: item.Price, Location: item.Location,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil, Historical: item.Historical,
+			ContextOnly: item.ContextOnly,
 		}
 		for _, evidence := range item.Evidence {
 			converted.Evidence = append(converted.Evidence, service.SupplyChainQueryEvidence{
 				TenantID: tenantID, EvidenceID: evidence.EvidenceID, SourceType: evidence.SourceType,
-				SourceAccountID: evidence.SourceAccountID, SessionID: evidence.SessionID,
-				MessageID: evidence.MessageID, AuthorID: evidence.AuthorID, Excerpt: evidence.Excerpt,
+				SourceAccountID: evidence.SourceAccountID, SourceAccountName: evidence.SourceAccountName,
+				SessionID: evidence.SessionID, MessageID: evidence.MessageID, AuthorID: evidence.AuthorID,
+				Excerpt: evidence.Excerpt,
 			})
 		}
 		input.Items = append(input.Items, converted)
@@ -534,6 +536,81 @@ func TestSupplyChainQueryDataProviderIncludesAuthorizedMatchCounterpartsForCusto
 	}
 }
 
+func TestSupplyChainQueryDataProviderRoleFilterAndAccountNames(t *testing.T) {
+	tenantID := uint(912231)
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := testutil.NewTestDB(t,
+		&model.Customer{},
+		&model.ChannelAccount{},
+		&model.SupplyChainItem{},
+		&model.SupplyChainItemRevision{},
+		&model.SupplyChainItemEvidence{},
+		&model.SupplyChainMatchPair{},
+		&model.SupplyChainMatchScopeAuthorization{},
+		&model.SupplyChainTask{},
+		&model.SupplyChainAgent{},
+		&model.SupplyChainAccountBinding{},
+	)
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	mustCreate := func(value any) {
+		t.Helper()
+		if err := database.WithContext(ctx).Create(value).Error; err != nil {
+			t.Fatalf("seed account-name fixture: %v", err)
+		}
+	}
+	mustCreate(&model.ChannelAccount{ID: 47, TenantID: tenantID, ChannelID: 1, Name: "家教-家长-林", Type: "dm", Status: 1, IdentifyCode: "alias-test-47", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(&model.ChannelAccount{ID: 49, TenantID: tenantID, ChannelID: 1, Name: "家教-机构-吴", Type: "dm", Status: 1, IdentifyCode: "alias-test-49", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(&model.Customer{TenantID: tenantID, ID: "alias-buyer", UnifiedID: "alias:buyer", Name: "家长客户", SourceAccountID: "47"})
+	mustCreate(&model.Customer{TenantID: tenantID, ID: "alias-seller", UnifiedID: "alias:seller", Name: "机构客户", SourceAccountID: "49"})
+	mustCreate(&model.SupplyChainItem{ID: "alias-buyer-item", TenantID: tenantID, CustomerID: "alias-buyer", Role: model.SupplyChainRoleBuyer, SourceAccountID: "47", Status: model.SupplyChainStatusActive, CurrentRevision: 1, SubstantiveRevision: 1})
+	mustCreate(&model.SupplyChainItem{ID: "alias-seller-item", TenantID: tenantID, CustomerID: "alias-seller", Role: model.SupplyChainRoleSeller, SourceAccountID: "49", Status: model.SupplyChainStatusActive, CurrentRevision: 1, SubstantiveRevision: 1})
+	effective := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	scopeID := "alias-scope"
+	scopeVersion := uint(1)
+	agentID := uint64(912)
+	groupID := repository.SupplyChainAgentAutoGroupID(tenantID, agentID)
+	mustCreate(&model.SupplyChainAgent{ID: agentID, TenantID: tenantID, Name: "alias-agent", Status: model.SupplyChainStatusActive, Version: 1})
+	for _, accountID := range []string{"47", "49"} {
+		mustCreate(&model.SupplyChainAccountBinding{TenantID: tenantID, ChannelAccountID: accountID, AgentID: agentID, AccountGroupID: groupID, AccountGroupVersion: 1, Enabled: true, Version: 1})
+	}
+	mustCreate(&model.SupplyChainMatchScopeAuthorization{ID: scopeID, TenantID: tenantID, AgentID: agentID, GrantedByUserID: 1, GrantedToGroupID: groupID, GroupVersion: 1, AccountIDsJSON: `["47","49"]`, Version: scopeVersion, Status: model.SupplyChainStatusActive, EffectiveAt: &effective})
+	mustCreate(&model.SupplyChainItemRevision{TenantID: tenantID, ItemID: "alias-buyer-item", Revision: 1, Title: "求徐汇区家教", ProductServiceType: "家教", Description: "需求", SpecificationsJSON: `{}`, PriceJSON: `{}`, TimeWindowJSON: `{}`, ContentHash: "alias-buyer-hash"})
+	mustCreate(&model.SupplyChainItemRevision{TenantID: tenantID, ItemID: "alias-seller-item", Revision: 1, Title: "小班课服务", ProductServiceType: "家教", Description: "服务", SpecificationsJSON: `{}`, PriceJSON: `{}`, TimeWindowJSON: `{}`, ContentHash: "alias-seller-hash"})
+	mustCreate(&model.SupplyChainItemEvidence{ID: "alias-buyer-evidence", TenantID: tenantID, ItemID: "alias-buyer-item", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "47", ConversationID: "alias-conv-buyer", SystemMessageID: 184779, AuthorID: "alias-author-buyer", SupportedField: "title", QuoteReference: "求徐汇区家教", OccurredAt: effective})
+	mustCreate(&model.SupplyChainItemEvidence{ID: "alias-seller-evidence", TenantID: tenantID, ItemID: "alias-seller-item", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "49", ConversationID: "alias-conv-seller", SystemMessageID: 177864, AuthorID: "alias-author-seller", SupportedField: "title", QuoteReference: "小班课服务", OccurredAt: effective})
+	mustCreate(&model.SupplyChainMatchPair{ID: "alias-pair", TenantID: tenantID, BuyerItemID: "alias-buyer-item", BuyerRevision: 1, SellerItemID: "alias-seller-item", SellerRevision: 1, MatchScopeID: &scopeID, MatchScopeVersion: &scopeVersion, Status: "notified"})
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"47": true, "49": true},
+		map[string]bool{"alias-buyer": true, "alias-seller": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	data, err := provider.LoadSupplyChainQueryData(ctx, tenantID, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: []string{"47", "49"}, Role: model.SupplyChainRoleBuyer,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roleProjection := supplyChainQueryProjectionFromData(t, data, tenantID, 1001, []string{"47", "49"}, service.SupplyChainQuerySurfaceSearch, nil, supplyChainQueryDefaultPagination(), false)
+	if roleProjection.Buyer.TotalItems != 1 || roleProjection.Seller.TotalItems != 0 || len(roleProjection.Buyer.Items) != 1 {
+		t.Fatalf("role filter must output only buyer item while loading counterpart context: %+v", roleProjection)
+	}
+	buyer := roleProjection.Buyer.Items[0]
+	if buyer.SourceAccountName != "家教-家长-林" || len(buyer.Evidence) != 1 || buyer.Evidence[0].SourceAccountName != "家教-家长-林" {
+		t.Fatalf("buyer source account name missing: %+v", buyer)
+	}
+	if len(buyer.Matches) != 1 || buyer.VisibleMatchCount != 1 || buyer.Matches[0].PairID != "alias-pair" ||
+		buyer.Matches[0].Counterpart.ItemID != "alias-seller-item" ||
+		buyer.Matches[0].Counterpart.SourceAccountName != "家教-机构-吴" ||
+		len(buyer.Matches[0].Counterpart.Evidence) != 1 ||
+		buyer.Matches[0].Counterpart.Evidence[0].SourceAccountName != "家教-机构-吴" {
+		t.Fatalf("buyer match counterpart or source account name missing: %+v", buyer.Matches)
+	}
+}
+
 func TestSupplyChainQueryDataProviderFailsClosedWithoutProofsAndRestrictsTargets(t *testing.T) {
 	database := supplyChainQueryTestDatabase(t)
 	createSupplyChainQueryFixture(t, database)
@@ -643,6 +720,11 @@ func TestSupplyChainQueryDataProviderFiltersRoleStatusAccountCustomerAndPaginati
 	roleProjection := load(repository.SupplyChainQueryDataRequest{Role: model.SupplyChainRoleSeller})
 	if roleProjection.Buyer.TotalItems != 0 || roleProjection.Seller.TotalItems != 1 || roleProjection.Seller.Items[0].ItemID != "item-seller-1" {
 		t.Fatalf("role filter must apply before projection: %+v", roleProjection)
+	}
+	if len(roleProjection.Seller.Items[0].Matches) != 1 || roleProjection.Seller.Items[0].VisibleMatchCount != 1 ||
+		roleProjection.Seller.Items[0].Matches[0].PairID != "pair-visible" ||
+		roleProjection.Seller.Items[0].Matches[0].Counterpart.ItemID != "item-buyer-1" {
+		t.Fatalf("role filter must keep visible counterpart matches: %+v", roleProjection.Seller.Items[0])
 	}
 	searchData, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
 		ViewerUserID: 1001, AccountIDs: viewerAccounts, ItemID: "item-buyer-1",

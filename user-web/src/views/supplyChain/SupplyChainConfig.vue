@@ -859,7 +859,7 @@ const scopeAccountOptions = computed(() => {
       options.push({
         value: accountID,
         label: `${baseLabel} · ${t('supplyChain.scopes.optionHints.otherAgentEnabled')}`,
-        disabled: true
+        disabled: false
       })
       continue
     }

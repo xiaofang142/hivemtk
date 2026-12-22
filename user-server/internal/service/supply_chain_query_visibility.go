@@ -95,14 +95,15 @@ type SupplyChainQueryPermissionProofs struct {
 }
 
 type SupplyChainQueryEvidence struct {
-	TenantID        uint
-	EvidenceID      string
-	SourceType      string
-	SourceAccountID string
-	SessionID       string
-	MessageID       string
-	AuthorID        string
-	Excerpt         string
+	TenantID          uint
+	EvidenceID        string
+	SourceType        string
+	SourceAccountID   string
+	SourceAccountName string
+	SessionID         string
+	MessageID         string
+	AuthorID          string
+	Excerpt           string
 }
 
 type SupplyChainQueryItem struct {
@@ -112,6 +113,7 @@ type SupplyChainQueryItem struct {
 	CustomerName       string
 	Role               string
 	SourceAccountID    string
+	SourceAccountName  string
 	Title              string
 	ProductServiceType string
 	ItemRevision       uint
@@ -125,6 +127,7 @@ type SupplyChainQueryItem struct {
 	ValidFrom          *time.Time
 	ValidUntil         *time.Time
 	Historical         bool
+	ContextOnly        bool
 	Evidence           []SupplyChainQueryEvidence
 }
 
@@ -184,13 +187,14 @@ type SupplyChainQueryFilters struct {
 }
 
 type SupplyChainQueryProjectedEvidence struct {
-	EvidenceID      string
-	SourceType      string
-	SourceAccountID string
-	SessionID       string
-	MessageID       string
-	AuthorID        string
-	Excerpt         string
+	EvidenceID        string
+	SourceType        string
+	SourceAccountID   string
+	SourceAccountName string
+	SessionID         string
+	MessageID         string
+	AuthorID          string
+	Excerpt           string
 }
 
 type SupplyChainQueryProjectedSide struct {
@@ -199,6 +203,7 @@ type SupplyChainQueryProjectedSide struct {
 	CustomerName       string
 	Role               string
 	SourceAccountID    string
+	SourceAccountName  string
 	Title              string
 	ProductServiceType string
 	ItemRevision       uint
@@ -265,6 +270,7 @@ type supplyChainQueryProofIndex struct {
 type supplyChainQueryVisibleItem struct {
 	side           SupplyChainQueryProjectedSide
 	historical     bool
+	contextOnly    bool
 	matches        []SupplyChainQueryProjectedMatch
 	matchesFilters bool
 }
@@ -339,6 +345,7 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 		visible[item.ItemID] = &supplyChainQueryVisibleItem{
 			side:           side,
 			historical:     item.Historical,
+			contextOnly:    item.ContextOnly,
 			matches:        []SupplyChainQueryProjectedMatch{},
 			matchesFilters: supplyChainQueryItemMatchesFilters(item, side, filters, validFrom, validUntil),
 		}
@@ -413,6 +420,9 @@ func ProjectSupplyChainQuery(input SupplyChainQueryInput) (*SupplyChainQueryProj
 	sellerItems := make([]SupplyChainQueryProjectedItem, 0, len(visible))
 	sourceRestricted := false
 	for _, item := range visible {
+		if item.contextOnly {
+			continue
+		}
 		if item.side.SourceRestricted {
 			sourceRestricted = true
 		}
@@ -817,13 +827,14 @@ func supplyChainQueryProjectSide(
 			continue
 		}
 		evidence = append(evidence, SupplyChainQueryProjectedEvidence{
-			EvidenceID:      entry.EvidenceID,
-			SourceType:      entry.SourceType,
-			SourceAccountID: entry.SourceAccountID,
-			SessionID:       entry.SessionID,
-			MessageID:       entry.MessageID,
-			AuthorID:        entry.AuthorID,
-			Excerpt:         entry.Excerpt,
+			EvidenceID:        entry.EvidenceID,
+			SourceType:        entry.SourceType,
+			SourceAccountID:   entry.SourceAccountID,
+			SourceAccountName: entry.SourceAccountName,
+			SessionID:         entry.SessionID,
+			MessageID:         entry.MessageID,
+			AuthorID:          entry.AuthorID,
+			Excerpt:           entry.Excerpt,
 		})
 	}
 	return SupplyChainQueryProjectedSide{
@@ -832,6 +843,7 @@ func supplyChainQueryProjectSide(
 		CustomerName:       item.CustomerName,
 		Role:               item.Role,
 		SourceAccountID:    item.SourceAccountID,
+		SourceAccountName:  item.SourceAccountName,
 		Title:              item.Title,
 		ProductServiceType: item.ProductServiceType,
 		ItemRevision:       item.ItemRevision,

@@ -287,7 +287,7 @@
           min-width="120"
         >
           <template #default="{ row }">
-            {{ row.source_account_id || t('supplyChain.workspace.common.unset') }}
+            {{ sourceAccountLabel(row.source_account_id, row.source_account_name) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -302,7 +302,7 @@
             >
               <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
               <span class="muted">
-                {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id }} ·
+                {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id, evidence.source_account_name) }} ·
                 {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
                 {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }}
               </span>
@@ -322,7 +322,10 @@
               :key="match.pair_id"
               class="match-line"
             >
-              <span>{{ roleLabel(match.counterpart?.role) }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+              <span class="muted">
+                {{ roleLabel(match.counterpart?.role) }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }} ·
+                {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(match.counterpart?.source_account_id, match.counterpart?.source_account_name) }}
+              </span>
               <span class="muted">
                 {{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} /
                 {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}
@@ -485,7 +488,7 @@
                 <div class="muted">
                   {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
                   {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id }}
+                  {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
                 </div>
                 <div
                   v-if="itemLocationText(item) || itemValidityText(item)"
@@ -503,7 +506,7 @@
                 >
                   <span>{{ evidence.excerpt }}</span>
                   <span class="muted">
-                    {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id }} ·
+                    {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id, evidence.source_account_name) }} ·
                     {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
                     {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
                     {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id }}
@@ -520,7 +523,7 @@
                     class="match-line"
                   >
                     <span>{{ roleLabel(match.counterpart.role) }} · {{ match.counterpart.customer_name }} · {{ match.counterpart.title }}</span>
-                    <span class="muted">{{ match.counterpart.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
+                    <span class="muted">{{ match.counterpart.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }} · {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(match.counterpart.source_account_id, match.counterpart.source_account_name) }}</span>
                     <el-tag
                       v-if="match.counterpart.source_restricted"
                       size="small"
@@ -603,7 +606,7 @@
                 <div class="muted">
                   {{ item.customer_name }} · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
                   {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
-                  {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id }}
+                  {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
                 </div>
                 <div
                   v-if="itemLocationText(item) || itemValidityText(item)"
@@ -621,7 +624,7 @@
                 >
                   <span>{{ evidence.excerpt }}</span>
                   <span class="muted">
-                    {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id }} ·
+                    {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id, evidence.source_account_name) }} ·
                     {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
                     {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
                     {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id }}
@@ -638,7 +641,7 @@
                     class="match-line"
                   >
                     <span>{{ roleLabel(match.counterpart.role) }} · {{ match.counterpart.customer_name }} · {{ match.counterpart.title }}</span>
-                    <span class="muted">{{ match.counterpart.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
+                    <span class="muted">{{ match.counterpart.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }} · {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(match.counterpart.source_account_id, match.counterpart.source_account_name) }}</span>
                     <el-tag
                       v-if="match.counterpart.source_restricted"
                       size="small"
@@ -957,7 +960,7 @@
               <div class="muted">
                 {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
                 {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
-                {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id }}
+                {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
               </div>
               <div
                 v-for="(evidence, index) in item.evidence || []"
@@ -1119,7 +1122,7 @@
                 class="muted"
               >
                 {{ t('supplyChain.workspace.chat.speaker') }}: {{ group.evidence.author_id }} ·
-                {{ t('supplyChain.workspace.common.account') }}: {{ group.evidence.source_account_id }} ·
+                {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(group.evidence.source_account_id, group.evidence.source_account_name) }} ·
                 {{ t('supplyChain.workspace.common.session') }}: {{ group.evidence.session_id }} ·
                 {{ t('supplyChain.workspace.common.message') }}: {{ group.evidence.message_id }}
               </div>
@@ -1419,7 +1422,7 @@
                 >
                   <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
                   <span class="muted">
-                    {{ t('supplyChain.workspace.common.account') }}: {{ evidence.source_account_id || sideEntry.side.account_id }} ·
+                    {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || sideEntry.side.account_id, sideEntry.side.account_name) }} ·
                     {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
                     {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
                     {{ t('supplyChain.workspace.lead.sourceId') }}: {{ evidence.source_id || evidence.evidence_id || evidence.message_id }}
@@ -1702,6 +1705,14 @@ function errorText(error, fallbackKey) {
 function roleLabel(role) {
   if (role === 'buyer' || role === 'seller') return t(`supplyChain.workspace.roles.${role}`)
   return role || t('supplyChain.workspace.common.unset')
+}
+
+function sourceAccountLabel(accountId, accountName) {
+  const id = String(accountId || '').trim()
+  const name = String(accountName || '').trim()
+  if (name && id) return `${name} (#${id})`
+  if (name) return name
+  return id || t('supplyChain.workspace.common.unset')
 }
 
 function statusLabel(status) {

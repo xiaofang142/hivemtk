@@ -271,6 +271,7 @@ type supplyChainQueryItemResponse struct {
 	CustomerName      string                             `json:"customer_name"`
 	Role              string                             `json:"role"`
 	SourceAccountID   string                             `json:"source_account_id"`
+	SourceAccountName string                             `json:"source_account_name,omitempty"`
 	Title             string                             `json:"title"`
 	Specification     string                             `json:"specification"`
 	Price             string                             `json:"price"`
@@ -289,23 +290,24 @@ type supplyChainQueryItemResponse struct {
 }
 
 type supplyChainQueryCounterpartResponse struct {
-	ItemID           string                             `json:"item_id"`
-	CustomerID       string                             `json:"customer_id"`
-	CustomerName     string                             `json:"customer_name"`
-	Role             string                             `json:"role"`
-	SourceAccountID  string                             `json:"source_account_id"`
-	Title            string                             `json:"title"`
-	Specification    string                             `json:"specification"`
-	Price            string                             `json:"price"`
-	PriceMin         string                             `json:"price_min"`
-	PriceMax         string                             `json:"price_max"`
-	Currency         string                             `json:"currency"`
-	Unit             string                             `json:"unit"`
-	Location         string                             `json:"location"`
-	ValidFrom        string                             `json:"valid_from,omitempty"`
-	ValidUntil       string                             `json:"valid_until,omitempty"`
-	SourceRestricted bool                               `json:"source_restricted"`
-	Evidence         []supplyChainQueryEvidenceResponse `json:"evidence"`
+	ItemID            string                             `json:"item_id"`
+	CustomerID        string                             `json:"customer_id"`
+	CustomerName      string                             `json:"customer_name"`
+	Role              string                             `json:"role"`
+	SourceAccountID   string                             `json:"source_account_id"`
+	SourceAccountName string                             `json:"source_account_name,omitempty"`
+	Title             string                             `json:"title"`
+	Specification     string                             `json:"specification"`
+	Price             string                             `json:"price"`
+	PriceMin          string                             `json:"price_min"`
+	PriceMax          string                             `json:"price_max"`
+	Currency          string                             `json:"currency"`
+	Unit              string                             `json:"unit"`
+	Location          string                             `json:"location"`
+	ValidFrom         string                             `json:"valid_from,omitempty"`
+	ValidUntil        string                             `json:"valid_until,omitempty"`
+	SourceRestricted  bool                               `json:"source_restricted"`
+	Evidence          []supplyChainQueryEvidenceResponse `json:"evidence"`
 }
 
 type supplyChainQueryMatchResponse struct {
@@ -314,13 +316,14 @@ type supplyChainQueryMatchResponse struct {
 }
 
 type supplyChainQueryEvidenceResponse struct {
-	EvidenceID      string `json:"evidence_id"`
-	SourceType      string `json:"source_type,omitempty"`
-	SourceAccountID string `json:"source_account_id"`
-	SessionID       string `json:"session_id"`
-	MessageID       string `json:"message_id"`
-	AuthorID        string `json:"author_id"`
-	Excerpt         string `json:"excerpt"`
+	EvidenceID        string `json:"evidence_id"`
+	SourceType        string `json:"source_type,omitempty"`
+	SourceAccountID   string `json:"source_account_id"`
+	SourceAccountName string `json:"source_account_name,omitempty"`
+	SessionID         string `json:"session_id"`
+	MessageID         string `json:"message_id"`
+	AuthorID          string `json:"author_id"`
+	Excerpt           string `json:"excerpt"`
 }
 
 func newSupplyChainQueryProjectionResponse(projection *service.SupplyChainQueryProjection) supplyChainQueryProjectionResponse {
@@ -346,7 +349,7 @@ func newSupplyChainQueryPageResponse(page service.SupplyChainQueryListPage) supp
 		}
 		items = append(items, supplyChainQueryItemResponse{
 			ItemID: item.ItemID, CustomerID: item.CustomerID, CustomerName: item.CustomerName,
-			Role: item.Role, SourceAccountID: item.SourceAccountID, Title: item.Title,
+			Role: item.Role, SourceAccountID: item.SourceAccountID, SourceAccountName: item.SourceAccountName, Title: item.Title,
 			Specification: item.Specification, Price: item.Price,
 			PriceMin: item.PriceMin, PriceMax: item.PriceMax, Currency: item.Currency, Unit: item.Unit,
 			Location: item.Location, ValidFrom: formatSupplyChainQueryTime(item.ValidFrom), ValidUntil: formatSupplyChainQueryTime(item.ValidUntil),
@@ -365,7 +368,7 @@ func newSupplyChainQueryPageResponse(page service.SupplyChainQueryListPage) supp
 func newSupplyChainQueryCounterpartResponse(side service.SupplyChainQueryProjectedSide) supplyChainQueryCounterpartResponse {
 	return supplyChainQueryCounterpartResponse{
 		ItemID: side.ItemID, CustomerID: side.CustomerID, CustomerName: side.CustomerName,
-		Role: side.Role, SourceAccountID: side.SourceAccountID, Title: side.Title,
+		Role: side.Role, SourceAccountID: side.SourceAccountID, SourceAccountName: side.SourceAccountName, Title: side.Title,
 		Specification: side.Specification, Price: side.Price,
 		PriceMin: side.PriceMin, PriceMax: side.PriceMax, Currency: side.Currency, Unit: side.Unit,
 		Location: side.Location, ValidFrom: formatSupplyChainQueryTime(side.ValidFrom), ValidUntil: formatSupplyChainQueryTime(side.ValidUntil),
@@ -386,7 +389,7 @@ func newSupplyChainQueryEvidenceResponse(evidence []service.SupplyChainQueryProj
 	for _, entry := range evidence {
 		items = append(items, supplyChainQueryEvidenceResponse{
 			EvidenceID: entry.EvidenceID, SourceType: entry.SourceType,
-			SourceAccountID: entry.SourceAccountID, SessionID: entry.SessionID,
+			SourceAccountID: entry.SourceAccountID, SourceAccountName: entry.SourceAccountName, SessionID: entry.SessionID,
 			MessageID: entry.MessageID, AuthorID: entry.AuthorID, Excerpt: entry.Excerpt,
 		})
 	}

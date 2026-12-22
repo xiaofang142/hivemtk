@@ -94,13 +94,14 @@ type SupplyChainQueryProofProvider interface {
 }
 
 type SupplyChainQueryDataEvidence struct {
-	EvidenceID      string
-	SourceType      string
-	SourceAccountID string
-	SessionID       string
-	MessageID       string
-	AuthorID        string
-	Excerpt         string
+	EvidenceID        string
+	SourceType        string
+	SourceAccountID   string
+	SourceAccountName string
+	SessionID         string
+	MessageID         string
+	AuthorID          string
+	Excerpt           string
 }
 
 type SupplyChainQueryDataItem struct {
@@ -109,6 +110,7 @@ type SupplyChainQueryDataItem struct {
 	CustomerName        string
 	Role                string
 	SourceAccountID     string
+	SourceAccountName   string
 	Title               string
 	ProductServiceType  string
 	Specification       string
@@ -124,6 +126,7 @@ type SupplyChainQueryDataItem struct {
 	Status              string
 	CurrentRevision     uint
 	SubstantiveRevision uint
+	ContextOnly         bool
 	Evidence            []SupplyChainQueryDataEvidence
 }
 
@@ -186,7 +189,7 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 	if err != nil {
 		return nil, err
 	}
-	if request.IncludeMatchCounterparts && customerID != "" {
+	if request.IncludeMatchCounterparts || role != "" || status != "" {
 		items, err = provider.appendSupplyChainQueryMatchCounterpartItems(ctx, tenantID, request.AccountIDs, items, request.IncludeHistorical)
 		if err != nil {
 			return nil, err
@@ -204,6 +207,9 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 		return nil, err
 	}
 	if err := provider.attachSupplyChainQueryEvidence(ctx, tenantID, items); err != nil {
+		return nil, err
+	}
+	if err := provider.attachSupplyChainQueryAccountNames(ctx, tenantID, items); err != nil {
 		return nil, err
 	}
 	for index := range items {
@@ -550,8 +556,8 @@ func (provider *SupplyChainQueryDataProvider) appendSupplyChainQueryMatchCounter
 			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
 			Location: "", ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil,
 			Historical: historical, Status: row.Status, CurrentRevision: row.CurrentRevision,
-			SubstantiveRevision: row.SubstantiveRevision,
-			Evidence:            []SupplyChainQueryDataEvidence{},
+			SubstantiveRevision: row.SubstantiveRevision, ContextOnly: true,
+			Evidence: []SupplyChainQueryDataEvidence{},
 		})
 	}
 	return items, nil
@@ -755,6 +761,59 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidence(ctx
 			continue
 		}
 		items[index].Evidence = append(items[index].Evidence, evidence)
+	}
+	return nil
+}
+
+func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryAccountNames(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	accountIDs := make([]uint, 0)
+	for _, item := range items {
+		ids := []string{item.SourceAccountID}
+		for _, evidence := range item.Evidence {
+			ids = append(ids, evidence.SourceAccountID)
+		}
+		for _, accountID := range ids {
+			accountID = strings.TrimSpace(accountID)
+			if accountID == "" {
+				continue
+			}
+			if _, exists := seen[accountID]; exists {
+				continue
+			}
+			seen[accountID] = struct{}{}
+			parsed, err := strconv.ParseUint(accountID, 10, 32)
+			if err == nil && parsed > 0 {
+				accountIDs = append(accountIDs, uint(parsed))
+			}
+		}
+	}
+	names := make(map[string]string, len(accountIDs))
+	if len(accountIDs) > 0 {
+		var accounts []model.ChannelAccount
+		if err := provider.database.WithContext(ctx).
+			Where("tenant_id = ? AND id IN ?", tenantID, accountIDs).
+			Find(&accounts).Error; err != nil {
+			return err
+		}
+		for _, account := range accounts {
+			if account.TenantID != tenantID || account.ID == 0 {
+				continue
+			}
+			if name := strings.TrimSpace(account.Name); name != "" {
+				names[strconv.FormatUint(uint64(account.ID), 10)] = name
+			}
+		}
+	}
+	for index := range items {
+		items[index].SourceAccountName = names[strings.TrimSpace(items[index].SourceAccountID)]
+		for evidenceIndex := range items[index].Evidence {
+			evidenceID := strings.TrimSpace(items[index].Evidence[evidenceIndex].SourceAccountID)
+			items[index].Evidence[evidenceIndex].SourceAccountName = names[evidenceID]
+		}
 	}
 	return nil
 }

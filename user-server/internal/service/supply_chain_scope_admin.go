@@ -115,10 +115,12 @@ func (service *supplyChainScopeAdminService) Grant(ctx context.Context, actorUse
 	explicitAccounts := make([]string, 0, len(requestedAccountIDs))
 	for _, accountID := range requestedAccountIDs {
 		if binding, exists := bindingByAccount[accountID]; exists && binding.Enabled {
-			if binding.TenantID != request.TenantID || binding.AgentID != agent.ID {
+			if binding.TenantID != request.TenantID {
 				return nil, ErrSupplyChainScopeAccountBindingInvalid
 			}
-			continue
+			if binding.AgentID == agent.ID {
+				continue
+			}
 		}
 		explicitAccounts = append(explicitAccounts, accountID)
 	}
