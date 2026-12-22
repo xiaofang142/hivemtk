@@ -64,6 +64,106 @@ type SupplyChainExtractionModelSpecification struct {
 	Value string `json:"value"`
 }
 
+func (specification *SupplyChainExtractionModelSpecification) UnmarshalJSON(data []byte) error {
+	if specification == nil {
+		return errors.New("nil supply-chain specification")
+	}
+	var fields map[string]json.RawMessage
+	if err := decodeSupplyChainJSONDocument(data, &fields); err != nil {
+		return err
+	}
+	name, err := decodeSupplyChainFlexibleString(fields["name"])
+	if err != nil {
+		return err
+	}
+	value, err := decodeSupplyChainSpecificationValue(fields["value"])
+	if err != nil {
+		return err
+	}
+	specification.Name = name
+	specification.Value = value
+	return nil
+}
+
+func decodeSupplyChainSpecificationValue(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "", nil
+	}
+	switch trimmed[0] {
+	case '"':
+		var value string
+		if err := json.Unmarshal(trimmed, &value); err != nil {
+			return "", err
+		}
+		return value, nil
+	case '[':
+		var entries []json.RawMessage
+		if err := json.Unmarshal(trimmed, &entries); err != nil {
+			return "", err
+		}
+		parts := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			entry = bytes.TrimSpace(entry)
+			if len(entry) == 0 || bytes.Equal(entry, []byte("null")) {
+				continue
+			}
+			if entry[0] == '"' {
+				var text string
+				if err := json.Unmarshal(entry, &text); err != nil {
+					return "", err
+				}
+				parts = append(parts, text)
+				continue
+			}
+			text, err := compactSupplyChainJSONValue(entry)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, text)
+		}
+		return strings.Join(parts, ", "), nil
+	case '{':
+		return compactSupplyChainJSONValue(trimmed)
+	default:
+		return decodeSupplyChainFlexibleString(trimmed)
+	}
+}
+
+func compactSupplyChainJSONValue(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if !json.Valid(trimmed) {
+		return "", errors.New("invalid supply-chain structured value")
+	}
+	var buffer bytes.Buffer
+	if err := json.Compact(&buffer, trimmed); err != nil {
+		return "", err
+	}
+	return buffer.String(), nil
+}
+
+func decodeSupplyChainFlexibleUnsignedInteger(raw json.RawMessage) (uint, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return 0, nil
+	}
+	text := string(trimmed)
+	if trimmed[0] == '"' {
+		var value string
+		if err := json.Unmarshal(trimmed, &value); err != nil {
+			return 0, err
+		}
+		text = strings.TrimSpace(value)
+	} else if trimmed[0] == '{' || trimmed[0] == '[' || trimmed[0] == 't' || trimmed[0] == 'f' {
+		return 0, errors.New("unsigned integer field required")
+	}
+	parsed, err := strconv.ParseUint(text, 10, strconv.IntSize)
+	if err != nil {
+		return 0, err
+	}
+	return uint(parsed), nil
+}
+
 type SupplyChainExtractionModelEvidence struct {
 	Field      string `json:"field"`
 	Quote      string `json:"quote"`
@@ -457,17 +557,17 @@ func (item *SupplyChainExtractionModelItem) UnmarshalJSON(data []byte) error {
 		Constraints        *SupplyChainExtractionModelConstraints      `json:"constraints"`
 		PrincipalType      string                                      `json:"principal_type"`
 		PrincipalRelation  string                                      `json:"principal_relation"`
-		ProxyAuthorization bool                                        `json:"proxy_authorization"`
+		ProxyAuthorization json.RawMessage                             `json:"proxy_authorization"`
 		UtteranceKind      string                                      `json:"utterance_kind"`
 		KindAlias          string                                      `json:"kind"`
 		DesiredStatus      string                                      `json:"desired_status"`
 		StatusAlias        string                                      `json:"status"`
 		TargetStatusAlias  string                                      `json:"target_status"`
 		AssociationIntent  string                                      `json:"association_intent"`
-		LinkedItemID       string                                      `json:"linked_item_id"`
-		ExpectedRevision   uint                                        `json:"expected_revision"`
-		TargetItemID       string                                      `json:"target_item_id"`
-		CorrectionField    string                                      `json:"correction_field"`
+		LinkedItemID       json.RawMessage                             `json:"linked_item_id"`
+		ExpectedRevision   json.RawMessage                             `json:"expected_revision"`
+		TargetItemID       json.RawMessage                             `json:"target_item_id"`
+		CorrectionField    json.RawMessage                             `json:"correction_field"`
 		Evidence           []SupplyChainExtractionModelEvidence        `json:"evidence"`
 	}
 	var wire wireItem
@@ -490,7 +590,11 @@ func (item *SupplyChainExtractionModelItem) UnmarshalJSON(data []byte) error {
 	item.Constraints = wire.Constraints
 	item.PrincipalType = wire.PrincipalType
 	item.PrincipalRelation = wire.PrincipalRelation
-	item.ProxyAuthorization = wire.ProxyAuthorization
+	proxyAuthorization, err := decodeSupplyChainFlexibleBool(wire.ProxyAuthorization)
+	if err != nil {
+		return err
+	}
+	item.ProxyAuthorization = proxyAuthorization
 	item.UtteranceKind = wire.UtteranceKind
 	if item.UtteranceKind == "" {
 		item.UtteranceKind = wire.KindAlias
@@ -503,10 +607,26 @@ func (item *SupplyChainExtractionModelItem) UnmarshalJSON(data []byte) error {
 		item.DesiredStatus = wire.TargetStatusAlias
 	}
 	item.AssociationIntent = wire.AssociationIntent
-	item.LinkedItemID = wire.LinkedItemID
-	item.ExpectedRevision = wire.ExpectedRevision
-	item.TargetItemID = wire.TargetItemID
-	item.CorrectionField = wire.CorrectionField
+	linkedItemID, err := decodeSupplyChainFlexibleString(wire.LinkedItemID)
+	if err != nil {
+		return err
+	}
+	item.LinkedItemID = linkedItemID
+	expectedRevision, err := decodeSupplyChainFlexibleUnsignedInteger(wire.ExpectedRevision)
+	if err != nil {
+		return err
+	}
+	item.ExpectedRevision = expectedRevision
+	targetItemID, err := decodeSupplyChainFlexibleString(wire.TargetItemID)
+	if err != nil {
+		return err
+	}
+	item.TargetItemID = targetItemID
+	correctionField, err := decodeSupplyChainFlexibleString(wire.CorrectionField)
+	if err != nil {
+		return err
+	}
+	item.CorrectionField = correctionField
 	item.Evidence = wire.Evidence
 	if len(bytes.TrimSpace(wire.Price)) > 0 && string(bytes.TrimSpace(wire.Price)) != "null" {
 		value, fact, err := decodeSupplyChainModelPriceField(wire.Price)
@@ -863,13 +983,53 @@ func supplyChainExtractionRetryTemperature(attempt int) float64 {
 func (model *SupplyChainExtractionLLMModel) dispatchExtraction(ctx context.Context, request llm.DispatchRequest, payload *supplyChainExtractionStructuredPayload) (*llm.DispatchResult, error) {
 	result, err := model.dispatcher.DispatchStructured(ctx, request, payload)
 	if err != nil {
-		logger.Ctx(ctx).Warn().Str("request_key", request.RequestIdempotencyKey).Err(err).Msg("[SupplyChainExtraction] model dispatch failed")
+		logger.Ctx(ctx).Warn().Str("request_key", request.RequestIdempotencyKey).Err(err).Str("dispatch_cause", supplyChainExtractionDispatchErrorCause(err)).Msg("[SupplyChainExtraction] model dispatch failed")
 		if supplyChainExtractionModelOutputError(err) {
 			return result, fmt.Errorf("%w: %v", ErrSupplyChainExtractionModelOutputInvalid, err)
 		}
 		return result, errors.Join(ErrSupplyChainExtractionModelUnavailable, err)
 	}
 	return result, nil
+}
+
+func supplyChainExtractionDispatchErrorCause(err error) string {
+	const maxLength = 500
+	leaves := make([]string, 0, 4)
+	seen := make(map[string]bool)
+	var collect func(error, int)
+	collect = func(current error, depth int) {
+		if current == nil || depth > 32 {
+			return
+		}
+		if multi, ok := current.(interface{ Unwrap() []error }); ok {
+			for _, child := range multi.Unwrap() {
+				collect(child, depth+1)
+			}
+			return
+		}
+		if single, ok := current.(interface{ Unwrap() error }); ok {
+			if child := single.Unwrap(); child != nil {
+				collect(child, depth+1)
+				return
+			}
+		}
+		message := strings.TrimSpace(current.Error())
+		if message == "" || seen[message] {
+			return
+		}
+		seen[message] = true
+		leaves = append(leaves, message)
+	}
+	collect(err, 0)
+	if len(leaves) == 0 {
+		return ""
+	}
+	cause := strings.Join(leaves, "; ")
+	runes := []rune(cause)
+	if len(runes) > maxLength {
+		return string(runes[:maxLength])
+	}
+	return cause
 }
 
 func supplyChainExtractionMessageIsPureQuestion(content string) bool {

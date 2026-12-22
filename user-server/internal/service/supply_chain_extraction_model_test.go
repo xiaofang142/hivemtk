@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -579,5 +580,166 @@ func TestSupplyChainExtractionLLMModel_RejectsInvalidUserPrompt(t *testing.T) {
 				t.Fatalf("invalid user prompt must not dispatch model, requests=%d", len(dispatcher.requests))
 			}
 		})
+	}
+}
+
+func TestSupplyChainExtractionModelSpecificationUnmarshalFlexibleValues(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		raw       string
+		wantName  string
+		wantValue string
+	}{
+		{name: "string", raw: `{"name":"材质","value":"合金"}`, wantName: "材质", wantValue: "合金"},
+		{name: "number", raw: `{"name":"数量","value":100}`, wantName: "数量", wantValue: "100"},
+		{name: "bool", raw: `{"name":"可定制","value":true}`, wantName: "可定制", wantValue: "true"},
+		{name: "string array", raw: `{"name":"颜色","value":["银色","黑色"]}`, wantName: "颜色", wantValue: "银色, 黑色"},
+		{name: "mixed array", raw: `{"name":"混合","value":["加急",2,false,{"a":1}]}`, wantName: "混合", wantValue: `加急, 2, false, {"a":1}`},
+		{name: "object", raw: `{"name":"参数","value":{"厚度":"2mm","等级":1}}`, wantName: "参数", wantValue: `{"厚度":"2mm","等级":1}`},
+		{name: "numeric name and null value", raw: `{"name":123,"value":null}`, wantName: "123", wantValue: ""},
+		{name: "missing fields", raw: `{}`, wantName: "", wantValue: ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var specification SupplyChainExtractionModelSpecification
+			if err := json.Unmarshal([]byte(test.raw), &specification); err != nil {
+				t.Fatalf("specification decode failed: %v", err)
+			}
+			if specification.Name != test.wantName || specification.Value != test.wantValue {
+				t.Fatalf("unexpected specification: %+v", specification)
+			}
+		})
+	}
+	for name, raw := range map[string]string{
+		"malformed value":  `{"name":"x","value":}`,
+		"malformed object": `not json`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var specification SupplyChainExtractionModelSpecification
+			if err := json.Unmarshal([]byte(raw), &specification); err == nil {
+				t.Fatalf("invalid specification json must fail: %+v", specification)
+			}
+		})
+	}
+}
+
+func TestSupplyChainExtractionLLMModelDecodesFlexibleSpecificationValues(t *testing.T) {
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要合金部件","specifications":[{"name":"数量","value":100},{"name":"定制","value":true},{"name":"颜色","value":["银色","黑色"]},{"name":"参数","value":{"厚度":"2mm","等级":1}},{"name":"混合","value":["加急",2,false]}],"evidence":[{"field":"title","quote":"需要合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要合金部件","message_ref":"hub:809"},{"field":"specifications.数量","quote":"100","message_ref":"hub:809"},{"field":"specifications.定制","quote":"true","message_ref":"hub:809"},{"field":"specifications.颜色","quote":"银色","message_ref":"hub:809"},{"field":"specifications.参数","quote":"2mm","message_ref":"hub:809"},{"field":"specifications.混合","quote":"加急","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "需要合金部件 合金部件 需要合金部件 100 true 银色 黑色 2mm 1 加急 2 false"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("flexible specification values must decode: %v", err)
+	}
+	if len(output.Buyers) != 1 || len(dispatcher.requests) != 1 {
+		t.Fatalf("unexpected dispatch result: requests=%d output=%+v", len(dispatcher.requests), output)
+	}
+	want := map[string]string{
+		"数量": "100",
+		"定制": "true",
+		"颜色": "银色, 黑色",
+		"参数": `{"厚度":"2mm","等级":1}`,
+		"混合": "加急, 2, false",
+	}
+	specifications := output.Buyers[0].Specifications
+	if len(specifications) != len(want) {
+		t.Fatalf("unexpected specification count: %+v", specifications)
+	}
+	for _, specification := range specifications {
+		if want[specification.Name] != specification.Value {
+			t.Fatalf("unexpected specification %q value: %q", specification.Name, specification.Value)
+		}
+	}
+}
+
+func TestSupplyChainExtractionModelItemUnmarshalFlexibleAuthorizationAndRevision(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		raw            string
+		wantProxy      bool
+		wantRevision   uint
+		wantLinkedID   string
+		wantTargetID   string
+		wantCorrection string
+	}{
+		{name: "string bool and string revision", raw: `{"proxy_authorization":"true","expected_revision":"12"}`, wantProxy: true, wantRevision: 12},
+		{name: "string false and number revision", raw: `{"proxy_authorization":"false","expected_revision":7}`, wantProxy: false, wantRevision: 7},
+		{name: "null fields", raw: `{"proxy_authorization":null,"expected_revision":null,"linked_item_id":null,"target_item_id":null,"correction_field":null}`},
+		{name: "missing fields", raw: `{}`},
+		{name: "numeric linked id and padded revision", raw: `{"expected_revision":" 5 ","linked_item_id":42,"target_item_id":43,"correction_field":true}`, wantRevision: 5, wantLinkedID: "42", wantTargetID: "43", wantCorrection: "true"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var item SupplyChainExtractionModelItem
+			if err := json.Unmarshal([]byte(test.raw), &item); err != nil {
+				t.Fatalf("item decode failed: %v", err)
+			}
+			if item.ProxyAuthorization != test.wantProxy || item.ExpectedRevision != test.wantRevision ||
+				item.LinkedItemID != test.wantLinkedID || item.TargetItemID != test.wantTargetID || item.CorrectionField != test.wantCorrection {
+				t.Fatalf("unexpected item fields: %+v", item)
+			}
+		})
+	}
+	for name, raw := range map[string]string{
+		"invalid proxy authorization": `{"proxy_authorization":"maybe"}`,
+		"numeric proxy authorization": `{"proxy_authorization":1}`,
+		"negative revision":           `{"expected_revision":-1}`,
+		"negative string revision":    `{"expected_revision":"-2"}`,
+		"non numeric revision":        `{"expected_revision":"abc"}`,
+		"fractional revision":         `{"expected_revision":1.5}`,
+		"bool revision":               `{"expected_revision":true}`,
+		"object revision":             `{"expected_revision":{"value":1}}`,
+		"trailing item content":       `{"expected_revision":1}{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var item SupplyChainExtractionModelItem
+			if err := json.Unmarshal([]byte(raw), &item); err == nil {
+				t.Fatalf("invalid item fields must fail: %+v", item)
+			}
+		})
+	}
+}
+
+func TestSupplyChainExtractionLLMModelDecodesFlexibleAuthorizationAndRevision(t *testing.T) {
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要合金部件","proxy_authorization":"true","expected_revision":"3","linked_item_id":null,"evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"合金部件","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: content}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "需要合金部件 合金部件"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("flexible authorization and revision must decode: %v", err)
+	}
+	if len(output.Buyers) != 1 || !output.Buyers[0].ProxyAuthorization || output.Buyers[0].ExpectedRevision != 3 {
+		t.Fatalf("unexpected buyer decode: %+v", output.Buyers)
+	}
+}
+
+func TestSupplyChainExtractionDispatchErrorCause(t *testing.T) {
+	if supplyChainExtractionDispatchErrorCause(nil) != "" {
+		t.Fatal("nil error must produce empty cause")
+	}
+	if got := supplyChainExtractionDispatchErrorCause(errors.New("plain failure")); got != "plain failure" {
+		t.Fatalf("plain cause mismatch: %q", got)
+	}
+	wrapped := fmt.Errorf("outer: %w", errors.New("inner failure"))
+	if got := supplyChainExtractionDispatchErrorCause(wrapped); got != "inner failure" {
+		t.Fatalf("wrapped cause mismatch: %q", got)
+	}
+	joined := fmt.Errorf("llm dispatch failed: schema_decode_failed: %w", errors.Join(llm.ErrLLMOutputInvalid, errors.New("json: cannot unmarshal string into Go struct field wireItem.proxy_authorization of type bool")))
+	cause := supplyChainExtractionDispatchErrorCause(joined)
+	if !strings.Contains(cause, "json: cannot unmarshal string") {
+		t.Fatalf("joined cause missing decode detail: %q", cause)
+	}
+	if strings.Contains(cause, "schema_decode_failed") {
+		t.Fatalf("outer category must not be duplicated as cause: %q", cause)
+	}
+	duplicated := errors.Join(errors.New("same failure"), fmt.Errorf("wrapper: %w", errors.New("same failure")))
+	if got := supplyChainExtractionDispatchErrorCause(duplicated); got != "same failure" {
+		t.Fatalf("duplicate leaf cause must deduplicate: %q", got)
+	}
+	long := supplyChainExtractionDispatchErrorCause(errors.New(strings.Repeat("错", 650)))
+	if len([]rune(long)) != 500 {
+		t.Fatalf("cause must be capped at 500 runes, got %d", len([]rune(long)))
 	}
 }
