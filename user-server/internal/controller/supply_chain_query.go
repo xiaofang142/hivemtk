@@ -323,6 +323,9 @@ type supplyChainQueryEvidenceResponse struct {
 	SessionID         string `json:"session_id"`
 	MessageID         string `json:"message_id"`
 	AuthorID          string `json:"author_id"`
+	AuthorName        string `json:"author_name,omitempty"`
+	SupportedField    string `json:"supported_field,omitempty"`
+	OccurredAt        string `json:"occurred_at,omitempty"`
 	Excerpt           string `json:"excerpt"`
 }
 
@@ -390,7 +393,8 @@ func newSupplyChainQueryEvidenceResponse(evidence []service.SupplyChainQueryProj
 		items = append(items, supplyChainQueryEvidenceResponse{
 			EvidenceID: entry.EvidenceID, SourceType: entry.SourceType,
 			SourceAccountID: entry.SourceAccountID, SourceAccountName: entry.SourceAccountName, SessionID: entry.SessionID,
-			MessageID: entry.MessageID, AuthorID: entry.AuthorID, Excerpt: entry.Excerpt,
+			MessageID: entry.MessageID, AuthorID: entry.AuthorID, AuthorName: entry.AuthorName,
+			SupportedField: entry.SupportedField, OccurredAt: formatSupplyChainQueryTime(entry.OccurredAt), Excerpt: entry.Excerpt,
 		})
 	}
 	return items

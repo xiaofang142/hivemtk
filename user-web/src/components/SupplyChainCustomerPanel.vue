@@ -135,11 +135,11 @@
                 data-testid="supply-chain-item-customer"
                 @click="openCustomer(item.customer_id)"
               >
-                {{ item.customer_name }}
+                {{ customerNameLabel(item.customer_name) }}
               </el-button>
               · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
-              {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
+              {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
             </div>
             <div
               v-if="itemLocationText(item) || itemValidityText(item)"
@@ -157,9 +157,9 @@
             >
               <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
               <span class="muted">
-                {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
-                {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
-                {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id || t('supplyChain.workspace.common.unset') }}
+                {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || item.source_account_id, evidence.source_account_name || item.source_account_name) }} ·
+                {{ t('supplyChain.workspace.common.author') }}: {{ evidenceAuthorLabel(evidence, item.customer_name) }} ·
+                {{ t('supplyChain.workspace.common.sourceTime') }}: {{ evidenceTimeLabel(evidence) }}
               </span>
               <el-button
                 link
@@ -187,14 +187,14 @@
               class="match-line"
             >
               <span>
-                {{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} ·
+                {{ roleLabel(match.counterpart?.role) }} ·
                 <el-button
                   link
                   type="primary"
                   data-testid="supply-chain-match-counterpart"
                   @click="openCustomer(match.counterpart?.customer_id)"
                 >
-                  {{ match.counterpart?.customer_name }}
+                  {{ customerNameLabel(match.counterpart?.customer_name) }}
                 </el-button>
                 · {{ match.counterpart?.title }}
               </span>
@@ -262,11 +262,11 @@
                 data-testid="supply-chain-item-customer"
                 @click="openCustomer(item.customer_id)"
               >
-                {{ item.customer_name }}
+                {{ customerNameLabel(item.customer_name) }}
               </el-button>
               · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
-              {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
+              {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
             </div>
             <div
               v-if="itemLocationText(item) || itemValidityText(item)"
@@ -284,9 +284,9 @@
             >
               <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
               <span class="muted">
-                {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
-                {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }} ·
-                {{ t('supplyChain.workspace.common.author') }}: {{ evidence.author_id || t('supplyChain.workspace.common.unset') }}
+                {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || item.source_account_id, evidence.source_account_name || item.source_account_name) }} ·
+                {{ t('supplyChain.workspace.common.author') }}: {{ evidenceAuthorLabel(evidence, item.customer_name) }} ·
+                {{ t('supplyChain.workspace.common.sourceTime') }}: {{ evidenceTimeLabel(evidence) }}
               </span>
               <el-button
                 link
@@ -314,14 +314,14 @@
               class="match-line"
             >
               <span>
-                {{ t('supplyChain.workspace.common.pair') }}: {{ match.pair_id }} ·
+                {{ roleLabel(match.counterpart?.role) }} ·
                 <el-button
                   link
                   type="primary"
                   data-testid="supply-chain-match-counterpart"
                   @click="openCustomer(match.counterpart?.customer_id)"
                 >
-                  {{ match.counterpart?.customer_name }}
+                  {{ customerNameLabel(match.counterpart?.customer_name) }}
                 </el-button>
                 · {{ match.counterpart?.title }}
               </span>
@@ -355,6 +355,12 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
 import { itemLocationText, itemValidityText, priceText } from '@/utils/supplyChainItem'
+import {
+  readableAccountName,
+  readableAuthorName,
+  readableCustomerName,
+  readableEvidenceTime
+} from '@/utils/supplyChainDisplay'
 
 const props = defineProps({
   customerId: { type: String, default: '' },
@@ -462,8 +468,29 @@ function changeSellerPage(page) {
   return load()
 }
 
+function roleLabel(role) {
+  if (role === 'buyer' || role === 'seller') return t(`supplyChain.workspace.roles.${role}`)
+  return role || t('supplyChain.workspace.common.unset')
+}
+
 function pushRoute(location) {
   Promise.resolve(router?.push?.(location)).catch(() => {})
+}
+
+function sourceAccountLabel(accountId, accountName) {
+  return readableAccountName(accountName, '') || t('supplyChain.workspace.common.unknownAccount')
+}
+
+function customerNameLabel(name) {
+  return readableCustomerName(name, t('supplyChain.workspace.common.unknownCustomer'))
+}
+
+function evidenceAuthorLabel(evidence, sideName) {
+  return readableAuthorName(evidence?.author_name, evidence?.author_id, sideName, t('supplyChain.workspace.common.unknownSpeaker'))
+}
+
+function evidenceTimeLabel(evidence) {
+  return readableEvidenceTime(evidence?.occurred_at) || t('supplyChain.workspace.common.unset')
 }
 
 function hasOpenWorkspaceListener() {
@@ -505,7 +532,11 @@ function openSourceHistory(customerId, evidence) {
 
 function openMessageHub(evidence) {
   if (!evidence) return
-  pushRoute({ path: '/messageHub/list', query: sourceQuery(evidence) })
+  const query = {}
+  if (evidence.source_account_id) query.account_id = evidence.source_account_id
+  if (evidence.session_id) query.conversation_id = evidence.session_id
+  if (evidence.author_id) query.sender_id = evidence.author_id
+  pushRoute({ path: '/messageHub/list', query })
 }
 
 onMounted(() => {

@@ -130,7 +130,7 @@ describe('供应链能力接入既有入口', () => {
     await wrapper.get('[data-testid="supply-chain-evidence-message-hub"]').trigger('click')
     await settle(wrapper)
     expect(router.currentRoute.value.path).toBe('/messageHub/list')
-    expect(router.currentRoute.value.query).toEqual({ account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1', author_id: 'author-a' })
+    expect(router.currentRoute.value.query).toEqual({ account_id: 'acc-a', conversation_id: 'sess-1', sender_id: 'author-a' })
   })
 
   it('客户 360 面板受限时只显示泛化提示，不泄漏隐藏清单', async () => {

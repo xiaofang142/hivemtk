@@ -82,6 +82,7 @@ type supplyChainNotificationDetailSourceResponse struct {
 	MessageID       string    `json:"message_id"`
 	ExternalEventID string    `json:"external_event_id,omitempty"`
 	AuthorID        string    `json:"author_id"`
+	AuthorName      string    `json:"author_name,omitempty"`
 	OccurredAt      time.Time `json:"occurred_at,omitempty"`
 	ContentHash     string    `json:"content_hash,omitempty"`
 	SupportedField  string    `json:"supported_field,omitempty"`
@@ -164,7 +165,7 @@ func supplyChainNotificationDetailSideResponseFromSummary(summary *service.Suppl
 		sources = append(sources, supplyChainNotificationDetailSourceResponse{
 			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
 			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
-			AuthorID: source.AuthorID, OccurredAt: source.OccurredAt, ContentHash: source.ContentHash,
+			AuthorID: source.AuthorID, AuthorName: source.AuthorName, OccurredAt: source.OccurredAt, ContentHash: source.ContentHash,
 			SupportedField: source.SupportedField, Excerpt: source.Excerpt,
 		})
 	}

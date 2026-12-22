@@ -89,9 +89,6 @@
           :column="2"
           border
         >
-          <el-descriptions-item :label="t('customerId')">
-            {{ view.customer_id }}
-          </el-descriptions-item>
           <el-descriptions-item :label="t('name')">
             {{ sectionError('profile') ? t(sectionError('profile')) : basic.user_name || '—' }}
           </el-descriptions-item>
@@ -111,7 +108,7 @@
               link
               @click="openAccount(basic.source_account_id)"
             >
-              {{ catalog.accountLabel(basic.source_account_id) }}
+              {{ accountDisplayLabel(basic.source_account_id) }}
             </el-button>
             <span v-else>—</span>
           </el-descriptions-item>
@@ -138,7 +135,7 @@
             >
               {{ tag }}
             </el-button>
-            <span v-if="!tags.length">{{ t(sectionError('profile') || 'missing') }}</span>
+            <span v-if="!tags.length">{{ sectionError('profile') ? t(sectionError('profile')) : t('noTags') }}</span>
           </el-descriptions-item>
           <el-descriptions-item :label="t('timeline')">
             <el-button
@@ -244,7 +241,7 @@
                   type="primary"
                   @click="selected = row"
                 >
-                  {{ row.name }} · {{ catalog.accountLabel(row.channel_account_id || row.source_account_id || basic.source_account_id) || '—' }}
+                  {{ row.name }} · {{ accountDisplayLabel(row.channel_account_id || row.source_account_id || basic.source_account_id) }}
                 </el-button>
               </div>
               <el-pagination
@@ -301,7 +298,7 @@
               type="primary"
               @click="openAccount(source.account_id)"
             >
-              {{ catalog.channelLabel(source.channel) }} {{ catalog.accountLabel(source.account_id) }} · {{ source.conversation_id || source.message_id || t('missing') }}
+              {{ sourceDisplayLabel(source) }}
             </el-button>
           </div>
           <CRMSourceHistory
@@ -338,8 +335,9 @@
             <div
               v-for="(item, position) in suggestion.evidence"
               :key="position"
+              class="suggestion-evidence"
             >
-              {{ item.type }}:{{ item.ref }} = {{ item.snippet }}
+              {{ item.snippet || item.type || t('missing') }}
             </div>
           </div>
         </el-card>
@@ -372,11 +370,6 @@
             size="small"
             :empty-text="t('missing')"
           >
-            <el-table-column
-              prop="merge_id"
-              label="ID"
-              min-width="130"
-            />
             <el-table-column
               prop="rule_name"
               :label="t('rule')"
@@ -446,9 +439,23 @@ function sectionError(key) {
 }
 
 const basic = computed(() => sectionError('profile') ? {} : view.value?.profile?.basic_info || {})
-const tags = computed(() => sectionError('profile') ? [] : [...new Set([...crmTags(basic.value.tags), ...crmTags(view.value?.profile?.user_profile?.tags)])])
+const tags = computed(() => sectionError('profile') ? [] : [...new Set([...crmTags(basic.value.tags), ...crmTags(view.value?.profile?.user_profile?.tags)].map(tag => String(tag || '').trim()).filter(tag => tag && tag.toLowerCase() !== 'inbound'))])
 const sources = computed(() => (view.value?.sources || [view.value?.source]).filter(source => source && source.status !== 'out_of_scope'))
 const account = computed(() => String(route.query.profile_account ?? route.query.source_account_id ?? ''))
+
+function accountDisplayLabel(id) {
+  if (id === null || id === undefined || String(id).trim() === '') return '—'
+  const label = catalog.accountLabel(id)
+  if (!label || label === String(id)) return '—'
+  return label
+}
+
+function sourceDisplayLabel(source) {
+  const channel = catalog.channelLabel(source.channel || source.channel_account_id) || ''
+  const accountName = accountDisplayLabel(source.account_id)
+  const when = source.first_touch_at || source.last_touch_at || ''
+  return [channel, accountName === '—' ? '' : accountName, when].filter(Boolean).join(' · ') || t('missing')
+}
 
 function selectCustomer() {
   const id = customerId.value.trim()

@@ -249,7 +249,26 @@
       "expand": "展开",
       "pair": "配对",
       "location": "地点",
-      "validity": "有效期"
+      "validity": "有效期",
+      "unknownCustomer": "未命名客户",
+      "unknownAccount": "未知来源账号",
+      "unknownSpeaker": "未知发言者",
+      "unknownMessage": "未知消息",
+      "buyerEvidence": "需求方证据",
+      "buyerSession": "需求方会话",
+      "sellerEvidence": "服务方证据",
+      "sellerSession": "服务方会话",
+      "viewSource": "查看来源",
+      "viewMessage": "查看原消息",
+      "noEvidence": "暂无来源证据",
+      "noMatches": "暂无匹配线索"
+    },
+    "inbox": {
+      "leadTitle": "供应链线索",
+      "buyerLead": "买方需求",
+      "sellerLead": "卖方服务",
+      "leadCount": "{count} 条",
+      "openLead": "查看买卖线索"
     },
     "status": {
       "matched": "已有可见匹配",
@@ -351,7 +370,7 @@
         "readonlyHint": "来自授权供应链条目的只读标签，不进入手动标签编辑",
         "empty": "暂无供应链提取标签",
         "loadFailed": "供应链标签加载失败",
-        "trace": "溯源",
+        "trace": "查看来源",
         "openSource": "查看沟通记录",
         "categories": {
           "role": "角色",

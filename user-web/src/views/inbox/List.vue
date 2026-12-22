@@ -241,7 +241,7 @@
                   v-if="conv.muted"
                   class="mute-icon"
                 ><Mute /></el-icon>
-                {{ conv.customer_name || conv.customer_id || '-' }}
+                {{ customerNameLabel(conv.customer_name) }}
               </span>
               <span class="conv-time">{{ formatTime(conv.last_message_at) }}</span>
             </div>
@@ -428,7 +428,7 @@
               >
                 <el-icon><User /></el-icon>
               </el-avatar>
-              <span class="thread-name">{{ currentConv.customer_name || currentConv.customer_id || '-' }}</span>
+              <span class="thread-name">{{ customerNameLabel(currentConv.customer_name) }}</span>
               <el-tag
                 size="small"
                 :type="isGroupConv(currentConv) ? 'warning' : 'info'"
@@ -477,7 +477,7 @@
                 <el-option
                   v-for="m in groupMembers"
                   :key="m.sender_id"
-                  :label="m.sender_name || m.sender_id"
+                  :label="m.sender_name || customerNameLabel(m.sender_id)"
                   :value="m.sender_id"
                 />
               </el-select>
@@ -601,7 +601,7 @@
             </el-avatar>
             <div class="msg-bubble">
               <div class="msg-meta">
-                <span class="msg-sender">{{ msg.sender_name || msg.sender_id || '-' }}</span>
+                <span class="msg-sender">{{ senderDisplayName(msg) }}</span>
                 <el-tag
                   v-if="isHighlightedMember(msg, activeHighlight)"
                   size="small"
@@ -718,6 +718,25 @@
                 <template v-else>
                   {{ msg.content || '-' }}
                 </template>
+              </div>
+              <div
+                v-if="leadMarkFor(msg)"
+                class="msg-lead-links"
+                data-testid="inbox-message-lead"
+              >
+                <span class="msg-lead-title">{{ $t('supplyChain.workspace.inbox.leadTitle') }}</span>
+                <el-button
+                  v-for="role in leadRoleList(msg)"
+                  :key="role"
+                  link
+                  type="primary"
+                  size="small"
+                  :data-testid="`inbox-message-lead-${role}`"
+                  @click="openInboxLead(msg)"
+                >
+                  {{ leadRoleLabel(role) }}
+                </el-button>
+                <span class="msg-lead-count">{{ leadCountLabel(msg) }}</span>
               </div>
             </div>
           </div>
@@ -965,13 +984,16 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   Search, RefreshRight, Refresh, DataAnalysis, Top, Star, StarFilled, Mute,
   Delete, ArrowDown, Document, User
 } from '@element-plus/icons-vue'
 import { inboxApi } from '@/api/inbox'
+import { getSupplyChainLeadMarks } from '@/api/supplyChain'
 import { http } from '@/utils/request'
+import { readableCustomerName } from '@/utils/supplyChainDisplay'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { useUserStore } from '@/stores/user'
 import { getChannelTagType } from '@/constants/channel'
@@ -985,7 +1007,7 @@ import {
 } from '@/utils/inboxView'
 import i18n from '@/i18n'
 
-const t = (k) => i18n.global.t(k)
+const t = (k, params) => i18n.global.t(k, params || {})
 const { t: deliveryText } = useI18n({
   useScope: 'local',
   messages: {
@@ -1015,6 +1037,71 @@ const threadLoading = ref(false)
 const conversations = ref([])
 const groupCards = ref([])
 const currentConv = ref(null)
+const leadMarks = reactive({})
+const router = useRouter()
+
+function customerNameLabel(name) {
+  return readableCustomerName(name, i18n.global.locale.value.startsWith('zh') ? '未命名客户' : 'Unnamed customer')
+}
+
+function senderDisplayName(msg) {
+  const name = String(msg?.sender_name || '').trim()
+  if (name) return name
+  return msg?.is_self ? (i18n.global.locale.value.startsWith('zh') ? '我方' : 'Our team') : (i18n.global.locale.value.startsWith('zh') ? '未知发言者' : 'Unknown speaker')
+}
+
+function leadMarkFor(msg) {
+  if (!msg || msg.source !== 'hub' || msg.id === null || msg.id === undefined) return null
+  return leadMarks[String(msg.id)] || null
+}
+
+function leadRoleList(msg) {
+  const mark = leadMarkFor(msg)
+  if (!mark || !Array.isArray(mark.roles)) return []
+  return mark.roles.filter(role => role === 'buyer' || role === 'seller')
+}
+
+function leadRoleLabel(role) {
+  return t(role === 'buyer' ? 'supplyChain.workspace.inbox.buyerLead' : 'supplyChain.workspace.inbox.sellerLead')
+}
+
+function leadCountLabel(msg) {
+  const mark = leadMarkFor(msg)
+  return t('supplyChain.workspace.inbox.leadCount', { count: Number(mark?.item_count || 0) })
+}
+
+function openInboxLead(msg) {
+  if (!msg?.id) return
+  const query = { mode: 'chat', message_id: String(msg.id) }
+  const sessionID = String(msg.conversation_id || currentConv.value?.conversation_id || currentGroup.value?.conversation_id || '').trim()
+  if (sessionID) query.session_id = sessionID
+  Promise.resolve(router?.push?.({ path: '/supplyChain/workspace', query })).catch(() => {})
+}
+
+async function loadThreadLeadMarks(messages, version) {
+  const ids = Array.from(new Set((messages || [])
+    .filter(msg => msg && msg.source === 'hub' && /^\d+$/.test(String(msg.id ?? '')))
+    .map(msg => String(msg.id))))
+  const nextMarks = {}
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const chunk = ids.slice(offset, offset + 200)
+    try {
+      const response = await getSupplyChainLeadMarks(chunk)
+      const payload = response?.data && Array.isArray(response.data.items) ? response.data : response
+      const items = Array.isArray(payload?.items) ? payload.items : []
+      for (const item of items) {
+        if (!item || item.is_supply_chain_lead !== true) continue
+        const id = String(item.message_hub_id ?? '')
+        if (id) nextMarks[id] = item
+      }
+    } catch (error) {
+      console.warn('[inbox] load supply-chain lead marks failed', error)
+    }
+  }
+  if (version !== threadVersion) return
+  for (const key of Object.keys(leadMarks)) delete leadMarks[key]
+  Object.assign(leadMarks, nextMarks)
+}
 const summaryOpen = ref(false)
 const currentGroup = ref(null)
 const groupMembers = ref([])
@@ -1298,6 +1385,7 @@ const fetchThread = async () => {
   if (!currentConv.value) return
   const version = ++threadVersion
   threadLoading.value = true
+  for (const key of Object.keys(leadMarks)) delete leadMarks[key]
   try {
     const group = currentGroup.value
     const params = { page: threadPagination.page, page_size: threadPagination.pageSize }
@@ -1318,6 +1406,7 @@ const fetchThread = async () => {
     }
     threadMessages.value = (thread.list || []).slice().reverse()
     threadPagination.total = thread.total || 0
+    await loadThreadLeadMarks(threadMessages.value, version)
     await nextTick()
     if (version === threadVersion) scrollThreadToBottom()
   } catch (e) {
@@ -1785,6 +1874,21 @@ onUnmounted(() => {
   color: #909399;
   margin-bottom: 4px;
   flex-wrap: wrap;
+}
+.msg-lead-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.msg-lead-title {
+  color: #606266;
+  font-weight: 600;
+}
+.msg-lead-count {
+  color: #909399;
 }
 .msg-sender {
   font-weight: 600;

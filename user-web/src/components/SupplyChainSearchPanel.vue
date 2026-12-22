@@ -212,8 +212,8 @@
         data-testid="supply-chain-search-group"
       >
         <div class="group-head">
-          <strong>{{ group.customerName || group.customerId }}</strong>
-          <span class="muted">#{{ group.customerId }} · {{ t('supplyChain.workspace.search.hitCount', { count: group.items.length }) }}</span>
+          <strong>{{ customerNameLabel(group.customerName) }}</strong>
+          <span class="muted">· {{ t('supplyChain.workspace.search.hitCount', { count: group.items.length }) }}</span>
           <el-button
             link
             type="primary"
@@ -245,7 +245,7 @@
           <div class="muted">
             {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
             {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
-            {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ item.source_account_id || t('supplyChain.workspace.common.unset') }}
+            {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
           </div>
           <div
             v-for="(evidence, index) in item.evidence || []"
@@ -254,8 +254,8 @@
           >
             <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
             <span class="muted">
-              {{ t('supplyChain.workspace.common.session') }}: {{ evidence.session_id }} ·
-              {{ t('supplyChain.workspace.common.message') }}: {{ evidence.message_id }}
+              {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || item.source_account_id, evidence.source_account_name || item.source_account_name) }} ·
+              {{ t('supplyChain.workspace.common.sourceTime') }}: {{ evidenceTimeLabel(evidence) }}
             </span>
           </div>
           <div class="match-line">
@@ -266,7 +266,7 @@
             :key="match.pair_id"
             class="match-line"
           >
-            <span>{{ roleLabel(match.counterpart?.role) }} · {{ match.counterpart?.customer_name }} · {{ match.counterpart?.title }}</span>
+            <span>{{ roleLabel(match.counterpart?.role) }} · {{ customerNameLabel(match.counterpart?.customer_name) }} · {{ match.counterpart?.title }}</span>
             <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
           </div>
         </div>
@@ -320,6 +320,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
+import { readableAccountName, readableCustomerName, readableEvidenceTime } from '@/utils/supplyChainDisplay'
 
 const props = defineProps({
   autoLoad: { type: Boolean, default: false }
@@ -376,6 +377,18 @@ function roleLabel(role) {
   return role || t('supplyChain.workspace.common.unset')
 }
 
+function sourceAccountLabel(accountId, accountName) {
+  return readableAccountName(accountName, '') || t('supplyChain.workspace.common.unknownAccount')
+}
+
+function customerNameLabel(name) {
+  return readableCustomerName(name, t('supplyChain.workspace.common.unknownCustomer'))
+}
+
+function evidenceTimeLabel(evidence) {
+  return readableEvidenceTime(evidence?.occurred_at) || t('supplyChain.workspace.common.unset')
+}
+
 function statusLabel(status) {
   if (!status) return t('supplyChain.workspace.common.unset')
   const key = `supplyChain.workspace.status.${status}`
@@ -395,7 +408,7 @@ const groups = computed(() => {
     for (const item of result.value[role].items) {
       const customerId = String(item.customer_id || '')
       if (!map.has(customerId)) {
-        map.set(customerId, { customerId, customerName: item.customer_name || customerId, items: [] })
+        map.set(customerId, { customerId, customerName: readableCustomerName(item.customer_name, ''), items: [] })
       }
       map.get(customerId).items.push({ ...item, role: item.role || role })
     }

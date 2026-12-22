@@ -101,6 +101,9 @@ type SupplyChainQueryDataEvidence struct {
 	SessionID         string
 	MessageID         string
 	AuthorID          string
+	AuthorName        string
+	SupportedField    string
+	OccurredAt        *time.Time
 	Excerpt           string
 }
 
@@ -207,6 +210,9 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 		return nil, err
 	}
 	if err := provider.attachSupplyChainQueryEvidence(ctx, tenantID, items); err != nil {
+		return nil, err
+	}
+	if err := provider.attachSupplyChainQueryEvidenceLabels(ctx, tenantID, items); err != nil {
 		return nil, err
 	}
 	if err := provider.attachSupplyChainQueryAccountNames(ctx, tenantID, items); err != nil {
@@ -765,6 +771,74 @@ func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidence(ctx
 	return nil
 }
 
+func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryEvidenceLabels(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
+	if len(items) == 0 || provider == nil || provider.database == nil || !provider.database.Migrator().HasTable(&model.MessageHub{}) {
+		return nil
+	}
+	hubIDs := make([]uint64, 0)
+	seen := make(map[uint64]struct{})
+	for _, item := range items {
+		for _, evidence := range item.Evidence {
+			if strings.TrimSpace(evidence.SourceType) != "system_message" {
+				continue
+			}
+			parsed, err := strconv.ParseUint(strings.TrimSpace(evidence.MessageID), 10, 64)
+			if err != nil || parsed == 0 {
+				continue
+			}
+			if _, exists := seen[parsed]; exists {
+				continue
+			}
+			seen[parsed] = struct{}{}
+			hubIDs = append(hubIDs, parsed)
+		}
+	}
+	if len(hubIDs) == 0 {
+		return nil
+	}
+	var hubs []model.MessageHub
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND id IN ?", tenantID, hubIDs).
+		Find(&hubs).Error; err != nil {
+		return err
+	}
+	hubsByID := make(map[uint64]model.MessageHub, len(hubs))
+	for _, hub := range hubs {
+		if hub.TenantID == tenantID && hub.ID != 0 {
+			hubsByID[uint64(hub.ID)] = hub
+		}
+	}
+	for itemIndex := range items {
+		for evidenceIndex := range items[itemIndex].Evidence {
+			evidence := &items[itemIndex].Evidence[evidenceIndex]
+			if strings.TrimSpace(evidence.SourceType) != "system_message" {
+				continue
+			}
+			parsed, err := strconv.ParseUint(strings.TrimSpace(evidence.MessageID), 10, 64)
+			if err != nil {
+				continue
+			}
+			hub, exists := hubsByID[parsed]
+			if !exists {
+				continue
+			}
+			if name := strings.TrimSpace(hub.SenderName); name != "" {
+				evidence.AuthorName = name
+			}
+			if evidence.OccurredAt == nil {
+				if hub.OccurredAt != nil {
+					occurred := *hub.OccurredAt
+					evidence.OccurredAt = &occurred
+				} else if !hub.CreatedAt.IsZero() {
+					occurred := hub.CreatedAt
+					evidence.OccurredAt = &occurred
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryAccountNames(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
 	if len(items) == 0 {
 		return nil
@@ -846,7 +920,8 @@ func supplyChainQueryDataEvidenceFromRow(item SupplyChainQueryDataItem, row mode
 		return SupplyChainQueryDataEvidence{
 			EvidenceID: strings.TrimSpace(row.ID), SourceType: "manual",
 			SourceAccountID: channelAccountID, SessionID: "manual",
-			MessageID: "manual:" + strings.TrimSpace(row.ID), AuthorID: authorID, Excerpt: quote,
+			MessageID: "manual:" + strings.TrimSpace(row.ID), AuthorID: authorID,
+			SupportedField: strings.TrimSpace(row.SupportedField), OccurredAt: supplyChainQueryEvidenceOccurredAt(row), Excerpt: quote,
 		}, true
 	case "system_message":
 		if row.SystemMessageID == 0 {
@@ -861,7 +936,8 @@ func supplyChainQueryDataEvidenceFromRow(item SupplyChainQueryDataItem, row mode
 		return SupplyChainQueryDataEvidence{
 			EvidenceID: strings.TrimSpace(row.ID), SourceType: "system_message",
 			SourceAccountID: sourceAccountID, SessionID: sessionID,
-			MessageID: strconv.FormatUint(row.SystemMessageID, 10), AuthorID: authorID, Excerpt: quote,
+			MessageID: strconv.FormatUint(row.SystemMessageID, 10), AuthorID: authorID,
+			SupportedField: strings.TrimSpace(row.SupportedField), OccurredAt: supplyChainQueryEvidenceOccurredAt(row), Excerpt: quote,
 		}, true
 	case "external_event":
 		sourceAccountID := strings.TrimSpace(row.ChannelAccountID)
@@ -874,11 +950,20 @@ func supplyChainQueryDataEvidenceFromRow(item SupplyChainQueryDataItem, row mode
 		return SupplyChainQueryDataEvidence{
 			EvidenceID: strings.TrimSpace(row.ID), SourceType: "external_event",
 			SourceAccountID: sourceAccountID, SessionID: sessionID,
-			MessageID: messageID, AuthorID: authorID, Excerpt: quote,
+			MessageID: messageID, AuthorID: authorID,
+			SupportedField: strings.TrimSpace(row.SupportedField), OccurredAt: supplyChainQueryEvidenceOccurredAt(row), Excerpt: quote,
 		}, true
 	default:
 		return SupplyChainQueryDataEvidence{}, false
 	}
+}
+
+func supplyChainQueryEvidenceOccurredAt(row model.SupplyChainItemEvidence) *time.Time {
+	if row.OccurredAt.IsZero() {
+		return nil
+	}
+	occurred := row.OccurredAt
+	return &occurred
 }
 
 func (provider *SupplyChainQueryDataProvider) loadSupplyChainQueryPairs(

@@ -193,13 +193,7 @@
             {{ catalog.channelLabel(current.sourceChannel || current.source) || '-' }}
           </el-descriptions-item>
           <el-descriptions-item label="来源账号">
-            {{ selectedAccount || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="来源会话">
-            {{ current.sourceConversationId || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="来源消息">
-            {{ current.sourceMessageId || '-' }}
+            {{ selectedAccountLabel(selectedAccount) }}
           </el-descriptions-item>
           <el-descriptions-item label="首次触达">
             {{ fmtTime(current.firstTouchAt) || '-' }}
@@ -345,6 +339,17 @@
           name="tags"
         >
           <el-card>
+            <div class="master-tags-head">
+              <strong>{{ tagText('master') }}</strong>
+              <span class="muted">{{ tagText('masterHint') }}</span>
+            </div>
+            <div
+              v-if="!current.tags.length"
+              class="master-tags-empty"
+              data-testid="customer-master-tags-empty"
+            >
+              {{ tagText('empty') }}
+            </div>
             <div
               v-for="tag in current.tags"
               :key="tag"
@@ -397,7 +402,7 @@
                   size="small"
                   :type="item.evidence_status === 'verified' ? 'success' : 'info'"
                 >
-                  {{ item.evidence_status === 'verified' ? $t('profileTagSuggestions.verifiedEvidence', { ids: formatEvidenceIds(item.evidence_hub_ids) }) : item.evidence_status === 'manual' ? $t('profileTagSuggestions.manualTag') : item.evidence_status === 'source_unavailable' ? $t('profileTagSuggestions.sourceUnavailable') : $t('profileTagSuggestions.legacyEvidenceMissing') }}
+                  {{ item.evidence_status === 'verified' ? (i18n.global.locale.value.startsWith('zh') ? '已验证来源' : 'Verified source') : item.evidence_status === 'manual' ? $t('profileTagSuggestions.manualTag') : item.evidence_status === 'source_unavailable' ? $t('profileTagSuggestions.sourceUnavailable') : $t('profileTagSuggestions.legacyEvidenceMissing') }}
                 </el-tag>
                 <span v-if="item.evidence_at">{{ $t('profileTagSuggestions.processedAt', { time: fmtTime(item.evidence_at) }) }}</span>
                 <span v-if="item.policy_version">{{ $t('profileTagSuggestions.policyVersion', { version: item.policy_version }) }}</span>
@@ -476,7 +481,7 @@
                   data-testid="supply-chain-tag-trace"
                   @click="openSupplyChainTagWorkspace(item)"
                 >
-                  {{ $t('supplyChain.workspace.customer360.tags.trace') }}: {{ item.item_id }} · {{ item.evidence_id }}
+                  {{ $t('supplyChain.workspace.customer360.tags.trace') }}: {{ item.excerpt || supplyChainTagRoleLabel(item.role) || supplyChainTagCategoryLabel(item.category) }}
                 </el-button>
                 <el-button
                   link
@@ -811,13 +816,24 @@ onBeforeUnmount(() => {
   customerSelectionVersion += 1
 })
 
+const selectedAccountLabel = accountId => {
+  if (accountId === null || accountId === undefined || String(accountId).trim() === '') return '-'
+  const label = typeof catalog?.accountLabel === 'function' ? catalog.accountLabel(accountId) : ''
+  if (!label || label === String(accountId)) return '-'
+  return label
+}
+
+const visibleCustomerTags = tags => [...new Set((Array.isArray(tags) ? tags : [])
+  .map(tag => String(tag ?? '').trim())
+  .filter(tag => tag && tag.toLowerCase() !== 'inbound'))]
+
 const toCustomerModel = (raw, fallbackId) => {
   const b = raw?.basic_info || {}
-  const profileTags = Array.isArray(raw?.profile_tags)
+  const profileTags = visibleCustomerTags(Array.isArray(raw?.profile_tags)
     ? raw.profile_tags
-    : (Array.isArray(raw?.user_profile?.tags) ? raw.user_profile.tags : [])
-  const manualTags = Array.isArray(raw?.manual_tags) ? raw.manual_tags : (Array.isArray(raw?.tags) ? raw.tags : [])
-  const importTags = Array.isArray(raw?.import_tags) ? raw.import_tags : []
+    : (Array.isArray(raw?.user_profile?.tags) ? raw.user_profile.tags : []))
+  const manualTags = visibleCustomerTags(Array.isArray(raw?.manual_tags) ? raw.manual_tags : (Array.isArray(raw?.tags) ? raw.tags : []))
+  const importTags = visibleCustomerTags(raw?.import_tags)
   return {
     id: b.user_id || fallbackId,
     name: b.user_name || b.user_id || fallbackId,
@@ -839,7 +855,7 @@ const toCustomerModel = (raw, fallbackId) => {
     manualTags,
     importTags,
     profileTagEvidence: Array.isArray(raw?.profile_tag_evidence) ? raw.profile_tag_evidence : [],
-    tags: [...new Set([...profileTags, ...manualTags, ...importTags, ...(Array.isArray(raw?.tags) ? raw.tags : [])])]
+    tags: visibleCustomerTags([...profileTags, ...manualTags, ...importTags, ...(Array.isArray(raw?.tags) ? raw.tags : [])])
   }
 };
 
@@ -1026,8 +1042,6 @@ const submitContact = async () => {
 const isCurrentCustomerSelection = (customerId, selectionVersion) =>
   selectionVersion === customerSelectionVersion && current.value?.id === customerId
 
-const formatEvidenceIds = ids => Array.isArray(ids) ? ids.map(id => `#${id}`).join(', ') : ''
-
 const pendingTagMutations = new Map()
 
 const queueTagMutation = async (customerId, mutation) => {
@@ -1044,12 +1058,12 @@ const queueTagMutation = async (customerId, mutation) => {
 const applyTagResponse = (customerId, selectionVersion, response) => {
   if (!isCurrentCustomerSelection(customerId, selectionVersion) || !Array.isArray(response?.tags)) return false
   const customer = current.value
-  customer.manualTags = Array.isArray(response.manual_tags) ? response.manual_tags : response.tags
-  if (Array.isArray(response.profile_tags)) customer.profileTags = response.profile_tags
-  if (Array.isArray(response.import_tags)) customer.importTags = response.import_tags
+  customer.manualTags = visibleCustomerTags(Array.isArray(response.manual_tags) ? response.manual_tags : response.tags)
+  if (Array.isArray(response.profile_tags)) customer.profileTags = visibleCustomerTags(response.profile_tags)
+  if (Array.isArray(response.import_tags)) customer.importTags = visibleCustomerTags(response.import_tags)
   customer.tags = Array.isArray(response.all_tags)
-    ? response.all_tags
-    : [...new Set([...customer.profileTags, ...customer.manualTags, ...customer.importTags])]
+    ? visibleCustomerTags(response.all_tags)
+    : visibleCustomerTags([...customer.profileTags, ...customer.manualTags, ...customer.importTags])
   if (filters.value.tag) loadCustomers()
   return true
 }
@@ -1100,6 +1114,18 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 10px;
+}
+.master-tags-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.master-tags-empty {
+  margin-bottom: 10px;
+  color: #909399;
+  font-size: 13px;
 }
 .supply-chain-tags {
   margin-top: 16px;

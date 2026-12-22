@@ -103,6 +103,9 @@ type SupplyChainQueryEvidence struct {
 	SessionID         string
 	MessageID         string
 	AuthorID          string
+	AuthorName        string
+	SupportedField    string
+	OccurredAt        *time.Time
 	Excerpt           string
 }
 
@@ -194,6 +197,9 @@ type SupplyChainQueryProjectedEvidence struct {
 	SessionID         string
 	MessageID         string
 	AuthorID          string
+	AuthorName        string
+	SupportedField    string
+	OccurredAt        *time.Time
 	Excerpt           string
 }
 
@@ -834,6 +840,9 @@ func supplyChainQueryProjectSide(
 			SessionID:         entry.SessionID,
 			MessageID:         entry.MessageID,
 			AuthorID:          entry.AuthorID,
+			AuthorName:        entry.AuthorName,
+			SupportedField:    entry.SupportedField,
+			OccurredAt:        entry.OccurredAt,
 			Excerpt:           entry.Excerpt,
 		})
 	}

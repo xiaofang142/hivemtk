@@ -101,6 +101,7 @@ type SupplyChainNotificationSourceSummary struct {
 	MessageID       string
 	ExternalEventID string
 	AuthorID        string
+	AuthorName      string
 	OccurredAt      time.Time
 	ContentHash     string
 	SupportedField  string
@@ -287,6 +288,7 @@ func projectSupplyChainNotificationSide(side SupplyChainNotificationSideSummary)
 			MessageID:       source.MessageID,
 			ExternalEventID: source.ExternalEventID,
 			AuthorID:        source.AuthorID,
+			AuthorName:      source.AuthorName,
 			OccurredAt:      source.OccurredAt,
 			ContentHash:     source.ContentHash,
 			SupportedField:  source.SupportedField,

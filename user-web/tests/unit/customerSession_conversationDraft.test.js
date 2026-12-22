@@ -9,7 +9,7 @@ import List from '@/views/customerSession/List.vue'
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 const route = vi.hoisted(() => ({ query: {} }))
 vi.mock('@/utils/request', () => ({ http }))
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({ ensure: vi.fn(), channelLabel: channel => channel })
 }))

@@ -52,9 +52,9 @@
       v-if="selected"
       class="crm-history-evidence"
     >
-      <div><dt>{{ text.identity }}</dt><dd>{{ selected.unified_id || '—' }}</dd></div>
-      <div><dt>{{ text.conversation }}</dt><dd>{{ selected.source_conversation_id || '—' }}</dd></div>
-      <div><dt>{{ text.message }}</dt><dd>{{ selected.source_message_id || '—' }}</dd></div>
+      <div><dt>{{ text.identity }}</dt><dd>{{ selected.verified ? text.verified : text.unverified }}</dd></div>
+      <div><dt>{{ text.channel }}</dt><dd>{{ channelName(selected.source_channel) }}</dd></div>
+      <div><dt>{{ text.account }}</dt><dd>{{ sourceAccountLabel(selected.source_account_id) }}</dd></div>
       <div><dt>{{ text.first }}</dt><dd>{{ selected.first_touch_at || '—' }}</dd></div>
       <div><dt>{{ text.last }}</dt><dd>{{ selected.last_touch_at || '—' }}</dd></div>
     </dl>
@@ -108,7 +108,7 @@
         >
           <div class="crm-history-speaker">
             <strong>{{ channelName(item.platform) }} - {{ speakerLabel(item) }}</strong>
-            <span v-if="item.sender_name || item.sender_id">{{ identityLabel(item.sender_name, item.sender_id) }}</span>
+            <span v-if="identityLabel(item.sender_name, item.sender_id)">{{ identityLabel(item.sender_name, item.sender_id) }}</span>
             <el-tag
               v-if="item.is_origin"
               size="small"
@@ -123,7 +123,7 @@
             >
               {{ text.target }}
             </el-tag>
-            <span v-if="item.group_id">{{ text.group }} {{ item.group_id }}</span>
+            <span v-if="item.is_group">{{ text.group }}</span>
           </div>
           <div
             v-if="item.quote_author_name || item.quote_author_id || item.reply_to_event_id || item.reply_to_seq"
@@ -132,7 +132,6 @@
             {{ text.quoted }} {{ identityLabel(item.quote_author_name, item.quote_author_id) || text.unknown }}
           </div>
           <p>{{ item.content || item.content_type || '—' }}</p>
-          <small v-if="item.message_id || item.session_id">{{ item.message_id || item.session_id }}</small>
         </article>
       </el-timeline-item>
     </el-timeline>
@@ -161,6 +160,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { getCustomerMessages } from '@/api/customer360.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { readableAccountName, readableAuthorName } from '@/utils/supplyChainDisplay'
 
 const props = defineProps({
   customerId: { type: String, required: true },
@@ -176,8 +176,8 @@ const catalog = useChannelCatalogStore()
 const { locale } = useI18n({ useScope: 'global' })
 const text = computed(() => locale.value.startsWith('zh') ? {
   title: '沟通记录', source: '选择来源账号和会话', locate: '定位原文', latest: '回到最新',
-  identity: '原身份', conversation: '来源会话', message: '来源消息', first: '首次触达', last: '末次触达',
-  review: '来源待复核，暂时无法核实原消息。', failed: '加载沟通记录失败', retry: '重试',
+  identity: '来源身份', channel: '沟通渠道', account: '来源账号', first: '首次触达', last: '末次触达',
+  verified: '来源已核实', unverified: '来源待复核', review: '来源待复核，暂时无法核实原消息。', failed: '加载沟通记录失败', retry: '重试',
   empty: '暂无沟通记录', customer: '客户', team: '我方', ai: '我方 AI', system: '系统',
   speaker: '群聊发言人', group: '群', quoted: '引用作者', unknown: '未知', original: '原消息',
   target: '目标消息', locateMissing: '未找到目标消息，可能无权查看或消息不存在',
@@ -185,8 +185,8 @@ const text = computed(() => locale.value.startsWith('zh') ? {
   guide: '选择来源账号和会话，核对原身份与触达时间。定位原文后可继续查看更早消息，或回到最新。'
 } : {
   title: 'Message history', source: 'Choose source account and conversation', locate: 'Find original', latest: 'Back to latest',
-  identity: 'Original identity', conversation: 'Conversation', message: 'Source message', first: 'First contact', last: 'Last contact',
-  review: 'Source pending review. The original message could not be verified.', failed: 'Could not load history', retry: 'Retry',
+  identity: 'Source identity', channel: 'Channel', account: 'Source account', first: 'First contact', last: 'Last contact',
+  verified: 'Source verified', unverified: 'Source pending review', review: 'Source pending review. The original message could not be verified.', failed: 'Could not load history', retry: 'Retry',
   empty: 'No messages', customer: 'Customer', team: 'Our team', ai: 'Our AI', system: 'System',
   speaker: 'Group speaker', group: 'Group', quoted: 'Quoted author', unknown: 'Unknown', original: 'Original message',
   target: 'Target message', locateMissing: 'Target message not found. It may be inaccessible or no longer exist.',
@@ -239,8 +239,18 @@ const emptyDescription = computed(() => locateQuery.value && loaded.value && !fa
   : text.value.empty)
 
 const channelName = channel => catalog.channelLabel(channel) || channel || '—'
-const sourceLabel = source => [channelName(source.source_channel), source.source_account_id, source.source_conversation_id, source.unified_id, source.source_message_id].filter(Boolean).join(' · ')
-const identityLabel = (name, id) => [name, id].filter(Boolean).join(' · ')
+const sourceAccountLabel = accountId => {
+  const label = catalog.accountLabel(accountId)
+  if (!label || label === String(accountId)) return text.value.unknown
+  return readableAccountName(label, text.value.unknown)
+}
+const sourceLabel = source => [
+  channelName(source.source_channel),
+  sourceAccountLabel(source.source_account_id),
+  source.verified ? text.value.verified : text.value.unverified,
+  source.first_touch_at || source.last_touch_at
+].filter(Boolean).join(' · ')
+const identityLabel = (name, id) => readableAuthorName(name, id, '', '')
 const inbound = item => item.direction ? item.direction === 'inbound' : ['customer', 'visitor', 'user'].includes(item.sender_type?.toLowerCase())
 const isTarget = item => Boolean(item?.is_target) || Boolean(locatedMessageId.value && item?.id === locatedMessageId.value)
 function speakerLabel(item) {

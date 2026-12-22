@@ -151,7 +151,7 @@
           show-overflow-tooltip
         >
           <template #default="{ row }">
-            {{ catalog.accountLabel(row.source_account_id) || '-' }}
+            {{ catalog.accountLabel(row.source_account_id) === String(row.source_account_id) ? '-' : (catalog.accountLabel(row.source_account_id) || '-') }}
           </template>
         </el-table-column>
         <el-table-column

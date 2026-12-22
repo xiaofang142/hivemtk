@@ -66,6 +66,7 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 		&model.SupplyChainItem{},
 		&model.SupplyChainItemRevision{},
 		&model.SupplyChainItemEvidence{},
+		&model.MessageHub{},
 		&model.SupplyChainTask{},
 		&model.SupplyChainTaskItem{},
 		&model.SupplyChainMatchPair{},
@@ -157,6 +158,14 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	for index := range evidenceRows {
 		mustCreate(&evidenceRows[index])
 	}
+	hubNames := map[uint]string{501: "买方本人", 502: "买方本人", 503: "卖方本人"}
+	for hubID, hubName := range hubNames {
+		mustCreate(&model.MessageHub{
+			ID: hubID, TenantID: tenantID, Platform: "wecom", MsgID: fmt.Sprintf("detail-hub-%d-93", hubID),
+			Direction: "inbound", AccountID: buyerAccountID, Status: "received", MsgType: "text",
+			ConversationID: fmt.Sprintf("detail-hub-conv-%d-93", hubID), SenderName: hubName, SentAt: occurred,
+		})
+	}
 	effective := time.Now().UTC().Add(-time.Hour)
 	expires := time.Now().UTC().Add(time.Hour)
 	scopeID := "detail-scope-93"
@@ -247,10 +256,11 @@ func TestSupplyChainNotificationDetailRepositoryLoadsCurrentSidesAndBindsRecipie
 	if buyer.Sources[0].EvidenceID != "detail-evidence-buyer-1-93" || buyer.Sources[0].AccountID != fixture.buyerAccountID ||
 		buyer.Sources[0].SourceType != "system_message" || buyer.Sources[0].SessionID != "detail-session-buyer-93" ||
 		buyer.Sources[0].MessageID != "501" || buyer.Sources[0].ExternalEventID != "hub:501" ||
-		buyer.Sources[0].AuthorID != "detail-author-buyer-93" ||
+		buyer.Sources[0].AuthorID != "detail-author-buyer-93" || buyer.Sources[0].AuthorName != "买方本人" ||
 		buyer.Sources[0].Excerpt != "买方原话一" || buyer.Sources[0].ContentHash != "detail-hash-buyer-1-93" ||
 		buyer.Sources[0].SupportedField != "title" || buyer.Sources[0].OccurredAt.IsZero() ||
-		buyer.Sources[1].MessageID != "502" || buyer.Sources[1].Excerpt != "买方补充" {
+		buyer.Sources[1].MessageID != "502" || buyer.Sources[1].AuthorName != "买方本人" ||
+		buyer.Sources[1].Excerpt != "买方补充" {
 		t.Fatalf("unexpected buyer sources: %+v", buyer.Sources)
 	}
 	seller := record.Seller
@@ -260,6 +270,7 @@ func TestSupplyChainNotificationDetailRepositoryLoadsCurrentSidesAndBindsRecipie
 		seller.Price != "报价7000元/项目" || seller.ItemStatus != model.SupplyChainStatusActive || seller.Historical ||
 		seller.GroupID != fixture.sellerGroupID || seller.GroupVersion != uint64(fixture.sellerGroupVersion) ||
 		!seller.CurrentMember || len(seller.Sources) != 1 || seller.Sources[0].MessageID != "503" ||
+		seller.Sources[0].AuthorName != "卖方本人" ||
 		seller.Sources[0].Excerpt != "卖方原话" || seller.Sources[0].ContentHash != "detail-hash-seller-1-93" ||
 		seller.Sources[0].AuthorID != "detail-author-seller-93" || seller.Sources[0].OccurredAt.IsZero() {
 		t.Fatalf("unexpected seller side: %+v", seller)

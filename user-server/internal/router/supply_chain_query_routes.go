@@ -316,7 +316,9 @@ func supplyChainQueryServiceInputFromData(data *repository.SupplyChainQueryData)
 				SourceAccountID:   evidence.SourceAccountID,
 				SourceAccountName: evidence.SourceAccountName,
 				SessionID:         evidence.SessionID, MessageID: evidence.MessageID,
-				AuthorID: evidence.AuthorID, Excerpt: evidence.Excerpt,
+				AuthorID: evidence.AuthorID, AuthorName: evidence.AuthorName,
+				SupportedField: evidence.SupportedField, OccurredAt: evidence.OccurredAt,
+				Excerpt: evidence.Excerpt,
 			})
 		}
 		input.Items = append(input.Items, converted)

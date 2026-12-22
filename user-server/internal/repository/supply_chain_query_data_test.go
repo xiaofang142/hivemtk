@@ -69,6 +69,7 @@ func supplyChainQueryTestDatabase(t *testing.T) *gorm.DB {
 		&model.SupplyChainItem{},
 		&model.SupplyChainItemRevision{},
 		&model.SupplyChainItemEvidence{},
+		&model.MessageHub{},
 		&model.SupplyChainMatchPair{},
 		&model.SupplyChainMatchScopeAuthorization{},
 		&model.SupplyChainAgent{},
@@ -159,6 +160,23 @@ func createSupplyChainQueryFixture(t *testing.T, database *gorm.DB) {
 		}
 		mustCreate(ctx, &evidenceRows[index])
 	}
+	hubNames := map[uint]string{
+		101: "买方原声", 102: "买方补充", 103: "剪辑买方", 104: "家教买方",
+		105: "卖方原声", 106: "隐藏买方", 107: "隐藏卖方", 108: "跨租户买方",
+	}
+	for hubID, hubName := range hubNames {
+		hubTenantID := uint(71)
+		hubCtx := ctx71
+		if hubID == 108 {
+			hubTenantID = 72
+			hubCtx = ctx72
+		}
+		mustCreate(hubCtx, &model.MessageHub{
+			ID: hubID, TenantID: hubTenantID, Platform: "wecom", MsgID: fmt.Sprintf("query-hub-%d", hubID),
+			Direction: "inbound", AccountID: "account-a", Status: "received", MsgType: "text",
+			ConversationID: fmt.Sprintf("query-hub-conv-%d", hubID), SenderName: hubName, SentAt: occurred,
+		})
+	}
 	scopeID := "query-scope-71"
 	scopeVersion := uint(1)
 	scopeEffective := occurred.Add(-time.Hour)
@@ -241,7 +259,8 @@ func supplyChainQueryProjectionFromData(
 				TenantID: tenantID, EvidenceID: evidence.EvidenceID, SourceType: evidence.SourceType,
 				SourceAccountID: evidence.SourceAccountID, SourceAccountName: evidence.SourceAccountName,
 				SessionID: evidence.SessionID, MessageID: evidence.MessageID, AuthorID: evidence.AuthorID,
-				Excerpt: evidence.Excerpt,
+				AuthorName: evidence.AuthorName, SupportedField: evidence.SupportedField,
+				OccurredAt: evidence.OccurredAt, Excerpt: evidence.Excerpt,
 			})
 		}
 		input.Items = append(input.Items, converted)
@@ -455,7 +474,10 @@ func TestSupplyChainQueryDataProviderScopesTenantAndProjectsOnlyAuthorizedItems(
 		}
 	}
 	if buyerFirst == nil || buyerFirst.Title != "抖音投流" || buyerFirst.Price != "预算8000" || len(buyerFirst.Evidence) != 2 ||
-		buyerFirst.Evidence[0].MessageID != "101" || buyerFirst.Evidence[1].Excerpt != "买方预算八千原话" {
+		buyerFirst.Evidence[0].MessageID != "101" || buyerFirst.Evidence[0].AuthorName != "买方原声" ||
+		buyerFirst.Evidence[0].SupportedField != "title" || buyerFirst.Evidence[0].OccurredAt == nil ||
+		buyerFirst.Evidence[1].Excerpt != "买方预算八千原话" || buyerFirst.Evidence[1].AuthorName != "买方补充" ||
+		buyerFirst.Evidence[1].SupportedField != "price" || buyerFirst.Evidence[1].OccurredAt == nil {
 		t.Fatalf("item revision/evidence projection is wrong: %+v", buyerFirst)
 	}
 	if len(buyerFirst.Matches) != 1 || buyerFirst.Matches[0].PairID != "pair-visible" ||

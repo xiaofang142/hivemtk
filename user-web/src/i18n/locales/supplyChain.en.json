@@ -249,7 +249,26 @@
       "expand": "Expand",
       "pair": "Pair",
       "location": "Location",
-      "validity": "Validity"
+      "validity": "Validity",
+      "unknownCustomer": "Unnamed customer",
+      "unknownAccount": "Unknown source account",
+      "unknownSpeaker": "Unknown speaker",
+      "unknownMessage": "Unknown message",
+      "buyerEvidence": "Buyer evidence",
+      "buyerSession": "Buyer conversation",
+      "sellerEvidence": "Seller evidence",
+      "sellerSession": "Seller conversation",
+      "viewSource": "View source",
+      "viewMessage": "Open message",
+      "noEvidence": "No source evidence",
+      "noMatches": "No match leads"
+    },
+    "inbox": {
+      "leadTitle": "Supply-chain lead",
+      "buyerLead": "Buyer need",
+      "sellerLead": "Seller service",
+      "leadCount": "{count} items",
+      "openLead": "View buyer/seller leads"
     },
     "status": {
       "matched": "Visible matches available",
@@ -351,7 +370,7 @@
         "readonlyHint": "Read-only tags from authorized supply-chain items; not editable manual tags",
         "empty": "No supply-chain extracted tags",
         "loadFailed": "Failed to load supply-chain tags",
-        "trace": "Source",
+        "trace": "View source",
         "openSource": "View message history",
         "categories": {
           "role": "Role",

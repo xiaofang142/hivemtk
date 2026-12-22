@@ -253,15 +253,24 @@ afterEach(() => {
 describe('供应链智能体工作台：来源账号名称', () => {
   it('买卖角色库都展示来源账号名称，证据与匹配对方同样展示名称', async () => {
     await mountPage()
-    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买家账号名称 (#acc-a)')
-    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买方来源账号 (#acc-a)')
-    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖家账号名称 (#acc-b)')
+    const buyerText = wrapper.get('[data-testid="library-table"]').text()
+    expect(buyerText).toContain('买家账号名称')
+    expect(buyerText).toContain('买方来源账号')
+    expect(buyerText).not.toContain('(#acc-a)')
+    await wrapper.get('[data-testid="library-matches-toggle"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖家账号名称')
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖方来源账号')
 
     emitRadioGroup('library-role', 'seller')
     await settle(wrapper)
-    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖家账号名称 (#acc-b)')
-    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('卖方来源账号 (#acc-b)')
-    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买家账号名称 (#acc-a)')
+    const sellerText = wrapper.get('[data-testid="library-table"]').text()
+    expect(sellerText).toContain('卖家账号名称')
+    expect(sellerText).toContain('卖方来源账号')
+    expect(sellerText).not.toContain('(#acc-b)')
+    await wrapper.get('[data-testid="library-matches-toggle"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-table"]').text()).toContain('买家账号名称')
   })
 })
 
@@ -364,6 +373,46 @@ describe('供应链智能体工作台：需求/服务库', () => {
     expect(supplyChainApi.listSupplyChainItems).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '不存在', role: 'buyer' }))
     expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
     expect(supplyChainApi.markSupplyChainNotificationRead).not.toHaveBeenCalled()
+  })
+
+  it('库列表来源证据与匹配线索默认折叠，展开可看双方证据、会话与来源跳转', async () => {
+    await mountPage()
+    expect(wrapper.find('[data-testid="library-evidence-entry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="library-match-detail"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="library-evidence-preview"]').text()).toContain('需要上海美业投流')
+    expect(wrapper.get('[data-testid="library-matches-preview"]').text()).toContain('卖方乙')
+
+    await wrapper.get('[data-testid="library-evidence-toggle"]').trigger('click')
+    await settle(wrapper)
+    const evidenceEntry = wrapper.get('[data-testid="library-evidence-entry"]')
+    expect(evidenceEntry.text()).toContain('需要上海美业投流')
+    expect(evidenceEntry.text()).toContain('买方甲')
+    expect(evidenceEntry.text()).not.toContain('author-a')
+    expect(evidenceEntry.text()).not.toContain('sess-1')
+    expect(evidenceEntry.text()).not.toContain('msg-1')
+
+    await wrapper.get('[data-testid="library-matches-toggle"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="library-match-buyer"]').text()).toContain('需要上海美业投流')
+    expect(wrapper.get('[data-testid="library-match-seller"]').text()).toContain('可承接上海投流报价')
+    expect(wrapper.findAll('[data-testid="library-match-seller"]')[0].text()).toContain('卖方来源账号')
+    expect(wrapper.get('[data-testid="library-match-buyer"]').text()).toContain('需求方会话')
+    expect(wrapper.get('[data-testid="library-match-seller"]').text()).toContain('服务方会话')
+    expect(wrapper.get('[data-testid="library-table"]').text()).not.toContain('pair-1')
+
+    await wrapper.get('[data-testid="library-match-source"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/customer360/list')
+    expect(router.currentRoute.value.query).toMatchObject({ id: 'cust-jia', tab: 'communications', account_id: 'acc-a', session_id: 'sess-1', message_id: 'msg-1' })
+  })
+
+  it('来源消息跳转携带消息中心可见筛选项', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="library-evidence-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="library-evidence-message"]').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/messageHub/list')
+    expect(router.currentRoute.value.query).toMatchObject({ account_id: 'acc-a', conversation_id: 'sess-1', sender_id: 'author-a' })
   })
 })
 
@@ -600,7 +649,8 @@ describe('供应链智能体工作台：沟通记录', () => {
     await settle(wrapper)
 
     expect(wrapper.get('[data-testid="chat-group-0"]').text()).toContain('需要上海美业投流')
-    expect(wrapper.get('[data-testid="chat-group-0"]').text()).toContain('author-a')
+    expect(wrapper.get('[data-testid="chat-group-0"]').text()).toContain('买方甲')
+    expect(wrapper.get('[data-testid="chat-group-0"]').text()).not.toContain('author-a')
     await wrapper.get('[data-testid="chat-toggle-0"]').trigger('click')
     await settle(wrapper)
     const groupText = wrapper.get('[data-testid="chat-group-0"]').text()
@@ -631,6 +681,13 @@ describe('供应链智能体工作台：沟通记录', () => {
     await settle(wrapper)
     expect(supplyChainApi.getSupplyChainChat).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="chat-error"]').text()).toContain('必须同时填写')
+  })
+
+  it('聊天深链从路由参数带入会话与消息并自动加载', async () => {
+    await mountPage('/supplyChain/workspace?mode=chat&session_id=sess-1&message_id=msg-1')
+    expect(wrapper.get('[data-testid="chat-session"]').element.value).toBe('sess-1')
+    expect(wrapper.get('[data-testid="chat-message"]').element.value).toBe('msg-1')
+    expect(supplyChainApi.getSupplyChainChat).toHaveBeenCalledWith({ session_id: 'sess-1', message_id: 'msg-1' })
   })
 })
 
@@ -688,7 +745,8 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
 
     expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).toContain('抖音投流需求')
     expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).toContain('需要上海美业投流')
-    expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).toContain('acc-a')
+    expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).toContain('账号甲')
+    expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).not.toContain('acc-a')
     expect(wrapper.get('[data-testid="lead-counterpart-list"]').text()).toContain('卖方乙')
     expect(wrapper.get('[data-testid="lead-counterpart-list"]').text()).toContain('投流服务报价')
     expect(wrapper.get('[data-testid="lead-counterpart-list"]').text()).toContain('报价7000')

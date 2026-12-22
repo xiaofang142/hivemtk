@@ -209,7 +209,7 @@ describe('客户列表与详情', () => {
     await mountPage(Profile360, '/crm/profile360/A')
     await settle(wrapper)
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/customer360', expect.objectContaining({
-      customer_id: 'A', include_historical: false, buyer_page: 1, seller_page: 1
+      customer_id: 'A', include_historical: true, buyer_page: 1, seller_page: 1
     }))
     const buyerText = wrapper.get('[data-testid="supply-chain-buyer-list"]').text()
     expect(buyerText).toContain('采购需求甲')

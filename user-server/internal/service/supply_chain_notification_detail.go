@@ -356,7 +356,7 @@ func supplyChainNotificationDetailSideSummary(side repository.SupplyChainNotific
 		sources[index] = SupplyChainNotificationSourceSummary{
 			EvidenceID: source.EvidenceID, AccountID: source.AccountID, SourceType: source.SourceType,
 			SessionID: source.SessionID, MessageID: source.MessageID, ExternalEventID: source.ExternalEventID,
-			AuthorID: source.AuthorID, OccurredAt: source.OccurredAt, ContentHash: source.ContentHash,
+			AuthorID: source.AuthorID, AuthorName: source.AuthorName, OccurredAt: source.OccurredAt, ContentHash: source.ContentHash,
 			SupportedField: source.SupportedField, Excerpt: source.Excerpt,
 		}
 	}

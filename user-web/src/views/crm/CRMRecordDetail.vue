@@ -37,8 +37,8 @@ defineEmits(['close'])
 const { t } = useCRMSearchLocale()
 const catalog = useChannelCatalogStore()
 const fields = computed(() => [
-  'id', 'name', 'industry', 'business_type', 'requirement_category', 'domain', 'region', 'relation_type',
-  'company_id', 'role', 'remark', 'phone', 'email', 'contact_info', 'tags', 'source_channel', 'source_account_id', 'source', 'source_ref',
+  'name', 'industry', 'business_type', 'requirement_category', 'domain', 'region', 'relation_type',
+  'company_name', 'role', 'remark', 'phone', 'email', 'contact_info', 'tags', 'source_channel', 'source_account_id', 'source',
 ].filter(field => display(field)))
 
 function display(field) {

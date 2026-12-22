@@ -210,7 +210,7 @@ describe('客户360画像标签', () => {
 
     const evidence = wrapper.get('.tag-evidence-list').text()
     expect(evidence).toContain('游泳意向')
-    expect(evidence).toContain('#103')
+    expect(evidence).not.toContain('#103')
     expect(evidence).toContain('3')
     expect(evidence).toContain('历史画像')
     expect(evidence).toContain(i18n.global.t('profileTagSuggestions.legacyEvidenceMissing'))
@@ -526,8 +526,8 @@ describe('客户360画像标签', () => {
     expect(section.text()).toContain('需求方')
     expect(section.text()).toContain('需要上海投流')
     expect(section.text()).toContain('上海')
-    expect(section.text()).toContain('item-1')
-    expect(section.text()).toContain('ev-1')
+    expect(section.text()).not.toContain('item-1')
+    expect(section.text()).not.toContain('ev-1')
     expect(section.text()).toContain('角色')
     expect(section.text()).toContain('买方需求')
     expect(section.findAll('.el-tag__close')).toHaveLength(0)
@@ -541,6 +541,25 @@ describe('客户360画像标签', () => {
     await wrapper.get('[data-testid="supply-chain-tag-trace"]').trigger('click')
     await settle(wrapper)
     expect(wrapper.findAllComponents(ElDialog).some(dialog => dialog.props('modelValue') === true)).toBe(true)
+  })
+
+  it('主数据标签隐藏内部 inbound 标记，只读供应链标签保持独立分区', async () => {
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId, user_name: '客户A' },
+      tags: ['inbound', 'VIP'],
+      user_profile: { tags: ['inbound', '画像A'] }
+    })
+    api.supplyChainTags.mockResolvedValueOnce({
+      customer_id: profileCustomerId,
+      total: 1,
+      items: [{ tag: '上海', category: 'location', item_id: 'item-1', item_revision: 1, role: 'buyer', evidence_id: 'ev-1', excerpt: '上海美业' }]
+    })
+    await mountCustomerList()
+    await openTagTab()
+    expect(displayedTags()).toEqual(['画像A', 'VIP'])
+    expect(wrapper.find('[data-testid="customer-master-tags-empty"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="supply-chain-customer-tags"]').text()).toContain('上海')
+    expect(wrapper.get('[data-testid="supply-chain-customer-tags"]').text()).not.toContain('inbound')
   })
 
   it('客户无供应链标签权限时静默隐藏只读分区，原标签页保持可用', async () => {

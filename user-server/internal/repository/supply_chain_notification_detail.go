@@ -36,6 +36,7 @@ type SupplyChainNotificationDetailSource struct {
 	MessageID       string
 	ExternalEventID string
 	AuthorID        string
+	AuthorName      string
 	OccurredAt      time.Time
 	ContentHash     string
 	SupportedField  string
@@ -441,6 +442,10 @@ func loadSupplyChainNotificationDetailSide(
 	if len(evidenceRows) == 0 {
 		return SupplyChainNotificationDetailSide{}, ErrSupplyChainNotificationDetailForbidden
 	}
+	hubNames, err := loadSupplyChainNotificationDetailEvidenceAuthorNames(ctx, database, tenantID, evidenceRows)
+	if err != nil {
+		return SupplyChainNotificationDetailSide{}, err
+	}
 	sources := make([]SupplyChainNotificationDetailSource, 0, len(evidenceRows))
 	for _, row := range evidenceRows {
 		sourceType := strings.TrimSpace(row.SourceType)
@@ -471,7 +476,8 @@ func loadSupplyChainNotificationDetailSide(
 		sources = append(sources, SupplyChainNotificationDetailSource{
 			EvidenceID: strings.TrimSpace(row.ID), AccountID: evidenceAccountID, SourceType: sourceType,
 			SessionID: sessionID, MessageID: messageID, ExternalEventID: externalEventID,
-			AuthorID: authorID, OccurredAt: row.OccurredAt, ContentHash: strings.TrimSpace(row.ContentHash),
+			AuthorID: authorID, AuthorName: hubNames[row.SystemMessageID], OccurredAt: row.OccurredAt,
+			ContentHash:    strings.TrimSpace(row.ContentHash),
 			SupportedField: strings.TrimSpace(row.SupportedField), Excerpt: strings.TrimSpace(row.QuoteReference),
 		})
 	}
@@ -527,6 +533,38 @@ func supplyChainNotificationDetailEvidenceMessageID(row model.SupplyChainItemEvi
 	default:
 		return ""
 	}
+}
+
+func loadSupplyChainNotificationDetailEvidenceAuthorNames(ctx context.Context, database *gorm.DB, tenantID uint, rows []model.SupplyChainItemEvidence) (map[uint64]string, error) {
+	names := make(map[uint64]string)
+	if database == nil || tenantID == 0 || len(rows) == 0 || !database.Migrator().HasTable(&model.MessageHub{}) {
+		return names, nil
+	}
+	ids := make([]uint64, 0)
+	seen := make(map[uint64]bool)
+	for _, row := range rows {
+		if row.SystemMessageID == 0 || seen[row.SystemMessageID] {
+			continue
+		}
+		seen[row.SystemMessageID] = true
+		ids = append(ids, row.SystemMessageID)
+	}
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var hubs []model.MessageHub
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id IN ?", tenantID, ids).Find(&hubs).Error; err != nil {
+		return nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+	}
+	for _, hub := range hubs {
+		if hub.TenantID != tenantID {
+			continue
+		}
+		if name := strings.TrimSpace(hub.SenderName); name != "" {
+			names[uint64(hub.ID)] = name
+		}
+	}
+	return names, nil
 }
 
 func loadSupplyChainNotificationDetailAccountDisplay(ctx context.Context, database *gorm.DB, tenantID uint, accountID string) (string, string, error) {

@@ -14,6 +14,7 @@ const zh = {
   emptySuggestions: '尚未生成', aiEmptyResult: '本次分析未产出建议，请稍后重试', sourceMissing: '该记录缺少关联客户，无法打开来源', confidence: '置信度', aiFailure: 'AI 服务暂不可用', history: '合并留痕', rule: '规则', operator: '操作人', created: '时间',
   sourceTitle: '来源及消息', conversation: '会话 ID', message: '消息 ID', first: '首次触达', last: '最近触达', select: '请先加载客户',
   customer360: '进入客户 360', timelineInfo: '在客户 360 查看线索、商机、订单和跟进历史。', profileGuide: '输入客户 ID 加载可见档案。每类可单独翻页，点击姓名查看详情，点击来源账号返回该账号的检索。',
+  noTags: '暂无客户标签',
 }
 
 const en = {
@@ -32,6 +33,7 @@ const en = {
   emptySuggestions: 'No suggestions yet', aiEmptyResult: 'This analysis produced no suggestions. Try again later.', sourceMissing: 'This record has no linked customer, so its source cannot be opened.', confidence: 'Confidence', aiFailure: 'AI service unavailable', history: 'Merge history', rule: 'Rule', operator: 'Operator', created: 'Time',
   sourceTitle: 'Sources and messages', conversation: 'Conversation ID', message: 'Message ID', first: 'First contact', last: 'Last contact', select: 'Load a customer first',
   customer360: 'Open Customer 360', timelineInfo: 'Open Customer 360 to review leads, opportunities, orders and follow-ups.', profileGuide: 'Load a customer by ID. Page through each record type independently, open names for details, or return to the source account search.',
+  noTags: 'No customer tags',
 }
 
 export const crmSearchMessages = { zh, en }

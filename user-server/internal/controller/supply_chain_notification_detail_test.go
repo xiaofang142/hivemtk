@@ -68,7 +68,7 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 			TenantID: 19, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
 			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业", Price: "预算8000", TimeLocation: "12月21日上海",
 			ItemStatus: "active", Historical: false,
-			Sources: []service.SupplyChainNotificationSourceSummary{{EvidenceID: "evidence-buyer-1", AccountID: "account-a", SourceType: "system_message", SessionID: "session-buyer", MessageID: "message-buyer", ExternalEventID: "hub:501", AuthorID: "author-buyer", OccurredAt: occurred, ContentHash: "hash-buyer-1", SupportedField: "title", Excerpt: "买方原话"}},
+			Sources: []service.SupplyChainNotificationSourceSummary{{EvidenceID: "evidence-buyer-1", AccountID: "account-a", SourceType: "system_message", SessionID: "session-buyer", MessageID: "message-buyer", ExternalEventID: "hub:501", AuthorID: "author-buyer", AuthorName: "买方本人", OccurredAt: occurred, ContentHash: "hash-buyer-1", SupportedField: "title", Excerpt: "买方原话"}},
 		},
 		Seller: &service.SupplyChainNotificationSideSummary{
 			TenantID: 19, CustomerID: "customer-seller", CustomerName: "卖方乙", Channel: "微信", AccountID: "account-d", AccountName: "卖方账号",
@@ -128,6 +128,7 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 	if source["evidence_id"] != "evidence-buyer-1" || source["account_id"] != "account-a" ||
 		source["source_type"] != "system_message" || source["session_id"] != "session-buyer" ||
 		source["message_id"] != "message-buyer" || source["external_event_id"] != "hub:501" || source["author_id"] != "author-buyer" ||
+		source["author_name"] != "买方本人" ||
 		source["content_hash"] != "hash-buyer-1" || source["supported_field"] != "title" || source["excerpt"] != "买方原话" ||
 		source["occurred_at"] != "2026-12-18T09:00:00Z" {
 		t.Fatalf("source whitelist fields are wrong: %s", recorder.Body.String())
