@@ -2,7 +2,7 @@
   <div class="workflow-execution-page">
     <el-page-header
       :content="`执行详情 #${executionId}`"
-      @back="$router.back()"
+      @back="goBack"
     />
 
     <div
@@ -183,13 +183,23 @@
 
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { VideoPause, Refresh, WarningFilled } from '@element-plus/icons-vue'
 import { workflowOrchestratorApi } from '@/api/workflowOrchestrator.js'
 import { isConfirmCancel, actionErrorMessage } from '../../utils/workflowAction.js'
 
 const route = useRoute()
+const router = useRouter()
+
+const goBack = () => {
+  const back = window.history.state?.back
+  if (typeof back === 'string' && back.startsWith('/workflow-orchestrator')) {
+    router.back()
+  } else {
+    router.push({ name: 'WorkflowOrchestratorList' })
+  }
+}
 const executionId = computed(() => /^\d+$/.test(route.params.id) ? Number(route.params.id) : 0)
 
 const loading = ref(false)

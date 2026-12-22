@@ -4,7 +4,7 @@
       <template #header>
         <div class="card-header">
           <span>同步日志</span>
-          <el-button @click="$router.back()">
+          <el-button @click="goBack">
             返回
           </el-button>
         </div>
@@ -82,12 +82,23 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { syncLog } from '@/api/assetMarket'
 import { fmtTime } from '@/utils/time'
 
+const router = useRouter()
 const loading = ref(false)
 const list = ref([])
 const assetId = ref('')
+
+const goBack = () => {
+  const back = window.history.state?.back
+  if (typeof back === 'string' && back.startsWith('/asset-market')) {
+    router.back()
+  } else {
+    router.push('/asset-market/my-assets')
+  }
+}
 
 let listRequest = 0
 const fetchList = async () => {

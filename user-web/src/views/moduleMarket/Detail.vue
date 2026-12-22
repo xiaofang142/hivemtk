@@ -7,7 +7,7 @@
       <el-page-header
         :content="detail.name"
         style="margin-bottom: 16px"
-        @back="$router.back()"
+        @back="goBack"
       />
 
       <el-row :gutter="16">
@@ -259,6 +259,14 @@ async function load () {
     loading.value = false
   }
   if (!authRequired.value) await loadMenuIndex()
+}
+
+const goBack = () => {
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    router.push('/module-market')
+  }
 }
 
 const goLogin = () => {

@@ -2,7 +2,7 @@
   <div class="workflow-editor-page">
     <el-page-header
       :content="`工作流编辑 - ${workflowId}`"
-      @back="$router.back()"
+      @back="goBack"
     />
 
     <el-card class="editor-card">
@@ -298,6 +298,15 @@ import { isConfirmCancel, actionErrorMessage } from '../../utils/workflowAction.
 const route = useRoute()
 const router = useRouter()
 const workflowId = computed(() => route.params.workflow_id || '')
+
+const goBack = () => {
+  const back = window.history.state?.back
+  if (typeof back === 'string' && back.startsWith('/workflow-orchestrator')) {
+    router.back()
+  } else {
+    router.push({ name: 'WorkflowOrchestratorList' })
+  }
+}
 
 const nodeTypes = [
   { value: 'trigger', label: '触发器', icon: Lightning },
