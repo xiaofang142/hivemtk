@@ -2724,3 +2724,30 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 线上 ego-browser 验证（租户 18，逐元素操作）：配置页选择“租户18广告与家教线索撮合”后，额外授权账号下拉中已绑定家教智能体的账号 `47` 等显示“已绑定其他启用智能体，可作为额外授权账号”且可选择（未提交覆盖线上 scope，避免影响生产撮合）；工作台买方库与卖方库均显示来源账号名称及可见匹配数量/匹配对侧。
 - 后端发布：`e2bff8c0b` 发布，二进制 sha256 `0cc4b994a649a714bb36a55…`，容器启动 `2026-12-22T08:11:15.362158845Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-161010`，schema 指纹 `f587c2eebcb56fc6…`，健康检查与默认口令探针 GREEN。
 - 前端发布：buildId `e2bff8c0b-1797927101566`，快照 `user-web.snapshot-20261222-161154.tgz`；本地/远端/公网 `index.html` sha256 `f200dabd8e2e76c273720a9eb645acbc20821bf82bb0e6a93e8938a7aa533131`、`version.json` sha256 `0924cbb213451772af5b7f63989fbe975814d298d7b65fdda69dc46336f12f77`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+
+## 2026-12-22 供应链 UX 六项修复：简洁通知模板、双侧证据、收件箱线索入口、可读标签与标签语义
+
+### 需求与实现
+- 通知模板（按用户口径纠正）：只在现有活跃模板基础上去掉四个链接变量及其对应行（需求方证据、需求方会话、服务方证据、服务方会话），保留买方/卖方线索摘要、标题与「线索详情」入口；新增 `v3.195.0` 迁移，仅扫描启用且活跃版本仍含退役变量的模板，生成 `MAX(version)+1` 新修订、递增状态版本并写 `publish` 发布记录；标题、敏感策略、渲染模式与其余变量不变，重复执行为 no-op。
+- 后端可读字段：供应链条目/匹配对侧证据新增 `author_name`、`supported_field`、`occurred_at`（按 `MessageHub.SenderName` 与证据时间批量回填）；通知详情来源新增 `author_name`；证据/匹配可见性投影、路由、控制器白名单同步透出。修改文件：`supply_chain_query_data.go`、`supply_chain_notification_detail.go`、`supply_chain_query_visibility.go`、`supply_chain_notification_projection.go`、控制器/路由及对应单元测试。
+- 工作台需求/服务库：来源证据与可见匹配默认折叠为「来源证据 (N) 展开」「可见匹配 N 展开」，折叠态只给摘要预览；展开来源证据显示发言者、来源账号、来源时间及查看来源/原消息入口；展开匹配显示买方需求与卖方服务双侧证据、双侧会话标签（需求方会话/服务方会话）、来源账号名称、查看来源/原消息及客户 360 跳转；移除原始 session/message/pair/author ID 展示。
+- 统一收件箱：线程加载后按当前页 `source=hub` 消息 ID 每 200 个一批调用 `/api/supply-chain/lead-marks`，命中线索的消息显示「供应链线索」及买方需求/卖方服务角色按钮与条目数；点击角色跳转 `/supplyChain/workspace?mode=chat&message_id=...&session_id=...`；工作台聊天模式从路由 query 初始化并监听变化自动加载。
+- 客户 360 标签语义：客户主数据标签（画像/手动/导入/legacy）过滤内部 `inbound` 标记，标签页新增「客户标签」标题与空态「暂无客户标签」；供应链提取标签保持独立只读分区，移除条目/证据 ID 与溯源按钮原始 ID，仅显示摘要/角色/分类与可读溯源。
+- CRM Profile360/来源历史/记录详情/列表：移除客户 ID、原始 session/message/group/speaker ID、`merge_id`、`source_ref` 等列或字段；来源身份改为「来源已核实/来源待复核」，来源账号显示渠道账号名称；统一 `readable*` 展示工具，保留昵称与消息正文。浏览器复核发现初版把 `sc-e2e-` 前缀误判为技术 ID，导致生产渠道账号显示「未知来源账号」，已由提交 `83ac38c80` 修复并新增 `supply_chain_display.test.js` 回归。
+
+### 代码与定向验证
+- 提交：`847cc6afa fix(supply-chain): strip notification links and refine lead UX`（后端+前端）、`83ac38c80 fix(supply-chain): preserve readable account names in labels`（前端账号名称修复），均已推送 `upstream`/`gitee-upstream` `master`。
+- 后端定向测试：`migration` `TestSupplyChainConciseTemplateMigrationStripsOnlyRetiredLinksIdempotently` PASS；`repository` `TestSupplyChainQueryDataProvider*|TestSupplyChainNotificationDetailRepository*` PASS；`service`/`controller`/`router` SupplyChain 定向 PASS；`go vet ./...` PASS。
+- 前端定向测试：7 个文件 99 用例 PASS（`supply_chain_display`、`supply_chain_workspace`、`supply_chain_entries`、`customer360_profile_tags`、`crm_source_history`、`crm_customer_actions`、`inbox_supply_chain_lead`）；相关收件箱测试 40 用例及 `customerSession_conversationDraft` 16 用例 PASS；变更文件 ESLint 0 error；`npm run build` PASS。
+
+### 生产发布与线上验证
+- 链 A：从 clean detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-deploy-20261222` 执行 `HIVE_DEPLOY_STATE_FILE=/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json ./deploy/deploy-api.sh --skip-tests`；HEAD `847cc6afa`，二进制 sha256 `a81ddcd163bb951ceee80a279abd9b273e8b009ea0daa0cedfa3645092c3827c`，容器启动 `2026-12-22T11:40:52.328351614Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-193913`，镜像 `sha256:aa129e4da73b2d86469ac4e6c8603013ebe8a22ce57ee80121bf78845cb822eb`，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`，健康检查与默认口令探针 GREEN。
+- 迁移实测：`migration_records` id 229 `v3.195.0` completed（`2026-12-22T19:41:03+08:00`，error_message 空）；tenant 18 活跃模板由 feishu v5/wecom v5/in_app v1 滚动为 feishu v6/wecom v6/in_app v2，三份活跃正文均为 `{{ buyer_lead }}`、`{{ seller_lead }}`、`线索详情：{{ detail_url }}`，变量 schema 均仅剩 `buyer_lead`、`seller_lead`、`detail_url`；SQL 检查活跃正文/schema 中退役变量命中数 0。
+- 线上 API 验证：`/api/supply-chain/items?role=buyer&status=active&page=1&page_size=20` 返回 20 条，174/174 条证据含 `author_name`/`occurred_at`/`supported_field`；36 个匹配、283/283 条对侧证据含 `author_name`；`/api/supply-chain/lead-marks?message_ids=184779,177864,165763` 返回 184779 buyer(1)、177864 seller(1)、165763 buyer(2)；通知详情 API（event `scn-2384c18d0652e6e7571103396279464a`, recipient 112）买家/卖家来源均返回 `author_name`（修复复核47B / 测试用户49-tneg）与时间字段。
+- 链 D：以 `83ac38c80` 构建 buildId `83ac38c80-1797940129450`、buildTime `2026-12-22T11:48:53.199Z`；备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261222-194902.tgz` 后 rsync（排除 `.user.ini`）；本地/远端/公网 `index.html` sha256 `3ff9f279b08947db0dd302da9259a4e5386046ee9e4b1cb5937a61cef5fac4df`、`version.json` sha256 `9157c8a47e77a2c7ef0900227a9ee12d0fbf8a54406bc8449371b55836d9fcce`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。中间构建 `847cc6afa-1797939714295` 及其中间快照已替换。
+- 线上 ego-browser 验证（`hivemtk-online`，逐元素操作与页面文本/快照取证）：
+  - 工作台需求库默认折叠：首行「最终验收家长」显示「来源证据 (11) 展开」「可见匹配 3 展开」及摘要，无原始 ID；展开来源证据显示 11 条证据的「发言者: 最终验收家长 · 来源账号: sc-e2e-20261222-家教-家长-林 · 来源时间: 2026-12-22 10:54」及「查看来源/查看原消息」；展开匹配显示买方需求与卖方服务双侧条目、双侧证据、需求方会话/服务方会话标签及来源链接，未出现 `184779`/`177848`/`fixverify-` 等原始会话/消息 ID。
+  - 收件箱按昵称「修复复核47B」筛选并点击对应会话：线程显示「供应链线索 / 买方需求 / 1 条」；点击「买方需求」跳转 `#/supplyChain/workspace?mode=chat&message_id=184779&session_id=fixverify-20261222-buyer2`，沟通记录自动加载并显示「实际发言者: 修复复核47B · 来源账号: sc-e2e-20261222-家教-家长-林 · 来源时间: 2026-12-22 14:03」，展开后显示 9 条关联条目及匹配线索。
+  - 客户 360（客户 `03a0b1d0-72ef-4b8c-bf5b-7e2faff6b742`）标签页：主数据标签区显示「客户标签 / 暂无客户标签」（legacy `inbound` 已隐藏），下方「供应链提取标签」只读分区显示 6 条（价格/规格/地点/产品或服务/标题/角色），溯源按钮只显示摘要文本、无条目/证据 ID。
+  - CRM Profile360（同一客户）：基础信息无客户 ID 摘要，标签为「暂无客户标签」；来源历史显示「微信 · sc-e2e-20261222-家教-家长-林 · 来源已核实 · 2026-12-22 10:54:09」、来源身份「来源已核实」、来源账号名称与「客户 / 最终验收家长 / 原消息」正文，无原始消息/会话/地址 ID；另用 `6a02b71a-4de6-4591-ab35-d93e5b335413` 验证标签只显示「暂无客户标签」，无 `inbound` 与客户 ID。
+- 清理：移除中间快照 `user-web.snapshot-20261222-194207.tgz`，保留最新 `user-web.snapshot-20261222-194902.tgz`；本人两个临时 worktree 与已合并分支在收尾时移除；其他会话未提交文件（`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task*.go`）全程未触碰。
