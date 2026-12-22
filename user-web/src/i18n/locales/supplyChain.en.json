@@ -2,6 +2,23 @@
   "title": "Supply Chain Agent",
   "subtitle": "Manage supply-chain agent definitions and match scope grants. Channel account bindings are maintained in Channel Accounts. The capability is off by default and never turns on automatically after upgrade.",
   "defaultOffNotice": "The supply-chain agent is off by default. An administrator must create and enable an agent, bind enabled accounts in Channel Accounts, and grant a match scope before it takes effect. Notifications go to account owners.",
+  "quality": {
+    "title": "Operational Quality Supervision",
+    "hint": "Read-only aggregate of extraction tasks, matching, items, notifications, deliveries, and employee actions for this tenant.",
+    "refresh": "Refresh quality summary",
+    "loading": "Loading quality summary…",
+    "loadFailed": "Could not load quality summary",
+    "tasks": "Extraction tasks",
+    "failures": "Task failures",
+    "match": "Match runs",
+    "pairs": "Matched pairs",
+    "items": "Item status",
+    "notifications": "Notification events",
+    "deliveries": "Deliveries",
+    "actions": "Employee actions",
+    "empty": "No operational data yet",
+    "retry": "Retry"
+  },
   "status": {
     "defaultOff": "Off by default",
     "explicitlyEnabled": "Explicitly enabled",

@@ -16,7 +16,8 @@ const supplyChainApi = vi.hoisted(() => ({
   listSupplyChainBindings: vi.fn(),
   listSupplyChainMatchScopes: vi.fn(),
   grantSupplyChainMatchScope: vi.fn(),
-  revokeSupplyChainMatchScope: vi.fn()
+  revokeSupplyChainMatchScope: vi.fn(),
+  getSupplyChainQualitySummary: vi.fn()
 }))
 const channelAccountMock = vi.hoisted(() => ({ listAccounts: vi.fn(), managedAccounts: vi.fn() }))
 const systemUserMock = vi.hoisted(() => ({ listSystemUsers: vi.fn() }))
@@ -73,6 +74,7 @@ beforeEach(() => {
   supplyChainApi.listSupplyChainMatchScopes.mockResolvedValue(scopes)
   supplyChainApi.grantSupplyChainMatchScope.mockResolvedValue({})
   supplyChainApi.revokeSupplyChainMatchScope.mockResolvedValue({})
+  supplyChainApi.getSupplyChainQualitySummary.mockResolvedValue({ tenant_id: 1, task_status: [{ key: 'completed', count: 3 }], task_failures: [], match_trigger_status: [{ key: 'exhausted', count: 1 }], delivery_status: [{ key: 'sent', count: 4 }], employee_actions: [{ key: 'claimed', count: 2 }] })
   channelAccountMock.managedAccounts.mockResolvedValue({ list: accounts, total: accounts.length })
   systemUserMock.listSystemUsers.mockResolvedValue({ list: [{ id: 41, real_name: '员工甲', username: 'emp41' }, { id: 42, real_name: '员工乙', username: 'emp42' }], total: 2 })
 })
@@ -94,6 +96,19 @@ function emitSelect(testId, value) {
 }
 
 describe('供应链智能体管理端配置页', () => {
+  it('展示只读运行质量监督概览并可刷新', async () => {
+    await mountPage()
+    const quality = wrapper.get('[data-testid="supply-chain-quality"]')
+    expect(quality.text()).toContain('运行质量监督')
+    expect(wrapper.get('[data-testid="quality-tasks"]').text()).toContain('completed')
+    expect(wrapper.get('[data-testid="quality-tasks"]').text()).toContain('3')
+    expect(wrapper.get('[data-testid="quality-match"]').text()).toContain('exhausted')
+    supplyChainApi.getSupplyChainQualitySummary.mockResolvedValueOnce({ tenant_id: 1, task_status: [{ key: 'failed', count: 1 }] })
+    await wrapper.get('[data-testid="quality-refresh"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="quality-tasks"]').text()).toContain('failed')
+  })
+
   it('默认关闭并展示智能体与按智能体撮合授权记录，不展示账号绑定与通知组', async () => {
     await mountPage()
     expect(wrapper.get('[data-testid="supply-chain-default-state"]').text()).toBe('默认关闭')

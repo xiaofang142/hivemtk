@@ -1490,6 +1490,7 @@ const (
 	SupplyChainAssociationActionCreateIndependent = "create_independent_item"
 	SupplyChainAssociationActionCorrectItem       = "correct_item"
 	SupplyChainAssociationActionCreateLinkedItem  = "create_linked_item"
+	SupplyChainAssociationActionContinueItem      = "continue_item"
 	SupplyChainAssociationActionReviewRequired    = "review_required"
 )
 
@@ -1504,6 +1505,7 @@ type SupplyChainExistingSemanticItem struct {
 	Title           string
 	CurrentRevision uint
 	Status          string
+	ConversationID  string
 }
 
 type SupplyChainAssociationInput struct {

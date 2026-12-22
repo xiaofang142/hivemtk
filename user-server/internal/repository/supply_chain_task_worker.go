@@ -29,6 +29,7 @@ type SupplyChainExistingItemRow struct {
 	Title           string
 	Status          string
 	CurrentRevision uint
+	ConversationID  string
 }
 
 type SupplyChainTaskWorkerRepository interface {
@@ -78,7 +79,7 @@ func (repository *supplyChainTaskRepository) ListSupplyChainExistingSemanticItem
 		Where("supply_chain_items.tenant_id = ? AND supply_chain_items.customer_id = ? AND supply_chain_items.role = ? AND supply_chain_items.source_account_id = ?", tenantID, customerID, role, sourceAccountID).
 		Order("supply_chain_items.id ASC").
 		Limit(200).
-		Select("supply_chain_items.id AS item_id", "supply_chain_items.customer_id", "supply_chain_items.role", "supply_chain_items.source_account_id", "supply_chain_items.status", "supply_chain_items.current_revision", "supply_chain_item_revisions.title AS title").
+		Select("supply_chain_items.id AS item_id", "supply_chain_items.customer_id", "supply_chain_items.role", "supply_chain_items.source_account_id", "supply_chain_items.status", "supply_chain_items.current_revision", "supply_chain_item_revisions.title AS title", "(SELECT e.conversation_id FROM supply_chain_item_evidence e WHERE e.tenant_id = supply_chain_items.tenant_id AND e.item_id = supply_chain_items.id AND e.item_revision = supply_chain_items.current_revision ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS conversation_id").
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}

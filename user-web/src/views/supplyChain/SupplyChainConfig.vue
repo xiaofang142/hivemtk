@@ -45,6 +45,79 @@
     />
 
     <el-card
+      class="section-gap supply-chain-quality"
+      shadow="never"
+      data-testid="supply-chain-quality"
+    >
+      <template #header>
+        <div class="card-head">
+          <div>
+            <span class="card-title">{{ t('supplyChain.quality.title') }}</span>
+            <span class="card-hint">{{ t('supplyChain.quality.hint') }}</span>
+          </div>
+          <el-button
+            :loading="qualityLoading"
+            data-testid="quality-refresh"
+            @click="loadQuality"
+          >
+            {{ t('supplyChain.quality.refresh') }}
+          </el-button>
+        </div>
+      </template>
+      <el-alert
+        v-if="qualityError"
+        data-testid="quality-error"
+        :title="qualityError"
+        type="error"
+        :closable="false"
+        show-icon
+      >
+        <el-button
+          link
+          type="primary"
+          @click="loadQuality"
+        >
+          {{ t('supplyChain.quality.retry') }}
+        </el-button>
+      </el-alert>
+      <div
+        v-else-if="qualityLoading && !qualitySummary"
+        class="muted"
+      >
+        {{ t('supplyChain.quality.loading') }}
+      </div>
+      <div
+        v-else-if="qualitySummary"
+        class="quality-grid"
+      >
+        <div
+          v-for="group in qualityGroups"
+          :key="group.key"
+          class="quality-block"
+          :data-testid="`quality-${group.key}`"
+        >
+          <div class="quality-block-title">
+            {{ group.label }}
+          </div>
+          <div
+            v-if="!group.rows.length"
+            class="muted"
+          >
+            {{ t('supplyChain.quality.empty') }}
+          </div>
+          <div
+            v-for="row in group.rows"
+            :key="`${group.key}-${row.key}`"
+            class="quality-row"
+          >
+            <span>{{ row.key }}</span>
+            <strong>{{ row.count }}</strong>
+          </div>
+        </div>
+      </div>
+    </el-card>
+
+    <el-card
       class="section-gap supply-chain-agents"
       shadow="never"
     >
@@ -670,6 +743,33 @@ import * as supplyChainApi from '@/api/supplyChain'
 
 const { t } = useI18n({ useScope: 'global' })
 
+const qualitySummary = ref(null)
+const qualityLoading = ref(false)
+const qualityError = ref('')
+const qualityGroups = computed(() => {
+  const summary = qualitySummary.value || {}
+  return [
+    { key: 'tasks', label: t('supplyChain.quality.tasks'), rows: summary.task_status || [] },
+    { key: 'failures', label: t('supplyChain.quality.failures'), rows: summary.task_failures || [] },
+    { key: 'match', label: t('supplyChain.quality.match'), rows: [...(summary.match_trigger_status || []), ...(summary.match_state_status || [])] },
+    { key: 'pairs', label: t('supplyChain.quality.pairs'), rows: [...(summary.pair_fit_class || []), ...(summary.pair_status || [])] },
+    { key: 'items', label: t('supplyChain.quality.items'), rows: summary.item_status || [] },
+    { key: 'notifications', label: t('supplyChain.quality.notifications'), rows: summary.notification_status || [] },
+    { key: 'deliveries', label: t('supplyChain.quality.deliveries'), rows: [...(summary.delivery_status || []), ...(summary.delivery_failures || [])] },
+    { key: 'actions', label: t('supplyChain.quality.actions'), rows: summary.employee_actions || [] }
+  ]
+})
+async function loadQuality() {
+  qualityLoading.value = true
+  qualityError.value = ''
+  try {
+    qualitySummary.value = await supplyChainApi.getSupplyChainQualitySummary() || null
+  } catch (error) {
+    qualityError.value = resolveErrorText(error, 'supplyChain.quality.loadFailed')
+  } finally {
+    qualityLoading.value = false
+  }
+}
 const loadError = ref('')
 const agents = ref([])
 const agentModelOptions = ref([])
@@ -1219,7 +1319,10 @@ async function submitScopeRevoke() {
   }
 }
 
-onMounted(loadAll)
+onMounted(() => {
+  loadAll()
+  loadQuality()
+})
 </script>
 
 <style scoped>
@@ -1231,7 +1334,12 @@ onMounted(loadAll)
 .section-gap { margin-top: 16px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .card-title { font-weight: 600; }
-.card-hint { margin-left: 12px; color: #909399; font-size: 12px; }
+ .card-hint { margin-left: 12px; color: #909399; font-size: 12px; }
+.quality-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.quality-block { border: 1px solid #ebeef5; border-radius: 6px; padding: 10px; min-width: 0; }
+.quality-block-title { font-weight: 600; margin-bottom: 6px; }
+.quality-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; overflow-wrap: anywhere; }
+.muted { color: #909399; font-size: 12px; }
 .field-hint { display: block; margin-top: 4px; color: #909399; font-size: 12px; }
 .dialog-hint { margin: 0 0 12px; color: #606266; font-size: 13px; }
 .scope-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

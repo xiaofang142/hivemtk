@@ -179,8 +179,8 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if draft.AssociationAction == "correct_item" {
-			updated, revisionErr := saveSupplyChainCorrectedItemRevision(transaction, tenantID, draft, now)
+		if draft.AssociationAction == "correct_item" || draft.AssociationAction == "continue_item" {
+			updated, revisionErr := saveSupplyChainCorrectedItemRevision(transaction, tenantID, draft, now, draft.AssociationAction == "continue_item")
 			if revisionErr != nil {
 				return revisionErr
 			}
@@ -264,7 +264,7 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 	return created, nil
 }
 
-func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, draft SupplyChainDraftWrite, now time.Time) (*model.SupplyChainItem, error) {
+func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, draft SupplyChainDraftWrite, now time.Time, allowContinue bool) (*model.SupplyChainItem, error) {
 	linkedItemID := strings.TrimSpace(draft.LinkedItemID)
 	if linkedItemID == "" || len(linkedItemID) > 64 || draft.ExpectedRevision == 0 {
 		return nil, ErrSupplyChainDraftRepositoryUnavailable
@@ -280,7 +280,11 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 		return nil, ErrSupplyChainDraftRepositoryUnavailable
 	}
 	statusReason := strings.TrimSpace(draft.StatusReason)
-	if err := validateSupplyChainCorrectionTransition(item.Status, draft.Status); err != nil {
+	if allowContinue {
+		if draft.Status != "active" && draft.Status != "review_required" {
+			return nil, ErrSupplyChainDraftRepositoryUnavailable
+		}
+	} else if err := validateSupplyChainCorrectionTransition(item.Status, draft.Status); err != nil {
 		return nil, err
 	}
 	specificationsJSON, err := supplyChainDraftJSON(draft.Specifications)
@@ -527,7 +531,7 @@ func validSupplyChainDraftWrite(draft SupplyChainDraftWrite) bool {
 }
 
 func validateSupplyChainCorrectionTransition(currentStatus, targetStatus string) error {
-	if targetStatus != "review_required" {
+	if targetStatus != "review_required" && targetStatus != "fulfilled" && targetStatus != "withdrawn" {
 		return ErrSupplyChainDraftRepositoryUnavailable
 	}
 	switch currentStatus {

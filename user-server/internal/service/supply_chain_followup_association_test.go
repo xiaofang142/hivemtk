@@ -1,0 +1,124 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/model"
+)
+
+func followupTestSource(id uint, content, conversation string) model.MessageHub {
+	occurred := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	return model.MessageHub{
+		ID: id, TenantID: 18, Platform: "personal_wx", AccountID: "47",
+		ConversationID: conversation, SenderID: "customer-1", SenderName: "测试客户",
+		Direction: "inbound", Content: content, SentAt: occurred, OccurredAt: &occurred,
+	}
+}
+
+func followupModelItem(title, description, price string, quote string, refs ...string) SupplyChainExtractionModelItem {
+	ev := func(field, q, ref string) SupplyChainExtractionModelEvidence {
+		return SupplyChainExtractionModelEvidence{Field: field, Quote: q, MessageRef: ref}
+	}
+	ref := refs[0]
+	item := SupplyChainExtractionModelItem{
+		Title: title, ProductServiceType: title, Description: description, UtteranceKind: "active_need",
+		AssociationIntent: "create_new",
+		Evidence: []SupplyChainExtractionModelEvidence{
+			ev("title", title, ref), ev("product_service_type", title, ref), ev("description", quote, ref),
+		},
+	}
+	if price != "" {
+		item.Price = price
+		item.Evidence = append(item.Evidence, ev("price", price, ref))
+	}
+	for _, extra := range refs[1:] {
+		if price != "" {
+			item.Evidence = append(item.Evidence, ev("price", price, extra))
+		}
+	}
+	return item
+}
+
+func TestSupplyChainAssociationTitleAndTopicMatching(t *testing.T) {
+	if !supplyChainTitleMatches("上海美业短视频剪辑", "上海美业短视频剪辑20条") {
+		t.Fatal("short and detailed clip titles should match")
+	}
+	if supplyChainTitleMatches("上海美业抖音信息流投放", "上海美业短视频剪辑") {
+		t.Fatal("distinct services must not match")
+	}
+	if !supplyChainTitleMatches("上海浦东小学英语一对一家教（价格更正）", "上海浦东小学英语一对一家教") {
+		t.Fatal("correction suffix must not block title match")
+	}
+	if !supplyChainSourceTopicTitleMatch("刚才剪辑预算说错了，改成2800元", "上海美业短视频剪辑20条") {
+		t.Fatal("clip correction clause should target clip item")
+	}
+	if supplyChainSourceTopicTitleMatch("刚才剪辑预算说错了，改成2800元", "上海美业抖音信息流投放") {
+		t.Fatal("clip correction clause must not target flow item")
+	}
+	if !supplyChainSourceTopicTitleMatch("抖音投流已经找到了，剪辑还要", "上海美业抖音信息流投放") {
+		t.Fatal("resolved clause should target flow item")
+	}
+	if supplyChainSourceTopicTitleMatch("抖音投流已经找到了，剪辑还要", "上海美业短视频剪辑20条") {
+		t.Fatal("resolved clause must not target unrelated clip item")
+	}
+	if !supplyChainSourceAddsNewItem("另外还需要20条短视频剪辑") || supplyChainSourceAddsNewItem("孩子小学五年级，需要英语，每次2小时") {
+		t.Fatal("new item markers must distinguish additional items from continuation details")
+	}
+}
+
+func TestBuildSupplyChainTaskDraftsLinksFollowupWithoutModelIDs(t *testing.T) {
+	ctx := context.Background()
+	task := &model.SupplyChainTask{ID: "task-followup", TenantID: 18, SystemMessageID: 2, ChannelAccountID: "47"}
+	old := followupTestSource(1, "提供上海浦东小学英语一对一家教，每周六上午，每次2小时，每小时240元。", "conv-1")
+	correction := followupTestSource(2, "刚才上海浦东小学英语一对一家教报价写错了，改成每小时250元。", "conv-1")
+	oldRef := "hub:1"
+	newRef := "hub:2"
+	existing := []SupplyChainExistingSemanticItem{{
+		ItemID: "item-teacher", TenantID: 18, CustomerID: "customer-1", Role: model.SupplyChainRoleSeller,
+		SourceAccountID: "47", Title: "上海浦东小学英语一对一家教", CurrentRevision: 1, Status: "active", ConversationID: "conv-1",
+	}}
+	oldItem := followupModelItem("上海浦东小学英语一对一家教", old.Content, "每小时240元", old.Content, oldRef)
+	corrected := followupModelItem("上海浦东小学英语一对一家教", correction.Content, "每小时250元", correction.Content, newRef)
+	drafts, failure := buildSupplyChainTaskDrafts(ctx, task, &correction, []model.MessageHub{old, correction}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{oldItem, corrected}}, existing)
+	if failure != "" || len(drafts) != 1 {
+		t.Fatalf("follow-up correction should keep only corrected draft: failure=%q drafts=%d", failure, len(drafts))
+	}
+	if drafts[0].AssociationAction != SupplyChainAssociationActionCorrectItem || drafts[0].LinkedItemID != "item-teacher" ||
+		drafts[0].ExpectedRevision != 1 || drafts[0].Status != SupplyChainSemanticStatusReviewRequired {
+		t.Fatalf("correction draft not linked safely: %+v", drafts[0])
+	}
+
+	continueSource := followupTestSource(2, "孩子小学五年级，需要英语，每次2小时，预算每小时260元，想找上海浦东小学英语一对一家教。", "conv-1")
+	continueItem := followupModelItem("上海浦东小学英语一对一家教", continueSource.Content, "每小时260元", continueSource.Content, newRef)
+	drafts, failure = buildSupplyChainTaskDrafts(ctx, task, &continueSource, []model.MessageHub{old, continueSource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{continueItem}}, existing)
+	if failure != "" || len(drafts) != 1 {
+		t.Fatalf("continuation draft failed: failure=%q drafts=%d", failure, len(drafts))
+	}
+	if drafts[0].AssociationAction != SupplyChainAssociationActionContinueItem || drafts[0].LinkedItemID != "item-teacher" ||
+		drafts[0].ExpectedRevision != 1 || drafts[0].Status != SupplyChainSemanticStatusActive {
+		t.Fatalf("continuation draft not linked: %+v", drafts[0])
+	}
+
+	resolvedSource := followupTestSource(2, "抖音投流已经找到了，剪辑还要。", "conv-2")
+	flowOld := followupTestSource(1, "我需要上海美业抖音信息流投放，预算5000元。", "conv-2")
+	clipOld := followupTestSource(3, "另外需要上海美业短视频剪辑20条。", "conv-2")
+	resolvedExisting := []SupplyChainExistingSemanticItem{
+		{ItemID: "item-flow", TenantID: 18, CustomerID: "customer-1", Role: model.SupplyChainRoleBuyer, SourceAccountID: "47", Title: "上海美业抖音信息流投放", CurrentRevision: 2, Status: "active", ConversationID: "conv-2"},
+		{ItemID: "item-clip", TenantID: 18, CustomerID: "customer-1", Role: model.SupplyChainRoleBuyer, SourceAccountID: "47", Title: "上海美业短视频剪辑20条", CurrentRevision: 2, Status: "active", ConversationID: "conv-2"},
+	}
+	flowDraft := followupModelItem("上海美业抖音信息流投放", flowOld.Content, "", flowOld.Content, "hub:1")
+	clipDraft := followupModelItem("上海美业短视频剪辑20条", clipOld.Content, "", clipOld.Content, "hub:3")
+	drafts, failure = buildSupplyChainTaskDrafts(ctx, task, &resolvedSource, []model.MessageHub{flowOld, resolvedSource, clipOld}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{flowDraft, clipDraft}, Sellers: []SupplyChainExtractionModelItem{}}, resolvedExisting)
+	if failure != "" || len(drafts) != 1 {
+		t.Fatalf("resolved follow-up should only update affected item: failure=%q drafts=%d", failure, len(drafts))
+	}
+	if drafts[0].LinkedItemID != "item-flow" || drafts[0].AssociationAction != SupplyChainAssociationActionCorrectItem ||
+		drafts[0].Status != SupplyChainSemanticStatusFulfilled {
+		t.Fatalf("resolved target wrong: %+v", drafts[0])
+	}
+}

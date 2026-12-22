@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"hivemtk-user/internal/aiagent/llm"
@@ -689,6 +690,7 @@ func (worker *SupplyChainExtractionWorker) loadExistingSemanticItems(ctx context
 			items = append(items, SupplyChainExistingSemanticItem{
 				TenantID: tenantID, ItemID: row.ItemID, CustomerID: row.CustomerID, Role: row.Role,
 				SourceAccountID: row.SourceAccountID, Title: row.Title, CurrentRevision: row.CurrentRevision, Status: row.Status,
+				ConversationID: row.ConversationID,
 			})
 		}
 	}
@@ -828,6 +830,20 @@ func buildSupplyChainTaskDrafts(ctx context.Context, task *model.SupplyChainTask
 				logger.Ctx(ctx).Warn().Str("task_id", task.ID).Str("role", role).RawJSON("draft", encoded).Msg("[SupplyChainExtraction] draft evidence validation failed")
 				return SupplyChainExtractionFailureEvidenceInvalid
 			}
+			hasTriggerEvidence := false
+			for _, evidence := range draft.Evidence {
+				if evidence.SystemMessageID == uint64(source.ID) {
+					hasTriggerEvidence = true
+					break
+				}
+			}
+			statusUpdate := draft.AssociationAction == SupplyChainAssociationActionCorrectItem &&
+				(draft.Status == SupplyChainSemanticStatusFulfilled || draft.Status == SupplyChainSemanticStatusWithdrawn)
+			existingTarget, _ := supplyChainAssociationTarget(draft.Title, source.Content, role, source, existingItems)
+			if !hasTriggerEvidence && !statusUpdate && existingTarget != nil {
+				continue
+			}
+			draft.Ordinal = ordinal
 			drafts = append(drafts, draft)
 			ordinal++
 		}
@@ -1084,13 +1100,194 @@ func supplyChainModelItemDraftFields(role string, item SupplyChainExtractionMode
 	return fields, ""
 }
 
+func supplyChainAssociationTitleText(value string) string {
+	text := strings.ToLower(strings.TrimSpace(value))
+	for _, suffix := range []string{"（价格更正）", "(价格更正)", "价格更正", "（更正）", "(更正)"} {
+		text = strings.ReplaceAll(text, suffix, "")
+	}
+	text = strings.TrimSpace(text)
+	for _, prefix := range []string{"求推荐", "我想找", "我需要", "需要", "求购", "求", "找", "提供", "承接"} {
+		if strings.HasPrefix(text, prefix) && utf8.RuneCountInString(strings.TrimPrefix(text, prefix)) >= 2 {
+			text = strings.TrimPrefix(text, prefix)
+			break
+		}
+	}
+	var builder strings.Builder
+	for _, r := range text {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			builder.WriteRune(r)
+		}
+	}
+	return builder.String()
+}
+
+func supplyChainTitleBigrams(value string) map[string]bool {
+	runes := []rune(value)
+	result := make(map[string]bool)
+	for index := 0; index+1 < len(runes); index++ {
+		result[string(runes[index:index+2])] = true
+	}
+	return result
+}
+
+func supplyChainTitleMatches(left, right string) bool {
+	a := supplyChainAssociationTitleText(left)
+	b := supplyChainAssociationTitleText(right)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if utf8.RuneCountInString(a) >= 4 && strings.Contains(b, a) {
+		return true
+	}
+	if utf8.RuneCountInString(b) >= 4 && strings.Contains(a, b) {
+		return true
+	}
+	leftGrams := supplyChainTitleBigrams(a)
+	rightGrams := supplyChainTitleBigrams(b)
+	if len(leftGrams) == 0 || len(rightGrams) == 0 {
+		return false
+	}
+	shared := 0
+	for gram := range leftGrams {
+		if rightGrams[gram] {
+			shared++
+		}
+	}
+	total := len(leftGrams) + len(rightGrams) - shared
+	return total > 0 && shared*10 >= total*7
+}
+
+func supplyChainSourceClauses(value string) []string {
+	return strings.FieldsFunc(value, func(r rune) bool {
+		switch r {
+		case '，', ',', '。', '.', '；', ';', '！', '!', '？', '?', '\n', '\r':
+			return true
+		}
+		return false
+	})
+}
+
+func supplyChainSourceTopicTitleMatch(sourceText, title string) bool {
+	normalizedTitle := supplyChainAssociationTitleText(title)
+	if normalizedTitle == "" {
+		return false
+	}
+	titleRunes := map[rune]bool{}
+	for _, r := range normalizedTitle {
+		titleRunes[r] = true
+	}
+	cues := []string{"已经找到了", "已经找到", "找到了", "已解决", "已经解决", "解决了", "找到", "说错了", "写错了", "更正", "纠正", "改一下", "改成", "改了", "不要了", "不需要了", "不用了", "不要", "不需要", "不用", "取消", "撤销", "停了", "别再", "刚才", "刚刚", "之前", "已经", "报价", "预算", "费用", "价格", "也", "了"}
+	for _, rawClause := range supplyChainSourceClauses(sourceText) {
+		clause := strings.ToLower(strings.TrimSpace(rawClause))
+		if clause == "" {
+			continue
+		}
+		cueFound := false
+		for _, cue := range cues {
+			if strings.Contains(clause, cue) {
+				cueFound = true
+				break
+			}
+		}
+		if !cueFound {
+			continue
+		}
+		subject := clause
+		for _, token := range cues {
+			subject = strings.ReplaceAll(subject, token, "")
+		}
+		var builder strings.Builder
+		for _, r := range subject {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				builder.WriteRune(r)
+			}
+		}
+		subject = builder.String()
+		if subject == "" {
+			continue
+		}
+		if strings.Contains(normalizedTitle, subject) || strings.Contains(subject, normalizedTitle) {
+			return true
+		}
+		unique := map[rune]bool{}
+		matched := 0
+		for _, r := range subject {
+			if unique[r] {
+				continue
+			}
+			unique[r] = true
+			if titleRunes[r] {
+				matched++
+			}
+		}
+		if matched >= 2 && matched*4 >= len(unique)*3 {
+			return true
+		}
+	}
+	return false
+}
+
+func supplyChainSourceAddsNewItem(value string) bool {
+	for _, marker := range []string{"另外", "还想", "再找", "再要", "再加", "新增", "还有一个", "还有一"} {
+		if strings.Contains(value, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func supplyChainAssociationTarget(title, sourceText, role string, source *model.MessageHub, existingItems []SupplyChainExistingSemanticItem) (*SupplyChainExistingSemanticItem, bool) {
+	if source == nil || strings.TrimSpace(title) == "" {
+		return nil, false
+	}
+	matches := make([]SupplyChainExistingSemanticItem, 0, 2)
+	for _, existing := range existingItems {
+		if existing.TenantID != source.TenantID || existing.CustomerID != source.SenderID || existing.Role != role ||
+			existing.SourceAccountID != source.AccountID || existing.ItemID == "" || existing.CurrentRevision == 0 {
+			continue
+		}
+		if existing.ConversationID != "" && source.ConversationID != "" && existing.ConversationID != source.ConversationID {
+			continue
+		}
+		if !supplyChainTitleMatches(existing.Title, title) {
+			continue
+		}
+		matches = append(matches, existing)
+	}
+	if len(matches) == 0 {
+		return nil, false
+	}
+	topicMatches := make([]SupplyChainExistingSemanticItem, 0, len(matches))
+	for _, candidate := range matches {
+		if supplyChainSourceTopicTitleMatch(sourceText, candidate.Title) {
+			topicMatches = append(topicMatches, candidate)
+		}
+	}
+	if len(topicMatches) == 1 {
+		candidate := topicMatches[0]
+		return &candidate, true
+	}
+	if len(matches) == 1 {
+		candidate := matches[0]
+		return &candidate, len(topicMatches) == 1
+	}
+	return nil, false
+}
+
 func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item SupplyChainExtractionModelItem, source *model.MessageHub, totalItems int, task *model.SupplyChainTask, existingItems []SupplyChainExistingSemanticItem) string {
 	if draft == nil || source == nil || task == nil {
 		return SupplyChainExtractionFailureModelOutputInvalid
 	}
+	targetCandidate, targetTopicMatched := supplyChainAssociationTarget(draft.Title, source.Content, draft.Role, source, existingItems)
 	candidates := []string{}
 	if totalItems == 1 {
 		candidates = []string{fmt.Sprintf("candidate:%s:1", task.ID)}
+	}
+	if targetCandidate != nil && targetTopicMatched && len(candidates) == 0 {
+		candidates = []string{targetCandidate.ItemID}
 	}
 	decision, err := EvaluateSupplyChainUtterance(SupplyChainUtteranceInput{
 		Text: source.Content, CandidateItemIDs: candidates,
@@ -1207,6 +1404,33 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 	default:
 		return SupplyChainExtractionFailureModelOutputInvalid
 	}
+	continueAssociation := false
+	statusUpdateAssociation := false
+	if targetCandidate != nil && strings.TrimSpace(item.LinkedItemID) == "" {
+		switch {
+		case decision.Kind == SupplyChainUtteranceCorrection || associationIntent == SupplyChainAssociationCorrectItem:
+			if targetTopicMatched {
+				item.LinkedItemID = targetCandidate.ItemID
+				item.ExpectedRevision = targetCandidate.CurrentRevision
+				associationIntent = SupplyChainAssociationCorrectItem
+			}
+		case decision.Kind == SupplyChainUtteranceResolved || decision.Kind == SupplyChainUtteranceWithdrawal:
+			if targetTopicMatched {
+				item.LinkedItemID = targetCandidate.ItemID
+				item.ExpectedRevision = targetCandidate.CurrentRevision
+				associationIntent = SupplyChainAssociationCorrectItem
+				statusUpdateAssociation = true
+			}
+		case associationIntent == SupplyChainAssociationCreateNew && !supplyChainSourceAddsNewItem(source.Content) &&
+			(targetCandidate.Status == SupplyChainSemanticStatusActive || targetCandidate.Status == SupplyChainSemanticStatusReviewRequired):
+			if decision.Kind == SupplyChainUtteranceActiveNeed || decision.Kind == SupplyChainUtteranceContinuationAdd {
+				item.LinkedItemID = targetCandidate.ItemID
+				item.ExpectedRevision = targetCandidate.CurrentRevision
+				associationIntent = SupplyChainAssociationCorrectItem
+				continueAssociation = true
+			}
+		}
+	}
 	associationDecision, associationErr := ResolveSupplyChainAssociation(SupplyChainAssociationInput{
 		TenantID: task.TenantID, CustomerID: source.SenderID, Role: draft.Role, SourceAccountID: source.AccountID,
 		Title: draft.Title, Intent: associationIntent,
@@ -1228,7 +1452,21 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		if associationDecision.VerifiedRevision {
 			draft.ExpectedRevision = item.ExpectedRevision
 		}
-		if associationDecision.RequiresReview || associationDecision.Action == SupplyChainAssociationActionReviewRequired ||
+		if associationDecision.Action == SupplyChainAssociationActionCorrectItem && continueAssociation {
+			draft.AssociationAction = SupplyChainAssociationActionContinueItem
+			allowsActivation = true
+			desiredStatus = SupplyChainSemanticStatusActive
+			requiresReview = false
+		} else if associationDecision.Action == SupplyChainAssociationActionCorrectItem && statusUpdateAssociation &&
+			(decision.Kind == SupplyChainUtteranceResolved || decision.Kind == SupplyChainUtteranceWithdrawal) {
+			allowsActivation = false
+			requiresReview = false
+			if decision.Kind == SupplyChainUtteranceResolved {
+				desiredStatus = SupplyChainSemanticStatusFulfilled
+			} else {
+				desiredStatus = SupplyChainSemanticStatusWithdrawn
+			}
+		} else if associationDecision.RequiresReview || associationDecision.Action == SupplyChainAssociationActionReviewRequired ||
 			associationDecision.Action == SupplyChainAssociationActionCorrectItem {
 			allowsActivation = false
 			desiredStatus = SupplyChainSemanticStatusReviewRequired
@@ -1284,7 +1522,7 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		if transition.Allowed {
 			finalStatus = transition.NextStatus
 		}
-	} else if !allowsActivation && !requiresReview && totalItems == 1 &&
+	} else if !allowsActivation && !requiresReview &&
 		(decision.Kind == SupplyChainUtteranceWithdrawal || decision.Kind == SupplyChainUtteranceResolved) {
 		switch desiredStatus {
 		case SupplyChainSemanticStatusWithdrawn:

@@ -25,4 +25,8 @@ func RegisterSupplyChainConfigRoutes(auth *gin.RouterGroup, database *gorm.DB) {
 	group.PUT("/bindings", configController.UpdateBinding)
 	group.PUT("/account-bindings", configController.SaveAccountBinding)
 	group.GET("/bindings/preview", configController.PreviewBinding)
+	qualityController := controller.NewSupplyChainQualityController(
+		service.NewSupplyChainQualityService(repository.NewSupplyChainQualityRepositoryWithDB(database)),
+	)
+	group.GET("/quality-summary", qualityController.Summary)
 }
