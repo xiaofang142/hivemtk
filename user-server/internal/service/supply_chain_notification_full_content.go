@@ -235,7 +235,7 @@ func supplyChainFormatMatchSummary(pair model.SupplyChainMatchPair, scope *model
 }
 
 const (
-	supplyChainCompactLeadMaxRunes      = 260
+	supplyChainCompactLeadMaxRunes      = 180
 	supplyChainCompactLeadFieldMaxRunes = 120
 )
 
