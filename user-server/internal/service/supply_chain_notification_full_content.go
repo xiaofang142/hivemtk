@@ -236,7 +236,7 @@ func supplyChainFormatMatchSummary(pair model.SupplyChainMatchPair, scope *model
 
 const (
 	supplyChainCompactLeadMaxRunes      = 260
-	supplyChainCompactLeadFieldMaxRunes = 60
+	supplyChainCompactLeadFieldMaxRunes = 120
 )
 
 func supplyChainFormatCompactLead(
@@ -266,16 +266,12 @@ func supplyChainFormatCompactLead(
 	}
 	lines = append(lines, listLabel+"：")
 	add("标题", revision.Title)
-	if strings.TrimSpace(revision.ProductServiceType) != "" &&
-		!strings.EqualFold(strings.TrimSpace(revision.ProductServiceType), strings.TrimSpace(revision.Title)) {
-		add("类型", revision.ProductServiceType)
-	}
-	add("规格", supplyChainCompactFlattenJSON(revision.SpecificationsJSON))
-	add("数量", supplyChainCompactFlattenJSON(revision.QuantityDeliveryJSON))
-	add("价格", supplyChainCompactFlattenJSON(revision.PriceJSON))
-	add("时间", supplyChainCompactFlattenJSON(revision.TimeWindowJSON))
-	add("地点", supplyChainCompactFlattenJSON(revision.LocationRemoteJSON))
-	add("约束", supplyChainCompactFlattenJSON(revision.ConstraintsJSON))
+	add("规格", supplyChainCompactFormatSpecifications(revision.SpecificationsJSON))
+	add("数量", supplyChainCompactFormatQuantity(revision.QuantityDeliveryJSON))
+	add("价格", supplyChainCompactFormatPrice(revision.PriceJSON))
+	add("时间", supplyChainCompactFormatTimeWindow(revision.TimeWindowJSON))
+	add("地点", supplyChainCompactFormatLocationRemote(revision.LocationRemoteJSON))
+	add("约束", supplyChainCompactFormatConstraints(revision.ConstraintsJSON))
 	return supplyChainFitCompactLines(lines, supplyChainCompactLeadMaxRunes)
 }
 
@@ -318,23 +314,87 @@ func supplyChainCompactText(value string, maxRunes int) string {
 	return strings.TrimSpace(string(runes[:maxRunes])) + "…"
 }
 
-func supplyChainCompactFlattenJSON(raw string) string {
+func supplyChainCompactDecodeJSON(raw string) (any, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "{}" || raw == "null" {
-		return ""
+		return nil, false
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
-		return supplyChainCompactText(raw, 0)
+		return nil, false
 	}
-	parts := make([]string, 0)
-	supplyChainCompactFlattenJSONValue("", value, &parts)
-	return strings.Join(parts, "；")
+	return value, true
 }
 
-func supplyChainCompactFlattenJSONValue(prefix string, value any, parts *[]string) {
+func supplyChainCompactObject(raw string) (map[string]any, bool) {
+	value, ok := supplyChainCompactDecodeJSON(raw)
+	if !ok {
+		return nil, false
+	}
+	object, ok := value.(map[string]any)
+	return object, ok
+}
+
+func supplyChainCompactStringField(object map[string]any, keys ...string) string {
+	for _, key := range keys {
+		raw, exists := object[key]
+		if !exists {
+			continue
+		}
+		if text, ok := raw.(string); ok {
+			if cleaned := supplyChainCompactText(text, 0); cleaned != "" {
+				return cleaned
+			}
+		}
+	}
+	return ""
+}
+
+func supplyChainCompactScalarField(object map[string]any, keys ...string) string {
+	for _, key := range keys {
+		raw, exists := object[key]
+		if !exists {
+			continue
+		}
+		switch typed := raw.(type) {
+		case string:
+			if cleaned := supplyChainCompactText(typed, 0); cleaned != "" {
+				return cleaned
+			}
+		case json.Number:
+			if text := typed.String(); text != "" {
+				return text
+			}
+		case float64:
+			return strconv.FormatFloat(typed, 'f', -1, 64)
+		}
+	}
+	return ""
+}
+
+func supplyChainCompactRawFallback(raw string) string {
+	value, ok := supplyChainCompactDecodeJSON(raw)
+	if ok {
+		return supplyChainCompactJSONText("", value)
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	return supplyChainCompactText(raw, 0)
+}
+
+func supplyChainCompactFlattenJSON(raw string) string {
+	return supplyChainCompactRawFallback(raw)
+}
+
+func supplyChainCompactFormatSpecifications(raw string) string {
+	return supplyChainCompactRawFallback(raw)
+}
+
+func supplyChainCompactJSONText(prefix string, value any) string {
 	switch typed := value.(type) {
 	case map[string]any:
 		keys := make([]string, 0, len(typed))
@@ -342,12 +402,15 @@ func supplyChainCompactFlattenJSONValue(prefix string, value any, parts *[]strin
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
 		for _, key := range keys {
 			if supplyChainCompactJSONKeySkipped(key) {
 				continue
 			}
 			if supplyChainCompactJSONKeyUnwrapped(key) {
-				supplyChainCompactFlattenJSONValue("", typed[key], parts)
+				if rendered := supplyChainCompactJSONText(prefix, typed[key]); rendered != "" {
+					parts = append(parts, rendered)
+				}
 				continue
 			}
 			label := supplyChainCompactJSONKeyLabel(key)
@@ -355,49 +418,98 @@ func supplyChainCompactFlattenJSONValue(prefix string, value any, parts *[]strin
 			if prefix != "" {
 				nextPrefix = prefix + "." + label
 			}
-			supplyChainCompactFlattenJSONValue(nextPrefix, typed[key], parts)
-		}
-	case []any:
-		for index, item := range typed {
-			nextPrefix := fmt.Sprintf("[%d]", index)
-			if prefix != "" {
-				nextPrefix = fmt.Sprintf("%s[%d]", prefix, index)
+			if rendered := supplyChainCompactJSONKeyValue(nextPrefix, key, typed[key]); rendered != "" {
+				parts = append(parts, rendered)
 			}
-			supplyChainCompactFlattenJSONValue(nextPrefix, item, parts)
 		}
+		return strings.Join(parts, "；")
+	case []any:
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if rendered := supplyChainCompactJSONText("", item); rendered != "" {
+				items = append(items, rendered)
+			}
+		}
+		joined := strings.Join(items, "、")
+		if joined == "" {
+			return ""
+		}
+		if prefix == "" {
+			return joined
+		}
+		return prefix + "：" + joined
 	case string:
 		cleaned := supplyChainCompactText(typed, 0)
-		if cleaned != "" {
-			if prefix == "" {
-				*parts = append(*parts, cleaned)
-			} else {
-				*parts = append(*parts, prefix+"="+cleaned)
-			}
+		if cleaned == "" {
+			return ""
 		}
-	case json.Number:
 		if prefix == "" {
-			*parts = append(*parts, typed.String())
-		} else {
-			*parts = append(*parts, prefix+"="+typed.String())
+			return cleaned
 		}
+		return prefix + "：" + cleaned
+	case json.Number:
+		text := typed.String()
+		if text == "" {
+			return ""
+		}
+		if prefix == "" {
+			return text
+		}
+		return prefix + "：" + text
 	case float64:
-		*parts = append(*parts, prefix+"="+strconv.FormatFloat(typed, 'f', -1, 64))
+		text := strconv.FormatFloat(typed, 'f', -1, 64)
+		if prefix == "" {
+			return text
+		}
+		return prefix + "：" + text
 	case bool:
-		*parts = append(*parts, prefix+"="+strconv.FormatBool(typed))
-	case nil:
+		if prefix == "" {
+			return ""
+		}
+		if typed {
+			return prefix + "：是"
+		}
+		return prefix + "：否"
+	default:
+		return ""
 	}
+}
+
+func supplyChainCompactJSONKeyValue(prefix string, key string, value any) string {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	normalized = strings.ReplaceAll(normalized, "_", "")
+	normalized = strings.ReplaceAll(normalized, "-", "")
+	text, isString := value.(string)
+	if isString {
+		switch normalized {
+		case "deliverymode", "mode":
+			if label := supplyChainCompactDeliveryModeLabel(text); label != "" {
+				return prefix + "：" + label
+			}
+			return ""
+		case "billingperiod", "billingbasis":
+			if label := supplyChainCompactBillingPeriodLabel(text); label != "" {
+				return prefix + "：" + label
+			}
+			return ""
+		}
+	}
+	return supplyChainCompactJSONText(prefix, value)
 }
 
 func supplyChainCompactJSONKeySkipped(key string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(key))
 	normalized = strings.ReplaceAll(normalized, "_", "")
 	normalized = strings.ReplaceAll(normalized, "-", "")
+	if strings.HasSuffix(normalized, "unknown") {
+		return true
+	}
 	switch normalized {
 	case "id", "itemid", "customerid", "pairid", "evidenceid", "accountid", "sessionid",
 		"conversationid", "messageid", "authorid", "tenantid", "agentid", "bindingid",
 		"userid", "unifiedid", "sourceaccountid", "sourceconversationid", "sourcemessageid",
 		"extractiontaskid", "role", "status", "version", "revision", "tags", "tagsource",
-		"statusreason":
+		"statusreason", "kind", "principalrelation", "principaltype":
 		return true
 	default:
 		return false
@@ -419,10 +531,14 @@ func supplyChainCompactJSONKeyLabel(key string) string {
 		return "交付方式"
 	case "remote":
 		return "远程"
+	case "quantity":
+		return "数量"
 	case "minquantity":
 		return "最少数量"
 	case "maxquantity":
 		return "最多数量"
+	case "amount":
+		return "金额"
 	case "minamount":
 		return "最低"
 	case "maxamount":
@@ -431,8 +547,16 @@ func supplyChainCompactJSONKeyLabel(key string) string {
 		return "币种"
 	case "unit":
 		return "单位"
+	case "billingperiod":
+		return "计费周期"
 	case "billingbasis":
 		return "计费"
+	case "preferences":
+		return "偏好"
+	case "attributes":
+		return "属性"
+	case "hardconstraints":
+		return "硬性约束"
 	case "start":
 		return "开始"
 	case "end":
@@ -440,6 +564,302 @@ func supplyChainCompactJSONKeyLabel(key string) string {
 	default:
 		return key
 	}
+}
+
+func supplyChainCompactKnownCurrencyLabel(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "cny", "rmb", "人民币", "人民币元", "元人民币", "元", "块", "¥", "￥":
+		return "元"
+	case "usd", "美元", "美金", "$":
+		return "美元"
+	case "eur", "欧元", "€":
+		return "欧元"
+	case "gbp", "英镑", "£":
+		return "英镑"
+	case "jpy", "日元", "日圆", "円":
+		return "日元"
+	case "hkd", "港币", "港元":
+		return "港元"
+	default:
+		return ""
+	}
+}
+
+func supplyChainCompactBillingPeriodLabel(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "one_time":
+		return ""
+	case "hour":
+		return "小时"
+	case "session":
+		return "节"
+	case "day":
+		return "天"
+	case "week":
+		return "周"
+	case "month":
+		return "月"
+	case "year":
+		return "年"
+	case "project":
+		return "项目"
+	default:
+		return supplyChainCompactText(value, 0)
+	}
+}
+
+func supplyChainCompactBillingPeriodKnown(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "one_time", "hour", "session", "day", "week", "month", "year", "project":
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainCompactDeliveryModeLabel(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "onsite_required", "onsite_only":
+		return "线下"
+	case "remote_allowed":
+		return "可线上"
+	case "remote_only":
+		return "仅线上"
+	default:
+		return ""
+	}
+}
+
+func supplyChainCompactAmountValue(value string) string {
+	value = supplyChainCompactText(value, 0)
+	if value == "" {
+		return ""
+	}
+	if strings.Contains(value, ".") {
+		trimmed := strings.TrimRight(value, "0")
+		trimmed = strings.TrimRight(trimmed, ".")
+		if trimmed != "" {
+			return trimmed
+		}
+	}
+	return value
+}
+
+func supplyChainCompactFormatPrice(raw string) string {
+	object, ok := supplyChainCompactObject(raw)
+	if !ok {
+		return supplyChainCompactRawFallback(raw)
+	}
+	if rawText := supplyChainCompactStringField(object, "raw"); rawText != "" {
+		return rawText
+	}
+	kind := strings.ToLower(supplyChainCompactScalarField(object, "kind"))
+	if kind == "" {
+		kind = strings.ToLower(supplyChainCompactScalarField(object, "status"))
+	}
+	prefix := ""
+	switch kind {
+	case "budget":
+		prefix = "预算"
+	case "quote", "quoted":
+		prefix = "报价"
+	case "negotiable":
+		prefix = "面议"
+	case "free":
+		prefix = "免费"
+	default:
+		prefix = ""
+	}
+	rawCurrency := supplyChainCompactScalarField(object, "currency")
+	currency := supplyChainCompactKnownCurrencyLabel(rawCurrency)
+	if currency == "" {
+		currency = supplyChainCompactText(rawCurrency, 0)
+	}
+	unit := supplyChainCompactText(supplyChainCompactScalarField(object, "unit"), 0)
+	if unitLabel := supplyChainCompactKnownCurrencyLabel(unit); unitLabel != "" {
+		if currency == "" {
+			currency = unitLabel
+		}
+		unit = ""
+	}
+	period := supplyChainCompactBillingPeriodLabel(supplyChainCompactScalarField(object, "billing_period"))
+	if period == "" {
+		if rawBasis := supplyChainCompactScalarField(object, "billing_basis"); supplyChainCompactBillingPeriodKnown(rawBasis) {
+			period = supplyChainCompactBillingPeriodLabel(rawBasis)
+		}
+	}
+	amount := supplyChainCompactAmountValue(supplyChainCompactScalarField(object, "amount"))
+	minAmount := supplyChainCompactAmountValue(supplyChainCompactScalarField(object, "min_amount"))
+	maxAmount := supplyChainCompactAmountValue(supplyChainCompactScalarField(object, "max_amount"))
+	amountPart := ""
+	switch {
+	case amount != "":
+		amountPart = amount + currency
+	case minAmount != "" && maxAmount != "":
+		if minAmount == maxAmount {
+			amountPart = minAmount + currency
+		} else {
+			amountPart = "最低" + minAmount + currency + "，最高" + maxAmount + currency
+		}
+	case minAmount != "":
+		amountPart = "最低" + minAmount + currency
+	case maxAmount != "":
+		amountPart = "最高" + maxAmount + currency
+	}
+	if amountPart == "" {
+		return prefix
+	}
+	denominator := ""
+	if unit != "" && unit != currency {
+		denominator = unit
+	}
+	if period != "" && period != currency && period != unit {
+		if denominator == "" {
+			denominator = period
+		} else {
+			denominator += "/" + period
+		}
+	}
+	suffix := ""
+	if denominator != "" {
+		suffix = "/" + denominator
+	}
+	return prefix + amountPart + suffix
+}
+
+func supplyChainCompactTimeValue(value string) string {
+	value = supplyChainCompactText(value, 0)
+	if value == "" {
+		return ""
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return value
+	}
+	if parsed.Hour() == 0 && parsed.Minute() == 0 && parsed.Second() == 0 && parsed.Nanosecond() == 0 {
+		return parsed.Format("2006-01-02")
+	}
+	return parsed.Format("2006-01-02 15:04")
+}
+
+func supplyChainCompactFormatTimeWindow(raw string) string {
+	object, ok := supplyChainCompactObject(raw)
+	if !ok {
+		return supplyChainCompactRawFallback(raw)
+	}
+	if rawText := supplyChainCompactStringField(object, "raw"); rawText != "" {
+		return rawText
+	}
+	if unknown, ok := object["unknown"].(bool); ok && unknown {
+		return ""
+	}
+	start := supplyChainCompactTimeValue(supplyChainCompactScalarField(object, "start"))
+	end := supplyChainCompactTimeValue(supplyChainCompactScalarField(object, "end"))
+	switch {
+	case start != "" && end != "" && start == end:
+		return start
+	case start != "" && end != "":
+		return start + "至" + end
+	case start != "":
+		return start
+	default:
+		return end
+	}
+}
+
+func supplyChainCompactFormatQuantity(raw string) string {
+	object, ok := supplyChainCompactObject(raw)
+	if !ok {
+		return supplyChainCompactRawFallback(raw)
+	}
+	quantity := supplyChainCompactAmountValue(supplyChainCompactScalarField(object, "quantity"))
+	minQuantity := supplyChainCompactAmountValue(supplyChainCompactScalarField(object, "min_quantity"))
+	maxQuantity := supplyChainCompactAmountValue(supplyChainCompactScalarField(object, "max_quantity"))
+	value := ""
+	switch {
+	case quantity != "":
+		value = quantity
+	case minQuantity != "" && maxQuantity != "":
+		if minQuantity == maxQuantity {
+			value = minQuantity
+		} else {
+			value = minQuantity + "-" + maxQuantity
+		}
+	case minQuantity != "":
+		value = minQuantity
+	case maxQuantity != "":
+		value = maxQuantity
+	default:
+		if rawText := supplyChainCompactStringField(object, "raw"); rawText != "" {
+			return rawText
+		}
+		return ""
+	}
+	if unit := supplyChainCompactText(supplyChainCompactScalarField(object, "unit"), 0); unit != "" {
+		value += unit
+	}
+	return value
+}
+
+func supplyChainCompactFormatLocationRemote(raw string) string {
+	object, ok := supplyChainCompactObject(raw)
+	if !ok {
+		return supplyChainCompactRawFallback(raw)
+	}
+	location := supplyChainCompactStringField(object, "location")
+	rawMode := supplyChainCompactScalarField(object, "delivery_mode", "mode")
+	if rawMode == "" {
+		if remote, ok := object["remote"].(bool); ok && remote {
+			rawMode = "remote_allowed"
+		}
+	}
+	modeLabel := supplyChainCompactDeliveryModeLabel(rawMode)
+	if location == "" {
+		if rawText := supplyChainCompactStringField(object, "raw"); rawText != "" {
+			return rawText
+		}
+	}
+	switch {
+	case location != "" && modeLabel != "":
+		return location + "（" + modeLabel + "）"
+	case location != "":
+		return location
+	default:
+		return modeLabel
+	}
+}
+
+func supplyChainCompactFormatConstraints(raw string) string {
+	object, ok := supplyChainCompactObject(raw)
+	if !ok {
+		return supplyChainCompactRawFallback(raw)
+	}
+	parts := make([]string, 0)
+	appendList := func(key string) {
+		rawList, exists := object[key]
+		if !exists {
+			return
+		}
+		switch typed := rawList.(type) {
+		case []any:
+			for _, item := range typed {
+				if text := supplyChainCompactText(supplyChainCompactJSONText("", item), 0); text != "" {
+					parts = append(parts, text)
+				}
+			}
+		case string:
+			if text := supplyChainCompactText(typed, 0); text != "" {
+				parts = append(parts, text)
+			}
+		}
+	}
+	for _, key := range []string{"preferences", "attributes", "hard_constraints"} {
+		appendList(key)
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "、")
+	}
+	return supplyChainCompactStringField(object, "raw")
 }
 
 func supplyChainFlattenJSONStable(raw string) string {

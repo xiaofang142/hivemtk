@@ -364,13 +364,16 @@ func TestSupplyChainOutboxDispatcherConciseLeadRendersPairedOnlyWithDeepLinks(t 
 			t.Fatalf("concise parts must be sequential: index=%d request=%+v", index, request)
 		}
 		content := request.Title + "\n" + request.Body
-		if utf8.RuneCountInString(content) > 900 || len(content) > 1800 {
+		if utf8.RuneCountInString(content) > 1000 || len(content) > 1800 {
 			t.Fatalf("concise wecom part exceeds budget: runes=%d bytes=%d", utf8.RuneCountInString(content), len(content))
 		}
 		allTitles = append(allTitles, request.Title)
 		allBodies = append(allBodies, request.Body)
 	}
 	combined := strings.Join(allTitles, "\n") + "\n" + strings.Join(allBodies, "\n")
+	if len(sender.requests) != 1 {
+		t.Fatalf("routine concise notification must fit one wecom page: requests=%d\n%s", len(sender.requests), combined)
+	}
 	var recipient model.SupplyChainNotificationRecipient
 	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, deliveries[0].RecipientID).First(&recipient).Error; err != nil {
 		t.Fatal(err)
@@ -396,7 +399,8 @@ func TestSupplyChainOutboxDispatcherConciseLeadRendersPairedOnlyWithDeepLinks(t 
 		"&sender_id=" + quoteSupplyChainTestQueryValue(fixture.sellerHub.SenderID)
 	for _, expected := range []string{
 		"买方", "客户：买方客户", "渠道：企业微信", "账号：买方账号", "需求清单：",
-		"标题：抖音信息流投放", "规格：高清", "数量：", "价格：", "时间：", "地点：",
+		"标题：抖音信息流投放", "规格：高清", "数量：1", "价格：报价", "时间：2026-12-20至2026-12-28",
+		"地点：上海（线下）",
 		"卖方", "客户：卖方客户", "账号：卖方账号", "服务清单：", "标题：抖音信息流投放承接",
 		"6000", "8000", "7000", "2026-12-28", "上海",
 		detailURL, buyerEvidenceURL, sellerEvidenceURL, buyerConversationURL, sellerConversationURL,
@@ -407,6 +411,12 @@ func TestSupplyChainOutboxDispatcherConciseLeadRendersPairedOnlyWithDeepLinks(t 
 	}
 	if strings.Contains(combined, "{{") || strings.Contains(combined, "}}") {
 		t.Fatal("concise lead must not retain placeholders")
+	}
+	if len(allBodies) == 1 {
+		feishuParts, err := supplyChainNotificationPaginateMultipart(SupplyChainNotificationChannelFeishu, "供应链撮合线索", allBodies[0])
+		if err != nil || len(feishuParts) != 1 {
+			t.Fatalf("routine concise notification must fit one feishu page: parts=%d err=%v", len(feishuParts), err)
+		}
 	}
 	for _, expectedURL := range []string{detailURL, buyerEvidenceURL, sellerEvidenceURL, buyerConversationURL, sellerConversationURL} {
 		if !strings.HasPrefix(expectedURL, "https://") || !strings.Contains(expectedURL, "/#/") {
@@ -433,6 +443,9 @@ func TestSupplyChainOutboxDispatcherConciseLeadRendersPairedOnlyWithDeepLinks(t 
 		"customer_id", "item_id", "pair_id", "evidence_id", "account_id", "session_id", "message_id", "author_id",
 		"条目ID", "当前版本", "角色：", "状态：", "授权通知组", "配对ID", "证据ID", "客户ID", "渠道账号ID", "来源证据", "匹配结论",
 		"fit_class", "匹配说明",
+		"quantity_unknown", "kind=", "billing_period", "billing_basis", "delivery_mode", "onsite_required",
+		"onsite_only", "location_unknown", "principal_relation", "unknown=", "min_quantity", "max_quantity",
+		"min_amount", "max_amount", "tax_included", "{", "}",
 	} {
 		if strings.Contains(withoutURLs, forbidden) {
 			t.Fatalf("concise lead leaked forbidden text %q:\n%s", forbidden, withoutURLs)
@@ -570,6 +583,124 @@ func TestSupplyChainNotificationConciseLinkEscapesQueryAndFallsBack(t *testing.T
 	primaryLink := supplyChainNotificationEvidenceLink(ctx, "cust-primary", primary, detailLink, SupplyChainNotificationVariableBuyerEvidenceURL)
 	if !strings.Contains(primaryLink, "account_id=acc-2") || !strings.Contains(primaryLink, "message_id=ext-2") {
 		t.Fatalf("system/external evidence must be preferred over manual: %s", primaryLink)
+	}
+}
+
+func TestSupplyChainCompactLeadHumanizesStructuredFields(t *testing.T) {
+	lead := supplyChainFormatCompactLead(
+		"买方",
+		&model.Customer{Name: "买方客户"},
+		nil,
+		"需求清单",
+		model.SupplyChainItemRevision{
+			Title:                "抖音信息流投放",
+			SpecificationsJSON:   `{"raw":"高清","region":"上海","empty":"","quantity_unknown":true}`,
+			QuantityDeliveryJSON: `{"quantity":"20","unit":"位达人","quantity_unknown":true}`,
+			PriceJSON:            `{"kind":"budget","amount":"260","currency":"CNY","unit":"元","billing_period":"hour","billing_basis":"hour","tax_included":"unknown","raw":""}`,
+			TimeWindowJSON:       `{"raw":"下个月","unknown":true}`,
+			LocationRemoteJSON:   `{"location":"上海浦东","delivery_mode":"onsite_required","location_unknown":false}`,
+			ConstraintsJSON:      `{"preferences":["周末"],"attributes":["美业"],"hard_constraints":["必须上海"],"principal_relation":"self","quantity_unknown":true,"location_unknown":true}`,
+		},
+	)
+	for _, expected := range []string{
+		"客户：买方客户", "规格：高清", "region：上海", "数量：20位达人", "价格：预算260元/小时",
+		"时间：下个月", "地点：上海浦东（线下）", "约束：周末、美业、必须上海",
+	} {
+		if !strings.Contains(lead, expected) {
+			t.Fatalf("compact lead missing %q:\n%s", expected, lead)
+		}
+	}
+	for _, forbidden := range []string{
+		"quantity_unknown", "kind", "billing_period", "billing_basis", "tax_included",
+		"delivery_mode", "onsite_required", "location_unknown", "principal_relation",
+		"unknown=", "=", "{", "}",
+	} {
+		if strings.Contains(lead, forbidden) {
+			t.Fatalf("compact lead leaked %q:\n%s", forbidden, lead)
+		}
+	}
+}
+
+func TestSupplyChainCompactFieldFormattersHumanizeVariants(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"quote range", supplyChainCompactFormatPrice(`{"kind":"quote","min_amount":"6000","max_amount":"8000","currency":"CNY","unit":"项目","billing_period":"project"}`), "报价最低6000元，最高8000元/项目"},
+		{"budget amount month", supplyChainCompactFormatPrice(`{"kind":"budget","amount":"18000","currency":"CNY","unit":"元","billing_period":"month"}`), "预算18000元/月"},
+		{"negotiables", supplyChainCompactFormatPrice(`{"kind":"negotiable"}`), "面议"},
+		{"free", supplyChainCompactFormatPrice(`{"kind":"free"}`), "免费"},
+		{"unknown price omitted", supplyChainCompactFormatPrice(`{"kind":"unknown"}`), ""},
+		{"quantity range", supplyChainCompactFormatQuantity(`{"min_quantity":"20","max_quantity":"30","unit":"位达人"}`), "20-30位达人"},
+		{"quantity folded", supplyChainCompactFormatQuantity(`{"min_quantity":"20","max_quantity":"20","unit":"位达人"}`), "20位达人"},
+		{"quantity unknown only", supplyChainCompactFormatQuantity(`{"quantity_unknown":true}`), ""},
+		{"location onsite only", supplyChainCompactFormatLocationRemote(`{"location":"上海浦东","delivery_mode":"onsite_only"}`), "上海浦东（线下）"},
+		{"location remote allowed", supplyChainCompactFormatLocationRemote(`{"location":"上海浦东","delivery_mode":"remote_allowed"}`), "上海浦东（可线上）"},
+		{"location remote only", supplyChainCompactFormatLocationRemote(`{"location":"上海浦东","delivery_mode":"remote_only"}`), "上海浦东（仅线上）"},
+		{"location unknown mode omitted", supplyChainCompactFormatLocationRemote(`{"location":"上海浦东","delivery_mode":"unknown"}`), "上海浦东"},
+		{"time unknown only", supplyChainCompactFormatTimeWindow(`{"unknown":true}`), ""},
+		{"constraints raw fallback", supplyChainCompactFormatConstraints(`{"raw":"周末交付"}`), "周末交付"},
+		{"generic flatten skips flags", supplyChainCompactFlattenJSON(`{"location":"上海","quantity_unknown":true,"kind":"budget","principal_relation":"self"}`), "地点：上海"},
+	} {
+		if test.got != test.want {
+			t.Fatalf("%s: got %q want %q", test.name, test.got, test.want)
+		}
+	}
+}
+
+func TestSupplyChainConciseLongContentPaginatesWithoutBreakingLinks(t *testing.T) {
+	longText := strings.Repeat("超长需求内容", 40)
+	revision := model.SupplyChainItemRevision{
+		Title:                longText,
+		SpecificationsJSON:   `{"raw":"` + longText + `"}`,
+		QuantityDeliveryJSON: `{"min_quantity":"20","max_quantity":"30","unit":"位达人"}`,
+		PriceJSON:            `{"raw":"` + longText + `"}`,
+		TimeWindowJSON:       `{"raw":"` + longText + `"}`,
+		LocationRemoteJSON:   `{"location":"上海浦东","delivery_mode":"remote_allowed"}`,
+		ConstraintsJSON:      `{"hard_constraints":["` + longText + `"]}`,
+	}
+	buyerLead := supplyChainFormatCompactLead("买方", &model.Customer{Name: longText}, nil, "需求清单", revision)
+	sellerLead := supplyChainFormatCompactLead("卖方", &model.Customer{Name: longText}, nil, "服务清单", revision)
+	detailURL := "https://work.example.com/#/supply-chain/notifications/" + strings.Repeat("e", 80) + "/recipients/123"
+	buyerEvidenceURL := "https://work.example.com/#/customer360/list?id=" + strings.Repeat("b", 40) + "&tab=communications&account_id=" + strings.Repeat("1", 20) + "&session_id=" + strings.Repeat("c", 40) + "&message_id=" + strings.Repeat("2", 20) + "&author_id=" + strings.Repeat("a", 40)
+	sellerEvidenceURL := "https://work.example.com/#/customer360/list?id=" + strings.Repeat("s", 40) + "&tab=communications&account_id=" + strings.Repeat("3", 20) + "&session_id=" + strings.Repeat("d", 40) + "&message_id=" + strings.Repeat("4", 20) + "&author_id=" + strings.Repeat("z", 40)
+	buyerConversationURL := "https://work.example.com/#/messageHub/list?account_id=" + strings.Repeat("1", 20) + "&conversation_id=" + strings.Repeat("c", 40) + "&sender_id=" + strings.Repeat("a", 40)
+	sellerConversationURL := "https://work.example.com/#/messageHub/list?account_id=" + strings.Repeat("3", 20) + "&conversation_id=" + strings.Repeat("d", 40) + "&sender_id=" + strings.Repeat("z", 40)
+	urls := []string{detailURL, buyerEvidenceURL, sellerEvidenceURL, buyerConversationURL, sellerConversationURL}
+	body := buyerLead + "\n" + sellerLead + "\n详情：" + detailURL + "\n买方证据：" + buyerEvidenceURL +
+		"\n卖方证据：" + sellerEvidenceURL + "\n买方会话：" + buyerConversationURL + "\n卖方会话：" + sellerConversationURL
+	if !strings.Contains(body, "…") {
+		t.Fatalf("truncated compact content must keep ellipsis: %s", body)
+	}
+	for _, channel := range []SupplyChainNotificationTemplateChannel{SupplyChainNotificationChannelWeCom, SupplyChainNotificationChannelFeishu} {
+		parts, err := supplyChainNotificationPaginateMultipart(channel, "供应链撮合线索", body)
+		if err != nil {
+			t.Fatalf("paginate long concise content for %s: %v", channel, err)
+		}
+		if len(parts) < 2 || len(parts) > supplyChainNotificationMultipartMaxPages {
+			t.Fatalf("long concise content must split safely for %s: parts=%d", channel, len(parts))
+		}
+		runeLimit, byteLimit, _ := supplyChainNotificationMultipartBudget(channel)
+		combined := ""
+		for _, part := range parts {
+			content := part.Title + "\n" + part.Body
+			if utf8.RuneCountInString(content) > runeLimit || (byteLimit > 0 && len(content) > byteLimit) {
+				t.Fatalf("long concise part exceeds %s budget: runes=%d bytes=%d", channel, utf8.RuneCountInString(content), len(content))
+			}
+			combined += part.Title + "\n" + part.Body + "\n"
+		}
+		for _, expectedURL := range urls {
+			lines := 0
+			for _, line := range strings.Split(combined, "\n") {
+				if strings.Contains(line, expectedURL) {
+					lines++
+				}
+			}
+			if lines != 1 {
+				t.Fatalf("long concise link must stay intact for %s: url=%s lines=%d", channel, expectedURL, lines)
+			}
+		}
 	}
 }
 

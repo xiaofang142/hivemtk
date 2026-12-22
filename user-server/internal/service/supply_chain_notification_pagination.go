@@ -43,7 +43,11 @@ func supplyChainNotificationPaginateMultipart(channel SupplyChainNotificationTem
 	if !valid {
 		return nil, ErrSupplyChainNotificationTemplateUnknownChannel
 	}
-	if supplyChainNotificationMultipartFits(title, body, runeLimit, byteLimit) {
+	singlePageRuneLimit, hasSinglePageLimit := supplyChainNotificationChannelLimit(channel)
+	if !hasSinglePageLimit || singlePageRuneLimit < runeLimit {
+		singlePageRuneLimit = runeLimit
+	}
+	if supplyChainNotificationMultipartFits(title, body, singlePageRuneLimit, byteLimit) {
 		return []SupplyChainNotificationRenderedPart{{
 			Index: 1, Total: 1, Title: title, Body: body,
 		}}, nil
