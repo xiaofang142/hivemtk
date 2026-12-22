@@ -113,6 +113,7 @@ type SupplyChainMatchPrice struct {
 }
 
 type SupplyChainMatchTimeWindow struct {
+	Raw     string
 	Start   *time.Time
 	End     *time.Time
 	Unknown bool
@@ -127,6 +128,8 @@ type SupplyChainMatchBuyerFact struct {
 	Status          string
 	ValidFrom       *time.Time
 	ValidUntil      *time.Time
+	Title           string
+	Description     string
 	Category        string
 	CategoryUnknown bool
 	Location        string
@@ -138,6 +141,7 @@ type SupplyChainMatchBuyerFact struct {
 	QuantityUnknown bool
 	TimeWindow      SupplyChainMatchTimeWindow
 	Budget          SupplyChainMatchPrice
+	Specifications  []string
 	Preferences     []string
 	HardConstraints []string
 }
@@ -151,6 +155,8 @@ type SupplyChainMatchSellerFact struct {
 	Status             string
 	ValidFrom          *time.Time
 	ValidUntil         *time.Time
+	Title              string
+	Description        string
 	Category           string
 	CategoryUnknown    bool
 	Location           string
@@ -162,6 +168,7 @@ type SupplyChainMatchSellerFact struct {
 	QuantityUnknown    bool
 	TimeWindow         SupplyChainMatchTimeWindow
 	Price              SupplyChainMatchPrice
+	Specifications     []string
 	Attributes         []string
 	HardConstraints    []string
 	SemanticSimilarity float64
@@ -660,8 +667,7 @@ func evaluateSupplyChainMatchQuantity(buyer SupplyChainMatchBuyerFact, seller Su
 
 func evaluateSupplyChainMatchHardConstraints(buyer SupplyChainMatchBuyerFact, seller SupplyChainMatchSellerFact, reasons *supplyChainMatchReasonSet) {
 	if len(buyer.HardConstraints) > 0 {
-		sellerTokens := append([]string(nil), seller.Attributes...)
-		sellerTokens = append(sellerTokens, seller.Category, seller.Location, seller.DeliveryMode)
+		sellerTokens := supplyChainMatchSellerHardConstraintTokens(seller)
 		if !supplyChainHardConstraintsSatisfied(buyer.HardConstraints, sellerTokens) {
 			if supplyChainHardConstraintTokensEmpty(sellerTokens) {
 				reasons.addPending(SupplyChainMatchReasonHardConstraintsUnknown, "卖方能力信息待核实")
@@ -671,8 +677,7 @@ func evaluateSupplyChainMatchHardConstraints(buyer SupplyChainMatchBuyerFact, se
 		}
 	}
 	if len(seller.HardConstraints) > 0 {
-		buyerTokens := append([]string(nil), buyer.Preferences...)
-		buyerTokens = append(buyerTokens, buyer.Category, buyer.Location, buyer.DeliveryMode)
+		buyerTokens := supplyChainMatchBuyerHardConstraintTokens(buyer)
 		if !supplyChainHardConstraintsSatisfied(seller.HardConstraints, buyerTokens) {
 			if supplyChainHardConstraintTokensEmpty(buyerTokens) {
 				reasons.addPending(SupplyChainMatchReasonHardConstraintsUnknown, "买方条件信息待核实")
@@ -681,6 +686,20 @@ func evaluateSupplyChainMatchHardConstraints(buyer SupplyChainMatchBuyerFact, se
 			}
 		}
 	}
+}
+
+func supplyChainMatchSellerHardConstraintTokens(seller SupplyChainMatchSellerFact) []string {
+	tokens := append([]string(nil), seller.Attributes...)
+	tokens = append(tokens, seller.Title, seller.Description, seller.Category, seller.Location, seller.DeliveryMode, seller.TimeWindow.Raw)
+	tokens = append(tokens, seller.Specifications...)
+	return tokens
+}
+
+func supplyChainMatchBuyerHardConstraintTokens(buyer SupplyChainMatchBuyerFact) []string {
+	tokens := append([]string(nil), buyer.Preferences...)
+	tokens = append(tokens, buyer.Title, buyer.Description, buyer.Category, buyer.Location, buyer.DeliveryMode, buyer.TimeWindow.Raw)
+	tokens = append(tokens, buyer.Specifications...)
+	return tokens
 }
 
 func supplyChainHardConstraintTokensEmpty(tokens []string) bool {

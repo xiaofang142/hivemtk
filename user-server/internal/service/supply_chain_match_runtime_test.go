@@ -1192,3 +1192,117 @@ func TestSupplyChainMatchRuntimeInvalidatesPreviousRevisionPairsOnIncompatibleEv
 		})
 	}
 }
+
+func TestSupplyChainMatchRuntimeHardConstraintsUseStoredListingFacts(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+
+	contains := func(items []string, want string) bool {
+		for _, item := range items {
+			if item == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("buyer hard constraints matched from seller revision facts", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-final3", "customer-a", "10", 1)
+		buyer.Revision.Title = "上海静安区高中物理一对一家教"
+		buyer.Revision.Description = "需要上海静安区高中物理一对一家教"
+		buyer.Revision.ProductServiceType = "家教服务"
+		buyer.Revision.SpecificationsJSON = `{"年级":"高中","科目":"高中物理","授课形式":"一对一","教学经验":"重点中学教学经验"}`
+		buyer.Revision.TimeWindowJSON = `{"raw":"每周二晚上","start":"2026-12-20T00:00:00Z","end":"2026-12-28T00:00:00Z"}`
+		buyer.Revision.ConstraintsJSON = `{"attributes":["一对一"],"preferences":["希望有重点中学教学经验"],"hard_constraints":["上海静安区","高中物理","每周二晚上"]}`
+		seller := supplyChainMatchRuntimeSellerItem("seller-final3", "customer-b", "11", 1)
+		seller.Revision.Title = "上海静安区高中物理一对一家教"
+		seller.Revision.Description = "提供上海静安区高中物理一对一家教"
+		seller.Revision.ProductServiceType = "家教服务"
+		seller.Revision.SpecificationsJSON = `{"年级":"高中","科目":"物理","授课形式":"一对一","教学经验":"重点中学教学经验","attributes":["重点中学"]}`
+		seller.Revision.TimeWindowJSON = `{"raw":"每周二晚上","start":"2026-12-20T00:00:00Z","end":"2026-12-27T00:00:00Z"}`
+		seller.Revision.ConstraintsJSON = `{}`
+
+		facts, err := supplyChainMatchRuntimeFactsFromStored(seller)
+		if err != nil {
+			t.Fatalf("parse stored seller facts: %v", err)
+		}
+		if facts.Seller.Title != "上海静安区高中物理一对一家教" ||
+			facts.Seller.Description != "提供上海静安区高中物理一对一家教" ||
+			facts.Seller.TimeWindow.Raw != "每周二晚上" ||
+			!contains(facts.Seller.Specifications, "高中") ||
+			!contains(facts.Seller.Specifications, "物理") ||
+			!contains(facts.Seller.Specifications, "一对一") ||
+			!contains(facts.Seller.Specifications, "重点中学教学经验") ||
+			contains(facts.Seller.Specifications, "重点中学") ||
+			!contains(facts.Seller.Attributes, "重点中学") {
+			t.Fatalf("stored seller listing facts incomplete: %+v", facts.Seller)
+		}
+
+		unknownWindow, err := supplyChainMatchRuntimeTimeWindowFromValues(map[string]any{"raw": "每周二晚上"})
+		if err != nil {
+			t.Fatalf("parse raw time window: %v", err)
+		}
+		if unknownWindow.Raw != "每周二晚上" || !unknownWindow.Unknown {
+			t.Fatalf("raw-only time window must preserve expression and unknown flag: %+v", unknownWindow)
+		}
+
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-final3"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-final3|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		trigger := result.Triggers[0]
+		if result.Status != SupplyChainMatchRunStatusMatched || trigger.QualifiedCount != 1 || trigger.ExcludedCount != 0 || len(result.Pairs) != 1 {
+			t.Fatalf("listing facts must qualify final3 candidate instead of excluding it: result=%+v trigger=%+v", result, trigger)
+		}
+		candidate := trigger.Candidates[0]
+		if candidate.Evaluation == nil || candidate.Evaluation.Classification != SupplyChainMatchClassificationQualified {
+			t.Fatalf("final3 candidate must be qualified by listing facts: %+v", candidate)
+		}
+	})
+
+	t.Run("seller hard constraints matched from buyer revision facts", func(t *testing.T) {
+		buyer := supplyChainMatchRuntimeBuyerItem("buyer-final3", "customer-a", "10", 1)
+		buyer.Revision.Title = "上海静安区高中物理一对一家教"
+		buyer.Revision.Description = "需要上海静安区高中物理一对一家教"
+		buyer.Revision.ProductServiceType = "家教服务"
+		buyer.Revision.SpecificationsJSON = `{"年级":"高中","科目":"高中物理","授课形式":"一对一","教学经验":"重点中学教学经验"}`
+		buyer.Revision.TimeWindowJSON = `{"raw":"每周二晚上","start":"2026-12-20T00:00:00Z","end":"2026-12-28T00:00:00Z"}`
+		buyer.Revision.ConstraintsJSON = `{}`
+		seller := supplyChainMatchRuntimeSellerItem("seller-final3", "customer-b", "11", 1)
+		seller.Revision.Title = "上海静安区高中物理一对一家教"
+		seller.Revision.Description = "提供上海静安区高中物理一对一家教"
+		seller.Revision.ProductServiceType = "家教服务"
+		seller.Revision.SpecificationsJSON = `{"年级":"高中","科目":"物理","授课形式":"一对一","教学经验":"重点中学教学经验"}`
+		seller.Revision.TimeWindowJSON = `{"raw":"每周二晚上","start":"2026-12-20T00:00:00Z","end":"2026-12-27T00:00:00Z"}`
+		seller.Revision.ConstraintsJSON = `{"hard_constraints":["上海静安区","高中物理","每周二晚上"]}`
+
+		facts, err := supplyChainMatchRuntimeFactsFromStored(buyer)
+		if err != nil {
+			t.Fatalf("parse stored buyer facts: %v", err)
+		}
+		if facts.Buyer.Title != "上海静安区高中物理一对一家教" ||
+			facts.Buyer.TimeWindow.Raw != "每周二晚上" ||
+			!contains(facts.Buyer.Specifications, "高中物理") {
+			t.Fatalf("stored buyer listing facts incomplete: %+v", facts.Buyer)
+		}
+
+		store := supplyChainMatchRuntimeStoreWithItems(now, supplyChainMatchRuntimeTaskFixture(), []string{"buyer-final3"}, buyer, seller)
+		recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+			"buyer-final3|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+		}}
+		runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+		result, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		trigger := result.Triggers[0]
+		if result.Status != SupplyChainMatchRunStatusMatched || trigger.QualifiedCount != 1 || trigger.ExcludedCount != 0 || len(result.Pairs) != 1 || result.Pairs[0].FitClass != "exact" {
+			t.Fatalf("buyer listing facts must satisfy seller hard constraints: result=%+v trigger=%+v", result, trigger)
+		}
+	})
+}

@@ -1392,25 +1392,32 @@ func supplyChainMatchRuntimeFactsFromStored(stored *repository.SupplyChainMatchS
 	hardConstraints := supplyChainMatchRuntimeStringSliceField(constraintsValues, "hard_constraints")
 	specificationAttributes := supplyChainMatchRuntimeStringSliceField(specifications, "attributes")
 	attributes = append(attributes, specificationAttributes...)
+	specificationValues := supplyChainMatchRuntimeSpecificationValues(specifications)
+	title := strings.TrimSpace(revision.Title)
+	description := strings.TrimSpace(revision.Description)
 	visibleRevision := int64(repository.SupplyChainItemVisibleRevision(item))
 	facts := &supplyChainMatchRuntimeRevisionFacts{
 		Buyer: SupplyChainMatchBuyerFact{
 			TenantID: item.TenantID, ItemID: item.ID, CustomerID: item.CustomerID,
 			Role: item.Role, Revision: visibleRevision, Status: item.Status,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil,
+			Title: title, Description: description,
 			Category: category, CategoryUnknown: categoryUnknown,
 			Location: location, LocationUnknown: locationUnknown, DeliveryMode: deliveryMode,
 			MinQuantity: minQuantity, MaxQuantity: maxQuantity, QuantityUnit: quantityUnit, QuantityUnknown: quantityUnknown,
-			TimeWindow: timeWindow, Budget: price, Preferences: preferences, HardConstraints: hardConstraints,
+			TimeWindow: timeWindow, Budget: price, Specifications: append([]string(nil), specificationValues...),
+			Preferences: preferences, HardConstraints: hardConstraints,
 		},
 		Seller: SupplyChainMatchSellerFact{
 			TenantID: item.TenantID, ItemID: item.ID, CustomerID: item.CustomerID,
 			Role: item.Role, Revision: visibleRevision, Status: item.Status,
 			ValidFrom: item.ValidFrom, ValidUntil: item.ValidUntil,
+			Title: title, Description: description,
 			Category: category, CategoryUnknown: categoryUnknown,
 			Location: location, LocationUnknown: locationUnknown, DeliveryMode: deliveryMode,
 			MinQuantity: minQuantity, MaxQuantity: maxQuantity, QuantityUnit: quantityUnit, QuantityUnknown: quantityUnknown,
-			TimeWindow: timeWindow, Price: price, Attributes: attributes, HardConstraints: hardConstraints,
+			TimeWindow: timeWindow, Price: price, Specifications: append([]string(nil), specificationValues...),
+			Attributes: attributes, HardConstraints: hardConstraints,
 		},
 	}
 	if item.Role == model.SupplyChainRoleBuyer {
@@ -1520,8 +1527,61 @@ func supplyChainMatchRuntimeStringSliceField(values map[string]any, key string) 
 	return items
 }
 
+func supplyChainMatchRuntimeSpecificationValues(values map[string]any) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		trimmedKey := strings.TrimSpace(key)
+		if trimmedKey == "" || strings.EqualFold(trimmedKey, "attributes") {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	items := make([]string, 0, len(keys))
+	for _, key := range keys {
+		items = append(items, supplyChainMatchRuntimeTextValues(values[key])...)
+	}
+	return items
+}
+
+func supplyChainMatchRuntimeTextValues(value any) []string {
+	switch typed := value.(type) {
+	case string:
+		if trimmed := strings.TrimSpace(typed); trimmed != "" {
+			return []string{trimmed}
+		}
+	case json.Number:
+		if text := typed.String(); text != "" {
+			return []string{text}
+		}
+	case float64:
+		return []string{strconv.FormatFloat(typed, 'f', -1, 64)}
+	case bool:
+		if typed {
+			return []string{"true"}
+		}
+		return []string{"false"}
+	case []any:
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			items = append(items, supplyChainMatchRuntimeTextValues(item)...)
+		}
+		return items
+	case []string:
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				items = append(items, trimmed)
+			}
+		}
+		return items
+	}
+	return nil
+}
+
 func supplyChainMatchRuntimeTimeWindowFromValues(values map[string]any) (SupplyChainMatchTimeWindow, error) {
 	var window SupplyChainMatchTimeWindow
+	window.Raw = supplyChainMatchRuntimeStringField(values, "raw", "expression", "text", "raw_expression")
 	startText := supplyChainMatchRuntimeStringField(values, "start")
 	if startText != "" {
 		parsed, err := time.Parse(time.RFC3339, startText)
@@ -1540,7 +1600,7 @@ func supplyChainMatchRuntimeTimeWindowFromValues(values map[string]any) (SupplyC
 	}
 	window.Unknown = supplyChainMatchRuntimeBoolField(values, "unknown") ||
 		supplyChainMatchRuntimeBoolField(values, "time_window_unknown")
-	if rawText := supplyChainMatchRuntimeStringField(values, "raw"); rawText != "" && window.Start == nil && window.End == nil {
+	if window.Raw != "" && window.Start == nil && window.End == nil {
 		window.Unknown = true
 	}
 	return window, nil

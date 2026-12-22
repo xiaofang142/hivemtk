@@ -1087,3 +1087,128 @@ func TestRankSupplyChainMatchCandidatesOrdersFitGroupBeforePriceAndIsOrderIndepe
 		t.Fatalf("same input must produce identical output: first=%+v second=%+v", repeatedEvaluation, repeatedEvaluationAgain)
 	}
 }
+
+func TestEvaluateSupplyChainMatchHardConstraintsUseListingFacts(t *testing.T) {
+	now := supplyChainMatchTestNow()
+	final3Buyer := func() SupplyChainMatchBuyerFact {
+		buyer := supplyChainMatchTestBuyer()
+		buyer.ItemID = "buyer-final3"
+		buyer.Title = "上海静安区高中物理一对一家教"
+		buyer.Description = "需要上海静安区高中物理一对一家教"
+		buyer.Category = "家教服务"
+		buyer.Location = "上海静安区"
+		buyer.DeliveryMode = SupplyChainMatchDeliveryOnsiteRequired
+		buyer.Specifications = []string{"高中", "高中物理", "一对一", "重点中学教学经验"}
+		buyer.Preferences = []string{"希望有重点中学教学经验"}
+		buyer.HardConstraints = []string{"上海静安区", "高中物理", "每周二晚上"}
+		return buyer
+	}
+	final3Seller := func() SupplyChainMatchSellerFact {
+		seller := supplyChainMatchTestSeller()
+		seller.ItemID = "seller-final3"
+		seller.Title = "上海静安区高中物理一对一家教"
+		seller.Description = "提供上海静安区高中物理一对一家教"
+		seller.Category = "家教服务"
+		seller.Location = "上海静安区"
+		seller.DeliveryMode = SupplyChainMatchDeliveryOnsiteOnly
+		seller.Specifications = []string{"高中", "物理", "一对一", "重点中学教学经验"}
+		seller.TimeWindow.Raw = "每周二晚上"
+		return seller
+	}
+
+	t.Run("buyer hard constraints matched by seller listing facts", func(t *testing.T) {
+		result, err := EvaluateSupplyChainMatch(final3Buyer(), final3Seller(), now)
+		if err != nil {
+			t.Fatalf("evaluation failed: %v", err)
+		}
+		if result.Classification != SupplyChainMatchClassificationQualified {
+			t.Fatalf("seller listing facts must satisfy buyer hard constraints, got classification=%q group=%q reasons=%+v", result.Classification, result.RankingGroup, result.Reasons)
+		}
+		for _, reason := range result.Reasons {
+			if reason.Code == SupplyChainMatchReasonHardConstraintsUnmet || reason.Code == SupplyChainMatchReasonHardConstraintsUnknown {
+				t.Fatalf("matched listing facts must not produce hard constraint failure: %+v", result.Reasons)
+			}
+		}
+	})
+
+	t.Run("seller hard constraints matched by buyer listing facts", func(t *testing.T) {
+		buyer := final3Buyer()
+		buyer.Preferences = nil
+		buyer.TimeWindow.Raw = "每周二晚上"
+		seller := final3Seller()
+		seller.HardConstraints = []string{"上海静安区", "高中物理", "每周二晚上"}
+		result, err := EvaluateSupplyChainMatch(buyer, seller, now)
+		if err != nil {
+			t.Fatalf("evaluation failed: %v", err)
+		}
+		if result.Classification != SupplyChainMatchClassificationQualified || result.RankingGroup != SupplyChainMatchRankingGroupExact {
+			t.Fatalf("buyer listing facts must satisfy seller hard constraints, got classification=%q group=%q reasons=%+v", result.Classification, result.RankingGroup, result.Reasons)
+		}
+		if !reflect.DeepEqual(supplyChainMatchReasonCodes(result.Reasons), []string{SupplyChainMatchReasonHardConstraintsSatisfied}) {
+			t.Fatalf("unexpected reasons: %+v", result.Reasons)
+		}
+	})
+
+	t.Run("unmatched hard constraint stays incompatible", func(t *testing.T) {
+		buyer := final3Buyer()
+		buyer.HardConstraints = append(buyer.HardConstraints, "北京朝阳")
+		result, err := EvaluateSupplyChainMatch(buyer, final3Seller(), now)
+		if err != nil {
+			t.Fatalf("evaluation failed: %v", err)
+		}
+		if result.Classification != SupplyChainMatchClassificationIncompatible || result.RankingGroup != SupplyChainMatchRankingGroupExcluded {
+			t.Fatalf("genuinely unmet hard constraint must be excluded, got classification=%q group=%q reasons=%+v", result.Classification, result.RankingGroup, result.Reasons)
+		}
+		found := false
+		for _, reason := range result.Reasons {
+			if reason.Code == SupplyChainMatchReasonHardConstraintsUnmet {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("unmet hard constraint reason missing: %+v", result.Reasons)
+		}
+	})
+
+	t.Run("candidate without listing tokens stays pending", func(t *testing.T) {
+		buyer := SupplyChainMatchBuyerFact{
+			TenantID: 17, ItemID: "buyer-pending", CustomerID: "customer-a", Role: "buyer",
+			Revision: 1, Status: "active", HardConstraints: []string{"高中物理"},
+		}
+		seller := SupplyChainMatchSellerFact{
+			TenantID: 17, ItemID: "seller-pending", CustomerID: "customer-b", Role: "seller",
+			Revision: 1, Status: "active",
+		}
+		result, err := EvaluateSupplyChainMatch(buyer, seller, now)
+		if err != nil {
+			t.Fatalf("evaluation failed: %v", err)
+		}
+		if result.Classification != SupplyChainMatchClassificationPendingVerification || result.RankingGroup != SupplyChainMatchRankingGroupPendingConfirmation {
+			t.Fatalf("empty listing tokens must stay pending, got classification=%q group=%q reasons=%+v", result.Classification, result.RankingGroup, result.Reasons)
+		}
+		if !reflect.DeepEqual(supplyChainMatchReasonCodes(result.Reasons), []string{SupplyChainMatchReasonHardConstraintsUnknown}) {
+			t.Fatalf("unexpected pending reasons: %+v", result.Reasons)
+		}
+	})
+
+	t.Run("buyer without listing tokens stays pending for seller hard constraints", func(t *testing.T) {
+		buyer := SupplyChainMatchBuyerFact{
+			TenantID: 17, ItemID: "buyer-pending", CustomerID: "customer-a", Role: "buyer",
+			Revision: 1, Status: "active",
+		}
+		seller := SupplyChainMatchSellerFact{
+			TenantID: 17, ItemID: "seller-pending", CustomerID: "customer-b", Role: "seller",
+			Revision: 1, Status: "active", HardConstraints: []string{"高中物理"},
+		}
+		result, err := EvaluateSupplyChainMatch(buyer, seller, now)
+		if err != nil {
+			t.Fatalf("evaluation failed: %v", err)
+		}
+		if result.Classification != SupplyChainMatchClassificationPendingVerification || result.RankingGroup != SupplyChainMatchRankingGroupPendingConfirmation {
+			t.Fatalf("empty buyer tokens must stay pending, got classification=%q group=%q reasons=%+v", result.Classification, result.RankingGroup, result.Reasons)
+		}
+		if !reflect.DeepEqual(supplyChainMatchReasonCodes(result.Reasons), []string{SupplyChainMatchReasonHardConstraintsUnknown}) {
+			t.Fatalf("unexpected pending reasons: %+v", result.Reasons)
+		}
+	})
+}
