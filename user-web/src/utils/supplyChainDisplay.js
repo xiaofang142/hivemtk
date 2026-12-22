@@ -7,7 +7,7 @@ export function looksLikeTechnicalIdentifier(value) {
   if (!text) return false
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true
   if (/^[0-9a-f]{24,}$/i.test(text)) return true
-  return /^(sess_|hub:|sc-e2e|fixverify-)/i.test(text)
+  return /^(sess_|hub:)/i.test(text)
 }
 
 export function readableCustomerName(value, fallback = '未命名客户') {
