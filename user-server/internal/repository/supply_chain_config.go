@@ -9,6 +9,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
@@ -116,7 +117,8 @@ type supplyChainBindingAccountRow struct {
 	UpdatedAt           time.Time `gorm:"column:updated_at"`
 	AccountName         string    `gorm:"column:account_name"`
 	AccountStatus       int       `gorm:"column:account_status"`
-	ChannelCode         string    `gorm:"column:channel_code"`
+	ChannelID           uint      `gorm:"column:channel_id"`
+	ChannelCode         string    `gorm:"-"`
 }
 
 func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error) {
@@ -131,14 +133,33 @@ func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context,
 			binding.created_at, binding.updated_at,
 			COALESCE(account.name, '') AS account_name,
 			COALESCE(account.status, 0) AS account_status,
-			COALESCE(channel.code, '') AS channel_code`).
+			COALESCE(account.channel_id, 0) AS channel_id`).
 		Joins("LEFT JOIN channel_accounts AS account ON account.tenant_id = binding.tenant_id AND account.id::text = binding.channel_account_id").
-		Joins("LEFT JOIN channels AS channel ON channel.tenant_id = account.tenant_id AND channel.id = account.channel_id").
 		Where("binding.tenant_id = ?", tenantID).
 		Order("binding.channel_account_id ASC").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
+	}
+	channelIDs := make([]uint, 0, len(rows))
+	seenChannelIDs := make(map[uint]bool, len(rows))
+	for _, row := range rows {
+		if row.ChannelID > 0 && !seenChannelIDs[row.ChannelID] {
+			seenChannelIDs[row.ChannelID] = true
+			channelIDs = append(channelIDs, row.ChannelID)
+		}
+	}
+	channelCodes := make(map[uint]string, len(channelIDs))
+	if len(channelIDs) > 0 {
+		var channels []model.Channel
+		if err := repository.db.WithContext(tenant.WithSystemScope(ctx)).
+			Where("id IN ? AND tenant_id IN ?", channelIDs, []uint{0, tenantID}).
+			Find(&channels).Error; err != nil {
+			return nil, err
+		}
+		for _, channel := range channels {
+			channelCodes[channel.ID] = strings.TrimSpace(channel.Code)
+		}
 	}
 	bindings := make([]model.SupplyChainAccountBinding, 0, len(rows))
 	for _, row := range rows {
@@ -146,7 +167,7 @@ func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context,
 			ID: row.ID, TenantID: row.TenantID, ChannelAccountID: row.ChannelAccountID, AgentID: row.AgentID,
 			AccountGroupID: row.AccountGroupID, AccountGroupVersion: row.AccountGroupVersion,
 			Enabled: row.Enabled, Version: row.Version,
-			AccountName: row.AccountName, AccountStatus: row.AccountStatus, ChannelCode: row.ChannelCode,
+			AccountName: row.AccountName, AccountStatus: row.AccountStatus, ChannelCode: channelCodes[row.ChannelID],
 			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		})
 	}

@@ -10,6 +10,7 @@ import (
 
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
@@ -98,6 +99,7 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 		IncludeHistorical: view.IncludeHistorical,
 	})
 	if err != nil {
+		logger.Ctx(ctx).Error().Err(err).Uint("tenant_id", tenantID).Uint("viewer_user_id", userID).Msg("[SupplyChainQuery] load data failed")
 		return nil, mapSupplyChainQueryRepositoryError(err)
 	}
 	serviceAccounts := append([]string(nil), viewerAccounts...)
@@ -177,6 +179,7 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainCustomerTags(ctx 
 		IncludeHistorical: view.IncludeHistorical,
 	})
 	if err != nil {
+		logger.Ctx(ctx).Error().Err(err).Uint("tenant_id", tenantID).Uint("viewer_user_id", userID).Msg("[SupplyChainQuery] load customer tag data failed")
 		return nil, mapSupplyChainQueryRepositoryError(err)
 	}
 	customerProofPresent, customerAllowed := false, false

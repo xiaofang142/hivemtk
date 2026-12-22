@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -807,6 +808,12 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 		for _, channel := range channelNames {
 			template := accountContext.ActiveTemplates[channel]
 			if template == nil {
+				logger.Ctx(ctx).Warn().
+					Uint("tenant_id", tenantID).
+					Uint64("agent_id", accountContext.Agent.ID).
+					Str("channel_account_id", side.accountID).
+					Str("channel", channel).
+					Msg("[SupplyChainNotification] template unavailable; channel skipped")
 				continue
 			}
 			if template.TenantID != tenantID || template.TemplateKey != channel || template.Version == 0 ||

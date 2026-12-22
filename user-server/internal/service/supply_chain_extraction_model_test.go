@@ -14,10 +14,14 @@ import (
 )
 
 type supplyChainExtractionModelDispatcherStub struct {
-	requests []llm.DispatchRequest
-	content  string
-	contents []string
-	err      error
+	requests            []llm.DispatchRequest
+	content             string
+	contents            []string
+	err                 error
+	provider            string
+	model               string
+	requestedModel      string
+	modelFallbackReason string
 }
 
 func (stub *supplyChainExtractionModelDispatcherStub) DispatchStructured(_ context.Context, request llm.DispatchRequest, _ any) (*llm.DispatchResult, error) {
@@ -33,7 +37,19 @@ func (stub *supplyChainExtractionModelDispatcherStub) DispatchStructured(_ conte
 		}
 		content = stub.contents[index]
 	}
-	return &llm.DispatchResult{Provider: "synthetic-provider", Model: "synthetic-model", Content: content}, nil
+	provider := stub.provider
+	if provider == "" {
+		provider = "synthetic-provider"
+	}
+	actualModel := stub.model
+	if actualModel == "" {
+		actualModel = "synthetic-model"
+	}
+	return &llm.DispatchResult{
+		Provider: provider, Model: actualModel,
+		RequestedModel: stub.requestedModel, ModelFallbackReason: stub.modelFallbackReason,
+		Content: content,
+	}, nil
 }
 
 func supplyChainExtractionModelTestInput() SupplyChainExtractionModelInput {
@@ -83,6 +99,23 @@ func TestSupplyChainExtractionLLMModel_DispatchesStrictStructuredPrompt(t *testi
 	}
 	if !strings.Contains(request.Messages[0].Content, "json") {
 		t.Fatalf("用户提示应包含小写 json 以避免追加系统指令: %s", request.Messages[0].Content)
+	}
+}
+
+func TestSupplyChainExtractionLLMModel_ReportsActualModelAndFallbackTrace(t *testing.T) {
+	content := `{"buyers":[{"title":"合金部件采购","product_service_type":"合金部件","description":"需要一百件合金部件","specifications":[{"name":"材质","value":"合金"}],"price":"面议","time_window":"下月","evidence":[{"field":"title","quote":"合金部件","message_ref":"hub:809"},{"field":"product_service_type","quote":"合金部件","message_ref":"hub:809"},{"field":"description","quote":"需要一百件合金部件","message_ref":"hub:809"},{"field":"specifications.材质","quote":"合金","message_ref":"hub:809"},{"field":"price","quote":"面议","message_ref":"hub:809"},{"field":"time_window","quote":"下月","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{
+		content: content, provider: "merchant-sensenova-t18", model: "sensenova-6.8-flash-lite",
+		requestedModel: "qwen-plus", modelFallbackReason: "requested_model_unavailable",
+	}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "qwen-plus", dispatcher)
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), supplyChainExtractionModelTestInput())
+	if err != nil {
+		t.Fatalf("提取应返回实际模型与回退追踪: %v", err)
+	}
+	if output.Provider != "merchant-sensenova-t18" || output.ActualModel != "sensenova-6.8-flash-lite" ||
+		output.RequestedModel != "qwen-plus" || output.ModelFallbackReason != "requested_model_unavailable" {
+		t.Fatalf("模型执行追踪字段未透传: %+v", output)
 	}
 }
 

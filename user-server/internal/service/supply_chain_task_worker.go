@@ -83,16 +83,20 @@ type SupplyChainExtractionWorker struct {
 }
 
 type SupplyChainExtractionWorkerResult struct {
-	TaskID           string
-	Status           string
-	FailureCode      string
-	Attempts         uint
-	ModelVersion     string
-	ItemIDs          []string
-	ItemCount        int
-	ReusedExtraction bool
-	Retryable        bool
-	ContractStatus   string
+	TaskID              string
+	Status              string
+	FailureCode         string
+	Attempts            uint
+	ModelVersion        string
+	Provider            string
+	ActualModel         string
+	RequestedModel      string
+	ModelFallbackReason string
+	ItemIDs             []string
+	ItemCount           int
+	ReusedExtraction    bool
+	Retryable           bool
+	ContractStatus      string
 }
 
 type supplyChainExtractionResultPayload struct {
@@ -268,6 +272,10 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		}
 		drafts = normalized
 		result.ModelVersion = modelVersion
+		result.Provider = strings.TrimSpace(snapshot.Provider)
+		result.ActualModel = strings.TrimSpace(snapshot.ActualModel)
+		result.RequestedModel = strings.TrimSpace(snapshot.RequestedModel)
+		result.ModelFallbackReason = strings.TrimSpace(snapshot.ModelFallbackReason)
 		result.ReusedExtraction = true
 	} else {
 		if failureCode, sourceErr := worker.reauthorizeFrozenContext(ctx, tenantID, task, contextMessages); failureCode == SupplyChainExtractionFailureSourceUnavailable {
@@ -310,7 +318,11 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 		if marshalErr != nil {
 			return worker.failClaimedTask(ctx, tenantID, task, result, false, SupplyChainExtractionFailureModelOutputInvalid)
 		}
-		saved, saveErr := worker.taskRepository.SaveSupplyChainExtractionResult(ctx, tenantID, taskID, task.LeaseToken, modelVersion, string(encoded), worker.currentTime())
+		trace := model.SupplyChainExtractionTrace{
+			Provider: output.Provider, ActualModel: output.ActualModel,
+			RequestedModel: output.RequestedModel, ModelFallbackReason: output.ModelFallbackReason,
+		}
+		saved, saveErr := worker.taskRepository.SaveSupplyChainExtractionResult(ctx, tenantID, taskID, task.LeaseToken, modelVersion, string(encoded), trace, worker.currentTime())
 		if saveErr != nil {
 			if errors.Is(saveErr, repository.ErrSupplyChainTaskUnavailable) {
 				return supplyChainExtractionLeaseLostResult(result, saveErr)
@@ -340,6 +352,10 @@ func (worker *SupplyChainExtractionWorker) RunSupplyChainExtractionTaskOnce(ctx 
 			drafts = normalized
 		}
 		result.ModelVersion = modelVersion
+		result.Provider = strings.TrimSpace(saved.Provider)
+		result.ActualModel = strings.TrimSpace(saved.ActualModel)
+		result.RequestedModel = strings.TrimSpace(saved.RequestedModel)
+		result.ModelFallbackReason = strings.TrimSpace(saved.ModelFallbackReason)
 	}
 	if err := worker.revalidateTaskLease(ctx, tenantID, task); err != nil {
 		return worker.handleLeaseRevalidationFailure(ctx, tenantID, task, result, err)

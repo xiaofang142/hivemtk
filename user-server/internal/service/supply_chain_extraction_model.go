@@ -810,9 +810,13 @@ func decodeSupplyChainFlexibleStringSlice(raw json.RawMessage) ([]string, error)
 }
 
 type SupplyChainExtractionModelOutput struct {
-	ModelVersion string
-	Buyers       []SupplyChainExtractionModelItem
-	Sellers      []SupplyChainExtractionModelItem
+	ModelVersion        string
+	Provider            string
+	ActualModel         string
+	RequestedModel      string
+	ModelFallbackReason string
+	Buyers              []SupplyChainExtractionModelItem
+	Sellers             []SupplyChainExtractionModelItem
 }
 
 type SupplyChainExtractionModel interface {
@@ -960,9 +964,13 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 		modelVersion = strings.TrimSpace(result.Model)
 	}
 	return SupplyChainExtractionModelOutput{
-		ModelVersion: modelVersion,
-		Buyers:       append([]SupplyChainExtractionModelItem{}, (*payload.Buyers)...),
-		Sellers:      append([]SupplyChainExtractionModelItem{}, (*payload.Sellers)...),
+		ModelVersion:        modelVersion,
+		Provider:            strings.TrimSpace(result.Provider),
+		ActualModel:         strings.TrimSpace(result.Model),
+		RequestedModel:      strings.TrimSpace(result.RequestedModel),
+		ModelFallbackReason: strings.TrimSpace(result.ModelFallbackReason),
+		Buyers:              append([]SupplyChainExtractionModelItem{}, (*payload.Buyers)...),
+		Sellers:             append([]SupplyChainExtractionModelItem{}, (*payload.Sellers)...),
 	}, nil
 }
 

@@ -1619,3 +1619,29 @@ func TestSupplyChainExtractionWorker_LeavesRequestModelEmptyWithoutRevision(t *t
 		t.Fatalf("worker without revision must leave model empty for env fallback: %+v", stub.inputs)
 	}
 }
+
+func TestSupplyChainExtractionWorker_PersistsActualModelTrace(t *testing.T) {
+	fixture := newSupplyChainWorkerFixture(t, "task-model-trace")
+	stub := &supplyChainWorkerModelStub{outputs: []SupplyChainExtractionModelOutput{{
+		ModelVersion: "synthetic-model-v1", Provider: "merchant-sensenova-t18", ActualModel: "sensenova-6.8-flash-lite",
+		RequestedModel: "qwen-plus", ModelFallbackReason: "requested_model_unavailable",
+		Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{},
+	}}}
+	worker := fixture.worker(stub, nil, nil)
+	result, err := worker.RunSupplyChainExtractionTaskOnce(fixture.ctx, supplyChainWorkerTenantID, fixture.taskID)
+	if err != nil || result == nil || result.Status != model.SupplyChainStatusComplete {
+		t.Fatalf("模型追踪提取任务应完成: result=%+v err=%v", result, err)
+	}
+	if result.Provider != "merchant-sensenova-t18" || result.ActualModel != "sensenova-6.8-flash-lite" ||
+		result.RequestedModel != "qwen-plus" || result.ModelFallbackReason != "requested_model_unavailable" {
+		t.Fatalf("worker result must expose model trace: %+v", result)
+	}
+	var saved model.SupplyChainExtractionResult
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND task_id = ?", supplyChainWorkerTenantID, fixture.taskID).First(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Provider != "merchant-sensenova-t18" || saved.ActualModel != "sensenova-6.8-flash-lite" ||
+		saved.RequestedModel != "qwen-plus" || saved.ModelFallbackReason != "requested_model_unavailable" {
+		t.Fatalf("persisted extraction result must keep actual model trace: %+v", saved)
+	}
+}

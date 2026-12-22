@@ -37,7 +37,7 @@ type SupplyChainTaskWorkerRepository interface {
 	FailSupplyChainTask(context.Context, uint, string, string, string, string, time.Time) error
 	CancelSupplyChainTask(context.Context, uint, string, string, string, time.Time) error
 	LoadSupplyChainExtractionResult(context.Context, uint, string) (*model.SupplyChainExtractionResult, error)
-	SaveSupplyChainExtractionResult(context.Context, uint, string, string, string, string, time.Time) (*model.SupplyChainExtractionResult, error)
+	SaveSupplyChainExtractionResult(context.Context, uint, string, string, string, string, model.SupplyChainExtractionTrace, time.Time) (*model.SupplyChainExtractionResult, error)
 	ListDueSupplyChainTaskIDs(context.Context, uint, time.Time, int) ([]string, error)
 	ListRecentSupplyChainContextMessages(context.Context, *model.MessageHub, int) ([]model.MessageHub, error)
 	FreezeSupplyChainTaskContext(context.Context, uint, string, string, model.SupplyChainContextSnapshot, time.Time) (*model.SupplyChainTask, error)
@@ -216,7 +216,7 @@ func (repository *supplyChainTaskRepository) LoadSupplyChainExtractionResult(ctx
 	return &result, nil
 }
 
-func (repository *supplyChainTaskRepository) SaveSupplyChainExtractionResult(ctx context.Context, tenantID uint, taskID, leaseToken, modelVersion, resultJSON string, now time.Time) (*model.SupplyChainExtractionResult, error) {
+func (repository *supplyChainTaskRepository) SaveSupplyChainExtractionResult(ctx context.Context, tenantID uint, taskID, leaseToken, modelVersion, resultJSON string, trace model.SupplyChainExtractionTrace, now time.Time) (*model.SupplyChainExtractionResult, error) {
 	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) ||
 		strings.TrimSpace(taskID) == "" || strings.TrimSpace(leaseToken) == "" ||
 		strings.TrimSpace(modelVersion) == "" || len(modelVersion) > 128 ||
@@ -237,7 +237,12 @@ func (repository *supplyChainTaskRepository) SaveSupplyChainExtractionResult(ctx
 			}
 			return err
 		}
-		row := model.SupplyChainExtractionResult{TenantID: tenantID, TaskID: taskID, ModelVersion: modelVersion, ResultJSON: resultJSON}
+		row := model.SupplyChainExtractionResult{
+			TenantID: tenantID, TaskID: taskID, ModelVersion: modelVersion,
+			Provider: strings.TrimSpace(trace.Provider), ActualModel: strings.TrimSpace(trace.ActualModel),
+			RequestedModel: strings.TrimSpace(trace.RequestedModel), ModelFallbackReason: strings.TrimSpace(trace.ModelFallbackReason),
+			ResultJSON: resultJSON,
+		}
 		created := transaction.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "task_id"}},
 			DoNothing: true,

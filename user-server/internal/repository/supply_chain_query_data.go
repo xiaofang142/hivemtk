@@ -927,7 +927,7 @@ func supplyChainLegacyScopeCurrentForAccounts(
 		if binding.TenantID != tenantID || !binding.Enabled || binding.Version == 0 || binding.AgentID == 0 {
 			return false, nil
 		}
-		if _, err := loadSupplyChainEnabledChannelAccount(database, tenantID, binding.ChannelAccountID); err != nil {
+		if _, err := loadSupplyChainEnabledChannelAccount(database.WithContext(ctx), tenantID, binding.ChannelAccountID); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return false, nil
 			}
