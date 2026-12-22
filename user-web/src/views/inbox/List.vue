@@ -1131,7 +1131,7 @@ const assignForm = reactive({ to_user_id: '', remark: '' })
 const staffOptions = ref([])
 
 const replyKey = computed(() => currentGroup.value
-  ? `group:${currentGroup.value.id}:${currentGroup.value.group_key}`
+  ? `group:${currentGroup.value.group_key}`
   : currentConv.value?.id)
 const drafts = reactive(new Map())
 const sending = reactive(new Set())
@@ -1362,9 +1362,15 @@ const fetchConversations = async () => {
     groupCards.value = partitionInboxConversations(conversations.value, true).groups
     pagination.total = data.total || 0
     const selectedGroup = currentGroup.value
-    if (selectedGroup && groupCards.value.some(card =>
-      card.group_key === selectedGroup.group_key && card.id !== selectedGroup.id
-    )) selectConversation(null)
+    if (selectedGroup) {
+      const refreshed = groupCards.value.find(card => card.group_key === selectedGroup.group_key)
+      if (refreshed && refreshed.id !== selectedGroup.id) {
+        currentGroup.value = refreshed
+        currentConv.value = refreshed
+      } else if (!refreshed) {
+        selectConversation(null)
+      }
+    }
   } catch (e) {
     if (version === listVersion && !isUserReportedError(e)) ElMessage.error(t('加载失败'))
   } finally {

@@ -547,7 +547,7 @@ onMounted(() => {
   if (props.autoLoad) load()
 })
 
-watch(() => props.customerId, () => {
+watch(() => [props.customerId, props.sourceAccountId], () => {
   buyerPage.value = 1
   sellerPage.value = 1
   data.value = normalizeProjection({})

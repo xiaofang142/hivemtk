@@ -2954,8 +2954,14 @@ function syncModeQuery(mode) {
   const query = { ...(route?.query || {}), mode }
   for (const key of ['session_id', 'conversation_id', 'message_id', 'customer_id', 'source_account_id', 'notification_id', 'recipient_id']) {
     if (key === 'customer_id' && (mode === 'customer360' || mode === 'chat')) continue
+    if (key === 'source_account_id' && mode === 'customer360') continue
     if ((key === 'session_id' || key === 'message_id') && mode === 'chat') continue
     delete query[key]
+  }
+  if (mode !== 'search') {
+    for (const key of ['keyword', 'specification', 'price', 'price_min', 'price_max', 'currency', 'unit', 'location', 'valid_from', 'valid_until', 'status', 'include_historical']) {
+      delete query[key]
+    }
   }
   const navigate = typeof router?.replace === 'function'
     ? router.replace.bind(router)

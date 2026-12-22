@@ -140,6 +140,18 @@ function workspaceDialog() {
   return wrapper.findAllComponents(ElDialog).find(dialog => dialog.props('modelValue') === true)
 }
 
+describe('客户 360 供应链入口来源账号上下文', () => {
+  it('从供应链链接带 account_id 进入时保留来源账号查询并展示面板', async () => {
+    api.query = reactive({ id: 'cust-jia', tab: 'supplyChain', account_id: 'acc-a' })
+    await mountPage()
+    await settle(wrapper)
+    expect(api.supplyChainCustomer360).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 'cust-jia',
+      account_id: 'acc-a'
+    }))
+  })
+})
+
 describe('客户 360 内嵌当前客户工作台弹框', () => {
   it('打开工作台以弹框内嵌当前客户工作台，不跳转路由并隐藏页头与模式切换', async () => {
     await mountPage()

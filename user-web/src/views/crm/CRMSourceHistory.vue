@@ -55,8 +55,8 @@
       <div><dt>{{ text.identity }}</dt><dd>{{ selected.verified ? text.verified : text.unverified }}</dd></div>
       <div><dt>{{ text.channel }}</dt><dd>{{ channelName(selected.source_channel) }}</dd></div>
       <div><dt>{{ text.account }}</dt><dd>{{ sourceAccountLabel(selected.source_account_id) }}</dd></div>
-      <div><dt>{{ text.first }}</dt><dd>{{ selected.first_touch_at || '—' }}</dd></div>
-      <div><dt>{{ text.last }}</dt><dd>{{ selected.last_touch_at || '—' }}</dd></div>
+      <div><dt>{{ text.first }}</dt><dd>{{ formatDisplayTime(selected.first_touch_at) || '—' }}</dd></div>
+      <div><dt>{{ text.last }}</dt><dd>{{ formatDisplayTime(selected.last_touch_at) || '—' }}</dd></div>
     </dl>
     <el-alert
       v-if="selected && !selected.verified"
@@ -99,7 +99,7 @@
         :key="item.id"
         :type="isTarget(item) ? 'success' : item.is_origin ? 'warning' : inbound(item) ? 'primary' : 'success'"
         :class="{ 'crm-history-target-item': isTarget(item) }"
-        :timestamp="item.created_at"
+        :timestamp="formatDisplayTime(item.created_at)"
         placement="top"
       >
         <article
@@ -160,7 +160,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { getCustomerMessages } from '@/api/customer360.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
-import { readableAccountName, readableAuthorName } from '@/utils/supplyChainDisplay'
+import { formatDisplayTime, readableAccountName, readableAuthorName } from '@/utils/supplyChainDisplay'
 
 const props = defineProps({
   customerId: { type: String, required: true },
@@ -248,7 +248,7 @@ const sourceLabel = source => [
   channelName(source.source_channel),
   sourceAccountLabel(source.source_account_id),
   source.verified ? text.value.verified : text.value.unverified,
-  source.first_touch_at || source.last_touch_at
+  formatDisplayTime(source.first_touch_at || source.last_touch_at, '')
 ].filter(Boolean).join(' · ')
 const identityLabel = (name, id) => readableAuthorName(name, id, '', '')
 const inbound = item => item.direction ? item.direction === 'inbound' : ['customer', 'visitor', 'user'].includes(item.sender_type?.toLowerCase())
@@ -267,6 +267,12 @@ function showGuide() {
 }
 function changeSource(key) {
   selectedKey.value = key
+  messages.value = []
+  cursor.value = ''
+  located.value = false
+  locatedMessageId.value = ''
+  loaded.value = false
+  failed.value = false
   load('latest')
 }
 function resetHistory() {
@@ -332,6 +338,13 @@ async function load(mode) {
   } catch {
     if (request.signal.aborted) return
     failed.value = true
+    if (mode !== 'older') {
+      messages.value = []
+      cursor.value = ''
+      located.value = false
+      locatedMessageId.value = ''
+      loaded.value = false
+    }
   } finally {
     if (!request.signal.aborted) loading.value = false
   }

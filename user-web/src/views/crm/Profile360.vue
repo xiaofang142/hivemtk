@@ -241,7 +241,7 @@
                   type="primary"
                   @click="selected = row"
                 >
-                  {{ row.name }} · {{ accountDisplayLabel(row.channel_account_id || row.source_account_id || basic.source_account_id) }}
+                  {{ row.name }} · {{ accountDisplayLabel(row.channel_account_id || row.source_account_id) }}
                 </el-button>
               </div>
               <el-pagination
@@ -347,7 +347,7 @@
           </template>
           <SupplyChainCustomerPanel
             :customer-id="String(view.customer_id || '')"
-            :source-account-id="account"
+            :source-account-id="account || basic.source_account_id || ''"
           />
         </el-card>
         <el-card shadow="never">

@@ -705,7 +705,7 @@ const customers = ref([])
 const total = ref(0)
 const current = ref(null)
 const selectedAccount = computed(() => String(
-  (route.query?.id === current.value?.id && route.query?.source_account_id) || filters.value.source_account_id || current.value?.sourceAccountId || ''
+  (route.query?.id === current.value?.id && (route.query?.source_account_id || route.query?.account_id)) || filters.value.source_account_id || current.value?.sourceAccountId || ''
 ))
 function openCrmProfile() {
   if (!current.value) return

@@ -86,6 +86,20 @@ describe('XCRM-01/17 来源与历史', () => {
     expect(wrapper.get('.crm-history-target').text()).toContain('供应链证据目标消息')
   })
 
+  it('切换来源失败时清空旧来源消息并提供重试', async () => {
+    await openHistory()
+    expect(wrapper.text()).toContain('最近发言')
+    messages.mockRejectedValueOnce(new Error('Forbidden'))
+    wrapper.getComponent(ElSelect).vm.$emit('change', 'b')
+    await settle(wrapper)
+    expect(wrapper.text()).not.toContain('最近发言')
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载沟通记录失败')
+    messages.mockResolvedValueOnce(response('b', { ...recent, id: 'hub:2', content: '来源B的消息' }))
+    await wrapper.get('.crm-history-status button').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.text()).toContain('来源B的消息')
+  })
+
   it('仅提供 account_id 时映射到账号过滤，并支持手动定位原文', async () => {
     route.params.id = 'customer-1'
     route.query = {
