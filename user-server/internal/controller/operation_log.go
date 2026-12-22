@@ -70,10 +70,17 @@ func (c *OperationLogController) GetList(ctx *gin.Context) {
 	}
 
 	filters := operationLogObjectFilters(ctx)
-	if username := strings.TrimSpace(ctx.Query("user")); username != "" {
+	username := strings.TrimSpace(ctx.Query("user"))
+	if username == "" {
+		username = strings.TrimSpace(ctx.Query("operator"))
+	}
+	if username == "" {
+		username = strings.TrimSpace(ctx.Query("operator_name"))
+	}
+	if username != "" {
 		filters["username"] = username
 	}
-	if userID := ctx.Query("user_id"); userID != "" {
+	if userID := strings.TrimSpace(ctx.Query("user_id")); userID != "" {
 		filters["user_id"] = userID
 	}
 	if action := ctx.Query("action"); action != "" {
