@@ -467,6 +467,8 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", "template_schema_invalid", nil
 	}
 	fullContent := policy == SupplyChainNotificationSensitivityPolicyFullLead || supplyChainOutboxVariablesUseFullContent(variables)
+	usesConciseVariables := supplyChainOutboxVariablesUseConcise(variables)
+	legacyFullContent := (fullContent && !usesConciseVariables) || supplyChainOutboxVariablesUseLegacyFullContent(variables)
 	buyerTarget := supplyChainVisibilitySideForStored(&repository.SupplyChainMatchStoredItem{
 		Item: dispatchContext.BuyerItem, Revision: dispatchContext.BuyerRevision, Evidence: dispatchContext.BuyerEvidence,
 	})
@@ -515,12 +517,21 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		SupplyChainNotificationVariableBuyerSummary:      buyerSummary,
 		SupplyChainNotificationVariableSellerSummary:     sellerSummary,
 	}
-	if fullContent {
+	if legacyFullContent {
 		fullValues, denial := dispatcher.supplyChainFullContentRuntimeValues(ctx, tenantID, dispatchContext, autoOwnerPath, now)
 		if denial != "" {
 			return SupplyChainNotificationRenderedNotification{}, "", denial, nil
 		}
 		for name, value := range fullValues {
+			runtimeValues[name] = value
+		}
+	}
+	if usesConciseVariables {
+		conciseValues, denial := dispatcher.supplyChainConciseRuntimeValues(ctx, tenantID, dispatchContext, autoOwnerPath, detailLink, now)
+		if denial != "" {
+			return SupplyChainNotificationRenderedNotification{}, "", denial, nil
+		}
+		for name, value := range conciseValues {
 			runtimeValues[name] = value
 		}
 	}
@@ -800,6 +811,30 @@ func supplyChainOutboxTemplateDetails(revision *model.SupplyChainNotificationTem
 func supplyChainOutboxVariablesUseFullContent(variables []SupplyChainNotificationVariableSchema) bool {
 	for _, variable := range variables {
 		if supplyChainNotificationVariableIsFullContent(variable.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func supplyChainOutboxVariablesUseConcise(variables []SupplyChainNotificationVariableSchema) bool {
+	for _, variable := range variables {
+		switch variable.Name {
+		case SupplyChainNotificationVariableBuyerLead, SupplyChainNotificationVariableSellerLead,
+			SupplyChainNotificationVariableBuyerEvidenceURL, SupplyChainNotificationVariableSellerEvidenceURL,
+			SupplyChainNotificationVariableBuyerConversationURL, SupplyChainNotificationVariableSellerConversationURL:
+			return true
+		}
+	}
+	return false
+}
+
+func supplyChainOutboxVariablesUseLegacyFullContent(variables []SupplyChainNotificationVariableSchema) bool {
+	for _, variable := range variables {
+		switch variable.Name {
+		case SupplyChainNotificationVariableBuyerProfile, SupplyChainNotificationVariableBuyerItems,
+			SupplyChainNotificationVariableSellerProfile, SupplyChainNotificationVariableSellerItems,
+			SupplyChainNotificationVariableMatchSummary:
 			return true
 		}
 	}

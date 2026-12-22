@@ -28,6 +28,7 @@ type SupplyChainNotificationAccountContext struct {
 	Assignment      model.SupplyChainAccountGroupAssignment
 	Account         model.ChannelAccount
 	ChannelCode     string
+	ChannelName     string
 	Snapshots       []model.SupplyChainAccountGroupSnapshot
 	ActiveTemplates map[string]*model.SupplyChainNotificationTemplateRevision
 }
@@ -456,6 +457,7 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 	}
 	if channel.ID != 0 {
 		accountContext.ChannelCode = channel.Code
+		accountContext.ChannelName = channel.Name
 	}
 	if IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Binding.AccountGroupID) && accountContext.Binding.AccountGroupVersion > 0 {
 		snapshots, snapshotErr := loadSupplyChainOwnerSnapshots(ctx, database, tenantID, accountID, accountContext.Binding.AccountGroupID, accountContext.Binding.AccountGroupVersion)

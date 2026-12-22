@@ -27,25 +27,53 @@ type SupplyChainNotificationContentItem struct {
 	Account  *SupplyChainNotificationAccountContext
 }
 
+func supplyChainOutboxTemplateVariableIsConcise(name string) bool {
+	switch name {
+	case "buyer_lead", "seller_lead", "buyer_evidence_url", "seller_evidence_url", "buyer_conversation_url", "seller_conversation_url":
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainOutboxTemplateContentVariableFlags(revision *model.SupplyChainNotificationTemplateRevision) (bool, bool) {
+	if revision == nil {
+		return false, false
+	}
+	var rawVariables []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &rawVariables); err != nil {
+		return false, false
+	}
+	concise := false
+	legacy := false
+	for _, raw := range rawVariables {
+		name := supplyChainOutboxSchemaVariableName(raw)
+		if supplyChainOutboxTemplateVariableIsConcise(name) {
+			concise = true
+			continue
+		}
+		if name == "detail_url" {
+			continue
+		}
+		legacy = true
+	}
+	return concise, legacy
+}
+
 func supplyChainOutboxTemplateRequiresFullContent(revision *model.SupplyChainNotificationTemplateRevision) bool {
 	if revision == nil {
 		return false
 	}
-	if strings.TrimSpace(revision.SensitivityPolicy) == "full_lead" {
-		return true
+	concise, legacy := supplyChainOutboxTemplateContentVariableFlags(revision)
+	if concise {
+		return legacy
 	}
-	var rawVariables []map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(revision.VariableSchemaJSON), &rawVariables); err != nil {
-		return false
-	}
-	for _, raw := range rawVariables {
-		name := supplyChainOutboxSchemaVariableName(raw)
-		switch name {
-		case "buyer_profile", "buyer_items", "seller_profile", "seller_items", "match_summary":
-			return true
-		}
-	}
-	return false
+	return strings.TrimSpace(revision.SensitivityPolicy) == "full_lead"
+}
+
+func supplyChainOutboxTemplateUsesConciseContent(revision *model.SupplyChainNotificationTemplateRevision) bool {
+	concise, legacy := supplyChainOutboxTemplateContentVariableFlags(revision)
+	return concise && !legacy
 }
 
 func supplyChainOutboxSchemaVariableName(raw map[string]json.RawMessage) string {
@@ -63,7 +91,13 @@ func supplyChainOutboxSchemaVariableName(raw map[string]json.RawMessage) string 
 }
 
 func loadSupplyChainOutboxFullContent(ctx context.Context, database *gorm.DB, tenantID uint, dispatchContext *SupplyChainOutboxDispatchContext) error {
-	if dispatchContext == nil || !supplyChainOutboxTemplateRequiresFullContent(dispatchContext.Template) {
+	if dispatchContext == nil || dispatchContext.Template == nil {
+		return nil
+	}
+	if !supplyChainOutboxTemplateRequiresFullContent(dispatchContext.Template) {
+		if supplyChainOutboxTemplateUsesConciseContent(dispatchContext.Template) {
+			return loadSupplyChainOutboxConciseContent(ctx, database, tenantID, dispatchContext)
+		}
 		return nil
 	}
 	accountCache := make(map[string]*SupplyChainNotificationAccountContext)
@@ -111,6 +145,20 @@ func loadSupplyChainOutboxFullContent(ctx context.Context, database *gorm.DB, te
 	}
 	dispatchContext.SellerItems = sellerItems
 	dispatchContext.SellerItemsOmitted = sellerOmitted
+	return nil
+}
+
+func loadSupplyChainOutboxConciseContent(ctx context.Context, database *gorm.DB, tenantID uint, dispatchContext *SupplyChainOutboxDispatchContext) error {
+	buyerCustomer, err := loadSupplyChainOutboxContentCustomer(ctx, database, tenantID, dispatchContext.BuyerItem)
+	if err != nil {
+		return err
+	}
+	sellerCustomer, err := loadSupplyChainOutboxContentCustomer(ctx, database, tenantID, dispatchContext.SellerItem)
+	if err != nil {
+		return err
+	}
+	dispatchContext.BuyerCustomer = buyerCustomer
+	dispatchContext.SellerCustomer = sellerCustomer
 	return nil
 }
 

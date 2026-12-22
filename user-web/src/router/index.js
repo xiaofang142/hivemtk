@@ -250,6 +250,26 @@ async function ensureRouteLoaded(path) {
   }
 }
 
+const readDeepLinkQueryText = (value) => {
+  const raw = Array.isArray(value) ? value[0] : value
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+function isSupplyChainEmployeeDeepLink(to) {
+  if (to.meta?.supplyChainEmployee === true || to.path === '/supplyChain/workspace' ||
+    to.path.startsWith('/supplyChain/workspace/') || to.path.startsWith('/supplyChain/leads/') ||
+    to.path.startsWith('/supply-chain/notifications/')) {
+    return true
+  }
+  if (to.path === '/customer360/list') {
+    return readDeepLinkQueryText(to.query?.id) !== '' && readDeepLinkQueryText(to.query?.tab) === 'communications'
+  }
+  if (to.path === '/messageHub/list') {
+    return ['account_id', 'conversation_id', 'sender_id'].some(key => readDeepLinkQueryText(to.query?.[key]) !== '')
+  }
+  return false
+}
+
 router.beforeEach(async (to, from, next) => {
   const userStoreEarly = useUserStore()
   const hadTokenAtGuardStart = !!userStoreEarly.token
@@ -328,7 +348,7 @@ router.beforeEach(async (to, from, next) => {
     if (userStore.role !== 'admin') {
       const personalPaths = ['/profile', '/notifications']
       const isPersonal = personalPaths.some(p => to.path === p || to.path.startsWith(p + '/'))
-      const isSupplyChainEmployeePath = to.meta?.supplyChainEmployee === true || to.path === '/supplyChain/workspace' || to.path.startsWith('/supplyChain/workspace/') || to.path.startsWith('/supplyChain/leads/') || to.path.startsWith('/supply-chain/notifications/')
+      const isSupplyChainEmployeePath = isSupplyChainEmployeeDeepLink(to)
       if (!isPersonal && !isSupplyChainEmployeePath && !permissionStore.canAccessPath(to.path)) {
         if (to.path === '/messageHub/list') {
           next({ path: permissionStore.getMenuReturnPath(undefined, to.path), replace: true })
@@ -380,6 +400,6 @@ router.afterEach(() => {
   reportClientDeviceOnce()
 })
 
-export { ensureRouteLoaded }
+export { ensureRouteLoaded, isSupplyChainEmployeeDeepLink }
 
 export default router

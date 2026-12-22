@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
@@ -231,6 +232,214 @@ func supplyChainFormatMatchSummary(pair model.SupplyChainMatchPair, scope *model
 	}
 	add("匹配数量", "1")
 	return strings.Join(lines, "\n")
+}
+
+const (
+	supplyChainCompactLeadMaxRunes      = 260
+	supplyChainCompactLeadFieldMaxRunes = 60
+)
+
+func supplyChainFormatCompactLead(
+	roleLabel string,
+	customer *model.Customer,
+	account *repository.SupplyChainNotificationAccountContext,
+	listLabel string,
+	revision model.SupplyChainItemRevision,
+) string {
+	lines := []string{roleLabel}
+	add := func(label string, value string) {
+		value = supplyChainCompactText(value, supplyChainCompactLeadFieldMaxRunes)
+		if value != "" && value != "无" {
+			lines = append(lines, label+"："+value)
+		}
+	}
+	if customer != nil {
+		add("客户", customer.Name)
+	}
+	if account != nil {
+		channel := strings.TrimSpace(account.ChannelName)
+		if channel == "" {
+			channel = strings.TrimSpace(account.ChannelCode)
+		}
+		add("渠道", channel)
+		add("账号", account.Account.Name)
+	}
+	lines = append(lines, listLabel+"：")
+	add("标题", revision.Title)
+	if strings.TrimSpace(revision.ProductServiceType) != "" &&
+		!strings.EqualFold(strings.TrimSpace(revision.ProductServiceType), strings.TrimSpace(revision.Title)) {
+		add("类型", revision.ProductServiceType)
+	}
+	add("规格", supplyChainCompactFlattenJSON(revision.SpecificationsJSON))
+	add("数量", supplyChainCompactFlattenJSON(revision.QuantityDeliveryJSON))
+	add("价格", supplyChainCompactFlattenJSON(revision.PriceJSON))
+	add("时间", supplyChainCompactFlattenJSON(revision.TimeWindowJSON))
+	add("地点", supplyChainCompactFlattenJSON(revision.LocationRemoteJSON))
+	add("约束", supplyChainCompactFlattenJSON(revision.ConstraintsJSON))
+	return supplyChainFitCompactLines(lines, supplyChainCompactLeadMaxRunes)
+}
+
+func supplyChainFitCompactLines(lines []string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(strings.Join(lines, "\n")) <= maxRunes {
+		return strings.Join(lines, "\n")
+	}
+	kept := make([]string, 0, len(lines))
+	used := 0
+	for _, line := range lines {
+		needed := utf8.RuneCountInString(line)
+		if len(kept) > 0 {
+			needed++
+		}
+		if used+needed <= maxRunes {
+			kept = append(kept, line)
+			used += needed
+			continue
+		}
+		remaining := maxRunes - used
+		if len(kept) > 0 {
+			remaining--
+		}
+		if remaining >= 8 {
+			runes := []rune(line)
+			kept = append(kept, strings.TrimSpace(string(runes[:remaining-1]))+"…")
+		}
+		break
+	}
+	return strings.Join(kept, "\n")
+}
+
+func supplyChainCompactText(value string, maxRunes int) string {
+	value = strings.Join(strings.Fields(strings.ReplaceAll(value, "\x00", "")), " ")
+	value = strings.TrimSpace(value)
+	if maxRunes <= 0 || utf8.RuneCountInString(value) <= maxRunes {
+		return value
+	}
+	runes := []rune(value)
+	return strings.TrimSpace(string(runes[:maxRunes])) + "…"
+}
+
+func supplyChainCompactFlattenJSON(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{}" || raw == "null" {
+		return ""
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return supplyChainCompactText(raw, 0)
+	}
+	parts := make([]string, 0)
+	supplyChainCompactFlattenJSONValue("", value, &parts)
+	return strings.Join(parts, "；")
+}
+
+func supplyChainCompactFlattenJSONValue(prefix string, value any, parts *[]string) {
+	switch typed := value.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if supplyChainCompactJSONKeySkipped(key) {
+				continue
+			}
+			if supplyChainCompactJSONKeyUnwrapped(key) {
+				supplyChainCompactFlattenJSONValue("", typed[key], parts)
+				continue
+			}
+			label := supplyChainCompactJSONKeyLabel(key)
+			nextPrefix := label
+			if prefix != "" {
+				nextPrefix = prefix + "." + label
+			}
+			supplyChainCompactFlattenJSONValue(nextPrefix, typed[key], parts)
+		}
+	case []any:
+		for index, item := range typed {
+			nextPrefix := fmt.Sprintf("[%d]", index)
+			if prefix != "" {
+				nextPrefix = fmt.Sprintf("%s[%d]", prefix, index)
+			}
+			supplyChainCompactFlattenJSONValue(nextPrefix, item, parts)
+		}
+	case string:
+		cleaned := supplyChainCompactText(typed, 0)
+		if cleaned != "" {
+			if prefix == "" {
+				*parts = append(*parts, cleaned)
+			} else {
+				*parts = append(*parts, prefix+"="+cleaned)
+			}
+		}
+	case json.Number:
+		if prefix == "" {
+			*parts = append(*parts, typed.String())
+		} else {
+			*parts = append(*parts, prefix+"="+typed.String())
+		}
+	case float64:
+		*parts = append(*parts, prefix+"="+strconv.FormatFloat(typed, 'f', -1, 64))
+	case bool:
+		*parts = append(*parts, prefix+"="+strconv.FormatBool(typed))
+	case nil:
+	}
+}
+
+func supplyChainCompactJSONKeySkipped(key string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	normalized = strings.ReplaceAll(normalized, "_", "")
+	normalized = strings.ReplaceAll(normalized, "-", "")
+	switch normalized {
+	case "id", "itemid", "customerid", "pairid", "evidenceid", "accountid", "sessionid",
+		"conversationid", "messageid", "authorid", "tenantid", "agentid", "bindingid",
+		"userid", "unifiedid", "sourceaccountid", "sourceconversationid", "sourcemessageid",
+		"extractiontaskid", "role", "status", "version", "revision", "tags", "tagsource",
+		"statusreason":
+		return true
+	default:
+		return false
+	}
+}
+
+func supplyChainCompactJSONKeyUnwrapped(key string) bool {
+	return strings.EqualFold(strings.TrimSpace(key), "raw")
+}
+
+func supplyChainCompactJSONKeyLabel(key string) string {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	normalized = strings.ReplaceAll(normalized, "_", "")
+	normalized = strings.ReplaceAll(normalized, "-", "")
+	switch normalized {
+	case "location":
+		return "地点"
+	case "deliverymode":
+		return "交付方式"
+	case "remote":
+		return "远程"
+	case "minquantity":
+		return "最少数量"
+	case "maxquantity":
+		return "最多数量"
+	case "minamount":
+		return "最低"
+	case "maxamount":
+		return "最高"
+	case "currency":
+		return "币种"
+	case "unit":
+		return "单位"
+	case "billingbasis":
+		return "计费"
+	case "start":
+		return "开始"
+	case "end":
+		return "结束"
+	default:
+		return key
+	}
 }
 
 func supplyChainFlattenJSONStable(raw string) string {

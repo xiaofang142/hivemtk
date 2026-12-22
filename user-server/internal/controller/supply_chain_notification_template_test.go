@@ -299,3 +299,59 @@ func TestSupplyChainNotificationTemplateControllerPreviewUsesSnakeCaseContract(t
 		}
 	}
 }
+
+func TestSupplyChainNotificationTemplateControllerBindsConciseVariablesAndLinks(t *testing.T) {
+	stub := &supplyChainNotificationTemplateServiceStub{
+		createResult: &model.SupplyChainNotificationTemplateRevision{ID: "rev-concise", TenantID: 17, TemplateKey: "wecom", Version: 4, Status: "draft"},
+		previewResult: service.SupplyChainNotificationRenderedNotification{
+			TenantID: 17, Channel: service.SupplyChainNotificationChannelWeCom, TemplateVersion: 4,
+			NotificationID: "notice-concise", EventID: "event-concise", Title: "供应链撮合线索", Body: "正文",
+		},
+	}
+	controller := NewSupplyChainNotificationTemplateController(stub)
+	body := `{
+		"template_key":"wecom","version":4,"title":"供应链撮合线索",
+		"body":"{{ buyer_lead }} {{ seller_lead }} 详情 {{ detail_url }} 买方证据 {{ buyer_evidence_url }} 卖方证据 {{ seller_evidence_url }} 买方会话 {{ buyer_conversation_url }} 卖方会话 {{ seller_conversation_url }}",
+		"variables":[
+			{"name":"buyer_lead","type":"text","required":true,"sensitivity":"internal","min_length":1,"max_length":2000},
+			{"name":"seller_lead","type":"text","required":true,"sensitivity":"internal","min_length":1,"max_length":2000},
+			{"name":"detail_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":512},
+			{"name":"buyer_evidence_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":512},
+			{"name":"seller_evidence_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":512},
+			{"name":"buyer_conversation_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":512},
+			{"name":"seller_conversation_url","type":"link","required":true,"sensitivity":"internal","min_length":1,"max_length":512}
+		],
+		"sensitivity_policy":"full_lead","render_mode":"multipart","reason":"concise"
+	}`
+	ctx, recorder := supplyChainNotificationTemplateTestContext(http.MethodPost, "/supply-chain/notification-templates", body, 17)
+	controller.Create(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("concise create should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if len(stub.createRequest.Variables) != 7 || stub.createRequest.SensitivityPolicy != "full_lead" ||
+		stub.createRequest.Variables[0].Name != "buyer_lead" || stub.createRequest.Variables[3].Name != "buyer_evidence_url" ||
+		stub.createRequest.Variables[6].Type != service.SupplyChainNotificationVariableTypeLink {
+		t.Fatalf("concise create variables not bound: %+v", stub.createRequest)
+	}
+	previewBody := `{
+		"template_key":"wecom","version":4,"notification_id":"notice-concise","event_id":"event-concise",
+		"fields":[
+			{"name":"buyer_lead","value":"买方","sensitivity":"internal","authorized":true},
+			{"name":"seller_lead","value":"卖方","sensitivity":"internal","authorized":true},
+			{"name":"detail_url","value":"https://work.example.com/#/supply-chain/notifications/event-concise/recipients/1","sensitivity":"internal","authorized":true},
+			{"name":"buyer_evidence_url","value":"https://work.example.com/#/customer360/list?id=buyer&tab=communications","sensitivity":"internal","authorized":true},
+			{"name":"seller_evidence_url","value":"https://work.example.com/#/customer360/list?id=seller&tab=communications","sensitivity":"internal","authorized":true},
+			{"name":"buyer_conversation_url","value":"https://work.example.com/#/messageHub/list?account_id=1&conversation_id=c1&sender_id=a1","sensitivity":"internal","authorized":true},
+			{"name":"seller_conversation_url","value":"https://work.example.com/#/messageHub/list?account_id=2&conversation_id=c2&sender_id=a2","sensitivity":"internal","authorized":true}
+		]
+	}`
+	ctx, recorder = supplyChainNotificationTemplateTestContext(http.MethodPost, "/supply-chain/notification-templates/preview", previewBody, 17)
+	controller.Preview(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("concise preview should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if len(stub.previewModel.Fields) != 7 || stub.previewModel.Fields[3].Name != "buyer_evidence_url" ||
+		!strings.Contains(stub.previewModel.Fields[3].Value, "/customer360/list") {
+		t.Fatalf("concise preview fields not bound: %+v", stub.previewModel.Fields)
+	}
+}

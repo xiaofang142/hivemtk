@@ -830,6 +830,7 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, RefreshRight, DataAnalysis, User } from '@element-plus/icons-vue'
 import { messageHubApi } from '@/api/messageHub'
@@ -843,6 +844,7 @@ import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
+const route = useRoute()
 
 const loading = ref(false)
 const statsLoading = ref(false)
@@ -872,6 +874,35 @@ const searchForm = reactive({
   is_group: '',
   keyword: ''
 })
+
+const routeQueryFields = ['account_id', 'conversation_id', 'sender_id']
+const readRouteQueryValue = (key) => {
+  const raw = route?.query?.[key]
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' ? value.trim() : ''
+}
+let appliedRouteQuery = null
+const applyRouteQueryFilters = () => {
+  const next = {}
+  for (const key of routeQueryFields) next[key] = readRouteQueryValue(key)
+  if (appliedRouteQuery === null) {
+    for (const key of routeQueryFields) {
+      if (next[key]) searchForm[key] = next[key]
+    }
+    appliedRouteQuery = next
+    return false
+  }
+  let changed = false
+  for (const key of routeQueryFields) {
+    if (next[key] !== appliedRouteQuery[key]) {
+      searchForm[key] = next[key]
+      changed = true
+    }
+  }
+  appliedRouteQuery = next
+  return changed
+}
+applyRouteQueryFilters()
 
 const pagination = reactive({ page: 1, pageSize: 20, total: 0 })
 
@@ -1056,6 +1087,15 @@ const fetchMessageList = async () => {
     if (!disposed && version === listVersion) loading.value = false
   }
 }
+
+watch(
+  () => routeQueryFields.map(key => readRouteQueryValue(key)).join('\u0000'),
+  () => {
+    if (!applyRouteQueryFilters()) return
+    pagination.page = 1
+    fetchMessageList()
+  }
+)
 
 const handleSearch = () => {
   pagination.page = 1

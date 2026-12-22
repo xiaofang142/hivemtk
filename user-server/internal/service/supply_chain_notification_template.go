@@ -41,6 +41,15 @@ const (
 )
 
 const (
+	SupplyChainNotificationVariableBuyerLead             = "buyer_lead"
+	SupplyChainNotificationVariableSellerLead            = "seller_lead"
+	SupplyChainNotificationVariableBuyerEvidenceURL      = "buyer_evidence_url"
+	SupplyChainNotificationVariableSellerEvidenceURL     = "seller_evidence_url"
+	SupplyChainNotificationVariableBuyerConversationURL  = "buyer_conversation_url"
+	SupplyChainNotificationVariableSellerConversationURL = "seller_conversation_url"
+)
+
+const (
 	supplyChainNotificationFullContentVariableMaxLength = 200000
 	supplyChainNotificationMultipartMaxPages            = 20
 )
@@ -512,8 +521,8 @@ func validateSupplyChainNotificationFieldValue(
 			return supplyChainNotificationTemplateError(ErrSupplyChainNotificationVariableTypeMismatch, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
 		}
 	case SupplyChainNotificationVariableTypeLink:
-		if snapshot.SensitivityPolicy == SupplyChainNotificationSensitivityPolicyFullLead && variable.Name == SupplyChainNotificationDispatchVariableDetailURL {
-			if !validSupplyChainNotificationFullLeadLink(field.Value) {
+		if snapshot.SensitivityPolicy == SupplyChainNotificationSensitivityPolicyFullLead && supplyChainNotificationVariableIsFullLeadLink(variable.Name) {
+			if !validSupplyChainNotificationFullLeadLinkForVariable(variable.Name, field.Value) {
 				return supplyChainNotificationTemplateError(ErrSupplyChainNotificationLinkInvalid, snapshot.TenantID, snapshot.Channel, snapshot.Version, variable.Name)
 			}
 			break
@@ -701,17 +710,57 @@ func validSupplyChainNotificationLink(value string) bool {
 }
 
 func validSupplyChainNotificationFullLeadLink(value string) bool {
+	return validSupplyChainNotificationFullLeadLinkForVariable(SupplyChainNotificationDispatchVariableDetailURL, value)
+}
+
+func supplyChainNotificationVariableIsFullLeadLink(name string) bool {
+	_, exists := supplyChainNotificationFullLeadLinkFragmentPrefix(name)
+	return exists
+}
+
+func supplyChainNotificationFullLeadLinkFragmentPrefix(name string) (string, bool) {
+	switch name {
+	case SupplyChainNotificationDispatchVariableDetailURL:
+		return "/supply-chain/notifications/", true
+	case SupplyChainNotificationVariableBuyerEvidenceURL, SupplyChainNotificationVariableSellerEvidenceURL:
+		return "/customer360/list", true
+	case SupplyChainNotificationVariableBuyerConversationURL, SupplyChainNotificationVariableSellerConversationURL:
+		return "/messageHub/list", true
+	default:
+		return "", false
+	}
+}
+
+func validSupplyChainNotificationFullLeadLinkForVariable(name string, value string) bool {
 	if !validSupplyChainNotificationLink(value) {
+		return false
+	}
+	prefix, exists := supplyChainNotificationFullLeadLinkFragmentPrefix(name)
+	if !exists {
 		return false
 	}
 	parsed, err := url.Parse(value)
 	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil {
 		return false
 	}
-	if !strings.HasPrefix(parsed.Fragment, "/supply-chain/notifications/") {
+	if strings.HasPrefix(parsed.Fragment, "/supply-chain/notifications/") {
+		return validSupplyChainNotificationFragment(parsed.Fragment)
+	}
+	if !strings.HasPrefix(parsed.Fragment, prefix) || !validSupplyChainNotificationFragment(parsed.Fragment) {
 		return false
 	}
-	return validSupplyChainNotificationFragment(parsed.Fragment)
+	fragment, err := url.ParseRequestURI(parsed.Fragment)
+	if err != nil || fragment.Host != "" || fragment.User != nil || !validSupplyChainNotificationPathSegments(fragment.Path) {
+		return false
+	}
+	switch name {
+	case SupplyChainNotificationVariableBuyerEvidenceURL, SupplyChainNotificationVariableSellerEvidenceURL:
+		return fragment.Path == "/customer360/list"
+	case SupplyChainNotificationVariableBuyerConversationURL, SupplyChainNotificationVariableSellerConversationURL:
+		return fragment.Path == "/messageHub/list"
+	default:
+		return true
+	}
 }
 
 func validSupplyChainNotificationPathSegments(path string) bool {
@@ -843,13 +892,36 @@ var supplyChainNotificationRuntimeVariableTypes = map[string]map[SupplyChainNoti
 		SupplyChainNotificationVariableTypeText:   true,
 		SupplyChainNotificationVariableTypeString: true,
 	},
+	SupplyChainNotificationVariableBuyerLead: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	SupplyChainNotificationVariableSellerLead: {
+		SupplyChainNotificationVariableTypeText:   true,
+		SupplyChainNotificationVariableTypeString: true,
+	},
+	SupplyChainNotificationVariableBuyerEvidenceURL: {
+		SupplyChainNotificationVariableTypeLink: true,
+	},
+	SupplyChainNotificationVariableSellerEvidenceURL: {
+		SupplyChainNotificationVariableTypeLink: true,
+	},
+	SupplyChainNotificationVariableBuyerConversationURL: {
+		SupplyChainNotificationVariableTypeLink: true,
+	},
+	SupplyChainNotificationVariableSellerConversationURL: {
+		SupplyChainNotificationVariableTypeLink: true,
+	},
 }
 
 func supplyChainNotificationVariableIsFullContent(name string) bool {
 	switch name {
 	case SupplyChainNotificationVariableBuyerProfile, SupplyChainNotificationVariableBuyerItems,
 		SupplyChainNotificationVariableSellerProfile, SupplyChainNotificationVariableSellerItems,
-		SupplyChainNotificationVariableMatchSummary:
+		SupplyChainNotificationVariableMatchSummary,
+		SupplyChainNotificationVariableBuyerLead, SupplyChainNotificationVariableSellerLead,
+		SupplyChainNotificationVariableBuyerEvidenceURL, SupplyChainNotificationVariableSellerEvidenceURL,
+		SupplyChainNotificationVariableBuyerConversationURL, SupplyChainNotificationVariableSellerConversationURL:
 		return true
 	default:
 		return false
@@ -962,7 +1034,14 @@ func supplyChainNotificationRuntimeExampleValue(variable SupplyChainNotification
 	switch variable.Type {
 	case SupplyChainNotificationVariableTypeLink:
 		if policy == SupplyChainNotificationSensitivityPolicyFullLead {
-			return "https://example.com/#/supply-chain/notifications/template-validation/recipients/1", true
+			switch variable.Name {
+			case SupplyChainNotificationVariableBuyerEvidenceURL, SupplyChainNotificationVariableSellerEvidenceURL:
+				return "https://example.com/#/customer360/list?id=template-validation&tab=communications", true
+			case SupplyChainNotificationVariableBuyerConversationURL, SupplyChainNotificationVariableSellerConversationURL:
+				return "https://example.com/#/messageHub/list?account_id=template-validation&conversation_id=template-validation&sender_id=template-validation", true
+			default:
+				return "https://example.com/#/supply-chain/notifications/template-validation/recipients/1", true
+			}
 		}
 		return "/" + strings.Repeat("a", length-1), true
 	case SupplyChainNotificationVariableTypeText, SupplyChainNotificationVariableTypeString:
