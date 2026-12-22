@@ -23,7 +23,7 @@
       />
 
       <div
-        v-if="guide"
+        v-if="guide && list.length > 0"
         class="guide"
       >
         <span class="guide-label">付款指引</span>
