@@ -226,7 +226,9 @@
         >
           <el-input
             v-model="form.api_secret"
-            type="text"
+            type="password"
+            show-password
+            autocomplete="new-password"
             :placeholder="isEdit ? $t('留空则保留原密钥') : ''"
           />
         </el-form-item>
@@ -545,7 +547,7 @@ const editIntegration = (row) => {
     platform: row.platform,
     account_name: row.account_name || '',
     api_key: row.api_key || '',
-    api_secret: row.api_secret || '',
+    api_secret: '',
     webhook_url: row.webhook_url || '',
     config: prettyConfig(row.config)
   }
@@ -598,11 +600,23 @@ const submitForm = async () => {
   })
 }
 
+const syncStats = () => {
+  const accounts = integrations.value
+  const enabledCount = accounts.filter(a => a.status === 1).length
+  stats.value = {
+    enabled: enabledCount,
+    disabled: accounts.length - enabledCount,
+    platforms: new Set(accounts.map(a => a.platform).filter(Boolean)).size,
+    total: accounts.length
+  }
+}
+
 const toggleIntegration = async (row, nextStatus) => {
   togglingId.value = row.id
   try {
     await toggleIntegrationStatus(row.id, nextStatus)
     row.status = nextStatus
+    syncStats()
     ElMessage.success(i18n.global.t('状态已更新'))
   } catch (error) {
     if (!isUserReportedError(error)) ElMessage.error(error?.message || i18n.global.t('状态更新失败'))
