@@ -106,6 +106,7 @@
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCapabilityCell, listCapabilityCells } from '@/api/capabilityAdmin'
+import { fmtTime } from '@/utils/time'
 
 const { t } = useI18n()
 const cellKey = ({ product, region, action, carrier }) => [product, region, action, carrier].join('/')
@@ -244,7 +245,7 @@ const fields = computed(() => {
     { label: t('capabilityAdmin.observedDocs'), value: result.observed_documentation_version },
     { label: t('capabilityAdmin.limits'), value: result.state_limits?.join(', ') },
     { label: t('capabilityAdmin.reason'), value: result.reason_code },
-    { label: t('capabilityAdmin.validUntil'), value: result.valid_until }
+    { label: t('capabilityAdmin.validUntil'), value: fmtTime(result.valid_until) }
   ].map(field => ({ ...field, value: field.value || '—' }))
 })
 

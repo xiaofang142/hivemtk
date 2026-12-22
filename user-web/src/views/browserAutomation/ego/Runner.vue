@@ -141,9 +141,9 @@
         >
           <template #default="{ row }">
             <el-button
+              v-if="!row.revoked_at"
               size="small"
               type="danger"
-              :disabled="!!row.revoked_at"
               @click="onRevoke(row)"
             >
               撤销

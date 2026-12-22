@@ -666,7 +666,10 @@ const healthScoreTextClass = (score) => {
 
 const formatTime = (iso) => {
   if (!iso) return '-'
-  return new Date(iso).toLocaleString('zh-CN')
+  if (typeof iso === 'string' && /^0001-01-01/.test(iso.trim())) return '-'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime()) || d.getFullYear() <= 1) return '-'
+  return d.toLocaleString('zh-CN')
 }
 
 const loadAccountList = async () => {
