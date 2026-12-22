@@ -1212,3 +1212,34 @@ func TestEvaluateSupplyChainMatchHardConstraintsUseListingFacts(t *testing.T) {
 		}
 	})
 }
+
+func TestEvaluateSupplyChainMatchIgnoresBudgetPhraseInHardConstraints(t *testing.T) {
+	now := time.Now()
+	buyer := supplyChainMatchTestBuyer()
+	buyer.Category = "宠物美容上门服务"
+	buyer.Title = "上海浦东宠物美容上门服务需求"
+	buyer.Description = "需要上海浦东宠物美容上门服务，每次预算300元，周末可以上门。"
+	buyer.Location = "上海浦东"
+	buyer.DeliveryMode = SupplyChainMatchDeliveryOnsiteRequired
+	buyer.HardConstraints = []string{"上海浦东", "每次预算300元"}
+	buyer.Budget = SupplyChainMatchPrice{Status: SupplyChainMatchPriceQuoted, MinAmount: "300", MaxAmount: "300", Currency: "CNY", Unit: "次", BillingBasis: "每次"}
+	seller := supplyChainMatchTestSeller()
+	seller.Category = "宠物美容服务"
+	seller.Title = "上海浦东宠物美容上门服务"
+	seller.Description = "提供上海浦东宠物美容上门服务，每次280元，周末可以上门。"
+	seller.Location = "上海浦东"
+	seller.DeliveryMode = SupplyChainMatchDeliveryOnsiteOnly
+	seller.Price = SupplyChainMatchPrice{Status: SupplyChainMatchPriceQuoted, MinAmount: "280", MaxAmount: "280", Currency: "CNY", Unit: "次", BillingBasis: "每次"}
+	result, err := EvaluateSupplyChainMatch(buyer, seller, now)
+	if err != nil {
+		t.Fatalf("evaluation failed: %v", err)
+	}
+	if result.Classification == SupplyChainMatchClassificationIncompatible || result.RankingGroup == SupplyChainMatchRankingGroupExcluded {
+		t.Fatalf("budget phrase in hard constraints must not exclude affordable seller: %+v", result)
+	}
+	for _, reason := range result.Reasons {
+		if reason.Code == SupplyChainMatchReasonHardConstraintsUnmet {
+			t.Fatalf("budget phrase must be handled by structured price evaluation: %+v", result.Reasons)
+		}
+	}
+}

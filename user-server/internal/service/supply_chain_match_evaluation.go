@@ -720,7 +720,7 @@ func supplyChainHardConstraintsSatisfied(constraints, tokens []string) bool {
 	}
 	for _, constraint := range constraints {
 		required := strings.ToLower(strings.TrimSpace(constraint))
-		if required == "" {
+		if required == "" || supplyChainHardConstraintCoveredByStructuredPrice(required) {
 			continue
 		}
 		matched := false
@@ -735,6 +735,15 @@ func supplyChainHardConstraintsSatisfied(constraints, tokens []string) bool {
 		}
 	}
 	return true
+}
+
+func supplyChainHardConstraintCoveredByStructuredPrice(constraint string) bool {
+	for _, marker := range []string{"预算", "报价", "价格", "费用", "免费", "面议", "元/", "元每", "元"} {
+		if strings.Contains(constraint, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func evaluateSupplyChainMatchTimeWindow(buyer SupplyChainMatchBuyerFact, seller SupplyChainMatchSellerFact, reasons *supplyChainMatchReasonSet) {
