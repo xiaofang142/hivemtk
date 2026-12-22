@@ -96,7 +96,8 @@ func (executor *supplyChainQueryRouteExecutor) QuerySupplyChainView(ctx context.
 		ViewerUserID: userID, AccountIDs: dataAccounts,
 		AccountID: view.AccountID, CustomerID: queryCustomerID, ItemID: view.ItemID,
 		Role: view.Role, Status: view.Status, MessageID: view.MessageID,
-		IncludeHistorical: view.IncludeHistorical,
+		IncludeHistorical:        view.IncludeHistorical,
+		IncludeMatchCounterparts: view.Surface == service.SupplyChainQuerySurfaceCustomer360,
 	})
 	if err != nil {
 		logger.Ctx(ctx).Error().Err(err).Uint("tenant_id", tenantID).Uint("viewer_user_id", userID).Msg("[SupplyChainQuery] load data failed")

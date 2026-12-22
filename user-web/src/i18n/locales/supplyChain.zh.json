@@ -190,6 +190,21 @@
       "search": "客户搜索",
       "chat": "沟通记录"
     },
+    "assistant": {
+      "button": "助手问答",
+      "title": "供应链助手",
+      "hint": "在当前账号和客户权限内只读查询供需、匹配、供应商、服务商与客户知识，并返回可回查证据。",
+      "questionPlaceholder": "例如：谁能承接这条上海徐汇区家教需求？",
+      "ask": "提问",
+      "questionRequired": "请输入问题",
+      "askFailed": "助手请求失败",
+      "evidence": "证据",
+      "status": {
+        "ok": "已基于证据回答",
+        "degraded_no_evidence": "证据不足，未生成结论",
+        "model_unavailable": "模型暂不可用"
+      }
+    },
     "common": {
       "id": "ID",
       "customerId": "客户 ID",

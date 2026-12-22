@@ -190,6 +190,21 @@
       "search": "Customer Search",
       "chat": "Chat Messages"
     },
+    "assistant": {
+      "button": "Ask Assistant",
+      "title": "Supply-Chain Assistant",
+      "hint": "Read-only supply, demand, match, supplier, provider, and customer knowledge queries within your current account and customer scope, with verifiable evidence.",
+      "questionPlaceholder": "For example: who can fulfill this Shanghai Xuhui tutoring request?",
+      "ask": "Ask",
+      "questionRequired": "Enter a question",
+      "askFailed": "Assistant request failed",
+      "evidence": "Evidence",
+      "status": {
+        "ok": "Answered from evidence",
+        "degraded_no_evidence": "Insufficient evidence; no conclusion generated",
+        "model_unavailable": "Model unavailable"
+      }
+    },
     "common": {
       "id": "ID",
       "customerId": "Customer ID",

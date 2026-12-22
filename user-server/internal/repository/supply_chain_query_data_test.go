@@ -473,6 +473,67 @@ func TestSupplyChainQueryDataProviderScopesTenantAndProjectsOnlyAuthorizedItems(
 	}
 }
 
+func TestSupplyChainQueryDataProviderIncludesAuthorizedMatchCounterpartsForCustomer360(t *testing.T) {
+	database := supplyChainQueryTestDatabase(t)
+	createSupplyChainQueryFixture(t, database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	viewerAccounts := []string{"account-a", "account-b", "account-c"}
+	proofStub := &supplyChainQueryProofStub{resolve: supplyChainQueryAllowedProofResolver(
+		map[string]bool{"account-a": true, "account-b": true, "account-c": true},
+		map[string]bool{"customer-jia": true, "customer-yi": true, "customer-bing": true},
+	)}
+	provider := repository.NewSupplyChainQueryDataProviderWithDB(database, proofStub)
+	withoutCounterparts, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts, CustomerID: "customer-jia",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(withoutCounterparts.Items) != 2 || len(withoutCounterparts.Pairs) != 0 {
+		t.Fatalf("default customer load must not include counterpart items: items=%+v pairs=%+v", withoutCounterparts.Items, withoutCounterparts.Pairs)
+	}
+	withCounterparts, err := provider.LoadSupplyChainQueryData(ctx, 71, repository.SupplyChainQueryDataRequest{
+		ViewerUserID: 1001, AccountIDs: viewerAccounts, CustomerID: "customer-jia", IncludeMatchCounterparts: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedItemIDs := make(map[string]bool, len(withCounterparts.Items))
+	for _, item := range withCounterparts.Items {
+		loadedItemIDs[item.ItemID] = true
+	}
+	if len(withCounterparts.Items) != 3 || !loadedItemIDs["item-buyer-1"] || !loadedItemIDs["item-seller-1"] || loadedItemIDs["item-seller-hidden"] {
+		t.Fatalf("counterpart context must contain only authorized in-scope counterpart: %+v", withCounterparts.Items)
+	}
+	if len(withCounterparts.Pairs) != 1 || withCounterparts.Pairs[0].PairID != "pair-visible" {
+		t.Fatalf("counterpart context must include visible pair only: %+v", withCounterparts.Pairs)
+	}
+	projection := supplyChainQueryProjectionFromData(
+		t, withCounterparts, 71, 1001, viewerAccounts, service.SupplyChainQuerySurfaceCustomer360,
+		&service.SupplyChainQueryTarget{CustomerID: "customer-jia"}, supplyChainQueryDefaultPagination(), false,
+	)
+	if projection.Buyer.TotalItems != 2 || projection.Seller.TotalItems != 0 {
+		t.Fatalf("customer360 target must return only target customer's items: buyer=%+v seller=%+v", projection.Buyer, projection.Seller)
+	}
+	var matchedBuyer *service.SupplyChainQueryProjectedItem
+	for index := range projection.Buyer.Items {
+		if projection.Buyer.Items[index].ItemID == "item-buyer-1" {
+			matchedBuyer = &projection.Buyer.Items[index]
+		}
+	}
+	if matchedBuyer == nil || matchedBuyer.VisibleMatchCount != 1 || len(matchedBuyer.Matches) != 1 ||
+		matchedBuyer.Matches[0].PairID != "pair-visible" || matchedBuyer.Matches[0].Counterpart.ItemID != "item-seller-1" ||
+		matchedBuyer.Matches[0].Counterpart.CustomerName != "卖方乙" || matchedBuyer.Matches[0].Counterpart.Title != "投流报价" {
+		t.Fatalf("customer360 target must keep authorized visible match: %+v", matchedBuyer)
+	}
+	rendered := supplyChainQueryRendered(projection)
+	for _, hidden := range []string{"item-seller-hidden", "隐藏卖方戊", "pair-hidden", "pair-invalidated"} {
+		if strings.Contains(rendered, hidden) {
+			t.Fatalf("customer360 projection leaked hidden content %q: %s", hidden, rendered)
+		}
+	}
+}
+
 func TestSupplyChainQueryDataProviderFailsClosedWithoutProofsAndRestrictsTargets(t *testing.T) {
 	database := supplyChainQueryTestDatabase(t)
 	createSupplyChainQueryFixture(t, database)

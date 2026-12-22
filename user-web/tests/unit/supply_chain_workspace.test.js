@@ -15,7 +15,8 @@ const supplyChainApi = vi.hoisted(() => ({
   markSupplyChainNotificationRead: vi.fn(),
   openSupplyChainLead: vi.fn(),
   clickSupplyChainSource: vi.fn(),
-  recordSupplyChainEmployeeAction: vi.fn()
+  recordSupplyChainEmployeeAction: vi.fn(),
+  askCrmAssistant: vi.fn()
 }))
 
 vi.mock('@/api/supplyChain', () => supplyChainApi)
@@ -234,12 +235,56 @@ beforeEach(() => {
   supplyChainApi.openSupplyChainLead.mockResolvedValue({ id: 'action-open' })
   supplyChainApi.clickSupplyChainSource.mockResolvedValue({ id: 'action-source' })
   supplyChainApi.recordSupplyChainEmployeeAction.mockResolvedValue({ id: 'action-business' })
+  supplyChainApi.askCrmAssistant.mockResolvedValue({ session_id: 'assistant-session-1', status: 'ok', text: '', evidence: [] })
 })
 
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   vi.restoreAllMocks()
+})
+
+describe('供应链智能体工作台：助手问答入口', () => {
+  it('用户可在工作台提问并展示只读证据与降级状态', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="assistant-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="assistant-panel"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="assistant-question"]').setValue('徐汇区小学英语一对一家教哪条卖方服务可以承接？')
+    supplyChainApi.askCrmAssistant.mockResolvedValueOnce({
+      session_id: 'assistant-session-1',
+      status: 'ok',
+      text: '证据显示卖方仅提供小班课，不提供一对一。',
+      evidence: [
+        { ref: 'supply_chain_match:pair-1', source: 'supply_chain_matches', snippet: '小班课服务', permission_status: 'allowed' }
+      ]
+    })
+    await wrapper.get('[data-testid="assistant-ask"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.askCrmAssistant).toHaveBeenCalledWith({
+      question: '徐汇区小学英语一对一家教哪条卖方服务可以承接？',
+      session_id: undefined
+    })
+    expect(wrapper.get('[data-testid="assistant-answer"]').text()).toContain('已基于证据回答')
+    expect(wrapper.get('[data-testid="assistant-answer"]').text()).toContain('证据显示卖方仅提供小班课')
+    expect(wrapper.get('[data-testid="assistant-evidence"]').text()).toContain('小班课服务')
+    expect(wrapper.get('[data-testid="assistant-evidence"]').text()).toContain('supply_chain_match:pair-1')
+
+    await wrapper.get('[data-testid="assistant-question"]').setValue('继续追问')
+    supplyChainApi.askCrmAssistant.mockResolvedValueOnce({
+      session_id: 'assistant-session-1',
+      status: 'degraded_no_evidence',
+      text: '',
+      evidence: []
+    })
+    await wrapper.get('[data-testid="assistant-ask"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.askCrmAssistant).toHaveBeenLastCalledWith({
+      question: '继续追问',
+      session_id: 'assistant-session-1'
+    })
+    expect(wrapper.get('[data-testid="assistant-answer"]').text()).toContain('证据不足，未生成结论')
+    expect(wrapper.find('[data-testid="assistant-evidence"]').exists()).toBe(false)
+  })
 })
 
 describe('供应链智能体工作台：需求/服务库', () => {
@@ -602,6 +647,8 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     expect(timelineText).toContain('联系')
     expect(timelineText).toContain('已认领 → 已联系')
     expect(timelineText).not.toContain('unhandled')
+    expect(timelineText).not.toContain('· read')
+    expect(timelineText).not.toContain('· opened')
   })
 
   it('加载真实通知详情并记录 opened、已读记录 read，均不改变业务状态', async () => {

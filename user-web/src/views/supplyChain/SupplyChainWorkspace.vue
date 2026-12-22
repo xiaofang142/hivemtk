@@ -25,8 +25,87 @@
         >
           {{ t(`supplyChain.workspace.modes.${mode}`) }}
         </el-button>
+        <el-button
+          :type="assistant.open ? 'primary' : 'default'"
+          data-testid="assistant-toggle"
+          @click="toggleAssistant"
+        >
+          {{ t('supplyChain.workspace.assistant.button') }}
+        </el-button>
       </div>
     </div>
+
+    <el-card
+      v-if="!isEmbedded && assistant.open"
+      class="section-gap"
+      shadow="never"
+      data-testid="assistant-panel"
+    >
+      <template #header>
+        <div class="card-head">
+          <div>
+            <span class="card-title">{{ t('supplyChain.workspace.assistant.title') }}</span>
+            <span class="card-hint">{{ t('supplyChain.workspace.assistant.hint') }}</span>
+          </div>
+        </div>
+      </template>
+      <div class="filter-row">
+        <el-input
+          v-model="assistant.question"
+          data-testid="assistant-question"
+          :placeholder="t('supplyChain.workspace.assistant.questionPlaceholder')"
+          clearable
+          style="flex: 1; min-width: 260px"
+          @keyup.enter="askAssistant"
+        />
+        <el-button
+          type="primary"
+          :loading="assistant.loading"
+          :disabled="!assistant.question.trim()"
+          data-testid="assistant-ask"
+          @click="askAssistant"
+        >
+          {{ t('supplyChain.workspace.assistant.ask') }}
+        </el-button>
+      </div>
+      <el-alert
+        v-if="assistant.error"
+        data-testid="assistant-error"
+        :title="assistant.error"
+        type="error"
+        :closable="false"
+        show-icon
+        class="section-gap"
+      />
+      <div
+        v-if="assistant.status"
+        class="detail-block"
+        data-testid="assistant-answer"
+      >
+        <div class="muted">
+          {{ assistantStatusText(assistant.status) }}
+        </div>
+        <div v-if="assistant.answer">
+          {{ assistant.answer }}
+        </div>
+      </div>
+      <div
+        v-if="assistant.evidence.length"
+        data-testid="assistant-evidence"
+      >
+        <div class="detail-label">
+          {{ t('supplyChain.workspace.assistant.evidence') }} ({{ assistant.evidence.length }})
+        </div>
+        <div
+          v-for="entry in assistant.evidence"
+          :key="entry.ref"
+          class="evidence-line"
+        >
+          <span>{{ entry.snippet || t('supplyChain.workspace.common.unset') }}</span>
+          <span class="muted">{{ entry.ref }} · {{ entry.source }} · {{ entry.permission_status }}</span>
+        </div>
+      </div>
+    </el-card>
 
     <el-alert
       v-if="loadError"
@@ -1506,6 +1585,53 @@ const allModes = [...visibleModes, 'lead']
 const itemStatuses = ['active', 'review_required', 'paused', 'fulfilled', 'withdrawn', 'expired', 'archived']
 const pageSize = 20
 const loadError = ref('')
+const assistant = reactive({
+  open: false,
+  question: '',
+  sessionId: '',
+  loading: false,
+  status: '',
+  answer: '',
+  evidence: [],
+  error: ''
+})
+
+function toggleAssistant() {
+  assistant.open = !assistant.open
+}
+
+function assistantStatusText(status) {
+  const key = `supplyChain.workspace.assistant.status.${status}`
+  const label = t(key)
+  return label === key ? (status || t('supplyChain.workspace.common.unset')) : label
+}
+
+async function askAssistant() {
+  const question = assistant.question.trim()
+  if (!question) {
+    ElMessage.warning(t('supplyChain.workspace.assistant.questionRequired'))
+    return
+  }
+  assistant.loading = true
+  assistant.error = ''
+  try {
+    const payload = await supplyChainApi.askCrmAssistant({
+      question,
+      session_id: assistant.sessionId || undefined
+    })
+    assistant.sessionId = payload?.session_id || assistant.sessionId
+    assistant.status = payload?.status || ''
+    assistant.answer = typeof payload?.text === 'string' ? payload.text : ''
+    assistant.evidence = Array.isArray(payload?.evidence) ? payload.evidence : []
+  } catch (error) {
+    assistant.error = errorText(error, 'supplyChain.workspace.assistant.askFailed')
+    assistant.status = ''
+    assistant.answer = ''
+    assistant.evidence = []
+  } finally {
+    assistant.loading = false
+  }
+}
 
 function queryText(value) {
   if (Array.isArray(value)) return value[0] || ''
@@ -2067,14 +2193,19 @@ function normalizeLeadTimeline(payload) {
   if (!Array.isArray(payload)) return []
   return payload
     .filter(entry => entry && typeof entry === 'object' && typeof entry.action === 'string' && entry.action)
-    .map((entry, index) => ({
-      id: typeof entry.id === 'string' && entry.id ? entry.id : `lead-history-${index + 1}`,
-      action: entry.action,
-      before: normalizeLeadState(entry.before_state),
-      after: normalizeLeadState(entry.after_state),
-      reason: typeof entry.reason === 'string' ? entry.reason : '',
-      time: entry.occurred_at || entry.created_at || ''
-    }))
+    .map((entry, index) => {
+      const action = entry.action
+      const rawReason = typeof entry.reason === 'string' ? entry.reason.trim() : ''
+      const observation = ['read', 'opened', 'source_clicked', 'evidence_accessed'].includes(action)
+      return {
+        id: typeof entry.id === 'string' && entry.id ? entry.id : `lead-history-${index + 1}`,
+        action,
+        before: normalizeLeadState(entry.before_state),
+        after: normalizeLeadState(entry.after_state),
+        reason: rawReason && rawReason !== action && !observation ? rawReason : '',
+        time: entry.occurred_at || entry.created_at || ''
+      }
+    })
 }
 
 function normalizeLeadDetail(payload) {

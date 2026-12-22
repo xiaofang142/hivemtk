@@ -25,6 +25,8 @@ func TestSupplyChainQueryDataProviderMatchesCanonicalCustomerThroughSourceSender
 		&model.SupplyChainItem{},
 		&model.SupplyChainItemRevision{},
 		&model.SupplyChainItemEvidence{},
+		&model.SupplyChainMatchPair{},
+		&model.SupplyChainTask{},
 	)
 	if err := tenancyidx.InitTenantRegistry(database); err != nil {
 		t.Fatal(err)

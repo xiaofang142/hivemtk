@@ -23,15 +23,16 @@ var (
 )
 
 type SupplyChainQueryDataRequest struct {
-	ViewerUserID      uint
-	AccountIDs        []string
-	AccountID         string
-	CustomerID        string
-	ItemID            string
-	Role              string
-	Status            string
-	MessageID         string
-	IncludeHistorical bool
+	ViewerUserID             uint
+	AccountIDs               []string
+	AccountID                string
+	CustomerID               string
+	ItemID                   string
+	Role                     string
+	Status                   string
+	MessageID                string
+	IncludeHistorical        bool
+	IncludeMatchCounterparts bool
 }
 
 type SupplyChainQueryTenantProof struct {
@@ -184,6 +185,12 @@ func (provider *SupplyChainQueryDataProvider) LoadSupplyChainQueryData(ctx conte
 	items, err := provider.loadSupplyChainQueryItems(ctx, tenantID, request.AccountIDs, role, status, accountAliases, customerID, itemID, request.IncludeHistorical)
 	if err != nil {
 		return nil, err
+	}
+	if request.IncludeMatchCounterparts && customerID != "" {
+		items, err = provider.appendSupplyChainQueryMatchCounterpartItems(ctx, tenantID, request.AccountIDs, items, request.IncludeHistorical)
+		if err != nil {
+			return nil, err
+		}
 	}
 	itemMap := make(map[string]SupplyChainQueryDataItem, len(items))
 	for index := range items {
@@ -483,6 +490,71 @@ func supplyChainQueryItemHistorical(item model.SupplyChainItem, now time.Time) b
 		return true
 	}
 	return false
+}
+
+func (provider *SupplyChainQueryDataProvider) appendSupplyChainQueryMatchCounterpartItems(
+	ctx context.Context,
+	tenantID uint,
+	accountIDs []string,
+	items []SupplyChainQueryDataItem,
+	includeHistorical bool,
+) ([]SupplyChainQueryDataItem, error) {
+	if len(items) == 0 {
+		return items, nil
+	}
+	scopedAccounts := uniqueSupplyChainQueryStrings(accountIDs)
+	if len(scopedAccounts) == 0 {
+		return items, nil
+	}
+	existing := make(map[string]bool, len(items))
+	itemIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		existing[item.ItemID] = true
+		itemIDs = append(itemIDs, item.ItemID)
+	}
+	var pairs []model.SupplyChainMatchPair
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND invalidated_at IS NULL AND status IN ?", tenantID, []string{"notified", "accepted"}).
+		Where("(buyer_item_id IN ? OR seller_item_id IN ?)", itemIDs, itemIDs).
+		Order("id ASC").
+		Find(&pairs).Error; err != nil {
+		return nil, err
+	}
+	neededIDs := make([]string, 0)
+	for _, pair := range pairs {
+		for _, itemID := range []string{pair.BuyerItemID, pair.SellerItemID} {
+			itemID = strings.TrimSpace(itemID)
+			if itemID != "" && !existing[itemID] {
+				existing[itemID] = true
+				neededIDs = append(neededIDs, itemID)
+			}
+		}
+	}
+	if len(neededIDs) == 0 {
+		return items, nil
+	}
+	var rows []model.SupplyChainItem
+	if err := provider.database.WithContext(ctx).
+		Where("tenant_id = ? AND id IN ? AND source_account_id IN ?", tenantID, neededIDs, scopedAccounts).
+		Order("customer_id ASC").Order("id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	for _, row := range rows {
+		historical := supplyChainQueryItemHistorical(row, now)
+		if historical && !includeHistorical {
+			continue
+		}
+		items = append(items, SupplyChainQueryDataItem{
+			ItemID: row.ID, CustomerID: row.CustomerID, Role: row.Role, SourceAccountID: row.SourceAccountID,
+			Location: "", ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil,
+			Historical: historical, Status: row.Status, CurrentRevision: row.CurrentRevision,
+			SubstantiveRevision: row.SubstantiveRevision,
+			Evidence:            []SupplyChainQueryDataEvidence{},
+		})
+	}
+	return items, nil
 }
 
 func (provider *SupplyChainQueryDataProvider) attachSupplyChainQueryRevisionDetails(ctx context.Context, tenantID uint, items []SupplyChainQueryDataItem) error {
