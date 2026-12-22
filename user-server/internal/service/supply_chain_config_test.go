@@ -308,6 +308,67 @@ func TestSupplyChainConfigService_SystemPromptNormalizationAndPreservation(t *te
 	}
 }
 
+func TestSupplyChainConfigService_MatchingPromptNormalizationAndPreservation(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	stub := &configRepositoryStub{admin: true}
+	configService := service.NewSupplyChainConfigService(stub)
+	created, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "  匹配提示词智能体  ", MatchingPrompt: "  排序偏好  ", SystemPrompt: " 抽取提示 ", Reason: "  创建  ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.MatchingPrompt != "排序偏好" || stub.createdAgent.MatchingPrompt != "排序偏好" || created.SystemPrompt != "抽取提示" {
+		t.Fatalf("create must trim matching prompt independently, got response=%+v stored=%+v", created, stub.createdAgent)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "启用",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !stub.updatedAgent.PreserveMatchingPrompt || !stub.updatedAgent.PreserveSystemPrompt {
+		t.Fatalf("omitted matching prompt must preserve existing prompt, got %+v", stub.updatedAgent)
+	}
+	nextPrompt := "  优先高预算  "
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "更新", MatchingPrompt: &nextPrompt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.updatedAgent.PreserveMatchingPrompt || stub.updatedAgent.MatchingPrompt != "优先高预算" {
+		t.Fatalf("explicit matching prompt must trim and replace, got %+v", stub.updatedAgent)
+	}
+	emptyPrompt := ""
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "清空", MatchingPrompt: &emptyPrompt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.updatedAgent.PreserveMatchingPrompt || stub.updatedAgent.MatchingPrompt != "" {
+		t.Fatalf("explicit empty matching prompt must clear prompt, got %+v", stub.updatedAgent)
+	}
+	callsBefore := stub.calls
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "非法匹配提示词", MatchingPrompt: "bad\x00prompt", Reason: "创建",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("NUL matching prompt must be rejected, got %v", err)
+	}
+	tooLong := strings.Repeat("长", 4001)
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive, ExpectedVersion: 1, Reason: "超长", MatchingPrompt: &tooLong,
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("overlong matching prompt must be rejected, got %v", err)
+	}
+	if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "非法 UTF-8 匹配提示词", MatchingPrompt: string([]byte{0xff, 0xfe}), Reason: "创建",
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("invalid UTF-8 matching prompt must be rejected, got %v", err)
+	}
+	if stub.calls != callsBefore {
+		t.Fatalf("invalid matching prompt requests must not reach repository, calls before=%d after=%d", callsBefore, stub.calls)
+	}
+}
+
 type configModelCatalogStub struct {
 	options []service.AgentModelOption
 	err     error

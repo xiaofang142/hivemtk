@@ -97,6 +97,7 @@ func (repository *supplyChainConfigRepository) ListAgents(ctx context.Context, t
 			agents[index].Description = strings.TrimSpace(revision.Description)
 			agents[index].ExtractionModel = strings.TrimSpace(revision.ExtractionModel)
 			agents[index].MatchingModel = strings.TrimSpace(revision.MatchingModel)
+			agents[index].MatchingPrompt = strings.TrimSpace(revision.MatchingPrompt)
 		}
 	}
 	return agents, nil
@@ -163,6 +164,7 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 		}
 		agent.Name = strings.TrimSpace(agent.Name)
 		agent.SystemPrompt = strings.TrimSpace(agent.SystemPrompt)
+		agent.MatchingPrompt = strings.TrimSpace(agent.MatchingPrompt)
 		agent.Description = strings.TrimSpace(agent.Description)
 		agent.ExtractionModel = strings.TrimSpace(agent.ExtractionModel)
 		agent.MatchingModel = strings.TrimSpace(agent.MatchingModel)
@@ -182,7 +184,7 @@ func (repository *supplyChainConfigRepository) CreateAgent(ctx context.Context, 
 		if err := createSupplyChainAgentRevision(transaction, agent, agent.Version, actorUserID); err != nil {
 			return err
 		}
-		detail, err := json.Marshal(map[string]any{"name": agent.Name, "status": agent.Status, "matching_model": agent.MatchingModel})
+		detail, err := json.Marshal(map[string]any{"name": agent.Name, "status": agent.Status, "matching_model": agent.MatchingModel, "matching_prompt": agent.MatchingPrompt})
 		if err != nil {
 			return err
 		}
@@ -248,10 +250,12 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 			return err
 		}
 		previousDescription, previousExtractionModel, previousMatchingModel := "", "", ""
+		previousMatchingPrompt := strings.TrimSpace(updated.MatchingPrompt)
 		if previousRevision != nil {
 			previousDescription = strings.TrimSpace(previousRevision.Description)
 			previousExtractionModel = strings.TrimSpace(previousRevision.ExtractionModel)
 			previousMatchingModel = strings.TrimSpace(previousRevision.MatchingModel)
+			previousMatchingPrompt = strings.TrimSpace(previousRevision.MatchingPrompt)
 		}
 		previousStatus, previousName := updated.Status, updated.Name
 		previousPrompt := updated.SystemPrompt
@@ -271,10 +275,14 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		if agent.PreserveMatchingModel {
 			nextMatchingModel = previousMatchingModel
 		}
+		nextMatchingPrompt := previousMatchingPrompt
+		if !agent.PreserveMatchingPrompt {
+			nextMatchingPrompt = strings.TrimSpace(agent.MatchingPrompt)
+		}
 		nextVersion := updated.Version + 1
 		result := transaction.Model(&model.SupplyChainAgent{}).
 			Where("tenant_id = ? AND id = ? AND version = ?", agent.TenantID, agent.ID, expectedVersion).
-			Updates(map[string]any{"name": name, "status": agent.Status, "system_prompt": nextPrompt, "version": nextVersion})
+			Updates(map[string]any{"name": name, "status": agent.Status, "system_prompt": nextPrompt, "matching_prompt": nextMatchingPrompt, "version": nextVersion})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -284,6 +292,7 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 		updated.Name = name
 		updated.Status = agent.Status
 		updated.SystemPrompt = nextPrompt
+		updated.MatchingPrompt = nextMatchingPrompt
 		updated.Description = nextDescription
 		updated.ExtractionModel = nextExtractionModel
 		updated.MatchingModel = nextMatchingModel
@@ -296,6 +305,7 @@ func (repository *supplyChainConfigRepository) UpdateAgent(ctx context.Context, 
 			"prompt_changed": previousPrompt != nextPrompt, "description_changed": previousDescription != nextDescription,
 			"extraction_model_changed": previousExtractionModel != nextExtractionModel,
 			"matching_model_changed":   previousMatchingModel != nextMatchingModel,
+			"matching_prompt_changed":  previousMatchingPrompt != nextMatchingPrompt,
 		})
 		if err != nil {
 			return err
@@ -378,6 +388,7 @@ func (repository *supplyChainConfigRepository) DeleteAgent(ctx context.Context, 
 			agent.Description = strings.TrimSpace(latestRevision.Description)
 			agent.ExtractionModel = strings.TrimSpace(latestRevision.ExtractionModel)
 			agent.MatchingModel = strings.TrimSpace(latestRevision.MatchingModel)
+			agent.MatchingPrompt = strings.TrimSpace(latestRevision.MatchingPrompt)
 		}
 		if err := createSupplyChainAgentRevision(transaction, agent, agent.Version, actorUserID); err != nil {
 			return err
@@ -522,6 +533,7 @@ func createSupplyChainAgentRevision(transaction *gorm.DB, agent model.SupplyChai
 		ExtractionModel:        strings.TrimSpace(agent.ExtractionModel),
 		MatchingModel:          strings.TrimSpace(agent.MatchingModel),
 		BusinessPrompt:         agent.SystemPrompt,
+		MatchingPrompt:         strings.TrimSpace(agent.MatchingPrompt),
 		MatchingConditionsJSON: "{}", RecallRankingJSON: "{}", ReviewPolicyJSON: "{}",
 	}
 	return transaction.Create(&revision).Error

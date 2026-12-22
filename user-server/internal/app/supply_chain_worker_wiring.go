@@ -115,6 +115,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 			LiveVerifier:                 liveVerifier,
 			Reranker:                     service.NewSupplyChainMatchLLMReranker(),
 			MatchingModelResolver:        taskRepository,
+			MatchingPromptResolver:       taskRepository,
 			Now:                          time.Now,
 		})
 	}

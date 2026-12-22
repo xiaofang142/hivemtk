@@ -25,7 +25,7 @@ vi.mock('@/api/supplyChain', () => supplyChainApi)
 vi.mock('@/api/channelAccount', () => ({ channelAccountApi: channelAccountMock, default: channelAccountMock }))
 vi.mock('@/api/systemUser', () => systemUserMock)
 
-const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词', description: '负责合成客户撮合', extraction_model: 'deepseek-chat', matching_model: 'deepseek-chat' }]
+const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词', matching_prompt: '优先上海供应商', description: '负责合成客户撮合', extraction_model: 'deepseek-chat', matching_model: 'deepseek-chat' }]
 const agentModels = [
   { model: 'deepseek-chat', enabled: true },
   { model: 'gpt-4o-mini', enabled: true },
@@ -102,6 +102,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('deepseek-chat')
     expect(wrapper.get('[data-testid="agent-matching-model-cell"]').text()).toBe('deepseek-chat')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('历史提示词')
+    expect(wrapper.get('[data-testid="agent-matching-prompt-cell"]').text()).toBe('优先上海供应商')
     expect(wrapper.find('[data-testid="bindings-table"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="notification-group-form"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="scope-agent"]').exists()).toBe(true)
@@ -126,6 +127,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(table).toContain('默认（环境配置）')
     expect(table).toContain('未配置（不重排）')
     expect(wrapper.get('[data-testid="agent-matching-model-cell"]').text()).toBe('未配置（不重排）')
+    expect(wrapper.get('[data-testid="agent-matching-prompt-cell"]').text()).toBe('未配置')
   })
 
   it('未选择智能体不可提交授权', async () => {
@@ -148,6 +150,7 @@ describe('供应链智能体管理端配置页', () => {
     emitSelect('agent-matching-model', 'gpt-4o-mini')
     await settle(wrapper)
     await wrapper.get('[data-testid="agent-system-prompt"]').setValue('重点关注上海客户')
+    await wrapper.get('[data-testid="agent-matching-prompt"]').setValue('排序时优先本地服务')
     await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.createSupplyChainAgent).toHaveBeenCalledWith({
@@ -156,7 +159,8 @@ describe('供应链智能体管理端配置页', () => {
       extraction_model: 'deepseek-chat',
       matching_model: 'gpt-4o-mini',
       status: 'disabled',
-      system_prompt: '重点关注上海客户'
+      system_prompt: '重点关注上海客户',
+      matching_prompt: '排序时优先本地服务'
     })
     expect(supplyChainApi.createSupplyChainAgent.mock.calls[0][0]).not.toHaveProperty('reason')
     expect(successToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.createSuccess'))
@@ -166,6 +170,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(wrapper.find('[data-testid="agent-reason"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="agent-description"]').element.value).toBe('负责合成客户撮合')
     expect(wrapper.get('[data-testid="agent-matching-model"]').findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('deepseek-chat')
+    expect(wrapper.get('[data-testid="agent-matching-prompt"]').element.value).toBe('优先上海供应商')
     emitSelect('agent-status', 'active')
     emitSelect('agent-model', 'deepseek-chat')
     emitSelect('agent-matching-model', 'gpt-4o-mini')
@@ -173,6 +178,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(wrapper.get('[data-testid="agent-matching-model"]').findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('gpt-4o-mini')
     await wrapper.get('[data-testid="agent-description"]').setValue('更新后的说明')
     await wrapper.get('[data-testid="agent-system-prompt"]').setValue('优先识别高预算需求')
+    await wrapper.get('[data-testid="agent-matching-prompt"]').setValue('优先高预算与本地供应商')
     await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
     await settle(wrapper)
     expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith({
@@ -183,7 +189,8 @@ describe('供应链智能体管理端配置页', () => {
       matching_model: 'gpt-4o-mini',
       status: 'active',
       expected_version: 1,
-      system_prompt: '优先识别高预算需求'
+      system_prompt: '优先识别高预算需求',
+      matching_prompt: '优先高预算与本地供应商'
     })
     expect(supplyChainApi.updateSupplyChainAgent.mock.calls[0][0]).not.toHaveProperty('reason')
   })
@@ -220,6 +227,41 @@ describe('供应链智能体管理端配置页', () => {
     await wrapper.get('[data-testid="agent-edit"]').trigger('click')
     await settle(wrapper)
     expect(wrapper.get('[data-testid="agent-matching-model"]').findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('')
+  })
+
+  it('编辑时可清空匹配提示词回退为未配置，旧数据空值回显为空', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="agent-edit"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="agent-matching-prompt"]').element.value).toBe('优先上海供应商')
+    await wrapper.get('[data-testid="agent-matching-prompt"]').setValue('')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith(expect.objectContaining({
+      agent_id: 1, matching_prompt: ''
+    }))
+    supplyChainApi.listSupplyChainAgents.mockResolvedValue([
+      { id: 3, name: '旧配置智能体', status: 'disabled', version: 1, system_prompt: '', description: '', extraction_model: '', matching_model: '' }
+    ])
+    wrapper.unmount()
+    wrapper = await mountPage()
+    await wrapper.get('[data-testid="agent-edit"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="agent-matching-prompt"]').element.value).toBe('')
+  })
+
+  it('匹配提示词超长或含空字符时阻止提交', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="agent-create-open"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-name"]').setValue('非法匹配提示词智能体')
+    await wrapper.get('[data-testid="agent-matching-prompt"]').setValue('长'.repeat(4001))
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.validationMatchingPrompt'))
+    expect(supplyChainApi.createSupplyChainAgent).not.toHaveBeenCalled()
   })
 
   it('匹配模型超长或含空字符时阻止提交', async () => {
@@ -490,6 +532,9 @@ describe('供应链智能体管理端配置页', () => {
     expect(i18n.global.t('supplyChain.agents.modelDefault')).toBe('Default (environment config)')
     expect(i18n.global.t('supplyChain.agents.matchingModel')).toBe('Matching model')
     expect(i18n.global.t('supplyChain.agents.matchingModelDefault')).toBe('Not configured (no rerank)')
+    expect(i18n.global.t('supplyChain.agents.matchingPrompt')).toBe('Matching prompt')
+    expect(i18n.global.t('supplyChain.agents.matchingPromptEmpty')).toBe('Not configured')
+    expect(i18n.global.t('supplyChain.agents.matchingPromptHint')).toContain('JSON output contract')
     expect(i18n.global.t('supplyChain.agents.modelLoadFailed')).toContain('Failed to load models')
     expect(i18n.global.t('supplyChain.scopes.optionHints.disabledAccount')).toContain('Account disabled')
     expect(i18n.global.t('supplyChain.scopes.optionHints.otherAgentEnabled')).toContain('another enabled agent')

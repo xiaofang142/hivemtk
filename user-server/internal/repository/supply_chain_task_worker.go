@@ -46,6 +46,7 @@ type SupplyChainTaskWorkerRepository interface {
 	LoadSupplyChainAgentSystemPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
 	LoadSupplyChainAgentRuntimeConfig(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (SupplyChainAgentRuntimeConfig, error)
 	ResolveSupplyChainMatchingModel(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
+	ResolveSupplyChainMatchingPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
 }
 
 type SupplyChainAgentRuntimeConfig struct {
@@ -53,6 +54,7 @@ type SupplyChainAgentRuntimeConfig struct {
 	Description     string
 	ExtractionModel string
 	MatchingModel   string
+	MatchingPrompt  string
 }
 
 func NewSupplyChainTaskWorkerRepositoryWithDB(database *gorm.DB) SupplyChainTaskWorkerRepository {
@@ -99,6 +101,14 @@ func (repository *supplyChainTaskRepository) ResolveSupplyChainMatchingModel(ctx
 	return strings.TrimSpace(config.MatchingModel), nil
 }
 
+func (repository *supplyChainTaskRepository) ResolveSupplyChainMatchingPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error) {
+	config, err := repository.LoadSupplyChainAgentRuntimeConfig(ctx, tenantID, agentID, agentVersion)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(config.MatchingPrompt), nil
+}
+
 func (repository *supplyChainTaskRepository) LoadSupplyChainAgentRuntimeConfig(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (SupplyChainAgentRuntimeConfig, error) {
 	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) || agentID == 0 || agentVersion == 0 {
 		return SupplyChainAgentRuntimeConfig{}, nil
@@ -113,6 +123,7 @@ func (repository *supplyChainTaskRepository) LoadSupplyChainAgentRuntimeConfig(c
 				Description:     strings.TrimSpace(revision.Description),
 				ExtractionModel: strings.TrimSpace(revision.ExtractionModel),
 				MatchingModel:   strings.TrimSpace(revision.MatchingModel),
+				MatchingPrompt:  strings.TrimSpace(revision.MatchingPrompt),
 			}, nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -127,7 +138,10 @@ func (repository *supplyChainTaskRepository) LoadSupplyChainAgentRuntimeConfig(c
 	if err != nil {
 		return SupplyChainAgentRuntimeConfig{}, err
 	}
-	return SupplyChainAgentRuntimeConfig{SystemPrompt: strings.TrimSpace(agent.SystemPrompt)}, nil
+	return SupplyChainAgentRuntimeConfig{
+		SystemPrompt:   strings.TrimSpace(agent.SystemPrompt),
+		MatchingPrompt: strings.TrimSpace(agent.MatchingPrompt),
+	}, nil
 }
 
 func supplyChainTaskWorkerTenantValid(ctx context.Context, tenantID uint) bool {

@@ -22,10 +22,12 @@ type SupplyChainAgent struct {
 	Status                  string    `gorm:"type:varchar(16);not null;default:'disabled'" json:"status"`
 	Version                 uint      `gorm:"not null;default:1" json:"version"`
 	SystemPrompt            string    `gorm:"type:text;not null;default:''" json:"system_prompt"`
+	MatchingPrompt          string    `gorm:"type:text;not null;default:''" json:"matching_prompt"`
 	Description             string    `gorm:"-" json:"description"`
 	ExtractionModel         string    `gorm:"-" json:"extraction_model"`
 	MatchingModel           string    `gorm:"-" json:"matching_model"`
 	PreserveSystemPrompt    bool      `gorm:"-" json:"-"`
+	PreserveMatchingPrompt  bool      `gorm:"-" json:"-"`
 	PreserveDescription     bool      `gorm:"-" json:"-"`
 	PreserveExtractionModel bool      `gorm:"-" json:"-"`
 	PreserveMatchingModel   bool      `gorm:"-" json:"-"`

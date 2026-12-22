@@ -385,6 +385,51 @@ func TestSupplyChainExtractionLLMModelRetriesEmptyOutputWhenMessageHasSupplyDema
 	}
 }
 
+func TestSupplyChainExtractionDemandOrSupplyCueUsesOnlyGenericCues(t *testing.T) {
+	for _, content := range []string{
+		"上海全屋定制家装整包，预算80000元",
+		"提供法律咨询服务，报价3000元",
+		"承接婚礼摄影跟拍，费用5000元",
+		"招聘家政阿姨一名",
+		"求购二手相机一台",
+	} {
+		if !supplyChainExtractionHasDemandOrSupplyCue([]SupplyChainExtractionModelMessage{{Ref: "hub:1", Content: content}}) {
+			t.Fatalf("generic demand or supply cue must trigger retry: %q", content)
+		}
+	}
+	for _, content := range []string{
+		"广告投放剪辑家教装修维修课程培训设计",
+		"有人需要拼团买课吗？",
+	} {
+		if supplyChainExtractionHasDemandOrSupplyCue([]SupplyChainExtractionModelMessage{{Ref: "hub:1", Content: content}}) {
+			t.Fatalf("industry-only or pure question must not be treated as a declarative cue: %q", content)
+		}
+	}
+}
+
+func TestSupplyChainExtractionLLMModelRetriesEmptyOutputForCrossIndustryDemandOrSupply(t *testing.T) {
+	for _, content := range []string{
+		"上海全屋定制家装整包，预算80000元",
+		"提供法律咨询服务，报价3000元",
+		"承接婚礼摄影跟拍，费用5000元",
+		"招聘家政阿姨一名",
+		"求购二手相机一台",
+	} {
+		t.Run(content, func(t *testing.T) {
+			dispatcher := &supplyChainExtractionModelDispatcherStub{content: `{"buyers":[],"sellers":[]}`}
+			model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)
+			input := supplyChainExtractionModelTestInput()
+			input.Messages[0].Content = content
+			if _, err := model.ExtractSupplyChainExtraction(context.Background(), input); !errors.Is(err, ErrSupplyChainExtractionModelOutputInvalid) {
+				t.Fatalf("declarative cross-industry supply or demand must retry and then reject empty output: %v", err)
+			}
+			if len(dispatcher.requests) != 3 {
+				t.Fatalf("empty output for declarative supply or demand must retry three times, got %d", len(dispatcher.requests))
+			}
+		})
+	}
+}
+
 func TestSupplyChainExtractionLLMModelRejectsEmptyOutputAfterRetryWhenMessageHasDemandCue(t *testing.T) {
 	dispatcher := &supplyChainExtractionModelDispatcherStub{content: `{"buyers":[],"sellers":[]}`}
 	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "synthetic-request-model", dispatcher)

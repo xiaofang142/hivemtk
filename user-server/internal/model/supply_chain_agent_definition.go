@@ -12,6 +12,7 @@ type SupplyChainAgentRevision struct {
 	ExtractionModel             string    `gorm:"type:varchar(128);not null;default:''" json:"extraction_model"`
 	MatchingModel               string    `gorm:"type:varchar(128);not null;default:''" json:"matching_model"`
 	BusinessPrompt              string    `gorm:"type:text;not null;default:''" json:"business_prompt"`
+	MatchingPrompt              string    `gorm:"type:text;not null;default:''" json:"matching_prompt"`
 	MatchingConditionsJSON      string    `gorm:"type:jsonb;not null;default:'{}'" json:"matching_conditions"`
 	RecallRankingJSON           string    `gorm:"type:jsonb;not null;default:'{}'" json:"recall_ranking"`
 	ReviewPolicyJSON            string    `gorm:"type:jsonb;not null;default:'{}'" json:"review_policy"`

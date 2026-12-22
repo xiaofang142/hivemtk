@@ -733,6 +733,24 @@ func (stub *supplyChainWorkerMatchingModelResolverStub) ResolveSupplyChainMatchi
 	return stub.model, nil
 }
 
+type supplyChainWorkerMatchingPromptResolverStub struct {
+	prompt       string
+	err          error
+	calls        int
+	tenantID     uint
+	agentID      uint64
+	agentVersion uint
+}
+
+func (stub *supplyChainWorkerMatchingPromptResolverStub) ResolveSupplyChainMatchingPrompt(_ context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error) {
+	stub.calls++
+	stub.tenantID, stub.agentID, stub.agentVersion = tenantID, agentID, agentVersion
+	if stub.err != nil {
+		return "", stub.err
+	}
+	return stub.prompt, nil
+}
+
 func TestSupplyChainMatchWorkerPassesAgentAndResolvedModelToReranker(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
@@ -743,8 +761,10 @@ func TestSupplyChainMatchWorkerPassesAgentAndResolvedModelToReranker(t *testing.
 	visibility := &supplyChainWorkerVisibilityStub{}
 	config := fixture.config(visibility)
 	resolver := &supplyChainWorkerMatchingModelResolverStub{model: "  matching-model  "}
+	promptResolver := &supplyChainWorkerMatchingPromptResolverStub{prompt: "  排序偏好  "}
 	reranker := &supplyChainWorkerRerankerStub{}
 	config.MatchingModelResolver = resolver
+	config.MatchingPromptResolver = promptResolver
 	config.Reranker = reranker
 	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
 	if err != nil {
@@ -756,12 +776,15 @@ func TestSupplyChainMatchWorkerPassesAgentAndResolvedModelToReranker(t *testing.
 	if resolver.calls != 1 || resolver.tenantID != fixture.tenantID || resolver.agentID != fixture.agent.ID || resolver.agentVersion != 1 {
 		t.Fatalf("resolver arguments mismatch: %+v", resolver)
 	}
+	if promptResolver.calls != 1 || promptResolver.tenantID != fixture.tenantID || promptResolver.agentID != fixture.agent.ID || promptResolver.agentVersion != 1 {
+		t.Fatalf("prompt resolver arguments mismatch: %+v", promptResolver)
+	}
 	if reranker.calls != 1 || len(reranker.requests) != 1 {
 		t.Fatalf("reranker must be called once, got %d", reranker.calls)
 	}
 	request := reranker.requests[0]
 	if request.TenantID != fixture.tenantID || request.TaskID != fixture.task.ID || request.AgentID != fixture.agent.ID ||
-		request.AgentVersion != 1 || request.Model != "matching-model" || len(request.Candidates) != 1 {
+		request.AgentVersion != 1 || request.Model != "matching-model" || request.MatchingPrompt != "排序偏好" || len(request.Candidates) != 1 {
 		t.Fatalf("rerank request context mismatch: %+v", request)
 	}
 }
@@ -776,8 +799,10 @@ func TestSupplyChainMatchWorkerSkipsRerankerWhenMatchingModelEmpty(t *testing.T)
 	visibility := &supplyChainWorkerVisibilityStub{}
 	config := fixture.config(visibility)
 	resolver := &supplyChainWorkerMatchingModelResolverStub{model: "   "}
+	promptResolver := &supplyChainWorkerMatchingPromptResolverStub{prompt: "不应触发整排序偏好"}
 	reranker := &supplyChainWorkerRerankerStub{}
 	config.MatchingModelResolver = resolver
+	config.MatchingPromptResolver = promptResolver
 	config.Reranker = reranker
 	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
 	if err != nil {
@@ -791,6 +816,9 @@ func TestSupplyChainMatchWorkerSkipsRerankerWhenMatchingModelEmpty(t *testing.T)
 	}
 	if reranker.calls != 0 {
 		t.Fatalf("empty matching model must not invoke reranker, got %d calls", reranker.calls)
+	}
+	if promptResolver.calls != 0 {
+		t.Fatalf("empty matching model must not resolve matching prompt for rerank, got %d calls", promptResolver.calls)
 	}
 }
 
@@ -819,6 +847,35 @@ func TestSupplyChainMatchWorkerMatchingModelResolutionFailureBlocksPublication(t
 	if fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainNotificationRecipient{}) != 0 ||
 		fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
 		t.Fatal("matching model resolution failure must not publish notification or outbox rows")
+	}
+}
+
+func TestSupplyChainMatchWorkerMatchingPromptResolutionFailureBlocksPublication(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
+		Update("agent_version", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	config.MatchingModelResolver = &supplyChainWorkerMatchingModelResolverStub{model: "matching-model"}
+	config.MatchingPromptResolver = &supplyChainWorkerMatchingPromptResolverStub{err: errors.New("synthetic prompt resolver failure")}
+	reranker := &supplyChainWorkerRerankerStub{}
+	config.Reranker = reranker
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run worker with prompt resolver failure: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusTechnicalFailure || result.FailureCode != SupplyChainMatchWorkerFailureRerankFailed {
+		t.Fatalf("matching prompt resolution failure must fail closed, got %+v", result)
+	}
+	if reranker.calls != 0 {
+		t.Fatalf("reranker must not be invoked after prompt resolution failure, got %d", reranker.calls)
+	}
+	if fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainNotificationRecipient{}) != 0 ||
+		fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+		t.Fatal("matching prompt resolution failure must not publish notification or outbox rows")
 	}
 }
 

@@ -1585,7 +1585,7 @@ func TestSupplyChainExtractionWorker_LoadsRevisionExtractionModelAndPrompt(t *te
 	revision := model.SupplyChainAgentRevision{
 		TenantID: supplyChainWorkerTenantID, AgentID: fixture.agent.ID, Version: fixture.agent.Version,
 		Name: fixture.agent.Name, Status: fixture.agent.Status, Description: "修订说明",
-		ExtractionModel: "revision-model", BusinessPrompt: "仅提取合金部件",
+		ExtractionModel: "revision-model", BusinessPrompt: "仅提取合金部件", MatchingPrompt: "排序专用提示",
 		MatchingConditionsJSON: "{}", RecallRankingJSON: "{}", ReviewPolicyJSON: "{}",
 	}
 	fixture.mustCreate(&revision)
@@ -1599,6 +1599,9 @@ func TestSupplyChainExtractionWorker_LoadsRevisionExtractionModelAndPrompt(t *te
 	}
 	if len(stub.inputs) != 1 || stub.inputs[0].RequestModel != "revision-model" || stub.inputs[0].UserPrompt != "仅提取合金部件" {
 		t.Fatalf("worker must pass revision extraction model and prompt to model input: %+v", stub.inputs)
+	}
+	if strings.Contains(stub.inputs[0].UserPrompt, "排序专用提示") {
+		t.Fatalf("matching prompt must not enter extraction model input: %+v", stub.inputs)
 	}
 }
 

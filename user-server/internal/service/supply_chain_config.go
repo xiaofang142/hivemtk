@@ -76,6 +76,7 @@ type SupplyChainAgentCreateRequest struct {
 	ExtractionModel string `json:"extraction_model"`
 	MatchingModel   string `json:"matching_model"`
 	SystemPrompt    string `json:"system_prompt"`
+	MatchingPrompt  string `json:"matching_prompt"`
 	Status          string `json:"status"`
 	Reason          string `json:"reason"`
 }
@@ -89,6 +90,7 @@ type SupplyChainAgentUpdateRequest struct {
 	MatchingModel   *string `json:"matching_model"`
 	Status          string  `json:"status"`
 	SystemPrompt    *string `json:"system_prompt"`
+	MatchingPrompt  *string `json:"matching_prompt"`
 	ExpectedVersion uint    `json:"expected_version"`
 	Reason          string  `json:"reason"`
 }
@@ -215,10 +217,14 @@ func (service *supplyChainConfigService) CreateAgent(ctx context.Context, actorU
 	if err != nil {
 		return nil, err
 	}
+	matchingPrompt, err := normalizeSupplyChainAgentSystemPrompt(request.MatchingPrompt)
+	if err != nil {
+		return nil, err
+	}
 	return service.repository.CreateAgent(ctx, actorUserID, model.SupplyChainAgent{
 		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name),
 		Description: description, ExtractionModel: extractionModel, MatchingModel: matchingModel,
-		SystemPrompt: systemPrompt,
+		SystemPrompt: systemPrompt, MatchingPrompt: matchingPrompt,
 	}, supplyChainAgentRequestReason(request.Reason, "create"))
 }
 
@@ -276,6 +282,15 @@ func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorU
 			return nil, err
 		}
 		agent.SystemPrompt = systemPrompt
+	}
+	if request.MatchingPrompt == nil {
+		agent.PreserveMatchingPrompt = true
+	} else {
+		matchingPrompt, err := normalizeSupplyChainAgentSystemPrompt(*request.MatchingPrompt)
+		if err != nil {
+			return nil, err
+		}
+		agent.MatchingPrompt = matchingPrompt
 	}
 	return service.repository.UpdateAgent(ctx, actorUserID, agent, request.ExpectedVersion, supplyChainAgentRequestReason(request.Reason, "update"))
 }

@@ -40,6 +40,10 @@ type SupplyChainMatchingModelResolver interface {
 	ResolveSupplyChainMatchingModel(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
 }
 
+type SupplyChainMatchingPromptResolver interface {
+	ResolveSupplyChainMatchingPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
+}
+
 type SupplyChainMatchWorkerConfig struct {
 	Enabled                      bool
 	Store                        SupplyChainMatchRunStore
@@ -53,6 +57,7 @@ type SupplyChainMatchWorkerConfig struct {
 	LiveVerifier                 SupplyChainNotificationLiveVerifier
 	Reranker                     SupplyChainMatchReranker
 	MatchingModelResolver        SupplyChainMatchingModelResolver
+	MatchingPromptResolver       SupplyChainMatchingPromptResolver
 	Now                          func() time.Time
 }
 
@@ -67,14 +72,15 @@ type SupplyChainMatchRerankCandidate struct {
 }
 
 type SupplyChainMatchRerankRequest struct {
-	TenantID     uint
-	TaskID       string
-	ItemID       string
-	ItemRevision uint
-	AgentID      uint64
-	AgentVersion uint
-	Model        string
-	Candidates   []SupplyChainMatchRerankCandidate
+	TenantID       uint
+	TaskID         string
+	ItemID         string
+	ItemRevision   uint
+	AgentID        uint64
+	AgentVersion   uint
+	Model          string
+	MatchingPrompt string
+	Candidates     []SupplyChainMatchRerankCandidate
 }
 
 type SupplyChainMatchRerankOrder struct {
@@ -179,7 +185,17 @@ func (worker *SupplyChainMatchWorker) applyMatchPublications(ctx context.Context
 			matchingModel = strings.TrimSpace(resolvedModel)
 		}
 		if worker.config.MatchingModelResolver == nil || matchingModel != "" {
-			ordered, rerankFailure := worker.rerankPairsForMatch(ctx, tenantID, rerankTaskID, matchResult, matchingModel, pairs)
+			matchingPrompt := ""
+			if worker.config.MatchingPromptResolver != nil {
+				resolvedPrompt, promptErr := worker.config.MatchingPromptResolver.ResolveSupplyChainMatchingPrompt(ctx, tenantID, matchResult.AgentID, matchResult.AgentVersion)
+				if promptErr != nil {
+					result.Status = SupplyChainMatchRunStatusTechnicalFailure
+					result.FailureCode = SupplyChainMatchWorkerFailureRerankFailed
+					return
+				}
+				matchingPrompt = strings.TrimSpace(resolvedPrompt)
+			}
+			ordered, rerankFailure := worker.rerankPairsForMatch(ctx, tenantID, rerankTaskID, matchResult, matchingModel, matchingPrompt, pairs)
 			if rerankFailure != "" {
 				result.Status = SupplyChainMatchRunStatusTechnicalFailure
 				result.FailureCode = rerankFailure
@@ -360,9 +376,9 @@ func (worker *SupplyChainMatchWorker) rerankPairs(ctx context.Context, tenantID 
 	return worker.rerankPairsWithContext(ctx, SupplyChainMatchRerankRequest{TenantID: tenantID, TaskID: taskID}, pairs, triggers)
 }
 
-func (worker *SupplyChainMatchWorker) rerankPairsForMatch(ctx context.Context, tenantID uint, taskID string, matchResult *SupplyChainMatchRunResult, matchingModel string, pairs []SupplyChainMatchPairResult) ([]SupplyChainMatchPairResult, string) {
+func (worker *SupplyChainMatchWorker) rerankPairsForMatch(ctx context.Context, tenantID uint, taskID string, matchResult *SupplyChainMatchRunResult, matchingModel, matchingPrompt string, pairs []SupplyChainMatchPairResult) ([]SupplyChainMatchPairResult, string) {
 	request := SupplyChainMatchRerankRequest{
-		TenantID: tenantID, TaskID: taskID, Model: strings.TrimSpace(matchingModel),
+		TenantID: tenantID, TaskID: taskID, Model: strings.TrimSpace(matchingModel), MatchingPrompt: strings.TrimSpace(matchingPrompt),
 	}
 	if matchResult != nil {
 		request.AgentID = matchResult.AgentID

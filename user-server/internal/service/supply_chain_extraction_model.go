@@ -1069,7 +1069,7 @@ func supplyChainExtractionHasDemandOrSupplyCue(messages []SupplyChainExtractionM
 		if supplyChainExtractionMessageIsPureQuestion(message.Content) {
 			continue
 		}
-		for _, cue := range []string{"需要", "想找", "求购", "采购", "提供", "承接", "出售", "出租", "求租", "招聘", "求职", "报价", "预算", "元", "面议", "服务", "老师", "家教", "广告", "投放", "投流", "剪辑", "设计", "装修", "维修", "课程", "培训", "费用", "收费", "付费", "免费"} {
+		for _, cue := range []string{"需要", "想找", "求购", "采购", "提供", "承接", "出售", "出租", "求租", "招聘", "求职", "报价", "预算", "元", "面议", "服务", "费用", "收费", "付费", "免费"} {
 			if strings.Contains(message.Content, cue) {
 				return true
 			}

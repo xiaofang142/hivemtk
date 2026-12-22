@@ -451,8 +451,10 @@ func TestSupplyChainMatchItemTriggerWorkerPassesAgentContextToReranker(t *testin
 	visibility := &supplyChainWorkerVisibilityStub{}
 	config := fixture.config(visibility)
 	resolver := &supplyChainWorkerMatchingModelResolverStub{model: " item-matching-model "}
+	promptResolver := &supplyChainWorkerMatchingPromptResolverStub{prompt: " 条目排序偏好 "}
 	reranker := &supplyChainWorkerRerankerStub{}
 	config.MatchingModelResolver = resolver
+	config.MatchingPromptResolver = promptResolver
 	config.Reranker = reranker
 	results, err := NewSupplyChainMatchWorker(config).RunDueItemMatches(fixture.ctx, fixture.tenantID, 10)
 	if err != nil {
@@ -472,12 +474,16 @@ func TestSupplyChainMatchItemTriggerWorkerPassesAgentContextToReranker(t *testin
 	if resolver.calls == 0 || resolver.tenantID != fixture.tenantID || resolver.agentID != fixture.agent.ID || resolver.agentVersion != 1 {
 		t.Fatalf("item trigger resolver context mismatch: %+v", resolver)
 	}
+	if promptResolver.calls == 0 || promptResolver.tenantID != fixture.tenantID || promptResolver.agentID != fixture.agent.ID || promptResolver.agentVersion != 1 {
+		t.Fatalf("item trigger prompt resolver context mismatch: %+v", promptResolver)
+	}
 	if len(reranker.requests) == 0 {
 		t.Fatal("item trigger matching must invoke reranker when matching model is configured")
 	}
 	for _, request := range reranker.requests {
 		if request.TaskID != "" || request.ItemID == "" || request.ItemRevision != 1 ||
-			request.AgentID != fixture.agent.ID || request.AgentVersion != 1 || request.Model != "item-matching-model" {
+			request.AgentID != fixture.agent.ID || request.AgentVersion != 1 || request.Model != "item-matching-model" ||
+			request.MatchingPrompt != "条目排序偏好" {
 			t.Fatalf("item trigger rerank request context mismatch: %+v", request)
 		}
 		if len(request.Candidates) != 1 {

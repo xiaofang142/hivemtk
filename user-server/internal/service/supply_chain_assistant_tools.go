@@ -209,7 +209,7 @@ func PlanCRMAssistantToolCalls(question string) []CRMAssistantToolCall {
 	hasProvider := supplyChainAssistantContainsAny(lower, "服务商", "服务提供", "外包", "service provider")
 	hasKnowledge := supplyChainAssistantContainsAny(lower, "客户知识", "知识", "资料", "出处", "knowledge")
 	hasMatch := supplyChainAssistantContainsAny(lower, "匹配", "撮合", "谁能承接", "承接", "原话", "配对", "match", "matching")
-	hasItems := supplyChainAssistantContainsAny(lower, "供需", "买方", "卖方", "买卖", "买需", "卖服", "需求", "资源", "还需要", "需要什么", "又能提供", "能提供", "提供什么", "报价", "条目", "投流", "剪辑", "家教", "商品", "产品", "demand", "supply", "needs", "items", "resources", "quote", "quotes", "offer", "provides")
+	hasItems := supplyChainAssistantContainsAny(lower, "供需", "买方", "卖方", "买卖", "买需", "卖服", "需求", "资源", "供应", "服务", "业务", "还需要", "需要什么", "又能提供", "能提供", "提供什么", "报价", "条目", "招聘", "求职", "求购", "采购", "承接", "商品", "产品", "demand", "supply", "needs", "items", "resources", "quote", "quotes", "offer", "provides")
 	calls := make([]CRMAssistantToolCall, 0, 3)
 	if hasSupplier || hasProvider || hasKnowledge {
 		if hasSupplier {

@@ -671,6 +671,118 @@ func TestSupplyChainConfigRepository_AgentDescriptionModelAndDefaultAuditReasons
 	}
 }
 
+func TestSupplyChainConfigRepository_MatchingPromptLifecyclePreservationClearAndDeleteCopy(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+	created, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		TenantID: 7, Name: "匹配提示词智能体", MatchingPrompt: "  排序偏好v1  ", SystemPrompt: "  抽取提示  ",
+	}, "create matching prompt agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.MatchingPrompt != "排序偏好v1" || created.SystemPrompt != "抽取提示" {
+		t.Fatalf("create must trim matching prompt and keep extraction prompt separate, got %+v", created)
+	}
+	agents, err := configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].MatchingPrompt != "排序偏好v1" || agents[0].SystemPrompt != "抽取提示" {
+		t.Fatalf("list agents must return matching prompt from latest revision, got %+v", agents)
+	}
+	var createAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ?", 7, "create_agent").First(&createAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	createDetail := map[string]any{}
+	if err := json.Unmarshal([]byte(createAudit.DetailJSON), &createDetail); err != nil {
+		t.Fatal(err)
+	}
+	if createDetail["matching_prompt"] != "排序偏好v1" {
+		t.Fatalf("create audit must record matching prompt: %s", createAudit.DetailJSON)
+	}
+
+	updated, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive,
+		MatchingPrompt: "排序偏好v2", PreserveSystemPrompt: true,
+	}, created.Version, "update matching prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.MatchingPrompt != "排序偏好v2" || updated.SystemPrompt != "抽取提示" {
+		t.Fatalf("update must persist matching prompt and preserve extraction prompt, got %+v", updated)
+	}
+	var updateAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ? AND new_version = ?", 7, "update_agent", 2).First(&updateAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	updateDetail := map[string]any{}
+	if err := json.Unmarshal([]byte(updateAudit.DetailJSON), &updateDetail); err != nil {
+		t.Fatal(err)
+	}
+	if updateDetail["matching_prompt_changed"] != true || updateDetail["prompt_changed"] != false {
+		t.Fatalf("update audit must record matching prompt change only: %s", updateAudit.DetailJSON)
+	}
+
+	preserved, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive,
+		PreserveMatchingPrompt: true, PreserveSystemPrompt: true,
+	}, updated.Version, "preserve matching prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preserved.MatchingPrompt != "排序偏好v2" || preserved.SystemPrompt != "抽取提示" {
+		t.Fatalf("omitted matching prompt must preserve latest revision value, got %+v", preserved)
+	}
+	var preservedAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ? AND new_version = ?", 7, "update_agent", 3).First(&preservedAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	preservedDetail := map[string]any{}
+	if err := json.Unmarshal([]byte(preservedAudit.DetailJSON), &preservedDetail); err != nil {
+		t.Fatal(err)
+	}
+	if preservedDetail["matching_prompt_changed"] != false {
+		t.Fatalf("preserved matching prompt must not be audited as changed: %s", preservedAudit.DetailJSON)
+	}
+
+	cleared, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive,
+		MatchingPrompt: "", PreserveSystemPrompt: true,
+	}, preserved.Version, "clear matching prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.MatchingPrompt != "" || cleared.SystemPrompt != "抽取提示" {
+		t.Fatalf("explicit empty matching prompt must clear only matching prompt, got %+v", cleared)
+	}
+	agents, err = configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].MatchingPrompt != "" {
+		t.Fatalf("list agents must reflect cleared matching prompt, got %+v", agents)
+	}
+
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配提示词智能体", Status: model.SupplyChainStatusActive,
+		MatchingPrompt: "排序偏好v3", PreserveSystemPrompt: true,
+	}, cleared.Version, "restore matching prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 5, "delete matching prompt agent"); err != nil {
+		t.Fatal(err)
+	}
+	var revokedRevision model.SupplyChainAgentRevision
+	if err := database.Where("tenant_id = ? AND agent_id = ? AND version = ?", 7, created.ID, 6).First(&revokedRevision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if revokedRevision.Status != model.SupplyChainStatusRevoked || revokedRevision.MatchingPrompt != "排序偏好v3" || revokedRevision.BusinessPrompt != "抽取提示" {
+		t.Fatalf("delete must copy latest matching prompt into revoked revision, got %+v", revokedRevision)
+	}
+}
+
 func TestSupplyChainConfigRepository_MatchingModelLifecyclePreservationClearAndDeleteCopy(t *testing.T) {
 	database, ctx := supplyChainConfigTestDatabase(t)
 	admin, _, _ := createSupplyChainConfigUsers(t, database)

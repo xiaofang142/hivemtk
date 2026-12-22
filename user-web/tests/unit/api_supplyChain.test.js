@@ -50,14 +50,14 @@ describe('supplyChain API', () => {
     expect(http.get).toHaveBeenCalledWith('/api/llm/models', { purpose: 'agent' })
 
     const createPayload = {
-      name: '智能体', description: '负责撮合', extraction_model: 'deepseek-chat', matching_model: 'gpt-4o-mini', status: 'disabled', system_prompt: '提示'
+      name: '智能体', description: '负责撮合', extraction_model: 'deepseek-chat', matching_model: 'gpt-4o-mini', status: 'disabled', system_prompt: '提示', matching_prompt: '排序偏好'
     }
     await createSupplyChainAgent(createPayload)
     expect(http.post).toHaveBeenCalledWith('/api/supply-chain/config/agents', createPayload)
 
     const updatePayload = {
       agent_id: 1, name: '智能体', description: '更新说明', extraction_model: 'deepseek-chat', matching_model: 'gpt-4o-mini',
-      status: 'active', expected_version: 1, system_prompt: '提示'
+      status: 'active', expected_version: 1, system_prompt: '提示', matching_prompt: '排序偏好'
     }
     await updateSupplyChainAgent(updatePayload)
     expect(http.put).toHaveBeenCalledWith('/api/supply-chain/config/agents', updatePayload)

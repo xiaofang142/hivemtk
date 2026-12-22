@@ -514,6 +514,38 @@ func TestSupplyChainAssistantNaturalLanguagePlanningAndControllerEntry(t *testin
 	}
 }
 
+func TestSupplyChainAssistantNaturalLanguagePlanningTriggersForCrossIndustrySupplyDemand(t *testing.T) {
+	cases := []struct {
+		question string
+		want     []string
+	}{
+		{"帮我看看上海家装需求和供应资源", []string{service.CRMAssistantToolSupplyChainItems}},
+		{"法律咨询服务谁能承接？", []string{service.CRMAssistantToolSupplyChainItems, service.CRMAssistantToolSupplyChainMatches}},
+		{"摄影业务有哪些报价？", []string{service.CRMAssistantToolSupplyChainItems}},
+		{"家政服务的招聘和求职资源", []string{service.CRMAssistantToolSupplyChainItems}},
+		{"有没有求购摄影器材的需求", []string{service.CRMAssistantToolSupplyChainItems}},
+	}
+	for _, test := range cases {
+		calls := service.PlanCRMAssistantToolCalls(test.question)
+		names := make([]string, 0, len(calls))
+		for _, call := range calls {
+			names = append(names, call.Name)
+		}
+		for _, want := range test.want {
+			found := false
+			for _, name := range names {
+				if name == want {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("question %q must trigger %s, got %v", test.question, want, names)
+			}
+		}
+	}
+}
+
 func TestSupplyChainAssistantProofSeamFailClosedAndQueryErrors(t *testing.T) {
 	f := setupSupplyChainAssistantFixture(t)
 	scope := f.scope("101", "102")

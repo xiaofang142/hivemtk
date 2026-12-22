@@ -120,6 +120,17 @@
           </template>
         </el-table-column>
         <el-table-column
+          :label="t('supplyChain.agents.matchingPrompt')"
+          min-width="200"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <span data-testid="agent-matching-prompt-cell">
+              {{ row.matching_prompt && row.matching_prompt.trim() ? row.matching_prompt : t('supplyChain.agents.matchingPromptEmpty') }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column
           :label="t('supplyChain.agents.status')"
           width="120"
         >
@@ -572,6 +583,18 @@
           />
           <span class="field-hint">{{ t('supplyChain.agents.systemPromptHint') }}</span>
         </el-form-item>
+        <el-form-item :label="t('supplyChain.agents.matchingPrompt')">
+          <el-input
+            v-model="agentDialog.matching_prompt"
+            type="textarea"
+            :rows="4"
+            maxlength="4000"
+            show-word-limit
+            :placeholder="t('supplyChain.agents.matchingPromptPlaceholder')"
+            data-testid="agent-matching-prompt"
+          />
+          <span class="field-hint">{{ t('supplyChain.agents.matchingPromptHint') }}</span>
+        </el-form-item>
       </el-form>
       <span
         v-if="agentDialog.mode === 'create'"
@@ -675,7 +698,8 @@ const agentDialog = reactive({
   extraction_model: '',
   matching_model: '',
   status: 'disabled',
-  system_prompt: ''
+  system_prompt: '',
+  matching_prompt: ''
 })
 const agentToggleDialog = reactive({ visible: false, saving: false, agent: null, targetStatus: 'active' })
 const agentDeleteDialog = reactive({ visible: false, saving: false, id: null, name: '', version: 0 })
@@ -990,7 +1014,7 @@ async function loadAll() {
 function openAgentCreate() {
   Object.assign(agentDialog, {
     visible: true, saving: false, mode: 'create', agent: null,
-    name: '', description: '', extraction_model: '', matching_model: '', status: 'disabled', system_prompt: ''
+    name: '', description: '', extraction_model: '', matching_model: '', status: 'disabled', system_prompt: '', matching_prompt: ''
   })
 }
 
@@ -1005,7 +1029,8 @@ function openAgentEdit(row) {
     extraction_model: row.extraction_model || '',
     matching_model: row.matching_model || '',
     status: row.status === 'active' ? 'active' : 'disabled',
-    system_prompt: row.system_prompt || ''
+    system_prompt: row.system_prompt || '',
+    matching_prompt: row.matching_prompt || ''
   })
 }
 
@@ -1015,6 +1040,7 @@ function validateAgentDialog() {
   const extractionModel = String(agentDialog.extraction_model || '').trim()
   const matchingModel = String(agentDialog.matching_model || '').trim()
   const systemPrompt = agentDialog.system_prompt.trim()
+  const matchingPrompt = String(agentDialog.matching_prompt || '').trim()
   if (!name) {
     ElMessage.warning(t('supplyChain.agents.validationName'))
     return null
@@ -1031,7 +1057,11 @@ function validateAgentDialog() {
     ElMessage.warning(t('supplyChain.agents.validationPrompt'))
     return null
   }
-  return { name, description, extractionModel, matchingModel, systemPrompt }
+  if (Array.from(matchingPrompt).length > 4000 || matchingPrompt.includes('\u0000')) {
+    ElMessage.warning(t('supplyChain.agents.validationMatchingPrompt'))
+    return null
+  }
+  return { name, description, extractionModel, matchingModel, systemPrompt, matchingPrompt }
 }
 
 async function submitAgent() {
@@ -1049,7 +1079,8 @@ async function submitAgent() {
         matching_model: validated.matchingModel,
         status: agentDialog.status,
         expected_version: Number(row.version),
-        system_prompt: validated.systemPrompt
+        system_prompt: validated.systemPrompt,
+        matching_prompt: validated.matchingPrompt
       })
       ElMessage.success(t('supplyChain.agents.editSuccess'))
     } else {
@@ -1059,7 +1090,8 @@ async function submitAgent() {
         extraction_model: validated.extractionModel,
         matching_model: validated.matchingModel,
         status: 'disabled',
-        system_prompt: validated.systemPrompt
+        system_prompt: validated.systemPrompt,
+        matching_prompt: validated.matchingPrompt
       })
       ElMessage.success(t('supplyChain.agents.createSuccess'))
     }
