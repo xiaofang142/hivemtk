@@ -2604,3 +2604,33 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 ### 说明
 - 沿用他人未提交文件保护：`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go` 未触碰。
 - 生产测试数据保留，供后续核查与回归对比；合成账号识别码仅在测试临时环境中使用，不写入本台账。
+
+## 2026-12-22 供应链抽取容错、matching_model 接入与全链路旅程闭环
+
+### 代码提交（均已推送 gitee-upstream / upstream master）
+- `5b5cf0452` fix(supply-chain): tolerate extra extraction fields and empty question results
+- `d76f5774d` feat(supply-chain): wire matching model reranker and configuration
+- `5730cc417` fix(supply-chain): tolerate flexible extraction field types and log decode cause
+- `c274212ec` fix(supply-chain): tolerate empty flexible extraction fields and preserve decode cause
+
+### 测试与检查
+- 抽取模型：服务定向测试 `SupplyChain(Extraction|TaskWorker|Semantics)` PASS（114 用例、0 FAIL、0 SKIP）；未知字段、`sellers_note`、空字符串布尔/revision、`*strconv.NumError` 原因保留、纯疑问句空结果用例均通过。
+- matching_model：Reranker 单测、worker 请求/失败阻断、条目触发版本传递、配置仓库/服务/控制器、前端 Vitest、ESLint、i18n 检查通过。
+- 静态门：layer-boundary、error-leak、model-migration、gofmt、git diff --check 通过。
+
+### 生产发布
+- 后端（链 A，2026-12-22 三次增量发布）：
+  - `d76f5774d`：回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-081933`，容器启动 `2026-12-22T00:23:39.485297306Z`，镜像 `sha256:6b13d9cf3416ecff58ac6aa76e4bccea2389eac8b3977df5e2067037c291c357`。
+  - `5730cc417`：回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-084355`，容器启动 `2026-12-22T00:47:57.823169592Z`，镜像 `sha256:539c4ddd903235927091d4b567fe032de52f47f2b4aa9c54a6bf4969e78c26e9`。
+  - `c274212ec5d684aa5558082e94925ec6c6cb745b`：干净 worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-deploy-20261222e` 执行 `deploy/deploy-api.sh --skip-tests`；二进制 sha256 `7ee34ed77685576314ae5ade776f6a9b9dde50ce94c9d8da97db12f6386b4d16`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-090429`；镜像 `sha256:c75bc4217220b41cb3a4925b0d4e474b0845f7c27bd96bca37ddf8b2cfe74d5f`；容器启动 `2026-12-22T01:08:23.386587248Z`；健康检查与默认口令探针 GREEN；deploy state JSON 校验通过。
+  - 无新增迁移（v3.187–v3.191 已在此前发布应用）。
+- 前端（链 D）：
+  - `d76f5774d`：buildId `d76f5774d-1797899061528`，buildTime `2026-12-22T00:24:31.365Z`；快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261222-082439.tgz`；公网 `index.html` sha256 `379c44c1fa4ca948dc538f3d494529a09bc2d92ed6eefa606900d0075ccef3f8`；公网 `version.json` sha256 `abe00e4bde7fb5f6887c8d5de5d9cb471ac1796dee16ffa22beeb97833975146`；`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+
+### 全链路旅程验证与结果
+- 智能体配置：admin 通过 API 创建/更新家教与广告智能体（description/status/extraction_model/matching_model）、6 个绑定账号、按智能体撮合授权（绑定账号 ∪ 显式授权账号）、v4 `full_lead`/`multipart` 飞书/企微通知模板并发布。
+- 消息旅程：6 个合成账号（47-52）首轮 30 条消息经 `POST /api/channelbus/gateway`（`X-Channel-Identify-Code` + `hivemtk.channel.v1`）全部受理，重放幂等返回 `duplicate`；首轮 9 条失败消息在 4 轮重放后全部成功提取（47/48/50/51/52 每条原失败内容均至少成功一次）。
+- 通知旅程：30 对已通知匹配（invalidated 4）对应通知全部 `sent`；飞书/企微 outbox 32 个 delivery、288 个 parts 全部 `sent`；飞书 message_hub 分页正文含完整需求方/服务方画像、清单明细、证据、匹配结论与完整跳转 URL；通知详情 API 抽查 `kind=full` 且客户/条目正确。
+- 用户角色与客户 360：ego-browser 线上逐元素验证客户 360「供应链需求与资源」tab（买方需求/卖方服务双清单、规格/价格/地点/来源账号/证据与来源跳转）、「标签」tab（供应链提取标签只读分区及溯源）、「沟通记录」tab（定位原消息正文）及「打开供应链工作台」内嵌弹框不跳转；`/api/menus` 树与页面菜单包含 `客户与销售 > 客户 360 > 供应链 > 供应链智能体 / 供应链工作台`。
+- 最终数据：6 账号共 28 条条目（25 active + 3 review_required）；30 对 notified；通知/outbox/parts 全部 sent；历史失败 task 行作为审计记录保留，对应内容重放均已成功。
+- 未触碰其他会话未提交文件：`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go`。
