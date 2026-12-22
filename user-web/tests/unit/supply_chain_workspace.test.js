@@ -232,7 +232,7 @@ beforeEach(() => {
   supplyChainApi.getSupplyChainChat.mockResolvedValue(projection({ surface: 'chat' }))
   supplyChainApi.getSupplyChainNotificationDetail.mockResolvedValue(fullDetail())
   supplyChainApi.markSupplyChainNotificationRead.mockResolvedValue({})
-  supplyChainApi.openSupplyChainLead.mockResolvedValue({ id: 'action-open' })
+  supplyChainApi.openSupplyChainLead.mockResolvedValue({ id: 'action-open', action: 'opened', reason: 'opened' })
   supplyChainApi.clickSupplyChainSource.mockResolvedValue({ id: 'action-source' })
   supplyChainApi.recordSupplyChainEmployeeAction.mockResolvedValue({ id: 'action-business' })
   supplyChainApi.askCrmAssistant.mockResolvedValue({ session_id: 'assistant-session-1', status: 'ok', text: '', evidence: [] })
@@ -662,6 +662,8 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     }))
     expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).toContain('打开线索')
+    expect(wrapper.get('[data-testid="lead-timeline"]').text()).not.toContain('· opened')
 
     expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).toContain('抖音投流需求')
     expect(wrapper.get('[data-testid="lead-trigger-list"]').text()).toContain('需要上海美业投流')

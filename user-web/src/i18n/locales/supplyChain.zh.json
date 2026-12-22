@@ -293,6 +293,7 @@
       "opened": "打开线索",
       "sourceClicked": "点击来源",
       "source_clicked": "点击来源",
+      "evidence_accessed": "访问来源证据",
       "claim": "认领",
       "claimed": "已认领",
       "qualified": "标记有效",

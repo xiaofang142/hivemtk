@@ -2189,20 +2189,25 @@ function normalizeLeadState(value) {
   return state
 }
 
+function normalizeLeadTimelineReason(action, reason) {
+  const raw = typeof reason === 'string' ? reason.trim() : ''
+  if (!raw || raw === action) return ''
+  if (['read', 'opened', 'source_clicked', 'evidence_accessed'].includes(action)) return ''
+  return raw
+}
+
 function normalizeLeadTimeline(payload) {
   if (!Array.isArray(payload)) return []
   return payload
     .filter(entry => entry && typeof entry === 'object' && typeof entry.action === 'string' && entry.action)
     .map((entry, index) => {
       const action = entry.action
-      const rawReason = typeof entry.reason === 'string' ? entry.reason.trim() : ''
-      const observation = ['read', 'opened', 'source_clicked', 'evidence_accessed'].includes(action)
       return {
         id: typeof entry.id === 'string' && entry.id ? entry.id : `lead-history-${index + 1}`,
         action,
         before: normalizeLeadState(entry.before_state),
         after: normalizeLeadState(entry.after_state),
-        reason: rawReason && rawReason !== action && !observation ? rawReason : '',
+        reason: normalizeLeadTimelineReason(action, entry.reason),
         time: entry.occurred_at || entry.created_at || ''
       }
     })
@@ -2283,12 +2288,13 @@ let timelineSequence = 0
 function appendTimeline(action, before, after, reason = '', response = null) {
   timelineSequence += 1
   const result = response && typeof response === 'object' ? response : {}
+  const resolvedAction = typeof result.action === 'string' && result.action ? result.action : action
   lead.timeline.push({
     id: result.id || timelineSequence,
-    action: typeof result.action === 'string' && result.action ? result.action : action,
+    action: resolvedAction,
     before: typeof result.before_state === 'string' && result.before_state ? result.before_state : before,
     after: typeof result.after_state === 'string' && result.after_state ? result.after_state : after,
-    reason: typeof result.reason === 'string' && result.reason ? result.reason : reason,
+    reason: normalizeLeadTimelineReason(resolvedAction, typeof result.reason === 'string' && result.reason ? result.reason : reason),
     time: result.occurred_at || result.created_at || new Date().toISOString()
   })
 }
