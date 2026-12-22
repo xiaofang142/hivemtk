@@ -54,7 +54,7 @@
         show-icon
       />
       <div
-        v-if="!groups.length"
+        v-if="!groups.length && result.status !== 'restricted' && result.status !== 'failed' && result.task_status !== 'failed'"
         class="empty-text"
         data-testid="supply-chain-chat-empty"
       >
@@ -67,7 +67,7 @@
         data-testid="supply-chain-chat-group"
       >
         <div class="group-head">
-          <strong>{{ group.evidence?.excerpt || t('supplyChain.workspace.common.noData') }}</strong>
+          <CollapsibleText :text="group.evidence?.excerpt || t('supplyChain.workspace.common.noData')" />
           <span
             v-if="group.evidence"
             class="muted"
@@ -94,8 +94,8 @@
             <span class="muted">{{ customerNameLabel(entry.customer_name) }}</span>
           </div>
           <div class="muted">
-            {{ t('supplyChain.workspace.common.specification') }}: {{ entry.specification || t('supplyChain.workspace.common.unset') }} ·
-            {{ t('supplyChain.workspace.common.price') }}: {{ entry.price || t('supplyChain.workspace.common.unset') }}
+            {{ t('supplyChain.workspace.common.specification') }}: {{ readableSpecification(entry.specification) || t('supplyChain.workspace.common.unset') }} ·
+            {{ t('supplyChain.workspace.common.price') }}: {{ priceText(entry) || t('supplyChain.workspace.common.unset') }}
           </div>
           <div class="match-line">
             {{ t('supplyChain.workspace.common.visibleMatchCount', { count: entry.visible_match_count ?? (entry.matches || []).length }) }}
@@ -117,7 +117,7 @@
               </el-button>
               · {{ match.counterpart?.title }}
             </span>
-            <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
+            <span class="muted">{{ readableSpecification(match.counterpart?.specification) || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
           </div>
           <div class="link-row">
             <el-button
@@ -158,12 +158,15 @@ import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
+import { priceText } from '@/utils/supplyChainItem'
 import {
   readableAccountName,
   readableAuthorName,
   readableCustomerName,
-  readableEvidenceTime
+  readableEvidenceTime,
+  readableSpecification
 } from '@/utils/supplyChainDisplay'
+import CollapsibleText from '@/components/CollapsibleText.vue'
 
 const props = defineProps({
   customerId: { type: String, default: '' },
@@ -200,7 +203,7 @@ function normalizeProjection(payload) {
 
 function roleLabel(role) {
   if (role === 'buyer' || role === 'seller') return t(`supplyChain.workspace.roles.${role}`)
-  return role || t('supplyChain.workspace.common.unset')
+  return t('supplyChain.workspace.common.unset')
 }
 
 function sourceAccountLabel(accountId, accountName) {
@@ -243,6 +246,7 @@ const groups = computed(() => {
   return Array.from(map.values())
 })
 
+let loadVersion = 0
 async function load() {
   const sessionId = String(props.sessionId || '').trim()
   const messageId = String(props.messageId || '').trim()
@@ -258,16 +262,18 @@ async function load() {
     error.value = t('supplyChain.workspace.errors.validationChatPair')
     return
   }
+  const version = ++loadVersion
   loading.value = true
   try {
-    result.value = normalizeProjection(await supplyChainApi.getSupplyChainChat(params))
+    const projection = normalizeProjection(await supplyChainApi.getSupplyChainChat(params))
+    if (version !== loadVersion) return
+    result.value = projection
     loaded.value = true
   } catch (failure) {
-    result.value = normalizeProjection({})
-    loaded.value = false
+    if (version !== loadVersion) return
     error.value = errorText(failure)
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -319,8 +325,10 @@ function openWorkspace() {
   if (props.inlineWorkspace || hasOpenWorkspaceListener()) return
   const query = { mode: 'chat' }
   if (props.customerId) query.customer_id = String(props.customerId)
-  if (props.sessionId) query.session_id = String(props.sessionId)
-  if (props.messageId) query.message_id = String(props.messageId)
+  if (props.sessionId && props.messageId) {
+    query.session_id = String(props.sessionId)
+    query.message_id = String(props.messageId)
+  }
   pushRoute({ path: '/supplyChain/workspace', query })
 }
 

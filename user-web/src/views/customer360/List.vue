@@ -205,7 +205,7 @@
             {{ fmtTime(current.createdAt) }}
           </el-descriptions-item>
           <el-descriptions-item label="最后活跃">
-            {{ current.lastActive }}
+            {{ fmtTime(current.lastActive) }}
           </el-descriptions-item>
           <el-descriptions-item label="客户状态">
             <el-tag :type="getCustomerStatusTagType(current.status)">
@@ -288,8 +288,8 @@
             <SupplyChainChatPanel
               v-if="activeTab === 'communications'"
               :customer-id="String(current.id)"
-              :session-id="String(route.query?.session_id || '')"
-              :message-id="String(route.query?.message_id || '')"
+              :session-id="route.query?.id === current.id ? String(route.query?.session_id || '') : ''"
+              :message-id="route.query?.id === current.id ? String(route.query?.message_id || '') : ''"
               auto-load
               inline-workspace
               @open-workspace="openSupplyChainWorkspace"
@@ -836,7 +836,7 @@ const toCustomerModel = (raw, fallbackId) => {
   const importTags = visibleCustomerTags(raw?.import_tags)
   return {
     id: b.user_id || fallbackId,
-    name: b.user_name || b.user_id || fallbackId,
+    name: b.user_name || b.user_phone || b.user_email || i18n.global.t('supplyChain.workspace.common.unknownCustomer'),
     phone: b.user_phone || '',
     email: b.user_email || '',
     wechat: '',
@@ -945,12 +945,14 @@ const openSupplyChainTagWorkspace = () => {
   openSupplyChainWorkspace()
 }
 
-const openSupplyChainTagSource = () => {
+const openSupplyChainTagSource = (item) => {
   if (!current.value?.id) return
-  router.push({
-    path: '/customer360/list',
-    query: { id: String(current.value.id), tab: 'communications' }
-  })
+  const query = { id: String(current.value.id), tab: 'communications' }
+  if (item?.source_account_id) query.account_id = item.source_account_id
+  if (item?.session_id) query.session_id = item.session_id
+  if (item?.message_id) query.message_id = item.message_id
+  if (item?.author_id) query.author_id = item.author_id
+  router.push({ path: '/customer360/list', query })
 }
 
 const customerSelectionMatches = (id) => selectingId.value === id || (current.value?.id != null && String(current.value.id) === id)

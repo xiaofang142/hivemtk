@@ -297,7 +297,8 @@ describe('供应链智能体工作台：助手问答入口', () => {
     expect(wrapper.get('[data-testid="assistant-answer"]').text()).toContain('已基于证据回答')
     expect(wrapper.get('[data-testid="assistant-answer"]').text()).toContain('证据显示卖方仅提供小班课')
     expect(wrapper.get('[data-testid="assistant-evidence"]').text()).toContain('小班课服务')
-    expect(wrapper.get('[data-testid="assistant-evidence"]').text()).toContain('supply_chain_match:pair-1')
+    expect(wrapper.get('[data-testid="assistant-evidence"]').text()).toContain(i18n.global.t('supplyChain.workspace.assistant.sources.supply_chain_match'))
+    expect(wrapper.get('[data-testid="assistant-evidence"]').text()).not.toContain('supply_chain_match:pair-1')
 
     await wrapper.get('[data-testid="assistant-question"]').setValue('继续追问')
     supplyChainApi.askCrmAssistant.mockResolvedValueOnce({
@@ -714,6 +715,9 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     expect(wrapper.get('[data-testid="lead-read-state"]').text()).toBe('已读')
     expect(wrapper.get('[data-testid="lead-mark-read"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('已联系')
+    expect(supplyChainApi.openSupplyChainLead).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="lead-open"]').trigger('click')
+    await settle(wrapper)
     expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-1', expect.objectContaining({
       customer_id: 'cust-jia',
       before_state: 'contacted',
@@ -733,13 +737,16 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     await openLead()
     expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-1', '42')
     expect(supplyChainApi.getSupplyChainCustomer360).not.toHaveBeenCalled()
+    expect(supplyChainApi.openSupplyChainLead).not.toHaveBeenCalled()
+    expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
+    await wrapper.get('[data-testid="lead-open"]').trigger('click')
+    await settle(wrapper)
     expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-1', expect.objectContaining({
       customer_id: 'cust-jia',
       before_state: 'unprocessed',
       after_state: 'unprocessed'
     }))
-    expect(supplyChainApi.recordSupplyChainEmployeeAction).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
     expect(wrapper.get('[data-testid="lead-timeline"]').text()).toContain('打开线索')
     expect(wrapper.get('[data-testid="lead-timeline"]').text()).not.toContain('· opened')
 
@@ -897,18 +904,14 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     await mountPage('/supply-chain/notifications/notif-route/recipients/42?customer_id=cust-jia')
     expect(wrapper.find('[data-testid="workspace-lead"]').exists()).toBe(true)
     expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-route', '42')
-    expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-route', expect.objectContaining({
-      customer_id: 'cust-jia',
-      before_state: 'unprocessed',
-      after_state: 'unprocessed'
-    }))
+    expect(supplyChainApi.openSupplyChainLead).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('未处理')
   })
 
   it('隐藏线索模式兼容查询参数上下文并自动加载', async () => {
     await mountPage('/supplyChain/workspace?mode=lead&notification_id=notif-old&recipient_id=42&customer_id=cust-jia')
     expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-old', '42')
-    expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-old', expect.objectContaining({ customer_id: 'cust-jia' }))
+    expect(supplyChainApi.openSupplyChainLead).not.toHaveBeenCalled()
   })
 
   it('打开已读或来源点击失败时不追加成功时间线', async () => {
@@ -1060,7 +1063,7 @@ describe('供应链智能体工作台：入口范围与交互修复', () => {
     await wrapper.get('[data-testid="library-refresh"]').trigger('click')
     await settle(wrapper)
     expect(wrapper.get('[data-testid="library-error"]').text()).toContain(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
-    expect(wrapper.get('[data-testid="workspace-load-error"]').text()).toContain(i18n.global.t('supplyChain.workspace.errors.permissionDenied'))
+    expect(wrapper.find('[data-testid="workspace-load-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="library-table"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('抖音投流需求')
   })
@@ -1112,7 +1115,7 @@ describe('供应链智能体工作台：入口范围与交互修复', () => {
     }))
   })
 
-  it('搜索失败清空旧结果与空态，Search 分页失败回滚页码', async () => {
+  it('搜索失败保留旧结果并显示错误，Search 分页失败回滚页码', async () => {
     await mountPage()
     await wrapper.get('[data-testid="mode-search"]').trigger('click')
     await settle(wrapper)
@@ -1121,9 +1124,7 @@ describe('供应链智能体工作台：入口范围与交互修复', () => {
     await wrapper.get('[data-testid="search-submit"]').trigger('click')
     await settle(wrapper)
     expect(wrapper.get('[data-testid="search-error"]').text()).toContain('搜索失败')
-    expect(wrapper.find('[data-testid="search-group-cust-jia"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="search-empty"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="search-totals"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="search-group-cust-jia"]').exists()).toBe(true)
   })
 
   it('客户 360 展示结构化价格、地点与有效期', async () => {

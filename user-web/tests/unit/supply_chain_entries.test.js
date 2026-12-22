@@ -95,9 +95,9 @@ describe('供应链能力接入既有入口', () => {
     await mountWithRouter(SupplyChainCustomerPanel, { customerId: 'cust-jia', sourceAccountId: 'acc-a' })
     expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenCalledWith(expect.objectContaining({
       customer_id: 'cust-jia',
-      include_historical: true
+      include_historical: false
     }))
-    expect(supplyChainApi.getSupplyChainCustomer360.mock.lastCall[0]).not.toHaveProperty('account_id')
+    expect(supplyChainApi.getSupplyChainCustomer360.mock.lastCall[0]).toMatchObject({ account_id: 'acc-a' })
     expect(wrapper.get('[data-testid="supply-chain-buyer-count"]').text()).toContain('买方客户 1 · 条目 1')
     expect(wrapper.get('[data-testid="supply-chain-seller-count"]').text()).toContain('卖方客户 1 · 条目 1')
     expect(wrapper.get('[data-testid="supply-chain-buyer-list"]').text()).toContain('抖音投流需求')
@@ -175,7 +175,7 @@ describe('供应链能力接入既有入口', () => {
     await settle(wrapper)
     expect(supplyChainApi.getSupplyChainCustomer360).toHaveBeenLastCalledWith(expect.objectContaining({
       customer_id: 'cust-jia',
-      include_historical: true,
+      include_historical: false,
       buyer_page: 2,
       seller_page: 1
     }))
@@ -420,7 +420,7 @@ describe('供应链面板打开工作台的页面上下文', () => {
     await wrapper.get('[data-testid="supply-chain-workspace-link"]').trigger('click')
     await settle(wrapper)
     expect(router.currentRoute.value.path).toBe('/supplyChain/workspace')
-    expect(router.currentRoute.value.query).toEqual({ mode: 'customer360', customer_id: 'cust-jia' })
+    expect(router.currentRoute.value.query).toEqual({ mode: 'customer360', customer_id: 'cust-jia', source_account_id: 'acc-a' })
   })
 
   it('沟通面板行内模式发出事件不跳转，独立使用保持原路由', async () => {

@@ -243,8 +243,8 @@
             </el-tag>
           </div>
           <div class="muted">
-            {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
-            {{ t('supplyChain.workspace.common.price') }}: {{ item.price || t('supplyChain.workspace.common.unset') }} ·
+            {{ t('supplyChain.workspace.common.specification') }}: {{ readableSpecification(item.specification) || t('supplyChain.workspace.common.unset') }} ·
+            {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
             {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
           </div>
           <div
@@ -252,7 +252,7 @@
             :key="index"
             class="evidence-line"
           >
-            <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
+            <CollapsibleText :text="evidence.excerpt || t('supplyChain.workspace.common.unset')" />
             <span class="muted">
               {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || item.source_account_id, evidence.source_account_name || item.source_account_name) }} ·
               {{ t('supplyChain.workspace.common.sourceTime') }}: {{ evidenceTimeLabel(evidence) }}
@@ -267,7 +267,7 @@
             class="match-line"
           >
             <span>{{ roleLabel(match.counterpart?.role) }} · {{ customerNameLabel(match.counterpart?.customer_name) }} · {{ match.counterpart?.title }}</span>
-            <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ match.counterpart?.price || t('supplyChain.workspace.common.unset') }}</span>
+            <span class="muted">{{ readableSpecification(match.counterpart?.specification) || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
           </div>
         </div>
       </div>
@@ -317,10 +317,13 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as supplyChainApi from '@/api/supplyChain'
-import { readableAccountName, readableCustomerName, readableEvidenceTime } from '@/utils/supplyChainDisplay'
+import { priceText } from '@/utils/supplyChainItem'
+import { readableAccountName, readableCustomerName, readableEvidenceTime, readableSpecification } from '@/utils/supplyChainDisplay'
+import CollapsibleText from '@/components/CollapsibleText.vue'
 
 const props = defineProps({
   autoLoad: { type: Boolean, default: false }
@@ -416,7 +419,19 @@ const groups = computed(() => {
   return Array.from(map.values())
 })
 
+let loadVersion = 0
+let appliedFilters = null
+function snapshotFilters() {
+  return {
+    keyword: filters.keyword, specification: filters.specification, price: filters.price,
+    priceMin: filters.priceMin, priceMax: filters.priceMax, currency: filters.currency,
+    unit: filters.unit, location: filters.location, validFrom: filters.validFrom,
+    validUntil: filters.validUntil, role: filters.role, status: filters.status,
+    includeHistorical: filters.includeHistorical
+  }
+}
 function params() {
+  const source = appliedFilters || snapshotFilters()
   const request = {
     search_mode: 'keyword_structured',
     page: pages.buyer,
@@ -425,40 +440,37 @@ function params() {
     buyer_page_size: 20,
     seller_page: pages.seller,
     seller_page_size: 20,
-    include_historical: filters.includeHistorical
+    include_historical: source.includeHistorical
   }
-  if (filters.role) request.role = filters.role
-  if (filters.status) request.status = filters.status
+  if (source.role) request.role = source.role
+  if (source.status) request.status = source.status
   for (const [key, value] of Object.entries({
-    keyword: filters.keyword,
-    specification: filters.specification,
-    price: filters.price,
-    price_min: filters.priceMin,
-    price_max: filters.priceMax,
-    currency: filters.currency,
-    unit: filters.unit,
-    location: filters.location,
-    valid_from: filters.validFrom,
-    valid_until: filters.validUntil
+    keyword: source.keyword, specification: source.specification, price: source.price,
+    price_min: source.priceMin, price_max: source.priceMax, currency: source.currency,
+    unit: source.unit, location: source.location, valid_from: source.validFrom,
+    valid_until: source.validUntil
   })) {
     const trimmed = String(value || '').trim()
     if (trimmed) request[key] = trimmed
   }
   return request
 }
-
 async function load() {
+  const version = ++loadVersion
   loading.value = true
   error.value = ''
   try {
-    result.value = normalizeProjection(await supplyChainApi.searchSupplyChain(params()))
+    const projection = normalizeProjection(await supplyChainApi.searchSupplyChain(params()))
+    if (version !== loadVersion) return
+    result.value = projection
+    pages.buyer = projection.buyer.page
+    pages.seller = projection.seller.page
     loaded.value = true
   } catch (failure) {
-    result.value = normalizeProjection({})
-    loaded.value = false
+    if (version !== loadVersion) return
     error.value = errorText(failure)
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -468,16 +480,19 @@ function coverageLabel(coverage) {
   return label === key ? t('supplyChain.workspace.search.coverage.partial') : label
 }
 
-function changePage(role, delta) {
+async function changePage(role, delta) {
   const nextPage = pages[role] + delta
   if (nextPage < 1 || (delta > 0 && !result.value[role].has_more)) return
+  const previous = pages[role]
   pages[role] = nextPage
-  load()
+  await load()
+  if (error.value) pages[role] = previous
 }
 
 function submitSearch() {
   pages.buyer = 1
   pages.seller = 1
+  appliedFilters = snapshotFilters()
   load()
 }
 
@@ -497,19 +512,31 @@ function reset() {
   filters.includeHistorical = false
   pages.buyer = 1
   pages.seller = 1
+  appliedFilters = snapshotFilters()
   return load()
 }
 
 function openCustomer360(customerId) {
   if (!customerId) return
-  Promise.resolve(router?.push?.({ path: '/customer360/list', query: { id: String(customerId) } })).catch(() => {})
+  Promise.resolve(router?.push?.({ path: '/customer360/list', query: { id: String(customerId), tab: 'supplyChain' } })).catch(() => {})
 }
 
 function openWorkspace() {
+  const source = appliedFilters || filters
   const query = { mode: 'search' }
-  if (filters.keyword.trim()) query.keyword = filters.keyword.trim()
-  if (filters.role) query.role = filters.role
-  if (filters.status) query.status = filters.status
+  if (source.keyword?.trim()) query.keyword = source.keyword.trim()
+  if (source.specification?.trim()) query.specification = source.specification.trim()
+  if (source.price?.trim()) query.price = source.price.trim()
+  if (source.priceMin?.trim()) query.price_min = source.priceMin.trim()
+  if (source.priceMax?.trim()) query.price_max = source.priceMax.trim()
+  if (source.currency?.trim()) query.currency = source.currency.trim()
+  if (source.unit?.trim()) query.unit = source.unit.trim()
+  if (source.location?.trim()) query.location = source.location.trim()
+  if (source.validFrom?.trim()) query.valid_from = source.validFrom.trim()
+  if (source.validUntil?.trim()) query.valid_until = source.validUntil.trim()
+  if (source.role) query.role = source.role
+  if (source.status) query.status = source.status
+  if (source.includeHistorical) query.include_historical = 'true'
   Promise.resolve(router?.push?.({ path: '/supplyChain/workspace', query })).catch(() => {})
 }
 

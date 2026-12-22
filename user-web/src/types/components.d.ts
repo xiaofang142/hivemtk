@@ -22,6 +22,7 @@ declare module 'vue' {
     ChatDotRound: typeof import('@element-plus/icons-vue')['ChatDotRound']
     Check: typeof import('@element-plus/icons-vue')['Check']
     CircleCloseFilled: typeof import('@element-plus/icons-vue')['CircleCloseFilled']
+    CollapsibleText: typeof import('./../components/CollapsibleText.vue')['default']
     Collection: typeof import('@element-plus/icons-vue')['Collection']
     Connection: typeof import('@element-plus/icons-vue')['Connection']
     Delete: typeof import('@element-plus/icons-vue')['Delete']

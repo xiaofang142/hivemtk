@@ -21,7 +21,10 @@ export function structuredPrice(item) {
 export function priceText(item) {
   const base = String(item?.price || '').trim()
   const structured = structuredPrice(item)
-  if (base && structured) return `${base} (${structured})`
+  if (base && structured) {
+    if (base.includes(structured)) return base
+    return `${base} (${structured})`
+  }
   return base || structured
 }
 

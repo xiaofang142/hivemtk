@@ -137,7 +137,7 @@
               >
                 {{ customerNameLabel(item.customer_name) }}
               </el-button>
-              · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
+              · {{ t('supplyChain.workspace.common.specification') }}: {{ readableSpecification(item.specification) || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
             </div>
@@ -155,7 +155,7 @@
               :key="index"
               class="evidence-line"
             >
-              <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
+              <CollapsibleText :text="evidence.excerpt || t('supplyChain.workspace.common.unset')" />
               <span class="muted">
                 {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || item.source_account_id, evidence.source_account_name || item.source_account_name) }} ·
                 {{ t('supplyChain.workspace.common.author') }}: {{ evidenceAuthorLabel(evidence, item.customer_name) }} ·
@@ -198,7 +198,7 @@
                 </el-button>
                 · {{ match.counterpart?.title }}
               </span>
-              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
+              <span class="muted">{{ readableSpecification(match.counterpart?.specification) || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
             </div>
           </div>
           <div
@@ -264,7 +264,7 @@
               >
                 {{ customerNameLabel(item.customer_name) }}
               </el-button>
-              · {{ t('supplyChain.workspace.common.specification') }}: {{ item.specification || t('supplyChain.workspace.common.unset') }} ·
+              · {{ t('supplyChain.workspace.common.specification') }}: {{ readableSpecification(item.specification) || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.price') }}: {{ priceText(item) || t('supplyChain.workspace.common.unset') }} ·
               {{ t('supplyChain.workspace.common.sourceAccount') }}: {{ sourceAccountLabel(item.source_account_id, item.source_account_name) }}
             </div>
@@ -282,7 +282,7 @@
               :key="index"
               class="evidence-line"
             >
-              <span>{{ evidence.excerpt || t('supplyChain.workspace.common.unset') }}</span>
+              <CollapsibleText :text="evidence.excerpt || t('supplyChain.workspace.common.unset')" />
               <span class="muted">
                 {{ t('supplyChain.workspace.common.account') }}: {{ sourceAccountLabel(evidence.source_account_id || item.source_account_id, evidence.source_account_name || item.source_account_name) }} ·
                 {{ t('supplyChain.workspace.common.author') }}: {{ evidenceAuthorLabel(evidence, item.customer_name) }} ·
@@ -325,7 +325,7 @@
                 </el-button>
                 · {{ match.counterpart?.title }}
               </span>
-              <span class="muted">{{ match.counterpart?.specification || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
+              <span class="muted">{{ readableSpecification(match.counterpart?.specification) || t('supplyChain.workspace.common.unset') }} / {{ priceText(match.counterpart) || t('supplyChain.workspace.common.unset') }}</span>
             </div>
           </div>
           <div
@@ -359,8 +359,10 @@ import {
   readableAccountName,
   readableAuthorName,
   readableCustomerName,
-  readableEvidenceTime
+  readableEvidenceTime,
+  readableSpecification
 } from '@/utils/supplyChainDisplay'
+import CollapsibleText from '@/components/CollapsibleText.vue'
 
 const props = defineProps({
   customerId: { type: String, default: '' },
@@ -376,7 +378,7 @@ const instance = getCurrentInstance()
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
-const includeHistorical = ref(true)
+const includeHistorical = ref(false)
 const buyerPage = ref(1)
 const sellerPage = ref(1)
 const data = ref(normalizeProjection({}))
@@ -432,6 +434,7 @@ async function load() {
       seller_page: sellerPage.value,
       seller_page_size: 20
     }
+    if (String(props.sourceAccountId || '').trim()) params.account_id = String(props.sourceAccountId).trim()
     const projection = normalizeProjection(await supplyChainApi.getSupplyChainCustomer360(params))
     if (version !== loadVersion) return
     data.value = projection
@@ -470,7 +473,7 @@ function changeSellerPage(page) {
 
 function roleLabel(role) {
   if (role === 'buyer' || role === 'seller') return t(`supplyChain.workspace.roles.${role}`)
-  return role || t('supplyChain.workspace.common.unset')
+  return t('supplyChain.workspace.common.unset')
 }
 
 function pushRoute(location) {
@@ -506,6 +509,7 @@ function openWorkspace() {
   if (props.inlineWorkspace || hasOpenWorkspaceListener()) return
   const query = { mode: 'customer360' }
   if (props.customerId) query.customer_id = String(props.customerId)
+  if (props.sourceAccountId) query.source_account_id = String(props.sourceAccountId)
   pushRoute({ path: '/supplyChain/workspace', query })
 }
 

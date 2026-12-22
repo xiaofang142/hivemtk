@@ -55,3 +55,44 @@ export function truncateDisplayText(value, maxLength = 42) {
   if (runes.length <= maxLength) return text
   return `${runes.slice(0, maxLength).join('')}…`
 }
+
+
+export function formatDisplayTime(value, fallback = '') {
+  const text = normalizedDisplayText(value)
+  if (!text) return fallback
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text
+  const pad = number => String(number).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function readableSpecificationValue(value) {
+  if (value === null || value === undefined) return ''
+  if (Array.isArray(value)) return value.map(readableSpecificationValue).filter(Boolean).join('、')
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .map(([key, item]) => {
+        const text = readableSpecificationValue(item)
+        return text ? `${key}: ${text}` : ''
+      })
+      .filter(Boolean)
+      .join('；')
+  }
+  return normalizedDisplayText(value)
+}
+
+export function readableSpecification(value) {
+  if (value && typeof value === 'object') return readableSpecificationValue(value)
+  const text = normalizedDisplayText(value)
+  if (!text) return ''
+  if (text[0] === '{' || text[0] === '[') {
+    try {
+      const parsed = JSON.parse(text)
+      const rendered = readableSpecificationValue(parsed)
+      if (rendered) return rendered
+    } catch {
+      return text
+    }
+  }
+  return text
+}

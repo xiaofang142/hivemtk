@@ -12,7 +12,7 @@
       <div class="status-tags">
         <el-tag
           data-testid="supply-chain-default-state"
-          :type="explicitlyEnabled ? 'warning' : 'info'"
+          :type="explicitlyEnabled ? 'success' : 'info'"
         >
           {{ explicitlyEnabled ? t('supplyChain.status.explicitlyEnabled') : t('supplyChain.status.defaultOff') }}
         </el-tag>
@@ -26,6 +26,7 @@
     </div>
 
     <el-alert
+      v-if="!explicitlyEnabled"
       data-testid="supply-chain-default-off-notice"
       :title="t('supplyChain.defaultOffNotice')"
       type="info"
@@ -70,11 +71,6 @@
         :empty-text="t('supplyChain.agents.empty')"
         data-testid="agents-table"
       >
-        <el-table-column
-          prop="id"
-          :label="t('supplyChain.common.id')"
-          width="80"
-        />
         <el-table-column
           prop="name"
           :label="t('supplyChain.agents.name')"
@@ -296,7 +292,6 @@
           <el-date-picker
             v-model="scopeForm.expires_at"
             type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss[Z]"
             :placeholder="t('supplyChain.scopes.expiresAtPlaceholder')"
             style="width: 100%"
             data-testid="scope-expires-at"
@@ -763,7 +758,7 @@ function accountLabel(id) {
   const bindingName = String(binding?.account_name || '').trim()
   const accountName = String(account?.name || '').trim()
   const name = bindingName || accountName
-  return name ? `${name} (#${accountID})` : `#${accountID}`
+  return name || t('supplyChain.common.unset')
 }
 
 function accountStatusFor(id) {
@@ -787,7 +782,7 @@ function accountOwnerLabel(account) {
   const ids = parseIDs(account?.owner_user_ids ?? account?.ownerUserIDs)
   const names = ids.map(id => {
     const employee = employeeById.value.get(String(id))
-    return employee?.real_name || employee?.username || employee?.nickname || `#${id}`
+    return employee?.real_name || employee?.username || employee?.nickname || t('supplyChain.bindings.ownerUnset')
   })
   if (names.length) return names.join('、')
   if (Array.isArray(account?.owner_names) && account.owner_names.length) return account.owner_names.join('、')
@@ -899,8 +894,7 @@ function scopeAgentLabel(row) {
   if (!row) return '-'
   const name = row.agent_name || agentById.value.get(String(row.agent_id))?.name
   if (name) return name
-  if (row.agent_id) return t('supplyChain.scopes.unknownAgent', { id: row.agent_id })
-  return t('supplyChain.scopes.unknownAgent', { id: 0 })
+  return t('supplyChain.scopes.unknownAgentName')
 }
 
 function scopeAccountSourceKey(row, accountID) {
@@ -1181,7 +1175,7 @@ async function submitScopeGrant() {
       agent_id: Number(agentID),
       account_ids: accountIDs,
       reason,
-      expires_at: scopeForm.expires_at || null
+      expires_at: scopeForm.expires_at ? new Date(scopeForm.expires_at).toISOString() : null
     })
     ElMessage.success(t('supplyChain.scopes.grantSuccess'))
     scopeForm.account_ids = []

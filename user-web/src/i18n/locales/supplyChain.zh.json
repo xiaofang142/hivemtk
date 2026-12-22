@@ -166,6 +166,7 @@
       "actions": "操作"
     },
     "unknownAgent": "智能体 #{id}",
+    "unknownAgentName": "未命名智能体",
     "noRecords": "暂无授权记录",
     "revoke": "撤销",
     "revokeTitle": "撤销撮合授权",
@@ -199,6 +200,27 @@
       "questionRequired": "请输入问题",
       "askFailed": "助手请求失败",
       "evidence": "证据",
+      "sources": {
+        "item": "供应/需求条目",
+        "supply_chain_item": "供应/需求条目",
+        "supply_chain_match": "撮合结果",
+        "supply_chain_matches": "撮合结果",
+        "match": "撮合结果",
+        "customer": "客户资料",
+        "customer_profile": "客户资料",
+        "evidence": "来源证据",
+        "knowledge": "知识库",
+        "unset": "内部资料"
+      },
+      "permissions": {
+        "allowed": "当前范围可见",
+        "authorized": "当前范围可见",
+        "granted": "当前范围可见",
+        "ok": "当前范围可见",
+        "restricted": "访问受限",
+        "denied": "无权查看",
+        "unset": "范围校验通过"
+      },
       "status": {
         "ok": "已基于证据回答",
         "degraded_no_evidence": "证据不足，未生成结论",

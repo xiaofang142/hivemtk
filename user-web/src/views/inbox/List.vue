@@ -732,7 +732,7 @@
                   type="primary"
                   size="small"
                   :data-testid="`inbox-message-lead-${role}`"
-                  @click="openInboxLead(msg)"
+                  @click="openInboxLead(msg, role)"
                 >
                   {{ leadRoleLabel(role) }}
                 </el-button>
@@ -1070,9 +1070,10 @@ function leadCountLabel(msg) {
   return t('supplyChain.workspace.inbox.leadCount', { count: Number(mark?.item_count || 0) })
 }
 
-function openInboxLead(msg) {
+function openInboxLead(msg, role = '') {
   if (!msg?.id) return
   const query = { mode: 'chat', message_id: String(msg.id) }
+  if (role === 'buyer' || role === 'seller') query.role = role
   const sessionID = String(msg.conversation_id || currentConv.value?.conversation_id || currentGroup.value?.conversation_id || '').trim()
   if (sessionID) query.session_id = sessionID
   Promise.resolve(router?.push?.({ path: '/supplyChain/workspace', query })).catch(() => {})

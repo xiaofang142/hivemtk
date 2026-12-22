@@ -369,8 +369,9 @@
         >
           <el-link
             type="primary"
-            :href="detailLinkHref"
+            :href="isExternalLink(current.link) ? detailLinkHref : undefined"
             :target="detailLinkTarget"
+            @click="openDetailLink"
           >
             <el-icon><Link /></el-icon>
             查看详情
@@ -392,8 +393,10 @@ import i18n from '@/i18n'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, Check, Link } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
 import { notificationApi } from '@/api/notification'
 
+const router = useRouter()
 const loading = ref(false)
 void Refresh; void Check; void Link
 const marking = ref(false)
@@ -420,6 +423,14 @@ const detailLinkHref = computed(() => {
   return link.startsWith('#') ? link : `#${link}`
 })
 const detailLinkTarget = computed(() => (isExternalLink(current.value?.link) ? '_blank' : '_self'))
+const openDetailLink = () => {
+  const link = String(current.value?.link || '').trim()
+  if (!link || isExternalLink(link)) return
+  const path = link.startsWith('#') ? link.slice(1) : link
+  if (!path.startsWith('/')) return
+  viewVisible.value = false
+  Promise.resolve(router?.push?.(path)).catch(() => {})
+}
 
 const stats = ref({
   total: 0,
@@ -510,7 +521,12 @@ const loadList = async () => {
     computeStats();
     await loadUnreadCount(countVersion)
   } catch (err) {
-    if (requestVersion === listRequestVersion) ElMessage.error('加载通知失败：' + (err?.message || err))
+    if (requestVersion === listRequestVersion) {
+      list.value = []
+      total.value = 0
+      computeStats()
+      ElMessage.error('加载通知失败：' + (err?.message || err))
+    }
   } finally {
     if (requestVersion === listRequestVersion) loading.value = false
   }

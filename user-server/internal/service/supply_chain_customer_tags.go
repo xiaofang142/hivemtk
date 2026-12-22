@@ -3,17 +3,26 @@ package service
 import (
 	"sort"
 	"strings"
+	"time"
 )
 
 type SupplyChainCustomerTag struct {
-	Tag          string `json:"tag"`
-	Category     string `json:"category,omitempty"`
-	ItemID       string `json:"item_id"`
-	ItemRevision uint   `json:"item_revision"`
-	Role         string `json:"role"`
-	EvidenceID   string `json:"evidence_id"`
-	SourceType   string `json:"source_type,omitempty"`
-	Excerpt      string `json:"excerpt"`
+	Tag               string `json:"tag"`
+	Category          string `json:"category,omitempty"`
+	ItemID            string `json:"item_id"`
+	ItemRevision      uint   `json:"item_revision"`
+	Role              string `json:"role"`
+	EvidenceID        string `json:"evidence_id"`
+	SourceType        string `json:"source_type,omitempty"`
+	SourceAccountID   string `json:"source_account_id,omitempty"`
+	SourceAccountName string `json:"source_account_name,omitempty"`
+	SessionID         string `json:"session_id,omitempty"`
+	MessageID         string `json:"message_id,omitempty"`
+	AuthorID          string `json:"author_id,omitempty"`
+	AuthorName        string `json:"author_name,omitempty"`
+	SupportedField    string `json:"supported_field,omitempty"`
+	OccurredAt        string `json:"occurred_at,omitempty"`
+	Excerpt           string `json:"excerpt"`
 }
 
 type SupplyChainCustomerTags struct {
@@ -44,6 +53,10 @@ func BuildSupplyChainCustomerTags(customerID string, items []SupplyChainQueryPro
 		}
 		sourceType := strings.TrimSpace(evidence.SourceType)
 		excerpt := strings.TrimSpace(evidence.Excerpt)
+		occurredAt := ""
+		if evidence.OccurredAt != nil {
+			occurredAt = evidence.OccurredAt.UTC().Format(time.RFC3339)
+		}
 		add := func(tag string, category string) {
 			tag = supplyChainTagText(tag, 80)
 			if tag == "" {
@@ -56,7 +69,11 @@ func BuildSupplyChainCustomerTags(customerID string, items []SupplyChainQueryPro
 			seen[key] = struct{}{}
 			result.Items = append(result.Items, SupplyChainCustomerTag{
 				Tag: tag, Category: category, ItemID: item.ItemID, ItemRevision: item.ItemRevision,
-				Role: item.Role, EvidenceID: evidenceID, SourceType: sourceType, Excerpt: excerpt,
+				Role: item.Role, EvidenceID: evidenceID, SourceType: sourceType,
+				SourceAccountID: evidence.SourceAccountID, SourceAccountName: evidence.SourceAccountName,
+				SessionID: evidence.SessionID, MessageID: evidence.MessageID,
+				AuthorID: evidence.AuthorID, AuthorName: evidence.AuthorName,
+				SupportedField: evidence.SupportedField, OccurredAt: occurredAt, Excerpt: excerpt,
 			})
 		}
 		switch item.Role {

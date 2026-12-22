@@ -88,7 +88,7 @@ describe('收件箱供应链线索入口', () => {
     await wrapper.get('[data-testid="inbox-message-lead-buyer"]').trigger('click')
     expect(push).toHaveBeenCalledWith({
       path: '/supplyChain/workspace',
-      query: { mode: 'chat', message_id: '184779', session_id: 'sess-abc' }
+      query: { mode: 'chat', message_id: '184779', session_id: 'sess-abc', role: 'buyer' }
     })
   })
 })

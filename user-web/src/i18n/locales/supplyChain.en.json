@@ -166,6 +166,7 @@
       "actions": "Actions"
     },
     "unknownAgent": "Agent #{id}",
+    "unknownAgentName": "Unnamed Agent",
     "noRecords": "No authorization records",
     "revoke": "Revoke",
     "revokeTitle": "Revoke match authorization",
@@ -199,6 +200,27 @@
       "questionRequired": "Enter a question",
       "askFailed": "Assistant request failed",
       "evidence": "Evidence",
+      "sources": {
+        "item": "Supply/Demand Item",
+        "supply_chain_item": "Supply/Demand Item",
+        "supply_chain_match": "Match Result",
+        "supply_chain_matches": "Match Results",
+        "match": "Match Result",
+        "customer": "Customer Profile",
+        "customer_profile": "Customer Profile",
+        "evidence": "Source Evidence",
+        "knowledge": "Knowledge Base",
+        "unset": "Internal Reference"
+      },
+      "permissions": {
+        "allowed": "Visible in current scope",
+        "authorized": "Visible in current scope",
+        "granted": "Visible in current scope",
+        "ok": "Visible in current scope",
+        "restricted": "Access restricted",
+        "denied": "Not permitted",
+        "unset": "Scope verified"
+      },
       "status": {
         "ok": "Answered from evidence",
         "degraded_no_evidence": "Insufficient evidence; no conclusion generated",

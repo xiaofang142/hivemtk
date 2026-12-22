@@ -84,14 +84,22 @@ type supplyChainCustomerTagsResponse struct {
 }
 
 type supplyChainCustomerTagResponse struct {
-	Tag          string `json:"tag"`
-	Category     string `json:"category,omitempty"`
-	ItemID       string `json:"item_id"`
-	ItemRevision uint   `json:"item_revision"`
-	Role         string `json:"role"`
-	EvidenceID   string `json:"evidence_id"`
-	SourceType   string `json:"source_type,omitempty"`
-	Excerpt      string `json:"excerpt"`
+	Tag               string `json:"tag"`
+	Category          string `json:"category,omitempty"`
+	ItemID            string `json:"item_id"`
+	ItemRevision      uint   `json:"item_revision"`
+	Role              string `json:"role"`
+	EvidenceID        string `json:"evidence_id"`
+	SourceType        string `json:"source_type,omitempty"`
+	SourceAccountID   string `json:"source_account_id,omitempty"`
+	SourceAccountName string `json:"source_account_name,omitempty"`
+	SessionID         string `json:"session_id,omitempty"`
+	MessageID         string `json:"message_id,omitempty"`
+	AuthorID          string `json:"author_id,omitempty"`
+	AuthorName        string `json:"author_name,omitempty"`
+	SupportedField    string `json:"supported_field,omitempty"`
+	OccurredAt        string `json:"occurred_at,omitempty"`
+	Excerpt           string `json:"excerpt"`
 }
 
 func newSupplyChainCustomerTagsResponse(result *service.SupplyChainCustomerTags) supplyChainCustomerTagsResponse {
@@ -99,7 +107,11 @@ func newSupplyChainCustomerTagsResponse(result *service.SupplyChainCustomerTags)
 	for _, item := range result.Items {
 		items = append(items, supplyChainCustomerTagResponse{
 			Tag: item.Tag, Category: item.Category, ItemID: item.ItemID, ItemRevision: item.ItemRevision,
-			Role: item.Role, EvidenceID: item.EvidenceID, SourceType: item.SourceType, Excerpt: item.Excerpt,
+			Role: item.Role, EvidenceID: item.EvidenceID, SourceType: item.SourceType,
+			SourceAccountID: item.SourceAccountID, SourceAccountName: item.SourceAccountName,
+			SessionID: item.SessionID, MessageID: item.MessageID,
+			AuthorID: item.AuthorID, AuthorName: item.AuthorName,
+			SupportedField: item.SupportedField, OccurredAt: item.OccurredAt, Excerpt: item.Excerpt,
 		})
 	}
 	return supplyChainCustomerTagsResponse{CustomerID: result.CustomerID, Items: items, Total: result.Total}
