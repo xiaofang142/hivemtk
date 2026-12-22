@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage, ElOption } from 'element-plus'
 import { createPinia } from 'pinia'
 import i18n from '@/i18n'
 import SupplyChainConfig from '@/views/supplyChain/SupplyChainConfig.vue'
@@ -18,7 +18,7 @@ const supplyChainApi = vi.hoisted(() => ({
   grantSupplyChainMatchScope: vi.fn(),
   revokeSupplyChainMatchScope: vi.fn()
 }))
-const channelAccountMock = vi.hoisted(() => ({ listAccounts: vi.fn() }))
+const channelAccountMock = vi.hoisted(() => ({ listAccounts: vi.fn(), managedAccounts: vi.fn() }))
 const systemUserMock = vi.hoisted(() => ({ listSystemUsers: vi.fn() }))
 
 vi.mock('@/api/supplyChain', () => supplyChainApi)
@@ -32,8 +32,8 @@ const agentModels = [
   { model: 'disabled-model', enabled: false }
 ]
 const bindings = [
-  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1 },
-  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1 }
+  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '账号甲', account_status: 1, channel_code: 'wecom' },
+  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '账号丙', account_status: 1, channel_code: 'wecom' }
 ]
 const accounts = [
   { id: 31, name: '账号甲', status: 1, owner_user_ids: ['41'], owner_names: ['员工甲'] },
@@ -73,7 +73,7 @@ beforeEach(() => {
   supplyChainApi.listSupplyChainMatchScopes.mockResolvedValue(scopes)
   supplyChainApi.grantSupplyChainMatchScope.mockResolvedValue({})
   supplyChainApi.revokeSupplyChainMatchScope.mockResolvedValue({})
-  channelAccountMock.listAccounts.mockResolvedValue({ list: accounts, total: accounts.length })
+  channelAccountMock.managedAccounts.mockResolvedValue({ list: accounts, total: accounts.length })
   systemUserMock.listSystemUsers.mockResolvedValue({ list: [{ id: 41, real_name: '员工甲', username: 'emp41' }, { id: 42, real_name: '员工乙', username: 'emp42' }], total: 2 })
 })
 
@@ -112,6 +112,8 @@ describe('供应链智能体管理端配置页', () => {
     expect(supplyChainApi.listSupplyChainAgentModels).toHaveBeenCalledTimes(1)
     expect(supplyChainApi.listSupplyChainBindings).toHaveBeenCalledTimes(1)
     expect(supplyChainApi.listSupplyChainMatchScopes).toHaveBeenCalledTimes(1)
+    expect(channelAccountMock.managedAccounts).toHaveBeenCalledWith({ limit: 200, offset: 0 })
+    expect(channelAccountMock.listAccounts).not.toHaveBeenCalled()
   })
 
   it('智能体表格空说明与空模型展示回退文案', async () => {
@@ -309,22 +311,23 @@ describe('供应链智能体管理端配置页', () => {
     })
   })
 
-  it('额外授权仅列同租户启用且未绑定其他智能体的账号，并支持选择全部可用账号', async () => {
+  it('额外授权可选可用账号，全选跳过停用与已绑定其他启用智能体的账号', async () => {
     supplyChainApi.listSupplyChainAgents.mockResolvedValue([
       ...agents,
       { id: 2, name: '第二智能体', status: 'active', version: 1, system_prompt: '' }
     ])
     supplyChainApi.listSupplyChainBindings.mockResolvedValue([
       ...bindings,
-      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1 }
+      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他智能体账号', account_status: 1, channel_code: 'wecom' }
     ])
-    channelAccountMock.listAccounts.mockResolvedValue({
+    channelAccountMock.managedAccounts.mockResolvedValue({
       list: [
         ...accounts,
         { id: 34, name: '其他智能体账号', status: 1, owner_user_ids: [], owner_names: [] },
-        { id: 35, name: '停用账号', status: 0, owner_user_ids: [], owner_names: [] }
+        { id: 35, name: '停用账号', status: 0, owner_user_ids: [], owner_names: [] },
+        { id: 36, name: '停用已绑定账号', status: 0, owner_user_ids: [], owner_names: [] }
       ],
-      total: 5
+      total: 6
     })
     await mountPage()
     emitSelect('scope-agent', '1')
@@ -337,6 +340,91 @@ describe('供应链智能体管理端配置页', () => {
     expect(supplyChainApi.grantSupplyChainMatchScope).toHaveBeenCalledWith({
       agent_id: 1, account_ids: ['32'], reason: '管理员全选可用账号', expires_at: null
     })
+  })
+
+  it('managed 账号按 total 分页拉取完整列表', async () => {
+    channelAccountMock.managedAccounts
+      .mockResolvedValueOnce({ list: [accounts[0]], total: 2 })
+      .mockResolvedValueOnce({ list: [accounts[1]], total: 2 })
+    await mountPage()
+    expect(channelAccountMock.managedAccounts).toHaveBeenNthCalledWith(1, { limit: 200, offset: 0 })
+    expect(channelAccountMock.managedAccounts).toHaveBeenNthCalledWith(2, { limit: 200, offset: 1 })
+    expect(channelAccountMock.listAccounts).not.toHaveBeenCalled()
+    emitSelect('scope-agent', '1')
+    await settle(wrapper)
+    const optionValues = wrapper.findAllComponents(ElOption).map(option => String(option.props('value')))
+    expect(optionValues).toEqual(expect.arrayContaining(['31', '32']))
+  })
+
+  it('额外授权按账号状态与绑定关系禁用并标注，保留其他智能体停用绑定可选', async () => {
+    supplyChainApi.listSupplyChainAgents.mockResolvedValue([
+      ...agents,
+      { id: 2, name: '第二智能体', status: 'active', version: 1, system_prompt: '' }
+    ])
+    supplyChainApi.listSupplyChainBindings.mockResolvedValue([
+      ...bindings,
+      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他启用绑定', account_status: 1, channel_code: 'wecom' },
+      { id: 5, channel_account_id: '35', agent_id: 2, enabled: false, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他停用绑定', account_status: 1, channel_code: 'wecom' },
+      { id: 6, channel_account_id: '37', agent_id: 1, enabled: false, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '本智能体停用绑定', account_status: 1, channel_code: 'wecom' }
+    ])
+    channelAccountMock.managedAccounts.mockResolvedValue({
+      list: [
+        ...accounts,
+        { id: 34, name: '其他启用绑定', status: 1, owner_user_ids: [], owner_names: [] },
+        { id: 35, name: '其他停用绑定', status: 1, owner_user_ids: [], owner_names: [] },
+        { id: 36, name: '停用账号', status: 0, owner_user_ids: [], owner_names: [] },
+        { id: 37, name: '本智能体停用绑定', status: 1, owner_user_ids: [], owner_names: [] }
+      ],
+      total: 7
+    })
+    await mountPage()
+    emitSelect('scope-agent', '1')
+    await settle(wrapper)
+    const findOption = (value) => wrapper.findAllComponents(ElOption).find(option => String(option.props('value')) === value)
+    expect(findOption('31').props('disabled')).toBe(true)
+    expect(findOption('31').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.autoIncluded'))
+    expect(findOption('33').props('disabled')).toBe(true)
+    expect(findOption('32').props('disabled')).toBe(false)
+    expect(findOption('34').props('disabled')).toBe(true)
+    expect(findOption('34').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.otherAgentEnabled'))
+    expect(findOption('35').props('disabled')).toBe(false)
+    expect(findOption('35').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.otherBindingDisabled'))
+    expect(findOption('36').props('disabled')).toBe(true)
+    expect(findOption('36').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.disabledAccount'))
+    expect(findOption('37').props('disabled')).toBe(false)
+    expect(findOption('37').props('label')).toContain(i18n.global.t('supplyChain.scopes.optionHints.ownBindingDisabled'))
+  })
+
+  it('绑定账号与授权记录优先显示 ListBindings 账号名称并保留停用绑定标记', async () => {
+    supplyChainApi.listSupplyChainBindings.mockResolvedValue([
+      { id: 20, channel_account_id: '99', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '隐藏渠道绑定账号', account_status: 1, channel_code: 'wecom' },
+      { id: 21, channel_account_id: '98', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '停用绑定账号', account_status: 0, channel_code: 'wecom' }
+    ])
+    supplyChainApi.listSupplyChainMatchScopes.mockResolvedValue([
+      {
+        id: 'scope-enriched', tenant_id: 1, agent_id: 1, agent_name: '合成智能体',
+        account_ids: '["99","98","32"]', explicit_account_ids: '["32"]',
+        version: 3, status: 'active', effective_at: '2026-12-20T00:00:00Z', expires_at: null
+      }
+    ])
+    await mountPage()
+    emitSelect('scope-agent', '1')
+    await settle(wrapper)
+    const boundText = wrapper.get('[data-testid="scope-bound-accounts"]').text()
+    expect(boundText).toContain('隐藏渠道绑定账号 (#99)')
+    expect(boundText).toContain('停用绑定账号 (#98)')
+    expect(boundText).toContain(i18n.global.t('supplyChain.scopes.accountDisabled'))
+    expect(wrapper.get('[data-testid="scope-bound-account-98"]').text()).toContain(i18n.global.t('supplyChain.scopes.accountDisabled'))
+    const effectiveText = wrapper.get('[data-testid="scope-effective-accounts"]').text()
+    expect(effectiveText).toContain('隐藏渠道绑定账号 (#99)')
+    expect(effectiveText).toContain('停用绑定账号 (#98)')
+    expect(effectiveText).toContain(i18n.global.t('supplyChain.scopes.accountDisabled'))
+    expect(effectiveText).toContain(i18n.global.t('supplyChain.scopes.accountSources.bound'))
+    expect(effectiveText).toContain('账号乙 (#32)')
+    expect(effectiveText).toContain(i18n.global.t('supplyChain.scopes.accountSources.explicit'))
+    const explicitText = wrapper.get('[data-testid="scope-explicit-accounts"]').text()
+    expect(explicitText).toContain('账号乙 (#32)')
+    expect(explicitText).not.toContain('隐藏渠道绑定账号')
   })
 
   it('授权记录仅对 active 记录展示撤销入口，二次确认填写原因后调用撤销并刷新列表', async () => {
@@ -403,6 +491,9 @@ describe('供应链智能体管理端配置页', () => {
     expect(i18n.global.t('supplyChain.agents.matchingModel')).toBe('Matching model')
     expect(i18n.global.t('supplyChain.agents.matchingModelDefault')).toBe('Not configured (no rerank)')
     expect(i18n.global.t('supplyChain.agents.modelLoadFailed')).toContain('Failed to load models')
+    expect(i18n.global.t('supplyChain.scopes.optionHints.disabledAccount')).toContain('Account disabled')
+    expect(i18n.global.t('supplyChain.scopes.optionHints.otherAgentEnabled')).toContain('another enabled agent')
+    expect(i18n.global.t('supplyChain.scopes.accountSources.bound')).toBe('Bound')
     expect(wrapper.text()).not.toContain('supplyChain.')
     const tour = createPageTours(i18n.global.t)['/supplyChain/config']
     expect(tour).toBeDefined()

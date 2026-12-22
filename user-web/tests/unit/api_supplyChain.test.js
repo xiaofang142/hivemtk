@@ -35,6 +35,7 @@ import {
   deleteSupplyChainAgent
 } from '@/api/supplyChain'
 import * as supplyChainApi from '@/api/supplyChain'
+import { channelAccountApi } from '@/api/channelAccount'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -63,8 +64,16 @@ describe('supplyChain API', () => {
   })
 
   it('绑定与预览接口使用账号查询参数', async () => {
-    await listSupplyChainBindings()
+    const enrichedBinding = {
+      id: 9, channel_account_id: '31', agent_id: 7, enabled: true, version: 2,
+      account_name: '账号甲', account_status: 0, channel_code: 'wecom'
+    }
+    http.get.mockResolvedValueOnce({ list: [enrichedBinding], total: 1 })
+    const bindingList = await listSupplyChainBindings()
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/bindings')
+    expect(bindingList.list[0]).toMatchObject({
+      account_name: '账号甲', account_status: 0, channel_code: 'wecom'
+    })
 
     const payload = { channel_account_id: '31', agent_id: 1, enabled: false, expected_version: 0, reason: '绑定' }
     await updateSupplyChainBinding(payload)
@@ -76,6 +85,11 @@ describe('supplyChain API', () => {
 
     await previewSupplyChainBinding('31')
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/bindings/preview', { channel_account_id: '31' })
+  })
+
+  it('额外授权账号使用管理面 managed 接口与分页查询参数', async () => {
+    await channelAccountApi.managedAccounts({ limit: 200, offset: 0 })
+    expect(http.get).toHaveBeenCalledWith('/api/channel-accounts/managed', { limit: 200, offset: 0 })
   })
 
   it('撮合授权按智能体读取记录与提交，撤销携带版本和原因', async () => {

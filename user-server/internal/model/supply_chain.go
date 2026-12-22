@@ -45,6 +45,9 @@ type SupplyChainAccountBinding struct {
 	AccountGroupVersion uint      `gorm:"not null;default:0" json:"account_group_version"`
 	Enabled             bool      `gorm:"not null;default:false" json:"enabled"`
 	Version             uint      `gorm:"not null;default:1" json:"version"`
+	AccountName         string    `gorm:"-" json:"account_name"`
+	AccountStatus       int       `gorm:"-" json:"account_status"`
+	ChannelCode         string    `gorm:"-" json:"channel_code"`
 	CreatedAt           time.Time `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt           time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 }

@@ -85,7 +85,9 @@ afterEach(() => {
 
 describe('渠道账号绑定供应链智能体', () => {
   it('编辑账号回填供应链绑定并支持停用保存', async () => {
-    listSupplyChainBindings.mockResolvedValue([{ id: 9, channel_account_id: '1', agent_id: 75, enabled: true, version: 1 }])
+    listSupplyChainBindings.mockResolvedValue([
+      { id: 9, channel_account_id: '1', agent_id: 75, enabled: true, version: 1, account_name: '客服账号', account_status: 1, channel_code: 'qq' }
+    ])
     const wrapper = mountPage()
     try {
       await settle(wrapper)
@@ -168,7 +170,7 @@ describe('渠道账号绑定供应链智能体', () => {
       { id: 75, name: '供应链智能体', status: 'revoked', version: 3 }
     ])
     listSupplyChainBindings.mockResolvedValue([
-      { id: 9, channel_account_id: '1', agent_id: 75, enabled: false, version: 2 }
+      { id: 9, channel_account_id: '1', agent_id: 75, enabled: false, version: 2, account_name: '客服账号', account_status: 0, channel_code: 'qq' }
     ])
     const wrapper = mountPage()
     try {

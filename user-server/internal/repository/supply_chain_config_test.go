@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,6 +205,81 @@ func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *tes
 	}
 	if bindings != 0 {
 		t.Fatalf("disabled account must not persist binding, got %d", bindings)
+	}
+}
+
+func TestSupplyChainConfigRepository_ListBindingsReturnsAccountMetadataAndTenantIsolation(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+	channel := model.Channel{TenantID: 7, Name: "绑定渠道", Code: "wecom", Enabled: true}
+	foreignChannel := model.Channel{TenantID: 8, Name: "外租户渠道", Code: "qq", Enabled: true}
+	for _, row := range []*model.Channel{&channel, &foreignChannel} {
+		if err := database.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	enabledAccount := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "启用账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-enabled"}
+	disabledAccount := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "停用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-disabled"}
+	foreignAccount := model.ChannelAccount{TenantID: 8, ChannelID: foreignChannel.ID, Name: "外租户账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-foreign"}
+	for _, row := range []*model.ChannelAccount{&enabledAccount, &disabledAccount, &foreignAccount} {
+		if err := database.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	enabledAccountID := strconv.FormatUint(uint64(enabledAccount.ID), 10)
+	disabledAccountID := strconv.FormatUint(uint64(disabledAccount.ID), 10)
+	orphanAccountID := "999999"
+	foreignAccountID := strconv.FormatUint(uint64(foreignAccount.ID), 10)
+	seeded := []model.SupplyChainAccountBinding{
+		{TenantID: 7, ChannelAccountID: enabledAccountID, AgentID: 11, AccountGroupID: "group-enabled", AccountGroupVersion: 2, Enabled: true, Version: 3},
+		{TenantID: 7, ChannelAccountID: disabledAccountID, AgentID: 12, AccountGroupID: "group-disabled", AccountGroupVersion: 1, Enabled: false, Version: 2},
+		{TenantID: 7, ChannelAccountID: orphanAccountID, AgentID: 13, AccountGroupID: "group-orphan", AccountGroupVersion: 1, Enabled: false, Version: 1},
+		{TenantID: 8, ChannelAccountID: foreignAccountID, AgentID: 21, AccountGroupID: "group-foreign", AccountGroupVersion: 1, Enabled: true, Version: 1},
+	}
+	for index := range seeded {
+		if err := database.Create(&seeded[index]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	previousTenantMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previousTenantMode) })
+	if _, err := configRepository.ListBindings(tenant.WithTenantID(context.Background(), 8), 7); !errors.Is(err, repository.ErrSupplyChainConfigUnavailable) {
+		t.Fatalf("cross-tenant list must fail closed, got %v", err)
+	}
+	bindings, err := configRepository.ListBindings(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedOrder := []string{enabledAccountID, disabledAccountID, orphanAccountID}
+	sort.Strings(expectedOrder)
+	if len(bindings) != len(expectedOrder) {
+		t.Fatalf("expected %d tenant bindings, got %+v", len(expectedOrder), bindings)
+	}
+	byAccountID := make(map[string]model.SupplyChainAccountBinding, len(bindings))
+	for index, binding := range bindings {
+		if binding.ChannelAccountID != expectedOrder[index] {
+			t.Fatalf("bindings must stay ordered by channel_account_id, got %+v expected %v", bindings, expectedOrder)
+		}
+		if binding.TenantID != 7 {
+			t.Fatalf("foreign tenant binding leaked: %+v", binding)
+		}
+		byAccountID[binding.ChannelAccountID] = binding
+	}
+	enabledBinding := byAccountID[enabledAccountID]
+	if enabledBinding.AccountName != "启用账号" || enabledBinding.AccountStatus != 1 || enabledBinding.ChannelCode != "wecom" ||
+		enabledBinding.AgentID != 11 || !enabledBinding.Enabled || enabledBinding.Version != 3 ||
+		enabledBinding.AccountGroupID != "group-enabled" || enabledBinding.AccountGroupVersion != 2 {
+		t.Fatalf("enabled binding metadata mismatch: %+v", enabledBinding)
+	}
+	disabledBinding := byAccountID[disabledAccountID]
+	if disabledBinding.AccountName != "停用账号" || disabledBinding.AccountStatus != 0 || disabledBinding.ChannelCode != "wecom" ||
+		disabledBinding.AgentID != 12 || disabledBinding.Enabled || disabledBinding.Version != 2 {
+		t.Fatalf("disabled binding metadata mismatch: %+v", disabledBinding)
+	}
+	orphanBinding := byAccountID[orphanAccountID]
+	if orphanBinding.AccountName != "" || orphanBinding.AccountStatus != 0 || orphanBinding.ChannelCode != "" || orphanBinding.AgentID != 13 {
+		t.Fatalf("orphan binding must keep empty joined metadata: %+v", orphanBinding)
 	}
 }
 

@@ -120,7 +120,20 @@
     "boundAccounts": "绑定账号（自动纳入）",
     "boundAccountsEmpty": "该智能体暂无启用的绑定账号",
     "extraAccounts": "额外授权账号",
-    "extraAccountsPlaceholder": "选择额外授权账号（仅列同租户启用且未绑定其他智能体的账号）",
+    "extraAccountsPlaceholder": "选择额外授权账号（停用账号及绑定其他启用智能体的账号不可选）",
+    "accountDisabled": "停用",
+    "optionHints": {
+      "disabledAccount": "账号已停用，不可授权",
+      "autoIncluded": "已绑定当前智能体并启用，自动纳入",
+      "ownBindingDisabled": "当前智能体绑定已停用，可显式授权",
+      "otherAgentEnabled": "已绑定其他启用智能体，不可选择",
+      "otherBindingDisabled": "其他智能体绑定已停用，可显式授权"
+    },
+    "accountSources": {
+      "bound": "绑定",
+      "explicit": "显式",
+      "authorized": "授权"
+    },
     "selectAllAvailable": "选择全部可用账号",
     "grantAccounts": "授权账号",
     "grantAccountsPlaceholder": "选择额外授权账号",

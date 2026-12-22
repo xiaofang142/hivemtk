@@ -19,6 +19,9 @@ export const channelAccountApi = {
   listAccounts(params = {}) {
     return http.get('/api/channel-accounts', params)
   },
+  managedAccounts(params = {}) {
+    return http.get('/api/channel-accounts/managed', params)
+  },
   accountOptions(params = {}) {
     return http.get('/api/channel-accounts/options', params)
   },

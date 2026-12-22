@@ -120,7 +120,20 @@
     "boundAccounts": "Bound accounts (included automatically)",
     "boundAccountsEmpty": "This agent has no enabled bound accounts",
     "extraAccounts": "Extra authorized accounts",
-    "extraAccountsPlaceholder": "Select extra accounts (active tenant accounts not bound to another agent)",
+    "extraAccountsPlaceholder": "Select extra accounts (disabled accounts and accounts bound to another enabled agent are not selectable)",
+    "accountDisabled": "Disabled",
+    "optionHints": {
+      "disabledAccount": "Account disabled; cannot be authorized",
+      "autoIncluded": "Bound to this agent and enabled; included automatically",
+      "ownBindingDisabled": "Binding to this agent is disabled; can be authorized explicitly",
+      "otherAgentEnabled": "Bound to another enabled agent; cannot be selected",
+      "otherBindingDisabled": "Binding to another agent is disabled; can be authorized explicitly"
+    },
+    "accountSources": {
+      "bound": "Bound",
+      "explicit": "Explicit",
+      "authorized": "Authorized"
+    },
     "selectAllAvailable": "Select all available accounts",
     "grantAccounts": "Authorized accounts",
     "grantAccountsPlaceholder": "Select extra authorized accounts",

@@ -217,10 +217,12 @@
             <el-tag
               v-for="accountID in scopeBoundAccountIDs"
               :key="accountID"
-              type="info"
+              :type="isAccountDisabled(accountID) ? 'warning' : 'info'"
               size="small"
+              :data-testid="`scope-bound-account-${accountID}`"
             >
               {{ accountLabel(accountID) }}
+              <span v-if="isAccountDisabled(accountID)">（{{ t('supplyChain.scopes.accountDisabled') }}）</span>
             </el-tag>
             <span
               v-if="!scopeBoundAccountIDs.length"
@@ -249,12 +251,13 @@
                 :key="option.value"
                 :label="option.label"
                 :value="option.value"
+                :disabled="option.disabled"
               />
             </el-select>
             <div class="scope-actions">
               <el-button
                 size="small"
-                :disabled="!scopeForm.agent_id || !scopeAccountOptions.length"
+                :disabled="!scopeForm.agent_id || !selectableScopeAccountOptions.length"
                 data-testid="scope-select-all"
                 @click="selectAllScopeAccounts"
               >
@@ -331,7 +334,22 @@
           min-width="200"
         >
           <template #default="{ row }">
-            {{ scopeAccountsLabel(row.account_ids) }}
+            <div
+              class="scope-account-list"
+              data-testid="scope-effective-accounts"
+            >
+              <el-tag
+                v-for="accountID in parseIDs(row.account_ids)"
+                :key="`effective-${accountID}`"
+                size="small"
+                :type="isAccountDisabled(accountID) ? 'warning' : 'info'"
+              >
+                {{ accountLabel(accountID) }}
+                <span v-if="isAccountDisabled(accountID)">（{{ t('supplyChain.scopes.accountDisabled') }}）</span>
+                · {{ t(scopeAccountSourceKey(row, accountID)) }}
+              </el-tag>
+              <span v-if="!parseIDs(row.account_ids).length">-</span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column
@@ -339,7 +357,21 @@
           min-width="160"
         >
           <template #default="{ row }">
-            {{ scopeAccountsLabel(row.explicit_account_ids) }}
+            <div
+              class="scope-account-list"
+              data-testid="scope-explicit-accounts"
+            >
+              <el-tag
+                v-for="accountID in parseIDs(row.explicit_account_ids)"
+                :key="`explicit-${accountID}`"
+                size="small"
+                :type="isAccountDisabled(accountID) ? 'warning' : 'info'"
+              >
+                {{ accountLabel(accountID) }}
+                <span v-if="isAccountDisabled(accountID)">（{{ t('supplyChain.scopes.accountDisabled') }}）</span>
+              </el-tag>
+              <span v-if="!parseIDs(row.explicit_account_ids).length">-</span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column
@@ -701,8 +733,30 @@ function parseIDs(value) {
 
 function accountLabel(id) {
   if (id === null || id === undefined || id === '') return t('supplyChain.common.unset')
-  const account = accountById.value.get(String(id))
-  return account?.name ? `${account.name} (#${id})` : `#${id}`
+  const accountID = String(id)
+  const binding = bindingByAccount.value.get(accountID)
+  const account = accountById.value.get(accountID)
+  const bindingName = String(binding?.account_name || '').trim()
+  const accountName = String(account?.name || '').trim()
+  const name = bindingName || accountName
+  return name ? `${name} (#${accountID})` : `#${accountID}`
+}
+
+function accountStatusFor(id) {
+  const accountID = String(id)
+  const account = accountById.value.get(accountID)
+  if (account?.status !== undefined && account?.status !== null) {
+    return Number(account.status)
+  }
+  const binding = bindingByAccount.value.get(accountID)
+  if (binding?.account_status !== undefined && binding?.account_status !== null) {
+    return Number(binding.account_status)
+  }
+  return 1
+}
+
+function isAccountDisabled(id) {
+  return accountStatusFor(id) !== 1
 }
 
 function accountOwnerLabel(account) {
@@ -736,7 +790,6 @@ const scopeBoundAccountIDs = computed(() => {
     const accountID = String(binding.channel_account_id ?? '')
     if (!accountID || seen.has(accountID)) continue
     if (!binding.enabled || String(binding.agent_id) !== String(scopeForm.agent_id)) continue
-    if (Number(accountById.value.get(accountID)?.status ?? 1) !== 1) continue
     seen.add(accountID)
     ids.push(accountID)
   }
@@ -745,26 +798,61 @@ const scopeBoundAccountIDs = computed(() => {
 
 const scopeAccountOptions = computed(() => {
   if (!scopeForm.agent_id) return []
+  const selectedAgentID = String(scopeForm.agent_id)
   const seen = new Set()
   const options = []
   for (const account of accounts.value) {
     const accountID = String(account?.id ?? '')
     if (!accountID || seen.has(accountID)) continue
     seen.add(accountID)
-    if (Number(account?.status ?? 1) !== 1) continue
-    const binding = bindingByAccount.value.get(accountID)
-    if (binding) {
-      const bindingAgentID = String(binding.agent_id ?? '')
-      if (bindingAgentID !== String(scopeForm.agent_id)) continue
-      if (binding.enabled) continue
+    const baseLabel = `${accountLabel(accountID)} · ${accountOwnerLabel(account)}`
+    if (Number(account?.status ?? 1) !== 1) {
+      options.push({
+        value: accountID,
+        label: `${baseLabel} · ${t('supplyChain.scopes.optionHints.disabledAccount')}`,
+        disabled: true
+      })
+      continue
     }
-    options.push({
-      value: accountID,
-      label: `${accountLabel(accountID)} · ${accountOwnerLabel(account)}`
-    })
+    const binding = bindingByAccount.value.get(accountID)
+    if (binding && String(binding.agent_id ?? '') === selectedAgentID) {
+      if (binding.enabled) {
+        options.push({
+          value: accountID,
+          label: `${baseLabel} · ${t('supplyChain.scopes.optionHints.autoIncluded')}`,
+          disabled: true
+        })
+        continue
+      }
+      options.push({
+        value: accountID,
+        label: `${baseLabel} · ${t('supplyChain.scopes.optionHints.ownBindingDisabled')}`,
+        disabled: false
+      })
+      continue
+    }
+    if (binding && binding.enabled) {
+      options.push({
+        value: accountID,
+        label: `${baseLabel} · ${t('supplyChain.scopes.optionHints.otherAgentEnabled')}`,
+        disabled: true
+      })
+      continue
+    }
+    if (binding && !binding.enabled) {
+      options.push({
+        value: accountID,
+        label: `${baseLabel} · ${t('supplyChain.scopes.optionHints.otherBindingDisabled')}`,
+        disabled: false
+      })
+      continue
+    }
+    options.push({ value: accountID, label: baseLabel, disabled: false })
   }
   return options
 })
+
+const selectableScopeAccountOptions = computed(() => scopeAccountOptions.value.filter(option => !option.disabled))
 
 function statusLabel(status) {
   const key = `supplyChain.status.${status || 'disabled'}`
@@ -791,10 +879,16 @@ function scopeAgentLabel(row) {
   return t('supplyChain.scopes.unknownAgent', { id: 0 })
 }
 
-function scopeAccountsLabel(rawValue) {
-  const ids = parseIDs(rawValue)
-  if (!ids.length) return '-'
-  return ids.map(id => accountLabel(id)).join('、')
+function scopeAccountSourceKey(row, accountID) {
+  const normalizedID = String(accountID)
+  if (parseIDs(row?.explicit_account_ids).includes(normalizedID)) {
+    return 'supplyChain.scopes.accountSources.explicit'
+  }
+  const binding = bindingByAccount.value.get(normalizedID)
+  if (binding && binding.enabled && String(binding.agent_id) === String(row?.agent_id)) {
+    return 'supplyChain.scopes.accountSources.bound'
+  }
+  return 'supplyChain.scopes.accountSources.authorized'
 }
 
 function formatScopeTime(value) {
@@ -809,7 +903,7 @@ function handleScopeAgentChange() {
 }
 
 function selectAllScopeAccounts() {
-  scopeForm.account_ids = scopeAccountOptions.value.map(option => option.value)
+  scopeForm.account_ids = selectableScopeAccountOptions.value.map(option => option.value)
 }
 
 async function loadAgentModels() {
@@ -859,12 +953,30 @@ async function loadScopes() {
   }
 }
 
+async function loadManagedAccounts() {
+  const pageSize = 200
+  const collected = []
+  let offset = 0
+  let total = null
+  for (;;) {
+    const payload = await channelAccountApi.managedAccounts({ limit: pageSize, offset })
+    const page = normalizeList(payload)
+    if (!page.length) break
+    collected.push(...page)
+    const reportedTotal = Number(payload?.total ?? payload?.data?.total)
+    if (Number.isFinite(reportedTotal)) total = reportedTotal
+    if (total !== null ? collected.length >= total : page.length < pageSize) break
+    offset += page.length
+  }
+  return collected
+}
+
 async function loadOptions() {
   const [accountResult, employeeResult] = await Promise.all([
-    channelAccountApi.listAccounts(),
+    loadManagedAccounts(),
     listSystemUsers({ page: 1, size: 200 })
   ])
-  accounts.value = normalizeList(accountResult)
+  accounts.value = accountResult
   employees.value = normalizeList(employeeResult)
 }
 
@@ -1020,7 +1132,7 @@ async function submitScopeGrant() {
     ElMessage.warning(t('supplyChain.scopes.validationAgent'))
     return
   }
-  const availableExtraIDs = new Set(scopeAccountOptions.value.map(option => option.value))
+  const availableExtraIDs = new Set(selectableScopeAccountOptions.value.map(option => option.value))
   const accountIDs = scopeForm.account_ids.map(id => String(id)).filter(id => availableExtraIDs.has(id))
   if (!scopeBoundAccountIDs.value.length && !accountIDs.length) {
     ElMessage.warning(t('supplyChain.scopes.validationAccounts'))
@@ -1097,6 +1209,7 @@ onMounted(loadAll)
 .field-hint { display: block; margin-top: 4px; color: #909399; font-size: 12px; }
 .dialog-hint { margin: 0 0 12px; color: #606266; font-size: 13px; }
 .scope-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scope-account-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .scope-extra-accounts { width: 100%; }
 .scope-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .scope-records-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
@@ -101,13 +102,52 @@ func (repository *supplyChainConfigRepository) ListAgents(ctx context.Context, t
 	return agents, nil
 }
 
+type supplyChainBindingAccountRow struct {
+	ID                  uint64    `gorm:"column:id"`
+	TenantID            uint      `gorm:"column:tenant_id"`
+	ChannelAccountID    string    `gorm:"column:channel_account_id"`
+	AgentID             uint64    `gorm:"column:agent_id"`
+	AccountGroupID      string    `gorm:"column:account_group_id"`
+	AccountGroupVersion uint      `gorm:"column:account_group_version"`
+	Enabled             bool      `gorm:"column:enabled"`
+	Version             uint      `gorm:"column:version"`
+	CreatedAt           time.Time `gorm:"column:created_at"`
+	UpdatedAt           time.Time `gorm:"column:updated_at"`
+	AccountName         string    `gorm:"column:account_name"`
+	AccountStatus       int       `gorm:"column:account_status"`
+	ChannelCode         string    `gorm:"column:channel_code"`
+}
+
 func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error) {
 	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) {
 		return nil, ErrSupplyChainConfigUnavailable
 	}
-	var bindings []model.SupplyChainAccountBinding
-	if err := repository.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Order("channel_account_id ASC").Find(&bindings).Error; err != nil {
+	var rows []supplyChainBindingAccountRow
+	err := repository.db.WithContext(ctx).
+		Table("supply_chain_account_bindings AS binding").
+		Select(`binding.id, binding.tenant_id, binding.channel_account_id, binding.agent_id,
+			binding.account_group_id, binding.account_group_version, binding.enabled, binding.version,
+			binding.created_at, binding.updated_at,
+			COALESCE(account.name, '') AS account_name,
+			COALESCE(account.status, 0) AS account_status,
+			COALESCE(channel.code, '') AS channel_code`).
+		Joins("LEFT JOIN channel_accounts AS account ON account.tenant_id = binding.tenant_id AND account.id::text = binding.channel_account_id").
+		Joins("LEFT JOIN channels AS channel ON channel.tenant_id = account.tenant_id AND channel.id = account.channel_id").
+		Where("binding.tenant_id = ?", tenantID).
+		Order("binding.channel_account_id ASC").
+		Scan(&rows).Error
+	if err != nil {
 		return nil, err
+	}
+	bindings := make([]model.SupplyChainAccountBinding, 0, len(rows))
+	for _, row := range rows {
+		bindings = append(bindings, model.SupplyChainAccountBinding{
+			ID: row.ID, TenantID: row.TenantID, ChannelAccountID: row.ChannelAccountID, AgentID: row.AgentID,
+			AccountGroupID: row.AccountGroupID, AccountGroupVersion: row.AccountGroupVersion,
+			Enabled: row.Enabled, Version: row.Version,
+			AccountName: row.AccountName, AccountStatus: row.AccountStatus, ChannelCode: row.ChannelCode,
+			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		})
 	}
 	return bindings, nil
 }

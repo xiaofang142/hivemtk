@@ -116,6 +116,33 @@ func TestSupplyChainConfigService_RequiresCurrentTenantAdminAndValidatesRequests
 	}
 }
 
+func TestSupplyChainConfigService_ListBindingsReturnsAccountMetadataAndRequiresAdmin(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	stub := &configRepositoryStub{
+		admin: true,
+		bindings: []model.SupplyChainAccountBinding{{
+			ID: 9, TenantID: 17, ChannelAccountID: "31", AgentID: 7, Enabled: true, Version: 2,
+			AccountName: "绑定账号甲", AccountStatus: 0, ChannelCode: "wecom",
+		}},
+	}
+	configService := service.NewSupplyChainConfigService(stub)
+	bindings, err := configService.ListBindings(ctx, 17, 23)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bindings) != 1 || bindings[0].AccountName != "绑定账号甲" || bindings[0].AccountStatus != 0 ||
+		bindings[0].ChannelCode != "wecom" || bindings[0].ChannelAccountID != "31" || bindings[0].Version != 2 {
+		t.Fatalf("binding account metadata must pass through service: %+v", bindings)
+	}
+	if _, err := configService.ListBindings(ctx, 17, 0); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("missing actor must be rejected, got %v", err)
+	}
+	stub.admin = false
+	if _, err := configService.ListBindings(ctx, 17, 23); !errors.Is(err, service.ErrSupplyChainConfigAdminForbidden) {
+		t.Fatalf("non-admin list bindings must be forbidden, got %v", err)
+	}
+}
+
 func TestSupplyChainConfigService_PreviewRequiresAdminAndReportsMissingEnablePrerequisites(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 17)
 	stub := &configRepositoryStub{

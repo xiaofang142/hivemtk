@@ -184,6 +184,34 @@ func TestSupplyChainScopeAdmin_GrantAllowsBoundAccountsWithoutExplicitRequest(t 
 	}
 }
 
+func TestSupplyChainScopeAdmin_GrantAllowsDisabledOtherAgentBindingAsExplicitAccount(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	repo := &matchScopeAdminRepositoryFake{
+		tenantAdmin: true, adminTenantID: 17, adminUserID: 23,
+		bindings: []model.SupplyChainAccountBinding{
+			{TenantID: 17, ChannelAccountID: "31", AgentID: 7, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Enabled: true, Version: 1},
+			{TenantID: 17, ChannelAccountID: "32", AgentID: 8, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 8), AccountGroupVersion: 1, Enabled: false, Version: 2},
+			{TenantID: 17, ChannelAccountID: "33", AgentID: 7, AccountGroupID: repository.SupplyChainAgentAutoGroupID(17, 7), AccountGroupVersion: 1, Enabled: false, Version: 2},
+		},
+	}
+	svc := NewSupplyChainScopeAdminService(repo, matchScopeAccountRepositoryFake{rows: []model.ChannelAccount{
+		{ID: 31, TenantID: 17, Status: 1},
+		{ID: 32, TenantID: 17, Status: 1},
+		{ID: 33, TenantID: 17, Status: 1},
+	}})
+	result, err := svc.Grant(tenant.WithTenantID(context.Background(), 17), 23, SupplyChainScopeGrantRequest{
+		TenantID: 17, AgentID: 7, AccountIDs: []string{"31", "32", "33"}, Reason: "disabled bindings stay explicit",
+	})
+	if err != nil {
+		t.Fatalf("disabled binding explicit grant must succeed: %v", err)
+	}
+	if result.AccountIDsJSON != `["31","32","33"]` || result.ExplicitAccountIDsJSON != `["32","33"]` {
+		t.Fatalf("disabled bindings must stay explicit while enabled same-agent binding auto-includes: %+v", result)
+	}
+}
+
 func TestSupplyChainScopeAdmin_RejectsInvalidGrantContextsAgentsAndAccounts(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
