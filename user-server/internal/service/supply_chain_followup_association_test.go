@@ -99,6 +99,24 @@ func TestBuildSupplyChainTaskDraftsLinksFollowupWithoutModelIDs(t *testing.T) {
 	if failure != "" || len(drafts) != 1 {
 		t.Fatalf("continuation draft failed: failure=%q drafts=%d", failure, len(drafts))
 	}
+	priceOnlySource := followupTestSource(2, "刚才价格写错了，改成每小时250元。", "conv-1")
+	priceOnlyItem := SupplyChainExtractionModelItem{
+		Title: "上海浦东小学英语一对一家教", ProductServiceType: "上海浦东小学英语一对一家教",
+		Description: priceOnlySource.Content, Price: "每小时250元", AssociationIntent: "correct_item",
+		Evidence: []SupplyChainExtractionModelEvidence{
+			{Field: "title", Quote: "上海浦东小学英语一对一家教", MessageRef: "hub:1"},
+			{Field: "product_service_type", Quote: "上海浦东小学英语一对一家教", MessageRef: "hub:1"},
+			{Field: "description", Quote: priceOnlySource.Content, MessageRef: "hub:2"},
+			{Field: "price", Quote: "每小时250元", MessageRef: "hub:2"},
+		},
+	}
+	priceDrafts, priceFailure := buildSupplyChainTaskDrafts(ctx, task, &priceOnlySource, []model.MessageHub{old, priceOnlySource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{priceOnlyItem}}, existing)
+	if priceFailure != "" || len(priceDrafts) != 1 || priceDrafts[0].AssociationAction != SupplyChainAssociationActionCorrectItem ||
+		priceDrafts[0].LinkedItemID != "item-teacher" || priceDrafts[0].ExpectedRevision != 1 ||
+		priceDrafts[0].Status != SupplyChainSemanticStatusReviewRequired {
+		t.Fatalf("generic price correction in single-item conversation must link review target: failure=%q drafts=%+v", priceFailure, priceDrafts)
+	}
 	if drafts[0].AssociationAction != SupplyChainAssociationActionContinueItem || drafts[0].LinkedItemID != "item-teacher" ||
 		drafts[0].ExpectedRevision != 1 || drafts[0].Status != SupplyChainSemanticStatusActive {
 		t.Fatalf("continuation draft not linked: %+v", drafts[0])

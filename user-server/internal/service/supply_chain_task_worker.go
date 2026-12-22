@@ -1277,6 +1277,24 @@ func supplyChainAssociationTarget(title, sourceText, role string, source *model.
 	return nil, false
 }
 
+func supplyChainSingleConversationExistingItem(role string, source *model.MessageHub, existingItems []SupplyChainExistingSemanticItem) bool {
+	if source == nil || strings.TrimSpace(source.ConversationID) == "" {
+		return false
+	}
+	count := 0
+	for _, existing := range existingItems {
+		if existing.TenantID != source.TenantID || existing.CustomerID != source.SenderID || existing.Role != role ||
+			existing.SourceAccountID != source.AccountID || existing.ConversationID != source.ConversationID || existing.ItemID == "" {
+			continue
+		}
+		count++
+		if count > 1 {
+			return false
+		}
+	}
+	return count == 1
+}
+
 func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item SupplyChainExtractionModelItem, source *model.MessageHub, totalItems int, task *model.SupplyChainTask, existingItems []SupplyChainExistingSemanticItem) string {
 	if draft == nil || source == nil || task == nil {
 		return SupplyChainExtractionFailureModelOutputInvalid
@@ -1409,7 +1427,7 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 	if targetCandidate != nil && strings.TrimSpace(item.LinkedItemID) == "" {
 		switch {
 		case decision.Kind == SupplyChainUtteranceCorrection || associationIntent == SupplyChainAssociationCorrectItem:
-			if targetTopicMatched {
+			if targetTopicMatched || supplyChainSingleConversationExistingItem(draft.Role, source, existingItems) {
 				item.LinkedItemID = targetCandidate.ItemID
 				item.ExpectedRevision = targetCandidate.CurrentRevision
 				associationIntent = SupplyChainAssociationCorrectItem
