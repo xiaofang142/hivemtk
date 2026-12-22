@@ -2710,3 +2710,17 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 后端发布：`e5e581a67` 发布（容器启动 `2026-12-22T07:17:23.475946979Z`，二进制 sha256 `6a329c4edc902308…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-151606`）；`cfec32c5b` 发布（容器启动 `2026-12-22T07:43:46.717719597Z`，二进制 sha256 `98dd016d4238adbf4c36ddcb57710609b11a57192531548b4094960f95c9b4f0`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-154245`）；schema 指纹均为 `f587c2eebcb56fc6…`，健康检查与默认口令探针 GREEN。
 - 前端发布：`e5e581a67` buildId `e5e581a67-1797923865545`、快照 `user-web.snapshot-20261222-151808.tgz`；`cfec32c5b` buildId `cfec32c5b-1797925451601`、快照 `user-web.snapshot-20261222-154433.tgz`；`2259356ef` buildId `2259356ef-1797925771265`、快照 `user-web.snapshot-20261222-154944.tgz`；最终本地/远端/公网 `index.html` sha256 `93af978d809beef8928488321846c7f82be76a376ab37724b27e66bba7b32b89`、`version.json` sha256 `ad7a27d33a701a1b37d23ed1d5ec5854a7d3f68a55e34a4800adb4a09d66050f`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
 - 线上 ego-browser 租户 18 旅程证据（`hivemtk-online`，逐元素操作）：通知详情刷新后显示已读/已忽略与完整持久化时间线；点击来源记录 `source_clicked` 与 `evidence_accessed` 并跳转客户 360 沟通记录定位原消息；工作台客户搜索/沟通记录显示匹配对方；客户 360 工作台与 CRM「供应链需求与资源」页显示可见匹配 1；助手面板“keyword:徐汇区 谁能承接”返回 `ok` 回答与 9 条证据（含 `supply_chain_match:57a077...`、买卖双方证据）。
+
+## 2026-12-22 供应链工作台按角色匹配、来源账号名称与跨智能体额外授权修复
+
+### 缺陷与修复
+- 工作台需求/服务库按角色查询时匹配全部为空：`/api/supply-chain/items?role=buyer|seller` 在仓储层先按角色过滤，被过滤一侧的条目未进入配对上下文，导致 `loadSupplyChainQueryPairs` 全部跳过。新增 `ContextOnly` 配对上下文条目：按角色/状态查询时加载同权限范围内的配对对侧条目，参与可见性投影和配对挂接，但最终不输出到结果列表。修复后买方库 `20` 条中 `16` 条有可见匹配（总计多组），卖方库 `24` 条中 `15` 条有可见匹配。
+- 查询响应缺少来源账号名称：数据层补充 `ChannelAccount` 名称加载，投影与控制器响应新增 `source_account_name`（条目、来源证据、匹配对侧），前端工作台库、客户 360、沟通记录与线索来源均显示 `账号名称 (#账号ID)`。
+- 额外授权账号错误禁止选择已绑定其他启用智能体的账号：前端放开选项禁用；服务层将已绑定其他智能体的启用账号作为显式授权账号处理；仓储验证仅对当前智能体自身的启用绑定做自动纳入/冲突校验；同一渠道账号现可被多个智能体显式纳入撮合范围，且不改变原账号绑定关系和按绑定路由入站任务的语义。
+
+### 验证与发布
+- 定向验证：repository `TestSupplyChain` PASS（64.439s）、service `TestSupplyChain` PASS（67.476s）、router `TestSupplyChain` PASS（22.812s）；前端 `supply_chain_config.test.js` + `supply_chain_workspace.test.js` 52 用例 PASS；ESLint 0 error；`npm run build` 通过。
+- 线上接口验证：`/api/supply-chain/items?role=buyer&status=active` 返回买方条目 `20` 条、`16` 条含匹配、全部带来源账号名称；`/items?role=seller&status=active` 返回卖方条目 `24` 条、`15` 条含匹配、全部带名称；搜索“徐汇区”买卖双侧均有匹配且带名称。
+- 线上 ego-browser 验证（租户 18，逐元素操作）：配置页选择“租户18广告与家教线索撮合”后，额外授权账号下拉中已绑定家教智能体的账号 `47` 等显示“已绑定其他启用智能体，可作为额外授权账号”且可选择（未提交覆盖线上 scope，避免影响生产撮合）；工作台买方库与卖方库均显示来源账号名称及可见匹配数量/匹配对侧。
+- 后端发布：`e2bff8c0b` 发布，二进制 sha256 `0cc4b994a649a714bb36a55…`，容器启动 `2026-12-22T08:11:15.362158845Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-161010`，schema 指纹 `f587c2eebcb56fc6…`，健康检查与默认口令探针 GREEN。
+- 前端发布：buildId `e2bff8c0b-1797927101566`，快照 `user-web.snapshot-20261222-161154.tgz`；本地/远端/公网 `index.html` sha256 `f200dabd8e2e76c273720a9eb645acbc20821bf82bb0e6a93e8938a7aa533131`、`version.json` sha256 `0924cbb213451772af5b7f63989fbe975814d298d7b65fdda69dc46336f12f77`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
