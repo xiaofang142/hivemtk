@@ -25,7 +25,7 @@ vi.mock('@/api/supplyChain', () => supplyChainApi)
 vi.mock('@/api/channelAccount', () => ({ channelAccountApi: channelAccountMock, default: channelAccountMock }))
 vi.mock('@/api/systemUser', () => systemUserMock)
 
-const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词', description: '负责合成客户撮合', extraction_model: 'deepseek-chat' }]
+const agents = [{ id: 1, name: '合成智能体', status: 'disabled', version: 1, system_prompt: '历史提示词', description: '负责合成客户撮合', extraction_model: 'deepseek-chat', matching_model: 'deepseek-chat' }]
 const agentModels = [
   { model: 'deepseek-chat', enabled: true },
   { model: 'gpt-4o-mini', enabled: true },
@@ -100,6 +100,7 @@ describe('供应链智能体管理端配置页', () => {
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('合成智能体')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('负责合成客户撮合')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('deepseek-chat')
+    expect(wrapper.get('[data-testid="agent-matching-model-cell"]').text()).toBe('deepseek-chat')
     expect(wrapper.get('[data-testid="agents-table"]').text()).toContain('历史提示词')
     expect(wrapper.find('[data-testid="bindings-table"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="notification-group-form"]').exists()).toBe(false)
@@ -121,6 +122,8 @@ describe('供应链智能体管理端配置页', () => {
     const table = wrapper.get('[data-testid="agents-table"]').text()
     expect(table).toContain('未设置')
     expect(table).toContain('默认（环境配置）')
+    expect(table).toContain('未配置（不重排）')
+    expect(wrapper.get('[data-testid="agent-matching-model-cell"]').text()).toBe('未配置（不重排）')
   })
 
   it('未选择智能体不可提交授权', async () => {
@@ -140,6 +143,7 @@ describe('供应链智能体管理端配置页', () => {
     await wrapper.get('[data-testid="agent-name"]').setValue('新智能体')
     await wrapper.get('[data-testid="agent-description"]').setValue('重点关注上海客户')
     emitSelect('agent-model', 'deepseek-chat')
+    emitSelect('agent-matching-model', 'gpt-4o-mini')
     await settle(wrapper)
     await wrapper.get('[data-testid="agent-system-prompt"]').setValue('重点关注上海客户')
     await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
@@ -148,6 +152,7 @@ describe('供应链智能体管理端配置页', () => {
       name: '新智能体',
       description: '重点关注上海客户',
       extraction_model: 'deepseek-chat',
+      matching_model: 'gpt-4o-mini',
       status: 'disabled',
       system_prompt: '重点关注上海客户'
     })
@@ -158,9 +163,12 @@ describe('供应链智能体管理端配置页', () => {
     await settle(wrapper)
     expect(wrapper.find('[data-testid="agent-reason"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="agent-description"]').element.value).toBe('负责合成客户撮合')
+    expect(wrapper.get('[data-testid="agent-matching-model"]').findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('deepseek-chat')
     emitSelect('agent-status', 'active')
     emitSelect('agent-model', 'deepseek-chat')
+    emitSelect('agent-matching-model', 'gpt-4o-mini')
     await settle(wrapper)
+    expect(wrapper.get('[data-testid="agent-matching-model"]').findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('gpt-4o-mini')
     await wrapper.get('[data-testid="agent-description"]').setValue('更新后的说明')
     await wrapper.get('[data-testid="agent-system-prompt"]').setValue('优先识别高预算需求')
     await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
@@ -170,6 +178,7 @@ describe('供应链智能体管理端配置页', () => {
       name: '合成智能体',
       description: '更新后的说明',
       extraction_model: 'deepseek-chat',
+      matching_model: 'gpt-4o-mini',
       status: 'active',
       expected_version: 1,
       system_prompt: '优先识别高预算需求'
@@ -188,6 +197,40 @@ describe('供应链智能体管理端配置页', () => {
     expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith(expect.objectContaining({
       agent_id: 1, extraction_model: ''
     }))
+  })
+
+  it('编辑时可清空匹配模型回退为不重排，旧数据空值回显为空选项', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="agent-edit"]').trigger('click')
+    await settle(wrapper)
+    emitSelect('agent-matching-model', '')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-edit-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(supplyChainApi.updateSupplyChainAgent).toHaveBeenCalledWith(expect.objectContaining({
+      agent_id: 1, matching_model: ''
+    }))
+    supplyChainApi.listSupplyChainAgents.mockResolvedValue([
+      { id: 3, name: '旧配置智能体', status: 'disabled', version: 1, system_prompt: '', description: '', extraction_model: '' }
+    ])
+    wrapper.unmount()
+    wrapper = await mountPage()
+    await wrapper.get('[data-testid="agent-edit"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="agent-matching-model"]').findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('')
+  })
+
+  it('匹配模型超长或含空字符时阻止提交', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="agent-create-open"]').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-name"]').setValue('非法匹配模型智能体')
+    emitSelect('agent-matching-model', 'x'.repeat(129))
+    await settle(wrapper)
+    await wrapper.get('[data-testid="agent-create-submit"]').trigger('click')
+    await settle(wrapper)
+    expect(warningToast).toHaveBeenCalledWith(i18n.global.t('supplyChain.agents.validationMatchingModel'))
+    expect(supplyChainApi.createSupplyChainAgent).not.toHaveBeenCalled()
   })
 
   it('启停智能体直接确认并提交状态与版本，不传原因', async () => {
@@ -357,6 +400,8 @@ describe('供应链智能体管理端配置页', () => {
     expect(i18n.global.t('supplyChain.agents.description')).toBe('Description')
     expect(i18n.global.t('supplyChain.agents.model')).toBe('Extraction model')
     expect(i18n.global.t('supplyChain.agents.modelDefault')).toBe('Default (environment config)')
+    expect(i18n.global.t('supplyChain.agents.matchingModel')).toBe('Matching model')
+    expect(i18n.global.t('supplyChain.agents.matchingModelDefault')).toBe('Not configured (no rerank)')
     expect(i18n.global.t('supplyChain.agents.modelLoadFailed')).toContain('Failed to load models')
     expect(wrapper.text()).not.toContain('supplyChain.')
     const tour = createPageTours(i18n.global.t)['/supplyChain/config']

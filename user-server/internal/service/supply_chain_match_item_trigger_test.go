@@ -443,6 +443,54 @@ func TestSupplyChainMatchItemTriggerWorkerClassifiesScopeAndTenantPreconditions(
 	})
 }
 
+func TestSupplyChainMatchItemTriggerWorkerPassesAgentContextToReranker(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	supplyChainTriggerPauseFixtureItems(t, fixture)
+	buyer := supplyChainTriggerCreateManualItem(t, fixture, model.SupplyChainRoleBuyer, fixture.buyerCustomer.ID, fixture.buyerAccountID, "抖音信息流投放采购", "7000")
+	seller := supplyChainTriggerCreateManualItem(t, fixture, model.SupplyChainRoleSeller, fixture.sellerCustomer.ID, fixture.sellerAccountID, "抖音信息流投放承接", "7000")
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	resolver := &supplyChainWorkerMatchingModelResolverStub{model: " item-matching-model "}
+	reranker := &supplyChainWorkerRerankerStub{}
+	config.MatchingModelResolver = resolver
+	config.Reranker = reranker
+	results, err := NewSupplyChainMatchWorker(config).RunDueItemMatches(fixture.ctx, fixture.tenantID, 10)
+	if err != nil {
+		t.Fatalf("run due item triggers: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected two processed triggers, got %+v", results)
+	}
+	for _, result := range results {
+		if result == nil || result.TriggerStatus != model.SupplyChainMatchItemTriggerStatusCompleted || result.TriggerFailureCode != "" {
+			t.Fatalf("item trigger must complete: %+v", result)
+		}
+		if result.MatchResult == nil || result.MatchResult.AgentID != fixture.agent.ID || result.MatchResult.AgentVersion != 1 {
+			t.Fatalf("item match result must carry active agent identity: %+v", result.MatchResult)
+		}
+	}
+	if resolver.calls == 0 || resolver.tenantID != fixture.tenantID || resolver.agentID != fixture.agent.ID || resolver.agentVersion != 1 {
+		t.Fatalf("item trigger resolver context mismatch: %+v", resolver)
+	}
+	if len(reranker.requests) == 0 {
+		t.Fatal("item trigger matching must invoke reranker when matching model is configured")
+	}
+	for _, request := range reranker.requests {
+		if request.TaskID != "" || request.ItemID == "" || request.ItemRevision != 1 ||
+			request.AgentID != fixture.agent.ID || request.AgentVersion != 1 || request.Model != "item-matching-model" {
+			t.Fatalf("item trigger rerank request context mismatch: %+v", request)
+		}
+		if len(request.Candidates) != 1 {
+			t.Fatalf("item trigger rerank candidates mismatch: %+v", request.Candidates)
+		}
+	}
+	pairID := supplyChainWorkerPairID(fixture.tenantID, buyer.ID, 1, seller.ID, 1)
+	var pair model.SupplyChainMatchPair
+	if err := fixture.db.WithContext(fixture.ctx).Where("tenant_id = ? AND id = ?", fixture.tenantID, pairID).First(&pair).Error; err != nil {
+		t.Fatalf("item trigger matching must persist canonical pair: %v", err)
+	}
+}
+
 func TestSupplyChainMatchItemTriggerWorkerConcurrentExecutionProcessesOnce(t *testing.T) {
 	fixture := newSupplyChainRuntimeFixture(t)
 	supplyChainTriggerPauseFixtureItems(t, fixture)

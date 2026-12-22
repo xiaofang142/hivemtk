@@ -715,6 +715,130 @@ func TestSupplyChainMatchWorkerOptionalRerankerFailureBlocksPublication(t *testi
 	}
 }
 
+type supplyChainWorkerMatchingModelResolverStub struct {
+	model        string
+	err          error
+	calls        int
+	tenantID     uint
+	agentID      uint64
+	agentVersion uint
+}
+
+func (stub *supplyChainWorkerMatchingModelResolverStub) ResolveSupplyChainMatchingModel(_ context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error) {
+	stub.calls++
+	stub.tenantID, stub.agentID, stub.agentVersion = tenantID, agentID, agentVersion
+	if stub.err != nil {
+		return "", stub.err
+	}
+	return stub.model, nil
+}
+
+func TestSupplyChainMatchWorkerPassesAgentAndResolvedModelToReranker(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
+		Update("agent_version", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	resolver := &supplyChainWorkerMatchingModelResolverStub{model: "  matching-model  "}
+	reranker := &supplyChainWorkerRerankerStub{}
+	config.MatchingModelResolver = resolver
+	config.Reranker = reranker
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run worker with matching model: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusMatched || len(result.Publications) != 1 {
+		t.Fatalf("expected matched publication, got %+v", result)
+	}
+	if resolver.calls != 1 || resolver.tenantID != fixture.tenantID || resolver.agentID != fixture.agent.ID || resolver.agentVersion != 1 {
+		t.Fatalf("resolver arguments mismatch: %+v", resolver)
+	}
+	if reranker.calls != 1 || len(reranker.requests) != 1 {
+		t.Fatalf("reranker must be called once, got %d", reranker.calls)
+	}
+	request := reranker.requests[0]
+	if request.TenantID != fixture.tenantID || request.TaskID != fixture.task.ID || request.AgentID != fixture.agent.ID ||
+		request.AgentVersion != 1 || request.Model != "matching-model" || len(request.Candidates) != 1 {
+		t.Fatalf("rerank request context mismatch: %+v", request)
+	}
+}
+
+func TestSupplyChainMatchWorkerSkipsRerankerWhenMatchingModelEmpty(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
+		Update("agent_version", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	resolver := &supplyChainWorkerMatchingModelResolverStub{model: "   "}
+	reranker := &supplyChainWorkerRerankerStub{}
+	config.MatchingModelResolver = resolver
+	config.Reranker = reranker
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run worker without matching model: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusMatched || len(result.Publications) != 1 {
+		t.Fatalf("expected matched publication without rerank, got %+v", result)
+	}
+	if resolver.calls != 1 || resolver.agentID != fixture.agent.ID || resolver.agentVersion != 1 {
+		t.Fatalf("resolver must still be consulted: %+v", resolver)
+	}
+	if reranker.calls != 0 {
+		t.Fatalf("empty matching model must not invoke reranker, got %d calls", reranker.calls)
+	}
+}
+
+func TestSupplyChainMatchWorkerMatchingModelResolutionFailureBlocksPublication(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainTask{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.task.ID).
+		Update("agent_version", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	config.MatchingModelResolver = &supplyChainWorkerMatchingModelResolverStub{err: errors.New("synthetic resolver failure")}
+	reranker := &supplyChainWorkerRerankerStub{}
+	config.Reranker = reranker
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run worker with resolver failure: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusTechnicalFailure || result.FailureCode != SupplyChainMatchWorkerFailureRerankFailed {
+		t.Fatalf("matching model resolution failure must fail closed, got %+v", result)
+	}
+	if reranker.calls != 0 {
+		t.Fatalf("reranker must not be invoked after resolution failure, got %d", reranker.calls)
+	}
+	if fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainNotificationRecipient{}) != 0 ||
+		fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+		t.Fatal("matching model resolution failure must not publish notification or outbox rows")
+	}
+}
+
+func TestSupplyChainMatchWorkerRerankerInvalidOutputBlockPublication(t *testing.T) {
+	fixture := newSupplyChainRuntimeFixture(t)
+	visibility := &supplyChainWorkerVisibilityStub{}
+	config := fixture.config(visibility)
+	config.Reranker = &supplyChainWorkerRerankerStub{err: ErrSupplyChainMatchRerankOutputInvalid}
+	result, err := NewSupplyChainMatchWorker(config).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)
+	if err != nil {
+		t.Fatalf("run worker with invalid reranker output: %v", err)
+	}
+	if result == nil || result.Status != SupplyChainMatchRunStatusTechnicalFailure || result.FailureCode != SupplyChainMatchWorkerFailureRerankInvalid {
+		t.Fatalf("invalid reranker output must fail closed with invalid code, got %+v", result)
+	}
+	if fixture.count(&model.SupplyChainNotificationEvent{}) != 0 || fixture.count(&model.SupplyChainOutboxDelivery{}) != 0 {
+		t.Fatal("invalid reranker output must not publish notification or outbox rows")
+	}
+}
+
 func TestSupplyChainMatchWorkerExcludesRevokedStaleExpiredCrossTenantAndSelfPairs(t *testing.T) {
 	t.Run("revoked scope", func(t *testing.T) {
 		fixture := newSupplyChainRuntimeFixture(t)

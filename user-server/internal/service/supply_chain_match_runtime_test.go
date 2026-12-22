@@ -376,6 +376,47 @@ func TestSupplyChainMatchRuntimeFiltersCandidatesBeforeRanking(t *testing.T) {
 	}
 }
 
+func TestSupplyChainMatchRuntimeResultCarriesAgentIdentity(t *testing.T) {
+	ctx := supplyChainMatchRuntimeTestContext(t, 17)
+	now := supplyChainMatchRuntimeTestNow()
+	task := supplyChainMatchRuntimeTaskFixture()
+	task.AgentID = 42
+	task.AgentVersion = 7
+	buyer := supplyChainMatchRuntimeBuyerItem("buyer-1", "customer-a", "10", 1)
+	seller := supplyChainMatchRuntimeSellerItem("seller-1", "customer-b", "11", 1)
+	store := supplyChainMatchRuntimeStoreWithItems(now, task, []string{"buyer-1"}, buyer, seller)
+	recall := &supplyChainMatchRuntimeRecallStub{pages: map[string]repository.SupplyChainMatchRunRecallPage{
+		"buyer-1|": {Candidates: []repository.SupplyChainMatchRunRecallCandidate{supplyChainMatchRuntimeRecallCandidate(seller)}},
+	}}
+	runtimeService := NewSupplyChainMatchRuntimeService(store, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+	taskResult, err := runtimeService.RunTaskMatch(ctx, 17, "task-match-1")
+	if err != nil {
+		t.Fatalf("run task match: %v", err)
+	}
+	if taskResult == nil || taskResult.AgentID != 42 || taskResult.AgentVersion != 7 {
+		t.Fatalf("task match result must carry task agent identity, got %+v", taskResult)
+	}
+	scope := supplyChainMatchRuntimeScopeFixture(now)
+	authorization := &repository.SupplyChainMatchItemAuthorization{
+		TenantID: 17, ItemID: "buyer-1", ItemRevision: 1, AgentID: 42, AgentVersion: 7, SourceAccountID: "10",
+		Binding: model.SupplyChainAccountBinding{
+			TenantID: 17, ChannelAccountID: "10", AgentID: 42, Enabled: true,
+			AccountGroupID: "group-match-1", AccountGroupVersion: 3,
+		},
+		Group: model.SupplyChainAccountNotificationGroup{TenantID: 17, GroupID: "group-match-1", Version: 3},
+		Scope: *scope,
+	}
+	itemStore := supplyChainMatchRuntimeStoreWithItems(now, task, []string{"buyer-1"}, buyer, seller)
+	itemRuntimeService := NewSupplyChainMatchRuntimeService(itemStore, recall, &supplyChainMatchRuntimeScopeVerifierStub{}, &supplyChainMatchRuntimeAccessAuthorizerStub{}, func() time.Time { return now })
+	itemResult, err := itemRuntimeService.RunItemMatch(ctx, 17, "buyer-1", 1, authorization)
+	if err != nil {
+		t.Fatalf("run item match: %v", err)
+	}
+	if itemResult == nil || itemResult.AgentID != 42 || itemResult.AgentVersion != 7 {
+		t.Fatalf("item match result must carry authorization agent identity, got %+v", itemResult)
+	}
+}
+
 func TestSupplyChainMatchRuntimeExcludesHardConstraintMismatchAndKeepsPending(t *testing.T) {
 	ctx := supplyChainMatchRuntimeTestContext(t, 17)
 	now := supplyChainMatchRuntimeTestNow()

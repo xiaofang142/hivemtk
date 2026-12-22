@@ -431,6 +431,97 @@ func TestSupplyChainConfigService_AgentDescriptionModelAndStatusValidation(t *te
 	}
 }
 
+func TestSupplyChainConfigService_MatchingModelWhitelistAndUpdateSemantics(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 17)
+	catalog := &configModelCatalogStub{options: []service.AgentModelOption{
+		{Model: "enabled-model", Enabled: true},
+		{Model: "matching-model", Enabled: true},
+		{Model: "disabled-model", Enabled: false},
+	}}
+	stub := &configRepositoryStub{admin: true}
+	configService := service.NewSupplyChainConfigService(stub, catalog)
+	created, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "匹配模型智能体", ExtractionModel: "enabled-model", MatchingModel: "  matching-model  ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.MatchingModel != "matching-model" || stub.createdAgent.MatchingModel != "matching-model" {
+		t.Fatalf("create must trim and persist matching model, got response=%+v stored=%+v", created, stub.createdAgent)
+	}
+	callsBefore := stub.calls
+	for _, test := range []struct {
+		name  string
+		model string
+	}{
+		{name: "unknown", model: "unknown-model"},
+		{name: "disabled", model: "disabled-model"},
+		{name: "overlong", model: strings.Repeat("m", 129)},
+		{name: "nul", model: "bad\x00model"},
+	} {
+		if _, err := configService.CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+			TenantID: 17, Name: "非法匹配模型", MatchingModel: test.model,
+		}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+			t.Fatalf("%s matching model must be rejected as invalid, got %v", test.name, err)
+		}
+	}
+	if stub.calls != callsBefore {
+		t.Fatalf("invalid matching model requests must not reach repository, got %d calls", stub.calls-callsBefore)
+	}
+	updated, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 1, MatchingModel: stringPointer("  enabled-model  "),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.MatchingModel != "enabled-model" || stub.updatedAgent.MatchingModel != "enabled-model" || stub.updatedAgent.PreserveMatchingModel {
+		t.Fatalf("explicit matching model must replace value, got response=%+v stored=%+v", updated, stub.updatedAgent)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !stub.updatedAgent.PreserveMatchingModel || !stub.updatedAgent.PreserveExtractionModel {
+		t.Fatalf("omitted matching model must preserve previous value, got %+v", stub.updatedAgent)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 3, MatchingModel: stringPointer(""),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stub.updatedAgent.PreserveMatchingModel || stub.updatedAgent.MatchingModel != "" {
+		t.Fatalf("explicit empty matching model must clear value, got %+v", stub.updatedAgent)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 4, MatchingModel: stringPointer("unknown-model"),
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("update unknown matching model must be rejected as invalid, got %v", err)
+	}
+	if _, err := configService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 4, MatchingModel: stringPointer("disabled-model"),
+	}); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {
+		t.Fatalf("update disabled matching model must be rejected as invalid, got %v", err)
+	}
+	unavailableService := service.NewSupplyChainConfigService(stub, &configModelCatalogStub{err: errors.New("catalog down")})
+	if _, err := unavailableService.UpdateAgent(ctx, 23, service.SupplyChainAgentUpdateRequest{
+		TenantID: 17, AgentID: 101, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		ExpectedVersion: 4, MatchingModel: stringPointer("matching-model"),
+	}); !errors.Is(err, service.ErrSupplyChainConfigModelUnavailable) {
+		t.Fatalf("matching model catalog failure must fail closed unavailable, got %v", err)
+	}
+	if _, err := service.NewSupplyChainConfigService(stub).CreateAgent(ctx, 23, service.SupplyChainAgentCreateRequest{
+		TenantID: 17, Name: "无目录匹配模型", MatchingModel: "matching-model",
+	}); !errors.Is(err, service.ErrSupplyChainConfigModelUnavailable) {
+		t.Fatalf("missing catalog must fail closed unavailable for matching model, got %v", err)
+	}
+}
+
 func stringPointer(value string) *string {
 	return &value
 }

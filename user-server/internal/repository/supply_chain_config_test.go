@@ -594,3 +594,103 @@ func TestSupplyChainConfigRepository_AgentDescriptionModelAndDefaultAuditReasons
 		t.Fatalf("revoked revision must preserve latest description/model, got %+v", revokedRevision)
 	}
 }
+
+func TestSupplyChainConfigRepository_MatchingModelLifecyclePreservationClearAndDeleteCopy(t *testing.T) {
+	database, ctx := supplyChainConfigTestDatabase(t)
+	admin, _, _ := createSupplyChainConfigUsers(t, database)
+	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
+	created, err := configRepository.CreateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		TenantID: 7, Name: "匹配模型智能体", MatchingModel: "  matching-model-v1  ", ExtractionModel: "deepseek-chat",
+	}, "create matching model agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.MatchingModel != "matching-model-v1" {
+		t.Fatalf("create must trim matching model, got %+v", created)
+	}
+	agents, err := configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].MatchingModel != "matching-model-v1" || agents[0].ExtractionModel != "deepseek-chat" {
+		t.Fatalf("list agents must backfill matching model from latest revision, got %+v", agents)
+	}
+	var createAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ?", 7, "create_agent").First(&createAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	createDetail := map[string]any{}
+	if err := json.Unmarshal([]byte(createAudit.DetailJSON), &createDetail); err != nil {
+		t.Fatal(err)
+	}
+	if createDetail["matching_model"] != "matching-model-v1" {
+		t.Fatalf("create audit must record matching model: %s", createAudit.DetailJSON)
+	}
+
+	updated, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		MatchingModel: "matching-model-v2", PreserveExtractionModel: true, PreserveSystemPrompt: true,
+	}, created.Version, "update matching model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.MatchingModel != "matching-model-v2" || updated.ExtractionModel != "deepseek-chat" {
+		t.Fatalf("update must persist matching model and preserve extraction model, got %+v", updated)
+	}
+	var updateAudit model.SupplyChainConfigAudit
+	if err := database.Where("tenant_id = ? AND action = ? AND new_version = ?", 7, "update_agent", 2).First(&updateAudit).Error; err != nil {
+		t.Fatal(err)
+	}
+	updateDetail := map[string]any{}
+	if err := json.Unmarshal([]byte(updateAudit.DetailJSON), &updateDetail); err != nil {
+		t.Fatal(err)
+	}
+	if updateDetail["matching_model_changed"] != true {
+		t.Fatalf("update audit must record matching model change: %s", updateAudit.DetailJSON)
+	}
+
+	preserved, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		PreserveDescription: true, PreserveExtractionModel: true, PreserveMatchingModel: true, PreserveSystemPrompt: true,
+	}, updated.Version, "preserve matching model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preserved.MatchingModel != "matching-model-v2" || preserved.ExtractionModel != "deepseek-chat" {
+		t.Fatalf("omitted matching model must preserve latest revision value, got %+v", preserved)
+	}
+	cleared, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		MatchingModel: "", PreserveExtractionModel: true, PreserveSystemPrompt: true,
+	}, preserved.Version, "clear matching model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.MatchingModel != "" || cleared.ExtractionModel != "deepseek-chat" {
+		t.Fatalf("explicit empty matching model must clear only matching model, got %+v", cleared)
+	}
+	agents, err = configRepository.ListAgents(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 || agents[0].MatchingModel != "" {
+		t.Fatalf("list agents must reflect cleared matching model, got %+v", agents)
+	}
+
+	if _, err := configRepository.UpdateAgent(ctx, admin.ID, model.SupplyChainAgent{
+		ID: created.ID, TenantID: 7, Name: "匹配模型智能体", Status: model.SupplyChainStatusActive,
+		MatchingModel: "matching-model-v3", PreserveExtractionModel: true, PreserveSystemPrompt: true,
+	}, cleared.Version, "restore matching model"); err != nil {
+		t.Fatal(err)
+	}
+	if err := configRepository.DeleteAgent(ctx, admin.ID, 7, uint(created.ID), 5, "delete matching model agent"); err != nil {
+		t.Fatal(err)
+	}
+	var revokedRevision model.SupplyChainAgentRevision
+	if err := database.Where("tenant_id = ? AND agent_id = ? AND version = ?", 7, created.ID, 6).First(&revokedRevision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if revokedRevision.Status != model.SupplyChainStatusRevoked || revokedRevision.MatchingModel != "matching-model-v3" {
+		t.Fatalf("delete must copy latest matching model into revoked revision, got %+v", revokedRevision)
+	}
+}

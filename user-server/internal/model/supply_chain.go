@@ -24,9 +24,11 @@ type SupplyChainAgent struct {
 	SystemPrompt            string    `gorm:"type:text;not null;default:''" json:"system_prompt"`
 	Description             string    `gorm:"-" json:"description"`
 	ExtractionModel         string    `gorm:"-" json:"extraction_model"`
+	MatchingModel           string    `gorm:"-" json:"matching_model"`
 	PreserveSystemPrompt    bool      `gorm:"-" json:"-"`
 	PreserveDescription     bool      `gorm:"-" json:"-"`
 	PreserveExtractionModel bool      `gorm:"-" json:"-"`
+	PreserveMatchingModel   bool      `gorm:"-" json:"-"`
 	CreatedBy               uint      `gorm:"not null;default:0" json:"created_by"`
 	CreatedAt               time.Time `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt               time.Time `gorm:"autoUpdateTime" json:"updated_at"`

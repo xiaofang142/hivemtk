@@ -13,7 +13,7 @@ import (
 
 const supplyChainAgentSystemPromptMaxRunes = 4000
 const supplyChainAgentDescriptionMaxRunes = 1000
-const supplyChainAgentExtractionModelMaxLength = 128
+const supplyChainAgentModelMaxLength = 128
 const supplyChainAgentReasonMaxLength = 500
 
 func normalizeSupplyChainAgentSystemPrompt(raw string) (string, error) {
@@ -38,12 +38,12 @@ func normalizeSupplyChainAgentDescription(raw string) (string, error) {
 	return trimmed, nil
 }
 
-func normalizeSupplyChainAgentExtractionModel(raw string) (string, error) {
+func normalizeSupplyChainAgentModel(raw string) (string, error) {
 	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') {
 		return "", ErrSupplyChainConfigInvalid
 	}
 	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) > supplyChainAgentExtractionModelMaxLength {
+	if len(trimmed) > supplyChainAgentModelMaxLength {
 		return "", ErrSupplyChainConfigInvalid
 	}
 	return trimmed, nil
@@ -74,6 +74,7 @@ type SupplyChainAgentCreateRequest struct {
 	Name            string `json:"name"`
 	Description     string `json:"description"`
 	ExtractionModel string `json:"extraction_model"`
+	MatchingModel   string `json:"matching_model"`
 	SystemPrompt    string `json:"system_prompt"`
 	Status          string `json:"status"`
 	Reason          string `json:"reason"`
@@ -85,6 +86,7 @@ type SupplyChainAgentUpdateRequest struct {
 	Name            string  `json:"name"`
 	Description     *string `json:"description"`
 	ExtractionModel *string `json:"extraction_model"`
+	MatchingModel   *string `json:"matching_model"`
 	Status          string  `json:"status"`
 	SystemPrompt    *string `json:"system_prompt"`
 	ExpectedVersion uint    `json:"expected_version"`
@@ -152,8 +154,8 @@ func NewSupplyChainConfigService(configRepository repository.SupplyChainConfigRe
 	return &supplyChainConfigService{repository: configRepository, modelCatalog: modelCatalog}
 }
 
-func (service *supplyChainConfigService) validateSupplyChainAgentExtractionModel(ctx context.Context, extractionModel string) error {
-	if extractionModel == "" {
+func (service *supplyChainConfigService) validateSupplyChainAgentModel(ctx context.Context, modelName string) error {
+	if modelName == "" {
 		return nil
 	}
 	if service == nil || service.modelCatalog == nil {
@@ -164,7 +166,7 @@ func (service *supplyChainConfigService) validateSupplyChainAgentExtractionModel
 		return ErrSupplyChainConfigModelUnavailable
 	}
 	for _, option := range options {
-		if strings.TrimSpace(option.Model) == extractionModel && option.Enabled {
+		if strings.TrimSpace(option.Model) == modelName && option.Enabled {
 			return nil
 		}
 	}
@@ -195,11 +197,18 @@ func (service *supplyChainConfigService) CreateAgent(ctx context.Context, actorU
 	if err != nil {
 		return nil, err
 	}
-	extractionModel, err := normalizeSupplyChainAgentExtractionModel(request.ExtractionModel)
+	extractionModel, err := normalizeSupplyChainAgentModel(request.ExtractionModel)
 	if err != nil {
 		return nil, err
 	}
-	if err := service.validateSupplyChainAgentExtractionModel(ctx, extractionModel); err != nil {
+	if err := service.validateSupplyChainAgentModel(ctx, extractionModel); err != nil {
+		return nil, err
+	}
+	matchingModel, err := normalizeSupplyChainAgentModel(request.MatchingModel)
+	if err != nil {
+		return nil, err
+	}
+	if err := service.validateSupplyChainAgentModel(ctx, matchingModel); err != nil {
 		return nil, err
 	}
 	systemPrompt, err := normalizeSupplyChainAgentSystemPrompt(request.SystemPrompt)
@@ -208,7 +217,8 @@ func (service *supplyChainConfigService) CreateAgent(ctx context.Context, actorU
 	}
 	return service.repository.CreateAgent(ctx, actorUserID, model.SupplyChainAgent{
 		TenantID: request.TenantID, Name: strings.TrimSpace(request.Name),
-		Description: description, ExtractionModel: extractionModel, SystemPrompt: systemPrompt,
+		Description: description, ExtractionModel: extractionModel, MatchingModel: matchingModel,
+		SystemPrompt: systemPrompt,
 	}, supplyChainAgentRequestReason(request.Reason, "create"))
 }
 
@@ -237,14 +247,26 @@ func (service *supplyChainConfigService) UpdateAgent(ctx context.Context, actorU
 	if request.ExtractionModel == nil {
 		agent.PreserveExtractionModel = true
 	} else {
-		extractionModel, err := normalizeSupplyChainAgentExtractionModel(*request.ExtractionModel)
+		extractionModel, err := normalizeSupplyChainAgentModel(*request.ExtractionModel)
 		if err != nil {
 			return nil, err
 		}
-		if err := service.validateSupplyChainAgentExtractionModel(ctx, extractionModel); err != nil {
+		if err := service.validateSupplyChainAgentModel(ctx, extractionModel); err != nil {
 			return nil, err
 		}
 		agent.ExtractionModel = extractionModel
+	}
+	if request.MatchingModel == nil {
+		agent.PreserveMatchingModel = true
+	} else {
+		matchingModel, err := normalizeSupplyChainAgentModel(*request.MatchingModel)
+		if err != nil {
+			return nil, err
+		}
+		if err := service.validateSupplyChainAgentModel(ctx, matchingModel); err != nil {
+			return nil, err
+		}
+		agent.MatchingModel = matchingModel
 	}
 	if request.SystemPrompt == nil {
 		agent.PreserveSystemPrompt = true

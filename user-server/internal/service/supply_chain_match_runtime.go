@@ -114,6 +114,8 @@ type SupplyChainMatchRunResult struct {
 	TenantID             uint
 	TaskID               string
 	ItemID               string
+	AgentID              uint64
+	AgentVersion         uint
 	Status               string
 	FailureCode          string
 	ScopeID              string
@@ -296,6 +298,8 @@ func (service *SupplyChainMatchRuntimeService) RunTaskMatch(ctx context.Context,
 		strings.TrimSpace(task.ChannelAccountID) == "" {
 		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureScopeDenied), nil
 	}
+	result.AgentID = task.AgentID
+	result.AgentVersion = task.AgentVersion
 	result.ScopeID = task.AuthorizationID
 	result.ScopeVersion = task.AuthorizationVersion
 	result.GroupID = task.AccountGroupID
@@ -354,6 +358,8 @@ func (service *SupplyChainMatchRuntimeService) RunItemMatch(ctx context.Context,
 		return supplyChainMatchRuntimeFailure(result, SupplyChainMatchRunStatusPermissionDenied, SupplyChainMatchRunFailureItemUnavailable), nil
 	}
 	scope := authorization.Scope
+	result.AgentID = authorization.AgentID
+	result.AgentVersion = authorization.AgentVersion
 	result.ScopeID = scope.ID
 	result.ScopeVersion = scope.Version
 	result.GroupID = scope.GrantedToGroupID

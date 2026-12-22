@@ -45,12 +45,14 @@ type SupplyChainTaskWorkerRepository interface {
 	ListSupplyChainExistingSemanticItems(ctx context.Context, tenantID uint, customerID, role, sourceAccountID string) ([]SupplyChainExistingItemRow, error)
 	LoadSupplyChainAgentSystemPrompt(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
 	LoadSupplyChainAgentRuntimeConfig(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (SupplyChainAgentRuntimeConfig, error)
+	ResolveSupplyChainMatchingModel(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error)
 }
 
 type SupplyChainAgentRuntimeConfig struct {
 	SystemPrompt    string
 	Description     string
 	ExtractionModel string
+	MatchingModel   string
 }
 
 func NewSupplyChainTaskWorkerRepositoryWithDB(database *gorm.DB) SupplyChainTaskWorkerRepository {
@@ -89,6 +91,14 @@ func (repository *supplyChainTaskRepository) LoadSupplyChainAgentSystemPrompt(ct
 	return config.SystemPrompt, nil
 }
 
+func (repository *supplyChainTaskRepository) ResolveSupplyChainMatchingModel(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (string, error) {
+	config, err := repository.LoadSupplyChainAgentRuntimeConfig(ctx, tenantID, agentID, agentVersion)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(config.MatchingModel), nil
+}
+
 func (repository *supplyChainTaskRepository) LoadSupplyChainAgentRuntimeConfig(ctx context.Context, tenantID uint, agentID uint64, agentVersion uint) (SupplyChainAgentRuntimeConfig, error) {
 	if repository == nil || repository.db == nil || !supplyChainTaskWorkerTenantValid(ctx, tenantID) || agentID == 0 || agentVersion == 0 {
 		return SupplyChainAgentRuntimeConfig{}, nil
@@ -102,6 +112,7 @@ func (repository *supplyChainTaskRepository) LoadSupplyChainAgentRuntimeConfig(c
 				SystemPrompt:    strings.TrimSpace(revision.BusinessPrompt),
 				Description:     strings.TrimSpace(revision.Description),
 				ExtractionModel: strings.TrimSpace(revision.ExtractionModel),
+				MatchingModel:   strings.TrimSpace(revision.MatchingModel),
 			}, nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {

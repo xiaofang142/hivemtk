@@ -100,6 +100,17 @@
           </template>
         </el-table-column>
         <el-table-column
+          :label="t('supplyChain.agents.matchingModel')"
+          min-width="150"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <span data-testid="agent-matching-model-cell">
+              {{ row.matching_model && row.matching_model.trim() ? row.matching_model : t('supplyChain.agents.matchingModelDefault') }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column
           :label="t('supplyChain.agents.systemPrompt')"
           min-width="200"
           show-overflow-tooltip
@@ -482,7 +493,7 @@
               value=""
             />
             <el-option
-              v-for="option in agentModelSelectOptions"
+              v-for="option in extractionModelSelectOptions"
               :key="option.value"
               :label="option.label"
               :value="option.value"
@@ -494,6 +505,28 @@
             class="field-hint"
             data-testid="agent-model-load-failed"
           >{{ t('supplyChain.agents.modelLoadFailed') }}</span>
+        </el-form-item>
+        <el-form-item :label="t('supplyChain.agents.matchingModel')">
+          <el-select
+            v-model="agentDialog.matching_model"
+            filterable
+            clearable
+            :placeholder="t('supplyChain.agents.matchingModelPlaceholder')"
+            style="width: 100%"
+            data-testid="agent-matching-model"
+          >
+            <el-option
+              :label="t('supplyChain.agents.matchingModelDefault')"
+              value=""
+            />
+            <el-option
+              v-for="option in matchingModelSelectOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+          <span class="field-hint">{{ t('supplyChain.agents.matchingModelHint') }}</span>
         </el-form-item>
         <el-form-item :label="t('supplyChain.agents.systemPrompt')">
           <el-input
@@ -608,6 +641,7 @@ const agentDialog = reactive({
   name: '',
   description: '',
   extraction_model: '',
+  matching_model: '',
   status: 'disabled',
   system_prompt: ''
 })
@@ -620,11 +654,14 @@ const accountById = computed(() => new Map(accounts.value.map(account => [String
 const employeeById = computed(() => new Map(employees.value.map(employee => [String(employee.id), employee])))
 const agentById = computed(() => new Map(agents.value.map(agent => [String(agent.id), agent])))
 const bindingByAccount = computed(() => new Map(bindings.value.map(binding => [String(binding.channel_account_id), binding])))
-const agentModelSelectOptions = computed(() => {
-  const selected = String(agentDialog.extraction_model || '').trim()
+const extractionModelSelectOptions = computed(() => buildModelSelectOptions(agentDialog.extraction_model))
+const matchingModelSelectOptions = computed(() => buildModelSelectOptions(agentDialog.matching_model))
+
+function buildModelSelectOptions(value) {
+  const selected = String(value || '').trim()
   if (!selected || agentModelOptions.value.some(option => option.value === selected)) return agentModelOptions.value
   return [...agentModelOptions.value, { value: selected, label: selected }]
-})
+}
 
 const effectiveBindingCount = computed(() => bindings.value.filter(binding => {
   const agent = agentById.value.get(String(binding.agent_id))
@@ -841,7 +878,7 @@ async function loadAll() {
 function openAgentCreate() {
   Object.assign(agentDialog, {
     visible: true, saving: false, mode: 'create', agent: null,
-    name: '', description: '', extraction_model: '', status: 'disabled', system_prompt: ''
+    name: '', description: '', extraction_model: '', matching_model: '', status: 'disabled', system_prompt: ''
   })
 }
 
@@ -854,6 +891,7 @@ function openAgentEdit(row) {
     name: row.name || '',
     description: row.description || '',
     extraction_model: row.extraction_model || '',
+    matching_model: row.matching_model || '',
     status: row.status === 'active' ? 'active' : 'disabled',
     system_prompt: row.system_prompt || ''
   })
@@ -863,6 +901,7 @@ function validateAgentDialog() {
   const name = agentDialog.name.trim()
   const description = String(agentDialog.description || '').trim()
   const extractionModel = String(agentDialog.extraction_model || '').trim()
+  const matchingModel = String(agentDialog.matching_model || '').trim()
   const systemPrompt = agentDialog.system_prompt.trim()
   if (!name) {
     ElMessage.warning(t('supplyChain.agents.validationName'))
@@ -872,11 +911,15 @@ function validateAgentDialog() {
     ElMessage.warning(t('supplyChain.agents.validationDescription'))
     return null
   }
+  if (Array.from(matchingModel).length > 128 || matchingModel.includes('\u0000')) {
+    ElMessage.warning(t('supplyChain.agents.validationMatchingModel'))
+    return null
+  }
   if (Array.from(systemPrompt).length > 4000 || systemPrompt.includes('\u0000')) {
     ElMessage.warning(t('supplyChain.agents.validationPrompt'))
     return null
   }
-  return { name, description, extractionModel, systemPrompt }
+  return { name, description, extractionModel, matchingModel, systemPrompt }
 }
 
 async function submitAgent() {
@@ -891,6 +934,7 @@ async function submitAgent() {
         name: validated.name,
         description: validated.description,
         extraction_model: validated.extractionModel,
+        matching_model: validated.matchingModel,
         status: agentDialog.status,
         expected_version: Number(row.version),
         system_prompt: validated.systemPrompt
@@ -901,6 +945,7 @@ async function submitAgent() {
         name: validated.name,
         description: validated.description,
         extraction_model: validated.extractionModel,
+        matching_model: validated.matchingModel,
         status: 'disabled',
         system_prompt: validated.systemPrompt
       })

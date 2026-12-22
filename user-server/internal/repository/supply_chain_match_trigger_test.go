@@ -26,6 +26,7 @@ func newSupplyChainTriggerTestDatabase(t *testing.T) *gorm.DB {
 	})
 	database := testutil.NewTestDB(t,
 		&model.MessageHub{},
+		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.Customer{},
 		&model.SupplyChainAgent{},
@@ -329,5 +330,75 @@ func TestSupplyChainMatchItemTriggerRepositoryBackoffExhaustionAndTokenGuard(t *
 		ctx, tenantID+1, "trigger-token-item", 2, 1, model.SupplyChainMatchItemTriggerStatusCompleted, "", tokenNow,
 	); !errors.Is(err, repository.ErrSupplyChainMatchItemTriggerInvalid) {
 		t.Fatalf("cross-tenant outcome write must be rejected, got %v", err)
+	}
+}
+
+func TestSupplyChainMatchItemTriggerRepositoryResolvesActiveAgentIdentity(t *testing.T) {
+	database := newSupplyChainTriggerTestDatabase(t)
+	tenantID := uint(94)
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	channel := model.Channel{TenantID: tenantID, Name: "触发授权渠道", Code: "wecom", Type: "dm", Enabled: true}
+	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := model.ChannelAccount{ID: 9401, TenantID: tenantID, ChannelID: channel.ID, Name: "触发授权账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "trigger-agent-identity-account"}
+	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountID := "9401"
+	if err := database.WithContext(ctx).Create(&model.SupplyChainAgent{
+		ID: 9402, TenantID: tenantID, Name: "触发授权智能体", Status: model.SupplyChainStatusActive, Version: 3,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupID := repository.SupplyChainAgentAutoGroupID(tenantID, 9402)
+	if err := database.WithContext(ctx).Create(&model.SupplyChainAccountNotificationGroup{
+		TenantID: tenantID, GroupID: groupID, Version: 1, CreatedBy: 23,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainAccountBinding{
+		TenantID: tenantID, ChannelAccountID: accountID, AgentID: 9402,
+		AccountGroupID: groupID, AccountGroupVersion: 1, Enabled: true, Version: 1,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainAccountGroupAssignment{
+		TenantID: tenantID, ChannelAccountID: accountID, GroupID: groupID, GroupVersion: 1,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainMatchScopeAuthorization{
+		ID: "trigger-scope-94", TenantID: tenantID, AgentID: 9402, GrantedByUserID: 23,
+		GrantedToGroupID: groupID, GroupVersion: 1, ExplicitAccountIDsJSON: "[]",
+		AccountIDsJSON: `["` + accountID + `"]`, Version: 1, Status: model.SupplyChainStatusActive,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.SupplyChainItem{
+		ID: "trigger-identity-item", TenantID: tenantID, CustomerID: "trigger-identity-customer",
+		Role: model.SupplyChainRoleBuyer, SourceAccountID: accountID, PrincipalType: "self",
+		Status: model.SupplyChainStatusActive, CurrentRevision: 1, SubstantiveRevision: 1,
+	}
+	if err := database.WithContext(ctx).Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Create(&model.SupplyChainItemRevision{
+		TenantID: tenantID, ItemID: item.ID, Revision: 1, Title: "触发授权条目",
+		ProductServiceType: "抖音信息流投放", Description: "触发授权条目",
+		SpecificationsJSON: "{}", QuantityDeliveryJSON: "{}", LocationRemoteJSON: "{}",
+		PriceJSON: "{}", TimeWindowJSON: "{}", ConstraintsJSON: "{}",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	triggerRepository := repository.NewSupplyChainMatchRunRepositoryWithDB(database)
+	authorization, err := triggerRepository.ResolveSupplyChainMatchItemAuthorization(ctx, tenantID, item.ID, 1, now)
+	if err != nil {
+		t.Fatalf("resolve item authorization: %v", err)
+	}
+	if authorization == nil || authorization.AgentID != 9402 || authorization.AgentVersion != 3 ||
+		authorization.SourceAccountID != accountID || authorization.Scope.ID != "trigger-scope-94" {
+		t.Fatalf("item authorization must carry active agent identity and version: %+v", authorization)
 	}
 }

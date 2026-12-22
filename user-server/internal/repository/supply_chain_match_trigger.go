@@ -30,6 +30,8 @@ type SupplyChainMatchItemAuthorization struct {
 	TenantID        uint
 	ItemID          string
 	ItemRevision    uint
+	AgentID         uint64
+	AgentVersion    uint
 	SourceAccountID string
 	Binding         model.SupplyChainAccountBinding
 	Group           model.SupplyChainAccountNotificationGroup
@@ -137,12 +139,13 @@ func (repository *supplyChainMatchRunRepository) ResolveSupplyChainMatchItemAuth
 		if item.TenantID != tenantID || item.ID != itemID || sourceAccountID == "" || sourceAccountID == "default" {
 			return ErrSupplyChainMatchItemNotCurrent
 		}
-		binding, group, scope, resolveErr := resolveSupplyChainMatchItemAuthorization(transaction, tenantID, sourceAccountID, now)
+		binding, group, scope, agentID, agentVersion, resolveErr := resolveSupplyChainMatchItemAuthorization(transaction, tenantID, sourceAccountID, now)
 		if resolveErr != nil {
 			return resolveErr
 		}
 		resolved = &SupplyChainMatchItemAuthorization{
 			TenantID: tenantID, ItemID: item.ID, ItemRevision: visibleRevision,
+			AgentID: agentID, AgentVersion: agentVersion,
 			SourceAccountID: sourceAccountID, Binding: *binding, Group: *group, Scope: *scope,
 		}
 		return nil
@@ -158,68 +161,68 @@ func (repository *supplyChainMatchRunRepository) ResolveSupplyChainMatchItemAuth
 	return resolved, nil
 }
 
-func resolveSupplyChainMatchItemAuthorization(transaction *gorm.DB, tenantID uint, accountID string, now time.Time) (*model.SupplyChainAccountBinding, *model.SupplyChainAccountNotificationGroup, *model.SupplyChainMatchScopeAuthorization, error) {
+func resolveSupplyChainMatchItemAuthorization(transaction *gorm.DB, tenantID uint, accountID string, now time.Time) (*model.SupplyChainAccountBinding, *model.SupplyChainAccountNotificationGroup, *model.SupplyChainMatchScopeAuthorization, uint64, uint, error) {
 	var binding model.SupplyChainAccountBinding
 	err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("tenant_id = ? AND channel_account_id = ? AND enabled AND account_group_id <> ''", tenantID, accountID).
 		First(&binding).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, 0, 0, err
 	}
 	if binding.TenantID != tenantID || binding.ChannelAccountID != accountID || !binding.Enabled ||
 		binding.Version == 0 || binding.AgentID == 0 || strings.TrimSpace(binding.AccountGroupID) == "" || binding.AccountGroupVersion == 0 {
-		return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 	}
 	if _, err := loadSupplyChainEnabledChannelAccount(transaction, tenantID, accountID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, ErrSupplyChainScopeUnavailable) {
-			return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+			return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 		}
-		return nil, nil, nil, err
+		return nil, nil, nil, 0, 0, err
 	}
 	var group model.SupplyChainAccountNotificationGroup
 	err = transaction.Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("tenant_id = ? AND group_id = ? AND version = ?", tenantID, binding.AccountGroupID, binding.AccountGroupVersion).
 		First(&group).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, 0, 0, err
 	}
 	var assignment model.SupplyChainAccountGroupAssignment
 	err = transaction.Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ?", tenantID, accountID, binding.AccountGroupID, binding.AccountGroupVersion).
 		First(&assignment).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, 0, 0, err
 	}
 	var agent model.SupplyChainAgent
 	err = transaction.Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("tenant_id = ? AND id = ? AND status = ?", tenantID, binding.AgentID, model.SupplyChainStatusActive).
 		First(&agent).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, 0, 0, err
 	}
 	if agent.TenantID != tenantID || agent.ID != binding.AgentID || agent.Version == 0 || agent.Status != model.SupplyChainStatusActive {
-		return nil, nil, nil, ErrSupplyChainMatchItemBindingUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemBindingUnavailable
 	}
 	var activeScopes []model.SupplyChainMatchScopeAuthorization
 	if err := transaction.Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("tenant_id = ? AND granted_to_group_id = ? AND status = ?", tenantID, binding.AccountGroupID, model.SupplyChainStatusActive).
 		Find(&activeScopes).Error; err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, 0, 0, err
 	}
 	if len(activeScopes) != 1 {
-		return nil, nil, nil, ErrSupplyChainMatchItemScopeUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemScopeUnavailable
 	}
 	scope := activeScopes[0]
 	if scope.TenantID != tenantID || strings.TrimSpace(scope.ID) == "" || scope.Version == 0 || scope.GrantedByUserID == 0 ||
@@ -229,26 +232,26 @@ func resolveSupplyChainMatchItemAuthorization(transaction *gorm.DB, tenantID uin
 		scope.GrantedToGroupID != SupplyChainAgentAutoGroupID(tenantID, scope.AgentID) ||
 		(scope.EffectiveAt != nil && now.Before(*scope.EffectiveAt)) ||
 		(scope.ExpiresAt != nil && !now.Before(*scope.ExpiresAt)) {
-		return nil, nil, nil, ErrSupplyChainMatchItemScopeUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemScopeUnavailable
 	}
 	var accountIDs []string
 	if err := json.Unmarshal([]byte(scope.AccountIDsJSON), &accountIDs); err != nil || len(accountIDs) == 0 {
-		return nil, nil, nil, ErrSupplyChainMatchItemScopeUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemScopeUnavailable
 	}
 	authorized := false
 	for _, rawAccountID := range accountIDs {
 		trimmed := strings.TrimSpace(rawAccountID)
 		if trimmed == "" {
-			return nil, nil, nil, ErrSupplyChainMatchItemScopeUnavailable
+			return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemScopeUnavailable
 		}
 		if trimmed == accountID {
 			authorized = true
 		}
 	}
 	if !authorized {
-		return nil, nil, nil, ErrSupplyChainMatchItemScopeUnavailable
+		return nil, nil, nil, 0, 0, ErrSupplyChainMatchItemScopeUnavailable
 	}
-	return &binding, &group, &scope, nil
+	return &binding, &group, &scope, agent.ID, agent.Version, nil
 }
 
 func (repository *supplyChainMatchRunRepository) RecordSupplyChainMatchItemTriggerOutcome(ctx context.Context, tenantID uint, itemID string, itemRevision uint, claimedAttempts uint, status string, failureCode string, now time.Time) (bool, error) {

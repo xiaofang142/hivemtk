@@ -75,8 +75,9 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 		}
 		return nil
 	}
+	taskRepository := repository.NewSupplyChainTaskWorkerRepositoryWithDB(database)
 	extraction := service.NewProductionSupplyChainExtractionWorker(service.SupplyChainExtractionWorkerDependencies{
-		TaskRepository:   repository.NewSupplyChainTaskWorkerRepositoryWithDB(database),
+		TaskRepository:   taskRepository,
 		SourceAuthorizer: repository.NewSupplyChainExtractionSourceStoreWithDB(database),
 		DraftWriter:      repository.NewSupplyChainDraftRepositoryWithDB(database),
 	})
@@ -112,6 +113,8 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 			PublicationContextRepository: repository.NewSupplyChainNotificationAccountContextRepositoryWithDB(database),
 			VisibilityAuthorizer:         visibilityAuthorizer,
 			LiveVerifier:                 liveVerifier,
+			Reranker:                     service.NewSupplyChainMatchLLMReranker(),
+			MatchingModelResolver:        taskRepository,
 			Now:                          time.Now,
 		})
 	}

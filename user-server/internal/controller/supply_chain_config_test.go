@@ -84,11 +84,11 @@ func TestSupplyChainConfigController_CreateUsesAuthenticatedIdentityAndDefaultsT
 func TestSupplyChainConfigController_AgentDescriptionModelStatusWithoutReason(t *testing.T) {
 	stub := &configServiceStub{createResult: &model.SupplyChainAgent{
 		ID: 101, TenantID: 17, Name: "模型智能体", Description: "说明", ExtractionModel: "deepseek-chat",
-		Status: model.SupplyChainStatusActive, Version: 2,
+		MatchingModel: "matching-model", Status: model.SupplyChainStatusActive, Version: 2,
 	}}
 	controller := NewSupplyChainConfigController(stub)
 	ctx, recorder := supplyChainConfigTestContext(http.MethodPut, "/supply-chain/config/agents",
-		`{"agent_id":101,"name":"模型智能体","description":"说明","extraction_model":"deepseek-chat","status":"active","expected_version":1}`, 17)
+		`{"agent_id":101,"name":"模型智能体","description":"说明","extraction_model":"deepseek-chat","matching_model":"matching-model","status":"active","expected_version":1}`, 17)
 	controller.UpdateAgent(ctx)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("update should succeed without reason, status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -96,25 +96,38 @@ func TestSupplyChainConfigController_AgentDescriptionModelStatusWithoutReason(t 
 	request, ok := stub.request.(service.SupplyChainAgentUpdateRequest)
 	if !ok || stub.actor != 23 || request.TenantID != 17 || request.AgentID != 101 || request.Name != "模型智能体" ||
 		request.Description == nil || *request.Description != "说明" || request.ExtractionModel == nil || *request.ExtractionModel != "deepseek-chat" ||
+		request.MatchingModel == nil || *request.MatchingModel != "matching-model" ||
 		request.Status != model.SupplyChainStatusActive || request.ExpectedVersion != 1 || request.Reason != "" {
 		t.Fatalf("update request binding mismatch: actor=%d request=%+v", stub.actor, stub.request)
 	}
-	for _, responseText := range []string{`"description":"说明"`, `"extraction_model":"deepseek-chat"`} {
+	for _, responseText := range []string{`"description":"说明"`, `"extraction_model":"deepseek-chat"`, `"matching_model":"matching-model"`} {
 		if !strings.Contains(recorder.Body.String(), responseText) {
 			t.Fatalf("response must include agent metadata %s: %s", responseText, recorder.Body.String())
 		}
 	}
 	stub.request = nil
 	ctx, recorder = supplyChainConfigTestContext(http.MethodPost, "/supply-chain/config/agents",
-		`{"name":"合成智能体","description":"说明","extraction_model":"deepseek-chat","system_prompt":"提示","status":"disabled"}`, 17)
+		`{"name":"合成智能体","description":"说明","extraction_model":"deepseek-chat","matching_model":"matching-model","system_prompt":"提示","status":"disabled"}`, 17)
 	controller.CreateAgent(ctx)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("create should succeed without reason, status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	createRequest, ok := stub.request.(service.SupplyChainAgentCreateRequest)
-	if !ok || createRequest.Description != "说明" || createRequest.ExtractionModel != "deepseek-chat" || createRequest.SystemPrompt != "提示" ||
+	if !ok || createRequest.Description != "说明" || createRequest.ExtractionModel != "deepseek-chat" ||
+		createRequest.MatchingModel != "matching-model" || createRequest.SystemPrompt != "提示" ||
 		createRequest.Status != model.SupplyChainStatusDisabled || createRequest.Reason != "" {
 		t.Fatalf("create request binding mismatch: %+v", stub.request)
+	}
+	stub.request = nil
+	ctx, recorder = supplyChainConfigTestContext(http.MethodPut, "/supply-chain/config/agents",
+		`{"agent_id":101,"name":"模型智能体","status":"active","expected_version":2}`, 17)
+	controller.UpdateAgent(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update without matching_model should succeed, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	omittedRequest, ok := stub.request.(service.SupplyChainAgentUpdateRequest)
+	if !ok || omittedRequest.MatchingModel != nil {
+		t.Fatalf("omitted matching_model must remain nil: %+v", stub.request)
 	}
 }
 

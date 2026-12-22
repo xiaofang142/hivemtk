@@ -205,6 +205,9 @@ func TestSupplyChainWorkerRuntime_IsWiredWithMainAndDefaultOff(t *testing.T) {
 	if !strings.Contains(string(workerSource), "SUPPLY_CHAIN_OUTBOX_SEND_ENABLED") {
 		t.Fatal("production notification sender must remain explicitly gated")
 	}
+	if !strings.Contains(string(workerSource), "NewSupplyChainMatchLLMReranker") || !strings.Contains(string(workerSource), "MatchingModelResolver") {
+		t.Fatal("production match worker must wire matching model resolver and LLM reranker")
+	}
 }
 
 func TestSupplyChainOutboxSenderConfigFromEnv_DefaultClosedAndAllowlisted(t *testing.T) {
