@@ -166,3 +166,37 @@ func TestBuildSupplyChainCustomerTagsReturnsEmptySliceForNoVisibleItems(t *testi
 		t.Fatalf("empty inventory must return empty array: %+v", result)
 	}
 }
+
+func TestBuildSupplyChainCustomerTagsSelectsEvidenceBySupportedField(t *testing.T) {
+	items := []SupplyChainQueryProjectedItem{{
+		SupplyChainQueryProjectedSide: SupplyChainQueryProjectedSide{
+			ItemID: "item-multi", CustomerID: "customer-jia", Role: SupplyChainQueryRoleBuyer,
+			SourceAccountID: "account-a", Title: "上海英语家教需求", ProductServiceType: "家教服务",
+			ItemRevision: 1, Specification: "小学英语", Location: "上海浦东", Price: "预算260元",
+			PriceMin: "260", PriceMax: "260", Currency: "CNY", Unit: "小时",
+			Evidence: []SupplyChainQueryProjectedEvidence{
+				{EvidenceID: "ev-title", SourceType: "system_message", SupportedField: "title", Excerpt: "需要上海英语家教"},
+				{EvidenceID: "ev-price", SourceType: "system_message", SupportedField: "price", Excerpt: "预算260元每小时", SessionID: "sess-price", MessageID: "msg-price", AuthorID: "author-price", AuthorName: "家长林"},
+				{EvidenceID: "ev-location", SourceType: "system_message", SupportedField: "location_remote", Excerpt: "上海浦东线下", SessionID: "sess-loc", MessageID: "msg-loc"},
+				{EvidenceID: "ev-spec", SourceType: "system_message", SupportedField: "specifications.科目", Excerpt: "小学英语", SessionID: "sess-spec", MessageID: "msg-spec"},
+			},
+		},
+	}}
+	result := BuildSupplyChainCustomerTags("customer-jia", items)
+	byCategory := map[string]SupplyChainCustomerTag{}
+	for _, item := range result.Items {
+		byCategory[item.Category] = item
+	}
+	if byCategory["price"].EvidenceID != "ev-price" || byCategory["price"].MessageID != "msg-price" || byCategory["price"].AuthorName != "家长林" {
+		t.Fatalf("price tag must use price evidence: %+v", byCategory["price"])
+	}
+	if byCategory["location"].EvidenceID != "ev-location" {
+		t.Fatalf("location tag must use location evidence: %+v", byCategory["location"])
+	}
+	if byCategory["specification"].EvidenceID != "ev-spec" {
+		t.Fatalf("specification tag must use specification evidence: %+v", byCategory["specification"])
+	}
+	if byCategory["title"].EvidenceID != "ev-title" {
+		t.Fatalf("title tag must use title evidence: %+v", byCategory["title"])
+	}
+}

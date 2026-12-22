@@ -174,11 +174,13 @@
           </template>
         </el-table-column>
         <el-table-column
-          prop="merged_into_id"
-          label="合并指向"
-          min-width="120"
-          show-overflow-tooltip
-        />
+          label="合并状态"
+          min-width="100"
+        >
+          <template #default="{ row }">
+            {{ row.merged_into_id ? '已合并' : '—' }}
+          </template>
+        </el-table-column>
         <el-table-column
           label="操作"
           width="220"

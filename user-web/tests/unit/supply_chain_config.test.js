@@ -507,7 +507,7 @@ describe('供应链智能体管理端配置页', () => {
   it('权限不足与普通操作失败使用 i18n 文案', async () => {
     supplyChainApi.listSupplyChainAgents.mockRejectedValueOnce({ status: 403 })
     await mountPage()
-    expect(wrapper.get('[data-testid="supply-chain-load-error"]').text()).toBe(i18n.global.t('supplyChain.errors.permissionDenied'))
+    expect(wrapper.get('[data-testid="supply-chain-load-error"]').text()).toContain(i18n.global.t('supplyChain.errors.permissionDenied'))
     wrapper.unmount()
     supplyChainApi.listSupplyChainAgents.mockResolvedValue(agents)
     supplyChainApi.createSupplyChainAgent.mockRejectedValueOnce({})

@@ -1207,11 +1207,31 @@
           clearable
           style="width: 200px"
         />
+        <el-select
+          v-model="chatFilters.role"
+          data-testid="chat-role"
+          clearable
+          style="width: 140px"
+          @change="submitChatLoad"
+        >
+          <el-option
+            :label="t('supplyChain.workspace.search.allRoles')"
+            value=""
+          />
+          <el-option
+            :label="t('supplyChain.workspace.roles.buyer')"
+            value="buyer"
+          />
+          <el-option
+            :label="t('supplyChain.workspace.roles.seller')"
+            value="seller"
+          />
+        </el-select>
         <el-button
           type="primary"
           :loading="chatLoading"
           data-testid="chat-load"
-          @click="loadChat"
+          @click="submitChatLoad"
         >
           {{ t('supplyChain.workspace.chat.load') }}
         </el-button>
@@ -1237,7 +1257,7 @@
           class="section-gap"
         />
         <el-alert
-          v-if="chatResult.status === 'failed' || chatResult.task_status === 'failed'"
+          v-else-if="chatResult.status === 'failed' || chatResult.task_status === 'failed'"
           data-testid="chat-failed"
           :title="t('supplyChain.workspace.chat.failedTitle')"
           type="error"
@@ -1245,8 +1265,18 @@
           show-icon
           class="section-gap"
         />
+        <el-alert
+          v-else-if="chatResult.status === 'processing' || chatResult.task_status === 'pending' || chatResult.task_status === 'running'"
+          data-testid="chat-processing"
+          :title="t('supplyChain.workspace.customer360.processingTitle')"
+          :description="t('supplyChain.workspace.customer360.processingDescription')"
+          type="info"
+          :closable="false"
+          show-icon
+          class="section-gap"
+        />
         <div
-          v-if="!chatGroups.length"
+          v-if="!chatGroups.length && chatResult.status !== 'restricted' && chatResult.status !== 'failed' && chatResult.status !== 'processing' && chatResult.task_status !== 'failed' && chatResult.task_status !== 'pending' && chatResult.task_status !== 'running'"
           class="empty-text"
           data-testid="chat-empty"
         >
@@ -1260,7 +1290,7 @@
         >
           <div class="group-head">
             <div>
-              <strong>{{ group.evidence?.excerpt || t('supplyChain.workspace.common.noData') }}</strong>
+              <CollapsibleText :text="group.evidence?.excerpt || t('supplyChain.workspace.common.noData')" />
               <div
                 v-if="group.evidence"
                 class="muted"
@@ -1297,8 +1327,8 @@
                 <span class="muted">{{ customerNameLabel(entry.customer_name) }}</span>
               </div>
               <div class="muted">
-                {{ t('supplyChain.workspace.common.specification') }}: {{ entry.specification || t('supplyChain.workspace.common.unset') }} ·
-                {{ t('supplyChain.workspace.common.price') }}: {{ entry.price || t('supplyChain.workspace.common.unset') }}
+                {{ t('supplyChain.workspace.common.specification') }}: {{ readableSpecification(entry.specification) || t('supplyChain.workspace.common.unset') }} ·
+                {{ t('supplyChain.workspace.common.price') }}: {{ priceText(entry) || t('supplyChain.workspace.common.unset') }}
               </div>
               <div
                 v-if="(entry.matches || []).length"
@@ -1315,7 +1345,7 @@
                   <el-button
                     link
                     type="primary"
-                    @click="navigateCustomer(match.counterpart.customer_id)"
+                    @click="navigateCustomer(match.counterpart.customer_id, group.evidence)"
                   >
                     {{ t('supplyChain.workspace.common.counterpart') }}
                   </el-button>
@@ -1325,14 +1355,14 @@
                 <el-button
                   link
                   type="primary"
-                  @click="navigateCustomer(entry.customer_id)"
+                  @click="navigateCustomer(entry.customer_id, group.evidence)"
                 >
                   {{ t('supplyChain.workspace.common.customer360') }}
                 </el-button>
                 <el-button
                   link
                   type="primary"
-                  @click="navigateCrmProfile(entry.customer_id)"
+                  @click="navigateCrmProfile(entry.customer_id, group.evidence)"
                 >
                   {{ t('supplyChain.workspace.common.crmProfile') }}
                 </el-button>
@@ -1357,7 +1387,7 @@
           </div>
         </div>
         <div
-          v-if="chatLoaded && chatResult.status !== 'restricted' && chatResult.status !== 'failed'"
+          v-if="chatLoaded && chatResult.status !== 'restricted' && chatResult.status !== 'failed' && chatResult.status !== 'processing' && chatResult.task_status !== 'failed' && chatResult.task_status !== 'pending' && chatResult.task_status !== 'running'"
           class="pager-row"
           data-testid="chat-buyer-pager"
         >
@@ -1378,7 +1408,7 @@
           </el-button>
         </div>
         <div
-          v-if="chatLoaded && chatResult.status !== 'restricted' && chatResult.status !== 'failed'"
+          v-if="chatLoaded && chatResult.status !== 'restricted' && chatResult.status !== 'failed' && chatResult.status !== 'processing' && chatResult.task_status !== 'failed' && chatResult.task_status !== 'pending' && chatResult.task_status !== 'running'"
           class="pager-row"
           data-testid="chat-seller-pager"
         >
@@ -2256,7 +2286,6 @@ async function loadCustomer360Page() {
     if (version !== c360LoadVersion) return null
     const message = errorText(error, 'supplyChain.workspace.customer360.loadFailed')
     c360.error = message
-    loadError.value = message
     c360.data = normalizeProjection({}, 'customer360')
     c360.loaded = false
     ElMessage.error(message)
@@ -2535,6 +2564,12 @@ async function loadChat() {
   } finally {
     if (version === chatRequestVersion) chatLoading.value = false
   }
+}
+
+function submitChatLoad() {
+  chatFilters.buyerPage = 1
+  chatFilters.sellerPage = 1
+  return loadChat()
 }
 
 async function changeChatPage(role, delta) {
@@ -3010,7 +3045,7 @@ watch(
     chatFilters.role = role
     chatFilters.buyerPage = 1
     chatFilters.sellerPage = 1
-    if (activeMode.value === 'chat' && !isEmbedded.value) loadChat()
+    if ((mode === 'chat' || activeMode.value === 'chat') && !isEmbedded.value) loadChat()
   }
 )
 

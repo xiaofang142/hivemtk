@@ -42,7 +42,16 @@
       :closable="false"
       show-icon
       class="section-gap"
-    />
+    >
+      <el-button
+        link
+        type="primary"
+        data-testid="supply-chain-load-retry"
+        @click="loadAll"
+      >
+        {{ t('supplyChain.quality.retry') }}
+      </el-button>
+    </el-alert>
 
     <el-card
       class="section-gap supply-chain-quality"
@@ -283,7 +292,7 @@
             <el-option
               v-for="agent in scopeAgentOptions"
               :key="agent.id"
-              :label="agent.name || `#${agent.id}`"
+              :label="agent.name || t('supplyChain.scopes.unknownAgentName')"
               :value="String(agent.id)"
               :disabled="agent.status === 'revoked'"
             />
@@ -1230,7 +1239,7 @@ function openAgentDelete(row) {
     visible: true,
     saving: false,
     id: row.id,
-    name: row.name || `#${row.id}`,
+    name: row.name || t('supplyChain.scopes.unknownAgentName'),
     version: row.version
   })
 }

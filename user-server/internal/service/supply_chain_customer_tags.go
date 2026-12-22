@@ -46,20 +46,14 @@ func BuildSupplyChainCustomerTags(customerID string, items []SupplyChainQueryPro
 		if item.ItemID == "" || len(item.Evidence) == 0 {
 			continue
 		}
-		evidence := item.Evidence[0]
-		evidenceID := strings.TrimSpace(evidence.EvidenceID)
-		if evidenceID == "" {
-			continue
-		}
-		sourceType := strings.TrimSpace(evidence.SourceType)
-		excerpt := strings.TrimSpace(evidence.Excerpt)
-		occurredAt := ""
-		if evidence.OccurredAt != nil {
-			occurredAt = evidence.OccurredAt.UTC().Format(time.RFC3339)
-		}
-		add := func(tag string, category string) {
+		add := func(tag string, category string, fields ...string) {
 			tag = supplyChainTagText(tag, 80)
 			if tag == "" {
+				return
+			}
+			evidence := selectSupplyChainCustomerTagEvidence(item.Evidence, fields...)
+			evidenceID := strings.TrimSpace(evidence.EvidenceID)
+			if evidenceID == "" {
 				return
 			}
 			key := tagKey{tag: tag, itemID: item.ItemID, evidenceID: evidenceID}
@@ -67,26 +61,30 @@ func BuildSupplyChainCustomerTags(customerID string, items []SupplyChainQueryPro
 				return
 			}
 			seen[key] = struct{}{}
+			occurredAt := ""
+			if evidence.OccurredAt != nil {
+				occurredAt = evidence.OccurredAt.UTC().Format(time.RFC3339)
+			}
 			result.Items = append(result.Items, SupplyChainCustomerTag{
 				Tag: tag, Category: category, ItemID: item.ItemID, ItemRevision: item.ItemRevision,
-				Role: item.Role, EvidenceID: evidenceID, SourceType: sourceType,
+				Role: item.Role, EvidenceID: evidenceID, SourceType: strings.TrimSpace(evidence.SourceType),
 				SourceAccountID: evidence.SourceAccountID, SourceAccountName: evidence.SourceAccountName,
 				SessionID: evidence.SessionID, MessageID: evidence.MessageID,
 				AuthorID: evidence.AuthorID, AuthorName: evidence.AuthorName,
-				SupportedField: evidence.SupportedField, OccurredAt: occurredAt, Excerpt: excerpt,
+				SupportedField: evidence.SupportedField, OccurredAt: occurredAt, Excerpt: strings.TrimSpace(evidence.Excerpt),
 			})
 		}
 		switch item.Role {
 		case SupplyChainQueryRoleBuyer:
-			add("需求方", "role")
+			add("需求方", "role", "title", "description")
 		case SupplyChainQueryRoleSeller:
-			add("服务方", "role")
+			add("服务方", "role", "title", "description")
 		}
-		add(item.ProductServiceType, "product_service")
-		add(item.Location, "location")
-		add(supplyChainCustomerTagPriceSummary(item.SupplyChainQueryProjectedSide), "price")
-		add(item.Specification, "specification")
-		add(item.Title, "title")
+		add(item.ProductServiceType, "product_service", "product_service_type", "title")
+		add(item.Location, "location", "location_remote", "specifications.地域", "description")
+		add(supplyChainCustomerTagPriceSummary(item.SupplyChainQueryProjectedSide), "price", "price", "description")
+		add(item.Specification, "specification", "specifications.", "specification", "description")
+		add(item.Title, "title", "title", "description")
 	}
 	sort.SliceStable(result.Items, func(left, right int) bool {
 		if result.Items[left].Tag != result.Items[right].Tag {
@@ -102,6 +100,28 @@ func BuildSupplyChainCustomerTags(customerID string, items []SupplyChainQueryPro
 	})
 	result.Total = len(result.Items)
 	return result
+}
+
+func selectSupplyChainCustomerTagEvidence(evidenceRows []SupplyChainQueryProjectedEvidence, fields ...string) SupplyChainQueryProjectedEvidence {
+	if len(evidenceRows) == 0 {
+		return SupplyChainQueryProjectedEvidence{}
+	}
+	for _, field := range fields {
+		for _, evidence := range evidenceRows {
+			supported := strings.ToLower(strings.TrimSpace(evidence.SupportedField))
+			if supported == "" {
+				continue
+			}
+			if strings.HasSuffix(field, ".") {
+				if strings.HasPrefix(supported, field) {
+					return evidence
+				}
+			} else if supported == field || strings.HasSuffix(supported, "."+field) {
+				return evidence
+			}
+		}
+	}
+	return evidenceRows[0]
 }
 
 func supplyChainCustomerTagPriceSummary(item SupplyChainQueryProjectedSide) string {

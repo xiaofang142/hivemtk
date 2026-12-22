@@ -585,6 +585,23 @@
               class="banner-account"
             >{{ $t('inboxT10.channelAccount') }}：{{ catalog.channelLabel(currentConv.platform) || currentConv.platform }} / {{ catalog.accountLabel(currentConv.account_id) }}</span>
           </div>
+          <el-alert
+            v-if="leadMarksError"
+            data-testid="inbox-lead-marks-error"
+            title="供应链线索标记加载失败"
+            type="warning"
+            :closable="false"
+            show-icon
+          >
+            <el-button
+              link
+              type="primary"
+              data-testid="inbox-lead-marks-retry"
+              @click="retryThreadLeadMarks"
+            >
+              重试
+            </el-button>
+          </el-alert>
           <div
             v-for="msg in threadMessages"
             :key="`${msg.source}-${msg.id}`"
@@ -1038,6 +1055,7 @@ const conversations = ref([])
 const groupCards = ref([])
 const currentConv = ref(null)
 const leadMarks = reactive({})
+const leadMarksError = ref(false)
 const router = useRouter()
 
 function customerNameLabel(name) {
@@ -1084,6 +1102,7 @@ async function loadThreadLeadMarks(messages, version) {
     .filter(msg => msg && msg.source === 'hub' && /^\d+$/.test(String(msg.id ?? '')))
     .map(msg => String(msg.id))))
   const nextMarks = {}
+  let failed = false
   for (let offset = 0; offset < ids.length; offset += 200) {
     const chunk = ids.slice(offset, offset + 200)
     try {
@@ -1095,13 +1114,19 @@ async function loadThreadLeadMarks(messages, version) {
         const id = String(item.message_hub_id ?? '')
         if (id) nextMarks[id] = item
       }
-    } catch (error) {
-      console.warn('[inbox] load supply-chain lead marks failed', error)
+    } catch {
+      failed = true
     }
   }
   if (version !== threadVersion) return
+  leadMarksError.value = failed
+  if (failed) return
   for (const key of Object.keys(leadMarks)) delete leadMarks[key]
   Object.assign(leadMarks, nextMarks)
+}
+function retryThreadLeadMarks() {
+  leadMarksError.value = false
+  return loadThreadLeadMarks(threadMessages.value, threadVersion)
 }
 const summaryOpen = ref(false)
 const currentGroup = ref(null)
@@ -1131,7 +1156,7 @@ const assignForm = reactive({ to_user_id: '', remark: '' })
 const staffOptions = ref([])
 
 const replyKey = computed(() => currentGroup.value
-  ? `group:${currentGroup.value.group_key}`
+  ? `group:${currentGroup.value.id}:${currentGroup.value.group_key}`
   : currentConv.value?.id)
 const drafts = reactive(new Map())
 const sending = reactive(new Set())
@@ -1362,15 +1387,9 @@ const fetchConversations = async () => {
     groupCards.value = partitionInboxConversations(conversations.value, true).groups
     pagination.total = data.total || 0
     const selectedGroup = currentGroup.value
-    if (selectedGroup) {
-      const refreshed = groupCards.value.find(card => card.group_key === selectedGroup.group_key)
-      if (refreshed && refreshed.id !== selectedGroup.id) {
-        currentGroup.value = refreshed
-        currentConv.value = refreshed
-      } else if (!refreshed) {
-        selectConversation(null)
-      }
-    }
+    if (selectedGroup && groupCards.value.some(card =>
+      card.group_key === selectedGroup.group_key && card.id !== selectedGroup.id
+    )) selectConversation(null)
   } catch (e) {
     if (version === listVersion && !isUserReportedError(e)) ElMessage.error(t('加载失败'))
   } finally {
@@ -1392,7 +1411,6 @@ const fetchThread = async () => {
   if (!currentConv.value) return
   const version = ++threadVersion
   threadLoading.value = true
-  for (const key of Object.keys(leadMarks)) delete leadMarks[key]
   try {
     const group = currentGroup.value
     const params = { page: threadPagination.page, page_size: threadPagination.pageSize }

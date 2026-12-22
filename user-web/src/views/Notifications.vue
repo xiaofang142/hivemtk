@@ -369,7 +369,7 @@
         >
           <el-link
             type="primary"
-            :href="isExternalLink(current.link) ? detailLinkHref : undefined"
+            :href="detailLinkHref"
             :target="detailLinkTarget"
             @click="openDetailLink"
           >
@@ -415,21 +415,31 @@ const readNotificationIds = new Set()
 const viewVisible = ref(false)
 const current = ref(null)
 
-const isExternalLink = (link) => /^(https?:)?\/\//i.test(String(link || ''))
+const internalDetailRoute = (link) => {
+  const raw = String(link || '').trim()
+  if (!raw) return ''
+  if (raw.startsWith('#/')) return raw.slice(1)
+  if (raw.startsWith('/')) return raw
+  try {
+    const parsed = new URL(raw, window.location.origin)
+    if (parsed.origin !== window.location.origin) return ''
+    if (parsed.hash.startsWith('#/')) return parsed.hash.slice(1)
+    return parsed.pathname + parsed.search
+  } catch {
+    return ''
+  }
+}
+const isExternalLink = (link) => Boolean(String(link || '').trim()) && !internalDetailRoute(link)
 const detailLinkHref = computed(() => {
   const link = String(current.value?.link || '')
-  if (!link) return ''
-  if (isExternalLink(link)) return link
-  return link.startsWith('#') ? link : `#${link}`
+  return isExternalLink(link) ? link : undefined
 })
 const detailLinkTarget = computed(() => (isExternalLink(current.value?.link) ? '_blank' : '_self'))
 const openDetailLink = () => {
-  const link = String(current.value?.link || '').trim()
-  if (!link || isExternalLink(link)) return
-  const path = link.startsWith('#') ? link.slice(1) : link
-  if (!path.startsWith('/')) return
+  const route = internalDetailRoute(current.value?.link)
+  if (!route || !route.startsWith('/')) return
   viewVisible.value = false
-  Promise.resolve(router?.push?.(path)).catch(() => {})
+  Promise.resolve(router?.push?.(route)).catch(() => {})
 }
 
 const stats = ref({

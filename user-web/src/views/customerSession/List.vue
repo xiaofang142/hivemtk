@@ -407,6 +407,7 @@
             :customer-id="String(currentSession.customerId || '')"
             :session-id="String(currentSession.sessionId || '')"
             :refresh-key="currentSession.id"
+            auto-load
           />
 
           <div class="input-area">
