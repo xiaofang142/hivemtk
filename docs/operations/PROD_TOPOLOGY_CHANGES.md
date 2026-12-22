@@ -1,5 +1,13 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-22 · UI审计缺陷修复批次（链 A + 链 D，多次）
+
+- 链 A（13:33）发布 `b75be05eb`（5 个提交：`ef3cf0519` web 返回落点 R262/R221/R283/R284、`f5dc2f133` web 重置/规则块 R021/R023/R126、`e1b0dee1e` web Runner撤销按钮+日期兜底 R205/R209、`20feb63fe` browserAutomation assets-admin alias R207、`b75be05eb` server 集成回调URL校验+渠道账号长度校验测试 R196/R171）。clean worktree `~/worktrees/hivemtk-user-deploy-api` 部署；`go vet` 通过；`make test-go` 仅 DB 环境门禁缺 `POSTGRES_TEST_PASSWORD`（warn，未宣称通过）。linux/amd64 82M sha256 `f9208e095c4ea290…`，上传/远端 sha256 一致，内嵌 revision `b75be05eb`。回滚点 `rollback-20261222-132757`（含 schema 身份）；docker rebuild+健康检查通过（容器内+公网 `https://workapi.xapptool.cn/api/health` code=0，默认口令探针 GREEN）。
+- 链 D（13:34）发布 buildId `b75be05eb-1797917512031`，入口 `assets/index-D5ZQd82v.js`；备份 `user-web.snapshot-20261222-133226.tgz`；rsync 至 `/www/wwwroot/hivemtk/user-web/`（`.user.ini` 忽略）；本地/远端 index 一致。ego-browser 规则-1 回归通过：R207 alias（reload后可达）、R262/R221/R283/R284 返回落点、R021/R023/R126 重置/规则块、R205 空态无反例、R209 无乱码异常文本；R196/R171 以单测+go vet为主证据。
+- 链 D（13:43）发布 `4c0d6609e`（R212 付款指引卡片空态隐藏，Orders.vue `v-if="guide && list.length > 0"`），buildId `4c0d6609e-1797919734473`，入口 `assets/index-Cc-flpUi.js`，备份 `user-web.snapshot-20261222-134148.tgz`；0订单页回归确认指引卡片不渲染。
+- 链 A（14:25）发布 `fe0156617`（含 `e90798b3f` operation log list operator/user_id trim+兼容、`fe0156617` export operator filter 兼容），clean worktree `~/worktrees/hivemtk-user-deploy-api3`；`go vet` 通过；`make test-go` 仅 DB 环境门禁缺 `POSTGRES_TEST_PASSWORD`（warn）。sha256 `66a6916414de8ce8…`，回滚点 `rollback-20261222-142529`；健康检查+默认口令探针 GREEN。state JSON 已同步回主仓。
+- 链 D（14:46）发布 `7d7d25a71`（I-026 集成管理 secret 密码输入+不回填、toggle后stats重算），buildId `7d7d25a71-1797923066???` 不适用（以实际构建为准），入口 `assets/index-CHhneGLz.js`，备份 `user-web.snapshot-20261222-144500.tgz`；本地/远端 index 一致。回归：添加集成弹窗 API Secret 为 `type=password`、空值、不预填（reload后确认）。
+
 ## 2026-12-21 · 供应链通知负责人化与账号级授权发布（链 A + 链 D）
 
 - 链 A 发布 `0f3166730`（2 个 user-server 提交：`07688b7e3` 通知收敛负责人/账号级授权、合并 `d7440220e`）；发布前 `go vet`、交叉编译通过，使用 `--skip-tests`，定向测试已通过（repository 配置/负责人单测、service 负责人通知与配对级视图测试、router 详情配对级授权测试、controller 配置测试），并记录本机缺省基线 4 个 `TestEvaluateSupplyChainMatch...` 等旧断言失败为既有基线问题。本地及远端二进制 SHA-256 `767d253c242a2370ad51f9b9f382aa1771992f8a25209e1e5c74cdb4d29a1c8d`，内嵌 revision `0f3166730`。
