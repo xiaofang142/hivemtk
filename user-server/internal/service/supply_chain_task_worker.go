@@ -1421,7 +1421,8 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 				associationIntent = SupplyChainAssociationCorrectItem
 				statusUpdateAssociation = true
 			}
-		case associationIntent == SupplyChainAssociationCreateNew && !supplyChainSourceAddsNewItem(source.Content) &&
+		case (associationIntent == SupplyChainAssociationCreateNew || associationIntent == SupplyChainAssociationAddLinkedItem) &&
+			!supplyChainSourceAddsNewItem(source.Content) &&
 			(targetCandidate.Status == SupplyChainSemanticStatusActive || targetCandidate.Status == SupplyChainSemanticStatusReviewRequired):
 			if decision.Kind == SupplyChainUtteranceActiveNeed || decision.Kind == SupplyChainUtteranceContinuationAdd {
 				item.LinkedItemID = targetCandidate.ItemID

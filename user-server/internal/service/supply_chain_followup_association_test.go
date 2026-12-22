@@ -93,6 +93,7 @@ func TestBuildSupplyChainTaskDraftsLinksFollowupWithoutModelIDs(t *testing.T) {
 
 	continueSource := followupTestSource(2, "孩子小学五年级，需要英语，每次2小时，预算每小时260元，想找上海浦东小学英语一对一家教。", "conv-1")
 	continueItem := followupModelItem("上海浦东小学英语一对一家教", continueSource.Content, "每小时260元", continueSource.Content, newRef)
+	continueItem.AssociationIntent = "add_linked_item"
 	drafts, failure = buildSupplyChainTaskDrafts(ctx, task, &continueSource, []model.MessageHub{old, continueSource}, "model-v1",
 		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{continueItem}}, existing)
 	if failure != "" || len(drafts) != 1 {
