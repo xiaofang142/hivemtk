@@ -698,3 +698,58 @@ func TestSupplyChainNotificationDetailRepositoryRejectsDeletedCustomer(t *testin
 		t.Fatalf("deleted customer detail must be forbidden, got %v", err)
 	}
 }
+
+func TestSupplyChainNotificationDetailRepositoryLoadsPersistedEmployeeStateAndTimelineForLegacyCustomerAlias(t *testing.T) {
+	fixture := newSupplyChainNotificationDetailFixture(t)
+	rawCustomerID := "detail-legacy-buyer-93"
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.SupplyChainItem{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerItemID).
+		UpdateColumn("customer_id", rawCustomerID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Model(&model.Customer{}).
+		Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.buyerCustomerID).
+		UpdateColumn("unified_id", "detail:"+rawCustomerID).Error; err != nil {
+		t.Fatal(err)
+	}
+	occurred := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	actions := []model.SupplyChainEmployeeAction{
+		{ID: "detail-action-open", TenantID: fixture.tenantID, NotificationID: fixture.buyerNotificationID, ActorUserID: fixture.bothEmployeeID, Action: "opened", PairID: fixture.pairID, CustomerID: fixture.buyerCustomerID, OccurredAt: occurred},
+		{ID: "detail-action-read", TenantID: fixture.tenantID, NotificationID: fixture.buyerNotificationID, ActorUserID: fixture.bothEmployeeID, Action: "read", PairID: fixture.pairID, CustomerID: fixture.buyerCustomerID, OccurredAt: occurred.Add(time.Minute)},
+		{ID: "detail-action-claim", TenantID: fixture.tenantID, NotificationID: fixture.buyerNotificationID, ActorUserID: fixture.bothEmployeeID, Action: "claimed", PairID: fixture.pairID, CustomerID: fixture.buyerCustomerID, BeforeState: "unhandled", AfterState: "claimed", OccurredAt: occurred.Add(2 * time.Minute)},
+		{ID: "detail-action-contact", TenantID: fixture.tenantID, NotificationID: fixture.buyerNotificationID, ActorUserID: fixture.bothEmployeeID, Action: "contacted", PairID: fixture.pairID, CustomerID: rawCustomerID, BeforeState: "claimed", AfterState: "contacted", Reason: "已电话联系", OccurredAt: occurred.Add(3 * time.Minute)},
+		{ID: "detail-action-other-actor", TenantID: fixture.tenantID, NotificationID: fixture.buyerNotificationID, ActorUserID: fixture.buyerEmployeeID, Action: "dismissed", PairID: fixture.pairID, CustomerID: fixture.buyerCustomerID, BeforeState: "contacted", AfterState: "dismissed", Reason: "其他员工", OccurredAt: occurred.Add(4 * time.Minute)},
+	}
+	for index := range actions {
+		if err := fixture.database.WithContext(fixture.ctx).Create(&actions[index]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, err := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database).
+		LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.bothRecipientID, fixture.bothEmployeeID))
+	if err != nil {
+		t.Fatalf("load persisted detail: %v", err)
+	}
+	if record.Buyer.CustomerID != fixture.buyerCustomerID {
+		t.Fatalf("legacy item customer must resolve canonical, got %+v", record.Buyer)
+	}
+	if record.EmployeeState != "dismissed" || !record.NotificationRead {
+		t.Fatalf("persisted state/read wrong: state=%q read=%v", record.EmployeeState, record.NotificationRead)
+	}
+	if len(record.EmployeeTimeline) != 4 {
+		t.Fatalf("viewer timeline should have 4 actions, got %+v", record.EmployeeTimeline)
+	}
+	if record.EmployeeTimeline[0].ID != "detail-action-open" || record.EmployeeTimeline[1].ID != "detail-action-read" ||
+		record.EmployeeTimeline[2].ID != "detail-action-claim" || record.EmployeeTimeline[3].ID != "detail-action-contact" ||
+		record.EmployeeTimeline[3].Reason != "已电话联系" || record.EmployeeTimeline[3].AfterState != "contacted" {
+		t.Fatalf("timeline ordering/content wrong: %+v", record.EmployeeTimeline)
+	}
+	otherRecord, err := repository.NewSupplyChainNotificationDetailRepositoryWithDB(fixture.database).
+		LoadSupplyChainNotificationDetail(fixture.ctx, fixture.query(fixture.buyerRecipientID, fixture.buyerEmployeeID))
+	if err != nil {
+		t.Fatalf("load other recipient detail: %v", err)
+	}
+	if otherRecord.NotificationRead || len(otherRecord.EmployeeTimeline) != 1 || otherRecord.EmployeeTimeline[0].ID != "detail-action-other-actor" {
+		t.Fatalf("other employee should only see own read/timeline: read=%v timeline=%+v", otherRecord.NotificationRead, otherRecord.EmployeeTimeline)
+	}
+}

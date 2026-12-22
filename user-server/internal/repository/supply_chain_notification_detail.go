@@ -43,24 +43,34 @@ type SupplyChainNotificationDetailSource struct {
 }
 
 type SupplyChainNotificationDetailSide struct {
-	TenantID      uint
-	CustomerID    string
-	CustomerName  string
-	Channel       string
-	AccountID     string
-	AccountName   string
-	Role          string
-	ItemID        string
-	ItemName      string
-	Specification string
-	Price         string
-	TimeLocation  string
-	ItemStatus    string
-	Historical    bool
-	GroupID       string
-	GroupVersion  uint64
-	CurrentMember bool
-	Sources       []SupplyChainNotificationDetailSource
+	TenantID         uint
+	CustomerID       string
+	CustomerName     string
+	Channel          string
+	AccountID        string
+	AccountName      string
+	Role             string
+	ItemID           string
+	ItemName         string
+	Specification    string
+	Price            string
+	TimeLocation     string
+	ItemStatus       string
+	Historical       bool
+	GroupID          string
+	GroupVersion     uint64
+	CurrentMember    bool
+	Sources          []SupplyChainNotificationDetailSource
+	storedCustomerID string
+}
+
+type SupplyChainNotificationDetailEmployeeAction struct {
+	ID          string
+	Action      string
+	BeforeState string
+	AfterState  string
+	Reason      string
+	OccurredAt  time.Time
 }
 
 type SupplyChainNotificationDetailRecord struct {
@@ -83,6 +93,9 @@ type SupplyChainNotificationDetailRecord struct {
 	MatchCount        *uint64
 	Buyer             SupplyChainNotificationDetailSide
 	Seller            SupplyChainNotificationDetailSide
+	EmployeeState     string
+	NotificationRead  bool
+	EmployeeTimeline  []SupplyChainNotificationDetailEmployeeAction
 }
 
 type SupplyChainNotificationDetailRepository interface {
@@ -169,6 +182,12 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 	}
 	pairExists := true
 	notificationMatchCount := uint64(1)
+	employeeState, notificationRead, employeeTimeline, err := loadSupplyChainNotificationDetailEmployeeState(
+		ctx, repository.database, query.TenantID, event.ID, recipient.EmployeeUserID, buyer, seller,
+	)
+	if err != nil {
+		return nil, err
+	}
 	return &SupplyChainNotificationDetailRecord{
 		TenantID: query.TenantID, EventID: event.ID, RecipientID: recipient.ID, EmployeeUserID: recipient.EmployeeUserID,
 		EventStatus: strings.TrimSpace(event.Status), EventViewLevel: strings.TrimSpace(event.ViewLevel),
@@ -178,7 +197,104 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 		MatchScopeID: matchScopeID, MatchScopeVersion: matchScopeVersion,
 		MatchExists: &pairExists, MatchCount: &notificationMatchCount,
 		Buyer: buyer, Seller: seller,
+		EmployeeState: employeeState, NotificationRead: notificationRead, EmployeeTimeline: employeeTimeline,
 	}, nil
+}
+
+func loadSupplyChainNotificationDetailEmployeeState(
+	ctx context.Context,
+	database *gorm.DB,
+	tenantID uint,
+	notificationID string,
+	viewerUserID uint,
+	buyer SupplyChainNotificationDetailSide,
+	seller SupplyChainNotificationDetailSide,
+) (string, bool, []SupplyChainNotificationDetailEmployeeAction, error) {
+	canonicalCustomerIDs := make(map[string]bool, 2)
+	customerAliases := make(map[string]bool, 8)
+	for _, side := range []SupplyChainNotificationDetailSide{buyer, seller} {
+		sideCustomerID := strings.TrimSpace(side.CustomerID)
+		appendSupplyChainEmployeeCustomerAlias(customerAliases, sideCustomerID)
+		appendSupplyChainEmployeeCustomerAlias(customerAliases, side.storedCustomerID)
+		if sideCustomerID == "" {
+			continue
+		}
+		canonicalCustomerIDs[sideCustomerID] = true
+		originIDs, err := supplyChainCustomerOriginIDs(ctx, database, tenantID, sideCustomerID)
+		if err != nil {
+			return "", false, nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+		}
+		for _, originID := range originIDs {
+			appendSupplyChainEmployeeCustomerAlias(customerAliases, originID)
+		}
+		storedAliases, err := supplyChainQueryCustomerStoredAliases(ctx, database, tenantID, []string{sideCustomerID})
+		if err != nil {
+			return "", false, nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+		}
+		for _, alias := range storedAliases {
+			appendSupplyChainEmployeeCustomerAlias(customerAliases, alias)
+		}
+		var customer model.Customer
+		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, sideCustomerID).First(&customer).Error; err == nil {
+			unifiedID := strings.TrimSpace(customer.UnifiedID)
+			if separator := strings.Index(unifiedID, ":"); separator >= 0 && separator+1 < len(unifiedID) {
+				appendSupplyChainEmployeeCustomerAlias(customerAliases, unifiedID[separator+1:])
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", false, nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+		}
+	}
+	var actions []model.SupplyChainEmployeeAction
+	if err := database.WithContext(ctx).
+		Where("tenant_id = ? AND notification_id = ?", tenantID, notificationID).
+		Order("occurred_at ASC").Order("id ASC").
+		Find(&actions).Error; err != nil {
+		return "", false, nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
+	}
+	state := "unhandled"
+	notificationRead := false
+	timeline := make([]SupplyChainNotificationDetailEmployeeAction, 0)
+	for _, action := range actions {
+		customerID := strings.TrimSpace(action.CustomerID)
+		matchesLead := customerAliases[customerID]
+		if !matchesLead && customerID != "" {
+			resolved, resolveErr := resolveSupplyChainCustomerByIDLookup(ctx, database, tenantID, customerID)
+			if resolveErr == nil && resolved != nil && canonicalCustomerIDs[resolved.ID] {
+				matchesLead = true
+			} else if resolveErr != nil && errors.Is(resolveErr, ErrSupplyChainNotificationDetailUnavailable) {
+				return "", false, nil, resolveErr
+			}
+		}
+		if !matchesLead {
+			continue
+		}
+		if action.Action == "read" && action.ActorUserID == viewerUserID {
+			notificationRead = true
+		}
+		if action.ActorUserID == viewerUserID {
+			timeline = append(timeline, SupplyChainNotificationDetailEmployeeAction{
+				ID: action.ID, Action: action.Action, BeforeState: action.BeforeState,
+				AfterState: action.AfterState, Reason: action.Reason, OccurredAt: action.OccurredAt,
+			})
+		}
+		switch action.Action {
+		case "read", "opened", "source_clicked", "evidence_accessed", "delivered":
+			continue
+		}
+		state = strings.TrimSpace(action.AfterState)
+		if state == "" {
+			state = "unhandled"
+		}
+	}
+	return state, notificationRead, timeline, nil
+}
+
+func appendSupplyChainEmployeeCustomerAlias(aliases map[string]bool, customerID string) {
+	customerID = strings.TrimSpace(customerID)
+	if customerID == "" {
+		return
+	}
+	aliases[customerID] = true
 }
 
 func supplyChainNotificationDetailTenantAllowed(ctx context.Context, tenantID uint) bool {
@@ -394,7 +510,7 @@ func loadSupplyChainNotificationDetailSide(
 		TimeLocation: strings.Join(timeLocationParts, " "),
 		ItemStatus:   itemStatus, Historical: historical,
 		GroupID: group.GroupID, GroupVersion: uint64(group.Version), CurrentMember: currentMember,
-		Sources: sources,
+		Sources: sources, storedCustomerID: strings.TrimSpace(item.CustomerID),
 	}, nil
 }
 

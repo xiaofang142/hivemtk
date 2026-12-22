@@ -579,6 +579,31 @@ describe('供应链智能体工作台：员工线索详情与处置', () => {
     })
   }
 
+  it('加载已持久化的已读状态、员工处置状态与只属于当前员工的时间线', async () => {
+    await openLead(fullDetail({
+      employee_state: 'contacted',
+      notification_read: true,
+      timeline: [
+        { id: 'history-1', action: 'claimed', before_state: 'unhandled', after_state: 'claimed', reason: '跟进', occurred_at: '2026-12-22T10:00:00Z' },
+        { id: 'history-2', action: 'contacted', before_state: 'claimed', after_state: 'contacted', occurred_at: '2026-12-22T10:01:00Z' }
+      ]
+    }))
+    expect(wrapper.get('[data-testid="lead-read-state"]').text()).toBe('已读')
+    expect(wrapper.get('[data-testid="lead-mark-read"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="lead-status"]').text()).toBe('已联系')
+    expect(supplyChainApi.openSupplyChainLead).toHaveBeenCalledWith('notif-1', expect.objectContaining({
+      customer_id: 'cust-jia',
+      before_state: 'contacted',
+      after_state: 'contacted'
+    }))
+    const timelineText = wrapper.get('[data-testid="lead-timeline"]').text()
+    expect(timelineText).toContain('认领')
+    expect(timelineText).toContain('未处理 → 已认领')
+    expect(timelineText).toContain('联系')
+    expect(timelineText).toContain('已认领 → 已联系')
+    expect(timelineText).not.toContain('unhandled')
+  })
+
   it('加载真实通知详情并记录 opened、已读记录 read，均不改变业务状态', async () => {
     await openLead()
     expect(supplyChainApi.getSupplyChainNotificationDetail).toHaveBeenCalledWith('notif-1', '42')

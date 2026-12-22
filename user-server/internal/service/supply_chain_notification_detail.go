@@ -170,6 +170,20 @@ func (service *supplyChainNotificationDetailService) ReadSupplyChainNotification
 	if view.TenantID != record.TenantID || view.EventID != record.EventID || view.RecipientID != strconv.FormatUint(record.RecipientID, 10) {
 		return nil, ErrSupplyChainNotificationDetailForbidden
 	}
+	if view.Kind == SupplyChainNotificationFullView {
+		view.EmployeeState = strings.TrimSpace(record.EmployeeState)
+		if view.EmployeeState == "" {
+			view.EmployeeState = "unhandled"
+		}
+		view.NotificationRead = record.NotificationRead
+		view.EmployeeTimeline = make([]SupplyChainEmployeeActionSummary, 0, len(record.EmployeeTimeline))
+		for _, action := range record.EmployeeTimeline {
+			view.EmployeeTimeline = append(view.EmployeeTimeline, SupplyChainEmployeeActionSummary{
+				ID: action.ID, Action: action.Action, BeforeState: action.BeforeState,
+				AfterState: action.AfterState, Reason: action.Reason, OccurredAt: action.OccurredAt,
+			})
+		}
+	}
 	return &view, nil
 }
 

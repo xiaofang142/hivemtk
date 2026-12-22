@@ -59,6 +59,11 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 		PairID: "pair-1", PairStatus: "notified", FitClass: "fit", QualificationJSON: `{"hard":"pass"}`,
 		PriceReason: "预算内", MatchScopeID: "scope-1", MatchScopeVersion: 2,
 		MatchExists: supplyChainNotificationDetailBool(true), MatchCount: supplyChainNotificationDetailUint64(1),
+		EmployeeState: "contacted", NotificationRead: true,
+		EmployeeTimeline: []service.SupplyChainEmployeeActionSummary{
+			{ID: "action-1", Action: "claimed", BeforeState: "unhandled", AfterState: "claimed", Reason: "跟进", OccurredAt: occurred},
+			{ID: "action-2", Action: "contacted", BeforeState: "claimed", AfterState: "contacted", OccurredAt: occurred.Add(time.Minute)},
+		},
 		Buyer: &service.SupplyChainNotificationSideSummary{
 			TenantID: 19, CustomerID: "customer-buyer", CustomerName: "买方甲", Channel: "微信", AccountID: "account-a", AccountName: "买方账号",
 			Role: "buyer", ItemID: "item-buyer", ItemName: "投流服务", Specification: "上海美业", Price: "预算8000", TimeLocation: "12月21日上海",
@@ -100,6 +105,14 @@ func TestSupplyChainNotificationDetailControllerReturnsWhitelistedFullView(t *te
 		data["match_scope_id"] != "scope-1" || data["match_scope_version"] != float64(2) ||
 		data["match_exists"] != true || data["match_count"] != float64(1) {
 		t.Fatalf("detail metadata is wrong: %s", recorder.Body.String())
+	}
+	if data["employee_state"] != "contacted" || data["notification_read"] != true {
+		t.Fatalf("detail employee state is wrong: %s", recorder.Body.String())
+	}
+	timeline, ok := data["timeline"].([]any)
+	if !ok || len(timeline) != 2 || timeline[0].(map[string]any)["action"] != "claimed" ||
+		timeline[1].(map[string]any)["after_state"] != "contacted" || timeline[1].(map[string]any)["occurred_at"] != "2026-12-18T09:01:00Z" {
+		t.Fatalf("detail employee timeline is wrong: %s", recorder.Body.String())
 	}
 	buyer, ok := data["buyer"].(map[string]any)
 	if !ok || buyer["customer_id"] != "customer-buyer" || buyer["customer_name"] != "买方甲" ||
@@ -158,7 +171,7 @@ func TestSupplyChainNotificationDetailControllerSafeTaskAndUniformDenial(t *test
 		if _, exists := envelope.Data["seller"]; exists {
 			t.Fatalf("safe task must not include seller: %s", recorder.Body.String())
 		}
-		for _, key := range []string{"event_status", "event_view_level", "template_version", "group_version", "pair_id", "pair_status", "fit_class", "qualification_json", "price_reason", "match_scope_id", "match_scope_version", "match_exists", "match_count"} {
+		for _, key := range []string{"event_status", "event_view_level", "template_version", "group_version", "pair_id", "pair_status", "fit_class", "qualification_json", "price_reason", "match_scope_id", "match_scope_version", "match_exists", "match_count", "employee_state", "notification_read", "timeline"} {
 			if _, exists := envelope.Data[key]; exists {
 				t.Fatalf("safe task must not include %s: %s", key, recorder.Body.String())
 			}

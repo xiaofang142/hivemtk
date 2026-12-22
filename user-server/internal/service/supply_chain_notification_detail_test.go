@@ -28,6 +28,7 @@ func (stub *supplyChainNotificationDetailRepositoryStub) LoadSupplyChainNotifica
 	copied := *stub.record
 	copied.Buyer.Sources = append([]repository.SupplyChainNotificationDetailSource(nil), stub.record.Buyer.Sources...)
 	copied.Seller.Sources = append([]repository.SupplyChainNotificationDetailSource(nil), stub.record.Seller.Sources...)
+	copied.EmployeeTimeline = append([]repository.SupplyChainNotificationDetailEmployeeAction(nil), stub.record.EmployeeTimeline...)
 	return &copied, stub.err
 }
 
@@ -117,6 +118,13 @@ func supplyChainNotificationDetailFullAuthorization(request SupplyChainNotificat
 
 func TestSupplyChainNotificationDetailServiceReturnsFullViewForBilateralCurrentAuthorization(t *testing.T) {
 	record := supplyChainNotificationDetailRecordFixture()
+	occurred := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	record.EmployeeState = "contacted"
+	record.NotificationRead = true
+	record.EmployeeTimeline = []repository.SupplyChainNotificationDetailEmployeeAction{
+		{ID: "action-1", Action: "claimed", BeforeState: "unhandled", AfterState: "claimed", Reason: "跟进", OccurredAt: occurred},
+		{ID: "action-2", Action: "contacted", BeforeState: "claimed", AfterState: "contacted", OccurredAt: occurred.Add(time.Minute)},
+	}
 	repo := &supplyChainNotificationDetailRepositoryStub{record: record}
 	authorizer := &supplyChainNotificationDetailAuthorizerStub{resolve: func(request SupplyChainNotificationDetailAuthorizationRequest) (SupplyChainNotificationDetailAuthorization, error) {
 		return supplyChainNotificationDetailFullAuthorization(request), nil
@@ -141,6 +149,10 @@ func TestSupplyChainNotificationDetailServiceReturnsFullViewForBilateralCurrentA
 		view.MatchScopeID != "scope-1" || view.MatchScopeVersion != 2 || view.MatchExists == nil || !*view.MatchExists ||
 		view.MatchCount == nil || *view.MatchCount != 1 {
 		t.Fatalf("full view metadata is wrong: %+v", view)
+	}
+	if view.EmployeeState != "contacted" || !view.NotificationRead || len(view.EmployeeTimeline) != 2 ||
+		view.EmployeeTimeline[0].ID != "action-1" || view.EmployeeTimeline[1].AfterState != "contacted" || view.EmployeeTimeline[1].OccurredAt.IsZero() {
+		t.Fatalf("full view persisted employee state/timeline is wrong: %+v", view)
 	}
 	buyerSource := view.Buyer.Sources[0]
 	if buyerSource.EvidenceID != "evidence-buyer-1" || buyerSource.AccountID != "account-a" ||
@@ -274,7 +286,8 @@ func assertSupplyChainNotificationDetailSafeTask(t *testing.T, view *SupplyChain
 		view.EventStatus != "" || view.EventViewLevel != "" || view.TemplateVersion != 0 || view.GroupVersion != 0 ||
 		view.PairID != "" || view.PairStatus != "" || view.FitClass != "" || view.QualificationJSON != "" ||
 		view.PriceReason != "" || view.MatchScopeID != "" || view.MatchScopeVersion != 0 ||
-		view.TenantID != 71 || view.EventID != "event-1" || view.RecipientID != "88" {
+		view.TenantID != 71 || view.EventID != "event-1" || view.RecipientID != "88" ||
+		view.EmployeeState != "" || view.NotificationRead || len(view.EmployeeTimeline) != 0 {
 		t.Fatalf("safe task view is wrong: %+v", view)
 	}
 	rendered := fmt.Sprintf("%#v", *view)

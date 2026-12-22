@@ -1586,9 +1586,10 @@ function statusLabel(status) {
 }
 
 function leadStatusLabel(status) {
-  const key = `supplyChain.workspace.leadStatus.${status || 'unprocessed'}`
+  const normalized = !status || status === 'unhandled' ? 'unprocessed' : status
+  const key = `supplyChain.workspace.leadStatus.${normalized}`
   const label = t(key)
-  return label === key ? (status || 'unprocessed') : label
+  return label === key ? normalized : label
 }
 
 function actionLabel(action) {
@@ -2056,6 +2057,26 @@ function normalizeLeadSide(side) {
   }
 }
 
+function normalizeLeadState(value) {
+  const state = typeof value === 'string' ? value.trim() : ''
+  if (!state || state === 'unhandled' || state === 'unprocessed') return 'unprocessed'
+  return state
+}
+
+function normalizeLeadTimeline(payload) {
+  if (!Array.isArray(payload)) return []
+  return payload
+    .filter(entry => entry && typeof entry === 'object' && typeof entry.action === 'string' && entry.action)
+    .map((entry, index) => ({
+      id: typeof entry.id === 'string' && entry.id ? entry.id : `lead-history-${index + 1}`,
+      action: entry.action,
+      before: normalizeLeadState(entry.before_state),
+      after: normalizeLeadState(entry.after_state),
+      reason: typeof entry.reason === 'string' ? entry.reason : '',
+      time: entry.occurred_at || entry.created_at || ''
+    }))
+}
+
 function normalizeLeadDetail(payload) {
   const kind = typeof payload?.kind === 'string' ? payload.kind : ''
   const buyer = kind === 'full' ? normalizeLeadSide(payload?.buyer) : null
@@ -2071,7 +2092,10 @@ function normalizeLeadDetail(payload) {
     match_exists: typeof payload?.match_exists === 'boolean' ? payload.match_exists : null,
     match_count: Number.isFinite(Number(payload?.match_count)) && payload?.match_count !== null && payload?.match_count !== undefined
       ? Number(payload.match_count)
-      : null
+      : null,
+    employee_state: normalizeLeadState(payload?.employee_state),
+    notification_read: payload?.notification_read === true,
+    timeline: normalizeLeadTimeline(payload?.timeline)
   }
 }
 
@@ -2091,7 +2115,10 @@ const lead = reactive({
     buyer: null,
     seller: null,
     match_exists: null,
-    match_count: null
+    match_count: null,
+    employee_state: 'unprocessed',
+    notification_read: false,
+    timeline: []
   },
   status: 'unprocessed',
   notificationRead: false,
@@ -2172,6 +2199,9 @@ async function loadLeadContext({ recordOpen = true } = {}) {
   }
   const detail = normalizeLeadDetail(payload)
   lead.detail = detail
+  lead.status = normalizeLeadState(detail.employee_state)
+  lead.notificationRead = detail.notification_read === true
+  lead.timeline = detail.timeline.map(entry => ({ ...entry }))
   lead.loaded = true
   if (!lead.customerId) {
     lead.customerId = detail.kind === 'full' ? (detail.buyer?.customer_id || detail.seller?.customer_id || '') : ''

@@ -107,6 +107,15 @@ type SupplyChainNotificationSourceSummary struct {
 	Excerpt         string
 }
 
+type SupplyChainEmployeeActionSummary struct {
+	ID          string
+	Action      string
+	BeforeState string
+	AfterState  string
+	Reason      string
+	OccurredAt  time.Time
+}
+
 type SupplyChainNotificationView struct {
 	TenantID          uint
 	EventID           string
@@ -128,6 +137,9 @@ type SupplyChainNotificationView struct {
 	Seller            *SupplyChainNotificationSideSummary
 	MatchExists       *bool
 	MatchCount        *uint64
+	EmployeeState     string
+	NotificationRead  bool
+	EmployeeTimeline  []SupplyChainEmployeeActionSummary
 }
 
 func ProjectSupplyChainNotification(input SupplyChainNotificationProjectionInput) ([]SupplyChainNotificationView, error) {

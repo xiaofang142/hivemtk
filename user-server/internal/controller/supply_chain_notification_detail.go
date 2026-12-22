@@ -23,26 +23,38 @@ func NewSupplyChainNotificationDetailController(detailService service.SupplyChai
 }
 
 type supplyChainNotificationDetailResponse struct {
-	TenantID          uint                                       `json:"tenant_id"`
-	EventID           string                                     `json:"event_id"`
-	RecipientID       string                                     `json:"recipient_id"`
-	Kind              string                                     `json:"kind"`
-	Task              string                                     `json:"task,omitempty"`
-	EventStatus       string                                     `json:"event_status,omitempty"`
-	EventViewLevel    string                                     `json:"event_view_level,omitempty"`
-	TemplateVersion   uint32                                     `json:"template_version,omitempty"`
-	GroupVersion      uint64                                     `json:"group_version,omitempty"`
-	PairID            string                                     `json:"pair_id,omitempty"`
-	PairStatus        string                                     `json:"pair_status,omitempty"`
-	FitClass          string                                     `json:"fit_class,omitempty"`
-	QualificationJSON string                                     `json:"qualification_json,omitempty"`
-	PriceReason       string                                     `json:"price_reason,omitempty"`
-	MatchScopeID      string                                     `json:"match_scope_id,omitempty"`
-	MatchScopeVersion uint64                                     `json:"match_scope_version,omitempty"`
-	MatchExists       *bool                                      `json:"match_exists,omitempty"`
-	MatchCount        *uint64                                    `json:"match_count,omitempty"`
-	Buyer             *supplyChainNotificationDetailSideResponse `json:"buyer,omitempty"`
-	Seller            *supplyChainNotificationDetailSideResponse `json:"seller,omitempty"`
+	TenantID          uint                                            `json:"tenant_id"`
+	EventID           string                                          `json:"event_id"`
+	RecipientID       string                                          `json:"recipient_id"`
+	Kind              string                                          `json:"kind"`
+	Task              string                                          `json:"task,omitempty"`
+	EventStatus       string                                          `json:"event_status,omitempty"`
+	EventViewLevel    string                                          `json:"event_view_level,omitempty"`
+	TemplateVersion   uint32                                          `json:"template_version,omitempty"`
+	GroupVersion      uint64                                          `json:"group_version,omitempty"`
+	PairID            string                                          `json:"pair_id,omitempty"`
+	PairStatus        string                                          `json:"pair_status,omitempty"`
+	FitClass          string                                          `json:"fit_class,omitempty"`
+	QualificationJSON string                                          `json:"qualification_json,omitempty"`
+	PriceReason       string                                          `json:"price_reason,omitempty"`
+	MatchScopeID      string                                          `json:"match_scope_id,omitempty"`
+	MatchScopeVersion uint64                                          `json:"match_scope_version,omitempty"`
+	MatchExists       *bool                                           `json:"match_exists,omitempty"`
+	MatchCount        *uint64                                         `json:"match_count,omitempty"`
+	Buyer             *supplyChainNotificationDetailSideResponse      `json:"buyer,omitempty"`
+	Seller            *supplyChainNotificationDetailSideResponse      `json:"seller,omitempty"`
+	EmployeeState     string                                          `json:"employee_state,omitempty"`
+	NotificationRead  *bool                                           `json:"notification_read,omitempty"`
+	EmployeeTimeline  []supplyChainNotificationEmployeeActionResponse `json:"timeline,omitempty"`
+}
+
+type supplyChainNotificationEmployeeActionResponse struct {
+	ID          string    `json:"id"`
+	Action      string    `json:"action"`
+	BeforeState string    `json:"before_state"`
+	AfterState  string    `json:"after_state"`
+	Reason      string    `json:"reason,omitempty"`
+	OccurredAt  time.Time `json:"occurred_at"`
 }
 
 type supplyChainNotificationDetailSideResponse struct {
@@ -131,6 +143,17 @@ func supplyChainNotificationDetailResponseFromView(view *service.SupplyChainNoti
 	if view.Seller != nil {
 		side := supplyChainNotificationDetailSideResponseFromSummary(view.Seller)
 		result.Seller = &side
+	}
+	if view.Kind == service.SupplyChainNotificationFullView {
+		result.EmployeeState = view.EmployeeState
+		notificationRead := view.NotificationRead
+		result.NotificationRead = &notificationRead
+		for _, action := range view.EmployeeTimeline {
+			result.EmployeeTimeline = append(result.EmployeeTimeline, supplyChainNotificationEmployeeActionResponse{
+				ID: action.ID, Action: action.Action, BeforeState: action.BeforeState,
+				AfterState: action.AfterState, Reason: action.Reason, OccurredAt: action.OccurredAt,
+			})
+		}
 	}
 	return result
 }
