@@ -287,11 +287,18 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 }
 
 func operationLogObjectFilters(ctx *gin.Context) map[string]any {
+	username := strings.TrimSpace(ctx.Query("user"))
+	if username == "" {
+		username = strings.TrimSpace(ctx.Query("operator"))
+	}
+	if username == "" {
+		username = strings.TrimSpace(ctx.Query("operator_name"))
+	}
 	return map[string]any{
 		"resource":    strings.TrimSpace(ctx.Query("resource")),
 		"resource_id": strings.TrimSpace(ctx.Query("resource_id")),
 		"user_id":     strings.TrimSpace(ctx.Query("user_id")),
-		"username":    strings.TrimSpace(ctx.Query("user")),
+		"username":    username,
 		"action":      strings.TrimSpace(ctx.Query("action")),
 	}
 }
