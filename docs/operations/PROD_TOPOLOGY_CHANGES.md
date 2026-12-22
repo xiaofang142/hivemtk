@@ -2668,3 +2668,22 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 最终统计（tenant18 测试账号 47-52，2026-12-22 02:40+08 起）：条目 36 条（active 33、review_required 3）；本轮新增 notified 匹配 22 对、invalidated 0；通知事件 feishu 22 sent、wecom 22 sent（其中 template_version=5 各 6 条）；outbox delivery 44 sent、delivery parts 312 sent；抽取任务 completed 39、failed 21（failed 均为历史失败尝试，原失败消息内容均已重放成功）。
 - 用户角色与客户 360：ego-browser 逐元素验证客户 360「沟通记录」定位原消息正文、「供应链需求与资源」双清单数据与来源证据、「标签」只读供应链提取标签及溯源、「打开供应链工作台」内嵌弹框不跳转（路由不变）；`/api/menus` 含 `客户与销售 > 客户 360 > 供应链 > 供应链智能体 / 供应链工作台`；admin 为测试账号 47-52 补充 read 授权（id 14-19）。
 - 清理：远程旧 `user-server.bak-*` 与旧 snapshot 仅保留最新 `user-server.bak-20261222-114849`、`user-web.snapshot-20261222-105117.tgz` 及一个 rollback 镜像；临时部署 worktree f/g/h/i 已清理；其他会话未提交文件未触碰。
+
+## 2026-12-22 供应链全局查询 500、绑定渠道码、站内通知与抽取模型追踪修复
+
+### 问题与修复
+- P0 全局供应链查询 500：`loadSupplyChainQueryPairs` 读取历史 legacy auto-group scope 配对时，`supplyChainLegacyScopeCurrentForAccounts` 调用 `loadSupplyChainEnabledChannelAccount` 未绑定请求 context，在多租户回调启用时触发 `[tenant] 表 channel_accounts 需要租户上下文但 ctx 未绑定（query）`，最终被控制器映射为 500 `供应链查询失败`。修复为传入 `database.WithContext(ctx)`；路由层新增底层加载失败错误日志；新增多租户回调 + legacy scope 配对回归测试（修复前必红、修复后 PASS）。
+- P1 ListBindings 共享渠道码为空：`channels` 通过 `channel.tenant_id = account.tenant_id` 联表时过滤掉 `tenant_id=0` 共享渠道，且多租户回调会追加 `channel.tenant_id = 当前租户` 使 `IN (0, tenant_id)` 仍无法命中。改为先查租户绑定及账号的 `channel_id`，再以系统作用域按主键查询 `(tenant_id=0 或当前租户)` 的渠道码并回填；新增共享渠道回归测试。
+- P2 站内通知模板静默跳过：`supply_chain_match_worker` 对缺失模板渠道由静默 `continue` 改为记录 `[SupplyChainNotification] template unavailable; channel skipped` 告警日志；新增 v3.194.0 迁移为已配置外部通知模板且缺少 `in_app` 模板的租户克隆当前活跃模板并创建 active v1 站内模板、状态与发布记录（幂等、不覆盖已有站内模板、不处理停用源模板租户）。
+- P2 抽取模型追踪：新增 v3.193.0 迁移为 `supply_chain_extraction_results` 增加 `provider`、`model`、`requested_model`、`model_fallback_reason` 列；抽取模型输出、worker 结果与持久化结果记录实际 provider/model/请求模型/回退原因（例如 `qwen-plus` → `sensenova-6.8-flash-lite` 回退）。
+- 决策：v5 简洁通知保留现有 `multipart` 分页（已知双页限制）；为保证双清单与 5 条完整深链不丢失，不收敛链接或截断业务字段。
+
+### 代码与测试
+- 提交：`ebd845005 fix(supply-chain): repair legacy scope queries and complete config notifications`（已推送 `upstream` 与 `gitee-upstream` master）。
+- 定向验证：repository `TestSupplyChain` PASS（62.163s）；service `TestSupplyChain` PASS（69.422s）；router `TestSupplyChain` PASS（23.654s）；`./internal/migration/...` PASS（42.489s）；新增 `v3.193.0`/`v3.194.0` 迁移幂等与注册测试、legacy scope 查询租户上下文回归测试、共享渠道绑定渠道码测试、抽取模型追踪输出与持久化测试。
+- 配置读取线上数据库资产复测：`/api/supply-chain/config/agents` 4 条、bindings 9 条、managed accounts 12 条、system users 1 条；在线上配置页以租户 18 请求上下文渲染出 4 个智能体定义、生效绑定 9、授权记录与账号名称、编辑弹窗模型回显及下拉 `qwen-plus`/`sensenova-6.8-flash-lite`，与线上数据库一致；测试后恢复原租户 150 浏览器会话。
+
+### 生产发布与验证
+- 链 A：从 clean detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-fix-20261222` 执行 `HIVE_DEPLOY_STATE_FILE=/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json ./deploy/deploy-api.sh --skip-tests`；HEAD `ebd845005`，二进制 sha256 `aef32a5a309604f8…`，镜像 `sha256:d2021baadeb423a70b3277fd5d5520f190f848c58ad0797deb6ea1a9a6b33e32`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-135348`，容器启动 `2026-12-22T05:55:30.862423246Z`，schema 指纹保持 `f587c2eebcb56fc6…`；容器内/公网健康检查通过，默认口令探针 GREEN，deploy state JSON 校验通过。
+- 迁移应用：`migration_records` id 227 `v3.193.0` completed、id 228 `v3.194.0` completed；`supply_chain_extraction_results` 4 个追踪列存在（44 行历史结果默认空值待新任务填充）；`supply_chain_notification_template_states` 新增 `in_app active_version=1`，revision 为 `full_lead`/`multipart`/active，模板预览 POST 返回 HTTP 200 单页渲染成功。
+- 线上接口复测：`/api/supply-chain/search?keyword=家教`、`/items?status=active`、`/items`、`/chat?keyword=家教` 均恢复 HTTP 200；`/api/supply-chain/config/bindings` 中账号 23/4/51/52 的 `channel_code` 分别为 `feishu`/`wecom`/`kuaishou`/`xianyu`。
