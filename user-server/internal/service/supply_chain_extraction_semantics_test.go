@@ -1296,3 +1296,16 @@ func TestNormalizeSupplyChainLocationRemoteMapsRoleEquivalentDeliveryModes(t *te
 		t.Fatalf("买方 onsite_only 应规范为 onsite_required: %+v err=%v", buyer, err)
 	}
 }
+
+func TestNormalizeSupplyChainPriceMapsEveryTimeToSession(t *testing.T) {
+	fact, err := NormalizeSupplyChainPrice(SupplyChainPriceDraft{
+		Kind: SupplyChainPriceKindQuote, Currency: "CNY", Amount: "280", Unit: "次",
+		BillingPeriod: SupplyChainBillingPeriodOneTime, TaxIncluded: SupplyChainPriceTaxUnknown, RawExpression: "每次280元",
+	})
+	if err != nil {
+		t.Fatalf("normalize price failed: %v", err)
+	}
+	if fact.BillingPeriod != SupplyChainBillingPeriodSession {
+		t.Fatalf("每次 price must normalize to session billing period, got %q", fact.BillingPeriod)
+	}
+}

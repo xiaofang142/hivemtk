@@ -241,6 +241,10 @@ func NormalizeSupplyChainPrice(draft SupplyChainPriceDraft) (SupplyChainPriceFac
 			return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格单位无效")
 		}
 		billingPeriod := strings.ToLower(strings.TrimSpace(draft.BillingPeriod))
+		if billingPeriod == SupplyChainBillingPeriodOneTime &&
+			(strings.Contains(rawExpression, "每次") || strings.Contains(rawExpression, "每节") || strings.Contains(rawExpression, "每堂")) {
+			billingPeriod = SupplyChainBillingPeriodSession
+		}
 		if !supplyChainSemanticBillingPeriodKnown(billingPeriod) {
 			return SupplyChainPriceFact{}, supplyChainSemanticInvalid("价格计费周期无效")
 		}
