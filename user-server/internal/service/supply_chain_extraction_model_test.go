@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -667,6 +668,8 @@ func TestSupplyChainExtractionModelItemUnmarshalFlexibleAuthorizationAndRevision
 		{name: "string false and number revision", raw: `{"proxy_authorization":"false","expected_revision":7}`, wantProxy: false, wantRevision: 7},
 		{name: "null fields", raw: `{"proxy_authorization":null,"expected_revision":null,"linked_item_id":null,"target_item_id":null,"correction_field":null}`},
 		{name: "missing fields", raw: `{}`},
+		{name: "empty string bool and revision", raw: `{"proxy_authorization":"","expected_revision":""}`},
+		{name: "null string revision", raw: `{"expected_revision":"null"}`},
 		{name: "numeric linked id and padded revision", raw: `{"expected_revision":" 5 ","linked_item_id":42,"target_item_id":43,"correction_field":true}`, wantRevision: 5, wantLinkedID: "42", wantTargetID: "43", wantCorrection: "true"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -737,6 +740,11 @@ func TestSupplyChainExtractionDispatchErrorCause(t *testing.T) {
 	duplicated := errors.Join(errors.New("same failure"), fmt.Errorf("wrapper: %w", errors.New("same failure")))
 	if got := supplyChainExtractionDispatchErrorCause(duplicated); got != "same failure" {
 		t.Fatalf("duplicate leaf cause must deduplicate: %q", got)
+	}
+	numErr := fmt.Errorf("llm dispatch failed: schema_decode_failed: %w", errors.Join(llm.ErrLLMOutputInvalid, &strconv.NumError{Func: "ParseBool", Num: "bad", Err: strconv.ErrSyntax}))
+	numCause := supplyChainExtractionDispatchErrorCause(numErr)
+	if !strings.Contains(numCause, "strconv.ParseBool") || !strings.Contains(numCause, "invalid syntax") {
+		t.Fatalf("numeric cause must keep full error text: %q", numCause)
 	}
 	long := supplyChainExtractionDispatchErrorCause(errors.New(strings.Repeat("错", 650)))
 	if len([]rune(long)) != 500 {

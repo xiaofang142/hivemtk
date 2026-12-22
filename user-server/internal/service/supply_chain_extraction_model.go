@@ -154,6 +154,9 @@ func decodeSupplyChainFlexibleUnsignedInteger(raw json.RawMessage) (uint, error)
 			return 0, err
 		}
 		text = strings.TrimSpace(value)
+		if text == "" || strings.EqualFold(text, "null") {
+			return 0, nil
+		}
 	} else if trimmed[0] == '{' || trimmed[0] == '[' || trimmed[0] == 't' || trimmed[0] == 'f' {
 		return 0, errors.New("unsigned integer field required")
 	}
@@ -766,7 +769,11 @@ func decodeSupplyChainFlexibleBool(raw json.RawMessage) (bool, error) {
 		if err := json.Unmarshal(trimmed, &text); err != nil {
 			return false, err
 		}
-		parsed, err := strconv.ParseBool(strings.TrimSpace(text))
+		text = strings.TrimSpace(text)
+		if text == "" || strings.EqualFold(text, "null") {
+			return false, nil
+		}
+		parsed, err := strconv.ParseBool(text)
 		if err != nil {
 			return false, err
 		}
@@ -1005,6 +1012,15 @@ func supplyChainExtractionDispatchErrorCause(err error) string {
 			for _, child := range multi.Unwrap() {
 				collect(child, depth+1)
 			}
+			return
+		}
+		if numErr, ok := current.(*strconv.NumError); ok {
+			message := strings.TrimSpace(numErr.Error())
+			if message == "" || seen[message] {
+				return
+			}
+			seen[message] = true
+			leaves = append(leaves, message)
 			return
 		}
 		if single, ok := current.(interface{ Unwrap() error }); ok {
