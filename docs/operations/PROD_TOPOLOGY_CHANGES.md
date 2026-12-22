@@ -2634,3 +2634,37 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 用户角色与客户 360：ego-browser 线上逐元素验证客户 360「供应链需求与资源」tab（买方需求/卖方服务双清单、规格/价格/地点/来源账号/证据与来源跳转）、「标签」tab（供应链提取标签只读分区及溯源）、「沟通记录」tab（定位原消息正文）及「打开供应链工作台」内嵌弹框不跳转；`/api/menus` 树与页面菜单包含 `客户与销售 > 客户 360 > 供应链 > 供应链智能体 / 供应链工作台`。
 - 最终数据：6 账号共 28 条条目（25 active + 3 review_required）；30 对 notified；通知/outbox/parts 全部 sent；历史失败 task 行作为审计记录保留，对应内容重放均已成功。
 - 未触碰其他会话未提交文件：`AGENTS.md`、`user-server/internal/repository/supply_chain_ingress_task.go`、`supply_chain_ingress_task_test.go`。
+
+## 2026-12-22 供应链配置化、简洁通知与全旅程闭环复测
+
+### 代码提交（已推送 gitee-upstream / upstream master）
+- `04a060cf4` fix(supply-chain): align scope account options with managed channel accounts
+- `def9f4a44` feat(supply-chain): configure matching prompts and remove industry cues
+- `4e9d616de` feat(supply-chain): add concise lead notifications with deep links
+- `2c744aa43` refactor(supply-chain): humanize concise lead notification fields
+- `dd2a9ff44` refactor(supply-chain): fit concise lead notifications on one page
+- `efe34fbc0` fix(supply-chain): match hard constraints against listing facts
+
+### 测试与检查
+- 撮合授权账号列表：后端与前端定向测试 PASS（Go 152 PASS 0 SKIP，Vitest 34 PASS）；额外授权下拉改用 `/api/channel-accounts/managed`（与渠道账号页同源），绑定账号名称由 ListBindings 联表返回；停用/绑定规则补齐；ESLint 0、gofmt/diff-check/layer-boundary/error-leak 通过。
+- 提示词配置化：`matching_prompt` 全链路配置（v3.192.0 迁移，`supply_chain_agents` 与 `supply_chain_agent_revisions` 增列；API/UI/审计/保留/清空/运行时读取），移除抽取与助手工具的广告/家教行业硬编码词；抽取定向 121.909s、repo 54.684s、controller 0.208s、app 2.583s、router 52.558s 全部 PASS；Vitest 3 文件 52 PASS；i18n/ESLint/静态门通过。
+- 简洁通知与超链接：新增 `buyer_lead`/`seller_lead` 与 4 条深链变量，兼容旧变量/旧模板；前端消息中心读取 `route.query` 预填筛选，路由放行只针对深链并保持 API 权限 fail-closed；服务端 134 顶层/310 含子测试 PASS；前端 9 文件 79 用例 PASS。
+- 简洁可读性与硬约束：技术字段（`quantity_unknown`/`kind`/`billing_period`/`onsite_required` 等）已转为中文自然文案并跳过内部键；硬约束匹配纳入标题/描述/规格值/时间窗口原文；`SupplyChainMatch` 定向测试 PASS，layer-boundary/error-leak/gofmt/diff-check 通过。
+- 全链路最终修复：`dd2a9ff44` 调整 lead 长度上限后，`TestSupplyChainOutboxDispatcherConciseLeadRendersPairedOnlyWithDeepLinks` 等定向测试在 `efe34fbc0` 上 PASS。
+
+### 生产发布
+- 后端（链 A，2026-12-22 四次增量发布）：
+  - `4e9d616de`：回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-104712`，容器启动 `2026-12-22T02:50:10.076698864Z`，镜像 `sha256:c4108b15f436aa63128824841dabd7e002ede67d43ae2450ba835b13bfe0922a`；v3.192.0 迁移于 `2026-12-22 10:50:18+08` 应用成功（id226）。
+  - `2c744aa43`：回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-112240`，容器启动 `2026-12-22T03:25:18.87179779Z`，镜像 `sha256:a8f277eca51a4c18030d1614d1e679b56962b53e92d12e965f5db91fe26881e7`。
+  - `dd2a9ff44`：回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-113132`，容器启动 `2026-12-22T03:33:35.620924501Z`，镜像 `sha256:ea2690bdd36299648311a12bc933b003992d93730fc1e8f6773b8cc05950ccee`。
+  - `efe34fbc0`：回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-114849`，容器启动 `2026-12-22T03:50:24.400656432Z`，二进制 sha256 `d5c691039ff73ed38f93069f6a887a62325c28f3cde5eb7e7dab83a436f6fcdc`，镜像 `sha256:63b595a0561765a3a48bef91ff1f1281d43916dd1c048ae631c8bd21bf19805e`；健康检查与默认口令探针 GREEN，deploy state JSON 校验通过。
+- 前端（链 D）：
+  - `4e9d616de`：buildId `4e9d616de-1797907851585`，buildTime `2026-12-22T02:50:55.551Z`；快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261222-105117.tgz`；公网 `index.html` sha256 `03a881c805de0a973cd8b6bc49914306c01bfff92e8548ceb28ceb83ad1a2424`；公网 `version.json` sha256 `8d9ed26d16d70a8c72e3718f94dfa96ef6034b1a3f62960ced604278309ace02`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- v5 简洁通知模板（active_version=5）：feishu revision `40f2f227-01ba-4ec1-ac11-45637e204211` / release `f01c3fdc-28d3-4598-8fac-e33f7a926b7f`；wecom revision `26e34816-2312-48af-bf2c-6936ff82c478` / release `a7d17cd3-0c7c-4223-bb68-8899aff16dae`；变量 `buyer_lead/seller_lead/buyer_evidence_url/seller_evidence_url/buyer_conversation_url/seller_conversation_url/detail_url`，`full_lead` + `multipart`。
+
+### 全链路旅程复测与最终数据
+- 配置旅程：admin 更新家教智能体 agent3 v3（`extraction_model=qwen-plus`、`matching_model=sensenova-6.8-flash-lite`、配置 `matching_prompt`）；生产重排日志确认 `[SupplyChainMatchRerank] ranked` 成功（task c9b6... candidates 3 / latency 2412ms / tokens 941；task c062... candidates 1 / latency 1580ms / tokens 468），matching_model 与匹配提示词实际生效。
+- 消息与通知旅程：final2/final4 两对新供需消息经 `POST /api/channelbus/gateway` 受理并完成抽取；final4 验证硬约束修复成功产生新 pair（`424fc66e...` 新买家+新卖家、`fccca88b...` 新买家+旧卖家），全部通知事件 `template_version=5` 且 `sent`；飞书 message_hub 正文为简洁人类可读文案（客户、渠道、账号、需求清单、服务清单、价格/时间/地点/约束），无内部 ID/版本/技术键，含线索详情、需求方证据/会话、服务方证据/会话 5 条完整链接。受单条消息长度限制，双线索+5 条完整深链在飞书/企微仍拆 2 页（第 2 页仅最后一条服务方会话链接）。
+- 最终统计（tenant18 测试账号 47-52，2026-12-22 02:40+08 起）：条目 36 条（active 33、review_required 3）；本轮新增 notified 匹配 22 对、invalidated 0；通知事件 feishu 22 sent、wecom 22 sent（其中 template_version=5 各 6 条）；outbox delivery 44 sent、delivery parts 312 sent；抽取任务 completed 39、failed 21（failed 均为历史失败尝试，原失败消息内容均已重放成功）。
+- 用户角色与客户 360：ego-browser 逐元素验证客户 360「沟通记录」定位原消息正文、「供应链需求与资源」双清单数据与来源证据、「标签」只读供应链提取标签及溯源、「打开供应链工作台」内嵌弹框不跳转（路由不变）；`/api/menus` 含 `客户与销售 > 客户 360 > 供应链 > 供应链智能体 / 供应链工作台`；admin 为测试账号 47-52 补充 read 授权（id 14-19）。
+- 清理：远程旧 `user-server.bak-*` 与旧 snapshot 仅保留最新 `user-server.bak-20261222-114849`、`user-web.snapshot-20261222-105117.tgz` 及一个 rollback 镜像；临时部署 worktree f/g/h/i 已清理；其他会话未提交文件未触碰。
