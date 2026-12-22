@@ -239,26 +239,9 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 			}
 			seen[taskID] = struct{}{}
 			result, err := runtime.match.RunTaskMatch(tenantCtx, tenantID, taskID)
-			status := model.SupplyChainMatchTaskStateCompleted
-			failureCode := ""
-			if err != nil {
-				status = model.SupplyChainMatchTaskStateRetryable
-				failureCode = "match_worker_error"
-				if tenantCtx.Err() == nil {
-					logger.Warnf("[SupplyChain] match worker failed tenant=%d task=%s: %v", tenantID, taskID, err)
-				}
-			} else if result == nil || result.Status == service.SupplyChainMatchRunStatusTechnicalFailure {
-				status = model.SupplyChainMatchTaskStateRetryable
-				failureCode = "technical_failure"
-				if result != nil && strings.TrimSpace(result.FailureCode) != "" {
-					failureCode = strings.TrimSpace(result.FailureCode)
-				}
-			} else if len(result.Failures) > 0 {
-				status = model.SupplyChainMatchTaskStateRetryable
-				failureCode = strings.TrimSpace(result.Failures[0].FailureCode)
-				if failureCode == "" {
-					failureCode = "publication_failed"
-				}
+			status, failureCode := supplyChainMatchTaskStateOutcome(result, err)
+			if err != nil && tenantCtx.Err() == nil {
+				logger.Warnf("[SupplyChain] match worker failed tenant=%d task=%s: %v", tenantID, taskID, err)
 			}
 			if recordErr := runtime.matchState.RecordSupplyChainMatchTaskState(tenantCtx, tenantID, taskID, status, failureCode); recordErr != nil && tenantCtx.Err() == nil {
 				logger.Warnf("[SupplyChain] record match state failed tenant=%d task=%s: %v", tenantID, taskID, recordErr)
@@ -293,6 +276,40 @@ func (runtime *SupplyChainWorkerRuntime) runTenant(ctx context.Context, tenantID
 		if report.Sent > 0 || report.Delivered > 0 || report.Unknown > 0 || report.Denied > 0 || report.Failed > 0 || report.Recovered > 0 {
 			logger.Infof("[SupplyChain] outbox tenant=%d listed=%d sent=%d delivered=%d failed=%d unknown=%d denied=%d blocked=%d recovered=%d", tenantID, report.Listed, report.Sent, report.Delivered, report.Failed, report.Unknown, report.Denied, report.Blocked, report.Recovered)
 		}
+	}
+}
+
+func supplyChainMatchTaskStateOutcome(result *service.SupplyChainMatchWorkerResult, err error) (string, string) {
+	if err != nil {
+		return model.SupplyChainMatchTaskStateRetryable, "match_worker_error"
+	}
+	if result == nil {
+		return model.SupplyChainMatchTaskStateRetryable, "match_missing_result"
+	}
+	if result.Status == service.SupplyChainMatchRunStatusTechnicalFailure {
+		code := strings.TrimSpace(result.FailureCode)
+		if code == "" {
+			code = "technical_failure"
+		}
+		return model.SupplyChainMatchTaskStateRetryable, code
+	}
+	if len(result.Failures) > 0 {
+		code := strings.TrimSpace(result.Failures[0].FailureCode)
+		if code == "" {
+			code = "publication_failed"
+		}
+		return model.SupplyChainMatchTaskStateRetryable, code
+	}
+	switch result.Status {
+	case service.SupplyChainMatchRunStatusMatched, service.SupplyChainMatchRunStatusNoMatch,
+		service.SupplyChainMatchRunStatusPendingConfirmation, service.SupplyChainMatchRunStatusInsufficientInformation:
+		return model.SupplyChainMatchTaskStateCompleted, ""
+	default:
+		code := strings.TrimSpace(result.FailureCode)
+		if code == "" {
+			code = "match_not_completed"
+		}
+		return model.SupplyChainMatchTaskStateRetryable, code
 	}
 }
 

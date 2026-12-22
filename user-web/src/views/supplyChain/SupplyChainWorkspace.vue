@@ -3085,6 +3085,38 @@ watch(
   }
 )
 
+function routeSearchFiltersSnapshot() {
+  return {
+    keyword: routeSearchValue('keyword'),
+    specification: routeSearchValue('specification'),
+    price: routeSearchValue('price'),
+    priceMin: routeSearchValue('price_min', 'priceMin'),
+    priceMax: routeSearchValue('price_max', 'priceMax'),
+    currency: routeSearchValue('currency'),
+    unit: routeSearchValue('unit'),
+    location: routeSearchValue('location'),
+    validFrom: routeSearchValue('valid_from', 'validFrom'),
+    validUntil: routeSearchValue('valid_until', 'validUntil'),
+    role: routeSearchValue('role'),
+    status: routeSearchValue('status') || 'active',
+    includeHistorical: routeSearchValue('include_historical', 'includeHistorical') === 'true'
+  }
+}
+
+watch(
+  () => Object.values(routeSearchFiltersSnapshot()).join('\u0000'),
+  () => {
+    if (isEmbedded.value) return
+    if (queryText(route?.query?.mode) !== 'search' && activeMode.value !== 'search') return
+    const next = routeSearchFiltersSnapshot()
+    const changed = Object.entries(next).some(([key, value]) => String(searchFilters[key] ?? '') !== String(value ?? ''))
+    if (!changed) return
+    Object.assign(searchFilters, next, { pages: { buyer: 1, seller: 1 } })
+    appliedSearchFilters = snapshotSearchFilters()
+    if (queryText(route?.query?.mode) === 'search' || activeMode.value === 'search') loadSearch()
+  }
+)
+
 onMounted(() => {
   if (isEmbedded.value) activeMode.value = 'customer360'
   ensureModeLoaded(activeMode.value)
