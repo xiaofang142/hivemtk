@@ -90,6 +90,7 @@ export default [
       {
         // 平台端 = 本实例管理端（发布/下线/审核），角色由后端 admin 中间件兜底
         path: 'ego/assets/admin',
+        alias: 'ego/assets-admin',
         name: 'EgoAssetAdmin',
         component: () => import('@/views/browserAutomation/ego/AssetAdmin.vue'),
         meta: { title: '资产发布台', requiresAuth: true, roles: ['admin'] }
