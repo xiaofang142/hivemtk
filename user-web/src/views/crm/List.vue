@@ -457,7 +457,8 @@ function reload() {
 }
 
 function reset() {
-  Object.assign(filters, emptyCustomerFilters(), { keyword: '' })
+  Object.assign(filters, emptyCustomerFilters())
+  filters.keyword = ''
   reload()
 }
 

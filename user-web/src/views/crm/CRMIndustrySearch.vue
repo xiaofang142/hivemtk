@@ -445,7 +445,9 @@ function submit() {
 }
 
 function reset() {
-  Object.assign(filters, readFilters({}))
+  const defaults = readFilters({})
+  filters.types = [...defaults.types]
+  for (const key of fields) filters[key] = defaults[key]
   submit()
 }
 

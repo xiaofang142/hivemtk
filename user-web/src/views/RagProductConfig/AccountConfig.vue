@@ -113,57 +113,59 @@
         </el-form-item>
         
         <el-form-item>
-          <div 
-            v-for="(rule, index) in form.reply_rules" 
-            :key="index"
-            class="reply-rule-item"
-          >
-            <el-card shadow="hover">
-              <template #header>
-                <div class="rule-header">
-                  <span>规则 {{ index + 1 }}</span>
-                  <el-button 
-                    type="danger" 
-                    size="small" 
-                    @click="removeReplyRule(index)"
-                  >
-                    删除
-                  </el-button>
-                </div>
-              </template>
-              
-              <el-row :gutter="10">
-                <el-col :span="6">
-                  <el-input 
-                    v-model.number="rule.priority" 
-                    placeholder="优先级"
-                    type="number"
-                  />
-                </el-col>
+          <div class="reply-rules">
+            <div 
+              v-for="(rule, index) in form.reply_rules" 
+              :key="index"
+              class="reply-rule-item"
+            >
+              <el-card shadow="hover">
+                <template #header>
+                  <div class="rule-header">
+                    <span>规则 {{ index + 1 }}</span>
+                    <el-button 
+                      type="danger" 
+                      size="small" 
+                      @click="removeReplyRule(index)"
+                    >
+                      删除
+                    </el-button>
+                  </div>
+                </template>
                 
-                <el-col :span="12">
-                  <el-input 
-                    v-model="rule.keywords_str" 
-                    placeholder="关键词(逗号分隔)"
-                  />
-                </el-col>
+                <el-row :gutter="10">
+                  <el-col :span="6">
+                    <el-input 
+                      v-model.number="rule.priority" 
+                      placeholder="优先级"
+                      type="number"
+                    />
+                  </el-col>
+                  
+                  <el-col :span="12">
+                    <el-input 
+                      v-model="rule.keywords_str" 
+                      placeholder="关键词(逗号分隔)"
+                    />
+                  </el-col>
+                  
+                  <el-col :span="6">
+                    <el-switch
+                      v-model="rule.is_active"
+                      active-text="启用"
+                    />
+                  </el-col>
+                </el-row>
                 
-                <el-col :span="6">
-                  <el-switch
-                    v-model="rule.is_active"
-                    active-text="启用"
-                  />
-                </el-col>
-              </el-row>
-              
-              <el-input 
-                v-model="rule.reply_template" 
-                placeholder="回复模板"
-                type="textarea"
-                :rows="2"
-                style="margin-top: 10px;"
-              />
-            </el-card>
+                <el-input 
+                  v-model="rule.reply_template" 
+                  placeholder="回复模板"
+                  type="textarea"
+                  :rows="2"
+                  style="margin-top: 10px;"
+                />
+              </el-card>
+            </div>
           </div>
         </el-form-item>
         
@@ -259,6 +261,7 @@ const loadCurrentConfig = async savedDraft => {
 }
 
 const addReplyRule = () => {
+  if (!Array.isArray(form.value.reply_rules)) form.value.reply_rules = []
   form.value.reply_rules.push({
     id: Date.now().toString(),
     priority: 1,
@@ -297,7 +300,8 @@ const submitForm = async () => {
 }
 
 const resetForm = () => {
-  form.value = createAccountDraft(currentConfig.value ?? {})
+  currentConfig.value = null
+  form.value = createAccountDraft({ platform: form.value.platform })
   formRef.value.clearValidate()
 }
 </script>
@@ -309,8 +313,13 @@ const resetForm = () => {
   align-items: center;
 }
 
+.reply-rules {
+  width: 100%;
+}
+
 .reply-rule-item {
   margin-bottom: 15px;
+  width: 100%;
 }
 
 .rule-header {
