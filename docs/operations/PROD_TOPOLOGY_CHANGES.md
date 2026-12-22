@@ -2695,3 +2695,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 链 A：从 clean detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-fix-20261222` 执行 `HIVE_DEPLOY_STATE_FILE=/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json ./deploy/deploy-api.sh --skip-tests`；HEAD `ebd845005`，二进制 sha256 `aef32a5a309604f8…`，镜像 `sha256:d2021baadeb423a70b3277fd5d5520f190f848c58ad0797deb6ea1a9a6b33e32`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-135348`，容器启动 `2026-12-22T05:55:30.862423246Z`，schema 指纹保持 `f587c2eebcb56fc6…`；容器内/公网健康检查通过，默认口令探针 GREEN，deploy state JSON 校验通过。
 - 迁移应用：`migration_records` id 227 `v3.193.0` completed、id 228 `v3.194.0` completed；`supply_chain_extraction_results` 4 个追踪列存在（44 行历史结果默认空值待新任务填充）；`supply_chain_notification_template_states` 新增 `in_app active_version=1`，revision 为 `full_lead`/`multipart`/active，模板预览 POST 返回 HTTP 200 单页渲染成功。
 - 线上接口复测：`/api/supply-chain/search?keyword=家教`、`/items?status=active`、`/items`、`/chat?keyword=家教` 均恢复 HTTP 200；`/api/supply-chain/config/bindings` 中账号 23/4/51/52 的 `channel_code` 分别为 `feishu`/`wecom`/`kuaishou`/`xianyu`。
+
+## 2026-12-22 租户旅程补链：客户身份、匹配可见性、员工状态、客户 360 与助手入口
+
+### 缺陷与修复
+- 客户身份不一致导致客户 360/聊天/员工动作查询漏项：查询与员工动作仓库在规范化客户 ID、历史合并 ID、来源消息发送者别名之间统一匹配；新增 canonical/legacy alias 回归测试。
+- 关键词搜索命中单侧时匹配关系被过滤：可见性投影先建立双侧可见配对，再执行关键词过滤；新增单侧命中保留匹配回归测试。
+- 线索详情刷新后退回未读/未处理且时间线丢失：线索详情 API 增加 `employee_state`、`notification_read`、`timeline`（仅当前接收员工动作；状态按通知/客户全量动作计算，客户别名兼容）；前端加载持久化状态与历史时间线，并清理观测类动作的原始 reason；新增 repository/service/controller/Vue 回归测试。
+- 客户 360 丢失已存在匹配：新增 `IncludeMatchCounterparts` 数据加载选项，仅在 customer360 查询中加载同账号权限内的配对上下文条目，经现有账号/客户/来源证明过滤并仅保留目标客户条目；客户 360 工作台与 CRM 客户详情页均可显示匹配对方；新增隔离与可见匹配回归测试。
+- 个人助手缺少用户入口：供应链工作台新增只读“助手问答”面板，调用既有 `/api/manage/crm/assistant/ask`，展示状态、回答与可回查证据，支持同会话追问；新增 Vue 回归测试与中英文文案。
+
+### 验证与发布
+- 定向验证：repository `TestSupplyChain` PASS（75.026s）、router `TestSupplyChain` PASS（23.199s）、service `TestSupplyChain` PASS（73.666s）；前端 `supply_chain_workspace.test.js` 29 用例 PASS；ESLint 0 error；`npm run build` 通过。
+- 后端发布：`e5e581a67` 发布（容器启动 `2026-12-22T07:17:23.475946979Z`，二进制 sha256 `6a329c4edc902308…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-151606`）；`cfec32c5b` 发布（容器启动 `2026-12-22T07:43:46.717719597Z`，二进制 sha256 `98dd016d4238adbf4c36ddcb57710609b11a57192531548b4094960f95c9b4f0`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-154245`）；schema 指纹均为 `f587c2eebcb56fc6…`，健康检查与默认口令探针 GREEN。
+- 前端发布：`e5e581a67` buildId `e5e581a67-1797923865545`、快照 `user-web.snapshot-20261222-151808.tgz`；`cfec32c5b` buildId `cfec32c5b-1797925451601`、快照 `user-web.snapshot-20261222-154433.tgz`；`2259356ef` buildId `2259356ef-1797925771265`、快照 `user-web.snapshot-20261222-154944.tgz`；最终本地/远端/公网 `index.html` sha256 `93af978d809beef8928488321846c7f82be76a376ab37724b27e66bba7b32b89`、`version.json` sha256 `ad7a27d33a701a1b37d23ed1d5ec5854a7d3f68a55e34a4800adb4a09d66050f`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- 线上 ego-browser 租户 18 旅程证据（`hivemtk-online`，逐元素操作）：通知详情刷新后显示已读/已忽略与完整持久化时间线；点击来源记录 `source_clicked` 与 `evidence_accessed` 并跳转客户 360 沟通记录定位原消息；工作台客户搜索/沟通记录显示匹配对方；客户 360 工作台与 CRM「供应链需求与资源」页显示可见匹配 1；助手面板“keyword:徐汇区 谁能承接”返回 `ok` 回答与 9 条证据（含 `supply_chain_match:57a077...`、买卖双方证据）。
