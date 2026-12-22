@@ -103,6 +103,14 @@ func TestBuildSupplyChainTaskDraftsLinksFollowupWithoutModelIDs(t *testing.T) {
 		drafts[0].ExpectedRevision != 1 || drafts[0].Status != SupplyChainSemanticStatusActive {
 		t.Fatalf("continuation draft not linked: %+v", drafts[0])
 	}
+	reviewExisting := []SupplyChainExistingSemanticItem{existing[0]}
+	reviewExisting[0].Status = SupplyChainSemanticStatusReviewRequired
+	reviewDrafts, reviewFailure := buildSupplyChainTaskDrafts(ctx, task, &continueSource, []model.MessageHub{old, continueSource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{continueItem}}, reviewExisting)
+	if reviewFailure != "" || len(reviewDrafts) != 1 || reviewDrafts[0].Status != SupplyChainSemanticStatusReviewRequired ||
+		reviewDrafts[0].AssociationAction != SupplyChainAssociationActionContinueItem {
+		t.Fatalf("continuation of review item must stay review_required: failure=%q drafts=%+v", reviewFailure, reviewDrafts)
+	}
 
 	resolvedSource := followupTestSource(2, "抖音投流已经找到了，剪辑还要。", "conv-2")
 	flowOld := followupTestSource(1, "我需要上海美业抖音信息流投放，预算5000元。", "conv-2")

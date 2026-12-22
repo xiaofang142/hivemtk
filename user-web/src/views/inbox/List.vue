@@ -1411,6 +1411,7 @@ const fetchThread = async () => {
   if (!currentConv.value) return
   const version = ++threadVersion
   threadLoading.value = true
+  leadMarksError.value = false
   try {
     const group = currentGroup.value
     const params = { page: threadPagination.page, page_size: threadPagination.pageSize }
@@ -1454,6 +1455,8 @@ const selectConversation = async (conv) => {
   threadLoading.value = false
   currentConv.value = conv
   currentGroup.value = isGroupConv(conv) ? conv : null
+  leadMarksError.value = false
+  for (const key of Object.keys(leadMarks)) delete leadMarks[key]
   groupMembers.value = []
   highlightSenderId.value = currentGroup.value ? String(conv.customer_id || conv.sender_id || '') : ''
   threadPagination.page = 1

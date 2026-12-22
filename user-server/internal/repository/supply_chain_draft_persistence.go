@@ -281,7 +281,9 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 	}
 	statusReason := strings.TrimSpace(draft.StatusReason)
 	if allowContinue {
-		if draft.Status != "active" && draft.Status != "review_required" {
+		if (item.Status != "active" && item.Status != "review_required") ||
+			(draft.Status != "active" && draft.Status != "review_required") ||
+			(item.Status == "review_required" && draft.Status == "active") {
 			return nil, ErrSupplyChainDraftRepositoryUnavailable
 		}
 	} else if err := validateSupplyChainCorrectionTransition(item.Status, draft.Status); err != nil {

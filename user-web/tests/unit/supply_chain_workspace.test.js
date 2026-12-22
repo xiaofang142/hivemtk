@@ -1160,4 +1160,18 @@ describe('供应链智能体工作台：入口范围与交互修复', () => {
     expect(text).toContain('2026-01-01')
     expect(text).toContain('2026-12-31')
   })
+
+  it('同一工作台实例搜索路由 query 变化时同步筛选并重新加载', async () => {
+    await mountPage('/supplyChain/workspace?mode=search&keyword=投流')
+    expect(wrapper.get('[data-testid="search-keyword"]').element.value).toBe('投流')
+    supplyChainApi.searchSupplyChain.mockClear()
+    await router.push('/supplyChain/workspace?mode=search&keyword=宠物美容&location=上海浦东')
+    await settle(wrapper)
+    expect(wrapper.get('[data-testid="search-keyword"]').element.value).toBe('宠物美容')
+    expect(wrapper.get('[data-testid="search-location"]').element.value).toBe('上海浦东')
+    expect(supplyChainApi.searchSupplyChain).toHaveBeenCalledWith(expect.objectContaining({
+      keyword: '宠物美容',
+      location: '上海浦东'
+    }))
+  })
 })

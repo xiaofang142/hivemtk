@@ -195,6 +195,15 @@ func TestSupplyChainCustomerResolutionSupportsLegacyIdentifiersAndEvidenceFallba
 	if err != nil || resolved == nil || resolved.ID != "conversation-primary" {
 		t.Fatalf("non-group conversation fallback must resolve customer for later messages, got %+v err=%v", resolved, err)
 	}
+	create(&model.Customer{TenantID: 84, ID: "ambiguous-a", Name: "歧义甲", SourceAccountID: "acc-amb", SourceConversationID: "conv-amb", SourceMessageID: "first-a"})
+	create(&model.Customer{TenantID: 84, ID: "ambiguous-b", Name: "歧义乙", SourceAccountID: "acc-amb", SourceConversationID: "conv-amb", SourceMessageID: "first-b"})
+	ambHub := model.MessageHub{TenantID: 84, Platform: "personal_wx", AccountID: "acc-amb", ConversationID: "conv-amb", MsgID: "msg-amb", Direction: "inbound", SenderID: "sender-amb"}
+	create(&ambHub)
+	create(&model.SupplyChainItem{ID: "ambiguous-item", TenantID: 84, CustomerID: "sender-amb", Role: model.SupplyChainRoleBuyer, SourceAccountID: "acc-amb", Status: model.SupplyChainStatusActive, CurrentRevision: 1})
+	create(&model.SupplyChainItemEvidence{ID: "ambiguous-row", TenantID: 84, ItemID: "ambiguous-item", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "acc-amb", ConversationID: "conv-amb", SystemMessageID: uint64(ambHub.ID), AuthorID: "sender-amb", SupportedField: "title", QuoteReference: "raw"})
+	if resolved, err := repository.ResolveSupplyChainCustomerForItem(ctx, database, 84, "ambiguous-item", "sender-amb", "acc-amb"); resolved != nil || !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) {
+		t.Fatalf("ambiguous conversation customer fallback must fail closed, got %+v err=%v", resolved, err)
+	}
 	if _, err := repository.ResolveSupplyChainCustomerForItem(ctx, database, 84, "missing-item", "missing-customer", "acc-missing"); !errors.Is(err, repository.ErrSupplyChainNotificationDetailForbidden) {
 		t.Fatalf("missing customer resolution must be forbidden, got %v", err)
 	}

@@ -395,6 +395,7 @@ import { ElMessage } from 'element-plus'
 import { Refresh, Check, Link } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { notificationApi } from '@/api/notification'
+import { internalNotificationRoute } from '@/utils/notificationLink'
 
 const router = useRouter()
 const loading = ref(false)
@@ -415,20 +416,7 @@ const readNotificationIds = new Set()
 const viewVisible = ref(false)
 const current = ref(null)
 
-const internalDetailRoute = (link) => {
-  const raw = String(link || '').trim()
-  if (!raw) return ''
-  if (raw.startsWith('#/')) return raw.slice(1)
-  if (raw.startsWith('/')) return raw
-  try {
-    const parsed = new URL(raw, window.location.origin)
-    if (parsed.origin !== window.location.origin) return ''
-    if (parsed.hash.startsWith('#/')) return parsed.hash.slice(1)
-    return parsed.pathname + parsed.search
-  } catch {
-    return ''
-  }
-}
+const internalDetailRoute = (link) => internalNotificationRoute(link)
 const isExternalLink = (link) => Boolean(String(link || '').trim()) && !internalDetailRoute(link)
 const detailLinkHref = computed(() => {
   const link = String(current.value?.link || '')

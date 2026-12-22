@@ -3077,7 +3077,13 @@ watch(
     if (nextMode !== activeMode.value) {
       activeMode.value = nextMode
       loadError.value = ''
-      ensureModeLoaded(nextMode)
+      if (nextMode === 'search' && queryText(route?.query?.mode) === 'search') {
+        Object.assign(searchFilters, routeSearchFiltersSnapshot(), { pages: { buyer: 1, seller: 1 } })
+        appliedSearchFilters = snapshotSearchFilters()
+        loadSearch()
+      } else {
+        ensureModeLoaded(nextMode)
+      }
     }
     if (nextMode === 'lead' && syncLeadContextFromRoute() && !lead.loading) {
       if (String(lead.notificationId || '').trim() && String(lead.recipientId || '').trim()) loadLeadContext()

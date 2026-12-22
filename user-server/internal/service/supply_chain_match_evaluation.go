@@ -738,8 +738,28 @@ func supplyChainHardConstraintsSatisfied(constraints, tokens []string) bool {
 }
 
 func supplyChainHardConstraintCoveredByStructuredPrice(constraint string) bool {
-	for _, marker := range []string{"预算", "报价", "价格", "费用", "免费", "面议", "元/", "元每", "元"} {
+	for _, marker := range []string{"预算", "报价", "价格", "费用", "免费", "面议"} {
 		if strings.Contains(constraint, marker) {
+			return true
+		}
+	}
+	if strings.Contains(constraint, "元/") || strings.Contains(constraint, "元每") {
+		return true
+	}
+	runes := []rune(constraint)
+	for index, r := range runes {
+		if r != '元' || index == 0 {
+			continue
+		}
+		previous := index - 1
+		for previous >= 0 && (runes[previous] == ' ' || runes[previous] == '\t') {
+			previous--
+		}
+		digit := previous
+		for digit >= 0 && (runes[digit] >= '0' && runes[digit] <= '9' || runes[digit] == '.') {
+			digit--
+		}
+		if digit < previous {
 			return true
 		}
 	}

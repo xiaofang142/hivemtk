@@ -220,7 +220,7 @@ func resolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, t
 				Order("created_at DESC").Limit(20).Find(&candidates).Error; err != nil {
 				return nil, errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
 			}
-			resolved, found, resolveErr := resolveCandidates(candidates)
+			resolved, found, resolveErr := resolveUniqueSupplyChainConversationCustomer(ctx, database, tenantID, candidates)
 			if resolveErr != nil {
 				return nil, resolveErr
 			}
@@ -249,6 +249,32 @@ func resolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, t
 		return nil, deletedErr
 	}
 	return nil, ErrSupplyChainNotificationDetailForbidden
+}
+
+func resolveUniqueSupplyChainConversationCustomer(
+	ctx context.Context,
+	database *gorm.DB,
+	tenantID uint,
+	candidates []model.Customer,
+) (*model.Customer, bool, error) {
+	var resolved *model.Customer
+	for index := range candidates {
+		candidate, err := resolveSupplyChainCustomerChain(ctx, database, tenantID, candidates[index].ID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, ErrSupplyChainCustomerDeleted) {
+				continue
+			}
+			return nil, false, err
+		}
+		if resolved == nil {
+			resolved = candidate
+			continue
+		}
+		if resolved.ID != candidate.ID {
+			return nil, false, nil
+		}
+	}
+	return resolved, resolved != nil, nil
 }
 
 func supplyChainCustomerOriginIDs(ctx context.Context, database *gorm.DB, tenantID uint, canonicalID string) ([]string, error) {

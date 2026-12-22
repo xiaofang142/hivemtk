@@ -1243,3 +1243,17 @@ func TestEvaluateSupplyChainMatchIgnoresBudgetPhraseInHardConstraints(t *testing
 		}
 	}
 }
+
+func TestEvaluateSupplyChainMatchDoesNotSkipNonPriceConstraintContainingYuan(t *testing.T) {
+	buyer := supplyChainMatchTestBuyer()
+	buyer.HardConstraints = []string{"元认知教学经验"}
+	seller := supplyChainMatchTestSeller()
+	seller.Attributes = []string{"普通教学"}
+	result, err := EvaluateSupplyChainMatch(buyer, seller, supplyChainMatchTestNow())
+	if err != nil {
+		t.Fatalf("evaluation failed: %v", err)
+	}
+	if result.Classification != SupplyChainMatchClassificationIncompatible || result.RankingGroup != SupplyChainMatchRankingGroupExcluded {
+		t.Fatalf("non-price constraint containing 元 must remain enforced, got classification=%q group=%q reasons=%+v", result.Classification, result.RankingGroup, result.Reasons)
+	}
+}
