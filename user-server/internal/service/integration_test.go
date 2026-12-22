@@ -675,3 +675,40 @@ func TestNewJDClient(t *testing.T) {
 		t.Errorf("Expected appSecret 'test_secret', got '%s'", client.appSecret)
 	}
 }
+
+func TestIntegrationService_CreateIntegrationAccount_InvalidWebhookURL(t *testing.T) {
+	service := setupIntegrationService(t)
+	account, err := service.CreateIntegrationAccount(context.Background(), &CreateIntegrationAccountRequest{
+		Platform:    "crm_xiaoshouyi",
+		AccountName: "bad",
+		WebhookURL:  "not-a-url",
+	})
+	if err == nil {
+		t.Fatalf("expected error, got account: %+v", account)
+	}
+
+	accounts, listErr := service.GetIntegrationAccountList(context.Background())
+	if listErr != nil {
+		t.Fatalf("list failed: %v", listErr)
+	}
+	if len(accounts) != 0 {
+		t.Fatalf("expected no account created, got %d", len(accounts))
+	}
+}
+
+func TestIntegrationService_UpdateIntegrationAccount_InvalidWebhookURL(t *testing.T) {
+	service := setupIntegrationService(t)
+	created, err := service.CreateIntegrationAccount(context.Background(), &CreateIntegrationAccountRequest{
+		Platform:    "crm_xiaoshouyi",
+		AccountName: "ok",
+		WebhookURL:  "https://example.com/callback",
+	})
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	bad := "not-a-url"
+	_, err = service.UpdateIntegrationAccount(context.Background(), created.ID, &UpdateIntegrationAccountRequest{WebhookURL: &bad})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}

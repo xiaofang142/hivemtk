@@ -125,7 +125,21 @@ type UpdateIntegrationAccountRequest struct {
 	Status      *int           `json:"status"`
 }
 
+func validateIntegrationWebhookURL(raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parsed, err := url.ParseRequestURI(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return bizerr.New(bizerr.CodeParamInvalid, "webhook_url 格式无效")
+	}
+	return nil
+}
+
 func (s *IntegrationService) CreateIntegrationAccount(ctx context.Context, req *CreateIntegrationAccountRequest) (*model.IntegrationAccount, error) {
+	if err := validateIntegrationWebhookURL(req.WebhookURL); err != nil {
+		return nil, err
+	}
 	configJSON := ""
 	if req.Config != nil {
 		data, _ := json.Marshal(req.Config)
@@ -173,6 +187,9 @@ func (s *IntegrationService) UpdateIntegrationAccount(ctx context.Context, id ui
 		account.APISecret = *req.APISecret
 	}
 	if req.WebhookURL != nil {
+		if err := validateIntegrationWebhookURL(*req.WebhookURL); err != nil {
+			return nil, err
+		}
 		account.WebhookURL = *req.WebhookURL
 	}
 	if req.Config != nil {
