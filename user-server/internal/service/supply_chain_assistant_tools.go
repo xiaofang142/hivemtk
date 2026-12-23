@@ -934,9 +934,9 @@ func (m supplyChainAssistantKeywordMatcher) Matches(values ...string) bool {
 		required := 1
 		switch {
 		case len(group) >= 8:
+			required = 4
+		case len(group) >= 5:
 			required = 3
-		case len(group) >= 4:
-			required = 2
 		}
 		if hits >= required {
 			return true

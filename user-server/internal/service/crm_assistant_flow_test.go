@@ -133,6 +133,20 @@ func TestCRMAssistantPromptIncludesStructuredEvidenceAndCitationRules(t *testing
 	}
 }
 
+func TestSupplyChainAssistantLongKeywordRejectsLocationOnlyMatch(t *testing.T) {
+	matcher := supplyChainAssistantKeywordMatcherFor("上海美业抖音投流")
+	if !matcher.Matches("抖音投流", "上海美业抖音信息流投放") {
+		t.Fatal("命中主题词的供给条目应通过相关度过滤")
+	}
+	if matcher.Matches("小红书达人种草投放", "上海美业短视频剪辑") {
+		t.Fatal("仅命中上海/美业等泛化片段的无关撮合不应通过相关度过滤")
+	}
+	multi := supplyChainAssistantKeywordMatcherFor("上海美业抖音投流 剪辑")
+	if !multi.Matches("短视频剪辑", "预算3200元/批") {
+		t.Fatal("多主题问题中独立片段命中应保留")
+	}
+}
+
 func TestCRMAssistantPromptCapsEvidenceAndKeepsSourceExcerpts(t *testing.T) {
 	evidence := make([]CRMAssistantEvidence, 0, 16)
 	for i := 0; i < 12; i++ {
