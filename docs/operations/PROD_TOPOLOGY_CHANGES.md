@@ -1,5 +1,12 @@
 # 生产拓扑变更记录（需人工同步的服务器侧配置）
 
+## 2026-12-23 · 三端私信上报与 ChannelBus 投递解耦（链 A）
+
+- 19:16:24（北京时间）发布 `52ca9eec075d257ed401067d2530d3c084265ae0`。抖音、小红书、QQ 的新 AI 私信通过独立的 ChannelBus 出口投递，保留源消息的 SageX 上报标记。服务端在领取和发送前确认时继续核对账号授权、收件人、有效期与去重。旧积压没有获得新出口。本次仅发布 API，未发布管理端或扩展，也未执行专项历史数据回填。
+- `./deploy/deploy-api.sh --health-only`：`go vet` 和本地 PostgreSQL 的全包 `make test-go`（禁缓存、串行）均通过。线上容器于 19:16:08 启动，容器内与公网健康检查通过；公网复核为 HTTP 200、`data.status=ok`。默认口令探针未运行，状态为 `inconclusive`。
+- 本地及远端二进制 SHA-256 `a7b76e46ea00be04cfe5c6c7e17362e47ea77015d128f020bd428027103fb0d6` 一致，构建内嵌 revision 与发布提交相同，`vcs.modified=false`。回滚点 `rollback-20261223-184050`，二进制备份 `user-server.bak-20261223-184050`；发布前 `message_hub` schema SHA-256 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。
+- 19:17:55 生产只读核对：三个验证账号当天的旧待发 AI 私信分别为抖音 1 条、小红书 4 条、QQ 14 条，符合领取条件 0 条；发布后当时有 QQ 群消息上报，三个账号均无新私信样本。真机发送与 ACK 单独在 `replyhelper` 验收记录中取证。
+
 ## 2026-12-22 · UI审计缺陷修复批次（链 A + 链 D，多次）
 
 - 链 A（13:33）发布 `b75be05eb`（5 个提交：`ef3cf0519` web 返回落点 R262/R221/R283/R284、`f5dc2f133` web 重置/规则块 R021/R023/R126、`e1b0dee1e` web Runner撤销按钮+日期兜底 R205/R209、`20feb63fe` browserAutomation assets-admin alias R207、`b75be05eb` server 集成回调URL校验+渠道账号长度校验测试 R196/R171）。clean worktree `~/worktrees/hivemtk-user-deploy-api` 部署；`go vet` 通过；`make test-go` 仅 DB 环境门禁缺 `POSTGRES_TEST_PASSWORD`（warn，未宣称通过）。linux/amd64 82M sha256 `f9208e095c4ea290…`，上传/远端 sha256 一致，内嵌 revision `b75be05eb`。回滚点 `rollback-20261222-132757`（含 schema 身份）；docker rebuild+健康检查通过（容器内+公网 `https://workapi.xapptool.cn/api/health` code=0，默认口令探针 GREEN）。
