@@ -1,4 +1,4 @@
-package repository_test
+package service_test
 
 import (
 	"context"

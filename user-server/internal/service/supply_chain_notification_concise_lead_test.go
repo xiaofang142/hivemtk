@@ -641,7 +641,7 @@ func TestSupplyChainCompactFieldFormattersHumanizeVariants(t *testing.T) {
 		{"location unknown mode omitted", supplyChainCompactFormatLocationRemote(`{"location":"上海浦东","delivery_mode":"unknown"}`), "上海浦东"},
 		{"time unknown only", supplyChainCompactFormatTimeWindow(`{"unknown":true}`), ""},
 		{"constraints raw fallback", supplyChainCompactFormatConstraints(`{"raw":"周末交付"}`), "周末交付"},
-		{"generic flatten skips flags", supplyChainCompactFlattenJSON(`{"location":"上海","quantity_unknown":true,"kind":"budget","principal_relation":"self"}`), "地点：上海"},
+		{"generic flatten skips flags", supplyChainCompactRawFallback(`{"location":"上海","quantity_unknown":true,"kind":"budget","principal_relation":"self"}`), "地点：上海"},
 	} {
 		if test.got != test.want {
 			t.Fatalf("%s: got %q want %q", test.name, test.got, test.want)

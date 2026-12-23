@@ -25,11 +25,7 @@ func NewWorkflowOrchestratorController(svc *service.WorkflowOrchestratorService)
 }
 
 func workflowValidationMessage(err error) string {
-	msg := err.Error()
-	const prefix = "invalid input: "
-	if strings.HasPrefix(msg, prefix) {
-		msg = strings.TrimPrefix(msg, prefix)
-	}
+	msg := strings.TrimPrefix(err.Error(), "invalid input: ")
 	if msg == "" || msg == utils.ErrInvalidInput.Error() {
 		return "工作流定义无效，请检查节点、动作和连线"
 	}

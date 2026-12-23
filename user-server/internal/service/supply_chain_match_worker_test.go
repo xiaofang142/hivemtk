@@ -72,6 +72,17 @@ func (stub *supplyChainWorkerRerankerStub) RerankSupplyChainMatches(_ context.Co
 	return orders, nil
 }
 
+func (worker *SupplyChainMatchWorker) rerankPairs(
+	ctx context.Context,
+	tenantID uint,
+	taskID string,
+	pairs []SupplyChainMatchPairResult,
+	triggers []SupplyChainMatchTriggerResult,
+) ([]SupplyChainMatchPairResult, string) {
+	request := SupplyChainMatchRerankRequest{TenantID: tenantID, TaskID: taskID}
+	return worker.rerankPairsWithContext(ctx, request, pairs, triggers)
+}
+
 func TestSupplyChainMatchWorkerRerankerPreservesFitAndPricePriority(t *testing.T) {
 	worker := NewSupplyChainMatchWorker(SupplyChainMatchWorkerConfig{})
 	pairs := []SupplyChainMatchPairResult{

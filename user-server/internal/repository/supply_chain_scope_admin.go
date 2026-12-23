@@ -438,38 +438,6 @@ func (repository *supplyChainScopeAdminRepository) FindNotificationGroup(ctx con
 	return &group, nil
 }
 
-func verifySupplyChainBindingAgentsActive(database *gorm.DB, tenantID uint, bindings []model.SupplyChainAccountBinding) error {
-	if len(bindings) == 0 {
-		return nil
-	}
-	agentIDs := make(map[uint64]struct{}, len(bindings))
-	for _, binding := range bindings {
-		if binding.AgentID == 0 {
-			return ErrSupplyChainScopeVersionConflict
-		}
-		agentIDs[binding.AgentID] = struct{}{}
-	}
-	ids := make([]uint64, 0, len(agentIDs))
-	for id := range agentIDs {
-		ids = append(ids, id)
-	}
-	var agents []model.SupplyChainAgent
-	if err := database.Clauses(clause.Locking{Strength: "SHARE"}).
-		Where("tenant_id = ? AND id IN ? AND status = ?", tenantID, ids, model.SupplyChainStatusActive).
-		Find(&agents).Error; err != nil {
-		return err
-	}
-	if len(agents) != len(agentIDs) {
-		return ErrSupplyChainScopeVersionConflict
-	}
-	for _, agent := range agents {
-		if agent.TenantID != tenantID || agent.Status != model.SupplyChainStatusActive || agent.Version == 0 {
-			return ErrSupplyChainScopeVersionConflict
-		}
-	}
-	return nil
-}
-
 func loadSupplyChainEnabledChannelAccount(database *gorm.DB, tenantID uint, accountID string) (*model.ChannelAccount, error) {
 	if database == nil || tenantID == 0 {
 		return nil, ErrSupplyChainScopeUnavailable

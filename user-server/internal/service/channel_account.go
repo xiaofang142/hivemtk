@@ -226,13 +226,9 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
 	svc := &channelAccountService{repo: repo, channels: NewChannelMasterService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
-	if provider, ok := repo.(interface {
-		ChatChannelRepository() *repository.ChatChannelRepository
-	}); ok {
-		if chatRepo := provider.ChatChannelRepository(); chatRepo != nil {
-			if chatSvc, err := NewChatChannelService(chatRepo); err == nil {
-				svc.displayChannels = chatSvc
-			}
+	if chatRepo := repository.NewChatChannelRepositoryForAccounts(repo); chatRepo != nil {
+		if chatSvc, err := NewChatChannelService(chatRepo); err == nil {
+			svc.displayChannels = chatSvc
 		}
 	}
 	return svc

@@ -403,3 +403,8 @@ AgentSchedulerQuotaInterval
 ReplyBatchPendingTimeout
 
 SupplyChainMatchTaskStateMaxAttempts
+SupplyChainMatchItemTriggerMaxAttempts
+SupplyChainLeadMarkMessageHubIDLimit
+SupplyChainOutboxPartMaxCount
+SupplyChainQueryMaxPage
+SupplyChainQueryMaxPageSize

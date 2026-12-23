@@ -638,30 +638,6 @@ func createSupplyChainConfigAudit(transaction *gorm.DB, tenantID uint, entityTyp
 	}).Error
 }
 
-func verifySupplyChainConfigBindingGroup(transaction *gorm.DB, binding model.SupplyChainAccountBinding) error {
-	if transaction == nil || binding.TenantID == 0 || binding.AccountGroupID == "" || binding.AccountGroupVersion == 0 {
-		return ErrSupplyChainConfigInvalid
-	}
-	var group model.SupplyChainAccountNotificationGroup
-	if err := transaction.Where("tenant_id = ? AND group_id = ?", binding.TenantID, binding.AccountGroupID).First(&group).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrSupplyChainConfigInvalid
-		}
-		return err
-	}
-	if group.Version != binding.AccountGroupVersion {
-		return ErrSupplyChainConfigInvalid
-	}
-	var assignment model.SupplyChainAccountGroupAssignment
-	if err := transaction.Where("tenant_id = ? AND channel_account_id = ? AND group_id = ? AND group_version = ?", binding.TenantID, binding.ChannelAccountID, binding.AccountGroupID, binding.AccountGroupVersion).First(&assignment).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrSupplyChainConfigInvalid
-		}
-		return err
-	}
-	return nil
-}
-
 func requireSupplyChainConfigTenantAdmin(transaction *gorm.DB, ctx context.Context, tenantID, userID uint) error {
 	if transaction == nil || userID == 0 || !supplyChainScopeTenantAllowed(ctx, tenantID) {
 		return ErrSupplyChainConfigUnavailable

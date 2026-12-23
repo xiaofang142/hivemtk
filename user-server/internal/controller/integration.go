@@ -3,7 +3,6 @@ package controller
 import (
 	"errors"
 
-	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -42,14 +41,8 @@ func (c *IntegrationController) CreateAccount(ctx *gin.Context) {
 	}
 
 	account, err := c.integrationService.CreateIntegrationAccount(ctx.Request.Context(), &req)
-	if err != nil {
-		if bizerr.IsClientError(err) {
-			response.Error(ctx, http.StatusBadRequest, err.Error())
-			return
-		}
-		if HandleDBError(ctx, err, "创建对接账号") {
-			return
-		}
+	if HandleDBError(ctx, err, "创建对接账号") {
+		return
 	}
 	response.Success(ctx, account, "创建成功")
 }
@@ -108,14 +101,8 @@ func (c *IntegrationController) UpdateAccount(ctx *gin.Context) {
 	}
 
 	account, err := c.integrationService.UpdateIntegrationAccount(ctx.Request.Context(), uint(id), &req)
-	if err != nil {
-		if bizerr.IsClientError(err) {
-			response.Error(ctx, http.StatusBadRequest, err.Error())
-			return
-		}
-		if HandleDBError(ctx, err, "更新对接账号") {
-			return
-		}
+	if HandleDBError(ctx, err, "更新对接账号") {
+		return
 	}
 	response.Success(ctx, account, "更新成功")
 }

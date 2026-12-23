@@ -243,7 +243,7 @@ func loadSupplyChainOutboxCustomerTags(ctx context.Context, database *gorm.DB, t
 	}
 	tags := make([]SupplyChainNotificationCustomerTag, 0, len(collected))
 	for key := range collected {
-		tags = append(tags, SupplyChainNotificationCustomerTag{Name: key.Name, Category: key.Category, Source: key.Source})
+		tags = append(tags, SupplyChainNotificationCustomerTag(key))
 	}
 	sort.Slice(tags, func(left, right int) bool {
 		if tags[left].Name != tags[right].Name {

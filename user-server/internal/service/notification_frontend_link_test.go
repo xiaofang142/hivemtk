@@ -25,20 +25,20 @@ func (s *recordingLeadShortLinkStore) Ensure(_ context.Context, targetURL, short
 	return shortCode, nil
 }
 
-type updatingLeadShortLinkService struct {
+type leadShortLinkUpdateStub struct {
 	cardsvc.ShortLinkService
 	existing *dto.ShortLinkResponse
 	updated  *dto.UpdateShortLinkRequest
 }
 
-func (s *updatingLeadShortLinkService) GetByShortCode(_ context.Context, _ string) (*dto.ShortLinkResponse, error) {
+func (s *leadShortLinkUpdateStub) GetByShortCode(_ context.Context, _ string) (*dto.ShortLinkResponse, error) {
 	if s.existing == nil {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return s.existing, nil
 }
 
-func (s *updatingLeadShortLinkService) Update(_ context.Context, req *dto.UpdateShortLinkRequest) (*dto.ShortLinkResponse, error) {
+func (s *leadShortLinkUpdateStub) Update(_ context.Context, req *dto.UpdateShortLinkRequest) (*dto.ShortLinkResponse, error) {
 	s.updated = req
 	return &dto.ShortLinkResponse{ID: req.ID, ShortCode: req.ShortCode, OriginalURL: req.OriginalURL}, nil
 }
@@ -67,7 +67,7 @@ func TestBuildLeadNotifyShortLinkUsesConfiguredFrontendBase(t *testing.T) {
 func TestLeadNotifyShortLinkEnsureUpdatesLegacyHostForSameClue(t *testing.T) {
 	const oldURL = "https://api.example.com/clue/list?clue_id=clue-123"
 	const newURL = "https://frontend.example.com/#/clue/list?clue_id=clue-123"
-	shortService := &updatingLeadShortLinkService{
+	shortService := &leadShortLinkUpdateStub{
 		existing: &dto.ShortLinkResponse{
 			ID:          9,
 			ShortCode:   "cabc1234567",
@@ -94,7 +94,7 @@ func TestLeadNotifyShortLinkEnsureUpdatesLegacyHostForSameClue(t *testing.T) {
 }
 
 func TestLeadNotifyShortLinkEnsureRejectsDifferentClue(t *testing.T) {
-	shortService := &updatingLeadShortLinkService{
+	shortService := &leadShortLinkUpdateStub{
 		existing: &dto.ShortLinkResponse{
 			ID:          9,
 			ShortCode:   "cabc1234567",

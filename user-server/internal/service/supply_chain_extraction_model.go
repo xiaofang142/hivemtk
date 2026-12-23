@@ -1112,10 +1112,6 @@ func supplyChainExtractionHasExplicitAdditionalItems(messages []SupplyChainExtra
 	return false
 }
 
-func validateSupplyChainExtractionModelEvidence(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) bool {
-	return supplyChainExtractionEvidenceValidationFailure(buyers, sellers, messages) == ""
-}
-
 func supplyChainExtractionRepairEvidenceQuotes(buyers, sellers []SupplyChainExtractionModelItem, messages []SupplyChainExtractionModelMessage) int {
 	messageContentByRef := make(map[string]string, len(messages))
 	for _, message := range messages {

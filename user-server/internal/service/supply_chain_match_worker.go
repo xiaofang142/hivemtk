@@ -373,10 +373,6 @@ func (worker *SupplyChainMatchWorker) finishItemTrigger(ctx context.Context, ten
 	return result
 }
 
-func (worker *SupplyChainMatchWorker) rerankPairs(ctx context.Context, tenantID uint, taskID string, pairs []SupplyChainMatchPairResult, triggers []SupplyChainMatchTriggerResult) ([]SupplyChainMatchPairResult, string) {
-	return worker.rerankPairsWithContext(ctx, SupplyChainMatchRerankRequest{TenantID: tenantID, TaskID: taskID}, pairs, triggers)
-}
-
 func (worker *SupplyChainMatchWorker) rerankPairsForMatch(ctx context.Context, tenantID uint, taskID string, matchResult *SupplyChainMatchRunResult, matchingModel, matchingPrompt string, pairs []SupplyChainMatchPairResult) ([]SupplyChainMatchPairResult, string) {
 	request := SupplyChainMatchRerankRequest{
 		TenantID: tenantID, TaskID: taskID, Model: strings.TrimSpace(matchingModel), MatchingPrompt: strings.TrimSpace(matchingPrompt),

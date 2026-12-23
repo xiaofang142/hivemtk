@@ -386,10 +386,6 @@ func supplyChainCompactRawFallback(raw string) string {
 	return supplyChainCompactText(raw, 0)
 }
 
-func supplyChainCompactFlattenJSON(raw string) string {
-	return supplyChainCompactRawFallback(raw)
-}
-
 func supplyChainCompactFormatSpecifications(raw string) string {
 	return supplyChainCompactRawFallback(raw)
 }

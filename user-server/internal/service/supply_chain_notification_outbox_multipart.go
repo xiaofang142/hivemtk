@@ -58,12 +58,8 @@ func (dispatcher *SupplyChainOutboxDispatcher) dispatchMultipartDelivery(
 	blockedAny := false
 	conflictAny := false
 	for _, part := range parts {
-		switch part.Status {
-		case "sent", "delivered":
+		if part.Status == "sent" || part.Status == "delivered" {
 			continue
-		case "pending":
-		default:
-			break
 		}
 		if part.Status != "pending" {
 			break

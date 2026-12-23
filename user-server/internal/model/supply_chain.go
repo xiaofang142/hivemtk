@@ -117,10 +117,6 @@ type SupplyChainItem struct {
 
 func (SupplyChainItem) TableName() string { return "supply_chain_items" }
 
-func (item SupplyChainItem) GetSupplyChainItemRevisionPointers() (uint, uint) {
-	return item.CurrentRevision, item.SubstantiveRevision
-}
-
 type SupplyChainItemRevision struct {
 	ID                   uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	TenantID             uint      `gorm:"not null;uniqueIndex:uq_supply_chain_item_revision,priority:1;index:idx_supply_chain_revision_item,priority:1" json:"tenant_id"`

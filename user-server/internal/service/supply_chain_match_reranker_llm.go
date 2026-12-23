@@ -122,9 +122,7 @@ func buildSupplyChainMatchRerankPromptCandidate(candidate SupplyChainMatchRerank
 	promptCandidate.Classification = string(evaluation.Classification)
 	promptCandidate.RankingGroup = string(evaluation.RankingGroup)
 	for _, reason := range evaluation.Reasons {
-		promptCandidate.Reasons = append(promptCandidate.Reasons, supplyChainMatchRerankPromptReason{
-			Code: reason.Code, Message: reason.Message,
-		})
+		promptCandidate.Reasons = append(promptCandidate.Reasons, supplyChainMatchRerankPromptReason(reason))
 	}
 	promptCandidate.UnmetPreferences = append([]string(nil), evaluation.UnmetPreferences...)
 	price := evaluation.Price
