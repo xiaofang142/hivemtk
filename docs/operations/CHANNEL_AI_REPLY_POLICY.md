@@ -1,6 +1,6 @@
 # 渠道 AI 自动回复策略：服务端统一配置
 
-本文件记录 `2026-12-03` 审计确认的现网行为与 `2026-12-03` 起生效的统一拦截实现，避免把“消息入库但不回复”误判为故障。
+本文件区分入站上报、AI 生成和出站投递。排查空队列时，分别确认消息是否入库、是否生成正式回复，以及领取时是否仍具备投递资格。
 
 ## 结论
 
@@ -30,7 +30,13 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 | `AI_AUTO_REPLY_DENIED_MARKERS` | `sagex` | 逗号分隔；事件 Extra 出现同名键即拒绝，reason 为 `<marker>_notification`；默认 `sagex` 只匹配顶层 `sagex` 键 |
 | `AI_AUTO_REPLY_DENIED_CHANNELS` | 空 | 逗号分隔；按 `event.Channel` 匹配，命中即拒绝，reason 为 `channel_policy_disabled` |
 
-显式设置为空字符串表示清空该列表（例如 `AI_AUTO_REPLY_DENIED_MARKERS=` 会放行 SageX 标记事件）。两个列表均为空时，所有渠道都进入账号级策略。此配置只控制生成入口。出站认领、发送前提交和延迟重试还会独立检查入站来源，SageX 通知不具备出站资格。
+显式设置为空字符串表示清空该列表（例如 `AI_AUTO_REPLY_DENIED_MARKERS=` 会放行 SageX 标记事件）。两个列表均为空时，所有渠道都进入账号级策略。此配置只控制生成入口。
+
+## 抖音、小红书、QQ 私信投递（2026-12-23）
+
+1. SageX 上报的 `sagex`、`ctx.sagex` 保留在原始入站记录中。服务端丢弃入站指定的 `delivery_route`，仅对匹配当前租户、渠道账号、会话与服务端回复批次的三渠道 AI 私信，在新建正式出站时写入 `delivery_route=channelbus`，不把两个来源标记复制为发送端身份。
+2. 对带来源标记的入站消息，仅上述出口可投递。数据库核对 gateway 入站、channel 账号、客户身份、私信文本、目标昵称与原发送者、规范账号与批次收据。领取、发送前提交和延迟重试复用相同的来源检查，并复核账号开关、权限、业务轮次和五分钟时效。延迟任务和出站行自身仍受禁发标记约束。
+3. 不回填旧记录，不重新领取未知结果，不开放群聊或其他渠道。历史、补录、时间不可信、重复、撤回和失效批次仍然拦截。客户端继续使用 v4 领取、提交和回执。`pending` 仅表示待处理；查询时没有合格消息，返回空数组。
 
 ## 与账号级策略的顺序
 
@@ -53,15 +59,15 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 
 - 默认配置对个人微信、QQ、抖音、小红书等渠道的 SageX 通知一律生效。轨迹的 `policy_source` 区分 `marker:sagex` 与 `marker:ctx.sagex`。
 - 抖音、企业微信等非 SageX 渠道仍按账号开关与阈值正常触发 AI。
-- 入站消息、会话、线索分析照常进行，只是不产生 AI 回复。
+- 命中生成拒绝策略时，入站消息、会话、线索分析照常进行，跳过 AI 回复。
 
-## 若未来需要开启
+## 若未来需要开启个人微信
 
-修改配置放开 SageX 前，必须重新验证：
+个人微信接入独立发送出口前，必须重新验证：
 
 1. SageX 侧是否具备可用的出站发送通道（该客户端当前以入站上报为主）。
 2. 账号级开关、私信/群聊阈值在 personal_wx 场景的实际取值与预期是否一致。
 3. 回复落库、去重、失败重试队列在 SageX 通道的端到端行为。
 4. 在真实微信客户端上完成收件与展示验收，不以桥接 ACK 或本地气泡代替。
 
-在完成上述验收前，保持默认 `AI_AUTO_REPLY_DENIED_MARKERS=sagex`。
+个人微信沿用原有投递限制。部署时单独核对生成配置；代码默认值为 `AI_AUTO_REPLY_DENIED_MARKERS=sagex`。

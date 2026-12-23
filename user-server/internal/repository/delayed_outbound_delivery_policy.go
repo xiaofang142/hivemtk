@@ -10,11 +10,15 @@ func quietHoursDeliveryPredicate(table string) string {
 }
 
 func trustedDelayedReplyMetadata(extra string) string {
+	return trustedReplyMetadata(extra) + " AND COALESCE(" + extra + "->>'sagex', 'false') = 'false' " +
+		"AND COALESCE(" + extra + "->>'ctx.sagex', 'false') = 'false'"
+}
+
+func trustedReplyMetadata(extra string) string {
 	return "jsonb_typeof(" + extra + ") = 'object' " +
 		"AND COALESCE(" + extra + "->'unknown', 'false'::jsonb) = 'false'::jsonb AND COALESCE(" + extra + "->'partial', 'false'::jsonb) = 'false'::jsonb " +
 		"AND COALESCE(" + extra + "->>'history_only', 'false') = 'false' AND COALESCE(" + extra + "->>'is_backfill', 'false') = 'false' " +
 		"AND COALESCE(" + extra + "->>'backfill', 'false') = 'false' AND COALESCE(" + extra + "->>'time_untrusted', 'false') = 'false' " +
-		"AND COALESCE(" + extra + "->>'sagex', 'false') = 'false' AND COALESCE(" + extra + "->>'ctx.sagex', 'false') = 'false' " +
 		"AND COALESCE(" + extra + "->>'event_id_untrusted', 'false') = 'false' AND NOT jsonb_exists(" + extra + ", 'original_occurred_at') " +
 		"AND lower(btrim(COALESCE(" + extra + "->>'direction_observed', ''))) <> 'unknown' " +
 		"AND NOT jsonb_exists(" + extra + ", 'duplicate_of') AND COALESCE(" + extra + "->>'delivery_kind', '') <> 'audit'"

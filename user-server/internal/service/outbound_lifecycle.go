@@ -169,6 +169,27 @@ type outboundPreparation struct {
 	deferred bool
 }
 
+func matchesPrivateChannelBusBatch(ctx context.Context, req outboundLifecycleRequest) bool {
+	switch req.Channel {
+	case ChannelDouyin, ChannelXiaohongshu, ChannelQQ:
+	default:
+		return false
+	}
+	source := req.Source
+	if source.IsGroup || source.Direction != "inbound" || source.Extra["account_namespace"] != "channel" {
+		return false
+	}
+	claim := replyMessageBatchClaimFromContext(ctx)
+	if claim == nil || claim.batch == nil || claim.batch.BatchID == "" {
+		return false
+	}
+	identity := claim.identity
+	return claim.batch.TenantID == source.TenantID && claim.batch.BatchID == source.Extra["reply_message_batch_id"] &&
+		identity.Platform == string(req.Channel) && identity.Platform == source.Platform && identity.Namespace == "channel" &&
+		identity.AccountID == req.AccountID && identity.AccountID == source.AccountID &&
+		!identity.IsGroup && identity.ConversationID == source.ConversationID
+}
+
 func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRequest) (outboundPreparation, error) {
 	if l == nil || l.store == nil {
 		return outboundPreparation{}, errOutboundLifecycleStoreUnavailable
@@ -209,6 +230,12 @@ func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRe
 	extra["llm_correlation_id"] = correlationID
 	extra["origin"] = string(origin)
 	extra["canonical_outbound"] = true
+	delete(extra, "delivery_route")
+	if origin == OutboundOriginAI && matchesPrivateChannelBusBatch(ctx, req) {
+		extra["delivery_route"] = "channelbus"
+		delete(extra, autoReplySageXMarker)
+		delete(extra, autoReplySageXContextMarker)
+	}
 	extra["source_message_id"] = req.Source.MsgID
 	extra["source_direction"] = req.Source.Direction
 	if req.Source.ID != 0 {

@@ -24,6 +24,7 @@ const consumedReplyBatchPredicate = `EXISTS (
 		AND batch.created_at <= outgoing.created_at AND registered.created_at <= outgoing.created_at
 		AND registered.state IN ('pending', 'frozen', 'consumed')
 		AND scope.canonical_account_id > 0 AND scope.platform = source.platform AND scope.account_id = source.account_id
+		AND (outgoing.metadata->>'delivery_route' IS DISTINCT FROM 'channelbus' OR scope.account_id = scope.canonical_account_id::text)
 		AND scope.namespace = outgoing.metadata->>'account_namespace' AND scope.is_group = source.is_group
 		AND scope.conversation_id = CASE WHEN source.is_group THEN source.group_id ELSE source.conversation_id END
 		AND CASE WHEN jsonb_typeof(batch.message_ids) = 'array' THEN (
@@ -45,6 +46,20 @@ func outboundQueuePredicate(table string) string {
 		OR (%[1]s.push_attempts > 0 AND %[2]s->'outbound_protocol' = '4'::jsonb))
 	AND ((%[1]s.status = 'inflight' AND %[1]s.claimed_at <= statement_timestamp() + interval '5 seconds')
 		OR (%[1]s.status <> 'inflight' AND %[1]s.claimed_at IS NULL))`, table, extra)
+}
+
+func inboundReplyRoutePredicate(table string) string {
+	return fmt.Sprintf(`(
+		(outgoing.metadata->>'delivery_route' IS DISTINCT FROM 'channelbus'
+			AND NOT jsonb_exists(incoming.metadata, 'sagex') AND COALESCE(incoming.metadata->>'ctx.sagex', 'false') = 'false')
+		OR (outgoing.metadata->>'delivery_route' = 'channelbus'
+			AND %[1]s.is_ai_reply AND %[1]s.msg_type = 'text' AND NOT source.is_group
+			AND source.platform IN ('douyin', 'xiaohongshu', 'qq')
+			AND incoming.metadata->>'ingress_entry' = 'gateway' AND incoming.metadata->>'account_namespace' = 'channel'
+			AND incoming.metadata->>'sender_type' IN ('customer', 'user')
+			AND outgoing.metadata->>'target_type' = 'private'
+			AND outgoing.metadata->>'target_name' = NULLIF(btrim(source.sender_name), ''))
+	)`, table)
 }
 
 func outboundReplySourcePredicate(table string) string {
@@ -69,13 +84,13 @@ func outboundReplySourcePredicate(table string) string {
 			AND lower(btrim(COALESCE(incoming.metadata->>'sender_type', ''))) IN ('', 'customer', 'user')
 			AND incoming.metadata->>'account_namespace' IN ('channel', 'platform')
 			AND incoming.metadata->>'account_namespace' = outgoing.metadata->>'account_namespace'
-			AND NOT jsonb_exists(incoming.metadata, 'sagex') AND NOT jsonb_exists(outgoing.metadata, 'sagex')
+			AND %[4]s AND NOT jsonb_exists(outgoing.metadata, 'sagex')
 			AND outgoing.metadata->'canonical_outbound' = 'true'::jsonb AND btrim(outgoing.metadata->>'correlation_id') <> ''
 			AND COALESCE(outgoing.metadata->>'llm_correlation_id', outgoing.metadata->>'correlation_id') = outgoing.metadata->>'correlation_id'
 			AND %[1]s.msg_id = %[1]s.platform || '-out-' || (outgoing.metadata->>'correlation_id')
 			AND ((NOT %[1]s.is_ai_reply AND outgoing.metadata->>'origin' = 'human' AND NOT jsonb_exists(outgoing.metadata, 'reply_message_batch_id'))
 				OR (%[1]s.is_ai_reply AND outgoing.metadata->>'origin' = 'ai' AND %[3]s))
-	)`, table, trustedDelayedReplyMetadata("incoming.metadata"), consumedReplyBatchPredicate)
+	)`, table, trustedReplyMetadata("incoming.metadata"), consumedReplyBatchPredicate, inboundReplyRoutePredicate(table))
 }
 
 func outboundDeliveryEligibilityPredicate(table string) string {
