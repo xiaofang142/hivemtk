@@ -2816,3 +2816,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 卖方 `1c2977cde323cd87a24145970489845b7984f89c2707220f04f8528578b43c91`：状态 active、rev1，价格 `280 / session`。
   - 会话匹配与站内通知继续投递负责人 200；匹配价格理由为“币种、单位与计费口径一致，价格可比且在预算内”。
 - 二次执行期间发现的历史测试会话 `sp2-20261223-075334`/`sp2-...` 暴露的重复条目录入已保留为测试数据，不再影响新发送者；已在本次修复后使用全新发送者验证通过。
+
+## 2026-12-23 供应链工作台问答助手可读性与检索准确性
+
+- 代码与提交：`4cbce6a6d feat(supply-chain): improve assistant result readability and retrieval accuracy`、`c564f56b8 fix(supply-chain): format embedded specification JSON in assistant evidence`，以及提示词/相关度模型稳定性迭代 `a3bc1192b`、`3d8950e50`、`3b8f105f2`、`0e805be82`、`43300e118`、`803314262`、`66414c603`、`591aeefea`、`aa9be0538`、`374a16891`；全部推送 `upstream` 与 `gitee-upstream` `master`。
+- 实现摘要：证据新增结构化字段与 `cited_refs`；自然语言检索词派生、短语分组+中文二元切分相关度过滤、条目/撮合按相关度排序、供需默认规划、证据字段化提示词与数量/字段封顶；模型关闭推理、输出预算 2048、空回复/失败时输出标注来源的证据摘要兜底。前端回答分段/列表渲染，证据卡片结构化展示可读规格、匹配对方、原话、来源/权限与引用置顶，补齐来源标签与客户 360/原消息跳转。
+- 定向验证：后端 `TestCRMAssistant*`/`TestSupplyChainAssistant*` PASS，controller/router 助手装配用例 PASS，`go vet ./internal/service ./internal/controller ./internal/router` PASS；前端供应链 11 文件 108 用例 PASS，变更文件 ESLint 0 error，`npm run build` PASS。
+- 链 A 后端发布（最终）：`374a16891`，容器启动 `2026-12-23T01:05:41.453408731Z`，二进制 sha256 `1ae4f25dccd8dc061aaf6dd67f8a586fb739281c21f6871a3651e6101780ab42`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261223-090426`，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`，健康检查与默认口令探针 GREEN；中途 `4cbce6a6d`、`a3bc1192b`、`3d8950e50`、`3b8f105f2`、`0e805be82`、`43300e118`、`803314262`、`66414c603`、`591aeefea`、`aa9be0538` 均按链 A 发布并保留回滚点（`bak-20261223-081107`、`083337`、`083727`、`084308`、`084718`、`085236`、`085913` 等）。
+- 链 D 前端发布（最终）：构建 `c564f56b8-1797985793374`（buildTime `2026-12-23T00:29:57.398Z`），备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261223-083004.tgz` 后 rsync（排除 `.user.ini`）；本地/远端/公网 `index.html` sha256 `01843ca8b9fb4d0762108b5313f6b4abfae3f4a3574b4402cff288a8969e997e`、`version.json` sha256 `d056f7c9d68c6ace28a23a61288790aea3d2bfb19491f5655d772429dca2c6ce`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- 线上回归（`hivemtk-online` 租户 18 管理员，逐元素操作）：`/version.json` 返回 `c564f56b8-1797985793374`；API「家教需求」`status=ok`、20 条证据全部家教相关、结构化字段完整且 `cited_refs` 非空；UI 展示状态标签、引用计数、可读规格（无原始 JSON/ref）、来源「供应/需求条目」「原始消息」，点击「客户 360」跳转 `#/customer360/list?id=03a0b1d0-72ef-4b8c-bf5b-7e2faff6b742&tab=supplyChain&account_id=47`，点击「查看原消息」跳转 `#/messageHub/list?account_id=47&conversation_id=final-concise-tutoring-20261222-buyer&sender_id=...`；无证据问题显示降级空态。API「谁能承接上海美业抖音投流？给原话」`status=ok` 且引用证据回答；「量子纠缠超导材料采购需求」`degraded_no_evidence` 0 证据。
+- 模型稳定性说明：线上低延迟模型 `merchant-sensenova-t18/sensenova-6.8-flash-lite` 偶发仅返回推理内容或空回答；通过 `DisableThinking`、2048 输出预算和确定性证据摘要兜底处理，兜底文本显式标注「模型总结暂不可用，以下按授权证据整理」且引用实际证据，不编造。
+- 清理：保留本轮部署 worktree `/Users/xiaofang/worktrees/hivemtk-assistant-deploy-20261223`；其他会话未提交文件（`AGENTS.md`、`supply_chain_ingress_task*.go`）全程未触碰。
