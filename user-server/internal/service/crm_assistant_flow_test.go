@@ -120,6 +120,9 @@ func TestCRMAssistantPromptIncludesStructuredEvidenceAndCitationRules(t *testing
 		t.Fatalf("应调用一次模型: %d", len(dispatcher.requests))
 	}
 	req := dispatcher.requests[0]
+	if !req.DisableThinking {
+		t.Fatal("助手固定结构化回答应关闭推理阶段以避免空回复与高延迟")
+	}
 	for _, want := range []string{"只能依据", "无关", "禁止编造", "evidence_refs", "不要输出 ref 原串"} {
 		if !strings.Contains(req.SystemPrompt, want) {
 			t.Fatalf("系统提示缺少约束 %q: %s", want, req.SystemPrompt)
