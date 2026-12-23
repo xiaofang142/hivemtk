@@ -2867,3 +2867,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 受控验证：通过真实网关向账号 53（personal_wx）发送“求购深海珍珠贝养殖技术咨询，预算人民币8800元每次，需要海南专家。”、向账号 54（douyin）发送“承接深海珍珠贝养殖技术咨询，报价人民币8600元每次，海南专家可上门。”，两条 gateway 均返回 `accepted`；worker 生成 1 条买方、1 条卖方“深海珍珠贝养殖技术咨询”条目及 6 组撮合对。
 - 通知结果（10:06:30 后）：feishu 事件 6、wecom 事件 6、in_app 事件 12（收件人 18 与 200）；24 条 outbox 投递全部状态 `sent`，0 failed/blocked/unknown；`feishu_messages` 新增 6 条发往 `ou_9438...`、`wecom_messages` 新增 6 条发往 `XiaoHuangPei`，内容均为“供应链撮合线索”，时间 10:06:54–10:06:59；Outbox 日志 `listed=24 sent=24 failed=0 blocked=0`。
 - 结论：通道正常，问题为测试账号负责人 200 无外部身份/通知偏好导致供应链通知只走站内；将管理员 18 加入账号负责人后外部渠道已恢复投递。若客户端仍未展示，应检查飞书机器人会话/企业微信应用可见性，服务端已有外部平台返回的 message_id/msg_id 与 outbox accepted 证据。
+## 2026-12-23 反复线上回归第四轮：evidence_invalid 根因修复与数据论证
+
+- 线上抓因：全新前缀 `r4-20261223-095726` 向账号 50 发送 10 条与二次失败完全相同的多条目广告需求、6 条无上下文纯解决句。结果 3 个任务 `evidence_invalid`（`852b4497…`、`9991533c…`、`5aea1d0c…`），容器日志均命中 `draft normalization failed`、`error="字段证据未关联草稿字段"`：模型输出 `constraints:{}` 空对象却附带 `evidence.constraints` 证据，模型阶段按指针非空错误放行，worker 归一化后 constraints 为空导致证据悬空。根因与此前随机失败一致。
+- 修复 `e0aebe72b fix(supply-chain): repair empty optional evidence before draft build`：
+  - 模型允许证据字段与归一化结果对齐：`quantity_delivery` / `location_remote` / `constraints` 仅在存在实际材料或 unknown 标志时允许对应证据，空对象证据不再通过。
+  - 证据修复阶段统一归并文本与规格，剔除空规格、非法规格和重名规格，丢弃不属于允许集合的证据，并修复含控制字符的引用；模型证据校验补充核心材料非空且合法、规格唯一、引文字符合法性，避免模型阶段放行后在 worker 才失败。
+  - 新增定向回归测试 `supply_chain_extraction_normalization_regression_test.go`：复现 `constraints:{}` 证据并断言不再重试、直接构建草稿；覆盖重复/空规格修复、空可选证据移除、空核心材料校验拦截与控制字符引用修复。
+- 测试：`POSTGRES_TEST_PASSWORD` 注入隔离 `GOCACHE=/tmp/opencode-go-cache-third`，`go test ./internal/service -run SupplyChain -count=1` PASS（68.3s）。
+- 部署：链 A 发布 `e0aebe72b`，部署二进制 sha256 `ba1995b4285107dd74a7f0a1912955f49a6f4fbc864e00e7d69a830bcc808e33`，容器启动 `2026-12-23T02:09:32.739671846Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261223-100706`，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`，健康检查与默认口令探针 GREEN，部署后根分区 15GB 可用（81%）；自部署以来的 `draft normalization failed`/`draft evidence validation failed`/`task draft build failed` 日志计数为 0。本批无前端改动，线上前端保持 `9f3594661-1797991160618`。
+- 第四轮线上回归（全新前缀 `r3-20261223-101013`，11 个上报事件 + 重复事件）：
+  - 11/11 个任务 `completed`，无 `evidence_invalid`、无新失败码；仅 `ads_flow_resolved` 尝试 2 次后完成，其余尝试 1 次。
+  - 最终 8 个条目：买家多条目广告任务生成投流 `3acca76c…` 6000/项目与剪辑 `e6160ebb…` 2600/项目两条；剪辑更正同条目更新为 rev2 `review_required` 2800/项目且规格保留；投流解决同条目更新为 rev2 `fulfilled` 6000/项目；卖家生成两条 active rev1（5500/项目、2400/项目）；家教买家多轮续写同条目 `ab369104…` rev2 active 220/小时；家教卖家更正同条目 `51d99ccc…` rev2 review 230/小时；钟表买家 `01f87ab2…` active 320/次、卖家 `9750bd8f…` active 280/次。
+  - 权限与旅程 API：管理员质量聚合 200；受限员工质量聚合 403、items/customer360 受限空结果；负责人 quality 403、通知详情 404 隔离；最新钟表匹配站内通知 `scn-24afd4168fe15fffad71593fac6f5f8e` 负责人详情 200 `kind=full`、状态 `unhandled`、价格理由“币种、单位与计费口径一致，价格可比且在预算内”，受限员工详情 404；负责人执行 `opened/read/claimed/contacted/resolved` 全部 200，最终 `resolved` 且 `notification_read=true`，时间线记录完整。
+- 精确复现压测：全新前缀 `r5-20261223-101422` 连续发送 8 条与失败完全相同的多条目广告需求（8 个独立会话）；8/8 任务 `completed`，生成 16 个条目（每条任务 2 个），无失败、无 `evidence_invalid`。
+- 边界记录：r4 中 6 条无任何上下文的纯解决句（“抖音投流已经找到了，剪辑预算也改好了。”）模型返回空数组，触发 `empty output with demand or supply cue` 守卫并重试后 `model_output_invalid`（非 `evidence_invalid`）；该守卫用于防止模型漏抽含需求/预算修正的真实条目，未放宽。完整会话上下文中的投流解决句已在上述 r5 回归中成功关联并置为 `fulfilled`。
