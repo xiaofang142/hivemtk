@@ -21,7 +21,7 @@ website/
 │   ├── favicon.svg               # 站点图标
 │   ├── robots.txt                # 爬虫协议（指向 sitemap.xml）
 │   ├── sitemap.xml               # SEO sitemap（含 4 语言 hreflang）
-│   └── wechat.jpg                # 联系方式微信二维码
+│   └── widget-init.js            # 网页客服初始化脚本
 ├── scripts/
 │   └── postbuild.mjs             # vite build 后处理：404.html + 按路由铺 <route>/index.html
 ├── src/
@@ -39,7 +39,6 @@ website/
 │   │   └── WorkflowSection.vue
 │   ├── composables/              # 组合式函数
 │   │   ├── useSite.js             # 把 content.js 文案递归用 t() 包裹
-│   │   ├── useSiteContact.js      # 静态联系信息读取器（无后端调用）
 │   │   └── useToast.js
 │   ├── config/
 │   │   └── content.js             # 全站内容配置（brand/contact/hero/.../nav）
@@ -110,7 +109,6 @@ graph LR
 
     subgraph Composables[src/composables]
         useSite[useSite.js]
-        useContact[useSiteContact.js]
         useToast[useToast.js]
     end
 
@@ -133,16 +131,15 @@ graph LR
     Tool --> PH & Arch & ToolS & Why
     Flow --> PH & FlowS
     Faq --> useSite
-    Dep --> useContact & useSite & useToast
+    Dep --> Content & useToast
     Docs --> I18nIdx
 
     NB --> useSite
     NB --> I18nLocale
-    FT --> useContact
+    FT --> Content
 
     useSite --> Content
     useSite --> I18nIdx
-    useContact --> Content
 
     I18nIdx --> I18nMod
     I18nIdx --> I18nLocale
@@ -150,9 +147,9 @@ graph LR
 ```
 
 要点：
-- 视图层 (`views/`) 只做"组装"，所有展示数据来自 `useSite()` 或 `useSiteContact()`。
+- 视图层 (`views/`) 组装页面，并读取对应的内容配置和翻译。
 - `useSite.js` 把 `content.js` 的中文文案递归用 `i18n.global.t()` 包裹，使组件模板无需感知 i18n。
-- `useSiteContact.js` 是**纯静态**读取器：联系信息只来自 `content.js`。历史版本会再调平台端 `/public/site/contact` 覆盖（"双源策略"），平台端降级为可选本地组件后该链路已删除。
+- 页脚和部署指南从 `content.js` 的 `contact` 读取技术支持链接与服务时段。
 - 全站**零后端依赖**：`src/api/` 已随平台端调用一起删除，运行期不发任何 XHR/fetch，因此部署面只剩静态文件托管（GitHub Pages）。
 
 ---
@@ -250,19 +247,7 @@ graph LR
 官网运行期**不调用任何后端**。`grep -rn "fetch(\|XMLHttpRequest\|axios" src/` 在收口时为 0 命中，
 `src/api/` 目录已整块删除，`vite.config.js` 与 `dev-server.cjs` 都不再配置任何反代。
 
-这曾经是有的：历史版本右下角有客服浮标 `CustomerServiceWidget.vue`（iframe 加载 user-server 聊天窗 SPA），
-`useSiteContact.js` 走"双源策略"——先 `GET platform-server /public/site/contact`，命中占位值再回退
-`content.js`，为此 dev 端口还要把 `/public`、`/merchant-api` 反代到 `localhost:8205`。
-承载这些接口的服务器到期不续费后，那条链路整体退役：
-
-| 退役对象 | 现状态 |
-|---|---|
-| `src/api/platform.js` | 已删（`/public/site/contact` 唯一消费方） |
-| `CustomerServiceWidget.vue` | 已删（App.vue 不再挂载，`chat.url` / `VITE_CHAT_URL` 配置键随之消失） |
-| `useSiteContact.js` 双源 + `PLACEHOLDER_PATTERNS` 占位探测 | 已删，只剩 `content.js` 静态读取 |
-| `vite.config.js` / `dev-server.cjs` 的 API 反代 | 已删，两者只剩静态托管 + SPA fallback |
-
-结果：联系信息**只有 `content.js` 一个事实源**，改联系方式＝改这个文件并发一次 push，没有"平台端改了但官网没生效"这类状态。
+页脚与部署指南共用 `content.js` 中的技术支持配置。网页客服由 `public/widget-init.js` 加载，聊天请求在客服 iframe 内运行，详见 [官网 README](../../README.md)。
 
 ---
 
@@ -375,7 +360,7 @@ graph LR
 3. 发布由 workflow 完成：`deploy.sh` 是唯一构建入口，CI 与本地跑同一条命令，产物 `website/dist` 经 `actions/upload-pages-artifact` → `actions/deploy-pages` 上线
 
 Pages 子路径的三处同步约束：`vite.config.js` 的 `base`、`dev-server.cjs` 的 `SITE_BASE`、`index.html` 的 canonical/hreflang 前缀必须是同一字面量。
-`public/` 下的资源在源码里必须以 `${import.meta.env.BASE_URL}` 前缀引用（如 `content.js` 的 `wechatQrPath`），
+`public/` 下的资源在 Vue 源码里使用 `${import.meta.env.BASE_URL}` 作为 URL 前缀，
 否则从深链目录加载时相对路径会解析错误。
 
 dev-server.cjs 关键点：

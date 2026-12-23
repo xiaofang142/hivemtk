@@ -38,7 +38,7 @@ time { font: 13px ui-monospace, monospace; color: var(--muted); margin-inline-st
 .reply + .progress-text { grid-column-start: 3; }
 .diagram { position: relative; height: clamp(340px, min(28vw, 42svh), 410px); margin-block: clamp(14px, 2svh, 26px); }
 .diagram:dir(rtl) > svg { transform: scaleX(-1); }
-.sources { position: absolute; inset-block: 0; inset-inline-start: 0; width: 23.4%; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(7, 1fr); }
+.sources { position: absolute; inset-block: 0; inset-inline-start: 0; width: 23.4%; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(5, 1fr); }
 .sources button, .routes button { display: grid; place-items: center; min-width: 0; border-radius: 12px; }
 .sources .mark { font-size: clamp(29px, 2.6vw, 39px); }
 .sources [aria-current] .mark, .routes [aria-current] .mark { outline: 2px solid var(--honey); outline-offset: 3px; box-shadow: 0 0 22px #ffbf5745; }
@@ -124,10 +124,10 @@ button:focus-visible .tooltip { display: block; }
   .conversation .notification { max-width: none; align-self: start; }
   .progress-text, .reply + .progress-text { grid-column: 1; grid-row-end: -1; font-size: 14px; }
   .diagram { height: clamp(508px, 130vw, 630px); margin-block: 14px; }
-  .sources { width: 100%; height: 32.54%; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(4, 1fr); }
+  .sources { width: 100%; height: 32.54%; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(3, 1fr); }
   .sources .mark { font-size: clamp(26px, 7vw, 36px); }
-  .sources button:nth-child(7n+1) .tooltip, .sources button:nth-child(7n+2) .tooltip { inset-inline-start: 0; }
-  .sources button:nth-child(7n) .tooltip, .sources button:nth-child(7n-1) .tooltip { inset-inline-end: 0; }
+  .sources button:nth-child(5n+1) .tooltip, .sources button:nth-child(5n+2) .tooltip { inset-inline-start: 0; }
+  .sources button:nth-child(5n) .tooltip, .sources button:nth-child(5n-1) .tooltip { inset-inline-end: 0; }
   .hub { width: 94px; inset-inline-start: calc(50% - 47px); top: 48.21%; }
   .hub:lang(ja) { width: 104px; inset-inline-start: calc(50% - 52px); }
   .hub b { font-size: 12px; }

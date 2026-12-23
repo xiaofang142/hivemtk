@@ -24,7 +24,6 @@ export default build({
   '消息撤回':['Message recall','メッセージ取り消し','استرجاع الرسائل'],
   '消息路由':['Message routing','メッセージルーティング','توجيه الرسائل'],
   '混合检索':['Hybrid retrieval','ハイブリッド検索','استرجاع هجين'],
-  '添加作者微信获取 1v1 部署指导，包含 Docker 调试、源码编译、数据库迁移、桥接扩展配置等问题。':['Add the author on WeChat for 1-on-1 deployment guidance — Docker debugging, source compilation, database migration, bridge-extension configuration and more.','作者の WeChat を追加して 1 対 1 の導入サポートを取得。Docker デバッグ・ソースコンパイル・DB 移行・ブリッジ拡張設定などに対応します。','أضف المؤلف على WeChat للحصول على دعم نشر فردي — تصحيح Docker، ترجمة الشيفرة، هجرة قاعدة البيانات، إعداد الامتدادات الجسرية والمزيد.'],
   '渠道适配':['Channel adaptation','チャネル適応','تكييف القنوات'],
   '源码':['Source code','ソースコード','الشيفرة المصدرية'],
   '源码仓库':['Source repository','ソースリポジトリ','مستودع الشيفرة'],

@@ -1,11 +1,10 @@
 <script setup>
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useSiteContact } from '../composables/useSiteContact.js'
 import { useToast } from '../composables/useToast.js'
+import { contact } from '../config/content.js'
 
 const { t } = useI18n()
-const { wechatId } = useSiteContact()
 const { success, error } = useToast()
 const activeTab = ref('docker')
 
@@ -77,22 +76,6 @@ npm run dev
 function copyText(text) {
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(text).then(
-      () => success(t('已复制')),
-      () => error(t('复制失败'))
-    )
-  } else {
-    error(t('复制失败'))
-  }
-}
-
-function copyWechat() {
-  const id = wechatId.value
-  if (!id) {
-    error(t('复制失败'))
-    return
-  }
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(id).then(
       () => success(t('已复制')),
       () => error(t('复制失败'))
     )
@@ -192,20 +175,14 @@ function copyWechat() {
       </div>
     </section>
 
-    <!-- 联系作者 -->
     <section class="section contact-section">
       <div class="container">
         <div class="contact-card glass-card">
           <div class="contact-text">
             <h3>{{ $t('部署或使用遇到问题？') }}</h3>
-            <p>{{ $t('添加作者微信获取 1v1 部署指导，包含 Docker 调试、源码编译、数据库迁移、桥接扩展配置等问题。') }}</p>
+            <p>{{ $t('在项目仓库反馈部署或使用问题。请勿提交密钥、账号或客户数据。') }}</p>
           </div>
-          <div class="contact-action">
-            <div class="wechat-id">{{ $t('微信号') }}：{{ wechatId || $t('暂未配置') }}</div>
-            <button class="btn-outline" @click="copyWechat">
-              {{ $t('复制微信号') }}
-            </button>
-          </div>
+          <a class="btn-outline" :href="contact.issueTracker" target="_blank" rel="noopener noreferrer">{{ $t('提交问题') }}</a>
         </div>
       </div>
     </section>
@@ -450,7 +427,6 @@ function copyWechat() {
   line-height: 1.75;
 }
 
-/* —— 联系作者 —— */
 .contact-section {
   padding: 36px 0 100px;
 }
@@ -480,24 +456,6 @@ function copyWechat() {
   line-height: 1.7;
 }
 
-.contact-action {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.wechat-id {
-  font-family: var(--font-mono);
-  color: var(--accent);
-  font-weight: 700;
-  font-size: 0.98rem;
-  padding: 8px 14px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-sm);
-}
-
 .btn-outline {
   padding: 11px 20px;
   background: transparent;
@@ -507,6 +465,7 @@ function copyWechat() {
   font-size: 0.9rem;
   font-weight: 600;
   font-family: var(--font-body);
+  text-decoration: none;
   cursor: pointer;
   transition: background 0.18s ease, transform 0.18s ease;
 }
@@ -529,11 +488,6 @@ function copyWechat() {
   .snippet-body {
     font-size: 0.8rem;
     padding: 18px;
-  }
-
-  .contact-action {
-    align-items: flex-start;
-    width: 100%;
   }
 }
 

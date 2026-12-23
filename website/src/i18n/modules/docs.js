@@ -77,11 +77,6 @@ export default build({
     'A: ユーザークライアント付属の運用コマンド（Makefile）で PostgreSQL（DB 名 user_db）をバックアップします：',
     'ج: استخدم أوامر التشغيل المدمجة (Makefile) لنسخ PostgreSQL احتياطيًا (قاعدة user_db):',
   ],
-  'A: 在官网底部查看作者联系方式（微信），或提交 Issue 到代码仓库。': [
-    'A: Find author contact info (WeChat) at the bottom of the official site, or file an issue on the repository.',
-    'A: 公式サイト最下部の著者連絡先（WeChat）を確認するか、リポジトリに Issue を起票してください。',
-    'ج: تجد وسائل تواصل المؤلف (وي تشات) أسفل الموقع الرسمي، أو أنشئ Issue في المستودع.',
-  ],
   'A: 当前版本仅支持私有化部署。SaaS 模式在路线图中，预计后续版本提供。': [
     'A: The current version supports self-hosted deployment only. SaaS mode is on the roadmap for a later release.',
     'A: 現行バージョンはセルフホスト配置のみ対応。SaaS モードはロードマップ上で今後の版で提供予定。',

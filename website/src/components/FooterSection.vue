@@ -1,8 +1,5 @@
 <script setup>
-import { useSiteContact } from '../composables/useSiteContact.js'
-import { footer } from '../config/content.js'
-
-const { wechatId, wechatQrURL, email, phone, serviceHours } = useSiteContact()
+import { contact, footer } from '../config/content.js'
 </script>
 
 <template>
@@ -14,14 +11,9 @@ const { wechatId, wechatQrURL, email, phone, serviceHours } = useSiteContact()
           <a v-for="link in group.links" :key="link.href" :href="link.href">{{ $t(link.label) }}</a>
         </div>
         <div class="contact">
-          <img v-if="wechatQrURL" :src="wechatQrURL" :alt="$t('微信二维码')" width="100" height="100" loading="lazy" />
-          <div>
-            <strong>{{ $t('联系') }}</strong>
-            <p v-if="wechatId">{{ $t('微信') }} <bdi>{{ wechatId }}</bdi></p>
-            <a v-if="email" :href="`mailto:${email}`">{{ email }}</a>
-            <a v-if="phone" :href="`tel:${phone}`">{{ phone }}</a>
-            <p v-if="serviceHours">{{ $t(serviceHours) }}</p>
-          </div>
+          <strong>{{ $t('联系') }}</strong>
+          <a :href="contact.issueTracker" target="_blank" rel="noopener noreferrer">{{ $t('提交问题') }}</a>
+          <p>{{ $t(contact.serviceHours) }}</p>
         </div>
       </div>
       <div class="credits">
@@ -39,8 +31,7 @@ footer { background: var(--bg-subtle); color: var(--text-soft); font-size: .9rem
 strong { color: var(--text); }
 a { display: block; padding-block: 6px; }
 a:hover { color: var(--primary); text-decoration: underline; }
-.contact { grid-area: 1 / 2 / 3 / 3; display: flex; align-items: center; gap: 20px; line-height: 2; overflow-wrap: anywhere; }
-img { border-radius: 12px; }
+.contact { grid-area: 1 / 2 / 3 / 3; line-height: 2; overflow-wrap: anywhere; }
 .credits { border-top: 1px solid var(--border); margin-top: 26px; padding-top: 16px; padding-inline-end: 64px; color: var(--text-muted); font-size: .83rem; }
 .credits span { margin-inline-end: auto; }
 @media (max-width: 960px) {

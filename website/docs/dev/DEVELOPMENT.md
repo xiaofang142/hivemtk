@@ -45,7 +45,7 @@ npm install
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 文案、联系方式、外链、二维码路径 | `src/config/content.js` |
+| 文案、技术支持入口、外链 | `src/config/content.js` |
 | 站点子路径（Pages 项目名） | `vite.config.js` 的 `SITE_BASE`（三处同步，见 §2.4） |
 | 本机预览端口 | `vite.config.js` `server.port` + `dev-server.cjs` `PORT` |
 | 发布目标 | `.github/workflows/website-pages.yml` |
@@ -127,7 +127,7 @@ npm install
 | 子目录 | 作用 | 改动频率 |
 | --- | --- | --- |
 | `components/` | 11 个展示组件，全部使用 `<script setup>` Composition API，纯 SFC 无副作用 | 按需扩展 |
-| `composables/` | 3 个组合式函数：`useSite`（i18n 包裹文案）、`useSiteContact`（静态联系信息）、`useToast` | 极少 |
+| `composables/` | `useSite`（i18n 包裹文案）、`useToast` | 极少 |
 | `config/` | `content.js` 集中所有页面文案、品牌、联系方式、Hero、卖点、FAQ、TechSpecs、部署、Footer、Nav 配置 | **高频**（运营改文案只改这里） |
 | `i18n/` | `index.js` 入口 + `locale.js` 工具 + `modules/` 词条文件（`common.js` / `phrases.js` / `contentExtra*.js` / `docs*.js` / `disclaimer.js`） | 增加新语言时改 |
 | `router/` | `index.js` 路由表 + SEO meta 动态注入（`afterEach`） | 新增页面时改 |
@@ -313,7 +313,7 @@ function changeLocale(code) {
 | 导出名 | 用途 | 主要消费方 |
 | --- | --- | --- |
 | `brand` | 品牌名、全称、slogan、Logo 文本 | Navbar、Footer、Hero |
-| `contact` | 静态联系信息（微信、邮箱、电话、二维码路径） | useSiteContact 兜底、Footer、Deploy |
+| `contact` | 公开的问题反馈链接和服务时段 | FooterSection、DeployPage |
 | `chat` | 客服 iframe 配置（url、title） | CustomerServiceWidget |
 | `experience` | 在线体验地址、账号密码 | DeployPage、README |
 | `hero` | Hero 首屏（eyebrow、title、description、CTA、stats、visualCards、differentiators） | HeroSection |
@@ -404,7 +404,7 @@ dist/
 ├── index.html              # SPA 入口
 ├── 404.html                # Pages 深链兜底（index.html 的副本）
 ├── favicon.svg
-├── wechat.jpg              # public/ 资产（联系方式二维码）
+├── widget-init.js
 ├── robots.txt
 ├── sitemap.xml
 ├── assets/
@@ -443,9 +443,7 @@ git push upstream master  # 触发 website-pages workflow
 gh api -X POST repos/xiaofang142/hivemtk/pages -f build_type=workflow
 ```
 
-`deploy.sh` 的六类产物门（`--verify-only` 可单跑已构建的 `dist/`）：
-`base` 前缀、SPA 兜底（`404.html`）、深链 200 壳（路由表 × sitemap 双源交叉核对）、
-站内裸绝对路径、旧域名回流、publicDir 资产（`wechat.jpg`）。
+当前构建产物和线上发布检查见 [官网 README](../../README.md) 的发布章节。
 
 ### 8.3 自托管静态站（可选）
 
@@ -458,16 +456,9 @@ gh api -X POST repos/xiaofang142/hivemtk/pages -f build_type=workflow
 
 ## 九、调试技巧
 
-### 9.1 联系信息 / 二维码不显示
+### 9.1 技术支持入口
 
-官网没有任何后端可查，这类问题一律是配置或产物问题，按顺序查：
-
-1. `content.js` 的 `contact` 字段是否为空串（空串时组件用 `v-if` 直接隐藏，不报错）
-2. `wechatQrPath` 是否带 `${import.meta.env.BASE_URL}` 前缀；不带前缀时 Pages 上会解析到仓库根而 404
-3. `dist/wechat.jpg` 是否存在：`bash deploy.sh --verify-only` 会当场红。曾因根 `.gitignore` 的裸 `*.jpg`
-   模式命中 `website/public/wechat.jpg`，文件在本地有、在 CI 的 checkout 里没有
-4. 深链页面上的资源是否 404：`index.html` 里的引用必须全部带 `SITE_BASE` 前缀，
-   `deploy.sh` 的「站内绝对路径」门专拦裸 `/` 引用
+检查 `src/config/content.js` 的 `contact.issueTracker`。用本地预览打开首页和部署指南，确认两处反馈入口都指向公开的项目问题列表。
 
 ### 9.2 i18n 翻译缺失
 
@@ -512,7 +503,7 @@ npm run build && npm run dev
 bash deploy.sh --verify-only    # 只校验现有 dist/
 ```
 
-`dist/` 应包含：`index.html`、`404.html`、`favicon.svg`、`wechat.jpg`、`assets/`、`robots.txt`、
+`dist/` 应包含：`index.html`、`404.html`、`favicon.svg`、`widget-init.js`、`assets/`、`robots.txt`、
 `sitemap.xml`，以及每条静态路由一个 `<route>/index.html`。如发现多份 `index-*.html`，说明 postbuild 清理失败，
 检查 `scripts/postbuild.mjs`。
 

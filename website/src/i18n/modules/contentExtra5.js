@@ -44,7 +44,6 @@ export default build({
   '平台机器人':['Platform bot','プラットフォームボット','بوت المنصة'],
   '开启会话':['Start conversation','会話を開始','بدء المحادثة'],
   '开源协议':['Open-source license','オープンソースライセンス','الترخيص مفتوح المصدر'],
-  '微信二维码占位':['WeChat QR placeholder','WeChat QR プレースホルダ','عنصر نائب لرمز WeChat'],
   '快消品牌':['FMCG brands','FMCG ブランド','علامات FMCG'],
   '您访问的页面不存在，请返回 HiveMTK 官网首页。':['The page you visited does not exist. Please return to the HiveMTK homepage.','アクセスされたページは存在しません。HiveMTK 公式サイトに戻ってください。','الصفحة التي زرتها غير موجودة. يرجى العودة إلى الصفحة الرئيسية لموقع HiveMTK.'],
   '情绪 + 意图':['Emotion + intent','感情 + 意図','المشاعر + النية'],

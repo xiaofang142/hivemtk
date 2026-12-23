@@ -31,7 +31,7 @@
 
 ### 1.3 变量名
 
-- camelCase：`activeSection` / `mobileNavOpen` / `wechatId`
+- camelCase：`activeSection` / `mobileNavOpen` / `issueTracker`
 - 常量：全大写 + 下划线：`SITE` / `HOP_BY_HOP` / `STORAGE_KEY` / `PORT` / `MIME` / `LANGS`
 - 私有变量：前缀 `_` 不强制，使用闭包作用域控制即可
 - ref / computed 命名：`const openIndex = ref(0)` / `const groupedSections = computed(...)`
@@ -156,7 +156,7 @@ onMounted(() => {
 | `toolchainSection` | `tag` / `title` / `gradientIndex` / `subtitle` / `toolchain[]` |
 | `workflowSection` | `tag` / `title` / `gradientIndex` / `subtitle` / `steps[]` |
 | `faqSection` | `tag` / `title` / `gradientIndex` / `subtitle` / `faqs[]`（每项含 `q` / `a`） |
-| `contact` | `wechatId`（必填，引流入口不可缺失）/ `wechatQrPath`（必填）/ `email`（可选）/ `phone`（可选） |
+| `contact` | `issueTracker` / `serviceHours` |
 | `nav` | `brand` / `links[]`（每项含 `label` / `href` / `type: 'route'`）/ `cta` |
 
 ### 4.3 富文本规则
@@ -168,11 +168,8 @@ onMounted(() => {
 
 ### 4.4 联系信息（contact 字段）
 
-- `wechatId`：必填，作者微信号（引流核心入口）
-- `wechatQrPath`：必填，二维码图片路径。图片放 `public/` 下，值必须写成
-  `` `${import.meta.env.BASE_URL}wechat.jpg` `` 而不是 `/wechat.jpg`——Pages 把本站挂在
-  `/hivemtk/` 子路径下，裸绝对路径会解析到仓库根而 404
-- `email` / `phone`：可选，空字符串 `''` 时组件自动隐藏
+- `issueTracker`：公开的项目问题反馈链接，由页脚和部署指南共用。
+- `serviceHours`：服务时段文案，按站点语言显示。
 
 ---
 
@@ -344,19 +341,12 @@ Sitemap: https://xiaofang142.github.io/hivemtk/sitemap.xml
 - 出现位置：Navbar（桌面 + 移动）、FooterSection 顶部 `repoLinks`、DeployPage 部署方式卡、DocsPage 安装文档正文
 - 同样使用 `target="_blank" rel="noopener noreferrer"`
 
-### 8.3 微信二维码
+### 8.3 问题反馈
 
-- 二维码图片：`public/wechat.jpg`（路径配置在 `contact.wechatQrPath`，渲染于 FooterSection 第 4 列，`v-if="wechatQrURL"`）
-- 微信号：`contact.wechatId`（默认 `xiao142000`，唯一事实源是 `content.js`）
-- 「复制微信号」按钮必须存在（DeployPage 联系作者卡），使用 `navigator.clipboard.writeText`
+- 入口统一读取 `src/config/content.js` 的 `contact.issueTracker`。
+- 页脚和部署指南的反馈链接使用 `target="_blank" rel="noopener noreferrer"`。
 
-### 8.4 邮箱与电话
-
-- 来自 `contact.email` / `contact.phone`
-- 空字符串时组件自动隐藏（不显示空标签）
-- 出现位置：FooterSection 第 4 列（条件渲染）
-
-### 8.5 开源项目入口（Footer 第 3 列）
+### 8.4 开源项目入口（Footer 第 3 列）
 
 必须包含：
 - AGPL-3.0 开源协议（外链 Gitee LICENSE）
@@ -364,14 +354,6 @@ Sitemap: https://xiaofang142.github.io/hivemtk/sitemap.xml
 - 免责声明（外链 Gitee DISCLAIMER.md）
 
 **禁止**移除或合并到其他列。
-
-### 8.6 联系信息数据源
-
-`useSiteContact.js` 只读 `content.js` 的 `contact` 字段：站点发布到 Pages 后没有任何后端可查，
-联系信息**只有一个事实源**。历史版本的「平台 API 优先 + 静态兜底」双源策略（含 9 条占位值模式探测）
-随平台端降级一起删除。
-
-**禁止**直接在组件中硬编码微信号 / 邮箱 / 电话。所有联系信息必须走 `useSiteContact`。
 
 ---
 
@@ -413,8 +395,7 @@ Sitemap: https://xiaofang142.github.io/hivemtk/sitemap.xml
 ### 9.5 引流入口禁止
 
 - **禁止**移除 GitHub / Gitee 仓库链接
-- **禁止**移除微信二维码与「复制微信号」按钮
-- **禁止**在 `contact.wechatId` 填写占位值（如 `your-wechat-id`）
+- **禁止**在反馈入口使用占位链接或发布私人联系方式。
 
 ### 9.6 术语检查命令
 

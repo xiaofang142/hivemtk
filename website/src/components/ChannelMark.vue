@@ -19,7 +19,6 @@ const symbols = {
     </svg>
     <template v-else>
       <img :src="marks[`../assets/channels/${channel.mark || channel.id}.webp`]" alt="" width="64" height="64">
-      <img v-if="channel.id === 'taobao'" class="badge" :src="marks['../assets/channels/tmall.webp']" alt="" width="64" height="64">
       <svg v-if="channel.id === 'wecombot'" class="badge" viewBox="0 0 20 20" fill="none" stroke="white" stroke-width="1.8">
         <path d="M3 6h14v10H3ZM10 2v4M7 9v3m6-3v3" />
       </svg>

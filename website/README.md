@@ -22,11 +22,11 @@ HiveMTK · 私域 AI 营销操作系统的官方网站。基于 Vue 3 + Vite + v
 
 ```
 website/
-├── public/             # 静态资源（favicon、robots.txt、sitemap.xml、wechat.jpg）
+├── public/             # 静态资源（favicon、robots.txt、sitemap.xml、widget-init.js）
 ├── scripts/            # 构建后处理脚本（postbuild.mjs：客服浮标硬门 + 按路由铺 index.html + 404 兜底）
 ├── src/
 │   ├── components/     # Vue 组件（Navbar、Hero、Footer 等）
-│   ├── composables/    # 组合式函数（useSite、useSiteContact、useToast）
+│   ├── composables/    # 组合式函数（useSite、useToast）
 │   ├── config/         # 内容配置（content.js）
 │   ├── i18n/           # 国际化（4 语言模块）
 │   ├── router/         # 路由配置
@@ -137,7 +137,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/does-not-exist-rele
 
 所有页面文案集中在 `src/config/content.js`，修改该文件即可更新：
 - 品牌信息（`brand`）
-- 联系方式（`contact`）
+- 技术支持入口和服务时段（`contact`）
 - Hero 首屏内容（`hero`）
 - 核心功能（`featuresSection`）
 - 工程能力（`toolchainSection`）

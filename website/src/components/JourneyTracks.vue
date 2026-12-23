@@ -9,12 +9,15 @@ const props = defineProps({
 
 const paths = computed(() => {
   const routes = []
-  const selected = props.vertical ? props.sourceIndex % 7 : Math.floor(props.sourceIndex / 4)
-  const sourceDepth = props.vertical ? Math.floor(props.sourceIndex / 7) : props.sourceIndex % 4
-  for (let index = 0; index < 7; index++) {
-    const position = (index + 0.5) * 360 / 7
-    const origin = ((index === selected ? sourceDepth : 3) + 0.5) / 4
-    const exit = origin < 0.75 ? position + (index < 3 ? 1 : -1) * 180 / 7 : position
+  const laneCount = 5
+  const sourcesPerLane = 3
+  const selected = props.vertical ? props.sourceIndex % laneCount : Math.floor(props.sourceIndex / sourcesPerLane)
+  const sourceDepth = props.vertical ? Math.floor(props.sourceIndex / laneCount) : props.sourceIndex % sourcesPerLane
+  for (let index = 0; index < laneCount; index++) {
+    const position = (index + 0.5) * 360 / laneCount
+    const depth = index === selected ? sourceDepth : sourcesPerLane - 1
+    const origin = (depth + 0.5) / sourcesPerLane
+    const exit = depth < sourcesPerLane - 1 ? position + (index < laneCount / 2 ? 1 : -1) * 180 / laneCount : position
     routes.push({
       path: props.vertical
         ? `M${position} ${origin * 164} H${exit} V164 C${exit} 221 180 185 180 243`

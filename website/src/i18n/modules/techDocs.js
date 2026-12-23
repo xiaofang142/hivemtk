@@ -141,11 +141,9 @@ export default build({
   '资源': ['Resources', 'リソース', 'الموارد'],
   '协议': ['License', 'ライセンス', 'الترخيص'],
   '联系': ['Contact', '連絡先', 'اتصل'],
-  '微信': ['WeChat', 'WeChat', 'WeChat'],
   '邮箱': ['Email', 'メール', 'البريد الإلكتروني'],
   '电话': ['Phone', '電話', 'الهاتف'],
   '时间': ['Hours', '時間', 'الساعات'],
-  '微信二维码': ['WeChat QR code', 'WeChat QR コード', 'رمز WeChat QR'],
   '跳到主内容': ['Skip to main content', 'メインコンテンツへスキップ', 'تخطي إلى المحتوى الرئيسي'],
   'HiveMTK 用户端技术文档与产品说明以当前代码仓库可核对事实为准。': ['HiveMTK user-side technical documentation and product descriptions are based on verifiable facts in the current code repository.', 'HiveMTK ユーザー側の技術文書と製品説明は、現在のコードリポジトリで検証可能な事実に基づきます。', 'تعتمد وثائق HiveMTK التقنية ووصف المنتج على حقائق قابلة للتحقق في مستودع الكود الحالي.'],
 })

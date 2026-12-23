@@ -1,4 +1,5 @@
 export const CLOUD_URL = 'https://work.xapptool.cn'
+const projectRepository = 'https://github.com/xiaofang142/hivemtk'
 
 export const brand = {
   name: 'HiveMTK',
@@ -8,10 +9,7 @@ export const brand = {
 }
 
 export const contact = {
-  wechatId: 'xiao142000',
-  wechatQrPath: `${import.meta.env.BASE_URL}wechat.jpg`,
-  email: '',
-  phone: '',
+  issueTracker: `${projectRepository}/issues`,
   serviceHours: '工作日 09:00-18:00',
 }
 
@@ -157,7 +155,7 @@ export const footer = {
     { title: '资源', links: [{ label: '技术说明', href: '/docs' }, { label: '技术架构', href: '/toolchain' }, { label: '部署指南', href: '/deploy' }, { label: '常见问题', href: '/faq' }] },
   ],
   externalLinks: [
-    { label: 'GitHub', href: 'https://github.com/xiaofang142/hivemtk' },
+    { label: 'GitHub', href: projectRepository },
     { label: 'Gitee', href: 'https://gitee.com/xhpmayun/hivemtk' },
     { label: 'AGPL-3.0', href: 'https://www.gnu.org/licenses/agpl-3.0.html' },
   ],
