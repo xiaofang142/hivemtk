@@ -2827,3 +2827,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 线上回归（`hivemtk-online` 租户 18 管理员，逐元素操作）：`/version.json` 返回 `c564f56b8-1797985793374`；API「家教需求」`status=ok`、20 条证据全部家教相关、结构化字段完整且 `cited_refs` 非空；UI 展示状态标签、引用计数、可读规格（无原始 JSON/ref）、来源「供应/需求条目」「原始消息」，点击「客户 360」跳转 `#/customer360/list?id=03a0b1d0-72ef-4b8c-bf5b-7e2faff6b742&tab=supplyChain&account_id=47`，点击「查看原消息」跳转 `#/messageHub/list?account_id=47&conversation_id=final-concise-tutoring-20261222-buyer&sender_id=...`；无证据问题显示降级空态。API「谁能承接上海美业抖音投流？给原话」`status=ok` 且引用证据回答；「量子纠缠超导材料采购需求」`degraded_no_evidence` 0 证据。
 - 模型稳定性说明：线上低延迟模型 `merchant-sensenova-t18/sensenova-6.8-flash-lite` 偶发仅返回推理内容或空回答；通过 `DisableThinking`、2048 输出预算和确定性证据摘要兜底处理，兜底文本显式标注「模型总结暂不可用，以下按授权证据整理」且引用实际证据，不编造。
 - 清理：保留本轮部署 worktree `/Users/xiaofang/worktrees/hivemtk-assistant-deploy-20261223`；其他会话未提交文件（`AGENTS.md`、`supply_chain_ingress_task*.go`）全程未触碰。
+
+## 2026-12-23 反复检查第三轮：复核状态保护与磁盘满载恢复
+
+- `58351f4db fix(supply-chain): keep model review status during continuation`：复核续写状态约束进一步收紧——仅当模型显式 `desired_status`、主体归属、来源/关联校验全部仍允许激活时才保持 active；模型返回 `review_required`、主体不稳定或存在复核要求时，续写修订保持 `review_required`；持久化层 `continue_item` 不再用新消息时间覆盖既有条目的有效起始时间。新增模型 review 续写、复核条目续写、持久化修订字段合并/保留等定向单测。
+- 提交先 rebase 到当时最新 `upstream/master`（包含并发会话已提交的 `374a16891`、`dba70af95` 等 assistant 改动）后合入并推送两个远端，未覆盖其他会话未提交文件。
+- 发布事件与恢复：首次 `58351f4db` 部署期间实例根分区 `/` 使用率 100%（`No space left on device`），PostgreSQL 自动迁移与 Redis AOF 写入失败导致容器退出、默认回滚检查未健康；立即确认根因后执行 `docker builder prune -af` 回收 17.05GB、`docker image prune -af` 回收 14.09GB（仅未使用构建缓存/悬空镜像，不删除任何卷或业务数据），启动容器并观察到健康检查恢复；随后重新从 clean detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-deploy-thirdc2` 部署最终 `58351f4db`：二进制 sha256 `898f5c9f8f28cc97…`，容器启动 `2026-12-23T01:34:11.275147344Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261223-093322`，schema 指纹保持 `f587c2eebcb56fc6…`，健康检查与默认口令探针 GREEN，最终根分区 16GB 可用（80%）。
+- 最终前端从 `58351f4db` 重新构建：buildId `58351f4db-1797989682417`，备份 `user-web.snapshot-20261223-093459.tgz`，`index.html` sha256 `01843ca8b9fb4d0762108b5313f6b4abfae3f4a3574b4402cff288a8969e997e`，`version.json` sha256 `9c0ae05acc0a90db761d19094fa7c4f024e0eccec94a904c7716a7899c608790`。
+- 恢复后线上验证：公网 `/api/health` 200 ok、`/version.json` 返回 `58351f4db-1797989682417`，管理员质量聚合 200，负责人最新通知详情 200 `kind=full`、员工状态 `unhandled`，负责人 items 查询 200。
