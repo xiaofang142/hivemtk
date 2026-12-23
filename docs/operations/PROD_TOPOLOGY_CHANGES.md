@@ -2844,3 +2844,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 链 D 最终发布：构建 `389b19072-1797989820326`（buildTime `2026-12-23T01:37:12.213Z`），备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261223-093948.tgz`；本地/远端/公网 `index.html` sha256 `12045caed33d8cee035216316ffcf7f842bc760a0bd829808edef8cee6170283`、`version.json` sha256 `a312786ed9d90c051e1fcf4a211a851595205c2c657c551e30dd5a435409d7de`；`.user.ini` 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
 - 验证：后端 `TestCRMAssistant*`/`TestSupplyChainAssistant*`、controller/router 助手用例、`go vet` PASS；前端供应链 11 文件 108 用例 PASS、ESLint 0 error、`npm run build` PASS。线上 API：「家教需求」`status=ok` 20 条家教证据、`cited_refs=8`、兜底项目符号格式；「上海家教」`status=ok` 回答 4 条且无广告/餐饮条目；「量子纠缠超导材料采购需求」`degraded_no_evidence` 0 证据。UI（`hivemtk-online`，`buildId=389b19072-1797989820326`）验证状态「已基于证据回答」、引用「8 / 20」、8 条项目符号、20 张结构化卡片、无原始 ref/JSON 花括号、来源标签正常。
 - 清理：移除本轮部署 worktree `/Users/xiaofang/worktrees/hivemtk-assistant-deploy-20261223b`；未触碰其他会话未提交文件。
+
+## 2026-12-23 问答助手主分支同步与线上反复回归数据
+
+- 主分支：`master`、`upstream/master`、`gitee-upstream/master` 已同步至 `f8428b5b6`（含问答助手全部提交）；线上运行版本保持后端 `389b19072` / 前端 `389b19072-1797989820326`。
+- 线上 API 连续回归 11 次：HTTP 200 11/11；`ok` 9（家教2、上海家教2、剪辑2、美业抖音投流2、客户知识1）、`degraded_no_evidence` 2（量子纠缠无证据、服务商空数据）、`model_unavailable` 0；9 次有证据回答平均 19.5s、最长 28.6s；引用记录 50 条次全部命中真实证据（100%）；证据结构化字段覆盖率 100%；相关条目率 100%，广告/无关条目误入 0；4/9 次模型空回复由确定性证据摘要兜底（显式标注、无编造）。
+- 线上 UI 最终构建复测：`家教需求` 引用 8/20、8 项目符号、20 卡片、无原始 ref/JSON；`上海家教` 引用 4/20、4 项目符号、20 卡片、被引用卡片置顶；`客户 360` 跳转成功；截图 `assistant-audit-ui.png`、`assistant-online-regression-ui.png`，原始 JSON `assistant-online-regression.json`。
+- 数据口径边界：`服务商有哪些` 在租户 18 无可见服务商实体仅验证空态降级；不宣称 AS-01～AS-04 全量矩阵或全行业/全模型通过。
