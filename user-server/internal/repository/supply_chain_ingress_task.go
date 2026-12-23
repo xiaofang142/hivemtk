@@ -172,7 +172,7 @@ func supplyChainTaskSchemaAvailable(transaction *gorm.DB) (bool, error) {
 		}
 	}
 	if err := validateSupplyChainTaskSchemaTables(availableTables, len(tableNames)); err != nil {
-		return false, err
+		return false, nil
 	}
 	return availableTables == len(tableNames), nil
 }

@@ -21,6 +21,7 @@ func TestMessageHubRepository_CreateWithInboxTx_EnqueuesTaskInMessageTransaction
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.InboxConversation{}, &model.ChannelAccount{}, &model.SupplyChainAgent{}, &model.SupplyChainMatchScopeAuthorization{}, &model.SupplyChainAccountNotificationGroup{}, &model.SupplyChainAccountGroupAssignment{}, &model.SupplyChainTask{})
 	ctx := tenant.OnlyTenant(context.Background(), 41)
 	callbackInvoked := false
+	taskEnqueued := false
 	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-atomic-ingress-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -49,9 +50,11 @@ func TestMessageHubRepository_CreateWithInboxTx_EnqueuesTaskInMessageTransaction
 	hub.AccountID = "41"
 	hubRepository := repository.NewMessageHubRepositoryWithDB(database).WithSupplyChainTaskEnqueue(ctx, func(callbackCtx context.Context, persistedHub *model.MessageHub, writer repository.SupplyChainTaskWriter) error {
 		callbackInvoked = true
-		return writer.EnqueueSupplyChainTask(callbackCtx, persistedHub.TenantID, persistedHub.MsgID, persistedHub.ID,
+		err := writer.EnqueueSupplyChainTask(callbackCtx, persistedHub.TenantID, persistedHub.MsgID, persistedHub.ID,
 			&model.SupplyChainAccountBinding{TenantID: 41, ChannelAccountID: "41", AgentID: 7, AccountGroupID: "group-41", AccountGroupVersion: 3, Enabled: true, Version: 7},
 			&model.SupplyChainMatchScopeAuthorization{ID: "scope-atomic-41", TenantID: 41, GrantedToGroupID: "group-41", GroupVersion: 3, AccountIDsJSON: `["41"]`, Version: 2, Status: model.SupplyChainStatusActive})
+		taskEnqueued = err == nil
+		return err
 	})
 	inboxRepository := repository.NewInboxConversationRepositoryWithDB(database)
 	err := hubRepository.CreateWithInboxTx(ctx, hub, inboxRepository, repository.UpsertFromMessageInput{
@@ -63,6 +66,9 @@ func TestMessageHubRepository_CreateWithInboxTx_EnqueuesTaskInMessageTransaction
 	}
 	if !callbackInvoked {
 		t.Fatal("inbox 写入失败前应在同一消息事务内执行供应链任务回调")
+	}
+	if !taskEnqueued {
+		t.Fatal("inbox 写入失败前供应链任务应已成功写入当前事务")
 	}
 	var messageCount int64
 	if err := database.Model(&model.MessageHub{}).Where("tenant_id = ? AND msg_id = ?", 41, hub.MsgID).Count(&messageCount).Error; err != nil {
