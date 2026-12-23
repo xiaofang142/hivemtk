@@ -156,3 +156,52 @@ func TestBuildSupplyChainTaskDraftsLinksFollowupWithoutModelIDs(t *testing.T) {
 		t.Fatalf("resolved target wrong: %+v", drafts[0])
 	}
 }
+
+func TestBuildSupplyChainTaskDraftsResolvesSingleConversationItemFromHistoryEcho(t *testing.T) {
+	ctx := context.Background()
+	task := &model.SupplyChainTask{ID: "task-resolve-single", TenantID: 18, SystemMessageID: 2, ChannelAccountID: "47"}
+	old := followupTestSource(1, "带孩子找上海浦东初中数学一对一家教，每周六上午。", "conv-tutor")
+	existing := []SupplyChainExistingSemanticItem{{
+		ItemID: "item-tutor", TenantID: 18, CustomerID: "customer-1", Role: model.SupplyChainRoleBuyer,
+		SourceAccountID: "47", Title: "找上海浦东初中数学一对一家教", CurrentRevision: 2, Status: "active", ConversationID: "conv-tutor",
+	}}
+	cases := []struct {
+		name   string
+		text   string
+		status string
+	}{
+		{name: "resolved", text: "数学老师已经找到了。", status: SupplyChainSemanticStatusFulfilled},
+		{name: "withdrawn", text: "数学老师不需要了。", status: SupplyChainSemanticStatusWithdrawn},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			source := followupTestSource(2, tc.text, "conv-tutor")
+			staleItem := followupModelItem("找上海浦东初中数学一对一家教", old.Content, "", old.Content, "hub:1")
+			drafts, failure := buildSupplyChainTaskDrafts(ctx, task, &source, []model.MessageHub{old, source}, "model-v1",
+				supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{staleItem}, Sellers: []SupplyChainExtractionModelItem{}}, existing)
+			if failure != "" || len(drafts) != 1 {
+				t.Fatalf("single conversation resolution failed: failure=%q drafts=%d", failure, len(drafts))
+			}
+			if drafts[0].LinkedItemID != "item-tutor" || drafts[0].AssociationAction != SupplyChainAssociationActionCorrectItem ||
+				drafts[0].ExpectedRevision != 2 || drafts[0].Status != tc.status {
+				t.Fatalf("resolution draft wrong: %+v", drafts[0])
+			}
+		})
+	}
+	ambiguous := []SupplyChainExistingSemanticItem{
+		existing[0],
+		{ItemID: "item-english", TenantID: 18, CustomerID: "customer-1", Role: model.SupplyChainRoleBuyer, SourceAccountID: "47", Title: "找上海浦东初中英语一对一家教", CurrentRevision: 1, Status: "active", ConversationID: "conv-tutor"},
+	}
+	ambiguousSource := followupTestSource(2, "老师已经找到了。", "conv-tutor")
+	staleItem := followupModelItem("找上海浦东初中数学一对一家教", old.Content, "", old.Content, "hub:1")
+	drafts, failure := buildSupplyChainTaskDrafts(ctx, task, &ambiguousSource, []model.MessageHub{old, ambiguousSource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{staleItem}, Sellers: []SupplyChainExtractionModelItem{}}, ambiguous)
+	if failure != "" {
+		t.Fatalf("ambiguous resolution should fail closed without build failure: %q", failure)
+	}
+	for _, draft := range drafts {
+		if draft.Status == SupplyChainSemanticStatusFulfilled || draft.AssociationAction == SupplyChainAssociationActionCorrectItem {
+			t.Fatalf("ambiguous resolution must not update an item: %+v", draft)
+		}
+	}
+}

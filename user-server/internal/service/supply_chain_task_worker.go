@@ -1277,22 +1277,24 @@ func supplyChainAssociationTarget(title, sourceText, role string, source *model.
 	return nil, false
 }
 
-func supplyChainSingleConversationExistingItem(role string, source *model.MessageHub, existingItems []SupplyChainExistingSemanticItem) bool {
+func supplyChainSingleConversationExistingItem(role string, source *model.MessageHub, existingItems []SupplyChainExistingSemanticItem) *SupplyChainExistingSemanticItem {
 	if source == nil || strings.TrimSpace(source.ConversationID) == "" {
-		return false
+		return nil
 	}
-	count := 0
-	for _, existing := range existingItems {
+	var found *SupplyChainExistingSemanticItem
+	for index := range existingItems {
+		existing := existingItems[index]
 		if existing.TenantID != source.TenantID || existing.CustomerID != source.SenderID || existing.Role != role ||
 			existing.SourceAccountID != source.AccountID || existing.ConversationID != source.ConversationID || existing.ItemID == "" {
 			continue
 		}
-		count++
-		if count > 1 {
-			return false
+		if found != nil {
+			return nil
 		}
+		candidate := existing
+		found = &candidate
 	}
-	return count == 1
+	return found
 }
 
 func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item SupplyChainExtractionModelItem, source *model.MessageHub, totalItems int, task *model.SupplyChainTask, existingItems []SupplyChainExistingSemanticItem) string {
@@ -1424,16 +1426,22 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 	}
 	continueAssociation := false
 	statusUpdateAssociation := false
+	uniqueConversationItem := supplyChainSingleConversationExistingItem(draft.Role, source, existingItems)
+	if strings.TrimSpace(item.LinkedItemID) == "" && targetCandidate == nil && uniqueConversationItem != nil &&
+		(decision.Kind == SupplyChainUtteranceResolved || decision.Kind == SupplyChainUtteranceWithdrawal) {
+		targetCandidate = uniqueConversationItem
+		targetTopicMatched = true
+	}
 	if targetCandidate != nil && strings.TrimSpace(item.LinkedItemID) == "" {
 		switch {
 		case decision.Kind == SupplyChainUtteranceCorrection || associationIntent == SupplyChainAssociationCorrectItem:
-			if targetTopicMatched || supplyChainSingleConversationExistingItem(draft.Role, source, existingItems) {
+			if targetTopicMatched || (uniqueConversationItem != nil && uniqueConversationItem.ItemID == targetCandidate.ItemID) {
 				item.LinkedItemID = targetCandidate.ItemID
 				item.ExpectedRevision = targetCandidate.CurrentRevision
 				associationIntent = SupplyChainAssociationCorrectItem
 			}
 		case decision.Kind == SupplyChainUtteranceResolved || decision.Kind == SupplyChainUtteranceWithdrawal:
-			if targetTopicMatched {
+			if targetTopicMatched || (uniqueConversationItem != nil && uniqueConversationItem.ItemID == targetCandidate.ItemID) {
 				item.LinkedItemID = targetCandidate.ItemID
 				item.ExpectedRevision = targetCandidate.CurrentRevision
 				associationIntent = SupplyChainAssociationCorrectItem
