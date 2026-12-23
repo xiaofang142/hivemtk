@@ -17,6 +17,7 @@ describe('供应链助手展示工具', () => {
       { text: '家长要求有经验', list: true }
     ])
     expect(assistantAnswerLines('')).toEqual([])
+    expect(assistantAnswerLines('说明：pref: keep 内容，ref: supply_chain_item:abc）')).toEqual([{ text: '说明：pref: keep 内容，）', list: false }])
   })
 
   it('识别结构化证据类型并将规格 JSON 转为可读文本', () => {

@@ -79,7 +79,7 @@ export function assistantEvidenceShowsSnippet(entry) {
 export function assistantAnswerLines(text) {
   const cleaned = normalizedDisplayText(text)
     .replace(/[（(]\s*ref\s*[:：]\s*[^）)]+[）)]/gi, '')
-    .replace(/ref\s*[:：]\s*[A-Za-z0-9_:-]+/gi, '')
+    .replace(/\bref\s*[:：]\s*[A-Za-z0-9_:-]+/gi, '')
     .replace(/[ \t]+/g, ' ')
   if (!cleaned) return []
   return cleaned
