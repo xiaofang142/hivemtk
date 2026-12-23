@@ -145,25 +145,51 @@ func crmAssistantPromptIsSecondary(item CRMAssistantEvidence) bool {
 	return item.Source == "message_hub" || item.Source == "supply_chain_manual_evidence"
 }
 
+func crmAssistantPromptPrimaryGroup(item CRMAssistantEvidence) string {
+	if item.ObjectType != "" {
+		return item.ObjectType
+	}
+	return item.Source
+}
+
 func crmAssistantPromptEvidenceSelection(evidence []CRMAssistantEvidence) []CRMAssistantEvidence {
 	if len(evidence) <= crmAssistantPromptMaxEvidence {
 		return evidence
 	}
-	primary := make([]CRMAssistantEvidence, 0, len(evidence))
-	secondary := make([]CRMAssistantEvidence, 0, len(evidence))
+	groups := make([]string, 0)
+	byGroup := map[string][]CRMAssistantEvidence{}
+	secondary := make([]CRMAssistantEvidence, 0)
 	for _, item := range evidence {
 		if crmAssistantPromptIsSecondary(item) {
 			secondary = append(secondary, item)
-		} else {
-			primary = append(primary, item)
+			continue
 		}
+		key := crmAssistantPromptPrimaryGroup(item)
+		if _, exists := byGroup[key]; !exists {
+			groups = append(groups, key)
+		}
+		byGroup[key] = append(byGroup[key], item)
 	}
 	primaryLimit := crmAssistantPromptMaxEvidence
 	if len(secondary) > 0 {
 		primaryLimit = crmAssistantPromptMaxPrimaryEvidence
 	}
-	if len(primary) > primaryLimit {
-		primary = primary[:primaryLimit]
+	primary := make([]CRMAssistantEvidence, 0, primaryLimit)
+	for round := 0; len(primary) < primaryLimit; round++ {
+		added := false
+		for _, key := range groups {
+			if round >= len(byGroup[key]) {
+				continue
+			}
+			primary = append(primary, byGroup[key][round])
+			added = true
+			if len(primary) >= primaryLimit {
+				break
+			}
+		}
+		if !added {
+			break
+		}
 	}
 	remaining := crmAssistantPromptMaxEvidence - len(primary)
 	if len(secondary) > remaining {

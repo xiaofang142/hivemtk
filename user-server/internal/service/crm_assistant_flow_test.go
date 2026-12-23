@@ -164,6 +164,32 @@ func TestCRMAssistantPromptCapsEvidenceAndKeepsSourceExcerpts(t *testing.T) {
 	}
 }
 
+func TestCRMAssistantPromptDiversifiesPrimaryEvidence(t *testing.T) {
+	evidence := make([]CRMAssistantEvidence, 0, 15)
+	for i := 0; i < 6; i++ {
+		suffix := string(rune('a' + i))
+		evidence = append(evidence,
+			CRMAssistantEvidence{Ref: "item:" + suffix, Source: "supply_chain_items", ObjectType: "supply_chain_item", Title: "需求", Price: "100元"},
+			CRMAssistantEvidence{Ref: "match:" + suffix, Source: "supply_chain_matches", ObjectType: "supply_chain_match", Title: "需求", CounterpartTitle: "服务"},
+		)
+	}
+	for i := 0; i < 3; i++ {
+		evidence = append(evidence, CRMAssistantEvidence{Ref: "source:" + string(rune('a'+i)), Source: "message_hub", ObjectType: "source_evidence", Excerpt: "原话"})
+	}
+	prompt, err := crmAssistantModelPrompt("谁能承接需求", evidence)
+	if err != nil {
+		t.Fatalf("构建提示词失败: %v", err)
+	}
+	for _, want := range []string{`"ref":"item:a"`, `"ref":"match:a"`, `"ref":"item:b"`, `"ref":"match:b"`, `"ref":"source:a"`, `"ref":"source:b"`} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("提示词应混合条目、匹配与原文证据 %s: %s", want, prompt)
+		}
+	}
+	if got := strings.Count(prompt, `"ref":`); got != 8 {
+		t.Fatalf("提示词证据数应封顶 8，实际 %d", got)
+	}
+}
+
 func TestCRMAssistantScopedToolsDuplicateQuestionAndPersistentAudit(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
