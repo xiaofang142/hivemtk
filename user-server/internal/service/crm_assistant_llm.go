@@ -54,6 +54,11 @@ const crmAssistantSystemPrompt = `你是供应链工作台的只读问答助手�
 5. 证据存在冲突时并列说明差异并分别引用；证据不足以回答时 answer 必须为空字符串且 evidence_refs 为空数组。
 6. 输出严格 JSON：{"answer":"回答","evidence_refs":["ref1","ref2"]}。`
 
+const (
+	crmAssistantPromptMaxEvidence        = 12
+	crmAssistantPromptMaxPrimaryEvidence = 8
+)
+
 func NewCRMAssistantLLMModel(dispatchers ...crmAssistantStructuredDispatcher) *CRMAssistantLLMModel {
 	if len(dispatchers) > 0 && dispatchers[0] != nil {
 		return &CRMAssistantLLMModel{dispatcher: dispatchers[0]}
@@ -116,33 +121,71 @@ func crmAssistantPromptEvidenceRow(item CRMAssistantEvidence) crmAssistantPrompt
 		Ref:            item.Ref,
 		Type:           crmAssistantPromptEvidenceType(item),
 		Role:           crmAssistantPromptRole(item.Role),
-		Title:          truncateCRMText(strings.TrimSpace(item.Title), 160),
-		Customer:       truncateCRMText(strings.TrimSpace(item.CustomerName), 120),
-		Specification:  truncateCRMText(strings.TrimSpace(item.Specification), 320),
-		Price:          truncateCRMText(strings.TrimSpace(item.Price), 120),
-		ItemState:      truncateCRMText(strings.TrimSpace(item.ItemState), 80),
-		Excerpt:        truncateCRMText(strings.TrimSpace(item.Excerpt), 260),
-		KnowledgeField: truncateCRMText(strings.TrimSpace(item.KnowledgeField), 80),
-		KnowledgeValue: truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 260),
+		Title:          truncateCRMText(strings.TrimSpace(item.Title), 90),
+		Customer:       truncateCRMText(strings.TrimSpace(item.CustomerName), 70),
+		Specification:  truncateCRMText(strings.TrimSpace(item.Specification), 200),
+		Price:          truncateCRMText(strings.TrimSpace(item.Price), 90),
+		ItemState:      truncateCRMText(strings.TrimSpace(item.ItemState), 50),
+		Excerpt:        truncateCRMText(strings.TrimSpace(item.Excerpt), 160),
+		KnowledgeField: truncateCRMText(strings.TrimSpace(item.KnowledgeField), 50),
+		KnowledgeValue: truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 160),
 	}
 	if item.CounterpartTitle != "" || item.CounterpartCustomerName != "" || item.CounterpartSpecification != "" || item.CounterpartPrice != "" {
 		row.Counterpart = &crmAssistantPromptCounterpart{
-			Customer:      truncateCRMText(strings.TrimSpace(item.CounterpartCustomerName), 120),
-			Title:         truncateCRMText(strings.TrimSpace(item.CounterpartTitle), 160),
-			Specification: truncateCRMText(strings.TrimSpace(item.CounterpartSpecification), 260),
-			Price:         truncateCRMText(strings.TrimSpace(item.CounterpartPrice), 120),
+			Customer:      truncateCRMText(strings.TrimSpace(item.CounterpartCustomerName), 70),
+			Title:         truncateCRMText(strings.TrimSpace(item.CounterpartTitle), 90),
+			Specification: truncateCRMText(strings.TrimSpace(item.CounterpartSpecification), 160),
+			Price:         truncateCRMText(strings.TrimSpace(item.CounterpartPrice), 90),
 		}
 	}
 	hasStructured := row.Title != "" || row.Customer != "" || row.Excerpt != "" || row.KnowledgeValue != "" || row.Counterpart != nil
 	if !hasStructured || item.ObjectType == "" || crmAssistantPromptEvidenceType(item) == "供应商" || crmAssistantPromptEvidenceType(item) == "服务商" {
-		row.Summary = truncateCRMText(strings.TrimSpace(item.Snippet), 280)
+		row.Summary = truncateCRMText(strings.TrimSpace(item.Snippet), 160)
 	}
 	return row
 }
 
-func crmAssistantModelPrompt(question string, evidence []CRMAssistantEvidence) (string, error) {
-	items := make([]crmAssistantPromptEvidence, 0, len(evidence))
+func crmAssistantPromptIsSecondary(item CRMAssistantEvidence) bool {
+	if item.ObjectType == "source_evidence" {
+		return true
+	}
+	return item.Source == "message_hub" || item.Source == "supply_chain_manual_evidence"
+}
+
+func crmAssistantPromptEvidenceSelection(evidence []CRMAssistantEvidence) []CRMAssistantEvidence {
+	if len(evidence) <= crmAssistantPromptMaxEvidence {
+		return evidence
+	}
+	primary := make([]CRMAssistantEvidence, 0, len(evidence))
+	secondary := make([]CRMAssistantEvidence, 0, len(evidence))
 	for _, item := range evidence {
+		if crmAssistantPromptIsSecondary(item) {
+			secondary = append(secondary, item)
+		} else {
+			primary = append(primary, item)
+		}
+	}
+	primaryLimit := crmAssistantPromptMaxEvidence
+	if len(secondary) > 0 {
+		primaryLimit = crmAssistantPromptMaxPrimaryEvidence
+	}
+	if len(primary) > primaryLimit {
+		primary = primary[:primaryLimit]
+	}
+	remaining := crmAssistantPromptMaxEvidence - len(primary)
+	if len(secondary) > remaining {
+		secondary = secondary[:remaining]
+	}
+	selected := make([]CRMAssistantEvidence, 0, len(primary)+len(secondary))
+	selected = append(selected, primary...)
+	selected = append(selected, secondary...)
+	return selected
+}
+
+func crmAssistantModelPrompt(question string, evidence []CRMAssistantEvidence) (string, error) {
+	selected := crmAssistantPromptEvidenceSelection(evidence)
+	items := make([]crmAssistantPromptEvidence, 0, len(selected))
+	for _, item := range selected {
 		items = append(items, crmAssistantPromptEvidenceRow(item))
 	}
 	encoded, err := json.Marshal(items)
@@ -167,7 +210,7 @@ func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evid
 		Scenario:     llm.ScenarioLowCost,
 		SystemPrompt: crmAssistantSystemPrompt,
 		Messages:     []llm.ChatMessage{{Role: "user", Content: prompt}},
-		MaxTokens:    1000,
+		MaxTokens:    800,
 		Temperature:  0.1,
 	}
 	var output crmAssistantModelOutput

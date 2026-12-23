@@ -133,6 +133,37 @@ func TestCRMAssistantPromptIncludesStructuredEvidenceAndCitationRules(t *testing
 	}
 }
 
+func TestCRMAssistantPromptCapsEvidenceAndKeepsSourceExcerpts(t *testing.T) {
+	evidence := make([]CRMAssistantEvidence, 0, 16)
+	for i := 0; i < 12; i++ {
+		evidence = append(evidence, CRMAssistantEvidence{
+			Ref: "item:" + string(rune('a'+i)), Source: "supply_chain_items", ObjectType: "supply_chain_item",
+			Title: "需求", CustomerName: "客户", Price: "100元", Specification: "规格",
+		})
+	}
+	for i := 0; i < 4; i++ {
+		evidence = append(evidence, CRMAssistantEvidence{
+			Ref: "source:" + string(rune('a'+i)), Source: "message_hub", ObjectType: "source_evidence",
+			Title: "需求", Excerpt: "原话内容",
+		})
+	}
+	prompt, err := crmAssistantModelPrompt("查需求", evidence)
+	if err != nil {
+		t.Fatalf("构建提示词失败: %v", err)
+	}
+	if got := strings.Count(prompt, `"ref":`); got != 12 {
+		t.Fatalf("提示词证据数应封顶 12，实际 %d", got)
+	}
+	for _, want := range []string{`"ref":"item:a"`, `"ref":"item:h"`, `"ref":"source:a"`, `"ref":"source:d"`} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("提示词应保留结构化条目与原文摘录 %s: %s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, `"ref":"item:i"`) || strings.Contains(prompt, `"ref":"item:l"`) {
+		t.Fatalf("提示词不应塞入全部主证据: %s", prompt)
+	}
+}
+
 func TestCRMAssistantScopedToolsDuplicateQuestionAndPersistentAudit(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
