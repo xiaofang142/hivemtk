@@ -442,6 +442,93 @@ func TestSupplyChainAssistantVisibleRevisionQuery(t *testing.T) {
 	}
 }
 
+func TestSupplyChainAssistantQuestionKeywordDerivationAndPlanning(t *testing.T) {
+	keywordCases := []struct {
+		question string
+		want     string
+	}{
+		{"家教需求", "家教"},
+		{"帮我看看宠物美容服务需求", "宠物美容服务"},
+		{"我的客户和待办", ""},
+		{"查一下我的客户跟进", ""},
+		{"谁能承接甲的投流和剪辑？给原话。", "甲 投流 剪辑"},
+	}
+	for _, tc := range keywordCases {
+		conditions := service.ParseCRMAssistantQuestion(tc.question)
+		if conditions.Keyword != tc.want {
+			t.Fatalf("问题 %q 检索词应为 %q，实际 %q", tc.question, tc.want, conditions.Keyword)
+		}
+	}
+	crmCalls := service.PlanCRMAssistantToolCalls("我的客户和待办")
+	if len(crmCalls) != 0 {
+		t.Fatalf("CRM 客户/待办问题应留给 CRM 工具: %+v", crmCalls)
+	}
+	naturalCalls := service.PlanCRMAssistantToolCalls("帮我查一下上海家教有哪些")
+	names := make([]string, 0, len(naturalCalls))
+	for _, call := range naturalCalls {
+		names = append(names, call.Name)
+	}
+	if len(naturalCalls) == 0 {
+		t.Fatal("普通供需问题不得回退为空规划")
+	}
+	for _, call := range naturalCalls {
+		if !strings.HasPrefix(call.Name, "supply_chain.") {
+			t.Fatalf("普通供需问题不应落到 CRM 工具: %v", names)
+		}
+		if call.Keyword == "" {
+			t.Fatalf("普通供需问题应带派生检索词: %+v", call)
+		}
+	}
+}
+
+func TestSupplyChainAssistantNaturalQuestionFiltersUnrelatedItems(t *testing.T) {
+	f := setupSupplyChainAssistantFixture(t)
+	svc := service.NewCRMAssistantService()
+	svc.SetExecutor(f.scopedExecutor("101", "102"))
+	svc.SetModel(&supplyChainAssistantMovingModel{})
+	answer, err := svc.Ask(f.ctx, f.scope("101", "102"), "剪辑需求", nil)
+	if err != nil || answer.Status != "ok" {
+		t.Fatalf("自然语言检索应返回基于证据的回答: %+v err=%v", answer, err)
+	}
+	var foundItem, foundSource bool
+	for _, ev := range answer.Evidence {
+		if strings.Contains(ev.Ref, "item-buyer-1") || strings.Contains(ev.Ref, "item-seller-1") {
+			t.Fatalf("无关条目不应进入证据: %+v", answer.Evidence)
+		}
+		if ev.ObjectType == "supply_chain_item" && strings.Contains(ev.Ref, "item-buyer-2") {
+			foundItem = true
+			if ev.Title != "短视频剪辑" || ev.CustomerName != "甲客户" || ev.Price != "预算3200元/批" || ev.ItemState != "当前可见" || ev.Specification == "" {
+				t.Fatalf("条目证据应携带结构化字段: %+v", ev)
+			}
+		}
+		if ev.ObjectType == "source_evidence" && strings.Contains(ev.Ref, "item-buyer-2") {
+			foundSource = true
+			if ev.Excerpt == "" || ev.SessionID == "" || ev.MessageID == "" || ev.AuthorID == "" || ev.Title == "" {
+				t.Fatalf("原文证据应携带会话与发言结构化字段: %+v", ev)
+			}
+		}
+	}
+	if !foundItem || !foundSource {
+		t.Fatalf("应命中剪辑条目及其原文证据: %+v", answer.Evidence)
+	}
+	longAnswer, err := svc.Ask(f.ctx, f.scope("101", "102"), "谁能承接上海美业抖音投流和剪辑？给原话。", nil)
+	if err != nil || longAnswer.Status != "ok" {
+		t.Fatalf("多主题长问题应返回基于证据的回答: %+v err=%v", longAnswer, err)
+	}
+	var hasBuyer1, hasBuyer2 bool
+	for _, ev := range longAnswer.Evidence {
+		if ev.ObjectType == "supply_chain_item" && strings.Contains(ev.Ref, "item-buyer-1") {
+			hasBuyer1 = true
+		}
+		if ev.ObjectType == "supply_chain_item" && strings.Contains(ev.Ref, "item-buyer-2") {
+			hasBuyer2 = true
+		}
+	}
+	if !hasBuyer1 || !hasBuyer2 {
+		t.Fatalf("多主题问题应同时命中投流与剪辑条目: %+v", longAnswer.Evidence)
+	}
+}
+
 func TestSupplyChainAssistantNaturalLanguagePlanningAndControllerEntry(t *testing.T) {
 	f := setupSupplyChainAssistantFixture(t)
 	plannerCases := []struct {
@@ -449,7 +536,7 @@ func TestSupplyChainAssistantNaturalLanguagePlanningAndControllerEntry(t *testin
 		want     []string
 	}{
 		{"谁能承接甲的投流和剪辑？给原话。", []string{service.CRMAssistantToolSupplyChainItems, service.CRMAssistantToolSupplyChainMatches}},
-		{"林还需要什么？陈需要什么、又能提供什么？", []string{service.CRMAssistantToolSupplyChainItems, service.CRMAssistantToolSupplyChainMatches}},
+		{"甲还需要什么？乙需要什么、又能提供什么？", []string{service.CRMAssistantToolSupplyChainItems, service.CRMAssistantToolSupplyChainMatches}},
 		{"查这个供应商的产品、服务商的报价和客户知识出处。", []string{service.CRMAssistantToolQuerySupplier, service.CRMAssistantToolQueryServiceProvider, service.CRMAssistantToolSupplyChainCustomerKnowledge}},
 	}
 	for _, tc := range plannerCases {
@@ -477,7 +564,7 @@ func TestSupplyChainAssistantNaturalLanguagePlanningAndControllerEntry(t *testin
 	naturalSvc := service.NewCRMAssistantService()
 	naturalSvc.SetExecutor(f.scopedExecutor("101", "102"))
 	naturalSvc.SetModel(&supplyChainAssistantMovingModel{})
-	naturalAnswer, err := naturalSvc.Ask(f.ctx, f.scope("101", "102"), "林还需要什么？陈需要什么、又能提供什么？", nil)
+	naturalAnswer, err := naturalSvc.Ask(f.ctx, f.scope("101", "102"), "甲还需要什么？乙需要什么、又能提供什么？", nil)
 	if err != nil || naturalAnswer.Status != "ok" || len(naturalAnswer.ToolCalls) < 2 {
 		t.Fatalf("Ask 自然语言路径应选择供需工具并返回证据: %+v err=%v", naturalAnswer, err)
 	}

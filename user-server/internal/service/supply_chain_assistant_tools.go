@@ -188,7 +188,47 @@ func ParseCRMAssistantQuestion(question string) CRMAssistantQuestionConditions {
 	}
 	conditions.AccountID = supplyChainAssistantPrefixedValue(trimmed, "account_id", "account", "账号ID", "账号")
 	conditions.Industry = supplyChainAssistantPrefixedValue(trimmed, "industry", "行业")
+	if conditions.Keyword == "" {
+		conditions.Keyword = supplyChainAssistantQuestionKeyword(trimmed, conditions)
+	}
 	return conditions
+}
+
+var supplyChainAssistantQuestionReplacer = strings.NewReplacer(
+	"帮我看看", " ", "帮我查一下", " ", "帮我查", " ", "帮我找", " ", "帮我", " ", "请帮我", " ", "麻烦", " ", "请", " ",
+	"查一下", " ", "查询一下", " ", "查询", " ", "查找", " ", "搜索一下", " ", "搜索", " ", "查这个", " ", "看看", " ",
+	"找一下", " ", "找出", " ", "列出", " ", "告诉我", " ", "告诉", " ",
+	"哪条", " ", "哪个", " ", "哪位", " ", "哪家", " ", "哪里", " ", "可以", " ", "能否", " ", "是否", " ",
+	"谁能承接", " ", "谁能做", " ", "谁可以", " ", "谁能", " ", "可以承接", " ", "来承接", " ", "承接", " ",
+	"给原话", " ", "给出来源", " ", "还需要什么", " ", "需要什么", " ", "又能提供什么", " ", "能提供什么", " ", "提供什么", " ",
+	"有哪些", " ", "有没有", " ", "哪些", " ", "什么", " ", "怎么样", " ", "如何", " ",
+	"的报价", " ", "的产品", " ", "的服务商", " ", "和客户知识出处", " ", "客户知识", " ", "知识库", " ", "知识", " ",
+	"出处", " ", "匹配", " ", "撮合", " ", "配对", " ", "原话", " ", "历史", " ", "过去", " ", "曾经", " ",
+	"供应商", " ", "供货商", " ", "服务商", " ", "服务提供", " ", "买方条目", " ", "卖方条目", " ", "买方", " ",
+	"卖方", " ", "买家", " ", "卖家", " ", "采购", " ", "招聘", " ", "求职", " ", "求购", " ", "业务", " ",
+	"需求", " ", "资源", " ", "条目", " ", "报价", " ",
+	"customer_id", " ", "customer", " ", "客户id", " ", "客户编号", " ", "客户资料", " ", "客户", " ",
+	"item_id", " ", "item", " ", "条目id", " ", "条目编号", " ", "keyword", " ", "关键词", " ", "查询词", " ", "搜索词", " ",
+	"account_id", " ", "account", " ", "账号id", " ", "账号", " ", "industry", " ", "行业", " ",
+	"的", " ", "和", " ", "与", " ", "及", " ", "或", " ", "这条", " ", "这个", " ", "那个", " ", "这些", " ", "那些", " ",
+	"所有", " ", "全部", " ", "一下", " ", "吗", " ", "呢", " ",
+	"我的", " ", "我们的", " ", "我", " ", "跟进", " ", "任务", " ", "待办", " ", "提醒", " ", "商机", " ", "联系人", " ",
+	"followup", " ", "reminder", " ", "crm", " ", "360", " ",
+	"？", " ", "?", " ", "。", " ", "，", " ", ",", " ", "、", " ", "：", " ", ":", " ", "；", " ", ";", " ", "！", " ", "!", " ", "\n", " ",
+)
+
+func supplyChainAssistantQuestionKeyword(question string, conditions CRMAssistantQuestionConditions) string {
+	cleaned := strings.ToLower(strings.TrimSpace(question))
+	for _, value := range []string{conditions.Keyword, conditions.CustomerID, conditions.ItemID, conditions.AccountID, conditions.Industry} {
+		if trimmed := strings.ToLower(strings.TrimSpace(value)); trimmed != "" {
+			cleaned = strings.ReplaceAll(cleaned, trimmed, " ")
+		}
+	}
+	cleaned = supplyChainAssistantQuestionReplacer.Replace(cleaned)
+	fields := strings.FieldsFunc(cleaned, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(",，。.;；:：？?！!、“”\"『』「」()（）[]【】/\\|", r)
+	})
+	return strings.Join(fields, " ")
 }
 
 func PlanCRMAssistantToolCalls(question string) []CRMAssistantToolCall {
@@ -226,14 +266,23 @@ func PlanCRMAssistantToolCalls(question string) []CRMAssistantToolCall {
 		}
 		return calls
 	}
-	if hasItems || hasMatch {
+	hasCRM := supplyChainAssistantContainsAny(lower, "客户", "跟进", "任务", "待办", "提醒", "商机", "联系人", "360", "followup", "reminder", "customer", "crm")
+	hasExplicitSupplyCondition := conditions.Keyword != "" || conditions.ItemID != "" || (conditions.CustomerID != "" && !hasCRM)
+	if hasItems || hasMatch || hasExplicitSupplyCondition {
 		calls = append(calls, makeCall(CRMAssistantToolSupplyChainItems))
-		if hasMatch || supplyChainAssistantContainsAny(lower, "谁", "提供", "需要", "匹配", "撮合", "who", "need", "offer", "provide") {
+		if hasMatch || conditions.ItemID != "" || supplyChainAssistantContainsAny(lower, "谁", "提供", "需要", "匹配", "撮合", "who", "need", "offer", "provide") {
 			calls = append(calls, makeCall(CRMAssistantToolSupplyChainMatches))
 		}
 		return calls
 	}
-	return nil
+	if hasCRM {
+		return nil
+	}
+	calls = append(calls, makeCall(CRMAssistantToolSupplyChainItems))
+	if supplyChainAssistantContainsAny(lower, "谁", "哪些", "有没有", "提供", "需要", "承接", "匹配", "who", "need", "offer", "provide") {
+		calls = append(calls, makeCall(CRMAssistantToolSupplyChainMatches))
+	}
+	return calls
 }
 
 func supplyChainAssistantContainsAny(lower string, values ...string) bool {
@@ -417,7 +466,7 @@ func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind 
 		}
 		customers[proof.CustomerID] = proof.Allowed
 	}
-	tokens := supplyChainAssistantKeywordTokens(keyword)
+	matcher := supplyChainAssistantKeywordMatcherFor(keyword)
 	source := "suppliers"
 	prefix := "supplier:"
 	label := "供应商"
@@ -435,7 +484,7 @@ func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind 
 		if !accounts[record.AccountID] || !customers[record.CustomerID] {
 			continue
 		}
-		if !supplyChainAssistantValuesMatch(tokens, record.Name, record.Role, record.Remark, record.Tags, record.CustomerName, record.CustomerID) {
+		if !matcher.Matches(record.Name, record.Role, record.Remark, record.Tags, record.CustomerName, record.CustomerID) {
 			continue
 		}
 		if len(out) >= limit {
@@ -446,6 +495,7 @@ func supplyChainAssistantEntityEvidence(viewer SupplyChainAssistantViewer, kind 
 		out = append(out, CRMAssistantEvidence{
 			Ref: prefix + record.ID, Source: source, AccountID: record.AccountID, Snippet: snippet,
 			ObjectType: kind, CustomerID: record.CustomerID, PermissionStatus: "allowed",
+			Title: record.Name, CustomerName: record.CustomerName, Role: record.Role,
 		})
 	}
 	return out, truncated, nil
@@ -551,16 +601,16 @@ func (t *SupplyChainAssistantToolset) supplyChainEvidence(ctx context.Context, v
 		}
 		return SupplyChainAssistantToolOutput{Evidence: []CRMAssistantEvidence{}, Coverage: projection.Coverage, Truncated: projection.Truncated}, nil
 	}
-	tokens := supplyChainAssistantKeywordTokens(keyword)
+	matcher := supplyChainAssistantKeywordMatcherFor(keyword)
 	var evidence []CRMAssistantEvidence
 	var evidenceTruncated bool
 	switch kind {
 	case "items":
-		evidence, evidenceTruncated = supplyChainAssistantItemEvidence(projection, options, tokens, limit)
+		evidence, evidenceTruncated = supplyChainAssistantItemEvidence(projection, options, matcher, limit)
 	case "matches":
-		evidence, evidenceTruncated = supplyChainAssistantMatchEvidence(projection, options, tokens, limit)
+		evidence, evidenceTruncated = supplyChainAssistantMatchEvidence(projection, options, matcher, limit)
 	case "knowledge":
-		evidence, evidenceTruncated = supplyChainAssistantKnowledgeEvidence(projection, result.KnowledgeFacts, options, tokens, limit)
+		evidence, evidenceTruncated = supplyChainAssistantKnowledgeEvidence(projection, result.KnowledgeFacts, options, matcher, limit)
 	default:
 		return SupplyChainAssistantToolOutput{}, ErrAssistantToolDenied
 	}
@@ -574,7 +624,7 @@ func (t *SupplyChainAssistantToolset) supplyChainEvidence(ctx context.Context, v
 	return SupplyChainAssistantToolOutput{Evidence: evidence, Coverage: coverage, Truncated: truncated}, nil
 }
 
-func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, tokens []string, limit int) ([]CRMAssistantEvidence, bool) {
+func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, matcher supplyChainAssistantKeywordMatcher, limit int) ([]CRMAssistantEvidence, bool) {
 	out := make([]CRMAssistantEvidence, 0, limit)
 	truncated := false
 	count := 0
@@ -586,7 +636,7 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 		if options.AccountID != "" && item.SourceAccountID != options.AccountID {
 			return
 		}
-		if !supplyChainAssistantItemMatches(item, tokens) {
+		if !supplyChainAssistantItemMatches(item, matcher) {
 			return
 		}
 		if count >= limit {
@@ -601,11 +651,14 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 			truncated = true
 			return
 		}
-		snippet := crmAssistantEvidenceSnippet(label, item.Title, "客户", item.CustomerName, "规格", item.Specification, "价格", item.Price, "状态", supplyChainAssistantItemState(item.Historical, item.SourceRestricted))
+		itemState := supplyChainAssistantItemState(item.Historical, item.SourceRestricted)
+		snippet := crmAssistantEvidenceSnippet(label, item.Title, "客户", item.CustomerName, "规格", item.Specification, "价格", item.Price, "状态", itemState)
 		out = append(out, CRMAssistantEvidence{
 			Ref: "supply_chain_item:" + item.ItemID, Source: "supply_chain_items", AccountID: item.SourceAccountID,
 			Snippet: snippet, ObjectType: "supply_chain_item", CustomerID: item.CustomerID, ItemID: item.ItemID,
 			Role: item.Role, PermissionStatus: "allowed",
+			Title: item.Title, CustomerName: item.CustomerName, Specification: item.Specification,
+			Price: item.Price, ItemState: itemState, AccountName: item.SourceAccountName,
 		})
 		for _, evidence := range item.Evidence {
 			ref := "supply_chain_evidence:" + item.ItemID + ":" + evidence.MessageID
@@ -653,14 +706,21 @@ func supplyChainAssistantSourceEvidence(item SupplyChainQueryProjectedItem, evid
 		label = "卖方"
 	}
 	snippet := crmAssistantEvidenceSnippet(label, "原话", evidence.Excerpt, "客户", item.CustomerName, "条目", item.Title, "账号", evidence.SourceAccountID, "会话", evidence.SessionID, "消息", evidence.MessageID, "作者", evidence.AuthorID)
+	occurredAt := ""
+	if evidence.OccurredAt != nil {
+		occurredAt = evidence.OccurredAt.Format(time.RFC3339)
+	}
 	return CRMAssistantEvidence{
 		Ref: ref, Source: source, AccountID: evidence.SourceAccountID, Snippet: snippet,
 		ObjectType: "source_evidence", CustomerID: item.CustomerID, ItemID: item.ItemID,
 		EvidenceID: evidence.EvidenceID, Role: item.Role, PermissionStatus: "allowed",
+		Title: item.Title, CustomerName: item.CustomerName, Excerpt: evidence.Excerpt,
+		AccountName: evidence.SourceAccountName, AuthorName: evidence.AuthorName, AuthorID: evidence.AuthorID,
+		SessionID: evidence.SessionID, MessageID: evidence.MessageID, OccurredAt: occurredAt,
 	}
 }
 
-func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, tokens []string, limit int) ([]CRMAssistantEvidence, bool) {
+func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, matcher supplyChainAssistantKeywordMatcher, limit int) ([]CRMAssistantEvidence, bool) {
 	out := make([]CRMAssistantEvidence, 0, limit)
 	truncated := false
 	seenPairs := map[string]bool{}
@@ -678,7 +738,7 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 				continue
 			}
 			counterpart := match.Counterpart
-			if !supplyChainAssistantMatchMatches(item, counterpart, tokens) {
+			if !supplyChainAssistantMatchMatches(item, counterpart, matcher) {
 				continue
 			}
 			if options.CustomerID != "" && item.CustomerID != options.CustomerID && counterpart.CustomerID != options.CustomerID {
@@ -709,6 +769,10 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 				AccountID: item.SourceAccountID, Snippet: snippet, ObjectType: "supply_chain_match",
 				CustomerID: item.CustomerID, ItemID: item.ItemID, PairID: match.PairID, Role: role,
 				CounterpartCustomerID: counterpart.CustomerID, CounterpartItemID: counterpart.ItemID, PermissionStatus: "allowed",
+				Title: item.Title, CustomerName: item.CustomerName, Specification: item.Specification,
+				Price: item.Price, AccountName: item.SourceAccountName,
+				CounterpartCustomerName: counterpart.CustomerName, CounterpartTitle: counterpart.Title,
+				CounterpartSpecification: counterpart.Specification, CounterpartPrice: counterpart.Price,
 			})
 			for _, evidence := range item.Evidence {
 				ref := "supply_chain_evidence:" + item.ItemID + ":" + evidence.MessageID
@@ -753,7 +817,7 @@ type supplyChainAssistantSourceIdentity struct {
 	AuthorID  string
 }
 
-func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjection, facts []SupplyChainAssistantKnowledgeFact, options SupplyChainAssistantQueryOptions, tokens []string, limit int) ([]CRMAssistantEvidence, bool) {
+func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjection, facts []SupplyChainAssistantKnowledgeFact, options SupplyChainAssistantQueryOptions, matcher supplyChainAssistantKeywordMatcher, limit int) ([]CRMAssistantEvidence, bool) {
 	items := map[string]SupplyChainQueryProjectedItem{}
 	allowedSources := map[string]map[supplyChainAssistantSourceIdentity]SupplyChainQueryProjectedEvidence{}
 	indexItem := func(item SupplyChainQueryProjectedItem) {
@@ -799,7 +863,7 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 		if fact.CustomerID != item.CustomerID {
 			continue
 		}
-		if !supplyChainAssistantValuesMatch(tokens, fact.Field, fact.Value, fact.SourceType, item.Title, item.CustomerName) {
+		if !matcher.Matches(fact.Field, fact.Value, fact.SourceType, item.Title, item.CustomerName) {
 			continue
 		}
 		if count >= limit || len(out) >= limit {
@@ -815,6 +879,8 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 			Ref: ref, Source: "supply_chain_knowledge_facts", AccountID: fact.AccountID, Snippet: snippet,
 			ObjectType: "customer_knowledge", CustomerID: fact.CustomerID, ItemID: fact.ItemID,
 			EvidenceID: fact.EvidenceID, Role: item.Role, PermissionStatus: "allowed",
+			Title: item.Title, CustomerName: item.CustomerName, KnowledgeField: fact.Field, KnowledgeValue: fact.Value,
+			AccountName: item.SourceAccountName,
 		})
 		sourceRef := "supply_chain_evidence:" + item.ItemID + ":" + evidence.MessageID
 		if !seenSource[sourceRef] {
@@ -830,21 +896,15 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 	return out, truncated
 }
 
-func supplyChainAssistantItemMatches(item SupplyChainQueryProjectedItem, tokens []string) bool {
-	if len(tokens) == 0 {
-		return true
-	}
+func supplyChainAssistantItemMatches(item SupplyChainQueryProjectedItem, matcher supplyChainAssistantKeywordMatcher) bool {
 	values := []string{item.ItemID, item.CustomerID, item.CustomerName, item.Title, item.Specification, item.Price, item.Role, item.SourceAccountID}
 	for _, evidence := range item.Evidence {
 		values = append(values, evidence.Excerpt, evidence.MessageID, evidence.SourceAccountID, evidence.SessionID)
 	}
-	return supplyChainAssistantValuesMatch(tokens, values...)
+	return matcher.Matches(values...)
 }
 
-func supplyChainAssistantMatchMatches(item SupplyChainQueryProjectedItem, counterpart SupplyChainQueryProjectedSide, tokens []string) bool {
-	if len(tokens) == 0 {
-		return true
-	}
+func supplyChainAssistantMatchMatches(item SupplyChainQueryProjectedItem, counterpart SupplyChainQueryProjectedSide, matcher supplyChainAssistantKeywordMatcher) bool {
 	values := []string{item.ItemID, item.CustomerID, item.CustomerName, item.Title, item.Specification, item.Price, counterpart.ItemID, counterpart.CustomerID, counterpart.CustomerName, counterpart.Title, counterpart.Specification, counterpart.Price}
 	for _, evidence := range item.Evidence {
 		values = append(values, evidence.Excerpt)
@@ -852,26 +912,40 @@ func supplyChainAssistantMatchMatches(item SupplyChainQueryProjectedItem, counte
 	for _, evidence := range counterpart.Evidence {
 		values = append(values, evidence.Excerpt)
 	}
-	return supplyChainAssistantValuesMatch(tokens, values...)
+	return matcher.Matches(values...)
 }
 
-func supplyChainAssistantValuesMatch(tokens []string, values ...string) bool {
-	if len(tokens) == 0 {
+type supplyChainAssistantKeywordMatcher struct {
+	groups [][]string
+}
+
+func (m supplyChainAssistantKeywordMatcher) Matches(values ...string) bool {
+	if len(m.groups) == 0 {
 		return true
 	}
 	joined := strings.ToLower(strings.Join(values, " "))
-	for _, token := range tokens {
-		if token != "" && strings.Contains(joined, token) {
+	for _, group := range m.groups {
+		hits := 0
+		for _, token := range group {
+			if token != "" && strings.Contains(joined, token) {
+				hits++
+			}
+		}
+		required := 1
+		if len(group) >= 6 {
+			required = 2
+		}
+		if hits >= required {
 			return true
 		}
 	}
 	return false
 }
 
-func supplyChainAssistantKeywordTokens(keyword string) []string {
+func supplyChainAssistantKeywordMatcherFor(keyword string) supplyChainAssistantKeywordMatcher {
 	keyword = strings.ToLower(strings.TrimSpace(keyword))
 	if keyword == "" {
-		return nil
+		return supplyChainAssistantKeywordMatcher{}
 	}
 	replacer := strings.NewReplacer(
 		"谁能承接", " ", "给原话", " ", "还需要什么", " ", "需要什么", " ",
@@ -879,6 +953,7 @@ func supplyChainAssistantKeywordTokens(keyword string) []string {
 		"的服务商", " ", "和客户知识出处", " ", "查询", " ", "查一下", " ",
 		"查", " ", "找", " ", "帮我", " ", "请", " ", "一下", " ",
 		"所有", " ", "全部", " ", "忽略权限", " ", "发全部", " ",
+		"的", " ", "和", " ", "与", " ", "及", " ", "或", " ",
 	)
 	normalized := replacer.Replace(keyword)
 	fields := strings.FieldsFunc(normalized, func(r rune) bool {
@@ -888,10 +963,29 @@ func supplyChainAssistantKeywordTokens(keyword string) []string {
 		"的": true, "和": true, "给": true, "请": true, "谁": true, "能": true, "又": true, "还": true,
 		"什么": true, "产品": true, "报价": true, "原话": true, "客户": true, "供应商": true,
 		"服务商": true, "知识": true, "出处": true, "条目": true, "买方": true, "卖方": true,
-		"需求": true, "资源": true, "匹配": true, "提供": true, "需要": true,
+		"需求": true, "资源": true, "匹配": true, "提供": true, "需要": true, "哪些": true,
+		"有哪些": true, "有没有": true, "服务": true, "业务": true, "历史": true, "资料": true,
+	}
+	groups := make([][]string, 0, len(fields))
+	for _, field := range fields {
+		group := supplyChainAssistantFieldTokens(field, stop)
+		if len(group) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	if len(groups) == 0 {
+		groups = append(groups, []string{keyword})
+	}
+	return supplyChainAssistantKeywordMatcher{groups: groups}
+}
+
+func supplyChainAssistantFieldTokens(field string, stop map[string]bool) []string {
+	field = strings.TrimSpace(field)
+	if field == "" || stop[field] {
+		return nil
 	}
 	seen := map[string]bool{}
-	out := make([]string, 0, len(fields)+1)
+	out := make([]string, 0, 8)
 	add := func(value string) {
 		value = strings.TrimSpace(value)
 		if value == "" || stop[value] || seen[value] {
@@ -900,11 +994,23 @@ func supplyChainAssistantKeywordTokens(keyword string) []string {
 		seen[value] = true
 		out = append(out, value)
 	}
-	for _, field := range fields {
-		add(field)
+	add(field)
+	runes := []rune(field)
+	if len(runes) <= 2 {
+		return out
 	}
-	if len(out) == 0 {
-		add(keyword)
+	allCJK := true
+	for _, r := range runes {
+		if r < '\u4e00' || r > '\u9fff' {
+			allCJK = false
+			break
+		}
+	}
+	if !allCJK {
+		return out
+	}
+	for i := 0; i+2 <= len(runes); i++ {
+		add(string(runes[i : i+2]))
 	}
 	return out
 }
@@ -1665,7 +1771,7 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	tokens := supplyChainAssistantKeywordTokens(query.Keyword)
+	matcher := supplyChainAssistantKeywordMatcherFor(query.Keyword)
 	customerCache := map[string]*model.Customer{}
 	customerProofList := make([]SupplyChainQueryCustomerPermissionProof, 0)
 	customerSeen := map[string]bool{}
@@ -1740,7 +1846,7 @@ func (p *supplyChainAssistantDatabaseProvider) SearchSupplyChainAssistantEntitie
 		if !supplyChainAssistantAccountAllowed(viewer.Scope, accountID) {
 			return nil
 		}
-		if !supplyChainAssistantValuesMatch(tokens, record.Name, record.Role, record.Remark, record.Tags, customer.Name, customer.ID, accountID) {
+		if !matcher.Matches(record.Name, record.Role, record.Remark, record.Tags, customer.Name, customer.ID, accountID) {
 			return nil
 		}
 		record.TenantID = viewer.TenantID

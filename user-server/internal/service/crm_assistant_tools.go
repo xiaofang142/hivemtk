@@ -120,6 +120,7 @@ func (e *CRMAssistantReadOnlyExecutor) Execute(ctx context.Context, scope CRMAss
 			out = append(out, CRMAssistantEvidence{
 				Ref: "customer:" + row.ID, Source: "customers", AccountID: row.SourceAccountID,
 				Snippet: crmAssistantEvidenceSnippet("客户", row.Name, "行业", row.Industry, "账号", row.SourceAccountID, "标签", row.Tags),
+				Title:   row.Name, CustomerName: row.Name, CustomerID: row.ID,
 			})
 		}
 		return out, nil
@@ -148,6 +149,7 @@ func (e *CRMAssistantReadOnlyExecutor) Execute(ctx context.Context, scope CRMAss
 		snippet := crmAssistantEvidenceSnippet("360客户", customer.Name, "行业", customer.Industry, "账号", customer.SourceAccountID, fmt.Sprintf("来源数 %d", len(view.Sources)))
 		return []CRMAssistantEvidence{{
 			Ref: "customer360:" + customer.ID, Source: "crm360", AccountID: customer.SourceAccountID, Snippet: snippet,
+			Title: customer.Name, CustomerName: customer.Name, CustomerID: customer.ID,
 		}}, nil
 	case "crm.query_followup":
 		customers, err := e.scopedCustomers(ctx, scope, CRMAssistantToolCall{AccountID: call.AccountID, Industry: call.Industry}, 200)
@@ -189,6 +191,7 @@ func (e *CRMAssistantReadOnlyExecutor) Execute(ctx context.Context, scope CRMAss
 			out = append(out, CRMAssistantEvidence{
 				Ref: "followup:" + reminder.ID, Source: "follow_up_reminders", AccountID: customer.SourceAccountID,
 				Snippet: crmAssistantEvidenceSnippet("任务", reminder.Title, "状态", reminder.Status, "负责人", reminder.OwnerID, "截止", reminder.DueAt.Format("2006-01-02")),
+				Title:   reminder.Title, CustomerName: customer.Name, CustomerID: customer.ID, ItemState: reminder.Status,
 			})
 			if len(out) >= 20 {
 				break

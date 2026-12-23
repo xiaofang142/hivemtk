@@ -316,6 +316,100 @@ describe('供应链智能体工作台：助手问答入口', () => {
     expect(wrapper.get('[data-testid="assistant-answer"]').text()).toContain('证据不足，未生成结论')
     expect(wrapper.find('[data-testid="assistant-evidence"]').exists()).toBe(false)
   })
+
+  it('结构化展示回答、引用证据卡片、可读规格与来源操作', async () => {
+    await mountPage()
+    await wrapper.get('[data-testid="assistant-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="assistant-question"]').setValue('徐汇区小学英语一对一家教哪条卖方服务可以承接？')
+    supplyChainApi.askCrmAssistant.mockResolvedValueOnce({
+      session_id: 'assistant-session-2',
+      status: 'ok',
+      text: '结论：卖方仅提供小班课（ref: supply_chain_match:pair-1）。\n1. 小班课，每小时260元\n- 不提供一对一',
+      cited_refs: ['supply_chain_match:pair-1'],
+      evidence: [
+        {
+          ref: 'supply_chain_item:i-1',
+          source: 'supply_chain_items',
+          object_type: 'supply_chain_item',
+          role: 'buyer',
+          permission_status: 'allowed',
+          title: '小学英语家教',
+          customer_name: '验收家长',
+          customer_id: 'cust-1',
+          specification: '{"年级":"小学","科目":"英语"}',
+          price: '预算每小时260元',
+          item_state: '当前可见',
+          snippet: '买方 小学英语家教 客户 验收家长 规格 {"年级":"小学","科目":"英语"}'
+        },
+        {
+          ref: 'supply_chain_match:pair-1',
+          source: 'supply_chain_matches',
+          object_type: 'supply_chain_match',
+          role: 'buyer',
+          permission_status: 'allowed',
+          title: '小学英语家教',
+          customer_name: '验收家长',
+          customer_id: 'cust-1',
+          price: '预算每小时260元',
+          counterpart_title: '小班课服务',
+          counterpart_customer_name: '老师林',
+          counterpart_price: '260元/小时',
+          snippet: '原始匹配摘要'
+        },
+        {
+          ref: 'supply_chain_evidence:i-1:1',
+          source: 'message_hub',
+          object_type: 'source_evidence',
+          role: 'buyer',
+          permission_status: 'allowed',
+          title: '小学英语家教',
+          customer_name: '验收家长',
+          customer_id: 'cust-1',
+          excerpt: '需要小学英语一对一家教',
+          account_name: '家长账号',
+          author_name: '家长林',
+          occurred_at: '2026-12-23T02:00:00Z',
+          session_id: 'sess-1',
+          message_id: 'msg-1',
+          author_id: 'author-a',
+          snippet: '买方 原话 需要小学英语一对一家教'
+        }
+      ]
+    })
+    await wrapper.get('[data-testid="assistant-ask"]').trigger('click')
+    await settle(wrapper)
+
+    const answerText = wrapper.get('[data-testid="assistant-answer-text"]').text()
+    expect(answerText).toContain('结论：卖方仅提供小班课。')
+    expect(answerText).toContain('小班课，每小时260元')
+    expect(answerText).toContain('不提供一对一')
+    expect(answerText).not.toContain('supply_chain_match:pair-1')
+    expect(wrapper.get('[data-testid="assistant-cited-summary"]').text()).toContain('已引用 1 / 共 3 条证据')
+
+    const cards = wrapper.findAll('.assistant-evidence-card')
+    expect(cards).toHaveLength(3)
+    expect(cards[0].attributes('data-testid')).toBe('assistant-evidence-card-1')
+    expect(cards[0].find('[data-testid="assistant-evidence-cited"]').exists()).toBe(true)
+    expect(cards[0].text()).toContain(i18n.global.t('supplyChain.workspace.assistant.sources.supply_chain_matches'))
+    expect(cards[0].text()).toContain(i18n.global.t('supplyChain.workspace.common.counterpart'))
+    expect(cards[0].text()).toContain('小班课服务')
+    expect(cards[0].text()).toContain('老师林')
+    expect(cards[0].text()).not.toContain('原始匹配摘要')
+
+    const itemCard = wrapper.get('[data-testid="assistant-evidence-card-0"]')
+    expect(itemCard.text()).toContain(i18n.global.t('supplyChain.workspace.assistant.sources.supply_chain_items'))
+    expect(itemCard.text()).toContain('年级: 小学；科目: 英语')
+    expect(itemCard.text()).not.toContain('{"年级"')
+    expect(itemCard.find('[data-testid="assistant-evidence-customer-0"]').exists()).toBe(true)
+    expect(itemCard.find('[data-testid="assistant-evidence-message-0"]').exists()).toBe(false)
+
+    const sourceCard = wrapper.get('[data-testid="assistant-evidence-card-2"]')
+    expect(sourceCard.text()).toContain(i18n.global.t('supplyChain.workspace.assistant.sources.message_hub'))
+    expect(sourceCard.text()).toContain('需要小学英语一对一家教')
+    expect(sourceCard.text()).toContain('家长林')
+    expect(sourceCard.text()).toContain('家长账号')
+    expect(sourceCard.find('[data-testid="assistant-evidence-message-2"]').exists()).toBe(true)
+  })
 })
 
 describe('供应链智能体工作台：需求/服务库', () => {

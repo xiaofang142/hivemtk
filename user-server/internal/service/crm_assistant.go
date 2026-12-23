@@ -78,19 +78,37 @@ type CRMAssistantToolCall struct {
 
 // CRMAssistantEvidence 可回查引用；Ref 必须来自只读工具的实际检索结果。
 type CRMAssistantEvidence struct {
-	Ref                   string `json:"ref"`
-	Source                string `json:"source"`
-	AccountID             string `json:"account_id,omitempty"`
-	Snippet               string `json:"snippet,omitempty"`
-	ObjectType            string `json:"object_type,omitempty"`
-	CustomerID            string `json:"customer_id,omitempty"`
-	ItemID                string `json:"item_id,omitempty"`
-	PairID                string `json:"pair_id,omitempty"`
-	Role                  string `json:"role,omitempty"`
-	CounterpartCustomerID string `json:"counterpart_customer_id,omitempty"`
-	CounterpartItemID     string `json:"counterpart_item_id,omitempty"`
-	EvidenceID            string `json:"evidence_id,omitempty"`
-	PermissionStatus      string `json:"permission_status,omitempty"`
+	Ref                      string `json:"ref"`
+	Source                   string `json:"source"`
+	AccountID                string `json:"account_id,omitempty"`
+	Snippet                  string `json:"snippet,omitempty"`
+	ObjectType               string `json:"object_type,omitempty"`
+	CustomerID               string `json:"customer_id,omitempty"`
+	ItemID                   string `json:"item_id,omitempty"`
+	PairID                   string `json:"pair_id,omitempty"`
+	Role                     string `json:"role,omitempty"`
+	CounterpartCustomerID    string `json:"counterpart_customer_id,omitempty"`
+	CounterpartItemID        string `json:"counterpart_item_id,omitempty"`
+	EvidenceID               string `json:"evidence_id,omitempty"`
+	PermissionStatus         string `json:"permission_status,omitempty"`
+	Title                    string `json:"title,omitempty"`
+	CustomerName             string `json:"customer_name,omitempty"`
+	Specification            string `json:"specification,omitempty"`
+	Price                    string `json:"price,omitempty"`
+	ItemState                string `json:"item_state,omitempty"`
+	Excerpt                  string `json:"excerpt,omitempty"`
+	KnowledgeField           string `json:"knowledge_field,omitempty"`
+	KnowledgeValue           string `json:"knowledge_value,omitempty"`
+	CounterpartCustomerName  string `json:"counterpart_customer_name,omitempty"`
+	CounterpartTitle         string `json:"counterpart_title,omitempty"`
+	CounterpartSpecification string `json:"counterpart_specification,omitempty"`
+	CounterpartPrice         string `json:"counterpart_price,omitempty"`
+	AccountName              string `json:"account_name,omitempty"`
+	AuthorName               string `json:"author_name,omitempty"`
+	OccurredAt               string `json:"occurred_at,omitempty"`
+	SessionID                string `json:"session_id,omitempty"`
+	MessageID                string `json:"message_id,omitempty"`
+	AuthorID                 string `json:"author_id,omitempty"`
 }
 
 // CRMAssistantToolRecord 工具调用审计记录：允许与否、拒绝原因、引用一并留存。
@@ -107,7 +125,8 @@ type CRMAssistantAnswer struct {
 	Text      string                   `json:"text"`
 	Evidence  []CRMAssistantEvidence   `json:"evidence"`
 	ToolCalls []CRMAssistantToolRecord `json:"tool_calls"`
-	Status    string                   `json:"status"` // ok | degraded_no_evidence | model_unavailable
+	Status    string                   `json:"status"`
+	CitedRefs []string                 `json:"cited_refs,omitempty"`
 }
 
 // CRMAssistantScopeGuard 服务端作用域校验接缝：会话归属、账号与行业边界。
@@ -296,8 +315,10 @@ func (s *CRMAssistantService) Ask(ctx context.Context, scope CRMAssistantScope, 
 		return answer, nil
 	}
 	valid := make([]string, 0, len(refs))
+	cited := make(map[string]bool, len(refs))
 	for _, ref := range refs {
-		if seen[ref] {
+		if seen[ref] && !cited[ref] {
+			cited[ref] = true
 			valid = append(valid, ref)
 		}
 	}
@@ -307,6 +328,7 @@ func (s *CRMAssistantService) Ask(ctx context.Context, scope CRMAssistantScope, 
 		return answer, nil
 	}
 	answer.Text = text
+	answer.CitedRefs = valid
 	recordAnswer()
 	return answer, nil
 }

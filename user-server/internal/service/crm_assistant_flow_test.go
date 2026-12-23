@@ -76,6 +76,63 @@ func TestCRMAssistantRealModelAdapterContract(t *testing.T) {
 	}
 }
 
+func TestCRMAssistant_CitedRefsDeduplicatesValidEvidence(t *testing.T) {
+	svc := NewCRMAssistantService()
+	svc.SetExecutor(&assistantFakeExecutor{evidence: map[string][]CRMAssistantEvidence{
+		"crm.query_customer": {
+			{Ref: "ev-1", Source: "customers", Title: "甲客户"},
+			{Ref: "ev-2", Source: "customers", Title: "乙客户"},
+		},
+	}})
+	svc.SetModel(&assistantFakeModel{text: "客户甲需要回访", refs: []string{"ev-1", "ev-1", "ev-fake"}})
+	ans, err := svc.Ask(context.Background(), assistantScope(), "哪些客户需要回访", []CRMAssistantToolCall{{Name: "crm.query_customer", AccountID: "acc-a"}})
+	if err != nil {
+		t.Fatalf("Ask: %v", err)
+	}
+	if ans.Status != "ok" || len(ans.CitedRefs) != 1 || ans.CitedRefs[0] != "ev-1" {
+		t.Fatalf("有效引用应去重并剔除伪造 ref: %+v", ans)
+	}
+	if len(ans.Evidence) != 2 {
+		t.Fatalf("应保留全部授权证据供回查: %+v", ans.Evidence)
+	}
+}
+
+func TestCRMAssistantPromptIncludesStructuredEvidenceAndCitationRules(t *testing.T) {
+	dispatcher := &fakeAssistantDispatcher{answer: "1. 甲客户有抖音投流需求", refs: []string{"supply_chain_item:i-1"}}
+	model := NewCRMAssistantLLMModel(dispatcher)
+	evidence := []CRMAssistantEvidence{
+		{
+			Ref: "supply_chain_item:i-1", Source: "supply_chain_items", ObjectType: "supply_chain_item", Role: "buyer",
+			Title: "抖音投流", CustomerName: "甲客户", Specification: `{"location":"上海"}`, Price: "预算8000元/项目",
+			ItemState: "当前可见", Snippet: "原始拼接摘要不应覆盖结构化字段",
+		},
+		{
+			Ref: "supply_chain_match:p-1", Source: "supply_chain_matches", ObjectType: "supply_chain_match", Role: "buyer",
+			Title: "抖音投流", CustomerName: "甲客户", CounterpartCustomerName: "乙客户", CounterpartTitle: "抖音投流报价",
+			CounterpartPrice: "7000元/项目",
+		},
+	}
+	text, refs, err := model.Answer(context.Background(), "谁能承接甲的抖音投流？", evidence)
+	if err != nil || text == "" || len(refs) != 1 || refs[0] != "supply_chain_item:i-1" {
+		t.Fatalf("模型适配器应返回回答与引用: text=%q refs=%v err=%v", text, refs, err)
+	}
+	if len(dispatcher.requests) != 1 {
+		t.Fatalf("应调用一次模型: %d", len(dispatcher.requests))
+	}
+	req := dispatcher.requests[0]
+	for _, want := range []string{"只能依据", "无关", "禁止编造", "evidence_refs", "不要输出 ref 原串"} {
+		if !strings.Contains(req.SystemPrompt, want) {
+			t.Fatalf("系统提示缺少约束 %q: %s", want, req.SystemPrompt)
+		}
+	}
+	prompt := req.Messages[0].Content
+	for _, want := range []string{`"type":"供需条目"`, `"role":"买方需求"`, `"title":"抖音投流"`, `"customer":"甲客户"`, `"price":"预算8000元/项目"`, `"customer":"乙客户"`, `"title":"抖音投流报价"`, `"price":"7000元/项目"`} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("证据载荷缺少 %q: %s", want, prompt)
+		}
+	}
+}
+
 func TestCRMAssistantScopedToolsDuplicateQuestionAndPersistentAudit(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)

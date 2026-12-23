@@ -37,7 +37,7 @@
 
     <el-card
       v-if="!isEmbedded && assistant.open"
-      class="section-gap"
+      class="section-gap assistant-panel"
       shadow="never"
       data-testid="assistant-panel"
     >
@@ -79,30 +79,251 @@
       />
       <div
         v-if="assistant.status"
-        class="detail-block"
+        class="assistant-result"
         data-testid="assistant-answer"
       >
-        <div class="muted">
-          {{ assistantStatusText(assistant.status) }}
+        <div class="assistant-result-head">
+          <el-tag
+            :type="assistantStatusTagType(assistant.status)"
+            size="small"
+            effect="light"
+            data-testid="assistant-status"
+          >
+            {{ assistantStatusText(assistant.status) }}
+          </el-tag>
+          <span
+            v-if="assistant.evidence.length"
+            class="muted"
+            data-testid="assistant-cited-summary"
+          >
+            {{ t('supplyChain.workspace.assistant.citedSummary', { cited: assistantCitedCount, total: assistant.evidence.length }) }}
+          </span>
         </div>
-        <div v-if="assistant.answer">
-          {{ assistant.answer }}
+        <div
+          v-if="assistantAnswerLines.length"
+          class="assistant-answer-body"
+          data-testid="assistant-answer-text"
+        >
+          <template
+            v-for="(line, index) in assistantAnswerLines"
+            :key="`answer-${index}`"
+          >
+            <div
+              v-if="line.list"
+              class="assistant-answer-line is-list"
+            >
+              <span class="assistant-answer-bullet">•</span>
+              <span>{{ line.text }}</span>
+            </div>
+            <p
+              v-else
+              class="assistant-answer-line"
+            >
+              {{ line.text }}
+            </p>
+          </template>
+        </div>
+        <div
+          v-else-if="assistant.status === 'degraded_no_evidence'"
+          class="muted assistant-empty-hint"
+          data-testid="assistant-empty-hint"
+        >
+          {{ t('supplyChain.workspace.assistant.noEvidenceHint') }}
         </div>
       </div>
       <div
-        v-if="assistant.evidence.length"
+        v-if="assistantEvidenceCards.length"
+        class="assistant-evidence-section"
         data-testid="assistant-evidence"
       >
-        <div class="detail-label">
-          {{ t('supplyChain.workspace.assistant.evidence') }} ({{ assistant.evidence.length }})
+        <div class="assistant-section-head">
+          <span class="detail-label">
+            {{ t('supplyChain.workspace.assistant.evidence') }} ({{ assistantEvidenceCards.length }})
+          </span>
+          <span class="muted">{{ t('supplyChain.workspace.assistant.evidenceHint') }}</span>
         </div>
-        <div
-          v-for="entry in assistant.evidence"
-          :key="entry.ref"
-          class="evidence-line"
-        >
-          <CollapsibleText :text="entry.snippet || t('supplyChain.workspace.common.unset')" />
-          <span class="muted">{{ assistantSourceLabel(entry.source) }} · {{ assistantPermissionLabel(entry.permission_status) }}</span>
+        <div class="assistant-evidence-grid">
+          <article
+            v-for="entry in assistantEvidenceCards"
+            :key="entry.ref || `evidence-${entry.index}`"
+            class="assistant-evidence-card"
+            :class="{ 'is-cited': entry.cited }"
+            :data-testid="`assistant-evidence-card-${entry.index}`"
+          >
+            <div class="assistant-evidence-card-head">
+              <div class="assistant-tags">
+                <el-tag
+                  size="small"
+                  effect="plain"
+                >
+                  {{ assistantSourceLabel(entry.source) }}
+                </el-tag>
+                <el-tag
+                  v-if="assistantRoleLabel(entry.role)"
+                  size="small"
+                  :type="entry.role === 'buyer' ? 'primary' : 'success'"
+                  effect="light"
+                >
+                  {{ assistantRoleLabel(entry.role) }}
+                </el-tag>
+                <el-tag
+                  v-if="entry.cited"
+                  size="small"
+                  type="warning"
+                  effect="light"
+                  data-testid="assistant-evidence-cited"
+                >
+                  {{ t('supplyChain.workspace.assistant.cited') }}
+                </el-tag>
+              </div>
+              <span class="muted">{{ assistantPermissionLabel(entry.permission_status) }}</span>
+            </div>
+            <template v-if="hasStructuredAssistantEvidence(entry)">
+              <div
+                v-if="entry.title"
+                class="assistant-evidence-title"
+              >
+                {{ entry.title }}
+              </div>
+              <div
+                v-if="entry.customer_name"
+                class="assistant-evidence-customer"
+              >
+                <span class="muted">{{ t('supplyChain.workspace.common.customerName') }}：</span>
+                <span>{{ readableCustomerName(entry.customer_name, '') }}</span>
+              </div>
+              <dl
+                v-if="assistantSpecification(entry) || entry.price || entry.item_state || entry.knowledge_field"
+                class="assistant-fields"
+              >
+                <div
+                  v-if="assistantSpecification(entry)"
+                  class="assistant-field is-wide"
+                >
+                  <dt>{{ t('supplyChain.workspace.common.specification') }}</dt>
+                  <dd>{{ assistantSpecification(entry) }}</dd>
+                </div>
+                <div
+                  v-if="entry.price"
+                  class="assistant-field"
+                >
+                  <dt>{{ t('supplyChain.workspace.common.price') }}</dt>
+                  <dd>{{ entry.price }}</dd>
+                </div>
+                <div
+                  v-if="entry.item_state"
+                  class="assistant-field"
+                >
+                  <dt>{{ t('supplyChain.workspace.common.status') }}</dt>
+                  <dd>{{ entry.item_state }}</dd>
+                </div>
+                <div
+                  v-if="entry.knowledge_field"
+                  class="assistant-field is-wide"
+                >
+                  <dt>{{ t('supplyChain.workspace.assistant.knowledgeField') }}</dt>
+                  <dd>{{ entry.knowledge_field }}</dd>
+                </div>
+                <div
+                  v-if="entry.knowledge_field || entry.knowledge_value"
+                  class="assistant-field is-wide"
+                >
+                  <dt>{{ t('supplyChain.workspace.assistant.knowledgeValue') }}</dt>
+                  <dd>{{ entry.knowledge_value || t('supplyChain.workspace.common.unset') }}</dd>
+                </div>
+              </dl>
+              <div
+                v-if="entry.kind === 'match' && (entry.counterpart_title || entry.counterpart_customer_name || entry.counterpart_specification || entry.counterpart_price)"
+                class="assistant-counterpart"
+              >
+                <div class="assistant-counterpart-title">
+                  {{ t('supplyChain.workspace.common.counterpart') }}
+                </div>
+                <div
+                  v-if="entry.counterpart_title"
+                  class="assistant-counterpart-name"
+                >
+                  {{ entry.counterpart_title }}
+                </div>
+                <div
+                  v-if="entry.counterpart_customer_name"
+                  class="assistant-evidence-customer"
+                >
+                  <span class="muted">{{ t('supplyChain.workspace.common.customerName') }}：</span>
+                  <span>{{ readableCustomerName(entry.counterpart_customer_name, '') }}</span>
+                </div>
+                <dl
+                  v-if="assistantCounterpartSpecification(entry) || entry.counterpart_price"
+                  class="assistant-fields"
+                >
+                  <div
+                    v-if="assistantCounterpartSpecification(entry)"
+                    class="assistant-field is-wide"
+                  >
+                    <dt>{{ t('supplyChain.workspace.common.specification') }}</dt>
+                    <dd>{{ assistantCounterpartSpecification(entry) }}</dd>
+                  </div>
+                  <div
+                    v-if="entry.counterpart_price"
+                    class="assistant-field"
+                  >
+                    <dt>{{ t('supplyChain.workspace.common.price') }}</dt>
+                    <dd>{{ entry.counterpart_price }}</dd>
+                  </div>
+                </dl>
+              </div>
+              <div
+                v-if="entry.excerpt"
+                class="assistant-excerpt"
+              >
+                <div class="assistant-section-label">
+                  {{ t('supplyChain.workspace.common.excerpt') }}
+                </div>
+                <CollapsibleText
+                  :text="entry.excerpt"
+                  :max-length="160"
+                />
+              </div>
+              <div
+                v-if="entry.kind === 'source' && (entry.author_name || entry.account_name || readableEvidenceTime(entry.occurred_at))"
+                class="assistant-source-meta muted"
+              >
+                <span v-if="entry.author_name">{{ t('supplyChain.workspace.common.author') }}：{{ entry.author_name }}</span>
+                <span v-if="entry.account_name">{{ t('supplyChain.workspace.common.account') }}：{{ entry.account_name }}</span>
+                <span v-if="readableEvidenceTime(entry.occurred_at)">{{ t('supplyChain.workspace.common.sourceTime') }}：{{ readableEvidenceTime(entry.occurred_at) }}</span>
+              </div>
+            </template>
+            <CollapsibleText
+              v-if="assistantEvidenceShowsSnippet(entry)"
+              :text="entry.snippet || t('supplyChain.workspace.common.unset')"
+              :max-length="160"
+            />
+            <div
+              v-if="entry.customer_id || (entry.session_id && entry.message_id)"
+              class="assistant-evidence-actions"
+            >
+              <el-button
+                v-if="entry.customer_id"
+                link
+                type="primary"
+                size="small"
+                :data-testid="`assistant-evidence-customer-${entry.index}`"
+                @click="navigateCustomer(entry.customer_id, assistantEvidenceNavigation(entry))"
+              >
+                {{ t('supplyChain.workspace.common.customer360') }}
+              </el-button>
+              <el-button
+                v-if="entry.session_id && entry.message_id"
+                link
+                type="primary"
+                size="small"
+                :data-testid="`assistant-evidence-message-${entry.index}`"
+                @click="navigateAssistantMessage(entry)"
+              >
+                {{ t('supplyChain.workspace.common.viewMessage') }}
+              </el-button>
+            </div>
+          </article>
         </div>
       </div>
     </el-card>
@@ -1790,6 +2011,14 @@ import {
   truncateDisplayText
 } from '@/utils/supplyChainDisplay'
 import CollapsibleText from '@/components/CollapsibleText.vue'
+import {
+  assistantAnswerLines as formatAssistantAnswerLines,
+  assistantEvidenceCards as buildAssistantEvidenceCards,
+  assistantEvidenceCounterpartSpecification,
+  assistantEvidenceShowsSnippet,
+  assistantEvidenceSpecification,
+  hasStructuredAssistantEvidence
+} from '@/utils/supplyChainAssistant'
 
 const props = defineProps({
   initialMode: { type: String, default: '' },
@@ -1818,8 +2047,44 @@ const assistant = reactive({
   status: '',
   answer: '',
   evidence: [],
+  citedRefs: [],
   error: ''
 })
+
+const assistantAnswerLines = computed(() => formatAssistantAnswerLines(assistant.answer))
+const assistantEvidenceCards = computed(() => buildAssistantEvidenceCards(assistant.evidence, assistant.citedRefs))
+const assistantCitedCount = computed(() => assistantEvidenceCards.value.filter(entry => entry.cited).length)
+const assistantSpecification = entry => assistantEvidenceSpecification(entry)
+const assistantCounterpartSpecification = entry => assistantEvidenceCounterpartSpecification(entry)
+
+function assistantStatusTagType(status) {
+  if (status === 'ok') return 'success'
+  if (status === 'model_unavailable') return 'danger'
+  return 'warning'
+}
+
+function assistantRoleLabel(role) {
+  if (role === 'buyer') return t('supplyChain.workspace.roles.buyer')
+  if (role === 'seller') return t('supplyChain.workspace.roles.seller')
+  return ''
+}
+
+function assistantEvidenceNavigation(entry) {
+  return {
+    source_account_id: entry?.account_id || '',
+    session_id: entry?.session_id || '',
+    message_id: entry?.message_id || '',
+    author_id: entry?.author_id || ''
+  }
+}
+
+function navigateAssistantMessage(entry) {
+  const query = {}
+  if (entry?.account_id) query.account_id = entry.account_id
+  if (entry?.session_id) query.conversation_id = entry.session_id
+  if (entry?.author_id) query.sender_id = entry.author_id
+  pushRoute({ path: '/messageHub/list', query })
+}
 
 function toggleAssistant() {
   assistant.open = !assistant.open
@@ -1860,11 +2125,13 @@ async function askAssistant() {
     assistant.status = payload?.status || ''
     assistant.answer = typeof payload?.text === 'string' ? payload.text : ''
     assistant.evidence = Array.isArray(payload?.evidence) ? payload.evidence : []
+    assistant.citedRefs = Array.isArray(payload?.cited_refs) ? payload.cited_refs : []
   } catch (error) {
     assistant.error = errorText(error, 'supplyChain.workspace.assistant.askFailed')
     assistant.status = ''
     assistant.answer = ''
     assistant.evidence = []
+    assistant.citedRefs = []
   } finally {
     assistant.loading = false
   }
@@ -3352,6 +3619,192 @@ onMounted(() => {
   color: #909399;
   text-align: center;
   font-size: 13px;
+}
+
+.assistant-result {
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid #e4e7ed;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.assistant-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.assistant-answer-body {
+  display: grid;
+  gap: 6px;
+}
+
+.assistant-answer-line {
+  margin: 0;
+  color: #303133;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.assistant-answer-line.is-list {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-left: 2px;
+}
+
+.assistant-answer-bullet {
+  color: #409eff;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+.assistant-empty-hint {
+  line-height: 1.6;
+}
+
+.assistant-evidence-section {
+  margin-top: 14px;
+}
+
+.assistant-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.assistant-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+.assistant-evidence-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e4e7ed;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.assistant-evidence-card.is-cited {
+  border-color: #f3d19e;
+  box-shadow: inset 3px 0 0 #e6a23c;
+}
+
+.assistant-evidence-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assistant-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assistant-evidence-title {
+  color: #303133;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.assistant-evidence-customer {
+  color: #606266;
+  line-height: 1.5;
+}
+
+.assistant-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+
+.assistant-field {
+  min-width: 0;
+}
+
+.assistant-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.assistant-field dt {
+  margin: 0 0 2px;
+  color: #909399;
+  font-size: 12px;
+}
+
+.assistant-field dd {
+  margin: 0;
+  color: #303133;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.assistant-counterpart {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px dashed #c0c4cc;
+  border-radius: 6px;
+  background: #fafcff;
+}
+
+.assistant-counterpart-title {
+  color: #409eff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.assistant-counterpart-name {
+  color: #303133;
+  font-weight: 600;
+}
+
+.assistant-excerpt {
+  padding: 8px 10px;
+  border-left: 3px solid #c0c4cc;
+  border-radius: 0 6px 6px 0;
+  background: #fafafa;
+}
+
+.assistant-section-label {
+  margin-bottom: 4px;
+  color: #909399;
+  font-size: 12px;
+}
+
+.assistant-source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.assistant-evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
 }
 
 @media (max-width: 900px) {
