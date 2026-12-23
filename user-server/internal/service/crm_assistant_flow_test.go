@@ -153,6 +153,24 @@ func TestSupplyChainAssistantLongKeywordRejectsLocationOnlyMatch(t *testing.T) {
 	}
 }
 
+func TestCRMAssistantExtractiveFallbackOnModelFailure(t *testing.T) {
+	for _, dispatcher := range []*fakeAssistantDispatcher{
+		{err: errors.New("provider reasoning only")},
+		{answer: "", refs: nil},
+		{answer: "模型回答", refs: []string{"not-in-evidence"}},
+	} {
+		model := NewCRMAssistantLLMModel(dispatcher)
+		evidence := []CRMAssistantEvidence{
+			{Ref: "item:1", Source: "supply_chain_items", ObjectType: "supply_chain_item", Role: "buyer", Title: "抖音投流", CustomerName: "甲客户", Price: "预算8000元", ItemState: "当前可见"},
+			{Ref: "source:1", Source: "message_hub", ObjectType: "source_evidence", Title: "抖音投流", CustomerName: "甲客户", Excerpt: "需要上海抖音投流"},
+		}
+		text, refs, err := model.Answer(context.Background(), "谁能承接抖音投流", evidence)
+		if err != nil || !strings.Contains(text, "授权证据整理") || !strings.Contains(text, "抖音投流") || len(refs) != 2 {
+			t.Fatalf("模型失败或空引用时应输出证据化兜底回答: text=%q refs=%v err=%v", text, refs, err)
+		}
+	}
+}
+
 func TestCRMAssistantPromptCapsEvidenceAndKeepsSourceExcerpts(t *testing.T) {
 	evidence := make([]CRMAssistantEvidence, 0, 16)
 	for i := 0; i < 12; i++ {

@@ -214,6 +214,69 @@ func crmAssistantModelPrompt(question string, evidence []CRMAssistantEvidence) (
 	return "员工问题：" + truncateCRMText(strings.TrimSpace(question), 500) + "\n可引用证据（evidence_refs 只能填写各条 ref 的原值）：" + string(encoded), nil
 }
 
+func crmAssistantExtractiveAnswer(evidence []CRMAssistantEvidence) (string, []string) {
+	selected := crmAssistantPromptEvidenceSelection(evidence)
+	if len(selected) == 0 {
+		return "", nil
+	}
+	lines := make([]string, 0, len(selected)+1)
+	lines = append(lines, "模型总结暂不可用，以下按授权证据整理：")
+	refs := make([]string, 0, len(selected))
+	for _, item := range selected {
+		if strings.TrimSpace(item.Ref) == "" {
+			continue
+		}
+		refs = append(refs, item.Ref)
+		typeLabel := crmAssistantPromptEvidenceType(item)
+		roleLabel := crmAssistantPromptRole(item.Role)
+		parts := make([]string, 0, 2)
+		if roleLabel != "" {
+			parts = append(parts, roleLabel)
+		}
+		parts = append(parts, typeLabel)
+		prefix := "[" + strings.Join(parts, "·") + "] "
+		switch {
+		case item.ObjectType == "supply_chain_match" || item.Source == "supply_chain_matches":
+			line := prefix + firstCRMAssistantText(item.Title, item.CustomerName, item.Price)
+			if counterpart := firstCRMAssistantText(item.CounterpartTitle, item.CounterpartCustomerName, item.CounterpartPrice); counterpart != "" {
+				line += "；匹配对方：" + counterpart
+			}
+			lines = append(lines, line)
+		case item.Excerpt != "":
+			line := prefix + firstCRMAssistantText(item.Title, item.CustomerName)
+			if excerpt := truncateCRMText(strings.TrimSpace(item.Excerpt), 120); excerpt != "" {
+				line += " 原话：" + excerpt
+			}
+			lines = append(lines, line)
+		case item.KnowledgeValue != "":
+			lines = append(lines, prefix+strings.TrimSpace(item.KnowledgeField)+"："+truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 120))
+		default:
+			line := prefix + firstCRMAssistantText(item.Title, item.CustomerName)
+			if detail := firstCRMAssistantText(item.Price, item.ItemState); detail != "" {
+				line += "（" + detail + "）"
+			}
+			if line == prefix {
+				line = prefix + truncateCRMText(strings.TrimSpace(item.Snippet), 120)
+			}
+			lines = append(lines, line)
+		}
+	}
+	if len(refs) == 0 {
+		return "", nil
+	}
+	return strings.Join(lines, "\n"), refs
+}
+
+func firstCRMAssistantText(values ...string) string {
+	parts := make([]string, 0, len(values))
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
 func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evidence []CRMAssistantEvidence) (string, []string, error) {
 	if m == nil || m.dispatcher == nil {
 		return "", nil, errors.New("模型调度器未装配")
@@ -235,14 +298,30 @@ func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evid
 	}
 	var output crmAssistantModelOutput
 	if _, err := m.dispatcher.DispatchStructured(ctx, request, &output); err != nil {
+		if text, refs := crmAssistantExtractiveAnswer(evidence); text != "" && len(refs) > 0 {
+			return text, refs, nil
+		}
 		return "", nil, err
+	}
+	knownRefs := make(map[string]bool, len(evidence))
+	for _, item := range evidence {
+		if strings.TrimSpace(item.Ref) != "" {
+			knownRefs[item.Ref] = true
+		}
 	}
 	answer := strings.TrimSpace(output.Answer)
 	refs := make([]string, 0, len(output.EvidenceRefs))
+	seen := make(map[string]bool, len(output.EvidenceRefs))
 	for _, ref := range output.EvidenceRefs {
 		ref = strings.TrimSpace(ref)
-		if ref != "" {
+		if ref != "" && knownRefs[ref] && !seen[ref] {
+			seen[ref] = true
 			refs = append(refs, ref)
+		}
+	}
+	if answer == "" || len(refs) == 0 {
+		if text, fallbackRefs := crmAssistantExtractiveAnswer(evidence); text != "" && len(fallbackRefs) > 0 {
+			return text, fallbackRefs, nil
 		}
 	}
 	return answer, refs, nil
