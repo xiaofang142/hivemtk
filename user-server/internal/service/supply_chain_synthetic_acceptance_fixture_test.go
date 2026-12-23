@@ -714,6 +714,39 @@ type scAcceptanceEvidenceSeed struct {
 
 func (fixture *scAcceptanceFixture) seedAcceptanceFacts() {
 	fixture.t.Helper()
+	fixture.seedFactsWithBudgetSource("B")
+}
+
+func (fixture *scAcceptanceFixture) seedMatchingFacts() {
+	fixture.t.Helper()
+	fixture.seedFactsWithBudgetSource("A")
+	fixture.addDeliveryEvidence("buyerAd", "buyerAdBudget", "上海线下投放")
+	fixture.addDeliveryEvidence("sellerAd", "sellerAd", "上海线下投放")
+	fixture.addDeliveryEvidence("buyerTutor", "buyerTutor", "线上周日晚上")
+	fixture.addDeliveryEvidence("sellerTutor", "sellerTutor", "线上英语家教")
+}
+
+func (fixture *scAcceptanceFixture) addDeliveryEvidence(itemKey, hubKey, quote string) {
+	fixture.t.Helper()
+	item := fixture.items[itemKey]
+	hub := fixture.hubs[hubKey]
+	if hub.AccountID != item.Item.SourceAccountID || !strings.Contains(hub.Content, quote) {
+		fixture.t.Fatalf("delivery evidence for %s does not match source %s", itemKey, hubKey)
+	}
+	evidence := model.SupplyChainItemEvidence{
+		ID: "scaccept-delivery-" + itemKey, TenantID: fixture.tenantID,
+		ItemID: item.Item.ID, ItemRevision: item.Item.CurrentRevision,
+		SourceType: "system_message", ChannelAccountID: hub.AccountID, ConversationID: hub.ConversationID,
+		SystemMessageID: uint64(hub.ID), ExternalEventID: fmt.Sprintf("hub:%d", hub.ID), AuthorID: hub.SenderID,
+		SupportedField: "location_remote", QuoteReference: quote, ContentHash: scAcceptanceHash(quote), OccurredAt: fixture.now,
+	}
+	fixture.create(fixture.ctx, &evidence)
+	item.Evidence = append(item.Evidence, evidence)
+	fixture.items[itemKey] = item
+}
+
+func (fixture *scAcceptanceFixture) seedFactsWithBudgetSource(budgetAccountKey string) {
+	fixture.t.Helper()
 	fixture.createCustomer(fixture.tenantID, fixture.ctx, "jia", "scaccept-customer-jia", "合成买方甲", fixture.accountIDs["A"], "美业")
 	fixture.createCustomer(fixture.tenantID, fixture.ctx, "yi", "scaccept-customer-yi", "合成卖方乙", fixture.accountIDs["D"], "美业")
 	fixture.createCustomer(fixture.tenantID, fixture.ctx, "ding", "scaccept-customer-ding", "合成买方丁", fixture.accountIDs["D"], "教育")
@@ -732,10 +765,10 @@ func (fixture *scAcceptanceFixture) seedAcceptanceFacts() {
 
 	fixture.createMessage("buyerAd", "A", "scaccept-conv-buyer-ad", fixture.customers["jia"].ID, fixture.customers["jia"].Name,
 		"我需要上海美业抖音信息流投放，预算人民币8000元每项目，12月21日开始。")
-	fixture.createMessage("buyerAdBudget", "B", "scaccept-conv-buyer-ad-budget", fixture.customers["jia"].ID, fixture.customers["jia"].Name,
+	fixture.createMessage("buyerAdBudget", budgetAccountKey, "scaccept-conv-buyer-ad-budget", fixture.customers["jia"].ID, fixture.customers["jia"].Name,
 		"补充说明预算上限还是8000元每项目，要求上海线下投放。")
 	fixture.createMessage("sellerAd", "D", "scaccept-conv-seller-ad", fixture.customers["yi"].ID, fixture.customers["yi"].Name,
-		"我们承接上海美业抖音信息流投放，12月20日起有档期，报价人民币7000元每项目。")
+		"我们承接上海美业抖音信息流投放，仅限上海线下投放，12月20日起有档期，报价人民币7000元每项目。")
 	fixture.createMessage("buyerTutor", "D", "scaccept-conv-buyer-tutor", fixture.customers["ding"].ID, fixture.customers["ding"].Name,
 		"孩子需要英语家教，线上周日晚上，预算人民币200元每小时。")
 	fixture.createMessage("sellerTutor", "B", "scaccept-conv-seller-tutor", fixture.customers["jia"].ID, fixture.customers["jia"].Name,

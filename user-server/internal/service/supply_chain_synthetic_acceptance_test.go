@@ -637,10 +637,31 @@ func TestSCAcceptancePersonalScopeQueryAndAssistantIsolation(t *testing.T) {
 	}
 }
 
+func TestSCAcceptanceUnverifiedDeliveryLeavesCategoryMismatchPending(t *testing.T) {
+	fixture := scAcceptanceNewBaseFixture(t)
+	fixture.grantSixAccountScope()
+	fixture.seedAcceptanceFacts()
+	denied := map[string]bool{fixture.items["sellerVenueE"].Item.ID: true}
+	_, result := fixture.runSingleMatchTask("buyerAd", denied, nil)
+	if len(result.Triggers) != 1 || result.Triggers[0].PendingCount != 1 || len(result.Pairs) != 2 {
+		t.Fatalf("expected one exact and one pending pair: %+v", result)
+	}
+	for _, pair := range result.Pairs {
+		if pair.SellerItemID == fixture.items["sellerTutor"].Item.ID {
+			if pair.FitClass != "pending" || pair.ContributionCreated != 0 ||
+				!strings.Contains(pair.QualificationJSON, service.SupplyChainMatchReasonCategoryMismatch) {
+				t.Fatalf("category mismatch must await confirmation: %+v", pair)
+			}
+			return
+		}
+	}
+	t.Fatal("missing pending tutor candidate")
+}
+
 func TestSCAcceptanceCrossAccountBidirectionalMatchingAndPreRankFiltering(t *testing.T) {
 	fixture := scAcceptanceNewBaseFixture(t)
 	scope := fixture.grantSixAccountScope()
-	fixture.seedAcceptanceFacts()
+	fixture.seedMatchingFacts()
 	deniedItem := fixture.items["sellerVenueE"].Item.ID
 	buyerAdID := fixture.items["buyerAd"].Item.ID
 	sellerAdID := fixture.items["sellerAd"].Item.ID
@@ -675,13 +696,24 @@ func TestSCAcceptanceCrossAccountBidirectionalMatchingAndPreRankFiltering(t *tes
 	if !skippedDenied {
 		t.Fatalf("denied candidate must be filtered before ranking, skipped=%+v", firstResult.SkippedCandidates)
 	}
+	deliveryMismatch := false
 	for _, candidate := range trigger.Candidates {
 		if candidate.SellerItemID == deniedItem || candidate.BuyerItemID == deniedItem {
 			t.Fatalf("denied candidate must not reach evaluated candidates: %+v", trigger.Candidates)
 		}
-		if candidate.SellerItemID == sellerTutorID && candidate.Status != service.SupplyChainMatchCandidateStatusExcluded {
-			t.Fatalf("category-mismatched candidate must be excluded with a reason: %+v", candidate)
+		if candidate.SellerItemID == sellerTutorID {
+			if candidate.Status != service.SupplyChainMatchCandidateStatusExcluded || candidate.Evaluation == nil {
+				t.Fatalf("incompatible delivery must be excluded: %+v", candidate)
+			}
+			for _, reason := range candidate.Evaluation.Reasons {
+				if reason.Code == service.SupplyChainMatchReasonDeliveryModeMismatch {
+					deliveryMismatch = true
+				}
+			}
 		}
+	}
+	if !deliveryMismatch {
+		t.Fatal("missing delivery conflict between onsite demand and online tutor")
 	}
 	deniedRequestSeen := false
 	for _, request := range authorizer.itemRequests {
@@ -793,7 +825,7 @@ func TestSCAcceptanceCrossAccountBidirectionalMatchingAndPreRankFiltering(t *tes
 func TestSCAcceptanceMultipleCanonicalPairsWithinOneAuthorizedScope(t *testing.T) {
 	fixture := scAcceptanceNewBaseFixture(t)
 	fixture.grantSixAccountScope()
-	fixture.seedAcceptanceFacts()
+	fixture.seedMatchingFacts()
 	deniedItems := map[string]bool{fixture.items["sellerVenueE"].Item.ID: true}
 	_, first := fixture.runSingleMatchTask("buyerAd", deniedItems, nil)
 	if first.Status != service.SupplyChainMatchRunStatusMatched || len(first.Pairs) != 1 {
@@ -816,10 +848,24 @@ func TestSCAcceptanceMultipleCanonicalPairsWithinOneAuthorizedScope(t *testing.T
 	}
 }
 
-func TestSCAcceptanceNotificationPublicationProjectionDispatchAndUnknown(t *testing.T) {
+func TestSCAcceptanceCrossAccountEvidenceRestrictsNotificationDetails(t *testing.T) {
 	fixture := scAcceptanceNewBaseFixture(t)
 	fixture.grantSixAccountScope()
 	fixture.seedAcceptanceFacts()
+	published := fixture.publishAcceptanceNotifications()
+	for _, event := range []repository.SupplyChainNotificationPublicationResult{*published.buyerResult, *published.sellerResult} {
+		recipient, ok := scAcceptanceFindPublicationRecipient(event.Notifications[0].Recipients, fixture.users["both"].ID)
+		if !ok || recipient.Projection.Kind != repository.SupplyChainNotificationPublicationViewSafeTask ||
+			recipient.Projection.Buyer != nil || recipient.Projection.Seller != nil {
+			t.Fatalf("cross-account budget evidence must restrict details even for a shared owner: %+v", recipient)
+		}
+	}
+}
+
+func TestSCAcceptanceNotificationPublicationProjectionDispatchAndUnknown(t *testing.T) {
+	fixture := scAcceptanceNewBaseFixture(t)
+	fixture.grantSixAccountScope()
+	fixture.seedFactsWithBudgetSource("A")
 	published := fixture.publishAcceptanceNotifications()
 	if published.pairID != scAcceptancePairID(fixture.tenantID, fixture.items["buyerAd"].Item.ID, 1, fixture.items["sellerAd"].Item.ID, 1) {
 		t.Fatalf("published pair ID mismatch: %s", published.pairID)
@@ -1505,7 +1551,7 @@ func TestSCAcceptanceEmployeeActionsAndReadonlyTrace(t *testing.T) {
 func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testing.T) {
 	fixture := scAcceptanceNewBaseFixture(t)
 	oldScope := fixture.grantSixAccountScope()
-	fixture.seedAcceptanceFacts()
+	fixture.seedMatchingFacts()
 	deniedItem := fixture.items["sellerVenueE"].Item.ID
 	_, initialRun := fixture.runSingleMatchTask("buyerAd", map[string]bool{deniedItem: true}, nil)
 	if initialRun.Status != service.SupplyChainMatchRunStatusMatched ||
@@ -1529,6 +1575,10 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	})
 	if err != nil {
 		t.Fatalf("create synthetic binding G: %v", err)
+	}
+	agentGroupID := repository.SupplyChainAgentAutoGroupID(fixture.tenantID, fixture.agent.ID)
+	if bindingG.AccountGroupID != agentGroupID || bindingG.AccountGroupVersion != 1 || bindingG.Enabled {
+		t.Fatalf("new binding G must start disabled in the agent group: %+v", bindingG)
 	}
 	groupService := service.NewSupplyChainAccountGroupService(repository.NewSupplyChainAccountGroupRepositoryWithDB(fixture.db))
 	accountIDs := make([]string, 0, len(scAcceptanceAccountKeys)+1)
@@ -1635,8 +1685,9 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 		t.Fatalf("enable synthetic binding G: %v", err)
 	}
 	fixture.bindings["G"] = *enabledBindingG
-	if bindingG.AccountGroupID != "" || bindingG.AccountGroupVersion != 0 || bindingG.Enabled {
-		t.Fatalf("new binding G must start disabled without group, got %+v", bindingG)
+	if !enabledBindingG.Enabled || enabledBindingG.AccountGroupID != agentGroupID ||
+		enabledBindingG.Version != currentBindingG.Version+1 {
+		t.Fatalf("binding G must be explicitly enabled in the agent group: %+v", enabledBindingG)
 	}
 	scopeService := service.NewSupplyChainScopeAdminService(scopeRepository, repository.NewChannelAccountRepositoryWithDB(fixture.db))
 	newScope, err := scopeService.Grant(fixture.ctx, admin.ID, service.SupplyChainScopeGrantRequest{
@@ -1646,7 +1697,8 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 	if err != nil {
 		t.Fatalf("explicit new scope grant with account G failed: %v", err)
 	}
-	if newScope.ID == oldScope.ID || newScope.GroupVersion != fixture.group.Version ||
+	if newScope.ID == oldScope.ID || newScope.GrantedToGroupID != agentGroupID ||
+		newScope.GroupVersion != enabledBindingG.AccountGroupVersion || newScope.Status != model.SupplyChainStatusActive ||
 		newScope.Version != 1 || !scAcceptanceSameStringSet(newScope.AccountIDsJSON, accountIDs) {
 		t.Fatalf("new scope grant mismatch: %+v", newScope)
 	}
@@ -1674,7 +1726,7 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 
 	fixture.createCustomer(fixture.tenantID, fixture.ctx, "g", "scaccept-customer-g", "合成卖方庚", fixture.accountIDs["G"], "美业")
 	fixture.createMessage("sellerTutorG", "G", "scaccept-conv-seller-g", fixture.customers["g"].ID, fixture.customers["g"].Name,
-		"承接上海美业抖音信息流投放，报价人民币7000元每项目。")
+		"承接上海美业抖音信息流投放，仅限上海线下投放，报价人民币7000元每项目。")
 	fixture.createItem(fixture.ctx, fixture.tenantID, "sellerTutorG", model.SupplyChainRoleSeller,
 		"g", fixture.accountIDs["G"],
 		model.SupplyChainItemRevision{
@@ -1700,6 +1752,8 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 		},
 		[]scAcceptanceEvidenceSeed{{Key: "buyerAdNew", HubKey: "buyerAd", Field: "title", Quote: "上海美业抖音信息流投放"}},
 	)
+	fixture.addDeliveryEvidence("buyerAdNew", "buyerAdBudget", "上海线下投放")
+	fixture.addDeliveryEvidence("sellerTutorG", "sellerTutorG", "上海线下投放")
 	newTask := model.SupplyChainTask{
 		ID: "scaccept-task-new-scope", TenantID: fixture.tenantID,
 		EventID:         "scaccept-event-buyer-ad-new-scope",
