@@ -26,7 +26,6 @@
   "reviewFailed": "审核标签建议失败",
   "chooseVocabulary": "请选择词表中的规范标签",
   "vocabularyVersion": "词表版本：{version}",
-  "verifiedEvidence": "已核验证据：{ids}",
   "legacyEvidenceMissing": "历史记录缺少可核验的本人证据",
   "sourceUnavailable": "原始消息已删除或无法核验",
   "manualTag": "人工标签",

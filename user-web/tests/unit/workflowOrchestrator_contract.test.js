@@ -164,7 +164,7 @@ describe('工作流版本与画布', () => {
     await wrapper.get('.properties input').setValue('更新入口')
     await button('保存').trigger('click')
     await settle(wrapper)
-    expect(http.put).toHaveBeenCalledWith(`${versionsPath}/11`, expect.objectContaining({ changelog: '保留变更记录' }))
+    expect(http.put).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11`, expect.objectContaining({ changelog: '保留变更记录' }), { _silent: true })
     expect(wrapper.get('.node-label').text()).toBe('更新入口')
   })
 
@@ -190,11 +190,11 @@ describe('工作流版本与画布', () => {
     expect(http.put).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11`, expect.objectContaining({
       definition: { nodes: [expect.objectContaining({ config: { source: 'manual' } })], edges: [] },
       changelog: draft.changelog
-    }))
+    }), { _silent: true })
     versions.unshift(published)
     update.resolve()
     await settle(wrapper)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 5 })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 5 }, { _silent: true })
     expect(wrapper.get('.node-label').text()).toBe('草稿入口')
     expect(button('发布此版本')).toBeUndefined()
   })
@@ -239,7 +239,7 @@ describe('工作流版本与画布', () => {
     await button('发布此版本').trigger('click')
     await settle(wrapper)
     expect(http.put.mock.calls[0][1].expected_revision).toBe(0)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 1 })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 1 }, { _silent: true })
     expect(draft.revision).toBe(2)
     expect(draft.status).toBe('published')
   })
@@ -263,7 +263,7 @@ describe('工作流版本与画布', () => {
     await button('发布此版本').trigger('click')
     await settle(wrapper)
     expect(http.put).not.toHaveBeenCalled()
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 4 })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 4 }, { _silent: true })
   })
 
   it('保存原子比较返回409时不发布、不重试，保留本地画布与离开保护', async () => {
@@ -303,7 +303,7 @@ describe('工作流版本与画布', () => {
     await button('发布此版本').trigger('click')
     await settle(wrapper)
     expect(http.put).toHaveBeenCalledTimes(1)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 5 })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 5 }, { _silent: true })
     expect(wrapper.get('.node-label').text()).toBe('我确认的稿件')
     expect(ElMessage.success).not.toHaveBeenCalled()
     expect(button('保存为新版本').element.disabled).toBe(false)
@@ -317,7 +317,7 @@ describe('工作流版本与画布', () => {
     http.post.mockRejectedValueOnce(Object.assign(new Error('草稿已变更'), { status: 409 }))
     await button('发布', wrapper.get('.el-table__row')).trigger('click')
     await settle(wrapper)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 4 })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 4 }, undefined)
     expect(draft.status).toBe('draft')
     expect(ElMessage.success).not.toHaveBeenCalled()
   })
@@ -327,7 +327,7 @@ describe('工作流版本与画布', () => {
     await openPage(listPath)
     await button('发布', wrapper.get('.el-table__row')).trigger('click')
     await settle(wrapper)
-    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 0 })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${versionsPath}/11/publish`, { expected_revision: 0 }, undefined)
     expect(draft.status).toBe('published')
   })
 

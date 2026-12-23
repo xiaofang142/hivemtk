@@ -26,7 +26,6 @@
   "reviewFailed": "Failed to review tag suggestion",
   "chooseVocabulary": "Choose a canonical tag from the vocabulary",
   "vocabularyVersion": "Vocabulary version: {version}",
-  "verifiedEvidence": "Verified evidence: {ids}",
   "legacyEvidenceMissing": "Legacy record has no verifiable first-party evidence",
   "sourceUnavailable": "Source message was deleted or cannot be verified",
   "manualTag": "Manual tag",
