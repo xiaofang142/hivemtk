@@ -792,7 +792,14 @@ func decodeSupplyChainFlexibleStringSlice(raw json.RawMessage) ([]string, error)
 		return nil, nil
 	}
 	if trimmed[0] != '[' {
-		return nil, errors.New("string array field required")
+		value, err := decodeSupplyChainFlexibleString(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(value) == "" {
+			return nil, nil
+		}
+		return []string{value}, nil
 	}
 	var items []json.RawMessage
 	if err := json.Unmarshal(trimmed, &items); err != nil {

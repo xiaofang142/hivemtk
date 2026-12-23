@@ -94,6 +94,34 @@ func TestSupplyChainExtractionModelRepairsDuplicateAndInvalidSpecifications(t *t
 	}
 }
 
+func TestSupplyChainExtractionModelAcceptsScalarConstraintListFields(t *testing.T) {
+	content := "需要上海浦东钟表维修上门服务，每次预算320元，周末可以上门。"
+	message := SupplyChainExtractionModelMessage{
+		ID: 198810, Ref: "hub:198810", AuthorID: "sc-tutor-47", OccurredAt: time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC),
+		Content: content,
+	}
+	payload := `{"buyers":[{"title":"上海浦东钟表维修上门服务","product_service_type":"钟表维修","description":"需要上海浦东钟表维修上门服务，每次预算320元，周末可以上门","specifications":[{"name":"地区","value":"上海浦东"}],"price":"每次预算320元","time_window":"周末可以上门","constraints":{"preferences":"周末上门","hard_constraints":"预算不超过320元","attributes":"上海浦东"},"evidence":[{"field":"title","quote":"上海浦东钟表维修上门服务","message_ref":"hub:198810"},{"field":"product_service_type","quote":"钟表维修","message_ref":"hub:198810"},{"field":"description","quote":"需要上海浦东钟表维修上门服务，每次预算320元，周末可以上门","message_ref":"hub:198810"},{"field":"specifications.地区","quote":"上海浦东","message_ref":"hub:198810"},{"field":"price","quote":"每次预算320元","message_ref":"hub:198810"},{"field":"time_window","quote":"周末可以上门","message_ref":"hub:198810"},{"field":"constraints","quote":"周末可以上门","message_ref":"hub:198810"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{content: payload}
+	llmModel := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := SupplyChainExtractionModelInput{
+		TenantID: 18, TaskID: "task-scalar-constraints", AgentID: 5, AgentConfigurationVersion: 1,
+		Messages: []SupplyChainExtractionModelMessage{message},
+	}
+	output, err := llmModel.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("scalar constraint list fields must decode without schema failure: %v", err)
+	}
+	if len(dispatcher.requests) != 1 || len(output.Buyers) != 1 || output.Buyers[0].Constraints == nil {
+		t.Fatalf("scalar constraints must produce one parsed buyer in one attempt: requests=%d output=%+v", len(dispatcher.requests), output)
+	}
+	constraints := output.Buyers[0].Constraints
+	if len(constraints.Preferences) != 1 || constraints.Preferences[0] != "周末上门" ||
+		len(constraints.HardConstraints) != 1 || constraints.HardConstraints[0] != "预算不超过320元" ||
+		len(constraints.Attributes) != 1 || constraints.Attributes[0] != "上海浦东" {
+		t.Fatalf("scalar constraints must become single-item lists: %+v", constraints)
+	}
+}
+
 func TestSupplyChainExtractionModelRejectsEmptyCoreMaterialAndRepairsControlQuote(t *testing.T) {
 	content := "需要上海美业\n抖音投放"
 	messages := []SupplyChainExtractionModelMessage{{
