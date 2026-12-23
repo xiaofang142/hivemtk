@@ -2882,3 +2882,35 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 权限与旅程 API：管理员质量聚合 200；受限员工质量聚合 403、items/customer360 受限空结果；负责人 quality 403、通知详情 404 隔离；最新钟表匹配站内通知 `scn-24afd4168fe15fffad71593fac6f5f8e` 负责人详情 200 `kind=full`、状态 `unhandled`、价格理由“币种、单位与计费口径一致，价格可比且在预算内”，受限员工详情 404；负责人执行 `opened/read/claimed/contacted/resolved` 全部 200，最终 `resolved` 且 `notification_read=true`，时间线记录完整。
 - 精确复现压测：全新前缀 `r5-20261223-101422` 连续发送 8 条与失败完全相同的多条目广告需求（8 个独立会话）；8/8 任务 `completed`，生成 16 个条目（每条任务 2 个），无失败、无 `evidence_invalid`。
 - 边界记录：r4 中 6 条无任何上下文的纯解决句（“抖音投流已经找到了，剪辑预算也改好了。”）模型返回空数组，触发 `empty output with demand or supply cue` 守卫并重试后 `model_output_invalid`（非 `evidence_invalid`）；该守卫用于防止模型漏抽含需求/预算修正的真实条目，未放宽。完整会话上下文中的投流解决句已在上述 r5 回归中成功关联并置为 `fulfilled`。
+
+## 2026-12-23 全链路线上反复回归：三项修复与最终 80/80 验证
+
+### 发现、修复与测试
+
+- `84dc5e9bf fix(supply-chain): resolve unique conversation item on generic completion`：线上 `r3-20261223-101013` 的 `tutor_resolved_math-9` 已 `completed` 但生成 0 条目：模型回显历史需求且关联意图为 `create_new`，策略未把唯一同会话条目的泛化解决句关联到既有条目。修复后：同会话仅 1 个既有条目时，`Resolved`/`Withdrawal` 可关联该条目并更新状态；纠错分支同会话唯一条目也可作为关联回退；多条目歧义仍 fail-closed。单测 `TestBuildSupplyChainTaskDraftsResolvesSingleConversationItemFromHistoryEcho` 覆盖唯一解决/撤回及多条目歧义不更新；全量 `go test ./internal/service -run SupplyChain -count=1` PASS。
+- `89cca3693 fix(supply-chain): accept scalar constraint list fields from model`：线上 `fc-20261223-105820-tutor_turn1-3` 因 `model_output_invalid` 失败；日志 3 次模型尝试均 `schema_decode_failed; string array field required`，根因是模型把 `constraints` 下的字符串数组字段返回为单个字符串。`decodeSupplyChainFlexibleStringSlice` 现对非数组输入按灵活字符串解码，空值返回空列表，标量转单元素切片，对象仍报错。单测 `TestSupplyChainExtractionModelAcceptsScalarConstraintListFields` 覆盖；全量 SupplyChain 服务测试 PASS。
+- `6ae48d406 fix(supply-chain): continue related unique conversation item`：全新前缀 `fc-20261223-111156` 中 `tutor_turn1` 与 `tutor_turn2` 生成两个买家条目：turn1 标题归一化 12 个二元组，turn2 标题归一化 14 个二元组，共享 10 个（Jaccard 0.625 < 0.7），未命中既有标题关联阈值而被当作新条目；随后泛化解决句因同会话出现两条候选而 fail-closed，任务 `completed` 但生成 0 task_items。修复：新增 `supplyChainTitleRelated` 重叠系数判定（共享二元组至少 3 且覆盖较短标题 ≥60%），仅在同会话唯一既有条目、状态 active/review_required、无新增条目提示词、决策为需求/续写时启用，不降低全局标题阈值；单测 `TestBuildSupplyChainTaskDraftsContinuesUniqueConversationItemWithRelatedTitle` 覆盖同标题续写关联、同会话不同需求不合并、`另外` 新增不合并；全量 SupplyChain 服务测试 PASS（74.2s）。
+
+### 发布证据
+
+- 三次链 A 发布均从干净 detached worktree 执行，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`，健康检查与默认口令探针 GREEN，无前端改动，线上前端保持 buildId `9f3594661-1797991160618`。
+- `84dc5e9bf`：部署 `2026-12-23T10:46:33+08:00`，二进制 sha256 前缀 `e60f39e9a7932cc6…`，容器启动 `2026-12-23T02:46:19.548943387Z`，回滚点 `user-server.bak-20261223-104331`。
+- `89cca3693`：部署 `2026-12-23T11:11` 前后，镜像 `sha256:b252be508bb3241b5417645f717df4f11a41d18b986f08319277bd976f92576b`，二进制 sha256 前缀 `ef929a8159e774c3…`，容器启动 `2026-12-23T03:11:36.657696381Z`，回滚点 `user-server.bak-20261223-110941`。
+- `6ae48d406`：部署 `2026-12-23T11:34:39+08:00`，二进制 sha256 `fb23b180a0167c1800a77aa5cc030acf9e982bb8349f8348e19d1d0dc5bd22c3`，镜像 `sha256:d8e9a33bdcf041f7e74b64ae696f9ec8b67972540e56b163ae9e315dac7be06c`，容器启动 `2026-12-23T03:34:23.038317703Z`，回滚点 `user-server.bak-20261223-113049`。
+
+### 最终全新线上全链路数据（`fc-20261223-114241`）
+
+- 脚本 `fullchain_round.py` 分阶段上报 11 个业务事件，并把 `watch_buy` 用完全相同的 event_id 重发一次；最终 **80/80 检查通过、0 失败**，报告 `fc-20261223-114241_fullchain_report.json`。重复事件 ACK `duplicate`，任务总数保持 11；11/11 任务 `completed`，无 `failure_code`。
+- 首阶段 7 个事件均 completed，生成 8 个条目：广告买家 2、广告卖家 2、家教买家 1、家教卖家 1、钟表买家 1、钟表卖家 1。
+- 最终 8 个条目与修订：
+  - 广告买家信息流投放 `a38af87e…`：`fulfilled` rev2，6000/项目，标题保留“上海美业抖音信息流投放”，规格保留地域上海/平台抖音/行业美业。
+  - 广告买家短视频剪辑 `c2efe0ad…`：`review_required` rev2，更正后 2800/项目，规格保留地域上海/数量20条/行业美业。
+  - 广告卖家 `e04f1062…`（信息流投放）与 `7ef82dbf…`（短视频剪辑）：均 `active` rev1，5500/项目与 2400/批。
+  - 家教买家 `5be62007…`：两轮续写同一条目，泛化解决句仍关联同一条目至 `fulfilled` rev3，220/小时，规格保留年级初中/科目数学/授课形式一对一。
+  - 家教卖家 `7ac8207f…`：报价更正同一条目 `review_required` rev2，230/小时。
+  - 钟表买家 `13f82364…` 与卖家 `e2fa6ec0…`：均 `active` rev1，320/次与 280/次。
+- 撮合与通知：首阶段生成 6 组新条目间匹配对（4 组广告/家教相关 + 1 组家教 + 1 组钟表），全部 `notified`；阶段二更正/解决后 5 组非钟表匹配对全部 `invalidated`，仅钟表匹配对 `031edca7…` 保持 `notified`，`fit_class=pending`，价格理由“币种、单位与计费口径一致，价格可比且在预算内”。
+- 钟表匹配对 4 条通知/投递（收件人 5493 feishu 用户18、5494 in_app 用户18、5495 in_app 用户200、5496 wecom 用户18）全部 `sent`，outbox 无失败；负责人详情 200 `kind=full`、初始 `employee_state=unhandled`，受限员工详情被拒绝；负责人依次 `opened/read/claimed/contacted/resolved` 全部 200，最终 `resolved` 且已读，时间线完整。
+- 权限、查询与追踪：管理员配置/质量聚合/匹配范围/通知分组均 200，负责人与受限员工访问管理接口 403；负责人 items/search/customer360/chat/customer-tags/lead-marks 均 200 且命中本轮钟表条目，投影 customer_id 全部为规范 UUID；受限员工查询为空/受限，customer-tags 403；管理员 trace 200 并包含本轮事件，负责人 trace 403。
+- 质量聚合：本轮前后失败任务总数保持 34（evidence_invalid 5、model_output_invalid 28、model_timeout 1），任务完成数 177→188；投递失败保持 100，通知 sent 3532→4114，outbox sent 4515→5291，确认本轮新增 11 任务与全部通知零新增失败。
+- 过程观测：阶段一 7 条目触发大量与租户历史条目的撮合及外发通知，outbox 以每批 50 条处理，曾出现短暂 pending 积压后全部 sent，属积压时延而非卡死；脚本等待窗口已放宽到 420s。最终回归为代表性多行业全链路场景，不宣称覆盖所有行业/渠道/模型矩阵。
