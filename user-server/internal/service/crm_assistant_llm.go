@@ -45,18 +45,11 @@ type crmAssistantPromptEvidence struct {
 	Summary        string                         `json:"summary,omitempty"`
 }
 
-const crmAssistantSystemPrompt = `你是供应链工作台的只读问答助手，只能依据“可引用证据”回答员工问题。
-规则：
-1. 只能使用证据中明确出现的事实，禁止使用外部知识或猜测，禁止编造客户、价格、时间、数量、资质、联系方式或引用。
-2. 只选择与员工问题直接相关的证据回答；与问题无关或仅弱相关的证据不要写入回答，也不要引用。
-3. 回答先给结论，再用“1. 2. 3.”或“-”分点列出关键信息；使用简洁中文，金额、单位、日期、状态必须与证据原文一致。
-4. 回答正文不要输出 ref 原串、客户ID、条目ID、会话ID、消息ID等技术标识；把引用的 ref 原值填入 evidence_refs。
-5. 证据存在冲突时并列说明差异并分别引用；证据不足以回答时 answer 必须为空字符串且 evidence_refs 为空数组。
-6. 输出严格 JSON：{"answer":"回答","evidence_refs":["ref1","ref2"]}。`
+const crmAssistantSystemPrompt = `你是供应链工作台的只读问答助手。只能依据“可引用证据”回答，禁止编造证据外信息，禁止输出思考过程。只选择与问题直接相关的证据，无关证据不要引用；证据不足时 answer 填空字符串、evidence_refs 为空数组。回答简洁中文分点，金额、单位、日期与证据一致；回答正文不要输出 ref 原串或内部ID，并把引用的 ref 填入 evidence_refs。只输出严格 JSON：{"answer":"回答","evidence_refs":["ref"]}。`
 
 const (
-	crmAssistantPromptMaxEvidence        = 12
-	crmAssistantPromptMaxPrimaryEvidence = 8
+	crmAssistantPromptMaxEvidence        = 8
+	crmAssistantPromptMaxPrimaryEvidence = 6
 )
 
 func NewCRMAssistantLLMModel(dispatchers ...crmAssistantStructuredDispatcher) *CRMAssistantLLMModel {
@@ -123,19 +116,19 @@ func crmAssistantPromptEvidenceRow(item CRMAssistantEvidence) crmAssistantPrompt
 		Role:           crmAssistantPromptRole(item.Role),
 		Title:          truncateCRMText(strings.TrimSpace(item.Title), 90),
 		Customer:       truncateCRMText(strings.TrimSpace(item.CustomerName), 70),
-		Specification:  truncateCRMText(strings.TrimSpace(item.Specification), 200),
-		Price:          truncateCRMText(strings.TrimSpace(item.Price), 90),
-		ItemState:      truncateCRMText(strings.TrimSpace(item.ItemState), 50),
-		Excerpt:        truncateCRMText(strings.TrimSpace(item.Excerpt), 160),
-		KnowledgeField: truncateCRMText(strings.TrimSpace(item.KnowledgeField), 50),
-		KnowledgeValue: truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 160),
+		Specification:  truncateCRMText(strings.TrimSpace(item.Specification), 140),
+		Price:          truncateCRMText(strings.TrimSpace(item.Price), 80),
+		ItemState:      truncateCRMText(strings.TrimSpace(item.ItemState), 40),
+		Excerpt:        truncateCRMText(strings.TrimSpace(item.Excerpt), 120),
+		KnowledgeField: truncateCRMText(strings.TrimSpace(item.KnowledgeField), 40),
+		KnowledgeValue: truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 120),
 	}
 	if item.CounterpartTitle != "" || item.CounterpartCustomerName != "" || item.CounterpartSpecification != "" || item.CounterpartPrice != "" {
 		row.Counterpart = &crmAssistantPromptCounterpart{
 			Customer:      truncateCRMText(strings.TrimSpace(item.CounterpartCustomerName), 70),
 			Title:         truncateCRMText(strings.TrimSpace(item.CounterpartTitle), 90),
-			Specification: truncateCRMText(strings.TrimSpace(item.CounterpartSpecification), 160),
-			Price:         truncateCRMText(strings.TrimSpace(item.CounterpartPrice), 90),
+			Specification: truncateCRMText(strings.TrimSpace(item.CounterpartSpecification), 120),
+			Price:         truncateCRMText(strings.TrimSpace(item.CounterpartPrice), 80),
 		}
 	}
 	hasStructured := row.Title != "" || row.Customer != "" || row.Excerpt != "" || row.KnowledgeValue != "" || row.Counterpart != nil
@@ -192,7 +185,7 @@ func crmAssistantModelPrompt(question string, evidence []CRMAssistantEvidence) (
 	if err != nil {
 		return "", err
 	}
-	return "员工问题：" + truncateCRMText(strings.TrimSpace(question), 500) + "\n可引用证据（JSON 数组，evidence_refs 只能填写各条 ref 的原值）：" + string(encoded), nil
+	return "问题：" + truncateCRMText(strings.TrimSpace(question), 500) + "\n可引用证据（evidence_refs 只能填写各条 ref 的原值）：" + string(encoded), nil
 }
 
 func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evidence []CRMAssistantEvidence) (string, []string, error) {

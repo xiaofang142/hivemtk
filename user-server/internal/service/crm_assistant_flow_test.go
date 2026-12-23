@@ -151,16 +151,16 @@ func TestCRMAssistantPromptCapsEvidenceAndKeepsSourceExcerpts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构建提示词失败: %v", err)
 	}
-	if got := strings.Count(prompt, `"ref":`); got != 12 {
-		t.Fatalf("提示词证据数应封顶 12，实际 %d", got)
+	if got := strings.Count(prompt, `"ref":`); got != 8 {
+		t.Fatalf("提示词证据数应封顶 8，实际 %d", got)
 	}
-	for _, want := range []string{`"ref":"item:a"`, `"ref":"item:h"`, `"ref":"source:a"`, `"ref":"source:d"`} {
+	for _, want := range []string{`"ref":"item:a"`, `"ref":"item:f"`, `"ref":"source:a"`, `"ref":"source:b"`} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("提示词应保留结构化条目与原文摘录 %s: %s", want, prompt)
 		}
 	}
-	if strings.Contains(prompt, `"ref":"item:i"`) || strings.Contains(prompt, `"ref":"item:l"`) {
-		t.Fatalf("提示词不应塞入全部主证据: %s", prompt)
+	if strings.Contains(prompt, `"ref":"item:g"`) || strings.Contains(prompt, `"ref":"item:l"`) || strings.Contains(prompt, `"ref":"source:c"`) {
+		t.Fatalf("提示词不应塞入全部证据: %s", prompt)
 	}
 }
 
