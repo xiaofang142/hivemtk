@@ -119,7 +119,7 @@
             :key="`${group.key}-${row.key}`"
             class="quality-row"
           >
-            <span>{{ row.key }}</span>
+            <span>{{ qualityStatusLabel(row.key) }}</span>
             <strong>{{ row.count }}</strong>
           </div>
         </div>
@@ -750,7 +750,12 @@ import { channelAccountApi } from '@/api/channelAccount'
 import { listSystemUsers } from '@/api/systemUser'
 import * as supplyChainApi from '@/api/supplyChain'
 
-const { t } = useI18n({ useScope: 'global' })
+const { t, te } = useI18n({ useScope: 'global' })
+
+function qualityStatusLabel(key) {
+  const labelKey = `supplyChain.quality.status.${key}`
+  return te(labelKey) ? t(labelKey) : key
+}
 
 const qualitySummary = ref(null)
 const qualityLoading = ref(false)
