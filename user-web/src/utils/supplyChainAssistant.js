@@ -24,12 +24,31 @@ export function assistantEvidenceKind(entry) {
   return sourceKinds[normalizedDisplayText(entry?.source)] || 'other'
 }
 
+function readableAssistantSpecification(value) {
+  const base = readableSpecification(value)
+  if (!base) return ''
+  const start = base.indexOf('{')
+  const end = base.lastIndexOf('}')
+  if (start < 0 || end <= start) return base
+  const prefix = base.slice(0, start).trim()
+  const suffix = base.slice(end + 1).trim()
+  try {
+    const parsed = JSON.parse(base.slice(start, end + 1))
+    const rendered = readableSpecification(parsed)
+    if (!rendered) return base
+    const body = prefix ? `${prefix}（${rendered}）` : rendered
+    return suffix ? `${body} ${suffix}` : body
+  } catch {
+    return base
+  }
+}
+
 export function assistantEvidenceSpecification(entry) {
-  return readableSpecification(entry?.specification)
+  return readableAssistantSpecification(entry?.specification)
 }
 
 export function assistantEvidenceCounterpartSpecification(entry) {
-  return readableSpecification(entry?.counterpart_specification)
+  return readableAssistantSpecification(entry?.counterpart_specification)
 }
 
 export function hasStructuredAssistantEvidence(entry) {

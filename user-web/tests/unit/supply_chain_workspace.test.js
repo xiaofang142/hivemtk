@@ -336,7 +336,7 @@ describe('供应链智能体工作台：助手问答入口', () => {
           title: '小学英语家教',
           customer_name: '验收家长',
           customer_id: 'cust-1',
-          specification: '{"年级":"小学","科目":"英语"}',
+          specification: '家教服务 求推荐小学英语家教 {"年级":"小学","科目":"英语"}',
           price: '预算每小时260元',
           item_state: '当前可见',
           snippet: '买方 小学英语家教 客户 验收家长 规格 {"年级":"小学","科目":"英语"}'
@@ -398,7 +398,7 @@ describe('供应链智能体工作台：助手问答入口', () => {
 
     const itemCard = wrapper.get('[data-testid="assistant-evidence-card-0"]')
     expect(itemCard.text()).toContain(i18n.global.t('supplyChain.workspace.assistant.sources.supply_chain_items'))
-    expect(itemCard.text()).toContain('年级: 小学；科目: 英语')
+    expect(itemCard.text()).toContain('家教服务 求推荐小学英语家教（年级: 小学；科目: 英语）')
     expect(itemCard.text()).not.toContain('{"年级"')
     expect(itemCard.find('[data-testid="assistant-evidence-customer-0"]').exists()).toBe(true)
     expect(itemCard.find('[data-testid="assistant-evidence-message-0"]').exists()).toBe(false)

@@ -28,6 +28,7 @@ describe('供应链助手展示工具', () => {
     expect(assistantEvidenceKind({ source: 'message_hub' })).toBe('source')
     const entry = { specification: '{"年级":"小学","科目":"英语"}' }
     expect(assistantEvidenceSpecification(entry)).toBe('年级: 小学；科目: 英语')
+    expect(assistantEvidenceSpecification({ specification: '家教服务 求推荐家教 {"年级":"小学","科目":"英语"}' })).toBe('家教服务 求推荐家教（年级: 小学；科目: 英语）')
     expect(hasStructuredAssistantEvidence(entry)).toBe(true)
     expect(assistantEvidenceShowsSnippet({ ...entry, snippet: '原始摘要' })).toBe(false)
   })
