@@ -829,3 +829,29 @@ func TestSupplyChainExtractionDispatchErrorCause(t *testing.T) {
 		t.Fatalf("cause must be capped at 500 runes, got %d", len([]rune(long)))
 	}
 }
+
+func TestSupplyChainExtractionLLMModelRetriesExplicitAdditionalItemOmission(t *testing.T) {
+	first := `{"buyers":[{"title":"上海美业抖音信息流投放","product_service_type":"上海美业抖音信息流投放","description":"需要上海美业抖音信息流投放","evidence":[{"field":"title","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"description","quote":"需要上海美业抖音信息流投放","message_ref":"hub:809"}]}],"sellers":[]}`
+	second := `{"buyers":[{"title":"上海美业抖音信息流投放","product_service_type":"上海美业抖音信息流投放","description":"需要上海美业抖音信息流投放","evidence":[{"field":"title","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"product_service_type","quote":"上海美业抖音信息流投放","message_ref":"hub:809"},{"field":"description","quote":"需要上海美业抖音信息流投放","message_ref":"hub:809"}]},{"title":"上海美业短视频剪辑","product_service_type":"上海美业短视频剪辑","description":"另外需要20条上海美业短视频剪辑，预算2600元/批","evidence":[{"field":"title","quote":"上海美业短视频剪辑","message_ref":"hub:809"},{"field":"product_service_type","quote":"上海美业短视频剪辑","message_ref":"hub:809"},{"field":"description","quote":"另外需要20条上海美业短视频剪辑，预算2600元/批","message_ref":"hub:809"}]}],"sellers":[]}`
+	dispatcher := &supplyChainExtractionModelDispatcherStub{contents: []string{first, second}}
+	model := NewSupplyChainExtractionLLMModel("synthetic-model-v1", "", dispatcher)
+	input := supplyChainExtractionModelTestInput()
+	input.Messages[0].Content = "需要上海美业抖音信息流投放，预算6000元/项目；另外需要20条上海美业短视频剪辑，预算2600元/批。"
+	output, err := model.ExtractSupplyChainExtraction(context.Background(), input)
+	if err != nil {
+		t.Fatalf("explicit additional item retry failed: %v", err)
+	}
+	if len(output.Buyers) != 2 || len(output.Sellers) != 0 {
+		t.Fatalf("expected two buyer items after retry, got buyers=%d sellers=%d", len(output.Buyers), len(output.Sellers))
+	}
+	if len(dispatcher.requests) != 2 {
+		t.Fatalf("expected two model requests for omitted additional item, got %d", len(dispatcher.requests))
+	}
+	secondRequest := dispatcher.requests[1]
+	if len(secondRequest.Messages) == 0 || !strings.Contains(secondRequest.Messages[len(secondRequest.Messages)-1].Content, "多个独立") {
+		t.Fatalf("second request missing multi-item retry instruction: %+v", secondRequest.Messages)
+	}
+	if !strings.HasSuffix(secondRequest.RequestIdempotencyKey, "-retry1") {
+		t.Fatalf("second request should use retry idempotency key, got %q", secondRequest.RequestIdempotencyKey)
+	}
+}

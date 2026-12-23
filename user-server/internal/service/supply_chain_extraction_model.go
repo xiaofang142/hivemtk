@@ -30,6 +30,8 @@ const supplyChainExtractionUserTaskInstruction = "\n请分析上述待提取消�
 
 const supplyChainExtractionShapeRetryInstruction = "上一条回复不是严格符合要求的 json 对象：顶层只允许 buyers 和 sellers 两个数组字段，没有条目时输出空数组 []；条目字段只允许系统提示中列出的字段，不得输出额外字段。请基于原消息重新输出完整 json 对象，并确保每个 evidence 的 quote 是 message_ref 指向消息中的逐字连续原文、所有非空材料字段都有证据。"
 
+const supplyChainExtractionMultiItemRetryInstruction = "消息中包含“另外需要/另外还有/还有一个/额外需要”等明确新增条目提示，但上一条回复只提取了零个或一个条目。请重新检查原消息是否包含多个独立商品或服务需求或供给；如有多个独立条目，必须分别提取到 buyers 或 sellers，不得合并或遗漏，并保持每个字段的 evidence quote 为原文连续片段。"
+
 type SupplyChainExtractionModelMessage struct {
 	ID         uint64    `json:"id"`
 	Ref        string    `json:"ref"`
@@ -959,6 +961,11 @@ func (model *SupplyChainExtractionLLMModel) ExtractSupplyChainExtraction(ctx con
 			conversation = append(conversation, llm.ChatMessage{Role: "assistant", Content: attemptResult.Content}, llm.ChatMessage{Role: "user", Content: supplyChainExtractionEvidenceRetryInstruction + " 校验失败原因：" + evidenceFailure})
 			continue
 		}
+		if len(*attemptPayload.Buyers)+len(*attemptPayload.Sellers) <= 1 && supplyChainExtractionHasExplicitAdditionalItems(input.Messages) && attempt < maxAttempts-1 {
+			logger.Ctx(ctx).Info().Str("task_id", input.TaskID).Int("attempt", attempt+1).Msg("[SupplyChainExtraction] explicit additional item may be omitted; retrying")
+			conversation = append(conversation, llm.ChatMessage{Role: "assistant", Content: attemptResult.Content}, llm.ChatMessage{Role: "user", Content: supplyChainExtractionMultiItemRetryInstruction})
+			continue
+		}
 		payload = attemptPayload
 		result = attemptResult
 		break
@@ -1086,6 +1093,18 @@ func supplyChainExtractionHasDemandOrSupplyCue(messages []SupplyChainExtractionM
 		}
 		for _, cue := range []string{"需要", "想找", "求购", "采购", "提供", "承接", "出售", "出租", "求租", "招聘", "求职", "报价", "预算", "元", "面议", "服务", "费用", "收费", "付费", "免费"} {
 			if strings.Contains(message.Content, cue) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func supplyChainExtractionHasExplicitAdditionalItems(messages []SupplyChainExtractionModelMessage) bool {
+	markers := []string{"另外需要", "另外还有", "另外想要", "另外想找", "另外要", "另外再", "还有一个", "额外需要", "同时需要", "此外还需要", "另外提供", "另外承接"}
+	for _, message := range messages {
+		for _, marker := range markers {
+			if strings.Contains(message.Content, marker) {
 				return true
 			}
 		}
