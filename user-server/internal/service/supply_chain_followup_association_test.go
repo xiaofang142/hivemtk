@@ -121,6 +121,13 @@ func TestBuildSupplyChainTaskDraftsLinksFollowupWithoutModelIDs(t *testing.T) {
 		drafts[0].ExpectedRevision != 1 || drafts[0].Status != SupplyChainSemanticStatusActive {
 		t.Fatalf("continuation draft not linked: %+v", drafts[0])
 	}
+	modelReviewItem := continueItem
+	modelReviewItem.DesiredStatus = SupplyChainSemanticStatusReviewRequired
+	modelReviewDrafts, modelReviewFailure := buildSupplyChainTaskDrafts(ctx, task, &continueSource, []model.MessageHub{old, continueSource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{}, Sellers: []SupplyChainExtractionModelItem{modelReviewItem}}, existing)
+	if modelReviewFailure != "" || len(modelReviewDrafts) != 1 || modelReviewDrafts[0].Status != SupplyChainSemanticStatusReviewRequired {
+		t.Fatalf("model review_required on continuation must not be activated: failure=%q drafts=%+v", modelReviewFailure, modelReviewDrafts)
+	}
 	reviewExisting := []SupplyChainExistingSemanticItem{existing[0]}
 	reviewExisting[0].Status = SupplyChainSemanticStatusReviewRequired
 	reviewDrafts, reviewFailure := buildSupplyChainTaskDrafts(ctx, task, &continueSource, []model.MessageHub{old, continueSource}, "model-v1",

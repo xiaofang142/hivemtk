@@ -1473,12 +1473,12 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		}
 		if associationDecision.Action == SupplyChainAssociationActionCorrectItem && continueAssociation {
 			draft.AssociationAction = SupplyChainAssociationActionContinueItem
-			if targetCandidate != nil && targetCandidate.Status == SupplyChainSemanticStatusReviewRequired {
+			if targetCandidate == nil || targetCandidate.Status == SupplyChainSemanticStatusReviewRequired ||
+				!allowsActivation || requiresReview || desiredStatus == SupplyChainSemanticStatusReviewRequired {
 				allowsActivation = false
 				desiredStatus = SupplyChainSemanticStatusReviewRequired
 				requiresReview = true
 			} else {
-				allowsActivation = true
 				desiredStatus = SupplyChainSemanticStatusActive
 				requiresReview = false
 			}

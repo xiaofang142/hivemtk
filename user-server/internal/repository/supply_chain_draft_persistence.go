@@ -357,7 +357,11 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 	}
 	item.CurrentRevision = nextRevision
 	item.Status = draft.Status
-	if !draft.OccurredAt.IsZero() {
+	if !allowContinue {
+		if !draft.OccurredAt.IsZero() {
+			item.ValidFrom = &draft.OccurredAt
+		}
+	} else if item.ValidFrom == nil && !draft.OccurredAt.IsZero() {
 		item.ValidFrom = &draft.OccurredAt
 	}
 	if err := transaction.Model(&model.SupplyChainItem{}).
