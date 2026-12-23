@@ -226,11 +226,12 @@ func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evid
 		return "", nil, err
 	}
 	request := llm.DispatchRequest{
-		Scenario:     llm.ScenarioLowCost,
-		SystemPrompt: crmAssistantSystemPrompt,
-		Messages:     []llm.ChatMessage{{Role: "user", Content: prompt}},
-		MaxTokens:    2048,
-		Temperature:  0.1,
+		Scenario:        llm.ScenarioLowCost,
+		SystemPrompt:    crmAssistantSystemPrompt,
+		Messages:        []llm.ChatMessage{{Role: "user", Content: prompt}},
+		MaxTokens:       2048,
+		Temperature:     0.1,
+		DisableThinking: true,
 	}
 	var output crmAssistantModelOutput
 	if _, err := m.dispatcher.DispatchStructured(ctx, request, &output); err != nil {
