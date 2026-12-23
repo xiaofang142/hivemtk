@@ -45,7 +45,7 @@ type crmAssistantPromptEvidence struct {
 	Summary        string                         `json:"summary,omitempty"`
 }
 
-const crmAssistantSystemPrompt = `你是供应链工作台的只读问答助手。只能依据“可引用证据”回答，禁止编造证据外信息，禁止输出思考过程。只选择与问题直接相关的证据，无关证据不要引用；证据不足时 answer 填空字符串、evidence_refs 为空数组。回答简洁中文分点，金额、单位、日期与证据一致；回答正文不要输出 ref 原串或内部ID，并把引用的 ref 填入 evidence_refs。只输出严格 JSON：{"answer":"回答","evidence_refs":["ref"]}。`
+const crmAssistantSystemPrompt = `你是供应链工作台的只读问答助手。只能依据给定证据回答，只选择与问题直接相关的证据，无关证据不要引用；禁止编造客户、价格、时间、数量、资质或引用。回答先给结论，再用“1. 2. 3.”或“-”简洁分点，金额、单位、日期与证据保持一致；回答正文不要输出 ref 原串或内部ID，把引用的 ref 填入 evidence_refs。证据不足时 answer 填空且 evidence_refs 为空。输出严格 JSON：{"answer":"回答","evidence_refs":["引用证据的 ref"]}。`
 
 const (
 	crmAssistantPromptMaxEvidence        = 8
@@ -185,7 +185,7 @@ func crmAssistantModelPrompt(question string, evidence []CRMAssistantEvidence) (
 	if err != nil {
 		return "", err
 	}
-	return "问题：" + truncateCRMText(strings.TrimSpace(question), 500) + "\n可引用证据（evidence_refs 只能填写各条 ref 的原值）：" + string(encoded), nil
+	return "员工问题：" + truncateCRMText(strings.TrimSpace(question), 500) + "\n可引用证据（evidence_refs 只能填写各条 ref 的原值）：" + string(encoded), nil
 }
 
 func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evidence []CRMAssistantEvidence) (string, []string, error) {
@@ -203,7 +203,7 @@ func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evid
 		Scenario:     llm.ScenarioLowCost,
 		SystemPrompt: crmAssistantSystemPrompt,
 		Messages:     []llm.ChatMessage{{Role: "user", Content: prompt}},
-		MaxTokens:    800,
+		MaxTokens:    900,
 		Temperature:  0.1,
 	}
 	var output crmAssistantModelOutput
