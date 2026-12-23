@@ -625,10 +625,11 @@ func (t *SupplyChainAssistantToolset) supplyChainEvidence(ctx context.Context, v
 }
 
 func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, matcher supplyChainAssistantKeywordMatcher, limit int) ([]CRMAssistantEvidence, bool) {
-	out := make([]CRMAssistantEvidence, 0, limit)
-	truncated := false
-	count := 0
-	seenSource := map[string]bool{}
+	type itemCandidate struct {
+		item  SupplyChainQueryProjectedItem
+		score int
+	}
+	candidates := make([]itemCandidate, 0, limit)
 	appendItem := func(item SupplyChainQueryProjectedItem) {
 		if options.Role != "" && item.Role != options.Role {
 			return
@@ -639,17 +640,30 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 		if !supplyChainAssistantItemMatches(item, matcher) {
 			return
 		}
-		if count >= limit {
+		candidates = append(candidates, itemCandidate{item: item, score: supplyChainAssistantItemMatchScore(item, matcher)})
+	}
+	for _, item := range projection.Buyer.Items {
+		appendItem(item)
+	}
+	for _, item := range projection.Seller.Items {
+		appendItem(item)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].score > candidates[j].score
+	})
+	out := make([]CRMAssistantEvidence, 0, limit)
+	truncated := false
+	count := 0
+	seenSource := map[string]bool{}
+	for _, candidate := range candidates {
+		item := candidate.item
+		if count >= limit || len(out) >= limit {
 			truncated = true
-			return
+			continue
 		}
 		label := "买方"
 		if item.Role == SupplyChainQueryRoleSeller {
 			label = "卖方"
-		}
-		if len(out) >= limit {
-			truncated = true
-			return
 		}
 		itemState := supplyChainAssistantItemState(item.Historical, item.SourceRestricted)
 		snippet := crmAssistantEvidenceSnippet(label, item.Title, "客户", item.CustomerName, "规格", item.Specification, "价格", item.Price, "状态", itemState)
@@ -673,12 +687,6 @@ func supplyChainAssistantItemEvidence(projection *SupplyChainQueryProjection, op
 			out = append(out, supplyChainAssistantSourceEvidence(item, evidence, ref))
 		}
 		count++
-	}
-	for _, item := range projection.Buyer.Items {
-		appendItem(item)
-	}
-	for _, item := range projection.Seller.Items {
-		appendItem(item)
 	}
 	return out, truncated
 }
@@ -721,11 +729,14 @@ func supplyChainAssistantSourceEvidence(item SupplyChainQueryProjectedItem, evid
 }
 
 func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, options SupplyChainAssistantQueryOptions, matcher supplyChainAssistantKeywordMatcher, limit int) ([]CRMAssistantEvidence, bool) {
-	out := make([]CRMAssistantEvidence, 0, limit)
-	truncated := false
-	seenPairs := map[string]bool{}
-	seenSource := map[string]bool{}
-	count := 0
+	type matchCandidate struct {
+		item        SupplyChainQueryProjectedItem
+		counterpart SupplyChainQueryProjectedSide
+		match       SupplyChainQueryProjectedMatch
+		score       int
+	}
+	candidates := make([]matchCandidate, 0, limit)
+	seenCandidatePairs := map[string]bool{}
 	appendMatches := func(item SupplyChainQueryProjectedItem) {
 		if options.Role != "" && item.Role != options.Role {
 			return
@@ -734,7 +745,7 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 			return
 		}
 		for _, match := range item.Matches {
-			if seenPairs[match.PairID] {
+			if seenCandidatePairs[match.PairID] {
 				continue
 			}
 			counterpart := match.Counterpart
@@ -747,58 +758,11 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 			if options.ItemID != "" && item.ItemID != options.ItemID && counterpart.ItemID != options.ItemID {
 				continue
 			}
-			if count >= limit || len(out) >= limit {
-				truncated = true
-				continue
-			}
-			seenPairs[match.PairID] = true
-			label := "买方"
-			role := SupplyChainQueryRoleBuyer
-			counterpartRole := SupplyChainQueryRoleSeller
-			if item.Role == SupplyChainQueryRoleSeller {
-				label = "卖方"
-				role = SupplyChainQueryRoleSeller
-				counterpartRole = SupplyChainQueryRoleBuyer
-			}
-			snippet := crmAssistantEvidenceSnippet(
-				label, item.CustomerName, item.Title, item.Specification, item.Price,
-				"匹配", counterpartRole, counterpart.CustomerName, counterpart.Title, counterpart.Specification, counterpart.Price,
-			)
-			out = append(out, CRMAssistantEvidence{
-				Ref: "supply_chain_match:" + match.PairID, Source: "supply_chain_matches",
-				AccountID: item.SourceAccountID, Snippet: snippet, ObjectType: "supply_chain_match",
-				CustomerID: item.CustomerID, ItemID: item.ItemID, PairID: match.PairID, Role: role,
-				CounterpartCustomerID: counterpart.CustomerID, CounterpartItemID: counterpart.ItemID, PermissionStatus: "allowed",
-				Title: item.Title, CustomerName: item.CustomerName, Specification: item.Specification,
-				Price: item.Price, AccountName: item.SourceAccountName,
-				CounterpartCustomerName: counterpart.CustomerName, CounterpartTitle: counterpart.Title,
-				CounterpartSpecification: counterpart.Specification, CounterpartPrice: counterpart.Price,
+			seenCandidatePairs[match.PairID] = true
+			candidates = append(candidates, matchCandidate{
+				item: item, counterpart: counterpart, match: match,
+				score: supplyChainAssistantMatchScore(item, counterpart, matcher),
 			})
-			for _, evidence := range item.Evidence {
-				ref := "supply_chain_evidence:" + item.ItemID + ":" + evidence.MessageID
-				if seenSource[ref] {
-					continue
-				}
-				if len(out) >= limit {
-					truncated = true
-					break
-				}
-				seenSource[ref] = true
-				out = append(out, supplyChainAssistantSourceEvidence(item, evidence, ref))
-			}
-			for _, evidence := range counterpart.Evidence {
-				ref := "supply_chain_evidence:" + counterpart.ItemID + ":" + evidence.MessageID
-				if seenSource[ref] {
-					continue
-				}
-				if len(out) >= limit {
-					truncated = true
-					break
-				}
-				seenSource[ref] = true
-				out = append(out, supplyChainAssistantSourceEvidence(SupplyChainQueryProjectedItem{SupplyChainQueryProjectedSide: counterpart}, evidence, ref))
-			}
-			count++
 		}
 	}
 	for _, item := range projection.Buyer.Items {
@@ -806,6 +770,69 @@ func supplyChainAssistantMatchEvidence(projection *SupplyChainQueryProjection, o
 	}
 	for _, item := range projection.Seller.Items {
 		appendMatches(item)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].score > candidates[j].score
+	})
+	out := make([]CRMAssistantEvidence, 0, limit)
+	truncated := false
+	seenSource := map[string]bool{}
+	count := 0
+	for _, candidate := range candidates {
+		item := candidate.item
+		counterpart := candidate.counterpart
+		match := candidate.match
+		if count >= limit || len(out) >= limit {
+			truncated = true
+			continue
+		}
+		label := "买方"
+		role := SupplyChainQueryRoleBuyer
+		counterpartRole := SupplyChainQueryRoleSeller
+		if item.Role == SupplyChainQueryRoleSeller {
+			label = "卖方"
+			role = SupplyChainQueryRoleSeller
+			counterpartRole = SupplyChainQueryRoleBuyer
+		}
+		snippet := crmAssistantEvidenceSnippet(
+			label, item.CustomerName, item.Title, item.Specification, item.Price,
+			"匹配", counterpartRole, counterpart.CustomerName, counterpart.Title, counterpart.Specification, counterpart.Price,
+		)
+		out = append(out, CRMAssistantEvidence{
+			Ref: "supply_chain_match:" + match.PairID, Source: "supply_chain_matches",
+			AccountID: item.SourceAccountID, Snippet: snippet, ObjectType: "supply_chain_match",
+			CustomerID: item.CustomerID, ItemID: item.ItemID, PairID: match.PairID, Role: role,
+			CounterpartCustomerID: counterpart.CustomerID, CounterpartItemID: counterpart.ItemID, PermissionStatus: "allowed",
+			Title: item.Title, CustomerName: item.CustomerName, Specification: item.Specification,
+			Price: item.Price, AccountName: item.SourceAccountName,
+			CounterpartCustomerName: counterpart.CustomerName, CounterpartTitle: counterpart.Title,
+			CounterpartSpecification: counterpart.Specification, CounterpartPrice: counterpart.Price,
+		})
+		for _, evidence := range item.Evidence {
+			ref := "supply_chain_evidence:" + item.ItemID + ":" + evidence.MessageID
+			if seenSource[ref] {
+				continue
+			}
+			if len(out) >= limit {
+				truncated = true
+				break
+			}
+			seenSource[ref] = true
+			out = append(out, supplyChainAssistantSourceEvidence(item, evidence, ref))
+		}
+		for _, evidence := range counterpart.Evidence {
+			ref := "supply_chain_evidence:" + counterpart.ItemID + ":" + evidence.MessageID
+			if seenSource[ref] {
+				continue
+			}
+			if len(out) >= limit {
+				truncated = true
+				break
+			}
+			seenSource[ref] = true
+			out = append(out, supplyChainAssistantSourceEvidence(SupplyChainQueryProjectedItem{SupplyChainQueryProjectedSide: counterpart}, evidence, ref))
+		}
+		count++
 	}
 	return out, truncated
 }
@@ -896,15 +923,15 @@ func supplyChainAssistantKnowledgeEvidence(projection *SupplyChainQueryProjectio
 	return out, truncated
 }
 
-func supplyChainAssistantItemMatches(item SupplyChainQueryProjectedItem, matcher supplyChainAssistantKeywordMatcher) bool {
+func supplyChainAssistantItemMatchValues(item SupplyChainQueryProjectedItem) []string {
 	values := []string{item.ItemID, item.CustomerID, item.CustomerName, item.Title, item.Specification, item.Price, item.Role, item.SourceAccountID}
 	for _, evidence := range item.Evidence {
 		values = append(values, evidence.Excerpt, evidence.MessageID, evidence.SourceAccountID, evidence.SessionID)
 	}
-	return matcher.Matches(values...)
+	return values
 }
 
-func supplyChainAssistantMatchMatches(item SupplyChainQueryProjectedItem, counterpart SupplyChainQueryProjectedSide, matcher supplyChainAssistantKeywordMatcher) bool {
+func supplyChainAssistantMatchValues(item SupplyChainQueryProjectedItem, counterpart SupplyChainQueryProjectedSide) []string {
 	values := []string{item.ItemID, item.CustomerID, item.CustomerName, item.Title, item.Specification, item.Price, counterpart.ItemID, counterpart.CustomerID, counterpart.CustomerName, counterpart.Title, counterpart.Specification, counterpart.Price}
 	for _, evidence := range item.Evidence {
 		values = append(values, evidence.Excerpt)
@@ -912,11 +939,43 @@ func supplyChainAssistantMatchMatches(item SupplyChainQueryProjectedItem, counte
 	for _, evidence := range counterpart.Evidence {
 		values = append(values, evidence.Excerpt)
 	}
-	return matcher.Matches(values...)
+	return values
+}
+
+func supplyChainAssistantItemMatchScore(item SupplyChainQueryProjectedItem, matcher supplyChainAssistantKeywordMatcher) int {
+	return matcher.Score(supplyChainAssistantItemMatchValues(item)...)
+}
+
+func supplyChainAssistantMatchScore(item SupplyChainQueryProjectedItem, counterpart SupplyChainQueryProjectedSide, matcher supplyChainAssistantKeywordMatcher) int {
+	return matcher.Score(supplyChainAssistantMatchValues(item, counterpart)...)
+}
+
+func supplyChainAssistantItemMatches(item SupplyChainQueryProjectedItem, matcher supplyChainAssistantKeywordMatcher) bool {
+	return matcher.Matches(supplyChainAssistantItemMatchValues(item)...)
+}
+
+func supplyChainAssistantMatchMatches(item SupplyChainQueryProjectedItem, counterpart SupplyChainQueryProjectedSide, matcher supplyChainAssistantKeywordMatcher) bool {
+	return matcher.Matches(supplyChainAssistantMatchValues(item, counterpart)...)
 }
 
 type supplyChainAssistantKeywordMatcher struct {
 	groups [][]string
+}
+
+func (m supplyChainAssistantKeywordMatcher) Score(values ...string) int {
+	if len(m.groups) == 0 {
+		return 0
+	}
+	joined := strings.ToLower(strings.Join(values, " "))
+	score := 0
+	for _, group := range m.groups {
+		for _, token := range group {
+			if token != "" && strings.Contains(joined, token) {
+				score++
+			}
+		}
+	}
+	return score
 }
 
 func (m supplyChainAssistantKeywordMatcher) Matches(values ...string) bool {
