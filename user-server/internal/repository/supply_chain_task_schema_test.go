@@ -79,6 +79,11 @@ func TestSupplyChainTaskSchemaAvailableAcceptsAbsentAndCompleteSchemaAndRejectsP
 		if _, err := supplyChainTaskSchemaAvailable(transaction.WithContext(tenantContext)); err == nil {
 			return errors.New("partial isolated schema was accepted")
 		}
+		writer := supplyChainTaskTransactionWriter{transaction: transaction}
+		binding, scope, version, err := writer.FindSupplyChainTaskAuthorization(tenantContext, 41832, "42")
+		if err != nil || binding != nil || scope != nil || version != 0 {
+			return fmt.Errorf("incomplete optional schema should skip task authorization: %v", err)
+		}
 
 		tableNames := []string{
 			"supply_chain_account_bindings",

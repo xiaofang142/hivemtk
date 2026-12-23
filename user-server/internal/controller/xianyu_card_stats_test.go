@@ -73,6 +73,9 @@ func TestXianyuCardStats_ShanghaiTrendsAndDailyPages(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	t.Run("missing-card", func(t *testing.T) {
+		requestXianyuStats(t, ctx, router, "card/99999", http.StatusNotFound)
+	})
 	addActivity := func(id uint, action, timestamp string) {
 		t.Helper()
 		at, err := time.Parse(time.RFC3339Nano, timestamp)

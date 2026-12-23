@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+var errSupplyChainTaskSchemaIncomplete = errors.New("supply-chain task schema incomplete")
 
 type SupplyChainTaskWriter interface {
 	FindSupplyChainTaskAuthorization(context.Context, uint, string) (*model.SupplyChainAccountBinding, *model.SupplyChainMatchScopeAuthorization, uint, error)
@@ -124,6 +127,9 @@ func (writer supplyChainTaskTransactionWriter) FindSupplyChainTaskAuthorization(
 		return nil, nil, 0, fmt.Errorf("supply-chain task account identity invalid")
 	}
 	available, err := supplyChainTaskSchemaAvailable(writer.transaction.WithContext(ctx))
+	if errors.Is(err, errSupplyChainTaskSchemaIncomplete) {
+		return nil, nil, 0, nil
+	}
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -172,7 +178,7 @@ func supplyChainTaskSchemaAvailable(transaction *gorm.DB) (bool, error) {
 		}
 	}
 	if err := validateSupplyChainTaskSchemaTables(availableTables, len(tableNames)); err != nil {
-		return false, nil
+		return false, err
 	}
 	return availableTables == len(tableNames), nil
 }
@@ -182,7 +188,7 @@ func validateSupplyChainTaskSchemaTables(availableTables, requiredTables int) er
 		return fmt.Errorf("supply-chain task schema table count invalid")
 	}
 	if availableTables != 0 && availableTables != requiredTables {
-		return fmt.Errorf("supply-chain task schema incomplete: found %d of %d required tables", availableTables, requiredTables)
+		return fmt.Errorf("%w: found %d of %d required tables", errSupplyChainTaskSchemaIncomplete, availableTables, requiredTables)
 	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -121,7 +122,15 @@ func TestDispatchStructuredRetriesWhenProviderReturnsProse(t *testing.T) {
 	if last["role"] != "user" || !strings.Contains(last["content"].(string), "只输出目标 JSON") {
 		t.Fatalf("重试消息形状不对: %+v", last)
 	}
-	if first[0].(map[string]any)["content"] != "你好，咨询产品价格与优惠活动" {
+	if len(first) < 2 || !reflect.DeepEqual(first, second[:len(first)]) {
+		t.Fatalf("重试应保留首轮全部消息: %+v → %+v", first, second)
+	}
+	system := first[0].(map[string]any)
+	user := first[1].(map[string]any)
+	if system["role"] != "system" || system["content"] != "你是线索发掘助手，只输出 JSON。" {
+		t.Fatalf("原系统提示被改写: %+v", first)
+	}
+	if user["role"] != "user" || user["content"] != "你好，咨询产品价格与优惠活动" {
 		t.Fatalf("原消息被改写: %+v", first)
 	}
 }

@@ -81,7 +81,7 @@ func (s *xianyuCardStatsService) GetCardStats(ctx context.Context, cardID uint, 
 
 	card, err := s.repo.GetCardByID(ctx, cardID)
 	if err != nil {
-		return nil, fmt.Errorf("卡片不存在: %w", err)
+		return nil, fmt.Errorf("查询卡片失败: %w", err)
 	}
 
 	stats, err := s.repo.GetCardStats(ctx, cardID, start, end)
@@ -162,7 +162,7 @@ func (s *xianyuCardStatsService) GetCardStatsRaw(ctx context.Context, cardID uin
 		return nil, fmt.Errorf("结束日期格式错误: %w", err)
 	}
 	if _, err := s.repo.GetCardByID(ctx, cardID); err != nil {
-		return nil, fmt.Errorf("卡片不存在: %w", err)
+		return nil, fmt.Errorf("查询卡片失败: %w", err)
 	}
 	result, err := s.repo.GetCardStats(ctx, cardID, start, end)
 	if err != nil {
