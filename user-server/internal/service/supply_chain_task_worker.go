@@ -1160,6 +1160,30 @@ func supplyChainTitleMatches(left, right string) bool {
 	return total > 0 && shared*10 >= total*7
 }
 
+func supplyChainTitleRelated(left, right string) bool {
+	if supplyChainTitleMatches(left, right) {
+		return true
+	}
+	a := supplyChainAssociationTitleText(left)
+	b := supplyChainAssociationTitleText(right)
+	leftGrams := supplyChainTitleBigrams(a)
+	rightGrams := supplyChainTitleBigrams(b)
+	shortest := len(leftGrams)
+	if len(rightGrams) < shortest {
+		shortest = len(rightGrams)
+	}
+	if shortest < 3 {
+		return false
+	}
+	shared := 0
+	for gram := range leftGrams {
+		if rightGrams[gram] {
+			shared++
+		}
+	}
+	return shared >= 3 && shared*10 >= shortest*6
+}
+
 func supplyChainSourceClauses(value string) []string {
 	return strings.FieldsFunc(value, func(r rune) bool {
 		switch r {
@@ -1431,6 +1455,13 @@ func applySupplyChainExtractionSemantics(draft *SupplyChainNormalizedDraft, item
 		(decision.Kind == SupplyChainUtteranceResolved || decision.Kind == SupplyChainUtteranceWithdrawal) {
 		targetCandidate = uniqueConversationItem
 		targetTopicMatched = true
+	}
+	if strings.TrimSpace(item.LinkedItemID) == "" && targetCandidate == nil && uniqueConversationItem != nil &&
+		(decision.Kind == SupplyChainUtteranceActiveNeed || decision.Kind == SupplyChainUtteranceContinuationAdd) &&
+		!supplyChainSourceAddsNewItem(source.Content) &&
+		(uniqueConversationItem.Status == SupplyChainSemanticStatusActive || uniqueConversationItem.Status == SupplyChainSemanticStatusReviewRequired) &&
+		supplyChainTitleRelated(uniqueConversationItem.Title, draft.Title) {
+		targetCandidate = uniqueConversationItem
 	}
 	if targetCandidate != nil && strings.TrimSpace(item.LinkedItemID) == "" {
 		switch {

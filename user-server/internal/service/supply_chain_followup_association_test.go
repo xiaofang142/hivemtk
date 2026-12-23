@@ -205,3 +205,52 @@ func TestBuildSupplyChainTaskDraftsResolvesSingleConversationItemFromHistoryEcho
 		}
 	}
 }
+
+func TestBuildSupplyChainTaskDraftsContinuesUniqueConversationItemWithRelatedTitle(t *testing.T) {
+	ctx := context.Background()
+	task := &model.SupplyChainTask{ID: "task-continue-related", TenantID: 18, SystemMessageID: 2, ChannelAccountID: "47"}
+	old := followupTestSource(1, "给孩子找上海浦东初中数学一对一家教，每周六上午。", "conv-tutor-related")
+	source := followupTestSource(2, "孩子初二，需要上海浦东数学一对一家教，每次2小时，预算每小时220元，12月27日开始。", "conv-tutor-related")
+	existing := []SupplyChainExistingSemanticItem{{
+		ItemID: "item-tutor", TenantID: 18, CustomerID: "customer-1", Role: model.SupplyChainRoleBuyer,
+		SourceAccountID: "47", Title: "找上海浦东初中数学一对一家教", CurrentRevision: 1, Status: "active", ConversationID: "conv-tutor-related",
+	}}
+	item := followupModelItem("上海浦东初二数学一对一家教需求", source.Content, "每小时220元", source.Content, "hub:2")
+	item.Evidence[0].Quote = "上海浦东数学一对一家教"
+	item.Evidence[1].Quote = "上海浦东数学一对一家教"
+	drafts, failure := buildSupplyChainTaskDrafts(ctx, task, &source, []model.MessageHub{old, source}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{item}, Sellers: []SupplyChainExtractionModelItem{}}, existing)
+	if failure != "" || len(drafts) != 1 {
+		t.Fatalf("related continuation failed: failure=%q drafts=%d", failure, len(drafts))
+	}
+	if drafts[0].LinkedItemID != "item-tutor" || drafts[0].ExpectedRevision != 1 ||
+		drafts[0].AssociationAction != SupplyChainAssociationActionContinueItem || drafts[0].Status != SupplyChainSemanticStatusActive {
+		t.Fatalf("related continuation not linked: %+v", drafts[0])
+	}
+
+	unrelatedSource := followupTestSource(2, "需要上海浦东钟表维修上门服务，每次320元，周末可以上门。", "conv-tutor-related")
+	unrelatedItem := followupModelItem("上海浦东钟表维修上门服务", unrelatedSource.Content, "每次320元", unrelatedSource.Content, "hub:2")
+	unrelatedDrafts, unrelatedFailure := buildSupplyChainTaskDrafts(ctx, task, &unrelatedSource, []model.MessageHub{old, unrelatedSource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{unrelatedItem}, Sellers: []SupplyChainExtractionModelItem{}}, existing)
+	if unrelatedFailure != "" || len(unrelatedDrafts) != 1 {
+		t.Fatalf("unrelated new demand failed: failure=%q drafts=%d", unrelatedFailure, len(unrelatedDrafts))
+	}
+	if unrelatedDrafts[0].LinkedItemID != "" || unrelatedDrafts[0].AssociationAction == SupplyChainAssociationActionContinueItem ||
+		unrelatedDrafts[0].AssociationAction == SupplyChainAssociationActionCorrectItem {
+		t.Fatalf("unrelated new demand must not link to tutoring item: %+v", unrelatedDrafts[0])
+	}
+
+	additionalSource := followupTestSource(2, "另外再找上海浦东初二数学一对一家教，预算每小时230元。", "conv-tutor-related")
+	additionalItem := followupModelItem("上海浦东初二数学一对一家教需求", additionalSource.Content, "每小时230元", additionalSource.Content, "hub:2")
+	additionalItem.Evidence[0].Quote = "上海浦东初二数学一对一家教"
+	additionalItem.Evidence[1].Quote = "上海浦东初二数学一对一家教"
+	additionalDrafts, additionalFailure := buildSupplyChainTaskDrafts(ctx, task, &additionalSource, []model.MessageHub{old, additionalSource}, "model-v1",
+		supplyChainExtractionResultPayload{Buyers: []SupplyChainExtractionModelItem{additionalItem}, Sellers: []SupplyChainExtractionModelItem{}}, existing)
+	if additionalFailure != "" || len(additionalDrafts) != 1 {
+		t.Fatalf("additional demand failed: failure=%q drafts=%d", additionalFailure, len(additionalDrafts))
+	}
+	if additionalDrafts[0].LinkedItemID != "" || additionalDrafts[0].AssociationAction == SupplyChainAssociationActionContinueItem ||
+		additionalDrafts[0].AssociationAction == SupplyChainAssociationActionCorrectItem {
+		t.Fatalf("explicit additional item must not continue existing tutoring item: %+v", additionalDrafts[0])
+	}
+}
