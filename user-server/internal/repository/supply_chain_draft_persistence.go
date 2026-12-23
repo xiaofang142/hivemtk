@@ -286,6 +286,9 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 			(item.Status == "review_required" && draft.Status == "active") {
 			return nil, ErrSupplyChainDraftRepositoryUnavailable
 		}
+		if err := mergeSupplyChainContinueRevision(transaction, tenantID, item, &draft); err != nil {
+			return nil, err
+		}
 	} else if err := validateSupplyChainCorrectionTransition(item.Status, draft.Status); err != nil {
 		return nil, err
 	}
@@ -372,6 +375,69 @@ func saveSupplyChainCorrectedItemRevision(transaction *gorm.DB, tenantID uint, d
 		return nil, err
 	}
 	return &item, nil
+}
+
+func mergeSupplyChainContinueRevision(transaction *gorm.DB, tenantID uint, item model.SupplyChainItem, draft *SupplyChainDraftWrite) error {
+	var previous model.SupplyChainItemRevision
+	if err := transaction.Where("tenant_id = ? AND item_id = ? AND revision = ?", tenantID, item.ID, item.CurrentRevision).
+		First(&previous).Error; err != nil {
+		return err
+	}
+	if strings.TrimSpace(draft.Title) == "" {
+		draft.Title = previous.Title
+	}
+	if strings.TrimSpace(draft.ProductServiceType) == "" {
+		draft.ProductServiceType = previous.ProductServiceType
+	}
+	if strings.TrimSpace(draft.Description) == "" {
+		draft.Description = previous.Description
+	}
+	if strings.TrimSpace(draft.Price) == "" && (strings.TrimSpace(draft.PriceJSON) == "" || strings.TrimSpace(draft.PriceJSON) == "{}") {
+		draft.PriceJSON = previous.PriceJSON
+	}
+	if strings.TrimSpace(draft.TimeWindow) == "" && (strings.TrimSpace(draft.TimeWindowJSON) == "" || strings.TrimSpace(draft.TimeWindowJSON) == "{}") {
+		draft.TimeWindowJSON = previous.TimeWindowJSON
+	}
+	var err error
+	if draft.Specifications, err = mergeSupplyChainContinueStringMap(previous.SpecificationsJSON, draft.Specifications); err != nil {
+		return err
+	}
+	if draft.QuantityDelivery, err = mergeSupplyChainContinueStringMap(previous.QuantityDeliveryJSON, draft.QuantityDelivery); err != nil {
+		return err
+	}
+	if draft.LocationRemote, err = mergeSupplyChainContinueStringMap(previous.LocationRemoteJSON, draft.LocationRemote); err != nil {
+		return err
+	}
+	previousConstraints := map[string]any{}
+	if strings.TrimSpace(previous.ConstraintsJSON) != "" {
+		if err := json.Unmarshal([]byte(previous.ConstraintsJSON), &previousConstraints); err != nil {
+			return err
+		}
+	}
+	mergedConstraints := make(map[string]any, len(previousConstraints)+len(draft.Constraints))
+	for key, value := range previousConstraints {
+		mergedConstraints[key] = value
+	}
+	for key, value := range draft.Constraints {
+		mergedConstraints[key] = value
+	}
+	draft.Constraints = mergedConstraints
+	return nil
+}
+
+func mergeSupplyChainContinueStringMap(previousJSON string, current map[string]string) (map[string]string, error) {
+	merged := map[string]string{}
+	if strings.TrimSpace(previousJSON) != "" {
+		if err := json.Unmarshal([]byte(previousJSON), &merged); err != nil {
+			return nil, err
+		}
+	}
+	for key, value := range current {
+		if strings.TrimSpace(key) != "" && strings.TrimSpace(value) != "" {
+			merged[key] = value
+		}
+	}
+	return merged, nil
 }
 
 func supplyChainDraftEvidenceRow(tenantID uint, draft SupplyChainDraftWrite, itemID string, sourceEvidence SupplyChainEvidenceWrite) (model.SupplyChainItemEvidence, error) {

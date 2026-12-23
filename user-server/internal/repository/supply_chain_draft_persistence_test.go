@@ -826,3 +826,57 @@ func createSupplyChainCorrectionTaskRows(t *testing.T, database *gorm.DB, tenant
 		t.Fatalf("创建更正提取任务失败: %v", err)
 	}
 }
+
+func TestSupplyChainDraftRepository_ContinuePreservesUnspecifiedPriorFields(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+	database := supplyChainDraftTestDatabase(t)
+	draftRepository := repository.NewSupplyChainDraftRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	createSupplyChainDraftTask(t, database, 71, "task-811", 911, "17")
+	priceJSON := `{"kind":"budget","status":"quoted","currency":"CNY","amount":"260","min_amount":"260","max_amount":"260","unit":"次","billing_period":"session","billing_basis":"session","tax_included":"unknown","raw":"每次预算260元"}`
+	base := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-811", Ordinal: 1, ModelVersion: "synthetic-model-v1",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 911, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Status: "active", StatusReason: "normalized_active",
+		Title: "上海浦东钢琴调音上门服务", ProductServiceType: "钢琴调音上门服务", Description: "每次预算260元，周末上门",
+		Specifications: map[string]string{"服务类型": "钢琴调音"}, Price: "每次预算260元", PriceJSON: priceJSON,
+		Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}, {Field: "description", Quote: "需要一百件合金部件"}},
+	})
+	created, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, base)
+	if err != nil {
+		t.Fatalf("保存基础条目失败: %v", err)
+	}
+	createSupplyChainCorrectionTaskRows(t, database, 71, "task-continue-812", 912)
+	continuation := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
+		TaskID: "task-continue-812", Ordinal: 1, ModelVersion: "synthetic-model-v2",
+		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
+		ConversationID: "conversation-4", SystemMessageID: 912, Platform: "synthetic", SenderID: "customer-23",
+		OccurredAt: time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC), Status: "active", StatusReason: "normalized_active",
+		Title: "上海浦东钢琴调音上门服务", ProductServiceType: "钢琴调音上门服务", Description: "周末可以上门",
+		Specifications:    map[string]string{"服务时间": "周末"},
+		AssociationAction: "continue_item", LinkedItemID: created.ID, ExpectedRevision: 1,
+		Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}, {Field: "description", Quote: "需要一百件合金部件"}},
+	})
+	updated, err := draftRepository.SaveNormalizedSupplyChainDraft(ctx, 71, continuation)
+	if err != nil {
+		t.Fatalf("保存续写条目失败: %v", err)
+	}
+	if updated.ID != created.ID || updated.CurrentRevision != 2 {
+		t.Fatalf("续写必须复用原条目: %+v", updated)
+	}
+	var revision model.SupplyChainItemRevision
+	if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("tenant_id = ? AND item_id = ? AND revision = 2", 71, created.ID).First(&revision).Error; err != nil {
+		t.Fatalf("读取续写修订失败: %v", err)
+	}
+	if !sameJSON(revision.PriceJSON, priceJSON) {
+		t.Fatalf("续写未提供价格时必须保留旧价格: %s", revision.PriceJSON)
+	}
+	if !sameJSON(revision.SpecificationsJSON, `{"服务类型":"钢琴调音","服务时间":"周末"}`) {
+		t.Fatalf("续写规格应合并而非清空旧规格: %s", revision.SpecificationsJSON)
+	}
+}
