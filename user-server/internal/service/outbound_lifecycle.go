@@ -176,7 +176,10 @@ func matchesPrivateChannelBusBatch(ctx context.Context, req outboundLifecycleReq
 		return false
 	}
 	source := req.Source
-	if source.IsGroup || source.Direction != "inbound" || source.Extra["account_namespace"] != "channel" {
+	if source.IsGroup || source.Direction != "inbound" || strings.TrimSpace(source.SenderName) == "" {
+		return false
+	}
+	if source.Extra["account_namespace"] != "channel" {
 		return false
 	}
 	claim := replyMessageBatchClaimFromContext(ctx)

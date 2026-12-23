@@ -24,6 +24,7 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 		{"group", ChannelQQ, OutboundOriginAI, true, false},
 		{"no-claim", ChannelQQ, OutboundOriginAI, false, false},
 		{"wrong-batch", ChannelQQ, OutboundOriginAI, false, false},
+		{"missing-name", ChannelDouyin, OutboundOriginAI, false, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			source := &model.MessageHub{
@@ -33,6 +34,9 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 					"account_namespace": "channel", "reply_message_batch_id": "batch", "delivery_route": "forged",
 					"sagex": true, "ctx.sagex": true, "history_only": true,
 				},
+			}
+			if scenario.name == "missing-name" {
+				source.SenderName = "  "
 			}
 			ctx := context.Background()
 			claim := &replyMessageBatchClaim{
