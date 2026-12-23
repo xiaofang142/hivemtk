@@ -150,9 +150,9 @@ func supplyChainExtractionAllowedEvidenceFields(item SupplyChainExtractionModelI
 		seen[field] = struct{}{}
 		fields = append(fields, field)
 	}
-	appendOptional(supplyChainEvidenceFieldQuantityDelivery, item.QuantityDelivery != nil)
-	appendOptional(supplyChainEvidenceFieldLocationRemote, item.LocationRemote != nil)
-	appendOptional(supplyChainEvidenceFieldConstraints, item.Constraints != nil)
+	appendOptional(supplyChainEvidenceFieldQuantityDelivery, supplyChainExtractionQuantityDeliveryHasMaterial(item.QuantityDelivery) || (item.QuantityDelivery != nil && item.QuantityDelivery.QuantityUnknown))
+	appendOptional(supplyChainEvidenceFieldLocationRemote, supplyChainExtractionLocationRemoteHasMaterial(item.LocationRemote) || (item.LocationRemote != nil && item.LocationRemote.LocationUnknown))
+	appendOptional(supplyChainEvidenceFieldConstraints, supplyChainExtractionConstraintsHasModelEvidence(item.Constraints))
 	return fields
 }
 

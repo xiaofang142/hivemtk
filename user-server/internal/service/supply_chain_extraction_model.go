@@ -1099,26 +1099,48 @@ func supplyChainExtractionRepairEvidenceQuotes(buyers, sellers []SupplyChainExtr
 	repairItems := func(items []SupplyChainExtractionModelItem) {
 		for itemIndex := range items {
 			item := &items[itemIndex]
+			item.Title = normalizeSupplyChainText(item.Title)
+			item.ProductServiceType = normalizeSupplyChainText(item.ProductServiceType)
+			item.Description = normalizeSupplyChainText(item.Description)
+			item.Price = normalizeSupplyChainText(item.Price)
+			item.TimeWindow = normalizeSupplyChainText(item.TimeWindow)
+			normalizedSpecifications := make([]SupplyChainExtractionModelSpecification, 0, len(item.Specifications))
+			seenSpecification := make(map[string]bool, len(item.Specifications))
+			for _, specification := range item.Specifications {
+				name := normalizeSupplyChainText(specification.Name)
+				value := normalizeSupplyChainText(specification.Value)
+				if name == "" || value == "" || !supplyChainTextValid(name) || !supplyChainTextValid(value) || seenSpecification[name] {
+					repaired++
+					continue
+				}
+				seenSpecification[name] = true
+				normalizedSpecifications = append(normalizedSpecifications, SupplyChainExtractionModelSpecification{Name: name, Value: value})
+			}
+			item.Specifications = normalizedSpecifications
+			allowedField := make(map[string]bool, len(item.Evidence))
+			for _, field := range supplyChainExtractionAllowedEvidenceFields(*item) {
+				allowedField[field] = true
+			}
 			validEvidence := make([]SupplyChainExtractionModelEvidence, 0, len(item.Evidence))
 			seenField := map[string]bool{}
 			for evidenceIndex := range item.Evidence {
 				evidence := item.Evidence[evidenceIndex]
 				field := normalizeSupplyChainField(evidence.Field)
-				if field == "" || seenField[field] {
+				if field == "" || seenField[field] || !allowedField[field] {
 					continue
 				}
 				content, exists := messageContentByRef[evidence.MessageRef]
 				if !exists {
 					continue
 				}
-				if strings.TrimSpace(evidence.Quote) == "" || !strings.Contains(content, evidence.Quote) {
+				if strings.TrimSpace(evidence.Quote) == "" || !supplyChainTextValid(evidence.Quote) || !strings.Contains(content, evidence.Quote) {
 					candidate := supplyChainExtractionMaterialEvidenceFieldValue(*item, field)
-					if candidate != "" && strings.Contains(content, candidate) {
+					if candidate != "" && supplyChainTextValid(candidate) && strings.Contains(content, candidate) {
 						evidence.Quote = candidate
 						repaired++
 					} else {
 						ref, quote, ok := supplyChainExtractionFindEvidenceQuote(*item, field, messages)
-						if !ok {
+						if !ok || !supplyChainTextValid(quote) {
 							continue
 						}
 						evidence.MessageRef = ref
@@ -1289,6 +1311,41 @@ func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChai
 	for _, role := range roles {
 		for index := range role.items {
 			item := &role.items[index]
+			for _, field := range []struct {
+				name  string
+				value string
+			}{
+				{supplyChainEvidenceFieldTitle, normalizeSupplyChainText(item.Title)},
+				{supplyChainEvidenceFieldProductServiceType, normalizeSupplyChainText(item.ProductServiceType)},
+				{supplyChainEvidenceFieldDescription, normalizeSupplyChainText(item.Description)},
+			} {
+				if field.value == "" || !supplyChainTextValid(field.value) {
+					return fmt.Sprintf("role=%s item=%d invalid_material field=%q", role.name, index, field.name)
+				}
+			}
+			for _, field := range []struct {
+				name  string
+				value string
+			}{
+				{supplyChainEvidenceFieldPrice, normalizeSupplyChainText(item.Price)},
+				{supplyChainEvidenceFieldTimeWindow, normalizeSupplyChainText(item.TimeWindow)},
+			} {
+				if !supplyChainTextValid(field.value) {
+					return fmt.Sprintf("role=%s item=%d invalid_material field=%q", role.name, index, field.name)
+				}
+			}
+			seenSpecification := make(map[string]bool, len(item.Specifications))
+			for specIndex, specification := range item.Specifications {
+				name := normalizeSupplyChainText(specification.Name)
+				value := normalizeSupplyChainText(specification.Value)
+				if name == "" || value == "" || !supplyChainTextValid(name) || !supplyChainTextValid(value) {
+					return fmt.Sprintf("role=%s item=%d invalid_specification index=%d", role.name, index, specIndex)
+				}
+				if seenSpecification[name] {
+					return fmt.Sprintf("role=%s item=%d duplicate_specification name=%q", role.name, index, name)
+				}
+				seenSpecification[name] = true
+			}
 			requiredFields := supplyChainExtractionRequiredEvidenceFields(*item)
 			allowedField := make(map[string]bool, len(requiredFields)+3)
 			for _, field := range supplyChainExtractionAllowedEvidenceFields(*item) {
@@ -1296,7 +1353,7 @@ func supplyChainExtractionEvidenceValidationFailure(buyers, sellers []SupplyChai
 			}
 			seenField := make(map[string]bool, len(item.Evidence))
 			for _, evidence := range item.Evidence {
-				if strings.TrimSpace(evidence.Field) == "" || strings.TrimSpace(evidence.Quote) == "" || strings.TrimSpace(evidence.MessageRef) == "" {
+				if strings.TrimSpace(evidence.Field) == "" || strings.TrimSpace(evidence.Quote) == "" || !supplyChainTextValid(evidence.Quote) || strings.TrimSpace(evidence.MessageRef) == "" {
 					return fmt.Sprintf("role=%s item=%d empty_evidence field=%q ref=%q", role.name, index, evidence.Field, evidence.MessageRef)
 				}
 				content, exists := messageContentByRef[evidence.MessageRef]
