@@ -2851,3 +2851,19 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 线上 API 连续回归 11 次：HTTP 200 11/11；`ok` 9（家教2、上海家教2、剪辑2、美业抖音投流2、客户知识1）、`degraded_no_evidence` 2（量子纠缠无证据、服务商空数据）、`model_unavailable` 0；9 次有证据回答平均 19.5s、最长 28.6s；引用记录 50 条次全部命中真实证据（100%）；证据结构化字段覆盖率 100%；相关条目率 100%，广告/无关条目误入 0；4/9 次模型空回复由确定性证据摘要兜底（显式标注、无编造）。
 - 线上 UI 最终构建复测：`家教需求` 引用 8/20、8 项目符号、20 卡片、无原始 ref/JSON；`上海家教` 引用 4/20、4 项目符号、20 卡片、被引用卡片置顶；`客户 360` 跳转成功；截图 `assistant-audit-ui.png`、`assistant-online-regression-ui.png`，原始 JSON `assistant-online-regression.json`。
 - 数据口径边界：`服务商有哪些` 在租户 18 无可见服务商实体仅验证空态降级；不宣称 AS-01～AS-04 全量矩阵或全行业/全模型通过。
+
+## 2026-12-23 飞书/企业微信未收到供应链通知排查与修复
+
+### 根因数据
+
+- 租户 18 账号 47–54 的 `channel_accounts.owner_user_ids` 均为 `["200"]`（合成负责人 `sc_cycle23_owner`）。
+- `system_users` 中用户 200 没有 `wecom_user_id`、`feishu_open_id`、`telegram_chat_id`；`employee_notify_preferences` 只有用户 18 一条（`["in_app","wecom","feishu"]`，发送账号 `wecom_sender_id=4`、`feishu_sender_id=8`）。
+- 供应链收件人快照按账号负责人生成：`supply_chain_owner_notify.go` 的 `supplyChainOwnerChannels` 对用户 200 只能生成 `in_app`（identity=`200`），无外部渠道身份。
+- 2026-12-23 00:00–10:03 共 516 条供应链通知事件全部为 `channel=in_app`、收件人为 200；最后一笔飞书/企业微信供应链通知发生在 12-22 14:03（当时账号负责人含用户 18）。飞书/企业微信通道本身正常：12-22 供应链消息已落 `feishu_messages` 161 条、`wecom_messages` 183 条；12-23 09:38 线索通知仍正常写入两表，outbox 状态 `sent`、`reason=accepted`。
+
+### 修复与验证
+
+- 数据修复：租户 18 账号 47–54 的 `owner_user_ids` 由 `["200"]` 更新为 `["18","200"]`（保留测试负责人 200 站内通知，同时让管理员 18 的飞书/企业微信接收），影响 8 行，已核对回显。
+- 受控验证：通过真实网关向账号 53（personal_wx）发送“求购深海珍珠贝养殖技术咨询，预算人民币8800元每次，需要海南专家。”、向账号 54（douyin）发送“承接深海珍珠贝养殖技术咨询，报价人民币8600元每次，海南专家可上门。”，两条 gateway 均返回 `accepted`；worker 生成 1 条买方、1 条卖方“深海珍珠贝养殖技术咨询”条目及 6 组撮合对。
+- 通知结果（10:06:30 后）：feishu 事件 6、wecom 事件 6、in_app 事件 12（收件人 18 与 200）；24 条 outbox 投递全部状态 `sent`，0 failed/blocked/unknown；`feishu_messages` 新增 6 条发往 `ou_9438...`、`wecom_messages` 新增 6 条发往 `XiaoHuangPei`，内容均为“供应链撮合线索”，时间 10:06:54–10:06:59；Outbox 日志 `listed=24 sent=24 failed=0 blocked=0`。
+- 结论：通道正常，问题为测试账号负责人 200 无外部身份/通知偏好导致供应链通知只走站内；将管理员 18 加入账号负责人后外部渠道已恢复投递。若客户端仍未展示，应检查飞书机器人会话/企业微信应用可见性，服务端已有外部平台返回的 message_id/msg_id 与 outbox accepted 证据。
