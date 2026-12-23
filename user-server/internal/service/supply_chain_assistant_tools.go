@@ -207,6 +207,8 @@ var supplyChainAssistantQuestionReplacer = strings.NewReplacer(
 	"供应商", " ", "供货商", " ", "服务商", " ", "服务提供", " ", "买方条目", " ", "卖方条目", " ", "买方", " ",
 	"卖方", " ", "买家", " ", "卖家", " ", "采购", " ", "招聘", " ", "求职", " ", "求购", " ", "业务", " ",
 	"需求", " ", "资源", " ", "条目", " ", "报价", " ",
+	"find", " ", "search", " ", "please", " ", "which", " ",
+	"service providers", " ", "customers", " ", "suppliers", " ", "items", " ", "accounts", " ", "keywords", " ", "industries", " ",
 	"customer_id", " ", "customer", " ", "客户id", " ", "客户编号", " ", "客户资料", " ", "客户", " ",
 	"item_id", " ", "item", " ", "条目id", " ", "条目编号", " ", "keyword", " ", "关键词", " ", "查询词", " ", "搜索词", " ",
 	"account_id", " ", "account", " ", "账号id", " ", "账号", " ", "industry", " ", "行业", " ",
@@ -996,6 +998,8 @@ func (m supplyChainAssistantKeywordMatcher) Matches(values ...string) bool {
 			required = 4
 		case len(group) >= 5:
 			required = 3
+		case len(group) >= 4:
+			required = 2
 		}
 		if hits >= required {
 			return true

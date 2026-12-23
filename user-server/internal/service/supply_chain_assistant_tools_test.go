@@ -451,6 +451,10 @@ func TestSupplyChainAssistantQuestionKeywordDerivationAndPlanning(t *testing.T) 
 		{"帮我看看宠物美容服务需求", "宠物美容服务"},
 		{"我的客户和待办", ""},
 		{"查一下我的客户跟进", ""},
+		{"服务商有哪些", ""},
+		{"客户知识出处", ""},
+		{"这个家长还需要什么", "家长"},
+		{"find tutoring items", "tutoring"},
 		{"谁能承接甲的投流和剪辑？给原话。", "甲 投流 剪辑"},
 	}
 	for _, tc := range keywordCases {
@@ -478,6 +482,14 @@ func TestSupplyChainAssistantQuestionKeywordDerivationAndPlanning(t *testing.T) 
 		if call.Keyword == "" {
 			t.Fatalf("普通供需问题应带派生检索词: %+v", call)
 		}
+	}
+	providerCalls := service.PlanCRMAssistantToolCalls("服务商有哪些")
+	if len(providerCalls) != 1 || providerCalls[0].Name != service.CRMAssistantToolQueryServiceProvider {
+		t.Fatalf("服务商清单问题应仅查询服务商: %+v", providerCalls)
+	}
+	knowledgeCalls := service.PlanCRMAssistantToolCalls("客户知识出处")
+	if len(knowledgeCalls) != 1 || knowledgeCalls[0].Name != service.CRMAssistantToolSupplyChainCustomerKnowledge {
+		t.Fatalf("客户知识问题应查询客户知识: %+v", knowledgeCalls)
 	}
 }
 
@@ -598,6 +610,14 @@ func TestSupplyChainAssistantNaturalLanguagePlanningAndControllerEntry(t *testin
 	}
 	if !strings.Contains(text, "item-buyer-2") || !strings.Contains(text, "剪辑预算改为3200元") {
 		t.Fatalf("真实助手入口应返回多条需求和证据: %s", text)
+	}
+	if !strings.Contains(text, `"cited_refs":[`) {
+		t.Fatalf("真实助手入口应返回有效引用列表: %s", text)
+	}
+	for _, want := range []string{`"title":"抖音投流"`, `"customer_name":"甲客户"`, `"price":"预算8000元/项目"`, `"item_state":"当前可见"`, `"excerpt":"需要上海美业抖音投流`, `"session_id":"conv-a"`, `"message_id":"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("真实助手入口应返回结构化证据字段 %s: %s", want, text)
+		}
 	}
 }
 

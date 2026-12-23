@@ -241,15 +241,15 @@ func crmAssistantExtractiveAnswer(evidence []CRMAssistantEvidence) (string, []st
 			if counterpart := firstCRMAssistantText(item.CounterpartTitle, item.CounterpartCustomerName, item.CounterpartPrice); counterpart != "" {
 				line += "；匹配对方：" + counterpart
 			}
-			lines = append(lines, line)
+			lines = append(lines, "- "+line)
 		case item.Excerpt != "":
 			line := prefix + firstCRMAssistantText(item.Title, item.CustomerName)
 			if excerpt := truncateCRMText(strings.TrimSpace(item.Excerpt), 120); excerpt != "" {
 				line += " 原话：" + excerpt
 			}
-			lines = append(lines, line)
+			lines = append(lines, "- "+line)
 		case item.KnowledgeValue != "":
-			lines = append(lines, prefix+strings.TrimSpace(item.KnowledgeField)+"："+truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 120))
+			lines = append(lines, "- "+prefix+strings.TrimSpace(item.KnowledgeField)+"："+truncateCRMText(strings.TrimSpace(item.KnowledgeValue), 120))
 		default:
 			line := prefix + firstCRMAssistantText(item.Title, item.CustomerName)
 			if detail := firstCRMAssistantText(item.Price, item.ItemState); detail != "" {
@@ -258,7 +258,7 @@ func crmAssistantExtractiveAnswer(evidence []CRMAssistantEvidence) (string, []st
 			if line == prefix {
 				line = prefix + truncateCRMText(strings.TrimSpace(item.Snippet), 120)
 			}
-			lines = append(lines, line)
+			lines = append(lines, "- "+line)
 		}
 	}
 	if len(refs) == 0 {
@@ -298,6 +298,9 @@ func (m *CRMAssistantLLMModel) Answer(ctx context.Context, question string, evid
 	}
 	var output crmAssistantModelOutput
 	if _, err := m.dispatcher.DispatchStructured(ctx, request, &output); err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return "", nil, ctx.Err()
+		}
 		if text, refs := crmAssistantExtractiveAnswer(evidence); text != "" && len(refs) > 0 {
 			return text, refs, nil
 		}

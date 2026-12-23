@@ -151,6 +151,16 @@ func TestSupplyChainAssistantLongKeywordRejectsLocationOnlyMatch(t *testing.T) {
 	if !multi.Matches("短视频剪辑", "预算3200元/批") {
 		t.Fatal("多主题问题中独立片段命中应保留")
 	}
+	shortRegion := supplyChainAssistantKeywordMatcherFor("上海家教")
+	if !shortRegion.Matches("上海浦东小学英语一对一家教", "预算每小时260元") {
+		t.Fatal("地域+主题短问题应命中同时包含地域与主题的条目")
+	}
+	if shortRegion.Matches("上海餐饮门店小红书封面设计", "预算人民币1800元/套") {
+		t.Fatal("仅命中地域的无关条目不应通过短问题相关度过滤")
+	}
+	if !supplyChainAssistantKeywordMatcherFor("家教服务").Matches("家教服务", "上海浦东") {
+		t.Fatal("带通用后缀的短短语应保留主题词命中")
+	}
 }
 
 func TestCRMAssistantExtractiveFallbackOnModelFailure(t *testing.T) {
@@ -168,6 +178,22 @@ func TestCRMAssistantExtractiveFallbackOnModelFailure(t *testing.T) {
 		if err != nil || !strings.Contains(text, "授权证据整理") || !strings.Contains(text, "抖音投流") || len(refs) != 2 {
 			t.Fatalf("模型失败或空引用时应输出证据化兜底回答: text=%q refs=%v err=%v", text, refs, err)
 		}
+		for _, line := range strings.Split(text, "\n")[1:] {
+			if !strings.HasPrefix(line, "- [") {
+				t.Fatalf("兜底证据行应使用项目符号并标注类型: %q", text)
+			}
+		}
+	}
+}
+
+func TestCRMAssistantFallbackRespectsCanceledContext(t *testing.T) {
+	dispatcher := &fakeAssistantDispatcher{err: context.Canceled}
+	model := NewCRMAssistantLLMModel(dispatcher)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	evidence := []CRMAssistantEvidence{{Ref: "item:1", Source: "supply_chain_items", ObjectType: "supply_chain_item", Title: "抖音投流"}}
+	if _, _, err := model.Answer(ctx, "谁能承接", evidence); err == nil {
+		t.Fatal("请求已取消时不得用兜底摘要伪装成功")
 	}
 }
 
