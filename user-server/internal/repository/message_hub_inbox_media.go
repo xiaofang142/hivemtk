@@ -29,8 +29,7 @@ func (r *MessageHubRepository) SetInboundMediaURLs(
 	}
 	var hub model.MessageHub
 	if err := r.db.WithContext(ctx).
-		Where("platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
-			platform, accountID, conversationID, msgID).
+		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND conversation_id = ? AND msg_id = ?", accountID, conversationID, msgID).
 		First(&hub).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil

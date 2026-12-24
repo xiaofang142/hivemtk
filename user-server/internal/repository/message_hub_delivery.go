@@ -76,7 +76,7 @@ func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, p
 			q = q.Where("id = ?", page.ID)
 		}
 		if page.Platform != "" || page.AccountID != "" {
-			q = q.Where("platform = ? AND account_id = ?", page.Platform, page.AccountID)
+			q = q.Scopes(messageHubGroupScope(page.Platform)).Where("account_id = ?", page.AccountID)
 		}
 		if page.AfterID != 0 {
 			q = q.Where("id > ?", page.AfterID)

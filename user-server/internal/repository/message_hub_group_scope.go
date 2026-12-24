@@ -22,3 +22,24 @@ func messageHubGroupScope(channel string) func(*gorm.DB) *gorm.DB {
 		return applyMessageHubGroupScope(q, channel)
 	}
 }
+
+func applyMessageHubGroupScopeWithAlias(q *gorm.DB, alias, channel string) *gorm.DB {
+	column := func(name string) string {
+		if alias == "" {
+			return name
+		}
+		return alias + "." + name
+	}
+	normalized := strings.ToLower(strings.TrimSpace(channel))
+	groupCode := channelgroup.LegacyChannelGroupCode(normalized)
+	if normalized == groupCode {
+		return q.Where("("+column("group_code")+" = ? OR ("+column("group_code")+" = '' AND "+column("platform")+" = ?))", groupCode, normalized)
+	}
+	return q.Where("(("+column("group_code")+" = ? AND "+column("platform")+" = ?) OR ("+column("group_code")+" = '' AND "+column("platform")+" = ?))", groupCode, normalized, normalized)
+}
+
+func messageHubGroupScopeWithAlias(alias, channel string) func(*gorm.DB) *gorm.DB {
+	return func(q *gorm.DB) *gorm.DB {
+		return applyMessageHubGroupScopeWithAlias(q, alias, channel)
+	}
+}

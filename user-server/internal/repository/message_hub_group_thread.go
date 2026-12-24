@@ -27,7 +27,7 @@ type InboxGroupMember struct {
 }
 
 func inboxGroupThreadScope(q *gorm.DB, tenantID uint, platform, accountID, groupIdentity string) *gorm.DB {
-	return q.Where("mh.tenant_id = ? AND mh.platform = ? AND mh.account_id = ?", tenantID, platform, accountID).
+	return q.Where("mh.tenant_id = ? AND mh.account_id = ?", tenantID, accountID).Scopes(messageHubGroupScopeWithAlias("mh", platform)).
 		Where(`(COALESCE(NULLIF(mh.conversation_key, ''), NULLIF(mh.group_id, ''), mh.conversation_id) = ?
 			OR (COALESCE(mh.conversation_key, '') = '' AND mh.group_id <> '' AND mh.group_id IN (
 				SELECT group_id FROM message_hub WHERE tenant_id = ? AND platform = ? AND account_id = ? AND conversation_key <> '' AND group_id <> ''
