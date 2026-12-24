@@ -15,12 +15,19 @@ describe('权威菜单与页面导航', () => {
     expect(projectNavigation(tree)).toEqual(tree)
   })
 
-  it('TikTok 卡片详情回到已授权卡片列表，缺少列表时没有伪造归属', () => {
-    const route = { path: '/tiktok-card-stats/42', matched: [{ path: '/tiktok-card-stats/:id' }] }
-    const tree = [{ key: 'reach', children: [{ key: 'tiktok', children: [
-      { key: 'tiktokList', path: '/tiktok/list' }
-    ] }] }]
-    expect(findNavigationTrail(tree, route).at(-1)?.key).toBe('tiktokList')
+  it('旧品牌菜单入口被过滤，不展示已收敛页面的专属入口', () => {
+    const tree = [{ key: 'workspace', children: [
+      { key: 'douyin', children: [{ key: 'douyinCard', path: '/douyinCard' }] },
+      { key: 'whatsapp', children: [{ key: 'whatsappAccount', path: '/whatsapp/account' }] },
+      { key: 'inbox', path: '/inbox/list' }
+    ] }]
+    const nav = projectNavigation(tree)
+    expect(nav.map(node => node.key)).toEqual(['workspace'])
+    expect(nav[0].children.map(node => node.key)).toEqual(['inbox'])
+  })
+
+  it('未登记的路由不伪造菜单归属', () => {
+    const route = { path: '/channels/unknown-deep-link', matched: [{ path: '/channels/unknown-deep-link' }] }
     expect(findNavigationTrail([], route)).toEqual([])
   })
 
@@ -48,8 +55,8 @@ describe('权威菜单与页面导航', () => {
   })
 
   it('单子分组直接呈现可访问叶子', async () => {
-    const leaf = { key: 'qqAccount', path: '/qq/account' }
-    const wrapper = mount({ render: () => h(ElMenu, {}, () => h(SubMenuItem, { menu: { key: 'qq', children: [leaf] } })) }, {
+    const leaf = { key: 'channelAccount', path: '/channels/accounts' }
+    const wrapper = mount({ render: () => h(ElMenu, {}, () => h(SubMenuItem, { menu: { key: 'channels', children: [leaf] } })) }, {
       global: { plugins: [ElementPlus, i18n] }
     })
     await settle(wrapper)

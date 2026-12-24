@@ -4,6 +4,12 @@
 // 不要再挂 List.vue：统一事实源是 /channels/accounts（渠道 → 渠道账号）。
 export default [
   {
+    path: '/platformAccount',
+    name: 'PlatformAccountLegacy',
+    redirect: '/channels/accounts',
+    meta: { title: '渠道账号', group: 'channel', requiresAuth: true }
+  },
+  {
     path: '/platformAccount/list',
     name: 'PlatformAccountList',
     redirect: '/channels/accounts',

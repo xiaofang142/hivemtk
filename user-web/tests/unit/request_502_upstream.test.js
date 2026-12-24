@@ -3,7 +3,7 @@ import axios from 'axios'
 import { settleBody } from './settle-helper'
 
 // 502/503/504 是「上游/依赖不可用」，不是本服务内部故障。
-// 后端已经把渠道原因写在 message 里（如飞书 code=10003 invalid param），
+// 后端已经把上游原因写在 message 里（如 code=10003 invalid param），
 // 拦截器若一律盖成「服务器内部错误」，用户只会看到一句没法照做的废话并盲目重试。
 //
 // 这条用例钉住：502 要展示服务端 message；500 仍保留通用文案（内部故障不泄露细节）。
@@ -11,7 +11,7 @@ import { settleBody } from './settle-helper'
 const routerPush = vi.hoisted(() => vi.fn())
 vi.mock('@/router', () => ({ default: { push: (...a) => routerPush(...a) } }))
 
-const ENVELOPE_502 = { code: 5001, message: '刷新飞书 Token 失败：code=10003 invalid param' }
+const ENVELOPE_502 = { code: 5001, message: '刷新渠道凭据失败：code=10003 invalid param' }
 
 let request
 async function freshRequest() {
@@ -37,7 +37,7 @@ function always(status, data) {
 
 async function hit() {
   try {
-    await request.get('/api/feishu/accounts/16/refresh-token', { _silent: false })
+    await request.get('/api/channel-accounts/16/refresh-token', { _silent: false })
   } catch (e) {
     await settleBody()
     return e

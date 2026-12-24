@@ -35,17 +35,12 @@ describe('i18n 资源清单', () => {
     }
   })
 
-  it.each(resources.locales)('%s 下分别显示部署与群发结果，保留计数和模板示例', locale => {
+  it.each(resources.locales)('%s 下显示部署与导出结果并保留计数', locale => {
     const text = (key, params = {}) => i18n.global.t(key, params, { locale })
     const english = locale === 'en'
     expect(text('geoSitePublish.accepted')).toBe(english ? 'Deployment request accepted' : '部署请求已受理')
     expect(text('geoSitePublish.exported', { count: 37 })).toBe(english ? 'Articles exported: 37' : '已导出 37 篇')
     expect(text('geoFunnel.exported')).toBe(english ? 'Articles with an export record' : '有导出记录')
-    expect(text('whatsappDelivery.accepted')).toContain(english ? 'Queued for sending' : '已加入发送队列')
-    expect(text('whatsappDelivery.invalidTemplate')).toContain('{{.name}}')
-    expect(text('whatsappDelivery.uncertain')).toContain(english ? 'Check sending history' : '请先查看发送记录')
-    expect(text('whatsappDelivery.sendingUnavailable')).toContain(english ? 'unavailable' : '暂不支持')
-    expect(text('whatsappJobHistory.creationUnavailable')).toContain(english ? 'paused' : '已暂停')
     expect(text('geoPusher.quotaHint')).toContain(english ? 'unlimited' : '无限额')
     expect(text('obsStorage.cloudScope')).toContain(english ? 'does not connect' : '不会连接')
   })

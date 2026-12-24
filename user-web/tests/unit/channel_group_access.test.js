@@ -62,7 +62,7 @@ describe('渠道接入配置通用分组渲染', () => {
       expect(wrapper.get('[data-testid="channel-access-custom"]').text()).toContain('http / websocket')
       expect(wrapper.get('[data-testid="channel-access-custom"]').text()).toContain('入站')
       expect(wrapper.get('[data-testid="channel-access-custom"]').text()).toContain('停用')
-      expect(wrapper.find('[data-testid="channel-access-telegram"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="channel-access-relay_missing"]').exists()).toBe(false)
     } finally {
       wrapper.unmount()
     }

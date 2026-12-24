@@ -268,13 +268,6 @@ const fmt = (v) => {
 describe('枚举 prop 防回归闸门', () => {
   describe('1. 映射函数：任何入参都不得返回非法 type', () => {
     const CASES = [
-      ['views/douyinCard/Stats.vue', 'getActionType'],
-      ['views/douyinCard/CardStats.vue', 'getActionType'],
-      ['views/xiaohongshuCard/Stats.vue', 'getActionType'],
-      ['views/kuaishouCard/Stats.vue', 'getActionType'],
-      ['views/kuaishouCard/CardStats.vue', 'getActionType'],
-      ['views/tiktokCard/Stats.vue', 'getActionType'],
-      ['views/tiktokCard/CardStats.vue', 'getActionType'],
       ['views/abExperiment/List.vue', 'statusTagType'],
       ['views/intentRecognition/List.vue', 'getMethodTagType'],
       ['views/intentRecognition/List.vue', 'getFineMethodType'],
@@ -297,9 +290,6 @@ describe('枚举 prop 防回归闸门', () => {
 
   describe('2. 映射表：字面量值必须全部合法', () => {
     const MAPS = [
-      ['views/xiaohongshuCard/Stats.vue', 'typeMap'],
-      ['views/kuaishouCard/Stats.vue', 'actionTypeMap'],
-      ['views/kuaishouCard/CardStats.vue', 'typeMap'],
       ['views/intentRecognition/List.vue', 'RECOGNIZE_METHOD_TAG'],
       ['views/intentRecognition/List.vue', 'FINE_METHOD_TAG'],
     ]
@@ -363,11 +353,6 @@ describe('枚举 prop 防回归闸门', () => {
     const BASELINE = 7
 
     const CASES = [
-      ['views/douyinCard/Stats.vue', 'getActionType'],
-      ['views/xiaohongshuCard/Stats.vue', 'getActionType'],
-      ['views/kuaishouCard/Stats.vue', 'getActionType'],
-      ['views/kuaishouCard/CardStats.vue', 'getActionType'],
-      ['views/tiktokCard/Stats.vue', 'getActionType'],
       ['views/workflowOrchestrator/List.vue', 'statusType'],
     ]
 

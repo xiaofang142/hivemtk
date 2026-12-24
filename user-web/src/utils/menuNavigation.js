@@ -8,6 +8,28 @@ const listActions = new Map([
 
 const channelPaths = ['/channels/manage', '/channels/accounts', '/channels/identify-codes']
 
+const legacyBrandPaths = new Set([
+  '/businessAccountAuth/list',
+  '/feishu', '/feishu/account',
+  '/telegram', '/telegram/account', '/telegram/gate',
+  '/qq', '/qq/account',
+  '/whatsapp', '/whatsapp/account', '/whatsapp/drafts', '/whatsapp/jobs',
+  '/whatsapp/lead-group-selection', '/whatsapp/group-messaging', '/whatsapp/bulk-matrix', '/whatsapp-cloud',
+  '/wecomAccount', '/wecomAccount/list', '/wecomAccount/data',
+  '/wecom', '/wecom/application', '/wecomcs', '/wecomcs/account',
+  '/dingtalk-app',
+  '/douyinCard', '/douyin/stats', '/douyin-card-stats/:id',
+  '/kuaishouCard', '/kuaishou/stats', '/kuaishou-card-stats/:id',
+  '/xiaohongshuCard', '/xiaohongshu/stats', '/xiaohongshu-card-stats/:id',
+  '/xianyuCard', '/xianyu/stats', '/xianyu-card-stats/:id',
+  '/tiktok', '/tiktok/list', '/tiktok/stats', '/tiktok-card-stats/:id',
+  '/platformAccount', '/platformAccount/list'
+])
+
+export function isLegacyBrandPath(path) {
+  return legacyBrandPaths.has(path)
+}
+
 // 外部知识源的两段能力（2026-11-27 菜单审计）：
 //   /knowledge/connectors —— Notion/飞书/钉钉/CRM 凭据与连通测试（/api/knowledge/connectors）
 //   /kb/connectors        —— IMA/HTTP 导入连接器，拉取落库（/api/kb-connectors）
@@ -35,31 +57,21 @@ const routeOwners = new Map([
   ['/chatChannel/edit/:id', ['/chatChannel/list']],
   ['/chatChannel/install-guide/:id?', ['/chatChannel/list']],
   ['/dashboardScreen/builder', ['/dashboardScreen/list']],
-  ['/douyin-card-stats/:id', ['/douyinCard']],
   ['/email/drag-editor', ['/email/drafts']],
   ['/faq', ['/faq/list']],
   ['/faq/editor', ['/faq/list']],
   ['/faq/editor/:id', ['/faq/list']],
-  ['/feishu', ['/feishu/account']],
   ['/followups/:id', ['/followups/today']],
-  ['/kuaishou-card-stats/:id', ['/kuaishouCard']],
   ['/llmRouting/cost', ['/llmRouting/list']],
   ['/operationLog/enhanced', ['/operationLog/list']],
-  ['/qq', ['/qq/account']],
   ['/reachPipeline/editor/:id?', ['/reachPipeline/list']],
   ['/sop-template', ['/sop-template/list']],
   ['/sop-template/editor', ['/sop-template/list']],
   ['/sop-template/editor/:id', ['/sop-template/list']],
-  ['/telegram', ['/telegram/account']],
-  ['/tiktok-card-stats/:id', ['/tiktok/list']],
   ['/userSegment/builder', ['/userSegment/list']],
   ['/userSegment/rfm-matrix', ['/userSegment/list']],
-  ['/wecomAccount/data', ['/wecomAccount/list']],
-  ['/whatsapp', ['/whatsapp/account']],
   ['/workflow-orchestrator/editor/:workflow_id', ['/workflow-orchestrator/list']],
   ['/workflow-orchestrator/execution/:id', ['/workflow-orchestrator/list']],
-  ['/xiaohongshu-card-stats/:id', ['/xiaohongshuCard']],
-  ['/xianyu-card-stats/:id', ['/xianyuCard']]
 ])
 
 function* menuTrails(nodes, parents = []) {
@@ -80,6 +92,7 @@ export function projectNavigation(menus) {
   const grantedConnectors = connectorPaths.filter(path => visiblePaths.has(path))
   function prune(nodes) {
     return nodes.flatMap(node => {
+      if (isLegacyBrandPath(node.path)) return []
       if (node.children?.length) {
         const children = prune(node.children)
         return children.length ? [{ ...node, children }] : []

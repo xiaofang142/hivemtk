@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-// 线索类型标签表的前后端对账（src/constants/cardPlatform.js ↔ user-server clue.go）。
+// 线索类型标签表的前后端对账（src/constants/clueType.js ↔ user-server clue.go）。
 //
 // 后端 internal/service/clue.go 的 defaultClueTypes 是这张表的唯一事实源
 // （GET /api/clues/type 原样返回它）。前端原先只抄了 4 条，而且抄错位：
@@ -31,7 +31,7 @@ import {
   CLUE_TYPE_OPTIONS,
   CLUE_TYPE_LABEL_MAP,
   getClueTypeLabel
-} from '@/constants/cardPlatform'
+} from '@/constants/clueType'
 
 function backendTypes() {
   if (!GO_FILE) throw new Error('向上找不到 user-server/internal/service/clue.go，对账口径已失效')

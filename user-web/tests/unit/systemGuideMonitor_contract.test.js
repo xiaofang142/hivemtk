@@ -36,7 +36,7 @@ describe('管理员指南', () => {
     await render(Guide)
     expect(wrapper.text()).not.toMatch(/install.lock|MinIO|素材添加标签|短信营销|生成短链并发布/)
     expect(wrapper.find('.el-steps').exists()).toBe(false)
-    expect(wrapper.findAll('h3').map(title => title.text())).toEqual(['存储配置', '素材库', '抖音卡片', 'RAG 产品管理'])
+    expect(wrapper.findAll('h3').map(title => title.text())).toEqual(['存储配置', '素材库', 'RAG 产品管理'])
     await wrapper.get('.step-card button').trigger('click')
     expect(push).toHaveBeenCalledWith('/system/obs-config')
   })

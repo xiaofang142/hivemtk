@@ -5,6 +5,7 @@ import { backendMenuItems, backendLeafMenuItems } from './menuRegistry-helper'
 import { routeIconMap } from '@/utils/iconMap'
 import resources from '@/i18n/resources.json'
 import { messages } from '@/i18n/catalog'
+import { isLegacyBrandPath } from '@/utils/menuNavigation'
 
 // 后端菜单注册表 ↔ 前端路由 ↔ 图标表 三者的一致性。
 //
@@ -171,8 +172,23 @@ describe('菜单标题 i18n 覆盖', () => {
     expect(Object.keys(messages).sort()).toEqual(EXPECTED_LOCALES)
   })
 
-  it('注册表里每个菜单 key 在全部语言包都有非空标题（缺一个就渲染成裸 key）', () => {
-    const keys = backendMenuItems().map((it) => it.key).filter(Boolean)
+  const activeMenuKeys = () => {
+    const items = backendMenuItems().filter((it) => it.key)
+    const byKey = new Map(items.map((it) => [it.key, it]))
+    const keys = new Set()
+    for (const item of items) {
+      if (!item.path || isLegacyBrandPath(item.path)) continue
+      let cursor = item
+      while (cursor) {
+        keys.add(cursor.key)
+        cursor = cursor.parentKey ? byKey.get(cursor.parentKey) : null
+      }
+    }
+    return [...keys].sort()
+  }
+
+  it('注册表里每个可见菜单 key 在全部语言包都有非空标题（缺一个就渲染成裸 key）', () => {
+    const keys = activeMenuKeys()
     expect(keys.length, '读不到后端菜单 key，后面的断言会真空通过').toBeGreaterThan(20)
 
     // 按「语言包 → 缺失 key 列表」汇总成一次断言：以前逐文件断言时，第一个
@@ -194,7 +210,7 @@ describe('菜单标题 i18n 覆盖', () => {
   it('标题值不许是裸 key（值等于 key 或 menu.key 说明是占位符，根本没翻译）', () => {
     // 缺 key 会渲染成裸 key，上一条闸住了；但另一种偷懒是补上 key 却把值写成
     // key 本身或「menu.xxx」——不缺 key 了，页面上显示的仍然是裸 key。
-    const keys = backendMenuItems().map((it) => it.key).filter(Boolean)
+    const keys = activeMenuKeys()
     const placeholders = []
     for (const file of localeFiles()) {
       const menuLabels = loadLocaleJson(file).menu || {}

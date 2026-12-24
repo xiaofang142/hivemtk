@@ -33,7 +33,7 @@ vi.mock('@/api/supplyChain', () => ({
 }))
 
 
-const catalog = reactive({ channelById: { 4: { id: 4, code: 'wecom' } }, ensure: api.ensureCatalog, channelLabel: () => 'Channel' })
+const catalog = reactive({ channelById: { 4: { id: 4, code: 'relay_direct' } }, ensure: api.ensureCatalog, channelLabel: () => 'Channel' })
 const status = {
   requested_model: 'target', registered: 3, enabled: 2, loaded: 2, matching: 1,
   instance_id: 'node-test', load_version: 'version-test', reason: 'available',

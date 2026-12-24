@@ -1457,7 +1457,7 @@ const pipeSubmitting = ref(false)
 const defaultPipeForm = () => ({
   name: '',
   description: '',
-  channel: 'wecom',
+  channel: '',
   steps: stepOptions.value.map((s) => s.value),
   retry_policy: { max_retries: 3, interval_ms: 1000, backoff: 'exponential', max_interval_ms: 60000 },
   rate_limit: { qps: 10, burst: 20, daily_quota: 10000, per_user_limit: 3, cooldown_secs: 60 }

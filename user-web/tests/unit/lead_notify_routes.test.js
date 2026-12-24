@@ -21,7 +21,7 @@ vi.mock('@/api/channelAccount', () => {
   return { channelAccountApi, default: channelAccountApi }
 })
 vi.mock('@/api/channelCatalog', () => ({ default: {
-  catalog: vi.fn().mockResolvedValue({ channels: [{ id: 7, code: 'douyin', label: '抖音' }], accounts: [] })
+  catalog: vi.fn().mockResolvedValue({ channels: [{ id: 7, code: 'legacy_a', label: '历史接入 A' }], accounts: [] })
 } }))
 
 let wrapper
@@ -81,7 +81,7 @@ describe('线索通知路由', () => {
     await chooseSender(52)
     await saveRoute()
     expect(leadsApi.createNotifyRoute).toHaveBeenCalledWith(expect.objectContaining({
-      channel: 'douyin', channel_account_id: 41, notify_user_ids: ['12'], target: '52'
+      channel: 'legacy_a', channel_account_id: 41, notify_user_ids: ['12'], target: '52'
     }))
   })
 

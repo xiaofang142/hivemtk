@@ -10,10 +10,10 @@ vi.mock('@/api/customerService', () => ({ getMyAgent: async () => ({}) }))
 vi.mock('@/utils/agentSocket', () => ({ default: class { connect() {} close() {} } }))
 import List from '@/views/messageHub/List.vue'
 let wrapper
-const row = (id, content) => ({ id, content, msg_id: `m-${id}`, platform: 'douyin', msg_type: 'text', direction: 'inbound', is_read: false })
+const row = (id, content) => ({ id, content, msg_id: `m-${id}`, platform: 'relay_a', msg_type: 'text', direction: 'inbound', is_read: false })
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
-  api.getPlatforms.mockResolvedValue({ platforms: ['douyin'], msg_types: ['text'] })
+  api.getPlatforms.mockResolvedValue({ platforms: ['relay_a'], msg_types: ['text'] })
   api.getStats.mockResolvedValue({ total: 1 })
   api.getMessages.mockResolvedValue({ list: [row(1, '初始消息')], total: 1 })
 })

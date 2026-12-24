@@ -29,7 +29,7 @@ let wrapper
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   routeMock.query = reactive({})
-  api.getPlatforms.mockResolvedValue({ platforms: ['douyin'], msg_types: ['text'] })
+  api.getPlatforms.mockResolvedValue({ platforms: ['relay_a'], msg_types: ['text'] })
   api.getStats.mockResolvedValue({ total: 0 })
   api.getMessages.mockResolvedValue({ list: [], total: 0 })
 })

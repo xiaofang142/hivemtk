@@ -17,7 +17,7 @@
 
         <ul class="feature-list">
           <li><el-icon><Check /></el-icon>私有化部署，客户数据 100% 归你</li>
-          <li><el-icon><Check /></el-icon>企微 / 飞书 / 抖音 / 网页等全渠道接入</li>
+          <li><el-icon><Check /></el-icon>多分组消息接入与网页客服</li>
           <li><el-icon><Check /></el-icon>基于私有知识库的本地 RAG 检索</li>
           <li><el-icon><Check /></el-icon>7×24 智能体在线承接，夜间不丢单</li>
         </ul>

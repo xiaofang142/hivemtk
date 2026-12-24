@@ -633,7 +633,7 @@ import { clueApi } from '@/api/clue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
-import { getClueTypeLabel, CLUE_TYPE_OPTIONS } from '@/constants/cardPlatform';
+import { getClueTypeLabel, CLUE_TYPE_OPTIONS } from '@/constants/clueType';
 
 const cluelist = ref([]);
 const cluetotal = ref(0)

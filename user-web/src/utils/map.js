@@ -1,7 +1,7 @@
-import { getClueTypeOptions, CLUE_TYPE_LABEL_MAP } from '@/constants/cardPlatform';
+import { getClueTypeOptions, CLUE_TYPE_LABEL_MAP } from '@/constants/clueType';
 import { getOrderStatusLabel, getOrderStatusTagType } from '@/constants/orderStatus'
 
-// 档位名称/颜色只认 constants/cardPlatform 的权威表（与后端 defaultClueTypes 对账）。
+// 档位名称/颜色只认 constants/clueType 的权威表（与后端 defaultClueTypes 对账）。
 // 这里曾另存三份互不相同的抄本：1=小红书/2=视频号/3=抖音/4=快手 的名称表、同键不同色的
 // 标签表、以及只覆盖 6 档的 getClueMap/getClueName —— 后端 1=QQ/2=微信/3=电话/4=Telegram，
 // 全部错位。本模块目前没有生产调用方（只有它自己的单测引用），但留着就还会被新页面接错。

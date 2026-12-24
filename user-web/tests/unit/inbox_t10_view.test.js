@@ -50,19 +50,19 @@ describe('T10 群聊检测与归并键', () => {
   })
 
   it('归并键含渠道与账号，跨渠道/账号不合并；空群名返回空串', () => {
-    expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-1', group_name: '群A' })).toBe('wecom|acc-1|群A')
-    expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-2', group_name: '群A' })).toBe('wecom|acc-2|群A')
-    expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-1', conversation_id: '   ' })).toBe('')
+    expect(groupKeyFor({ platform: 'relay_a', account_id: 'acc-1', group_name: '群A' })).toBe('relay_a|acc-1|群A')
+    expect(groupKeyFor({ platform: 'relay_a', account_id: 'acc-2', group_name: '群A' })).toBe('relay_a|acc-2|群A')
+    expect(groupKeyFor({ platform: 'relay_a', account_id: 'acc-1', conversation_id: '   ' })).toBe('')
     // 服务端 group_key 由客户端冻结的 conversation_key 派生，通知标题变化不得拆卡
-    expect(groupKeyFor({ platform: 'qq', account_id: '11', group_name: '旧标题', group_key: 'qq|11|0|qq|g:ranker_group' }))
-      .toBe('qq|11|0|qq|g:ranker_group')
+    expect(groupKeyFor({ platform: 'relay_b', account_id: '11', group_name: '旧标题', group_key: 'relay_b|11|0|relay_b|g:ranker_group' }))
+      .toBe('relay_b|11|0|relay_b|g:ranker_group')
   })
 })
 
 describe('T10 partitionInboxConversations 单聊/群聊分区', () => {
   const base = (id, convID, customer, isGroup, at) => ({
     id,
-    platform: 'wecom',
+    platform: 'relay_a',
     account_id: 'acc-1',
     conversation_id: convID,
     conversation_type: isGroup ? 'group' : 'single',
@@ -84,7 +84,7 @@ describe('T10 partitionInboxConversations 单聊/群聊分区', () => {
     const { singles, groups } = partitionInboxConversations(list)
     expect(singles.map((c) => c.id)).toEqual([3])
     expect(groups).toHaveLength(1)
-    expect(groups[0].group_key).toBe('wecom|acc-1|相侵相碍一家人')
+    expect(groups[0].group_key).toBe('relay_a|acc-1|相侵相碍一家人')
     expect(groups[0].member_count).toBe(3)
     expect(groups[0].representative || groups[0].id).toBe(2)
     expect(groups[0].last_message_preview).toBe('msg-2')
@@ -128,14 +128,14 @@ describe('T10 当前成员高亮', () => {
 describe('T10 筛选参数映射', () => {
   it('渠道/账号/类型/昵称全部下推服务端，空值不下推', () => {
     expect(buildInboxListParams({
-      platform: 'wecom', account_id: 'acc-1', conversation_type: 'group',
+      platform: 'relay_a', account_id: 'acc-1', conversation_type: 'group',
       nickname: '张三', status: 'open', filter: '', pinned: '', keyword: ''
     }, 2, 20)).toEqual({
       page: 2,
       page_size: 20,
       grouped: 'true',
       order_by: 'seq_desc',
-      platform: 'wecom',
+      platform: 'relay_a',
       account_id: 'acc-1',
       conversation_type: 'group',
       nickname: '张三',

@@ -941,7 +941,7 @@ const formatTime = (t) => {
 const pushDialogVisible = ref(false);
 const pushFormRef = ref(null)
 const pushForm = reactive({
-  platform: 'wecom',
+  platform: '',
   account_id: '',
   msg_id: '',
   direction: 'inbound',
@@ -1208,7 +1208,7 @@ const handleRecall = async (row) => {
 
 const openPushDialog = () => {
   Object.assign(pushForm, {
-    platform: 'wecom',
+    platform: '',
     account_id: '',
     msg_id: '',
     direction: 'inbound',

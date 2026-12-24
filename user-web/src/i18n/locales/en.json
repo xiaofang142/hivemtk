@@ -1,8 +1,4 @@
 {
-  "whatsappManagement": {
-    "retain": "Leave blank to keep the current value",
-    "accepted": "WhatsApp accepted the test message. Delivery is unconfirmed."
-  },
   "crm": {
     "createCustomer": "Add customer"
   },
@@ -302,7 +298,6 @@
     "workspace": "Workspace",
     "messageHub": "Message Hub (MQ)",
     "inbox": "Unified Inbox",
-    "wecomAccount": "Enterprise Micro Account Management",
     "customer": "Customers & Sales",
     "clueList": "Lead List",
     "clueStatistics": "Lead Statistics",
@@ -375,31 +370,6 @@
     "smsDrafts": "SMS Drafts",
     "smsJobs": "SMS Tasks",
     "smsConfig": "SMS Config",
-    "douyin": "Douyin",
-    "douyinCard": "Douyin Card",
-    "douyinStats": "Douyin Statistics",
-    "kuaishou": "Kuaishou",
-    "kuaishouCard": "Kuaishou Card",
-    "kuaishouStats": "Kuaishou Statistics",
-    "xiaohongshu": "Xiaohongshu",
-    "xiaohongshuCard": "Xiaohongshu Card",
-    "xiaohongshuStats": "Xiaohongshu Statistics",
-    "xianyu": "Xianyu",
-    "xianyuCard": "Xianyu Card",
-    "xianyuStats": "Xianyu Statistics",
-    "tiktok": "TikTok",
-    "tiktokList": "TikTok Card",
-    "tiktokStats": "TikTok Statistics",
-    "whatsapp": "WhatsApp",
-    "whatsappAccount": "Account Management",
-    "whatsappDrafts": "Drafts",
-    "whatsappJobs": "Bulk Send Jobs",
-    "telegram": "Telegram Community",
-    "telegramAccount": "Bot",
-    "feishu": "Feishu",
-    "wecomApplication": "WeCom Custom App",
-    "wecomcsAccount": "WeCom Customer Service",
-    "feishuAccount": "Feishu Account",
     "community": "Community Management",
     "shortLink": "Short Link Management",
     "shortLinkList": "Short Link List",
@@ -469,7 +439,6 @@
     "llmUsageReport": "LLM Usage Report",
     "mcpCredentials": "MCP Credentials",
     "kbImportConnectors": "External KB Import",
-    "telegramGate": "Group Gate",
     "egoTelemetry": "Telemetry Dashboard",
     "sopTemplate": "SOP Templates",
     "systemTrace": "System Trace",
@@ -505,19 +474,14 @@
     "knowledgeRagEval": "RAG Evaluation",
     "oneidMergeRules": "Merge Rules",
     "emailDeliverability": "Deliverability",
-    "whatsappGroupMessaging": "Group Messaging",
     "cardsCrossPublish": "Cross-Platform Publish",
     "messageHubDashboard": "Message Hub Dashboard",
     "salesCockpit": "Sales Cockpit",
     "leadMining": "Lead Mining",
-    "whatsappCloud": "WhatsApp Cloud",
-    "dingtalkApp": "DingTalk Apps",
     "scriptTemplateAbStats": "Script A/B Stats",
     "sopTemplateMarket": "SOP Market",
     "bridgeToken": "Bridge Tokens",
     "bridgeExtension": "Extension Package",
-    "whatsappLeadGroup": "Lead Groups",
-    "whatsappBulkMatrix": "Template Bulk Send",
     "cohortPath": "Cohort Path",
     "geoAlerts": "Alert Center",
     "knowledgeConnectors": "Connectors",
@@ -538,11 +502,9 @@
     "egoAssetAdmin": "Asset Publishing",
     "approvalTask": "Task Center",
     "badCase": "Bad Case Queue",
-    "qqAccount": "Bot Account",
     "orderDraft": "Order Draft",
     "salesWorkbench": "Sales Workbench",
     "followups": "Today's Follow-ups",
-    "qq": "QQ Bot",
     "geoConfigGroup": "Configuration",
     "geoBrandConfig": "AI Crawler Access Files",
     "geoSeoInfra": "SEO Infrastructure",
@@ -682,10 +644,6 @@
   "工作台": "Workspace",
   "操作日志": "Operation logs",
   "个人资料": "Profile",
-  "抖音": "Douyin",
-  "快手": "Kuaishou",
-  "小红书": "Xiaohongshu",
-  "飞书": "Feishu",
   "欢迎语": "Welcome message",
   "意图识别": "Intent recognition",
   "绑定 AI 智能体": "Bind AI Agent",
@@ -699,7 +657,6 @@
   "已设为主绑定": "Set as Primary Binding",
   "解绑成功": "Unbind success",
   "客服接入": "Customer service access",
-  "抖音卡片预览": "TikTok Card Preview",
   "图片": "Image",
   "视频": "Video",
   "语音": "Voice",
@@ -708,7 +665,6 @@
   "卡片": "Card",
   "位置": "Location",
   "图片加载失败": "Pictures fail to load",
-  "快手卡片预览": "Quick Hands Card Preview",
   "知道了": "Got it.",
   "消息已标记为已读": "Messages marked as read",
   "标记消息已读失败": "Mark message read failed",
@@ -724,7 +680,6 @@
   "重做": "Redo",
   "标题": "&Title",
   "这里是内容预览...": "Here's a preview of the content...",
-  "小红书卡片预览": "Little Red Book Card Preview",
   "素材库选择": "Material Library Selection",
   "输入文件名搜索": "Enter file name to search",
   "请再次输入新密码": "Please re-enter the new password",
@@ -1017,7 +972,6 @@
   "按周": "By Week",
   "按月": "By month",
   "获取统计数据失败": "Failed to load statistics",
-  "抖音卡片管理": "TikTok Card Management",
   "统计分析": "Statistical analysis",
   "添加卡片": "Add a card",
   "请输入卡片标题": "Please enter a card title",
@@ -1033,7 +987,6 @@
   "链接已复制到剪贴板": "Link copied to the clipboard",
   "复制链接失败，请手动复制链接": "Failed to copy link, please copy link manually",
   "复制链接失败": "Failed to copy link",
-  "抖音卡片统计": "TikTok Card Stats",
   "邮件草稿箱": "Mail Drafts Box",
   "新建草稿": "New Draft",
   "请输入邮件主题": "Enter a subject for this email",
@@ -1068,13 +1021,11 @@
   "已提交分析任务（异步执行），完成后自动刷新": "Analysis task submitted (executed asynchronously), refreshed automatically upon completion",
   "已批准": "APPROVED",
   "输入账号名称搜索": "Enter account name to search",
-  "添加飞书账号": "Add a flying book account",
   "请输入账号名称": "Please enter an account name",
   "请输入 App ID": "Please enter App ID",
   "请输入 App Secret": "Please enter App Secret",
   "请输入 API Key": "Please enter the API Key",
   "确认将坐席「{name}」下线？下线后将不再接入新会话": "Take agent \"{name}\" offline? New conversations will no longer be routed to this agent",
-  "这是一条来自 hivemtk 的测试消息，飞书账号：": "This is a test message from hivemtk, Flybook account:",
   "测试消息已发送": "Test Message Sent",
   "Token 刷新成功": "Token successfully refreshed",
   "平均拟人度": "Average anthropomorphism",
@@ -1094,13 +1045,11 @@
   "请输入客户消息": "Please enter a customer message",
   "识别完成": "Identification complete",
   "请在客户消息框输入多行文本，每行一条进行批量识别": "Please enter multiple lines of text in the customer message box, one per line for bulk identification",
-  "快手卡片管理": "Quick Hands Card Management",
   "标题长度在 2 到 100 个字符": "The title is between 2 and 100 characters long",
   "请输入卡片描述": "Please enter a card description",
   "描述长度在 5 到 500 个字符": "Description is between 5 and 500 characters long",
   "请输入有效的图片URL": "Please enter a valid image URL",
   "获取数据失败": "Failed to obtain data",
-  "快手卡片统计": "Fast Hands Card Stats",
   "请选择日期范围": "Please select a range of dates",
   "新增活码": "Add Voucher",
   "请输入活码名称": "Please enter the activation code name",
@@ -1324,13 +1273,11 @@
   "日配额": "Daily Quota",
   "风险账号": "Risk Account",
   "需关注": "Needs attention",
-  "企微账号管理": "Enterprise Micro Account Management",
   "加载草稿失败": "Failed to load draft",
   "新建任务": "Add New",
   "加载任务失败": "Failed to load tasks",
   "批量消息发送": "Bulk messaging",
   "请选择消息模板": "Please select a message template",
-  "请选择WhatsApp账号": "Please select a WhatsApp account",
   "请输入模板名称": "Please enter template name",
   "加载模板失败": "Failed to load template",
   "加载账号失败": "Failed to load accounts",
@@ -1341,9 +1288,6 @@
   "模板更新成功": "Template Updated Successfully",
   "模板创建成功": "Template file created",
   "从线索库选择群体": "Select a group from the lead library",
-  "闲鱼卡片详情统计": "Idle Fish Card Details Statistics",
-  "闲鱼卡片管理": "Idle Fish Card Management",
-  "闲鱼卡片统计": "Idle Fish Card Statistics",
   "总浏览量": "Total View",
   "crmFeedback": {
     "objectRequired": "Enter a JSON object",
@@ -1356,7 +1300,6 @@
   "最近活动": "DASHBOARD : Recent Activity",
   "日期": "Date",
   "浏览量": "Views",
-  "小红书卡片管理": "Xiaohongshu Card Management",
   "标题长度不能超过100个字符": "Title cannot be longer than 100 characters",
   "请输入描述": "Please enter Description",
   "请输入正确的URL格式": "Please enter the correct URL format",
@@ -1561,16 +1504,13 @@
   "AI 产能分析": "AI Productivity Analytics",
   "RAG 知识库": "RAG Knowledge Base",
   "SOP 智能体": "SOP Agent",
-  "TikTok 卡片": "TikTok Cards",
   "主动触达": "Active Outreach",
   "人员管理": "User Management",
   "域名池": "Domain Pool",
   "客户事件": "Customer Events",
   "客服会话": "Customer Service Sessions",
   "平台账号": "Platform Accounts",
-  "快手卡片": "Kuaishou Cards",
   "批量运营": "Bulk Operations",
-  "抖音卡片": "Douyin Cards",
   "数据分析": "Data Analytics",
   "数据大屏": "Dashboard Screens",
   "智能体管理": "Agent Management",
@@ -1578,7 +1518,6 @@
   "流失预警": "Churn Early Warning",
   "消息中台 MQ": "Message Hub (MQ)",
   "用户分层 RFM": "RFM Segmentation",
-  "电报社群": "Telegram Groups",
   "知识中心": "Knowledge Center",
   "短信触达": "SMS Outreach",
   "第三方对接": "Third-Party Integrations",
@@ -1590,8 +1529,6 @@
   "邮件触达": "Email Outreach",
   "销冠画像": "Top Performer Profile",
   "销冠话术库": "Top Performer Script Library",
-  "闲鱼": "Xianyu",
-  "闲鱼卡片": "Xianyu Cards",
   "通知中心": "Notification Center",
   "社群管理": "Community Management",
   "自定义报表": "Custom Reports",
@@ -1604,7 +1541,6 @@
   "安全审计": "Security Audit",
   "短链管理": "Short Link Management",
   "标签分层": "Tag Segmentation",
-  "小红书卡片": "Xiaohongshu Cards",
   "请输入图片地址:": "Enter image URL:",
   "请输入链接地址:": "Enter link URL:",
   "检索 Playground": "Retrieval Playground",
@@ -2285,69 +2221,6 @@
           "step2": {
             "title": "Provider, signature and template",
             "description": "The default provider decides which company is used, so after switching check that provider's credentials are filled in. The signature and template must be **approved** — an unapproved signature is rejected outright by the carrier, and approval happens in the provider's console; this page only records the content and its status. Too low a rate limit and bulk jobs cannot finish, too high and the provider throttles you; set it to your real send volume."
-          }
-        },
-        "whatsappAccount": {
-          "summary": "This read-only list shows WhatsApp account names, notes and recorded statuses. Personal QR login has been retired.",
-          "step2": {
-            "title": "Configure a Cloud account",
-            "description": "Administrators can open WhatsApp Cloud to configure business accounts. Check the sender separately on the bulk messaging page."
-          }
-        },
-        "whatsappDrafts": {
-          "summary": "Drafts store a title and message text. Administrators can create, edit and delete drafts.",
-          "step2": {
-            "title": "Search by title",
-            "description": "Enter part of a title to search. Clear the search to see all drafts. Saving a draft sends no messages."
-          }
-        },
-        "whatsappJobs": {
-          "summary": "Review bulk-messaging jobs and their results. Create new jobs, filter by status, and check totals, successes, and failures.",
-          "step2": {
-            "title": "Filter this page",
-            "description": "Filter the current page by status. Open a job to see the total, success and failure counts."
-          }
-        },
-        "whatsappLeadGroupSelection": {
-          "summary": "Select leads and choose Next. The list can be retrieved once and expires after 5 minutes.",
-          "step2": {
-            "title": "Filter leads",
-            "description": "Search by status, source or keyword. Check the names and numbers again on the bulk messaging page."
-          }
-        },
-        "whatsappGroupMessaging": {
-          "summary": "Select an active template and contacts. Administrators also select a WhatsApp Cloud sender.",
-          "step2": {
-            "title": "Review messages",
-            "description": "The preview uses sample data. Choose Send now, check each number and message, then confirm."
-          }
-        },
-        "whatsappBulkMatrix": {
-          "summary": "Choose a template and add individual contacts. Administrators can select a sender and confirm submission.",
-          "step2": {
-            "title": "Verify results",
-            "description": "Check sending history after the request is queued. If the outcome is unclear, check WhatsApp before sending again."
-          }
-        },
-        "telegramAccount": {
-          "summary": "The Telegram bot page carries a \"read this first\" card that walks through the four steps: create the bot with BotFather, get the token, paste it in, then choose webhook or polling. You can manage several bot accounts; ones with a token use webhook, the rest fall back to polling.",
-          "step2": {
-            "title": "Token and receiving mode",
-            "description": "The token comes only from BotFather and is secret — do not share it after pasting it in. The system receives messages two ways: with a public domain it uses webhook (fast, cheap), without one it polls (a bit slower but needs no public address). Only one instance holds the polling lock at a time; that is by design, not a fault."
-          }
-        },
-        "telegramGate": {
-          "summary": "The Telegram join gate manages \"who gets in and how\": you can require new members to pass a verification, choose the accept-or-refuse policy, and decide whether a verification timeout means refusing the request or removing the member. You can also switch the gate off and let the group behave the way Telegram does by default.",
-          "step2": {
-            "title": "The two control schemes",
-            "description": "The card at the top explains why the gate exists: Telegram does not let a bot start a private chat with someone who never interacted with it. Scheme A (join_request) fits private groups — the group enables \"request to join\", applicants are guided to send /start to the bot in private, and once that is verified the join is approved automatically. Scheme B (mute_unlock) fits public groups — members join muted, click the verification link in the group, finish /start in private and are unmuted automatically. On timeout, scheme A refuses the request and scheme B removes the member."
-          }
-        },
-        "qqAccount": {
-          "summary": "The QQ bot account page covers \"which QQ bot serves customers\". The instruction card at the top spells out the flow: create the bot on the QQ open platform, paste the AppID, AppSecret and BotSecret in, then set the callback address on the platform side in the shown format. The account list below shows each bot's name, AppID, masked secret, webhook address and whether the webhook is enabled.",
-          "step2": {
-            "title": "Account list and webhook",
-            "description": "Each row is one bot: AppID, masked AppSecret, the assembled webhook URL and whether the webhook is on. In group chats a customer mentions the bot by name in the group to trigger the agent reply (passive replies are capped at five within five minutes), so the callback address on the platform side must match the one shown here exactly — a mismatch means the platform never receives anything, which shows up as \"the bot does not answer\". Secrets are only shown masked, so re-entering one means going through \"add bot\" again."
           }
         },
         "knowledgeManagement": {

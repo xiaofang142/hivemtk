@@ -11,8 +11,8 @@ import { settle } from './settle-helper'
 vi.mock('@/api/leads', () => ({ leadsApi: { archiveClue: vi.fn().mockResolvedValue({}) } }))
 vi.mock('@/api/channelAccount', () => ({ default: { listChannels: async () => [] } }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: async () => ({
-  channels: [{ id: 7, code: 'douyin', name: '抖音' }, { id: 8, code: 'kuaishou', name: '快手' }],
-  accounts: [{ id: 41, channel_code: 'douyin', name: '测试账号' }]
+  channels: [{ id: 7, code: 'legacy_a', name: '历史接入 A' }, { id: 8, code: 'legacy_b', name: '历史接入 B' }],
+  accounts: [{ id: 41, channel_code: 'legacy_a', name: '测试账号' }]
 }) } }))
 
 let wrapper
@@ -37,7 +37,7 @@ beforeEach(async () => {
   } })
   await settle(wrapper)
   await wrapper.get('input[placeholder="待归档线索ID"]').setValue('clue-1')
-  await selectValue(ChannelSelect, 'douyin')
+  await selectValue(ChannelSelect, 'legacy_a')
   await selectValue(ChannelAccountSelect, 41)
 })
 
@@ -48,12 +48,12 @@ afterEach(() => {
 
 describe('线索归档来源', () => {
   it('按字符串提交当前渠道的账号编号', async () => {
-    expect(await submitArchive()).toMatchObject({ source_channel: 'douyin', source_account_id: '41' })
+    expect(await submitArchive()).toMatchObject({ source_channel: 'legacy_a', source_account_id: '41' })
   })
 
   it('切换到没有账号的渠道时移除旧账号', async () => {
-    await selectValue(ChannelSelect, 'kuaishou')
-    expect(await submitArchive()).toMatchObject({ source_channel: 'kuaishou', source_account_id: '' })
+    await selectValue(ChannelSelect, 'legacy_b')
+    expect(await submitArchive()).toMatchObject({ source_channel: 'legacy_b', source_account_id: '' })
     expect(wrapper.getComponent(ChannelAccountSelect).getComponent(ElSelect).props('modelValue')).toBeNull()
   })
 

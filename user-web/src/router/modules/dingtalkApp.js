@@ -1,10 +1,8 @@
-export default {
-  path: '/dingtalk-app',
-  name: 'DingtalkApp',
-  component: () => import('@/views/dingtalkApp/DingtalkAppAccount.vue'),
-  meta: {
-    title: '钉钉应用',
-    icon: 'ChatDotRound',
-    group: 'community'
+export default [
+  {
+    path: '/dingtalk-app',
+    name: 'DingtalkAppLegacy',
+    redirect: '/channels/accounts',
+    meta: { title: '渠道账号', group: 'channel', icon: 'ChatDotRound', requiresAuth: true }
   }
-}
+]
