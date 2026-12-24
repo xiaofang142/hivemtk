@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 type webhookInboundAdapter func(
@@ -57,4 +58,28 @@ var webhookInboundAdapters = map[WebhookChannel]webhookInboundAdapter{
 		hub, err := s.dispatchWeComCS(ctx, accountID, p, raw)
 		return hub, nil, err
 	},
+}
+
+var webhookInboundGroupAdapters = map[string]webhookInboundAdapter{}
+
+func registerWebhookInboundGroupAdapter(groupCode string, adapter webhookInboundAdapter) {
+	if groupCode == "" || adapter == nil {
+		panic("service: invalid webhook inbound group adapter registration")
+	}
+	if _, exists := webhookInboundGroupAdapters[groupCode]; exists {
+		panic("service: duplicate webhook inbound group adapter registration for " + groupCode)
+	}
+	webhookInboundGroupAdapters[groupCode] = adapter
+}
+
+func init() {
+	for legacy, groupCode := range map[WebhookChannel]string{
+		ChannelWeCom: channelgroup.CodeWeCom, ChannelWeComCS: channelgroup.CodeWeComCS,
+		ChannelWhatsapp: channelgroup.CodeWhatsApp, ChannelTelegram: channelgroup.CodeTelegram,
+		ChannelFeishu: channelgroup.CodeFeishu, ChannelSlack: channelgroup.CodeSlack,
+		ChannelOneBot: channelgroup.CodeOneBot, ChannelWeCombBot: channelgroup.CodeWeComBot,
+		ChannelCustom: channelgroup.CodeCustom,
+	} {
+		registerWebhookInboundGroupAdapter(groupCode, webhookInboundAdapters[legacy])
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/repository"
 	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1043,7 +1044,42 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 	s.markProcessed(ctx, job.event)
 }
 
+func (s *WebhookService) inboundGroupAdapter(ctx context.Context, channel WebhookChannel, accountID string) (webhookInboundAdapter, bool) {
+	if s == nil || len(webhookInboundGroupAdapters) == 0 {
+		return nil, false
+	}
+	channelAccountID := uint(0)
+	if s.platformMappings != nil {
+		if id, err := s.platformMappings.ChannelAccountIDFor(ctx, string(channel), parseUintAccountRef(accountID)); err == nil && id != 0 {
+			channelAccountID = id
+		}
+	}
+	if channelAccountID == 0 {
+		channelAccountID = parseUintAccountRef(accountID)
+	}
+	if channelAccountID == 0 {
+		return nil, false
+	}
+	groupCode, err := s.channelResolverFor().GroupCodeByAccountID(ctx, channelAccountID)
+	if err != nil || groupCode == "" {
+		return nil, false
+	}
+	adapter, ok := webhookInboundGroupAdapters[groupCode]
+	return adapter, ok
+}
+
+func parseUintAccountRef(value string) uint {
+	n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+	if err != nil || n == 0 || uint64(uint(n)) != n {
+		return 0
+	}
+	return uint(n)
+}
+
 func (s *WebhookService) dispatchToChannel(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, raw []byte, headers map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
+	if adapter, ok := s.inboundGroupAdapter(ctx, channel, accountID); ok {
+		return adapter(s, ctx, channel, accountID, p, raw, headers)
+	}
 	adapter, ok := webhookInboundAdapters[channel]
 	if !ok {
 		// 未注册渠道必须显式报错：事件已被 Receive 收下，静默返回会让消息无声消失。

@@ -615,3 +615,54 @@ func isSelfRole(role string) bool {
 		return false
 	}
 }
+
+func (r *ChannelResolver) GroupCodeByAccountID(ctx context.Context, accountID uint) (string, error) {
+	if accountID == 0 || r == nil || r.accountRepo == nil || !r.accountRepo.Available() {
+		return "", ErrChannelIdentityUnresolved
+	}
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 {
+		if tenant.IsMultiTenant() {
+			return "", ErrChannelTenantUnresolved
+		}
+		tid = tenant.DefaultTenantID
+		ctx = tenant.WithTenantID(ctx, tid)
+	}
+	acc, err := r.accountRepo.GetByID(ctx, tid, accountID)
+	if err != nil {
+		return "", err
+	}
+	if acc == nil || acc.TenantID != tid {
+		return "", ErrChannelIdentityUnresolved
+	}
+	if code := strings.ToLower(strings.TrimSpace(acc.GroupCode)); code != "" {
+		return code, nil
+	}
+	if acc.ChannelID != 0 {
+		ch, err := r.ChannelForAccount(ctx, tid, acc.ChannelID)
+		if err != nil {
+			return "", err
+		}
+		return channelgroup.LegacyChannelGroupCode(ch.Code), nil
+	}
+	return "", ErrChannelIdentityInvalid
+}
+
+func ResolvedAccountMatchesWebhookChannel(resolved *ResolvedChannelAccount, channel WebhookChannel) bool {
+	if resolved == nil {
+		return false
+	}
+	target := strings.TrimSpace(string(channel))
+	if strings.TrimSpace(resolved.ChannelCode) != "" && strings.EqualFold(strings.TrimSpace(resolved.ChannelCode), target) {
+		return true
+	}
+	groupCode := strings.ToLower(strings.TrimSpace(resolved.GroupCode))
+	if groupCode == "" {
+		return false
+	}
+	if strings.EqualFold(groupCode, target) {
+		return true
+	}
+	mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(target)
+	return ok && mapped == groupCode
+}

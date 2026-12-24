@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -147,7 +148,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 			name = platform + " " + strconv.FormatUint(id, 10)
 		}
 		account = model.ChannelAccount{
-			TenantID: tid, ChannelID: ch.ID, Name: name, Status: 1, Type: "dm",
+			TenantID: tid, ChannelID: ch.ID, GroupCode: channelgroup.LegacyChannelGroupCode(platform), Name: name, Status: 1, Type: "dm",
 			IdentifyCode: "cid_" + strings.ReplaceAll(uuid.NewString(), "-", ""), DataScope: "{}",
 			GroupReplyMessageThreshold: 20, PrivateReplyMessageThreshold: 2,
 			GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2,

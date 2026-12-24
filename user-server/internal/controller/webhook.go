@@ -119,7 +119,7 @@ func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.
 			response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "unknown identify code"})
 			return reqCtx, "", false
 		}
-		if !strings.EqualFold(strings.TrimSpace(resolved.ChannelCode), strings.TrimSpace(string(channel))) {
+		if !service.ResolvedAccountMatchesWebhookChannel(resolved, channel) {
 			logger.Errorf("[SECURITY] webhook 识别码与渠道冲突 channel=%s ip=%s", channel, ctx.ClientIP())
 			response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "identify code/channel mismatch"})
 			return reqCtx, "", false
