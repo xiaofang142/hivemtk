@@ -30,7 +30,6 @@ func (r *BridgeLeadTaskRepository) Reconcile(ctx context.Context, limit int) (in
 		err := tx.Select("id, tenant_id, group_code, account_id, conversation_id").
 			Where("tenant_id = ? AND bridge_lead_eligible AND direction = 'inbound'", id).
 			Where("account_id <> '' AND account_id <> 'default' AND conversation_id <> ''").
-			Where("group_code = ?", "sagex").
 			Where("NOT EXISTS (SELECT 1 FROM bridge_lead_tasks AS task WHERE task.tenant_id = message_hub.tenant_id AND task.hub_id = message_hub.id)").
 			Order("id ASC").Limit(bridgeLeadBatchLimit(limit)).Find(&hubs).Error
 		if err != nil || len(hubs) == 0 {
@@ -38,7 +37,7 @@ func (r *BridgeLeadTaskRepository) Reconcile(ctx context.Context, limit int) (in
 		}
 		rows := make([]model.BridgeLeadTask, 0, len(hubs))
 		for _, hub := range hubs {
-			rows = append(rows, model.BridgeLeadTask{TenantID: id, HubID: hub.ID, Channel: hub.GroupCode,
+			rows = append(rows, model.BridgeLeadTask{TenantID: id, HubID: hub.ID, GroupCode: hub.GroupCode,
 				AccountID: hub.AccountID, ConversationID: hub.ConversationID, Status: model.BridgeLeadPending})
 		}
 		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "hub_id"}}, DoNothing: true}).Create(&rows)
@@ -128,7 +127,7 @@ func (r *BridgeLeadTaskRepository) LoadHub(ctx context.Context, task *model.Brid
 		return nil, errors.New("bridge lead task requires complete tenant and message scope")
 	}
 	var hub model.MessageHub
-	err = r.database.WithContext(ctx).Scopes(groupCodeScope(task.Channel)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ?", id, task.HubID, task.AccountID, task.ConversationID).
+	err = r.database.WithContext(ctx).Scopes(groupCodeScope(task.GroupCode)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ?", id, task.HubID, task.AccountID, task.ConversationID).
 		Where("bridge_lead_eligible AND direction = 'inbound'").First(&hub).Error
 	if err != nil {
 		return nil, err
@@ -156,12 +155,12 @@ func (r *BridgeLeadTaskRepository) fenced(ctx context.Context, task *model.Bridg
 		return nil, errors.New("bridge lead transition requires a valid lease and scope")
 	}
 	return r.database.WithContext(ctx).Model(&model.BridgeLeadTask{}).
-		Where("tenant_id = ? AND id = ? AND hub_id = ? AND channel = ? AND account_id = ? AND conversation_id = ?", id, task.ID, task.HubID, task.Channel, task.AccountID, task.ConversationID).
+		Where("tenant_id = ? AND id = ? AND hub_id = ? AND group_code = ? AND account_id = ? AND conversation_id = ?", id, task.ID, task.HubID, task.GroupCode, task.AccountID, task.ConversationID).
 		Where("status = ? AND lease_token = ? AND lease_until > ?", status, task.LeaseToken, now), nil
 }
 
 func validBridgeLeadTask(task *model.BridgeLeadTask, tenantID uint) bool {
-	return task != nil && task.TenantID == tenantID && task.HubID != 0 && task.Channel != "" && task.AccountID != "" && task.ConversationID != ""
+	return task != nil && task.TenantID == tenantID && task.HubID != 0 && task.GroupCode != "" && task.AccountID != "" && task.ConversationID != ""
 }
 
 func bridgeLeadBatchLimit(limit int) int {

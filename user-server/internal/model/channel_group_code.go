@@ -389,3 +389,10 @@ func (a *BusinessAccountAuthorization) BeforeSave(*gorm.DB) error {
 	}
 	return nil
 }
+
+func (t *BridgeLeadTask) BeforeSave(*gorm.DB) error {
+	if t != nil {
+		t.GroupCode = normalizedChannelGroupCode(t.GroupCode)
+	}
+	return nil
+}
