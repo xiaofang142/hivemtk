@@ -27,7 +27,7 @@ func (r *CustomerSessionRepository) ReplaySession(ctx context.Context, platform,
 	}
 	rows := []model.CustomerSession{}
 	err := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND user_id = ?", tenantID, platform, accountID, userID).
+		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND user_id = ?", tenantID, accountID, userID).
 		Where("status NOT IN ?", []model.SessionStatus{model.SessionStatusClosed, model.SessionStatusResolved}).
 		Limit(2).Find(&rows).Error
 	if err != nil {

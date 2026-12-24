@@ -389,7 +389,7 @@ func (r *CustomerSessionRepository) ListRecentForReAct(ctx context.Context, plat
 		limit = 20
 	}
 	q := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND user_id = ?", tid, platform, aliases, userID)
+		Scopes(messageHubGroupScope(string(platform))).Where("tenant_id = ? AND account_id IN ? AND user_id = ?", tid, aliases, userID)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -426,7 +426,7 @@ func (r *CustomerSessionRepository) CountByStatusForReAct(ctx context.Context, p
 	}
 	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
 		Select("status, COUNT(*) AS count").
-		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND user_id = ?", tid, platform, aliases, userID).
+		Scopes(messageHubGroupScope(string(platform))).Where("tenant_id = ? AND account_id IN ? AND user_id = ?", tid, aliases, userID).
 		Group("status").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -905,8 +905,7 @@ func (r *CustomerSessionRepository) GetBySessionIDPlatformAccountUser(
 ) (*model.CustomerSession, error) {
 	var session model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Where("session_id = ? AND platform = ? AND account_id = ? AND user_id = ?",
-			sessionID, platform, accountID, userID).
+		Scopes(messageHubGroupScope(string(platform))).Where("session_id = ? AND account_id = ? AND user_id = ?", sessionID, accountID, userID).
 		First(&session).Error
 	if err != nil {
 		return nil, err
@@ -928,7 +927,7 @@ func (r *CustomerSessionRepository) GetLatestActiveByPlatformAccountUser(
 ) (*model.CustomerSession, error) {
 	var session model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Where("platform = ? AND account_id = ? AND user_id = ?", platform, accountID, userID).
+		Scopes(messageHubGroupScope(string(platform))).Where("account_id = ? AND user_id = ?", accountID, userID).
 		Where("status NOT IN ?", excludeStatuses).
 		Order("last_message_at DESC NULLS LAST, created_at DESC").
 		First(&session).Error
@@ -952,7 +951,7 @@ func (r *CustomerSessionRepository) ListRecentClosedByPlatformAccountUser(
 ) ([]*model.CustomerSession, error) {
 	var sessions []*model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Where("platform = ? AND account_id = ? AND user_id = ?", platform, accountID, userID).
+		Scopes(messageHubGroupScope(string(platform))).Where("account_id = ? AND user_id = ?", accountID, userID).
 		Where("status IN ?", includeStatuses).
 		Where("created_at > ?", since).
 		Order("created_at DESC").

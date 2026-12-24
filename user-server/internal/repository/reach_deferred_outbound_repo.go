@@ -244,7 +244,7 @@ func (r *ReachDeferredOutboundRepository) ListPending(ctx context.Context, chann
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachDeferredOutbound{})
 	if channel != "" {
-		q = q.Where("channel = ?", channel)
+		q = q.Scopes(legacyColumnGroupScope("channel", channel))
 	}
 	if status != "" {
 		q = q.Where("status = ?", status)

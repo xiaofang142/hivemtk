@@ -70,7 +70,7 @@ func (r *ChannelInteractionRepository) MarkAnswered(ctx context.Context, channel
 		return false, nil
 	}
 	res := r.db.WithContext(ctx).Model(&model.ChannelInteraction{}).
-		Where("channel = ? AND interaction_id = ? AND status = ?", channel, interactionID, model.ChannelInteractionPending).
+		Scopes(legacyColumnGroupScope("channel", channel)).Where("interaction_id = ? AND status = ?", interactionID, model.ChannelInteractionPending).
 		Updates(map[string]any{"status": model.ChannelInteractionAnswered, "answered_at": at})
 	if res.Error != nil {
 		return false, res.Error
@@ -95,7 +95,7 @@ func (r *ChannelInteractionRepository) GetByInteractionID(ctx context.Context, c
 		return nil, nil
 	}
 	var row model.ChannelInteraction
-	err := r.db.WithContext(ctx).Where("channel = ? AND interaction_id = ?", channel, interactionID).First(&row).Error
+	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel", channel)).Where("interaction_id = ?", interactionID).First(&row).Error
 	if err == gorm.ErrRecordNotFound {
 		return nil, nil
 	}

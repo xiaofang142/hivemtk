@@ -81,7 +81,7 @@ func (r *leadMiningJudgementRepo) List(ctx context.Context, page, limit int, pla
 	}
 	q := dbFromCtx(ctx).Model(&model.LeadMiningJudgement{})
 	if platform != "" {
-		q = q.Where("platform = ?", platform)
+		q = q.Scopes(messageHubGroupScope(platform))
 	}
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
@@ -124,7 +124,7 @@ func (r *leadMiningJudgementRepo) ListScoped(ctx context.Context, accounts []str
 	q := r.db.WithContext(ctx).Model(&model.LeadMiningJudgement{}).
 		Where("tenant_id = ?", tid).Where("account_id IN ?", accounts)
 	if platform != "" {
-		q = q.Where("platform = ?", platform)
+		q = q.Scopes(messageHubGroupScope(platform))
 	}
 	if leadRole != "" {
 		q = q.Where("lead_role = ?", leadRole)
@@ -172,7 +172,7 @@ func (r *leadMiningJudgementRepo) ListRecentForReAct(ctx context.Context, platfo
 		limit = 20
 	}
 	q := r.db.WithContext(ctx).Model(&model.LeadMiningJudgement{}).
-		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND is_group = ?", tid, platform, aliases, isGroup)
+		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, aliases, isGroup)
 	if isGroup {
 		q = q.Where("group_id = ?", groupID)
 	} else if conversationID != "" {
