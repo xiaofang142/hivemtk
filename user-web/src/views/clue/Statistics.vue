@@ -333,7 +333,7 @@ import { ElMessage } from 'element-plus'
 import { Refresh, DataLine, CircleCheck, Warning, Plus } from '@element-plus/icons-vue'
 import { safeInit } from '@/utils/echarts'
 import { clueApi } from '@/api/clue'
-import { getClueTypeLabel } from '@/constants/cardPlatform';
+import { getClueTypeLabel } from '@/constants/clueType';
 
 const dateRange = ref([])
 const hasRange = computed(() => dateRange.value?.length === 2 && dateRange.value.every(Boolean))

@@ -7,6 +7,12 @@
 // 企微账号表本身仍被线索通知投递使用（按 wecom_accounts 行取应用凭据）。
 export default [
   {
+    path: '/wecomAccount',
+    name: 'WecomAccountLegacy',
+    redirect: '/channels/accounts',
+    meta: { title: '渠道账号', group: 'channel', requiresAuth: true }
+  },
+  {
     path: '/wecomAccount/list',
     name: 'WecomAccountListLegacy',
     redirect: '/channels/accounts',

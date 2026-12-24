@@ -70,7 +70,7 @@
       "entriesTitle": "Set up the three agents",
       "entries": "For replies, go to @:{'menu.aiAgent'} → @:{'menu.agentManage'} → @:{'menu.aiAgentList'}. Next, open @:{'menu.leadDiscovery'} → @:{'menu.leadConfigGroup'} → @:{'menu.leadMiningAgents'}. In @:{'menu.customer'}, open @:{'menu.customerProfileAgents'} in the sidebar.",
       "bindTitle": "Assign the agents to one account",
-      "bind": "Enable a test account under @:{'menu.channels'} → @:{'channels.accounts'}. From WeCom Apps, WeCom Customer Service, Feishu, and Telegram account pages, policy actions go to the channel account page and open the linked account's full edit dialog, where account status, owner, data scope, group policy, and private-chat policy are configured together. Customer profiling runs when new messages trigger profiling. Assign an enabled agent to each feature you use.",
+      "bind": "Enable a test account under @:{'menu.channels'} → @:{'channels.accounts'}, open the account edit dialog, and configure account status, owner, data scope, group policy, and private-chat policy together. Customer profiling runs when new messages trigger profiling. Assign an enabled agent to each feature you use.",
       "messagePolicyTitle": "Set group and direct chat policies",
       "messagePolicyHint": "Group and direct chats have separate switches. Bind a support agent and enable group replies, then edit the account to grant stable group IDs with topics, help expressions, and exclusions. Revoking a grant blocks new group reply dispatches.",
       "demoTitle": "Check the results with two questions",

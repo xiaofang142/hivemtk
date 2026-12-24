@@ -16,22 +16,15 @@
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item
-              label="平台"
+              label="分组"
               prop="platform"
             >
-              <el-select
+              <ChannelSelect
                 v-model="form.platform"
-                placeholder="选择平台"
+                placeholder="选择分组"
                 style="width: 100%;"
                 @change="onPlatformChange"
-              >
-                <el-option
-                  v-for="opt in cardPlatformOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
+              />
             </el-form-item>
           </el-col>
           
@@ -191,9 +184,10 @@ import i18n from '@/i18n'
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
-import { CARD_PLATFORM_OPTIONS } from '@/constants/cardPlatform';
+import ChannelSelect from '@/components/ChannelSelect.vue'
+import { useChannelGroupStore } from '@/stores/channelGroup'
 
-const cardPlatformOptions = CARD_PLATFORM_OPTIONS
+const channelGroups = useChannelGroupStore()
 
 const formRef = ref()
 
@@ -225,6 +219,7 @@ const currentConfig = ref(null)
 
 onMounted(() => {
   loadRagProducts()
+  channelGroups.ensure()
 })
 
 const loadRagProducts = async () => {

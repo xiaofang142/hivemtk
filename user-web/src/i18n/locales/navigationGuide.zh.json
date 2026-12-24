@@ -70,7 +70,7 @@
       "entriesTitle": "先准备三种智能体",
       "entries": "在「@:{'menu.aiAgent'}」的「@:{'menu.agentManage'}」打开「@:{'menu.aiAgentList'}」配置回复。在「@:{'menu.leadDiscovery'}」的「@:{'menu.leadConfigGroup'}」打开「@:{'menu.leadMiningAgents'}」。在「@:{'menu.customer'}」的侧栏直接打开「@:{'menu.customerProfileAgents'}」。",
       "bindTitle": "把智能体绑定到同一账号",
-      "bind": "在「@:{'menu.channels'}」的「@:{'channels.accounts'}」页启用测试账号。管理员可在「企业微信应用」「企业微信客服配置」「飞书」「Telegram」账号页点击策略入口，跳转到渠道账号页并自动打开关联账号的完整编辑弹窗，统一配置账号状态、负责人、数据范围、群聊与单聊策略。客户画像有新消息时自动整理。自动回复、线索发现和客户画像需分别绑定已启用的对应智能体。",
+      "bind": "在「@:{'menu.channels'}」的「@:{'channels.accounts'}」页启用测试账号并打开账号编辑弹窗，统一配置账号状态、负责人、数据范围、群聊与单聊策略。客户画像有新消息时自动整理。自动回复、线索发现和客户画像需分别绑定已启用的对应智能体。",
       "messagePolicyTitle": "分别设置群聊和单聊策略",
       "messagePolicyHint": "群聊和单聊分别开关。为客服账号绑定智能体并开启群回复后，在编辑账号中按稳定群 ID 配置主题、求助表达与排除项；撤销授权会阻止新的群回复派发。",
       "demoTitle": "用两条咨询核对结果",

@@ -41,27 +41,36 @@ if (!block) {
 // 父节点只有 Children 没有 Path，取到的 path 是空串，由调用方按 path 过滤掉。
 const lines = block[1].split('\n')
 
+const parseMenuItems = () => {
+  const stack = []
+  const out = []
+  for (const line of lines) {
+    if (!/Key:\s*"/.test(line)) continue
+    const indent = (line.match(/^\t*/) || [''])[0].length
+    while (stack.length && stack.at(-1).indent >= indent) stack.pop()
+    const pick = (field) => {
+      const m = line.match(new RegExp(`${field}:\\s*"([^"]*)"`))
+      return m ? m[1] : ''
+    }
+    const stripped = line.replace(/Roles:\s*\[\]string\{[^}]*\}/g, '')
+    const item = {
+      key: pick('Key'),
+      title: pick('Title'),
+      icon: pick('Icon'),
+      path: pick('Path'),
+      isGroup: !stripped.includes('}'),
+      parentKey: stack.at(-1)?.key || ''
+    }
+    out.push(item)
+    stack.push({ indent, key: item.key })
+  }
+  return out
+}
+
+const menuItems = parseMenuItems()
+
 /** 后端注册表里的全部菜单节点。带 path 的是叶子，path 为空的是分组父节点。 */
-export const backendMenuItems = () =>
-  lines
-    .filter((line) => /Key:\s*"/.test(line))
-    .map((line) => {
-      const pick = (field) => {
-        const m = line.match(new RegExp(`${field}:\\s*"([^"]*)"`))
-        return m ? m[1] : ''
-      }
-      // 叶子节点写成一行且自带闭合括号；分组节点的 Children 落在下一行、
-      // 自己这行不闭合。判断前先把 Roles: []string{"admin"} 这种嵌套字面量抹掉，
-      // 否则带 Roles 的分组会因为那半个括号被误判成叶子。
-      const stripped = line.replace(/Roles:\s*\[\]string\{[^}]*\}/g, '')
-      return {
-        key: pick('Key'),
-        title: pick('Title'),
-        icon: pick('Icon'),
-        path: pick('Path'),
-        isGroup: !stripped.includes('}')
-      }
-    })
+export const backendMenuItems = () => menuItems
 
 /** 只带 Path 的叶子菜单项（分组节点由 isGroup 单独区分，不混进这里）。 */
 export const backendLeafMenuItems = () =>

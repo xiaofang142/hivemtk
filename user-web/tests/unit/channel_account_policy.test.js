@@ -15,7 +15,7 @@ vi.mock('@/api/channelAccount', () => ({ default: {
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), managedAccounts: vi.fn()
 } }))
-vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
+vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'relay_inbound', name: '入站中继' }, { group_code: 'relay_direct', name: '直连发送' }, { group_code: 'relay_api', name: '接口中继' }, { group_code: 'custom', name: '通用回调' }] }) }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([{ id: 41, name: '客服回复', agent_type: 'customer_service' }]) }))
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
@@ -47,8 +47,8 @@ const clickButton = async (wrapper, text) => {
 beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'zh'
-  channelAccountApi.listChannels.mockResolvedValue({ list: [{ id: 2, code: 'qq', name: 'QQ', enabled: true }] })
-  channelCatalogApi.catalog.mockResolvedValue({ channels: [{ id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true }], accounts: [] })
+  channelAccountApi.listChannels.mockResolvedValue({ list: [{ id: 2, code: 'legacy', name: '历史接入', enabled: true }] })
+  channelCatalogApi.catalog.mockResolvedValue({ channels: [{ id: 2, code: 'legacy', name: '历史接入', label: '历史接入', enabled: true }], accounts: [] })
   channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, ...defaults }] })
   channelAccountApi.getAccount.mockResolvedValue({ ...account, ...defaults, owner_user_ids: [], data_scope: '{}' })
   channelAccountApi.listLeadMiningAgents.mockResolvedValue([])
@@ -260,8 +260,8 @@ describe('渠道账号消息策略', () => {
   })
 })
 
-describe('渠道账号平台隔离', () => {
-  it('渠道账号筛选和新增表单改用表驱动分组下拉，不再使用品牌渠道下拉', async () => {
+describe('渠道账号分组隔离', () => {
+  it('渠道账号筛选和新增表单改用表驱动分组下拉，不再使用内置品牌下拉', async () => {
     const wrapper = mountPage()
     try {
       await settle(wrapper)
@@ -274,8 +274,8 @@ describe('渠道账号平台隔离', () => {
 
   it('渠道账号管理不再展示平台关联列', async () => {
     channelCatalogApi.catalog.mockResolvedValue({
-      channels: [{ id: 2, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true }],
-      accounts: [{ id: 1, channel_id: 2, name: 'TG 账号', platform: 'telegram', platform_account_id: 9, identify_code: 'cid_tg' }]
+      channels: [{ id: 2, code: 'legacy_a', name: '历史接入 A', label: '历史接入 A', enabled: true }],
+      accounts: [{ id: 1, channel_id: 2, name: '接入账号', platform: 'legacy_a', platform_account_id: 9, identify_code: 'cid_legacy' }]
     })
     const wrapper = mountPage()
     try {

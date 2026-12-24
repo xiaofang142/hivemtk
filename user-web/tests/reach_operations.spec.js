@@ -18,29 +18,6 @@ const PAGES = [
   { group: '短信触达', name: '短信草稿', path: '/sms/drafts' },
   { group: '短信触达', name: '短信任务', path: '/sms/jobs' },
   { group: '短信触达', name: '短信配置', path: '/sms/config' },
-  // 抖音
-  { group: '抖音', name: '抖音卡片', path: '/douyinCard' },
-  { group: '抖音', name: '抖音统计', path: '/douyin/stats' },
-  // 快手
-  { group: '快手', name: '快手卡片', path: '/kuaishouCard' },
-  { group: '快手', name: '快手统计', path: '/kuaishou/stats' },
-  // 小红书
-  { group: '小红书', name: '小红书卡片', path: '/xiaohongshuCard' },
-  { group: '小红书', name: '小红书统计', path: '/xiaohongshu/stats' },
-  // 闲鱼
-  { group: '闲鱼', name: '闲鱼卡片', path: '/xianyuCard' },
-  { group: '闲鱼', name: '闲鱼统计', path: '/xianyu/stats' },
-  // TikTok
-  { group: 'TikTok', name: 'TikTok卡片', path: '/tiktok/list' },
-  { group: 'TikTok', name: 'TikTok统计', path: '/tiktok/stats' },
-  // WhatsApp
-  { group: 'WhatsApp', name: '账号管理', path: '/whatsapp/account' },
-  { group: 'WhatsApp', name: '草稿箱', path: '/whatsapp/drafts' },
-  { group: 'WhatsApp', name: '群发', path: '/whatsapp/jobs' },
-  // 电报社群
-  { group: '电报社群', name: '机器人', path: '/telegram/account' },
-  // 飞书
-  { group: '飞书', name: '飞书账号', path: '/feishu/account' },
   // 社群管理
   { group: '社群管理', name: '社群管理', path: '/community/list' },
   // 短链管理

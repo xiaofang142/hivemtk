@@ -90,7 +90,6 @@ const loadFailed = ref(false)
 const saving = ref(false)
 const editorError = ref('')
 const nodeTemplates = computed(() => reachPipelineStepKinds.map(([type, key]) => ({ type, label: globalTranslate(key) })))
-const supportedChannels = new Set(['wecom', 'sms', 'email', 'card', 'dingtalk', 'douyin', 'kuaishou', 'xiaohongshu', 'telegram', 'whatsapp', 'feishu'])
 let loadSequence = 0
 let createdId = null
 
@@ -151,8 +150,8 @@ async function onSave(graph) {
     ElMessage.warning(globalTranslate('reachPipeline.nameRequired'))
     return
   }
-  if (!supportedChannels.has(pipelineForm.channel)) {
-    editorError.value = pipelineForm.channel ? translateEditor('pipelineEditor.invalidChannel') : globalTranslate('reachPipeline.channelPlaceholder')
+  if (!String(pipelineForm.channel || '').trim()) {
+    editorError.value = globalTranslate('reachPipeline.channelPlaceholder')
     ElMessage.warning(editorError.value)
     return
   }

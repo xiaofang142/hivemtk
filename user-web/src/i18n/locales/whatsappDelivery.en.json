@@ -1,6 +1,0 @@
-{
-  "sendingUnavailable": "Confirmed delivery is unavailable or sending accounts could not be loaded. You can still review contacts, templates and history.",
-  "invalidTemplate": "Use dotted variables such as {'{{.name}}'}. This template is available for sample preview only.",
-  "uncertain": "Submission could not be confirmed. Check sending history before sending again.",
-  "accepted": "Queued for sending. Check sending history for results."
-}

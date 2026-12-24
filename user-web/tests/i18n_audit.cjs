@@ -16,8 +16,6 @@ const en = JSON.parse(fs.readFileSync(path.join(LOCALES, 'en.json'), 'utf8'))
 
 const REACH_DIRS = [
   'email', 'sms',
-  'douyinCard', 'kuaishouCard', 'xiaohongshuCard', 'xianyuCard', 'tiktokCard',
-  'whatsapp', 'whatsappBot', 'whatsappCloud', 'telegram', 'feishu',
   'community', 'shortLink', 'livecode',
 ]
 

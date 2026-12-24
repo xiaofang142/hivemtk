@@ -34,7 +34,7 @@ import List from '@/views/messageHub/List.vue'
 
 const row = (over = {}) => ({
   id: over.id ?? 1,
-  platform: 'douyin',
+  platform: 'relay_a',
   account_id: 'acc-1',
   msg_id: 'm-' + (over.id ?? 1),
   msg_type: 'text',
@@ -52,7 +52,7 @@ const row = (over = {}) => ({
 let current = null
 
 async function mountList(rows) {
-  api.getPlatforms.mockResolvedValue({ platforms: ['douyin'], msg_types: ['text'] })
+  api.getPlatforms.mockResolvedValue({ platforms: ['relay_a'], msg_types: ['text'] })
   api.getStats.mockResolvedValue({ total: rows.length, outbound_unknown: 1 })
   api.getMessages.mockResolvedValue({ list: rows, total: rows.length })
   csApi.getMyAgent.mockRejectedValue(new Error('no agent'))

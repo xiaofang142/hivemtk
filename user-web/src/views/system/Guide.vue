@@ -67,14 +67,6 @@ const steps = [
     path: '/system/material-library'
   },
   {
-    title: 'menu.douyinCard',
-    details: [
-      '创建或编辑抖音卡片',
-      '在卡片列表中复制链接'
-    ],
-    path: '/douyinCard'
-  },
-  {
     title: 'menu.ragProduct',
     details: [
       '查看产品列表并编辑产品信息',

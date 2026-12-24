@@ -18,7 +18,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/channelCatalog', () => ({ default: { managedAccounts: api.accounts } }))
-vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
+vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'relay_inbound', name: '入站中继' }, { group_code: 'relay_direct', name: '直连发送' }, { group_code: 'relay_api', name: '接口中继' }, { group_code: 'custom', name: '通用回调' }] }) }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { list: api.codes, rotateForAccount: api.rotate } }))
 vi.mock('@/api/channelAccount', () => ({ default: { listLeadMiningAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
@@ -52,12 +52,12 @@ vi.mock('element-plus', async importOriginal => ({
 }))
 
 const catalog = reactive({ channelById: {}, ensure: api.ensure, channelLabel: () => 'Channel' })
-const account = { id: 81, channel_id: 4, group_code: 'wecom', name: 'Team assistant', status: 1 }
+const account = { id: 81, channel_id: 4, group_code: 'relay_direct', name: 'Team assistant', status: 1 }
 const identification = { id: 19, channel_id: 4, account_id: 81, account_name: account.name, code: 'old-code' }
 let wrapper
 let previousLocale
 
-async function mountPage(component, channelCode = 'wecom') {
+async function mountPage(component, channelCode = 'relay_direct') {
   catalog.channelById = channelCode ? { 4: { id: 4, code: channelCode } } : {}
   wrapper = mount(component, { global: { plugins: [ElementPlus, i18n] } })
   await settle(wrapper)
@@ -109,7 +109,7 @@ describe('现存账号操作消费分组翻译资源', () => {
 
   it('账号页对任意分组使用同一通用确认和新码，不按品牌分支', async () => {
     i18n.global.locale.value = 'en'
-    await mountPage(AccountManage, 'qq')
+    await mountPage(AccountManage, 'legacy')
     await wrapper.get('[data-testid="rotate-81"]').trigger('click')
     await settle(wrapper)
     expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
@@ -118,16 +118,16 @@ describe('现存账号操作消费分组翻译资源', () => {
 
   it('识别码页对任意分组使用同一通用确认和新码', async () => {
     i18n.global.locale.value = 'en'
-    await mountPage(IdentifyCodeManage, 'qq')
+    await mountPage(IdentifyCodeManage, 'legacy')
     await wrapper.get('button.el-button--warning').trigger('click')
     await settle(wrapper)
     expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
     expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
-  it('识别码页不再为特定品牌保留专属回调提醒', async () => {
+  it('识别码页不再为特定分组保留专属回调提醒', async () => {
     i18n.global.locale.value = 'en'
-    await mountPage(IdentifyCodeManage, 'wecomcs')
+    await mountPage(IdentifyCodeManage, 'relay_api')
     await wrapper.get('button.el-button--warning').trigger('click')
     await settle(wrapper)
     expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)

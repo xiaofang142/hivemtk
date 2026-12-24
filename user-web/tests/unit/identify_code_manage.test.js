@@ -50,10 +50,10 @@ vi.mock('element-plus', async (importOriginal) => {
 import IdentifyCodeManage from '@/views/channels/identify-code-manage.vue'
 
 const ROWS = [
-  { id: 10, channel_id: 20, account_id: 10, account_name: '微信账号', code: 'cid_wx', version: 1 },
+  { id: 10, channel_id: 20, account_id: 10, account_name: '测试账号', code: 'cid_account', version: 1 },
   { id: 99, channel_id: 20, account_id: 0, account_name: '存量渠道码（兼容）', code: 'cid_legacy', version: 2 }
 ]
-const CHANNELS = [{ id: 20, name: '微信' }]
+const CHANNELS = [{ id: 20, name: '历史接入' }]
 
 let wrapper
 
@@ -108,7 +108,7 @@ describe('账号级识别码管理：列表/重置/错误恢复/历史兼容', (
     await mountPage()
     const text = wrapper.text()
     expect(text).toContain('账号识别码')
-    expect(text).toContain('微信账号')
+    expect(text).toContain('测试账号')
     expect(text).toContain('存量渠道码（兼容）')
     expect(text).toContain('短暂在途窗口')
     expect(resetButtons()).toHaveLength(2)
@@ -138,8 +138,8 @@ describe('账号级识别码管理：列表/重置/错误恢复/历史兼容', (
     expect(ElMessage.error).not.toHaveBeenCalled()
   })
 
-  it('任意渠道重置均使用同一通用确认并提示同步上报端', async () => {
-    api.catalog.mockResolvedValue({ channels: [{ id: 20, code: 'wecomcs', name: '企业微信客服' }], accounts: [] })
+  it('任意分组重置均使用同一通用确认并提示同步上报端', async () => {
+    api.catalog.mockResolvedValue({ channels: [{ id: 20, code: 'relay_api', name: '接口中继' }], accounts: [] })
     await mountPage()
     await resetButtons()[0].trigger('click')
     await waitUntil(() => api.list.mock.calls.length === 2, '刷新账号识别码')

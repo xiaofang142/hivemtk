@@ -20,18 +20,18 @@ vi.mock('@/stores/channelGroup', () => ({
   useChannelGroupStore: () => ({
     ensure: vi.fn(),
     ensureAll: vi.fn(),
-    groups: [{ group_code: 'douyin', name: '抖音', enabled: true }],
+    groups: [{ group_code: 'relay_a', name: '接入分组 A', enabled: true }],
     allGroups: [],
-    options: [{ value: 'douyin', label: '抖音' }]
+    options: [{ value: 'relay_a', label: '接入分组 A' }]
   })
 }))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({
     ensure: vi.fn(),
-    channels: [{ id: 1, code: 'douyin', label: '抖音' }],
+    channels: [{ id: 1, code: 'relay_a', label: '接入分组 A' }],
     accountOptions: (platform) => platform
-      ? [{ value: 12, label: '抖音账号' }]
-      : [{ value: 4, label: '客服账号' }, { value: 12, label: '抖音账号' }],
+      ? [{ value: 12, label: '接入账号' }]
+      : [{ value: 4, label: '客服账号' }, { value: 12, label: '接入账号' }],
     channelLabel: (value) => value,
     accountLabel: (value) => value
   })
@@ -85,10 +85,10 @@ async function expectClearRestoresFirstPage(placeholder, field) {
 describe('收件箱搜索清除', () => {
   it.each(['切换', '清空'])('%s平台后首次查询就移除旧账号并保留会话类型', async (action) => {
     const [platform, account, conversationType] = wrapper.findAllComponents(ElSelect)
-    const douyin = platform.findComponent(ElOption)
+    const relayOption = platform.findComponent(ElOption)
     const clearing = action === '清空'
     if (clearing) {
-      await douyin.trigger('click')
+      await relayOption.trigger('click')
       await settle(wrapper)
     }
     const group = conversationType.findAllComponents(ElOption).find(option => option.props('value') === 'group')
@@ -104,13 +104,13 @@ describe('收件箱搜索清除', () => {
       await platform.trigger('mouseenter')
       await platform.get('.el-select__clear').trigger('click')
     } else {
-      await douyin.trigger('click')
+      await relayOption.trigger('click')
     }
     await settle(wrapper)
     expect(listRequests()).toHaveLength(1)
     const params = listRequests()[0][1]
     expect(params).toMatchObject({ page: 1, conversation_type: 'group' })
-    expect(params.platform).toBe(clearing ? undefined : 'douyin')
+    expect(params.platform).toBe(clearing ? undefined : 'relay_a')
     expect(params).not.toHaveProperty('account_id')
   })
 
@@ -123,7 +123,7 @@ describe('收件箱搜索清除', () => {
     expect(listRequests().at(-1)[1].account_id).toBe(4)
     await platform.findComponent(ElOption).trigger('click')
     await settle(wrapper)
-    expect(listRequests().at(-1)[1].platform).toBe('douyin')
+    expect(listRequests().at(-1)[1].platform).toBe('relay_a')
     resolvePreviousAccount({ list: [], total: 0 })
     await settle(wrapper)
     expect(wrapper.findAll('.conv-item')).toHaveLength(1)

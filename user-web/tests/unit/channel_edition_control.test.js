@@ -18,8 +18,8 @@ describe('渠道管理', () => {
     vi.clearAllMocks()
     i18n.global.locale.value = 'zh'
     groupApi.listChannelGroups.mockResolvedValue([
-      { group_code: 'telegram', name: 'Telegram API', direction: 'both', enabled: false },
-      { group_code: 'wecom', name: '企业微信自建应用', direction: 'both', enabled: true }
+      { group_code: 'relay_inbound', name: '入站中继', direction: 'both', enabled: false },
+      { group_code: 'relay_direct', name: '直连发送', direction: 'both', enabled: true }
     ])
     channelCatalogApi.catalog.mockResolvedValue({ channels: [], accounts: [] })
     channelCatalogApi.getEdition.mockResolvedValue({ version_type: 'custom' })
@@ -28,8 +28,8 @@ describe('渠道管理', () => {
     const wrapper = mount(ChannelManage, { global: { plugins: [pinia, ElementPlus, i18n] } })
     try {
       await settle(wrapper)
-      expect(wrapper.text()).toContain('Telegram API')
-      expect(wrapper.text()).toContain('企业微信自建应用')
+      expect(wrapper.text()).toContain('入站中继')
+      expect(wrapper.text()).toContain('直连发送')
       expect(wrapper.text()).not.toMatch(/开源版|定制版|版本类型|平台默认/)
       expect(wrapper.find('[data-testid="channel-edition-control"]').exists()).toBe(false)
       expect(channelCatalogApi.getEdition).not.toHaveBeenCalled()

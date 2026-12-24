@@ -26,10 +26,10 @@ vi.mock('@/api/channelGroup.js', () => groupsApi)
 
 const GROUPS = [
   { group_code: 'sagex', name: 'SageX 采集与桥接', direction: 'both', enabled: true, sort_order: 10 },
-  { group_code: 'telegram', name: 'Telegram API', direction: 'both', enabled: true, sort_order: 20 },
-  { group_code: 'wecom', name: '企业微信自建应用', direction: 'both', enabled: true, sort_order: 40 },
-  { group_code: 'wecomcs', name: '企业微信客服', direction: 'both', enabled: true, sort_order: 50 },
-  { group_code: 'wechat_official', name: '微信公众号', direction: 'both', enabled: true, sort_order: 110 }
+  { group_code: 'relay_inbound', name: '入站中继', direction: 'both', enabled: true, sort_order: 20 },
+  { group_code: 'relay_direct', name: '直连发送', direction: 'both', enabled: true, sort_order: 40 },
+  { group_code: 'relay_api', name: '接口中继', direction: 'both', enabled: true, sort_order: 50 },
+  { group_code: 'relay_web', name: '网页接入', direction: 'both', enabled: true, sort_order: 110 }
 ]
 
 const chart = vi.hoisted(() => ({ setOption: vi.fn() }))
@@ -47,7 +47,7 @@ const STATS = {
   inbound: 4,
   outbound: 2,
   unread: 1,
-  by_platform: { sagex: 4, wechat_official: 2 },
+  by_platform: { sagex: 4, relay_web: 2 },
   by_direction: { inbound: 4, outbound: 2 },
   by_msg_type: { text: 5, image: 1 },
   recent_24h: 42
@@ -67,7 +67,7 @@ const DLQ = {
     },
     {
       id: 12,
-      platform: 'telegram',
+      platform: 'relay_inbound',
       msg_id: 'm_12',
       direction: 'inbound',
       content: 'hello',
@@ -148,7 +148,7 @@ describe('图表：柱子高度是 stats 里的计数，不是随机数', () => 
     expect(groupsApi.listChannelGroupOptions).toHaveBeenCalledTimes(1)
     expect(chart.setOption).toHaveBeenCalledTimes(1)
     const option = chart.setOption.mock.calls[0][0]
-    expect(option.xAxis.data).toEqual(['SageX 采集与桥接', '微信公众号'])
+    expect(option.xAxis.data).toEqual(['SageX 采集与桥接', '网页接入'])
     expect(option.series[0].data).toEqual([4, 2])
     expect(chart.setOption.mock.calls[0][1]).toBe(true)
     wrapper.unmount()
@@ -180,13 +180,13 @@ describe('分组显示：表驱动标签，不合并未知分组，不虚构别�
   it('接口返回的分组编码显示分组名称，未知编码原样露出', async () => {
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') {
-        return Promise.resolve({ ...STATS, by_platform: { wecom: 2, pigeon_post: 1 } })
+        return Promise.resolve({ ...STATS, by_platform: { relay_direct: 2, pigeon_post: 1 } })
       }
       return Promise.resolve(DLQ)
     })
     const wrapper = await mountPage()
     const option = chart.setOption.mock.calls[0][0]
-    expect(option.xAxis.data).toEqual(['企业微信自建应用', 'pigeon_post'])
+    expect(option.xAxis.data).toEqual(['直连发送', 'pigeon_post'])
     expect(option.series[0].data).toEqual([2, 1])
     wrapper.unmount()
   })
@@ -195,7 +195,7 @@ describe('分组显示：表驱动标签，不合并未知分组，不虚构别�
     const mixedStats = {
       ...STATS,
       total: 10,
-      by_platform: { wecom: 4, wechat_official: 3, wecomcs: 2, sagex: 1 }
+      by_platform: { relay_direct: 4, relay_web: 3, relay_api: 2, sagex: 1 }
     }
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') return Promise.resolve(mixedStats)
@@ -203,7 +203,7 @@ describe('分组显示：表驱动标签，不合并未知分组，不虚构别�
     })
     const wrapper = await mountPage()
     const option = chart.setOption.mock.calls[0][0]
-    expect(option.xAxis.data).toEqual(['企业微信自建应用', '微信公众号', '企业微信客服', 'SageX 采集与桥接'])
+    expect(option.xAxis.data).toEqual(['直连发送', '网页接入', '接口中继', 'SageX 采集与桥接'])
     expect(option.series[0].data).toEqual([4, 3, 2, 1])
     expect(option.series[0].data.reduce((a, b) => a + b, 0)).toBe(mixedStats.total)
     expect(option.xAxis.data).toHaveLength(4)
@@ -263,7 +263,7 @@ describe('死信队列：表格吃的是 list，按钮吃的是 total', () => {
     expect(dlqRows[0].textContent).toContain('SageX 采集与桥接')
     expect(dlqRows[0].textContent).toContain('发送')
     expect(dlqRows[0].textContent).toContain('3')
-    expect(dlqRows[1].textContent).toContain('Telegram API')
+    expect(dlqRows[1].textContent).toContain('入站中继')
     expect(dlqRows[1].textContent).toContain('接收')
     wrapper.unmount()
   })
