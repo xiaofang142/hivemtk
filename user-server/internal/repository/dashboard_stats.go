@@ -233,7 +233,7 @@ func (r *dashboardStatsRepo) LatestSummaryBucket(ctx context.Context) (*time.Tim
 func (r *dashboardStatsRepo) QueryMessageVolumeRaw(ctx context.Context, since time.Time) ([]MessageVolumeRawRow, error) {
 	var rows []MessageVolumeRawRow
 	err := r.db.WithContext(ctx).Table("message_hub").
-		Select("date_trunc('hour', created_at) AS hour_bucket, platform, "+
+		Select("date_trunc('hour', created_at) AS hour_bucket, group_code AS platform, "+
 			"COUNT(DISTINCT conversation_id) AS session_count, "+
 			"COUNT(*) FILTER (WHERE is_ai_reply AND COALESCE(extra::jsonb->>'handler_type','') <> 'human') AS ai_count, "+
 			"COUNT(*) FILTER (WHERE direction = 'outbound' AND NOT is_ai_reply) AS human_count, "+

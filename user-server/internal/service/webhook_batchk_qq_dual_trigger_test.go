@@ -20,7 +20,7 @@ import (
 func batchKEnforceReplyPolicy(t *testing.T, ctx context.Context, database *gorm.DB, platform, accountID string) {
 	t.Helper()
 	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
-		Namespace: defaultAccountNamespace(platform), Platform: platform, AccountID: accountID,
+		Namespace: defaultAccountNamespace(platform), GroupCode: platform, AccountID: accountID,
 	}, AccountMessageReply)
 	if err != nil || decision.Account == nil || !decision.Enabled {
 		t.Fatalf("回复策略必须绑定真实启用账号，实际 %+v，错误 %v", decision, err)
@@ -31,7 +31,7 @@ func batchKEnforceReplyPolicy(t *testing.T, ctx context.Context, database *gorm.
 	if updated.Error != nil || updated.RowsAffected != 1 {
 		t.Fatalf("单条回复阈值应更新一个账号，实际 %d 行，错误 %v", updated.RowsAffected, updated.Error)
 	}
-	policy := model.AgentQualityPolicy{TenantID: tenant.WriteTenantID(ctx), Platform: platform, AccountID: decision.Account.ID,
+	policy := model.AgentQualityPolicy{TenantID: tenant.WriteTenantID(ctx), GroupCode: platform, AccountID: decision.Account.ID,
 		Module: "reply", AgentID: decision.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatalf("创建强制回复策略失败，错误 %v", err)
@@ -41,7 +41,7 @@ func batchKEnforceReplyPolicy(t *testing.T, ctx context.Context, database *gorm.
 func batchKRequireReplyBatch(t *testing.T, ctx context.Context, database *gorm.DB, platform, accountID, eventID string) {
 	t.Helper()
 	var source model.MessageHub
-	if err := database.WithContext(ctx).Where("platform = ? AND account_id = ? AND msg_id = ? AND direction = ?", platform, accountID, eventID, "inbound").Take(&source).Error; err != nil {
+	if err := database.WithContext(ctx).Where("group_code = ? AND account_id = ? AND msg_id = ? AND direction = ?", normalizeServiceGroupCode(platform), accountID, eventID, "inbound").Take(&source).Error; err != nil {
 		t.Fatalf("触发必须有对应的持久入站来源，错误 %v", err)
 	}
 	var receipt model.ReplyMessageReceipt
@@ -58,12 +58,12 @@ func batchKRequireReplyBatch(t *testing.T, ctx context.Context, database *gorm.D
 func batchKGrantReplyGroup(t *testing.T, ctx context.Context, platform, accountID, groupID string, topics, help model.JSONStrings) {
 	t.Helper()
 	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
-		Namespace: defaultAccountNamespace(platform), Platform: platform, AccountID: accountID, IsGroup: true,
+		Namespace: defaultAccountNamespace(platform), GroupCode: platform, AccountID: accountID, IsGroup: true,
 	}, AccountMessageReply)
 	if err != nil || decision.Account == nil || !decision.Enabled {
 		t.Fatalf("群控制腿必须绑定真实启用账号，实际 %+v，错误 %v", decision, err)
 	}
-	grant := model.ReplyGroupGrant{AccountID: decision.Account.ID, Platform: platform, GroupID: groupID, AgentID: decision.AgentID,
+	grant := model.ReplyGroupGrant{AccountID: decision.Account.ID, GroupCode: platform, GroupID: groupID, AgentID: decision.AgentID,
 		Topics: topics, HelpExpressions: help, Exclusions: model.JSONStrings{}}
 	if err := NewReplyAuthorizationServiceDefault().SaveGroupGrant(ctx, &grant); err != nil {
 		t.Fatalf("建立群回复授权失败，错误 %v", err)
@@ -73,7 +73,7 @@ func batchKGrantReplyGroup(t *testing.T, ctx context.Context, platform, accountI
 func batchKReplySource(t *testing.T, ctx context.Context, ws *WebhookService, platform, accountID, eventID, conversationID, groupID, content string) (*ParsedPayload, *model.MessageHub) {
 	t.Helper()
 	namespace := defaultAccountNamespace(platform)
-	source := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), Platform: platform, AccountID: accountID, MsgID: eventID,
+	source := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), GroupCode: platform, AccountID: accountID, MsgID: eventID,
 		ConversationID: conversationID, SenderID: "control-customer", Content: content, Direction: "inbound", MsgType: "text", Status: "received", SentAt: time.Now(),
 		IsGroup: groupID != "", GroupID: groupID, Extra: model.JSONMap{"account_namespace": namespace}}
 	if err := ws.messageHubRepo.Create(ctx, source); err != nil {
@@ -177,8 +177,8 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	batchKGrantReplyGroup(t, ctx, "qq", accountID, "G-k-"+evtID, model.JSONStrings{"产品"}, model.JSONStrings{"介绍"})
 	raw := batchKQQGroupEvent(evtID, "能介绍一下产品吗")
 	evt := &model.WebhookEvent{
-		TenantID: tenant.DefaultTenantID,
-		Platform: string(ChannelQQ), EventID: evtID, EventType: "message",
+		TenantID:  tenant.DefaultTenantID,
+		GroupCode: string(ChannelQQ), EventID: evtID, EventType: "message",
 		AccountID: accountID, RawData: string(raw), Processed: false,
 	}
 	if err := db.Create(evt).Error; err != nil {
@@ -191,7 +191,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	// 到达见证：message_hub 落在 dispatch 之后、AI 触发判定之前。缺了这一步，
 	// 「0 次触发」也可能只是 handleJob 中途 return（非消息事件 / dispatch 失败）。
 	var unified int64
-	if err := db.Model(&model.MessageHub{}).Where("platform = ? AND account_id = ? AND msg_id = ?", "qq", accountID, "qq_evt_"+evtID).Count(&unified).Error; err != nil {
+	if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND account_id = ? AND msg_id = ?", "sagex", accountID, "qq_evt_"+evtID).Count(&unified).Error; err != nil {
 		t.Fatalf("count unified: %v", err)
 	}
 	if unified != 1 {
@@ -221,8 +221,8 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	batchKEnforceReplyPolicy(t, ctx, db, "douyin", dyAccountID)
 	douyinSalesEntry := batchKSalesEngineEntryCounter(t)
 	dyEvt := &model.WebhookEvent{
-		TenantID: tenant.DefaultTenantID,
-		Platform: string(ChannelDouyin), EventID: dyEvtID, EventType: "message",
+		TenantID:  tenant.DefaultTenantID,
+		GroupCode: string(ChannelDouyin), EventID: dyEvtID, EventType: "message",
 		AccountID: dyAccountID, RawData: `{"event_id":"` + dyEvtID + `"}`, Processed: false,
 	}
 	if err := db.Create(dyEvt).Error; err != nil {
@@ -240,7 +240,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 		t.Fatal("抖音那一臂没产出 hub 行（triggerAI 的前置 hubMsg != nil 不成立）——下面的 1 次断言无效")
 	}
 	var dySource model.MessageHub
-	if err := db.Where("platform = ? AND account_id = ? AND sender_id = ? AND direction = ?", "douyin", dyAccountID, "u-k-dy", "inbound").Take(&dySource).Error; err != nil {
+	if err := db.Where("group_code = ? AND account_id = ? AND sender_id = ? AND direction = ?", "sagex", dyAccountID, "u-k-dy", "inbound").Take(&dySource).Error; err != nil {
 		t.Fatal(err)
 	}
 	event.StopGlobal()

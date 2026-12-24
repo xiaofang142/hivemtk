@@ -56,7 +56,7 @@ func TestIntegrationAccountRepository_Create(t *testing.T) {
 		{
 			name: "create account success",
 			account: &model.IntegrationAccount{
-				Platform:    "crm_xiaoshouyi",
+				GroupCode:   "crm_xiaoshouyi",
 				AccountName: "Test Account",
 				APIKey:      "tes" + "t-a" + "pi-key",
 				APISecret:   "test-" + "secret",
@@ -67,7 +67,7 @@ func TestIntegrationAccountRepository_Create(t *testing.T) {
 		{
 			name: "create account with tokens",
 			account: &model.IntegrationAccount{
-				Platform:     "ecommerce_taobao",
+				GroupCode:    "ecommerce_taobao",
 				AccountName:  "TB Account",
 				AccessToken:  "access-" + "token",
 				RefreshToken: "refresh-" + "token",
@@ -98,7 +98,7 @@ func TestIntegrationAccountRepository_GetByID(t *testing.T) {
 	repo, _, _, _, _, _ := setupIntegrationRepositories(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "GetByID Account",
 		APIKey:      "test" + "-key",
 	}
@@ -147,11 +147,11 @@ func TestIntegrationAccountRepository_GetByPlatform(t *testing.T) {
 	repo, _, _, _, _, _ := setupIntegrationRepositories(t)
 
 	repo.Create(ctx, &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "CRM Account",
 	})
 	repo.Create(ctx, &model.IntegrationAccount{
-		Platform:    "ecommerce_taobao",
+		GroupCode:   "ecommerce_taobao",
 		AccountName: "TB Account",
 	})
 
@@ -190,8 +190,8 @@ func TestIntegrationAccountRepository_GetByPlatform(t *testing.T) {
 			}
 
 			if !tt.wantErr {
-				if result.Platform != tt.platform {
-					t.Errorf("Expected platform '%s', got '%s'", tt.platform, result.Platform)
+				if result.GroupCode != tt.platform {
+					t.Errorf("Expected platform '%s', got '%s'", tt.platform, result.GroupCode)
 				}
 			}
 		})
@@ -204,7 +204,7 @@ func TestIntegrationAccountRepository_Update(t *testing.T) {
 	repo, _, _, _, _, _ := setupIntegrationRepositories(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Original Name",
 		Status:      1,
 	}
@@ -233,7 +233,7 @@ func TestIntegrationAccountRepository_UpdateToken(t *testing.T) {
 	repo, _, _, _, _, _ := setupIntegrationRepositories(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Token Test",
 	}
 	repo.Create(ctx, account)
@@ -259,7 +259,7 @@ func TestIntegrationAccountRepository_Delete(t *testing.T) {
 	repo, _, _, _, _, _ := setupIntegrationRepositories(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "To Delete",
 	}
 	repo.Create(ctx, account)
@@ -281,7 +281,7 @@ func TestIntegrationAccountRepository_UpdateSyncTime(t *testing.T) {
 	repo, _, _, _, _, _ := setupIntegrationRepositories(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Sync Test",
 	}
 	repo.Create(ctx, account)
@@ -310,7 +310,7 @@ func TestSyncLogRepository_Create(t *testing.T) {
 		{
 			name: "create sync log success",
 			log: &model.SyncLog{
-				Platform:    "crm_xiaoshouyi",
+				GroupCode:   "crm_xiaoshouyi",
 				SyncType:    "customer",
 				Status:      0,
 				RecordCount: 0,
@@ -320,7 +320,7 @@ func TestSyncLogRepository_Create(t *testing.T) {
 		{
 			name: "create sync log with error",
 			log: &model.SyncLog{
-				Platform:     "ecommerce_taobao",
+				GroupCode:    "ecommerce_taobao",
 				SyncType:     "order",
 				Status:       2,
 				RecordCount:  50,
@@ -351,7 +351,7 @@ func TestSyncLogRepository_GetByID(t *testing.T) {
 	_, syncRepo, _, _, _, _ := setupIntegrationRepositories(t)
 
 	log := &model.SyncLog{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		SyncType:    "customer",
 		Status:      1,
 		RecordCount: 100,
@@ -401,7 +401,7 @@ func TestSyncLogRepository_Update(t *testing.T) {
 	_, syncRepo, _, _, _, _ := setupIntegrationRepositories(t)
 
 	log := &model.SyncLog{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		SyncType:    "customer",
 		Status:      0,
 		RecordCount: 0,
@@ -431,9 +431,9 @@ func TestSyncLogRepository_UpdateStatus(t *testing.T) {
 	_, syncRepo, _, _, _, _ := setupIntegrationRepositories(t)
 
 	log := &model.SyncLog{
-		Platform: "crm_xiaoshouyi",
-		SyncType: "customer",
-		Status:   0,
+		GroupCode: "crm_xiaoshouyi",
+		SyncType:  "customer",
+		Status:    0,
 	}
 	syncRepo.Create(ctx, log)
 
@@ -497,7 +497,7 @@ func TestExternalCustomerRepository_Create(t *testing.T) {
 		{
 			name: "create customer success",
 			customer: &model.ExternalCustomer{
-				Platform:   "crm_xiaoshouyi",
+				GroupCode:  "crm_xiaoshouyi",
 				ExternalID: "ext-123",
 				Name:       "Test Customer",
 				Phone:      "13800138000",
@@ -511,7 +511,7 @@ func TestExternalCustomerRepository_Create(t *testing.T) {
 		{
 			name: "create customer with tags",
 			customer: &model.ExternalCustomer{
-				Platform:   "crm_xiaoshouyi",
+				GroupCode:  "crm_xiaoshouyi",
 				ExternalID: "ext-456",
 				Name:       "Tagged Customer",
 				Phone:      "13900139000",
@@ -542,7 +542,7 @@ func TestExternalCustomerRepository_GetByID(t *testing.T) {
 	_, _, customerRepo, _, _, _ := setupIntegrationRepositories(t)
 
 	customer := &model.ExternalCustomer{
-		Platform:   "crm_xiaoshouyi",
+		GroupCode:  "crm_xiaoshouyi",
 		ExternalID: "ext-getbyid",
 		Name:       "GetByID Customer",
 		Phone:      "13800138000",
@@ -592,7 +592,7 @@ func TestExternalCustomerRepository_GetByExternalID(t *testing.T) {
 	_, _, customerRepo, _, _, _ := setupIntegrationRepositories(t)
 
 	customer := &model.ExternalCustomer{
-		Platform:   "crm_xiaoshouyi",
+		GroupCode:  "crm_xiaoshouyi",
 		ExternalID: "unique-external-id",
 		Name:       "Unique Customer",
 	}
@@ -618,12 +618,12 @@ func TestExternalCustomerRepository_GetByPlatform(t *testing.T) {
 	_, _, customerRepo, _, _, _ := setupIntegrationRepositories(t)
 
 	customerRepo.Create(ctx, &model.ExternalCustomer{
-		Platform:   "crm_xiaoshouyi",
+		GroupCode:  "crm_xiaoshouyi",
 		ExternalID: "crm-1",
 		Name:       "CRM Customer 1",
 	})
 	customerRepo.Create(ctx, &model.ExternalCustomer{
-		Platform:   "ecommerce_taobao",
+		GroupCode:  "ecommerce_taobao",
 		ExternalID: "tb-1",
 		Name:       "TB Customer 1",
 	})
@@ -676,7 +676,7 @@ func TestExternalCustomerRepository_Update(t *testing.T) {
 	_, _, customerRepo, _, _, _ := setupIntegrationRepositories(t)
 
 	customer := &model.ExternalCustomer{
-		Platform:   "crm_xiaoshouyi",
+		GroupCode:  "crm_xiaoshouyi",
 		ExternalID: "ext-update",
 		Name:       "Original Name",
 		Phone:      "13800138000",
@@ -706,7 +706,7 @@ func TestExternalCustomerRepository_Delete(t *testing.T) {
 	_, _, customerRepo, _, _, _ := setupIntegrationRepositories(t)
 
 	customer := &model.ExternalCustomer{
-		Platform:   "crm_xiaoshouyi",
+		GroupCode:  "crm_xiaoshouyi",
 		ExternalID: "ext-delete",
 		Name:       "To Delete",
 	}
@@ -736,7 +736,7 @@ func TestExternalOrderRepository_Create(t *testing.T) {
 		{
 			name: "create order success",
 			order: &model.ExternalOrder{
-				Platform:       "ecommerce_taobao",
+				GroupCode:      "ecommerce_taobao",
 				OrderID:        "tb-order-123",
 				OrderNo:        "internal-order-123",
 				UserID:         "user-123",
@@ -754,7 +754,7 @@ func TestExternalOrderRepository_Create(t *testing.T) {
 		{
 			name: "create order with payment time",
 			order: &model.ExternalOrder{
-				Platform:    "ecommerce_jd",
+				GroupCode:   "ecommerce_jd",
 				OrderID:     "jd-order-456",
 				OrderNo:     "internal-order-456",
 				UserID:      "user-456",
@@ -788,7 +788,7 @@ func TestExternalOrderRepository_GetByOrderID(t *testing.T) {
 	_, _, _, orderRepo, _, _ := setupIntegrationRepositories(t)
 
 	order := &model.ExternalOrder{
-		Platform:    "ecommerce_taobao",
+		GroupCode:   "ecommerce_taobao",
 		OrderID:     "unique-order-id",
 		OrderNo:     "internal-123",
 		UserID:      "user-123",
@@ -848,16 +848,16 @@ func TestExternalOrderRepository_GetByPlatform(t *testing.T) {
 	_, _, _, orderRepo, _, _ := setupIntegrationRepositories(t)
 
 	orderRepo.Create(ctx, &model.ExternalOrder{
-		Platform: "ecommerce_taobao",
-		OrderID:  "tb-order-1",
-		OrderNo:  "tb-1",
-		UserID:   "user-1",
+		GroupCode: "ecommerce_taobao",
+		OrderID:   "tb-order-1",
+		OrderNo:   "tb-1",
+		UserID:    "user-1",
 	})
 	orderRepo.Create(ctx, &model.ExternalOrder{
-		Platform: "ecommerce_jd",
-		OrderID:  "jd-order-1",
-		OrderNo:  "jd-1",
-		UserID:   "user-2",
+		GroupCode: "ecommerce_jd",
+		OrderID:   "jd-order-1",
+		OrderNo:   "jd-1",
+		UserID:    "user-2",
 	})
 
 	tests := []struct {
@@ -908,7 +908,7 @@ func TestExternalOrderRepository_Update(t *testing.T) {
 	_, _, _, orderRepo, _, _ := setupIntegrationRepositories(t)
 
 	order := &model.ExternalOrder{
-		Platform:    "ecommerce_taobao",
+		GroupCode:   "ecommerce_taobao",
 		OrderID:     "update-order",
 		OrderNo:     "internal-update",
 		UserID:      "user-123",
@@ -941,10 +941,10 @@ func TestExternalOrderRepository_Delete(t *testing.T) {
 	_, _, _, orderRepo, _, _ := setupIntegrationRepositories(t)
 
 	order := &model.ExternalOrder{
-		Platform: "ecommerce_taobao",
-		OrderID:  "delete-order",
-		OrderNo:  "internal-delete",
-		UserID:   "user-123",
+		GroupCode: "ecommerce_taobao",
+		OrderID:   "delete-order",
+		OrderNo:   "internal-delete",
+		UserID:    "user-123",
 	}
 	orderRepo.Create(ctx, order)
 
@@ -972,7 +972,7 @@ func TestExternalProductRepository_Create(t *testing.T) {
 		{
 			name: "create product success",
 			product: &model.ExternalProduct{
-				Platform:      "ecommerce_taobao",
+				GroupCode:     "ecommerce_taobao",
 				ProductID:     "prod-123",
 				Name:          "Test Product",
 				CategoryID:    "cat-1",
@@ -989,7 +989,7 @@ func TestExternalProductRepository_Create(t *testing.T) {
 		{
 			name: "create product with minimal fields",
 			product: &model.ExternalProduct{
-				Platform:  "ecommerce_jd",
+				GroupCode: "ecommerce_jd",
 				ProductID: "prod-456",
 				Name:      "JD Product",
 				Price:     15000,
@@ -1021,7 +1021,7 @@ func TestExternalProductRepository_GetByProductID(t *testing.T) {
 	_, _, _, _, productRepo, _ := setupIntegrationRepositories(t)
 
 	product := &model.ExternalProduct{
-		Platform:      "ecommerce_taobao",
+		GroupCode:     "ecommerce_taobao",
 		ProductID:     "unique-product-id",
 		Name:          "Unique Product",
 		Price:         9900,
@@ -1073,7 +1073,7 @@ func TestExternalProductRepository_Update(t *testing.T) {
 	_, _, _, _, productRepo, _ := setupIntegrationRepositories(t)
 
 	product := &model.ExternalProduct{
-		Platform:  "ecommerce_taobao",
+		GroupCode: "ecommerce_taobao",
 		ProductID: "update-product",
 		Name:      "Original Name",
 		Price:     9900,
@@ -1109,7 +1109,7 @@ func TestExternalProductRepository_Delete(t *testing.T) {
 	_, _, _, _, productRepo, _ := setupIntegrationRepositories(t)
 
 	product := &model.ExternalProduct{
-		Platform:  "ecommerce_taobao",
+		GroupCode: "ecommerce_taobao",
 		ProductID: "delete-product",
 		Name:      "To Delete",
 		Price:     9900,
@@ -1140,7 +1140,7 @@ func TestWebhookEventRepository_Create(t *testing.T) {
 		{
 			name: "create event success",
 			event: &model.WebhookEvent{
-				Platform:  "ecommerce_taobao",
+				GroupCode: "ecommerce_taobao",
 				EventID:   "event-123",
 				EventType: "order.paid",
 				RawData:   `{"order_id": "123", "status": "paid"}`,
@@ -1151,7 +1151,7 @@ func TestWebhookEventRepository_Create(t *testing.T) {
 		{
 			name: "create processed event",
 			event: &model.WebhookEvent{
-				Platform:  "crm_xiaoshouyi",
+				GroupCode: "crm_xiaoshouyi",
 				EventID:   "event-456",
 				EventType: "customer.created",
 				RawData:   `{"customer_id": "456"}`,
@@ -1183,7 +1183,7 @@ func TestWebhookEventRepository_UpdateProcessedFlag(t *testing.T) {
 	_, _, _, _, _, webhookRepo := setupIntegrationRepositories(t)
 
 	event := &model.WebhookEvent{
-		Platform:  "ecommerce_taobao",
+		GroupCode: "ecommerce_taobao",
 		EventID:   "mark-processed",
 		EventType: "order.paid",
 		RawData:   "{}",
@@ -1212,7 +1212,7 @@ func TestWebhookEventRepository_UpdateProcessedFlag(t *testing.T) {
 	}
 
 	// 行已被删（或别租户）时整行回写必须报不存在
-	ghost := &model.WebhookEvent{Platform: "ecommerce_taobao", EventID: "ghost", EventType: "x", Processed: true}
+	ghost := &model.WebhookEvent{GroupCode: "ecommerce_taobao", EventID: "ghost", EventType: "x", Processed: true}
 	ghost.ID = 99999999
 	if err := webhookRepo.Update(ctx, ghost); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Errorf("更新不存在的行应报 ErrRecordNotFound，实际 %v", err)
@@ -1225,7 +1225,7 @@ func TestWebhookEventRepository_Update(t *testing.T) {
 	_, _, _, _, _, webhookRepo := setupIntegrationRepositories(t)
 
 	event := &model.WebhookEvent{
-		Platform:  "ecommerce_taobao",
+		GroupCode: "ecommerce_taobao",
 		EventID:   "update-event",
 		EventType: "order.paid",
 		RawData:   `{"original": "data"}`,

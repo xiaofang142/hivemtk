@@ -529,7 +529,7 @@ func TestN17_FeishuVoiceAndMediaLandInHubWithRightType(t *testing.T) {
 
 	// 反向闸：按类型筛选必须真能筛到（repository 的 msg_type = ? 是工作台唯一入口）。
 	var cnt int64
-	if err := db.Model(&model.MessageHub{}).Where("platform = ? AND msg_type = ?", "feishu", model.MsgTypeVideo).
+	if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND msg_type = ?", "feishu", model.MsgTypeVideo).
 		Count(&cnt).Error; err != nil {
 		t.Fatalf("count by msg_type: %v", err)
 	}
@@ -615,7 +615,7 @@ func TestN17_FeishuMediaFullChainBackfillsHubRow(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var hub model.MessageHub
-		err := db.Where("platform = ? AND msg_id = ?", "feishu", msgID).First(&hub).Error
+		err := db.Where("group_code = ? AND msg_id = ?", "feishu", msgID).First(&hub).Error
 		if err == nil && hub.MediaURL == "/files/feishu/file_v3_chain" {
 			break
 		}
@@ -775,7 +775,7 @@ func TestN17_WhatsAppTypesMapIntoVocabulary(t *testing.T) {
 	}
 	for msgID, wantRow := range want {
 		var row model.MessageHub
-		if err := db.Where("platform = ? AND msg_id = ?", "whatsapp", msgID).First(&row).Error; err != nil {
+		if err := db.Where("group_code = ? AND msg_id = ?", "whatsapp", msgID).First(&row).Error; err != nil {
 			t.Errorf("%s 没有 hub 行：%v", msgID, err)
 			continue
 		}
@@ -793,7 +793,7 @@ func TestN17_WhatsAppTypesMapIntoVocabulary(t *testing.T) {
 	}
 	// 反向闸：一次推送的 4 条都要落库（M-02 的口径），少一条就是 dispatch 只处理首条。
 	var cnt int64
-	if err := db.Model(&model.MessageHub{}).Where("platform = ? AND account_id = ?", "whatsapp", waAccountID).
+	if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND account_id = ?", "whatsapp", waAccountID).
 		Count(&cnt).Error; err != nil {
 		t.Fatalf("count: %v", err)
 	}

@@ -238,7 +238,7 @@ func TestRecordDMOutreachEvent(t *testing.T) {
 	svc.recordDMOutreachEvent(context.Background(), "1", 8888888, "-100", 75)
 
 	var count int64
-	if err := db.Table("message_hub").Where("platform = ? AND direction = ? AND sender_id = ?",
+	if err := db.Table("message_hub").Where("group_code = ? AND direction = ? AND sender_id = ?",
 		"telegram", "outbound", "1").Count(&count).Error; err != nil {
 		t.Fatalf("查询 message_hub 失败: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestRecordDMOutreachEvent(t *testing.T) {
 	}
 
 	var hubs []telegramOutreachHub
-	if err := db.Table("message_hub").Where("platform = ? AND sender_id = ?", "telegram", "1").
+	if err := db.Table("message_hub").Where("group_code = ? AND sender_id = ?", "telegram", "1").
 		Order("created_at DESC").Limit(1).Scan(&hubs).Error; err != nil || len(hubs) == 0 {
 		t.Fatalf("查询最新 outreach 记录失败: err=%v len=%d", err, len(hubs))
 	}

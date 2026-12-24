@@ -50,7 +50,7 @@ func inboundSource(t testing.TB, reply *model.MessageHub) model.MessageHub {
 	}
 	sourceID := "inbound-" + reply.MsgID
 	correlationID := "human-" + reply.MsgID
-	reply.MsgID = reply.Platform + "-out-" + correlationID
+	reply.MsgID = reply.GroupCode + "-out-" + correlationID
 	reply.SenderID = reply.AccountID
 	if reply.ReceiverID == "" {
 		reply.ReceiverID = "customer"
@@ -58,7 +58,7 @@ func inboundSource(t testing.TB, reply *model.MessageHub) model.MessageHub {
 	if reply.ConversationID == "" {
 		reply.ConversationID = reply.ReceiverID
 	}
-	turnID := tracing.BusinessTurnID(reply.TenantID, reply.Platform, reply.AccountID, reply.ConversationID, sourceID)
+	turnID := tracing.BusinessTurnID(reply.TenantID, reply.GroupCode, reply.AccountID, reply.ConversationID, sourceID)
 	receivedAt := time.Now().Add(-time.Minute)
 	if !reply.CreatedAt.IsZero() && reply.CreatedAt.Before(receivedAt) {
 		receivedAt = reply.CreatedAt.Add(-time.Second)
@@ -79,7 +79,7 @@ func inboundSource(t testing.TB, reply *model.MessageHub) model.MessageHub {
 		metadata["outbound_protocol"] = 4
 	}
 	return model.MessageHub{
-		TenantID: reply.TenantID, Platform: reply.Platform, AccountID: reply.AccountID, ConversationID: reply.ConversationID,
+		TenantID: reply.TenantID, GroupCode: reply.GroupCode, AccountID: reply.AccountID, ConversationID: reply.ConversationID,
 		MsgID: sourceID, Direction: "inbound", Status: "received", MsgType: "text", SenderID: reply.ReceiverID,
 		SentAt: receivedAt, CreatedAt: receivedAt, IsGroup: reply.IsGroup, GroupID: reply.GroupID,
 		Extra: model.JSONMap{"account_namespace": "channel", "turn_id": turnID, "ingress_entry": "gateway"},

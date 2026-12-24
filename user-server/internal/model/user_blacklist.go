@@ -16,7 +16,6 @@ type UserBlacklist struct {
 
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID       string     `gorm:"type:varchar(50);index;not null" json:"user_id"`
-	Platform     Platform   `gorm:"type:varchar(20);index" json:"platform"`
 	GroupCode    string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Reason       string     `gorm:"type:varchar(500)" json:"reason"`
 	Source       string     `gorm:"type:varchar(50);default:'manual'" json:"source"`

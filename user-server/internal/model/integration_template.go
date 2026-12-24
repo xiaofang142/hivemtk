@@ -17,7 +17,6 @@ type IntegrationTemplate struct {
 
 	ID         uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	Code       string    `gorm:"type:varchar(64);not null;uniqueIndex" json:"code"`
-	Platform   string    `gorm:"type:varchar(32);not null;index" json:"platform"`
 	GroupCode  string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Category   string    `gorm:"type:varchar(32);not null;default:'erp'" json:"category"`
 	Name       string    `gorm:"type:varchar(128);not null" json:"name"`

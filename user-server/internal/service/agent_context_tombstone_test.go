@@ -120,7 +120,7 @@ func TestTombstoneInvalidatesCursor(t *testing.T) {
 
 func validAgentContextTombstone() model.MessageTombstone {
 	return model.MessageTombstone{
-		TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
+		TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3,
 		ConversationID: "group-1", MessageID: "hub:9", TombstoneType: model.MessageTombstoneRecalled,
 		EffectiveAt: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), SourceCursor: "hub:9",
 	}

@@ -24,7 +24,7 @@ func TestMessageHub_CrossDirectionSameContentCollides(t *testing.T) {
 
 	now := time.Now()
 	inbound := &model.MessageHub{
-		Platform: "douyin", MsgID: service.ContentHashMsgID("douyin", "conv-d2", "好的"),
+		GroupCode: "douyin", MsgID: service.ContentHashMsgID("douyin", "conv-d2", "好的"),
 		AccountID: "acct-1", Direction: "inbound", Status: "received",
 		MsgType: "text", SenderID: "customer-1", SenderName: "客户",
 		Content: "好的", ConversationID: "conv-d2", SentAt: now,
@@ -32,7 +32,7 @@ func TestMessageHub_CrossDirectionSameContentCollides(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, inbound), "入站行应能正常落库")
 
 	outbound := &model.MessageHub{
-		Platform: "douyin", MsgID: service.ContentHashMsgID("douyin", "conv-d2", "好的"),
+		GroupCode: "douyin", MsgID: service.ContentHashMsgID("douyin", "conv-d2", "好的"),
 		AccountID: "acct-1", Direction: "outbound", Status: "pending",
 		MsgType: "text", SenderID: "acct-1", SenderName: "账号",
 		Content: "好的", ConversationID: "conv-d2", SentAt: now.Add(time.Second),

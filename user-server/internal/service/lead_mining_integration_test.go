@@ -23,7 +23,7 @@ func seedHub(platform, sender, name, content string, idx int) model.MessageHub {
 	return model.MessageHub{
 		TenantID:       tenant.DefaultTenantID,
 		MsgID:          fmt.Sprintf("seed-%s-%d", sender, idx),
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      "integration-account",
 		SenderID:       sender,
 		SenderName:     name,
@@ -52,14 +52,14 @@ func newLeadIntegrationDB(t *testing.T, platform string) *gorm.DB {
 	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{ID: 91, TenantID: tenant.DefaultTenantID, ChannelID: channel.ID, Name: "integration-account", Status: 1, DataScope: "{}",
+	account := model.ChannelAccount{ID: 91, TenantID: tenant.DefaultTenantID, GroupCode: platform, Name: "integration-account", Status: 1, DataScope: "{}",
 		PrivateLeadEnabled: true, GroupLeadEnabled: true, PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 	svc := &Service{channelResolver: NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))}
 	hub := seedHub(platform, "fixture-peer", "夹具", "消息", 1)
-	if scope, err := svc.historyScope(ctx, &hub); err != nil || scope == nil || scope.accountID != account.ID || scope.channelID != channel.ID || scope.channelID == 0 {
+	if scope, err := svc.historyScope(ctx, &hub); err != nil || scope == nil || scope.accountID != account.ID || scope.channelID != account.ID || scope.channelID == 0 {
 		t.Fatalf("集成账号必须自证到真实账号：%+v err=%v", scope, err)
 	}
 	return database

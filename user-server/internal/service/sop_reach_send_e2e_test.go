@@ -387,7 +387,7 @@ func TestReachSend_PreferredChannelReachesTheService(t *testing.T) {
 	if len(f.spy.sms) != 0 {
 		t.Errorf("偏好 telegram 时不该同时走 sms: %+v", *f.spy)
 	}
-	if got := f.gate.asks[0].Channel; got != "telegram" {
+	if got := f.gate.asks[0].GroupCode; got != "telegram" {
 		t.Errorf("闸门要看得见最终渠道，实际 %q", got)
 	}
 }

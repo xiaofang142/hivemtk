@@ -49,7 +49,7 @@ type reachSendCredential struct {
 	IntentKey string `json:"intent_key"`           // 发送意图（租户+作业+渠道+账号+客户+内容）
 	State     string `json:"state"`                // sending/accepted/failed/unknown
 	MessageID string `json:"message_id,omitempty"` // 平台受理/入队凭据
-	Channel   string `json:"channel"`
+	GroupCode string `json:"group_code"`
 	Delivery  string `json:"delivery,omitempty"` // queued(email)/sent(其它)
 	Reason    string `json:"reason,omitempty"`
 	UpdatedAt string `json:"updated_at"`
@@ -124,7 +124,7 @@ func applyAcceptedCredentialToLastSend(job *model.ReachJob, cred *reachSendCrede
 	}
 	job.Payload["_last_send"] = map[string]any{
 		"message_id": cred.MessageID,
-		"channel":    cred.Channel,
+		"channel":    cred.GroupCode,
 		"delivery":   cred.Delivery,
 		"sent_at":    cred.UpdatedAt,
 		"reused":     true,

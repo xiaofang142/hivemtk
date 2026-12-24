@@ -33,7 +33,7 @@ func (s *IntegrationTemplateService) Create(ctx context.Context, t *model.Integr
 	if t.Code == "" {
 		return errors.New("code 不能为空")
 	}
-	if t.Platform == "" {
+	if t.GroupCode == "" {
 		return errors.New("platform 不能为空")
 	}
 	if t.Name == "" {

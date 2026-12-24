@@ -28,7 +28,7 @@ func TestAgentQualityReviewControllerScopeIdempotencyAndEvidence(t *testing.T) {
 		sample := model.AgentQualitySample{
 			TenantID: 7, WindowKey: "2026-W51", WindowStart: now.Add(-7 * 24 * time.Hour), WindowEnd: now,
 			Module: model.AgentQualityModuleLead, Layer: "lead_hit", ObjectType: "judgement", ObjectID: "judgement-" + strconv.FormatUint(uint64(accountID), 10) + "-" + strconv.FormatUint(uint64(sourceUserID), 10),
-			AccountID: accountID, Platform: "qq", Scene: "demand", PolicyVersion: 2,
+			AccountID: accountID, GroupCode: "qq", Scene: "demand", PolicyVersion: 2,
 			PopulationMode: model.AgentQualityPopulationImmutable, PopulationSize: 1, SampleSize: 1,
 			InclusionProbability: 1, Seed: "seed", SampleKey: "key", Selected: true, Purpose: "weekly",
 			AuditAt: now, SampledAt: now, Version: 1, SourceUserID: sourceUserID,
@@ -221,7 +221,7 @@ func TestAgentQualityReviewBlindSecondAndConflictArbitration(t *testing.T) {
 	sample := model.AgentQualitySample{
 		TenantID: 7, WindowKey: "2026-W51", WindowStart: now.Add(-7 * 24 * time.Hour), WindowEnd: now,
 		Module: model.AgentQualityModuleReply, Layer: "reply_answered", ObjectType: "decision", ObjectID: "blind-decision",
-		AccountID: 42, Platform: "qq", Scene: "answer", PolicyVersion: 2,
+		AccountID: 42, GroupCode: "qq", Scene: "answer", PolicyVersion: 2,
 		PopulationMode: model.AgentQualityPopulationImmutable, PopulationSize: 10, SampleSize: 10,
 		InclusionProbability: 1, Seed: "seed", SampleKey: "key", Selected: true, Blind: true,
 		BlindSeed: "seed:blind", BlindProbability: 0.1, AuditAt: now, SampledAt: now, Version: 1,
@@ -331,7 +331,7 @@ func TestAgentQualityReviewControllerListsFailureRecords(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 7)
 	db := testutil.NewTestDB(t, &model.AgentQualityReview{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisScope{}).WithContext(ctx)
 	now := time.Unix(1700605000, 0).UTC()
-	scope := model.LeadAnalysisScope{ScopeID: "scope-42", TenantID: 7, CanonicalAccountID: 42, Platform: "qq", Module: "lead", ConversationID: "g-42"}
+	scope := model.LeadAnalysisScope{ScopeID: "scope-42", TenantID: 7, CanonicalAccountID: 42, GroupCode: "qq", Module: "lead", ConversationID: "g-42"}
 	if err := db.Create(&scope).Error; err != nil {
 		t.Fatal(err)
 	}

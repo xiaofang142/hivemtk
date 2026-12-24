@@ -12,7 +12,7 @@ func TestSupplyChainIngressEligibility(t *testing.T) {
 	occurredAt := time.Now().Add(-time.Minute)
 	event := &model.MessageEvent{
 		EventID:        "synthetic-event-1",
-		Channel:        "wechat",
+		GroupCode:      "wechat",
 		SenderID:       "synthetic-sender-1",
 		SenderType:     "customer",
 		MsgType:        "text",
@@ -24,7 +24,7 @@ func TestSupplyChainIngressEligibility(t *testing.T) {
 	hub := &model.MessageHub{
 		ID:             17,
 		TenantID:       4,
-		Platform:       event.Channel,
+		GroupCode:      event.GroupCode,
 		Direction:      "inbound",
 		AccountID:      "synthetic-account-1",
 		ConversationID: event.ConversationID,
@@ -99,7 +99,7 @@ func TestSupplyChainIngressEligibility(t *testing.T) {
 			return &copy
 		}(), authorization: authorization, event: event, hub: hub},
 		{name: "binding tenant differs from persisted message", trustedLive: true, binding: func() *model.SupplyChainAccountBinding { copy := *binding; copy.TenantID++; return &copy }(), authorization: authorization, event: event, hub: hub},
-		{name: "message channel differs from event", trustedLive: true, binding: binding, authorization: authorization, event: event, hub: func() *model.MessageHub { copy := *hub; copy.Platform = "telegram"; return &copy }()},
+		{name: "message channel differs from event", trustedLive: true, binding: binding, authorization: authorization, event: event, hub: func() *model.MessageHub { copy := *hub; copy.GroupCode = "telegram"; return &copy }()},
 		{name: "message conversation differs from event", trustedLive: true, binding: binding, authorization: authorization, event: event, hub: func() *model.MessageHub {
 			copy := *hub
 			copy.ConversationID = "synthetic-other-conversation"

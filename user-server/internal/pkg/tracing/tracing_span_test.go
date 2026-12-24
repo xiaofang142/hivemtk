@@ -46,7 +46,7 @@ func TestCarrierRoundTripAndNilSafety(t *testing.T) {
 	if !strings.HasPrefix(c.TraceID, "tr-") || len(c.TraceID) < 20 {
 		t.Fatalf("TraceID 形态异常: %q", c.TraceID)
 	}
-	if c.Channel != "wecom" || c.AccountID != "acct-1" || c.ConversationID != "conv-1" {
+	if c.GroupCode != "wecom" || c.AccountID != "acct-1" || c.ConversationID != "conv-1" {
 		t.Fatalf("载体字段未装配: %+v", c)
 	}
 
@@ -145,7 +145,7 @@ func TestSpanToPendingAppliesDefaults(t *testing.T) {
 		Abnormal("上游超时").
 		toPending(42, "abnormal", "boom")
 
-	if p.traceID != carrier.TraceID || p.conversationID != "conv-9" || p.accountID != "acct-9" || p.channel != "wx" {
+	if p.traceID != carrier.TraceID || p.conversationID != "conv-9" || p.accountID != "acct-9" || p.groupCode != "wx" {
 		t.Errorf("归属字段未从载体继承: %+v", p)
 	}
 	if p.node != NodeToolCall || p.spanKind != model.SpanKindToolCall || p.parentNode != "custom_parent" {
@@ -182,7 +182,7 @@ func TestSpanToPendingAppliesDefaults(t *testing.T) {
 	if orphan.traceID != "tid-orphan" {
 		t.Errorf("无载体应回落 logger trace_id, got %q", orphan.traceID)
 	}
-	if orphan.accountID != "" || orphan.channel != "" {
+	if orphan.accountID != "" || orphan.groupCode != "" {
 		t.Error("空载体不应凭空造出账号/渠道")
 	}
 
@@ -206,7 +206,7 @@ func TestToModelFromPendingMapsEveryColumn(t *testing.T) {
 		Kind(model.SpanKindLifecycle).toPending(13, "ok", "e-1")
 
 	row := toModelFromPending(p)
-	if row.TraceID != carrier.TraceID || row.ConversationID != "conv-m" || row.AccountID != "acct-m" || row.Channel != "dd" {
+	if row.TraceID != carrier.TraceID || row.ConversationID != "conv-m" || row.AccountID != "acct-m" || row.GroupCode != "dd" {
 		t.Errorf("行归属列映射错: %+v", row)
 	}
 	if row.Node != NodeDeliveredAck || row.NodeOrder != 6 || row.MsgID != "m-2" || row.Direction != "outbound" {

@@ -273,7 +273,7 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 		t.Fatalf("写负责人 TG 身份失败：%v", err)
 	}
 	account := &model.ChannelAccount{
-		TenantID: 11, ChannelID: channel.ID, Name: "external", Status: 1, DataScope: "{}",
+		TenantID: 11, Name: "external", Status: 1, DataScope: "{}", GroupCode: "telegram",
 		IdentifyCode: "cid_external_path", OwnerUserIDs: model.JSONStrings{"77"},
 	}
 	if err := f.db.WithContext(f.ctx).Create(account).Error; err != nil {

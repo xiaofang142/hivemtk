@@ -39,7 +39,7 @@ func newLeadNotifyCorrelationIntent() *model.LeadNotifyOutbox {
 	return &model.LeadNotifyOutbox{
 		TenantID: 11, ID: 9007199254740993, IdempotencyKey: "correlation-idempotency",
 		ClueID: "clue-correlation", EventID: "event-correlation", CustomerID: "customer-correlation",
-		Channel: model.LeadNotifyChannelInApp, Recipient: " 42 ",
+		GroupCode: model.LeadNotifyChannelInApp, Recipient: " 42 ",
 		RouteID: "route-correlation", RouteScope: "tenant", AccountID: 73,
 		Title: "发现新线索（已归档）", Content: "客户=customer-correlation 线索=clue-correlation 渠道=test 摘要=采购需求",
 		Link: "/lead-mining", MaskPolicy: "correlation-mask-policy",

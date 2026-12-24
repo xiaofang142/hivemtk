@@ -267,7 +267,7 @@ func newQQBridgeReceiptFixture(t *testing.T) *qqNativeReceiptFixture {
 
 func (fixture *qqNativeReceiptFixture) outboundQuery() *gorm.DB {
 	return fixture.database.WithContext(fixture.ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ?",
+		Where("tenant_id = ? AND group_code = ? AND account_id = ? AND conversation_id = ? AND direction = ?",
 			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID, "outbound")
 }
 
@@ -298,7 +298,7 @@ func (fixture *qqNativeReceiptFixture) assertNoRetry(t *testing.T) {
 	t.Helper()
 	var retries int64
 	if err := fixture.database.WithContext(fixture.ctx).Model(&DelayedOutboundReply{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
+		Where("tenant_id = ? AND group_code = ? AND account_id = ? AND conversation_id = ?",
 			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID).
 		Count(&retries).Error; err != nil {
 		t.Fatalf("查询隔离出站重试队列失败: %v", err)

@@ -52,7 +52,7 @@ func TestContactConsent_StateMachine(t *testing.T) {
 
 	// 渠道级 revoke：wecom 撤回即生效，sms 仍 granted（渠道范围判定）
 	if err := svc.Record(ctx, ConsentRecordInput{
-		OneID: oneID, Purpose: model.ConsentPurposeMarketing, ChannelScope: "wecom",
+		OneID: oneID, Purpose: model.ConsentPurposeMarketing, GroupCode: "wecom",
 		Decision: model.ConsentDecisionRevoke, Source: model.ConsentSourceSelfService, Actor: "cust-self",
 	}); err != nil {
 		t.Fatalf("revoke: %v", err)
@@ -136,7 +136,7 @@ func TestPipeline_ConsentRevocationBeatsMetadataAssertion(t *testing.T) {
 	pipeline := NewSendPipeline(cfg).(*defaultSendPipeline)
 
 	req := &ReachSendRequest{
-		Channel: "wecom", CustomerID: oneID,
+		GroupCode: "wecom", CustomerID: oneID,
 		Content: "营销内容",
 		Metadata: map[string]string{
 			"one_id":  oneID,
@@ -177,7 +177,7 @@ func TestPipeline_DeferredThenRevokedNeverSends(t *testing.T) {
 
 	const oneID = "one-consent-4"
 	req := &ReachSendRequest{
-		Channel: "wecom", CustomerID: oneID, Content: "安静时段的触达",
+		GroupCode: "wecom", CustomerID: oneID, Content: "安静时段的触达",
 		Metadata: map[string]string{"one_id": oneID, "consent": "true"},
 	}
 	resp := pipeline.Send(context.Background(), req)
@@ -236,7 +236,7 @@ func TestPipeline_RevocationOnlyAllowsLegacyAssertion(t *testing.T) {
 	pipeline := NewSendPipeline(cfg).(*defaultSendPipeline)
 
 	req := &ReachSendRequest{
-		Channel: "wecom", CustomerID: "one-legacy",
+		GroupCode: "wecom", CustomerID: "one-legacy",
 		Content:  "营销内容",
 		Metadata: map[string]string{"one_id": "one-legacy", "consent": "true"},
 	}
@@ -275,7 +275,7 @@ func TestPipeline_DNCQueryFailureFailsClosed(t *testing.T) {
 	pipeline := NewSendPipeline(cfg).(*defaultSendPipeline)
 
 	req := &ReachSendRequest{
-		Channel: "wecom", CustomerID: "one-dnc",
+		GroupCode: "wecom", CustomerID: "one-dnc",
 		Content:  "营销内容",
 		Metadata: map[string]string{"one_id": "one-dnc"},
 	}

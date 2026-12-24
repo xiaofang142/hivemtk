@@ -38,9 +38,9 @@ func newMessageRetentionServiceForTest(db *gorm.DB) *MessageRetentionService {
 func seedMessagePurgeServiceRows(t *testing.T, db *gorm.DB, old time.Time) {
 	t.Helper()
 	rows := []any{
-		&model.MessageHub{TenantID: 1, Platform: "svc", AccountID: "acc", MsgID: "purge-inbound", Direction: "inbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", IsRead: true, SentAt: old, CreatedAt: old},
-		&model.MessageHub{TenantID: 1, Platform: "svc", AccountID: "acc", MsgID: "purge-outbound", Direction: "outbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", SentAt: old, CreatedAt: old},
-		&model.InboxConversation{TenantID: 1, Platform: "svc", AccountID: "acc", CustomerID: "cust-svc", ConversationID: "conv-svc", CreatedAt: old, UpdatedAt: old},
+		&model.MessageHub{TenantID: 1, GroupCode: "svc", AccountID: "acc", MsgID: "purge-inbound", Direction: "inbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", IsRead: true, SentAt: old, CreatedAt: old},
+		&model.MessageHub{TenantID: 1, GroupCode: "svc", AccountID: "acc", MsgID: "purge-outbound", Direction: "outbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", SentAt: old, CreatedAt: old},
+		&model.InboxConversation{TenantID: 1, GroupCode: "svc", AccountID: "acc", CustomerID: "cust-svc", ConversationID: "conv-svc", CreatedAt: old, UpdatedAt: old},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {

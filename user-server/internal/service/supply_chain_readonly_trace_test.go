@@ -135,7 +135,7 @@ func TestSupplyChainReadonlyTraceServiceValidatesAnchorAndReturnsSanitizedResult
 			Attempts: 1, FailureCode: "", LeaseUntil: &first, CreatedAt: first, UpdatedAt: now,
 		}},
 		MessageHubs: []repository.SupplyChainReadonlyTraceHub{{
-			ID: 81, Platform: "feishu", MsgID: "msg-71", AccountID: "acc-71",
+			ID: 81, GroupCode: "feishu", MsgID: "msg-71", AccountID: "acc-71",
 			ConversationID: "conv-71", Direction: "inbound", Status: "received", TraceID: "trace-71", CreatedAt: first,
 		}},
 		Items: []repository.SupplyChainReadonlyTraceItem{{
@@ -183,7 +183,7 @@ func TestSupplyChainReadonlyTraceServiceValidatesAnchorAndReturnsSanitizedResult
 			State: "completed", ElapsedMS: 12, CreatedAt: first,
 		}},
 		MessageTraces: []repository.SupplyChainReadonlyTraceMessageTrace{{
-			ID: 71, TraceID: "trace-71", ConversationID: "conv-71", AccountID: "acc-71", Channel: "feishu",
+			ID: 71, TraceID: "trace-71", ConversationID: "conv-71", AccountID: "acc-71", GroupCode: "feishu",
 			Node: "dispatch", NodeOrder: 1, Direction: "inbound", MsgID: "msg-71", DurationMs: 15,
 			Status: "ok", CreatedAt: first,
 		}},

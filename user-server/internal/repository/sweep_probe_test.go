@@ -22,7 +22,7 @@ func TestSweepProbeProdShape(t *testing.T) {
 	t.Cleanup(func() { database.Where("conversation_id = ?", "sweep-probe-conv").Delete(&model.MessageHub{}) })
 
 	row := model.MessageHub{
-		TenantID: 1, Platform: "xiaohongshu", AccountID: "sweep-probe-acc", Direction: "outbound",
+		TenantID: 1, GroupCode: "xiaohongshu", AccountID: "sweep-probe-acc", Direction: "outbound",
 		Status: "pending", MsgType: "text", SenderID: "sweep-probe-acc", ReceiverID: "p",
 		Content: "生产形态复刻", ConversationID: "sweep-probe-conv",
 		MsgID: "sweep-probe-1", PushAttempts: 1,

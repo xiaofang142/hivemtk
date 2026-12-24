@@ -118,14 +118,14 @@ func (a *outboxAckDispositionApplier) applyHub(ctx context.Context, tid uint, hu
 		return 0, nil
 	}
 	ref := ConversationDispositionRef{
-		Platform: hub.Platform, ChannelAccountID: uint(accountID),
+		GroupCode: hub.GroupCode, ChannelAccountID: uint(accountID),
 		ConversationID: convID, MessageID: sourceID,
 	}
 	if err := validateConversationDispositionRef(ref); err != nil {
 		return 0, nil
 	}
 
-	current, err := a.dispositions.Get(ctx, tid, ref.Platform, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
+	current, err := a.dispositions.Get(ctx, tid, ref.GroupCode, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
 	if err != nil {
 		return 0, err
 	}

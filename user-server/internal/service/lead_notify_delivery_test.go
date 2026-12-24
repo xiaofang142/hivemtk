@@ -56,7 +56,7 @@ func TestLeadNotifyOutboxIdempotency(t *testing.T) {
 	key := leadNotifyIdempotencyKey(11, "clue-1", "event-1", "42", "telegram")
 	first := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: key, ClueID: "clue-1", EventID: "event-1",
-		Recipient: "42", Channel: "telegram", NextAttemptAt: time.Now().UTC(),
+		Recipient: "42", GroupCode: "telegram", NextAttemptAt: time.Now().UTC(),
 	}
 	created, err := store.Enqueue(ctx, first)
 	if err != nil || !created || first.Status != model.LeadNotifyStatusPending {
@@ -80,7 +80,7 @@ func TestLeadNotifyOutboxBackoffAndManualRetry(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	item := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "backoff-key", ClueID: "clue-1", EventID: "event-1",
-		Recipient: "42", Channel: "in_app", NextAttemptAt: now, MaxAttempts: 2,
+		Recipient: "42", GroupCode: "in_app", NextAttemptAt: now, MaxAttempts: 2,
 	}
 	if _, err := store.Enqueue(ctx, item); err != nil {
 		t.Fatalf("入队失败：%v", err)
@@ -135,7 +135,7 @@ func TestLeadNotifyOutboxSurvivesRebuild(t *testing.T) {
 	key := leadNotifyIdempotencyKey(11, "clue-2", "event-2", "42", "in_app")
 	if _, err := repository.NewLeadNotifyRepository(db).Enqueue(ctx, &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: key, ClueID: "clue-2", EventID: "event-2",
-		Recipient: "42", Channel: "in_app", NextAttemptAt: time.Now().UTC(),
+		Recipient: "42", GroupCode: "in_app", NextAttemptAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("入队失败：%v", err)
 	}

@@ -49,8 +49,8 @@ type leadCycleResult struct {
 func withLeadAccountDecision(ctx context.Context, hub *model.MessageHub, decision AccountMessageDecision) context.Context {
 	account := decision.Account
 	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{
-		Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
-	}, tenantID: account.TenantID, namespace: leadHistoryNamespace(hub.Extra), accountID: account.ID, channelID: account.ChannelID,
+		GroupCode: hub.GroupCode, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
+	}, tenantID: account.TenantID, namespace: leadHistoryNamespace(hub.Extra), accountID: account.ID, channelID: account.ID,
 		accountKey: fmt.Sprintf("id:%d", account.ID), sourceRef: hub.AccountID, leadMiningAgentID: decision.AgentID}
 	return context.WithValue(ctx, leadHistoryScopeKey{}, scope)
 }
@@ -70,7 +70,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if gate == nil {
 		gate = NewAccountMessageGate()
 	}
-	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
+	scope := messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := gate.Decide(ctx, scope, AccountMessageLead)
 	if err != nil {
 		if errors.Is(err, ErrChannelIdentityLegacyUnmatched) && !edition.ConfirmedContext(ctx) {
@@ -85,7 +85,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		return repository.ErrLeadAnalysisIdentity
 	}
 	ctx = withLeadAccountDecision(ctx, hub, decision)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: decision.Account.ID, Platform: hub.Platform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: decision.Account.ID, GroupCode: hub.GroupCode,
 		Namespace: scope.Namespace, AccountID: hub.AccountID, IsGroup: hub.IsGroup, ConversationID: hub.ConversationID, Module: "lead"}
 	if hub.IsGroup {
 		identity.ConversationID = hub.GroupID
@@ -106,7 +106,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		return nil
 	}
 	policy.Config = leadMiningConfigFromSnapshot(policy.Agent)
-	policy.Quality, err = s.resolveLeadQualificationPolicy(ctx, tid, decision.Account.ID, decision.AgentID, hub.Platform)
+	policy.Quality, err = s.resolveLeadQualificationPolicy(ctx, tid, decision.Account.ID, decision.AgentID, hub.GroupCode)
 	if err != nil {
 		return err
 	}
@@ -349,7 +349,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		return fmt.Errorf("lead account policy changed before completion")
 	}
 	if policy.Quality != nil && policy.Quality.Mode == "enforce" {
-		currentQuality, qualityErr := s.resolveLeadQualificationPolicy(runCtx, tid, identity.CanonicalAccountID, policy.AgentID, hub.Platform)
+		currentQuality, qualityErr := s.resolveLeadQualificationPolicy(runCtx, tid, identity.CanonicalAccountID, policy.AgentID, hub.GroupCode)
 		if qualityErr != nil || currentQuality == nil || currentQuality.Version != policy.Quality.Version || currentQuality.Mode != "enforce" {
 			return fmt.Errorf("lead quality policy changed before completion")
 		}
@@ -455,7 +455,7 @@ func leadCycleJudgementRecord(tid uint, hub *model.MessageHub, judgement *LeadJu
 		return nil, err
 	}
 	return &model.LeadMiningJudgement{TenantID: tid, JudgementID: jctx.JudgementID, MessageID: hub.MsgID,
-		ConversationID: hub.ConversationID, Platform: hub.Platform, AccountID: hub.AccountID, ChannelAccountID: jctx.ChannelAccountID,
+		ConversationID: hub.ConversationID, GroupCode: hub.GroupCode, AccountID: hub.AccountID, ChannelAccountID: jctx.ChannelAccountID,
 		IsGroup: hub.IsGroup, GroupID: hub.GroupID, SenderID: hub.SenderID, ContentHash: fmt.Sprint(hub.ID),
 		ContextJSON: string(contextJSON), ResultJSON: string(resultJSON), Matched: judgement.IsLead, IsClue: judgement.IsLead,
 		LeadRole: normalizeLeadRole(judgement.LeadRole), IntentScore: judgement.IntentScore, Reason: judgement.Reason,

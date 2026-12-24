@@ -79,7 +79,7 @@ func TestLP1Migration_UpMatchesModelColumns(t *testing.T) {
 		t.Errorf(`idx_integration_templates_builtin 应建在模型列 built_in 上，定义=%q`, def)
 	}
 	// 模型列不得被迁移改坏：AutoMigrate 基线 + Up 之后仍应可正常读写
-	row := model.IntegrationTemplate{Code: "v330-probe", Platform: "dingtalk", Category: "erp",
+	row := model.IntegrationTemplate{Code: "v330-probe", GroupCode: "dingtalk", Category: "erp",
 		Name: "探针", Version: "1.0.0", BuiltIn: true}
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatalf("建模板失败: %v", err)

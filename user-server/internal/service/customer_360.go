@@ -154,7 +154,7 @@ type SessionStatistics struct {
 
 type SessionHistoryItem struct {
 	SessionID     string `json:"session_id"`
-	Platform      string `json:"platform"`
+	GroupCode     string `json:"group_code"`
 	Status        string `json:"status"`
 	MessageCount  int    `json:"message_count"`
 	LastMessage   string `json:"last_message"`
@@ -167,7 +167,7 @@ type SessionHistoryItem struct {
 type MessageHistoryItem struct {
 	ID              string  `json:"id"`
 	SessionID       string  `json:"session_id"`
-	Platform        string  `json:"platform,omitempty"`
+	GroupCode       string  `json:"group_code,omitempty"`
 	AccountID       string  `json:"account_id,omitempty"`
 	ConversationID  string  `json:"conversation_id,omitempty"`
 	MessageID       string  `json:"message_id,omitempty"`
@@ -216,7 +216,7 @@ type OrderItem struct {
 	Status          string     `json:"status"`
 	CreatedAt       string     `json:"created_at"`
 	ProductName     string     `json:"product_name"`
-	Platform        string     `json:"platform"`
+	GroupCode       string     `json:"group_code"`
 	SourceAccountID string     `json:"source_account_id"`
 	MatchBasis      string     `json:"match_basis"`
 	TotalAmount     int64      `json:"total_amount,omitempty"`
@@ -541,13 +541,14 @@ func (s *Customer360Service) filterCustomerSessions(ctx context.Context, custome
 	personal := isPersonalWechatPlatform(customer.SourceChannel) || isPersonalWechatKey(customer.UnifiedID)
 	matched := make([]*model.CustomerSession, 0, len(sessions))
 	for _, session := range sessions {
+		sessionPlatform, sessionPersonal := personalWechatSessionPlatform(session)
 		if !personal {
-			if !isPersonalWechatPlatform(string(session.Platform)) {
+			if !sessionPersonal {
 				matched = append(matched, session)
 			}
 			continue
 		}
-		identity, err := newPersonalWechatIdentity(ctx, session.TenantID, string(session.Platform), session.AccountID, session.UserID)
+		identity, err := newPersonalWechatIdentity(ctx, session.TenantID, sessionPlatform, session.AccountID, session.UserID)
 		if err != nil || !identity.matches(customer) {
 			continue
 		}
@@ -729,7 +730,7 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		info.FirstSeenAt = firstSeenAt
 		info.LastSeenAt = lastSeenAt
 		if info.SourceChannel == "" {
-			info.SourcePlatform = string(sessions[0].Platform)
+			info.SourcePlatform = sessions[0].GroupCode
 		} else {
 			info.SourcePlatform = info.SourceChannel
 		}
@@ -844,7 +845,7 @@ func (s *Customer360Service) buildBasicInfo(ctx context.Context, sessions []*mod
 		UserEmail:      first.UserEmail,
 		FirstSeenAt:    firstSeenAt,
 		LastSeenAt:     lastSeenAt,
-		SourcePlatform: string(first.Platform),
+		SourcePlatform: string(first.GroupCode),
 	}
 }
 
@@ -900,7 +901,7 @@ func (s *Customer360Service) buildSessionHistory(ctx context.Context, sessions [
 	for _, session := range sessions {
 		item := &SessionHistoryItem{
 			SessionID:    session.SessionID,
-			Platform:     string(session.Platform),
+			GroupCode:    string(session.GroupCode),
 			Status:       string(session.Status),
 			MessageCount: session.MessageCount,
 			LastMessage:  session.LastMessage,
@@ -1046,7 +1047,7 @@ func (s *Customer360Service) buildInteractionStats(ctx context.Context, sessions
 	var firstResponseTimeCount int
 
 	for _, session := range sessions {
-		platformCount[string(session.Platform)]++
+		platformCount[string(session.GroupCode)]++
 		stats.TotalInteractions++
 
 		if session.AvgResponseTime > 0 {
@@ -1091,7 +1092,7 @@ func (s *Customer360Service) resolveCustomerForSessions(ctx context.Context, ses
 	for _, sess := range sessions {
 		if sess.UserID == sessions[0].UserID {
 			phone, email = sess.UserPhone, sess.UserEmail
-			userID, oneID, platform = sess.UserID, sess.OneID, string(sess.Platform)
+			userID, oneID, platform = sess.UserID, sess.OneID, string(sess.GroupCode)
 			break
 		}
 	}
@@ -1627,7 +1628,7 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 		if dto.BasicInfo != nil {
 			got = dto.BasicInfo.SourcePlatform
 		}
-		if !strings.EqualFold(got, want) {
+		if normalizeServiceGroupCode(got) != normalizeServiceGroupCode(want) {
 			return false
 		}
 	}

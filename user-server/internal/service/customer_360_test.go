@@ -61,7 +61,7 @@ func TestCustomerListServiceIntegration(t *testing.T) {
 			if i == 24 {
 				name = "独有搜索目标"
 			}
-			if err := database.WithContext(ctx).Create(&model.CustomerSession{UserID: user, SessionID: fmt.Sprintf("%s-%d", user, i), UserName: name, AgentID: 9, Platform: model.PlatformDouyin, CreatedAt: base.Add(time.Duration(i) * time.Minute)}).Error; err != nil {
+			if err := database.WithContext(ctx).Create(&model.CustomerSession{UserID: user, SessionID: fmt.Sprintf("%s-%d", user, i), UserName: name, AgentID: 9, GroupCode: model.PlatformDouyin, CreatedAt: base.Add(time.Duration(i) * time.Minute)}).Error; err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -136,7 +136,7 @@ func TestCustomer360Service_GetByCustomerID_ClueOrderByIdentity(t *testing.T) {
 		UserID:    "777",
 		OneID:     cust.UnifiedID,
 		AccountID: "account-360",
-		Platform:  "telegram",
+		GroupCode: "telegram",
 		Status:    model.SessionStatusResolved,
 	}
 	if err := db.Create(sess).Error; err != nil {
@@ -315,7 +315,7 @@ func TestCustomer360Service_buildOrderInfo(t *testing.T) {
 		SessionID: "session-123",
 		UserID:    "12345",
 		OneID:     "telegram:12345",
-		Platform:  "telegram",
+		GroupCode: "telegram",
 		AccountID: "account-123",
 	}
 	db.Create(session)
@@ -427,7 +427,7 @@ func TestCustomer360Service_GetCustomer360(t *testing.T) {
 		UserName:  "Test User",
 		UserPhone: "13800138000",
 		AccountID: "account-123",
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		Status:    model.SessionStatusResolved,
 	}
 	if err := db.Create(session).Error; err != nil {
@@ -553,7 +553,7 @@ func TestCustomer360_ResolveCustomerForSessionsFallsBackToUnifiedID(t *testing.T
 		t.Fatalf("创建客户失败: %v", err)
 	}
 	sess := &model.CustomerSession{
-		SessionID: "sess_tiktok_1_buyer-001", Platform: "tiktok", AccountID: "1",
+		SessionID: "sess_tiktok_1_buyer-001", GroupCode: "tiktok", AccountID: "1",
 		UserID: "buyer-001", OneID: "buyer-001", UserName: "渠道客户",
 	}
 	got := svc.resolveCustomerForSessions(context.Background(), []*model.CustomerSession{sess})

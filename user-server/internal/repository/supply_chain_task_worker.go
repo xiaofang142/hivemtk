@@ -390,7 +390,7 @@ func (repository *supplyChainTaskRepository) LoadFrozenSupplyChainContext(ctx co
 	messageIDs := make([]uint64, 0, len(snapshot.Messages))
 	seenIDs := make(map[uint64]struct{}, len(snapshot.Messages))
 	for _, reference := range snapshot.Messages {
-		if reference.ID == 0 || reference.Ref != fmt.Sprintf("hub:%d", reference.ID) || strings.TrimSpace(reference.ContentHash) == "" || strings.TrimSpace(reference.Platform) == "" || strings.TrimSpace(reference.AccountID) == "" || strings.TrimSpace(reference.ConversationID) == "" || strings.TrimSpace(reference.SenderID) == "" || strings.TrimSpace(reference.Direction) == "" || reference.OccurredAt.IsZero() {
+		if reference.ID == 0 || reference.Ref != fmt.Sprintf("hub:%d", reference.ID) || strings.TrimSpace(reference.ContentHash) == "" || strings.TrimSpace(reference.GroupCode) == "" || strings.TrimSpace(reference.AccountID) == "" || strings.TrimSpace(reference.ConversationID) == "" || strings.TrimSpace(reference.SenderID) == "" || strings.TrimSpace(reference.Direction) == "" || reference.OccurredAt.IsZero() {
 			return nil, ErrSupplyChainContextUnavailable
 		}
 		if _, exists := seenIDs[reference.ID]; exists {
@@ -421,7 +421,7 @@ func (repository *supplyChainTaskRepository) LoadFrozenSupplyChainContext(ctx co
 			return nil, ErrSupplyChainContextUnavailable
 		}
 		message = *canonical
-		if message.TenantID != tenantID || message.ID == 0 || message.Platform != reference.Platform || message.AccountID != reference.AccountID || message.ConversationID != reference.ConversationID || message.SenderID != reference.SenderID || message.Direction != reference.Direction || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
+		if message.TenantID != tenantID || message.ID == 0 || message.GroupCode != reference.GroupCode || message.AccountID != reference.AccountID || message.ConversationID != reference.ConversationID || message.SenderID != reference.SenderID || message.Direction != reference.Direction || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
 			return nil, ErrSupplyChainContextUnavailable
 		}
 		occurredAt := message.OccurredAt
@@ -478,7 +478,7 @@ func (store *SupplyChainExtractionSourceStore) ReauthorizeSupplyChainSource(ctx 
 	hub = *canonical
 	if hub.TenantID != tenantID || hub.ID == 0 || uint64(hub.ID) != systemMessageID ||
 		hub.Direction != "inbound" || hub.RecalledAt != nil ||
-		strings.TrimSpace(hub.Platform) == "" || strings.TrimSpace(hub.ConversationID) == "" ||
+		strings.TrimSpace(hub.GroupCode) == "" || strings.TrimSpace(hub.ConversationID) == "" ||
 		strings.TrimSpace(hub.SenderID) == "" || strings.TrimSpace(hub.Content) == "" {
 		return nil, ErrSupplyChainExtractionSourceUnavailable
 	}

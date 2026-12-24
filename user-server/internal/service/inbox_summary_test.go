@@ -80,7 +80,7 @@ func TestInboxSummaryReadsScopedDirectAndGroupThreads(t *testing.T) {
 	}
 	for index, conversation := range []*model.InboxConversation{direct, groupLead, groupMember, outsideGroup} {
 		message := model.MessageHub{
-			TenantID: conversation.TenantID, Platform: conversation.Platform, AccountID: conversation.AccountID,
+			TenantID: conversation.TenantID, GroupCode: conversation.GroupCode, AccountID: conversation.AccountID,
 			MsgID: conversation.CustomerID, Direction: "inbound", MsgType: "text", SenderID: conversation.CustomerID,
 			SenderName: conversation.CustomerName, ReceiverID: conversation.AccountID, Content: conversation.CustomerName,
 			ConversationID: conversation.ConversationID, SentAt: time.Now().Add(time.Duration(index) * time.Second),

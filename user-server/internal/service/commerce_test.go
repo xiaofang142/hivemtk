@@ -89,7 +89,7 @@ func newCommerceFixture(t *testing.T, profile, action string) *commerceFixture {
 	if e := db.Create(&c).Error; e != nil {
 		t.Fatal(e)
 	}
-	order := model.ExternalOrder{TenantID: 701, Platform: p.Product, OrderID: uuid.NewString(), Status: "paid"}
+	order := model.ExternalOrder{TenantID: 701, GroupCode: p.Product, OrderID: uuid.NewString(), Status: "paid"}
 	if e := db.Create(&order).Error; e != nil {
 		t.Fatal(e)
 	}
@@ -528,7 +528,7 @@ func TestCommerce_LinkExistingRecords(t *testing.T) {
 	if e := f.db.First(&order, f.target.OrderID).Error; e != nil {
 		t.Fatal(e)
 	}
-	as := model.AfterSale{TenantID: 701, Platform: order.Platform, OrderID: order.OrderID, Type: "refund", Status: "pending"}
+	as := model.AfterSale{TenantID: 701, GroupCode: order.GroupCode, OrderID: order.OrderID, Type: "refund", Status: "pending"}
 	if e := f.db.Create(&as).Error; e != nil {
 		t.Fatal(e)
 	}

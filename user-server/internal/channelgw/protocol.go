@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
+	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 // 协议版本：
@@ -447,7 +448,7 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 		EventID:         m.EventID,
 		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, conversationKey, groupID, m.SenderID, senderName, isGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
-		Channel:         m.Channel,
+		GroupCode:       channelgroup.LegacyChannelGroupCode(m.Channel),
 		SenderID:        m.SenderID,
 		SenderName:      senderName,
 		SenderAvatar:    model.TruncateMediaURL(m.SenderAvatar),
@@ -499,6 +500,10 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	// 桥接扩展在 extra 里以 ctx.peer_name / ctx.peer_avatar 上报，这里提升为事件一等字段，
 	// 使判定逻辑不依赖 Extra 键名约定（Extra 是线路协议，字段是领域模型）。
 	applyIngestExtra(ev, messageExtra)
+	rawSourceChannel := strings.ToLower(strings.TrimSpace(m.Channel))
+	if rawSourceChannel != "" && rawSourceChannel != ev.GroupCode {
+		ev.Extra["source_channel"] = rawSourceChannel
+	}
 	ev.PeerName = ingestCtxString(ev.Extra, "ctx.peer_name")
 	ev.PeerAvatar = model.TruncateMediaURL(ingestCtxString(ev.Extra, "ctx.peer_avatar"))
 	if ev.SenderAvatar == "" {
@@ -609,7 +614,7 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 		EventID:         it.EventID,
 		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, conversationKey, groupID, parent.SenderID, parent.SenderName, isGroup),
 		BusLLMSessionID: parent.BusLLMSessionID,
-		Channel:         parent.Channel,
+		GroupCode:       channelgroup.LegacyChannelGroupCode(parent.Channel),
 		SenderID:        it.SenderID,
 		SenderName:      it.SenderName,
 		SenderAvatar:    model.TruncateMediaURL(it.SenderAvatar),
@@ -658,6 +663,10 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 		frameExtra[key] = value
 	}
 	applyIngestExtra(ev, frameExtra)
+	rawSourceChannel := strings.ToLower(strings.TrimSpace(parent.Channel))
+	if rawSourceChannel != "" && rawSourceChannel != ev.GroupCode {
+		ev.Extra["source_channel"] = rawSourceChannel
+	}
 	return ev
 }
 

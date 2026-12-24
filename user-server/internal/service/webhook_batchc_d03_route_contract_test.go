@@ -126,7 +126,7 @@ func TestHandleJob_UnwiredChannelLeavesNoMessageHubRow(t *testing.T) {
 
 	eventID := fmt.Sprintf("d03-unwired-%d", time.Now().UnixNano())
 	evt := &model.WebhookEvent{
-		Platform: string(ChannelKuaishou), EventID: eventID, EventType: "message",
+		GroupCode: string(ChannelKuaishou), EventID: eventID, EventType: "message",
 		AccountID: "d03-acc", RawData: `{"event_id":"x"}`, Processed: false,
 	}
 	if err := db.Create(evt).Error; err != nil {
@@ -165,7 +165,7 @@ func TestHandleJob_DouyinNonMessageEventWritesNoMessageHubRow(t *testing.T) {
 
 	eventID := fmt.Sprintf("d03-dy-skip-%d", time.Now().UnixNano())
 	evt := &model.WebhookEvent{
-		Platform: string(ChannelDouyin), EventID: eventID, EventType: "message",
+		GroupCode: string(ChannelDouyin), EventID: eventID, EventType: "message",
 		AccountID: "d03-dy-acc", RawData: "not-json", Processed: false,
 	}
 	if err := db.Create(evt).Error; err != nil {

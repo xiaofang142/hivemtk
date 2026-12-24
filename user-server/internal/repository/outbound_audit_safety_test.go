@@ -12,7 +12,7 @@ import (
 
 func auditSafetyRow(msgID, status string) *model.MessageHub {
 	return &model.MessageHub{
-		TenantID: 18, Platform: "douyin", AccountID: "audit-account",
+		TenantID: 18, GroupCode: "douyin", AccountID: "audit-account",
 		ConversationID: "audit-conversation", MsgID: msgID,
 		Direction: "outbound", Status: status, MsgType: "text",
 		Content: "安全回归回复", SentAt: time.Now(),
@@ -108,11 +108,11 @@ func TestOutboundAuditSafety_AllReadPathsExcludeAudit(t *testing.T) {
 			var err error
 			switch path {
 			case "轮询认领", "超时回收":
-				rows, err = repo.ClaimPendingOutbound(ctx, normal.Platform, normal.AccountID, 10, time.Minute)
+				rows, err = repo.ClaimPendingOutbound(ctx, normal.GroupCode, normal.AccountID, 10, time.Minute)
 			case "欠交付补拉":
-				rows, err = repo.FetchOutboundUndelivered(ctx, normal.Platform, normal.AccountID, time.Minute, 10)
+				rows, err = repo.FetchOutboundUndelivered(ctx, normal.GroupCode, normal.AccountID, time.Minute, 10)
 			case "兼容游标补拉":
-				rows, err = repo.FetchOutboundSince(ctx, normal.Platform, normal.AccountID, 0, 10)
+				rows, err = repo.FetchOutboundSince(ctx, normal.GroupCode, normal.AccountID, 0, 10)
 			case "SSE单行认领":
 				for _, row := range audits {
 					ok, e := repo.ClaimOutboundForPush(ctx, uint64(row.ID), time.Minute)

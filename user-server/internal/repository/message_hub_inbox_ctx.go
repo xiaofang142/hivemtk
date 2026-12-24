@@ -71,7 +71,7 @@ var notSystemEventArgs = []any{"event"}
 const hubNaturalOrder = "COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq,0) DESC, id DESC"
 
 type MessageHubConversationScope struct {
-	Platform  string
+	GroupCode string
 	AccountID string
 }
 
@@ -85,7 +85,7 @@ func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, 
 	var last model.MessageHub
 	q := r.db.WithContext(ctx)
 	if len(scopes) > 0 {
-		q = r.inMessageAccount(ctx, scopes[0].Platform, scopes[0].AccountID).db
+		q = r.inMessageAccount(ctx, scopes[0].GroupCode, scopes[0].AccountID).db
 	}
 
 	if err := q.

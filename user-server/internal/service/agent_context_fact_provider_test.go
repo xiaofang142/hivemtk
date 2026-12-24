@@ -70,7 +70,7 @@ func TestBuildIncomingContextViewInjectsFactsAndVisibility(t *testing.T) {
 	reader := &wiringContextReader{}
 	builder := NewConversationContextBuilder(reader)
 	in := &IncomingContext{
-		Platform: model.Platform("telegram"), AccountID: "42", SenderID: "member-1",
+		GroupCode: string("telegram"), AccountID: "42", SenderID: "member-1",
 		Content: "在群里问一下", MessageID: "hub:21", IsGroup: true, GroupID: "group-1",
 		ConversationID: "thread-9", OriginalSentAt: time.Unix(200, 0),
 		Visibility: agentcontext.VisibilityMember, Audience: []string{"group-1"},
@@ -124,7 +124,7 @@ func TestBuildIncomingContextViewInjectsFactsAndVisibility(t *testing.T) {
 func TestBuildIncomingContextViewProviderErrorFailsClosed(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	in := &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: "42", SenderID: "u1",
+		GroupCode: model.PlatformDouyin, AccountID: "42", SenderID: "u1",
 		Content: "你好", MessageID: "hub:1", ConversationID: "conv-1",
 	}
 	provider := &fakeContextFactProvider{err: errors.New("fact store down")}
@@ -160,7 +160,7 @@ func TestAgentContextFactsProviderLoadsAuthoritativeFacts(t *testing.T) {
 	)
 
 	in := &IncomingContext{
-		Platform: model.Platform("telegram"), AccountID: "42", SenderID: "member-1",
+		GroupCode: string("telegram"), AccountID: "42", SenderID: "member-1",
 		OneID: "u1", IsGroup: true, GroupID: "group-1", ConversationID: "thread-9",
 		MessageID: "hub:21", Content: "这个方案多少钱",
 	}

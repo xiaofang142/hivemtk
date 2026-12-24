@@ -3,9 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -60,15 +60,9 @@ func (r *ChatChannelRepository) CreateWithAccount(ctx context.Context, channel *
 		return errors.New("渠道与账号必须属于当前租户")
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		catalog := NewChannelRepositoryWithDB(tx.Clauses(clause.Locking{Strength: "SHARE"}))
-		preset, err := catalog.GetByCode(ctx, string(model.PlatformWebEmbed))
-		if err != nil {
-			return err
+		if strings.TrimSpace(account.GroupCode) == "" {
+			account.GroupCode = "web"
 		}
-		if preset == nil || !preset.Enabled {
-			return ErrChannelAccountChannelUnavailable
-		}
-		account.ChannelID = preset.ID
 		if err := tx.Create(account).Error; err != nil {
 			return err
 		}

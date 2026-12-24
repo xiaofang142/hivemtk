@@ -20,7 +20,7 @@ func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 	)
 	repo := repository.NewChannelRouteRuleRepository(db)
 	rule := &model.ChannelRouteRule{
-		Channel:   model.ChannelTelegram,
+		GroupCode: model.ChannelTelegram,
 		EventType: "message.*",
 		Target:    model.ChannelRouteTargetDiscard,
 		Priority:  10,
@@ -37,7 +37,7 @@ func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 	svc := NewInboxIngressService()
 	evt := &model.MessageEvent{
 		EventID:        "route-discard-evt-1",
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       "u-route-1",
 		ConversationID: "chat-route-1",
 		MsgType:        model.MsgTypeText,
@@ -59,7 +59,7 @@ func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 	}
 
 	var hubCount int64
-	db.Model(&model.MessageHub{}).Where("platform=? AND account_id=?", model.ChannelTelegram, "acc-route").Count(&hubCount)
+	db.Model(&model.MessageHub{}).Where("group_code=? AND account_id=?", normalizeServiceGroupCode(string(model.ChannelTelegram)), "acc-route").Count(&hubCount)
 	if hubCount != 0 {
 		t.Fatalf("discard 不得落 message_hub，实际 %d 行", hubCount)
 	}
@@ -85,7 +85,7 @@ func TestIngress_RouteRuleIDRecorded(t *testing.T) {
 	)
 	repo := repository.NewChannelRouteRuleRepository(db)
 	rule := &model.ChannelRouteRule{
-		Channel:   model.ChannelTelegram,
+		GroupCode: model.ChannelTelegram,
 		EventType: "message",
 		Target:    model.ChannelRouteTargetAgent,
 		Priority:  20,
@@ -98,7 +98,7 @@ func TestIngress_RouteRuleIDRecorded(t *testing.T) {
 	svc := NewInboxIngressService()
 	evt := &model.MessageEvent{
 		EventID:        "route-agent-evt-1",
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       "u-route-2",
 		ConversationID: "chat-route-2",
 		MsgType:        model.MsgTypeText,
@@ -122,7 +122,7 @@ func TestIngress_NoRuleKeepsLegacyBehavior(t *testing.T) {
 	svc := NewInboxIngressService()
 	evt := &model.MessageEvent{
 		EventID:        "route-none-evt-1",
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       "u-route-3",
 		ConversationID: "chat-route-3",
 		MsgType:        model.MsgTypeText,
@@ -146,8 +146,8 @@ func TestChannelRouteRule_TenantIsolation(t *testing.T) {
 	ctx := context.Background()
 	repo := repository.NewChannelRouteRuleRepository(db)
 
-	a := &model.ChannelRouteRule{Channel: "telegram", Target: model.ChannelRouteTargetDiscard, Enabled: true}
-	b := &model.ChannelRouteRule{Channel: "feishu", Target: model.ChannelRouteTargetAgent, Enabled: true}
+	a := &model.ChannelRouteRule{GroupCode: "telegram", Target: model.ChannelRouteTargetDiscard, Enabled: true}
+	b := &model.ChannelRouteRule{GroupCode: "feishu", Target: model.ChannelRouteTargetAgent, Enabled: true}
 	if err := repo.Upsert(ctx, 11, a); err != nil {
 		t.Fatalf("A 规则: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestChannelRouteRule_TenantIsolation(t *testing.T) {
 			t.Fatalf("A 租户列表出现越界行：%+v", r)
 		}
 	}
-	if err := repo.Upsert(ctx, 12, &model.ChannelRouteRule{ID: a.ID, Channel: "hacked"}); err == nil {
+	if err := repo.Upsert(ctx, 12, &model.ChannelRouteRule{ID: a.ID, GroupCode: "hacked"}); err == nil {
 		t.Fatal("B 租户不应能改 A 租户的规则")
 	}
 	ok, err := repo.Delete(ctx, 12, a.ID)

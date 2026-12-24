@@ -19,25 +19,25 @@ func TestLeadReactRepositories_ScopeByTenantPlatformAccountAliasesAndBoundary(t 
 	}
 
 	rows := []*model.LeadMiningJudgement{
-		{TenantID: 7101, JudgementID: "canonical-conv", Platform: "telegram", AccountID: "11", ConversationID: "same-conv", SenderID: "same-user", Summary: "规范账号会话"},
-		{TenantID: 7101, JudgementID: "alias-conv", Platform: "telegram", AccountID: "acct-a", ConversationID: "same-conv", SenderID: "same-user", Summary: "别名账号会话"},
-		{TenantID: 7101, JudgementID: "other-sender-conv", Platform: "telegram", AccountID: "acct-a", ConversationID: "same-conv", SenderID: "other-user", Summary: "同会话其他发送人"},
-		{TenantID: 7101, JudgementID: "other-conv", Platform: "telegram", AccountID: "acct-b", ConversationID: "same-conv", SenderID: "same-user", Summary: "其他账号会话"},
-		{TenantID: 7102, JudgementID: "other-tenant", Platform: "telegram", AccountID: "11", ConversationID: "same-conv", SenderID: "same-user", Summary: "其他租户会话"},
-		{TenantID: 7101, JudgementID: "canonical-group", Platform: "telegram", AccountID: "11", ConversationID: "group-conv", GroupID: "same-group", IsGroup: true, SenderID: "member-a", Summary: "规范账号群"},
-		{TenantID: 7101, JudgementID: "alias-group", Platform: "telegram", AccountID: "acct-a", ConversationID: "group-conv", GroupID: "same-group", IsGroup: true, SenderID: "member-b", Summary: "别名账号群"},
-		{TenantID: 7101, JudgementID: "other-group", Platform: "telegram", AccountID: "acct-b", ConversationID: "group-conv", GroupID: "same-group", IsGroup: true, SenderID: "member-a", Summary: "其他账号群"},
-		{TenantID: 7101, JudgementID: "sender-fallback", Platform: "telegram", AccountID: "acct-a", SenderID: "peer", Summary: "无会话私聊"},
-		{TenantID: 7101, JudgementID: "explicit-conv", Platform: "telegram", AccountID: "acct-a", ConversationID: "other-conv", SenderID: "peer", Summary: "不得被 sender 兜底夹带"},
+		{TenantID: 7101, JudgementID: "canonical-conv", GroupCode: "telegram", AccountID: "11", ConversationID: "same-conv", SenderID: "same-user", Summary: "规范账号会话"},
+		{TenantID: 7101, JudgementID: "alias-conv", GroupCode: "telegram", AccountID: "acct-a", ConversationID: "same-conv", SenderID: "same-user", Summary: "别名账号会话"},
+		{TenantID: 7101, JudgementID: "other-sender-conv", GroupCode: "telegram", AccountID: "acct-a", ConversationID: "same-conv", SenderID: "other-user", Summary: "同会话其他发送人"},
+		{TenantID: 7101, JudgementID: "other-conv", GroupCode: "telegram", AccountID: "acct-b", ConversationID: "same-conv", SenderID: "same-user", Summary: "其他账号会话"},
+		{TenantID: 7102, JudgementID: "other-tenant", GroupCode: "telegram", AccountID: "11", ConversationID: "same-conv", SenderID: "same-user", Summary: "其他租户会话"},
+		{TenantID: 7101, JudgementID: "canonical-group", GroupCode: "telegram", AccountID: "11", ConversationID: "group-conv", GroupID: "same-group", IsGroup: true, SenderID: "member-a", Summary: "规范账号群"},
+		{TenantID: 7101, JudgementID: "alias-group", GroupCode: "telegram", AccountID: "acct-a", ConversationID: "group-conv", GroupID: "same-group", IsGroup: true, SenderID: "member-b", Summary: "别名账号群"},
+		{TenantID: 7101, JudgementID: "other-group", GroupCode: "telegram", AccountID: "acct-b", ConversationID: "group-conv", GroupID: "same-group", IsGroup: true, SenderID: "member-a", Summary: "其他账号群"},
+		{TenantID: 7101, JudgementID: "sender-fallback", GroupCode: "telegram", AccountID: "acct-a", SenderID: "peer", Summary: "无会话私聊"},
+		{TenantID: 7101, JudgementID: "explicit-conv", GroupCode: "telegram", AccountID: "acct-a", ConversationID: "other-conv", SenderID: "peer", Summary: "不得被 sender 兜底夹带"},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&rows).Error; err != nil {
 		t.Fatalf("准备判定夹具失败: %v", err)
 	}
 	sessions := []*model.CustomerSession{
-		{TenantID: 7101, SessionID: "canonical-session", Platform: model.ChannelTelegram, AccountID: "11", UserID: "same-user", UserName: "A", Status: model.SessionStatusResolved},
-		{TenantID: 7101, SessionID: "alias-session", Platform: model.ChannelTelegram, AccountID: "acct-a", UserID: "same-user", UserName: "A", Status: model.SessionStatusClosed},
-		{TenantID: 7101, SessionID: "other-session", Platform: model.ChannelTelegram, AccountID: "acct-b", UserID: "same-user", UserName: "B", Status: model.SessionStatusPending},
-		{TenantID: 7102, SessionID: "other-tenant-session", Platform: model.ChannelTelegram, AccountID: "11", UserID: "same-user", UserName: "Other", Status: model.SessionStatusPending},
+		{TenantID: 7101, SessionID: "canonical-session", GroupCode: model.ChannelTelegram, AccountID: "11", UserID: "same-user", UserName: "A", Status: model.SessionStatusResolved},
+		{TenantID: 7101, SessionID: "alias-session", GroupCode: model.ChannelTelegram, AccountID: "acct-a", UserID: "same-user", UserName: "A", Status: model.SessionStatusClosed},
+		{TenantID: 7101, SessionID: "other-session", GroupCode: model.ChannelTelegram, AccountID: "acct-b", UserID: "same-user", UserName: "B", Status: model.SessionStatusPending},
+		{TenantID: 7102, SessionID: "other-tenant-session", GroupCode: model.ChannelTelegram, AccountID: "11", UserID: "same-user", UserName: "Other", Status: model.SessionStatusPending},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&sessions).Error; err != nil {
 		t.Fatalf("准备会话夹具失败: %v", err)

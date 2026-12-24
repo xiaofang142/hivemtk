@@ -42,7 +42,7 @@ func fourChannelJourney() []struct {
 			name: "Bridge",
 			event: &model.MessageEvent{
 				EventID:        "bridge-1",
-				Channel:        "douyin",
+				GroupCode:      "douyin",
 				SenderID:       "uid-1",
 				SenderType:     "customer",
 				Content:        "抖音来的消息",
@@ -56,7 +56,7 @@ func fourChannelJourney() []struct {
 			name: "SageX",
 			event: &model.MessageEvent{
 				EventID:        "sagex-1",
-				Channel:        "xiaohongshu",
+				GroupCode:      "xiaohongshu",
 				SenderID:       "member-1",
 				SenderType:     "customer", // 硬编码，上游没给方向依据
 				Content:        "小红书来的消息",
@@ -70,7 +70,7 @@ func fourChannelJourney() []struct {
 			name: "Webhook",
 			event: &model.MessageEvent{
 				EventID:        "webhook-1",
-				Channel:        "telegram",
+				GroupCode:      "telegram",
 				SenderID:       "tg-uid",
 				SenderType:     "", // 平台报文里没有统一词表，解析器没填
 				Content:        "电报来的消息",
@@ -84,7 +84,7 @@ func fourChannelJourney() []struct {
 			name: "WebEmbed",
 			event: &model.MessageEvent{
 				EventID:        "embed-1",
-				Channel:        "web_embed",
+				GroupCode:      "web_embed",
 				SenderID:       "visitor-1",
 				SenderType:     "user",
 				Content:        "网页来的消息",
@@ -151,7 +151,7 @@ func TestMessageJourney_SameDirectionSemantics(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run("sender="+c.senderType, func(t *testing.T) {
-			ev := &model.MessageEvent{Channel: "douyin", SenderType: c.senderType, Extra: map[string]any{}}
+			ev := &model.MessageEvent{GroupCode: "douyin", SenderType: c.senderType, Extra: map[string]any{}}
 			NormalizeInboundContract(ev)
 
 			// 复刻 persistMessage 的方向判定（inbox_ingress_persist.go）
@@ -169,10 +169,10 @@ func TestMessageJourney_SameDirectionSemantics(t *testing.T) {
 // 收敛层不负责兜这个底（它不查库、不猜），但必须保证不从别的字段凭空造出账号。
 func TestMessageJourney_NoChannelOmitsIdentity(t *testing.T) {
 	ev := &model.MessageEvent{
-		EventID: "no-account",
-		Channel: "douyin",
-		Content: "无账号消息",
-		Extra:   map[string]any{},
+		EventID:   "no-account",
+		GroupCode: "douyin",
+		Content:   "无账号消息",
+		Extra:     map[string]any{},
 	}
 	NormalizeInboundContract(ev)
 

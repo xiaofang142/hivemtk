@@ -92,7 +92,7 @@ func TestSendRetry_BridgeClaimsGeneratedSourceWithSeparateFIFOReceipt(t *testing
 	task := fixture.claim
 	claim := func() []model.MessageHub {
 		t.Helper()
-		rows, err := fixture.service.messageHubRepo.ClaimPendingOutbound(fixture.ctx, task.Platform, task.AccountID, 1, time.Minute)
+		rows, err := fixture.service.messageHubRepo.ClaimPendingOutbound(fixture.ctx, task.GroupCode, task.AccountID, 1, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func TestQuietReplay_RetiredTaskCannotBeClaimedOrDispatched(t *testing.T) {
 	if err != nil || len(claims) != 0 {
 		t.Fatalf("退役静默不得批量认领，数量 %d，错误 %v", len(claims), err)
 	}
-	claim, err := service.delayedRepo.ClaimForReplay(ctx, task.ID, task.Platform, task.AccountID)
+	claim, err := service.delayedRepo.ClaimForReplay(ctx, task.ID, task.GroupCode, task.AccountID)
 	if err != nil || claim != nil {
 		t.Fatalf("退役静默不得按行认领，实际 %+v，错误 %v", claim, err)
 	}

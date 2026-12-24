@@ -52,7 +52,7 @@ func (r *MessageTombstoneRepository) Upsert(ctx context.Context, item *model.Mes
 	}
 	return database.Clauses(clause.OnConflict{
 		Columns: []clause.Column{
-			{Name: "tenant_id"}, {Name: "platform"}, {Name: "channel_account_id"},
+			{Name: "tenant_id"}, {Name: "group_code"}, {Name: "channel_account_id"},
 			{Name: "message_id"}, {Name: "tombstone_type"},
 		},
 		DoUpdates: clause.AssignmentColumns([]string{"effective_at", "source_cursor"}),

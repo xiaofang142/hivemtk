@@ -109,7 +109,7 @@ func TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent(t *testing.T) {
 		return SharedBusinessInputFromContext(sharedConv, ContextNoteNamespaceAutoReply, sharedBusinessInputBudget)
 	})
 	ev := &model.MessageEvent{
-		EventID: "e-shared", Channel: "douyin", ConversationID: "conv-shared", SenderID: "c1",
+		EventID: "e-shared", GroupCode: "douyin", ConversationID: "conv-shared", SenderID: "c1",
 		Content: "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
 		SenderType: "customer",
 	}
@@ -127,7 +127,7 @@ func TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent(t *testing.T) {
 	}
 	factsProvider := NewAgentContextFactsProvider(nil, nil, &sharedContextRepoStub{conv: sharedConv}, nil)
 	in := &IncomingContext{
-		AccountID: "7", Platform: model.Platform("douyin"), SenderID: "c1",
+		AccountID: "7", GroupCode: string("douyin"), SenderID: "c1",
 		ConversationID: "conv-shared",
 	}
 	facts, err := factsProvider.Load(tenant.WithTenantID(context.Background(), 1), in, "shared-session", time.Now())

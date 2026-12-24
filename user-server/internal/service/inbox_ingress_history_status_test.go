@@ -30,7 +30,7 @@ func TestPersistBridgeHistory_StatusReflectsObservedDelivery(t *testing.T) {
 
 	for i, tc := range cases {
 		ev := &model.MessageEvent{
-			Channel:        model.ChannelDouyin,
+			GroupCode:      model.ChannelDouyin,
 			SenderID:       "cust-1",
 			SenderType:     tc.senderType,
 			Content:        tc.name,
@@ -60,7 +60,7 @@ func TestPersistBridgeHistory_CorrectsDirectionOnRepeat(t *testing.T) {
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 	ev := &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "peer-1",
 		SenderType:     "customer",
 		Content:        "内容太多了，简短一点",
@@ -72,7 +72,7 @@ func TestPersistBridgeHistory_CorrectsDirectionOnRepeat(t *testing.T) {
 	}
 	if err := db.Create(&model.MessageHub{
 		MsgID:          ev.EventID,
-		Platform:       ev.Channel,
+		GroupCode:      ev.GroupCode,
 		AccountID:      "12",
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -103,7 +103,7 @@ func TestPersistBridgeHistory_CorrectsSelfLoopToOutbound(t *testing.T) {
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 	ev := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "self-account",
 		SenderType:     "self",
 		Content:        "您好，系统正在为您处理该业务",
@@ -115,7 +115,7 @@ func TestPersistBridgeHistory_CorrectsSelfLoopToOutbound(t *testing.T) {
 	}
 	if err := db.Create(&model.MessageHub{
 		MsgID:          ev.EventID,
-		Platform:       ev.Channel,
+		GroupCode:      ev.GroupCode,
 		AccountID:      "13",
 		Direction:      "inbound",
 		Status:         "received",
@@ -157,7 +157,7 @@ func TestPersistBridgeHistory_SkipsDirectionConflict(t *testing.T) {
 	}
 	for i, tc := range cases {
 		ev := &model.MessageEvent{
-			Channel:        model.ChannelDouyin,
+			GroupCode:      model.ChannelDouyin,
 			SenderID:       "cust-1",
 			SenderType:     tc.senderType,
 			Content:        tc.name,
@@ -191,7 +191,7 @@ func TestPersistBridgeHistory_SkipsOwnReplyEchoWithOccurrenceID(t *testing.T) {
 	reply := "当前没有在线客服，您的诉求已记录，客服上线后会第一时间回复您"
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "xiaohongshu-out-hist-echo-1",
-		Platform:       model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		AccountID:      "13",
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -204,7 +204,7 @@ func TestPersistBridgeHistory_SkipsOwnReplyEchoWithOccurrenceID(t *testing.T) {
 	}
 
 	echo := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       conv,
 		SenderType:     "customer",
 		Content:        reply,
@@ -229,7 +229,7 @@ func TestPersistBridgeHistory_SkipsOwnReplyEchoWithOccurrenceID(t *testing.T) {
 	repeat := "好的我再看看"
 	for _, id := range []string{"mh:b1b2b3b4", "mh:b1b2b3b4#1"} {
 		ev := &model.MessageEvent{
-			Channel:        model.ChannelXHS,
+			GroupCode:      model.ChannelXHS,
 			SenderID:       conv,
 			SenderType:     "customer",
 			Content:        repeat,
@@ -257,7 +257,7 @@ func TestPersistBridgeHistory_UnverifiedCustomerDoesNotCorrectDirection(t *testi
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 	ev := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "peer-unverified",
 		SenderType:     "customer",
 		Content:        "认不出方向的气泡",
@@ -269,7 +269,7 @@ func TestPersistBridgeHistory_UnverifiedCustomerDoesNotCorrectDirection(t *testi
 	}
 	if err := db.Create(&model.MessageHub{
 		MsgID:          ev.EventID,
-		Platform:       ev.Channel,
+		GroupCode:      ev.GroupCode,
 		AccountID:      "13",
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -297,7 +297,7 @@ func TestPersistBridgeHistory_CorrectsSenderTypeOnSameDirection(t *testing.T) {
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 	ev := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "peer-xhs",
 		SenderType:     "customer",
 		SenderName:     "Libin Cui",
@@ -310,7 +310,7 @@ func TestPersistBridgeHistory_CorrectsSenderTypeOnSameDirection(t *testing.T) {
 	}
 	if err := db.Create(&model.MessageHub{
 		MsgID:          ev.EventID,
-		Platform:       ev.Channel,
+		GroupCode:      ev.GroupCode,
 		AccountID:      "13",
 		Direction:      "inbound",
 		Status:         "received",

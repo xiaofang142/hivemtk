@@ -26,12 +26,12 @@ func TestChannelRecoveryGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T)
 		}
 	}
 	now := time.Now()
-	seed(&model.AIReplyRecovery{TenantID: 7, Platform: "douyin", AccountID: "a1", ConversationID: "conv1", OriginKey: "origin1", Status: "pending", NextAttemptAt: now})
-	seed(&model.ReplyMessageScope{ScopeID: "scope-1", TenantID: 7, CanonicalAccountID: 1, Platform: "telegram", Namespace: "channel", AccountID: "a1", ConversationID: "conv1", ActiveBatchID: "batch-1"})
-	seed(&model.ConversationMembership{TenantID: 7, Platform: "wecom_listener", ChannelAccountID: 1, GroupID: "group1", MemberID: "member1", DisplayName: "成员", EvidenceSource: "event", EvidenceRef: "ref1"})
-	seed(&model.ConversationMessageDisposition{TenantID: 7, Platform: "xiaohongshu", ChannelAccountID: 1, ConversationID: "conv1", MessageID: "msg1", MessageCursor: "cursor1", BusLLMSessionIDBlind: "blind1", Status: "pending", Version: 1})
-	seed(&model.MessageTombstone{TenantID: 7, Platform: "feishu", ChannelAccountID: 1, ConversationID: "conv1", MessageID: "msg1", TombstoneType: "recall", EffectiveAt: now, SourceCursor: "cursor1"})
-	seed(&model.MessageTrace{TenantID: 7, TraceID: "trace1", ConversationID: "conv1", AccountID: "a1", Channel: "unknown_legacy", Node: "node1", NodeOrder: 1, Direction: "in", MsgID: "msg1", Status: "ok"})
+	seed(&model.AIReplyRecovery{TenantID: 7, GroupCode: "douyin", AccountID: "a1", ConversationID: "conv1", OriginKey: "origin1", Status: "pending", NextAttemptAt: now})
+	seed(&model.ReplyMessageScope{ScopeID: "scope-1", TenantID: 7, CanonicalAccountID: 1, GroupCode: "telegram", Namespace: "channel", AccountID: "a1", ConversationID: "conv1", ActiveBatchID: "batch-1"})
+	seed(&model.ConversationMembership{TenantID: 7, GroupCode: "wecom_listener", ChannelAccountID: 1, GroupID: "group1", MemberID: "member1", DisplayName: "成员", EvidenceSource: "event", EvidenceRef: "ref1"})
+	seed(&model.ConversationMessageDisposition{TenantID: 7, GroupCode: "xiaohongshu", ChannelAccountID: 1, ConversationID: "conv1", MessageID: "msg1", MessageCursor: "cursor1", BusLLMSessionIDBlind: "blind1", Status: "pending", Version: 1})
+	seed(&model.MessageTombstone{TenantID: 7, GroupCode: "feishu", ChannelAccountID: 1, ConversationID: "conv1", MessageID: "msg1", TombstoneType: "recall", EffectiveAt: now, SourceCursor: "cursor1"})
+	seed(&model.MessageTrace{TenantID: 7, TraceID: "trace1", ConversationID: "conv1", AccountID: "a1", GroupCode: "unknown_legacy", Node: "node1", NodeOrder: 1, Direction: "in", MsgID: "msg1", Status: "ok"})
 
 	instance := NewChannelRecoveryGroupCodeMigration(database)
 	for range 2 {

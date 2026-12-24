@@ -29,7 +29,7 @@ func (tr *ingressIdentityTrigger) TriggerInboundAI(ctx context.Context, channel,
 
 func ingressIdentityEvent(id, channel, account, content string) *model.MessageEvent {
 	return &model.MessageEvent{
-		EventID: id, Channel: channel, ConversationID: "shared-peer", SessionID: "shared-session",
+		EventID: id, GroupCode: channel, ConversationID: "shared-peer", SessionID: "shared-session",
 		SenderID: "shared-peer", SenderName: "相同客户", SenderType: "customer", Content: content,
 		MsgType: "text", Timestamp: time.Now(), Extra: map[string]any{"account_id": account},
 	}
@@ -69,7 +69,7 @@ func TestIngressIdentity_AIProcessingIsolation(t *testing.T) {
 				if result, err := svc.HandleIngressMessage(ctx, event); err != nil || !result.Accepted {
 					t.Fatalf("第 %d 条入站期望接收，实际 %+v err=%v", i, result, err)
 				}
-				requireIngressIdentityCall(t, tr, event.Channel, resolveAccountID(event))
+				requireIngressIdentityCall(t, tr, event.GroupCode, resolveAccountID(event))
 			}
 			third := ingressIdentityEvent("lock-C", tc.channel, tc.account, "同会话第三个问题")
 			if _, err := svc.HandleIngressMessage(ctx, third); err != nil {
@@ -94,7 +94,7 @@ func TestIngressIdentity_LastDirectionIsolation(t *testing.T) {
 			database := setupInboxTestDB(t)
 			ctx := tenant.WithTenantID(context.Background(), 501)
 			if err := database.Create(&model.MessageHub{
-				TenantID: 501, Platform: tc.channel, AccountID: tc.account, ConversationID: "shared-peer",
+				TenantID: 501, GroupCode: tc.channel, AccountID: tc.account, ConversationID: "shared-peer",
 				MsgID: "other-scope-outbound", Direction: "outbound", Status: "delivered", MsgType: "text",
 				Content: "其他身份的回复", SenderID: "another-agent", SentAt: time.Now(),
 			}).Error; err != nil {
@@ -107,7 +107,7 @@ func TestIngressIdentity_LastDirectionIsolation(t *testing.T) {
 			if _, err := svc.HandleIngressMessage(ctx, event); err != nil {
 				t.Fatal(err)
 			}
-			requireIngressIdentityCall(t, tr, event.Channel, "account-A")
+			requireIngressIdentityCall(t, tr, event.GroupCode, "account-A")
 		})
 	}
 }
@@ -126,15 +126,15 @@ func TestIngressIdentity_ContentWindowAccountIsolation(t *testing.T) {
 			if _, err := svc.HandleIngressMessage(ctx, first); err != nil {
 				t.Fatal(err)
 			}
-			requireIngressIdentityCall(t, tr, first.Channel, "account-A")
+			requireIngressIdentityCall(t, tr, first.GroupCode, "account-A")
 			svc.ReleaseAIProcessingFlag(ctx, first.ConversationID, inboxScopeForEvent(first))
-			second := ingressIdentityEvent("wc-a0000000-0000-4000-8000-000000000002", first.Channel, account, first.Content)
+			second := ingressIdentityEvent("wc-a0000000-0000-4000-8000-000000000002", first.GroupCode, account, first.Content)
 			result, err := svc.HandleIngressMessage(ctx, second)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if account == "account-B" {
-				requireIngressIdentityCall(t, tr, second.Channel, account)
+				requireIngressIdentityCall(t, tr, second.GroupCode, account)
 			} else if result.QueuedForAI {
 				t.Fatalf("同账号 OCR 内容回放应抑制 AI，实际 %+v", result)
 			}
@@ -157,7 +157,7 @@ func TestIngressIdentity_InstallationSequencePersistence(t *testing.T) {
 			database := setupInboxTestDB(t)
 			index := "ingress_identity_install_seq_" + path
 			if err := database.Exec(`CREATE UNIQUE INDEX ` + index + ` ON message_hub
-				(tenant_id, platform, account_id, COALESCE(NULLIF(conversation_key, ''), conversation_id),
+				(tenant_id, group_code, account_id, COALESCE(NULLIF(conversation_key, ''), conversation_id),
 				COALESCE(NULLIF(installation_id, ''), ''), client_seq)
 				WHERE client_seq IS NOT NULL AND deleted_at IS NULL`).Error; err != nil {
 				t.Fatal(err)
@@ -229,7 +229,7 @@ func TestIngressIdentity_ProcessingReleaseAndIngestLocks(t *testing.T) {
 			t.Cleanup(memory.Close)
 			svc := &InboxIngressService{cache: memory}
 			ctx := tenant.WithTenantID(context.Background(), 501)
-			scope := repository.MessageHubConversationScope{Platform: model.ChannelPersonalWX, AccountID: "account-A"}
+			scope := repository.MessageHubConversationScope{GroupCode: model.ChannelPersonalWX, AccountID: "account-A"}
 			const conv = "shared-peer"
 			identities := []struct {
 				ctx   context.Context
@@ -238,8 +238,8 @@ func TestIngressIdentity_ProcessingReleaseAndIngestLocks(t *testing.T) {
 			}{
 				{ctx, scope, conv},
 				{tenant.WithTenantID(context.Background(), 502), scope, conv},
-				{ctx, repository.MessageHubConversationScope{Platform: "douyin", AccountID: scope.AccountID}, conv},
-				{ctx, repository.MessageHubConversationScope{Platform: scope.Platform, AccountID: "account-B"}, conv},
+				{ctx, repository.MessageHubConversationScope{GroupCode: "telegram", AccountID: scope.AccountID}, conv},
+				{ctx, repository.MessageHubConversationScope{GroupCode: scope.GroupCode, AccountID: "account-B"}, conv},
 				{ctx, scope, "another-peer"},
 			}
 			for _, id := range identities {
@@ -292,18 +292,18 @@ func TestIngressIdentity_EmptyAccountQueryIsNotWildcard(t *testing.T) {
 	database := setupInboxTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 501)
 	rows := []model.MessageHub{
-		{TenantID: 501, Platform: model.ChannelPersonalWX, ConversationID: "shared-peer", MsgID: "empty-in", Direction: "inbound", MsgType: "text", Content: "旧空账号消息", SentAt: time.Now().Add(-time.Second)},
-		{TenantID: 501, Platform: model.ChannelPersonalWX, AccountID: "account-A", ConversationID: "shared-peer", MsgID: "named-out", Direction: "outbound", MsgType: "text", Content: "另一账号回复", Status: "delivered", SentAt: time.Now()},
+		{TenantID: 501, GroupCode: model.ChannelPersonalWX, ConversationID: "shared-peer", MsgID: "empty-in", Direction: "inbound", MsgType: "text", Content: "旧空账号消息", SentAt: time.Now().Add(-time.Second)},
+		{TenantID: 501, GroupCode: model.ChannelPersonalWX, AccountID: "account-A", ConversationID: "shared-peer", MsgID: "named-out", Direction: "outbound", MsgType: "text", Content: "另一账号回复", Status: "delivered", SentAt: time.Now()},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	repo := repository.NewMessageHubRepositoryWithDB(database)
-	scope := repository.MessageHubConversationScope{Platform: model.ChannelPersonalWX}
+	scope := repository.MessageHubConversationScope{GroupCode: model.ChannelPersonalWX}
 	if unread, within, err := repo.HasUnrepliedCustomerMessage(ctx, "shared-peer", InboxReplyWindow, scope); err != nil || !unread || !within {
 		t.Fatalf("显式空账号只能读取空账号消息：unread=%v within=%v err=%v", unread, within, err)
 	}
-	if last, err := repo.GetLastByConversationInScope(ctx, scope.Platform, "", "shared-peer"); err != nil || last == nil || last.MsgID != "empty-in" {
+	if last, err := repo.GetLastByConversationInScope(ctx, scope.GroupCode, "", "shared-peer"); err != nil || last == nil || last.MsgID != "empty-in" {
 		t.Fatalf("显式空账号最后一行不得读到其他账号：last=%+v err=%v", last, err)
 	}
 }
@@ -323,20 +323,20 @@ func TestIngressIdentity_RecheckScopeIsolation(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.TenantConfigParam{})
 			ctx := tenant.WithTenantID(context.Background(), 501)
 			otherCtx := tenant.WithTenantID(context.Background(), tc.tenant)
-			scope := repository.MessageHubConversationScope{Platform: model.ChannelPersonalWX, AccountID: "account-A"}
-			otherScope := repository.MessageHubConversationScope{Platform: tc.channel, AccountID: tc.account}
+			scope := repository.MessageHubConversationScope{GroupCode: model.ChannelPersonalWX, AccountID: "account-A"}
+			otherScope := repository.MessageHubConversationScope{GroupCode: tc.channel, AccountID: tc.account}
 			const conv = "shared-peer"
 			now := time.Now()
 			rows := []model.MessageHub{
-				{TenantID: 501, Platform: scope.Platform, AccountID: scope.AccountID, ConversationID: conv, MsgID: "target-in", Direction: "inbound", MsgType: "text", Content: "目标账号未回复问题", SenderID: conv, SentAt: now.Add(-4 * time.Second)},
-				{TenantID: tc.tenant, Platform: tc.channel, AccountID: tc.account, ConversationID: conv, MsgID: "other-in", Direction: "inbound", MsgType: "text", Content: "其他账号问题", SenderID: conv, SentAt: now.Add(-2 * time.Second)},
-				{TenantID: tc.tenant, Platform: tc.channel, AccountID: tc.account, ConversationID: conv, MsgID: "other-out", Direction: "outbound", MsgType: "text", Content: "其他账号已回复", Status: "delivered", SentAt: now.Add(-time.Second)},
+				{TenantID: 501, GroupCode: scope.GroupCode, AccountID: scope.AccountID, ConversationID: conv, MsgID: "target-in", Direction: "inbound", MsgType: "text", Content: "目标账号未回复问题", SenderID: conv, SentAt: now.Add(-4 * time.Second)},
+				{TenantID: tc.tenant, GroupCode: tc.channel, AccountID: tc.account, ConversationID: conv, MsgID: "other-in", Direction: "inbound", MsgType: "text", Content: "其他账号问题", SenderID: conv, SentAt: now.Add(-2 * time.Second)},
+				{TenantID: tc.tenant, GroupCode: tc.channel, AccountID: tc.account, ConversationID: conv, MsgID: "other-out", Direction: "outbound", MsgType: "text", Content: "其他账号已回复", Status: "delivered", SentAt: now.Add(-time.Second)},
 			}
 			if err := database.Create(&rows).Error; err != nil {
 				t.Fatal(err)
 			}
 			if err := database.Create(&model.DelayedOutboundReply{
-				TenantID: tc.tenant, Platform: tc.channel, AccountID: tc.account, ConversationID: conv,
+				TenantID: tc.tenant, GroupCode: tc.channel, AccountID: tc.account, ConversationID: conv,
 				SenderID: conv, Content: "其他账号延迟回复", SendAt: now.Add(time.Minute), Status: model.DelayedStatusPending,
 			}).Error; err != nil {
 				t.Fatal(err)
@@ -352,7 +352,7 @@ func TestIngressIdentity_RecheckScopeIsolation(t *testing.T) {
 				t.Fatal("设置其他身份处理锁失败")
 			}
 			svc.RecheckUnrepliedAndTrigger(ctx, conv, "", scope)
-			if call := requireIngressIdentityCall(t, tr, scope.Platform, scope.AccountID); call.content != rows[0].Content {
+			if call := requireIngressIdentityCall(t, tr, normalizeServiceGroupCode(scope.GroupCode), scope.AccountID); call.content != rows[0].Content {
 				t.Fatalf("补触发不得混入其他身份内容：%q", call.content)
 			}
 			svc.ReleaseAIProcessingFlag(ctx, conv, scope)
@@ -372,16 +372,16 @@ func TestIngressIdentity_RecheckScopeIsolation(t *testing.T) {
 func TestIngressIdentity_RecheckPendingInSameScope(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.TenantConfigParam{})
 	ctx := tenant.WithTenantID(context.Background(), 501)
-	scope := repository.MessageHubConversationScope{Platform: model.ChannelPersonalWX, AccountID: "account-A"}
+	scope := repository.MessageHubConversationScope{GroupCode: model.ChannelPersonalWX, AccountID: "account-A"}
 	const conv = "shared-peer"
 	if err := database.Create(&model.MessageHub{
-		TenantID: 501, Platform: scope.Platform, AccountID: scope.AccountID, ConversationID: conv,
+		TenantID: 501, GroupCode: scope.GroupCode, AccountID: scope.AccountID, ConversationID: conv,
 		MsgID: "pending-in", Direction: "inbound", MsgType: "text", Content: "目标账号问题", SenderID: conv, SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	pending := &model.DelayedOutboundReply{
-		TenantID: 501, Platform: scope.Platform, AccountID: scope.AccountID, ConversationID: conv,
+		TenantID: 501, GroupCode: scope.GroupCode, AccountID: scope.AccountID, ConversationID: conv,
 		SenderID: conv, Content: "已排队回复", SendAt: time.Now().Add(time.Minute), Status: model.DelayedStatusPending,
 	}
 	if err := database.Create(pending).Error; err != nil {
@@ -404,7 +404,7 @@ func TestIngressIdentity_RecheckPendingInSameScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.RecheckUnrepliedAndTrigger(ctx, conv, "", scope)
-	requireIngressIdentityCall(t, tr, scope.Platform, scope.AccountID)
+	requireIngressIdentityCall(t, tr, normalizeServiceGroupCode(scope.GroupCode), scope.AccountID)
 }
 
 func ingressIdentityCallKey(call ingressIdentityCall) string {
@@ -446,7 +446,7 @@ func TestIngressIdentity_BatchMergesOnlySameIdentity(t *testing.T) {
 		ingressIdentityEvent("batch-B1", model.ChannelPersonalWX, "account-B", "B第一条"),
 		ingressIdentityEvent("batch-A2", model.ChannelPersonalWX, "account-A", "A第二条"),
 		ingressIdentityEvent("batch-B2", model.ChannelPersonalWX, "account-B", "B第二条"),
-		ingressIdentityEvent("batch-channel", "douyin", "account-A", "另一渠道"),
+		ingressIdentityEvent("batch-channel", "telegram", "account-A", "另一渠道"),
 		ingressIdentityEvent("batch-conv", model.ChannelPersonalWX, "account-A", "另一会话"),
 	}
 	events[5].ConversationID = "another-peer"
@@ -456,7 +456,7 @@ func TestIngressIdentity_BatchMergesOnlySameIdentity(t *testing.T) {
 	requireIngressIdentityContents(t, tr, map[string]string{
 		"501/personal_wx/account-A/shared-peer":  "A第一条\nA第二条",
 		"501/personal_wx/account-B/shared-peer":  "B第一条\nB第二条",
-		"501/douyin/account-A/shared-peer":       "另一渠道",
+		"501/telegram/account-A/shared-peer":     "另一渠道",
 		"501/personal_wx/account-A/another-peer": "另一会话",
 	})
 }
@@ -476,7 +476,7 @@ func TestIngressIdentity_DebounceWindowsDoNotMixIdentity(t *testing.T) {
 	}{
 		{ctx, model.ChannelPersonalWX, "account-A"},
 		{ctx, model.ChannelPersonalWX, "account-B"},
-		{ctx, "douyin", "account-A"},
+		{ctx, "telegram", "account-A"},
 		{tenant.WithTenantID(context.Background(), 502), model.ChannelPersonalWX, "account-A"},
 	} {
 		key := fmt.Sprintf("%d/%s/%s/shared-peer", tenant.WriteTenantID(id.ctx), id.channel, id.account)

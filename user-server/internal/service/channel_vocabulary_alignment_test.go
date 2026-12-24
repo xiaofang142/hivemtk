@@ -60,7 +60,7 @@ func TestChannelVocabularyAlignedWithRegistry(t *testing.T) {
 
 	// ④ extractSessionSkills：桥接渠道（personal_wx 除外——技能面走 wechat 分组）应得 social_media。
 	for _, n := range BridgeOutboxChannels() {
-		sess := &model.CustomerSession{Platform: model.Platform(n)}
+		sess := &model.CustomerSession{GroupCode: string(n)}
 		skills := extractSessionSkills(sess)
 		if !strings.Contains(strings.Join(skills, ","), "social_media") && n != string(model.ChannelPersonalWX) {
 			t.Errorf("④ 渠道 %s 技能分组缺 social_media: %v", n, skills)

@@ -31,7 +31,7 @@ func TestAnswerCacheScope_ProductionCannotBorrowLegacyOrOtherConfiguration(t *te
 		t.Run(tc.name, func(t *testing.T) {
 			f := cs03NewCacheFixture(t, cs03DetEmbedder{}, .9)
 			ctx := context.Background()
-			in := &IncomingContext{Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "scope-new-customer", Content: cs03Question, MessageID: "scope-pipeline"}
+			in := &IncomingContext{GroupCode: normalizeServiceGroupCode(model.PlatformDouyin), AccountID: cs03AccA, SenderID: "scope-new-customer", Content: cs03Question, MessageID: "scope-pipeline"}
 			agent := &AgentContext{AgentID: f.agentID, EnableRAG: true}
 			session, err := f.orch.findOrCreateSession(ctx, in)
 			if err != nil {
@@ -160,7 +160,7 @@ func TestAnswerCacheScope_StoreUsesActualThresholdAndStableGeneration(t *testing
 			if tc.change {
 				f.orch.engine.ragSearcher = &cs03CountingRAG{inner: f.rag, onCall: func() { agent.Persona = "生成期间发生的配置更新" }}
 			}
-			result, err := f.orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "scope-store-customer", Content: cs03Question, MessageID: "scope-store"}, agent)
+			result, err := f.orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{GroupCode: normalizeServiceGroupCode(model.PlatformDouyin), AccountID: cs03AccA, SenderID: "scope-store-customer", Content: cs03Question, MessageID: "scope-store"}, agent)
 			if err != nil || result == nil || !result.AIReplied {
 				t.Fatalf("对照必须确实进入正常回复出口：%v", err)
 			}
@@ -238,7 +238,7 @@ func TestAnswerCacheScope_UnaccountedAnswerMustNotBeCached(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = f.db.Callback().Create().Remove(callbackName) })
 	result, err := f.orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "scope-unaccounted",
+		GroupCode: normalizeServiceGroupCode(model.PlatformDouyin), AccountID: cs03AccA, SenderID: "scope-unaccounted",
 		Content: cs03Question, MessageID: "scope-unaccounted",
 	}, &AgentContext{AgentID: f.agentID, EnableRAG: true})
 	if err == nil || result != nil {

@@ -47,7 +47,7 @@ type ReplyAuthorizationDecision struct {
 	Reason             string
 	TenantID           uint
 	AccountID          uint
-	Platform           string
+	GroupCode          string
 	GroupID            string
 	AgentID            uint
 	PolicyVersion      uint
@@ -87,9 +87,9 @@ func (s *replyAuthorizationService) AuthorizeGroupScope(ctx context.Context, sco
 	}
 	decision = &ReplyAuthorizationDecision{
 		Enforced: true, Allowed: false, TenantID: tenantID, AccountID: accountDecision.Account.ID,
-		Platform: scope.Platform, GroupID: groupID, AgentID: accountDecision.AgentID, PolicyVersion: policy.Version,
+		GroupCode: scope.GroupCode, GroupID: groupID, AgentID: accountDecision.AgentID, PolicyVersion: policy.Version,
 	}
-	if policy.TenantID != tenantID || policy.AccountID != accountDecision.Account.ID || policy.Platform != scope.Platform || policy.Module != "reply" || policy.AgentID != accountDecision.AgentID {
+	if policy.TenantID != tenantID || policy.AccountID != accountDecision.Account.ID || normalizeServiceGroupCode(policy.GroupCode) != normalizeServiceGroupCode(scope.GroupCode) || policy.Module != "reply" || policy.AgentID != accountDecision.AgentID {
 		decision.Reason = "reply_binding_changed"
 		return decision, nil
 	}
@@ -112,7 +112,7 @@ func (s *replyAuthorizationService) AuthorizeGroupScope(ctx context.Context, sco
 		decision.Reason = "group_identity_unknown"
 		return decision, nil
 	}
-	grant, err := s.repo.FindActiveGrant(ctx, scope.Platform, accountDecision.Account.ID, groupID, accountDecision.AgentID)
+	grant, err := s.repo.FindActiveGrant(ctx, scope.GroupCode, accountDecision.Account.ID, groupID, accountDecision.AgentID)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func evaluateReplyRequest(content string, grant *model.ReplyGroupGrant) (bool, s
 }
 
 func clarificationKey(tenantID, accountID uint, scope AccountMessageScope, groupID, topic string) string {
-	identity := fmt.Sprintf("%d:%d:%s:%s:%s:%s:%s", tenantID, accountID, scope.Platform, groupID, scope.ConversationID, scope.SenderID, strings.ToLower(strings.TrimSpace(topic)))
+	identity := fmt.Sprintf("%d:%d:%s:%s:%s:%s:%s", tenantID, accountID, scope.GroupCode, groupID, scope.ConversationID, scope.SenderID, strings.ToLower(strings.TrimSpace(topic)))
 	digest := sha256.Sum256([]byte(identity))
 	return hex.EncodeToString(digest[:])
 }
@@ -196,7 +196,7 @@ func (s *replyAuthorizationService) currentOutboundPolicy(ctx context.Context, r
 		namespace = AccountNamespaceChannel
 	}
 	decision, err := s.gate.Decide(ctx, AccountMessageScope{
-		Namespace: namespace, Platform: row.Platform, AccountID: row.AccountID, IsGroup: row.IsGroup,
+		Namespace: namespace, GroupCode: row.GroupCode, AccountID: row.AccountID, IsGroup: row.IsGroup,
 	}, AccountMessageReply)
 	if err != nil {
 		return nil, nil, nil, err
@@ -212,13 +212,13 @@ func (s *replyAuthorizationService) currentOutboundPolicy(ctx context.Context, r
 	if policy.Mode == "observe" {
 		return policy, nil, account, nil
 	}
-	if policy.Mode != "enforce" || !decision.Enabled || policy.TenantID != tid || policy.AccountID != account.ID || policy.Platform != row.Platform || policy.AgentID == 0 || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != policy.AgentID {
+	if policy.Mode != "enforce" || !decision.Enabled || policy.TenantID != tid || policy.AccountID != account.ID || normalizeServiceGroupCode(policy.GroupCode) != normalizeServiceGroupCode(row.GroupCode) || policy.AgentID == 0 || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != policy.AgentID {
 		return policy, nil, account, ErrReplyAuthorizationDenied
 	}
 	if !row.IsGroup {
 		return policy, nil, account, nil
 	}
-	grant, err := s.repo.FindActiveGrant(ctx, row.Platform, account.ID, row.GroupID, policy.AgentID)
+	grant, err := s.repo.FindActiveGrant(ctx, row.GroupCode, account.ID, row.GroupID, policy.AgentID)
 	if err != nil || grant == nil {
 		if err == nil {
 			err = ErrReplyAuthorizationDenied
@@ -317,7 +317,7 @@ func (s *replyAuthorizationService) RecordOutboundDispatch(ctx context.Context, 
 		}
 		source = stored
 	}
-	if source.Direction != "inbound" || source.ID == 0 || source.Platform != outbound.Platform || source.AccountID != outbound.AccountID || source.ConversationID != outbound.ConversationID || source.GroupID != outbound.GroupID {
+	if source.Direction != "inbound" || source.ID == 0 || source.GroupCode != outbound.GroupCode || source.AccountID != outbound.AccountID || source.ConversationID != outbound.ConversationID || source.GroupID != outbound.GroupID {
 		return ErrReplyAuthorizationDenied
 	}
 	accountID := replyMetadataUint(outbound.Extra, "reply_authorization_account_id")
@@ -368,10 +368,10 @@ func (s *replyAuthorizationService) ListGroupGrants(ctx context.Context, account
 }
 
 func (s *replyAuthorizationService) SaveGroupGrant(ctx context.Context, grant *model.ReplyGroupGrant) error {
-	if grant == nil || grant.ID != 0 || grant.AccountID == 0 || grant.AgentID == 0 || strings.TrimSpace(grant.Platform) == "" || strings.TrimSpace(grant.GroupID) == "" || len(grant.Topics) == 0 || len(grant.HelpExpressions) == 0 || s == nil || s.repo == nil {
+	if grant == nil || grant.ID != 0 || grant.AccountID == 0 || grant.AgentID == 0 || strings.TrimSpace(grant.GroupCode) == "" || strings.TrimSpace(grant.GroupID) == "" || len(grant.Topics) == 0 || len(grant.HelpExpressions) == 0 || s == nil || s.repo == nil {
 		return ErrReplyGrantInvalid
 	}
-	if _, err := s.accountForGrant(ctx, grant.AccountID, grant.AgentID, grant.Platform); err != nil {
+	if _, err := s.accountForGrant(ctx, grant.AccountID, grant.AgentID, grant.GroupCode); err != nil {
 		return err
 	}
 	return s.repo.SaveGroupGrant(ctx, grant)

@@ -33,8 +33,8 @@ func TestObservation_GapDoesNotJoinDifferentDeliveryAttempts(t *testing.T) {
 			next := end.Add(time.Second)
 			nextEnd := next.Add(time.Millisecond)
 			rows := []model.MessageTrace{
-				{TraceID: "gap-trace", TurnID: "gap-turn", Channel: "douyin", AccountID: "gap-account", ConversationID: "gap-conv", MsgID: "out-one", Node: tracing.NodeDownlinkFetch, NodeOrder: 5, AnswerAttempt: 1, DeliveryAttempt: 1, DurationMeasured: true, TimingVersion: 1, StartedAt: &at, CompletedAt: &end},
-				{TraceID: "gap-trace", TurnID: "gap-turn", Channel: "douyin", AccountID: "gap-account", ConversationID: "gap-conv", MsgID: tc.msg, Node: tracing.NodeDeliveredAck, NodeOrder: 6, AnswerAttempt: 1, DeliveryAttempt: tc.attempt, DurationMeasured: true, TimingVersion: 1, StartedAt: &next, CompletedAt: &nextEnd},
+				{TraceID: "gap-trace", TurnID: "gap-turn", GroupCode: "douyin", AccountID: "gap-account", ConversationID: "gap-conv", MsgID: "out-one", Node: tracing.NodeDownlinkFetch, NodeOrder: 5, AnswerAttempt: 1, DeliveryAttempt: 1, DurationMeasured: true, TimingVersion: 1, StartedAt: &at, CompletedAt: &end},
+				{TraceID: "gap-trace", TurnID: "gap-turn", GroupCode: "douyin", AccountID: "gap-account", ConversationID: "gap-conv", MsgID: tc.msg, Node: tracing.NodeDeliveredAck, NodeOrder: 6, AnswerAttempt: 1, DeliveryAttempt: tc.attempt, DurationMeasured: true, TimingVersion: 1, StartedAt: &next, CompletedAt: &nextEnd},
 			}
 			if err := database.WithContext(ctx).Create(&rows).Error; err != nil {
 				t.Fatal(err)
@@ -58,9 +58,9 @@ func TestObservation_NodeHealthExcludesMissingMeasurement(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageTrace{})
 	ctx := tenant.WithTenantID(context.Background(), monTenantA)
 	rows := []model.MessageTrace{
-		{TenantID: monTenantA, Channel: "douyin", Node: tracing.NodeAIDispatch, Status: "ok", DurationMs: 100, DurationMeasured: true, TimingVersion: 1},
-		{TenantID: monTenantA, Channel: "douyin", Node: tracing.NodeAIDispatch, Status: "ok", DurationMs: 0, DurationMeasured: true, TimingVersion: 1},
-		{TenantID: monTenantA, Channel: "douyin", Node: tracing.NodeAIDispatch, Status: "ok", DurationMs: 0},
+		{TenantID: monTenantA, GroupCode: "douyin", Node: tracing.NodeAIDispatch, Status: "ok", DurationMs: 100, DurationMeasured: true, TimingVersion: 1},
+		{TenantID: monTenantA, GroupCode: "douyin", Node: tracing.NodeAIDispatch, Status: "ok", DurationMs: 0, DurationMeasured: true, TimingVersion: 1},
+		{TenantID: monTenantA, GroupCode: "douyin", Node: tracing.NodeAIDispatch, Status: "ok", DurationMs: 0},
 	}
 	if err := database.WithContext(ctx).Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestObservation_LifecyclePairsOnlySameMeasuredTurn(t *testing.T) {
 	add := func(ctx context.Context, turn, account, node, status, msg string, at time.Time, measured bool, output string) {
 		t.Helper()
 		end := at.Add(time.Millisecond)
-		row := model.MessageTrace{TraceID: "shared-session-trace", TurnID: turn, AccountID: account, ConversationID: "shared-conv", Channel: "douyin", Node: node, NodeOrder: tracing.NodeOrder(node), Status: status, MsgID: msg, StartedAt: &at, CompletedAt: &end, DurationMeasured: measured, TimingVersion: 1, Output: output}
+		row := model.MessageTrace{TraceID: "shared-session-trace", TurnID: turn, AccountID: account, ConversationID: "shared-conv", GroupCode: "douyin", Node: node, NodeOrder: tracing.NodeOrder(node), Status: status, MsgID: msg, StartedAt: &at, CompletedAt: &end, DurationMeasured: measured, TimingVersion: 1, Output: output}
 		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestObservation_LifecyclePairsOnlySameMeasuredTurn(t *testing.T) {
 	}
 	validSummaries := 0
 	for _, summary := range summaries {
-		if summary.ConversationID == "shared-conv" && summary.Channel == "douyin" && (summary.NodeCount == 3 || summary.NodeCount == 4) {
+		if summary.ConversationID == "shared-conv" && summary.Channel == "sagex" && (summary.NodeCount == 3 || summary.NodeCount == 4) {
 			validSummaries++
 		}
 	}

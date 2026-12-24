@@ -36,7 +36,7 @@ func (f *replyIngressFixture) persistImageWithoutReply(t *testing.T, image *mode
 	if err != nil || result == nil || !result.Accepted || result.Duplicate || result.QueuedForAI || f.trigger.called != 0 {
 		t.Fatalf("图片入站时应仅落库，实际 %+v，触发 %d 次，错误 %v", result, f.trigger.called, err)
 	}
-	last, err := f.svc.hubRepo.GetLastInboundInScope(f.ctx, image.Channel, resolveAccountID(image), image.ConversationID)
+	last, err := f.svc.hubRepo.GetLastInboundInScope(f.ctx, image.GroupCode, resolveAccountID(image), image.ConversationID)
 	if err != nil || last == nil || last.MsgID != image.EventID || last.MsgType != model.MsgTypeImage || last.MediaURL != image.MediaURL ||
 		last.IsGroup != image.IsGroup || last.GroupID != image.GroupID {
 		t.Fatalf("最后一条入站应为图片 %s，实际 %+v，错误 %v", image.EventID, last, err)
@@ -83,7 +83,7 @@ func TestInboundVoiceMessagePersistsWithoutAI(t *testing.T) {
 
 	voiceEv := &model.MessageEvent{
 		EventID:        "mt-voice-1",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv-voice",
 		SenderID:       "cust-voice",
 		SenderType:     "customer",

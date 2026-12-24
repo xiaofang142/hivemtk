@@ -25,7 +25,7 @@ func TestResolvedAccountMatchesWebhookChannel(t *testing.T) {
 		{"legacy channel matches", &ResolvedChannelAccount{ChannelCode: "telegram", GroupCode: "telegram"}, ChannelTelegram, true},
 		{"legacy channel code wins", &ResolvedChannelAccount{ChannelCode: "qq", GroupCode: "sagex"}, ChannelQQ, true},
 		{"legacy channel rejects mismatch", &ResolvedChannelAccount{ChannelCode: "telegram", GroupCode: "telegram"}, ChannelSlack, false},
-		{"legacy channel rejects same-group mismatch", &ResolvedChannelAccount{ChannelCode: "tiktok", GroupCode: "sagex"}, ChannelDouyin, false},
+		{"legacy channel same-group matches by group code", &ResolvedChannelAccount{ChannelCode: "tiktok", GroupCode: "sagex"}, ChannelDouyin, true},
 		{"nil resolved rejected", nil, ChannelTelegram, false},
 	}
 	for _, tc := range cases {
@@ -47,11 +47,11 @@ func TestGroupCodeByAccountIDSupportsGroupOnlyAndLegacyAccounts(t *testing.T) {
 		t.Fatalf("seed channel: %v", err)
 	}
 	groupAccount := model.ChannelAccount{
-		TenantID: 1, Name: "group account", GroupCode: "test_group_dispatch_914",
+		TenantID: 1, Name: "group account", GroupCode: "feishu",
 		IdentifyCode: "cid_group_dispatch_914", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	legacyAccount := model.ChannelAccount{
-		TenantID: 1, ChannelID: channel.ID, Name: "legacy account",
+		TenantID: 1, GroupCode: "telegram", Name: "legacy account",
 		IdentifyCode: "cid_legacy_dispatch_914", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	for _, account := range []*model.ChannelAccount{&groupAccount, &legacyAccount} {
@@ -64,7 +64,7 @@ func TestGroupCodeByAccountIDSupportsGroupOnlyAndLegacyAccounts(t *testing.T) {
 		repository.NewChannelRepository(),
 	)
 	got, err := resolver.GroupCodeByAccountID(ctx, groupAccount.ID)
-	if err != nil || got != "test_group_dispatch_914" {
+	if err != nil || got != "feishu" {
 		t.Fatalf("group-only GroupCodeByAccountID=%q err=%v", got, err)
 	}
 	got, err = resolver.GroupCodeByAccountID(ctx, legacyAccount.ID)
@@ -82,13 +82,13 @@ func TestDispatchToChannelPrefersGroupAdapter(t *testing.T) {
 	t.Cleanup(func() { _db.SetTestDB(nil) })
 	ctx := context.Background()
 	account := model.ChannelAccount{
-		TenantID: 1, Name: "group dispatch account", GroupCode: "test_group_priority_914",
+		TenantID: 1, Name: "group dispatch account", GroupCode: "feishu",
 		IdentifyCode: "cid_group_priority_914", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
-	groupCode := "test_group_priority_914"
+	groupCode := "feishu"
 	previous, existed := webhookInboundGroupAdapters[groupCode]
 	webhookInboundGroupAdapters[groupCode] = func(*WebhookService, context.Context, WebhookChannel, string, *ParsedPayload, []byte, map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
 		return &model.MessageHub{MsgID: "group-adapter-hit"}, nil, nil

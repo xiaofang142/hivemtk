@@ -128,7 +128,7 @@ func TestMergeUnifiedMessagesWithoutCorrelationDoesNotDedupe(t *testing.T) {
 func TestUnifiedMessageFromHubPreservesEvidence(t *testing.T) {
 	sentAt := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	hub := model.MessageHub{
-		ID: 42, TenantID: 7, Platform: "telegram", MsgID: "platform-msg-42", PlatformMsgID: "platform-msg-42",
+		ID: 42, TenantID: 7, GroupCode: "telegram", MsgID: "platform-msg-42", PlatformMsgID: "platform-msg-42",
 		AccountID: "account-1", Direction: "inbound", SenderID: "customer-1", SenderName: "客户",
 		Content: "你好", ConversationID: "conv-1", SentAt: sentAt, Visibility: model.VisibilityMember,
 		AudienceJSON: model.JSONStrings{"customer-1"}, Extra: model.JSONMap{"correlation_id": "corr-1", "channel_msg_id": "channel-42"},
@@ -152,15 +152,15 @@ func TestUnifiedMessageFromHubPreservesEvidence(t *testing.T) {
 func TestUnifiedMessageReaderRejectsOutOfScopeHubRows(t *testing.T) {
 	hubRepo := &fakeUnifiedMessageHubRepo{
 		conversationRows: []model.MessageHub{
-			{ID: 1, TenantID: 7, Platform: "telegram", AccountID: "account-1", ConversationID: "conv-other", Direction: "inbound", Content: "越界消息"},
-			{ID: 2, TenantID: 7, Platform: "telegram", AccountID: "account-1", ConversationID: "conv-1", Direction: "inbound", Content: "范围内消息"},
+			{ID: 1, TenantID: 7, GroupCode: "telegram", AccountID: "account-1", ConversationID: "conv-other", Direction: "inbound", Content: "越界消息"},
+			{ID: 2, TenantID: 7, GroupCode: "telegram", AccountID: "account-1", ConversationID: "conv-1", Direction: "inbound", Content: "范围内消息"},
 		},
 	}
 	reader := NewUnifiedMessageReader(hubRepo, &fakeUnifiedMessageSessionRepo{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 
 	got, err := reader.List(ctx, UnifiedMessageQuery{
-		TenantID: 7, Platform: "telegram", AccountIDs: []string{"account-1"},
+		TenantID: 7, GroupCode: "telegram", AccountIDs: []string{"account-1"},
 		ConversationID: "conv-1", Limit: 10,
 	})
 	if err != nil {
@@ -256,7 +256,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 	t.Run("hub_only", func(t *testing.T) {
 		reader, ctx, hubRepo, _ := setupRealUnifiedMessageReader(t)
 		row := &model.MessageHub{
-			TenantID: 7, Platform: "telegram", AccountID: "account-1", MsgID: "hub-only-1",
+			TenantID: 7, GroupCode: "telegram", AccountID: "account-1", MsgID: "hub-only-1",
 			Direction: "inbound", Status: "delivered", MsgType: "text", Content: "hub-only-message",
 			SenderID: "customer-1", ReceiverID: "bot-1", ConversationID: "conv-hub-only",
 			Visibility: model.VisibilityPublic, SentAt: base,
@@ -266,7 +266,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 		}
 
 		got, err := reader.List(ctx, UnifiedMessageQuery{
-			TenantID: 7, Platform: "telegram", AccountIDs: []string{"account-1"},
+			TenantID: 7, GroupCode: "telegram", AccountIDs: []string{"account-1"},
 			ConversationID: "conv-hub-only", Limit: 10,
 		})
 		if err != nil {
@@ -289,7 +289,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 		}
 
 		got, err := reader.List(ctx, UnifiedMessageQuery{
-			TenantID: 7, Platform: "telegram", AccountIDs: []string{"account-1"},
+			TenantID: 7, GroupCode: "telegram", AccountIDs: []string{"account-1"},
 			ConversationID: "conv-session-only", SessionID: "session-only", SessionAccountID: "account-1", Limit: 10,
 		})
 		if err != nil {
@@ -304,7 +304,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 		reader, ctx, hubRepo, sessionRepo := setupRealUnifiedMessageReader(t)
 		content := "same-outbound-reply"
 		hubRow := &model.MessageHub{
-			TenantID: 7, Platform: "telegram", AccountID: "account-1", MsgID: "hub-dup-1",
+			TenantID: 7, GroupCode: "telegram", AccountID: "account-1", MsgID: "hub-dup-1",
 			Direction: "outbound", Status: "sent", MsgType: "text", Content: content,
 			SenderID: "bot-1", ReceiverID: "customer-1", ConversationID: "conv-dup",
 			Visibility: model.VisibilityPublic, SentAt: base,
@@ -322,7 +322,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 		}
 
 		got, err := reader.List(ctx, UnifiedMessageQuery{
-			TenantID: 7, Platform: "telegram", AccountIDs: []string{"account-1"},
+			TenantID: 7, GroupCode: "telegram", AccountIDs: []string{"account-1"},
 			ConversationID: "conv-dup", SessionID: "session-dup", SessionAccountID: "account-1", Limit: 10,
 		})
 		if err != nil {
@@ -344,7 +344,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 			{tenantID: 8, ctx: tenant.WithTenantID(context.Background(), 8), suffix: "other"},
 		} {
 			hubRow := &model.MessageHub{
-				TenantID: seed.tenantID, Platform: "telegram", AccountID: "account-1", MsgID: "hub-cross-" + seed.suffix,
+				TenantID: seed.tenantID, GroupCode: "telegram", AccountID: "account-1", MsgID: "hub-cross-" + seed.suffix,
 				Direction: "inbound", Status: "delivered", MsgType: "text", Content: "hub-" + seed.suffix,
 				SenderID: "customer-1", ReceiverID: "bot-1", ConversationID: "conv-cross",
 				Visibility: model.VisibilityPublic, SentAt: base,
@@ -362,7 +362,7 @@ func TestUnifiedMessageReaderWithRealDB(t *testing.T) {
 		}
 
 		got, err := reader.List(ctx, UnifiedMessageQuery{
-			TenantID: 7, Platform: "telegram", AccountIDs: []string{"account-1"},
+			TenantID: 7, GroupCode: "telegram", AccountIDs: []string{"account-1"},
 			ConversationID: "conv-cross", SessionID: "session-cross", SessionAccountID: "account-1", Limit: 10,
 		})
 		if err != nil {

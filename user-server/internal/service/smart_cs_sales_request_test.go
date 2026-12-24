@@ -6,14 +6,13 @@ import (
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/dto"
-	"hivemtk-user/internal/model"
 )
 
 func TestSalesRequestFromIncomingContextPreservesSource(t *testing.T) {
 	sent := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	view := &agentcontext.AgentConversationContext{SnapshotID: "snapshot-1"}
 	in := &IncomingContext{
-		Platform:        model.Platform("telegram"),
+		GroupCode:       string("telegram"),
 		AccountID:       "acc-1",
 		SenderID:        "u1",
 		SenderName:      "张三",
@@ -56,7 +55,7 @@ func TestSalesRequestFromIncomingContextPreservesSource(t *testing.T) {
 	if got.ContextView != view {
 		t.Fatalf("ContextView 应以同一指针透传, got %p want %p", got.ContextView, view)
 	}
-	if got.Platform != "telegram" || got.UserMessage != "你好" {
+	if got.GroupCode != "telegram" || got.UserMessage != "你好" {
 		t.Fatalf("平台与正文应保留, got %+v", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -89,15 +90,16 @@ func (store *SupplyChainQuerySourceStore) LoadSupplyChainQuerySourceMessage(
 	if parsedAccountID, parseErr := strconv.ParseUint(accountID, 10, 32); parseErr == nil && parsedAccountID > 0 {
 		var account model.ChannelAccount
 		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, uint(parsedAccountID)).First(&account).Error; err == nil {
-			var channel model.Channel
-			if err := database.WithContext(ctx).Where("id = ?", account.ChannelID).First(&channel).Error; err == nil {
-				code := strings.ToLower(strings.TrimSpace(channel.Code))
-				if _, platformChannel := platformAccountSources[code]; platformChannel {
-					if platformAccountID, lookupErr := (&platformChannelAccountRepo{db: database}).
-						PlatformAccountIDFor(ctx, code, uint(parsedAccountID)); lookupErr == nil {
-						queryAccountID = strconv.FormatUint(uint64(platformAccountID), 10)
-					}
+			groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
+			for sourceCode := range platformAccountSources {
+				if channelgroup.LegacyChannelGroupCode(sourceCode) != groupCode {
+					continue
 				}
+				if platformAccountID, lookupErr := (&platformChannelAccountRepo{db: database}).
+					PlatformAccountIDFor(ctx, sourceCode, uint(parsedAccountID)); lookupErr == nil {
+					queryAccountID = strconv.FormatUint(uint64(platformAccountID), 10)
+				}
+				break
 			}
 		}
 	}

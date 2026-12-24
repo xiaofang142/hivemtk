@@ -59,6 +59,9 @@ func (m *ChannelRouteGroupCodeMigration) Up(ctx context.Context) error {
 			if err := tx.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%s_group_code ON %s (group_code)", target.table, target.table)).Error; err != nil {
 				return fmt.Errorf("index group_code on %s: %w", target.table, err)
 			}
+			if !tx.Migrator().HasColumn(target.table, target.legacyColumn) {
+				continue
+			}
 			var legacyCodes []string
 			legacyColumnSQL := fmt.Sprintf("CAST(%s AS text)", quoteIdent(target.legacyColumn))
 			distinctSQL := fmt.Sprintf("SELECT DISTINCT %s FROM %s WHERE group_code = '' AND %s IS NOT NULL AND %s <> ''",

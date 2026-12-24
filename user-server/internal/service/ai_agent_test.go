@@ -201,11 +201,11 @@ func TestAIAgentService_DeleteWithReference(t *testing.T) {
 	_ = agentSvc.Create(context.Background(), agent)
 
 	binding := &model.ChannelAgentBinding{
-		ChannelType: "telegram",
-		AccountID:   "acc1",
-		AgentID:     agent.ID,
-		IsPrimary:   boolPtr(true),
-		Enabled:     boolPtr(true),
+		GroupCode: "telegram",
+		AccountID: "acc1",
+		AgentID:   agent.ID,
+		IsPrimary: boolPtr(true),
+		Enabled:   boolPtr(true),
 	}
 	_ = bindSvc.Create(context.Background(), binding)
 
@@ -322,11 +322,11 @@ func TestChannelBinding_CreateAndList(t *testing.T) {
 	_ = agentSvc.Create(context.Background(), agent)
 
 	b := &model.ChannelAgentBinding{
-		ChannelType: "telegram",
-		AccountID:   "tg_acc_1",
-		AgentID:     agent.ID,
-		IsPrimary:   boolPtr(true),
-		Enabled:     boolPtr(true),
+		GroupCode: "telegram",
+		AccountID: "tg_acc_1",
+		AgentID:   agent.ID,
+		IsPrimary: boolPtr(true),
+		Enabled:   boolPtr(true),
 	}
 	if err := bindSvc.Create(context.Background(), b); err != nil {
 		t.Fatalf("创建绑定失败: %v", err)
@@ -353,13 +353,13 @@ func TestChannelBinding_PrimarySwitch(t *testing.T) {
 	_ = agentSvc.Create(context.Background(), a2)
 
 	b1 := &model.ChannelAgentBinding{
-		ChannelType: "telegram", AccountID: "acc_x",
+		GroupCode: "telegram", AccountID: "acc_x",
 		AgentID: a1.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	_ = bindSvc.Create(context.Background(), b1)
 
 	b2 := &model.ChannelAgentBinding{
-		ChannelType: "telegram", AccountID: "acc_x",
+		GroupCode: "telegram", AccountID: "acc_x",
 		AgentID: a2.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	_ = bindSvc.Create(context.Background(), b2)
@@ -389,7 +389,7 @@ func TestChannelBinding_LoadAgentForChannel(t *testing.T) {
 	_ = agentSvc.Create(context.Background(), agent)
 
 	b := &model.ChannelAgentBinding{
-		ChannelType: "whatsapp", AccountID: "wa_1",
+		GroupCode: "whatsapp", AccountID: "wa_1",
 		AgentID: agent.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	_ = bindSvc.Create(context.Background(), b)
@@ -424,7 +424,7 @@ func TestChannelBinding_BindDisabledAgent(t *testing.T) {
 	}
 
 	b := &model.ChannelAgentBinding{
-		ChannelType: "telegram", AccountID: "acc_d",
+		GroupCode: "telegram", AccountID: "acc_d",
 		AgentID: agent.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	err := bindSvc.Create(context.Background(), b)
@@ -729,7 +729,7 @@ func TestE2E_ChannelBindingToLoadContext(t *testing.T) {
 	_ = agentSvc.Create(context.Background(), agent)
 
 	b := &model.ChannelAgentBinding{
-		ChannelType: "wecom", AccountID: "wecom_acc_1",
+		GroupCode: "wecom", AccountID: "wecom_acc_1",
 		AgentID: agent.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	_ = bindSvc.Create(context.Background(), b)
@@ -789,7 +789,7 @@ func TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback(t *tes
 		t.Fatalf("创建渠道失败: %v", err)
 	}
 	acc := &model.ChannelAccount{
-		TenantID: 1, ChannelID: 13, Name: "tiktok-e2e", Status: 1, DataScope: "{}",
+		TenantID: 1, Name: "tiktok-e2e", Status: 1, DataScope: "{}",
 		AutoReplyAgentID: &agent.ID,
 	}
 	if err := db.Create(acc).Error; err != nil {

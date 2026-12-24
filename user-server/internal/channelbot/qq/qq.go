@@ -613,7 +613,7 @@ func (e *Event) ToInbound(accountID string) *core.InboundMessage {
 				eventType = model.EventTypeBotRemoved
 			}
 			return &core.InboundMessage{
-				Platform:       "qq",
+				GroupCode:      "qq",
 				AccountID:      accountID,
 				MessageID:      e.HubMsgID(),
 				ConversationID: d.GroupOpenID,
@@ -633,7 +633,7 @@ func (e *Event) ToInbound(accountID string) *core.InboundMessage {
 		namespaced = "qq_" + in.msgID
 	}
 	inbound := core.InboundMessage{
-		Platform:       "qq",
+		GroupCode:      "qq",
 		AccountID:      accountID,
 		MessageID:      namespaced,
 		ConversationID: in.conversation,

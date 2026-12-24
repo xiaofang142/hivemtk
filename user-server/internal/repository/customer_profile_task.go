@@ -90,7 +90,7 @@ func (r *CustomerProfileTaskRepository) AcceptProfileHub(ctx context.Context, hu
 	if hub == nil || hub.ID == 0 || hub.TenantID != tenantID || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(subjectKey) == "" {
 		return errors.New("customer profile task requires hub, session and subject")
 	}
-	if strings.TrimSpace(hub.Platform) == "" || strings.TrimSpace(hub.AccountID) == "" {
+	if strings.TrimSpace(hub.GroupCode) == "" || strings.TrimSpace(hub.AccountID) == "" {
 		return errors.New("customer profile task requires platform and account identity")
 	}
 	if strings.TrimSpace(hub.ConversationID) == "" && strings.TrimSpace(hub.SenderID) == "" && (!hub.IsGroup || strings.TrimSpace(hub.GroupID) == "") {
@@ -115,7 +115,7 @@ func (r *CustomerProfileTaskRepository) AcceptProfileHub(ctx context.Context, hu
 	}
 	task := &model.CustomerProfileTask{
 		TenantID: tenantID, HubID: hub.ID, SessionKey: sessionKey, SubjectKey: subjectKey,
-		Platform: hub.Platform, AccountRef: strings.TrimSpace(hub.AccountID), IsGroup: hub.IsGroup,
+		GroupCode: hub.GroupCode, AccountRef: strings.TrimSpace(hub.AccountID), IsGroup: hub.IsGroup,
 		GroupID: groupID, ConversationID: strings.TrimSpace(hub.ConversationID), SenderID: strings.TrimSpace(hub.SenderID),
 		Partition: partition, PolicyVersion: policyVersion, ReceivedAt: &receivedAt,
 		Status: model.CustomerProfileTaskPending, NextAttemptAt: now,

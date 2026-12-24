@@ -185,7 +185,7 @@ func TestDingTalkFullchain_PlainRobotCallbackAccepted(t *testing.T) {
 		t.Fatalf("合法明文机器人回调应 200，got %d body=%s", rec.Code, rec.Body.String())
 	}
 	var hub model.MessageHub
-	if err := env.db.Where("platform = ? AND msg_id = ?", "dingtalk", "dt-1-sim-plain-1").
+	if err := env.db.Where("group_code = ? AND msg_id = ?", "dingtalk", "dt-1-sim-plain-1").
 		First(&hub).Error; err != nil {
 		t.Fatalf("回调应经消息中台落库（白名单没取到 sign/timestamp 头时这里就是空的）: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestDingTalkFullchain_PlainRobotCallbackRejectedSignals(t *testing.T) {
 		})
 	}
 	var cnt int64
-	if err := env.db.Model(&model.MessageHub{}).Where("platform = ?", "dingtalk").Count(&cnt).Error; err != nil {
+	if err := env.db.Model(&model.MessageHub{}).Where("group_code = ?", "dingtalk").Count(&cnt).Error; err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if cnt != 0 {
@@ -257,7 +257,7 @@ func TestDingTalkFullchain_EventSubscriptionCallbackAccepted(t *testing.T) {
 		t.Fatalf("合法事件订阅回调应 200，got %d body=%s", rec.Code, rec.Body.String())
 	}
 	var hub model.MessageHub
-	if err := env.db.Where("platform = ? AND msg_id = ?", "dingtalk", "dt-1-sim-evt-1").
+	if err := env.db.Where("group_code = ? AND msg_id = ?", "dingtalk", "dt-1-sim-evt-1").
 		First(&hub).Error; err != nil {
 		t.Fatalf("加密回调应解密入库（query 白名单漏 signature 时这里就是空的）: %v", err)
 	}

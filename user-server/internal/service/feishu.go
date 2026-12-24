@@ -163,7 +163,7 @@ func (s *FeishuIntegrationService) IngestMessage(ctx context.Context, req *Feish
 	event := &model.MessageEvent{
 		EventID:        req.MsgID,
 		EventType:      model.EventTypeMessageReceived,
-		Channel:        model.ChannelFeishu,
+		GroupCode:      model.ChannelFeishu,
 		SenderID:       req.OpenID,
 		SenderName:     req.Name,
 		SenderType:     "customer",
@@ -360,7 +360,7 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 		outConv = fmt.Sprintf("feishu-%d-%s", accountID, openID)
 	}
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "feishu",
+		GroupCode:      "feishu",
 		AccountID:      fmt.Sprintf("%d", accountID),
 		MsgID:          outMsg.MsgID,
 		Direction:      "outbound",
@@ -599,7 +599,7 @@ func (s *TelegramIntegrationService) IngestMessage(ctx context.Context, req *Tel
 	event := &model.MessageEvent{
 		EventID:        msgIDStr,
 		EventType:      model.EventTypeMessageReceived,
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       fromIDStr,
 		SenderName:     req.FromName,
 		SenderType:     "customer",
@@ -682,7 +682,7 @@ func (s *TelegramIntegrationService) SendMessageWithReceipt(ctx context.Context,
 	chatIDStr := fmt.Sprintf("%d", chatID)
 	msgID := telegramOutboundHubMsgID(accountID, messageID)
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      fmt.Sprintf("%d", accountID),
 		MsgID:          msgID,
 		Direction:      "outbound",
@@ -714,7 +714,7 @@ func (s *TelegramIntegrationService) pushTelegramSendFailureTrace(ctx context.Co
 		reason = sendErr.Error()
 	}
 	if _, err := s.hub.PushSendFailureTrace(ctx, &PushMessageRequest{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      fmt.Sprintf("%d", accountID),
 		MsgID:          telegramOutboundHubMsgID(accountID, 0),
 		Direction:      "outbound",
@@ -770,7 +770,7 @@ func (s *TelegramIntegrationService) SendCardInteractive(ctx context.Context, ac
 		receiptID = fmt.Sprintf("tg-card-out-%d", time.Now().UnixNano())
 	}
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      fmt.Sprintf("%d", accountID),
 		MsgID:          receiptID,
 		Direction:      "outbound",
@@ -970,7 +970,7 @@ func (s *WhatsAppCloudIntegrationService) IngestMessage(ctx context.Context, req
 	event := &model.MessageEvent{
 		EventID:        req.MsgID,
 		EventType:      model.EventTypeMessageReceived,
-		Channel:        model.ChannelWhatsApp,
+		GroupCode:      model.ChannelWhatsApp,
 		SenderID:       req.PhoneFrom,
 		SenderName:     req.CustomerName,
 		SenderType:     "customer",
@@ -1073,7 +1073,7 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 		outType = "template"
 	}
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "whatsapp",
+		GroupCode:      "whatsapp",
 		AccountID:      fmt.Sprintf("%d", accountID),
 		MsgID:          msgID,
 		Direction:      "outbound",

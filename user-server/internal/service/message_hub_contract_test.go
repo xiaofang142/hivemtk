@@ -59,7 +59,7 @@ func TestSourceGuard_DirectHubPersistMustNormalize(t *testing.T) {
 func TestNormalizeHubBeforePersist(t *testing.T) {
 	t.Run("群消息推导 member + audience", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform:  "Douyin ", // 带空格大写，测归一
+			GroupCode: "Douyin ", // 带空格大写，测归一
 			AccountID: "12",
 			SenderID:  "u1",
 			IsGroup:   true,
@@ -68,8 +68,8 @@ func TestNormalizeHubBeforePersist(t *testing.T) {
 		}
 		normalizeHubBeforePersist(hub)
 
-		if hub.Platform != "douyin" {
-			t.Errorf("Platform 应归一为 douyin，实际 %q", hub.Platform)
+		if hub.GroupCode != "douyin" {
+			t.Errorf("Platform 应归一为 douyin，实际 %q", hub.GroupCode)
 		}
 		if hub.Visibility != model.VisibilityMember {
 			t.Errorf("群消息 visibility 应为 member，实际 %q", hub.Visibility)
@@ -86,7 +86,7 @@ func TestNormalizeHubBeforePersist(t *testing.T) {
 	})
 
 	t.Run("群消息缺 GroupID 时不得声称 member", func(t *testing.T) {
-		hub := &model.MessageHub{Platform: "douyin", IsGroup: true, SenderID: "u1"}
+		hub := &model.MessageHub{GroupCode: "douyin", IsGroup: true, SenderID: "u1"}
 		normalizeHubBeforePersist(hub)
 		if hub.Visibility != model.VisibilityUnknown {
 			t.Errorf("GroupID 空的群消息无法证明 audience，应保持 unknown，实际 %q", hub.Visibility)
@@ -94,7 +94,7 @@ func TestNormalizeHubBeforePersist(t *testing.T) {
 	})
 
 	t.Run("私聊推导 public（与 event 版同口径）", func(t *testing.T) {
-		hub := &model.MessageHub{Platform: "feishu", SenderID: "peer-1"}
+		hub := &model.MessageHub{GroupCode: "feishu", SenderID: "peer-1"}
 		normalizeHubBeforePersist(hub)
 		if hub.Visibility != model.VisibilityPublic {
 			t.Errorf("私聊 visibility 应为 public（不是 direct），实际 %q", hub.Visibility)
@@ -106,7 +106,7 @@ func TestNormalizeHubBeforePersist(t *testing.T) {
 
 	t.Run("已有 visibility 不被覆盖", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform:   "douyin",
+			GroupCode:  "douyin",
 			IsGroup:    true,
 			GroupID:    "g-1",
 			SenderID:   "u1",
@@ -120,7 +120,7 @@ func TestNormalizeHubBeforePersist(t *testing.T) {
 
 	t.Run("MsgType 归一为词表值", func(t *testing.T) {
 		// 企微官方叫 voice，中台叫 audio
-		hub := &model.MessageHub{Platform: "wecom", MsgType: "voice", SenderID: "u1"}
+		hub := &model.MessageHub{GroupCode: "wecom", MsgType: "voice", SenderID: "u1"}
 		normalizeHubBeforePersist(hub)
 		if hub.MsgType == "voice" {
 			t.Error("voice 应被归一为词表值（中台叫 audio）")
@@ -128,7 +128,7 @@ func TestNormalizeHubBeforePersist(t *testing.T) {
 	})
 
 	t.Run("空 MsgType 兜底 text", func(t *testing.T) {
-		hub := &model.MessageHub{Platform: "douyin", SenderID: "u1"}
+		hub := &model.MessageHub{GroupCode: "douyin", SenderID: "u1"}
 		normalizeHubBeforePersist(hub)
 		if hub.MsgType != model.MsgTypeText {
 			t.Errorf("空 MsgType 应为 text，实际 %q", hub.MsgType)

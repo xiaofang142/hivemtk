@@ -70,7 +70,7 @@ func newDouyinFamilyReplayFixture(t *testing.T, channel WebhookChannel, accountI
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	inbound := newAuthorizedReplyIngressFixture(t, string(channel), accountID, &model.InboxConversation{}, &model.WebhookEvent{})
 	decision, err := NewAccountMessageGate().Decide(inbound.ctx, AccountMessageScope{
-		Namespace: AccountNamespaceChannel, Platform: string(channel), AccountID: accountID,
+		Namespace: AccountNamespaceChannel, GroupCode: string(channel), AccountID: accountID,
 	}, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil || decision.AgentID == 0 || decision.Threshold != 1 {
 		t.Fatalf("重放夹具必须绑定真实启用账号、agent 和单条阈值，实际 %+v，错误 %v", decision, err)
@@ -95,7 +95,7 @@ func newDouyinFamilyReplayFixture(t *testing.T, channel WebhookChannel, accountI
 
 func (fixture *douyinReplayFixture) dispatch(t *testing.T, payload *ParsedPayload, raw []byte) (*model.MessageHub, *tgDispatchExtra, []event.CustomerMessagePayload) {
 	t.Helper()
-	storedEvent := &model.WebhookEvent{TenantID: tenant.WriteTenantID(fixture.ctx), Platform: string(fixture.channel), AccountID: fixture.accountID,
+	storedEvent := &model.WebhookEvent{TenantID: tenant.WriteTenantID(fixture.ctx), GroupCode: string(fixture.channel), AccountID: fixture.accountID,
 		EventID: payload.EventID, EventType: "message", RawData: string(raw)}
 	if err := fixture.webhook.eventRepo.Create(fixture.ctx, storedEvent); err != nil {
 		t.Fatalf("持久化重放投递失败，错误 %v", err)
@@ -153,7 +153,7 @@ func (fixture *douyinReplayFixture) requireState(t *testing.T, messages, receipt
 		t.Fatalf("会话只应累计真实新消息，实际 %+v", conversation)
 	}
 	for _, source := range state.Sources {
-		if source.ID == 0 || source.TenantID != tenant.WriteTenantID(fixture.ctx) || source.Platform != string(fixture.channel) || source.AccountID != fixture.accountID ||
+		if source.ID == 0 || source.TenantID != tenant.WriteTenantID(fixture.ctx) || source.GroupCode != normalizeServiceGroupCode(string(fixture.channel)) || source.AccountID != fixture.accountID ||
 			source.MsgID == "" || len(source.MsgID) > 100 || source.Direction != "inbound" || source.ConversationID == "" || source.CreatedAt.IsZero() || source.SentAt.IsZero() ||
 			source.OccurredAt == nil || !source.OccurredAt.Equal(source.SentAt) || source.Extra["account_namespace"] != AccountNamespaceChannel {
 			t.Fatalf("每条来源必须有真实租户、账号、限长消息键、会话及可信时间，实际 %+v", source)
@@ -183,7 +183,7 @@ func (fixture *douyinReplayFixture) requireUnchanged(t *testing.T, before douyin
 func (fixture *douyinReplayFixture) requireClaim(t *testing.T, source model.MessageHub) {
 	t.Helper()
 	claim := requireDebounceClaim(t, fixture.trigger.last(), 1)
-	if claim.identity.CanonicalAccountID != fixture.canonicalID || claim.identity.Platform != string(fixture.channel) || claim.identity.Namespace != AccountNamespaceChannel ||
+	if claim.identity.CanonicalAccountID != fixture.canonicalID || claim.identity.GroupCode != normalizeServiceGroupCode(string(fixture.channel)) || claim.identity.Namespace != AccountNamespaceChannel ||
 		claim.identity.AccountID != fixture.accountID || claim.identity.ConversationID != source.ConversationID ||
 		claim.batch.MessageIDs[0] != strconv.FormatUint(uint64(source.ID), 10) {
 		t.Fatalf("认领必须绑定同一 canonical 账号且恰含该持久来源，实际 %+v", claim)

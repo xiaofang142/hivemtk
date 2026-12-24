@@ -163,7 +163,7 @@ func batchM7InsertObs(gdb *gorm.DB, name string, isDefault bool, at time.Time) e
 // 但 account_id 用本批自己的键（理由见 S29 里那段注释）。
 func batchM7HubRow(msgID, conv string) *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       "batchm7",
+		GroupCode:      "batchm7",
 		MsgID:          msgID,
 		AccountID:      "batchm7-acct",
 		Direction:      "inbound",
@@ -289,7 +289,7 @@ func TestBatchM_MessageHubGuardDoesNotClaimReadyWhenNameIsNotUnique(t *testing.T
 	// D-2（2026-10-23）后钩子对**旧三列形状**会做 DROP+升级（那正是 D-2 的迁移路径，
 	// 不再是"只报不改"的对象）；"只报不改"口径在本腿改用**陌生形状**（direction 在前）
 	// 占位验证——同名、非唯一、且既非旧三列也非新四列 ⇒ 钩子不得替运维动它。
-	batchM7Squat(t, gdb, table, indexNA, "direction, platform, msg_id, conversation_id")
+	batchM7Squat(t, gdb, table, indexNA, "direction, group_code, msg_id, conversation_id")
 
 	var startupFailure any
 	func() {

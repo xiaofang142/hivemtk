@@ -61,7 +61,10 @@ func captureWebhookAIResultProvenance(ctx context.Context, req webhookReplyReque
 	if hub == nil {
 		return provenance
 	}
-	if hub.TenantID != tenantID || hub.Platform != string(req.channel) || hub.AccountID != req.accountID ||
+	if hub.GroupCode != "" {
+		provenance.Platform = hub.GroupCode
+	}
+	if hub.TenantID != tenantID || normalizeServiceGroupCode(hub.GroupCode) != normalizeServiceGroupCode(string(req.channel)) || hub.AccountID != req.accountID ||
 		hub.Direction != "inbound" || hub.ConversationID == "" || hub.MsgID == "" {
 		provenance.GenerationCapture = "scope_mismatch"
 		return provenance
@@ -87,7 +90,7 @@ func captureWebhookAIResultProvenance(ctx context.Context, req webhookReplyReque
 	}
 	triggerContent, triggerSource := "", "not_captured"
 	if incoming := req.incoming; incoming != nil {
-		if string(incoming.Platform) == hub.Platform && incoming.AccountID == hub.AccountID && incoming.MessageID == hub.MsgID &&
+		if normalizeServiceGroupCode(string(incoming.GroupCode)) == normalizeServiceGroupCode(hub.GroupCode) && incoming.AccountID == hub.AccountID && incoming.MessageID == hub.MsgID &&
 			incoming.ConversationID == hub.ConversationID {
 			triggerContent, triggerSource = incoming.Content, "incoming.content"
 		}
@@ -104,7 +107,7 @@ func captureWebhookAIResultProvenance(ctx context.Context, req webhookReplyReque
 	}
 	identity, batch := claim.identity, claim.batch
 	if batch.TenantID != tenantID || identity.CanonicalAccountID == 0 || provenance.Namespace == "" || identity.Namespace != provenance.Namespace ||
-		identity.Platform != hub.Platform || identity.AccountID != hub.AccountID || identity.IsGroup != hub.IsGroup ||
+		normalizeServiceGroupCode(identity.GroupCode) != normalizeServiceGroupCode(hub.GroupCode) || identity.AccountID != hub.AccountID || identity.IsGroup != hub.IsGroup ||
 		identity.ConversationID == "" || identity.ConversationID != provenance.ConversationID ||
 		(provenance.CanonicalAccountID != 0 && identity.CanonicalAccountID != provenance.CanonicalAccountID) {
 		provenance.BatchCapture = "scope_mismatch"

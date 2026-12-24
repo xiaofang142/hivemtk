@@ -179,7 +179,7 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 
 	if cc.ChannelUserID != "" {
 		var prev model.CustomerChannel
-		err := r.db.WithContext(ctx).Unscoped().Scopes(groupCodeScope(cc.Channel)).
+		err := r.db.WithContext(ctx).Unscoped().Scopes(groupCodeScope(cc.GroupCode)).
 			Where("tenant_id = ? AND account_id = ? AND channel_user_id = ?",
 				cc.TenantID, cc.AccountID, cc.ChannelUserID).
 			Order("deleted_at IS NULL DESC, last_seen_at DESC, id DESC").
@@ -194,7 +194,7 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 	}
 
 	var prev model.CustomerChannel
-	err := r.db.WithContext(ctx).Scopes(groupCodeScope(cc.Channel)).
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(cc.GroupCode)).
 		Where("tenant_id = ? AND one_id = ? AND account_id = ?",
 			cc.TenantID, cc.OneID, cc.AccountID).
 		First(&prev).Error
@@ -218,7 +218,7 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 func (r *ChannelOverviewRepository) upsertAfterConflict(ctx context.Context, cc *model.CustomerChannel) error {
 	if cc.ChannelUserID != "" {
 		var prev model.CustomerChannel
-		err := r.db.WithContext(ctx).Unscoped().Scopes(groupCodeScope(cc.Channel)).
+		err := r.db.WithContext(ctx).Unscoped().Scopes(groupCodeScope(cc.GroupCode)).
 			Where("tenant_id = ? AND account_id = ? AND channel_user_id = ?",
 				cc.TenantID, cc.AccountID, cc.ChannelUserID).
 			Order("deleted_at IS NULL DESC, last_seen_at DESC, id DESC").
@@ -231,7 +231,7 @@ func (r *ChannelOverviewRepository) upsertAfterConflict(ctx context.Context, cc 
 		}
 	}
 	var prev model.CustomerChannel
-	err := r.db.WithContext(ctx).Scopes(groupCodeScope(cc.Channel)).
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(cc.GroupCode)).
 		Where("tenant_id = ? AND one_id = ? AND account_id = ?",
 			cc.TenantID, cc.OneID, cc.AccountID).
 		First(&prev).Error
@@ -255,7 +255,7 @@ func (r *ChannelOverviewRepository) applyIdentityAnchor(ctx context.Context, pre
 		return err
 	}
 	if conflict {
-		r.recordIdentityConflict(ctx, cc.TenantID, prev.OneID, incoming, cc.Channel, cc.AccountID, cc.ChannelUserID, prev.ID)
+		r.recordIdentityConflict(ctx, cc.TenantID, prev.OneID, incoming, cc.GroupCode, cc.AccountID, cc.ChannelUserID, prev.ID)
 	}
 	return nil
 }

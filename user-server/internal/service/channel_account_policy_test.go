@@ -81,7 +81,7 @@ func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 }
 
 func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T) {
-	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 3}}
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
 	svc := &channelAccountService{repo: repo, agents: policyLeadAgentStore{}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	var input dto.ChannelAccountSave
@@ -145,7 +145,7 @@ func (f policyMappedPlatformAccounts) ChannelAccountMapped(context.Context, uint
 }
 
 func TestChannelAccountPolicy_PlatformLinkedAccountProtection(t *testing.T) {
-	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 3}}
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
 	svc := &channelAccountService{repo: repo, platformMappings: policyMappedPlatformAccounts{mapped: true}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	require.ErrorIs(t, svc.Delete(ctx, 7, 41), ErrChannelAccountInvalid)

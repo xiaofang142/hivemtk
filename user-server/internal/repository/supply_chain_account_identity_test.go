@@ -13,7 +13,7 @@ import (
 func TestMessageHubRepository_SupplyChainCanonicalAccountIDResolvesPlatformNamespaceOnlyOnce(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.PlatformChannelAccount{}, &model.ChannelAccount{})
 	ctx := tenant.OnlyTenant(context.Background(), 71)
-	if err := database.Create(&model.PlatformChannelAccount{TenantID: 71, Platform: "feishu", PlatformAccountID: 8, ChannelAccountID: 23}).Error; err != nil {
+	if err := database.Create(&model.PlatformChannelAccount{TenantID: 71, GroupCode: "feishu", PlatformAccountID: 8, ChannelAccountID: 23}).Error; err != nil {
 		t.Fatal(err)
 	}
 	repository := repository.NewMessageHubRepositoryWithDB(database)

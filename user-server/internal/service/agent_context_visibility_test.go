@@ -12,7 +12,7 @@ func TestFilterVisibleGroupMessagesByVisibility(t *testing.T) {
 	sentAt := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	scope := agentcontext.ConversationScope{
 		TenantID:         7,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 9,
 		IsGroup:          true,
 		GroupID:          "group-1",
@@ -20,7 +20,7 @@ func TestFilterVisibleGroupMessagesByVisibility(t *testing.T) {
 	memberships := []model.ConversationMembership{
 		{
 			TenantID:         scope.TenantID,
-			Platform:         scope.Platform,
+			GroupCode:        scope.GroupCode,
 			ChannelAccountID: scope.ChannelAccountID,
 			GroupID:          scope.GroupID,
 			MemberID:         "member-1",
@@ -76,7 +76,7 @@ func TestFilterVisibleGroupMessagesMembershipBoundaries(t *testing.T) {
 	sentAt := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	scope := agentcontext.ConversationScope{
 		TenantID:         7,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 9,
 		IsGroup:          true,
 		GroupID:          "group-1",
@@ -104,7 +104,7 @@ func TestFilterVisibleGroupMessagesMembershipBoundaries(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			membership := model.ConversationMembership{
 				TenantID:         scope.TenantID,
-				Platform:         scope.Platform,
+				GroupCode:        scope.GroupCode,
 				ChannelAccountID: scope.ChannelAccountID,
 				GroupID:          scope.GroupID,
 				MemberID:         "member-1",
@@ -134,7 +134,7 @@ func TestFilterVisibleGroupMessagesCoversWholeVisibilityInterval(t *testing.T) {
 	leftBeforeEnd := end.Add(-time.Minute)
 	scope := agentcontext.ConversationScope{
 		TenantID:         7,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 9,
 		IsGroup:          true,
 		GroupID:          "group-1",
@@ -162,7 +162,7 @@ func TestFilterVisibleGroupMessagesCoversWholeVisibilityInterval(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			membership := model.ConversationMembership{
 				TenantID:         scope.TenantID,
-				Platform:         scope.Platform,
+				GroupCode:        scope.GroupCode,
 				ChannelAccountID: scope.ChannelAccountID,
 				GroupID:          scope.GroupID,
 				MemberID:         "member-1",
@@ -183,7 +183,7 @@ func TestFilterVisibleGroupMessagesFailsClosed(t *testing.T) {
 	sentAt := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	validScope := agentcontext.ConversationScope{
 		TenantID:         7,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 9,
 		IsGroup:          true,
 		GroupID:          "group-1",
@@ -198,9 +198,9 @@ func TestFilterVisibleGroupMessagesFailsClosed(t *testing.T) {
 		memberID string
 		reason   string
 	}{
-		{name: "missing_tenant", scope: agentcontext.ConversationScope{Platform: "telegram", ChannelAccountID: 9, IsGroup: true, GroupID: "group-1"}, memberID: "member-1", reason: "invalid_scope"},
-		{name: "missing_group", scope: agentcontext.ConversationScope{TenantID: 7, Platform: "telegram", ChannelAccountID: 9, IsGroup: true}, memberID: "member-1", reason: "invalid_scope"},
-		{name: "dm_scope", scope: agentcontext.ConversationScope{TenantID: 7, Platform: "telegram", ChannelAccountID: 9}, memberID: "member-1", reason: "invalid_scope"},
+		{name: "missing_tenant", scope: agentcontext.ConversationScope{GroupCode: "telegram", ChannelAccountID: 9, IsGroup: true, GroupID: "group-1"}, memberID: "member-1", reason: "invalid_scope"},
+		{name: "missing_group", scope: agentcontext.ConversationScope{TenantID: 7, GroupCode: "telegram", ChannelAccountID: 9, IsGroup: true}, memberID: "member-1", reason: "invalid_scope"},
+		{name: "dm_scope", scope: agentcontext.ConversationScope{TenantID: 7, GroupCode: "telegram", ChannelAccountID: 9}, memberID: "member-1", reason: "invalid_scope"},
 		{name: "missing_member", scope: validScope, reason: "missing_member"},
 	}
 
@@ -221,14 +221,14 @@ func TestFilterVisibleGroupMessagesIgnoresCrossScopeMembership(t *testing.T) {
 	sentAt := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	scope := agentcontext.ConversationScope{
 		TenantID:         7,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 9,
 		IsGroup:          true,
 		GroupID:          "group-1",
 	}
 	baseMembership := model.ConversationMembership{
 		TenantID:         7,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 9,
 		GroupID:          "group-1",
 		MemberID:         "member-1",
@@ -240,7 +240,7 @@ func TestFilterVisibleGroupMessagesIgnoresCrossScopeMembership(t *testing.T) {
 		mutate func(*model.ConversationMembership)
 	}{
 		{name: "tenant", mutate: func(m *model.ConversationMembership) { m.TenantID = 8 }},
-		{name: "platform", mutate: func(m *model.ConversationMembership) { m.Platform = "wecom" }},
+		{name: "platform", mutate: func(m *model.ConversationMembership) { m.GroupCode = "wecom" }},
 		{name: "account", mutate: func(m *model.ConversationMembership) { m.ChannelAccountID = 10 }},
 		{name: "group", mutate: func(m *model.ConversationMembership) { m.GroupID = "group-2" }},
 		{name: "member", mutate: func(m *model.ConversationMembership) { m.MemberID = "member-2" }},

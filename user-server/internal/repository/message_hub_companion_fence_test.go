@@ -30,10 +30,10 @@ func TestCompanionBatchAck_RequiresEachMessageLease(t *testing.T) {
 				secondLease = lease
 			}
 			for _, row := range []model.MessageHub{
-				{Platform: "wechat", AccountID: "account", ConversationID: "conversation", MsgID: "first", Direction: "outbound", Status: "inflight", ClaimedAt: &lease},
-				{Platform: "wechat", AccountID: "account", ConversationID: "conversation", MsgID: "second", Direction: "outbound", Status: "inflight", ClaimedAt: &secondLease},
-				{Platform: "wechat", AccountID: "another", ConversationID: "another-conversation", MsgID: "first", Direction: "outbound", Status: "inflight", ClaimedAt: &lease},
-				{Platform: "douyin", AccountID: "account", ConversationID: "conversation", MsgID: "first", Direction: "outbound", Status: "inflight", ClaimedAt: &lease},
+				{GroupCode: "wechat", AccountID: "account", ConversationID: "conversation", MsgID: "first", Direction: "outbound", Status: "inflight", ClaimedAt: &lease},
+				{GroupCode: "wechat", AccountID: "account", ConversationID: "conversation", MsgID: "second", Direction: "outbound", Status: "inflight", ClaimedAt: &secondLease},
+				{GroupCode: "wechat", AccountID: "another", ConversationID: "another-conversation", MsgID: "first", Direction: "outbound", Status: "inflight", ClaimedAt: &lease},
+				{GroupCode: "douyin", AccountID: "account", ConversationID: "conversation", MsgID: "first", Direction: "outbound", Status: "inflight", ClaimedAt: &lease},
 			} {
 				if err := database.Create(&row).Error; err != nil {
 					t.Fatal(err)
@@ -50,11 +50,11 @@ func TestCompanionBatchAck_RequiresEachMessageLease(t *testing.T) {
 			}
 			for _, row := range rows {
 				want := "inflight"
-				if row.Platform == "wechat" && row.AccountID == "account" && tc.want[row.MsgID] {
+				if row.GroupCode == "wechat_official" && row.AccountID == "account" && tc.want[row.MsgID] {
 					want = model.BridgeAckStatusDelivered
 				}
 				if row.Status != want {
-					t.Errorf("消息 %s/%s/%s 状态=%s，期望 %s", row.Platform, row.AccountID, row.MsgID, row.Status, want)
+					t.Errorf("消息 %s/%s/%s 状态=%s，期望 %s", row.GroupCode, row.AccountID, row.MsgID, row.Status, want)
 				}
 			}
 		})
@@ -65,7 +65,7 @@ func TestCompanionReclaim_PreservesFreshLeaseOnOldMessage(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{})
 	repo := NewMessageHubRepositoryWithDB(database)
 	lease := time.Now().UTC().Truncate(time.Microsecond)
-	row := model.MessageHub{Platform: "wechat", AccountID: "account", ConversationID: "conversation", MsgID: "old-fresh-lease", Direction: "outbound", Status: "inflight", ClaimedAt: &lease, PushAttempts: 1}
+	row := model.MessageHub{GroupCode: "wechat", AccountID: "account", ConversationID: "conversation", MsgID: "old-fresh-lease", Direction: "outbound", Status: "inflight", ClaimedAt: &lease, PushAttempts: 1}
 	row.CreatedAt = lease.Add(-8 * 24 * time.Hour)
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)

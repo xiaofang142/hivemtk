@@ -31,7 +31,7 @@ func NewBridgeAccountOutboundAuthorizerWithRepositories(accounts bridgeAccountLo
 	return newBridgeAccountOutboundAuthorizer(accounts, channels)
 }
 
-func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, channels bridgeChannelLookup) BridgeCapabilityAuthorizer {
+func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, _ bridgeChannelLookup) BridgeCapabilityAuthorizer {
 	return func(ctx context.Context, channel, accountID, msgType string, _ time.Time) error {
 		normalized := NormalizeChannelType(channel)
 		if normalized == "" || !isBridgeChannel(normalized) {
@@ -55,24 +55,9 @@ func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, channels b
 		if acc.Status != 1 {
 			return bridgeAuthDenied("account_disabled")
 		}
-		ch, err := channels.GetByID(ctx, tenantID, acc.ChannelID)
-		if err != nil {
-			return bridgeAuthDenied("capability_storage_unavailable")
-		}
-		if ch == nil {
-			if globals, ok := channels.(interface {
-				GetGlobalByID(context.Context, uint) (*model.Channel, error)
-			}); ok {
-				ch, err = globals.GetGlobalByID(ctx, acc.ChannelID)
-				if err != nil {
-					return bridgeAuthDenied("capability_storage_unavailable")
-				}
-				if ch != nil && (ch.TenantID != repository.ChannelGlobalTenantID || ch.ID != acc.ChannelID) {
-					return bridgeAuthDenied("account_channel_mismatch")
-				}
-			}
-		}
-		if ch == nil || NormalizeChannelType(ch.Code) != normalized {
+		accountGroup := normalizeServiceGroupCode(acc.GroupCode)
+		requestedGroup := normalizeServiceGroupCode(normalized)
+		if accountGroup == "" || accountGroup != requestedGroup {
 			return bridgeAuthDenied("account_channel_mismatch")
 		}
 		return nil

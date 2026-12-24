@@ -17,7 +17,7 @@ func TestChannelAccountReplyThresholdMigration(t *testing.T) {
 	ctx := tenant.WithSystemScope(context.Background())
 	require.NoError(t, db.Exec(`ALTER TABLE channel_accounts DROP COLUMN IF EXISTS group_reply_message_threshold, DROP COLUMN IF EXISTS private_reply_message_threshold`).Error)
 	require.NoError(t, db.WithContext(ctx).Table("channel_accounts").Create(map[string]any{
-		"id": 42, "tenant_id": 7, "channel_id": 3, "name": "legacy", "identify_code": "legacy-reply-threshold-42",
+		"id": 42, "tenant_id": 7, "group_code": "sagex", "name": "legacy", "identify_code": "legacy-reply-threshold-42",
 	}).Error)
 
 	registry := migration.NewMigrationRegistry()

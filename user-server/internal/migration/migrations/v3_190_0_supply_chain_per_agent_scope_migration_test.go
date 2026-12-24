@@ -37,11 +37,11 @@ func TestSupplyChainPerAgentScopeMigrationSplitsScopesAndMovesBindings(t *testin
 		}
 	}
 	for _, account := range []model.ChannelAccount{
-		{ID: 101, TenantID: 18, ChannelID: 1, Name: "a101", Type: "dm", Status: 1, IdentifyCode: "per-agent-101", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{ID: 102, TenantID: 18, ChannelID: 1, Name: "a102", Type: "dm", Status: 1, IdentifyCode: "per-agent-102", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{ID: 103, TenantID: 18, ChannelID: 1, Name: "a103", Type: "dm", Status: 1, IdentifyCode: "per-agent-103", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{ID: 104, TenantID: 18, ChannelID: 1, Name: "a104", Type: "dm", Status: 1, IdentifyCode: "per-agent-104", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{ID: 105, TenantID: 18, ChannelID: 1, Name: "a105", Type: "dm", Status: 1, IdentifyCode: "per-agent-105", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{ID: 101, TenantID: 18, Name: "a101", Type: "dm", Status: 1, IdentifyCode: "per-agent-101", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{ID: 102, TenantID: 18, Name: "a102", Type: "dm", Status: 1, IdentifyCode: "per-agent-102", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{ID: 103, TenantID: 18, Name: "a103", Type: "dm", Status: 1, IdentifyCode: "per-agent-103", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{ID: 104, TenantID: 18, Name: "a104", Type: "dm", Status: 1, IdentifyCode: "per-agent-104", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{ID: 105, TenantID: 18, Name: "a105", Type: "dm", Status: 1, IdentifyCode: "per-agent-105", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	} {
 		account := account
 		mustCreate(&account)
@@ -204,11 +204,11 @@ func TestSupplyChainPerAgentScopeMigrationFailSafeSkipsMissingData(t *testing.T)
 		}
 	}
 	mustCreate(&model.SupplyChainAgent{ID: 5, TenantID: 19, Name: "agent-5", Status: model.SupplyChainStatusActive, Version: 1})
-	mustCreate(&model.ChannelAccount{ID: 201, TenantID: 19, ChannelID: 1, Name: "a201", Type: "dm", Status: 1, IdentifyCode: "per-agent-201", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(&model.ChannelAccount{ID: 201, TenantID: 19, Name: "a201", Type: "dm", Status: 1, IdentifyCode: "per-agent-201", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
 	mustCreate(&model.SupplyChainAccountBinding{TenantID: 19, ChannelAccountID: "201", AgentID: 5, AccountGroupID: "auto-tenant-19", AccountGroupVersion: 1, Enabled: true, Version: 2})
 	mustCreate(&model.SupplyChainMatchScopeAuthorization{ID: "legacy-20", TenantID: 20, AgentID: 0, GrantedByUserID: 0, GrantedToGroupID: "auto-tenant-20", GroupVersion: 1, ExplicitAccountIDsJSON: "[]", AccountIDsJSON: `["301"]`, Version: 1, Status: model.SupplyChainStatusActive, EffectiveAt: &now})
 	mustCreate(&model.SupplyChainAgent{ID: 6, TenantID: 21, Name: "agent-6", Status: model.SupplyChainStatusActive, Version: 1})
-	mustCreate(&model.ChannelAccount{ID: 401, TenantID: 21, ChannelID: 1, Name: "a401", Type: "dm", Status: 0, IdentifyCode: "per-agent-401", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(&model.ChannelAccount{ID: 401, TenantID: 21, Name: "a401", Type: "dm", Status: 0, IdentifyCode: "per-agent-401", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
 	mustCreate(&model.SupplyChainAccountBinding{TenantID: 21, ChannelAccountID: "401", AgentID: 6, AccountGroupID: "auto-tenant-21", AccountGroupVersion: 1, Enabled: true, Version: 1})
 	mustCreate(&model.SupplyChainMatchScopeAuthorization{ID: "legacy-21", TenantID: 21, AgentID: 0, GrantedByUserID: 0, GrantedToGroupID: "auto-tenant-21", GroupVersion: 1, ExplicitAccountIDsJSON: "[]", AccountIDsJSON: `["401"]`, Version: 1, Status: model.SupplyChainStatusActive, EffectiveAt: &now})
 	if err := NewSupplyChainPerAgentScopeMigration(database).Up(ctx); err != nil {

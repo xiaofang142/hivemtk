@@ -56,7 +56,7 @@ func TestPlatformAccountChannelBackfillMigration(t *testing.T) {
 	// 映射必须能反向换算：飞书两个号都应在表里
 	var feishuMappings int64
 	require.NoError(t, db.Model(&model.PlatformChannelAccount{}).
-		Where("platform = ?", "feishu").Count(&feishuMappings).Error)
+		Where("group_code = ?", "feishu").Count(&feishuMappings).Error)
 	require.EqualValues(t, 2, feishuMappings, "只有开启回调的两个飞书账号有映射")
 
 	// 企微渠道账号名取 corp_id（wecom_accounts 没有 account_name 列）
@@ -85,10 +85,10 @@ func TestPlatformAccountChannelBackfillSkipsMappedAccounts(t *testing.T) {
 	// 手工建好渠道行与映射，模拟「新代码建的号」
 	ch := model.Channel{Code: "telegram", Name: "Telegram", Type: "group", Enabled: true}
 	require.NoError(t, db.Create(&ch).Error)
-	existing := model.ChannelAccount{TenantID: acc.TenantID, ChannelID: ch.ID, Name: "已有号", IdentifyCode: "cid_already", Status: 1, DataScope: "{}"}
+	existing := model.ChannelAccount{TenantID: acc.TenantID, GroupCode: "telegram", Name: "已有号", IdentifyCode: "cid_already", Status: 1, DataScope: "{}"}
 	require.NoError(t, db.Create(&existing).Error)
 	require.NoError(t, db.Create(&model.PlatformChannelAccount{
-		TenantID: acc.TenantID, Platform: "telegram", PlatformAccountID: acc.ID, ChannelAccountID: existing.ID,
+		TenantID: acc.TenantID, GroupCode: "telegram", PlatformAccountID: acc.ID, ChannelAccountID: existing.ID,
 	}).Error)
 
 	registry := migration.NewMigrationRegistry()
@@ -100,7 +100,7 @@ func TestPlatformAccountChannelBackfillSkipsMappedAccounts(t *testing.T) {
 	// 也可能被前序用例建过行，用全局计数会把无关数据算进来。
 	var count int64
 	require.NoError(t, db.Model(&model.ChannelAccount{}).
-		Where("channel_id = ?", ch.ID).Count(&count).Error)
+		Where("group_code = ?", "telegram").Count(&count).Error)
 	require.EqualValues(t, 1, count, "已关联的账号不应再补建")
 
 	var kept model.ChannelAccount

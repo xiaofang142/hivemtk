@@ -6,7 +6,6 @@ import "time"
 type LLMSessionState struct {
 	ID                         uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	TenantID                   uint      `gorm:"not null;uniqueIndex:uni_llm_session_state,priority:1" json:"tenant_id"`
-	Platform                   string    `gorm:"type:varchar(32);not null" json:"platform"`
 	GroupCode                  string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ChannelAccountID           uint      `gorm:"not null;uniqueIndex:uni_llm_session_state,priority:2" json:"channel_account_id"`
 	LLMConversationID          string    `gorm:"type:varchar(191);not null;index" json:"llm_conversation_id"`

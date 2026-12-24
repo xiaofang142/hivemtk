@@ -87,7 +87,7 @@ func buildIncomingContextView(
 	return builder.Build(ctx, AgentContextBuilderInput{
 		Scope: agentcontext.ConversationScope{
 			TenantID:         tid,
-			Platform:         strings.TrimSpace(string(in.Platform)),
+			GroupCode:        strings.TrimSpace(string(in.GroupCode)),
 			ChannelAccountID: uint(accountID),
 			BusSessionID:     in.BusSessionID,
 			BusLLMSessionID:  in.BusLLMSessionID,

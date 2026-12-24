@@ -49,7 +49,7 @@ func TestCustomerSession_BasicFields(t *testing.T) {
 	session := &CustomerSession{
 		ID:              1,
 		SessionID:       "sess-001",
-		Platform:        PlatformDouyin,
+		GroupCode:       PlatformDouyin,
 		AccountID:       "account-001",
 		UserID:          "user-001",
 		UserName:        "Test User",
@@ -75,8 +75,8 @@ func TestCustomerSession_BasicFields(t *testing.T) {
 	if session.SessionID != "sess-001" {
 		t.Errorf("Expected SessionID 'sess-001', got %s", session.SessionID)
 	}
-	if session.Platform != PlatformDouyin {
-		t.Errorf("Expected Platform 'douyin', got %s", session.Platform)
+	if session.GroupCode != PlatformDouyin {
+		t.Errorf("Expected Platform 'douyin', got %s", session.GroupCode)
 	}
 	if session.Status != SessionStatusPending {
 		t.Errorf("Expected Status 'pending', got %s", session.Status)

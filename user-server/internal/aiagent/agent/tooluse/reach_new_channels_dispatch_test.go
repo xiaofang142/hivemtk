@@ -17,7 +17,7 @@ func TestDispatchToAdapter_NewBridgeChannels(t *testing.T) {
 	}
 	for _, ch := range cases {
 		req := &ReachSendRequest{
-			Channel:     ch,
+			GroupCode:   ch,
 			AccountID:   "acc-1",
 			RecipientID: "peer-1",
 			MsgType:     "text",
@@ -28,7 +28,7 @@ func TestDispatchToAdapter_NewBridgeChannels(t *testing.T) {
 		}
 	}
 
-	if _, err := dispatchToAdapter(context.Background(), adapter, &ReachSendRequest{Channel: "unknown-channel"}); err == nil {
+	if _, err := dispatchToAdapter(context.Background(), adapter, &ReachSendRequest{GroupCode: "unknown-channel"}); err == nil {
 		t.Error("unknown-channel 应返回 unknown channel 错误")
 	}
 }

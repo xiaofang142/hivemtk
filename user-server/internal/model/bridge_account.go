@@ -13,8 +13,7 @@ type BridgeAccount struct {
 
 	ID          uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID      uint       `gorm:"index;not null;default:0" json:"user_id"`
-	Channel     string     `gorm:"type:varchar(32);not null;uniqueIndex:uk_bridge_ch_acc" json:"channel"`
-	GroupCode   string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	GroupCode   string     `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uk_bridge_ch_acc" json:"group_code"`
 	AccountID   string     `gorm:"type:varchar(64);not null;uniqueIndex:uk_bridge_ch_acc" json:"account_id"`
 	AccountName string     `gorm:"type:varchar(128);not null;default:''" json:"account_name"`
 	AgentID     uint       `gorm:"index;not null;default:0" json:"agent_id"`

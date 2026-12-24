@@ -42,7 +42,7 @@ func TestConversationContextBuilderCrossSessionDM(t *testing.T) {
 	}}
 	builder := NewConversationContextBuilder(reader)
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
+		TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3,
 		ConversationID: "dm-1", SessionID: "session-A", BusLLMSessionID: "llmsess-a",
 	}
 	ctx := tenant.WithTenantID(context.Background(), 7)
@@ -77,7 +77,7 @@ func TestConversationContextBuilderGroupFiltersPrivateHistoryAndFacts(t *testing
 	reader.messages[1].Audience = []string{"u2"}
 	builder := NewConversationContextBuilder(reader)
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
+		TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3,
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-9", SessionID: "session-B",
 	}
 	result, err := builder.Build(tenant.WithTenantID(context.Background(), 7), AgentContextBuilderInput{
@@ -111,7 +111,7 @@ func TestConversationContextBuilderGroupFiltersPrivateHistoryAndFacts(t *testing
 func TestConversationContextBuilderFailClosed(t *testing.T) {
 	reader := &fakeAgentContextReader{}
 	builder := NewConversationContextBuilder(reader)
-	scope := agentcontext.ConversationScope{TenantID: 7, Platform: "telegram", ChannelAccountID: 3, ConversationID: "dm-1"}
+	scope := agentcontext.ConversationScope{TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3, ConversationID: "dm-1"}
 	if _, err := builder.Build(context.Background(), AgentContextBuilderInput{
 		Scope: scope, Current: agentcontext.ContextMessage{MessageID: "hub:1"},
 	}); err == nil {

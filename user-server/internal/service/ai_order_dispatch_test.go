@@ -13,7 +13,7 @@ import (
 func TestDispatchAIGenerationInOrder(t *testing.T) {
 	seq := int64(2)
 	hub := &model.MessageHub{
-		Platform:       "qq",
+		GroupCode:      "qq",
 		AccountID:      "11",
 		ConversationID: fmt.Sprintf("order-test-%d", time.Now().UnixNano()),
 		ClientSeq:      &seq,

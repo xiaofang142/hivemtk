@@ -124,10 +124,10 @@ func TestXCRM17MessageMergedSessionEchoAndActorIsolation(t *testing.T) {
 	}
 	service.sessionRepo = &customer360JourneySessions{oneIDSessions: map[string][]*model.CustomerSession{
 		customer.UnifiedID: {
-			{TenantID: customer.TenantID, SessionID: "moved", Platform: "qq", AccountID: other.SourceAccountID, UserID: secondary.SenderID, OneID: customer.UnifiedID},
-			{TenantID: customer.TenantID, SessionID: "unrelated", Platform: "qq", AccountID: other.SourceAccountID, UserID: "member-c", OneID: customer.UnifiedID},
-			{TenantID: customer.TenantID, SessionID: "unknown", Platform: "qq", AccountID: other.SourceAccountID, OneID: customer.UnifiedID},
-			{TenantID: customer.TenantID, SessionID: "primary", Platform: "qq", AccountID: customer.SourceAccountID, UserID: secondary.SenderID, OneID: customer.UnifiedID},
+			{TenantID: customer.TenantID, SessionID: "moved", GroupCode: "qq", AccountID: other.SourceAccountID, UserID: secondary.SenderID, OneID: customer.UnifiedID},
+			{TenantID: customer.TenantID, SessionID: "unrelated", GroupCode: "qq", AccountID: other.SourceAccountID, UserID: "member-c", OneID: customer.UnifiedID},
+			{TenantID: customer.TenantID, SessionID: "unknown", GroupCode: "qq", AccountID: other.SourceAccountID, OneID: customer.UnifiedID},
+			{TenantID: customer.TenantID, SessionID: "primary", GroupCode: "qq", AccountID: customer.SourceAccountID, UserID: secondary.SenderID, OneID: customer.UnifiedID},
 		},
 	}}
 	if err := database.Create(&[]model.SessionMessage{
@@ -169,7 +169,7 @@ func TestXCRM17MessageMergedSessionEchoAndActorIsolation(t *testing.T) {
 func TestXCRM01MessageGroupNameAloneCannotProveIdentity(t *testing.T) {
 	database, service, customer, origin := customer360MessageFixture(t)
 	origin.IsGroup, origin.GroupID, origin.SenderID = true, "group-1", origin.SenderName
-	customer.UnifiedID = leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, origin.SenderID)
+	customer.UnifiedID = leadMiningUnifiedIDFor(origin.GroupCode, origin.AccountID, origin.SenderID)
 	if err := database.Create(&origin).Error; err != nil {
 		t.Fatal(err)
 	}

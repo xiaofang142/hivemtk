@@ -162,7 +162,7 @@ func saveWithAccountBindings(ctx context.Context, agents accountBindingStore, te
 
 func toAccountDetail(acc *model.ChannelAccount) dto.ChannelAccountDetail {
 	return dto.ChannelAccountDetail{
-		ID: acc.ID, ChannelID: acc.ChannelID, GroupCode: acc.GroupCode, Name: acc.Name, Remark: acc.Remark,
+		ID: acc.ID, ChannelID: 0, GroupCode: acc.GroupCode, Name: acc.Name, Remark: acc.Remark,
 		SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 		AutoReplyAgentID: acc.AutoReplyAgentID, LeadMiningAgentID: acc.LeadMiningAgentID,
 		CustomerProfileAgentID:         acc.CustomerProfileAgentID,
@@ -345,7 +345,7 @@ func validateAccountChannelChange(ctx context.Context, channels ChannelMasterSer
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
 	return dto.ChannelAccountOption{
 		ID:                             acc.ID,
-		ChannelID:                      acc.ChannelID,
+		ChannelID:                      0,
 		GroupCode:                      acc.GroupCode,
 		Name:                           acc.Name,
 		IdentifyCode:                   acc.IdentifyCode,
@@ -495,18 +495,7 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 		return nil, err
 	}
 	needsDisplay := channelGroupRequiresDisplay(groupCode)
-	if in.ChannelID != 0 {
-		if err := validateChannelAccountProvisioning(ctx, s.channels, tenantID, in.ChannelID); err != nil {
-			return nil, err
-		}
-		needsDisplay, err = channelAccountRequiresDisplay(ctx, s.channels, tenantID, in.ChannelID)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateAccountChannelChange(ctx, s.channels, tenantID, 0, in.ChannelID, nil); err != nil {
-			return nil, err
-		}
-	} else if err := validateChannelGroupProvisioning(groupCode); err != nil {
+	if err := validateChannelGroupProvisioning(groupCode); err != nil {
 		return nil, err
 	}
 	status := 1
@@ -519,7 +508,6 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	}
 	acc := &model.ChannelAccount{
 		TenantID:                       tenantID,
-		ChannelID:                      in.ChannelID,
 		GroupCode:                      groupCode,
 		Name:                           strings.TrimSpace(in.Name),
 		Remark:                         in.Remark,
@@ -586,7 +574,7 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	// 必须再点一次“重置识别码”才能接入（2026-11-28 深审计 D-11）。生成失败视为
 	// 创建失败，不把不可上报的账号交给调用方。
 	if s.identify != nil && strings.TrimSpace(acc.IdentifyCode) == "" {
-		view, err := s.identify.CreateOrRotateForAccount(ctx, tenantID, acc.ChannelID, acc.ID)
+		view, err := s.identify.CreateOrRotateForAccount(ctx, tenantID, 0, acc.ID)
 		if err != nil {
 			return nil, fmt.Errorf("生成渠道账号识别码失败: %w", err)
 		}
@@ -608,9 +596,6 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	if tenantID == 0 || id == 0 {
 		return ErrChannelAccountInvalid
 	}
-	if err := validateChannelAccountSave(in); err != nil {
-		return err
-	}
 	existing, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
@@ -618,43 +603,41 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	if existing == nil {
 		return ErrChannelAccountNotFound
 	}
-	typ := strings.ToLower(strings.TrimSpace(in.Type))
-	var accountType *string
-	if typ != "" {
-		accountType = &typ
+	validationInput := in
+	if in != nil && in.ChannelID == 0 && strings.TrimSpace(in.GroupCode) == "" {
+		copied := *in
+		copied.GroupCode = existing.GroupCode
+		if strings.TrimSpace(copied.GroupCode) == "" {
+			copied.GroupCode = channelgroup.CodeCustom
+		}
+		validationInput = &copied
 	}
+	if err := validateChannelAccountSave(validationInput); err != nil {
+		return err
+	}
+	typ := strings.ToLower(strings.TrimSpace(in.Type))
 	existingGroup := existing.GroupCode
 	targetGroup := strings.ToLower(strings.TrimSpace(in.GroupCode))
-	targetChannelID := in.ChannelID
-	if targetGroup == "" && (targetChannelID == 0 || targetChannelID == existing.ChannelID) {
-		if targetChannelID == 0 {
-			targetChannelID = existing.ChannelID
-		}
+	if targetGroup == "" && in.ChannelID == 0 {
 		targetGroup = existingGroup
 	} else {
-		targetGroup, err = s.resolveAccountGroup(ctx, tenantID, targetGroup, targetChannelID)
+		targetGroup, err = s.resolveAccountGroup(ctx, tenantID, targetGroup, in.ChannelID)
 		if err != nil {
 			return err
 		}
-		if targetChannelID == 0 && existing.ChannelID != 0 && targetGroup == existingGroup {
-			targetChannelID = existing.ChannelID
-		}
 	}
-	if existing.ChannelID != targetChannelID || existingGroup != targetGroup {
+	if existingGroup != targetGroup {
 		if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, existing.ID); err != nil {
-			return err
-		}
-	}
-	if targetChannelID != 0 || existing.ChannelID != 0 {
-		if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, targetChannelID, accountType); err != nil {
 			return err
 		}
 	}
 	if existingGroup != targetGroup && (IsWeComManagedGroup(existingGroup) || IsWeComManagedGroup(targetGroup)) {
 		return errWeComManagedIdentity
 	}
+	if typ != "" && typ != "dm" && (IsWeComManagedGroup(existingGroup) || IsWeComManagedGroup(targetGroup)) {
+		return errWeComManagedIdentity
+	}
 	updates := map[string]any{
-		"channel_id":         targetChannelID,
 		"group_code":         targetGroup,
 		"name":               strings.TrimSpace(in.Name),
 		"remark":             in.Remark,
@@ -700,12 +683,6 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	}
 	if s.displayChannels != nil {
 		needsDisplay := channelGroupRequiresDisplay(targetGroup)
-		if targetChannelID != 0 && s.channels != nil {
-			needsDisplay, err = channelAccountRequiresDisplay(ctx, s.channels, tenantID, targetChannelID)
-			if err != nil {
-				return err
-			}
-		}
 		if needsDisplay {
 			if err := s.displayChannels.EnsureForLinkedAccount(ctx, tenantID, id, strings.TrimSpace(in.Name)); err != nil {
 				return fmt.Errorf("补齐账号展示配置失败: %w", err)
@@ -723,11 +700,7 @@ func (s *channelAccountService) Delete(ctx context.Context, tenantID, id uint) e
 	if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, account.ID); err != nil {
 		return err
 	}
-	if account.ChannelID != 0 {
-		if err := validateAccountChannelChange(ctx, s.channels, tenantID, account.ChannelID, 0, nil); err != nil {
-			return err
-		}
-	} else if IsWeComManagedGroup(account.GroupCode) {
+	if IsWeComManagedGroup(account.GroupCode) {
 		return errWeComManagedIdentity
 	}
 	return s.repo.Delete(ctx, tenantID, id)
@@ -995,7 +968,7 @@ func (s *ReplyAgentBindingService) ExecutionContext(agent *model.AIAgent) *Reply
 // LegacyReplyBindingMigration 旧 ChannelAgentBinding → 账号侧绑定的迁移预览项。
 type LegacyReplyBindingMigration struct {
 	LegacyBindingID             uint   `json:"legacy_binding_id"`
-	ChannelType                 string `json:"channel_type"`
+	GroupCode                   string `json:"group_code"`
 	AccountID                   string `json:"account_id"`
 	ChatID                      string `json:"chat_id,omitempty"`
 	AgentID                     uint   `json:"agent_id"`
@@ -1015,7 +988,7 @@ func PreviewLegacyReplyBindings(rows []model.ChannelAgentBinding, accountAgentID
 			continue
 		}
 		out = append(out, LegacyReplyBindingMigration{
-			LegacyBindingID: b.ID, ChannelType: b.ChannelType, AccountID: b.AccountID,
+			LegacyBindingID: b.ID, GroupCode: b.GroupCode, AccountID: b.AccountID,
 			ChatID: b.ChatID, AgentID: b.AgentID,
 			ConflictsWithAccountBinding: accountAgentID != nil && *accountAgentID != b.AgentID,
 			RedirectToAccountBinding:    accountAgentID != nil && *accountAgentID == b.AgentID,

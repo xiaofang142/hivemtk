@@ -74,7 +74,7 @@ func TestMiningConvertsExistingClue(t *testing.T) {
 	customer, err := svc.resolveLeadCycleCustomer(ctx, identity, second)
 	require.NoError(t, err)
 	old := &model.Clue{TenantID: 7, Type: ClueTypeLeadMining, Account: account, Name: "老线索", IntentScore: 10, Status: "candidate",
-		SourceID: "lead_mining", SourceChannel: second.Platform, SourceAccountID: second.AccountID,
+		SourceID: "lead_mining", SourceChannel: second.GroupCode, SourceAccountID: second.AccountID,
 		IsGroup: second.IsGroup, GroupID: second.GroupID, CustomerID: customer.ID, OneID: customer.UnifiedID}
 	require.NoError(t, svc.clueRepo.Create(ctx, old))
 	require.NoError(t, svc.processCycle(ctx, second))
@@ -95,7 +95,7 @@ func TestMiningRearchiveRefreshesClueAndOpportunityIdentity(t *testing.T) {
 	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
 	prior := &model.Clue{
 		TenantID: 7, Type: ClueTypeLeadMining, Account: leadCycleArchiveAccount(identity, message, judge.result),
-		Status: "candidate", SourceID: "lead_mining", SourceChannel: message.Platform, SourceAccountID: message.AccountID,
+		Status: "candidate", SourceID: "lead_mining", SourceChannel: message.GroupCode, SourceAccountID: message.AccountID,
 		CustomerID: "retired-customer", OneID: "retired-identity",
 	}
 	require.NoError(t, service.clueRepo.Create(ctx, prior))

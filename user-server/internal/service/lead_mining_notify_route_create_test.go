@@ -25,8 +25,8 @@ func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAc
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&sourceChannel).Error; err != nil {
 		t.Fatalf("创建预设来源渠道失败：%v", err)
 	}
-	sourceAccount := model.ChannelAccount{TenantID: 1, ChannelID: sourceChannel.ID, Name: "来源账号", IdentifyCode: "cid_source", Status: 1, DataScope: "{}"}
-	otherTenantAccount := model.ChannelAccount{TenantID: 2, ChannelID: sourceChannel.ID, Name: "其他租户账号", IdentifyCode: "cid_other", Status: 1, DataScope: "{}"}
+	sourceAccount := model.ChannelAccount{TenantID: 1, GroupCode: "douyin", Name: "来源账号", IdentifyCode: "cid_source", Status: 1, DataScope: "{}"}
+	otherTenantAccount := model.ChannelAccount{TenantID: 2, GroupCode: "douyin", Name: "其他租户账号", IdentifyCode: "cid_other", Status: 1, DataScope: "{}"}
 	if err := database.Create(&sourceAccount).Error; err != nil {
 		t.Fatalf("创建来源账号失败：%v", err)
 	}
@@ -42,7 +42,7 @@ func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAc
 
 func wecomNotifyRoute(account model.ChannelAccount, application model.WeComAccount) model.LeadMiningNotifyRoute {
 	return model.LeadMiningNotifyRoute{
-		Scope: "account", Channel: "douyin", ChannelAccountID: account.ID, AccountID: fmt.Sprint(account.ID),
+		Scope: "account", GroupCode: "douyin", ChannelAccountID: account.ID, AccountID: fmt.Sprint(account.ID),
 		NotifyUserIDs: model.JSONStrings{"1"}, NotifyChannel: model.LeadNotifyChannelWeCom,
 		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelWeCom}, Target: fmt.Sprint(application.ID), Enabled: true,
 	}
@@ -71,7 +71,7 @@ func TestLeadMiningNotifyRouteCreateValidatesSourceAccountAndSender(t *testing.T
 	}
 
 	mismatchChannel := wecomNotifyRoute(sourceAccount, application)
-	mismatchChannel.Channel = "feishu"
+	mismatchChannel.GroupCode = "feishu"
 	if err := service.Create(ctx, &mismatchChannel); err == nil {
 		t.Fatal("来源渠道与渠道账号不一致时必须拒绝")
 	}

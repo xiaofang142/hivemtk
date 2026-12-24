@@ -306,7 +306,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					if isInternalLeadNotifyChannel(notifyType) {
 						item := &model.LeadNotifyOutbox{
 							TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-							Channel: notifyType, Recipient: ownerID, RouteID: route.RouteID, RouteScope: route.Scope,
+							GroupCode: notifyType, Recipient: ownerID, RouteID: route.RouteID, RouteScope: route.Scope,
 							AccountID: accountID, Title: title, Content: externalContent, Link: names.DetailURL,
 							IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, ownerID, notifyType),
 						}
@@ -333,7 +333,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 							recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
 							item := &model.LeadNotifyOutbox{
 								TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-								Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
+								GroupCode: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
 								AccountID: sendAccountID, Title: title, Content: externalContent, Link: names.DetailURL, MaskPolicy: maskPolicy,
 								IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 							}
@@ -354,7 +354,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 				if isInternalLeadNotifyChannel(notifyType) {
 					item := &model.LeadNotifyOutbox{
 						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-						Channel: notifyType, Recipient: ownerID, RouteID: ownerRouteID, RouteScope: "owner",
+						GroupCode: notifyType, Recipient: ownerID, RouteID: ownerRouteID, RouteScope: "owner",
 						AccountID: accountID, Title: title, Content: externalContent, Link: names.DetailURL,
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, ownerID, notifyType),
 					}
@@ -396,7 +396,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
 					item := &model.LeadNotifyOutbox{
 						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-						Channel: notifyType, Recipient: recipient, RouteID: ownerRouteID, RouteScope: "owner",
+						GroupCode: notifyType, Recipient: recipient, RouteID: ownerRouteID, RouteScope: "owner",
 						AccountID: sendAccountID, Title: title, Content: externalContent, Link: names.DetailURL, MaskPolicy: maskPolicy,
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
@@ -590,7 +590,7 @@ func (s *LeadNotifyService) enqueueStagedNotifications(ctx context.Context, tid 
 		if item == nil {
 			continue
 		}
-		channel := normalizeLeadNotifyChannel(item.Channel)
+		channel := normalizeLeadNotifyChannel(item.GroupCode)
 		if _, exists := groups[channel]; !exists {
 			order = append(order, channel)
 		}
@@ -650,7 +650,7 @@ func (s *LeadNotifyService) freezeLeadNoticeEvent(ctx context.Context, tid uint,
 	eventID := leadNoticeEventID(tid, demandID, model.LeadNoticeEventFirstQualified, channel)
 	event := &model.LeadNoticeEvent{
 		TenantID: tid, EventID: eventID, DemandID: demandID, ClueID: strings.TrimSpace(in.ClueID),
-		EventType: model.LeadNoticeEventFirstQualified, Channel: channel, AccountID: resolveLeadNotifyAccountID(ctx, channel, in.SourceAccountID),
+		EventType: model.LeadNoticeEventFirstQualified, GroupCode: channel, AccountID: resolveLeadNotifyAccountID(ctx, channel, in.SourceAccountID),
 		PolicyVersion: in.PolicyVersion, Status: model.LeadNoticeEventPending, RecipientsJSON: model.JSONStrings(recipients),
 		RecipientDigest: leadNoticeRecipientSetDigest(tid, demandID, eventID, channel, recipients),
 	}
@@ -700,7 +700,7 @@ func (s *LeadNotifyService) legacyLeadNotificationExists(ctx context.Context, it
 		return false
 	}
 	for _, row := range rows {
-		if row.NoticeEventID == "" && row.DemandID == "" && row.Channel == item.Channel && row.Recipient == item.Recipient {
+		if row.NoticeEventID == "" && row.DemandID == "" && row.GroupCode == item.GroupCode && row.Recipient == item.Recipient {
 			return true
 		}
 	}
@@ -715,13 +715,13 @@ func applyLeadNotifyEventIdentity(item *model.LeadNotifyOutbox, tenantID uint, i
 	if demandID == "" {
 		return
 	}
-	eventID := leadNoticeEventID(tenantID, demandID, model.LeadNoticeEventFirstQualified, item.Channel)
+	eventID := leadNoticeEventID(tenantID, demandID, model.LeadNoticeEventFirstQualified, item.GroupCode)
 	item.DemandID = demandID
 	item.NoticeEventID = eventID
 	item.PolicyVersion = in.PolicyVersion
 	item.Qualification = strings.TrimSpace(in.Qualification)
-	item.RecipientDigest = leadNoticeRecipientDigest(tenantID, demandID, eventID, item.Channel, item.Recipient)
-	item.IdempotencyKey = leadNoticeIdempotencyKey(tenantID, demandID, eventID, item.Recipient, item.Channel)
+	item.RecipientDigest = leadNoticeRecipientDigest(tenantID, demandID, eventID, item.GroupCode, item.Recipient)
+	item.IdempotencyKey = leadNoticeIdempotencyKey(tenantID, demandID, eventID, item.Recipient, item.GroupCode)
 }
 
 func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *model.Clue) error {
@@ -807,7 +807,7 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 				recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
 				item := &model.LeadNotifyOutbox{
 					TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
-					Channel: channel, Recipient: recipient, RouteID: ownerRouteID, RouteScope: "owner",
+					GroupCode: channel, Recipient: recipient, RouteID: ownerRouteID, RouteScope: "owner",
 					AccountID: sendAccountID, Title: buildLeadNotifyTitle(clue), Content: content, Link: detailURL, MaskPolicy: maskPolicy,
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, recipient, channel),
 				}
@@ -854,7 +854,7 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 				recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
 				item := &model.LeadNotifyOutbox{
 					TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
-					Channel: channel, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
+					GroupCode: channel, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
 					AccountID: sendAccountID, Title: buildLeadNotifyTitle(clue), Content: content, Link: detailURL, MaskPolicy: maskPolicy,
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, recipient, channel),
 				}
@@ -1002,7 +1002,7 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 	if item.TenantID == 0 || tenant.WriteTenantID(ctx) != item.TenantID {
 		return fmt.Errorf("%w: invalid tenant", errLeadNotifyAuthorization)
 	}
-	channel := normalizeLeadNotifyChannel(item.Channel)
+	channel := normalizeLeadNotifyChannel(item.GroupCode)
 	accountRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "account")
 	employeeRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "employee")
 	ownerRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "owner")
@@ -1164,7 +1164,7 @@ func (s *LeadNotifyService) recordAttempt(ctx context.Context, item *model.LeadN
 	key := fmt.Sprintf("attempt:%d:%d", item.ID, item.Attempts)
 	return s.outbox.RecordDelivery(ctx, &model.LeadNotifyDelivery{
 		TenantID: item.TenantID, DeliveryKey: key, OutboxID: item.ID, ClueID: item.ClueID, EventID: item.EventID,
-		CustomerID: item.CustomerID, Recipient: leadNotifyHistoryRecipient(item.Channel, item.Recipient), Channel: item.Channel,
+		CustomerID: item.CustomerID, Recipient: leadNotifyHistoryRecipient(item.GroupCode, item.Recipient), GroupCode: item.GroupCode,
 		RouteID: item.RouteID, RouteScope: item.RouteScope, Success: success, Status: status, Error: reason,
 		MaskPolicy: item.MaskPolicy, Attempt: item.Attempts,
 	})
@@ -1197,7 +1197,7 @@ func (s *LeadNotifyService) fallbackAccountRoute(ctx context.Context, tid, accou
 		return nil
 	}
 	return &model.LeadMiningNotifyRoute{
-		TenantID: tid, RouteID: "account-owner-fallback", Channel: channel,
+		TenantID: tid, RouteID: "account-owner-fallback", GroupCode: channel,
 		ChannelAccountID: accountID, Scope: "account",
 		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelInApp}, Enabled: true,
 	}
@@ -1230,7 +1230,7 @@ func (s *LeadNotifyService) leadNotifyOwnerIdentities(ctx context.Context, owner
 func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) uint {
 	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope != nil {
 		tid, present := tenant.FromContext(ctx)
-		if present && tid == scope.tenantID && scope.accountID > 0 && repository.LeadNotifySourceChannelCode(scope.Platform) == channel && scope.sourceRef == external {
+		if present && tid == scope.tenantID && scope.accountID > 0 && repository.LeadNotifySourceChannelCode(scope.GroupCode) == channel && scope.sourceRef == external {
 			return scope.accountID
 		}
 	}
@@ -1250,8 +1250,8 @@ func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint
 		if !route.Enabled || (route.ChannelAccountID != 0 && route.ChannelAccountID != accountID) {
 			continue
 		}
-		route.Channel = repository.LeadNotifySourceChannelCode(route.Channel)
-		if route.Channel != "" && route.Channel != channel {
+		route.GroupCode = repository.LeadNotifySourceChannelCode(route.GroupCode)
+		if route.GroupCode != "" && route.GroupCode != channel {
 			continue
 		}
 		switch strings.ToLower(strings.TrimSpace(route.Scope)) {
@@ -1260,7 +1260,7 @@ func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint
 				accountHits = append(accountHits, route)
 			}
 		case "channel":
-			if channel != "" && route.Channel == channel {
+			if channel != "" && route.GroupCode == channel {
 				channelHits = append(channelHits, route)
 			}
 		case "tenant":
@@ -1336,13 +1336,13 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 	if item == nil {
 		return errors.New("nil notification intent")
 	}
-	channel := normalizeLeadNotifyChannel(item.Channel)
+	channel := normalizeLeadNotifyChannel(item.GroupCode)
 	if isInternalLeadNotifyChannel(channel) {
 		return sendLeadNotifyInApp(ctx, item)
 	}
 	profile, ok := leadNotifyChannelProfileOf(channel)
 	if !ok {
-		return fmt.Errorf("不支持的通知通道: %s", item.Channel)
+		return fmt.Errorf("不支持的通知通道: %s", item.GroupCode)
 	}
 	return profile.send(ctx, item)
 }

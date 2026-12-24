@@ -237,7 +237,7 @@ func TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete(t *testing.
 		t.Fatalf("准备其他租户的渠道失败 %v", err)
 	}
 	account := model.ChannelAccount{
-		TenantID: otherTenantID, ChannelID: otherChannel.ID, Name: "其他租户账号", DataScope: "{}",
+		TenantID: otherTenantID, GroupCode: "telegram", Name: "其他租户账号", DataScope: "{}",
 		IdentifyCode: "other-tenant-binding", AutoReplyAgentID: &agentID,
 	}
 	if err := repository.NewChannelAccountRepository().Create(otherCtx, &account); err != nil {

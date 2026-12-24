@@ -19,7 +19,7 @@ func TestUnknownAdminList_ReadsSameSetAsReconcile(t *testing.T) {
 	idA := seedUnkRow(t, database, "unk5-list-a", "conv-5", model.BridgeAckStatusUnknown, 1)
 	idB := seedUnkRow(t, database, "unk5-list-b", "conv-5", model.BridgeAckStatusUnknown, 1)
 	rowC := &model.MessageHub{
-		TenantID: 1, Platform: unkPlatform, AccountID: "acc2", ConversationID: "conv-6",
+		TenantID: 1, GroupCode: unkPlatform, AccountID: "acc2", ConversationID: "conv-6",
 		MsgID: "unk5-list-c", MsgType: "text", Content: "c-unk5-list-c",
 		Direction: "outbound", Status: model.BridgeAckStatusUnknown,
 	}
@@ -38,7 +38,7 @@ func TestUnknownAdminList_ReadsSameSetAsReconcile(t *testing.T) {
 	got := map[uint]bool{}
 	for _, r := range res.Rows {
 		got[r.ID] = true
-		if r.Status != model.BridgeAckStatusUnknown || r.Platform != unkPlatform || r.AccountID != "acc1" {
+		if r.Status != model.BridgeAckStatusUnknown || normalizeServiceGroupCode(r.Platform) != normalizeServiceGroupCode(unkPlatform) || r.AccountID != "acc1" {
 			t.Errorf("清单行越谓词: %+v", r)
 		}
 		if r.MsgID == "" {
@@ -84,11 +84,11 @@ func TestHubStats_OutboundUnknownTodo(t *testing.T) {
 
 	now := time.Now()
 	rows := []*model.MessageHub{
-		{TenantID: 1, Platform: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-a", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-time.Hour)},
-		{TenantID: 1, Platform: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-b", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-90 * time.Minute)},
-		{TenantID: 1, Platform: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-old", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-5 * time.Hour)},
-		{TenantID: 1, Platform: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-in", MsgType: "text", Direction: "inbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-time.Hour)},
-		{TenantID: 1, Platform: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-ok", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusDelivered, SentAt: now.Add(-time.Hour)},
+		{TenantID: 1, GroupCode: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-a", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-time.Hour)},
+		{TenantID: 1, GroupCode: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-b", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-90 * time.Minute)},
+		{TenantID: 1, GroupCode: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-old", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-5 * time.Hour)},
+		{TenantID: 1, GroupCode: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-in", MsgType: "text", Direction: "inbound", Status: model.BridgeAckStatusUnknown, SentAt: now.Add(-time.Hour)},
+		{TenantID: 1, GroupCode: unkPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "unk5-st-ok", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusDelivered, SentAt: now.Add(-time.Hour)},
 	}
 	for _, r := range rows {
 		if err := database.WithContext(ctx).Create(r).Error; err != nil {

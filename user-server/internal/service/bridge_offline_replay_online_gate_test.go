@@ -62,7 +62,7 @@ func TestBridgeChannelOnline_ReportsProbeVerbatim(t *testing.T) {
 func TestOfflineReplay_RunOnce_SkipsChannelsWithoutLiveSubscriber(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
 	ctx, original, task := seedOfflineAIReplay(t, db, "conv_dark", "扩展掉线期间攒下的回复")
-	seedSvcBridgeAccount(t, db, task.Platform, task.AccountID, "online", nil)
+	seedSvcBridgeAccount(t, db, task.GroupCode, task.AccountID, "online", nil)
 	useOnlineProbe(t, func(context.Context, string, string) bool { return false })
 
 	stats := svc.RunOnce(ctx)
@@ -85,10 +85,10 @@ func TestOfflineReplay_RunOnce_ReplaysWhenSubscriberLive(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
 	darkCtx, darkOriginal, dark := seedOfflineAIReplay(t, db, "conv_dark2", "这条还没轮到")
 	ctx, liveOriginal, live := seedOfflineAIReplay(t, db, "conv_live", "重连后补投的回复")
-	seedSvcBridgeAccount(t, db, dark.Platform, dark.AccountID, "online", nil)
-	seedSvcBridgeAccount(t, db, live.Platform, live.AccountID, "online", nil)
+	seedSvcBridgeAccount(t, db, dark.GroupCode, dark.AccountID, "online", nil)
+	seedSvcBridgeAccount(t, db, live.GroupCode, live.AccountID, "online", nil)
 	useOnlineProbe(t, func(_ context.Context, platform, accountID string) bool {
-		return platform == live.Platform && accountID == live.AccountID
+		return platform == live.GroupCode && accountID == live.AccountID
 	})
 
 	stats := svc.RunOnce(ctx)
@@ -124,7 +124,7 @@ func TestOfflineReplay_RunOnce_ProbeReadOncePerChannel(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		seedDelayed(t, db, &model.DelayedOutboundReply{
-			Platform: "douyin", AccountID: "acc-count", ConversationID: "conv_count",
+			GroupCode: "douyin", AccountID: "acc-count", ConversationID: "conv_count",
 			Content: time.Now().String(), Kind: model.DelayedKindQuietHours,
 		})
 	}

@@ -11,7 +11,7 @@ import (
 func followupTestSource(id uint, content, conversation string) model.MessageHub {
 	occurred := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	return model.MessageHub{
-		ID: id, TenantID: 18, Platform: "personal_wx", AccountID: "47",
+		ID: id, TenantID: 18, GroupCode: "personal_wx", AccountID: "47",
 		ConversationID: conversation, SenderID: "customer-1", SenderName: "测试客户",
 		Direction: "inbound", Content: content, SentAt: occurred, OccurredAt: &occurred,
 	}

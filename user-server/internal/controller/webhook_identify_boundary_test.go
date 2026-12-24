@@ -31,12 +31,12 @@ func TestWebhookIdentifyCodeBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Minute)
-	account := model.ChannelAccount{TenantID: 41, ChannelID: channel.ID, Name: "识别码账号", DataScope: "{}", IdentifyCode: "cid_webhook_synthetic_current", PrevCode: "cid_webhook_synthetic_previous", PrevValidUntil: &deadline, Status: 1}
+	account := model.ChannelAccount{TenantID: 41, GroupCode: "telegram", Name: "识别码账号", DataScope: "{}", IdentifyCode: "cid_webhook_synthetic_current", PrevCode: "cid_webhook_synthetic_previous", PrevValidUntil: &deadline, Status: 1}
 	if err := system.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 	expiredAt := time.Now().Add(-time.Minute)
-	expired := model.ChannelAccount{TenantID: 41, ChannelID: channel.ID, Name: "旧码过期账号", DataScope: "{}", IdentifyCode: "cid_webhook_expired_current", PrevCode: "cid_webhook_expired_previous", PrevValidUntil: &expiredAt, Status: 1}
+	expired := model.ChannelAccount{TenantID: 41, GroupCode: "telegram", Name: "旧码过期账号", DataScope: "{}", IdentifyCode: "cid_webhook_expired_current", PrevCode: "cid_webhook_expired_previous", PrevValidUntil: &expiredAt, Status: 1}
 	if err := system.Create(&expired).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -27,13 +27,13 @@ const (
 
 func dingTalkTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "dingtalk_erp_default",
-		Platform: model.PlatformDingTalk,
-		Category: model.CategoryCRM,
-		Name:     "钉钉智能人事/客户对接模板",
-		Version:  "1.0.0",
-		APIBase:  "https://oapi.dingtalk.com",
-		AuthType: model.AuthTypeAPIKey,
+		Code:      "dingtalk_erp_default",
+		GroupCode: model.PlatformDingTalk,
+		Category:  model.CategoryCRM,
+		Name:      "钉钉智能人事/客户对接模板",
+		Version:   "1.0.0",
+		APIBase:   "https://oapi.dingtalk.com",
+		AuthType:  model.AuthTypeAPIKey,
 		AuthConfig: `{
 			"app_key": "",
 			"app_secret": "",
@@ -61,13 +61,13 @@ func dingTalkTemplate() *model.IntegrationTemplate {
 
 func weComTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "wecom_crm_default",
-		Platform: model.PlatformWeCom,
-		Category: model.CategoryCRM,
-		Name:     "企业微信客户联系对接模板",
-		Version:  "1.0.0",
-		APIBase:  "https://qyapi.weixin.qq.com/cgi-bin",
-		AuthType: model.AuthTypeAPIKey,
+		Code:      "wecom_crm_default",
+		GroupCode: model.PlatformWeCom,
+		Category:  model.CategoryCRM,
+		Name:      "企业微信客户联系对接模板",
+		Version:   "1.0.0",
+		APIBase:   "https://qyapi.weixin.qq.com/cgi-bin",
+		AuthType:  model.AuthTypeAPIKey,
 		AuthConfig: `{
 			"corpid": "",
 			"corp_secret": "",
@@ -96,13 +96,13 @@ func weComTemplate() *model.IntegrationTemplate {
 
 func feishuTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "feishu_crm_default",
-		Platform: model.PlatformFeishu,
-		Category: model.CategoryCRM,
-		Name:     "飞书通讯录/CRM 对接模板",
-		Version:  "1.0.0",
-		APIBase:  "https://open.feishu.cn/open-apis",
-		AuthType: model.AuthTypeAPIKey,
+		Code:      "feishu_crm_default",
+		GroupCode: model.PlatformFeishu,
+		Category:  model.CategoryCRM,
+		Name:      "飞书通讯录/CRM 对接模板",
+		Version:   "1.0.0",
+		APIBase:   "https://open.feishu.cn/open-apis",
+		AuthType:  model.AuthTypeAPIKey,
 		AuthConfig: `{
 			"app_id": "",
 			"app_secret": ""
@@ -127,13 +127,13 @@ func feishuTemplate() *model.IntegrationTemplate {
 
 func yonyouTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "yonyou_erp_default",
-		Platform: model.PlatformYonyou,
-		Category: model.CategoryERP,
-		Name:     "用友 U8 / YonBIP 财务供应链对接模板",
-		Version:  "1.0.0",
-		APIBase:  "https://api.yonyoucloud.com",
-		AuthType: model.AuthTypeOAuth2,
+		Code:      "yonyou_erp_default",
+		GroupCode: model.PlatformYonyou,
+		Category:  model.CategoryERP,
+		Name:      "用友 U8 / YonBIP 财务供应链对接模板",
+		Version:   "1.0.0",
+		APIBase:   "https://api.yonyoucloud.com",
+		AuthType:  model.AuthTypeOAuth2,
 		AuthConfig: `{
 			"app_key": "",
 			"app_secret": "",
@@ -165,13 +165,13 @@ func yonyouTemplate() *model.IntegrationTemplate {
 
 func kingdeeTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "kingdee_erp_default",
-		Platform: model.PlatformKingdee,
-		Category: model.CategoryERP,
-		Name:     "金蝶 K3Cloud / EAS 财务供应链对接模板",
-		Version:  "1.0.0",
-		APIBase:  "https://api.kingdee.com",
-		AuthType: model.AuthTypeOAuth2,
+		Code:      "kingdee_erp_default",
+		GroupCode: model.PlatformKingdee,
+		Category:  model.CategoryERP,
+		Name:      "金蝶 K3Cloud / EAS 财务供应链对接模板",
+		Version:   "1.0.0",
+		APIBase:   "https://api.kingdee.com",
+		AuthType:  model.AuthTypeOAuth2,
 		AuthConfig: `{
 			"client_id": "",
 			"client_secret": "",
@@ -202,13 +202,13 @@ func kingdeeTemplate() *model.IntegrationTemplate {
 
 func graspTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "grasp_erp_default",
-		Platform: model.PlatformGrasp,
-		Category: model.CategoryERP,
-		Name:     "管家婆辉煌/财贸/工贸 ERP 对接模板",
-		Version:  "1.0.0",
-		APIBase:  "http://127.0.0.1:8088",
-		AuthType: model.AuthTypeHMAC,
+		Code:      "grasp_erp_default",
+		GroupCode: model.PlatformGrasp,
+		Category:  model.CategoryERP,
+		Name:      "管家婆辉煌/财贸/工贸 ERP 对接模板",
+		Version:   "1.0.0",
+		APIBase:   "http://127.0.0.1:8088",
+		AuthType:  model.AuthTypeHMAC,
 		AuthConfig: `{
 			"server_no": "",
 			"server_key": "",
@@ -237,13 +237,13 @@ func graspTemplate() *model.IntegrationTemplate {
 
 func sapTemplate() *model.IntegrationTemplate {
 	return &model.IntegrationTemplate{
-		Code:     "sap_s4hana_default",
-		Platform: model.PlatformSAP,
-		Category: model.CategoryERP,
-		Name:     "SAP S/4HANA / ECC OData 对接模板",
-		Version:  "1.0.0",
-		APIBase:  "https://myXXXXXX.sapbydesign.com/sap/byd/odata/v1",
-		AuthType: model.AuthTypeOAuth2,
+		Code:      "sap_s4hana_default",
+		GroupCode: model.PlatformSAP,
+		Category:  model.CategoryERP,
+		Name:      "SAP S/4HANA / ECC OData 对接模板",
+		Version:   "1.0.0",
+		APIBase:   "https://myXXXXXX.sapbydesign.com/sap/byd/odata/v1",
+		AuthType:  model.AuthTypeOAuth2,
 		AuthConfig: `{
 			"client_id": "",
 			"client_secret": "",

@@ -29,7 +29,7 @@ func TestChannelDispatchService_WithReposUsesInjectedDependencies(t *testing.T) 
 	account := model.ChannelAccount{
 		ID:           7,
 		TenantID:     1,
-		ChannelID:    1,
+		GroupCode:    "wecom",
 		Name:         "injected-account",
 		IdentifyCode: "injected-code",
 		Status:       1,
@@ -39,7 +39,7 @@ func TestChannelDispatchService_WithReposUsesInjectedDependencies(t *testing.T) 
 		&dispatchConversationRepoStub{
 			conv: &model.InboxConversation{
 				TenantID:       1,
-				Platform:       "wx",
+				GroupCode:      "wecom",
 				AccountID:      strconv.FormatUint(uint64(account.ID), 10),
 				ConversationID: "conv-injected",
 			},
@@ -50,7 +50,7 @@ func TestChannelDispatchService_WithReposUsesInjectedDependencies(t *testing.T) 
 	got, err := svc.PickAccount(context.Background(), DispatchPickInput{
 		TenantID:       1,
 		ChannelID:      1,
-		Channel:        "wx",
+		Channel:        "wecom",
 		ConversationID: "conv-injected",
 	})
 	if err != nil || got == nil {
@@ -70,7 +70,7 @@ func TestChannelDispatchService_NilDatabaseRepositoriesFailClosed(t *testing.T) 
 
 	got, err := svc.PickAccount(context.Background(), DispatchPickInput{
 		TenantID: 1,
-		Channel:  "wx",
+		Channel:  "wecom",
 	})
 	if got != nil || !errors.Is(err, repository.ErrChannelStoreUnavailable) {
 		t.Fatalf("无库仓储必须 fail-closed 且不得返回账号: got=%+v err=%v", got, err)

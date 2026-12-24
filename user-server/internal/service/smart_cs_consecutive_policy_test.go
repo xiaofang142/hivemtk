@@ -217,7 +217,7 @@ func requireConsecutivePolicyRecord(t *testing.T, result *HandleResult, agentID 
 func seedConsecutiveReplySession(t *testing.T, ctx context.Context, orchestrator *SmartCSOrchestrator, customerID string, seatUserID uint, count int) *IncomingContext {
 	t.Helper()
 	session := &model.CustomerSession{
-		TenantID: tenant.WriteTenantID(ctx), SessionID: "consecutive-" + customerID, Platform: model.PlatformDouyin,
+		TenantID: tenant.WriteTenantID(ctx), SessionID: "consecutive-" + customerID, GroupCode: model.PlatformDouyin,
 		AccountID: cs03AccA, UserID: customerID, AgentID: seatUserID, HandlerType: model.HandlerTypeAI,
 		Status: model.SessionStatusAIHandling, AIReplyCount: count,
 	}
@@ -225,7 +225,7 @@ func seedConsecutiveReplySession(t *testing.T, ctx context.Context, orchestrator
 		t.Fatalf("创建连续回复计数为 %d 的会话失败，错误 %v", count, err)
 	}
 	return &IncomingContext{
-		Platform: session.Platform, AccountID: session.AccountID, SenderID: customerID,
+		GroupCode: session.GroupCode, AccountID: session.AccountID, SenderID: customerID,
 		SessionID: session.SessionID, MessageID: customerID + "-question", Content: cs03Question,
 	}
 }

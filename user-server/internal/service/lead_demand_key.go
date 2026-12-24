@@ -19,7 +19,7 @@ func leadRoleOf(jd *LeadJudgement) string {
 }
 
 func leadDemandKeyFor(hub model.MessageHub, subject, project, direction string) string {
-	scope := strings.TrimSpace(hub.Platform) + ":" + strings.TrimSpace(hub.AccountID)
+	scope := strings.TrimSpace(hub.GroupCode) + ":" + strings.TrimSpace(hub.AccountID)
 	if hub.IsGroup {
 		scope += ":g:" + strings.TrimSpace(hub.GroupID)
 	} else {
@@ -43,7 +43,7 @@ func leadDemandKeyFor(hub model.MessageHub, subject, project, direction string) 
 }
 
 func leadDemandIDFor(hub model.MessageHub, subject string, firstEvidenceHubID uint) string {
-	scope := strings.TrimSpace(hub.Platform) + ":" + strings.TrimSpace(hub.AccountID)
+	scope := strings.TrimSpace(hub.GroupCode) + ":" + strings.TrimSpace(hub.AccountID)
 	if hub.IsGroup {
 		scope += ":g:" + strings.TrimSpace(hub.GroupID)
 	} else {

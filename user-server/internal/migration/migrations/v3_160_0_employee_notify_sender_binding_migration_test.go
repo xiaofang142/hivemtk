@@ -26,9 +26,9 @@ func TestEmployeeNotifySenderBindingMigrationBackfillsTenantDefaults(t *testing.
 	t.Cleanup(cleanup)
 
 	senders := []model.TenantNotifySender{
-		{TenantID: tenantID, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: 41},
-		{TenantID: tenantID, Channel: model.LeadNotifyChannelFeishu, PlatformAccountID: 42},
-		{TenantID: tenantID, Channel: model.LeadNotifyChannelTelegram, PlatformAccountID: 43},
+		{TenantID: tenantID, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: 41},
+		{TenantID: tenantID, GroupCode: model.LeadNotifyChannelFeishu, PlatformAccountID: 42},
+		{TenantID: tenantID, GroupCode: model.LeadNotifyChannelTelegram, PlatformAccountID: 43},
 	}
 	for i := range senders {
 		if err := database.Create(&senders[i]).Error; err != nil {

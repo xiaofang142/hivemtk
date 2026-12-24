@@ -107,7 +107,7 @@ func (s *BridgeFollowService) RegisterUnfollowedFirstTouch(ctx context.Context, 
 	if s == nil || s.repo == nil || event == nil {
 		return false, nil
 	}
-	if event.Channel == "" || event.ConversationID == "" {
+	if event.GroupCode == "" || event.ConversationID == "" {
 		return false, nil
 	}
 	detail := map[string]any{
@@ -120,7 +120,7 @@ func (s *BridgeFollowService) RegisterUnfollowedFirstTouch(ctx context.Context, 
 	}
 	detailJSON, _ := json.Marshal(detail)
 	row := &model.BridgeFollowEvent{
-		Channel:        event.Channel,
+		GroupCode:      event.GroupCode,
 		AccountID:      resolveAccountID(event),
 		ConversationID: event.ConversationID,
 		SenderName:     event.SenderName,
@@ -129,7 +129,7 @@ func (s *BridgeFollowService) RegisterUnfollowedFirstTouch(ctx context.Context, 
 		Result:         "registered",
 		Detail:         string(detailJSON),
 		MsgID:          event.EventID,
-		DedupKey:       firstTouchDedupKey(event.Channel, event.ConversationID),
+		DedupKey:       firstTouchDedupKey(event.GroupCode, event.ConversationID),
 	}
 	inserted, err := s.repo.InsertIdempotent(ctx, row)
 	if err != nil {
@@ -138,7 +138,7 @@ func (s *BridgeFollowService) RegisterUnfollowedFirstTouch(ctx context.Context, 
 	if inserted {
 		logger.Ctx(ctx).Info().
 			Str("module", "bridge_follow").
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Str("signal", signal).
 			Msg("[BridgeFollow] 新用户（非关注好友）首触登记")
@@ -157,7 +157,7 @@ func (s *BridgeFollowService) RecordFollowAction(ctx context.Context, channel, a
 	}
 	detailJSON, _ := json.Marshal(detail)
 	row := &model.BridgeFollowEvent{
-		Channel:        channel,
+		GroupCode:      normalizeServiceGroupCode(channel),
 		AccountID:      accountID,
 		ConversationID: conversationID,
 		SenderName:     senderName,

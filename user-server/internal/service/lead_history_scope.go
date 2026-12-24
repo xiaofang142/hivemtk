@@ -35,15 +35,15 @@ func leadHistoryNamespace(extra model.JSONMap) string {
 
 func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*leadHistoryScope, error) {
 	tid, ok := tenant.FromContext(ctx)
-	if hub == nil || !ok || tid == 0 || tenant.IsSystemScope(ctx) || (hub.TenantID != 0 && hub.TenantID != tid) || strings.TrimSpace(hub.AccountID) == "" || strings.TrimSpace(hub.Platform) == "" {
+	if hub == nil || !ok || tid == 0 || tenant.IsSystemScope(ctx) || (hub.TenantID != 0 && hub.TenantID != tid) || strings.TrimSpace(hub.AccountID) == "" || strings.TrimSpace(hub.GroupCode) == "" {
 		return nil, repository.ErrMessageHubHistoryScope
 	}
 	namespace := leadHistoryNamespace(hub.Extra)
-	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope.tenantID == tid && scope.namespace == namespace && scope.sourceRef == hub.AccountID && scope.Platform == hub.Platform && scope.IsGroup == hub.IsGroup {
+	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope.tenantID == tid && scope.namespace == namespace && scope.sourceRef == hub.AccountID && scope.GroupCode == hub.GroupCode && scope.IsGroup == hub.IsGroup {
 		return scope, nil
 	}
 	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{
-		Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
+		GroupCode: hub.GroupCode, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
 	}, tenantID: tid, namespace: namespace, sourceRef: hub.AccountID, accountKey: "raw:" + hub.AccountID}
 	r := s.channelResolver
 	if r == nil {
@@ -56,7 +56,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	if errors.Is(codeErr, ErrChannelIdentityAmbiguous) {
 		return nil, codeErr
 	}
-	resolved, err := r.ResolveByAccountRef(ctx, hub.Platform, hub.AccountID)
+	resolved, err := r.ResolveByAccountRef(ctx, hub.GroupCode, hub.AccountID)
 	if byCode != nil {
 		resolved, err = byCode, nil
 	}
@@ -77,7 +77,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	if acc == nil || acc.TenantID != tid {
 		return nil, ErrChannelTenantUnresolved
 	}
-	matches, err := r.AccountPlatformMatches(ctx, tid, acc, hub.Platform)
+	matches, err := r.AccountPlatformMatches(ctx, tid, acc, hub.GroupCode)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	if err := leadHistoryRefUnique(ctx, r, scope, acc.ID, hub.AccountID); err != nil {
 		return nil, err
 	}
-	scope.accountID, scope.channelID = acc.ID, acc.ChannelID
+	scope.accountID, scope.channelID = acc.ID, acc.ID
 	if acc.LeadMiningAgentID != nil {
 		scope.leadMiningAgentID = *acc.LeadMiningAgentID
 	}
@@ -100,8 +100,8 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 		if _, err := r.ResolveByIdentifyCode(ctx, ref); errors.Is(err, ErrChannelIdentityAmbiguous) {
 			continue
 		}
-		alias, err := r.ResolveByAccountRef(ctx, hub.Platform, ref)
-		if err == nil && alias != nil && alias.TenantID == tid && alias.AccountID == acc.ID && alias.ChannelID == acc.ChannelID && leadHistoryRefUnique(ctx, r, scope, acc.ID, ref) == nil {
+		alias, err := r.ResolveByAccountRef(ctx, hub.GroupCode, ref)
+		if err == nil && alias != nil && alias.TenantID == tid && alias.AccountID == acc.ID && leadHistoryRefUnique(ctx, r, scope, acc.ID, ref) == nil {
 			scope.AccountIDs = append(scope.AccountIDs, ref)
 		}
 	}
@@ -119,12 +119,12 @@ func (s *Service) platformHistoryScope(ctx context.Context, hub *model.MessageHu
 		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
 		return scope, nil
 	}
-	matches, err := resolver.AccountPlatformMatches(ctx, scope.tenantID, account, hub.Platform)
+	matches, err := resolver.AccountPlatformMatches(ctx, scope.tenantID, account, hub.GroupCode)
 	if err != nil || !matches {
 		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
 		return scope, nil
 	}
-	scope.accountID, scope.channelID = account.ID, account.ChannelID
+	scope.accountID, scope.channelID = account.ID, account.ID
 	if account.LeadMiningAgentID != nil {
 		scope.leadMiningAgentID = *account.LeadMiningAgentID
 	}
@@ -140,7 +140,7 @@ func (s *Service) platformHistoryAccountID(ctx context.Context, hub *model.Messa
 	var mappingErr error
 	if raw := strings.TrimSpace(hub.AccountID); raw != "" {
 		if id, err := strconv.ParseUint(raw, 10, 64); err == nil && id > 0 {
-			mapped, err := repo.ChannelAccountIDFor(ctx, hub.Platform, uint(id))
+			mapped, err := repo.ChannelAccountIDFor(ctx, hub.GroupCode, uint(id))
 			if err == nil && mapped > 0 {
 				return mapped, nil
 			}
@@ -177,7 +177,7 @@ func leadHistoryRefUnique(ctx context.Context, resolver *ChannelResolver, scope 
 		if acc.ID == accountID || (strconv.FormatUint(uint64(acc.ID), 10) != strings.TrimSpace(ref) && !strings.EqualFold(strings.TrimSpace(acc.Name), strings.TrimSpace(ref)) && !strings.EqualFold(strings.TrimSpace(acc.IdentifyCode), strings.TrimSpace(ref))) {
 			continue
 		}
-		matches, err := resolver.AccountPlatformMatches(ctx, scope.tenantID, &acc, scope.Platform)
+		matches, err := resolver.AccountPlatformMatches(ctx, scope.tenantID, &acc, scope.GroupCode)
 		if err != nil {
 			return err
 		}
@@ -200,5 +200,5 @@ func leadHistoryConversationID(hub *model.MessageHub) string {
 	if hub == nil {
 		return ""
 	}
-	return conversationContextID(hub.ConversationID, ConversationContextScope{Platform: hub.Platform, IsGroup: hub.IsGroup, GroupID: hub.GroupID})
+	return conversationContextID(hub.ConversationID, ConversationContextScope{GroupCode: hub.GroupCode, IsGroup: hub.IsGroup, GroupID: hub.GroupID})
 }

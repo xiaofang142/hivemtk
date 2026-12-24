@@ -125,7 +125,7 @@ func TestInboxPolicyBridgeHTTPAcceptance(t *testing.T) {
 	}
 	for index, account := range accounts {
 		var row model.MessageHub
-		if err := f.database.Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ?", []uint{1, 1, 2}[index], "douyin", strconv.FormatUint(uint64(account.ID), 10), config["outboundMsgId"]).First(&row).Error; err != nil {
+		if err := f.database.Where("tenant_id = ? AND group_code = ? AND account_id = ? AND msg_id = ?", []uint{1, 1, 2}[index], "sagex", strconv.FormatUint(uint64(account.ID), 10), config["outboundMsgId"]).First(&row).Error; err != nil {
 			t.Fatal(err)
 		}
 		if index == 0 {
@@ -137,7 +137,7 @@ func TestInboxPolicyBridgeHTTPAcceptance(t *testing.T) {
 		}
 	}
 	var inbound []model.MessageHub
-	if err := f.database.Where("platform = ? AND direction = ?", "douyin", "inbound").Order("id").Find(&inbound).Error; err != nil {
+	if err := f.database.Where("group_code = ? AND direction = ?", "sagex", "inbound").Order("id").Find(&inbound).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(inbound) != 2 {

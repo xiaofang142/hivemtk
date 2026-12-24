@@ -56,7 +56,7 @@ const (
 	// 同文本可共存（d2_msg_id_cross_direction_test.go 实测 23505 证实冲突）。本腿断言同步升级。
 	// 逐字镜像 migrate.go 里那句 Info：租户前缀进索引后库里真实形状就是五列，
 	// 日志跟着改成五列，否则"钩子跑到了 ready 分支"这条证据会静默失联。
-	batchM5LogHubReady   = "post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪"
+	batchM5LogHubReady   = "post-migrate: message_hub (tenant_id, group_code, account_id, msg_id, conversation_id, direction) 唯一索引已就绪"
 	batchM5LogDropFailed = "DROP 旧 uni_message_hub_msg_id"
 	batchM5LogCreateFail = "CREATE uni_message_hub_platform_msg_conv 失败"
 	batchM5HubIndexName  = "uni_message_hub_platform_msg_conv"
@@ -134,7 +134,7 @@ func batchM5DropLegacy(t *testing.T, gdb *gorm.DB) {
 // batchM5HubRow 造一条能过 NOT NULL 的 message_hub 行（platform/account_id/direction/msg_type 必填）。
 func batchM5HubRow(platform, msgID, conv string) *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		MsgID:          msgID,
 		AccountID:      "batchm5-acct",
 		Direction:      "inbound",
@@ -254,7 +254,7 @@ func TestBatchM_StartupClearsLegacyMessageHubNarrowUniqueness(t *testing.T) {
 	// 这一句在"N-35 若将来改成软删 + partial 索引"的世界里同样成立（见 §23.12 第 4 段），
 	// 所以它钉的是可复用契约，不是待排口径的遮羞布。
 	var seeded model.MessageHub
-	if err := gdb.Where("msg_id = ? AND platform = ? AND conversation_id = ?", batchM5HubMsgID, "telegram", "c1").
+	if err := gdb.Where("msg_id = ? AND group_code = ? AND conversation_id = ?", batchM5HubMsgID, "telegram", "c1").
 		First(&seeded).Error; err != nil {
 		t.Fatalf("读回基准行失败: %v", err)
 	}
@@ -310,8 +310,8 @@ func TestBatchM_StartupMessageHubIndexShapeAndSecondRunSilent(t *testing.T) {
 	// 键已按 specs/001-saas-multi-tenant 升级为租户维度：(tenant_id, platform, msg_id,
 	// conversation_id)。名字不变是有意为之（原位重建，基线名稳定）；键内容升级时
 	// 本断言同步升级——读日志的人从本注释获得对账依据。
-	if cols != "tenant_id,platform,account_id,msg_id,conversation_id,direction" {
-		t.Errorf("唯一索引的列 = %q，期望 tenant_id,platform,account_id,msg_id,conversation_id,direction", cols)
+	if cols != "tenant_id,group_code,account_id,msg_id,conversation_id,direction" {
+		t.Errorf("唯一索引的列 = %q，期望 tenant_id,group_code,account_id,msg_id,conversation_id,direction", cols)
 	}
 
 	log2, p2 := batchM4CaptureStartup(t)

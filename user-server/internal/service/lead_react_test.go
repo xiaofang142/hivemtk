@@ -72,7 +72,7 @@ func leadReactTestContext() context.Context {
 func leadReactTestScope() *leadHistoryScope {
 	return &leadHistoryScope{
 		MessageHubHistoryScope: repository.MessageHubHistoryScope{
-			Platform: "telegram", AccountIDs: []string{"acct-1", "11"}, IsGroup: false,
+			GroupCode: "telegram", AccountIDs: []string{"acct-1", "11"}, IsGroup: false,
 		},
 		tenantID: 7401, accountID: 11, channelID: 3, accountKey: "id:11", sourceRef: "acct-1",
 	}
@@ -80,7 +80,7 @@ func leadReactTestScope() *leadHistoryScope {
 
 func leadReactTestTask() LeadReactTask {
 	return LeadReactTask{
-		Platform: "telegram", CanonicalAccountID: 11, ChannelID: 3,
+		GroupCode: "telegram", CanonicalAccountID: 11, ChannelID: 3,
 		AccountIDs: []string{"11", "acct-1"}, SourceRef: "acct-1", ScopeValid: true,
 		ConversationID: "conv-1", SenderID: "u1", CurrentMessage: "这个能买吗",
 		Messages: []LeadReactTaskMessage{
@@ -158,7 +158,7 @@ func TestLeadReactTaskContext_RejectsOversizedIdentifiersBeforeDispatch(t *testi
 		name   string
 		mutate func(*LeadReactTask)
 	}{
-		{name: "platform", mutate: func(task *LeadReactTask) { task.Platform = tooLong }},
+		{name: "platform", mutate: func(task *LeadReactTask) { task.GroupCode = tooLong }},
 		{name: "source_ref", mutate: func(task *LeadReactTask) { task.SourceRef = tooLong }},
 		{name: "account_id", mutate: func(task *LeadReactTask) { task.AccountIDs[1] = tooLong }},
 		{name: "conversation_id", mutate: func(task *LeadReactTask) { task.ConversationID = tooLong }},
@@ -194,7 +194,7 @@ func TestLeadReactTaskContext_RejectsOversizedIdentifiersBeforeDispatch(t *testi
 func TestLeadReactTaskContext_AcceptsExactIdentifierAndAccountBounds(t *testing.T) {
 	exact := strings.Repeat("界", 256)
 	task := leadReactTestTask()
-	task.Platform = exact
+	task.GroupCode = exact
 	task.SourceRef = exact
 	task.AccountIDs = []string{"11", exact}
 	task.ConversationID = exact
@@ -348,7 +348,7 @@ func TestLeadReactLoop_UnknownToolAndInvalidResponse(t *testing.T) {
 
 func TestBuildLeadReactTask_BoundedAndDeterministic(t *testing.T) {
 	jctx := &LeadJudgeContext{
-		AccountID: "acct-1", Platform: "telegram", ChannelAccountID: 11,
+		AccountID: "acct-1", GroupCode: "telegram", ChannelAccountID: 11,
 		Rule: &model.LeadMiningRule{SystemDescription: strings.Repeat("规", 5000), Keywords: []string{"购买"}},
 	}
 	for i := 0; i < 30; i++ {
@@ -356,7 +356,7 @@ func TestBuildLeadReactTask_BoundedAndDeterministic(t *testing.T) {
 			MessageID: string(rune('a' + i)), Content: strings.Repeat("x", 2000), Role: "user", SenderID: "u1",
 		})
 	}
-	hub := &model.MessageHub{TenantID: 7401, Platform: "telegram", AccountID: "acct-1", ConversationID: "conv-1", SenderID: "u1", Content: strings.Repeat("当前", 2000)}
+	hub := &model.MessageHub{TenantID: 7401, GroupCode: "telegram", AccountID: "acct-1", ConversationID: "conv-1", SenderID: "u1", Content: strings.Repeat("当前", 2000)}
 	task := buildLeadReactTask(leadReactTestContext(), hub, jctx, leadReactTestScope())
 	if !task.ScopeValid || task.CanonicalAccountID != 11 || task.SourceRef != "acct-1" {
 		t.Fatalf("frozen scope 未进入 task: %+v", task)
@@ -401,16 +401,16 @@ func TestLeadReactAdaptation_CanonicalAliasesReplaceExactLookup(t *testing.T) {
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}
 	rows := []*model.LeadMiningJudgement{
-		{TenantID: 7401, JudgementID: "canonical", Platform: "telegram", AccountID: "11", ConversationID: "conv-1", SenderID: "u1", Summary: "规范账号历史"},
-		{TenantID: 7401, JudgementID: "alias", Platform: "telegram", AccountID: "acct-1", ConversationID: "conv-1", SenderID: "u1", Summary: "别名账号历史"},
-		{TenantID: 7401, JudgementID: "other", Platform: "telegram", AccountID: "acct-2", ConversationID: "conv-1", SenderID: "u1", Summary: "其他账号历史"},
+		{TenantID: 7401, JudgementID: "canonical", GroupCode: "telegram", AccountID: "11", ConversationID: "conv-1", SenderID: "u1", Summary: "规范账号历史"},
+		{TenantID: 7401, JudgementID: "alias", GroupCode: "telegram", AccountID: "acct-1", ConversationID: "conv-1", SenderID: "u1", Summary: "别名账号历史"},
+		{TenantID: 7401, JudgementID: "other", GroupCode: "telegram", AccountID: "acct-2", ConversationID: "conv-1", SenderID: "u1", Summary: "其他账号历史"},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(leadReactTestContext())).Create(&rows).Error; err != nil {
 		t.Fatalf("准备判定夹具失败: %v", err)
 	}
 	sessions := []*model.CustomerSession{
-		{TenantID: 7401, SessionID: "canonical-session", Platform: model.ChannelTelegram, AccountID: "11", UserID: "u1", Status: model.SessionStatusResolved},
-		{TenantID: 7401, SessionID: "alias-session", Platform: model.ChannelTelegram, AccountID: "acct-1", UserID: "u1", Status: model.SessionStatusClosed},
+		{TenantID: 7401, SessionID: "canonical-session", GroupCode: model.ChannelTelegram, AccountID: "11", UserID: "u1", Status: model.SessionStatusResolved},
+		{TenantID: 7401, SessionID: "alias-session", GroupCode: model.ChannelTelegram, AccountID: "acct-1", UserID: "u1", Status: model.SessionStatusClosed},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(leadReactTestContext())).Create(&sessions).Error; err != nil {
 		t.Fatalf("准备会话夹具失败: %v", err)
@@ -443,7 +443,7 @@ func TestLeadReactAdaptation_RawFallbackCustomer360Unavailable(t *testing.T) {
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}
 	if err := database.WithContext(tenant.WithSystemScope(leadReactTestContext())).Create(&model.CustomerSession{
-		TenantID: 7401, SessionID: "raw-session", Platform: model.ChannelTelegram, AccountID: "raw-ref", UserID: "u1",
+		TenantID: 7401, SessionID: "raw-session", GroupCode: model.ChannelTelegram, AccountID: "raw-ref", UserID: "u1",
 	}).Error; err != nil {
 		t.Fatalf("准备会话夹具失败: %v", err)
 	}
@@ -479,7 +479,7 @@ Action Input: {"query":"u1"}`,
 	t.Cleanup(func() { SetLeadReactHook(LeadReactResolver{}, nil) })
 	captureOutcome := &LeadReactOutcome{}
 	evidence, degraded := getLeadReactHook()(withLeadReactOutcomeCapture(leadReactTestContext(), captureOutcome), &LeadJudgeContext{
-		AccountID: "acct-1", Platform: "telegram",
+		AccountID: "acct-1", GroupCode: "telegram",
 		Messages: []DetectionMessage{{Content: "这个能买吗", Role: "user", SenderID: "u1"}},
 	})
 	if !degraded || len(evidence) != 0 || captureOutcome.Status != leadReactStatusUnavailable || captureOutcome.Reason != leadReactReasonInvalidScope || len(capture.requests) != 0 {
@@ -519,9 +519,9 @@ func TestLeadReactAdaptation_RawFallbackHistoricalExactSourceRefOnly(t *testing.
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}
 	rows := []*model.LeadMiningJudgement{
-		{TenantID: 7401, JudgementID: "raw", Platform: "telegram", AccountID: "raw-ref", ConversationID: "conv-1", SenderID: "u1", Summary: "raw历史"},
-		{TenantID: 7401, JudgementID: "alias", Platform: "telegram", AccountID: "alias-ref", ConversationID: "conv-1", SenderID: "u1", Summary: "不得扩展别名"},
-		{TenantID: 7401, JudgementID: "other-conv", Platform: "telegram", AccountID: "raw-ref", ConversationID: "other-conv", SenderID: "u1", Summary: "不得跨会话"},
+		{TenantID: 7401, JudgementID: "raw", GroupCode: "telegram", AccountID: "raw-ref", ConversationID: "conv-1", SenderID: "u1", Summary: "raw历史"},
+		{TenantID: 7401, JudgementID: "alias", GroupCode: "telegram", AccountID: "alias-ref", ConversationID: "conv-1", SenderID: "u1", Summary: "不得扩展别名"},
+		{TenantID: 7401, JudgementID: "other-conv", GroupCode: "telegram", AccountID: "raw-ref", ConversationID: "other-conv", SenderID: "u1", Summary: "不得跨会话"},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&rows).Error; err != nil {
 		t.Fatalf("准备判定夹具失败: %v", err)
@@ -560,27 +560,27 @@ func TestLeadReactLoop_RawFallbackFinalAnswerStillDegraded(t *testing.T) {
 
 func TestBuildLeadReactTask_RawFallbackUsesExactSourceRef(t *testing.T) {
 	scope := &leadHistoryScope{
-		MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"raw-ref"}},
+		MessageHubHistoryScope: repository.MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"raw-ref"}},
 		tenantID:               7401, accountKey: "raw:raw-ref", sourceRef: "raw-ref",
 	}
-	hub := &model.MessageHub{TenantID: 7401, Platform: "telegram", AccountID: "raw-ref", ConversationID: "conv-1", SenderID: "u1", Content: "这个能买吗"}
-	task := buildLeadReactTask(leadReactTestContext(), hub, &LeadJudgeContext{Platform: "telegram", AccountID: "raw-ref"}, scope)
+	hub := &model.MessageHub{TenantID: 7401, GroupCode: "telegram", AccountID: "raw-ref", ConversationID: "conv-1", SenderID: "u1", Content: "这个能买吗"}
+	task := buildLeadReactTask(leadReactTestContext(), hub, &LeadJudgeContext{GroupCode: "telegram", AccountID: "raw-ref"}, scope)
 	if !task.ScopeValid || !task.RawFallback || task.CanonicalAccountID != 0 || task.ChannelID != 0 || len(task.AccountIDs) != 1 || task.AccountIDs[0] != "raw-ref" {
 		t.Fatalf("raw fallback task 必须仅保留 exact sourceRef: %+v", task)
 	}
 }
 
 func TestBuildLeadReactTask_RejectsInvalidFrozenScope(t *testing.T) {
-	hub := &model.MessageHub{TenantID: 7401, Platform: "telegram", AccountID: "acct-1", ConversationID: "conv-1", SenderID: "u1", Content: "这个能买吗"}
-	jctx := &LeadJudgeContext{Platform: "telegram", AccountID: "acct-1", ChannelAccountID: 11}
+	hub := &model.MessageHub{TenantID: 7401, GroupCode: "telegram", AccountID: "acct-1", ConversationID: "conv-1", SenderID: "u1", Content: "这个能买吗"}
+	jctx := &LeadJudgeContext{GroupCode: "telegram", AccountID: "acct-1", ChannelAccountID: 11}
 	wrongTenant := leadReactTestScope()
 	wrongTenant.tenantID = 7402
 	wrongPlatform := leadReactTestScope()
-	wrongPlatform.Platform = "qq"
+	wrongPlatform.GroupCode = "qq"
 	wrongChannel := leadReactTestScope()
 	wrongChannel.channelID = 0
 	rawAliasExpansion := &leadHistoryScope{
-		MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"acct-1", "alias"}},
+		MessageHubHistoryScope: repository.MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"acct-1", "alias"}},
 		tenantID:               7401, accountKey: "raw:acct-1", sourceRef: "acct-1",
 	}
 	for _, tc := range []struct {

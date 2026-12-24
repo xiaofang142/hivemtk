@@ -46,12 +46,12 @@ func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "commit-http", IdentifyCode: "outbound-commit-http", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "commit-http", IdentifyCode: "outbound-commit-http", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
-	claim := dto.BridgeOutboundClaim{TenantID: 1, Platform: "douyin", AccountID: accountID, MsgID: "commit", ConversationID: "conversation", ClaimedAt: time.Now().UTC(), PushAttempts: 1}
+	claim := dto.BridgeOutboundClaim{TenantID: 1, Platform: "sagex", AccountID: accountID, MsgID: "commit", ConversationID: "conversation", ClaimedAt: time.Now().UTC(), PushAttempts: 1}
 	recorder := &outboundCommitRecorder{}
 	ctrl := NewBridgeOutboundController(recorder)
 	for _, test := range []struct {
@@ -109,7 +109,7 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "round-trip", IdentifyCode: "outbound-round-trip", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "round-trip", IdentifyCode: "outbound-round-trip", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 	}
 	for _, cancelled := range []bool{false, true} {
 		row := model.MessageHub{
-			TenantID: 1, Platform: "douyin", AccountID: accountID, MsgID: "round-trip-" + strconv.FormatBool(cancelled),
+			TenantID: 1, GroupCode: "douyin", AccountID: accountID, MsgID: "round-trip-" + strconv.FormatBool(cancelled),
 			ConversationID: "conversation", ReceiverID: "conversation", Direction: "outbound", MsgType: "text", Content: "桥接出站测试", Status: "pending",
 		}
 		outboundfixture.HumanReply(t, database, &row)
@@ -154,7 +154,7 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 			t.Fatalf("真实轮询必须领取一条：code=%d body=%s err=%v", w.Code, w.Body.String(), err)
 		}
 		claim := poll.Messages[0]
-		if claim.TenantID != 1 || claim.Platform != "douyin" || claim.AccountID != accountID || claim.MsgID != row.MsgID || claim.ConversationID != row.ConversationID || claim.ClaimedAt.IsZero() || claim.PushAttempts != 1 {
+		if claim.TenantID != 1 || claim.Platform != "sagex" || claim.AccountID != accountID || claim.MsgID != row.MsgID || claim.ConversationID != row.ConversationID || claim.ClaimedAt.IsZero() || claim.PushAttempts != 1 {
 			t.Fatalf("轮询必须返回完整原始scope与租约：%+v", claim)
 		}
 		ackBody := struct {

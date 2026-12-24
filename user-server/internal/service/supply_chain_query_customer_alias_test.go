@@ -46,7 +46,7 @@ func TestSupplyChainQueryDataProviderMatchesCanonicalCustomerThroughSourceSender
 		SourceChannel: "personal_wx", SourceAccountID: "47", SourceConversationID: "conv-canonical-alias", SourceMessageID: "msg-canonical-alias",
 	})
 	hub := model.MessageHub{
-		TenantID: tenantID, Platform: "personal_wx", AccountID: "47", ConversationID: "conv-canonical-alias", MsgID: "msg-canonical-alias",
+		TenantID: tenantID, GroupCode: "personal_wx", AccountID: "47", ConversationID: "conv-canonical-alias", MsgID: "msg-canonical-alias",
 		Direction: "inbound", Status: "received", MsgType: "text", SenderID: rawSenderID, SenderName: "修复复核客户",
 		Content: "求上海徐汇区小学英语一对一家教", Visibility: "private", OccurredAt: ptrTime(time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)),
 	}

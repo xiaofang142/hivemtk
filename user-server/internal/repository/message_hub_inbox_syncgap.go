@@ -25,12 +25,12 @@ func (r *MessageHubRepository) FindSyncGapConversations(ctx context.Context, sin
 	missingInbox := r.db.WithContext(ctx).
 		Select("1").
 		Table("inbox_conversations ic").
-		Where("ic.platform = m.platform AND ic.account_id = m.account_id AND ic.customer_id = " + triad)
+		Where("ic.group_code = m.group_code AND ic.account_id = m.account_id AND ic.customer_id = " + triad)
 	var rows []SyncGapConv
 	err := r.db.WithContext(ctx).
 		Table("message_hub m").
 		Distinct().
-		Select("m.platform, m.account_id, m.conversation_id, "+triad+" AS customer_id").
+		Select("m.group_code AS platform, m.account_id, m.conversation_id, "+triad+" AS customer_id").
 		Where("m.conversation_id IS NOT NULL AND m.conversation_id <> ''").
 		Where("m.created_at >= ?", since).
 		Where("NOT EXISTS (?)", missingInbox).

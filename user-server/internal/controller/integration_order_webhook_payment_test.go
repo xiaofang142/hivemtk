@@ -208,8 +208,8 @@ func TestReceiveOrderWebhook_PaymentStatusCodes(t *testing.T) {
 		// 平台就是这里的隔离键（镜像计数按它过滤）。
 		platform := "tp702-" + strconv.Itoa(i) + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		t.Cleanup(func() {
-			_ = database.Where("platform = ?", platform).Delete(&model.ExternalOrder{}).Error
-			_ = database.Where("platform = ?", platform).Delete(&model.WebhookEvent{}).Error
+			_ = database.Where("group_code = ?", platform).Delete(&model.ExternalOrder{}).Error
+			_ = database.Where("group_code = ?", platform).Delete(&model.WebhookEvent{}).Error
 		})
 
 		t.Run(tc.name, func(t *testing.T) {
@@ -228,7 +228,7 @@ func TestReceiveOrderWebhook_PaymentStatusCodes(t *testing.T) {
 				t.Errorf("响应里没出现 %q：%s", tc.wantInBody, w.Body.String())
 			}
 			var n int64
-			if err := database.Model(&model.ExternalOrder{}).Where("platform = ?", platform).Count(&n).Error; err != nil {
+			if err := database.Model(&model.ExternalOrder{}).Where("group_code = ?", platform).Count(&n).Error; err != nil {
 				t.Fatalf("计数失败：%v", err)
 			}
 			if n != tc.wantMirror {
@@ -254,8 +254,8 @@ func TestReceiveOrderWebhook_PaymentRejectedIsNotSilentlyOK(t *testing.T) {
 	database := setupOrderWebhookControllerDB(t)
 	platform := "tp702sil" + strconv.FormatInt(time.Now().UnixNano()%1_000_000_000, 10)
 	t.Cleanup(func() {
-		_ = database.Where("platform = ?", platform).Delete(&model.ExternalOrder{}).Error
-		_ = database.Where("platform = ?", platform).Delete(&model.WebhookEvent{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.ExternalOrder{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.WebhookEvent{}).Error
 	})
 
 	ctrl := NewIntegrationController()

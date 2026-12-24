@@ -14,7 +14,7 @@ func TestReproduce_XhsWeb_NoAITrigger(t *testing.T) {
 
 	ev := &model.MessageEvent{
 		EventID:        "69c62722000000003203b0fe:你好:2",
-		Channel:        "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		ConversationID: "69c62722000000003203b0fe",
 		SenderID:       "69c62722000000003203b0fe",
 		SenderName:     "小红薯69C69EDE",

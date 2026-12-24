@@ -108,7 +108,7 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 		}
 		seen[code] = true
 		out = append(out, dto.ChannelIdentifyCodeView{
-			ID: acc.ID, ChannelID: acc.ChannelID, GroupCode: acc.GroupCode,
+			ID: acc.ID, ChannelID: 0, GroupCode: acc.GroupCode,
 			AccountID: acc.ID, AccountName: acc.Name,
 			Code: code, Version: 1,
 		})
@@ -120,21 +120,27 @@ var ErrChannelIdentifyNotFound = fmt.Errorf("渠道识别码不存在")
 
 func (s *channelIdentifyService) RotateForUser(ctx context.Context, tenantID, channelID, accountID uint, isAdmin bool) (*dto.ChannelIdentifyCodeView, error) {
 	if !isAdmin {
-		if channelID != 0 {
-			channel, err := s.channels.Get(ctx, tenantID, channelID)
-			if errors.Is(err, ErrChannelNotFound) {
+		acc, err := s.accountRepo.GetByID(ctx, tenantID, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if acc == nil {
+			return nil, ErrIdentifyAccountRequired
+		}
+		if IsWeComManagedGroup(acc.GroupCode) {
+			return nil, ErrWeComRotationForbidden
+		}
+		if acc.GroupCode == "" && channelID != 0 && s.channels != nil {
+			channel, legacyErr := s.channels.Get(ctx, tenantID, channelID)
+			if errors.Is(legacyErr, ErrChannelNotFound) {
 				return nil, ErrIdentifyAccountRequired
 			}
-			if err != nil {
-				return nil, err
+			if legacyErr != nil {
+				return nil, legacyErr
 			}
 			if IsWeComManagedChannel(channel.Code) {
 				return nil, ErrWeComRotationForbidden
 			}
-		} else if acc, err := s.accountRepo.GetByID(ctx, tenantID, accountID); err != nil {
-			return nil, err
-		} else if acc != nil && IsWeComManagedGroup(acc.GroupCode) {
-			return nil, ErrWeComRotationForbidden
 		}
 	}
 	return s.CreateOrRotateForAccount(ctx, tenantID, channelID, accountID)
@@ -148,13 +154,10 @@ func (s *channelIdentifyService) CreateOrRotateForAccount(ctx context.Context, t
 	if err != nil {
 		return nil, err
 	}
-	if acc == nil || (channelID != 0 && acc.ChannelID != channelID && acc.GroupCode == "") {
+	if acc == nil {
 		return nil, ErrIdentifyAccountRequired
 	}
-	if channelID == 0 {
-		channelID = acc.ChannelID
-	}
-	return s.rotateAccount(ctx, tenantID, channelID, acc)
+	return s.rotateAccount(ctx, tenantID, 0, acc)
 }
 
 func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, channelID uint, acc *model.ChannelAccount) (*dto.ChannelIdentifyCodeView, error) {
@@ -178,7 +181,7 @@ func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, ch
 		return nil, err
 	}
 	return &dto.ChannelIdentifyCodeView{
-		ID: acc.ID, ChannelID: channelID, GroupCode: acc.GroupCode,
+		ID: acc.ID, ChannelID: 0, GroupCode: acc.GroupCode,
 		AccountID: acc.ID, AccountName: acc.Name,
 		Code: code, Version: 1,
 	}, nil

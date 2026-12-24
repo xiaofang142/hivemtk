@@ -218,14 +218,14 @@ func (resolver *SupplyChainQuerySourcePermissionResolver) AuthorizeSupplyChainQu
 	}
 	if message == nil || message.TenantID != tenantID || message.ID == 0 || message.RecalledAt != nil ||
 		message.Direction != "inbound" || message.AccountID != accountID || message.ConversationID != sessionID ||
-		message.SenderID != authorID || strings.TrimSpace(message.Platform) == "" || strings.TrimSpace(message.MsgID) == "" {
+		message.SenderID != authorID || strings.TrimSpace(message.GroupCode) == "" || strings.TrimSpace(message.MsgID) == "" {
 		return false, nil
 	}
 	if inboxHubIsSelf(message, inboxHubSenderType(message)) || customerOriginMessageExcluded(message) {
 		return false, nil
 	}
 	customers, err := resolver.store.LoadSupplyChainQuerySourceCustomers(
-		ctx, tenantID, message.Platform, message.AccountID, message.ConversationID, message.MsgID,
+		ctx, tenantID, message.GroupCode, message.AccountID, message.ConversationID, message.MsgID,
 	)
 	if err != nil {
 		return false, err
@@ -272,7 +272,7 @@ func supplyChainQuerySourceOriginMatches(message *model.MessageHub, origin *mode
 		return false
 	}
 	channel := normalizeCustomerOriginChannel(origin.SourceChannel)
-	return customerOriginPlatformAllowed(message.Platform, customerOriginChannelAliases(channel))
+	return customerOriginPlatformAllowed(message.GroupCode, customerOriginChannelAliases(channel))
 }
 
 func (resolver *SupplyChainQuerySourcePermissionResolver) supplyChainQuerySourceIdentityVerified(
@@ -294,8 +294,9 @@ func (resolver *SupplyChainQuerySourcePermissionResolver) supplyChainQuerySource
 		senderID == strings.TrimSpace(message.SenderName)) {
 		return false, nil
 	}
-	if isPersonalWechatPlatform(message.Platform) || isPersonalWechatPlatform(origin.SourceChannel) {
-		identity, err := newPersonalWechatIdentity(ctx, tenantID, message.Platform, message.AccountID, senderID)
+	messagePlatform := messageSourcePlatform(message)
+	if isPersonalWechatPlatform(messagePlatform) || isPersonalWechatPlatform(origin.SourceChannel) {
+		identity, err := newPersonalWechatIdentity(ctx, tenantID, messagePlatform, message.AccountID, senderID)
 		if err != nil {
 			return false, nil
 		}
@@ -311,5 +312,12 @@ func (resolver *SupplyChainQuerySourcePermissionResolver) supplyChainQuerySource
 		}
 		return current == nil, nil
 	}
-	return leadMiningUnifiedIDFor(message.Platform, message.AccountID, senderID) == origin.UnifiedID, nil
+	if leadMiningUnifiedIDFor(message.GroupCode, message.AccountID, senderID) == origin.UnifiedID {
+		return true, nil
+	}
+	channel := normalizeCustomerOriginChannel(origin.SourceChannel)
+	if customerOriginPlatformAllowed(message.GroupCode, customerOriginChannelAliases(channel)) {
+		return leadMiningUnifiedIDFor(channel, message.AccountID, senderID) == origin.UnifiedID, nil
+	}
+	return false, nil
 }

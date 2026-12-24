@@ -120,10 +120,10 @@ func newSupplyChainLeadMarkServiceFixture(t *testing.T) *supplyChainLeadMarkServ
 		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1,
 	})
 	mustCreate(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 101, ChannelID: 1, Name: "账号101", IdentifyCode: "lead-code-101", DataScope: "{}", Status: 1})
-	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 102, ChannelID: 1, Name: "账号102", IdentifyCode: "lead-code-102", DataScope: "{}", Status: 1})
+	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 101, GroupCode: "wecom", Name: "账号101", IdentifyCode: "lead-code-101", DataScope: "{}", Status: 1})
+	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 102, GroupCode: "wecom", Name: "账号102", IdentifyCode: "lead-code-102", DataScope: "{}", Status: 1})
 	mustCreate(&model.BusinessAccountAuthorization{
-		TenantID: tid, UserID: viewerID, Channel: "wecom", AccountID: "101", Scope: "read",
+		TenantID: tid, UserID: viewerID, GroupCode: "wecom", AccountID: "101", Scope: "read",
 	})
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	customerA := model.Customer{
@@ -145,37 +145,37 @@ func newSupplyChainLeadMarkServiceFixture(t *testing.T) *supplyChainLeadMarkServ
 	mustCreate(&customerB)
 	mustCreate(&customerC)
 	hubA := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-a", Direction: "inbound", MsgType: "text", SenderID: "lead-member-a",
 		Content: "需要上海投流", SentAt: occurred,
 	}
 	hubC := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-c",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-c",
 		MsgID: "msg-c", Direction: "inbound", MsgType: "text", SenderID: "lead-member-c",
 		Content: "需要剪辑", SentAt: occurred,
 	}
 	hubDeniedSource := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-denied",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-denied",
 		MsgID: "msg-denied", Direction: "inbound", MsgType: "text", SenderID: "lead-member-denied",
 		Content: "无来源客户", SentAt: occurred,
 	}
 	hubRecalled := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-recalled", Direction: "inbound", MsgType: "text", SenderID: "lead-member-a",
 		Content: "已撤回", SentAt: occurred, RecalledAt: &occurred,
 	}
 	hubOutbound := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-outbound", Direction: "outbound", MsgType: "text", SenderID: "lead-member-a",
 		Content: "出站", SentAt: occurred,
 	}
 	hubUnauthorized := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "102", ConversationID: "conv-b",
+		TenantID: tid, GroupCode: "qq", AccountID: "102", ConversationID: "conv-b",
 		MsgID: "msg-b", Direction: "inbound", MsgType: "text", SenderID: "lead-member-b",
 		Content: "无权限账号", SentAt: occurred,
 	}
 	hubMissingSender := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-missing-sender", Direction: "inbound", MsgType: "text", SenderID: "",
 		Content: "缺少发送者", SentAt: occurred,
 	}

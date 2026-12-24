@@ -29,7 +29,7 @@ func validateLeadCycleResult(ctx context.Context, identity repository.LeadAnalys
 		return err
 	}
 	for _, scope := range []*agentcontext.ConversationScope{jctx.Scope, &jctx.ContextView.Scope} {
-		if scope.TenantID != tid || scope.ChannelAccountID != identity.CanonicalAccountID || scope.Platform != identity.Platform ||
+		if scope.TenantID != tid || scope.ChannelAccountID != identity.CanonicalAccountID || scope.GroupCode != identity.GroupCode ||
 			scope.IsGroup != identity.IsGroup || (identity.IsGroup && scope.GroupID != identity.ConversationID) ||
 			(!identity.IsGroup && (scope.ConversationID != identity.ConversationID || scope.GroupID != "" || scope.StablePeerID != result.Hub.SenderID)) {
 			return repository.ErrLeadAnalysisIdentity

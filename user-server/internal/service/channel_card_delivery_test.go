@@ -13,7 +13,7 @@ func TestCardDelivery_PromptRespectsActualTransport(t *testing.T) {
 	for _, platform := range []string{"douyin", "xiaohongshu", "unknown"} {
 		t.Run(platform, func(t *testing.T) {
 			prompt := engine.plainDispatchSystemPrompt(context.Background(), &SalesRequest{
-				Platform: platform, Config: &SalesEngineConfig{Persona: "合成销售助手"},
+				GroupCode: platform, Config: &SalesEngineConfig{Persona: "合成销售助手"},
 			}, "zh", nil)
 			if !strings.Contains(prompt, "文字") || !strings.Contains(prompt, "不得声称") {
 				t.Fatalf("无卡片载体必须在生成前说明文字和承诺边界：%q", prompt)

@@ -15,7 +15,7 @@ func testIntentContextView() *agentcontext.AgentConversationContext {
 	return &agentcontext.AgentConversationContext{
 		SnapshotID: "snapshot-intent",
 		Scope: agentcontext.ConversationScope{
-			TenantID: 7, Platform: "telegram", ChannelAccountID: 1,
+			TenantID: 7, GroupCode: "telegram", ChannelAccountID: 1,
 			ConversationID: "conv-1", BusLLMSessionID: "llmsess_bus_1",
 		},
 		Current: agentcontext.ContextMessage{

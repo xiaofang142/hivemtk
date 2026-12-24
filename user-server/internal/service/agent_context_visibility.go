@@ -54,7 +54,7 @@ func FilterVisibleGroupMessages(
 
 func validGroupVisibilityScope(scope agentcontext.ConversationScope) bool {
 	return scope.TenantID > 0 &&
-		strings.TrimSpace(scope.Platform) != "" &&
+		strings.TrimSpace(scope.GroupCode) != "" &&
 		scope.ChannelAccountID > 0 &&
 		scope.IsGroup &&
 		strings.TrimSpace(scope.GroupID) != ""
@@ -118,7 +118,7 @@ func membershipCovers(
 	messageEnd time.Time,
 ) bool {
 	if membership.TenantID != scope.TenantID ||
-		!strings.EqualFold(strings.TrimSpace(membership.Platform), strings.TrimSpace(scope.Platform)) ||
+		!strings.EqualFold(strings.TrimSpace(membership.GroupCode), strings.TrimSpace(scope.GroupCode)) ||
 		membership.ChannelAccountID != scope.ChannelAccountID ||
 		strings.TrimSpace(membership.GroupID) != strings.TrimSpace(scope.GroupID) ||
 		strings.TrimSpace(membership.MemberID) != memberID ||

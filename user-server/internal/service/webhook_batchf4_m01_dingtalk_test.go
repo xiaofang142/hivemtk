@@ -49,7 +49,7 @@ func f4DtLoadHubByMsgID(t *testing.T, db *gorm.DB, msgID string, waitMediaURL bo
 	var err error
 	for {
 		hub = model.MessageHub{}
-		err = db.Where("platform = ? AND msg_id = ?", "dingtalk", msgID).First(&hub).Error
+		err = db.Where("group_code = ? AND msg_id = ?", "dingtalk", msgID).First(&hub).Error
 		if err == nil && (!waitMediaURL || hub.MediaURL != "") {
 			break
 		}

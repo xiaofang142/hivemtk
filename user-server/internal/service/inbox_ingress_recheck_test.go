@@ -10,6 +10,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -62,7 +63,7 @@ func (f *replyIngressFixture) addReplyAccount(t *testing.T, platform, accountID 
 		t.Fatalf("创建回复渠道失败，错误 %v", err)
 	}
 	account := model.ChannelAccount{
-		TenantID: channel.TenantID, ChannelID: channel.ID, Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
+		TenantID: channel.TenantID, GroupCode: channelgroup.LegacyChannelGroupCode(platform), Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 		GroupReplyEnabled: true, GroupReplyMessageThreshold: 1,
 	}
@@ -96,7 +97,7 @@ func (f *replyIngressFixture) TriggerInboundAI(ctx context.Context, channel, acc
 
 func (f *replyIngressFixture) inbound(msgID, conversationID, content string, sentAt time.Time) *model.MessageEvent {
 	return &model.MessageEvent{
-		EventID: msgID, Channel: f.scope.Platform, ConversationID: conversationID,
+		EventID: msgID, GroupCode: f.scope.GroupCode, ConversationID: conversationID,
 		SenderID: "cust1", SenderName: "客户A", SenderType: "customer", MsgType: "text", Content: content,
 		Timestamp: sentAt, Extra: map[string]any{"account_id": f.scope.AccountID},
 	}
@@ -115,7 +116,7 @@ func (f *replyIngressFixture) registerInbound(t *testing.T, event *model.Message
 
 func (f *replyIngressFixture) requirePendingReceipt(t *testing.T, event *model.MessageEvent) {
 	t.Helper()
-	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.Channel, resolveAccountID(event), event.ConversationID, event.EventID)
+	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.GroupCode, resolveAccountID(event), event.ConversationID, event.EventID)
 	if err != nil {
 		t.Fatalf("查询已登记的入站 %s 失败，错误 %v", event.EventID, err)
 	}
@@ -141,7 +142,7 @@ func (f *replyIngressFixture) requireClaim(t *testing.T, msgID string) *replyMes
 	}
 	if f.claim == nil || f.claim.batch == nil || len(f.claim.batch.MessageIDs) != 1 ||
 		f.claim.batch.MessageIDs[0] != strconv.FormatUint(uint64(hub.ID), 10) || f.claim.identity.Namespace != hub.Extra["account_namespace"] ||
-		f.claim.identity.Platform != hub.Platform || f.claim.identity.AccountID != hub.AccountID || f.claim.identity.IsGroup != hub.IsGroup {
+		f.claim.identity.GroupCode != hub.GroupCode || f.claim.identity.AccountID != hub.AccountID || f.claim.identity.IsGroup != hub.IsGroup {
 		t.Fatalf("触发必须认领原命名空间下的入站 %s，实际批次 %+v", msgID, f.claim)
 	}
 	return f.claim
@@ -150,7 +151,7 @@ func (f *replyIngressFixture) requireClaim(t *testing.T, msgID string) *replyMes
 func (f *replyIngressFixture) seedOutbound(t *testing.T, msgID, conversationID, content string, sentAt time.Time) {
 	t.Helper()
 	if err := f.database.WithContext(f.ctx).Create(&model.MessageHub{
-		TenantID: tenant.DefaultTenantID, MsgID: msgID, Platform: f.scope.Platform, AccountID: f.scope.AccountID,
+		TenantID: tenant.DefaultTenantID, MsgID: msgID, GroupCode: f.scope.GroupCode, AccountID: f.scope.AccountID,
 		Direction: "outbound", Status: "delivered", MsgType: "text", SenderID: f.scope.AccountID, ReceiverID: "cust1",
 		Content: content, ConversationID: conversationID, IsAIReply: true, AIAgent: "sales_engine", SentAt: sentAt,
 	}).Error; err != nil {
@@ -196,8 +197,8 @@ func TestRecheck_LastInboundWithinWindow_TriggersAI(t *testing.T) {
 	if tr.lastConv != "conv-recheck-1" {
 		t.Fatalf("补触发 conversationID 应为 conv-recheck-1，实际 %q", tr.lastConv)
 	}
-	if tr.lastChannel != "douyin" {
-		t.Fatalf("补触发 channel 应为 douyin，实际 %q", tr.lastChannel)
+	if tr.lastChannel != normalizeServiceGroupCode("douyin") {
+		t.Fatalf("补触发 channel 应为 sagex，实际 %q", tr.lastChannel)
 	}
 	f.requireClaim(t, "in1")
 }

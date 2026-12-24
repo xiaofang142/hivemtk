@@ -9,8 +9,8 @@ import (
 )
 
 func TestCustomerSessionDelivery_WebWriteNeedsVisitorReceipt(t *testing.T) {
-	for _, platform := range []model.Platform{model.PlatformWeb, model.PlatformWebEmbed} {
-		t.Run(string(platform), func(t *testing.T) {
+	for _, platform := range []string{model.PlatformWeb, model.PlatformWebEmbed} {
+		t.Run(platform, func(t *testing.T) {
 			local := &faIM01Local{}
 			dispatch := &faIM01Dispatch{}
 			outbound := newFAIM01Svc(dispatch, local)
@@ -29,7 +29,7 @@ func TestCustomerSessionDelivery_WebWriteNeedsVisitorReceipt(t *testing.T) {
 
 func customerSessionBridgeReplyRequest() *InboxReplyRequest {
 	return &InboxReplyRequest{
-		Platform:   model.PlatformDouyin,
+		GroupCode:  model.PlatformDouyin,
 		AccountID:  "41",
 		SessionID:  "sess_douyin_41_buyer-a",
 		AgentID:    17,
@@ -37,7 +37,7 @@ func customerSessionBridgeReplyRequest() *InboxReplyRequest {
 		Content:    "合成回复",
 		Hub: &model.MessageHub{
 			TenantID:           71,
-			Platform:           "douyin",
+			GroupCode:          "douyin",
 			AccountID:          "41",
 			ConversationID:     "channel-thread-a",
 			SenderID:           "buyer-a",
@@ -57,7 +57,7 @@ func TestCustomerSessionDelivery_RejectsUnsafeExternalTargetBeforeSubmission(t *
 	}{
 		{"missing_hub", func(request *InboxReplyRequest) { request.Hub = nil }},
 		{"wrong_tenant", func(request *InboxReplyRequest) { request.Hub.TenantID = 72 }},
-		{"wrong_platform", func(request *InboxReplyRequest) { request.Hub.Platform = "tiktok" }},
+		{"wrong_platform", func(request *InboxReplyRequest) { request.Hub.GroupCode = "telegram" }},
 		{"wrong_account", func(request *InboxReplyRequest) { request.Hub.AccountID = "52" }},
 		{"missing_conversation", func(request *InboxReplyRequest) { request.Hub.ConversationID = " " }},
 		{"missing_recipient", func(request *InboxReplyRequest) { request.Hub.SenderID = "" }},
@@ -102,7 +102,7 @@ func TestCustomerSessionDelivery_BridgeQueueIsNotPlatformConfirmation(t *testing
 		},
 		dispatch: func(ctx context.Context, channel WebhookChannel, accountID, eventID, content string, hub *model.MessageHub) (bool, string, error) {
 			submissions++
-			if channel != ChannelDouyin || accountID != "41" || hub == nil || hub.ConversationID != "channel-thread-a" || hub.SenderID != "buyer-a" {
+			if channel != WebhookChannel(normalizeServiceGroupCode(string(request.GroupCode))) || accountID != "41" || hub == nil || hub.ConversationID != "channel-thread-a" || hub.SenderID != "buyer-a" {
 				t.Fatalf("应只向原渠道会话和客户提交，实际渠道=%s 账号=%s 目标=%+v", channel, accountID, hub)
 			}
 			if OutboundOriginFromContext(ctx) != OutboundOriginHuman || outboundSessionIDFromContext(ctx) != request.SessionID {

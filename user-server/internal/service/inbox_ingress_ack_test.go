@@ -31,7 +31,7 @@ func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 		h := &model.MessageHub{
 			TenantID:       501,
 			MsgID:          ContentHashMsgID(channel, conv, c),
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			Direction:      "outbound",
 			Status:         "pending",
@@ -109,7 +109,7 @@ func TestInboxIngress_ClaimPendingOutbound_StaleReset(t *testing.T) {
 	h := &model.MessageHub{
 		TenantID:       501,
 		MsgID:          ContentHashMsgID(channel, conv, content),
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "pending",
@@ -165,7 +165,7 @@ func TestInboxIngress_InterceptEcho_DistinguishesSelfAndCustomer(t *testing.T) {
 
 	ob := &model.MessageHub{
 		MsgID:          ContentHashMsgID(channel, conv, content),
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -183,7 +183,7 @@ func TestInboxIngress_InterceptEcho_DistinguishesSelfAndCustomer(t *testing.T) {
 
 	selfEvent := &model.MessageEvent{
 		EventID:        "evt_self_echo",
-		Channel:        channel,
+		GroupCode:      channel,
 		ConversationID: conv,
 		Content:        content,
 		SenderType:     "self",
@@ -202,7 +202,7 @@ func TestInboxIngress_InterceptEcho_DistinguishesSelfAndCustomer(t *testing.T) {
 
 	customerEvent := &model.MessageEvent{
 		EventID:        "evt_customer_echo",
-		Channel:        channel,
+		GroupCode:      channel,
 		ConversationID: conv,
 		Content:        content,
 		SenderType:     "customer",

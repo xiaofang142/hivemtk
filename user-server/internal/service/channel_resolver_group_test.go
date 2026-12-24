@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -14,7 +15,7 @@ import (
 
 func TestChannelResolverResolvesGroupOnlyAccountByIdentifyCodeAndPlatform(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
-	ctx := context.Background()
+	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true},
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: false},
@@ -85,13 +86,13 @@ func TestChannelResolverResolvesGroupOnlyAccountByIdentifyCodeAndPlatform(t *tes
 
 func TestChannelResolverKeepsLegacyChannelGroupCode(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
-	ctx := context.Background()
+	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
 	channel := model.Channel{TenantID: 7, Name: "Telegram", Code: "telegram", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
 	account := model.ChannelAccount{
-		TenantID: 7, ChannelID: channel.ID, Name: "legacy account", IdentifyCode: "cid_legacy",
+		TenantID: 7, GroupCode: "telegram", Name: "legacy account", IdentifyCode: "cid_legacy",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
@@ -102,7 +103,7 @@ func TestChannelResolverKeepsLegacyChannelGroupCode(t *testing.T) {
 		repository.NewChannelRepositoryWithDB(database),
 	)
 	resolved, err := resolver.ResolveByIdentifyCode(ctx, account.IdentifyCode)
-	if err != nil || resolved == nil || resolved.GroupCode != "telegram" || resolved.ChannelCode != "telegram" {
+	if err != nil || resolved == nil || resolved.GroupCode != "telegram" || resolved.ChannelCode != "" {
 		t.Fatalf("legacy resolution resolved=%+v err=%v", resolved, err)
 	}
 }
@@ -119,7 +120,7 @@ func TestAccountPlatformMatchesGroupOnlyAndLegacyAccounts(t *testing.T) {
 		t.Fatalf("seed channel: %v", err)
 	}
 	groupAccount := model.ChannelAccount{TenantID: 7, GroupCode: "sagex", Name: "group", IdentifyCode: "cid_group_match", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-	legacyAccount := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "legacy", IdentifyCode: "cid_legacy_match", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	legacyAccount := model.ChannelAccount{TenantID: 7, GroupCode: "telegram", Name: "legacy", IdentifyCode: "cid_legacy_match", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	for _, account := range []*model.ChannelAccount{&groupAccount, &legacyAccount} {
 		if err := database.WithContext(ctx).Create(account).Error; err != nil {
 			t.Fatalf("seed account: %v", err)

@@ -12,7 +12,7 @@ import (
 
 func dashboardFunnelSpan(messageID, node string, observedAt time.Time) model.MessageTrace {
 	return model.MessageTrace{
-		TenantID: 18, Channel: "douyin", AccountID: "account", ConversationID: "conversation",
+		TenantID: 18, GroupCode: "douyin", AccountID: "account", ConversationID: "conversation",
 		TraceID: "shared-conversation-trace", TurnID: tracing.BusinessTurnID(18, "douyin", "account", "conversation", messageID),
 		MsgID: messageID, Node: node, Direction: "inbound", Status: "ok", SpanKind: model.SpanKindLifecycle,
 		CreatedAt: observedAt,
@@ -79,7 +79,7 @@ func TestDashboardFunnel_CompleteScopeAndTurnPreventTraceReuse(t *testing.T) {
 	rows := []model.MessageTrace{first, second, first, firstAI, firstAI}
 	for _, changeScope := range []func(*model.MessageTrace){
 		func(row *model.MessageTrace) { row.TenantID = 19 },
-		func(row *model.MessageTrace) { row.Channel = "qq" },
+		func(row *model.MessageTrace) { row.GroupCode = "qq" },
 		func(row *model.MessageTrace) { row.AccountID = "another-account" },
 		func(row *model.MessageTrace) { row.ConversationID = "another-conversation" },
 		func(row *model.MessageTrace) { row.TurnID = "another-turn" },
@@ -107,7 +107,7 @@ func TestDashboardFunnel_MissingInboundIdentityMakesConversionNull(t *testing.T)
 	}{
 		{name: "缺轮次", edit: func(row *model.MessageTrace) { row.TurnID = "" }},
 		{name: "缺账号", edit: func(row *model.MessageTrace) { row.AccountID = "" }},
-		{name: "缺渠道", edit: func(row *model.MessageTrace) { row.Channel = "" }},
+		{name: "缺渠道", edit: func(row *model.MessageTrace) { row.GroupCode = "" }},
 		{name: "缺会话", edit: func(row *model.MessageTrace) { row.ConversationID = "" }},
 		{name: "缺消息", edit: func(row *model.MessageTrace) { row.MsgID = "" }},
 		{name: "轮次与消息不符", edit: func(row *model.MessageTrace) { row.TurnID = "unrelated" }},

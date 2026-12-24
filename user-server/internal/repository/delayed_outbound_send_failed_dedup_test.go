@@ -19,7 +19,7 @@ func TestFindDuplicateBridgeOutboundIncludesRecentSendFailed(t *testing.T) {
 	now := time.Now()
 
 	failed := &model.MessageHub{
-		TenantID: 1, Platform: "douyin", AccountID: "12", ConversationID: "conv-dup",
+		TenantID: 1, GroupCode: "douyin", AccountID: "12", ConversationID: "conv-dup",
 		MsgID: "mh:dup1", Direction: "outbound", MsgType: "text",
 		Content: "抱歉，AI 服务暂时不可用，请稍后再试或联系人工客服。",
 		Status:  "send_failed", SentAt: now, CreatedAt: now,
@@ -38,7 +38,7 @@ func TestFindDuplicateBridgeOutboundIncludesRecentSendFailed(t *testing.T) {
 	}
 
 	stale := &model.MessageHub{
-		TenantID: 1, Platform: "douyin", AccountID: "12", ConversationID: "conv-stale",
+		TenantID: 1, GroupCode: "douyin", AccountID: "12", ConversationID: "conv-stale",
 		MsgID: "mh:dup2", Direction: "outbound", MsgType: "text",
 		Content: "同一句真实需求出现过，但窗口早已过去", Status: "send_failed",
 		SentAt: now, CreatedAt: now.Add(-DuplicateBridgeOutboundFailureWindow - time.Minute),

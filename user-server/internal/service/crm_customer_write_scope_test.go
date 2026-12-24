@@ -41,9 +41,9 @@ func setupCRMWriteFixture(t *testing.T) crmWriteFixture {
 		t.Fatalf("准备渠道夹具失败: %v", err)
 	}
 	accounts := []*model.ChannelAccount{
-		{TenantID: crmWriteTenantA, ID: 62001, ChannelID: 1, Name: "allowed", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62001", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: crmWriteTenantA, ID: 62002, ChannelID: 1, Name: "forbidden", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62002", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: crmWriteTenantB, ID: 62003, ChannelID: 1, Name: "other-tenant", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62003", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: crmWriteTenantA, ID: 62001, Name: "allowed", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62001", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: crmWriteTenantA, ID: 62002, Name: "forbidden", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62002", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: crmWriteTenantB, ID: 62003, Name: "other-tenant", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62003", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	if err := db.WithContext(sysCtx).Create(&accounts).Error; err != nil {
 		t.Fatalf("准备渠道账号夹具失败: %v", err)

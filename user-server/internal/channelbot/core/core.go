@@ -448,7 +448,7 @@ func SecureEqual(a, b string) bool {
 // 字段命名遵循：Platform / AccountID / MessageID / ConversationID / SenderID / SenderName /
 // Content / MsgType / IsGroup / GroupID / GroupName / Timestamp。
 type InboundMessage struct {
-	Platform       string
+	GroupCode      string
 	AccountID      string
 	MessageID      string
 	ConversationID string
@@ -494,7 +494,7 @@ type InteractionAnswerer interface {
 func (m InboundMessage) ToMessageEvent(accountID string) *model.MessageEvent {
 	event := &model.MessageEvent{
 		EventID:        m.MessageID,
-		Channel:        m.Platform,
+		GroupCode:      m.GroupCode,
 		SenderID:       m.SenderID,
 		SenderName:     m.SenderName,
 		ReceiverID:     accountID,
@@ -518,7 +518,7 @@ func (m InboundMessage) ToMessageEvent(accountID string) *model.MessageEvent {
 		event.Timestamp = time.Unix(m.Timestamp, 0)
 	}
 	if m.ConversationID != "" {
-		event.SessionID = m.Platform + ":" + m.ConversationID
+		event.SessionID = m.GroupCode + ":" + m.ConversationID
 	}
 	return event
 }

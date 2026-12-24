@@ -102,7 +102,7 @@ func (r *ReplyAuthorizationRepository) SaveGroupGrant(ctx context.Context, grant
 		if policyResult.Error != nil {
 			return policyResult.Error
 		}
-		if policyResult.RowsAffected == 0 || currentPolicy.Mode == "observe" || currentPolicy.AgentID != grant.AgentID || currentPolicy.Platform != grant.Platform {
+		if policyResult.RowsAffected == 0 || currentPolicy.Mode == "observe" || currentPolicy.AgentID != grant.AgentID || currentPolicy.GroupCode != grant.GroupCode {
 			version := uint(1)
 			if policyResult.RowsAffected != 0 {
 				version = currentPolicy.Version + 1
@@ -110,12 +110,12 @@ func (r *ReplyAuthorizationRepository) SaveGroupGrant(ctx context.Context, grant
 					return err
 				}
 			}
-			policy := model.AgentQualityPolicy{TenantID: tid, Platform: grant.Platform, AccountID: grant.AccountID, Module: "reply", AgentID: grant.AgentID, Version: version, Mode: "enforce", IsCurrent: true, MinScore: 0, ValiditySeconds: 0, BatchWindowSeconds: 0, AllowFallback: false, MaxHubID: 0, ChangedBy: 0, CreatedAt: time.Now().UTC()}
+			policy := model.AgentQualityPolicy{TenantID: tid, GroupCode: grant.GroupCode, AccountID: grant.AccountID, Module: "reply", AgentID: grant.AgentID, Version: version, Mode: "enforce", IsCurrent: true, MinScore: 0, ValiditySeconds: 0, BatchWindowSeconds: 0, AllowFallback: false, MaxHubID: 0, ChangedBy: 0, CreatedAt: time.Now().UTC()}
 			if err := tx.Create(&policy).Error; err != nil {
 				return err
 			}
 		}
-		versions := tx.Model(&model.ReplyGroupGrant{}).Scopes(groupCodeScope(grant.Platform)).Where("tenant_id = ? AND account_id = ? AND group_id = ? AND agent_id = ?", tid, grant.AccountID, grant.GroupID, grant.AgentID).Session(&gorm.Session{})
+		versions := tx.Model(&model.ReplyGroupGrant{}).Scopes(groupCodeScope(grant.GroupCode)).Where("tenant_id = ? AND account_id = ? AND group_id = ? AND agent_id = ?", tid, grant.AccountID, grant.GroupID, grant.AgentID).Session(&gorm.Session{})
 		var latest uint
 		if err := versions.Select("COALESCE(MAX(version), 0)").Scan(&latest).Error; err != nil {
 			return err
@@ -171,7 +171,7 @@ func (r *MessageHubRepository) RecordReplyDispatch(ctx context.Context, outbound
 		}
 		decision := model.ReplyDispatchDecision{
 			TenantID: tid, OutboundHubID: outbound.ID, SourceHubID: source.ID, AccountID: accountID,
-			Platform: outbound.Platform, GroupID: outbound.GroupID, AgentID: agentID,
+			GroupCode: outbound.GroupCode, GroupID: outbound.GroupID, AgentID: agentID,
 			PolicyVersion: policyVersion, Decision: "authorized", Reason: "reply_scope_verified", DeliveryStatus: "generated",
 		}
 		if outbound.IsGroup {
@@ -197,7 +197,7 @@ func (r *MessageHubRepository) RecordReplyDispatch(ctx context.Context, outbound
 }
 
 func (r *MessageHubRepository) FindInboundReplySource(ctx context.Context, outbound *model.MessageHub) (*model.MessageHub, error) {
-	if r == nil || r.db == nil || outbound == nil || outbound.TenantID == 0 || outbound.Platform == "" || outbound.AccountID == "" || outbound.ConversationID == "" {
+	if r == nil || r.db == nil || outbound == nil || outbound.TenantID == 0 || outbound.GroupCode == "" || outbound.AccountID == "" || outbound.ConversationID == "" {
 		return nil, ErrReplyAuthorizationUnavailable
 	}
 	tid, ok := tenant.FromContext(ctx)
@@ -206,7 +206,7 @@ func (r *MessageHubRepository) FindInboundReplySource(ctx context.Context, outbo
 	}
 	var source model.MessageHub
 	err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(groupCodeScope(outbound.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND deleted_at IS NULL AND recalled_at IS NULL", outbound.TenantID, outbound.AccountID, outbound.ConversationID, outbound.Extra["source_message_id"]).
+		Scopes(groupCodeScope(outbound.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND deleted_at IS NULL AND recalled_at IS NULL", outbound.TenantID, outbound.AccountID, outbound.ConversationID, outbound.Extra["source_message_id"]).
 		First(&source).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -227,7 +227,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
 	var source model.MessageHub
-	if err := tx.Scopes(groupCodeScope(outbound.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND status = 'received' AND NOT is_ai_reply AND is_group = ? AND (NOT is_group OR group_id = ?) AND sender_id = ? AND deleted_at IS NULL AND recalled_at IS NULL", tenantID, outbound.AccountID, outbound.ConversationID, sourceMessageID, outbound.IsGroup, outbound.GroupID, outbound.ReceiverID).First(&source).Error; err != nil {
+	if err := tx.Scopes(groupCodeScope(outbound.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND status = 'received' AND NOT is_ai_reply AND is_group = ? AND (NOT is_group OR group_id = ?) AND sender_id = ? AND deleted_at IS NULL AND recalled_at IS NULL", tenantID, outbound.AccountID, outbound.ConversationID, sourceMessageID, outbound.IsGroup, outbound.GroupID, outbound.ReceiverID).First(&source).Error; err != nil {
 		return nil, 0, 0, 0, 0, 0, err
 	}
 	if replyMetadataString(source.Extra, "account_namespace") != replyMetadataString(outbound.Extra, "account_namespace") {
@@ -243,24 +243,14 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 	if outbound.IsGroup && !account.GroupReplyEnabled || !outbound.IsGroup && !account.PrivateReplyEnabled {
 		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
-	if account.ChannelID != 0 {
-		var channel model.Channel
-		if err := tx.Where("id = ? AND (tenant_id = ? OR tenant_id = 0)", account.ChannelID, tenantID).Order("tenant_id DESC").First(&channel).Error; err != nil {
-			return nil, 0, 0, 0, 0, 0, err
-		}
-		if !channel.Enabled || channel.Code != outbound.Platform {
-			return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
-		}
-	} else {
-		groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
-		normalizedPlatform := strings.ToLower(strings.TrimSpace(outbound.Platform))
-		legacyGroup, legacyMatched := channelgroup.ResolveLegacyChannelGroupCode(normalizedPlatform)
-		if groupCode == "" || (normalizedPlatform != groupCode && !(legacyMatched && legacyGroup == groupCode)) {
-			return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
-		}
+	groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
+	normalizedPlatform := strings.ToLower(strings.TrimSpace(outbound.GroupCode))
+	legacyGroup, legacyMatched := channelgroup.ResolveLegacyChannelGroupCode(normalizedPlatform)
+	if groupCode == "" || (normalizedPlatform != groupCode && !(legacyMatched && legacyGroup == groupCode)) {
+		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
 	var policy model.AgentQualityPolicy
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(outbound.Platform)).Where("tenant_id = ? AND account_id = ? AND agent_id = ? AND module = 'reply' AND mode = 'enforce' AND is_current AND version = ?", tenantID, accountID, agentID, policyVersion).First(&policy).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(outbound.GroupCode)).Where("tenant_id = ? AND account_id = ? AND agent_id = ? AND module = 'reply' AND mode = 'enforce' AND is_current AND version = ?", tenantID, accountID, agentID, policyVersion).First(&policy).Error; err != nil {
 		return nil, 0, 0, 0, 0, 0, err
 	}
 	var grantID, grantVersion uint
@@ -271,7 +261,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 			return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 		}
 		var grant model.ReplyGroupGrant
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(outbound.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND agent_id = ? AND group_id = ? AND version = ? AND revoked_at IS NULL", tenantID, grantID, accountID, agentID, outbound.GroupID, grantVersion).First(&grant).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(outbound.GroupCode)).Where("tenant_id = ? AND id = ? AND account_id = ? AND agent_id = ? AND group_id = ? AND version = ? AND revoked_at IS NULL", tenantID, grantID, accountID, agentID, outbound.GroupID, grantVersion).First(&grant).Error; err != nil {
 			return nil, 0, 0, 0, 0, 0, err
 		}
 	}
@@ -284,7 +274,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 		Limit(1).First(&scope).Error; err != nil {
 		return nil, 0, 0, 0, 0, 0, err
 	}
-	if scope.CanonicalAccountID != accountID || scope.Platform != outbound.Platform || scope.AccountID != outbound.AccountID || scope.Namespace != replyMetadataString(outbound.Extra, "account_namespace") || scope.IsGroup != outbound.IsGroup || scope.ConversationID != map[bool]string{true: outbound.GroupID, false: outbound.ConversationID}[outbound.IsGroup] {
+	if scope.CanonicalAccountID != accountID || scope.GroupCode != outbound.GroupCode || scope.AccountID != outbound.AccountID || scope.Namespace != replyMetadataString(outbound.Extra, "account_namespace") || scope.IsGroup != outbound.IsGroup || scope.ConversationID != map[bool]string{true: outbound.GroupID, false: outbound.ConversationID}[outbound.IsGroup] {
 		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
 	var batch model.ReplyMessageBatch
@@ -325,14 +315,14 @@ func (r *ReplyAuthorizationRepository) AuthorizeDispatchHandoff(ctx context.Cont
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tid, outbound.ID).First(&current).Error; err != nil {
 			return err
 		}
-		if current.Platform != outbound.Platform || current.AccountID != outbound.AccountID || current.ConversationID != outbound.ConversationID || current.GroupID != outbound.GroupID || current.IsGroup != outbound.IsGroup || current.Direction != "outbound" || !replyMetadataTrue(current.Extra, "reply_authorization_checked") {
+		if current.GroupCode != outbound.GroupCode || current.AccountID != outbound.AccountID || current.ConversationID != outbound.ConversationID || current.GroupID != outbound.GroupID || current.IsGroup != outbound.IsGroup || current.Direction != "outbound" || !replyMetadataTrue(current.Extra, "reply_authorization_checked") {
 			return ErrReplyAuthorizationUnavailable
 		}
 		source, accountID, agentID, policyVersion, grantID, grantVersion, err := validateReplyDispatchScope(tx, tid, &current)
 		if err != nil {
 			return err
 		}
-		decision := model.ReplyDispatchDecision{TenantID: tid, OutboundHubID: current.ID, SourceHubID: source.ID, AccountID: accountID, Platform: current.Platform, GroupID: current.GroupID, GrantID: grantID, GrantVersion: grantVersion, PolicyVersion: policyVersion, AgentID: agentID, Decision: "authorized", Reason: "reply_scope_verified", DeliveryStatus: "generated"}
+		decision := model.ReplyDispatchDecision{TenantID: tid, OutboundHubID: current.ID, SourceHubID: source.ID, AccountID: accountID, GroupCode: current.GroupCode, GroupID: current.GroupID, GrantID: grantID, GrantVersion: grantVersion, PolicyVersion: policyVersion, AgentID: agentID, Decision: "authorized", Reason: "reply_scope_verified", DeliveryStatus: "generated"}
 		if clarification := replyMetadataString(current.Extra, "reply_authorization_clarification_key"); clarification != "" {
 			decision.ClarificationKey = &clarification
 		}

@@ -10,7 +10,6 @@ import (
 )
 
 // MessageHubPlatformMsgIDMigration v3.82.0（D-9 存储半项，2026-10-24）：
-// message_hub 加可空 platform_msg_id 列 + (platform, account_id, platform_msg_id)
 // 复合索引，并把存量出站行按行键格式回填。
 //
 // 背景（规划 §3.9）：hub 行键 msg_id 是 ContentHash/合成键，不是平台消息号。
@@ -44,7 +43,7 @@ func (m *MessageHubPlatformMsgIDMigration) Name() string {
 }
 
 func (m *MessageHubPlatformMsgIDMigration) Description() string {
-	return "message_hub 加 platform_msg_id 列 + (platform, account_id, platform_msg_id) 索引；存量行按行键格式回填（不能无歧义解析的留空）"
+	return "message_hub 加 platform_msg_id 列 + (group_code, account_id, platform_msg_id) 索引；存量行按行键格式回填（不能无歧义解析的留空）"
 }
 
 func (m *MessageHubPlatformMsgIDMigration) Up(ctx context.Context) error {
@@ -69,12 +68,12 @@ func (m *MessageHubPlatformMsgIDMigration) Up(ctx context.Context) error {
 	// 只判 IS NULL 会让所有"经 ORM 写入的行"永远绕过回填。
 	if err := db.Exec(`
 		UPDATE message_hub SET platform_msg_id = CASE
-			WHEN platform IN ('telegram','feishu')
+			WHEN group_code IN ('telegram','feishu')
 			     AND direction = 'outbound'
 			     AND msg_id LIKE '%-out-%'
 			     AND msg_id NOT LIKE '%mh:%'
 				THEN ltrim((regexp_match(msg_id, '-[^-]+$'))[1], '-')
-			WHEN platform = 'whatsapp'
+			WHEN group_code = 'whatsapp'
 			     AND direction = 'outbound'
 			     AND msg_id NOT LIKE '%mh:%'
 				THEN msg_id
@@ -82,9 +81,9 @@ func (m *MessageHubPlatformMsgIDMigration) Up(ctx context.Context) error {
 		END
 		WHERE (platform_msg_id IS NULL OR platform_msg_id = '')
 		  AND (
-			(platform IN ('telegram','feishu') AND direction = 'outbound'
+			(group_code IN ('telegram','feishu') AND direction = 'outbound'
 			     AND msg_id LIKE '%-out-%' AND msg_id NOT LIKE '%mh:%')
-			OR (platform = 'whatsapp' AND direction = 'outbound' AND msg_id NOT LIKE '%mh:%')
+			OR (group_code = 'whatsapp' AND direction = 'outbound' AND msg_id NOT LIKE '%mh:%')
 		  )`).Error; err != nil {
 		return fmt.Errorf("回填 TG/飞书/WA 平台号失败: %w", err)
 	}
@@ -93,7 +92,7 @@ func (m *MessageHubPlatformMsgIDMigration) Up(ctx context.Context) error {
 		UPDATE message_hub
 		SET platform_msg_id = extra::jsonb ->> 'msgid'
 		WHERE (platform_msg_id IS NULL OR platform_msg_id = '')
-		  AND platform = 'wecom'
+		  AND group_code = 'wecom'
 		  AND direction = 'outbound'
 		  AND extra IS NOT NULL
 		  AND jsonb_typeof(extra::jsonb) = 'object'
@@ -105,7 +104,7 @@ func (m *MessageHubPlatformMsgIDMigration) Up(ctx context.Context) error {
 
 	if err := db.Exec(`
 		CREATE INDEX IF NOT EXISTS idx_hub_platform_msg
-		ON message_hub (platform, account_id, platform_msg_id)`).Error; err != nil {
+		ON message_hub (group_code, account_id, platform_msg_id)`).Error; err != nil {
 		return fmt.Errorf("建 idx_hub_platform_msg 失败: %w", err)
 	}
 	return nil

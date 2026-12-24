@@ -6,8 +6,7 @@ type ReplyGroupGrant struct {
 	TenantID        uint        `gorm:"primaryKey;autoIncrement:false;uniqueIndex:uq_reply_grant_version" json:"-"`
 	ID              uint        `gorm:"primaryKey;autoIncrement" json:"id"`
 	AccountID       uint        `gorm:"not null;uniqueIndex:uq_reply_grant_version" json:"account_id"`
-	Platform        string      `gorm:"type:varchar(32);not null;uniqueIndex:uq_reply_grant_version" json:"platform"`
-	GroupCode       string      `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	GroupCode       string      `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uq_reply_grant_version" json:"group_code"`
 	GroupID         string      `gorm:"type:varchar(256);not null;uniqueIndex:uq_reply_grant_version" json:"group_id"`
 	GroupName       string      `gorm:"type:varchar(256);not null;default:''" json:"group_name"`
 	AgentID         uint        `gorm:"not null;uniqueIndex:uq_reply_grant_version" json:"agent_id"`
@@ -27,7 +26,7 @@ type ReplyDispatchDecision struct {
 	OutboundHubID    uint       `gorm:"not null;uniqueIndex:uni_reply_dispatch_outbound,priority:2" json:"outbound_hub_id"`
 	SourceHubID      uint       `gorm:"not null;index" json:"source_hub_id"`
 	AccountID        uint       `gorm:"not null;index" json:"account_id"`
-	Platform         string     `gorm:"type:varchar(32);not null" json:"platform"`
+	GroupCode        string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	GroupID          string     `gorm:"type:varchar(256);not null" json:"group_id"`
 	GrantID          uint       `gorm:"not null" json:"grant_id"`
 	GrantVersion     uint       `gorm:"not null" json:"grant_version"`

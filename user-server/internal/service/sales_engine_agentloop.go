@@ -140,7 +140,7 @@ func (e *SalesEngine) runAgentLoop(
 	messages := make([]llm.ChatMessage, 0, 4+maxIter*2)
 	messages = append(messages, llm.ChatMessage{
 		Role:    "system",
-		Content: buildAgentSystemPrompt(e.personaWithLang(ctx, req.Config.Persona, targetLang), intent, mem, customer, ragChunks, guard, chainFlowHint) + channelCardPrompt(req.Platform),
+		Content: buildAgentSystemPrompt(e.personaWithLang(ctx, req.Config.Persona, targetLang), intent, mem, customer, ragChunks, guard, chainFlowHint) + channelCardPrompt(req.GroupCode),
 	})
 	messages = append(messages, llm.ChatMessage{
 		Role:    "user",
@@ -574,7 +574,7 @@ func renderRAGReferenceBlock(ragChunks []RAGChunk) string {
 }
 
 func (e *SalesEngine) plainDispatchSystemPrompt(ctx context.Context, req *SalesRequest, targetLang string, ragChunks []RAGChunk) string {
-	return e.personaWithLang(ctx, req.Config.Persona, targetLang) + renderRAGReferenceBlock(ragChunks) + channelCardPrompt(req.Platform) + compactReplyPolicy
+	return e.personaWithLang(ctx, req.Config.Persona, targetLang) + renderRAGReferenceBlock(ragChunks) + channelCardPrompt(req.GroupCode) + compactReplyPolicy
 }
 
 func buildAgentSystemPrompt(persona string, intent *dto.RecognizeResult, mem *model.DialogueMemory, customer *model.Customer, ragChunks []RAGChunk, guard *agentLoopGuard, chainFlowHint string) string {

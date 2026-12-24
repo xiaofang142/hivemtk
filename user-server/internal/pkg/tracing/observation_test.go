@@ -15,7 +15,7 @@ import (
 )
 
 func TestObservation_TemporaryInboundRetainsOnlyMatchingParentTrace(t *testing.T) {
-	parent := &Carrier{TenantID: 18, TraceID: "confirmed-parent-trace", Channel: "douyin", AccountID: "trace-account", ConversationID: "trace-conversation", MsgID: "trace-inbound", Direction: "inbound", AnswerAttempt: 2}
+	parent := &Carrier{TenantID: 18, TraceID: "confirmed-parent-trace", GroupCode: "douyin", AccountID: "trace-account", ConversationID: "trace-conversation", MsgID: "trace-inbound", Direction: "inbound", AnswerAttempt: 2}
 	ctx := WithCarrier(tenant.WithTenantID(context.Background(), 18), parent)
 	for _, tc := range []struct {
 		name   string
@@ -25,7 +25,7 @@ func TestObservation_TemporaryInboundRetainsOnlyMatchingParentTrace(t *testing.T
 		{name: "同消息临时入站继承", want: parent.TraceID},
 		{name: "持久追踪优先", change: func(h *model.MessageHub) { h.TraceID = "persisted-trace" }, want: "persisted-trace"},
 		{name: "租户不同", change: func(h *model.MessageHub) { h.TenantID = 19 }},
-		{name: "渠道不同", change: func(h *model.MessageHub) { h.Platform = "xiaohongshu" }},
+		{name: "渠道不同", change: func(h *model.MessageHub) { h.GroupCode = "xiaohongshu" }},
 		{name: "账号不同", change: func(h *model.MessageHub) { h.AccountID = "other-account" }},
 		{name: "会话不同", change: func(h *model.MessageHub) { h.ConversationID = "other-conversation" }},
 		{name: "消息不同", change: func(h *model.MessageHub) { h.MsgID = "other-inbound" }},
@@ -34,7 +34,7 @@ func TestObservation_TemporaryInboundRetainsOnlyMatchingParentTrace(t *testing.T
 		{name: "不是入站", change: func(h *model.MessageHub) { h.Direction = "outbound" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &model.MessageHub{TenantID: 18, Platform: parent.Channel, AccountID: parent.AccountID, ConversationID: parent.ConversationID, MsgID: parent.MsgID, Direction: "inbound"}
+			h := &model.MessageHub{TenantID: 18, GroupCode: parent.GroupCode, AccountID: parent.AccountID, ConversationID: parent.ConversationID, MsgID: parent.MsgID, Direction: "inbound"}
 			if tc.change != nil {
 				tc.change(h)
 			}
@@ -56,7 +56,7 @@ func TestObservation_ClaimBatchReadIsBoundedAndTenantSafe(t *testing.T) {
 			claimed := time.Now().Add(-time.Second)
 			hubs := []*model.MessageHub{}
 			for i := 0; i < 3; i++ {
-				hubs = append(hubs, &model.MessageHub{ID: uint(i + 1), TenantID: 18, Platform: "douyin", AccountID: "batch-account", ConversationID: "batch-conv", MsgID: string(rune('a' + i)), Direction: "outbound", PushAttempts: 1, ClaimedAt: &claimed})
+				hubs = append(hubs, &model.MessageHub{ID: uint(i + 1), TenantID: 18, GroupCode: "douyin", AccountID: "batch-account", ConversationID: "batch-conv", MsgID: string(rune('a' + i)), Direction: "outbound", PushAttempts: 1, ClaimedAt: &claimed})
 			}
 			if name == "错误租户不记录" {
 				hubs[2].TenantID = 19
@@ -208,13 +208,13 @@ func TestObservation_CredentialPluralAndNestedJSON(t *testing.T) {
 }
 
 func TestObservation_CarrierRejectsCrossTenantAndMissingScope(t *testing.T) {
-	parent := &Carrier{Channel: "douyin", AccountID: "same-account", ConversationID: "same-conv", TurnID: BusinessTurnID(18, "douyin", "same-account", "same-conv", "in"), AnswerAttempt: 2}
+	parent := &Carrier{GroupCode: "douyin", AccountID: "same-account", ConversationID: "same-conv", TurnID: BusinessTurnID(18, "douyin", "same-account", "same-conv", "in"), AnswerAttempt: 2}
 	ctx := WithCarrier(tenant.WithTenantID(context.Background(), 18), parent)
-	other := &model.MessageHub{TenantID: 19, Platform: "douyin", AccountID: "same-account", ConversationID: "same-conv", Direction: "outbound"}
+	other := &model.MessageHub{TenantID: 19, GroupCode: "douyin", AccountID: "same-account", ConversationID: "same-conv", Direction: "outbound"}
 	if c := CarrierForHub(ctx, other); c.TurnID != "" || c.AnswerAttempt != 0 {
 		t.Fatal("不同租户的同名会话不能借用父轮次")
 	}
-	missing := &model.MessageHub{TenantID: 18, Platform: "douyin", Direction: "outbound", Extra: model.JSONMap{"turn_id": parent.TurnID, "answer_attempt": 2}}
+	missing := &model.MessageHub{TenantID: 18, GroupCode: "douyin", Direction: "outbound", Extra: model.JSONMap{"turn_id": parent.TurnID, "answer_attempt": 2}}
 	if c := CarrierForHub(ctx, missing); c.TurnID != "" || c.AnswerAttempt != 0 {
 		t.Fatal("缺失账号或会话必须保留未知轮次")
 	}
@@ -224,18 +224,18 @@ func TestObservation_DownlinkRecordsEachClaimInScope(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageTrace{})
 	ctx := tenant.WithTenantID(context.Background(), 18)
 	claimed := time.Now().Add(-time.Second)
-	hub := &model.MessageHub{ID: 123, TenantID: 18, Platform: "douyin", AccountID: "fetch-account", ConversationID: "fetch-conv", MsgID: "same-fetch-id", Direction: "outbound", PushAttempts: 1, ClaimedAt: &claimed, TraceID: "fetch-trace", Extra: model.JSONMap{"turn_id": BusinessTurnID(18, "douyin", "fetch-account", "fetch-conv", "in"), "answer_attempt": 1}}
-	RecordDownlinkFetchBatch(ctx, hub.Platform, hub.AccountID, []*model.MessageHub{hub})
-	RecordDownlinkFetchBatch(ctx, hub.Platform, hub.AccountID, []*model.MessageHub{hub})
+	hub := &model.MessageHub{ID: 123, TenantID: 18, GroupCode: "douyin", AccountID: "fetch-account", ConversationID: "fetch-conv", MsgID: "same-fetch-id", Direction: "outbound", PushAttempts: 1, ClaimedAt: &claimed, TraceID: "fetch-trace", Extra: model.JSONMap{"turn_id": BusinessTurnID(18, "douyin", "fetch-account", "fetch-conv", "in"), "answer_attempt": 1}}
+	RecordDownlinkFetchBatch(ctx, hub.GroupCode, hub.AccountID, []*model.MessageHub{hub})
+	RecordDownlinkFetchBatch(ctx, hub.GroupCode, hub.AccountID, []*model.MessageHub{hub})
 	hub.PushAttempts = 2
 	next := claimed.Add(time.Second)
 	hub.ClaimedAt = &next
-	RecordDownlinkFetchBatch(ctx, hub.Platform, hub.AccountID, []*model.MessageHub{hub})
+	RecordDownlinkFetchBatch(ctx, hub.GroupCode, hub.AccountID, []*model.MessageHub{hub})
 	other := *hub
 	other.AccountID = "other-account"
 	other.ConversationID = "other-conv"
 	other.PushAttempts = 1
-	RecordDownlinkFetchBatch(ctx, other.Platform, other.AccountID, []*model.MessageHub{&other})
+	RecordDownlinkFetchBatch(ctx, other.GroupCode, other.AccountID, []*model.MessageHub{&other})
 	var rows []model.MessageTrace
 	if err := database.Where("node = ?", NodeDownlinkFetch).Order("id").Find(&rows).Error; err != nil {
 		t.Fatal(err)

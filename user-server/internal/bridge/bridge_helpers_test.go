@@ -108,7 +108,7 @@ func TestHistoryItemToEvent_ToChannelConversion(t *testing.T) {
 		&HTTPIngestMessage{Channel: "douyin", AccountID: "a", ConversationID: "c"},
 		&HistoryItem{EventID: "x", Content: "hi", Timestamp: time.Now().UnixMilli(), Direction: "inbound"},
 	)
-	if ev.Channel != "douyin" {
-		t.Fatalf("渠道应保持 web 变体: %q", ev.Channel)
+	if ev.GroupCode != "sagex" {
+		t.Fatalf("渠道应归一为分组编码: %q", ev.GroupCode)
 	}
 }

@@ -237,7 +237,7 @@ func TestSmartCS03_PublishedFAQRow_RecalledViaAgentCtx(t *testing.T) {
 
 	// 格①：A 租户智能体命中 A 的标准答案，引用可追溯。
 	res, err := orch.HandleIncomingWithAgent(ctxA, &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 		Content: cs03Question, MessageID: "cs03-msg-faq-1",
 	}, &dto.AgentContext{AgentID: cs03AgentFAQ, EnableRAG: true, RAGTopK: 3})
 	if err != nil {
@@ -270,7 +270,7 @@ func TestSmartCS03_PublishedFAQRow_RecalledViaAgentCtx(t *testing.T) {
 
 	// 格②：B 租户同关键词 → B 自己的答案；直接调检索层断言 A 智能体看不见 B 行。
 	resB, err := orch.HandleIncomingWithAgent(ctxB, &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccB, SenderID: cs03CustB,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccB, SenderID: cs03CustB,
 		Content: cs03Question, MessageID: "cs03-msg-faq-2",
 	}, &dto.AgentContext{AgentID: cs03AgentFAQB, EnableRAG: true, RAGTopK: 3})
 	if err != nil {
@@ -348,7 +348,7 @@ func TestSmartCS03_FAQThresholdBoundary_EqualityRecalls(t *testing.T) {
 
 	// 真库相邻上界 → 命中，编排仍带真实知识行。
 	resEq, err := orch.HandleIncomingWithAgent(ctxA, &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 		Content: cs03Question, MessageID: "cs03-msg-eq-1",
 	}, &dto.AgentContext{AgentID: cs03AgentEq, EnableRAG: true})
 	if err != nil {
@@ -360,7 +360,7 @@ func TestSmartCS03_FAQThresholdBoundary_EqualityRecalls(t *testing.T) {
 
 	// 低于阈值 → 不命中，落到正常链（本夹具 RAG 无命中 → 通用回复，无 FAQ 答案）。
 	resLt, err := orch.HandleIncomingWithAgent(ctxA, &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA + "-lower-bound",
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA + "-lower-bound",
 		Content: cs03Question, MessageID: "cs03-msg-lt-1",
 	}, &dto.AgentContext{AgentID: cs03AgentLt, EnableRAG: true})
 	if err != nil {
@@ -423,7 +423,7 @@ func TestSmartCS03_AgentCtxRagProductIDs_RealKBRecall(t *testing.T) {
 	orch := NewSmartCSOrchestrator(engine, &OrchestratorConfig{ConfidenceThreshold: 0.7, EnableAutoReply: true, MaxAIConsecutive: 10}, nil)
 	ctxIn := func(msg, msgID string) *IncomingContext {
 		return &IncomingContext{
-			Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+			GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 			Content: msg, MessageID: msgID,
 		}
 	}
@@ -581,7 +581,7 @@ func (f *cs03CacheFixture) send(t *testing.T, msgID string) *HandleResult {
 func (f *cs03CacheFixture) sendForCustomer(t *testing.T, msgID, customerID string) *HandleResult {
 	t.Helper()
 	res, err := f.orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: customerID,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: customerID,
 		Content: cs03Question, MessageID: msgID,
 	}, &dto.AgentContext{AgentID: f.agentID, EnableRAG: true})
 	if err != nil {
@@ -710,7 +710,7 @@ func TestSmartCS03_Boundary_NoCandidate_EmbeddingError_HonestDegradation(t *test
 		fakeIntentRecognizer{}, fakeMemory{}, fakeSOP{}, rag, fakeScript{}, fakeCustomerLookup{})
 	orch := NewSmartCSOrchestrator(engine, &OrchestratorConfig{ConfidenceThreshold: 0.7, EnableAutoReply: true, MaxAIConsecutive: 10}, nil)
 	res, err := orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 		Content: cs03Question, MessageID: "cs03-msg-bnd-nocand",
 	}, &dto.AgentContext{AgentID: 9601, EnableRAG: true})
 	if err != nil {
@@ -754,7 +754,7 @@ func TestSmartCS03_Boundary_NoCandidate_EmbeddingError_HonestDegradation(t *test
 		ragcache.NewPGAnswerCacheStore(database2), ragcache.NewPGKBMetaReader(database2), 0, 0),
 		cs03DetEmbedder{err: fmt.Errorf("cs03: embedding unavailable")})
 	res2, err := orch2.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 		Content: cs03Question, MessageID: "cs03-msg-bnd-emberr",
 	}, &dto.AgentContext{AgentID: agentID, EnableRAG: true})
 	if err != nil {
@@ -787,7 +787,7 @@ func TestSmartCS03_Boundary_LLMUnavailable_RagFallbackProvenance(t *testing.T) {
 		fakeIntentRecognizer{}, fakeMemory{}, fakeSOP{}, rag, fakeScript{}, fakeCustomerLookup{})
 	orch := NewSmartCSOrchestrator(engine, &OrchestratorConfig{ConfidenceThreshold: 0.7, EnableAutoReply: true, MaxAIConsecutive: 10}, nil)
 	res, err := orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 		Content: cs03Question, MessageID: "cs03-msg-bnd-llmerr",
 	}, &dto.AgentContext{AgentID: 9602, EnableRAG: true})
 	if err != nil {
@@ -824,7 +824,7 @@ func TestSmartCS03_Boundary_EmptyReply_Degraded_CtxCancel_EngineFault(t *testing
 		fakeIntentRecognizer{}, fakeMemory{}, fakeSOP{}, rag, fakeScript{}, fakeCustomerLookup{})
 	orch := NewSmartCSOrchestrator(engine, &OrchestratorConfig{ConfidenceThreshold: 0.7, EnableAutoReply: true, MaxAIConsecutive: 10}, nil)
 	res, err := orch.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA,
 		Content: cs03QuestionEmptyOnly, MessageID: "cs03-msg-bnd-empty",
 	}, &dto.AgentContext{AgentID: 9603, EnableRAG: true})
 	if err != nil {
@@ -854,7 +854,7 @@ func TestSmartCS03_Boundary_EmptyReply_Degraded_CtxCancel_EngineFault(t *testing
 	ctxCanceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := orch2.HandleIncomingWithAgent(ctxCanceled, &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "cs03-openid-cancel",
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "cs03-openid-cancel",
 		Content: cs03Question, MessageID: "cs03-msg-bnd-cancel",
 	}, &dto.AgentContext{AgentID: 9604, EnableRAG: true}); err == nil {
 		t.Fatal("ctx 已取消应返回错误（不伪造成功）")
@@ -881,7 +881,7 @@ func TestSmartCS03_Boundary_EmptyReply_Degraded_CtxCancel_EngineFault(t *testing
 	SetSalesEngineHandleFault(func(*SalesRequest) error { return errCs03Fault })
 	t.Cleanup(func() { SetSalesEngineHandleFault(nil) })
 	res3, err := orch3.HandleIncomingWithAgent(context.Background(), &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "cs03-openid-fault",
+		GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "cs03-openid-fault",
 		Content: cs03Question, MessageID: "cs03-msg-bnd-fault",
 	}, &dto.AgentContext{AgentID: 9605, EnableRAG: true})
 	if err != nil {

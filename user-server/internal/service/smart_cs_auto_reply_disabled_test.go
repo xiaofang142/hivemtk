@@ -29,7 +29,7 @@ func TestSmartCSOrchestrator_DisabledAutoReplySuppressesCachedAnswer(t *testing.
 	fixture := cs03NewCacheFixture(t, cs03DetEmbedder{}, .9)
 	ctx := context.Background()
 	incoming := &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: "disabled-cache-customer",
+		GroupCode: normalizeServiceGroupCode(model.PlatformDouyin), AccountID: cs03AccA, SenderID: "disabled-cache-customer",
 		Content: cs03Question, MessageID: "disabled-cache-message",
 	}
 	agent := &AgentContext{AgentID: fixture.agentID, EnableRAG: true}
@@ -98,7 +98,7 @@ func TestSmartCSOrchestrator_DisabledAutoReplyStopsWebhookDelivery(t *testing.T)
 			hub.TenantID = c01TenantA
 			releaseReplyClaimForTest(t, hub.MsgID)
 			incoming := &IncomingContext{
-				Platform: model.PlatformDouyin, AccountID: hub.AccountID, SenderID: hub.SenderID,
+				GroupCode: normalizeServiceGroupCode(model.PlatformDouyin), AccountID: hub.AccountID, SenderID: hub.SenderID,
 				MessageID: hub.MsgID, ConversationID: hub.ConversationID, Content: hub.Content, NoFastpath: true,
 			}
 			agent := boundReplyAgentForTest(t, webhook, ctx, ChannelDouyin, hub.AccountID, false)

@@ -23,7 +23,7 @@ func TestSupplyChainConfigRepository_ListBindingsIncludesSharedChannelCode(t *te
 		t.Fatal(err)
 	}
 	account := model.ChannelAccount{
-		TenantID: 7, ChannelID: sharedChannel.ID, Name: "共享渠道账号", Type: "dm", Status: 1,
+		TenantID: 7, GroupCode: "feishu", Name: "共享渠道账号", Type: "dm", Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "shared-channel-binding-account",
 	}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {

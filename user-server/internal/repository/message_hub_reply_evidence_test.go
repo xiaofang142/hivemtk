@@ -30,13 +30,13 @@ func TestHasUnrepliedCustomerMessageFollowActionEvidence(t *testing.T) {
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
 			conversationID := "reply-evidence-" + scenario.name
-			inbound := model.MessageHub{Platform: "xiaohongshu", AccountID: "13", ConversationID: conversationID, MsgID: "inbound", Direction: "inbound", MsgType: "text", Content: "question", SentAt: now.Add(-scenario.inboundAge)}
+			inbound := model.MessageHub{GroupCode: "xiaohongshu", AccountID: "13", ConversationID: conversationID, MsgID: "inbound", Direction: "inbound", MsgType: "text", Content: "question", SentAt: now.Add(-scenario.inboundAge)}
 			if err := database.Create(&inbound).Error; err != nil {
 				t.Fatal(err)
 			}
 			if scenario.reply != nil {
 				reply := *scenario.reply
-				reply.Platform = inbound.Platform
+				reply.GroupCode = inbound.GroupCode
 				if reply.AccountID == "" {
 					reply.AccountID = inbound.AccountID
 				}
@@ -48,11 +48,11 @@ func TestHasUnrepliedCustomerMessageFollowActionEvidence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			followAction := model.MessageHub{Platform: inbound.Platform, AccountID: inbound.AccountID, ConversationID: conversationID, MsgID: "follow", Direction: "outbound", MsgType: "follow_user", Status: "pending", SentAt: now.Add(-10 * time.Second)}
+			followAction := model.MessageHub{GroupCode: inbound.GroupCode, AccountID: inbound.AccountID, ConversationID: conversationID, MsgID: "follow", Direction: "outbound", MsgType: "follow_user", Status: "pending", SentAt: now.Add(-10 * time.Second)}
 			if err := database.Create(&followAction).Error; err != nil {
 				t.Fatal(err)
 			}
-			unreplied, withinTime, err := repository.HasUnrepliedCustomerMessage(context.Background(), conversationID, 5*time.Minute, MessageHubConversationScope{Platform: inbound.Platform, AccountID: inbound.AccountID})
+			unreplied, withinTime, err := repository.HasUnrepliedCustomerMessage(context.Background(), conversationID, 5*time.Minute, MessageHubConversationScope{GroupCode: inbound.GroupCode, AccountID: inbound.AccountID})
 			if err != nil {
 				t.Fatal(err)
 			}

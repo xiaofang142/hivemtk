@@ -35,7 +35,7 @@ func TestMessageHubHistory_AccountScope(t *testing.T) {
 		{52, "telegram", "11", "inbound", "member-a", true},
 		{51, "qq", "11", "inbound", "member-a", true},
 	} {
-		row := model.MessageHub{TenantID: input.tenant, Platform: input.platform, AccountID: input.account,
+		row := model.MessageHub{TenantID: input.tenant, GroupCode: input.platform, AccountID: input.account,
 			MsgID: fmt.Sprintf("scope-%d", i), ConversationID: "same", IsGroup: input.group,
 			Direction: input.direction, SenderID: input.sender, ReceiverID: "peer", Content: fmt.Sprintf("content-%d", i), SentAt: now}
 		if input.group {
@@ -46,7 +46,7 @@ func TestMessageHubHistory_AccountScope(t *testing.T) {
 		}
 	}
 	t.Run("private", func(t *testing.T) {
-		rows, err := repo.ListRecentByConversation(ctx, MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"11"}}, "same", 20)
+		rows, err := repo.ListRecentByConversation(ctx, MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"11"}}, "same", 20)
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("私聊应仅含 A 的双向两条，实际 %d err=%v", len(rows), err)
 		}
@@ -55,7 +55,7 @@ func TestMessageHubHistory_AccountScope(t *testing.T) {
 		}
 	})
 	t.Run("group", func(t *testing.T) {
-		rows, err := repo.ListRecentByGroup(ctx, MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"11"}, IsGroup: true}, "same-group", 20)
+		rows, err := repo.ListRecentByGroup(ctx, MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"11"}, IsGroup: true}, "same-group", 20)
 		if err != nil || len(rows) != 3 {
 			t.Fatalf("群历史应仅含 A 的全部三名成员，实际 %d err=%v", len(rows), err)
 		}
@@ -78,7 +78,7 @@ func TestMessageHubHistory_SenderFallback(t *testing.T) {
 		{51, "11", "", "group", "peer", "self"},
 		{52, "11", "", "", "peer", "self"},
 	} {
-		row := model.MessageHub{TenantID: input.tid, Platform: "telegram", AccountID: input.account,
+		row := model.MessageHub{TenantID: input.tid, GroupCode: "telegram", AccountID: input.account,
 			MsgID: fmt.Sprintf("peer-%d", i), ConversationID: input.conversation, GroupID: input.group,
 			IsGroup: input.group != "", SenderID: input.sender, ReceiverID: input.receiver, Direction: "inbound", SentAt: time.Now()}
 		if i == 1 {
@@ -88,7 +88,7 @@ func TestMessageHubHistory_SenderFallback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	scope := MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"11"}}
+	scope := MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"11"}}
 	rows, err := repo.ListRecentBySender(ctx, scope, "peer", 20)
 	if err != nil || len(rows) != 2 || rows[0].Direction != "outbound" {
 		t.Fatalf("兜底应只读同账号无会话的双向消息，实际 %+v err=%v", rows, err)
@@ -104,7 +104,7 @@ func TestMessageHubHistory_RejectIncompleteScope(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{})
 	repo := NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.OnlyTenant(context.Background(), 51)
-	valid := MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"11"}}
+	valid := MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"11"}}
 	for _, tc := range []struct {
 		name  string
 		ctx   context.Context
@@ -113,8 +113,8 @@ func TestMessageHubHistory_RejectIncompleteScope(t *testing.T) {
 		{"no-tenant", context.Background(), valid},
 		{"system", tenant.WithSystemScope(ctx), valid},
 		{"no-platform", ctx, MessageHubHistoryScope{AccountIDs: []string{"11"}}},
-		{"no-account", ctx, MessageHubHistoryScope{Platform: "telegram"}},
-		{"blank-account", ctx, MessageHubHistoryScope{Platform: "telegram", AccountIDs: []string{"11", " "}}},
+		{"no-account", ctx, MessageHubHistoryScope{GroupCode: "telegram"}},
+		{"blank-account", ctx, MessageHubHistoryScope{GroupCode: "telegram", AccountIDs: []string{"11", " "}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if rows, err := repo.ListRecentByConversation(tc.ctx, tc.scope, "same", 20); !errors.Is(err, ErrMessageHubHistoryScope) || len(rows) != 0 {
@@ -130,13 +130,13 @@ func TestMessageHubHistory_RecentCustomerMessagesKeepsTriggerScopeAndAuthor(t *t
 	ctx := tenant.OnlyTenant(context.Background(), 51)
 	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	rows := []model.MessageHub{
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "older", MsgID: "context-private-1", SentAt: occurredAt.Add(-2 * time.Minute), OccurredAt: timePointer(occurredAt.Add(-2 * time.Minute))},
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "reply", MsgID: "context-private-2", SentAt: occurredAt.Add(-time.Minute), OccurredAt: timePointer(occurredAt.Add(-time.Minute))},
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "trigger", MsgID: "context-private-3", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)},
-		{TenantID: 51, Platform: "telegram", AccountID: "22", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other account", MsgID: "context-private-4", SentAt: occurredAt},
-		{TenantID: 52, Platform: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other tenant", MsgID: "context-private-5", SentAt: occurredAt},
-		{TenantID: 51, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other platform", MsgID: "context-private-6", SentAt: occurredAt},
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "other conversation", Direction: "inbound", SenderID: "customer", Content: "other conversation", MsgID: "context-private-7", SentAt: occurredAt},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "older", MsgID: "context-private-1", SentAt: occurredAt.Add(-2 * time.Minute), OccurredAt: timePointer(occurredAt.Add(-2 * time.Minute))},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "reply", MsgID: "context-private-2", SentAt: occurredAt.Add(-time.Minute), OccurredAt: timePointer(occurredAt.Add(-time.Minute))},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "trigger", MsgID: "context-private-3", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "22", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other account", MsgID: "context-private-4", SentAt: occurredAt},
+		{TenantID: 52, GroupCode: "telegram", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other tenant", MsgID: "context-private-5", SentAt: occurredAt},
+		{TenantID: 51, GroupCode: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", Content: "other platform", MsgID: "context-private-6", SentAt: occurredAt},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: "other conversation", Direction: "inbound", SenderID: "customer", Content: "other conversation", MsgID: "context-private-7", SentAt: occurredAt},
 	}
 	for index := range rows {
 		if err := database.WithContext(tenant.OnlyTenant(context.Background(), rows[index].TenantID)).Create(&rows[index]).Error; err != nil {
@@ -151,11 +151,11 @@ func TestMessageHubHistory_RecentCustomerMessagesKeepsTriggerScopeAndAuthor(t *t
 		t.Fatalf("历史查询应按最新优先稳定排序且只包含允许来源: %+v", privateMessages)
 	}
 
-	groupOrigin := model.MessageHub{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: "group-conversation", GroupID: "group-1", IsGroup: true, Direction: "inbound", SenderID: "member-a", Content: "group trigger", MsgID: "context-group-trigger", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)}
+	groupOrigin := model.MessageHub{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: "group-conversation", GroupID: "group-1", IsGroup: true, Direction: "inbound", SenderID: "member-a", Content: "group trigger", MsgID: "context-group-trigger", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)}
 	groupRows := []model.MessageHub{
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "inbound", SenderID: "member-a", Content: "same author history", MsgID: "context-group-same-author", SentAt: occurredAt.Add(-time.Minute)},
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "inbound", SenderID: "member-b", Content: "other author", MsgID: "context-group-other-author", SentAt: occurredAt.Add(-2 * time.Minute)},
-		{TenantID: 51, Platform: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "outbound", SenderID: "agent", Content: "group outbound", MsgID: "context-group-outbound", SentAt: occurredAt.Add(-3 * time.Minute)},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "inbound", SenderID: "member-a", Content: "same author history", MsgID: "context-group-same-author", SentAt: occurredAt.Add(-time.Minute)},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "inbound", SenderID: "member-b", Content: "other author", MsgID: "context-group-other-author", SentAt: occurredAt.Add(-2 * time.Minute)},
+		{TenantID: 51, GroupCode: "telegram", AccountID: "11", ConversationID: groupOrigin.ConversationID, GroupID: groupOrigin.GroupID, IsGroup: true, Direction: "outbound", SenderID: "agent", Content: "group outbound", MsgID: "context-group-outbound", SentAt: occurredAt.Add(-3 * time.Minute)},
 	}
 	for index := range groupRows {
 		if err := database.WithContext(ctx).Create(&groupRows[index]).Error; err != nil {
@@ -182,9 +182,9 @@ func TestMessageHubHistory_InboundCustomerMessagesExcludeOutboundAndPreserveLimi
 	ctx := tenant.OnlyTenant(context.Background(), 53)
 	occurredAt := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
 	rows := []model.MessageHub{
-		{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "old inbound", MsgID: "inbound-1", SentAt: occurredAt.Add(-time.Hour), OccurredAt: timePointer(occurredAt.Add(-time.Hour))},
-		{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "bot reply", MsgID: "outbound-1", SentAt: occurredAt.Add(-30 * time.Minute), OccurredAt: timePointer(occurredAt.Add(-30 * time.Minute))},
-		{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "trigger", MsgID: "inbound-2", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)},
+		{TenantID: 53, GroupCode: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "old inbound", MsgID: "inbound-1", SentAt: occurredAt.Add(-time.Hour), OccurredAt: timePointer(occurredAt.Add(-time.Hour))},
+		{TenantID: 53, GroupCode: "wechat", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "bot reply", MsgID: "outbound-1", SentAt: occurredAt.Add(-30 * time.Minute), OccurredAt: timePointer(occurredAt.Add(-30 * time.Minute))},
+		{TenantID: 53, GroupCode: "wechat", AccountID: "11", ConversationID: "private", Direction: "inbound", SenderID: "customer", ReceiverID: "agent", Content: "trigger", MsgID: "inbound-2", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)},
 	}
 	for index := range rows {
 		if err := database.WithContext(ctx).Create(&rows[index]).Error; err != nil {
@@ -192,7 +192,7 @@ func TestMessageHubHistory_InboundCustomerMessagesExcludeOutboundAndPreserveLimi
 		}
 	}
 	for index := 0; index < 100; index++ {
-		row := model.MessageHub{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "filler", MsgID: fmt.Sprintf("outbound-filler-%d", index), SentAt: occurredAt.Add(time.Duration(index+1) * time.Second), OccurredAt: timePointer(occurredAt.Add(time.Duration(index+1) * time.Second))}
+		row := model.MessageHub{TenantID: 53, GroupCode: "wechat", AccountID: "11", ConversationID: "private", Direction: "outbound", SenderID: "agent", ReceiverID: "customer", Content: "filler", MsgID: fmt.Sprintf("outbound-filler-%d", index), SentAt: occurredAt.Add(time.Duration(index+1) * time.Second), OccurredAt: timePointer(occurredAt.Add(time.Duration(index+1) * time.Second))}
 		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -204,11 +204,11 @@ func TestMessageHubHistory_InboundCustomerMessagesExcludeOutboundAndPreserveLimi
 	if messages[0].ID != rows[2].ID || messages[1].ID != rows[0].ID {
 		t.Fatalf("unexpected inbound-only ordering: %+v", messages)
 	}
-	groupOrigin := model.MessageHub{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "group", GroupID: "g1", IsGroup: true, Direction: "inbound", SenderID: "member", ReceiverID: "group", Content: "group trigger", MsgID: "group-inbound", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)}
+	groupOrigin := model.MessageHub{TenantID: 53, GroupCode: "wechat", AccountID: "11", ConversationID: "group", GroupID: "g1", IsGroup: true, Direction: "inbound", SenderID: "member", ReceiverID: "group", Content: "group trigger", MsgID: "group-inbound", SentAt: occurredAt, OccurredAt: timePointer(occurredAt)}
 	if err := database.WithContext(ctx).Create(&groupOrigin).Error; err != nil {
 		t.Fatal(err)
 	}
-	groupOther := model.MessageHub{TenantID: 53, Platform: "wechat", AccountID: "11", ConversationID: "group", GroupID: "g1", IsGroup: true, Direction: "inbound", SenderID: "other", ReceiverID: "group", Content: "other member", MsgID: "group-other", SentAt: occurredAt.Add(-time.Minute), OccurredAt: timePointer(occurredAt.Add(-time.Minute))}
+	groupOther := model.MessageHub{TenantID: 53, GroupCode: "wechat", AccountID: "11", ConversationID: "group", GroupID: "g1", IsGroup: true, Direction: "inbound", SenderID: "other", ReceiverID: "group", Content: "other member", MsgID: "group-other", SentAt: occurredAt.Add(-time.Minute), OccurredAt: timePointer(occurredAt.Add(-time.Minute))}
 	if err := database.WithContext(ctx).Create(&groupOther).Error; err != nil {
 		t.Fatal(err)
 	}

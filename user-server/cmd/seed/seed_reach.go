@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -162,7 +163,7 @@ func (s *reachSeeder) buildPipelines() []model.ReachPipeline {
 		{
 			Name:         "企微全渠道触达Pipeline " + seedTag,
 			Description:  "覆盖企微全渠道的9步触达流程，包括筛选→执行→反馈→优化",
-			Channel:      "wecom",
+			GroupCode:    "wecom",
 			Steps:        model.JSONArray{s.pipelineStep(1, "筛选客户", "filter"), s.pipelineStep(2, "发送消息", "send"), s.pipelineStep(3, "等待回复", "wait"), s.pipelineStep(4, "处理回复", "process"), s.pipelineStep(5, "升级人工", "escalate")},
 			RetryPolicy:  model.JSONMap{"max_retry": 3, "interval": "5m"},
 			RateLimit:    model.JSONMap{"per_minute": 100, "per_day": 10000},
@@ -175,7 +176,7 @@ func (s *reachSeeder) buildPipelines() []model.ReachPipeline {
 		{
 			Name:         "邮件营销Pipeline " + seedTag,
 			Description:  "邮件营销触达，包含模板渲染+退订处理+跟踪",
-			Channel:      "email",
+			GroupCode:    "email",
 			Steps:        model.JSONArray{s.pipelineStep(1, "选择模板", "template"), s.pipelineStep(2, "渲染内容", "render"), s.pipelineStep(3, "SMTP发送", "send"), s.pipelineStep(4, "跟踪打开", "track")},
 			RetryPolicy:  model.JSONMap{"max_retry": 2, "interval": "30m"},
 			RateLimit:    model.JSONMap{"per_minute": 50, "per_day": 5000},
@@ -188,7 +189,7 @@ func (s *reachSeeder) buildPipelines() []model.ReachPipeline {
 		{
 			Name:         "短信通知Pipeline " + seedTag,
 			Description:  "短信通知触达，含阿里云/腾讯云/华为云多通道支持",
-			Channel:      "sms",
+			GroupCode:    "sms",
 			Steps:        model.JSONArray{s.pipelineStep(1, "选择通道", "select_provider"), s.pipelineStep(2, "签名校验", "verify"), s.pipelineStep(3, "发送短信", "send"), s.pipelineStep(4, "状态回执", "receipt")},
 			RetryPolicy:  model.JSONMap{"max_retry": 3, "interval": "1m"},
 			RateLimit:    model.JSONMap{"per_minute": 200, "per_day": 20000},
@@ -201,7 +202,7 @@ func (s *reachSeeder) buildPipelines() []model.ReachPipeline {
 		{
 			Name:         "抖音私信触达Pipeline " + seedTag,
 			Description:  "抖音私信+卡片触达，覆盖短视频粉丝",
-			Channel:      "douyin",
+			GroupCode:    "sagex",
 			Steps:        model.JSONArray{s.pipelineStep(1, "粉丝筛选", "filter"), s.pipelineStep(2, "卡片发送", "send_card"), s.pipelineStep(3, "互动跟踪", "track")},
 			RetryPolicy:  model.JSONMap{"max_retry": 2, "interval": "10m"},
 			RateLimit:    model.JSONMap{"per_minute": 30, "per_day": 1000},
@@ -214,7 +215,7 @@ func (s *reachSeeder) buildPipelines() []model.ReachPipeline {
 		{
 			Name:         "小红书种草Pipeline " + seedTag,
 			Description:  "小红书种草+引流，含笔记触达和私信跟进",
-			Channel:      "xiaohongshu",
+			GroupCode:    "sagex",
 			Steps:        model.JSONArray{s.pipelineStep(1, "笔记发布", "publish"), s.pipelineStep(2, "互动引导", "engage"), s.pipelineStep(3, "私信转化", "message")},
 			RetryPolicy:  model.JSONMap{"max_retry": 1, "interval": "1h"},
 			RateLimit:    model.JSONMap{"per_minute": 20, "per_day": 500},
@@ -262,7 +263,7 @@ func (s *reachSeeder) buildReachJobs(pipelines []model.ReachPipeline, ctx *SeedC
 		}
 		job := model.ReachJob{
 			PipelineID:   p.ID,
-			Channel:      p.Channel,
+			GroupCode:    p.GroupCode,
 			CustomerID:   customerID,
 			AccountID:    fmt.Sprintf("seed-account-%d", i+1),
 			Payload:      model.JSONMap{"seed": seedTag, "title": fmt.Sprintf("触达任务#%d", i+1), "content": "开源动态与教程分享"},
@@ -318,7 +319,7 @@ func (s *reachSeeder) buildInboxConversations(ctx *SeedContext) []model.InboxCon
 			conversationID = ctx.SessionIDs[i%len(ctx.SessionIDs)]
 		}
 		conv := model.InboxConversation{
-			Platform:           platform,
+			GroupCode:          channelgroup.LegacyChannelGroupCode(platform),
 			AccountID:          fmt.Sprintf("seed-account-%d", i+1),
 			CustomerID:         customerID,
 			CustomerName:       fmt.Sprintf("客户%d号", i+1),
@@ -429,7 +430,7 @@ func (s *reachSeeder) buildInboxAssignments(convs []model.InboxConversation, ctx
 		}
 		a := model.InboxAssignment{
 			ConversationID: conv.ID,
-			Platform:       conv.Platform,
+			Platform:       conv.GroupCode,
 			AccountID:      conv.AccountID,
 			CustomerID:     conv.CustomerID,
 			Action:         actions[i%len(actions)],

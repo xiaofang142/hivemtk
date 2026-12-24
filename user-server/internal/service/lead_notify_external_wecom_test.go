@@ -8,9 +8,9 @@ import (
 
 func TestSelectLeadNotifyRoutes_KeepsWeComOverInApp(t *testing.T) {
 	routes := []model.LeadMiningNotifyRoute{
-		{TenantID: 7, ID: 1, RouteID: "r-inapp", Scope: "tenant", Channel: "qq",
+		{TenantID: 7, ID: 1, RouteID: "r-inapp", Scope: "tenant", GroupCode: "qq",
 			NotifyChannel: model.LeadNotifyChannelInApp, Enabled: true},
-		{TenantID: 7, ID: 2, RouteID: "r-wecom", Scope: "tenant", Channel: "qq",
+		{TenantID: 7, ID: 2, RouteID: "r-wecom", Scope: "tenant", GroupCode: "qq",
 			NotifyChannel: model.LeadNotifyChannelWeCom, Target: "4:zhangsan", Enabled: true},
 	}
 	selected := selectLeadNotifyRoutes(routes, 41, "qq")

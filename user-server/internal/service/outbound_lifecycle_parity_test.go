@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -47,7 +48,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 func outboundParitySource(tenantID uint, channel WebhookChannel, accountID, conversationID string) *model.MessageHub {
 	return &model.MessageHub{
 		TenantID:           tenantID,
-		Platform:           string(channel),
+		GroupCode:          string(channel),
 		AccountID:          accountID,
 		MsgID:              "in-" + conversationID,
 		Direction:          "inbound",
@@ -71,13 +72,13 @@ func outboundParityContext(t *testing.T, tenantID uint, channel WebhookChannel, 
 	if bridgeOutboxCapable(channel) {
 		return localBridgeSubmitContext(t, ctx, string(channel), accountID, "text")
 	}
-	return ctx
+	return edition.WithContext(ctx, edition.TypeCustom)
 }
 
 func readOutboundParityRow(t *testing.T, db *gorm.DB, channel WebhookChannel, correlationID string) *model.MessageHub {
 	t.Helper()
 	var row model.MessageHub
-	if err := db.Where("platform = ? AND msg_id = ? AND direction = ?", string(channel), outboundHubMsgID(channel, correlationID), "outbound").First(&row).Error; err != nil {
+	if err := db.Where("group_code = ? AND msg_id = ? AND direction = ?", normalizeServiceGroupCode(string(channel)), outboundHubMsgID(channel, correlationID), "outbound").First(&row).Error; err != nil {
 		t.Fatalf("读取 canonical 出站行失败: %v", err)
 	}
 	return &row
@@ -165,7 +166,7 @@ func TestOutboundLifecycleParity_EveryChannelAIAndHuman(t *testing.T) {
 					t.Fatalf("SessionMessage 未对齐 canonical 内容/来源/回执: session=%+v hub=%+v", sessionRow, row)
 				}
 				var count int64
-				if err := db.Model(&model.MessageHub{}).Where("platform = ? AND msg_id = ?", string(channel), row.MsgID).Count(&count).Error; err != nil {
+				if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND msg_id = ?", normalizeServiceGroupCode(string(channel)), row.MsgID).Count(&count).Error; err != nil {
 					t.Fatal(err)
 				}
 				if count != 1 {
@@ -202,7 +203,7 @@ func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
 	}
 	reader := NewUnifiedMessageReader(repository.NewMessageHubRepositoryWithDB(db), repository.NewSessionMessageRepositoryWithDB(db))
 	messages, err := reader.List(ctx, UnifiedMessageQuery{
-		TenantID: 501, Platform: "custom", AccountIDs: []string{accountID},
+		TenantID: 501, GroupCode: "custom", AccountIDs: []string{accountID},
 		ConversationID: source.ConversationID, SessionID: sessionID, SessionAccountID: accountID, Limit: 10,
 	})
 	if err != nil {

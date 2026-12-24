@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const b20dPlatform = "b20d_cap"
+const b20dPlatform = "custom"
 
 func seedOutbound(t *testing.T, db *gorm.DB, msgID, convID, status string, attempts int, claimedAgo time.Duration) *model.MessageHub {
 	t.Helper()
@@ -21,7 +21,7 @@ func seedOutbound(t *testing.T, db *gorm.DB, msgID, convID, status string, attem
 		claimedAt = &c
 	}
 	row := &model.MessageHub{
-		TenantID: 1, Platform: b20dPlatform, AccountID: "acc1", ConversationID: convID, MsgID: msgID,
+		TenantID: 1, GroupCode: b20dPlatform, AccountID: "acc1", ConversationID: convID, MsgID: msgID,
 		MsgType: "text", Content: "c-" + msgID, Direction: "outbound", Status: status, ClaimedAt: claimedAt, PushAttempts: attempts,
 	}
 	seedHumanReplySource(t, db, row)
@@ -42,7 +42,7 @@ func readPushRow(t *testing.T, db *gorm.DB, msgID string) pushRow {
 	var got pushRow
 	err := db.Model(&model.MessageHub{}).
 		Select("status, push_attempts, push_error").
-		Where("platform = ? AND msg_id = ?", b20dPlatform, msgID).
+		Where("group_code = ? AND msg_id = ?", b20dPlatform, msgID).
 		Take(&got).Error
 	if err != nil {
 		t.Fatalf("回读 %s 失败: %v", msgID, err)
@@ -198,7 +198,7 @@ func TestPushCapSweepTouchesOnlyOwedOutbound(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 1)
 
 	in := &model.MessageHub{
-		TenantID: 1, Platform: b20dPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "m-in",
+		TenantID: 1, GroupCode: b20dPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: "m-in",
 		MsgType: "text", Content: "in", Direction: "inbound", Status: "pending", PushAttempts: MaxOutboundPushAttempts,
 	}
 	if err := db.Create(in).Error; err != nil {

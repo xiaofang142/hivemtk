@@ -16,9 +16,9 @@ func TestDashboardFunnelRepository_FixedWindowAndTenant(t *testing.T) {
 	since := time.Date(2026, 12, 5, 8, 20, 0, 0, time.UTC)
 	until := since.Add(time.Hour)
 	rows := []model.MessageTrace{
-		{TenantID: 18, Node: "ingest", CreatedAt: since, TurnID: "turn", AccountID: "account", Channel: "douyin", ConversationID: "conversation", MsgID: "inbound", Status: "ok", Direction: "inbound", Input: `{"content":"customer text"}`},
-		{TenantID: 18, Node: "inbox_sync", CreatedAt: until.Add(-time.Microsecond), TurnID: "turn", AccountID: "account", Channel: "douyin", ConversationID: "conversation", MsgID: "inbound", Status: "ok", Direction: "inbound"},
-		{TenantID: 18, Node: "outbound_enqueue", CreatedAt: since.Add(time.Minute), TurnID: "turn", AccountID: "account", Channel: "douyin", ConversationID: "conversation", MsgID: "outbound", Status: "ok", Direction: "outbound", Input: `{"is_ai_reply":true}`, Output: `{"enqueued":true}`},
+		{TenantID: 18, Node: "ingest", CreatedAt: since, TurnID: "turn", AccountID: "account", GroupCode: "douyin", ConversationID: "conversation", MsgID: "inbound", Status: "ok", Direction: "inbound", Input: `{"content":"customer text"}`},
+		{TenantID: 18, Node: "inbox_sync", CreatedAt: until.Add(-time.Microsecond), TurnID: "turn", AccountID: "account", GroupCode: "douyin", ConversationID: "conversation", MsgID: "inbound", Status: "ok", Direction: "inbound"},
+		{TenantID: 18, Node: "outbound_enqueue", CreatedAt: since.Add(time.Minute), TurnID: "turn", AccountID: "account", GroupCode: "douyin", ConversationID: "conversation", MsgID: "outbound", Status: "ok", Direction: "outbound", Input: `{"is_ai_reply":true}`, Output: `{"enqueued":true}`},
 		{TenantID: 18, Node: "ingest", CreatedAt: since.Add(-time.Microsecond)},
 		{TenantID: 18, Node: "ingest", CreatedAt: until},
 		{TenantID: 18, Node: "tool_call", CreatedAt: since.Add(time.Minute), SpanKind: model.SpanKindToolCall},

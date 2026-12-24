@@ -26,19 +26,19 @@ func TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation
 	if err := database.WithContext(ctx).Create(&agent).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{ID: 41, TenantID: 18, ChannelID: channel.ID, Name: "交接账号", IdentifyCode: "cid_ordered_handoff", DataScope: "{}", Status: 1,
+	account := model.ChannelAccount{ID: 41, TenantID: 18, GroupCode: "qq", Name: "交接账号", IdentifyCode: "cid_ordered_handoff", DataScope: "{}", Status: 1,
 		AutoReplyAgentID: &agentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
-	policy := model.AgentQualityPolicy{TenantID: 18, Platform: "qq", AccountID: account.ID, AgentID: agentID, Module: "reply", Mode: "enforce", Version: 1, IsCurrent: true}
+	policy := model.AgentQualityPolicy{TenantID: 18, GroupCode: "qq", AccountID: account.ID, AgentID: agentID, Module: "reply", Mode: "enforce", Version: 1, IsCurrent: true}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
 	memory := cache.NewMemoryCache()
 	t.Cleanup(memory.Close)
 	conversationID := t.Name()
-	queueKey := fmt.Sprintf("18|qq|41|%s", conversationID)
+	queueKey := fmt.Sprintf("18|%s|41|%s", normalizeServiceGroupCode("qq"), conversationID)
 	queue := make(chan aiOrderJob, 1)
 	dispatcher := globalAIOrderDispatcher
 	dispatcher.mu.Lock()
@@ -73,7 +73,7 @@ func TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation
 			return gate.resolve(generationContext, scope)
 		}},
 	}
-	lockKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, repository.MessageHubConversationScope{Platform: "qq", AccountID: "41"})
+	lockKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, repository.MessageHubConversationScope{GroupCode: "qq", AccountID: "41"})
 	if err := memory.Set(ctx, lockKey, "1", time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestRunAIGeneration_RejectsChangedCanonicalAgentBeforeInference(t *testing.
 				}},
 			}
 			payload := &ParsedPayload{Content: "hello"}
-			hub := &model.MessageHub{Platform: "qq", AccountID: "41", Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel}}
+			hub := &model.MessageHub{GroupCode: "qq", AccountID: "41", Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel}}
 			service.runAIGeneration(ctx, ChannelQQ, "41", payload, hub, nil, &AgentContext{AgentID: 9})
 			if checks != changeAt || len(service.replySem) != 0 {
 				t.Fatalf("期望第 %d 次重验拒绝变更且释放信号量，实际校验 %d 次，信号量 %d", changeAt, checks, len(service.replySem))

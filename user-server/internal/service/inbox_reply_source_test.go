@@ -17,7 +17,7 @@ func (f *replyIngressFixture) requireReplySource(t *testing.T, sourceID string) 
 	if source.MsgID != sourceID {
 		t.Fatal("回复来源未指向已登记的原入站消息")
 	}
-	stored, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, source.Platform, source.AccountID, source.ConversationID, source.MsgID)
+	stored, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, source.GroupCode, source.AccountID, source.ConversationID, source.MsgID)
 	if err != nil || stored == nil || stored.SenderID != source.SenderID || stored.Extra["account_namespace"] != source.Extra["account_namespace"] {
 		t.Fatalf("无法按回复来源定位同一发送者及账号范围内的入站，错误 %v", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"io"
 	"net/http"
 	"strconv"
@@ -689,10 +690,10 @@ func (a *IntegrationReachAdapter) RecallHub(ctx context.Context, hub *model.Mess
 	if ctxTID, ok := tenant.FromContext(ctx); ok && hub.TenantID != 0 && hub.TenantID != ctxTID {
 		return &service.RecallFailure{
 			Kind: service.RecallKindChannelError,
-			Err:  fmt.Errorf("recall(%s): %w", hub.Platform, ErrHubKeyNotFound),
+			Err:  fmt.Errorf("recall(%s): %w", hub.GroupCode, ErrHubKeyNotFound),
 		}
 	}
-	if bridge.IsBridgeChannel(hub.Platform) {
+	if bridge.IsBridgeChannel(hub.GroupCode) {
 		return &service.RecallFailure{
 			Kind: service.RecallKindNotSupported,
 			Err:  fmt.Errorf("%w（桥接渠道 msgID 是合成键，不是平台消息标识）", ErrRecallNotSupported),
@@ -701,11 +702,11 @@ func (a *IntegrationReachAdapter) RecallHub(ctx context.Context, hub *model.Mess
 	if a.db == nil {
 		return &service.RecallFailure{Kind: service.RecallKindChannelError, Err: ErrIntegrationServiceNotConfigured}
 	}
-	win, ok := recallWindow(hub.Platform)
+	win, ok := recallWindow(hub.GroupCode)
 	if !ok {
 		return &service.RecallFailure{
 			Kind: service.RecallKindNotSupported,
-			Err:  fmt.Errorf("%w（渠道 %s 无平台主动撤回）", ErrRecallNotSupported, hub.Platform),
+			Err:  fmt.Errorf("%w（渠道 %s 无平台主动撤回）", ErrRecallNotSupported, hub.GroupCode),
 		}
 	}
 	if time.Since(hub.SentAt) > win {
@@ -715,7 +716,7 @@ func (a *IntegrationReachAdapter) RecallHub(ctx context.Context, hub *model.Mess
 		}
 	}
 	var err error
-	switch hub.Platform {
+	switch hub.GroupCode {
 	case "telegram":
 		err = a.recallTelegram(ctx, hub)
 	case "feishu":
@@ -730,14 +731,14 @@ func (a *IntegrationReachAdapter) RecallHub(ctx context.Context, hub *model.Mess
 	default:
 		return &service.RecallFailure{
 			Kind: service.RecallKindNotSupported,
-			Err:  fmt.Errorf("%w（渠道 %s）", ErrChannelNotImplemented, hub.Platform),
+			Err:  fmt.Errorf("%w（渠道 %s）", ErrChannelNotImplemented, hub.GroupCode),
 		}
 	}
 	if err != nil {
-		logger.Ctx(ctx).Error().Err(err).Str("channel", hub.Platform).Str("msg_id", hub.MsgID).Msg("reach recall failed")
+		logger.Ctx(ctx).Error().Err(err).Str("channel", hub.GroupCode).Str("msg_id", hub.MsgID).Msg("reach recall failed")
 		return &service.RecallFailure{Kind: service.RecallKindChannelError, Err: err}
 	}
-	logger.Ctx(ctx).Info().Str("channel", hub.Platform).Str("msg_id", hub.MsgID).Msg("reach recall ok")
+	logger.Ctx(ctx).Info().Str("channel", hub.GroupCode).Str("msg_id", hub.MsgID).Msg("reach recall ok")
 	return nil
 }
 
@@ -956,7 +957,7 @@ func platformMessageID(hub *model.MessageHub) (string, error) {
 	if hub.PlatformMsgID != "" {
 		return hub.PlatformMsgID, nil
 	}
-	switch hub.Platform {
+	switch hub.GroupCode {
 	case "telegram", "feishu":
 		parts := strings.Split(hub.MsgID, "-")
 		if len(parts) < 3 {
@@ -971,7 +972,7 @@ func platformMessageID(hub *model.MessageHub) (string, error) {
 		}
 		return "", fmt.Errorf("wecom hub extra missing msgid")
 	default:
-		return "", fmt.Errorf("unsupported platform: %s", hub.Platform)
+		return "", fmt.Errorf("unsupported platform: %s", hub.GroupCode)
 	}
 }
 
@@ -1338,7 +1339,7 @@ func (a *IntegrationReachAdapter) apiAccountHealth(ctx context.Context, channel,
 // listBridgeAccounts 读 bridge_accounts 里该渠道的账号，在线与否用桥接侧同一份判据。
 func (a *IntegrationReachAdapter) listBridgeAccounts(ctx context.Context, channel string) ([]tooluse.AccountInfo, error) {
 	var list []model.BridgeAccount
-	if err := a.db.WithContext(ctx).Where("channel = ?", channel).Order("id").Find(&list).Error; err != nil {
+	if err := a.db.WithContext(ctx).Where("group_code = ?", channelgroup.LegacyChannelGroupCode(channel)).Order("id").Find(&list).Error; err != nil {
 		return nil, err
 	}
 	out := make([]tooluse.AccountInfo, 0, len(list))
@@ -1358,7 +1359,7 @@ func (a *IntegrationReachAdapter) listBridgeAccounts(ctx context.Context, channe
 func (a *IntegrationReachAdapter) bridgeHealth(ctx context.Context, channel, accountID string) (*tooluse.AccountHealthInfo, error) {
 	var row model.BridgeAccount
 	err := a.db.WithContext(ctx).
-		Where("channel = ? AND account_id = ?", channel, accountID).
+		Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(channel), accountID).
 		First(&row).Error
 	if err != nil {
 		return nil, err

@@ -15,7 +15,7 @@ func TestDeriveScopeIdentityDM(t *testing.T) {
 			name: "conversation_id",
 			scope: ConversationScope{
 				TenantID:         1,
-				Platform:         "telegram",
+				GroupCode:        "telegram",
 				ChannelAccountID: 2,
 				ConversationID:   "dm:alice",
 			},
@@ -24,7 +24,7 @@ func TestDeriveScopeIdentityDM(t *testing.T) {
 			name: "stable_peer_fallback",
 			scope: ConversationScope{
 				TenantID:         1,
-				Platform:         "telegram",
+				GroupCode:        "telegram",
 				ChannelAccountID: 2,
 				StablePeerID:     "user:alice",
 			},
@@ -33,7 +33,7 @@ func TestDeriveScopeIdentityDM(t *testing.T) {
 			name: "missing_stable_peer",
 			scope: ConversationScope{
 				TenantID:         1,
-				Platform:         "telegram",
+				GroupCode:        "telegram",
 				ChannelAccountID: 2,
 				BusSessionID:     "telegram:2:Alice",
 			},
@@ -42,7 +42,7 @@ func TestDeriveScopeIdentityDM(t *testing.T) {
 		{
 			name: "missing_tenant",
 			scope: ConversationScope{
-				Platform:         "telegram",
+				GroupCode:        "telegram",
 				ChannelAccountID: 2,
 				ConversationID:   "dm:alice",
 			},
@@ -78,7 +78,7 @@ func TestDeriveScopeIdentityDM(t *testing.T) {
 func TestDeriveScopeIdentityGroupUsesGroupRoot(t *testing.T) {
 	base := ConversationScope{
 		TenantID:         1,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 2,
 		IsGroup:          true,
 		GroupID:          "group:42",
@@ -111,7 +111,7 @@ func TestDeriveScopeIdentityGroupUsesGroupRoot(t *testing.T) {
 func TestDeriveScopeIdentityRejectsGroupWithoutGroupID(t *testing.T) {
 	_, err := DeriveScopeIdentity(ConversationScope{
 		TenantID:         1,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 2,
 		IsGroup:          true,
 		ConversationID:   "thread:99",
@@ -124,14 +124,14 @@ func TestDeriveScopeIdentityRejectsGroupWithoutGroupID(t *testing.T) {
 func TestDeriveScopeIdentityIgnoresNicknameSessionKey(t *testing.T) {
 	alice := ConversationScope{
 		TenantID:         1,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 2,
 		BusSessionID:     "telegram:2:Alice",
 		StablePeerID:     "user:alice",
 	}
 	bob := ConversationScope{
 		TenantID:         1,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 2,
 		BusSessionID:     "telegram:2:Alice",
 		StablePeerID:     "user:bob",
@@ -152,7 +152,7 @@ func TestDeriveScopeIdentityIgnoresNicknameSessionKey(t *testing.T) {
 func TestValidateSessionBindingRejectsCrossScopeReuse(t *testing.T) {
 	scopeA := ConversationScope{
 		TenantID:         1,
-		Platform:         "telegram",
+		GroupCode:        "telegram",
 		ChannelAccountID: 2,
 		ConversationID:   "dm:alice",
 		BusLLMSessionID:  "bus-session-opaque",
@@ -182,7 +182,7 @@ func TestValidateSessionBindingRejectsCrossScopeReuse(t *testing.T) {
 func TestDeriveScopeIdentityIsDeterministic(t *testing.T) {
 	scope := ConversationScope{
 		TenantID:         7,
-		Platform:         "wecom",
+		GroupCode:        "wecom",
 		ChannelAccountID: 9,
 		IsGroup:          true,
 		GroupID:          "group:100",

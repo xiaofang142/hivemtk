@@ -136,7 +136,7 @@ func TestInboxT10HubProjection_PreservesBridgeMarker(t *testing.T) {
 func t10Conv(platform, account, customer, convID, name string) *model.InboxConversation {
 	now := time.Now()
 	return &model.InboxConversation{
-		TenantID: 1, Platform: platform, AccountID: account,
+		TenantID: 1, GroupCode: platform, AccountID: account,
 		CustomerID: customer, CustomerName: name, ConversationID: convID,
 		Status: "open", LastMessagePreview: "hello", LastMessageAt: &now,
 	}
@@ -246,7 +246,7 @@ func TestInboxT10GetGroupThreadMergesAndGuards(t *testing.T) {
 	now := time.Now()
 	mk := func(id, senderID, senderName, direction, avatar string, at time.Time) *model.MessageHub {
 		return &model.MessageHub{
-			TenantID: 1, Platform: "wecom", AccountID: "acc-t10",
+			TenantID: 1, GroupCode: "wecom", AccountID: "acc-t10",
 			MsgID: id, Direction: direction, MsgType: "text",
 			SenderID: senderID, SenderName: senderName, SenderAvatar: avatar,
 			ReceiverID: "acc-t10", Content: id, ConversationID: "群A", SentAt: at,

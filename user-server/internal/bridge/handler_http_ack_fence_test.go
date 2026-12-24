@@ -63,7 +63,7 @@ func TestAckBridgeOutbox_ClaimFenceValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			database, handler, fixture := newCanonicalAckHandler(t, "douyin", "claim-fence")
 			claimed := time.Now().UTC().Truncate(time.Microsecond)
-			row := model.MessageHub{TenantID: fixture.TenantID, Platform: "douyin", AccountID: fixture.AccountID,
+			row := model.MessageHub{TenantID: fixture.TenantID, GroupCode: "douyin", AccountID: fixture.AccountID,
 				MsgID: "m1", ConversationID: "c1", Direction: "outbound", MsgType: "text",
 				Status: "committing", ClaimedAt: &claimed, PushAttempts: 3}
 			if err := database.Create(&row).Error; err != nil {

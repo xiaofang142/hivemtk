@@ -26,7 +26,7 @@ func TestIngress_TwoDistinctImagesWithinWindowBothPersisted(t *testing.T) {
 	conv := "conv-f1-img"
 	makeImg := func(eventID, url string) *model.MessageEvent {
 		return &model.MessageEvent{
-			Channel:        model.ChannelXHS,
+			GroupCode:      model.ChannelXHS,
 			SenderID:       "customer-" + nonce,
 			SenderType:     "customer",
 			Content:        "[图片]",

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
@@ -96,26 +97,14 @@ func (l *PlatformAccountLinker) LinkOnCreate(ctx context.Context, tenantID uint,
 		}
 	}
 
-	channel, err := l.channels.GetByCode(linkCtx, platform)
-	if err != nil {
-		return nil, fmt.Errorf("%w: 查询渠道 %q: %v", ErrPlatformAccountLink, platform, err)
-	}
-	if channel == nil {
-		// 新部署在第一次进「渠道」页之前是空的，缺渠道行会让建账号直接失败。
-		// 就地补一行（与预设同名同类型），而不是要求运维先去点一遍别的页面。
-		channel, err = l.ensureChannelRow(linkCtx, tenantID, platform)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	name := strings.TrimSpace(accountName)
 	if name == "" {
 		name = platform + " " + strconv.FormatUint(uint64(platformAccountID), 10)
 	}
+	groupCode := channelgroup.LegacyChannelGroupCode(platform)
 	account := &model.ChannelAccount{
 		TenantID:  tenantID,
-		ChannelID: channel.ID,
+		GroupCode: groupCode,
 		Name:      name,
 		Type:      platformAccountType(platform),
 		DataScope: "{}",
@@ -130,7 +119,7 @@ func (l *PlatformAccountLinker) LinkOnCreate(ctx context.Context, tenantID uint,
 		return nil, fmt.Errorf("%w: 创建渠道账号: %v", ErrPlatformAccountLink, err)
 	}
 
-	view, err := l.identify.CreateOrRotateForAccount(linkCtx, tenantID, channel.ID, account.ID)
+	view, err := l.identify.CreateOrRotateForAccount(linkCtx, tenantID, 0, account.ID)
 	if err != nil || view == nil || strings.TrimSpace(view.Code) == "" {
 		// 识别码是回调的唯一凭证，拿不到就等于账号不可用 —— 把刚建的行删掉，
 		// 让调用方看到的是一次干净的失败。

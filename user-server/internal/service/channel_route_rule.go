@@ -85,7 +85,7 @@ func (s *ChannelRouteRuleService) Delete(ctx context.Context, tenantID uint, id 
 
 // validateChannelRouteRule 写入期校验（引擎侧的跳过逻辑是兜底，不是许可）。
 func validateChannelRouteRule(rule *model.ChannelRouteRule) error {
-	rule.Channel = strings.TrimSpace(rule.Channel)
+	rule.GroupCode = strings.TrimSpace(rule.GroupCode)
 	rule.AccountID = strings.TrimSpace(rule.AccountID)
 	rule.EventType = strings.TrimSpace(rule.EventType)
 	rule.TargetRef = strings.TrimSpace(rule.TargetRef)

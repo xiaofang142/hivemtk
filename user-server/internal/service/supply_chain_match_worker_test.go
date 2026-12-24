@@ -409,14 +409,14 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.create(&fixture.employee)
 	fixture.channel = model.Channel{TenantID: fixture.tenantID, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}
 	fixture.create(&fixture.channel)
-	fixture.buyerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "买方账号", Type: "dm", Status: 1, IdentifyCode: "worker-buyer-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
-	fixture.sellerAccount = model.ChannelAccount{TenantID: fixture.tenantID, ChannelID: fixture.channel.ID, Name: "卖方账号", Type: "dm", Status: 1, IdentifyCode: "worker-seller-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
+	fixture.buyerAccount = model.ChannelAccount{TenantID: fixture.tenantID, GroupCode: "wecom", Name: "买方账号", Type: "dm", Status: 1, IdentifyCode: "worker-buyer-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
+	fixture.sellerAccount = model.ChannelAccount{TenantID: fixture.tenantID, GroupCode: "wecom", Name: "卖方账号", Type: "dm", Status: 1, IdentifyCode: "worker-seller-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
 	fixture.create(&fixture.buyerAccount)
 	fixture.create(&fixture.sellerAccount)
 	fixture.buyerAccountID = fmt.Sprintf("%d", fixture.buyerAccount.ID)
 	fixture.sellerAccountID = fmt.Sprintf("%d", fixture.sellerAccount.ID)
-	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, Channel: "wecom", AccountID: fixture.buyerAccountID, Scope: "read"})
-	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, Channel: "wecom", AccountID: fixture.sellerAccountID, Scope: "read"})
+	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, GroupCode: "wecom", AccountID: fixture.buyerAccountID, Scope: "read"})
+	fixture.create(&model.BusinessAccountAuthorization{TenantID: fixture.tenantID, UserID: fixture.admin.ID, GroupCode: "wecom", AccountID: fixture.sellerAccountID, Scope: "read"})
 	fixture.agent = model.SupplyChainAgent{TenantID: fixture.tenantID, Name: "worker-agent", Status: model.SupplyChainStatusActive, Version: 1}
 	fixture.create(&fixture.agent)
 	fixture.group = model.SupplyChainAccountNotificationGroup{TenantID: fixture.tenantID, GroupID: repository.SupplyChainAgentAutoGroupID(fixture.tenantID, fixture.agent.ID), Version: 1, CreatedBy: fixture.admin.ID}
@@ -454,14 +454,14 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.create(&fixture.sellerCustomer)
 	occurred := fixture.now
 	fixture.buyerHub = model.MessageHub{
-		TenantID: fixture.tenantID, Platform: "wechat", AccountID: fixture.buyerAccountID,
+		TenantID: fixture.tenantID, GroupCode: "wechat", AccountID: fixture.buyerAccountID,
 		ConversationID: "worker-buyer-conv", MsgID: "worker-buyer-msg",
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: "worker-buyer-sender", SenderName: "买方客户", Content: "需要上海美业抖音信息流投放",
 		Visibility: "private", SentAt: fixture.now, OccurredAt: &occurred, TraceID: "worker-buyer-trace",
 	}
 	fixture.sellerHub = model.MessageHub{
-		TenantID: fixture.tenantID, Platform: "wechat", AccountID: fixture.sellerAccountID,
+		TenantID: fixture.tenantID, GroupCode: "wechat", AccountID: fixture.sellerAccountID,
 		ConversationID: "worker-seller-conv", MsgID: "worker-seller-msg",
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: "worker-seller-sender", SenderName: "卖方客户", Content: "承接上海美业抖音信息流投放",

@@ -26,7 +26,7 @@ ALTER TABLE conversation_contexts ADD COLUMN IF NOT EXISTS summary_version bigin
 CREATE TABLE IF NOT EXISTS conversation_memberships (
   id bigserial PRIMARY KEY,
   tenant_id bigint NOT NULL,
-  platform varchar(32) NOT NULL,
+  group_code varchar(64) NOT NULL DEFAULT '',
   channel_account_id bigint NOT NULL,
   group_id varchar(191) NOT NULL,
   member_id varchar(191) NOT NULL,
@@ -40,16 +40,16 @@ CREATE TABLE IF NOT EXISTS conversation_memberships (
   CONSTRAINT chk_conv_membership_interval CHECK (joined_at IS NULL OR left_at IS NULL OR left_at >= joined_at)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uni_conv_membership_active
-  ON conversation_memberships (tenant_id, platform, channel_account_id, group_id, member_id)
+  ON conversation_memberships (tenant_id, group_code, channel_account_id, group_id, member_id)
   WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_conv_membership_active
-  ON conversation_memberships (tenant_id, platform, channel_account_id, group_id, member_id, left_at);
+  ON conversation_memberships (tenant_id, group_code, channel_account_id, group_id, member_id, left_at);
 
 -- 5) 逐入站消息处置台账。只有连续 replied + delivered_at 才可推进回复水位。
 CREATE TABLE IF NOT EXISTS conversation_message_dispositions (
   id bigserial PRIMARY KEY,
   tenant_id bigint NOT NULL,
-  platform varchar(32) NOT NULL,
+  group_code varchar(64) NOT NULL DEFAULT '',
   channel_account_id bigint NOT NULL,
   conversation_id varchar(191) NOT NULL,
   group_id varchar(191),
@@ -68,9 +68,9 @@ CREATE TABLE IF NOT EXISTS conversation_message_dispositions (
     CHECK (status IN ('pending', 'processing', 'replied', 'skipped', 'merged'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uni_agent_conv_disposition
-  ON conversation_message_dispositions (tenant_id, platform, channel_account_id, conversation_id, message_id);
+  ON conversation_message_dispositions (tenant_id, group_code, channel_account_id, conversation_id, message_id);
 CREATE INDEX IF NOT EXISTS idx_conv_disposition_watermark
-  ON conversation_message_dispositions (tenant_id, platform, channel_account_id, conversation_id, message_cursor, status, delivered_at);
+  ON conversation_message_dispositions (tenant_id, group_code, channel_account_id, conversation_id, message_cursor, status, delivered_at);
 CREATE INDEX IF NOT EXISTS idx_conv_disposition_session
   ON conversation_message_dispositions (tenant_id, channel_account_id, bus_llm_session_id_blind);
 
@@ -78,7 +78,7 @@ CREATE INDEX IF NOT EXISTS idx_conv_disposition_session
 CREATE TABLE IF NOT EXISTS message_tombstones (
   id bigserial PRIMARY KEY,
   tenant_id bigint NOT NULL,
-  platform varchar(32) NOT NULL,
+  group_code varchar(64) NOT NULL DEFAULT '',
   channel_account_id bigint NOT NULL,
   conversation_id varchar(191) NOT NULL,
   message_id varchar(191) NOT NULL,
@@ -90,6 +90,6 @@ CREATE TABLE IF NOT EXISTS message_tombstones (
     CHECK (tombstone_type IN ('edited', 'deleted', 'recalled', 'redacted'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uni_agent_msg_tombstone
-  ON message_tombstones (tenant_id, platform, channel_account_id, message_id, tombstone_type);
+  ON message_tombstones (tenant_id, group_code, channel_account_id, message_id, tombstone_type);
 CREATE INDEX IF NOT EXISTS idx_message_tombstones_cursor
-  ON message_tombstones (tenant_id, platform, channel_account_id, conversation_id, source_cursor);
+  ON message_tombstones (tenant_id, group_code, channel_account_id, conversation_id, source_cursor);

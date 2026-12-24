@@ -124,7 +124,7 @@ func TestNewIntegrationServiceDoesNotWrapATypedNilSink(t *testing.T) {
 	}
 	// 镜像仍然要写：钱记不上是回款腿的事，订单收没收到是我方另一件事（判据同 order_webhook_payment_test.go）。
 	var m int64
-	if err := database.Model(&model.ExternalOrder{}).Where("platform = ?", "wiring-platform").Count(&m).Error; err != nil {
+	if err := database.Model(&model.ExternalOrder{}).Where("group_code = ?", "wiring-platform").Count(&m).Error; err != nil {
 		t.Fatalf("数镜像失败：%v", err)
 	}
 	if m != 1 {

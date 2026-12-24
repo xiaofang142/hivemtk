@@ -65,7 +65,7 @@ func visitorIngressOutboxWorkerRow(t *testing.T, event *model.MessageEvent, atte
 }
 
 func TestVisitorIngressOutboxWorker_ReplaysWithChannelOwnedMarker(t *testing.T) {
-	event := &model.MessageEvent{EventID: "visitor:sess-1:42", SessionID: "sess-1", Channel: "web_embed", Content: "你好"}
+	event := &model.MessageEvent{EventID: "visitor:sess-1:42", SessionID: "sess-1", GroupCode: "web_embed", Content: "你好"}
 	queue := &fakeVisitorIngressOutboxQueue{rows: []model.VisitorIngressOutbox{visitorIngressOutboxWorkerRow(t, event, 1)}}
 	var replayed *model.MessageEvent
 	markerPresent := false
@@ -90,7 +90,7 @@ func TestVisitorIngressOutboxWorker_ReplaysWithChannelOwnedMarker(t *testing.T) 
 }
 
 func TestVisitorIngressOutboxWorker_SchedulesRetryOnFailureAndPanic(t *testing.T) {
-	event := &model.MessageEvent{EventID: "visitor:sess-2:9", SessionID: "sess-2", Channel: "web_embed", Content: "你好"}
+	event := &model.MessageEvent{EventID: "visitor:sess-2:9", SessionID: "sess-2", GroupCode: "web_embed", Content: "你好"}
 	cases := []struct {
 		name   string
 		replay VisitorIngressOutboxReplayer
@@ -171,7 +171,7 @@ func TestVisitorIngressOutboxWorker_RecoversFailedIngressExactlyOnce(t *testing.
 	ingress.cache = memoryCache
 
 	event := &model.MessageEvent{
-		EventID: "visitor:sess-e2e:42", SessionID: "sess-e2e", Channel: "web_embed",
+		EventID: "visitor:sess-e2e:42", SessionID: "sess-e2e", GroupCode: "web_embed",
 		SenderID: "v-1", SenderName: "访客", SenderType: "user", ReceiverID: "ch-1",
 		MsgType: "text", Content: "你好", ConversationID: "sess-e2e",
 		Extra:     map[string]any{"account_id": "ch-1", "account_namespace": "channel"},
@@ -198,7 +198,7 @@ func TestVisitorIngressOutboxWorker_RecoversFailedIngressExactlyOnce(t *testing.
 	if err := database.Where("msg_id = ?", event.EventID).First(&hub).Error; err != nil {
 		t.Fatal(err)
 	}
-	if hub.Platform != string(model.PlatformWebEmbed) || hub.Direction != "inbound" || hub.Content != event.Content {
+	if hub.GroupCode != normalizeServiceGroupCode(string(model.PlatformWebEmbed)) || hub.Direction != "inbound" || hub.Content != event.Content {
 		t.Fatalf("重放落库内容不对：%+v", hub)
 	}
 

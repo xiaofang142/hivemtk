@@ -71,8 +71,7 @@ func (r *ReachPipelineRepository) SavePipeline(ctx context.Context, pipe *model.
 		Updates(map[string]any{
 			"name":          pipe.Name,
 			"description":   pipe.Description,
-			"channel":       pipe.Channel,
-			"group_code":    reachChannelGroupCode(pipe.Channel, pipe.GroupCode),
+			"group_code":    reachChannelGroupCode(pipe.GroupCode, pipe.GroupCode),
 			"steps":         pipe.Steps,
 			"retry_policy":  pipe.RetryPolicy,
 			"rate_limit":    pipe.RateLimit,
@@ -290,8 +289,7 @@ func (r *ReachPipelineRepository) SaveJob(ctx context.Context, job *model.ReachJ
 		Where("id = ?", job.ID).
 		Updates(map[string]any{
 			"pipeline_id":   job.PipelineID,
-			"channel":       job.Channel,
-			"group_code":    reachChannelGroupCode(job.Channel, job.GroupCode),
+			"group_code":    reachChannelGroupCode(job.GroupCode, job.GroupCode),
 			"customer_id":   job.CustomerID,
 			"account_id":    job.AccountID,
 			"payload":       job.Payload,

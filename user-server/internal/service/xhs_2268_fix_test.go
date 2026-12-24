@@ -71,7 +71,7 @@ func TestRunAIGeneration_RecoverPanic(t *testing.T) {
 	ctx = logger.WithModule(ctx, "test")
 
 	hubMsg := &model.MessageHub{
-		Platform:       "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		AccountID:      "acc-1",
 		ConversationID: "conv-1",
 		SenderID:       "sender-1",
@@ -95,7 +95,7 @@ func TestInboxIngress_TriggerLogStart(t *testing.T) {
 
 	ev := &model.MessageEvent{
 		EventID:        "evt-1",
-		Channel:        "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		ConversationID: "conv-1",
 		SenderID:       "sender-1",
 		SenderType:     "customer",

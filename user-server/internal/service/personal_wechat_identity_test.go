@@ -25,8 +25,9 @@ func (s *Customer360Service) customerSourceMessages(ctx context.Context, custome
 
 func personalWechatInbound(accountID string) model.MessageHub {
 	return model.MessageHub{
-		TenantID: 7, Platform: "personal_wx", AccountID: accountID, ConversationID: "thread", MsgID: "origin",
+		TenantID: 7, GroupCode: "personal_wx", AccountID: accountID, ConversationID: "thread", MsgID: "origin",
 		Direction: "inbound", SenderID: "同名甲", SenderName: "同名甲", MsgType: "text", Content: "咨询-" + accountID,
+		Extra: model.JSONMap{"source_channel": "personal_wx"},
 	}
 }
 
@@ -43,7 +44,7 @@ func TestPersonalWechatIngressReplayKeepsTwoAccounts(t *testing.T) {
 	}
 	for _, account := range []string{"101", "102", "101"} {
 		event := companionPersistenceEvent("origin", account, 17)
-		event.Channel, event.SenderID, event.SenderName = "personal_wx", "同名甲", "同名甲"
+		event.GroupCode, event.SenderID, event.SenderName = "personal_wx", "同名甲", "同名甲"
 		require.NoError(t, ingress.persistMessage(ctx, event))
 	}
 	var messages []model.MessageHub
@@ -91,18 +92,18 @@ func TestPersonalWechatReplayAndHistoryStayWithinSourceAccount(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, history, 1)
 		require.Equal(t, message.Content, history[0].Content)
-		message.Platform = "wx_personal"
+		message.GroupCode = "wx_personal"
 		profileCustomer, err := profile.resolveProfileCustomer(ctx, 7, &message, 901)
 		require.NoError(t, err)
 		require.Equal(t, customer.ID, profileCustomer.ID)
-		message.Platform = "wechat_personal"
+		message.GroupCode = "wechat_personal"
 		leadCustomer, err := mining.resolveLeadCycleCustomer(ctx, repository.LeadAnalysisIdentity{
-			Platform: message.Platform, AccountID: message.AccountID, CanonicalAccountID: 901,
+			GroupCode: message.GroupCode, AccountID: message.AccountID, CanonicalAccountID: 901,
 		}, &message)
 		require.NoError(t, err)
 		require.Equal(t, customer.ID, leadCustomer.ID)
 		linked, err := archive.linkCustomer(ctx, ArchiveClueInput{SourceAccountID: message.AccountID,
-			SourceChannel: message.Platform, Identifiers: identity.Identifiers{PersonalWXOpenID: message.SenderID}}, nil)
+			SourceChannel: message.GroupCode, Identifiers: identity.Identifiers{PersonalWXOpenID: message.SenderID}}, nil)
 		require.NoError(t, err)
 		require.Equal(t, customer.ID, linked.customer.ID)
 	}
@@ -140,7 +141,7 @@ func TestPersonalWechatLegacyCustomerRequiresConfirmedSource(t *testing.T) {
 			message := personalWechatInbound("101")
 			message.SenderID, message.MsgID = scenario.sender, scenario.sender
 			if scenario.reuse {
-				message.Platform = scenario.channel
+				message.GroupCode = scenario.channel
 			}
 			require.NoError(t, database.WithContext(ctx).Create(&message).Error)
 			legacy := &model.Customer{TenantID: 7, UnifiedID: "personal_wx:" + scenario.sender, PersonalWXOpenID: scenario.storedSender,
@@ -178,7 +179,7 @@ func TestPersonalWechatCurrentKeyTakesPrecedenceOverLegacy(t *testing.T) {
 	current, err := profile.resolveProfileCustomer(ctx, 7, &message, 901)
 	require.NoError(t, err)
 	legacy := &model.Customer{TenantID: 7, UnifiedID: "personal_wx:" + message.SenderID,
-		SourceChannel: message.Platform, SourceAccountID: message.AccountID,
+		SourceChannel: message.GroupCode, SourceAccountID: message.AccountID,
 		SourceConversationID: message.ConversationID, SourceMessageID: message.MsgID}
 	require.NoError(t, customers.Create(ctx, legacy))
 	resolved, err := profile.resolveProfileCustomer(ctx, 7, &message, 901)
@@ -208,7 +209,7 @@ func TestPersonalWechatSessionsAndTagsRequireMatchingAccount(t *testing.T) {
 	tags, err := view.CustomerTagsByKey(ctx, "同名甲")
 	require.NoError(t, err)
 	assert.Empty(t, tags)
-	second := &model.CustomerSession{TenantID: 7, SessionID: "session-102", Platform: "personal_wx", AccountID: "102", UserID: "同名甲", OneID: legacy.UnifiedID}
+	second := &model.CustomerSession{TenantID: 7, SessionID: "session-102", GroupCode: "personal_wx", AccountID: "102", UserID: "同名甲", OneID: legacy.UnifiedID}
 	require.NoError(t, database.WithContext(ctx).Create(second).Error)
 	assert.Nil(t, view.resolveCustomerForSessions(ctx, []*model.CustomerSession{second}))
 	tags, err = view.CustomerTagsByKey(ctx, second.UserID)
@@ -225,7 +226,7 @@ func TestPersonalWechatSessionsAndTagsRequireMatchingAccount(t *testing.T) {
 	tags, err = view.CustomerTagsByKey(ctx, second.UserID)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"账号102"}, tags)
-	first := &model.CustomerSession{TenantID: 7, SessionID: "session-101", Platform: "wx_personal", AccountID: "101", UserID: second.UserID, OneID: legacy.UnifiedID}
+	first := &model.CustomerSession{TenantID: 7, SessionID: "session-101", GroupCode: "wx_personal", AccountID: "101", UserID: second.UserID, OneID: legacy.UnifiedID}
 	require.NoError(t, database.WithContext(ctx).Create(first).Error)
 	assert.Nil(t, view.resolveCustomerForSessions(ctx, []*model.CustomerSession{first, second}))
 	tags, err = view.CustomerTagsByKey(ctx, second.UserID)
@@ -273,7 +274,7 @@ func TestPersonalWechatRejectsUnverifiedMessageScope(t *testing.T) {
 	message := personalWechatInbound("101")
 	inbox.ensureCustomerFromHub(tenant.WithSystemScope(ctx), &message)
 	inbox.ensureCustomerFromHub(t.Context(), &message)
-	_, err := mining.resolveLeadCycleCustomer(ctx, repository.LeadAnalysisIdentity{CanonicalAccountID: 901, Platform: message.Platform, AccountID: "102"}, &message)
+	_, err := mining.resolveLeadCycleCustomer(ctx, repository.LeadAnalysisIdentity{CanonicalAccountID: 901, GroupCode: message.GroupCode, AccountID: "102"}, &message)
 	assert.Error(t, err)
 	message.TenantID = 8
 	inbox.ensureCustomerFromHub(ctx, &message)

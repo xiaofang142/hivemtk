@@ -22,13 +22,13 @@ func TestProfileTagEvidenceRepositoryAppliesBothMessageCutoffs(t *testing.T) {
 	base := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	sequence := func(value int64) *int64 { return &value }
 	messages := []model.MessageHub{
-		{ID: 101, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-101", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "arrived and sent earlier", SentAt: base.Add(-time.Minute), CreatedAt: base.Add(-time.Minute)},
-		{ID: 102, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-102", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "sent after trigger", SentAt: base.Add(time.Minute), CreatedAt: base.Add(-2 * time.Minute)},
-		{ID: 103, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-103", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "trigger", SentAt: base, ClientSeq: sequence(3), CreatedAt: base},
-		{ID: 104, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-104", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "arrived after trigger", SentAt: base.Add(-2 * time.Minute), CreatedAt: base.Add(time.Second)},
-		{ID: 105, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-105", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "higher sequence", SentAt: base, ClientSeq: sequence(4), CreatedAt: base.Add(-time.Minute)},
-		{ID: 106, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-106", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "lower sequence", SentAt: base, ClientSeq: sequence(2), CreatedAt: base.Add(-time.Minute)},
-		{ID: 107, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-107", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "later hub at same arrival", SentAt: base.Add(-time.Minute), CreatedAt: base},
+		{ID: 101, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-101", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "arrived and sent earlier", SentAt: base.Add(-time.Minute), CreatedAt: base.Add(-time.Minute)},
+		{ID: 102, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-102", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "sent after trigger", SentAt: base.Add(time.Minute), CreatedAt: base.Add(-2 * time.Minute)},
+		{ID: 103, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-103", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "trigger", SentAt: base, ClientSeq: sequence(3), CreatedAt: base},
+		{ID: 104, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-104", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "arrived after trigger", SentAt: base.Add(-2 * time.Minute), CreatedAt: base.Add(time.Second)},
+		{ID: 105, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-105", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "higher sequence", SentAt: base, ClientSeq: sequence(4), CreatedAt: base.Add(-time.Minute)},
+		{ID: 106, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-106", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "lower sequence", SentAt: base, ClientSeq: sequence(2), CreatedAt: base.Add(-time.Minute)},
+		{ID: 107, TenantID: 71, GroupCode: "qq", AccountID: "41", MsgID: "profile-107", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "later hub at same arrival", SentAt: base.Add(-time.Minute), CreatedAt: base},
 	}
 	if err := database.WithContext(ctx).Create(&messages).Error; err != nil {
 		t.Fatal(err)
@@ -60,12 +60,12 @@ func TestProfileTagEvidenceRepositoryDetectsChangedAndDeletedSources(t *testing.
 	repository := NewProfileTagEvidenceRepositoryWithDB(database)
 	ctx := tenant.OnlyTenant(context.Background(), 72)
 	createdAt := time.Now().UTC().Truncate(time.Second)
-	trigger := model.MessageHub{ID: 201, TenantID: 72, Platform: "qq", AccountID: "41", MsgID: "profile-201", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "source text", SentAt: createdAt, CreatedAt: createdAt}
+	trigger := model.MessageHub{ID: 201, TenantID: 72, GroupCode: "qq", AccountID: "41", MsgID: "profile-201", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "source text", SentAt: createdAt, CreatedAt: createdAt}
 	if err := database.WithContext(ctx).Create(&trigger).Error; err != nil {
 		t.Fatal(err)
 	}
 	checksum := sha256.Sum256([]byte(trigger.Content))
-	evidence := &model.ProfileTagEvidence{TenantID: 72, CustomerID: "customer", Tag: "interest", Platform: trigger.Platform, AccountID: 41, AgentID: 8, ConversationID: trigger.ConversationID, TriggerHubID: trigger.ID, EvidenceHubID: trigger.ID, PolicyVersion: 3, EvidenceSHA256: fmt.Sprintf("%x", checksum[:]), ProcessedAt: createdAt}
+	evidence := &model.ProfileTagEvidence{TenantID: 72, CustomerID: "customer", Tag: "interest", GroupCode: trigger.GroupCode, AccountID: 41, AgentID: 8, ConversationID: trigger.ConversationID, TriggerHubID: trigger.ID, EvidenceHubID: trigger.ID, PolicyVersion: 3, EvidenceSHA256: fmt.Sprintf("%x", checksum[:]), ProcessedAt: createdAt}
 	if err := repository.CreateEvidence(ctx, evidence); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestProfileTagEvidenceRepositoryReturnsAllEvidenceRows(t *testing.T) {
 	rows := make([]model.ProfileTagEvidence, 501)
 	for index := range rows {
 		rows[index] = model.ProfileTagEvidence{
-			TenantID: 74, CustomerID: "customer-74", Tag: fmt.Sprintf("tag-%d", index), Platform: "qq",
+			TenantID: 74, CustomerID: "customer-74", Tag: fmt.Sprintf("tag-%d", index), GroupCode: "qq",
 			AccountID: 41, AgentID: 8, ConversationID: "stable", TriggerHubID: uint(index + 1),
 			EvidenceHubID: uint(index + 1), PolicyVersion: 1, EvidenceSHA256: fmt.Sprintf("%064x", index+1),
 			ProcessedAt: time.Now(),
@@ -137,8 +137,8 @@ func TestProfileTagVocabularyVersionAtUsesInboundArrivalTime(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 73)
 	base := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	words := []model.ProfileTagVocabulary{
-		{TenantID: 73, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: base},
-		{TenantID: 73, Platform: "qq", AccountID: 41, Version: 2, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{"游泳兴趣"}, CreatedAt: base.Add(time.Minute)},
+		{TenantID: 73, GroupCode: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: base},
+		{TenantID: 73, GroupCode: "qq", AccountID: 41, Version: 2, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{"游泳兴趣"}, CreatedAt: base.Add(time.Minute)},
 	}
 	if err := database.WithContext(ctx).Create(&words).Error; err != nil {
 		t.Fatal(err)

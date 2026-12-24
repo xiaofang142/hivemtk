@@ -37,15 +37,15 @@ func TestDialogueMemory_SalesSessionHistory(t *testing.T) {
 		sameKey                    bool
 	}{
 		{"异键", "buyer-a", "thread-a", false},
-		{"同键", "buyer-b", "sess_chat_shop_buyer-b", true},
+		{"同键", "buyer-b", "sess_custom_shop_buyer-b", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			inbound := newInboundHubMessage("chat", "shop", scenario.conversation, scenario.sender, "提问-"+scenario.sender, "event-"+scenario.sender, nil)
+			inbound := newInboundHubMessage("custom", "shop", scenario.conversation, scenario.sender, "提问-"+scenario.sender, "event-"+scenario.sender, nil)
 			if err := hub.Create(ctx, inbound); err != nil {
 				t.Fatal(err)
 			}
 			payload := &ParsedPayload{Sender: inbound.SenderID, Content: inbound.Content, ChatID: inbound.ConversationID}
-			incoming := newIncomingContext(WebhookChannel(inbound.Platform), inbound.AccountID, payload, inbound)
+			incoming := newIncomingContext(WebhookChannel(inbound.GroupCode), inbound.AccountID, payload, inbound)
 			session, err := orchestrator.findOrCreateSession(ctx, incoming)
 			if err != nil {
 				t.Fatal(err)
@@ -73,10 +73,10 @@ func TestDialogueMemory_SalesSessionHistory(t *testing.T) {
 			if err := orchestrator.saveOutboundMessage(ctx, session, reply, true); err != nil {
 				t.Fatal(err)
 			}
-			if err := hub.Create(ctx, newInboundHubMessage("chat", "another-shop", session.SessionID, scenario.sender, "排除-其他账号", inbound.MsgID, nil)); err != nil {
+			if err := hub.Create(ctx, newInboundHubMessage("custom", "another-shop", session.SessionID, scenario.sender, "排除-其他账号", inbound.MsgID, nil)); err != nil {
 				t.Fatal(err)
 			}
-			if err := hub.Create(ctx, newInboundHubMessage("chat", "shop", "another-"+scenario.conversation, scenario.sender, "排除-其他对话", inbound.MsgID, nil)); err != nil {
+			if err := hub.Create(ctx, newInboundHubMessage("custom", "shop", "another-"+scenario.conversation, scenario.sender, "排除-其他对话", inbound.MsgID, nil)); err != nil {
 				t.Fatal(err)
 			}
 			for _, message := range []model.SessionMessage{

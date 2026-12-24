@@ -19,7 +19,7 @@ func TestXCRM01TouchesFollowInboundEventTimes(t *testing.T) {
 	service := &Service{custRepo: repository.NewCustomerRepository()}
 	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
 	start := time.Date(2026, 1, 2, 11, 0, 0, 0, time.UTC)
-	hub := &model.MessageHub{TenantID: 1, Direction: "inbound", Platform: "sms", AccountID: "A", SenderID: "visitor", ConversationID: "conv-a", MsgID: "first", SentAt: start.Add(6 * time.Hour)}
+	hub := &model.MessageHub{TenantID: 1, Direction: "inbound", GroupCode: "sms", AccountID: "A", SenderID: "visitor", ConversationID: "conv-a", MsgID: "first", SentAt: start.Add(6 * time.Hour)}
 	var customer *model.Customer
 	for _, offset := range []time.Duration{time.Hour, 0, 2 * time.Hour, time.Hour} {
 		occurred := start.Add(offset)
@@ -78,7 +78,7 @@ func TestXCRM01InboundPreservesAccountsAndMergedIdentity(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	customers := repository.NewCustomerRepository()
 	inbox := &InboxService{customerRepo: customers}
-	hub := &model.MessageHub{TenantID: 1, Direction: "inbound", Platform: "tiktok", AccountID: "A", SenderID: "one", SenderName: "original", ConversationID: "left", MsgID: "left-message", SentAt: time.Now().UTC().Truncate(time.Second)}
+	hub := &model.MessageHub{TenantID: 1, Direction: "inbound", GroupCode: "tiktok", AccountID: "A", SenderID: "one", SenderName: "original", ConversationID: "left", MsgID: "left-message", SentAt: time.Now().UTC().Truncate(time.Second)}
 	inbox.ensureCustomerFromHub(ctx, hub)
 	hub.AccountID, hub.SenderName, hub.ConversationID, hub.MsgID = "B", "second", "right", "right-message"
 	inbox.ensureCustomerFromHub(ctx, hub)
@@ -169,7 +169,7 @@ func TestXCRM01ScopedOriginsInEitherMergeDirection(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, account := range []string{"A", "B"} {
-				if err := database.Create(&model.CustomerSession{TenantID: 1, AccountID: account, Platform: "wechat", SessionID: "session-" + account, OneID: master.UnifiedID, UserID: "user-" + account, LastMessage: "last-" + account, MessageCount: 7}).Error; err != nil {
+				if err := database.Create(&model.CustomerSession{TenantID: 1, AccountID: account, GroupCode: "wechat", SessionID: "session-" + account, OneID: master.UnifiedID, UserID: "user-" + account, LastMessage: "last-" + account, MessageCount: 7}).Error; err != nil {
 					t.Fatal(err)
 				}
 				company := model.Company{TenantID: 1, Name: "company-" + account}

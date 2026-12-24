@@ -17,7 +17,7 @@ func TestDispatchWhatsAppStatuses_AllStates(t *testing.T) {
 
 	const account = "wa-acc-t3"
 	mkRow := func(msgID string) *model.MessageHub {
-		row := &model.MessageHub{MsgID: msgID, Platform: "whatsapp", AccountID: account, Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
+		row := &model.MessageHub{MsgID: msgID, GroupCode: "whatsapp", AccountID: account, Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
 		if err := db.Create(row).Error; err != nil {
 			t.Fatalf("create: %v", err)
 		}
@@ -99,7 +99,7 @@ func TestUpdateDeliveryStatus_TerminalStateGuard(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	repo := repository.NewMessageHubRepositoryWithDB(db)
 	ctx := context.Background()
-	row := &model.MessageHub{MsgID: "wamid.ST9", Platform: "whatsapp", AccountID: "a", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
+	row := &model.MessageHub{MsgID: "wamid.ST9", GroupCode: "whatsapp", AccountID: "a", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
 	if err := db.Create(row).Error; err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestDispatchWhatsAppStatuses_MixedPayloadPassesMessages(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	svc := newTestWebhookService(db)
 	ctx := context.Background()
-	row := &model.MessageHub{MsgID: "wamid.MIX1", Platform: "whatsapp", AccountID: "wa-mix", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
+	row := &model.MessageHub{MsgID: "wamid.MIX1", GroupCode: "whatsapp", AccountID: "wa-mix", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
 	if err := db.Create(row).Error; err != nil {
 		t.Fatalf("create: %v", err)
 	}

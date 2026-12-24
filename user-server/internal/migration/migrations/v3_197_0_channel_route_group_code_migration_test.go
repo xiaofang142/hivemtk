@@ -17,13 +17,13 @@ func TestChannelRouteGroupCodeMigrationBackfillsCoreRouteTables(t *testing.T) {
 	)
 	context := context.Background()
 	rows := []any{
-		&model.MessageHub{TenantID: 7, Platform: "douyin", MsgID: "m1", Direction: "inbound", AccountID: "a1", ConversationID: "c1", Status: "pending", MsgType: "text"},
-		&model.InboxConversation{TenantID: 7, Platform: "telegram", AccountID: "a1", CustomerID: "cust1", ConversationID: "conv1", Status: "open"},
-		&model.WebhookEvent{TenantID: 7, Platform: "unknown_legacy", EventID: "event1", EventType: "message"},
-		&model.ChannelAgentBinding{TenantID: 7, ChannelType: "wecom_listener", AccountID: "a1", AgentID: 2},
-		&model.BridgeAccount{TenantID: 7, Channel: "xiaohongshu", AccountID: "bridge1"},
-		&model.PlatformChannelAccount{TenantID: 7, Platform: "feishu", PlatformAccountID: 11, ChannelAccountID: 12},
-		&model.DelayedOutboundReply{TenantID: 7, Platform: "xiaohongshu", AccountID: "a1", ConversationID: "c1", Status: "pending"},
+		&model.MessageHub{TenantID: 7, GroupCode: "douyin", MsgID: "m1", Direction: "inbound", AccountID: "a1", ConversationID: "c1", Status: "pending", MsgType: "text"},
+		&model.InboxConversation{TenantID: 7, GroupCode: "telegram", AccountID: "a1", CustomerID: "cust1", ConversationID: "conv1", Status: "open"},
+		&model.WebhookEvent{TenantID: 7, GroupCode: "unknown_legacy", EventID: "event1", EventType: "message"},
+		&model.ChannelAgentBinding{TenantID: 7, GroupCode: "wecom_listener", AccountID: "a1", AgentID: 2},
+		&model.BridgeAccount{TenantID: 7, GroupCode: "xiaohongshu", AccountID: "bridge1"},
+		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "feishu", PlatformAccountID: 11, ChannelAccountID: 12},
+		&model.DelayedOutboundReply{TenantID: 7, GroupCode: "xiaohongshu", AccountID: "a1", ConversationID: "c1", Status: "pending"},
 	}
 	for _, row := range rows {
 		if err := database.WithContext(context).Create(row).Error; err != nil {
@@ -83,17 +83,24 @@ func TestChannelRouteGroupCodeMigrationBackfillsEnumChannelType(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(func() {
 		_ = database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error
+		_ = database.Exec(`ALTER TABLE channel_agent_bindings DROP COLUMN IF EXISTS channel_type`).Error
 		testutil.ResetSchema(t, database, &model.ChannelAgentBinding{})
 	})
 	if err := database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error; err != nil {
 		t.Fatalf("reset channel_type_enum: %v", err)
 	}
-	binding := model.ChannelAgentBinding{TenantID: 79, ChannelType: "feishu", AccountID: "enum-binding-1", AgentID: 3}
+	binding := model.ChannelAgentBinding{TenantID: 79, GroupCode: "feishu", AccountID: "enum-binding-1", AgentID: 3}
 	if err := database.WithContext(ctx).Create(&binding).Error; err != nil {
 		t.Fatalf("seed binding: %v", err)
 	}
 	if err := database.Exec(`UPDATE channel_agent_bindings SET group_code = '' WHERE id = ?`, binding.ID).Error; err != nil {
 		t.Fatalf("reset group_code: %v", err)
+	}
+	if err := database.Exec(`ALTER TABLE channel_agent_bindings ADD COLUMN channel_type varchar(32)`).Error; err != nil {
+		t.Fatalf("add legacy channel_type column: %v", err)
+	}
+	if err := database.Exec(`UPDATE channel_agent_bindings SET channel_type = 'feishu' WHERE id = ?`, binding.ID).Error; err != nil {
+		t.Fatalf("seed legacy channel_type: %v", err)
 	}
 	if err := database.Exec(`CREATE TYPE channel_type_enum AS ENUM ('feishu', 'wecom')`).Error; err != nil {
 		t.Fatalf("create channel_type_enum: %v", err)

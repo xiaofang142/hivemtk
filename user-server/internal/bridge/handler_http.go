@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/metrics"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
@@ -805,7 +806,11 @@ func applyGatewaySageXSource(ev *model.MessageEvent, m *channelgw.IngestMessage,
 	if ev == nil || m == nil || identity == nil || identity.TenantID == 0 || identity.AccountID == "" {
 		return
 	}
-	if ev.Channel != model.ChannelQQ && ev.Channel != model.ChannelPersonalWX && ev.Channel != model.ChannelWeComListener {
+	sourceChannel := strings.TrimSpace(m.Channel)
+	if sourceChannel == "" {
+		sourceChannel = identity.Channel
+	}
+	if sourceChannel != model.ChannelQQ && sourceChannel != model.ChannelPersonalWX && sourceChannel != model.ChannelWeComListener {
 		return
 	}
 	if identity.ClientSource != "sagex" && !strings.EqualFold(strings.TrimSpace(m.ClientSource), "sagex") {
@@ -877,8 +882,8 @@ func channelgwMessageToEvent(channel, accountID string, tenantID uint, m *channe
 	if ev.EventID == "" {
 		ev.EventID = uuid.NewString()
 	}
-	if ev.Channel == "" {
-		ev.Channel = channel
+	if ev.GroupCode == "" {
+		ev.GroupCode = channelgroup.LegacyChannelGroupCode(channel)
 	}
 	if ev.MsgType == "" {
 		ev.MsgType = model.MsgTypeText
@@ -912,7 +917,7 @@ func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub, resolvedAccountID
 	for _, hub := range hubs {
 		msgs = append(msgs, BridgeOutboxMessage{
 			TenantID:       hub.TenantID,
-			Platform:       hub.Platform,
+			Platform:       hub.GroupCode,
 			AccountID:      hub.AccountID,
 			MsgID:          hub.MsgID,
 			ConversationID: hub.ConversationID,

@@ -102,14 +102,14 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 				}
 				channel := &model.Channel{TenantID: tid, Code: "telegram-" + name, Type: "telegram", Name: "TG " + name}
 				create(channel, tid)
-				account := &model.ChannelAccount{TenantID: tid, ChannelID: channel.ID, Name: "account-" + name, IdentifyCode: "cid_context_" + name, DataScope: "{}", Status: 1}
+				account := &model.ChannelAccount{TenantID: tid, GroupCode: "telegram", Name: "account-" + name, IdentifyCode: "cid_context_" + name, DataScope: "{}", Status: 1}
 				create(account, tid)
 				accounts[name] = account
 			}
 			svc := service.NewConversationContextService()
 			for name, account := range accounts {
 				accountCtx := tenant.WithTenantID(context.Background(), account.TenantID)
-				scope := service.ConversationContextScope{Platform: "telegram"}
+				scope := service.ConversationContextScope{GroupCode: "telegram"}
 				secret := "private-" + name
 				for _, err := range []error{
 					svc.SetSummary(accountCtx, account.ID, "same-conversation", secret+"-summary", scope),
@@ -130,7 +130,7 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 			}
 			legacy := func(channel, ref string, deleted bool) {
 				t.Helper()
-				grant := &model.BusinessAccountAuthorization{TenantID: 8501, UserID: users["staff"].ID, Channel: channel, AccountID: ref, Scope: "read"}
+				grant := &model.BusinessAccountAuthorization{TenantID: 8501, UserID: users["staff"].ID, GroupCode: channel, AccountID: ref, Scope: "read"}
 				if deleted {
 					now := time.Now()
 					grant.DeletedAt = &now
@@ -164,14 +164,13 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 					t.Fatal(err)
 				}
 				channel := "telegram"
-				if tc.grant == "legacy-exact-channel" {
-					channel = "telegram-a"
+				if tc.grant == "legacy-exact-channel" || tc.grant == "legacy-wildcard-name" {
+					if err := database.WithContext(ctx).Model(accounts["b"]).Update("group_code", "feishu").Error; err != nil {
+						t.Fatal(err)
+					}
 				}
 				if tc.grant == "legacy-wildcard-name" {
 					channel = ""
-					if err := database.WithContext(ctx).Model(&model.Channel{}).Where("id = ?", accounts["b"].ChannelID).Update("type", "feishu").Error; err != nil {
-						t.Fatal(err)
-					}
 				}
 				legacy(channel, accounts["a"].Name, false)
 			case "legacy-invalid-scope":
@@ -188,7 +187,7 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 				legacy("telegram", accounts["a"].IdentifyCode, false)
 			case "revoked":
 				phase2(accounts["a"], users["staff"].ID)
-				if _, err := svc.SnapshotForUser(ctx, users["staff"].ID, accounts["a"].ID, "same-conversation", service.ConversationContextScope{Platform: "telegram"}); err != nil {
+				if _, err := svc.SnapshotForUser(ctx, users["staff"].ID, accounts["a"].ID, "same-conversation", service.ConversationContextScope{GroupCode: "telegram"}); err != nil {
 					t.Fatalf("撤权前应允许读取：%v", err)
 				}
 				if err := database.WithContext(ctx).Where("user_id = ?", users["staff"].ID).Delete(&model.ChannelAccountAuthorization{}).Error; err != nil {

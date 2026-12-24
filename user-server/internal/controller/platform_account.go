@@ -26,8 +26,8 @@ func NewPlatformAccountController() *PlatformAccountController {
 // GetAccounts 获取平台账号列表
 func (c *PlatformAccountController) GetAccounts(ctx *gin.Context) {
 	filter := service.PlatformAccountFilter{
-		Platform: ctx.Query("platform"),
-		Account:  ctx.Query("account"),
+		GroupCode: ctx.Query("platform"),
+		Account:   ctx.Query("account"),
 	}
 	if st := ctx.Query("status"); st != "" {
 		if n, err := strconv.Atoi(st); err == nil {

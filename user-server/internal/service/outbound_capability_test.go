@@ -268,7 +268,7 @@ func TestAfterSaleSubmit_CapabilityDenialsHaveNoPersistenceOrHTTP(t *testing.T) 
 				t.Run(tc.name, func(t *testing.T) {
 					binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceAfterSale, "douyin_shop", "local-order", action, capregistry.ModeAPIAdapter)
 					ctx := tc.context(binding, evidence)
-					req := &portcontract.AfterSaleRequest{Platform: "douyin_shop", OrderID: "local-order", Type: kind}
+					req := &portcontract.AfterSaleRequest{GroupCode: "douyin_shop", OrderID: "local-order", Type: kind}
 					_, err := client.Create(ctx, req)
 					requireSubmitDenial(t, err, tc.reason)
 					_, err = svc.Create(ctx, req)
@@ -398,7 +398,7 @@ func TestHTTPAfterSaleSubmit_ExactLocalFixtureRechecksRevocation(t *testing.T) {
 	defer server.Close()
 	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceAfterSale, "douyin_shop", "local-order", "refund.write", capregistry.ModeAPIAdapter)
 	client := NewAfterSaleExternalClientFromConfig(AfterSaleIntegration{BaseURL: server.URL})
-	req := &portcontract.AfterSaleRequest{Platform: "douyin_shop", OrderID: "local-order", Type: portcontract.AfterSaleRefund}
+	req := &portcontract.AfterSaleRequest{GroupCode: "douyin_shop", OrderID: "local-order", Type: portcontract.AfterSaleRefund}
 	client.authorizer = legacyAfterSaleFixture
 	result, err := client.Create(localSubmitContext(binding, evidence), req)
 	if err != nil || result == nil || result.ExternalID != "local-only" || hits.Load() != 1 {
@@ -417,5 +417,5 @@ func legacyAfterSaleFixture(ctx context.Context, req *portcontract.AfterSaleRequ
 	if req.Type == portcontract.AfterSaleRefund {
 		action = "refund.write"
 	}
-	return capregistry.AuthorizeAfterSaleSubmission(ctx, req.Platform, req.OrderID, action, time.Now().UTC())
+	return capregistry.AuthorizeAfterSaleSubmission(ctx, req.GroupCode, req.OrderID, action, time.Now().UTC())
 }

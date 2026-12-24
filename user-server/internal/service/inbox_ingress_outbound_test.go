@@ -15,7 +15,7 @@ func TestInboxIngress_OutboundRoundTrip(t *testing.T) {
 
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "ob1",
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      "1",
 		Direction:      "outbound",
 		Status:         "pending",
@@ -55,7 +55,7 @@ func TestInboxIngress_AckOutboundScopeIsolation(t *testing.T) {
 
 	db.Create(&model.MessageHub{
 		MsgID:          "ob2",
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      "1",
 		Direction:      "outbound",
 		Status:         "pending",

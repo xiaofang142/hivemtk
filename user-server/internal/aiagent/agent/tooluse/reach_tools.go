@@ -86,7 +86,7 @@ func dispatchToAdapter(ctx context.Context, adapter ReachAdapter, req *ReachSend
 	if adapter == nil {
 		return "", ErrAdapterNotConfigured
 	}
-	switch req.Channel {
+	switch req.GroupCode {
 	case "sms":
 		return adapter.SendSMS(ctx, req.RecipientID, req.Content, req.TemplateID, req.Params)
 	case "email":
@@ -133,7 +133,7 @@ func dispatchToAdapter(ctx context.Context, adapter ReachAdapter, req *ReachSend
 		}
 		return adapter.SendCard(ctx, subchannel, req.AccountID, req.RecipientID, req.CardID)
 	default:
-		return "", fmt.Errorf("unknown channel: %s", req.Channel)
+		return "", fmt.Errorf("unknown channel: %s", req.GroupCode)
 	}
 }
 
@@ -146,12 +146,12 @@ func sendViaPipeline(ctx context.Context, deps ReachToolDeps, req *ReachSendRequ
 		return resp.MessageID, resp, nil
 	}
 
-	complianceReminderHook(ctx, req.Channel, req.RecipientID)
+	complianceReminderHook(ctx, req.GroupCode, req.RecipientID)
 	msgID, err := dispatchToAdapter(ctx, deps.Adapter, req)
 	return msgID, &ReachSendResponse{
 		Success:   err == nil,
 		MessageID: msgID,
-		Channel:   req.Channel,
+		GroupCode: req.GroupCode,
 		Error: func() string {
 			if err != nil {
 				return err.Error()
@@ -211,7 +211,7 @@ func (t *ReachSMSSendTool) Execute(ctx context.Context, args map[string]any) (To
 	}
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: phone,
 		Content:     content,
 		TemplateID:  templateID,
@@ -249,7 +249,7 @@ func (t *ReachEmailSendTool) Execute(ctx context.Context, args map[string]any) (
 	attachments := getArgStringSlice(args, "attachments")
 
 	req := &ReachSendRequest{
-		Channel:     "email",
+		GroupCode:   "email",
 		RecipientID: to,
 		Subject:     subject,
 		Content:     content,
@@ -288,7 +288,7 @@ func (t *ReachWeComSendTool) Execute(ctx context.Context, args map[string]any) (
 	content, _ := GetStringArg(args, "content")
 
 	msgID, resp, err := sendViaPipeline(ctx, t.deps, &ReachSendRequest{
-		Channel:     "wecom",
+		GroupCode:   "wecom",
 		AccountID:   accountID,
 		RecipientID: externalUserID,
 		MsgType:     msgType,
@@ -322,7 +322,7 @@ func (t *ReachWeixinSendTool) Execute(ctx context.Context, args map[string]any) 
 	content, _ := GetStringArg(args, "content")
 
 	msgID, resp, err := sendViaPipeline(ctx, t.deps, &ReachSendRequest{
-		Channel:     "weixin",
+		GroupCode:   "weixin",
 		RecipientID: openID,
 		MsgType:     msgType,
 		Content:     content,
@@ -355,7 +355,7 @@ func (t *ReachDouyinSendTool) Execute(ctx context.Context, args map[string]any) 
 	content, _ := GetStringArg(args, "content")
 
 	msgID, resp, err := sendViaPipeline(ctx, t.deps, &ReachSendRequest{
-		Channel:     "douyin",
+		GroupCode:   "douyin",
 		AccountID:   accountID,
 		RecipientID: openID,
 		MsgType:     msgType,
@@ -390,7 +390,7 @@ func (t *ReachKuaishouSendTool) Execute(ctx context.Context, args map[string]any
 	content, _ := GetStringArg(args, "content")
 
 	msgID, resp, err := sendViaPipeline(ctx, t.deps, &ReachSendRequest{
-		Channel:     "kuaishou",
+		GroupCode:   "kuaishou",
 		AccountID:   accountID,
 		RecipientID: openID,
 		MsgType:     msgType,
@@ -425,7 +425,7 @@ func (t *ReachXHSSendTool) Execute(ctx context.Context, args map[string]any) (To
 	content, _ := GetStringArg(args, "content")
 
 	msgID, resp, err := sendViaPipeline(ctx, t.deps, &ReachSendRequest{
-		Channel:     "xhs",
+		GroupCode:   "xhs",
 		AccountID:   accountID,
 		RecipientID: openID,
 		MsgType:     msgType,
@@ -459,7 +459,7 @@ func (t *ReachDingTalkSendTool) Execute(ctx context.Context, args map[string]any
 	content, _ := GetStringArg(args, "content")
 
 	msgID, resp, err := sendViaPipeline(ctx, t.deps, &ReachSendRequest{
-		Channel:     "dingtalk",
+		GroupCode:   "dingtalk",
 		RecipientID: chatID,
 		MsgType:     msgType,
 		Content:     content,
@@ -522,7 +522,7 @@ func (t *ReachCardSendTool) Execute(ctx context.Context, args map[string]any) (T
 	cardID, _ := GetStringArg(args, "card_id")
 
 	req := &ReachSendRequest{
-		Channel:     "card",
+		GroupCode:   "card",
 		AccountID:   accountID,
 		RecipientID: externalUserID,
 		CardID:      cardID,
@@ -1046,7 +1046,7 @@ func (t *ReachTelegramSendTool) Execute(ctx context.Context, args map[string]any
 	}
 
 	req := &ReachSendRequest{
-		Channel:     "telegram",
+		GroupCode:   "telegram",
 		AccountID:   accountID,
 		RecipientID: chatID,
 		Content:     content,
@@ -1089,7 +1089,7 @@ func (t *ReachWhatsAppSendTool) Execute(ctx context.Context, args map[string]any
 	}
 
 	req := &ReachSendRequest{
-		Channel:     "whatsapp",
+		GroupCode:   "whatsapp",
 		AccountID:   accountID,
 		RecipientID: toPhone,
 		Content:     content,
@@ -1137,7 +1137,7 @@ func (t *ReachFeishuSendTool) Execute(ctx context.Context, args map[string]any) 
 	}
 
 	req := &ReachSendRequest{
-		Channel:     "feishu",
+		GroupCode:   "feishu",
 		AccountID:   accountID,
 		RecipientID: openID,
 		MsgType:     msgType,
@@ -1176,7 +1176,7 @@ func (t *ReachWebSendTool) Execute(ctx context.Context, args map[string]any) (To
 	content, _ := GetStringArg(args, "content")
 
 	req := &ReachSendRequest{
-		Channel:     "web",
+		GroupCode:   "web",
 		RecipientID: sessionID,
 		Content:     content,
 	}

@@ -22,7 +22,7 @@ func TestBuildIncomingContextViewUsesAuthoritativeMetadata(t *testing.T) {
 	}}}
 	builder := NewConversationContextBuilder(reader)
 	in := &IncomingContext{
-		Platform: model.PlatformDouyin, AccountID: "42", SenderID: " buyer-1",
+		GroupCode: model.PlatformDouyin, AccountID: "42", SenderID: " buyer-1",
 		SenderName: "张三", Content: "那个方案再说说", MessageID: "hub:12",
 		ConversationID: "conv-1", BusLLMSessionID: "llmsess_bus_1",
 		IsGroup: false, OriginalSentAt: time.Unix(200, 0),
@@ -53,7 +53,7 @@ func TestBuildIncomingContextViewGroupUsesGroupRootAndAudienceProof(t *testing.T
 	reader := &wiringContextReader{}
 	builder := NewConversationContextBuilder(reader)
 	in := &IncomingContext{
-		Platform: model.Platform("telegram"), AccountID: "42", SenderID: "member-1",
+		GroupCode: string("telegram"), AccountID: "42", SenderID: "member-1",
 		Content: "在群里问一下", MessageID: "hub:21", IsGroup: true, GroupID: "group-1",
 		ConversationID: "thread-9", OriginalSentAt: time.Unix(200, 0),
 		Visibility: agentcontext.VisibilityMember, Audience: []string{"group-1"},
@@ -79,7 +79,7 @@ func TestBuildIncomingContextViewGroupUsesGroupRootAndAudienceProof(t *testing.T
 func TestBuildIncomingContextViewNilBuilderIsNoop(t *testing.T) {
 	view, err := buildIncomingContextView(
 		tenant.WithTenantID(context.Background(), 7),
-		&IncomingContext{Platform: model.PlatformDouyin, AccountID: "42", SenderID: "u", MessageID: "m"},
+		&IncomingContext{GroupCode: model.PlatformDouyin, AccountID: "42", SenderID: "u", MessageID: "m"},
 		"s", nil, time.Now(),
 	)
 	if err != nil || view != nil {
@@ -104,7 +104,7 @@ func TestBuildIncomingContextViewOffModeDefaultsTenant(t *testing.T) {
 
 	builder := NewConversationContextBuilder(&wiringContextReader{})
 	in := &IncomingContext{
-		Platform: model.Platform("tiktok"), AccountID: "1", SenderID: "buyer-off",
+		GroupCode: string("tiktok"), AccountID: "1", SenderID: "buyer-off",
 		Content: "off mode context", MessageID: "hub:off:1", ConversationID: "conv-off",
 		OriginalSentAt: time.Unix(200, 0),
 	}

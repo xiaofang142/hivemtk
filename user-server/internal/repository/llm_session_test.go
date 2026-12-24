@@ -29,7 +29,7 @@ func newLLMSessionContractDB(t *testing.T) *gorm.DB {
 
 func testLLMSessionQuery() LLMSessionStateQuery {
 	return LLMSessionStateQuery{
-		Platform: "telegram", ChannelAccountID: 3, LLMConversationID: "llmconv-1", ScopeHash: "scope-1",
+		GroupCode: "telegram", ChannelAccountID: 3, LLMConversationID: "llmconv-1", ScopeHash: "scope-1",
 		BlindIndexes: []string{"blind-new", "blind-old"}, ExecutionScenarioID: "sales_generate",
 		Provider: "openai", Model: "gpt-test", Protocol: "responses", Region: "global",
 	}

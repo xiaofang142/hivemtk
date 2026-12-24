@@ -76,7 +76,7 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	acc := &model.ChannelAccount{
 		ID:           201,
 		TenantID:     1,
-		ChannelID:    channel.ID,
+		GroupCode:    "web",
 		Name:         "token-route-account",
 		IdentifyCode: chatTokenIdentifyCode,
 		Status:       1,
@@ -104,7 +104,7 @@ func seedVisitorSession(t *testing.T, database *gorm.DB, channelID, visitorID st
 	sessionID := "sess_r67_" + time.Now().Format("150405.000") + "_" + visitorID
 	row := &model.CustomerSession{
 		SessionID:   sessionID,
-		Platform:    model.PlatformWebEmbed,
+		GroupCode:   model.PlatformWebEmbed,
 		AccountID:   channelID,
 		UserID:      visitorID,
 		UserName:    "换证路由用例访客",

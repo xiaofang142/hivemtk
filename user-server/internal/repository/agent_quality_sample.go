@@ -122,7 +122,7 @@ func (r *AgentQualitySampleRepository) SaveSamples(ctx context.Context, samples 
 		result := tx.Clauses(clause.OnConflict{
 			Columns: keyColumns,
 			DoUpdates: clause.AssignmentColumns([]string{
-				"window_start", "window_end", "account_id", "platform", "is_group", "scene",
+				"window_start", "window_end", "account_id", "group_code", "is_group", "scene",
 				"policy_version", "population_mode", "population_size", "sample_size",
 				"inclusion_probability", "seed", "sample_key", "selected", "purpose",
 				"blind", "blind_seed", "blind_probability", "audit_at", "sampled_at",
@@ -670,7 +670,7 @@ func (r *AgentQualitySampleRepository) replyPopulationCandidates(ctx context.Con
 	}
 	var rows []struct {
 		ID        uint
-		Channel   string
+		GroupCode string
 		AccountID string
 		MsgID     string
 		Status    string
@@ -678,7 +678,7 @@ func (r *AgentQualitySampleRepository) replyPopulationCandidates(ctx context.Con
 		CreatedAt time.Time
 	}
 	err := r.db.WithContext(ctx).Table("message_trace").
-		Select("id, channel, account_id, msg_id, status, output, created_at").
+		Select("id, group_code, account_id, msg_id, status, output, created_at").
 		Where("tenant_id = ? AND node = ? AND created_at >= ? AND created_at < ?", tid, "ai_trigger_decision", windowStart, windowEnd).
 		Order("id ASC").Scan(&rows).Error
 	if err != nil {
@@ -710,7 +710,7 @@ func (r *AgentQualitySampleRepository) replyPopulationCandidates(ctx context.Con
 		candidates = append(candidates, model.AgentQualitySampleCandidate{
 			ObjectType: "decision", ObjectID: strconv.FormatUint(uint64(row.ID), 10),
 			Module: model.AgentQualityModuleReply, Layer: layer, AccountID: uint(parsedAccount),
-			Platform: row.Channel, Scene: scene, PolicyVersion: versions[row.AccountID+":"+model.AgentQualityModuleReply],
+			GroupCode: row.GroupCode, Scene: scene, PolicyVersion: versions[row.AccountID+":"+model.AgentQualityModuleReply],
 			EvidenceRefs: refs,
 		})
 	}
@@ -745,7 +745,7 @@ func (r *AgentQualitySampleRepository) leadPopulationCandidates(ctx context.Cont
 			}
 			candidates = append(candidates, model.AgentQualitySampleCandidate{
 				ObjectType: "judgement", ObjectID: objectID, Module: model.AgentQualityModuleLead,
-				Layer: layer, AccountID: judgement.ChannelAccountID, Platform: judgement.Platform,
+				Layer: layer, AccountID: judgement.ChannelAccountID, GroupCode: judgement.GroupCode,
 				IsGroup: judgement.IsGroup, Scene: judgement.LeadRole, PolicyVersion: judgement.PolicyVersion,
 				EvidenceHubIDs: hubs,
 			})
@@ -771,7 +771,7 @@ func (r *AgentQualitySampleRepository) leadPopulationCandidates(ctx context.Cont
 			candidates = append(candidates, model.AgentQualitySampleCandidate{
 				ObjectType: "notification", ObjectID: strconv.FormatUint(row.ID, 10),
 				Module: model.AgentQualityModuleLead, Layer: "lead_notified", AccountID: row.AccountID,
-				Scene: row.Channel, PolicyVersion: row.PolicyVersion, EvidenceRefs: refs,
+				Scene: row.GroupCode, PolicyVersion: row.PolicyVersion, EvidenceRefs: refs,
 			})
 		}
 	}
@@ -797,7 +797,7 @@ func (r *AgentQualitySampleRepository) profilePopulationCandidates(ctx context.C
 			candidates = append(candidates, model.AgentQualitySampleCandidate{
 				ObjectType: "tag_evidence", ObjectID: strconv.FormatUint(uint64(row.ID), 10),
 				Module: model.AgentQualityModuleProfile, Layer: "profile_tag", AccountID: row.AccountID,
-				Platform: row.Platform, PolicyVersion: row.PolicyVersion, Scene: row.Tag,
+				GroupCode: row.GroupCode, PolicyVersion: row.PolicyVersion, Scene: row.Tag,
 				EvidenceHubIDs: hubs,
 			})
 		}
@@ -816,7 +816,7 @@ func (r *AgentQualitySampleRepository) profilePopulationCandidates(ctx context.C
 			candidates = append(candidates, model.AgentQualitySampleCandidate{
 				ObjectType: "receipt", ObjectID: strconv.FormatUint(uint64(receipt.HubID), 10),
 				Module: model.AgentQualityModuleProfile, Layer: "profile_empty", AccountID: receipt.AccountID,
-				Platform: receipt.Platform, IsGroup: receipt.IsGroup, PolicyVersion: receipt.PolicyVersion,
+				GroupCode: receipt.GroupCode, IsGroup: receipt.IsGroup, PolicyVersion: receipt.PolicyVersion,
 				Scene: receipt.ResultCode,
 			})
 		}

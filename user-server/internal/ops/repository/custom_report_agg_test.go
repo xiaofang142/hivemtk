@@ -74,9 +74,9 @@ func TestAggregateSessionsByDim(t *testing.T) {
 	repo := NewCustomReportRepositoryWithDB(db)
 
 	seeds := []*sysmodel.CustomerSession{
-		{SessionID: "agg-s1", UserID: "u1", Status: sysmodel.SessionStatusPending, MessageCount: 2, Platform: sysmodel.PlatformWeChat},
-		{SessionID: "agg-s2", UserID: "u2", Status: sysmodel.SessionStatusPending, MessageCount: 3, Platform: sysmodel.PlatformWeChat},
-		{SessionID: "agg-s3", UserID: "u3", Status: sysmodel.SessionStatusClosed, MessageCount: 5, Platform: sysmodel.PlatformDouyin},
+		{SessionID: "agg-s1", UserID: "u1", Status: sysmodel.SessionStatusPending, MessageCount: 2, GroupCode: sysmodel.PlatformWeChat},
+		{SessionID: "agg-s2", UserID: "u2", Status: sysmodel.SessionStatusPending, MessageCount: 3, GroupCode: sysmodel.PlatformWeChat},
+		{SessionID: "agg-s3", UserID: "u3", Status: sysmodel.SessionStatusClosed, MessageCount: 5, GroupCode: sysmodel.PlatformDouyin},
 	}
 	for _, s := range seeds {
 		if err := db.WithContext(ctx).Create(s).Error; err != nil {
@@ -143,10 +143,10 @@ func TestAggregateMessagesByDim(t *testing.T) {
 	repo := NewCustomReportRepositoryWithDB(db)
 
 	seeds := []*sysmodel.MessageHub{
-		{Platform: "", MsgID: "agg-m1", MsgType: "text", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
-		{Platform: "", MsgID: "agg-m2", MsgType: "text", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
-		{Platform: "", MsgID: "agg-m3", MsgType: "image", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
-		{Platform: "douyin", MsgID: "agg-m4", MsgType: "", Direction: "inbound", AccountID: "a2", ConversationID: "c2"},
+		{GroupCode: "", MsgID: "agg-m1", MsgType: "text", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
+		{GroupCode: "", MsgID: "agg-m2", MsgType: "text", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
+		{GroupCode: "", MsgID: "agg-m3", MsgType: "image", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
+		{GroupCode: "douyin", MsgID: "agg-m4", MsgType: "", Direction: "inbound", AccountID: "a2", ConversationID: "c2"},
 	}
 	for _, m := range seeds {
 		if err := db.WithContext(ctx).Create(m).Error; err != nil {

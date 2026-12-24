@@ -189,7 +189,7 @@ func TestLeadAnalysisCycle_FailedCycleRejectsForeignOrDeletedPending(t *testing.
 		t.Run(scenario, func(t *testing.T) {
 			database, ctx, identity, repo, failed := failedLeadCycleFixture(t)
 			if scenario == "foreign_tenant" {
-				foreign := model.MessageHub{ID: 3, TenantID: 8, Platform: "qq", AccountID: "41", MsgID: "foreign-message", Direction: "inbound", MsgType: "text", Content: "foreign", IsGroup: true, GroupID: "group", ConversationID: "group"}
+				foreign := model.MessageHub{ID: 3, TenantID: 8, GroupCode: "qq", AccountID: "41", MsgID: "foreign-message", Direction: "inbound", MsgType: "text", Content: "foreign", IsGroup: true, GroupID: "group", ConversationID: "group"}
 				require.NoError(t, database.WithContext(tenant.WithTenantID(ctx, 8)).Create(&foreign).Error)
 			} else {
 				leadCycleMessage(t, database, ctx, 3)

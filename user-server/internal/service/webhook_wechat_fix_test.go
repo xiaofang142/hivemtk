@@ -79,7 +79,7 @@ func TestSendOutbound_WechatChannel_DeliversCustomerServiceMessage(t *testing.T)
 
 	hub := &model.MessageHub{
 		MsgID:          "1000000000000001",
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		AccountID:      accountID,
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -143,7 +143,7 @@ func TestRunAIGeneration_ReleasesAILock_OnErrorExit(t *testing.T) {
 	}
 
 	const conv = "conv-wx-lock-err"
-	key := inboxConversationKey(ctx, InboxAIProcessingKey, conv, repository.MessageHubConversationScope{Platform: "wechat", AccountID: "3"})
+	key := inboxConversationKey(ctx, InboxAIProcessingKey, conv, repository.MessageHubConversationScope{GroupCode: "wechat", AccountID: "3"})
 	ok, err := ingress.cache.SetNX(ctx, key, "1", time.Minute)
 	if err != nil || !ok {
 		t.Fatalf("preset AI lock failed: ok=%v err=%v", ok, err)
@@ -151,7 +151,7 @@ func TestRunAIGeneration_ReleasesAILock_OnErrorExit(t *testing.T) {
 
 	hubMsg := &model.MessageHub{
 		MsgID:          "evt-wx-lock-err",
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		ConversationID: conv,
 		Direction:      "inbound",
 		SentAt:         time.Now(),
@@ -195,7 +195,7 @@ func TestRunAIGeneration_ReleasesAILock_OnSemaphoreTimeout(t *testing.T) {
 
 	const conv = "conv-wx-lock-sem"
 	seedCtx := context.Background()
-	key := inboxConversationKey(seedCtx, InboxAIProcessingKey, conv, repository.MessageHubConversationScope{Platform: "wechat", AccountID: "3"})
+	key := inboxConversationKey(seedCtx, InboxAIProcessingKey, conv, repository.MessageHubConversationScope{GroupCode: "wechat", AccountID: "3"})
 	ok, err := ingress.cache.SetNX(seedCtx, key, "1", time.Minute)
 	if err != nil || !ok {
 		t.Fatalf("preset AI lock failed: ok=%v err=%v", ok, err)
@@ -203,7 +203,7 @@ func TestRunAIGeneration_ReleasesAILock_OnSemaphoreTimeout(t *testing.T) {
 
 	hubMsg := &model.MessageHub{
 		MsgID:          "evt-wx-lock-sem",
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		ConversationID: conv,
 		Direction:      "inbound",
 		SentAt:         time.Now(),
@@ -223,7 +223,7 @@ func TestRunAIGenerationReleasesAccountScopedLockWhenContextIsCanceled(t *testin
 	memory := cache.NewMemoryCache()
 	t.Cleanup(memory.Close)
 	ingress := &InboxIngressService{cache: memory}
-	scope := repository.MessageHubConversationScope{Platform: string(ChannelWechat), AccountID: "account-scope-test"}
+	scope := repository.MessageHubConversationScope{GroupCode: string(ChannelWechat), AccountID: "account-scope-test"}
 	ctx, cancel := context.WithCancel(tenant.WithTenantID(context.Background(), 501))
 	cancel()
 	sem := make(chan struct{}, 1)
@@ -241,7 +241,7 @@ func TestRunAIGenerationReleasesAccountScopedLockWhenContextIsCanceled(t *testin
 		ChannelWechat,
 		scope.AccountID,
 		&ParsedPayload{EventID: "event-scoped-cancel"},
-		&model.MessageHub{Platform: scope.Platform, AccountID: scope.AccountID, ConversationID: conversationID},
+		&model.MessageHub{GroupCode: scope.GroupCode, AccountID: scope.AccountID, ConversationID: conversationID},
 		&IncomingContext{},
 		nil,
 	)
@@ -265,7 +265,7 @@ func TestInboxIngress_WechatChannel_TriggersAI(t *testing.T) {
 
 	ev := &model.MessageEvent{
 		EventID:        "1000000000000009",
-		Channel:        "wechat",
+		GroupCode:      "wechat",
 		ConversationID: "wechat:3:openid-fix-c",
 		SessionID:      "wechat:3:openid-fix-c",
 		SenderType:     model.SenderTypeCustomer,

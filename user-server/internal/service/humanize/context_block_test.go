@@ -15,7 +15,7 @@ func humanizeContextTestView() *agentcontext.AgentConversationContext {
 		SnapshotID: "snap-1",
 		Scope: agentcontext.ConversationScope{
 			TenantID:         7,
-			Platform:         "wecom",
+			GroupCode:        "wecom",
 			ChannelAccountID: 11,
 			IsGroup:          true,
 			GroupID:          "group-1",

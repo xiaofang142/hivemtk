@@ -45,7 +45,7 @@ func (r *MessageHubRepository) FindConflictingOutboundReply(ctx context.Context,
 	}
 	var found model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(groupCodeScope(probe.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND content = ? AND status IN ?", probe.TenantID, probe.AccountID, probe.ConversationID,
+		Scopes(groupCodeScope(probe.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND content = ? AND status IN ?", probe.TenantID, probe.AccountID, probe.ConversationID,
 		"outbound", probe.Content, []string{"pending", "inflight", "sent", "delivered"}).
 		Order("id DESC").
 		First(&found).Error
@@ -68,14 +68,14 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 	if err := prepareOutboundLifecycleTenant(ctx, msg); err != nil {
 		return nil, err
 	}
-	if msg.Direction != "outbound" || msg.MsgID == "" || msg.Platform == "" || msg.AccountID == "" {
+	if msg.Direction != "outbound" || msg.MsgID == "" || msg.GroupCode == "" || msg.AccountID == "" {
 		return nil, errors.New("outbound lifecycle: canonical identity incomplete")
 	}
 
 	findCanonical := func() (*model.MessageHub, error) {
 		var existing model.MessageHub
 		if err := r.db.WithContext(ctx).
-			Scopes(groupCodeScope(msg.Platform)).Where("tenant_id = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?", msg.TenantID, msg.AccountID, msg.MsgID, msg.ConversationID, msg.Direction).
+			Scopes(groupCodeScope(msg.GroupCode)).Where("tenant_id = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?", msg.TenantID, msg.AccountID, msg.MsgID, msg.ConversationID, msg.Direction).
 			First(&existing).Error; err != nil {
 			return nil, err
 		}
@@ -97,7 +97,7 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 
 	conflict := clause.OnConflict{
 		Columns: []clause.Column{
-			{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"},
+			{Name: "tenant_id"}, {Name: "group_code"}, {Name: "account_id"}, {Name: "msg_id"},
 			{Name: "conversation_id"}, {Name: "direction"},
 		},
 		DoNothing: true,
@@ -149,7 +149,7 @@ func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement Ou
 		for key, value := range settlement.Extra {
 			extra[key] = value
 		}
-		if row.Platform == model.ChannelWeComCS {
+		if row.GroupCode == model.ChannelWeComCS {
 			if row.Status != "pending" || row.Extra[WeComCSReplyReservation] != settlement.Extra[WeComCSReplyReservation] {
 				return ErrWeComCSReplyClaimed
 			}

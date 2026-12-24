@@ -20,7 +20,7 @@ func TestAllPresets(t *testing.T) {
 			}
 			seen[tpl.Code] = true
 			for _, f := range []struct{ name, val string }{
-				{"Code", tpl.Code}, {"Name", tpl.Name}, {"Platform", tpl.Platform},
+				{"Code", tpl.Code}, {"Name", tpl.Name}, {"Platform", tpl.GroupCode},
 				{"Category", tpl.Category}, {"Version", tpl.Version}, {"APIBase", tpl.APIBase},
 				{"AuthType", tpl.AuthType}, {"DocURL", tpl.DocURL},
 			} {

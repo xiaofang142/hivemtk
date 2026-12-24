@@ -46,11 +46,11 @@ func TestSupplyChainLeadMarkRepositoryListsCandidatesBySystemMessageID(t *testin
 		}
 	}
 	hub71 := model.MessageHub{
-		TenantID: 71, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: 71, GroupCode: "sagex", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-a", Direction: "inbound", MsgType: "text", SenderID: "member-a",
 	}
 	hub72 := model.MessageHub{
-		TenantID: 72, Platform: "qq", AccountID: "101", ConversationID: "conv-72",
+		TenantID: 72, GroupCode: "sagex", AccountID: "101", ConversationID: "conv-72",
 		MsgID: "msg-72", Direction: "inbound", MsgType: "text", SenderID: "member-72",
 	}
 	mustCreate(ctx71, &hub71)
@@ -179,11 +179,11 @@ func TestSupplyChainLeadMarkRepositoryLoadsMessageHubsWithinTenant(t *testing.T)
 	ctx71 := tenant.WithTenantID(context.Background(), 71)
 	ctx72 := tenant.WithTenantID(context.Background(), 72)
 	hub71 := model.MessageHub{
-		TenantID: 71, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: 71, GroupCode: "sagex", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-a", Direction: "inbound", MsgType: "text", SenderID: "member-a",
 	}
 	hub72 := model.MessageHub{
-		TenantID: 72, Platform: "qq", AccountID: "101", ConversationID: "conv-72",
+		TenantID: 72, GroupCode: "sagex", AccountID: "101", ConversationID: "conv-72",
 		MsgID: "msg-72", Direction: "inbound", MsgType: "text", SenderID: "member-72",
 	}
 	if err := database.WithContext(ctx71).Create(&hub71).Error; err != nil {
@@ -201,7 +201,7 @@ func TestSupplyChainLeadMarkRepositoryLoadsMessageHubsWithinTenant(t *testing.T)
 		t.Fatalf("expected only tenant 71 hub, got %+v", hubs)
 	}
 	loaded, exists := hubs[int64(hub71.ID)]
-	if !exists || loaded.TenantID != 71 || loaded.Platform != "qq" || loaded.AccountID != "101" ||
+	if !exists || loaded.TenantID != 71 || loaded.GroupCode != "sagex" || loaded.AccountID != "101" ||
 		loaded.ConversationID != "conv-a" || loaded.MsgID != "msg-a" || loaded.SenderID != "member-a" ||
 		loaded.Direction != "inbound" {
 		t.Fatalf("loaded hub mismatch: %+v", loaded)

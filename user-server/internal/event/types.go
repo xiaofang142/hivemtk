@@ -188,7 +188,7 @@ type RagCorpusUpdatedPayload struct {
 type MessageLifecycleEvent struct {
 	TenantID   uint           `json:"tenant_id,omitempty"`
 	EventID    string         `json:"event_id"`
-	Channel    string         `json:"channel"`
+	GroupCode  string         `json:"group_code"`
 	AccountID  string         `json:"account_id,omitempty"`
 	MsgID      string         `json:"msg_id,omitempty"`
 	EventType  string         `json:"event_type"`

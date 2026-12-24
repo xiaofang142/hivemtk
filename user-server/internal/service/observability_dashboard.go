@@ -463,7 +463,7 @@ type dashboardFunnelOutboundKey struct {
 
 func dashboardFunnelIdentity(row model.MessageTrace) (dashboardFunnelTurnKey, bool) {
 	key := dashboardFunnelTurnKey{
-		tenantID: row.TenantID, channel: row.Channel, accountID: row.AccountID,
+		tenantID: row.TenantID, channel: row.GroupCode, accountID: row.AccountID,
 		conversationID: row.ConversationID, turnID: row.TurnID,
 	}
 	return key, key.tenantID != 0 && key.channel != "" && key.accountID != "" && key.conversationID != "" && key.turnID != ""
@@ -504,7 +504,7 @@ func buildFunnelSection(rows []model.MessageTrace, since, until time.Time) Funne
 		}
 		key, identified := dashboardFunnelIdentity(row)
 		if !identified || row.Status != tracing.StatusOk || row.Direction != "inbound" || row.MsgID == "" ||
-			row.TurnID != tracing.BusinessTurnID(row.TenantID, row.Channel, row.AccountID, row.ConversationID, row.MsgID) {
+			row.TurnID != tracing.BusinessTurnID(row.TenantID, row.GroupCode, row.AccountID, row.ConversationID, row.MsgID) {
 			stage.UnattributedSpans++
 			continue
 		}
@@ -712,11 +712,11 @@ func buildChannelHealthSection(accountRows []repository.ObsDashChannelAccountRow
 	broken := map[string]int{}
 	for _, r := range selectorRows {
 		status := ClassifySelectorHealth(r.Attempts, r.Hits, SelectorHealthDegradedBelow)
-		if prev, ok := worst[r.Channel]; !ok || selectorStatusWorse(status, prev) {
-			worst[r.Channel] = status
+		if prev, ok := worst[r.GroupCode]; !ok || selectorStatusWorse(status, prev) {
+			worst[r.GroupCode] = status
 		}
 		if status == SelectorHealthStatusBroken {
-			broken[r.Channel]++
+			broken[r.GroupCode]++
 		}
 	}
 	for _, a := range accountRows {

@@ -37,7 +37,7 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsUnifiedOptions(t *te
 		}
 	}
 	if err := database.Create(&model.PlatformChannelAccount{
-		TenantID: 1, Platform: "wecom", PlatformAccountID: 52, ChannelAccountID: 91,
+		TenantID: 1, GroupCode: "wecom", PlatformAccountID: 52, ChannelAccountID: 91,
 	}).Error; err != nil {
 		t.Fatalf("创建发送应用映射失败：%v", err)
 	}

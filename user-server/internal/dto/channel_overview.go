@@ -27,7 +27,7 @@ type ChannelOverview struct {
 type CustomerChannelBinding struct {
 	CustomerID    string `json:"customer_id" binding:"required"`
 	OneID         string `json:"one_id,omitempty"`
-	Channel       string `json:"channel" binding:"required"`
+	GroupCode     string `json:"group_code" binding:"required"`
 	ChannelUserID string `json:"channel_user_id" binding:"required"`
 	ChannelName   string `json:"channel_name,omitempty"`
 	AccountID     string `json:"account_id,omitempty"`

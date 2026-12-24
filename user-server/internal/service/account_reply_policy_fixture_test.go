@@ -53,7 +53,7 @@ func seedPlatformReplyPolicy(t *testing.T, db *gorm.DB, tenantID uint, platform,
 func boundReplyAgentForTest(t *testing.T, svc *WebhookService, ctx context.Context, channel WebhookChannel, accountID string, isGroup bool) *AgentContext {
 	t.Helper()
 	verified, err := svc.accountReplyContext(ctx, AccountMessageScope{
-		Namespace: defaultAccountNamespace(string(channel)), Platform: string(channel), AccountID: accountID, IsGroup: isGroup,
+		Namespace: defaultAccountNamespace(string(channel)), GroupCode: string(channel), AccountID: accountID, IsGroup: isGroup,
 	})
 	if err != nil {
 		t.Fatalf("verify reply policy: %v", err)

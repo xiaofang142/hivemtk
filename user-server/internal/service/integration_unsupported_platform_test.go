@@ -10,7 +10,7 @@ import (
 
 func TestIntegrationSync_UnsupportedPlatformIsClientError(t *testing.T) {
 	svc := &IntegrationService{}
-	acc := &model.IntegrationAccount{Platform: "custom"}
+	acc := &model.IntegrationAccount{GroupCode: "custom"}
 
 	cases := []struct {
 		name string

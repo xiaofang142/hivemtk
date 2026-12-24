@@ -20,7 +20,7 @@ var (
 
 func validateOutboundClaim(ctx context.Context, platform, accountID string, claim dto.BridgeOutboundClaim) error {
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || claim.TenantID != tid || platform == "" || accountID == "" || claim.Platform != platform || claim.AccountID != accountID || claim.MsgID == "" || claim.ConversationID == "" || claim.ClaimedAt.IsZero() || claim.PushAttempts <= 0 {
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || claim.TenantID != tid || platform == "" || accountID == "" || normalizeServiceGroupCode(claim.Platform) != normalizeServiceGroupCode(platform) || claim.AccountID != accountID || claim.MsgID == "" || claim.ConversationID == "" || claim.ClaimedAt.IsZero() || claim.PushAttempts <= 0 {
 		return ErrOutboundClaimInvalid
 	}
 	return nil

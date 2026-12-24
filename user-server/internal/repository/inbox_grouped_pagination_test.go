@@ -18,17 +18,17 @@ func TestInboxGroupedPagination_FoldsBeforePage(t *testing.T) {
 	now := time.Now()
 	rows := []*model.InboxConversation{
 		{
-			TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: "same-group",
+			TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: "same-group",
 			CustomerID: "u1", Status: model.InboxStatusUnread, LastMessageSeq: &seq1,
 			LastMessageAt: &now, LastActivityAt: &now,
 		},
 		{
-			TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: "same-group",
+			TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: "same-group",
 			CustomerID: "u2", Status: model.InboxStatusUnread, LastMessageSeq: &seq2,
 			LastMessageAt: &now, LastActivityAt: &now,
 		},
 		{
-			TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: "single-1",
+			TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: "single-1",
 			CustomerID: "u3", Status: model.InboxStatusUnread, LastMessageSeq: &seqSingle,
 			LastMessageAt: &now, LastActivityAt: &now,
 		},
@@ -83,12 +83,12 @@ func TestInboxGroupedPagination_EffectiveSeqBeatsDerived(t *testing.T) {
 	newTime := time.Now().Add(-time.Hour)
 	legacyConv, stableConv := "群A", "0|qq|g:ranker_group"
 	legacyRows := []*model.InboxConversation{
-		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: legacyConv, CustomerID: "u1",
+		{TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: legacyConv, CustomerID: "u1",
 			Status: model.InboxStatusUnread, LastMessageSeq: &derivedSeq, LastMessageAt: &oldTime},
-		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: legacyConv, CustomerID: "u2",
+		{TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: legacyConv, CustomerID: "u2",
 			Status: model.InboxStatusUnread, LastMessageSeq: &derivedSeq, LastMessageAt: &oldTime},
 	}
-	newRow := &model.InboxConversation{TenantID: 1, Platform: "qq", AccountID: "11",
+	newRow := &model.InboxConversation{TenantID: 1, GroupCode: "qq", AccountID: "11",
 		ConversationID: stableConv, CustomerID: "u3", Status: model.InboxStatusUnread,
 		LastMessageSeq: &realSeq, LastMessageAt: &newTime}
 	for _, row := range append(legacyRows, newRow) {
@@ -97,17 +97,17 @@ func TestInboxGroupedPagination_EffectiveSeqBeatsDerived(t *testing.T) {
 		}
 	}
 	hubs := []*model.MessageHub{
-		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: stableConv, MsgID: "hub-old",
+		{TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: stableConv, MsgID: "hub-old",
 			Direction: "inbound", Status: "received", MsgType: "text", SenderID: "u1",
 			SentAt: oldTime, OccurredAt: &oldTime, ClientSeq: &oldSeq, SeqDerived: false,
 			ConversationKey: stableConv, GroupID: "grp-1", IsGroup: true,
 			Extra: model.JSONMap{"group_name": legacyConv}},
-		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: stableConv, MsgID: "hub-new",
+		{TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: stableConv, MsgID: "hub-new",
 			Direction: "inbound", Status: "received", MsgType: "text", SenderID: "u3",
 			SentAt: newTime, OccurredAt: &newTime, ClientSeq: &realSeq, SeqDerived: false,
 			ConversationKey: stableConv, GroupID: "grp-1", IsGroup: true,
 			Extra: model.JSONMap{"group_name": "新标题"}},
-		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: legacyConv, MsgID: "hub-derived",
+		{TenantID: 1, GroupCode: "qq", AccountID: "11", ConversationID: legacyConv, MsgID: "hub-derived",
 			Direction: "inbound", Status: "received", MsgType: "text", SenderID: "u2",
 			SentAt: oldTime, OccurredAt: &oldTime, ClientSeq: &derivedSeq, SeqDerived: true,
 			GroupID: "grp-1", IsGroup: true, Extra: model.JSONMap{"group_name": legacyConv}},

@@ -23,7 +23,7 @@ func NewLeadDiscoveryServiceWithCtx(mining *Service, ctxSvc *ConversationContext
 }
 
 func (s *LeadDiscoveryService) Enabled(ctx context.Context, platform, accountID string, scopes ...AccountMessageScope) bool {
-	if s == nil || len(scopes) != 1 || scopes[0].Platform != platform || scopes[0].AccountID != accountID {
+	if s == nil || len(scopes) != 1 || scopes[0].GroupCode != platform || scopes[0].AccountID != accountID {
 		return false
 	}
 	decision, err := s.messageGate().Decide(ctx, scopes[0], AccountMessageLead)
@@ -47,7 +47,7 @@ func (s *LeadDiscoveryService) Process(ctx context.Context, hub *model.MessageHu
 		return
 	}
 	decision, err := s.messageGate().Decide(ctx,
-		messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra), AccountMessageLead)
+		messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra), AccountMessageLead)
 	if err != nil || !decision.Enabled || decision.Account == nil {
 		return
 	}

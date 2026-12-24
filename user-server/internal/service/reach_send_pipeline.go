@@ -97,7 +97,7 @@ var (
 )
 
 type ReachSendRequest struct {
-	Channel     string
+	GroupCode   string
 	AccountID   string
 	RecipientID string
 	CustomerID  string
@@ -125,7 +125,7 @@ type FallbackConfig struct {
 type SendResponse struct {
 	Success        bool          `json:"success"`
 	MessageID      string        `json:"message_id"`
-	Channel        string        `json:"channel"`
+	GroupCode      string        `json:"group_code"`
 	AccountID      string        `json:"account_id"`
 	FallbackUsed   bool          `json:"fallback_used"`
 	PrimaryChannel string        `json:"primary_channel"`

@@ -43,14 +43,13 @@ import (
 type ChannelAgentBinding struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID          uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	ChannelType string `gorm:"type:varchar(32);not null;index" json:"channel_type"`
-	GroupCode   string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
-	AccountID   string `gorm:"type:varchar(64);not null;index" json:"account_id"`
-	ChatID      string `gorm:"type:varchar(64);index" json:"chat_id,omitempty"` // 群组/会话 ID（Telegram chat_id / Slack channel_id），NULL=account 级默认
-	ChatType    string `gorm:"type:varchar(16)" json:"chat_type,omitempty"`     // group | dm | thread
-	Priority    int    `gorm:"default:0" json:"priority"`                       // 手动优先级，高优先
-	AgentID     uint   `gorm:"not null;index" json:"agent_id"`
+	ID        uint   `gorm:"primaryKey;autoIncrement" json:"id"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	AccountID string `gorm:"type:varchar(64);not null;index" json:"account_id"`
+	ChatID    string `gorm:"type:varchar(64);index" json:"chat_id,omitempty"` // 群组/会话 ID（Telegram chat_id / Slack channel_id），NULL=account 级默认
+	ChatType  string `gorm:"type:varchar(16)" json:"chat_type,omitempty"`     // group | dm | thread
+	Priority  int    `gorm:"default:0" json:"priority"`                       // 手动优先级，高优先
+	AgentID   uint   `gorm:"not null;index" json:"agent_id"`
 	// IsPrimary/Enabled 用 *bool 的原因同 AIAgent 能力开关：bool + `default:true`
 	// 会把显式 false 吞成 true。这里吞掉的后果是硬伤 —— 要求建「辅助绑定」
 	// (is_primary=false) 的请求会落成第二条主绑定（ClearPrimary 没被调用），

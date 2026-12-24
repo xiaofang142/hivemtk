@@ -125,7 +125,7 @@ func (s *aiAgentsSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 	bindings, err := filterPreservedDefaultBindings(bindings, func(b model.ChannelAgentBinding) (bool, error) {
 		var n int64
 		err := database.Unscoped().Model(&model.ChannelAgentBinding{}).
-			Where("account_id = ? AND channel_type = ? AND COALESCE(chat_id, '') = ''", b.AccountID, b.ChannelType).
+			Where("account_id = ? AND group_code = ? AND COALESCE(chat_id, '') = ''", b.AccountID, b.GroupCode).
 			Count(&n).Error
 		if err != nil {
 			return false, fmt.Errorf("检查已存在 default 渠道绑定失败: %w", err)
@@ -477,17 +477,17 @@ func (s *aiAgentsSeeder) buildBindings(agents []model.AIAgent) []model.ChannelAg
 	contributor := pick("seed-contributor-support-01")
 	channelDemo := pick("seed-channel-demo-01")
 	bindings := []model.ChannelAgentBinding{
-		{ChannelType: string(model.ChannelTypeWeb), AccountID: "default", AgentID: hivemtkSvc, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeTelegram), AccountID: "default", AgentID: hivemtkSvc, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "web", AccountID: "default", AgentID: hivemtkSvc, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "telegram", AccountID: "default", AgentID: hivemtkSvc, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
 
-		{ChannelType: string(model.ChannelTypeWeCom), AccountID: "seed-wecom-001", AgentID: consult, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeWeCom), AccountID: "seed-wecom-002", AgentID: feature, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeWhatsApp), AccountID: "seed-wa-001", AgentID: consult, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeFeishu), AccountID: "seed-feishu-001", AgentID: asset, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeDingTalk), AccountID: "seed-dingtalk-001", AgentID: asset, IsPrimary: boolPtr(false), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeTelegram), AccountID: "seed-tg-001", AgentID: contributor, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeDouyin), AccountID: "seed-dy-001", AgentID: feature, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeXiaohongshu), AccountID: "seed-xhs-001", AgentID: channelDemo, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "wecom", AccountID: "seed-wecom-001", AgentID: consult, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "wecom", AccountID: "seed-wecom-002", AgentID: feature, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "whatsapp", AccountID: "seed-wa-001", AgentID: consult, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "feishu", AccountID: "seed-feishu-001", AgentID: asset, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "dingtalk", AccountID: "seed-dingtalk-001", AgentID: asset, IsPrimary: boolPtr(false), Enabled: boolPtr(true)},
+		{GroupCode: "telegram", AccountID: "seed-tg-001", AgentID: contributor, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "sagex", AccountID: "seed-dy-001", AgentID: feature, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{GroupCode: "sagex", AccountID: "seed-xhs-001", AgentID: channelDemo, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
 	}
 	return bindings
 }
@@ -510,7 +510,7 @@ func filterPreservedDefaultBindings(
 				return nil, err
 			}
 			if found {
-				log.Printf("  · 保留既有 %s default 渠道绑定（指向非 seed 智能体），跳过覆盖", b.ChannelType)
+				log.Printf("  · 保留既有 %s default 渠道绑定（指向非 seed 智能体），跳过覆盖", b.GroupCode)
 				continue
 			}
 		}

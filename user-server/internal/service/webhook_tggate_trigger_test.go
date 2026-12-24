@@ -91,8 +91,8 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 				t.Fatalf("telegram ParsePayload: %v", err)
 			}
 			evt := &model.WebhookEvent{
-				TenantID: tenant.DefaultTenantID,
-				Platform: string(ChannelTelegram), EventID: payload.EventID, EventType: "message",
+				TenantID:  tenant.DefaultTenantID,
+				GroupCode: string(ChannelTelegram), EventID: payload.EventID, EventType: "message",
 				AccountID: accountID, RawData: string(raw), Processed: false,
 			}
 			if err := db.Create(evt).Error; err != nil {
@@ -107,7 +107,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			// 走到触发判定的证据：message_hub 写在判定之前、hub 行是 triggerAI 的前置。
 			var unified int64
 			if err := db.Model(&model.MessageHub{}).
-				Where("platform = ? AND account_id = ?", model.Platform(ChannelTelegram), accountID).
+				Where("group_code = ? AND account_id = ?", model.Platform(ChannelTelegram), accountID).
 				Count(&unified).Error; err != nil {
 				t.Fatalf("count unified: %v", err)
 			}
@@ -116,7 +116,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			}
 			var hub int64
 			if err := db.Model(&model.MessageHub{}).
-				Where("platform = ? AND account_id = ? AND direction = ?", "telegram", accountID, "inbound").
+				Where("group_code = ? AND account_id = ? AND direction = ?", "telegram", accountID, "inbound").
 				Count(&hub).Error; err != nil {
 				t.Fatalf("count hub: %v", err)
 			}

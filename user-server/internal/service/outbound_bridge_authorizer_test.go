@@ -46,11 +46,11 @@ func (f *fakeBridgeGlobalChannelLookup) GetGlobalByID(ctx context.Context, id ui
 }
 
 func TestBridgeAccountOutboundAuthorizer(t *testing.T) {
-	defaultAccounts := fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, ChannelID: 22, Status: 1}}
+	defaultAccounts := fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, GroupCode: "sagex", Status: 1}}
 	defaultChannels := fakeBridgeChannelLookup{ch: &model.Channel{ID: 22, Code: string(model.ChannelTypeDouyin)}}
 
 	prev := bridgeChannels
-	bridgeChannels = map[string]struct{}{"douyin": {}, "xiaohongshu": {}}
+	bridgeChannels = map[string]struct{}{"douyin": {}, "xiaohongshu": {}, "telegram": {}}
 	t.Cleanup(func() { bridgeChannels = prev })
 
 	tests := []struct {
@@ -68,11 +68,11 @@ func TestBridgeAccountOutboundAuthorizer(t *testing.T) {
 		{name: "空账号拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "", want: "capability_mapping_missing"},
 		{name: "外部账号ID拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "MS4wLjABAAAA", want: "capability_mapping_missing"},
 		{name: "账号不存在拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", accounts: &fakeBridgeAccountLookup{}, want: "capability_mapping_missing"},
-		{name: "停用账号拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", accounts: &fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, ChannelID: 22, Status: 0}}, want: "account_disabled"},
-		{name: "渠道不匹配拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "xiaohongshu", accountID: "12", want: "account_channel_mismatch"},
+		{name: "停用账号拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", accounts: &fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, GroupCode: "sagex", Status: 0}}, want: "account_disabled"},
+		{name: "渠道不匹配拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "telegram", accountID: "12", want: "account_channel_mismatch"},
 		{name: "未知渠道拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "unknown", accountID: "12", want: "unknown_capability"},
 		{name: "账号仓储错误拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", accounts: &fakeBridgeAccountLookup{err: errors.New("db down")}, want: "capability_storage_unavailable"},
-		{name: "渠道仓储错误拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", channels: &fakeBridgeChannelLookup{err: errors.New("db down")}, want: "capability_storage_unavailable"},
+		{name: "渠道仓储错误不影响分组授权", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", channels: &fakeBridgeChannelLookup{err: errors.New("db down")}},
 	}
 
 	for _, tc := range tests {
@@ -99,50 +99,31 @@ func TestBridgeAccountOutboundAuthorizer(t *testing.T) {
 	}
 }
 
-func TestBridgeAccountOutboundAuthorizerGlobalChannel(t *testing.T) {
+func TestBridgeAccountOutboundAuthorizerUsesCanonicalGroupCode(t *testing.T) {
 	previousChannels := bridgeChannels
-	bridgeChannels = map[string]struct{}{"douyin": {}, "xiaohongshu": {}}
+	bridgeChannels = map[string]struct{}{"douyin": {}, "xiaohongshu": {}, "sagex": {}, "telegram": {}}
 	t.Cleanup(func() { bridgeChannels = previousChannels })
 	ctx := tenant.WithTenantID(context.Background(), 18)
-	accounts := fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, ChannelID: 22, Status: 1}}
-	tests := []struct {
-		name     string
-		channels fakeBridgeGlobalChannelLookup
-		calls    int
-		want     string
+	accounts := fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, GroupCode: "sagex", Status: 1}}
+	for _, tc := range []struct {
+		channel string
+		want    string
 	}{
-		{name: "全局预设渠道放行", channels: fakeBridgeGlobalChannelLookup{global: &model.Channel{ID: 22, Code: "douyin"}}, calls: 1},
-		{name: "租户渠道优先", channels: fakeBridgeGlobalChannelLookup{fakeBridgeChannelLookup: fakeBridgeChannelLookup{ch: &model.Channel{ID: 22, TenantID: 18, Code: "douyin"}}, globalErr: errors.New("must not read global")}},
-		{name: "租户查询失败不降级", channels: fakeBridgeGlobalChannelLookup{fakeBridgeChannelLookup: fakeBridgeChannelLookup{err: errors.New("db down")}}, want: "capability_storage_unavailable"},
-		{name: "全局查询失败拒绝", channels: fakeBridgeGlobalChannelLookup{globalErr: errors.New("db down")}, calls: 1, want: "capability_storage_unavailable"},
-		{name: "全局渠道不存在拒绝", calls: 1, want: "account_channel_mismatch"},
-		{name: "全局渠道编码不符拒绝", channels: fakeBridgeGlobalChannelLookup{global: &model.Channel{ID: 22, Code: "xiaohongshu"}}, calls: 1, want: "account_channel_mismatch"},
-		{name: "全局查询返回其他租户拒绝", channels: fakeBridgeGlobalChannelLookup{global: &model.Channel{ID: 22, TenantID: 19, Code: "douyin"}}, calls: 1, want: "account_channel_mismatch"},
-		{name: "全局查询返回其他渠道ID拒绝", channels: fakeBridgeGlobalChannelLookup{global: &model.Channel{ID: 23, Code: "douyin"}}, calls: 1, want: "account_channel_mismatch"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			channels := tc.channels
-			err := newBridgeAccountOutboundAuthorizer(accounts, &channels)(ctx, "douyin", "12", "text", time.Now().UTC())
-			if tc.want == "" {
-				if err != nil {
-					t.Fatalf("应放行，实际: %v", err)
-				}
-			} else {
-				var denied *capregistry.SubmissionDeniedError
-				if !errors.As(err, &denied) || denied.ReasonCode != tc.want {
-					t.Fatalf("want %s, got %v", tc.want, err)
-				}
+		{channel: "douyin"},
+		{channel: "xiaohongshu"},
+		{channel: "sagex"},
+		{channel: "telegram", want: "account_channel_mismatch"},
+	} {
+		err := newBridgeAccountOutboundAuthorizer(accounts, &fakeBridgeChannelLookup{err: errors.New("channel lookup must not be used")})(ctx, tc.channel, "12", "text", time.Now().UTC())
+		if tc.want == "" {
+			if err != nil {
+				t.Fatalf("channel=%s should pass by canonical group: %v", tc.channel, err)
 			}
-			if channels.globalCalls != tc.calls {
-				t.Fatalf("全局查询次数=%d，期望=%d", channels.globalCalls, tc.calls)
-			}
-			if tc.calls > 0 {
-				id, ok := tenant.FromContext(channels.context)
-				if !ok || id != 18 || tenant.IsSystemScope(channels.context) || channels.channelID != 22 {
-					t.Fatal("全局查询改变了原租户上下文或账号绑定渠道ID")
-				}
-			}
-		})
+			continue
+		}
+		var denied *capregistry.SubmissionDeniedError
+		if !errors.As(err, &denied) || denied.ReasonCode != tc.want {
+			t.Fatalf("channel=%s want %s, got %v", tc.channel, tc.want, err)
+		}
 	}
 }

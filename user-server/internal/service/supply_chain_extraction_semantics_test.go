@@ -10,7 +10,7 @@ func TestValidateSupplyChainSemanticEvidencePreservesLiteralQuoteAndRejectsForge
 	source := SupplyChainSemanticMessage{
 		ID:             42,
 		TenantID:       9,
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		AccountID:      "account-a",
 		ConversationID: "conversation-a",
 		SenderID:       "sender-a",
@@ -603,7 +603,7 @@ func TestEvaluateSupplyChainCorrectionPriceTimeLockAndRevisionConflict(t *testin
 	source := SupplyChainSemanticMessage{
 		ID:             100,
 		TenantID:       9,
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		AccountID:      "account-a",
 		ConversationID: "conversation-a",
 		SenderID:       "sender-a",

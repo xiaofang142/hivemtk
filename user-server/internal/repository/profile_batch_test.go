@@ -47,8 +47,8 @@ func profileBatchTestTask(t *testing.T, database *gorm.DB, ctx context.Context, 
 	if task.SessionKey == "" {
 		task.SessionKey = task.SubjectKey
 	}
-	if task.Platform == "" {
-		task.Platform = "qq"
+	if task.GroupCode == "" {
+		task.GroupCode = "qq"
 	}
 	if task.AccountRef == "" {
 		task.AccountRef = "41"
@@ -349,8 +349,8 @@ func TestProfileBatchRepositorySealsGroupWindowByTimeAndCount(t *testing.T) {
 
 func profileBatchTestHub(t *testing.T, database *gorm.DB, hub model.MessageHub) model.MessageHub {
 	t.Helper()
-	if hub.Platform == "" {
-		hub.Platform = "qq"
+	if hub.GroupCode == "" {
+		hub.GroupCode = "qq"
 	}
 	if hub.AccountID == "" {
 		hub.AccountID = "41"
@@ -413,7 +413,7 @@ func TestProfileBatchRepositoryCommitIsAtomicAndRejectsLostToken(t *testing.T) {
 		Content: "想学游泳，求推荐课程", CreatedAt: base, SentAt: base, UpdatedAt: base,
 	})
 	if err := database.WithContext(ctx).Create(&model.ProfileTagVocabulary{
-		TenantID: 61, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向",
+		TenantID: 61, GroupCode: "qq", AccountID: 41, Version: 1, Name: "游泳意向",
 		Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: base.Add(-time.Hour),
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -525,7 +525,7 @@ func TestProfileBatchRepositoryLateOlderGroupPreservesNewerAndManualFacts(t *tes
 		Content: "想学游泳旧课", CreatedAt: base, SentAt: base, UpdatedAt: base,
 	})
 	if err := database.WithContext(ctx).Create(&model.ProfileTagVocabulary{
-		TenantID: 62, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向",
+		TenantID: 62, GroupCode: "qq", AccountID: 41, Version: 1, Name: "游泳意向",
 		Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: base.Add(-time.Hour),
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -624,7 +624,7 @@ func TestProfileBatchRepositoryReservesClaimsForDueRetryBatches(t *testing.T) {
 		subject := fmt.Sprintf("pending-subject-%d", index)
 		profileBatchTestTask(t, database, ctx, model.CustomerProfileTask{
 			TenantID: 43, HubID: uint(1000 + index), SubjectKey: subject, SessionKey: subject,
-			Platform: "qq", AccountRef: "41", Partition: "fresh", Status: model.CustomerProfileTaskPending,
+			GroupCode: "qq", AccountRef: "41", Partition: "fresh", Status: model.CustomerProfileTaskPending,
 			NextAttemptAt: received, ReceivedAt: &received, CreatedAt: received,
 		})
 	}
@@ -633,12 +633,12 @@ func TestProfileBatchRepositoryReservesClaimsForDueRetryBatches(t *testing.T) {
 		subject := fmt.Sprintf("retry-subject-%d", index)
 		task := profileBatchTestTask(t, database, ctx, model.CustomerProfileTask{
 			TenantID: 43, HubID: uint(2000 + index), SubjectKey: subject, SessionKey: subject,
-			Platform: "qq", AccountRef: "41", Partition: "fresh", Status: model.CustomerProfileTaskRetry,
+			GroupCode: "qq", AccountRef: "41", Partition: "fresh", Status: model.CustomerProfileTaskRetry,
 			NextAttemptAt: retryDue, ReceivedAt: &received, CreatedAt: received,
 		})
 		batch := model.ProfileBatch{
 			TenantID: 43, Status: model.ProfileBatchStatusRetry, SubjectKey: subject,
-			Platform: "qq", AccountRef: "41", ConversationID: "thread-" + subject, SenderID: "sender",
+			GroupCode: "qq", AccountRef: "41", ConversationID: "thread-" + subject, SenderID: "sender",
 			Partition: "fresh", PolicyVersion: 1, FirstHubID: task.HubID, NextAttemptAt: retryDue,
 			CreatedAt: received, UpdatedAt: received,
 		}

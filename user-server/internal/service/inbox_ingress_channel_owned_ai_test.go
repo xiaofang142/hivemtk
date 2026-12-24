@@ -13,7 +13,7 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 
 	ev := &model.MessageEvent{
 		EventID:        "tg_upd_suppress_1",
-		Channel:        "telegram",
+		GroupCode:      "telegram",
 		ConversationID: "8608488936",
 		SenderID:       "8608488936",
 		SenderType:     "customer",
@@ -54,7 +54,7 @@ func TestIngress_WithoutMarker_StillTriggersAI(t *testing.T) {
 
 	ev := &model.MessageEvent{
 		EventID:        "bridge_no_marker_1",
-		Channel:        "telegram",
+		GroupCode:      "telegram",
 		ConversationID: "conv-no-marker",
 		SenderID:       "cust1",
 		SenderType:     "customer",

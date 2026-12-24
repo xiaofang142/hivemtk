@@ -36,7 +36,7 @@ func (m *LP1Migration) Up(ctx context.Context) error {
 		`CREATE TABLE IF NOT EXISTS integration_templates (
 			id          BIGSERIAL PRIMARY KEY,
 			code        VARCHAR(64) NOT NULL UNIQUE,
-			platform    VARCHAR(32) NOT NULL,
+			group_code  VARCHAR(64) NOT NULL DEFAULT '',
 			category    VARCHAR(32) NOT NULL DEFAULT 'erp',
 			name        VARCHAR(128) NOT NULL,
 			version     VARCHAR(16) NOT NULL DEFAULT '1.0.0',
@@ -52,7 +52,7 @@ func (m *LP1Migration) Up(ctx context.Context) error {
 			created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
-		`CREATE INDEX IF NOT EXISTS idx_integration_templates_platform ON integration_templates(platform)`,
+		`CREATE INDEX IF NOT EXISTS idx_integration_templates_platform ON integration_templates(group_code)`,
 		`CREATE INDEX IF NOT EXISTS idx_integration_templates_category ON integration_templates(category)`,
 		`CREATE INDEX IF NOT EXISTS idx_integration_templates_builtin ON integration_templates(built_in)`,
 		`CREATE INDEX IF NOT EXISTS idx_integration_templates_enabled ON integration_templates(enabled)`,

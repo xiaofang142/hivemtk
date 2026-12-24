@@ -218,7 +218,7 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 		}
 	}
 	hub := &model.MessageHub{
-		Platform:       "feishu",
+		GroupCode:      "feishu",
 		AccountID:      accountID,
 		MsgID:          m.MessageID,
 		Direction:      "inbound",
@@ -243,7 +243,7 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 	// 幂等由 ingress 钩子2 保证（msg_id 已存在即幂等跳过），不再吞 UNIQUE 冲突。
 	event := &model.MessageEvent{
 		EventID:        m.MessageID,
-		Channel:        model.ChannelFeishu,
+		GroupCode:      model.ChannelFeishu,
 		SenderID:       senderID,
 		SenderType:     senderType,
 		ConversationID: m.ChatID,
@@ -536,7 +536,7 @@ func (s *WebhookService) handleFeishuPlatformEvent(ctx context.Context, accountI
 	event := &model.MessageEvent{
 		EventID:        messageID,
 		EventType:      eventType,
-		Channel:        model.ChannelFeishu,
+		GroupCode:      model.ChannelFeishu,
 		ConversationID: chatID,
 		Timestamp:      time.Now(),
 		Extra: map[string]any{

@@ -109,9 +109,9 @@ func TestCustomReportService_ExportCSV_FullPath(t *testing.T) {
 		IsPublic:   true,
 	}
 	rows := []*sysmodel.MessageHub{
-		{MsgID: "m1", Platform: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text"},
-		{MsgID: "m2", Platform: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text"},
-		{MsgID: "m3", Platform: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "image"},
+		{MsgID: "m1", GroupCode: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text"},
+		{MsgID: "m2", GroupCode: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text"},
+		{MsgID: "m3", GroupCode: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "image"},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatalf("seed: %v", err)

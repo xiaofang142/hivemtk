@@ -16,7 +16,7 @@ func TestCreateChannelAccountPreservesDisabledStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	accounts := NewChannelAccountRepositoryWithDB(database)
-	account := model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "disabled", IdentifyCode: "disabled-account", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := model.ChannelAccount{TenantID: 1, GroupCode: "telegram", Name: "disabled", IdentifyCode: "disabled-account", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := accounts.Create(ctx, &account); err != nil {
 		t.Fatal(err)
 	}

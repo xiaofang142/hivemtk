@@ -496,7 +496,7 @@ func TestReachChannelAdapterBridge_DispatchesTelegram(t *testing.T) {
 	mock := &mockReachAdapter{}
 	bridge := &dispatchBridge{adapter: mock}
 	_, err := bridge.dispatch(context.Background(), &ReachSendRequest{
-		Channel:     "telegram",
+		GroupCode:   "telegram",
 		AccountID:   "1",
 		RecipientID: "123",
 		Content:     "x",
@@ -513,7 +513,7 @@ func TestReachChannelAdapterBridge_DispatchesWhatsApp(t *testing.T) {
 	mock := &mockReachAdapter{}
 	bridge := &dispatchBridge{adapter: mock}
 	_, err := bridge.dispatch(context.Background(), &ReachSendRequest{
-		Channel:     "whatsapp",
+		GroupCode:   "whatsapp",
 		AccountID:   "1",
 		RecipientID: "+861",
 		Content:     "x",
@@ -530,7 +530,7 @@ func TestReachChannelAdapterBridge_DispatchesFeishu(t *testing.T) {
 	mock := &mockReachAdapter{}
 	bridge := &dispatchBridge{adapter: mock}
 	_, err := bridge.dispatch(context.Background(), &ReachSendRequest{
-		Channel:     "feishu",
+		GroupCode:   "feishu",
 		AccountID:   "1",
 		RecipientID: "ou_x",
 		Content:     "x",
@@ -547,7 +547,7 @@ func TestReachChannelAdapterBridge_UnknownChannel(t *testing.T) {
 	mock := &mockReachAdapter{}
 	bridge := &dispatchBridge{adapter: mock}
 	_, err := bridge.dispatch(context.Background(), &ReachSendRequest{
-		Channel:     "unknown_channel",
+		GroupCode:   "unknown_channel",
 		AccountID:   "1",
 		RecipientID: "x",
 		Content:     "x",

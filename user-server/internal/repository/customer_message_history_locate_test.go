@@ -27,15 +27,15 @@ func TestCustomerMessageHistoryLocatesMessageOnlyInsideVerifiedConversation(t *t
 	ctx := tenant.WithTenantID(context.Background(), 91)
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	rows := []model.MessageHub{
-		{TenantID: 91, Platform: "qq", AccountID: "account-a", ConversationID: "conv-a", MsgID: "origin", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "来源原文", SentAt: occurred},
-		{TenantID: 91, Platform: "qq", AccountID: "account-a", ConversationID: "conv-a", MsgID: "target-msg", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "目标消息", SentAt: occurred.Add(time.Minute)},
-		{TenantID: 91, Platform: "qq", AccountID: "account-a", ConversationID: "conv-other", MsgID: "other-conv", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "其他会话", SentAt: occurred.Add(2 * time.Minute)},
-		{TenantID: 91, Platform: "qq", AccountID: "account-b", ConversationID: "conv-a", MsgID: "other-account", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "其他账号", SentAt: occurred.Add(3 * time.Minute)},
+		{TenantID: 91, GroupCode: "qq", AccountID: "account-a", ConversationID: "conv-a", MsgID: "origin", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "来源原文", SentAt: occurred},
+		{TenantID: 91, GroupCode: "qq", AccountID: "account-a", ConversationID: "conv-a", MsgID: "target-msg", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "目标消息", SentAt: occurred.Add(time.Minute)},
+		{TenantID: 91, GroupCode: "qq", AccountID: "account-a", ConversationID: "conv-other", MsgID: "other-conv", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "其他会话", SentAt: occurred.Add(2 * time.Minute)},
+		{TenantID: 91, GroupCode: "qq", AccountID: "account-b", ConversationID: "conv-a", MsgID: "other-account", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "其他账号", SentAt: occurred.Add(3 * time.Minute)},
 	}
 	if err := database.WithContext(ctx).Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	otherTenant := model.MessageHub{TenantID: 92, Platform: "qq", AccountID: "account-a", ConversationID: "conv-a", MsgID: "other-tenant", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "跨租户", SentAt: occurred.Add(4 * time.Minute)}
+	otherTenant := model.MessageHub{TenantID: 92, GroupCode: "qq", AccountID: "account-a", ConversationID: "conv-a", MsgID: "other-tenant", Direction: "inbound", MsgType: "text", SenderID: "member-a", Content: "跨租户", SentAt: occurred.Add(4 * time.Minute)}
 	if err := database.WithContext(tenant.WithTenantID(context.Background(), 92)).Create(&otherTenant).Error; err != nil {
 		t.Fatal(err)
 	}

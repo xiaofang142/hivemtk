@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/dto"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -133,14 +134,20 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		return ErrChannelAccountNotFound
 	}
 	updates := map[string]any{}
-	channelID := existing.ChannelID
 	groupCode := existing.GroupCode
-	if in.ChannelID != nil {
-		if *in.ChannelID == 0 {
+	if in.ChannelID != nil && *in.ChannelID != 0 && in.GroupCode == nil {
+		if s.channels == nil {
 			return ErrChannelAccountInvalid
 		}
-		channelID = *in.ChannelID
-		updates["channel_id"] = channelID
+		channel, legacyErr := s.channels.Get(ctx, tenantID, *in.ChannelID)
+		if legacyErr != nil {
+			return legacyErr
+		}
+		if channel == nil {
+			return ErrChannelNotFound
+		}
+		groupCode = channelgroup.LegacyChannelGroupCode(channel.Code)
+		updates["group_code"] = groupCode
 	}
 	if in.GroupCode != nil {
 		resolved, err := NewChannelGroupService().ResolveAccountGroup(ctx, tenantID, *in.GroupCode, 0)
@@ -172,22 +179,29 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		}
 		updates["self_identify_name"] = *in.SelfIdentifyName
 	}
-	var accountType *string
 	if in.Type != nil {
 		typ := strings.ToLower(strings.TrimSpace(*in.Type))
 		if typ != "" && !allowedChannelAccountTypes[typ] {
 			return ErrChannelAccountInvalid
 		}
 		updates["type"] = typ
-		accountType = &typ
 	}
-	if existing.ChannelID != channelID || existing.GroupCode != groupCode {
+	if existing.GroupCode != groupCode {
 		if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, existing.ID); err != nil {
 			return err
 		}
 	}
-	if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, channelID, accountType); err != nil {
-		return err
+	if existing.GroupCode != groupCode {
+		if err := validateChannelGroupProvisioning(groupCode); err != nil {
+			return err
+		}
+		if IsWeComManagedGroup(existing.GroupCode) || IsWeComManagedGroup(groupCode) {
+			return errWeComManagedIdentity
+		}
+	}
+	if in.Type != nil && strings.TrimSpace(*in.Type) != "" && strings.ToLower(strings.TrimSpace(*in.Type)) != "dm" &&
+		(IsWeComManagedGroup(existing.GroupCode) || IsWeComManagedGroup(groupCode)) {
+		return errWeComManagedIdentity
 	}
 	policyInput := &dto.ChannelAccountSave{
 		AutoReplyAgentID:       existing.AutoReplyAgentID,

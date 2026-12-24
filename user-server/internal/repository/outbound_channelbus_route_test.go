@@ -82,12 +82,12 @@ func TestChannelBusReplyRoute_ClaimCommitAndAck(t *testing.T) {
 			}
 			row := seedChannelBusPrivateReply(t, ctx, database, reply)
 			const lease = 30 * time.Second
-			rows, err := repo.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1, lease)
+			rows, err := repo.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1, lease)
 			if err != nil || len(rows) != 1 || rows[0].ID != row.ID || rows[0].ClaimedAt == nil {
 				t.Fatalf("新私信回复无法领取，数量=%d err=%v", len(rows), err)
 			}
 			claim := model.OutboundClaim{
-				TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID, ConversationID: row.ConversationID,
+				TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 				MsgID: row.MsgID, ClaimedAt: *rows[0].ClaimedAt, PushAttempts: rows[0].PushAttempts,
 			}
 			if scenario.revoke {
@@ -106,7 +106,7 @@ func TestChannelBusReplyRoute_ClaimCommitAndAck(t *testing.T) {
 			if _, applied, err := repo.AckOutboundClaim(ctx, claim, scenario.ack, lease); err != nil || !applied {
 				t.Fatalf("未接受当前租约回执，applied=%v err=%v", applied, err)
 			}
-			if rows, err := repo.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1, lease); err != nil || len(rows) != 0 {
+			if rows, err := repo.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1, lease); err != nil || len(rows) != 0 {
 				t.Fatalf("已回执消息不得再次领取，数量=%d err=%v", len(rows), err)
 			}
 		})
@@ -120,7 +120,7 @@ func TestChannelBusReplyRoute_RejectsUnverifiedAndHistoricalSources(t *testing.T
 	for _, scenario := range []privateReplyScenario{
 		{name: "legacy", outgoing: model.JSONMap{"delivery_route": nil}},
 		{name: "legacy-qq", incoming: model.JSONMap{"sagex": true, "ctx.sagex": false}, outgoing: model.JSONMap{"delivery_route": nil}},
-		{name: "unsupported", platform: "personal_wx"},
+		{name: "unsupported", platform: "email"},
 		{name: "wrong-account", accountID: "2"},
 		{name: "wrong-name", outgoing: model.JSONMap{"target_name": "其他人"}},
 		{name: "wrong-name-without-marker", incoming: model.JSONMap{"ctx.sagex": false}, outgoing: model.JSONMap{"target_name": "其他人"}},
@@ -160,7 +160,7 @@ func TestChannelBusReplyRoute_DelayedRetryChecksTaskAndSourceSeparately(t *testi
 		t.Run(scenario.name, func(t *testing.T) {
 			row := seedChannelBusPrivateReply(t, ctx, database, privateReplyScenario{name: scenario.name})
 			task := model.DelayedOutboundReply{
-				TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID, ConversationID: row.ConversationID,
+				TenantID: row.TenantID, GroupCode: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 				SenderID: row.ReceiverID, CorrelationID: row.Extra["correlation_id"].(string), Origin: "ai",
 				Content: row.Content, HubExtra: row.Extra, SendAt: time.Now().Add(-time.Second),
 				Status: model.DelayedStatusPending, Kind: model.DelayedKindSendRetry,

@@ -23,7 +23,7 @@ func TestWebhookService_StopWaitsForOutboundRecheck(t *testing.T) {
 	useLegacyBridgeFixture(t)
 	account := seedCanonicalOutboundAccount(t, db, 1, "douyin", "acct-recheck-shutdown")
 	hub := &model.MessageHub{
-		MsgID: "mh:recheck-shutdown", Platform: "douyin", AccountID: account,
+		MsgID: "mh:recheck-shutdown", GroupCode: "douyin", AccountID: account,
 		Direction: "inbound", MsgType: "text", SenderID: "customer-recheck-shutdown",
 		Content: "本地停止时序测试", ConversationID: "conv-recheck-shutdown", SentAt: time.Now(),
 	}
@@ -108,7 +108,7 @@ func TestWebhookService_StoppedRejectsOutboundRecheck(t *testing.T) {
 	useLegacyBridgeFixture(t)
 	account := seedCanonicalOutboundAccount(t, db, 1, "douyin", "acct-recheck-already-stopped")
 	hub := &model.MessageHub{
-		MsgID: "mh:recheck-already-stopped", Platform: "douyin", AccountID: account,
+		MsgID: "mh:recheck-already-stopped", GroupCode: "douyin", AccountID: account,
 		Direction: "inbound", MsgType: "text", SenderID: "customer-recheck-already-stopped",
 		Content: "本地停止后登记测试", ConversationID: "conv-recheck-already-stopped", SentAt: time.Now(),
 	}

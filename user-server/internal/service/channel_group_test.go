@@ -99,7 +99,7 @@ func TestChannelAccountServiceCreatesAndFiltersByGroupCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create legacy account: %v", err)
 	}
-	if legacy.GroupCode != "sagex" || legacy.ChannelID != channel.ID {
+	if legacy.GroupCode != "sagex" || legacy.ChannelID != 0 {
 		t.Fatalf("legacy account=%+v", legacy)
 	}
 	rows, err := service.ListOptions(context, 7, dto.ChannelAccountListQuery{GroupCode: "sagex"})

@@ -144,7 +144,7 @@ func TestLeadNotificationClueID_PrefersMetadata(t *testing.T) {
 }
 
 func TestLeadDemandKey_IgnoresSummaryWording(t *testing.T) {
-	hub := model.MessageHub{Platform: "xiaohongshu", AccountID: "1", ConversationID: "conv", SenderID: "buyer"}
+	hub := model.MessageHub{GroupCode: "xiaohongshu", AccountID: "1", ConversationID: "conv", SenderID: "buyer"}
 	base := leadDemandKeyFor(hub, "buyer", "", "demand")
 	other := leadDemandKeyFor(hub, "buyer", "", "demand")
 	require.Equal(t, base, other)

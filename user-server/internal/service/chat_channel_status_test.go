@@ -44,7 +44,7 @@ func TestChatChannelCreate_LinksAccountAndPreservesZeroSettings(t *testing.T) {
 	if err := database.WithContext(ctx).First(&account, *channel.LinkedAccountID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if account.TenantID != 19 || account.ChannelID != 101 || account.Name != channel.ChannelName || account.Type != "dm" || account.Status != 1 || account.IdentifyCode == "" {
+	if account.TenantID != 19 || account.GroupCode != "web" || account.Name != channel.ChannelName || account.Type != "dm" || account.Status != 1 || account.IdentifyCode == "" {
 		t.Fatal("关联账号的租户、渠道、名称、类型、状态或识别码不正确")
 	}
 	stored, err := svc.GetByLinkedAccountID(ctx, account.ID)
@@ -58,20 +58,13 @@ func TestChatChannelCreate_LinksAccountAndPreservesZeroSettings(t *testing.T) {
 
 func TestChatChannelCreate_NoPartialWrites(t *testing.T) {
 	setChannelTenantMode(t, tenant.ModeOn)
-	for _, scenario := range []string{"missing-preset", "disabled-preset", "missing-tenant", "system-scope", "invalid-display", "settings-write-failure"} {
+	for _, scenario := range []string{"missing-tenant", "system-scope", "invalid-display", "settings-write-failure"} {
 		t.Run(scenario, func(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.ChatChannel{}, &model.Channel{}, &model.ChannelAccount{})
 			system := database.WithContext(tenant.WithSystemScope(context.Background()))
-			if scenario != "missing-preset" {
-				preset := &model.Channel{Code: "web_embed", Name: "网页", Enabled: true}
-				if err := system.Create(preset).Error; err != nil {
-					t.Fatal(err)
-				}
-				if scenario == "disabled-preset" {
-					if err := system.Model(preset).Update("enabled", false).Error; err != nil {
-						t.Fatal(err)
-					}
-				}
+			preset := &model.Channel{Code: "web_embed", Name: "网页", Enabled: true}
+			if err := system.Create(preset).Error; err != nil {
+				t.Fatal(err)
 			}
 			ctx := tenant.WithTenantID(context.Background(), 19)
 			if scenario == "missing-tenant" {

@@ -105,7 +105,7 @@ func (s *WebhookService) dispatchQQ(ctx context.Context, accountID string, p *Pa
 	// ——官方发送接口写的是「msg_id 从 GROUP_AT_MESSAGE_CREATE 等事件的 d.id 获取，5 分钟内有效」，
 	// 带内部命名空间前缀的值平台不认，每条 AI 回复都会 400。
 	hub := &model.MessageHub{
-		Platform:       model.ChannelQQ,
+		GroupCode:      model.ChannelQQ,
 		AccountID:      accountID,
 		MsgID:          e.HubMsgID(),
 		Direction:      "inbound",

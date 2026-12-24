@@ -41,36 +41,51 @@ type ChannelDispatchService struct {
 // 因此默认闸门只守两行状态，租户 KV 启停由显式 WithGate 装配到已完成预设初始化的入口。
 type channelRowStatusGate struct {
 	reader ChannelStatusReader
+	groups repository.ChannelGroupRepository
 }
 
 func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, channelID, accountID uint) (*ResolvedChannelAccount, error) {
-	if tenantID == 0 || channelID == 0 || accountID == 0 {
+	if tenantID == 0 || accountID == 0 {
 		return nil, ErrChannelAccountInvalid
 	}
 	if g == nil || g.reader == nil || !g.reader.Available() {
 		return nil, repository.ErrChannelStoreUnavailable
 	}
-	ch, err := g.reader.ChannelByID(ctx, tenantID, channelID)
-	if err != nil {
-		return nil, err
-	}
-	if ch == nil || !ch.Enabled {
-		return nil, ErrChannelDisabled
-	}
 	acc, err := g.reader.AccountByID(ctx, tenantID, accountID)
 	if err != nil {
 		return nil, err
 	}
-	if acc == nil || acc.Status != 1 || acc.ChannelID != channelID {
+	if acc == nil || acc.Status != 1 {
 		return nil, ErrChannelAccountDisabled
 	}
-	groupCode := strings.TrimSpace(acc.GroupCode)
-	if groupCode == "" {
-		groupCode = channelgroup.LegacyChannelGroupCode(ch.Code)
+	groupCode := normalizeServiceGroupCode(acc.GroupCode)
+	if channelID != 0 {
+		ch, channelErr := g.reader.ChannelByID(ctx, tenantID, channelID)
+		if channelErr != nil {
+			return nil, channelErr
+		}
+		if ch == nil || !ch.Enabled {
+			return nil, ErrChannelDisabled
+		}
+		legacyGroup := channelgroup.LegacyChannelGroupCode(ch.Code)
+		if groupCode != "" && groupCode != legacyGroup {
+			return nil, ErrChannelAccountDisabled
+		}
+		if groupCode == "" {
+			groupCode = legacyGroup
+		}
+	} else {
+		enabled, groupErr := groupEnabledForRunnable(ctx, g.groups, groupCode)
+		if groupErr != nil {
+			return nil, groupErr
+		}
+		if !enabled {
+			return nil, ErrChannelDisabled
+		}
 	}
 	return &ResolvedChannelAccount{
 		TenantID: tenantID, ChannelID: channelID, AccountID: accountID,
-		GroupCode: groupCode, ChannelCode: ch.Code, IdentifyCode: acc.IdentifyCode,
+		GroupCode: groupCode, IdentifyCode: acc.IdentifyCode,
 	}, nil
 }
 
@@ -96,7 +111,7 @@ func NewChannelDispatchService() *ChannelDispatchService {
 		chRepo,
 		repository.NewInboxConversationRepository(),
 		accRepo,
-		&channelRowStatusGate{reader: NewChannelStatusReader(chRepo, accRepo)},
+		&channelRowStatusGate{reader: NewChannelStatusReader(chRepo, accRepo), groups: repository.NewChannelGroupRepository()},
 	)
 	svc.groupRepo = repository.NewChannelGroupRepository()
 	return svc
@@ -164,31 +179,39 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 	if in.TenantID == 0 {
 		return nil, fmt.Errorf("tenant required")
 	}
-	if in.ChannelID == 0 && in.Channel != "" {
-		ch, err := s.channelRepo.GetByTenantAndCode(ctx, in.TenantID, in.Channel)
+	groupCode := normalizeServiceGroupCode(in.Channel)
+	if groupCode == "" && in.ChannelID != 0 && s.channelRepo != nil {
+		ch, err := s.channelRepo.GetByID(ctx, in.TenantID, in.ChannelID)
 		if err != nil {
 			return nil, fmt.Errorf("resolve dispatch channel: %w", err)
 		}
+		if ch == nil {
+			ch, err = s.channelRepo.GetByID(tenant.WithSystemScope(ctx), repository.ChannelGlobalTenantID, in.ChannelID)
+			if err != nil {
+				return nil, fmt.Errorf("resolve dispatch channel: %w", err)
+			}
+		}
 		if ch != nil {
-			in.ChannelID = ch.ID
+			groupCode = channelgroup.LegacyChannelGroupCode(ch.Code)
 		}
 	}
-	if in.ChannelID == 0 {
+	if groupCode == "" {
 		return nil, fmt.Errorf("channel required")
 	}
+	accountMatchesGroup := func(acc *model.ChannelAccount) bool {
+		return acc != nil && normalizeServiceGroupCode(acc.GroupCode) == groupCode
+	}
 
-	// 1) 会话粘性：已有会话绑定账号
 	if in.ConversationID != "" || in.CustomerID != "" {
 		peer := in.CustomerID
 		if in.ConversationID != "" {
 			peer = in.ConversationID
 		}
-		conv, err := s.convRepo.FindLatestByPlatformAndPeer(ctx, in.TenantID, in.Channel, in.ConversationID, peer)
+		conv, err := s.convRepo.FindLatestByPlatformAndPeer(ctx, in.TenantID, groupCode, in.ConversationID, peer)
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("query sticky conversation: %w", err)
 		}
 		if err == nil && conv != nil && conv.AccountID != "" {
-			// account_id in inbox conversation is string
 			var aid uint
 			_, _ = fmt.Sscanf(conv.AccountID, "%d", &aid)
 			if aid > 0 {
@@ -196,13 +219,10 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 				if err != nil {
 					return nil, fmt.Errorf("query sticky account: %w", err)
 				}
-				// 粘性命中必须同时校验渠道：错误渠道的粘性记录显式拒绝，
-				// 不跨渠道串发，也不静默换到别的账号（CH-10）。
-				if acc != nil && acc.ChannelID != in.ChannelID {
-					return nil, fmt.Errorf("sticky account %d belongs to channel %d, expected %d", aid, acc.ChannelID, in.ChannelID)
+				if acc != nil && !accountMatchesGroup(acc) {
+					return nil, fmt.Errorf("sticky account %d belongs to group %s, expected %s", aid, acc.GroupCode, groupCode)
 				}
 				if acc != nil && acc.Status == 1 {
-					// 显式会话粘性：闸门拒绝即显式失败，不静默换号（CH-10）。
 					if err := s.runnable(ctx, in.TenantID, in.ChannelID, acc.ID); err != nil {
 						return nil, fmt.Errorf("sticky account %d not runnable: %w", acc.ID, err)
 					}
@@ -212,14 +232,12 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 		}
 	}
 
-	// 2) preferred
 	if in.PreferredAccountID > 0 {
 		acc, err := s.accRepo.GetByID(ctx, in.TenantID, in.PreferredAccountID)
 		if err != nil {
 			return nil, fmt.Errorf("query preferred account: %w", err)
 		}
-		if acc != nil && acc.Status == 1 && acc.ChannelID == in.ChannelID {
-			// 显式 preferred 与会话粘性同语义：闸门拒绝显式失败，不悄悄换号。
+		if acc != nil && acc.Status == 1 && accountMatchesGroup(acc) {
 			if err := s.runnable(ctx, in.TenantID, in.ChannelID, acc.ID); err != nil {
 				return nil, fmt.Errorf("preferred account %d not runnable: %w", acc.ID, err)
 			}
@@ -227,13 +245,12 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 		}
 	}
 
-	// 3) round-robin among active accounts（分页拉取全部候选，不漏第 500 条之后的账号）
 	status := 1
 	const pageSize = 500
 	var accs []model.ChannelAccount
 	for offset := 0; ; offset += pageSize {
 		page, err := s.accRepo.List(ctx, repository.ChannelAccountListOptions{
-			TenantID: in.TenantID, ChannelID: in.ChannelID, Status: &status,
+			TenantID: in.TenantID, GroupCode: groupCode, Status: &status,
 			Limit: pageSize, Offset: offset,
 		})
 		if err != nil {
@@ -248,14 +265,11 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 		return nil, fmt.Errorf("no active account")
 	}
 	start := int(s.rr.Add(1)-1) % len(accs)
-	// deterministic offset by conversation for better distribution
 	if in.ConversationID != "" {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(in.ConversationID))
 		start = int(h.Sum32()) % len(accs)
 	}
-	// CH-05/CH-10：轮转候选逐个过闸门。停用/故障/租户关闭的账号被跳过，
-	// 保证选中、获取下发、执行与回执始终归同一启用账号；全被拒时显式失败。
 	for k := 0; k < len(accs); k++ {
 		acc := accs[(start+k)%len(accs)]
 		if err := s.runnable(ctx, in.TenantID, in.ChannelID, acc.ID); err != nil {
@@ -272,13 +286,12 @@ func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Con
 	if acc == nil || acc.Status != 1 {
 		return "", fmt.Errorf("explicit outbound account is disabled")
 	}
-	groupCode := strings.ToLower(strings.TrimSpace(acc.GroupCode))
+	groupCode := normalizeServiceGroupCode(acc.GroupCode)
 	if groupCode == "" || !channelgroup.KnownGroupCode(groupCode) {
 		return "", fmt.Errorf("explicit outbound account %d has no valid group", acc.ID)
 	}
-	requested := strings.ToLower(strings.TrimSpace(channel))
-	mapped, legacy := channelgroup.ResolveLegacyChannelGroupCode(requested)
-	if requested != groupCode && (!legacy || mapped != groupCode) {
+	requested := normalizeServiceGroupCode(channel)
+	if channelgroup.KnownGroupCode(requested) && requested != groupCode {
 		return "", fmt.Errorf("explicit outbound account %d group mismatch: account=%s requested=%s", acc.ID, groupCode, channel)
 	}
 	if s.groupRepo != nil && s.groupRepo.Available() {
@@ -286,8 +299,12 @@ func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Con
 		if err != nil {
 			return "", fmt.Errorf("query explicit outbound group: %w", err)
 		}
-		if group == nil || !group.Enabled {
-			return "", fmt.Errorf("explicit outbound account %d group %s not found or disabled", acc.ID, groupCode)
+		if group != nil {
+			if !group.Enabled {
+				return "", fmt.Errorf("explicit outbound account %d group %s disabled", acc.ID, groupCode)
+			}
+		} else if !channelgroup.KnownGroupCode(groupCode) {
+			return "", fmt.Errorf("explicit outbound account %d group %s not found", acc.ID, groupCode)
 		}
 	}
 	return strconv.FormatUint(uint64(acc.ID), 10), nil
@@ -295,18 +312,29 @@ func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Con
 
 func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Context, tenantID uint, channel, accountID string) (string, error) {
 	accountID = strings.TrimSpace(accountID)
+	requestedGroup := normalizeServiceGroupCode(channel)
 	if !isBridgeOutboundChannel(WebhookChannel(channel)) {
-		requested := strings.ToLower(strings.TrimSpace(channel))
-		if channelgroup.KnownGroupCode(requested) && s != nil && s.accRepo != nil && s.accRepo.Available() && accountID != "" {
+		if requestedGroup != "" && s != nil && s.accRepo != nil && s.accRepo.Available() && accountID != "" {
 			if id, err := strconv.ParseUint(accountID, 10, 32); err == nil && id > 0 {
-				if acc, err := s.accRepo.GetByID(ctx, tenantID, uint(id)); err == nil && acc != nil && acc.ChannelID == 0 && strings.TrimSpace(acc.GroupCode) != "" {
-					return s.resolveGroupOnlyOutboundAccount(ctx, acc, channel)
+				acc, err := s.accRepo.GetByID(ctx, tenantID, uint(id))
+				if err != nil {
+					return "", fmt.Errorf("query explicit outbound account: %w", err)
 				}
+				if acc == nil {
+					return accountID, nil
+				}
+				if acc.Status != 1 {
+					return "", fmt.Errorf("explicit outbound account %s is disabled", accountID)
+				}
+				if normalizeServiceGroupCode(acc.GroupCode) != requestedGroup {
+					return "", fmt.Errorf("explicit outbound account %s group mismatch: account=%s requested=%s", accountID, acc.GroupCode, channel)
+				}
+				return s.resolveGroupOnlyOutboundAccount(ctx, acc, channel)
 			}
 		}
 		return accountID, nil
 	}
-	if s == nil || s.accRepo == nil || s.channelRepo == nil {
+	if s == nil || s.accRepo == nil {
 		return "", fmt.Errorf("outbound account resolver unavailable")
 	}
 	if tenantID == 0 {
@@ -314,10 +342,6 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 			tenantID = tid
 		}
 	}
-	// off 模式只有一个租户：桥接入站异步 AI 上下文可能没有显式绑定租户，
-	// 但入站 hub 行/账号都属于默认租户。此处回落 DefaultTenantID，否则 AI 回复
-	// 已生成也会卡在 "outbound account tenant required"（2026-11-28 实测）。
-	// on 模式仍 fail-closed，绝不跨租户猜账号。
 	if tenantID == 0 && !tenant.IsMultiTenant() {
 		tenantID = tenant.DefaultTenantID
 	}
@@ -334,7 +358,6 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 		}
 		return strconv.FormatUint(uint64(pick.AccountID), 10), nil
 	}
-
 	id, err := strconv.ParseUint(accountID, 10, 32)
 	if err != nil || id == 0 {
 		return "", fmt.Errorf("invalid explicit outbound account ID %q", accountID)
@@ -349,44 +372,14 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 	if acc.Status != 1 {
 		return "", fmt.Errorf("explicit outbound account %s is disabled", accountID)
 	}
-	if acc.ChannelID == 0 {
-		return s.resolveGroupOnlyOutboundAccount(ctx, acc, channel)
+	accountRef := channel
+	if normalizeServiceGroupCode(accountRef) == "" {
+		accountRef = acc.GroupCode
 	}
-	ch, err := s.channelRepo.GetByID(ctx, tenantID, acc.ChannelID)
-	if err != nil {
-		return "", fmt.Errorf("query explicit outbound channel: %w", err)
+	if _, err := s.resolveGroupOnlyOutboundAccount(ctx, acc, accountRef); err != nil {
+		return "", err
 	}
-	if ch == nil {
-		// 预设渠道是跨租户全局模板（channels.tenant_id=0）。账号属于租户、渠道是
-		// 全局行时，只按 tenantID 查会误报“channel not found or disabled by edition”，
-		// 收件箱人工回复/AI 出站全部失败（2026-11-28 分支审计实测）。
-		globalCtx := tenant.WithSystemScope(ctx)
-		ch, err = s.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, acc.ChannelID)
-		if err != nil {
-			return "", fmt.Errorf("query explicit outbound channel: %w", err)
-		}
-	}
-	if ch == nil {
-		return "", fmt.Errorf("explicit outbound channel %d not found or disabled by edition", acc.ChannelID)
-	}
-	requested := strings.TrimSpace(channel)
-	matchesRequested := strings.EqualFold(strings.TrimSpace(ch.Code), requested) || strconv.FormatUint(uint64(ch.ID), 10) == requested
-	if !matchesRequested {
-		requestedCode := strings.ToLower(strings.TrimSpace(requested))
-		channelGroup := channelgroup.LegacyChannelGroupCode(ch.Code)
-		mapped, legacy := channelgroup.ResolveLegacyChannelGroupCode(requestedCode)
-		if channelgroup.KnownGroupCode(requestedCode) && requestedCode == channelGroup {
-			matchesRequested = true
-		} else if legacy && mapped == channelGroup {
-			matchesRequested = true
-		}
-	}
-	if !matchesRequested {
-		return "", fmt.Errorf("explicit outbound account %s channel mismatch: account=%s requested=%s", accountID, ch.Code, requested)
-	}
-	// CH-05/CH-10：显式账号也要过运行闸门（默认渠道主表 + 账号状态；显式
-	// WithGate 装配时可含租户 KV），任一关闭/故障即拒绝，不得借旧连接继续下发。
-	if err := s.runnable(ctx, tenantID, acc.ChannelID, acc.ID); err != nil {
+	if err := s.runnable(ctx, tenantID, 0, acc.ID); err != nil {
 		return "", fmt.Errorf("explicit outbound account %s not runnable: %w", accountID, err)
 	}
 	return strconv.FormatUint(uint64(acc.ID), 10), nil

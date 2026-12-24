@@ -45,7 +45,7 @@ func customerProfileSubjectKey(hub *model.MessageHub) string {
 	if hub == nil {
 		return ""
 	}
-	platform := strings.ToLower(strings.TrimSpace(hub.Platform))
+	platform := strings.ToLower(strings.TrimSpace(hub.GroupCode))
 	account := strings.TrimSpace(hub.AccountID)
 	sender := strings.TrimSpace(hub.SenderID)
 	kind := "private"
@@ -196,7 +196,7 @@ func (s *CustomerProfileService) resolveProfileBatchContext(ctx context.Context,
 	if s == nil || s.gate == nil || hub == nil {
 		return nil, ErrChannelIdentityUnresolved
 	}
-	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
+	scope := messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := s.gate.Decide(ctx, scope, AccountMessageProfile)
 	if err != nil {
 		return nil, err
@@ -220,7 +220,7 @@ func (s *CustomerProfileService) resolveProfileBatchContext(ctx context.Context,
 		}
 	}
 	if s.evidenceRepo != nil && info.account != nil && decision.AgentID != 0 {
-		policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.Platform, info.account.ID, decision.AgentID)
+		policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.GroupCode, info.account.ID, decision.AgentID)
 		if err != nil {
 			return nil, err
 		}
@@ -627,7 +627,7 @@ func (s *CustomerProfileService) profileThresholdReached(ctx context.Context, hu
 		}
 	}
 	window := profileHistoryWindow(hub, historyConversationID)
-	scope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
+	scope := repository.MessageHubHistoryScope{GroupCode: hub.GroupCode, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
 	count, err := s.hubRepo.CountInboundSinceSender(ctx, scope, window, afterID, hub.SenderID)
 	if err != nil {
 		logger.Warnf("[customer-profile] 阈值计数失败 hub=%d: %v", hub.ID, err)
@@ -818,7 +818,7 @@ func (s *CustomerProfileService) processEvidenceProfileMember(ctx context.Contex
 		profileBatchMarkReview(member, "invalid_evidence", now, &modelResult)
 		return nil
 	}
-	vocabularyVersion, err := s.evidenceRepo.VocabularyVersionAt(ctx, info.accountID, hub.Platform, hub.CreatedAt)
+	vocabularyVersion, err := s.evidenceRepo.VocabularyVersionAt(ctx, info.accountID, hub.GroupCode, hub.CreatedAt)
 	if err != nil {
 		return err
 	}

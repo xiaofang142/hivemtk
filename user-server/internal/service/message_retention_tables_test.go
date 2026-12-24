@@ -42,12 +42,12 @@ func seedMessageRetentionSvcRows(t *testing.T, db *gorm.DB, old time.Time) {
 	t.Helper()
 	oldDeleted := old
 	rows := []any{
-		&model.MessageHub{TenantID: 1, Platform: "svc", AccountID: "acc", MsgID: "svc-hub-old", Direction: "inbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", IsRead: true, SentAt: old, CreatedAt: old},
-		&model.MessageHub{TenantID: 1, Platform: "svc", AccountID: "acc", MsgID: "svc-hub-active", Direction: "outbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", SentAt: old, CreatedAt: old},
+		&model.MessageHub{TenantID: 1, GroupCode: "svc", AccountID: "acc", MsgID: "svc-hub-old", Direction: "inbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", IsRead: true, SentAt: old, CreatedAt: old},
+		&model.MessageHub{TenantID: 1, GroupCode: "svc", AccountID: "acc", MsgID: "svc-hub-active", Direction: "outbound", Status: "pending", MsgType: "text", ConversationID: "conv-svc", SentAt: old, CreatedAt: old},
 		&model.SessionMessage{TenantID: 1, SessionID: "conv-svc", SenderType: "customer", Content: "old", CreatedAt: old},
-		&model.WebhookEvent{TenantID: 1, Platform: "svc", EventID: "svc-webhook-old", Processed: true, CreatedAt: old},
-		&model.WebhookEvent{TenantID: 1, Platform: "svc", EventID: "svc-webhook-queued", Processed: false, CreatedAt: old},
-		&model.InboxConversation{TenantID: 1, Platform: "svc", AccountID: "acc", CustomerID: "cust-svc", ConversationID: "conv-svc", CreatedAt: old, UpdatedAt: old, DeletedAt: gorm.DeletedAt{Time: oldDeleted, Valid: true}},
+		&model.WebhookEvent{TenantID: 1, GroupCode: "svc", EventID: "svc-webhook-old", Processed: true, CreatedAt: old},
+		&model.WebhookEvent{TenantID: 1, GroupCode: "svc", EventID: "svc-webhook-queued", Processed: false, CreatedAt: old},
+		&model.InboxConversation{TenantID: 1, GroupCode: "svc", AccountID: "acc", CustomerID: "cust-svc", ConversationID: "conv-svc", CreatedAt: old, UpdatedAt: old, DeletedAt: gorm.DeletedAt{Time: oldDeleted, Valid: true}},
 		&model.VisitorIngressOutbox{TenantID: 1, EventID: "svc-outbox-delivered", Status: model.VisitorIngressOutboxDelivered, EventJSON: "{}", NextAttemptAt: old, CreatedAt: old},
 		&model.VisitorIngressOutbox{TenantID: 1, EventID: "svc-outbox-exhausted", Status: model.VisitorIngressOutboxExhausted, EventJSON: "{}", NextAttemptAt: old, CreatedAt: old},
 		&model.VisitorIngressOutbox{TenantID: 1, EventID: "svc-outbox-pending", Status: model.VisitorIngressOutboxPending, EventJSON: "{}", NextAttemptAt: old, CreatedAt: old},

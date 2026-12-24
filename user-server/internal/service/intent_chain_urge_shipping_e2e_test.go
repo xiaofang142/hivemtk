@@ -33,7 +33,7 @@ func TestTB04_UrgeShippingChain_PureConfig(t *testing.T) {
 	// 1) 预置外部订单镜像（催发货场景：已发货无物流单号 → 引导+跟进）
 	order := &model.ExternalOrder{
 		TenantID:  1,
-		Platform:  "taobao",
+		GroupCode: "taobao",
 		OrderID:   "TB-urge-001",
 		UserName:  "催发货客户",
 		UserPhone: "13800000777",
@@ -71,7 +71,7 @@ func TestTB04_UrgeShippingChain_E2E(t *testing.T) {
 	ctx := tenant.ContextWithDefault(context.Background())
 
 	if err := db.Create(&model.ExternalOrder{
-		TenantID: 1, Platform: "taobao", OrderID: "TB-urge-002",
+		TenantID: 1, GroupCode: "taobao", OrderID: "TB-urge-002",
 		UserName: "催发货客户", UserPhone: "13800000777", Status: "已发货待物流揽收",
 	}).Error; err != nil {
 		t.Fatalf("预置订单失败: %v", err)

@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
@@ -132,15 +133,21 @@ func (m *EmployeeNotifyConfigMigration) Up(ctx context.Context) error {
 		}
 		for tid, senders := range senderByTenantChannel {
 			for channel, accountID := range senders {
+				groupCode := channel
+				if channel == model.LeadNotifyChannelInApp {
+					groupCode = ""
+				} else {
+					groupCode = channelgroup.LegacyChannelGroupCode(channel)
+				}
 				sender := &model.TenantNotifySender{
 					TenantID:          tid,
-					Channel:           channel,
+					GroupCode:         groupCode,
 					PlatformAccountID: accountID,
 					CreatedAt:         now,
 					UpdatedAt:         now,
 				}
 				if err := tx.Clauses(clause.OnConflict{
-					Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel"}},
+					Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}},
 					DoNothing: true,
 				}).Create(sender).Error; err != nil {
 					return err

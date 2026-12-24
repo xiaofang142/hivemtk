@@ -12,7 +12,7 @@ func reachSeedPipeline(t *testing.T, svc *ReachPipelineService) uint {
 	t.Helper()
 	pipe, err := svc.CreatePipeline(context.Background(), &CreatePipelineRequest{
 		Name:        "dispatcher-test",
-		Channel:     "sms",
+		GroupCode:   "sms",
 		Steps:       DefaultPipelineSteps,
 		RetryPolicy: DefaultRetryPolicy(),
 		RateLimit:   RateLimitConfig{QPS: 100, Burst: 200, DailyQuota: 1000},

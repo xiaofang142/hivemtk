@@ -14,12 +14,12 @@ func TestInboundQualityAccountUsesUnambiguousChannelReferences(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}).WithContext(ctx)
 	rows := []any{
 		&model.Channel{ID: 8, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
-		&model.ChannelAccount{ID: 92, TenantID: 7, ChannelID: 8, Name: "91", IdentifyCode: "source-92", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 93, TenantID: 7, ChannelID: 8, Name: "Display", IdentifyCode: "source-93", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 94, TenantID: 7, ChannelID: 8, Name: "display", IdentifyCode: "source-94", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 95, TenantID: 7, ChannelID: 8, Name: "Unique", IdentifyCode: "source-95", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 96, TenantID: 7, ChannelID: 8, Name: "0", IdentifyCode: "source-96", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 97, TenantID: 7, ChannelID: 8, Name: "999999999999999999999999999999", IdentifyCode: "source-97", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 92, TenantID: 7, GroupCode: "sagex", Name: "91", IdentifyCode: "source-92", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 93, TenantID: 7, GroupCode: "sagex", Name: "Display", IdentifyCode: "source-93", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 94, TenantID: 7, GroupCode: "sagex", Name: "display", IdentifyCode: "source-94", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 95, TenantID: 7, GroupCode: "sagex", Name: "Unique", IdentifyCode: "source-95", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 96, TenantID: 7, GroupCode: "sagex", Name: "0", IdentifyCode: "source-96", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 97, TenantID: 7, GroupCode: "sagex", Name: "999999999999999999999999999999", IdentifyCode: "source-97", DataScope: "{}", Status: 1},
 	}
 	for _, row := range rows {
 		if err := database.Create(row).Error; err != nil {
@@ -42,7 +42,7 @@ func TestInboundQualityAccountUsesUnambiguousChannelReferences(t *testing.T) {
 		{name: "identify code has priority", ref: "source-92", wantID: 92},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			hub := &model.MessageHub{TenantID: 7, Platform: "qq", AccountID: tc.ref, Extra: model.JSONMap{"account_namespace": "channel"}}
+			hub := &model.MessageHub{TenantID: 7, GroupCode: "sagex", AccountID: tc.ref, Extra: model.JSONMap{"account_namespace": "channel"}}
 			account, err := inboundQualityAccount(database, hub)
 			if err != nil {
 				t.Fatal(err)
@@ -70,13 +70,13 @@ func TestInboundQualityAccountGlobalChannelIsolation(t *testing.T) {
 	for _, row := range []any{
 		&model.Channel{ID: 8, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
 		&model.Channel{ID: 9, TenantID: 9, Code: "other", Name: "other", Type: "qq", Enabled: true},
-		&model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 8, IdentifyCode: "source-91", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 92, TenantID: 9, ChannelID: 8, IdentifyCode: "source-92", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 93, TenantID: 7, ChannelID: 9, IdentifyCode: "source-93", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 94, TenantID: 7, ChannelID: 8, IdentifyCode: "source-94", DataScope: "{}", Status: 1},
-		&model.PlatformChannelAccount{TenantID: 7, Platform: "qq", PlatformAccountID: 41, ChannelAccountID: 91},
-		&model.PlatformChannelAccount{TenantID: 9, Platform: "qq", PlatformAccountID: 42, ChannelAccountID: 94},
-		&model.PlatformChannelAccount{TenantID: 7, Platform: "qq", PlatformAccountID: 43, ChannelAccountID: 92},
+		&model.ChannelAccount{ID: 91, TenantID: 7, GroupCode: "sagex", IdentifyCode: "source-91", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 92, TenantID: 9, GroupCode: "sagex", IdentifyCode: "source-92", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 93, TenantID: 7, GroupCode: "wecom", IdentifyCode: "source-93", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 94, TenantID: 7, GroupCode: "sagex", IdentifyCode: "source-94", DataScope: "{}", Status: 1},
+		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 91},
+		&model.PlatformChannelAccount{TenantID: 9, GroupCode: "qq", PlatformAccountID: 42, ChannelAccountID: 94},
+		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 43, ChannelAccountID: 92},
 	} {
 		if err := seed.Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -97,7 +97,7 @@ func TestInboundQualityAccountGlobalChannelIsolation(t *testing.T) {
 		{"foreign_mapping_target", "platform", "43", 0},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			hub := &model.MessageHub{TenantID: 7, Platform: "qq", AccountID: scenario.ref, Extra: model.JSONMap{"account_namespace": scenario.namespace}}
+			hub := &model.MessageHub{TenantID: 7, GroupCode: "sagex", AccountID: scenario.ref, Extra: model.JSONMap{"account_namespace": scenario.namespace}}
 			account, err := inboundQualityAccount(database, hub)
 			if err != nil || scenario.wantID == 0 && account != nil || scenario.wantID != 0 && (account == nil || account.ID != scenario.wantID || account.TenantID != 7) {
 				t.Fatalf("期望租户 7 的账号 %d，实际 %+v，错误 %v", scenario.wantID, account, err)

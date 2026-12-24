@@ -38,56 +38,62 @@ func (m *BridgeChannelNormalizeMigration) Up(ctx context.Context) error {
 		return fmt.Errorf("db is nil")
 	}
 
-	for base, bridge := range baseToBridge {
-		del := m.db.WithContext(ctx).
-			Exec(`DELETE FROM bridge_accounts WHERE channel = $1 AND EXISTS (SELECT 1 FROM bridge_accounts b2 WHERE b2.account_id = bridge_accounts.account_id AND b2.channel = $2)`, base, bridge)
-		if del.Error != nil {
-			return fmt.Errorf("bridge_accounts 删除冲突 %s 失败: %w", base, del.Error)
-		}
-		if del.RowsAffected > 0 {
-			fmt.Printf("[migration] bridge_accounts: 删除 %d 条冲突 %s（已存在 %s）\n", del.RowsAffected, base, bridge)
-		}
-		result := m.db.WithContext(ctx).
-			Table("bridge_accounts").
-			Where("channel = ?", base).
-			Update("channel", bridge)
-		if result.Error != nil {
-			return fmt.Errorf("bridge_accounts 归一化 %s -> %s 失败: %w", base, bridge, result.Error)
-		}
-		if result.RowsAffected > 0 {
-			fmt.Printf("[migration] bridge_accounts: %d 条记录 %s -> %s\n", result.RowsAffected, base, bridge)
-		}
-	}
-
-	for base, bridge := range baseToBridge {
-		del := m.db.WithContext(ctx).
-			Exec(`DELETE FROM channel_agent_bindings WHERE channel_type = $1 AND EXISTS (SELECT 1 FROM channel_agent_bindings b2 WHERE b2.account_id = channel_agent_bindings.account_id AND b2.channel_type = $2)`, base, bridge)
-		if del.Error != nil {
-			return fmt.Errorf("channel_agent_bindings 删除冲突 %s 失败: %w", base, del.Error)
-		}
-		if del.RowsAffected > 0 {
-			fmt.Printf("[migration] channel_agent_bindings: 删除 %d 条冲突 %s（已存在 %s）\n", del.RowsAffected, base, bridge)
-		}
-		result := m.db.WithContext(ctx).
-			Table("channel_agent_bindings").
-			Where("channel_type = ?", base).
-			Update("channel_type", bridge)
-		if result.Error != nil {
-			return fmt.Errorf("channel_agent_bindings 归一化 %s -> %s 失败: %w", base, bridge, result.Error)
-		}
-		if result.RowsAffected > 0 {
-			fmt.Printf("[migration] channel_agent_bindings: %d 条记录 %s -> %s\n", result.RowsAffected, base, bridge)
+	if migrationTableHasColumn(m.db, "bridge_accounts", "channel") {
+		for base, bridge := range baseToBridge {
+			del := m.db.WithContext(ctx).
+				Exec(`DELETE FROM bridge_accounts WHERE channel = $1 AND EXISTS (SELECT 1 FROM bridge_accounts b2 WHERE b2.account_id = bridge_accounts.account_id AND b2.channel = $2)`, base, bridge)
+			if del.Error != nil {
+				return fmt.Errorf("bridge_accounts 删除冲突 %s 失败: %w", base, del.Error)
+			}
+			if del.RowsAffected > 0 {
+				fmt.Printf("[migration] bridge_accounts: 删除 %d 条冲突 %s（已存在 %s）\n", del.RowsAffected, base, bridge)
+			}
+			result := m.db.WithContext(ctx).
+				Table("bridge_accounts").
+				Where("channel = ?", base).
+				Update("channel", bridge)
+			if result.Error != nil {
+				return fmt.Errorf("bridge_accounts 归一化 %s -> %s 失败: %w", base, bridge, result.Error)
+			}
+			if result.RowsAffected > 0 {
+				fmt.Printf("[migration] bridge_accounts: %d 条记录 %s -> %s\n", result.RowsAffected, base, bridge)
+			}
 		}
 	}
 
-	for base, bridge := range baseToBridge {
-		result := m.db.WithContext(ctx).
-			Exec(`UPDATE message_hub SET platform = ? WHERE platform = ? AND extra::text LIKE '%"bridge":true%'`, bridge, base)
-		if result.Error != nil {
-			return fmt.Errorf("message_hub 归一化 %s -> %s 失败: %w", base, bridge, result.Error)
+	if migrationTableHasColumn(m.db, "channel_agent_bindings", "channel_type") {
+		for base, bridge := range baseToBridge {
+			del := m.db.WithContext(ctx).
+				Exec(`DELETE FROM channel_agent_bindings WHERE channel_type = $1 AND EXISTS (SELECT 1 FROM channel_agent_bindings b2 WHERE b2.account_id = channel_agent_bindings.account_id AND b2.channel_type = $2)`, base, bridge)
+			if del.Error != nil {
+				return fmt.Errorf("channel_agent_bindings 删除冲突 %s 失败: %w", base, del.Error)
+			}
+			if del.RowsAffected > 0 {
+				fmt.Printf("[migration] channel_agent_bindings: 删除 %d 条冲突 %s（已存在 %s）\n", del.RowsAffected, base, bridge)
+			}
+			result := m.db.WithContext(ctx).
+				Table("channel_agent_bindings").
+				Where("channel_type = ?", base).
+				Update("channel_type", bridge)
+			if result.Error != nil {
+				return fmt.Errorf("channel_agent_bindings 归一化 %s -> %s 失败: %w", base, bridge, result.Error)
+			}
+			if result.RowsAffected > 0 {
+				fmt.Printf("[migration] channel_agent_bindings: %d 条记录 %s -> %s\n", result.RowsAffected, base, bridge)
+			}
 		}
-		if result.RowsAffected > 0 {
-			fmt.Printf("[migration] message_hub: %d 条 bridge 消息 %s -> %s\n", result.RowsAffected, base, bridge)
+	}
+
+	if migrationTableHasColumn(m.db, "message_hub", "platform") {
+		for base, bridge := range baseToBridge {
+			result := m.db.WithContext(ctx).
+				Exec(`UPDATE message_hub SET platform = ? WHERE platform = ? AND extra::text LIKE '%"bridge":true%'`, bridge, base)
+			if result.Error != nil {
+				return fmt.Errorf("message_hub 归一化 %s -> %s 失败: %w", base, bridge, result.Error)
+			}
+			if result.RowsAffected > 0 {
+				fmt.Printf("[migration] message_hub: %d 条 bridge 消息 %s -> %s\n", result.RowsAffected, base, bridge)
+			}
 		}
 	}
 
@@ -103,9 +109,15 @@ func (m *BridgeChannelNormalizeMigration) Down(ctx context.Context) error {
 	}
 
 	for bridge, base := range bridgeToBase {
-		m.db.WithContext(ctx).Table("bridge_accounts").Where("channel = ?", bridge).Update("channel", base)
-		m.db.WithContext(ctx).Table("channel_agent_bindings").Where("channel_type = ?", bridge).Update("channel_type", base)
-		m.db.WithContext(ctx).Exec(`UPDATE message_hub SET channel = ? WHERE channel = ? AND extra::text LIKE '%"bridge":true%'`, base, bridge)
+		if migrationTableHasColumn(m.db, "bridge_accounts", "channel") {
+			m.db.WithContext(ctx).Table("bridge_accounts").Where("channel = ?", bridge).Update("channel", base)
+		}
+		if migrationTableHasColumn(m.db, "channel_agent_bindings", "channel_type") {
+			m.db.WithContext(ctx).Table("channel_agent_bindings").Where("channel_type = ?", bridge).Update("channel_type", base)
+		}
+		if migrationTableHasColumn(m.db, "message_hub", "channel") {
+			m.db.WithContext(ctx).Exec(`UPDATE message_hub SET channel = ? WHERE channel = ? AND extra::text LIKE '%"bridge":true%'`, base, bridge)
+		}
 	}
 	return nil
 }

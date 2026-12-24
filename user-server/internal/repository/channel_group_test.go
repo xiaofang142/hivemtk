@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -56,17 +57,17 @@ func TestChannelGroupRepositoryListsEnabledOrderedGroups(t *testing.T) {
 func TestChannelAccountRepositorySupportsGroupCodeWithoutLegacyChannel(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
 	seedChannelGroupsForRepositoryTest(t, database)
-	context := context.Background()
+	context := edition.WithContext(context.Background(), edition.TypeCustom)
 	repository := NewChannelAccountRepositoryWithDB(database)
 
 	account := model.ChannelAccount{
-		TenantID: 7, GroupCode: "sagex", ChannelID: 0, Name: "source account", Status: 1,
+		TenantID: 7, GroupCode: "sagex", Name: "source account", Status: 1,
 		IdentifyCode: "cid_group_only", DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := repository.Create(context, &account); err != nil {
 		t.Fatalf("Create group account: %v", err)
 	}
-	if account.ID == 0 || account.GroupCode != "sagex" || account.ChannelID != 0 {
+	if account.ID == 0 || account.GroupCode != "sagex" {
 		t.Fatalf("created account=%+v", account)
 	}
 	rows, err := repository.List(context, ChannelAccountListOptions{TenantID: 7, GroupCode: "sagex"})
@@ -85,7 +86,7 @@ func TestChannelAccountRepositorySupportsGroupCodeWithoutLegacyChannel(t *testin
 		t.Fatalf("Update group_code: %v", err)
 	}
 	stored, err := repository.GetByID(context, 7, account.ID)
-	if err != nil || stored == nil || stored.GroupCode != "telegram" || stored.ChannelID != 0 {
+	if err != nil || stored == nil || stored.GroupCode != "telegram" {
 		t.Fatalf("stored account=%+v err=%v", stored, err)
 	}
 }

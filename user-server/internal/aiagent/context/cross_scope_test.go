@@ -4,14 +4,14 @@ import "testing"
 
 func TestCrossScopeIdentityIsolation(t *testing.T) {
 	dm := ConversationScope{
-		TenantID: 7, Platform: "douyin", ChannelAccountID: 11, StablePeerID: "oneid-1",
+		TenantID: 7, GroupCode: "douyin", ChannelAccountID: 11, StablePeerID: "oneid-1",
 	}
 	otherAccount := dm
 	otherAccount.ChannelAccountID = 12
 	otherTenant := dm
 	otherTenant.TenantID = 8
 	otherPlatform := dm
-	otherPlatform.Platform = "xiaohongshu"
+	otherPlatform.GroupCode = "xiaohongshu"
 
 	a, err := DeriveScopeIdentity(dm)
 	if err != nil {
@@ -43,7 +43,7 @@ func TestCrossScopeIdentityIsolation(t *testing.T) {
 
 func TestCrossGroupIdentityUsesGroupRoot(t *testing.T) {
 	base := ConversationScope{
-		TenantID: 7, Platform: "feishu", ChannelAccountID: 21,
+		TenantID: 7, GroupCode: "feishu", ChannelAccountID: 21,
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-a",
 	}
 	a, err := DeriveScopeIdentity(base)
@@ -73,7 +73,7 @@ func TestCrossGroupIdentityUsesGroupRoot(t *testing.T) {
 
 func TestCrossScopeSessionBindingRejected(t *testing.T) {
 	scope := ConversationScope{
-		TenantID: 7, Platform: "douyin", ChannelAccountID: 11, StablePeerID: "peer-1",
+		TenantID: 7, GroupCode: "douyin", ChannelAccountID: 11, StablePeerID: "peer-1",
 	}
 	identity, err := DeriveScopeIdentity(scope)
 	if err != nil {

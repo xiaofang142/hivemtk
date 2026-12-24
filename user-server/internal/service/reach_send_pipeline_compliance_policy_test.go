@@ -110,7 +110,7 @@ func TestSendPipeline_NilComplianceEvaluatorIsZeroImpact(t *testing.T) {
 	pipeline := newTestPipeline(adapter) // 默认配置：CompliancePolicy == nil
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel: "sms", RecipientID: "13800138000", Content: "hello",
+		GroupCode: "sms", RecipientID: "13800138000", Content: "hello",
 	})
 	if !resp.Success {
 		t.Fatalf("未装配判定器时必须照常发送，实际失败: %s", resp.Error)
@@ -133,7 +133,7 @@ func TestSendPipeline_ComplianceDenyStopsBeforeChannel(t *testing.T) {
 	pipeline := compliancePipeline(adapter, ev, nil)
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel: "sms", RecipientID: "13800138000", CustomerID: "c1", Content: "hello",
+		GroupCode: "sms", RecipientID: "13800138000", CustomerID: "c1", Content: "hello",
 	})
 	if resp.Success {
 		t.Fatal("被策略拒绝时必须判失败")
@@ -163,7 +163,7 @@ func TestSendPipeline_ComplianceDeferUsesQuietHoursQueue(t *testing.T) {
 	pipeline := compliancePipeline(adapter, ev, deferrer)
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel: "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
+		GroupCode: "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
 	})
 	if !resp.Success {
 		t.Fatalf("延后不是失败（消息进了队列），实际: %s", resp.Error)
@@ -194,7 +194,7 @@ func TestSendPipeline_ComplianceDeferFailureIsDeny(t *testing.T) {
 	pipeline := compliancePipeline(adapter, ev, &recordingDeferrer{fail: true})
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel: "email", RecipientID: "a@b.com", Content: "hello",
+		GroupCode: "email", RecipientID: "a@b.com", Content: "hello",
 	})
 	if resp.Success {
 		t.Fatal("入队失败必须判失败，不许回执成功")
@@ -210,7 +210,7 @@ func TestSendPipeline_ComplianceAllowRecordsSent(t *testing.T) {
 	pipeline := compliancePipeline(adapter, ev, nil)
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel: "sms", RecipientID: "13800138000", CustomerID: "c1", Content: "hello",
+		GroupCode: "sms", RecipientID: "13800138000", CustomerID: "c1", Content: "hello",
 	})
 	if !resp.Success {
 		t.Fatalf("放行时应发送成功: %s", resp.Error)
@@ -238,7 +238,7 @@ func TestSendPipeline_ComplianceStepRespectsCustomSteps(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel: "sms", RecipientID: "13800138000", Content: "hello",
+		GroupCode: "sms", RecipientID: "13800138000", Content: "hello",
 	})
 	if !resp.Success {
 		t.Fatalf("未编排该步骤时应照常发送: %s", resp.Error)

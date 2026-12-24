@@ -27,10 +27,10 @@ func (r *BridgeLeadTaskRepository) Reconcile(ctx context.Context, limit int) (in
 	var inserted int64
 	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		hubs := []model.MessageHub{}
-		err := tx.Select("id, tenant_id, platform, account_id, conversation_id").
+		err := tx.Select("id, tenant_id, group_code, account_id, conversation_id").
 			Where("tenant_id = ? AND bridge_lead_eligible AND direction = 'inbound'", id).
 			Where("account_id <> '' AND account_id <> 'default' AND conversation_id <> ''").
-			Where("platform IN ?", []string{"douyin", "tiktok", "kuaishou", "xiaohongshu", "xianyu"}).
+			Where("group_code = ?", "sagex").
 			Where("NOT EXISTS (SELECT 1 FROM bridge_lead_tasks AS task WHERE task.tenant_id = message_hub.tenant_id AND task.hub_id = message_hub.id)").
 			Order("id ASC").Limit(bridgeLeadBatchLimit(limit)).Find(&hubs).Error
 		if err != nil || len(hubs) == 0 {
@@ -38,7 +38,7 @@ func (r *BridgeLeadTaskRepository) Reconcile(ctx context.Context, limit int) (in
 		}
 		rows := make([]model.BridgeLeadTask, 0, len(hubs))
 		for _, hub := range hubs {
-			rows = append(rows, model.BridgeLeadTask{TenantID: id, HubID: hub.ID, Channel: hub.Platform,
+			rows = append(rows, model.BridgeLeadTask{TenantID: id, HubID: hub.ID, Channel: hub.GroupCode,
 				AccountID: hub.AccountID, ConversationID: hub.ConversationID, Status: model.BridgeLeadPending})
 		}
 		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "hub_id"}}, DoNothing: true}).Create(&rows)

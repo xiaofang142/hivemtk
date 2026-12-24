@@ -12,14 +12,14 @@ import (
 func TestScopedConsent_BrandEvidenceExpiryAndWithdrawal(t *testing.T) {
 	svc, repo := setupConsentService(t)
 	ctx := tenant.WithTenantID(t.Context(), 881)
-	in := ConsentRecordInput{OneID: "buyer", Purpose: model.ConsentPurposeMarketing, ChannelScope: "email", Decision: model.ConsentDecisionGrant, Source: model.ConsentSourceImport, Brand: "brand-a", LegalBasis: "consent", StatementVersion: "v1", EvidenceRef: "signed-form", SourceRef: "official-export"}
+	in := ConsentRecordInput{OneID: "buyer", Purpose: model.ConsentPurposeMarketing, GroupCode: "email", Decision: model.ConsentDecisionGrant, Source: model.ConsentSourceImport, Brand: "brand-a", LegalBasis: "consent", StatementVersion: "v1", EvidenceRef: "signed-form", SourceRef: "official-export"}
 	require.NoError(t, svc.Record(ctx, in))
 	require.Equal(t, ConsentStatusGranted, svc.CheckScopedSendConsent(ctx, "buyer", "marketing", "email", "brand-a").Status)
 	require.Equal(t, ConsentStatusMissing, svc.CheckScopedSendConsent(ctx, "buyer", "marketing", "email", "brand-b").Status)
 	require.Equal(t, ConsentStatusMissing, svc.CheckScopedSendConsent(ctx, "buyer", "marketing", "sms", "brand-a").Status)
 	in.Source = model.ConsentSourceLegacyAssert
 	require.Error(t, svc.Record(ctx, in))
-	require.NoError(t, repo.AppendEvent(ctx, &model.ContactConsentEvent{OneID: in.OneID, Purpose: in.Purpose, ChannelScope: in.ChannelScope, Decision: in.Decision, Source: in.Source, Brand: in.Brand, StatementVersion: in.StatementVersion, EvidenceRef: in.EvidenceRef, SourceRef: in.SourceRef, LegalBasis: in.LegalBasis, OccurredAt: time.Now()}))
+	require.NoError(t, repo.AppendEvent(ctx, &model.ContactConsentEvent{OneID: in.OneID, Purpose: in.Purpose, GroupCode: in.GroupCode, Decision: in.Decision, Source: in.Source, Brand: in.Brand, StatementVersion: in.StatementVersion, EvidenceRef: in.EvidenceRef, SourceRef: in.SourceRef, LegalBasis: in.LegalBasis, OccurredAt: time.Now()}))
 	in.Source = model.ConsentSourceSelfService
 	past := time.Now().Add(-time.Minute)
 	in.ExpiresAt = &past
@@ -40,7 +40,7 @@ func TestScopedConsent_UnprovenImportNeverSends(t *testing.T) {
 	cfg := DefaultSendPipelineConfig(adapter)
 	cfg.ConsentChecker = svc
 	cfg.RequireScopedConsent = true
-	resp := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{CustomerID: "lead", Channel: "email", RecipientID: "fixture", Metadata: map[string]string{"brand": "brand-a"}})
+	resp := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{CustomerID: "lead", GroupCode: "email", RecipientID: "fixture", Metadata: map[string]string{"brand": "brand-a"}})
 	require.False(t, resp.Success)
 	require.Zero(t, adapter.Count(ctx))
 }

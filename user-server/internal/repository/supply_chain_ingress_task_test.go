@@ -22,7 +22,7 @@ func TestMessageHubRepository_CreateWithInboxTx_EnqueuesTaskInMessageTransaction
 	ctx := tenant.OnlyTenant(context.Background(), 41)
 	callbackInvoked := false
 	taskEnqueued := false
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-atomic-ingress-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-atomic-ingress-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive}).Error; err != nil {
@@ -58,7 +58,7 @@ func TestMessageHubRepository_CreateWithInboxTx_EnqueuesTaskInMessageTransaction
 	})
 	inboxRepository := repository.NewInboxConversationRepositoryWithDB(database)
 	err := hubRepository.CreateWithInboxTx(ctx, hub, inboxRepository, repository.UpsertFromMessageInput{
-		Platform: "wechat", AccountID: "41", CustomerID: "customer-41", ConversationID: "conversation-41",
+		GroupCode: "wechat", AccountID: "41", CustomerID: "customer-41", ConversationID: "conversation-41",
 		LastMessageAt: time.Now(), LastMessageFrom: "customer", LastMessagePreview: hub.Content,
 	})
 	if err == nil {
@@ -114,7 +114,7 @@ func TestMessageHubRepository_CreateWithSupplyChainTask_RollsBackMessageWhenTask
 func TestMessageHubRepository_CreateWithSupplyChainTask_UsesTenantEventAndMessageIdentity(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ChannelAccount{}, &model.SupplyChainAgent{}, &model.SupplyChainMatchScopeAuthorization{}, &model.SupplyChainTask{})
 	ctx := tenant.OnlyTenant(context.Background(), 41)
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-ingress-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-ingress-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive}).Error; err != nil {
@@ -194,7 +194,7 @@ func TestSupplyChainTaskRepository_CancelsClaimWhenAuthorizationWasRevoked(t *te
 	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 41)); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 41)
@@ -243,7 +243,7 @@ func TestSupplyChainTaskRepository_FreezesExtractionContextOnce(t *testing.T) {
 	}
 	first := model.SupplyChainContextSnapshot{
 		Messages: []model.SupplyChainContextMessage{{
-			ID: 41, Ref: "hub:41", ContentHash: "hash-41", Platform: "telegram", AccountID: "account-41",
+			ID: 41, Ref: "hub:41", ContentHash: "hash-41", GroupCode: "telegram", AccountID: "account-41",
 			ConversationID: "conversation-41", SenderID: "customer-41", Direction: "inbound", OccurredAt: now,
 		}},
 		Coverage: "complete", StartAt: now, EndAt: now,
@@ -273,8 +273,8 @@ func TestSupplyChainTaskRepository_LoadsFrozenContextAndRejectsRecalledSource(t 
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.SupplyChainTask{})
 	ctx := tenant.OnlyTenant(context.Background(), 42)
 	now := time.Date(2026, time.December, 19, 11, 0, 0, 0, time.UTC)
-	first := model.MessageHub{TenantID: 42, Platform: "telegram", AccountID: "account-42", ConversationID: "conversation-42", Direction: "inbound", SenderID: "customer-42", ReceiverID: "agent-42", Content: "先说预算六千元", MsgID: "context-load-first", SentAt: now.Add(-time.Minute), OccurredAt: supplyChainTestTimePtr(now.Add(-time.Minute))}
-	trigger := model.MessageHub{TenantID: 42, Platform: "telegram", AccountID: "account-42", ConversationID: "conversation-42", Direction: "inbound", SenderID: "customer-42", ReceiverID: "agent-42", Content: "最后确认预算八千元", MsgID: "context-load-trigger", SentAt: now, OccurredAt: supplyChainTestTimePtr(now)}
+	first := model.MessageHub{TenantID: 42, GroupCode: "telegram", AccountID: "account-42", ConversationID: "conversation-42", Direction: "inbound", SenderID: "customer-42", ReceiverID: "agent-42", Content: "先说预算六千元", MsgID: "context-load-first", SentAt: now.Add(-time.Minute), OccurredAt: supplyChainTestTimePtr(now.Add(-time.Minute))}
+	trigger := model.MessageHub{TenantID: 42, GroupCode: "telegram", AccountID: "account-42", ConversationID: "conversation-42", Direction: "inbound", SenderID: "customer-42", ReceiverID: "agent-42", Content: "最后确认预算八千元", MsgID: "context-load-trigger", SentAt: now, OccurredAt: supplyChainTestTimePtr(now)}
 	if err := database.WithContext(ctx).Create(&first).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -292,8 +292,8 @@ func TestSupplyChainTaskRepository_LoadsFrozenContextAndRejectsRecalledSource(t 
 	}
 	snapshot := model.SupplyChainContextSnapshot{
 		Messages: []model.SupplyChainContextMessage{
-			{ID: uint64(first.ID), Ref: fmt.Sprintf("hub:%d", first.ID), ContentHash: contentHash(first.Content), Platform: first.Platform, AccountID: first.AccountID, ConversationID: first.ConversationID, SenderID: first.SenderID, Direction: first.Direction, OccurredAt: first.OccurredAt.UTC()},
-			{ID: uint64(trigger.ID), Ref: fmt.Sprintf("hub:%d", trigger.ID), ContentHash: contentHash(trigger.Content), Platform: trigger.Platform, AccountID: trigger.AccountID, ConversationID: trigger.ConversationID, SenderID: trigger.SenderID, Direction: trigger.Direction, OccurredAt: trigger.OccurredAt.UTC()},
+			{ID: uint64(first.ID), Ref: fmt.Sprintf("hub:%d", first.ID), ContentHash: contentHash(first.Content), GroupCode: first.GroupCode, AccountID: first.AccountID, ConversationID: first.ConversationID, SenderID: first.SenderID, Direction: first.Direction, OccurredAt: first.OccurredAt.UTC()},
+			{ID: uint64(trigger.ID), Ref: fmt.Sprintf("hub:%d", trigger.ID), ContentHash: contentHash(trigger.Content), GroupCode: trigger.GroupCode, AccountID: trigger.AccountID, ConversationID: trigger.ConversationID, SenderID: trigger.SenderID, Direction: trigger.Direction, OccurredAt: trigger.OccurredAt.UTC()},
 		},
 		Coverage: "complete", StartAt: first.OccurredAt.UTC(), EndAt: trigger.OccurredAt.UTC(),
 	}
@@ -335,7 +335,7 @@ func TestSupplyChainTaskRepository_ClaimsOnlyCurrentAuthorization(t *testing.T) 
 	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 41)); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 41)
@@ -393,7 +393,7 @@ func TestSupplyChainTaskRepository_ReclaimsExpiredAuthorizedLease(t *testing.T) 
 	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 41)); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 41)
@@ -445,7 +445,7 @@ func TestSupplyChainTaskRepository_CancelsExpiredLeaseAfterAuthorizationRevocati
 	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 41)); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 41)
@@ -481,7 +481,7 @@ func TestSupplyChainTaskRepository_CancelsLeaseRevokedBeforeProcessing(t *testin
 	if err := migrations.NewSupplyChainAccountGroupsMigration(database).Up(tenant.WithTenantID(context.Background(), 41)); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-account-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 41)
@@ -540,7 +540,7 @@ func TestSupplyChainTaskRepository_CancelsWhenMultipleActiveScopesExist(t *testi
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 41)
 	now := time.Date(2026, time.December, 18, 12, 0, 0, 0, time.UTC)
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-multiple-scope-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: 1, IdentifyCode: "synthetic-multiple-scope-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive}).Error; err != nil {
@@ -581,7 +581,7 @@ func supplyChainTestTimePtr(value time.Time) *time.Time {
 
 func supplyChainIngressHub() *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		AccountID:      "41",
 		MsgID:          "event-41",
 		ConversationID: "conversation-41",
@@ -615,7 +615,7 @@ func TestSupplyChainTaskRepository_CancelsDisabledAccountAndChangedAgentVersion(
 		}
 		ctx := tenant.OnlyTenant(context.Background(), 41)
 		now := time.Date(2026, time.December, 18, 12, 0, 0, 0, time.UTC)
-		if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "synthetic-41", Type: "dm", Status: accountStatus, IdentifyCode: "synthetic-task-identity-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+		if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "synthetic-41", Type: "dm", Status: accountStatus, IdentifyCode: "synthetic-task-identity-41-" + t.Name(), DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 			t.Fatal(err)
 		}
 		if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive, Version: currentAgentVersion}).Error; err != nil {

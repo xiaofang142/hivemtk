@@ -20,7 +20,7 @@ import (
 func TestInboxAPI_SnoozeRespectsScope(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.InboxConversation{})
 	conv := &model.InboxConversation{
-		TenantID: 1, Platform: "wechat", AccountID: "acc-scope", CustomerID: "c-scope",
+		TenantID: 1, GroupCode: "wechat", AccountID: "acc-scope", CustomerID: "c-scope",
 		Status: model.InboxStatusOpen, AssignedTo: "alice",
 	}
 	if err := db.Create(conv).Error; err != nil {

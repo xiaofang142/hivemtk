@@ -99,7 +99,7 @@ func (s *VisitorChatService) ensureVisitorCustomer(ctx context.Context, session 
 			return err
 		}
 		for _, previous := range history {
-			if previous.Platform != session.Platform || previous.AccountID != session.AccountID || previous.OneID != "" {
+			if previous.GroupCode != session.GroupCode || previous.AccountID != session.AccountID || previous.OneID != "" {
 				continue
 			}
 			if err := s.sessionRepo.UpdateFields(ctx, previous.ID, map[string]any{"one_id": customer.UnifiedID}); err != nil {
@@ -190,7 +190,7 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 	event := &model.MessageEvent{
 		EventID:        fmt.Sprintf("visitor:%s:%d", session.SessionID, userMsg.ID),
 		SessionID:      session.SessionID,
-		Channel:        string(model.PlatformWebEmbed),
+		GroupCode:      string(model.PlatformWebEmbed),
 		SenderID:       req.VisitorID,
 		SenderName:     session.UserName,
 		SenderType:     "user",
@@ -317,7 +317,7 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 
 	if req.Resume {
 		existing, err := s.sessionRepo.GetLatestActiveByPlatformAccountUser(ctx,
-			model.PlatformWebEmbed, accountID, req.VisitorID,
+			string(model.PlatformWebEmbed), accountID, req.VisitorID,
 			[]model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed},
 		)
 		if err == nil && existing != nil {
@@ -355,7 +355,7 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 	tagsJSON, _ := json.Marshal(sessionTags)
 	session := &model.CustomerSession{
 		SessionID:   generateSessionID(),
-		Platform:    model.PlatformWebEmbed,
+		GroupCode:   "web",
 		AccountID:   accountID,
 		UserID:      req.VisitorID,
 		UserName:    defaultIfEmpty(req.VisitorName, "访客"),
@@ -412,7 +412,7 @@ func (s *VisitorChatService) GetSessionByVisitorSessionID(ctx context.Context, c
 		return nil, err
 	}
 	session, err := s.sessionRepo.GetBySessionIDPlatformAccountUser(ctx,
-		sessionID, model.PlatformWebEmbed, accountID, visitorID)
+		sessionID, string(model.PlatformWebEmbed), accountID, visitorID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrVisitorSessionNotOwned
@@ -535,7 +535,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 			}()
 			hub := &model.MessageHub{
 				MsgID:          fmt.Sprintf("visitor:%s:%d", req.VisitorID, userMsg.ID),
-				Platform:       string(model.PlatformWebEmbed),
+				GroupCode:      string(model.PlatformWebEmbed),
 				AccountID:      session.AccountID,
 				Direction:      "inbound",
 				Status:         "pending",
@@ -612,7 +612,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 	}()
 
 	in := &IncomingContext{
-		Platform:   model.PlatformWebEmbed,
+		GroupCode:  "web",
 		AccountID:  session.AccountID,
 		SenderID:   req.VisitorID,
 		SenderName: session.UserName,
@@ -731,7 +731,7 @@ func (s *VisitorChatService) syncToInbox(ctx context.Context, session *model.Cus
 	}
 	now := time.Now()
 	in := repository.UpsertFromMessageInput{
-		Platform:           string(model.PlatformWebEmbed),
+		GroupCode:          string(model.PlatformWebEmbed),
 		AccountID:          session.AccountID,
 		CustomerID:         session.UserID,
 		CustomerName:       session.UserName,
@@ -780,7 +780,7 @@ func (s *VisitorChatService) GetLatestActiveSession(ctx context.Context, channel
 		return nil, err
 	}
 	session, err := s.sessionRepo.GetLatestActiveByPlatformAccountUser(ctx,
-		model.PlatformWebEmbed, accountID, visitorID,
+		string(model.PlatformWebEmbed), accountID, visitorID,
 		[]model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed},
 	)
 	if err != nil {
@@ -806,7 +806,7 @@ func (s *VisitorChatService) GetRecentClosedSessions(ctx context.Context, channe
 		return nil, err
 	}
 	return s.sessionRepo.ListRecentClosedByPlatformAccountUser(ctx,
-		model.PlatformWebEmbed, accountID, visitorID,
+		string(model.PlatformWebEmbed), accountID, visitorID,
 		[]model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed},
 		sevenDaysAgo, limit,
 	)

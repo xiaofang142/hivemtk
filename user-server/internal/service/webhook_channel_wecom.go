@@ -268,7 +268,7 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 	}
 	ingestEvent := &model.MessageEvent{
 		EventID:        msgID,
-		Channel:        model.ChannelWeCom,
+		GroupCode:      model.ChannelWeCom,
 		SenderID:       fromUser,
 		SenderName:     fromName,
 		SenderType:     "customer",
@@ -301,7 +301,7 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 	p.ChatID = convID
 
 	hubMsg := &model.MessageHub{
-		Platform:       string(model.ChannelWeCom),
+		GroupCode:      string(model.ChannelWeCom),
 		AccountID:      accountID,
 		MsgID:          msgID,
 		Direction:      "inbound",
@@ -341,7 +341,7 @@ func weComApplicationReplyEligible(event *model.MessageEvent) bool {
 }
 
 func copyWeComApplicationIdentity(extra model.JSONMap, last *model.MessageHub) {
-	if last.Platform == model.ChannelWeCom {
+	if last.GroupCode == model.ChannelWeCom {
 		extra["wecom_member_id"] = last.Extra["wecom_member_id"]
 		extra["wecom_msg_type"] = last.Extra["wecom_msg_type"]
 		extra["channel_msg_id"] = last.MsgID

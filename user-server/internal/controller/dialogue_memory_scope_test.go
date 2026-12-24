@@ -87,7 +87,7 @@ func TestDialogueMemoryController_VisibleSessionsBeforePagination(t *testing.T) 
 		{"orphan", "buyer_%", 7}, {"foreign", "buyer_%", 7}, {" ", "buyer_%", 7},
 	} {
 		seedDialogueMemory(t, database, &model.DialogueMemory{SessionID: row.session, CustomerID: row.customer, UpdatedAt: updatedAt})
-		session := &model.CustomerSession{SessionID: row.session, UserID: row.customer, AgentID: row.agent, Platform: "chat", AccountID: "shop"}
+		session := &model.CustomerSession{SessionID: row.session, UserID: row.customer, AgentID: row.agent, GroupCode: "telegram", AccountID: "shop"}
 		switch row.session {
 		case "orphan":
 			continue
@@ -149,7 +149,7 @@ func TestDialogueMemoryController_SameChannelUserAcrossAccounts(t *testing.T) {
 			&model.SessionMessage{SessionID: sessionID, SenderType: "user", Content: "排除-异租户消息"},
 		)
 		seedDialogueMemory(t, database,
-			&model.CustomerSession{SessionID: sessionID, Platform: "chat", AccountID: account, UserID: "buyer", AgentID: 7},
+			&model.CustomerSession{SessionID: sessionID, GroupCode: "telegram", AccountID: account, UserID: "buyer", AgentID: 7},
 			&model.DialogueMemory{SessionID: sessionID, CustomerID: "buyer", Summary: "摘要-" + account},
 			&model.SessionMessage{SessionID: sessionID, SenderType: "user", SenderID: "buyer", Content: "消息-" + account},
 		)
@@ -197,7 +197,7 @@ func TestDialogueMemoryController_ChannelIdentityAndLegacyProfile(t *testing.T) 
 		{"deleted-profile", "fifth", "chat:fifth", "removed"},
 	} {
 		seedDialogueMemory(t, database,
-			&model.CustomerSession{SessionID: row.session, AgentID: 7, UserID: row.user, OneID: row.oneID, Platform: "chat", AccountID: "shop"},
+			&model.CustomerSession{SessionID: row.session, AgentID: 7, UserID: row.user, OneID: row.oneID, GroupCode: "telegram", AccountID: "shop"},
 			&model.DialogueMemory{SessionID: row.session, CustomerID: row.customer, Summary: "摘要-" + row.session},
 			&model.SessionMessage{SessionID: row.session, SenderType: "user", SenderID: row.user, Content: "消息-" + row.session},
 		)
@@ -241,13 +241,13 @@ func TestDialogueMemoryController_ReadOnlySession(t *testing.T) {
 	database := dialogueMemoryScopeDB(t)
 	ctx := database.Statement.Context
 	seedDialogueMemory(t, database,
-		&model.CustomerSession{SessionID: "pool", Platform: "chat", AccountID: "shop", UserID: "buyer"},
-		&model.CustomerSession{SessionID: "empty", Platform: "chat", AccountID: "shop", UserID: "buyer", AgentID: 7},
+		&model.CustomerSession{SessionID: "pool", GroupCode: "telegram", AccountID: "shop", UserID: "buyer"},
+		&model.CustomerSession{SessionID: "empty", GroupCode: "telegram", AccountID: "shop", UserID: "buyer", AgentID: 7},
 		&model.CustomerSession{SessionID: "other", AgentID: 8},
-		&model.MessageHub{ConversationID: "pool", Platform: "chat", AccountID: "shop", SenderID: "buyer", Direction: "inbound", Content: "同键短消息"},
-		&model.MessageHub{ConversationID: "pool", Platform: "chat", AccountID: "other", SenderID: "buyer", Direction: "inbound", Content: "排除-其他账号"},
-		&model.MessageHub{ConversationID: "pool", Platform: "other", AccountID: "shop", SenderID: "buyer", Direction: "inbound", Content: "排除-其他平台"},
-		&model.MessageHub{ConversationID: "unrelated", Platform: "chat", AccountID: "shop", SenderID: "buyer", Direction: "inbound", Content: "排除-其他对话"},
+		&model.MessageHub{ConversationID: "pool", GroupCode: "telegram", AccountID: "shop", SenderID: "buyer", Direction: "inbound", Content: "同键短消息"},
+		&model.MessageHub{ConversationID: "pool", GroupCode: "telegram", AccountID: "other", SenderID: "buyer", Direction: "inbound", Content: "排除-其他账号"},
+		&model.MessageHub{ConversationID: "pool", GroupCode: "feishu", AccountID: "shop", SenderID: "buyer", Direction: "inbound", Content: "排除-其他平台"},
+		&model.MessageHub{ConversationID: "unrelated", GroupCode: "telegram", AccountID: "shop", SenderID: "buyer", Direction: "inbound", Content: "排除-其他对话"},
 	)
 	t.Run("同一用户的其他对话不能补入空会话", func(t *testing.T) {
 		body := readDialogueMemory(t, ctx, "staff", 7, "short?session_id=empty", 200)
@@ -291,7 +291,7 @@ func TestDialogueMemoryController_ReadOnlySession(t *testing.T) {
 func TestDialogueMemoryController_InvalidScopeAndReadErrors(t *testing.T) {
 	database := dialogueMemoryScopeDB(t)
 	ctx := database.Statement.Context
-	seedDialogueMemory(t, database, &model.CustomerSession{SessionID: "owned", AgentID: 7, UserID: "buyer", Platform: "chat", AccountID: "shop"})
+	seedDialogueMemory(t, database, &model.CustomerSession{SessionID: "owned", AgentID: 7, UserID: "buyer", GroupCode: "telegram", AccountID: "shop"})
 	for _, path := range []string{"list", "short?session_id=owned", "long?session_id=owned", "context?session_id=owned"} {
 		t.Run(path, func(t *testing.T) {
 			readDialogueMemory(t, context.Background(), "admin", 7, path, 403)

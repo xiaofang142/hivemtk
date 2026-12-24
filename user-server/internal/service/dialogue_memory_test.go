@@ -41,7 +41,7 @@ func setupDialogueMemoryTestDB(t *testing.T) *gorm.DB {
 func newMemoryService(t *testing.T) (*DialogueMemoryService, *gorm.DB) {
 	db := setupDialogueMemoryTestDB(t)
 	for _, sessionID := range []string{"s-1", "s-2"} {
-		if err := db.Create(&model.CustomerSession{SessionID: sessionID, Platform: "chat", AccountID: "shop", UserID: "u-1"}).Error; err != nil {
+		if err := db.Create(&model.CustomerSession{SessionID: sessionID, GroupCode: "chat", AccountID: "shop", UserID: "u-1"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -166,7 +166,7 @@ func TestShortTerm_FromHub(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		db.Create(&model.MessageHub{
 
-			Platform: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
+			GroupCode: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: fmt.Sprintf("msg %d", i),
 			ConversationID: "s-1", SentAt: now.Add(time.Duration(i) * time.Second),
 		})
@@ -186,13 +186,13 @@ func TestShortTerm_Order(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "first", ConversationID: "s-1", SentAt: now,
 	})
 	time.Sleep(10 * time.Millisecond)
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-2", Direction: "inbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-2", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "second", ConversationID: "s-1", SentAt: time.Now(),
 	})
 	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -211,7 +211,7 @@ func TestShortTerm_Window(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		db.Create(&model.MessageHub{
 
-			Platform: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
+			GroupCode: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: fmt.Sprintf("msg %d", i),
 			ConversationID: "s-1", SentAt: now.Add(time.Duration(i) * time.Second),
 		})
@@ -228,7 +228,7 @@ func TestShortTerm_OutboundIsAI(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "outbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "outbound", MsgType: "text",
 		SenderID: "a-1", ReceiverID: "u-1", Content: "AI reply",
 		ConversationID: "s-1", SentAt: now, IsAIReply: true,
 	})
@@ -244,12 +244,12 @@ func TestShortTerm_SessionIsolation(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "session1", ConversationID: "s-1", SentAt: now,
 	})
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-2", Direction: "inbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-2", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "session2", ConversationID: "s-2", SentAt: now,
 	})
 	msgs1, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -587,7 +587,7 @@ func TestBuildContext_Basic(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "hi", ConversationID: "s-1", SentAt: now,
 	})
 	s, _ := svc.BuildContext(context.Background(), "s-1", "u-1")
@@ -807,7 +807,7 @@ func TestShortTerm_DoesNotAffectHub(t *testing.T) {
 	svc, db := newMemoryService(t)
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "image",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "image",
 		SenderID: "u-1", Content: "img", ConversationID: "s-1", SentAt: time.Now(),
 	})
 	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -822,7 +822,7 @@ func TestShortTerm_DifferentMsgType(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "audio",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "audio",
 		SenderID: "u-1", Content: "audio", ConversationID: "s-1", SentAt: now,
 	})
 	msgs, _ := svc.GetShortTermMemory(context.Background(), "s-1")
@@ -1057,7 +1057,7 @@ func TestShortTerm_AcrossAccounts(t *testing.T) {
 	svc, db := newMemoryService(t)
 	for _, account := range []string{"shop", "other"} {
 		if err := db.Create(&model.MessageHub{
-			Platform: "chat", AccountID: account, MsgID: "m-1", Direction: "inbound", MsgType: "text",
+			GroupCode: "chat", AccountID: account, MsgID: "m-1", Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: account, ConversationID: "s-1", SentAt: time.Now(),
 		}).Error; err != nil {
 			t.Fatal(err)
@@ -1195,7 +1195,7 @@ func TestShortTerm_OrderDESC(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		db.Create(&model.MessageHub{
 
-			Platform: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
+			GroupCode: "chat", AccountID: "shop", MsgID: fmt.Sprintf("m-%d", i), Direction: "inbound", MsgType: "text",
 			SenderID: "u-1", Content: fmt.Sprintf("c-%d", i),
 			ConversationID: "s-1", SentAt: now.Add(time.Duration(i) * time.Second),
 		})
@@ -1212,13 +1212,13 @@ func TestShortTerm_RoleAssignment(t *testing.T) {
 	now := time.Now()
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-1", Direction: "inbound", MsgType: "text",
 		SenderID: "u-1", Content: "user msg",
 		ConversationID: "s-1", SentAt: now,
 	})
 	db.Create(&model.MessageHub{
 
-		Platform: "chat", AccountID: "shop", MsgID: "m-2", Direction: "outbound", MsgType: "text",
+		GroupCode: "chat", AccountID: "shop", MsgID: "m-2", Direction: "outbound", MsgType: "text",
 		SenderID: "a-1", ReceiverID: "u-1", Content: "agent reply",
 		ConversationID: "s-1", SentAt: now.Add(1 * time.Second),
 	})

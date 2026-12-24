@@ -43,7 +43,7 @@ func newOrphanFixture(t *testing.T) *orphanFixture {
 	f := &orphanFixture{
 		svc:    NewBridgeOfflineReplayService().WithDB(db),
 		db:     db,
-		ch:     "orph-" + nonce,
+		ch:     "sagex",
 		chOut:  "telegram",
 		unreg:  "unreg-" + nonce,
 		stale:  "stale-" + nonce,
@@ -65,7 +65,7 @@ func (f *orphanFixture) upsertAccount(t *testing.T, channel, accountID string, l
 	t.Helper()
 	sync := lastSync
 	acc := model.BridgeAccount{
-		Channel:    channel,
+		GroupCode:  channel,
 		AccountID:  accountID,
 		Status:     "offline",
 		LastSyncAt: &sync,
@@ -81,7 +81,7 @@ func (f *orphanFixture) putRow(t *testing.T, platform, accountID, status string,
 	created := time.Now().Add(-age)
 	f.seq++ // MsgID 不依赖时钟（Windows 壁钟粒度粗，UnixNano 会撞唯一键）
 	row := model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      accountID,
 		MsgID:          fmt.Sprintf("orphmsg-%s-%d", f.nonce, f.seq),
 		Direction:      "outbound",
@@ -281,7 +281,7 @@ func TestSettleOrphanOutbound_SettlementRechecksLastSync(t *testing.T) {
 	// 假装这一轮里 f.stale 重新同步了，然后直接按"上一轮的分组快照"调仓储。
 	resync := time.Now()
 	if err := f.db.Model(&model.BridgeAccount{}).
-		Where("channel = ? AND account_id = ?", f.ch, f.stale).
+		Where("group_code = ? AND account_id = ?", f.ch, f.stale).
 		Update("last_sync_at", resync).Error; err != nil {
 		t.Fatalf("回写同步时间: %v", err)
 	}

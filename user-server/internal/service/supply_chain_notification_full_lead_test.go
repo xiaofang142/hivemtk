@@ -67,7 +67,7 @@ func supplyChainAddExtraContentItem(
 		accountID = fixture.sellerAccountID
 	}
 	hub := model.MessageHub{
-		TenantID: fixture.tenantID, Platform: "wechat", AccountID: accountID,
+		TenantID: fixture.tenantID, GroupCode: "wechat", AccountID: accountID,
 		ConversationID: itemID + "-conversation", MsgID: itemID + "-message",
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: itemID + "-author", SenderName: "消息发送者", Content: "补充内容",

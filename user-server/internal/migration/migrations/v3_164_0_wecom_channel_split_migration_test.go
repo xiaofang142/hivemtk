@@ -26,19 +26,19 @@ func TestWeComChannelSplitMigration(t *testing.T) {
 	require.NoError(t, db.Create(&wecomCS).Error)
 
 	listener := model.ChannelAccount{
-		TenantID: 18, ChannelID: oldWeCom.ID, Name: "HiveMtk-企业微信", IdentifyCode: "cid_t18_wecom_hivemtk",
+		TenantID: 18, Name: "HiveMtk-企业微信", IdentifyCode: "cid_t18_wecom_hivemtk",
 		Remark: "SageX 企业微信监听上报；wecom_accounts.id=5; agent_id=1000004", Status: 1,
 		SelfIdentifyName: "hivemtk", OwnerUserIDs: model.JSONStrings{"18"}, DataScope: "{}",
 	}
 	platformAccount := model.ChannelAccount{
-		TenantID: 18, ChannelID: oldWeCom.ID, Name: "hivemtk-workspace", IdentifyCode: "cid_RRgTvIgLptOhOM1F9xghMrSD",
+		TenantID: 18, GroupCode: model.ChannelWeCom, Name: "hivemtk-workspace", IdentifyCode: "cid_RRgTvIgLptOhOM1F9xghMrSD",
 		Remark: "wecom_accounts.id=5; agent_id=1000004；通知专用号", Status: 0,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	require.NoError(t, db.Create(&listener).Error)
 	require.NoError(t, db.Create(&platformAccount).Error)
 	require.NoError(t, db.Create(&model.PlatformChannelAccount{
-		TenantID: 18, Platform: model.ChannelWeCom, PlatformAccountID: 5, ChannelAccountID: listener.ID,
+		TenantID: 18, GroupCode: model.ChannelWeCom, PlatformAccountID: 5, ChannelAccountID: listener.ID,
 	}).Error)
 
 	m := NewWeComChannelSplitMigration(database)
@@ -60,12 +60,12 @@ func TestWeComChannelSplitMigration(t *testing.T) {
 
 	var moved model.ChannelAccount
 	require.NoError(t, db.First(&moved, listener.ID).Error)
-	require.Equal(t, byCode[model.ChannelWeComListener].ID, moved.ChannelID)
+	require.Equal(t, "sagex", moved.GroupCode)
 	require.Equal(t, "cid_t18_wecom_hivemtk", moved.IdentifyCode)
 	require.Equal(t, "hivemtk", moved.SelfIdentifyName)
 	require.Equal(t, model.JSONStrings{"18"}, moved.OwnerUserIDs)
 
 	var mapped model.PlatformChannelAccount
-	require.NoError(t, db.Where("platform = ? AND platform_account_id = ?", model.ChannelWeCom, 5).First(&mapped).Error)
+	require.NoError(t, db.Where("group_code = ? AND platform_account_id = ?", model.ChannelWeCom, 5).First(&mapped).Error)
 	require.Equal(t, platformAccount.ID, mapped.ChannelAccountID)
 }

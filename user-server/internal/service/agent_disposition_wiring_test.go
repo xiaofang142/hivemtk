@@ -13,7 +13,7 @@ func TestEnsureIncomingDispositionUsesGroupRootAndMessageIdentity(t *testing.T) 
 	store := &dispositionWiringStore{items: map[string]*model.ConversationMessageDisposition{}}
 	svc := NewConversationDispositionService(store)
 	in := &IncomingContext{
-		Platform: model.Platform("telegram"), AccountID: "42", SenderID: "u1",
+		GroupCode: string("telegram"), AccountID: "42", SenderID: "u1",
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-9",
 		MessageID: "hub:101", BusLLMSessionID: "llmsess_bus_1", OriginalSentAt: time.Unix(100, 0),
 	}
@@ -39,7 +39,7 @@ func TestEnsureIncomingDispositionFailClosedOnMissingIdentity(t *testing.T) {
 	svc := NewConversationDispositionService(store)
 	_, err := ensureIncomingDisposition(
 		tenant.WithTenantID(context.Background(), 7), svc,
-		&IncomingContext{Platform: model.PlatformDouyin, AccountID: "42", MessageID: "hub:1"},
+		&IncomingContext{GroupCode: model.PlatformDouyin, AccountID: "42", MessageID: "hub:1"},
 		"scope-hash-1",
 	)
 	if err == nil {
@@ -61,7 +61,7 @@ func (s *dispositionWiringStore) Get(_ context.Context, tenantID uint, platform 
 
 func (s *dispositionWiringStore) Save(_ context.Context, item *model.ConversationMessageDisposition) error {
 	copy := *item
-	s.items[keyOf(item.TenantID, item.ChannelAccountID, item.Platform, item.ConversationID, item.MessageID)] = &copy
+	s.items[keyOf(item.TenantID, item.ChannelAccountID, item.GroupCode, item.ConversationID, item.MessageID)] = &copy
 	return nil
 }
 

@@ -53,18 +53,18 @@ func TestAIReplyRecovery_LegacyHandoffWithFollowClosesOnceWithoutGeneration(t *t
 	if err := f.database.Where("conversation_id = ? AND direction = ?", conv, "inbound").Take(&inbound).Error; err != nil {
 		t.Fatal(err)
 	}
-	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: 1, Platform: inbound.Platform, Namespace: "channel", AccountID: inbound.AccountID, ConversationID: conv}
+	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: 1, GroupCode: inbound.GroupCode, Namespace: "channel", AccountID: inbound.AccountID, ConversationID: conv}
 	if err := repository.NewReplyMessageBatchRepositoryWithDB(f.database).Register(f.ctx, identity, int64(inbound.ID)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.database.Create(&model.MessageTrace{
-		TenantID: inbound.TenantID, Channel: inbound.Platform, AccountID: inbound.AccountID,
+		TenantID: inbound.TenantID, GroupCode: inbound.GroupCode, AccountID: inbound.AccountID,
 		ConversationID: conv, MsgID: inbound.MsgID, Node: "ai_result", Status: "skipped", Output: `{"outcome":"handoff","send_accepted":false,"enqueued":false}`,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := f.database.Create(&model.MessageHub{
-		TenantID: inbound.TenantID, Platform: inbound.Platform, AccountID: inbound.AccountID,
+		TenantID: inbound.TenantID, GroupCode: inbound.GroupCode, AccountID: inbound.AccountID,
 		ConversationID: conv, MsgID: "follow-legacy", Direction: "outbound", MsgType: "follow_user", SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestAIReplyRecovery_LegacyHandoffWithFollowClosesOnceWithoutGeneration(t *t
 		UpdateColumn("created_at", time.Now().Add(-time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.Enqueue(f.ctx, &model.AIReplyRecovery{Platform: inbound.Platform, AccountID: inbound.AccountID,
+	if err := f.store.Enqueue(f.ctx, &model.AIReplyRecovery{GroupCode: inbound.GroupCode, AccountID: inbound.AccountID,
 		ConversationID: conv, OriginKey: inbound.MsgID, Reason: "reply_message_threshold_wait", NextAttemptAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestAIReplyRecovery_TerminalReceiptFailureDoesNotMarkDelivered(t *testing.T
 	conv := "terminal-skip-error"
 	f.seedInbound(t, conv, time.Now(), nil)
 	if err := f.database.Create(&model.ConversationMessageDisposition{
-		TenantID: 1, Platform: "douyin", ChannelAccountID: 1, ConversationID: conv,
+		TenantID: 1, GroupCode: "douyin", ChannelAccountID: 1, ConversationID: conv,
 		MessageID: "in-" + conv, MessageCursor: "in-" + conv, BusLLMSessionIDBlind: "terminal-skip-error",
 		Status: model.ConversationDispositionSkipped, Reason: "no_reply",
 	}).Error; err != nil {
@@ -151,20 +151,20 @@ func TestAIReplyRecovery_TerminalClosePreservesNewerReceipt(t *testing.T) {
 	if err := f.database.Where("conversation_id = ? AND direction = ?", conv, "inbound").Take(&inbound).Error; err != nil {
 		t.Fatal(err)
 	}
-	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: 1, Platform: inbound.Platform, Namespace: "channel", AccountID: inbound.AccountID, ConversationID: conv}
+	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: 1, GroupCode: inbound.GroupCode, Namespace: "channel", AccountID: inbound.AccountID, ConversationID: conv}
 	batchStore := repository.NewReplyMessageBatchRepositoryWithDB(f.database)
 	if err := batchStore.Register(f.ctx, identity, int64(inbound.ID)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.database.Create(&model.ConversationMessageDisposition{
-		TenantID: 1, Platform: inbound.Platform, ChannelAccountID: 1, ConversationID: conv,
+		TenantID: 1, GroupCode: inbound.GroupCode, ChannelAccountID: 1, ConversationID: conv,
 		MessageID: inbound.MsgID, MessageCursor: inbound.MsgID, BusLLMSessionIDBlind: conv,
 		Status: model.ConversationDispositionSkipped, Reason: "no_reply",
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	newInbound := model.MessageHub{
-		TenantID: 1, Platform: inbound.Platform, AccountID: inbound.AccountID, ConversationID: conv,
+		TenantID: 1, GroupCode: inbound.GroupCode, AccountID: inbound.AccountID, ConversationID: conv,
 		MsgID: "new-arrival", SenderID: inbound.SenderID, Direction: "inbound", Content: "new question",
 		SentAt: time.Now().Add(time.Second), Extra: model.JSONMap{"account_namespace": "channel"},
 	}

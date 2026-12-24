@@ -54,7 +54,7 @@ func (r *ChannelRouteRuleRepository) ListEnabled(ctx context.Context, tenantID u
 	if channel != "" {
 		q = q.Scopes(groupCodeScopeWithEmpty(channel))
 	} else {
-		q = q.Where("channel = ''")
+		q = q.Where("group_code = ''")
 	}
 	if accountID != "" {
 		q = q.Where("account_id = '' OR account_id = ?", accountID)
@@ -82,13 +82,12 @@ func (r *ChannelRouteRuleRepository) Upsert(ctx context.Context, tenantID uint, 
 	}
 	// 更新只允许改本租户的行：WHERE 带 tenant_id，命中 0 行时调用方据此返回 404。
 	groupCode := strings.ToLower(strings.TrimSpace(rule.GroupCode))
-	if groupCode == "" && strings.TrimSpace(rule.Channel) != "" {
-		groupCode = channelgroup.LegacyChannelGroupCode(rule.Channel)
+	if groupCode == "" && strings.TrimSpace(rule.GroupCode) != "" {
+		groupCode = channelgroup.LegacyChannelGroupCode(rule.GroupCode)
 	}
 	res := r.db.WithContext(ctx).Model(&model.ChannelRouteRule{}).
 		Where("id = ? AND tenant_id = ?", rule.ID, tenantID).
 		Updates(map[string]any{
-			"channel":    rule.Channel,
 			"group_code": groupCode,
 			"account_id": rule.AccountID,
 			"event_type": rule.EventType,

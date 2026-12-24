@@ -12,7 +12,7 @@ import (
 func TestComplianceUsageTenant(t *testing.T) {
 	ctx21 := tenant.WithTenantID(context.Background(), 21)
 	ctx22 := tenant.WithTenantID(context.Background(), 22)
-	in := ComplianceInput{Channel: "sms", CustomerID: "cust-1", Region: "cn", Industry: "edu"}
+	in := ComplianceInput{GroupCode: "sms", CustomerID: "cust-1", Region: "cn", Industry: "edu"}
 
 	k21 := complianceUsageKey(ctx21, "cn", "edu", in)
 	k22 := complianceUsageKey(ctx22, "cn", "edu", in)
@@ -26,7 +26,7 @@ func TestComplianceUsageTenant(t *testing.T) {
 		t.Fatalf("usage key must be stable: got %q, want %q", got, k21)
 	}
 	other := in
-	other.Channel = "email"
+	other.GroupCode = "email"
 	if complianceUsageKey(ctx21, "cn", "edu", other) == k21 {
 		t.Error("usage key must still separate channels")
 	}

@@ -52,7 +52,7 @@ func TestAutoAssignAgentTx_PicksLeastBusyWithLock(t *testing.T) {
 		t.Fatalf("seed agent3: %v", err)
 	}
 
-	sess := &model.CustomerSession{SessionID: "as-tx-1", Platform: "wechat", Status: model.SessionStatusPending}
+	sess := &model.CustomerSession{SessionID: "as-tx-1", GroupCode: "wechat", Status: model.SessionStatusPending}
 	if err := database.Create(sess).Error; err != nil {
 		t.Fatalf("seed session: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestAutoAssignAgentTx_NoAgentAvailable(t *testing.T) {
 	database, agentRepo := setupAutoAssignTestDB(t)
 	ctx := context.Background()
 
-	sess := &model.CustomerSession{SessionID: "as-tx-2", Platform: "wechat", Status: model.SessionStatusPending}
+	sess := &model.CustomerSession{SessionID: "as-tx-2", GroupCode: "wechat", Status: model.SessionStatusPending}
 	if err := database.Create(sess).Error; err != nil {
 		t.Fatalf("seed session: %v", err)
 	}

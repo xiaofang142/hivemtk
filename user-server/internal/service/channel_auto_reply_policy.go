@@ -90,7 +90,7 @@ func (p *channelAutoReplyPolicy) Decide(event *model.MessageEvent) ChannelAutoRe
 			return ChannelAutoReplyDecision{Allowed: false, Reason: reason, Source: "marker:" + marker}
 		}
 	}
-	channel := strings.ToLower(strings.TrimSpace(event.Channel))
+	channel := strings.ToLower(strings.TrimSpace(event.GroupCode))
 	if channelHasGroupCapability(channel, groupCapabilityAutoReplyTextOnly) && event.MsgType != model.MsgTypeText {
 		return ChannelAutoReplyDecision{Allowed: false, Reason: "non_text_message", Source: "channel:" + channel}
 	}

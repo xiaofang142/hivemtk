@@ -16,7 +16,7 @@ func (r *MessageHubRepository) ListRecentCustomerInboundMessages(ctx context.Con
 		return nil, ErrMessageHubHistoryScope
 	}
 	query, err := r.historyQuery(ctx, MessageHubHistoryScope{
-		Platform: origin.Platform, AccountIDs: []string{origin.AccountID}, IsGroup: origin.IsGroup,
+		GroupCode: origin.GroupCode, AccountIDs: []string{origin.AccountID}, IsGroup: origin.IsGroup,
 	}, limit)
 	if err != nil {
 		return nil, err
@@ -40,7 +40,7 @@ func (r *MessageHubRepository) ListRecentCustomerMessages(ctx context.Context, o
 		return nil, ErrMessageHubHistoryScope
 	}
 	query, err := r.historyQuery(ctx, MessageHubHistoryScope{
-		Platform: origin.Platform, AccountIDs: []string{origin.AccountID}, IsGroup: origin.IsGroup,
+		GroupCode: origin.GroupCode, AccountIDs: []string{origin.AccountID}, IsGroup: origin.IsGroup,
 	}, limit)
 	if err != nil {
 		return nil, err

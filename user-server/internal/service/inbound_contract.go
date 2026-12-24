@@ -110,7 +110,7 @@ func NormalizeInboundContract(event *model.MessageEvent) {
 			markChange(&changes, "account_namespace", "normalized_case")
 		}
 	default:
-		derived := defaultAccountNamespace(event.Channel)
+		derived := defaultAccountNamespace(event.GroupCode)
 		if derived != "" {
 			event.Extra["account_namespace"] = derived
 			if ns == "" {

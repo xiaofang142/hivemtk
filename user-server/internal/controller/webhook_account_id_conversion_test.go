@@ -37,14 +37,14 @@ func TestWebhookCallbackAccountIDConversion(t *testing.T) {
 	}
 	// 故意让两套 ID 不同：渠道账号 6 ↔ 平台账号 9
 	account := model.ChannelAccount{
-		ID: 6, TenantID: 1, ChannelID: channel.ID, Name: "错位号",
+		ID: 6, TenantID: 1, GroupCode: "telegram", Name: "错位号",
 		DataScope: "{}", IdentifyCode: "cid_offset_case", Status: 1,
 	}
 	if err := system.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := system.Create(&model.PlatformChannelAccount{
-		TenantID: 1, Platform: "telegram", PlatformAccountID: 9, ChannelAccountID: 6,
+		TenantID: 1, GroupCode: "telegram", PlatformAccountID: 9, ChannelAccountID: 6,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestWebhookCallbackAccountIDConversion(t *testing.T) {
 	}
 
 	// 没有映射行时必须明确拒绝，而不是拿同号账号顶替
-	if err := system.Where("platform = ? AND platform_account_id = ?", "telegram", 9).
+	if err := system.Where("group_code = ? AND platform_account_id = ?", "telegram", 9).
 		Delete(&model.PlatformChannelAccount{}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -115,14 +115,14 @@ func TestWebhookCallbackPlatformIDsStayDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	account := model.ChannelAccount{
-		ID: 31, TenantID: 1, ChannelID: channel.ID, Name: "飞书错位",
+		ID: 31, TenantID: 1, GroupCode: "feishu", Name: "飞书错位",
 		DataScope: "{}", IdentifyCode: "cid_feishu_offset", Status: 1,
 	}
 	if err := system.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := system.Create(&model.PlatformChannelAccount{
-		TenantID: 1, Platform: "feishu", PlatformAccountID: 77, ChannelAccountID: 31,
+		TenantID: 1, GroupCode: "feishu", PlatformAccountID: 77, ChannelAccountID: 31,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

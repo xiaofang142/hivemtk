@@ -93,7 +93,7 @@ func TestJourneyRepo_BusSummaryCountsOnlyMessagesWithoutReceipt(t *testing.T) {
 			extra["analysis_eligible"] = true
 		}
 		return &model.MessageHub{
-			TenantID: 4242, Platform: "personal_wx", AccountID: "10", Direction: "inbound",
+			TenantID: 4242, GroupCode: "personal_wx", AccountID: "10", Direction: "inbound",
 			MsgType: "text", Status: "received", MsgID: msgID, Extra: extra,
 		}
 	}

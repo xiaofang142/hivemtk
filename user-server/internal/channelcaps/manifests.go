@@ -6,6 +6,17 @@ import "hivemtk-user/internal/model"
 // 新增渠道/消息形态：在此登记一行 + 在落点实现，然后 UPDATE_GOLDEN=1 重新生成
 // docs/channel-capabilities.md。
 func init() {
+	Register(Manifest{
+		Channel:            "sagex",
+		Label:              "SageX 采集与桥接",
+		Via:                "bridge",
+		Inbound:            []string{model.MsgTypeText},
+		Outbound:           []string{model.MsgTypeText},
+		Note:               "SageX 桥接分组编码；成员平台共享查询出站队列",
+		OutboundFormat:     OutboundFormatPlain,
+		FormatEvidence:     "SageX 桥接分组：成员平台扩展发送纯文本（bridge_outbox）",
+		AttachmentEvidence: "SageX 分组不承载统一附件通道，媒体由成员平台自行处理（无附件通道）",
+	})
 	// ── 官方 webhook / API 渠道 ─────────────────────────────────────────────
 	Register(Manifest{
 		Channel:  model.ChannelTelegram,

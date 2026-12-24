@@ -13,7 +13,7 @@ func TestCreateMessageHubIdempotent_TenantGate(t *testing.T) {
 	r := &DelayedOutboundRepository{db: gormDB}
 	ctx := context.Background()
 
-	orphan := &model.MessageHub{Platform: "douyin", MsgID: "mh:tgate_a", ConversationID: "conv:a", Direction: "outbound", MsgType: "text", Content: "x"}
+	orphan := &model.MessageHub{GroupCode: "douyin", MsgID: "mh:tgate_a", ConversationID: "conv:a", Direction: "outbound", MsgType: "text", Content: "x"}
 	if _, err := r.CreateMessageHubIdempotent(ctx, orphan); err == nil {
 		t.Fatalf("无租户上下文应拒绝落库（fail-closed），实际成功")
 	}
@@ -26,7 +26,7 @@ func TestCreateMessageHubIdempotent_TenantGate(t *testing.T) {
 	}
 
 	withT := tenant.OnlyTenant(ctx, 18)
-	filled := &model.MessageHub{Platform: "douyin", MsgID: "mh:tgate_b", ConversationID: "conv:b", Direction: "outbound", MsgType: "text", Content: "x"}
+	filled := &model.MessageHub{GroupCode: "douyin", MsgID: "mh:tgate_b", ConversationID: "conv:b", Direction: "outbound", MsgType: "text", Content: "x"}
 	got, err := r.CreateMessageHubIdempotent(withT, filled)
 	if err != nil {
 		t.Fatalf("ctx 带租户应成功: %v", err)
@@ -35,7 +35,7 @@ func TestCreateMessageHubIdempotent_TenantGate(t *testing.T) {
 		t.Fatalf("应自动补租户 18 且回填 ID，实际 tenant=%d id=%d", got.TenantID, got.ID)
 	}
 
-	explicit := &model.MessageHub{TenantID: 7, Platform: "douyin", MsgID: "mh:tgate_c", ConversationID: "conv:c", Direction: "outbound", MsgType: "text", Content: "x"}
+	explicit := &model.MessageHub{TenantID: 7, GroupCode: "douyin", MsgID: "mh:tgate_c", ConversationID: "conv:c", Direction: "outbound", MsgType: "text", Content: "x"}
 	got2, err := r.CreateMessageHubIdempotent(ctx, explicit)
 	if err != nil {
 		t.Fatalf("显式租户应成功: %v", err)
@@ -43,7 +43,7 @@ func TestCreateMessageHubIdempotent_TenantGate(t *testing.T) {
 	if got2.TenantID != 7 {
 		t.Fatalf("显式租户应原样保留，实际 %d", got2.TenantID)
 	}
-	dup := &model.MessageHub{TenantID: 7, Platform: "douyin", MsgID: "mh:tgate_c", ConversationID: "conv:c", Direction: "outbound", MsgType: "text", Content: "x"}
+	dup := &model.MessageHub{TenantID: 7, GroupCode: "douyin", MsgID: "mh:tgate_c", ConversationID: "conv:c", Direction: "outbound", MsgType: "text", Content: "x"}
 	if _, err := r.CreateMessageHubIdempotent(ctx, dup); err != nil {
 		t.Fatalf("幂等重复应无错: %v", err)
 	}

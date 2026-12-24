@@ -48,6 +48,9 @@ func (r *channelGroupRepo) GetByCode(ctx context.Context, code string) (*model.C
 	if code == "" {
 		return nil, nil
 	}
+	if !r.db.Migrator().HasTable(&model.ChannelGroup{}) {
+		return nil, nil
+	}
 	var group model.ChannelGroup
 	err := r.db.WithContext(tenant.WithSystemScope(ctx)).Where("code = ?", code).Take(&group).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

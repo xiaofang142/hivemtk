@@ -93,15 +93,15 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 	}
 	var confirmed []repository.CRMOrderSource
 	for _, binding := range bindings {
-		if binding.Channel == "telegram" && !verifiedTelegramBuyer(telegram, binding.AccountID, binding.ChannelUserID, binding.OneID) {
+		if binding.GroupCode == "telegram" && !verifiedTelegramBuyer(telegram, binding.AccountID, binding.ChannelUserID, binding.OneID) {
 			continue
 		}
 		for _, origin := range origins {
-			if binding.Channel != origin.SourceChannel || binding.AccountID != origin.SourceAccountID || !permissions.CanAccess(scope, &origin) ||
+			if normalizeServiceGroupCode(binding.GroupCode) != normalizeServiceGroupCode(origin.SourceChannel) || binding.AccountID != origin.SourceAccountID || !permissions.CanAccess(scope, &origin) ||
 				binding.OneID != origin.UnifiedID && binding.OneID != origins[0].UnifiedID {
 				continue
 			}
-			confirmed = append(confirmed, repository.CRMOrderSource{Platform: binding.Channel, AccountID: binding.AccountID, UserID: binding.ChannelUserID})
+			confirmed = append(confirmed, repository.CRMOrderSource{Platform: origin.SourceChannel, AccountID: binding.AccountID, UserID: binding.ChannelUserID})
 			break
 		}
 	}
@@ -116,7 +116,7 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 			created = *order.OrderTime
 		}
 		result.List = append(result.List, &OrderItem{
-			OrderID: order.OrderID, Platform: order.Platform, SourceAccountID: order.SourceAccountID,
+			OrderID: order.OrderID, GroupCode: order.GroupCode, SourceAccountID: order.SourceAccountID,
 			MatchBasis: "channel_user", CreatedAt: created.Format(time.RFC3339), PayTime: order.PayTime,
 			TotalAmount: order.TotalAmount, Amount: float64(order.TotalAmount) / 100, Status: order.Status, ProductName: order.Items,
 		})
@@ -153,7 +153,7 @@ func platformOrderItem(order *model.Order) *OrderItem {
 	return &OrderItem{
 		OrderID: order.ID, Amount: amount, Status: orderStatusToString(order.Status),
 		CreatedAt: time.Unix(order.CreateTime, 0).Format("2006-01-02 15:04:05"), ProductName: "平台商品",
-		SourceAccountID: order.AccountID, Platform: "telegram", MatchBasis: "telegram_user",
+		SourceAccountID: order.AccountID, GroupCode: "telegram", MatchBasis: "telegram_user",
 	}
 }
 
@@ -161,7 +161,7 @@ func (s *Customer360Service) sessionOrderMap(ctx context.Context, sessions []*mo
 	requested := make(map[repository.TelegramBuyer]bool)
 	var accounts, oneIDs []string
 	for _, session := range sessions {
-		if session == nil || session.Platform != "telegram" || session.AccountID == "" || session.OneID == "" || session.UserID == "" {
+		if session == nil || session.GroupCode != "telegram" || session.AccountID == "" || session.OneID == "" || session.UserID == "" {
 			continue
 		}
 		buyer := repository.TelegramBuyer{AccountID: session.AccountID, UserID: session.UserID, OneID: session.OneID}
@@ -210,7 +210,7 @@ func verifiedPlatformOrders(sessions []*model.CustomerSession, byAccount map[str
 	seen := make(map[string]bool)
 	var verified []*model.Order
 	for _, session := range sessions {
-		if session == nil || session.AccountID == "" || session.OneID == "" || session.Platform != "telegram" {
+		if session == nil || session.AccountID == "" || session.OneID == "" || session.GroupCode != "telegram" {
 			continue
 		}
 		for _, order := range byAccount[session.AccountID] {
@@ -247,7 +247,7 @@ func customerOrderSessions(customer *model.Customer, sessions []*model.CustomerS
 	}
 	filtered := make([]*model.CustomerSession, 0, len(sessions))
 	for _, session := range sessions {
-		if session != nil && session.OneID == customer.UnifiedID && session.AccountID == customer.SourceAccountID && string(session.Platform) == customer.SourceChannel && session.TenantID == customer.TenantID {
+		if session != nil && session.OneID == customer.UnifiedID && session.AccountID == customer.SourceAccountID && normalizeServiceGroupCode(string(session.GroupCode)) == normalizeServiceGroupCode(customer.SourceChannel) && session.TenantID == customer.TenantID {
 			filtered = append(filtered, session)
 		}
 	}

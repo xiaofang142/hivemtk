@@ -32,7 +32,6 @@ type CustomerSession struct {
 
 	ID          uint          `gorm:"primaryKey;autoIncrement" json:"id"`
 	SessionID   string        `gorm:"type:varchar(120);uniqueIndex;not null" json:"session_id"`
-	Platform    Platform      `gorm:"type:varchar(20)" json:"platform"`
 	GroupCode   string        `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID   string        `gorm:"type:varchar(120)" json:"account_id"`
 	UserID      string        `gorm:"type:varchar(120);index" json:"user_id"`

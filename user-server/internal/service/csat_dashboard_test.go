@@ -36,7 +36,7 @@ func seedSession(t *testing.T, database *gorm.DB, sessionID string, agentID uint
 	t.Helper()
 	sess := &model.CustomerSession{
 		SessionID: sessionID,
-		Platform:  "web",
+		GroupCode: "web",
 		Status:    "closed",
 		OneID:     "oneid-" + sessionID,
 		UserName:  userName,

@@ -62,7 +62,7 @@ func TombstoneInvalidatesCursor(targetCursor, tombstoneCursor string) bool {
 }
 
 func validateAgentContextTombstone(item model.MessageTombstone, tenantID uint) error {
-	if item.TenantID == 0 || item.TenantID != tenantID || strings.TrimSpace(item.Platform) == "" ||
+	if item.TenantID == 0 || item.TenantID != tenantID || strings.TrimSpace(item.GroupCode) == "" ||
 		item.ChannelAccountID == 0 || strings.TrimSpace(item.ConversationID) == "" ||
 		strings.TrimSpace(item.MessageID) == "" || strings.TrimSpace(item.SourceCursor) == "" ||
 		item.EffectiveAt.IsZero() {

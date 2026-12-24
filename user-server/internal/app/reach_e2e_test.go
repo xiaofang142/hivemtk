@@ -137,7 +137,7 @@ func newE2EReachDeps(t *testing.T, mock *e2eMockReachAdapter, channels ...string
 	consent := service.NewContactConsentService(repository.NewContactConsentRepository(database))
 	for _, channel := range channels {
 		if err := consent.Record(ctx, service.ConsentRecordInput{
-			OneID: e2eReachCustomer, Purpose: model.ConsentPurposeMarketing, ChannelScope: channel,
+			OneID: e2eReachCustomer, Purpose: model.ConsentPurposeMarketing, GroupCode: channel,
 			Decision: model.ConsentDecisionGrant, Source: model.ConsentSourceImport, Brand: e2eReachBrand,
 			LegalBasis: "consent", StatementVersion: "v1", EvidenceRef: "e2e-signed-form", SourceRef: "e2e-official-export",
 		}); err != nil {
@@ -342,7 +342,7 @@ func TestE2E_ReachNewChannels_ScopedConsentDeniesBeforeAdapter(t *testing.T) {
 					if tc.revoked {
 						consent := service.NewContactConsentService(repository.NewContactConsentRepository(deps.DB))
 						if err := consent.Record(ctx, service.ConsentRecordInput{
-							OneID: e2eReachCustomer, Purpose: model.ConsentPurposeMarketing, ChannelScope: channel,
+							OneID: e2eReachCustomer, Purpose: model.ConsentPurposeMarketing, GroupCode: channel,
 							Decision: model.ConsentDecisionRevoke, Source: model.ConsentSourceImport, Brand: e2eReachBrand,
 						}); err != nil {
 							t.Fatal(err)
@@ -442,7 +442,7 @@ func TestE2E_ReachPipeline_ChannelDispatch(t *testing.T) {
 
 	for _, ch := range []string{"telegram", "whatsapp", "feishu"} {
 		_, err := bridge.Send(context.Background(), &service.ReachSendRequest{
-			Channel:     ch,
+			GroupCode:   ch,
 			AccountID:   "1",
 			RecipientID: "x",
 			Content:     "x",

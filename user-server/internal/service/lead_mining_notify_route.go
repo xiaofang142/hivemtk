@@ -46,7 +46,7 @@ func notifyRouteReadiness(m *model.LeadMiningNotifyRoute, account *model.Channel
 			gaps = append(gaps, "未指定渠道账号，选路时不会命中")
 		}
 	case "channel":
-		if strings.TrimSpace(m.Channel) == "" {
+		if strings.TrimSpace(m.GroupCode) == "" {
 			gaps = append(gaps, "渠道级路由未填渠道，选路时不会命中")
 		}
 	}
@@ -167,7 +167,7 @@ func (s *LeadMiningNotifyRouteService) validateCreate(ctx context.Context, m *mo
 	}
 	m.TenantID = tid
 	tidCtx := leadNotifyOnlyTenant(ctx, tid)
-	m.Channel = repository.LeadNotifySourceChannelCode(m.Channel)
+	m.GroupCode = repository.LeadNotifySourceChannelCode(m.GroupCode)
 	if scope == "account" {
 		if m.ChannelAccountID == 0 {
 			return fmt.Errorf("%w: 账号级路由必须指定渠道账号", utils.ErrInvalidInput)
@@ -179,18 +179,17 @@ func (s *LeadMiningNotifyRouteService) validateCreate(ctx context.Context, m *mo
 		if account == nil || account.TenantID != tid {
 			return fmt.Errorf("%w: 渠道账号不存在或不属于当前租户", utils.ErrInvalidInput)
 		}
-		code, err := s.channelCode(tidCtx, tid, account.ChannelID)
-		if err != nil {
-			return err
+		code := normalizeServiceGroupCode(account.GroupCode)
+		if code == "" {
+			return fmt.Errorf("%w: 渠道账号缺少分组编码", utils.ErrInvalidInput)
 		}
-		if m.Channel == "" {
-			m.Channel = code
-		}
-		if code != "" && m.Channel != code {
+		if m.GroupCode == "" {
+			m.GroupCode = code
+		} else if normalizeServiceGroupCode(m.GroupCode) != code {
 			return fmt.Errorf("%w: 渠道账号与所选渠道不一致", utils.ErrInvalidInput)
 		}
 	}
-	if scope == "channel" && m.Channel == "" {
+	if scope == "channel" && m.GroupCode == "" {
 		return fmt.Errorf("%w: 渠道级路由必须指定渠道", utils.ErrInvalidInput)
 	}
 	for _, channel := range leadNotifyTypesForRoute(m) {

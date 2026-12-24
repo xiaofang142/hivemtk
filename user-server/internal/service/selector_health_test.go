@@ -34,7 +34,7 @@ func (f *fakeSelectorHealthRepo) Upsert(ctx context.Context, deltas []repository
 	for _, d := range deltas {
 		found := false
 		for i := range f.rows {
-			if f.rows[i].Channel == d.Channel && f.rows[i].Field == d.Field {
+			if f.rows[i].GroupCode == d.GroupCode && f.rows[i].Field == d.Field {
 				f.rows[i].Attempts += d.Attempts
 				f.rows[i].Hits += d.Hits
 				f.rows[i].LastReportAt = d.ReportedAt
@@ -46,7 +46,7 @@ func (f *fakeSelectorHealthRepo) Upsert(ctx context.Context, deltas []repository
 			continue
 		}
 		f.rows = append(f.rows, model.BridgeSelectorHealth{
-			Channel: d.Channel, Field: d.Field,
+			GroupCode: d.GroupCode, Field: d.Field,
 			Attempts: d.Attempts, Hits: d.Hits,
 			FirstSeenAt: d.ReportedAt, LastReportAt: d.ReportedAt,
 		})
@@ -109,15 +109,15 @@ func TestSelectorHealthIngest_RejectsMalformedReports(t *testing.T) {
 		name string
 		rep  SelectorHealthReport
 	}{
-		{"空 channel", SelectorHealthReport{Channel: "", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}}}},
-		{"channel 形状非法（大写）", SelectorHealthReport{Channel: "DouYin", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}}}},
-		{"channel 含空格", SelectorHealthReport{Channel: "dou yin", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}}}},
-		{"items 为空", SelectorHealthReport{Channel: "douyin"}},
-		{"field 不在白名单", SelectorHealthReport{Channel: "douyin", Items: []SelectorHealthObservation{{Field: "whatever", Attempts: 1}}}},
-		{"同一次上报里 field 重复", SelectorHealthReport{Channel: "douyin", Items: []SelectorHealthObservation{
+		{"空 channel", SelectorHealthReport{GroupCode: "", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}}}},
+		{"channel 形状非法（大写）", SelectorHealthReport{GroupCode: "DouYin", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}}}},
+		{"channel 含空格", SelectorHealthReport{GroupCode: "dou yin", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}}}},
+		{"items 为空", SelectorHealthReport{GroupCode: "douyin"}},
+		{"field 不在白名单", SelectorHealthReport{GroupCode: "douyin", Items: []SelectorHealthObservation{{Field: "whatever", Attempts: 1}}}},
+		{"同一次上报里 field 重复", SelectorHealthReport{GroupCode: "douyin", Items: []SelectorHealthObservation{
 			{Field: "messageItem", Attempts: 1}, {Field: "messageItem", Attempts: 2},
 		}}},
-		{"hits > attempts（计数口径不一致）", SelectorHealthReport{Channel: "douyin", Items: []SelectorHealthObservation{
+		{"hits > attempts（计数口径不一致）", SelectorHealthReport{GroupCode: "douyin", Items: []SelectorHealthObservation{
 			{Field: "messageItem", Attempts: 1, Hits: 2},
 		}}},
 	}
@@ -137,7 +137,7 @@ func TestSelectorHealthIngest_RejectsMalformedReports(t *testing.T) {
 
 func TestSelectorHealthIngest_TooManyItems(t *testing.T) {
 	svc, _ := newSelectorHealthSvc()
-	rep := SelectorHealthReport{Channel: "douyin"}
+	rep := SelectorHealthReport{GroupCode: "douyin"}
 	for i := 0; i <= SelectorHealthMaxItemsPerReport; i++ {
 		rep.Items = append(rep.Items, SelectorHealthObservation{Field: fmt.Sprintf("f%d", i), Attempts: 1})
 	}
@@ -149,7 +149,7 @@ func TestSelectorHealthIngest_TooManyItems(t *testing.T) {
 func TestSelectorHealthIngest_ClampsHugeDeltaKeepsRatioSane(t *testing.T) {
 	svc, repo := newSelectorHealthSvc()
 	_, err := svc.Ingest(context.Background(), SelectorHealthReport{
-		Channel: "douyin",
+		GroupCode: "douyin",
 		Items: []SelectorHealthObservation{
 			{Field: "messageItem", Attempts: SelectorHealthMaxDeltaPerReport * 3, Hits: SelectorHealthMaxDeltaPerReport * 3},
 		},
@@ -174,13 +174,13 @@ func TestSelectorHealthList_StatusesAndFreshness(t *testing.T) {
 	now := svc.now()
 	repo.rows = []model.BridgeSelectorHealth{
 		// 平台改版形状：试了 500 次一次没命中
-		{Channel: "douyin", Field: "messageItem", Attempts: 500, Hits: 0, LastReportAt: now.Add(-5 * time.Minute)},
+		{GroupCode: "douyin", Field: "messageItem", Attempts: 500, Hits: 0, LastReportAt: now.Add(-5 * time.Minute)},
 		// 部分失效
-		{Channel: "douyin", Field: "conversationList", Attempts: 100, Hits: 20, LastReportAt: now},
+		{GroupCode: "douyin", Field: "conversationList", Attempts: 100, Hits: 20, LastReportAt: now},
 		// 健康
-		{Channel: "xhs", Field: "messageItem", Attempts: 100, Hits: 98, LastReportAt: now},
+		{GroupCode: "telegram", Field: "messageItem", Attempts: 100, Hits: 98, LastReportAt: now},
 		// 刚接上、样本不足
-		{Channel: "xhs", Field: "input", Attempts: 2, Hits: 0, LastReportAt: now},
+		{GroupCode: "telegram", Field: "input", Attempts: 2, Hits: 0, LastReportAt: now},
 	}
 	views, err := svc.List(context.Background())
 	if err != nil {
@@ -191,25 +191,25 @@ func TestSelectorHealthList_StatusesAndFreshness(t *testing.T) {
 	}
 	byKey := map[string]SelectorHealthView{}
 	for _, v := range views {
-		byKey[v.Channel+"/"+v.Field] = v
+		byKey[v.GroupCode+"/"+v.Field] = v
 	}
-	if got := byKey["douyin/messageItem"].Status; got != SelectorHealthStatusBroken {
+	if got := byKey["sagex/messageItem"].Status; got != SelectorHealthStatusBroken {
 		t.Fatalf("500 次零命中应判 broken，实际 %s", got)
 	}
-	if got := byKey["douyin/conversationList"].Status; got != SelectorHealthStatusDegraded {
+	if got := byKey["sagex/conversationList"].Status; got != SelectorHealthStatusDegraded {
 		t.Fatalf("20%% 应判 degraded，实际 %s", got)
 	}
-	if got := byKey["xhs/messageItem"].Status; got != SelectorHealthStatusOK {
+	if got := byKey["telegram/messageItem"].Status; got != SelectorHealthStatusOK {
 		t.Fatalf("98%% 应判 ok，实际 %s", got)
 	}
-	if got := byKey["xhs/input"].Status; got != SelectorHealthStatusWarming {
+	if got := byKey["telegram/input"].Status; got != SelectorHealthStatusWarming {
 		t.Fatalf("2 次样本应判 warming，实际 %s", got)
 	}
 	// 新鲜度：5 分钟前报的那条必须能看出「不是现在的读数」
-	if got := byKey["douyin/messageItem"].StaleSeconds; got != 300 {
+	if got := byKey["sagex/messageItem"].StaleSeconds; got != 300 {
 		t.Fatalf("陈旧读数应给出 300 秒，实际 %d", got)
 	}
-	if byKey["douyin/messageItem"].LastReportAt == "" {
+	if byKey["sagex/messageItem"].LastReportAt == "" {
 		t.Fatal("LastReportAt 应为 RFC3339 字符串")
 	}
 }
@@ -217,16 +217,16 @@ func TestSelectorHealthList_StatusesAndFreshness(t *testing.T) {
 func TestSelectorHealthIngest_ReturnsOnlyReportedChannel(t *testing.T) {
 	svc, repo := newSelectorHealthSvc()
 	repo.rows = []model.BridgeSelectorHealth{
-		{Channel: "xhs", Field: "messageItem", Attempts: 100, Hits: 100},
+		{GroupCode: "telegram", Field: "messageItem", Attempts: 100, Hits: 100},
 	}
 	views, err := svc.Ingest(context.Background(), SelectorHealthReport{
-		Channel: "douyin",
-		Items:   []SelectorHealthObservation{{Field: "messageItem", Attempts: 30, Hits: 0}},
+		GroupCode: "douyin",
+		Items:     []SelectorHealthObservation{{Field: "messageItem", Attempts: 30, Hits: 0}},
 	})
 	if err != nil {
 		t.Fatalf("Ingest 报错：%v", err)
 	}
-	if len(views) != 1 || views[0].Channel != "douyin" {
+	if len(views) != 1 || views[0].GroupCode != normalizeServiceGroupCode("douyin") {
 		t.Fatalf("只应返回本次上报渠道的读数，实际 %+v", views)
 	}
 	if views[0].Status != SelectorHealthStatusBroken {
@@ -237,7 +237,7 @@ func TestSelectorHealthIngest_ReturnsOnlyReportedChannel(t *testing.T) {
 func TestSelectorHealth_NilRepoIsExplicitErrorNotPanic(t *testing.T) {
 	svc := NewSelectorHealthService(nil)
 	if _, err := svc.Ingest(context.Background(), SelectorHealthReport{
-		Channel: "douyin", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}},
+		GroupCode: "douyin", Items: []SelectorHealthObservation{{Field: "messageItem", Attempts: 1}},
 	}); !errors.Is(err, ErrSelectorHealthRepoNotReady) {
 		t.Fatalf("仓储未注入应报 ErrSelectorHealthRepoNotReady，实际 %v", err)
 	}

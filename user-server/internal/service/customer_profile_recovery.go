@@ -37,7 +37,7 @@ func customerProfileSessionKey(hub *model.MessageHub) string {
 		conversationID = "sender:" + strings.TrimSpace(hub.SenderID)
 	}
 	session := strings.Join([]string{
-		strings.TrimSpace(hub.Platform),
+		strings.TrimSpace(hub.GroupCode),
 		strings.TrimSpace(hub.AccountID),
 		fmt.Sprint(hub.IsGroup),
 		conversationID,

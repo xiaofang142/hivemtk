@@ -75,7 +75,7 @@ func TestNewInboundHubMessageFallbackWithoutMeta(t *testing.T) {
 
 func TestNewIncomingContextPreservesSourceMetadata(t *testing.T) {
 	hub := &model.MessageHub{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      "acc-1",
 		MsgID:          "evt-1",
 		ConversationID: "conv-1",

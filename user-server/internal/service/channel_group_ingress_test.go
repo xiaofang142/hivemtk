@@ -125,10 +125,10 @@ func TestWebhookGroupCapabilitiesDrivePoliciesAndLegacyAliases(t *testing.T) {
 		}
 	}
 	policy := newChannelAutoReplyPolicy("", "")
-	if decision := policy.Decide(&model.MessageEvent{Channel: channelgroup.CodeWeComCS, MsgType: model.MsgTypeImage}); decision.Allowed || decision.Reason != "non_text_message" {
+	if decision := policy.Decide(&model.MessageEvent{GroupCode: channelgroup.CodeWeComCS, MsgType: model.MsgTypeImage}); decision.Allowed || decision.Reason != "non_text_message" {
 		t.Fatalf("wecomcs group non-text decision=%+v", decision)
 	}
-	if decision := policy.Decide(&model.MessageEvent{Channel: string(ChannelDouyin), MsgType: model.MsgTypeImage}); !decision.Allowed {
+	if decision := policy.Decide(&model.MessageEvent{GroupCode: string(ChannelDouyin), MsgType: model.MsgTypeImage}); !decision.Allowed {
 		t.Fatalf("sagex image decision=%+v", decision)
 	}
 	if !gatewayGroupRequiresMention(string(ChannelDouyin)) || !gatewayGroupRequiresMention(channelgroup.CodeSageX) || gatewayGroupRequiresMention(channelgroup.CodeCustom) {
@@ -140,7 +140,7 @@ func TestWebhookGroupAccountConfigDrivesCapabilityResolution(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	_db.SetTestDB(database)
 	t.Cleanup(func() { _db.SetTestDB(nil) })
-	ctx := tenant.WithTenantID(context.Background(), 7)
+	ctx := tenant.WithTenantID(customEditionTestCtx(), 7)
 	account := model.ChannelAccount{
 		TenantID: 7, GroupCode: channelgroup.CodeSageX, Name: "group account",
 		IdentifyCode: "cid_group_capability", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
@@ -201,14 +201,14 @@ func TestNotificationGroupProfilesMapLegacyAliasesAndIdentity(t *testing.T) {
 
 func TestRecoveryEventUsesMemberSessionCapability(t *testing.T) {
 	last := &model.MessageHub{
-		TenantID: 1, Platform: model.ChannelWeComListener, AccountID: "7", SenderID: "u1",
+		TenantID: 1, GroupCode: model.ChannelWeComListener, AccountID: "7", SenderID: "u1",
 		MsgID: "m1", ConversationID: "c1", Direction: "inbound", SentAt: time.Now(),
 	}
 	event := aiReplyRecoveryEvent(last)
 	if event.SessionID == "" {
 		t.Fatal("wecom_listener recovery event must keep member session invariant")
 	}
-	last.Platform = string(ChannelDouyin)
+	last.GroupCode = string(ChannelDouyin)
 	event = aiReplyRecoveryEvent(last)
 	if event.SessionID != "" {
 		t.Fatalf("sagex recovery event must not set member session: %q", event.SessionID)

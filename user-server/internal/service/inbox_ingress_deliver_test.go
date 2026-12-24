@@ -22,7 +22,7 @@ func TestInboxIngress_DeliverOutbound_OutboxLifecycle(t *testing.T) {
 
 	h := &model.MessageHub{
 		MsgID:          ContentHashMsgID(channel, conversationID, content),
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "pending",

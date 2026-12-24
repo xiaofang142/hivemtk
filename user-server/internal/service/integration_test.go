@@ -97,7 +97,7 @@ func TestIntegrationService_CreateIntegrationAccount(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	req := &CreateIntegrationAccountRequest{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Test Account",
 		APIKey:      testCred("api_key"),
 		APISecret:   testCred("api_secret"),
@@ -112,8 +112,8 @@ func TestIntegrationService_CreateIntegrationAccount(t *testing.T) {
 	if account == nil {
 		t.Fatal("Expected account to be returned")
 	}
-	if account.Platform != "crm_xiaoshouyi" {
-		t.Errorf("Expected platform 'crm_xiaoshouyi', got '%s'", account.Platform)
+	if account.GroupCode != "crm_xiaoshouyi" {
+		t.Errorf("Expected platform 'crm_xiaoshouyi', got '%s'", account.GroupCode)
 	}
 	if account.AccountName != "Test Account" {
 		t.Errorf("Expected account name 'Test Account', got '%s'", account.AccountName)
@@ -131,7 +131,7 @@ func TestIntegrationService_CreateIntegrationAccount_EmptyConfig(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	req := &CreateIntegrationAccountRequest{
-		Platform:    "crm_fenxiangxiao",
+		GroupCode:   "crm_fenxiangxiao",
 		AccountName: "Test Account 2",
 		APIKey:      testCred("key_2"),
 		APISecret:   testCred("secret_2"),
@@ -153,7 +153,7 @@ func TestIntegrationService_GetIntegrationAccountList(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		db.GetDB().Create(&model.IntegrationAccount{
-			Platform:    "crm_xiaoshouyi",
+			GroupCode:   "crm_xiaoshouyi",
 			AccountName: "Account",
 			APIKey:      "key",
 			APISecret:   "secret",
@@ -176,7 +176,7 @@ func TestIntegrationService_GetIntegrationAccountByID(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Test Account",
 		APIKey:      testCred("key"),
 		APISecret:   testCred("secret"),
@@ -200,7 +200,7 @@ func TestIntegrationService_GetIntegrationAccountByID_SingleTenant(t *testing.T)
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Test Account",
 		APIKey:      testCred("key"),
 		APISecret:   testCred("secret"),
@@ -222,7 +222,7 @@ func TestIntegrationService_UpdateIntegrationAccount(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Old Name",
 		APIKey:      testCred("old_key"),
 		APISecret:   testCred("old_secret"),
@@ -259,7 +259,7 @@ func TestIntegrationService_UpdateIntegrationAccount_SingleTenant(t *testing.T) 
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Test Account",
 		APIKey:      testCred("key"),
 		APISecret:   testCred("secret"),
@@ -289,7 +289,7 @@ func TestIntegrationService_UpdateIntegrationAccount_StatusOnly(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Status Account",
 		APIKey:      testCred("keep_key"),
 		APISecret:   testCred("keep_secret"),
@@ -335,7 +335,7 @@ func TestIntegrationService_DeleteIntegrationAccount(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Test Account",
 		APIKey:      testCred("key"),
 		APISecret:   testCred("secret"),
@@ -360,7 +360,7 @@ func TestIntegrationService_DeleteIntegrationAccount_SingleTenant(t *testing.T) 
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "Test Account",
 		APIKey:      testCred("key"),
 		APISecret:   testCred("secret"),
@@ -384,7 +384,7 @@ func TestIntegrationService_SyncCustomers_UnsupportedPlatform(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform: "unsupported_platform",
+		GroupCode: "unsupported_platform",
 	}
 
 	_, err := service.SyncCustomers(context.Background(), account)
@@ -398,7 +398,7 @@ func TestIntegrationService_SyncOrders_UnsupportedPlatform(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform: "unsupported_platform",
+		GroupCode: "unsupported_platform",
 	}
 
 	_, err := service.SyncOrders(context.Background(), account)
@@ -412,7 +412,7 @@ func TestIntegrationService_SyncProducts_UnsupportedPlatform(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	account := &model.IntegrationAccount{
-		Platform: "unsupported_platform",
+		GroupCode: "unsupported_platform",
 	}
 
 	_, err := service.SyncProducts(context.Background(), account)
@@ -427,7 +427,7 @@ func TestIntegrationService_GetSyncLogs(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		db.GetDB().Create(&model.SyncLog{
-			Platform:    "crm_xiaoshouyi",
+			GroupCode:   "crm_xiaoshouyi",
 			SyncType:    "customer",
 			Status:      1,
 			RecordCount: 10,
@@ -453,7 +453,7 @@ func TestIntegrationService_GetExternalCustomers(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		db.GetDB().Create(&model.ExternalCustomer{
-			Platform:   "crm_xiaoshouyi",
+			GroupCode:  "crm_xiaoshouyi",
 			ExternalID: "ext_id",
 			Name:       "Customer",
 		})
@@ -477,12 +477,12 @@ func TestIntegrationService_GetExternalCustomers_NoPlatformFilter(t *testing.T) 
 	service := setupIntegrationService(t)
 
 	db.GetDB().Create(&model.ExternalCustomer{
-		Platform:   "crm_xiaoshouyi",
+		GroupCode:  "crm_xiaoshouyi",
 		ExternalID: "ext_id_1",
 		Name:       "Customer 1",
 	})
 	db.GetDB().Create(&model.ExternalCustomer{
-		Platform:   "crm_fenxiangxiao",
+		GroupCode:  "crm_fenxiangxiao",
 		ExternalID: "ext_id_2",
 		Name:       "Customer 2",
 	})
@@ -506,9 +506,9 @@ func TestIntegrationService_GetExternalOrders(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		db.GetDB().Create(&model.ExternalOrder{
-			Platform: "ecommerce_taobao",
-			OrderID:  fmt.Sprintf("order_id_%d", i),
-			Status:   "paid",
+			GroupCode: "ecommerce_taobao",
+			OrderID:   fmt.Sprintf("order_id_%d", i),
+			Status:    "paid",
 		})
 	}
 
@@ -530,14 +530,14 @@ func TestIntegrationService_GetExternalOrders_NoPlatformFilter(t *testing.T) {
 	service := setupIntegrationService(t)
 
 	db.GetDB().Create(&model.ExternalOrder{
-		Platform: "ecommerce_taobao",
-		OrderID:  "order_1",
-		Status:   "paid",
+		GroupCode: "ecommerce_taobao",
+		OrderID:   "order_1",
+		Status:    "paid",
 	})
 	db.GetDB().Create(&model.ExternalOrder{
-		Platform: "ecommerce_jd",
-		OrderID:  "order_2",
-		Status:   "shipped",
+		GroupCode: "ecommerce_jd",
+		OrderID:   "order_2",
+		Status:    "shipped",
 	})
 
 	orders, total, err := service.GetExternalOrders(context.Background(), "", 1, 10)
@@ -559,7 +559,7 @@ func TestIntegrationService_GetExternalProducts(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		db.GetDB().Create(&model.ExternalProduct{
-			Platform:  "ecommerce_taobao",
+			GroupCode: "ecommerce_taobao",
 			ProductID: "product_id",
 			Name:      "Product",
 			Price:     10000,
@@ -584,7 +584,7 @@ func TestIntegrationService_GetExternalProducts(t *testing.T) {
 func TestNewXiaoshouyiClient(t *testing.T) {
 	account := &model.IntegrationAccount{
 		ID:        1,
-		Platform:  "crm_xiaoshouyi",
+		GroupCode: "crm_xiaoshouyi",
 		APIKey:    testCred("key"),
 		APISecret: testCred("secret"),
 	}
@@ -607,7 +607,7 @@ func TestNewXiaoshouyiClient(t *testing.T) {
 func TestNewFenxiangxiaoClient(t *testing.T) {
 	account := &model.IntegrationAccount{
 		ID:        1,
-		Platform:  "crm_fenxiangxiao",
+		GroupCode: "crm_fenxiangxiao",
 		APIKey:    testCred("key"),
 		APISecret: testCred("secret"),
 	}
@@ -630,7 +630,7 @@ func TestNewFenxiangxiaoClient(t *testing.T) {
 func TestNewTaobaoClient(t *testing.T) {
 	account := &model.IntegrationAccount{
 		ID:        1,
-		Platform:  "ecommerce_taobao",
+		GroupCode: "ecommerce_taobao",
 		APIKey:    testCred("key"),
 		APISecret: testCred("secret"),
 	}
@@ -655,7 +655,7 @@ func TestNewTaobaoClient(t *testing.T) {
 func TestNewJDClient(t *testing.T) {
 	account := &model.IntegrationAccount{
 		ID:        1,
-		Platform:  "ecommerce_jd",
+		GroupCode: "ecommerce_jd",
 		APIKey:    testCred("key"),
 		APISecret: testCred("secret"),
 	}
@@ -679,7 +679,7 @@ func TestNewJDClient(t *testing.T) {
 func TestIntegrationService_CreateIntegrationAccount_InvalidWebhookURL(t *testing.T) {
 	service := setupIntegrationService(t)
 	account, err := service.CreateIntegrationAccount(context.Background(), &CreateIntegrationAccountRequest{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "bad",
 		WebhookURL:  "not-a-url",
 	})
@@ -699,7 +699,7 @@ func TestIntegrationService_CreateIntegrationAccount_InvalidWebhookURL(t *testin
 func TestIntegrationService_UpdateIntegrationAccount_InvalidWebhookURL(t *testing.T) {
 	service := setupIntegrationService(t)
 	created, err := service.CreateIntegrationAccount(context.Background(), &CreateIntegrationAccountRequest{
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		AccountName: "ok",
 		WebhookURL:  "https://example.com/callback",
 	})

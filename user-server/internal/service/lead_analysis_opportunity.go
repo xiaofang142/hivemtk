@@ -35,7 +35,7 @@ func (s *Service) convertLeadCycleOpportunity(ctx context.Context, identity repo
 		return fmt.Errorf("archived lead unavailable for opportunity conversion")
 	}
 	if clue.TenantID != tid || clue.Account != account || clue.SourceID != "lead_mining" ||
-		clue.SourceChannel != identity.Platform || clue.SourceAccountID != identity.AccountID ||
+		clue.SourceChannel != identity.GroupCode || clue.SourceAccountID != identity.AccountID ||
 		clue.IsGroup != identity.IsGroup || clue.GroupID != subject.GroupID || clue.CustomerID == "" {
 		return repository.ErrLeadAnalysisIdentity
 	}

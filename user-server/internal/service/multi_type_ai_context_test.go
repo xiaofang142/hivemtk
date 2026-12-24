@@ -15,7 +15,7 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 
 	imgEv := &model.MessageEvent{
 		EventID:        "mt-ai-1",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv-mt",
 		SenderID:       "cust-mt",
 		SenderType:     "customer",
@@ -40,7 +40,7 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 	tr.called = 0
 	txtEv := &model.MessageEvent{
 		EventID:        "mt-ai-2",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv-mt-txt",
 		SenderID:       "cust-mt",
 		SenderType:     "customer",
@@ -60,7 +60,7 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 	tr.called = 0
 	noURLEv := &model.MessageEvent{
 		EventID:        "mt-ai-3",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv-mt-nourl",
 		SenderID:       "cust-mt",
 		SenderType:     "customer",

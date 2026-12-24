@@ -62,7 +62,7 @@ func (s *WebhookService) resolveTerminalAIReply(ctx context.Context, req webhook
 	}
 	var platform, accountID, conversationID, originKey string
 	if req.hub != nil {
-		platform = req.hub.Platform
+		platform = req.hub.GroupCode
 		accountID = req.hub.AccountID
 		conversationID = req.hub.ConversationID
 		originKey = req.hub.MsgID

@@ -8,7 +8,6 @@ type AgentQualityReceipt struct {
 	HubID            uint      `gorm:"not null;uniqueIndex:uq_quality_hub;index:idx_quality_account_received,priority:5"`
 	Module           string    `gorm:"not null;uniqueIndex:uq_quality_hub;index:idx_quality_account_received,priority:3"`
 	AccountID        uint      `gorm:"not null;index:idx_quality_account_received,priority:2"`
-	Platform         string    `gorm:"not null"`
 	GroupCode        string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	IsGroup          bool      `gorm:"not null"`
 	AgentID          uint      `gorm:"not null"`

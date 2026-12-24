@@ -38,13 +38,13 @@ func batchReachApprovalGate(ctx context.Context, req *service.ReachSendRequest) 
 	mode := parseReachGateMode(os.Getenv(ReachGateFlagEnv))
 	gate := &reachPreSendGate{mode: mode, checker: approvalCheckerRef}
 	sub := service.ReachSubject{
-		Channel:   req.Channel,
+		GroupCode: req.GroupCode,
 		Recipient: req.RecipientID,
 	}
-	sub.Key = batchApprovalKey("", req.CustomerID, req.Channel, req.RecipientID)
+	sub.Key = batchApprovalKey("", req.CustomerID, req.GroupCode, req.RecipientID)
 	if v, ok := req.Metadata["one_id"]; ok && v != "" {
 		sub.OneID = v
-		sub.Key = batchApprovalKey(v, req.CustomerID, req.Channel, req.RecipientID)
+		sub.Key = batchApprovalKey(v, req.CustomerID, req.GroupCode, req.RecipientID)
 	}
 	allowed, reason := gate.CheckReachPreSend(ctx, sub)
 	if !allowed && approvalDenialBlocks(mode, reason) {
@@ -115,14 +115,14 @@ func (p *pipelineReachSender) Send(ctx context.Context, req *service.ReachSendRe
 	if req == nil {
 		return "", errors.New("nil reach send request")
 	}
-	return p.sendDirect(ctx, req.Channel, req.AccountID, req.RecipientID, req.Content)
+	return p.sendDirect(ctx, req.GroupCode, req.AccountID, req.RecipientID, req.Content)
 }
 
 // SendReach 批量触达入口：统一构造发送意图并过闸，裁决拒绝则零外发。
 func (p *pipelineReachSender) SendReach(ctx context.Context, channel, accountID, to, content string) (string, error) {
 	if p.gate != nil {
 		resp := p.gate.Send(ctx, &service.ReachSendRequest{
-			Channel:     channel,
+			GroupCode:   channel,
 			AccountID:   accountID,
 			RecipientID: to,
 			CustomerID:  to,

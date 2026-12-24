@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
@@ -75,6 +76,13 @@ func (r *channelRepo) Create(ctx context.Context, ch *model.Channel) error {
 	}
 	if ch == nil {
 		return errors.New("渠道为空")
+	}
+	if ch.TenantID == ChannelGlobalTenantID {
+		now := time.Now()
+		return r.db.WithContext(tenant.WithSystemScope(ctx)).Raw(
+			`INSERT INTO channels (tenant_id, name, code, type, enabled, remark, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			uint(0), ch.Name, ch.Code, ch.Type, ch.Enabled, ch.Remark, now, now,
+		).Scan(&ch.ID).Error
 	}
 	return r.db.WithContext(ctx).Create(ch).Error
 }

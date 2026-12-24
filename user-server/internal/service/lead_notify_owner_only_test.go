@@ -44,7 +44,7 @@ func TestLeadNotifyOwnerOnlyUsesOwnerPreferredChannels(t *testing.T) {
 		t.Fatalf("创建渠道失败: %v", err)
 	}
 	account := model.ChannelAccount{
-		TenantID: 11, ChannelID: channel.ID, Name: "owner-notify-account", Status: 1, DataScope: "{}",
+		TenantID: 11, Name: "owner-notify-account", Status: 1, DataScope: "{}",
 		OwnerUserIDs: model.JSONStrings{strconv.FormatUint(uint64(owner.ID), 10)},
 		IdentifyCode: "owner-notify-account-11",
 	}
@@ -52,13 +52,13 @@ func TestLeadNotifyOwnerOnlyUsesOwnerPreferredChannels(t *testing.T) {
 		t.Fatalf("创建渠道账号失败: %v", err)
 	}
 	if err := db.WithContext(baseCtx).Create(&model.LeadMiningNotifyRoute{
-		TenantID: 11, RouteID: "legacy-route-43", Channel: "telegram", Scope: "tenant", Enabled: true,
+		TenantID: 11, RouteID: "legacy-route-43", GroupCode: "telegram", Scope: "tenant", Enabled: true,
 		NotifyUserIDs: model.JSONStrings{strconv.FormatUint(uint64(other.ID), 10)},
 		NotifyTypes:   model.JSONStrings{model.LeadNotifyChannelTelegram, model.LeadNotifyChannelInApp},
 	}).Error; err != nil {
 		t.Fatalf("创建通知路由失败: %v", err)
 	}
-	ctx := context.WithValue(baseCtx, leadHistoryScopeKey{}, &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: "telegram"}, tenantID: 11, accountID: account.ID, sourceRef: "ext-ref"})
+	ctx := context.WithValue(baseCtx, leadHistoryScopeKey{}, &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{GroupCode: "telegram"}, tenantID: 11, accountID: account.ID, sourceRef: "ext-ref"})
 	sender := &durableLeadNotifySender{}
 	outbox := repository.NewLeadNotifyRepository(db)
 	svc := NewLeadNotifyServiceWithDeps(
@@ -76,7 +76,7 @@ func TestLeadNotifyOwnerOnlyUsesOwnerPreferredChannels(t *testing.T) {
 	if err := db.WithContext(baseCtx).Where("tenant_id = ? AND clue_id = ?", 11, "clue-owner-only").Find(&rows).Error; err != nil {
 		t.Fatalf("查询通知意图失败: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Recipient != strconv.FormatUint(uint64(owner.ID), 10) || rows[0].Channel != model.LeadNotifyChannelInApp || rows[0].RouteScope != "owner" {
+	if len(rows) != 1 || rows[0].Recipient != strconv.FormatUint(uint64(owner.ID), 10) || rows[0].GroupCode != model.LeadNotifyChannelInApp || rows[0].RouteScope != "owner" {
 		t.Fatalf("必须只通知账号负责人且渠道来自负责人偏好: %+v", rows)
 	}
 	if sender.count() != 1 {

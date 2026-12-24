@@ -31,7 +31,7 @@ func bridgeCardsForTest(n int) []model.RichCard {
 func bridgeCardsTestHub(platform, account, conv, sender string) *model.MessageHub {
 	return &model.MessageHub{
 		MsgID:          "mh:r26-in-" + conv,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -62,7 +62,7 @@ func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
 
 	useLegacyBridgeFixture(t)
 
-	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), hub.Platform, hub.AccountID, "text")
+	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), hub.GroupCode, hub.AccountID, "text")
 	if _, err := svc.sendOutbound(ctx, ChannelDouyin, hub.AccountID, p, "给你推荐两款", hub, bridgeCardsForTest(2)); err != nil {
 		t.Fatalf("正常出库不应报错: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
 
 	useLegacyBridgeFixture(t)
 
-	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), hub.Platform, hub.AccountID, "text")
+	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), hub.GroupCode, hub.AccountID, "text")
 	if _, err := svc.sendOutbound(ctx, ChannelDouyin, hub.AccountID, p, "稍等", hub, nil); err != nil {
 		t.Fatalf("正常出库不应报错: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-r26-warn")
 	p := &ParsedPayload{EventID: "evt-r26-warn", Sender: hub.SenderID, Content: "有推荐吗", ChatID: hub.ConversationID}
 	useLegacyBridgeFixture(t)
-	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), hub.Platform, hub.AccountID, "text")
+	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), hub.GroupCode, hub.AccountID, "text")
 
 	oldOut := os.Stdout
 	r, w, err := os.Pipe()

@@ -49,10 +49,10 @@ func TestOutboundUnknownAdminAPI_GateAndFlow(t *testing.T) {
 		t.Fatalf("迁移 message_hub 失败: %v", err)
 	}
 	rows := []*model.MessageHub{
-		{Platform: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-a", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, PushError: "ack_unknown"},
-		{Platform: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-b", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, PushError: "ack_unknown"},
-		{Platform: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-ok", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusDelivered},
-		{Platform: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-bad", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusFailed},
+		{GroupCode: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-a", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, PushError: "ack_unknown"},
+		{GroupCode: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-b", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusUnknown, PushError: "ack_unknown"},
+		{GroupCode: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-ok", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusDelivered},
+		{GroupCode: unk5Platform, AccountID: "acc5", ConversationID: "c1", MsgID: "unk5-bad", MsgType: "text", Direction: "outbound", Status: model.BridgeAckStatusFailed},
 	}
 	for _, r := range rows {
 		if err := database.Create(r).Error; err != nil {

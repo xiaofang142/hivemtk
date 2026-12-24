@@ -106,7 +106,7 @@ func TestWeComCSMixedPagePersistsBeforeCursorAdvance(t *testing.T) {
 		t.Fatalf("游标未保存 %q %v", account.SyncCursor, err)
 	}
 	var rows []model.MessageHub
-	if err := f.database.WithContext(f.ctx).Where("platform = ? AND account_id = ?", model.ChannelWeComCS, "41").Find(&rows).Error; err != nil {
+	if err := f.database.WithContext(f.ctx).Where("group_code = ? AND account_id = ?", model.ChannelWeComCS, "41").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != len(expected) {

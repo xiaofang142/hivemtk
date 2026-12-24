@@ -24,13 +24,13 @@ func TestMessageHubPlatformMsgIDMigration(t *testing.T) {
 
 	// 存量行：三种可解析形态 + 一种不可解析形态
 	seed := []model.MessageHub{
-		{Platform: "telegram", AccountID: "acc-1", ConversationID: "c-1", Direction: "outbound",
+		{GroupCode: "telegram", AccountID: "acc-1", ConversationID: "c-1", Direction: "outbound",
 			MsgID: "tg-out-acc-1-4242", MsgType: "text", Status: "sent"},
-		{Platform: "feishu", AccountID: "acc-2", ConversationID: "c-2", Direction: "outbound",
+		{GroupCode: "feishu", AccountID: "acc-2", ConversationID: "c-2", Direction: "outbound",
 			MsgID: "feishu-out-acc-2-om_9f8e", MsgType: "text", Status: "sent"},
-		{Platform: "whatsapp", AccountID: "acc-3", ConversationID: "c-3", Direction: "outbound",
+		{GroupCode: "whatsapp", AccountID: "acc-3", ConversationID: "c-3", Direction: "outbound",
 			MsgID: "wamid.7f3a2b", MsgType: "text", Status: "sent"},
-		{Platform: "telegram", AccountID: "acc-1", ConversationID: "c-1", Direction: "inbound",
+		{GroupCode: "telegram", AccountID: "acc-1", ConversationID: "c-1", Direction: "inbound",
 			MsgID: "mh:8f14e45fceea167a5a36dedd4bea2543", MsgType: "text", Status: "done"}, // ContentHash 键
 	}
 	for i := range seed {
@@ -94,7 +94,7 @@ func TestMessageHubPlatformMsgIDMigration(t *testing.T) {
 		t.Logf("显式回写跳过（迁移回填已生效）: %v", err)
 	}
 	var row model.MessageHub
-	if err := database.Where("platform = ? AND account_id = ? AND direction = ? AND platform_msg_id = ?",
+	if err := database.Where("group_code = ? AND account_id = ? AND direction = ? AND platform_msg_id = ?",
 		"telegram", "acc-1", "outbound", "4242").First(&row).Error; err != nil {
 		t.Fatalf("按 platform_msg_id 命中失败: %v", err)
 	}

@@ -59,7 +59,7 @@ func TestN14_RepeatedContentWithDistinctWAMIDsIsNotDropped(t *testing.T) {
 
 	for _, wamid := range []string{"wamid-n14-1", "wamid-n14-2"} {
 		var hub model.MessageHub
-		err := db.Where("platform = ? AND account_id = ? AND msg_id = ?", "whatsapp", n14AccountID, wamid).
+		err := db.Where("group_code = ? AND account_id = ? AND msg_id = ?", "whatsapp", n14AccountID, wamid).
 			First(&hub).Error
 		if err != nil {
 			t.Errorf("N-14 未达成：msg_id=%s 没入库（%v）⇒ 同内容不同 wamid 的第二条被内容窗口去重丢掉", wamid, err)
@@ -86,7 +86,7 @@ func TestN14_IDLessEventStillDedupsByContent(t *testing.T) {
 	ev := func() *model.MessageEvent {
 		return &model.MessageEvent{
 			EventID:        "evt-" + nonce,
-			Channel:        "whatsapp",
+			GroupCode:      "whatsapp",
 			SenderID:       "+8613900000015",
 			ConversationID: "+8613900000015",
 			Content:        "无id重复内容 " + nonce,
@@ -140,7 +140,7 @@ func TestN14_DingTalkRepeatedTextIsNotDropped(t *testing.T) {
 	}
 
 	var hubs []model.MessageHub
-	if err := db.Where("platform = ? AND conversation_id = ?", "dingtalk", conv).
+	if err := db.Where("group_code = ? AND conversation_id = ?", "dingtalk", conv).
 		Order("id ASC").Find(&hubs).Error; err != nil {
 		t.Fatalf("query hubs: %v", err)
 	}

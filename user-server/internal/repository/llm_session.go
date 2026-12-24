@@ -19,7 +19,7 @@ var (
 )
 
 type LLMSessionStateQuery struct {
-	Platform            string
+	GroupCode           string
 	ChannelAccountID    uint
 	LLMConversationID   string
 	ScopeHash           string
@@ -77,7 +77,7 @@ func (r *llmSessionStateRepo) scoped(ctx context.Context) (*gorm.DB, uint, error
 }
 
 func normalizeLLMSessionQuery(query LLMSessionStateQuery) (LLMSessionStateQuery, []string, error) {
-	query.Platform = strings.TrimSpace(query.Platform)
+	query.GroupCode = strings.TrimSpace(query.GroupCode)
 	query.LLMConversationID = strings.TrimSpace(query.LLMConversationID)
 	query.ScopeHash = strings.TrimSpace(query.ScopeHash)
 	query.ExecutionScenarioID = strings.TrimSpace(query.ExecutionScenarioID)
@@ -95,7 +95,7 @@ func normalizeLLMSessionQuery(query LLMSessionStateQuery) (LLMSessionStateQuery,
 		seen[blind] = true
 		blinds = append(blinds, blind)
 	}
-	if query.Platform == "" || query.ChannelAccountID == 0 || query.LLMConversationID == "" || query.ScopeHash == "" ||
+	if query.GroupCode == "" || query.ChannelAccountID == 0 || query.LLMConversationID == "" || query.ScopeHash == "" ||
 		len(blinds) == 0 || query.ExecutionScenarioID == "" || query.Provider == "" || query.Model == "" ||
 		query.Protocol == "" || query.Region == "" {
 		return LLMSessionStateQuery{}, nil, ErrLLMSessionStateScope
@@ -106,7 +106,7 @@ func normalizeLLMSessionQuery(query LLMSessionStateQuery) (LLMSessionStateQuery,
 
 func applyLLMSessionScope(query *gorm.DB, sessionQuery LLMSessionStateQuery, blinds []string) *gorm.DB {
 	return query.
-		Scopes(groupCodeScope(sessionQuery.Platform)).
+		Scopes(groupCodeScope(sessionQuery.GroupCode)).
 		Where("channel_account_id = ?", sessionQuery.ChannelAccountID).
 		Where("llm_conversation_id = ?", sessionQuery.LLMConversationID).
 		Where("scope_hash = ?", sessionQuery.ScopeHash).

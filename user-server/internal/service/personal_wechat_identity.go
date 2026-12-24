@@ -32,6 +32,31 @@ func isPersonalWechatPlatform(platform string) bool {
 	return false
 }
 
+func messageSourcePlatform(hub *model.MessageHub) string {
+	if hub == nil {
+		return ""
+	}
+	if hub.Extra != nil {
+		if raw, ok := hub.Extra["source_channel"].(string); ok && strings.TrimSpace(raw) != "" {
+			return strings.ToLower(strings.TrimSpace(raw))
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(hub.GroupCode))
+}
+
+func personalWechatSessionPlatform(session *model.CustomerSession) (string, bool) {
+	if session == nil {
+		return "", false
+	}
+	if isPersonalWechatPlatform(string(session.GroupCode)) {
+		return strings.ToLower(strings.TrimSpace(string(session.GroupCode))), true
+	}
+	if isPersonalWechatKey(strings.TrimSpace(session.OneID)) {
+		return "personal_wx", true
+	}
+	return "", false
+}
+
 func isPersonalWechatKey(unifiedID string) bool {
 	return strings.HasPrefix(unifiedID, personalWechatKeyPrefix) || strings.HasPrefix(unifiedID, "personal_wx:")
 }
@@ -130,14 +155,15 @@ func (identity personalWechatIdentity) ownsHistory(ctx context.Context, customer
 func personalWechatSessionIdentity(ctx context.Context, sessions []*model.CustomerSession) (*personalWechatIdentity, error) {
 	var identity *personalWechatIdentity
 	for index, session := range sessions {
-		if !isPersonalWechatPlatform(string(session.Platform)) {
+		platform, personal := personalWechatSessionPlatform(session)
+		if !personal {
 			if identity != nil {
 				return nil, ErrChannelIdentityInvalid
 			}
 			continue
 		}
 		if index == 0 {
-			first, err := newPersonalWechatIdentity(ctx, session.TenantID, string(session.Platform), session.AccountID, session.UserID)
+			first, err := newPersonalWechatIdentity(ctx, session.TenantID, platform, session.AccountID, session.UserID)
 			if err != nil {
 				return nil, err
 			}

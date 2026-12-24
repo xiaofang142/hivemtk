@@ -613,7 +613,7 @@ func (e *SalesEngine) Handle(ctx context.Context, req *SalesRequest) (*SalesResp
 		polished, err := e.polisher.Polish(ctx, candidate, &PolishContext{
 			Persona:      req.Config.Persona,
 			Intent:       intentResult.IntentType,
-			Platform:     req.Platform,
+			Platform:     req.GroupCode,
 			Stage:        sopStage,
 			CustomerName: customerNameOf(customer),
 			IsGroup:      req.ContextView != nil && req.ContextView.Scope.IsGroup,
@@ -660,7 +660,7 @@ func (e *SalesEngine) Handle(ctx context.Context, req *SalesRequest) (*SalesResp
 			AIReply:         finalReply,
 			Persona:         req.Config.Persona,
 			Intent:          intentResult.IntentType,
-			Platform:        req.Platform,
+			Platform:        req.GroupCode,
 		}
 		evalResult, err := e.humanizeEvaluator.Evaluate(ctx, evalInput)
 		if err != nil {
@@ -927,7 +927,7 @@ func (e *SalesEngine) ProcessIncomingMessage(ctx context.Context, msg *ChannelMe
 		CustomerID:  customerID,
 		OneID:       customerID,
 		UserMessage: content,
-		Platform:    msg.Channel,
+		GroupCode:   normalizeServiceGroupCode(msg.Channel),
 		Config:      DefaultSalesEngineConfig(),
 	}
 

@@ -173,7 +173,7 @@ func TestSupplyChainCustomerResolutionSupportsLegacyIdentifiersAndEvidenceFallba
 		t.Fatalf("soft delete evidence secondary failed: %v", err)
 	}
 	hub := model.MessageHub{
-		TenantID: 84, Platform: "wechat", AccountID: "acc-evidence", ConversationID: "conv-evidence",
+		TenantID: 84, GroupCode: "wechat", AccountID: "acc-evidence", ConversationID: "conv-evidence",
 		MsgID: "msg-evidence", Direction: "inbound", SenderID: "sender-evidence",
 	}
 	create(&hub)
@@ -185,7 +185,7 @@ func TestSupplyChainCustomerResolutionSupportsLegacyIdentifiersAndEvidenceFallba
 	}
 	create(&model.Customer{TenantID: 84, ID: "conversation-primary", UnifiedID: "personal_wx_v2:hashed-sender", Name: "会话主", SourceAccountID: "acc-conv", SourceConversationID: "conv-continued", SourceMessageID: "msg-first"})
 	secondHub := model.MessageHub{
-		TenantID: 84, Platform: "personal_wx", AccountID: "acc-conv", ConversationID: "conv-continued",
+		TenantID: 84, GroupCode: "personal_wx", AccountID: "acc-conv", ConversationID: "conv-continued",
 		MsgID: "msg-second", Direction: "inbound", SenderID: "sender-continued",
 	}
 	create(&secondHub)
@@ -197,7 +197,7 @@ func TestSupplyChainCustomerResolutionSupportsLegacyIdentifiersAndEvidenceFallba
 	}
 	create(&model.Customer{TenantID: 84, ID: "ambiguous-a", Name: "歧义甲", SourceAccountID: "acc-amb", SourceConversationID: "conv-amb", SourceMessageID: "first-a"})
 	create(&model.Customer{TenantID: 84, ID: "ambiguous-b", Name: "歧义乙", SourceAccountID: "acc-amb", SourceConversationID: "conv-amb", SourceMessageID: "first-b"})
-	ambHub := model.MessageHub{TenantID: 84, Platform: "personal_wx", AccountID: "acc-amb", ConversationID: "conv-amb", MsgID: "msg-amb", Direction: "inbound", SenderID: "sender-amb"}
+	ambHub := model.MessageHub{TenantID: 84, GroupCode: "personal_wx", AccountID: "acc-amb", ConversationID: "conv-amb", MsgID: "msg-amb", Direction: "inbound", SenderID: "sender-amb"}
 	create(&ambHub)
 	create(&model.SupplyChainItem{ID: "ambiguous-item", TenantID: 84, CustomerID: "sender-amb", Role: model.SupplyChainRoleBuyer, SourceAccountID: "acc-amb", Status: model.SupplyChainStatusActive, CurrentRevision: 1})
 	create(&model.SupplyChainItemEvidence{ID: "ambiguous-row", TenantID: 84, ItemID: "ambiguous-item", ItemRevision: 1, SourceType: "system_message", ChannelAccountID: "acc-amb", ConversationID: "conv-amb", SystemMessageID: uint64(ambHub.ID), AuthorID: "sender-amb", SupportedField: "title", QuoteReference: "raw"})

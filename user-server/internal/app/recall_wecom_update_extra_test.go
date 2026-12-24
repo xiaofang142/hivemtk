@@ -25,7 +25,7 @@ func TestMessageHubUpdateExtra_Integration(t *testing.T) {
 
 	// 创建一条 hub 行（模拟企微发送后的状态）
 	hub := &model.MessageHub{
-		Platform:       "wecom",
+		GroupCode:      "wecom",
 		AccountID:      "1",
 		MsgID:          "wecom-out-test-uuid-001",
 		Direction:      "outbound",

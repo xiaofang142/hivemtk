@@ -30,7 +30,7 @@ type leadAnalysisMessagePayload struct {
 func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repository.LeadAnalysisIdentity, policy leadCyclePolicy, snapshot model.LeadAnalysisSnapshot) (*LeadJudgeContext, *model.MessageHub, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || !leadAnalysisIdentifier(cycleID) ||
-		identity.CanonicalAccountID == 0 || !leadAnalysisIdentifier(identity.Platform) || !leadAnalysisIdentifier(identity.AccountID) ||
+		identity.CanonicalAccountID == 0 || !leadAnalysisIdentifier(identity.GroupCode) || !leadAnalysisIdentifier(identity.AccountID) ||
 		!leadAnalysisIdentifier(identity.ConversationID) || identity.Module != "lead" ||
 		(identity.Namespace != AccountNamespaceChannel && identity.Namespace != AccountNamespacePlatform) ||
 		policy.Rule == nil || policy.Config == nil || len(snapshot.CycleMessageIDs) == 0 || len(snapshot.Messages) == 0 {
@@ -73,7 +73,7 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 		}
 	}
 	current := rows[frozen.CycleMessageIDs[len(frozen.CycleMessageIDs)-1]]
-	scope := agentcontext.ConversationScope{TenantID: tid, Platform: identity.Platform, ChannelAccountID: identity.CanonicalAccountID,
+	scope := agentcontext.ConversationScope{TenantID: tid, GroupCode: identity.GroupCode, ChannelAccountID: identity.CanonicalAccountID,
 		ConversationID: identity.ConversationID, StablePeerID: current.SenderID, IsGroup: identity.IsGroup, GroupID: current.GroupID}
 	derived, err := agentcontext.DeriveScopeIdentity(scope)
 	if err != nil {
@@ -127,7 +127,7 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 		policyVersion = frozenPolicy.Quality.Version
 	}
 	jctx := &LeadJudgeContext{JudgementID: cycleID, Rule: frozenPolicy.Rule, Messages: messages, ChannelAccountID: identity.CanonicalAccountID,
-		AccountID: identity.AccountID, Platform: identity.Platform, IsGroup: identity.IsGroup, GroupID: current.GroupID,
+		AccountID: identity.AccountID, GroupCode: identity.GroupCode, IsGroup: identity.IsGroup, GroupID: current.GroupID,
 		Evidence: newLeadAnalysisEvidence(window.Rows), AgentSnapshot: frozenPolicy.Agent, PolicyVersion: policyVersion,
 		Scope: &view.Scope, ContextView: view,
 		WindowRounds: window.WindowRounds, ConversationRounds: window.ConversationRounds}
@@ -261,7 +261,7 @@ func validateLeadAnalysisRow(row model.MessageHub, tid uint, identity repository
 	if row.IsGroup {
 		conversation = row.GroupID
 	}
-	if row.TenantID != tid || row.Platform != identity.Platform || row.AccountID != identity.AccountID || row.IsGroup != identity.IsGroup ||
+	if row.TenantID != tid || row.GroupCode != identity.GroupCode || row.AccountID != identity.AccountID || row.IsGroup != identity.IsGroup ||
 		namespace != identity.Namespace || conversation != identity.ConversationID ||
 		(canonicalPresent && canonical != strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)) ||
 		(receipt && (!canonicalPresent || row.Direction != "inbound" || row.IsAIReply || strings.TrimSpace(row.Content) == "")) ||
@@ -295,9 +295,9 @@ func newLeadAnalysisEvidence(rows []model.MessageHub) *LeadEvidenceSnapshot {
 
 func buildLeadAnalysisReactTask(ctx context.Context, current *model.MessageHub, jctx *LeadJudgeContext, scope *leadHistoryScope) (LeadReactTask, error) {
 	if current == nil || jctx == nil || scope == nil || jctx.Scope == nil || jctx.ContextView == nil ||
-		jctx.Scope.TenantID != scope.tenantID || jctx.Scope.ChannelAccountID != scope.accountID || jctx.Scope.Platform != scope.Platform ||
+		jctx.Scope.TenantID != scope.tenantID || jctx.Scope.ChannelAccountID != scope.accountID || jctx.Scope.GroupCode != scope.GroupCode ||
 		jctx.Scope.IsGroup != scope.IsGroup || jctx.Scope.IsGroup != current.IsGroup || jctx.Scope.TenantID != current.TenantID ||
-		jctx.Scope.Platform != current.Platform || scope.sourceRef != current.AccountID || jctx.AccountID != scope.sourceRef ||
+		jctx.Scope.GroupCode != current.GroupCode || scope.sourceRef != current.AccountID || jctx.AccountID != scope.sourceRef ||
 		(jctx.IsGroup && jctx.Scope.GroupID != current.GroupID) || (!jctx.IsGroup && jctx.Scope.ConversationID != current.ConversationID) {
 		return LeadReactTask{}, repository.ErrLeadAnalysisIdentity
 	}

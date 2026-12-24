@@ -29,7 +29,7 @@ func TestContract_FillsAccountNamespace(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ev := &model.MessageEvent{Channel: c.channel, Extra: map[string]any{}}
+			ev := &model.MessageEvent{GroupCode: c.channel, Extra: map[string]any{}}
 			if c.ns != "" {
 				ev.Extra["account_namespace"] = c.ns
 			}
@@ -43,7 +43,7 @@ func TestContract_FillsAccountNamespace(t *testing.T) {
 
 // TestContract_UnknownChannelDoesNotGuess 未知渠道不猜命名空间，保持原状。
 func TestContract_UnknownChannelDoesNotGuess(t *testing.T) {
-	ev := &model.MessageEvent{Channel: "", Extra: map[string]any{}}
+	ev := &model.MessageEvent{GroupCode: "", Extra: map[string]any{}}
 	NormalizeInboundContract(ev)
 	if v, ok := ev.Extra["account_namespace"]; ok {
 		t.Errorf("空渠道不该推导命名空间，实际写了 %v", v)
@@ -69,7 +69,7 @@ func TestContract_SenderTypeValueDomain(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run("in="+c.in, func(t *testing.T) {
-			ev := &model.MessageEvent{Channel: "douyin", SenderType: c.in, Extra: map[string]any{}}
+			ev := &model.MessageEvent{GroupCode: "douyin", SenderType: c.in, Extra: map[string]any{}}
 			NormalizeInboundContract(ev)
 			if ev.SenderType != c.want {
 				t.Errorf("SenderType(%q) = %q, want %q", c.in, ev.SenderType, c.want)
@@ -82,7 +82,7 @@ func TestContract_SenderTypeValueDomain(t *testing.T) {
 // 两份不一致时下游读哪个都不确定，必须同步。
 func TestContract_SyncsExtraSenderType(t *testing.T) {
 	ev := &model.MessageEvent{
-		Channel:    "douyin",
+		GroupCode:  "douyin",
 		SenderType: "customer",
 		Extra:      map[string]any{"sender_type": "self"},
 	}
@@ -96,7 +96,7 @@ func TestContract_SyncsExtraSenderType(t *testing.T) {
 // 搬进 OccurredAt 后 message_hub.occurred_at 才不为 NULL，跨链路按时间对账才成立。
 func TestContract_MovesTimestampToOccurredAt(t *testing.T) {
 	ts := time.UnixMilli(1_700_000_000_000)
-	ev := &model.MessageEvent{Channel: "telegram", Timestamp: ts, Extra: map[string]any{}}
+	ev := &model.MessageEvent{GroupCode: "telegram", Timestamp: ts, Extra: map[string]any{}}
 	NormalizeInboundContract(ev)
 	if ev.OccurredAt.IsZero() {
 		t.Fatal("OccurredAt 未从 Timestamp 搬移")
@@ -109,7 +109,7 @@ func TestContract_MovesTimestampToOccurredAt(t *testing.T) {
 // TestContract_DoesNotFabricateTime 两者都空时保持零值——落库仍标 time_untrusted，
 // 把「不知道何时发生」伪装成「现在发生」会让对账彻底失效。
 func TestContract_DoesNotFabricateTime(t *testing.T) {
-	ev := &model.MessageEvent{Channel: "douyin", Extra: map[string]any{}}
+	ev := &model.MessageEvent{GroupCode: "douyin", Extra: map[string]any{}}
 	NormalizeInboundContract(ev)
 	if !ev.OccurredAt.IsZero() {
 		t.Errorf("缺失时间被伪造成 %v", ev.OccurredAt)
@@ -125,7 +125,7 @@ func TestContract_KeepsExplicitOccurredAt(t *testing.T) {
 	occurred := time.UnixMilli(1_700_000_000_000)
 	ts := time.UnixMilli(1_700_000_009_000)
 	ev := &model.MessageEvent{
-		Channel:    "xiaohongshu",
+		GroupCode:  "xiaohongshu",
 		OccurredAt: occurred,
 		Timestamp:  ts,
 		Extra:      map[string]any{},
@@ -139,7 +139,7 @@ func TestContract_KeepsExplicitOccurredAt(t *testing.T) {
 // TestContract_RecordsChangesForAudit 所有改动都写进 Extra["normalized"]，运维可对账。
 func TestContract_RecordsChangesForAudit(t *testing.T) {
 	ev := &model.MessageEvent{
-		Channel:   "telegram",
+		GroupCode: "telegram",
 		Timestamp: time.UnixMilli(1_700_000_000_000),
 		Extra:     map[string]any{},
 	}
@@ -158,7 +158,7 @@ func TestContract_RecordsChangesForAudit(t *testing.T) {
 // TestContract_Idempotent 重复调用结果一致——NormalizeEvent 可能在单条与批量路径各走一次。
 func TestContract_Idempotent(t *testing.T) {
 	ev := &model.MessageEvent{
-		Channel:   "telegram",
+		GroupCode: "telegram",
 		Timestamp: time.UnixMilli(1_700_000_000_000),
 		Extra:     map[string]any{},
 	}

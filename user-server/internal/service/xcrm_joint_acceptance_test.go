@@ -21,8 +21,8 @@ func TestXCRMJointMergeReadsOnlyGrantedAccount(t *testing.T) {
 				customer.SourceChannel, customer.SourceConversationID, customer.SourceMessageID = "qq", "thread-"+account, "original-"+account
 				customer.UnifiedID, customer.Industry = "qq:member-"+account, "logistics"
 				require.NoError(t, database.WithContext(ctx).Save(customer).Error)
-				require.NoError(t, database.WithContext(ctx).Create(&model.MessageHub{TenantID: 1, AccountID: account, Platform: "qq", ConversationID: customer.SourceConversationID, MsgID: customer.SourceMessageID, Direction: "inbound", SenderID: "member-" + account, Content: "需求-" + account, SentAt: time.Now().Add(-time.Hour), MsgType: "text"}).Error)
-				require.NoError(t, database.WithContext(ctx).Create(&model.CustomerSession{SessionID: "session-" + account, Platform: "qq", AccountID: account, UserID: "member-" + account, OneID: customer.UnifiedID, MessageCount: 1}).Error)
+				require.NoError(t, database.WithContext(ctx).Create(&model.MessageHub{TenantID: 1, AccountID: account, GroupCode: "qq", ConversationID: customer.SourceConversationID, MsgID: customer.SourceMessageID, Direction: "inbound", SenderID: "member-" + account, Content: "需求-" + account, SentAt: time.Now().Add(-time.Hour), MsgType: "text"}).Error)
+				require.NoError(t, database.WithContext(ctx).Create(&model.CustomerSession{SessionID: "session-" + account, GroupCode: "qq", AccountID: account, UserID: "member-" + account, OneID: customer.UnifiedID, MessageCount: 1}).Error)
 				require.NoError(t, database.WithContext(ctx).Create(&model.SessionMessage{SessionID: "session-" + account, Content: "dialog-" + account, SenderType: "visitor", SenderID: "member-" + account, CreatedAt: time.Now()}).Error)
 			}
 			require.NoError(t, database.WithContext(ctx).Create(&model.Contact{CustomerID: first.ID, Name: "contact-11", ChannelAccountID: ptrUintCRM(11)}).Error)
@@ -79,7 +79,7 @@ func TestXCRMJointWarehouseSearchAfterRevocation(t *testing.T) {
 	require.NoError(t, database.WithContext(ctx).Model(&model.Customer{}).Where("id = ?", "a").Updates(map[string]any{"source_channel": "qq", "source_message_id": "msg-a", "source_conversation_id": "thread-a", "unified_id": "qq:member-a"}).Error)
 	require.NoError(t, database.WithContext(ctx).Model(&model.Customer{}).Where("id = ?", "b").Updates(map[string]any{"name": "合作方", "industry": "shipping"}).Error)
 	for _, row := range []any{
-		&model.MessageHub{TenantID: 918, AccountID: "21", Platform: "qq", ConversationID: "thread-a", MsgID: "msg-a", Direction: "inbound", SenderID: "member-a", Content: "需要海外仓", SentAt: time.Now(), MsgType: "text"},
+		&model.MessageHub{TenantID: 918, AccountID: "21", GroupCode: "qq", ConversationID: "thread-a", MsgID: "msg-a", Direction: "inbound", SenderID: "member-a", Content: "需要海外仓", SentAt: time.Now(), MsgType: "text"},
 		&model.CustomerCompanyRelation{TenantID: 918, CompanyID: 2, CustomerID: "b", SourceAccountID: "22"},
 		&model.Contact{TenantID: 918, Name: "对接人", CustomerID: "b", ChannelAccountID: ptrUintCRM(22)},
 		&model.ServiceProvider{TenantID: 918, Name: "乙方", CustomerID: "b", ChannelAccountID: ptrUintCRM(22), Remark: "海外仓服务"},

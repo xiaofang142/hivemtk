@@ -132,7 +132,7 @@ func TestSendManualMessage_AccountOwnershipDoesNotAuthorizeShop(t *testing.T) {
 
 	var rows []model.MessageHub
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).
-		Where("platform = ? AND account_id = ?", "douyin", "acc-svc").
+		Where("group_code = ? AND account_id = ?", "sagex", "acc-svc").
 		Find(&rows).Error; err != nil {
 		t.Fatalf("回读出站行失败: %v", err)
 	}

@@ -147,7 +147,7 @@ func (s *QQIntegrationService) IngestMessage(ctx context.Context, req *QQIngestR
 	event := &model.MessageEvent{
 		EventID:        req.MsgID,
 		EventType:      model.EventTypeMessageReceived,
-		Channel:        model.ChannelQQ,
+		GroupCode:      model.ChannelQQ,
 		SenderID:       req.SenderID,
 		SenderType:     "customer",
 		ReceiverID:     fmt.Sprintf("%d", req.AccountID),
@@ -300,7 +300,7 @@ func (s *QQIntegrationService) SendMessageWithReceipts(ctx context.Context, acco
 func (s *QQIntegrationService) recordDirectOutbound(ctx context.Context, accountID uint, convID, content string) error {
 	outMsgID := "qq_out_" + fmt.Sprintf("%d_%d", accountID, time.Now().UnixNano())
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       model.ChannelQQ,
+		GroupCode:      model.ChannelQQ,
 		AccountID:      fmt.Sprintf("%d", accountID),
 		MsgID:          outMsgID,
 		Direction:      "outbound",

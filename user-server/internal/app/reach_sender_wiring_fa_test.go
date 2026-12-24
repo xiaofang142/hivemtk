@@ -19,7 +19,7 @@ func (a *faReachAdapter) Send(_ context.Context, req *service.ReachSendRequest) 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls = append(a.calls, req)
-	return "mid-" + req.Channel, nil
+	return "mid-" + req.GroupCode, nil
 }
 
 func (a *faReachAdapter) count() int {
@@ -166,7 +166,7 @@ func TestFAReach01_AllowedPreservesRouting(t *testing.T) {
 		t.Fatalf("恰好一次投递，实际 %d 次", adapter.count())
 	}
 	got := adapter.first()
-	if got.Channel != "telegram" || got.AccountID != "acc-42" || got.RecipientID != "u-ok" || got.Content != "你好" {
+	if got.GroupCode != "telegram" || got.AccountID != "acc-42" || got.RecipientID != "u-ok" || got.Content != "你好" {
 		t.Fatalf("路由/租户标识被改写: %+v", got)
 	}
 }

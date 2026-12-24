@@ -202,7 +202,7 @@ func TestOrderChange_PG_MirrorValidationAndRouting(t *testing.T) {
 	ctx := tenant.ContextWithDefault(context.Background())
 
 	if err := db.Create(&model.ExternalOrder{
-		TenantID: 1, Platform: "jd", OrderID: "JD-PG-1", UserName: "u", UserPhone: "138", Status: "等待出库",
+		TenantID: 1, GroupCode: "jd", OrderID: "JD-PG-1", UserName: "u", UserPhone: "138", Status: "等待出库",
 	}).Error; err != nil {
 		t.Fatalf("预置镜像失败: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestOrderChange_ConcurrentTransitionsSingleWinner(t *testing.T) {
 	ctx := tenant.ContextWithDefault(context.Background())
 
 	// 外部订单镜像必须先落（Create 校验订单存在）
-	if err := database.Create(&model.ExternalOrder{TenantID: 1, Platform: "douyin", OrderID: "DY-CAS-1", UserName: "u", Status: "等待出库"}).Error; err != nil {
+	if err := database.Create(&model.ExternalOrder{TenantID: 1, GroupCode: "douyin", OrderID: "DY-CAS-1", UserName: "u", Status: "等待出库"}).Error; err != nil {
 		t.Fatalf("seed order: %v", err)
 	}
 	rec, err := svc.Create(ctx, OrderChangeCreateInput{

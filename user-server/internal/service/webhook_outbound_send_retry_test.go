@@ -96,7 +96,7 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 
 	const conv = "8608488941"
 	hub := &model.MessageHub{
-		MsgID: "mh:in-retry-live", Platform: "telegram", AccountID: "5",
+		MsgID: "mh:in-retry-live", GroupCode: "telegram", AccountID: "5",
 		Direction: "inbound", MsgType: "text", SenderID: "8608488941",
 		Content: "在吗", ConversationID: conv, SentAt: time.Now(),
 	}
@@ -124,7 +124,7 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-retry-ok")
 	account := seedCanonicalOutboundAccount(t, db, 1, "douyin", "acct-retry-ok")
 	hub2 := &model.MessageHub{
-		MsgID: "mh:in-retry-ok", Platform: "douyin", AccountID: account,
+		MsgID: "mh:in-retry-ok", GroupCode: "douyin", AccountID: account,
 		Direction: "inbound", MsgType: "text", SenderID: "cust-retry-ok",
 		Content: "在吗", ConversationID: "conv-retry-ok", SentAt: time.Now(),
 	}
@@ -208,7 +208,7 @@ func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
 		db := fixture.database.WithContext(fixture.ctx)
 		rec := fixture.claim
 		if err := db.Create(&model.MessageHub{
-			TenantID: rec.TenantID, MsgID: "mh:human-sup", Platform: rec.Platform, AccountID: rec.AccountID, Direction: "outbound",
+			TenantID: rec.TenantID, MsgID: "mh:human-sup", GroupCode: rec.GroupCode, AccountID: rec.AccountID, Direction: "outbound",
 			Status: "delivered", MsgType: "text", SenderID: rec.AccountID, ReceiverID: rec.SenderID, Content: "坐席已回复",
 			ConversationID: rec.ConversationID, IsGroup: rec.IsGroup, GroupID: rec.GroupID, SentAt: time.Now(),
 			Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},

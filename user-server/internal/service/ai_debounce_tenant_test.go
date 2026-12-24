@@ -66,28 +66,28 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 	parents := make(map[uint]*tracing.Carrier)
 	versions := map[uint]string{18: edition.TypeCustom, 19: edition.TypeOpensource}
 	for _, id := range []uint{18, 19} {
-		parent := &tracing.Carrier{TenantID: id, TraceID: "debounce-trace-" + string(rune('a'+id)), Channel: "telegram", AccountID: "acc-1", ConversationID: "shared-session-conv", MsgID: "first", Direction: "inbound", AnswerAttempt: 1}
+		parent := &tracing.Carrier{TenantID: id, TraceID: "debounce-trace-" + string(rune('a'+id)), GroupCode: "telegram", AccountID: "acc-1", ConversationID: "shared-session-conv", MsgID: "first", Direction: "inbound", AnswerAttempt: 1}
 		parents[id] = parent
 		scope := edition.WithContext(tenant.OnlyTenant(context.Background(), id), versions[id])
 		agent := model.AIAgent{ID: id, TenantID: id, AgentCode: fmt.Sprintf("debounce-tenant-%d", id), Name: "隔离回复测试", Persona: "处理本租户咨询", Status: 1}
 		if err := database.WithContext(scope).Create(&agent).Error; err != nil {
 			t.Fatal(err)
 		}
-		account := model.ChannelAccount{TenantID: id, ChannelID: channel.ID, Name: "acc-1", IdentifyCode: fmt.Sprintf("cid_debounce_%d", id), DataScope: "{}", Status: 1,
+		account := model.ChannelAccount{TenantID: id, GroupCode: "telegram", Name: "acc-1", IdentifyCode: fmt.Sprintf("cid_debounce_%d", id), DataScope: "{}", Status: 1,
 			AutoReplyAgentID: &agent.ID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 2}
 		if err := database.WithContext(scope).Create(&account).Error; err != nil {
 			t.Fatal(err)
 		}
-		policy := model.AgentQualityPolicy{TenantID: id, Platform: "telegram", AccountID: account.ID, Module: "reply", AgentID: agent.ID, Mode: "enforce", Version: 1, IsCurrent: true}
+		policy := model.AgentQualityPolicy{TenantID: id, GroupCode: "telegram", AccountID: account.ID, Module: "reply", AgentID: agent.ID, Mode: "enforce", Version: 1, IsCurrent: true}
 		if err := database.WithContext(scope).Create(&policy).Error; err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(tracing.WithCarrier(scope, parent))
 		fixture := &replyIngressFixture{ctx: ctx, database: database, svc: svc}
 		first := debounceEvent("shared-session", "第一条", 1)
-		first.Channel, first.Extra["account_namespace"] = "telegram", AccountNamespaceChannel
+		first.GroupCode, first.Extra["account_namespace"] = "telegram", AccountNamespaceChannel
 		second := debounceEvent("shared-session", "第二条", 1)
-		second.Channel, second.Extra["account_namespace"] = "telegram", AccountNamespaceChannel
+		second.GroupCode, second.Extra["account_namespace"] = "telegram", AccountNamespaceChannel
 		triggerRegisteredDebounceEvent(t, fixture, first)
 		triggerRegisteredDebounceEvent(t, fixture, second)
 		cancel()

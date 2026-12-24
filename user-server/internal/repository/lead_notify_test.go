@@ -31,7 +31,7 @@ func TestLeadNotifyDurableRepositoryEnqueueSurvivesRebuild(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	first := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "clue-1|event-1|42|in_app", ClueID: "clue-1", EventID: "event-1",
-		Channel: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
+		GroupCode: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
 	}
 	created, err := repo.Enqueue(ctx, first)
 	if err != nil || !created || first.ID == 0 {
@@ -57,7 +57,7 @@ func TestLeadNotifyDurableRepositoryConcurrentClaimSingleWinner(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	if _, err := repo.Enqueue(ctx, &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "claim-one", EventID: "claim-event",
-		Channel: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
+		GroupCode: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
 	}); err != nil {
 		t.Fatalf("入队失败：%v", err)
 	}
@@ -102,7 +102,7 @@ func TestLeadNotifyDurableRepositoryRetryStaleAndFence(t *testing.T) {
 	repo := NewLeadNotifyRepository(db)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	item := &model.LeadNotifyOutbox{
-		TenantID: 11, IdempotencyKey: "retry-key", EventID: "retry-event", Channel: model.LeadNotifyChannelInApp,
+		TenantID: 11, IdempotencyKey: "retry-key", EventID: "retry-event", GroupCode: model.LeadNotifyChannelInApp,
 		Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now, MaxAttempts: 3,
 	}
 	if _, err := repo.Enqueue(ctx, item); err != nil {
@@ -215,7 +215,7 @@ func TestLeadNotifyDurableRepositoryExplicitTenantIDCannotEscapeContext(t *testi
 	repo := NewLeadNotifyRepository(db)
 	item := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "tenant-scope", EventID: "tenant-scope-event",
-		Channel: model.LeadNotifyChannelInApp, Recipient: "42", NextAttemptAt: time.Now().UTC(),
+		GroupCode: model.LeadNotifyChannelInApp, Recipient: "42", NextAttemptAt: time.Now().UTC(),
 	}
 	if _, err := repo.Enqueue(ctx, item); err != nil {
 		t.Fatalf("入队失败：%v", err)
@@ -239,7 +239,7 @@ func TestLeadNotifyDurableRepositoryClaimByIDSharesFence(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	item := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "immediate-key", EventID: "immediate-event",
-		Channel: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
+		GroupCode: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
 	}
 	if _, err := repo.Enqueue(ctx, item); err != nil {
 		t.Fatalf("入队失败：%v", err)

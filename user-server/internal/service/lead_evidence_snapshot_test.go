@@ -9,8 +9,8 @@ import (
 
 func TestLeadEvidenceSnapshot_ReferenceValidation(t *testing.T) {
 	snap := NewLeadEvidenceSnapshot([]model.MessageHub{
-		{ID: 1, MsgID: "real-1", SenderID: "甲", SenderName: "甲", Direction: "inbound", Content: "我有货", AccountID: "acc", Platform: "telegram", SentAt: timeZero()},
-		{ID: 2, MsgID: "real-2", SenderID: "乙", Direction: "outbound", Content: " reply", AccountID: "acc", Platform: "telegram", SentAt: timeZero()},
+		{ID: 1, MsgID: "real-1", SenderID: "甲", SenderName: "甲", Direction: "inbound", Content: "我有货", AccountID: "acc", GroupCode: "telegram", SentAt: timeZero()},
+		{ID: 2, MsgID: "real-2", SenderID: "乙", Direction: "outbound", Content: " reply", AccountID: "acc", GroupCode: "telegram", SentAt: timeZero()},
 	})
 	if len(snap.Messages) != 2 {
 		t.Fatalf("快照应保留全部真实消息，实际 %d", len(snap.Messages))

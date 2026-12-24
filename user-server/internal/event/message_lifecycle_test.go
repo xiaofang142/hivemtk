@@ -29,7 +29,7 @@ func TestEvent_AuditTopicDelivery(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	PublishCtx(ctx, TopicCustomerMessageEdited, MessageLifecycleEvent{
 		EventID:    "m-1",
-		Channel:    "telegram",
+		GroupCode:  "telegram",
 		EventType:  "message.edited",
 		OccurredAt: time.Now(),
 	})

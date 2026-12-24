@@ -28,7 +28,7 @@ func (s *InboxIngressService) replyMessageBatchIdentity(ctx context.Context, eve
 		return repository.ReplyMessageBatchIdentity{}, AccountMessageDecision{}, nil
 	}
 	accountID := strings.TrimSpace(resolveAccountID(event))
-	policyScope := messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)
+	policyScope := messagePolicyScope(event.GroupCode, accountID, event.IsGroup, event.Extra)
 	gate := NewAccountMessageGate()
 	if s.autoReplySvc != nil && s.autoReplySvc.gate != nil {
 		gate = s.autoReplySvc.gate
@@ -43,7 +43,7 @@ func (s *InboxIngressService) replyMessageBatchIdentity(ctx context.Context, eve
 	}
 	identity := repository.ReplyMessageBatchIdentity{
 		CanonicalAccountID: decision.Account.ID,
-		Platform:           event.Channel,
+		GroupCode:          normalizeServiceGroupCode(event.GroupCode),
 		Namespace:          strings.ToLower(strings.TrimSpace(policyScope.Namespace)),
 		AccountID:          accountID,
 		ConversationID:     strings.TrimSpace(conversationID),
@@ -59,7 +59,7 @@ func replyMessageEventEligible(event *model.MessageEvent) bool {
 		inboundDirectionUnverified(event) {
 		return false
 	}
-	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
+	if channelHasGroupCapability(event.GroupCode, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
 		return false
 	}
 	if event.IsGroup && strings.TrimSpace(event.GroupID) == "" {

@@ -35,7 +35,7 @@ func TestBridgeLeadWorker_PersistsTerminalOutcomes(t *testing.T) {
 				// 过期口径跟随 InboxAnalysisWindow（7 天），不能用 10 分钟冒充「积压」。
 				sent = sent.Add(-InboxAnalysisWindow - time.Hour)
 			}
-			hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: "worker-inbound", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: sent}
+			hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: "worker-inbound", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: sent}
 			if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -73,7 +73,7 @@ func TestBridgeLeadWorker_IsBoundedAndStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID), 5*time.Second)
 	defer cancel()
 	for _, id := range []string{"worker-first", "worker-second"} {
-		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: id, Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
+		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: id, Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
 		if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func TestBridgeLeadWorker_StopDuringExecutionPersistsUnknown(t *testing.T) {
 	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.BridgeLeadTask{})
 	ctx, cancel := context.WithTimeout(tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID), 5*time.Second)
 	defer cancel()
-	hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: "worker-cancel", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
+	hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: "worker-cancel", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
 	if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 		t.Fatal(err)
 	}

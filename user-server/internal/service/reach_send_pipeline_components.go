@@ -144,7 +144,7 @@ type MemorySendAuditLogger struct {
 type SendAuditEntry struct {
 	Timestamp  time.Time
 	OperatorID string
-	Channel    string
+	GroupCode  string
 	AccountID  string
 	Recipient  string
 	CustomerID string
@@ -168,7 +168,7 @@ func (l *MemorySendAuditLogger) LogSend(ctx context.Context, req *ReachSendReque
 	entry := &SendAuditEntry{
 		Timestamp:  time.Now(),
 		OperatorID: req.OperatorID,
-		Channel:    req.Channel,
+		GroupCode:  req.GroupCode,
 		AccountID:  req.AccountID,
 		Recipient:  req.RecipientID,
 		CustomerID: req.CustomerID,

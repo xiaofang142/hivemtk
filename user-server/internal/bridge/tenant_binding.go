@@ -180,6 +180,17 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		resolvedChannel = NormalizeBridgeChannel(resolvedGroup)
 	}
 	clientSource := ""
+	if groupOnly && resolvedGroup == channelgroup.CodeSageX {
+		requestedChannel := NormalizeBridgeChannel(channel)
+		if requestedChannel == "" || strings.HasPrefix(requestedChannel, "sagex-") {
+			return rctx, false, nil, ErrBridgeTenantUnresolved
+		}
+		switch requestedChannel {
+		case model.ChannelQQ, model.ChannelPersonalWX, model.ChannelWeComListener:
+			resolvedChannel = requestedChannel
+			clientSource = "sagex"
+		}
+	}
 	if !groupOnly && (resolvedChannel == "sagex" || resolvedChannel == fmt.Sprintf("sagex-t%d", resolved.TenantID)) {
 		clientSource = "sagex"
 		// 历史 SageX 绑定只证明租户和账号；同一服务会上报 QQ、个人微信。

@@ -25,8 +25,8 @@ func TestHasUnrepliedCustomerMessage_SendFailedOutboundIsNotAReply(t *testing.T)
 	now := time.Now()
 
 	rows := []model.MessageHub{
-		{MsgID: "in-1", Platform: "telegram", AccountID: "5", Direction: "inbound", ConversationID: conv, Content: "客户消息", SentAt: now.Add(-30 * time.Second)},
-		{MsgID: "out-failed", Platform: "telegram", AccountID: "5", Direction: "outbound", Status: "send_failed", ConversationID: conv, Content: "没发出去的回复", SentAt: now.Add(-20 * time.Second)},
+		{MsgID: "in-1", GroupCode: "telegram", AccountID: "5", Direction: "inbound", ConversationID: conv, Content: "客户消息", SentAt: now.Add(-30 * time.Second)},
+		{MsgID: "out-failed", GroupCode: "telegram", AccountID: "5", Direction: "outbound", Status: "send_failed", ConversationID: conv, Content: "没发出去的回复", SentAt: now.Add(-20 * time.Second)},
 	}
 	for i := range rows {
 		if err := db.Create(&rows[i]).Error; err != nil {
@@ -43,7 +43,7 @@ func TestHasUnrepliedCustomerMessage_SendFailedOutboundIsNotAReply(t *testing.T)
 	}
 
 	// 反向对照：成功出站（status=pending/NULL）仍按已回复处理，避免补触发风暴回归。
-	if err := db.Create(&model.MessageHub{MsgID: "out-ok", Platform: "telegram", AccountID: "5",
+	if err := db.Create(&model.MessageHub{MsgID: "out-ok", GroupCode: "telegram", AccountID: "5",
 		Direction: "outbound", Status: "sent", ConversationID: conv, Content: "已投递", SentAt: now.Add(-10 * time.Second)}).Error; err != nil {
 		t.Fatalf("seed ok row: %v", err)
 	}
@@ -57,11 +57,11 @@ func TestHasUnrepliedCustomerMessage_SendFailedOutboundIsNotAReply(t *testing.T)
 
 	// NULL 安全对照：status 为 NULL 的出站行必须仍算已回复。
 	nullConv := conv + "-null"
-	if err := db.Create(&model.MessageHub{MsgID: "in-n", Platform: "telegram", AccountID: "5",
+	if err := db.Create(&model.MessageHub{MsgID: "in-n", GroupCode: "telegram", AccountID: "5",
 		Direction: "inbound", ConversationID: nullConv, Content: "hi", SentAt: now.Add(-30 * time.Second)}).Error; err != nil {
 		t.Fatalf("seed inbound null conv: %v", err)
 	}
-	if err := db.Create(&model.MessageHub{MsgID: "out-n", Platform: "telegram", AccountID: "5",
+	if err := db.Create(&model.MessageHub{MsgID: "out-n", GroupCode: "telegram", AccountID: "5",
 		Direction: "outbound", ConversationID: nullConv, Content: "已投递", SentAt: now.Add(-10 * time.Second)}).Error; err != nil {
 		t.Fatalf("seed null-status outbound: %v", err)
 	}
@@ -86,9 +86,9 @@ func TestListByConversationContext_HidesSendFailed(t *testing.T) {
 	now := time.Now()
 
 	seed := []model.MessageHub{
-		{MsgID: "l-in", Platform: "telegram", AccountID: "5", Direction: "inbound", SenderID: "cust1", ConversationID: conv, Content: "在吗", SentAt: now.Add(-2 * time.Minute)},
-		{MsgID: "l-fail", Platform: "telegram", AccountID: "5", Direction: "outbound", Status: "send_failed", ReceiverID: "cust1", ConversationID: conv, Content: "发失败了", SentAt: now.Add(-time.Minute)},
-		{MsgID: "l-ok", Platform: "telegram", AccountID: "5", Direction: "outbound", Status: "sent", ReceiverID: "cust1", ConversationID: conv, Content: "在的", SentAt: now},
+		{MsgID: "l-in", GroupCode: "telegram", AccountID: "5", Direction: "inbound", SenderID: "cust1", ConversationID: conv, Content: "在吗", SentAt: now.Add(-2 * time.Minute)},
+		{MsgID: "l-fail", GroupCode: "telegram", AccountID: "5", Direction: "outbound", Status: "send_failed", ReceiverID: "cust1", ConversationID: conv, Content: "发失败了", SentAt: now.Add(-time.Minute)},
+		{MsgID: "l-ok", GroupCode: "telegram", AccountID: "5", Direction: "outbound", Status: "sent", ReceiverID: "cust1", ConversationID: conv, Content: "在的", SentAt: now},
 	}
 	for i := range seed {
 		if err := db.Create(&seed[i]).Error; err != nil {

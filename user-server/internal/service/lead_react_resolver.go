@@ -20,8 +20,8 @@ type leadReactJudgementStore interface {
 
 type leadReactSessionStore interface {
 	Available() bool
-	ListRecentForReAct(ctx context.Context, platform model.Platform, accountIDs []string, userID string, limit int) ([]*model.CustomerSession, int64, error)
-	CountByStatusForReAct(ctx context.Context, platform model.Platform, accountIDs []string, userID string) (map[model.SessionStatus]int64, error)
+	ListRecentForReAct(ctx context.Context, platform string, accountIDs []string, userID string, limit int) ([]*model.CustomerSession, int64, error)
+	CountByStatusForReAct(ctx context.Context, platform string, accountIDs []string, userID string) (map[model.SessionStatus]int64, error)
 }
 
 type leadReactFrozenJudgementStore interface {
@@ -46,7 +46,7 @@ func bindLeadReactFrozenHistory(ctx context.Context, jctx *LeadJudgeContext) (co
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || jctx.Scope == nil || *jctx.Scope != jctx.ContextView.Scope ||
 		jctx.Evidence == nil || len(jctx.Evidence.Messages) == 0 || jctx.Scope.TenantID != tid ||
-		jctx.Scope.ChannelAccountID != jctx.ChannelAccountID || jctx.Scope.Platform != jctx.Platform || jctx.Scope.IsGroup != jctx.IsGroup ||
+		jctx.Scope.ChannelAccountID != jctx.ChannelAccountID || jctx.Scope.GroupCode != jctx.GroupCode || jctx.Scope.IsGroup != jctx.IsGroup ||
 		jctx.Scope.GroupID != jctx.GroupID || !leadAnalysisIdentifier(jctx.ContextView.Current.SenderID) {
 		return ctx, repository.ErrLeadAnalysisIdentity
 	}
@@ -56,7 +56,7 @@ func bindLeadReactFrozenHistory(ctx context.Context, jctx *LeadJudgeContext) (co
 		return ctx, repository.ErrLeadAnalysisIdentity
 	}
 	namespace, _ := jctx.Evidence.Messages[0].Extra["account_namespace"].(string)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: jctx.ChannelAccountID, Platform: jctx.Platform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: jctx.ChannelAccountID, GroupCode: jctx.GroupCode,
 		Namespace: namespace, AccountID: jctx.AccountID, IsGroup: jctx.IsGroup, ConversationID: jctx.Scope.ConversationID, Module: "lead"}
 	if identity.IsGroup {
 		identity.ConversationID = jctx.Scope.GroupID
@@ -84,7 +84,7 @@ func leadReactFrozenScope(ctx context.Context, task LeadReactTask) (repository.L
 	identity := bound.scope.Identity
 	if !ok || !frozen || task.RawFallback || task.Scope == nil || *task.Scope != bound.conversation || task.ContextView.Scope != bound.conversation ||
 		task.TenantID != tid || tid != bound.conversation.TenantID || task.CanonicalAccountID != identity.CanonicalAccountID ||
-		task.Platform != identity.Platform || task.SourceRef != identity.AccountID || task.IsGroup != identity.IsGroup ||
+		task.GroupCode != identity.GroupCode || task.SourceRef != identity.AccountID || task.IsGroup != identity.IsGroup ||
 		task.ConversationID != bound.conversation.ConversationID || task.GroupID != bound.conversation.GroupID || task.SenderID != bound.scope.SenderID {
 		// 逐项比对并记录不符字段：只回一个 tool_unavailable 无法定位是哪一项失配，
 		// 线上 68% 的 ReAct 降级都停在这里，缺这条日志就只能靠猜。
@@ -103,7 +103,7 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 		HistoricalLeads: func(ctx context.Context, task LeadReactTask, query string) (string, error) {
 			if !validLeadReactTaskContext(ctx, task) {
 				logger.Warnf("[lead-react] 历史线索工具拒绝：task 上下文无效 platform=%q sourceRef=%q conv=%q sender=%q",
-					task.Platform, task.SourceRef, task.ConversationID, task.SenderID)
+					task.GroupCode, task.SourceRef, task.ConversationID, task.SenderID)
 				return "", errLeadReactToolUnavailable
 			}
 			scope, frozen, err := leadReactFrozenScope(ctx, task)
@@ -118,7 +118,7 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 				}
 				rows, err = store.ListRecentFrozenForReAct(ctx, scope, query, 20)
 			} else {
-				rows, err = judgements.ListRecentForReAct(ctx, task.Platform, task.AccountIDs, task.ConversationID, task.GroupID, task.SenderID, task.IsGroup, query, 20)
+				rows, err = judgements.ListRecentForReAct(ctx, task.GroupCode, task.AccountIDs, task.ConversationID, task.GroupID, task.SenderID, task.IsGroup, query, 20)
 			}
 			if err != nil {
 				return "", err
@@ -156,12 +156,12 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 				// RawFallback 表示账号未绑定渠道、只能按原始 sourceRef 匹配。
 				// 这类任务拿不到可信会话范围，工具必须拒绝；但要能看出是这条原因。
 				logger.Warnf("[lead-react] 客户360工具拒绝：rawFallback=%v 上下文有效=%v platform=%q account=%q",
-					task.RawFallback, validLeadReactTaskContext(ctx, task), task.Platform, task.SourceRef)
+					task.RawFallback, validLeadReactTaskContext(ctx, task), task.GroupCode, task.SourceRef)
 				return "", errLeadReactToolUnavailable
 			}
 			userID := strings.TrimSpace(task.SenderID)
 			if userID == "" {
-				logger.Warnf("[lead-react] 客户360工具拒绝：sender 为空 platform=%q conv=%q", task.Platform, task.ConversationID)
+				logger.Warnf("[lead-react] 客户360工具拒绝：sender 为空 platform=%q conv=%q", task.GroupCode, task.ConversationID)
 				return "", errLeadReactToolUnavailable
 			}
 			scope, frozen, err := leadReactFrozenScope(ctx, task)
@@ -178,9 +178,9 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 				}
 				recentSessions, total, statusCounts, err = store.ReadFrozenForReAct(ctx, scope, 10)
 			} else {
-				recentSessions, total, err = sessions.ListRecentForReAct(ctx, model.Platform(task.Platform), task.AccountIDs, userID, 10)
+				recentSessions, total, err = sessions.ListRecentForReAct(ctx, task.GroupCode, task.AccountIDs, userID, 10)
 				if err == nil {
-					statusCounts, err = sessions.CountByStatusForReAct(ctx, model.Platform(task.Platform), task.AccountIDs, userID)
+					statusCounts, err = sessions.CountByStatusForReAct(ctx, task.GroupCode, task.AccountIDs, userID)
 				}
 			}
 			if err != nil {
@@ -244,7 +244,7 @@ func leadReactScopeDiffs(task LeadReactTask, bound leadReactFrozenHistory, tid u
 	}
 	add("tenant", task.TenantID != tid || tid != bound.conversation.TenantID)
 	add("canonical_account", task.CanonicalAccountID != bound.scope.Identity.CanonicalAccountID)
-	add("platform", task.Platform != bound.scope.Identity.Platform)
+	add("platform", task.GroupCode != bound.scope.Identity.GroupCode)
 	add("source_ref", task.SourceRef != bound.scope.Identity.AccountID)
 	add("is_group", task.IsGroup != bound.scope.Identity.IsGroup)
 	add("conversation", task.ConversationID != bound.conversation.ConversationID)

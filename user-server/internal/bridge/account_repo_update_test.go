@@ -34,7 +34,7 @@ func TestBridgeAccountRepository_UpsertUpdateTouchesOnlyWhitelistedColumns(t *te
 		UserID: 5, Channel: "douyin", AccountID: "acc-u", AccountName: "旧昵称", Status: "offline",
 	})
 	var before model.BridgeAccount
-	if err := db.WithContext(ctx).Where("channel = ? AND account_id = ?", "douyin", "acc-u").
+	if err := db.WithContext(ctx).Where("group_code = ? AND account_id = ?", "sagex", "acc-u").
 		First(&before).Error; err != nil {
 		t.Fatalf("回读初值失败: %v", err)
 	}
@@ -47,9 +47,9 @@ func TestBridgeAccountRepository_UpsertUpdateTouchesOnlyWhitelistedColumns(t *te
 	if err := db.WithContext(ctx).Where("id = ?", before.ID).First(&after).Error; err != nil {
 		t.Fatalf("回读更新后失败: %v", err)
 	}
-	if after.UserID != 5 || after.Channel != "douyin" || after.AccountID != "acc-u" || after.TenantID != baTenantA {
+	if after.UserID != 5 || after.GroupCode != "sagex" || after.AccountID != "acc-u" || after.TenantID != baTenantA {
 		t.Errorf("身份列被改写: user_id=%d channel=%q account_id=%q tenant_id=%d",
-			after.UserID, after.Channel, after.AccountID, after.TenantID)
+			after.UserID, after.GroupCode, after.AccountID, after.TenantID)
 	}
 	if !after.CreatedAt.Equal(before.CreatedAt) {
 		t.Errorf("created_at 被改写: %v → %v", before.CreatedAt, after.CreatedAt)
@@ -115,7 +115,7 @@ func TestBridgeAccountRepository_ListForUserIsBounded(t *testing.T) {
 	rows := make([]model.BridgeAccount, 0, bridgeAccountListLimit+5)
 	for i := 0; i < bridgeAccountListLimit+5; i++ {
 		rows = append(rows, model.BridgeAccount{
-			Channel: "douyin", AccountID: "acc-" + strconv.Itoa(i), Status: "offline",
+			GroupCode: "douyin", AccountID: "acc-" + strconv.Itoa(i), Status: "offline",
 		})
 	}
 	if err := db.WithContext(ctx).CreateInBatches(rows, 100).Error; err != nil {

@@ -98,14 +98,14 @@ type SelectorHealthObservation struct {
 // 同一个渠道的多台机器最终要合成一条渠道级健康度，按账号分行会让运营面看到
 // 「同渠道 20 行，19 行绿 1 行红」而不知道平台到底改没改版。
 type SelectorHealthReport struct {
-	Channel   string                      `json:"channel"`
+	GroupCode string                      `json:"group_code"`
 	AccountID string                      `json:"account_id"`
 	Items     []SelectorHealthObservation `json:"items"`
 }
 
 // SelectorHealthView 运营面读数（服务端算出来的判定，不是原始计数）。
 type SelectorHealthView struct {
-	Channel      string  `json:"channel"`
+	GroupCode    string  `json:"group_code"`
 	Field        string  `json:"field"`
 	Attempts     uint64  `json:"attempts"`
 	Hits         uint64  `json:"hits"`
@@ -143,9 +143,9 @@ func (s *SelectorHealthService) Ingest(ctx context.Context, rep SelectorHealthRe
 	if s.repo == nil {
 		return nil, ErrSelectorHealthRepoNotReady
 	}
-	if !selectorHealthChannelRe.MatchString(rep.Channel) {
+	if !selectorHealthChannelRe.MatchString(rep.GroupCode) {
 		return nil, fmt.Errorf("%w: channel %q 形状非法（小写字母数字 + _/-，≤32）",
-			ErrSelectorHealthInvalidReport, rep.Channel)
+			ErrSelectorHealthInvalidReport, rep.GroupCode)
 	}
 	if len(rep.Items) == 0 {
 		return nil, fmt.Errorf("%w: items 为空（空上报不产生任何信息，只会掩盖「扩展侧没采集」）",
@@ -175,7 +175,7 @@ func (s *SelectorHealthService) Ingest(ctx context.Context, rep SelectorHealthRe
 				ErrSelectorHealthInvalidReport, it.Field, it.Hits, it.Attempts)
 		}
 		deltas = append(deltas, repository.SelectorHealthDelta{
-			Channel:    rep.Channel,
+			GroupCode:  rep.GroupCode,
 			Field:      it.Field,
 			Attempts:   clampDelta(it.Attempts),
 			Hits:       clampDelta(it.Hits),
@@ -190,7 +190,7 @@ func (s *SelectorHealthService) Ingest(ctx context.Context, rep SelectorHealthRe
 	if err != nil {
 		return nil, err
 	}
-	return s.views(ctx, rows, rep.Channel), nil
+	return s.views(ctx, rows, rep.GroupCode), nil
 }
 
 // List 运营面读数（全渠道）。
@@ -210,12 +210,14 @@ func (s *SelectorHealthService) views(ctx context.Context, rows []model.BridgeSe
 	threshold := s.Threshold(ctx)
 	now := s.now()
 	out := make([]SelectorHealthView, 0, len(rows))
+	channel = normalizeServiceGroupCode(channel)
 	for _, r := range rows {
-		if channel != "" && r.Channel != channel {
+		groupCode := normalizeServiceGroupCode(r.GroupCode)
+		if channel != "" && groupCode != channel {
 			continue
 		}
 		out = append(out, SelectorHealthView{
-			Channel:      r.Channel,
+			GroupCode:    groupCode,
 			Field:        r.Field,
 			Attempts:     r.Attempts,
 			Hits:         r.Hits,

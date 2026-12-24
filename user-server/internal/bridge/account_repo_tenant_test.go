@@ -158,7 +158,7 @@ func TestBridgeAccountRepository_OwnershipConflictKeepsOwner(t *testing.T) {
 	}
 
 	var row model.BridgeAccount
-	if err := db.WithContext(ctx).Where("channel = ? AND account_id = ?", "douyin", "acc-owned").
+	if err := db.WithContext(ctx).Where("group_code = ? AND account_id = ?", "sagex", "acc-owned").
 		First(&row).Error; err != nil {
 		t.Fatalf("回读失败: %v", err)
 	}

@@ -352,10 +352,10 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 	// 一账号一码：每个账号各自持有自己的码，同渠道（13）的两个账号不共用。
 	accounts := []model.ChannelAccount{
 		// 账号 11：当前码 code-a，在途旧码 in-flight-a 仍有效
-		{ID: 11, TenantID: 7, ChannelID: 11, IdentifyCode: "code-a", PrevCode: "in-flight-a", PrevValidUntil: &future, DataScope: "{}"},
-		{ID: 12, TenantID: 7, ChannelID: 12, IdentifyCode: "code-b", DataScope: "{}"},
-		{ID: 13, TenantID: 7, ChannelID: 13, IdentifyCode: "shared-one", DataScope: "{}"},
-		{ID: 14, TenantID: 7, ChannelID: 13, IdentifyCode: "shared-two", DataScope: "{}"},
+		{ID: 11, TenantID: 7, IdentifyCode: "code-a", PrevCode: "in-flight-a", PrevValidUntil: &future, DataScope: "{}"},
+		{ID: 12, TenantID: 7, IdentifyCode: "code-b", DataScope: "{}"},
+		{ID: 13, TenantID: 7, IdentifyCode: "shared-one", DataScope: "{}"},
+		{ID: 14, TenantID: 7, IdentifyCode: "shared-two", DataScope: "{}"},
 	}
 	grants := []model.ChannelAccountAuthorization{
 		{TenantID: 7, UserID: 3, ChannelAccountID: 11, Role: "owner", VisibleIndustryScope: `["A"]`},

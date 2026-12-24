@@ -37,7 +37,7 @@ func (s *ReachPipelineService) EnqueueJob(ctx context.Context, req *EnqueueJobRe
 	}
 	channel := req.Channel
 	if channel == "" {
-		channel = pipe.Channel
+		channel = pipe.GroupCode
 	}
 	if !ReachChannels[channel] {
 		return nil, ErrReachInvalidChannel
@@ -65,7 +65,7 @@ func (s *ReachPipelineService) EnqueueJob(ctx context.Context, req *EnqueueJobRe
 	job := &model.ReachJob{
 
 		PipelineID: req.PipelineID,
-		Channel:    channel,
+		GroupCode:  channel,
 		CustomerID: req.CustomerID,
 		AccountID:  req.AccountID,
 		Payload:    payloadMap,

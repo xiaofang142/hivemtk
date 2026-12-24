@@ -54,6 +54,9 @@ func TestChannelCodeUnifyMigration(t *testing.T) {
 	if err := database.AutoMigrate(&model.ChannelAgentBinding{}); err != nil {
 		t.Fatalf("重建 channel_agent_bindings 失败: %v", err)
 	}
+	if err := database.Exec(`ALTER TABLE channel_agent_bindings ADD COLUMN IF NOT EXISTS channel_type varchar(32)`).Error; err != nil {
+		t.Fatalf("add legacy channel_type column: %v", err)
+	}
 	if err := NewEnumOptimizeMigration(database).Up(ctx); err != nil {
 		t.Fatalf("重建 v3.22.2 存量形态失败: %v", err)
 	}

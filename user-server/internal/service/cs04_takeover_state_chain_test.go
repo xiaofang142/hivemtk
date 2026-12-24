@@ -58,7 +58,7 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	}
 	ingress.ReleaseAIProcessingFlag(ctx, conv, fixture.scope)
 	sess, err := svc.CreateSession(ctx, &CreateSessionRequest{
-		Platform:  model.Platform(c01Channel),
+		GroupCode: string(c01Channel),
 		AccountID: c01AccountA1,
 		UserID:    sender,
 		OneID:     sender,
@@ -67,7 +67,7 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 		t.Fatalf("建会话失败: %v", err)
 	}
 	if err := svc.sessionRepo.Update(ctx, &model.CustomerSession{
-		ID: sess.ID, TenantID: sess.TenantID, SessionID: sessionKey, Platform: sess.Platform, AccountID: sess.AccountID,
+		ID: sess.ID, TenantID: sess.TenantID, SessionID: sessionKey, GroupCode: sess.GroupCode, AccountID: sess.AccountID,
 		UserID: sess.UserID, OneID: sess.OneID, Status: sess.Status, Priority: sess.Priority,
 		HandlerType: model.HandlerTypeAI, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 	}); err != nil {
@@ -115,7 +115,7 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	if inner.called != 1 {
 		t.Errorf("拍3 AI 触发应仍 1（锁拦截），实际 %d", inner.called)
 	}
-	lockedInbound, err := ingress.hubRepo.GetByEventIDInScope(ctx, ev3.Channel, c01AccountA1, conv, ev3.EventID)
+	lockedInbound, err := ingress.hubRepo.GetByEventIDInScope(ctx, ev3.GroupCode, c01AccountA1, conv, ev3.EventID)
 	if err != nil || lockedInbound == nil || lockedInbound.Direction != "inbound" || lockedInbound.Status != "received" || lockedInbound.Content != ev3.Content {
 		t.Fatalf("人工锁期客户消息必须完整持久化，实际 %+v，错误 %v", lockedInbound, err)
 	}

@@ -31,7 +31,7 @@ func TestReclaimOutboundSweep(t *testing.T) {
 	mk := func(status string, age time.Duration, claimedAge time.Duration, attempts int, extra model.JSONMap) model.MessageHub {
 		seq++
 		row := model.MessageHub{
-			TenantID: 1, Platform: "taobao", AccountID: "reclaim-sweep-acc", Direction: "outbound",
+			TenantID: 1, GroupCode: "taobao", AccountID: "reclaim-sweep-acc", Direction: "outbound",
 			Status: status, MsgType: "text", SenderID: "reclaim-sweep-acc", ReceiverID: "reclaim-sweep-peer",
 			Content: "回收巡检样本", ConversationID: "reclaim-sweep-conv",
 			MsgID:        fmt.Sprintf("reclaim-sweep-%s-%d-%d", status, seq, time.Now().UnixNano()),

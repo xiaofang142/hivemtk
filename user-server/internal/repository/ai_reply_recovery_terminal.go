@@ -58,19 +58,19 @@ func (r *AIReplyRecoveryRepository) HasTerminalAIResult(ctx context.Context, pla
 }
 
 func (r *AIReplyRecoveryRepository) closeStaleTerminalReceipt(ctx context.Context, scope *model.ReplyMessageScope, receipt *model.ReplyMessageReceipt, hub *model.MessageHub) (bool, error) {
-	if scope.Platform != hub.Platform || scope.AccountID != hub.AccountID || scope.ConversationID != hub.ConversationID {
+	if scope.GroupCode != hub.GroupCode || scope.AccountID != hub.AccountID || scope.ConversationID != hub.ConversationID {
 		return false, errors.New("recovery receipt identity mismatch")
 	}
 	var dispositions int64
 	err := r.database.WithContext(ctx).Model(&model.ConversationMessageDisposition{}).
-		Scopes(groupCodeScope(scope.Platform)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", scope.TenantID, scope.CanonicalAccountID, hub.ConversationID, hub.MsgID, []string{"skipped", "replied", "merged"}).
+		Scopes(groupCodeScope(scope.GroupCode)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", scope.TenantID, scope.CanonicalAccountID, hub.ConversationID, hub.MsgID, []string{"skipped", "replied", "merged"}).
 		Count(&dispositions).Error
 	if err != nil {
 		return false, err
 	}
 	terminal := dispositions > 0
 	if !terminal {
-		terminal, err = r.HasTerminalAIResult(ctx, hub.Platform, hub.AccountID, hub.ConversationID, hub.MsgID)
+		terminal, err = r.HasTerminalAIResult(ctx, hub.GroupCode, hub.AccountID, hub.ConversationID, hub.MsgID)
 		if err != nil {
 			return false, err
 		}

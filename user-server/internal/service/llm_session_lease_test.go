@@ -87,11 +87,11 @@ func newLeaseFixture(t *testing.T) (*LLMSessionLeaseService, *fakeLLMSessionLock
 	locks := &fakeLLMSessionLock{values: map[string]string{}, expires: map[string]time.Time{}}
 	state := &fakeLLMSessionStateStore{item: &model.LLMSessionState{
 		ID: 42, TenantID: 7, Version: 2, RetentionMode: model.LLMSessionRetentionNative,
-		Platform: "telegram", ChannelAccountID: 3, LLMConversationID: "llmconv-1", ScopeHash: "scope-1", BusLLMSessionIDBlind: "blind-1",
+		GroupCode: "telegram", ChannelAccountID: 3, LLMConversationID: "llmconv-1", ScopeHash: "scope-1", BusLLMSessionIDBlind: "blind-1",
 		ExecutionScenarioID: "sales_generate", Provider: "openai", Model: "gpt-test", Protocol: "responses", Region: "global",
 	}}
 	query := repository.LLMSessionStateQuery{
-		Platform: "telegram", ChannelAccountID: 3, LLMConversationID: "llmconv-1", ScopeHash: "scope-1",
+		GroupCode: "telegram", ChannelAccountID: 3, LLMConversationID: "llmconv-1", ScopeHash: "scope-1",
 		BlindIndexes: []string{"blind-1"}, ExecutionScenarioID: "sales_generate",
 		Provider: "openai", Model: "gpt-test", Protocol: "responses", Region: "global",
 	}

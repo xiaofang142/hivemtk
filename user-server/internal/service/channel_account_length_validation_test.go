@@ -33,7 +33,7 @@ func TestChannelAccountCreateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
 }
 
 func TestChannelAccountUpdateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
-	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 3, Name: "old"}}
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, Name: "old"}}
 	channels := newMemChannelRepo()
 	channels.byID[3] = &model.Channel{ID: 3, TenantID: 7, Code: "custom"}
 	svc := &channelAccountService{repo: repo, channels: NewChannelMasterServiceWithRepo(channels)}

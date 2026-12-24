@@ -62,7 +62,7 @@ func SupplyChainNotificationEvidenceCurrent(
 		if message == nil || message.TenantID != tenantID || message.ID == 0 || message.RecalledAt != nil ||
 			message.Direction != "inbound" || message.AccountID != accountID ||
 			message.ConversationID != sessionID || message.SenderID != authorID ||
-			strings.TrimSpace(message.Platform) == "" || strings.TrimSpace(message.MsgID) == "" {
+			strings.TrimSpace(message.GroupCode) == "" || strings.TrimSpace(message.MsgID) == "" {
 			return false, nil
 		}
 		return true, nil

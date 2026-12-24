@@ -46,7 +46,7 @@ func f4QQLoadHub(t *testing.T, db *gorm.DB, msgID string, waitMediaURL bool) f4Q
 	var err error
 	for {
 		hub = model.MessageHub{}
-		err = db.Where("platform = ? AND msg_id = ?", "qq", msgID).First(&hub).Error
+		err = db.Where("group_code = ? AND msg_id = ?", "sagex", msgID).First(&hub).Error
 		if err == nil && (!waitMediaURL || hub.MediaURL != "") {
 			break
 		}

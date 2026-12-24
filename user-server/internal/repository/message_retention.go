@@ -297,7 +297,7 @@ func (r *MessageRetentionRepository) purgeSessionIDs(ctx context.Context, db *go
 
 		var conversations []model.InboxConversation
 		if err := db.WithContext(ctx).Unscoped().Model(&model.InboxConversation{}).
-			Select("platform, account_id, customer_id").
+			Select("group_code, account_id, customer_id").
 			Where("tenant_id = ? AND conversation_id IN ? AND customer_id <> ''", tenantID, conversationIDs).
 			Find(&conversations).Error; err != nil {
 			return nil, err
@@ -305,7 +305,7 @@ func (r *MessageRetentionRepository) purgeSessionIDs(ctx context.Context, db *go
 		pairs := map[string]struct{}{}
 		customers := map[string]struct{}{}
 		for _, conv := range conversations {
-			pairs[conv.Platform+"\x00"+conv.AccountID] = struct{}{}
+			pairs[conv.GroupCode+"\x00"+conv.AccountID] = struct{}{}
 			customers[conv.CustomerID] = struct{}{}
 		}
 		if len(customers) > 0 {
@@ -315,13 +315,13 @@ func (r *MessageRetentionRepository) purgeSessionIDs(ctx context.Context, db *go
 			}
 			var sessions []model.CustomerSession
 			if err := db.WithContext(ctx).Unscoped().Model(&model.CustomerSession{}).
-				Select("session_id, platform, account_id, user_id").
+				Select("session_id, group_code, account_id, user_id").
 				Where("tenant_id = ? AND user_id IN ?", tenantID, customerIDs).
 				Find(&sessions).Error; err != nil {
 				return nil, err
 			}
 			for _, session := range sessions {
-				if _, ok := pairs[string(session.Platform)+"\x00"+session.AccountID]; ok {
+				if _, ok := pairs[string(session.GroupCode)+"\x00"+session.AccountID]; ok {
 					add(session.SessionID)
 				}
 			}

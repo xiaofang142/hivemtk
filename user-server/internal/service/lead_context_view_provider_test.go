@@ -112,7 +112,7 @@ func TestNewLeadContextViewProvider_BuildsGroupViewWithCanonicalSession(t *testi
 	if view == nil || scope == nil || view2 == nil || scope2 == nil {
 		t.Fatal("provider 必须同时返回快照与作用域")
 	}
-	if scope.Platform != "telegram" || scope.ChannelAccountID != 3 || scope.GroupID != "group-1" ||
+	if scope.GroupCode != "telegram" || scope.ChannelAccountID != 3 || scope.GroupID != "group-1" ||
 		scope.ConversationID != "conv-1" || scope.StablePeerID != "u1" || !scope.IsGroup {
 		t.Fatalf("作用域必须来自权威字段: %+v", scope)
 	}

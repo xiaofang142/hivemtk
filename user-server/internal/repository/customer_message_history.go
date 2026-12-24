@@ -48,12 +48,12 @@ type CustomerMessageWindow struct {
 func customerConversation(ctx context.Context, database *gorm.DB, origin *model.MessageHub) (*gorm.DB, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tenant.IsSystemScope(ctx) || origin == nil || tid != origin.TenantID || origin.Direction != "inbound" ||
-		strings.TrimSpace(origin.AccountID) == "" || strings.TrimSpace(origin.Platform) == "" || strings.TrimSpace(origin.SenderID) == "" ||
+		strings.TrimSpace(origin.AccountID) == "" || strings.TrimSpace(origin.GroupCode) == "" || strings.TrimSpace(origin.SenderID) == "" ||
 		strings.TrimSpace(origin.ConversationID) == "" || (origin.IsGroup && strings.TrimSpace(origin.GroupID) == "") {
 		return nil, ErrMessageHubHistoryScope
 	}
 	query := database.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(groupCodeScope(origin.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND is_group = ?", tid, origin.AccountID, origin.ConversationID, origin.IsGroup)
+		Scopes(groupCodeScope(origin.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND is_group = ?", tid, origin.AccountID, origin.ConversationID, origin.IsGroup)
 	if origin.IsGroup {
 		return query.Where("group_id = ?", origin.GroupID), nil
 	}

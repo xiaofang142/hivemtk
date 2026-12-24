@@ -14,7 +14,7 @@ import (
 )
 
 func TestXCRM19AccountAloneCannotIdentifyBuyer(t *testing.T) {
-	sessions := []*model.CustomerSession{{AccountID: "store", Platform: "telegram", UserID: "77", OneID: "person"}}
+	sessions := []*model.CustomerSession{{AccountID: "store", GroupCode: "telegram", UserID: "77", OneID: "person"}}
 	orders := map[string][]*model.Order{"store": {
 		{ID: "other", AccountID: "store", TgID: 88, Price: "900"},
 		{ID: "missing", AccountID: "store", Price: "100"},
@@ -29,7 +29,7 @@ func TestXCRM19AccountAloneCannotIdentifyBuyer(t *testing.T) {
 func TestXCRM19RejectNameOnlyLookup(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ExternalOrder{})
 	ctx := tenant.WithTenantID(context.Background(), 1)
-	if err := database.Create(&model.ExternalOrder{OrderID: "not-mine", Platform: "tiktok", UserName: "Alex"}).Error; err != nil {
+	if err := database.Create(&model.ExternalOrder{OrderID: "not-mine", GroupCode: "tiktok", UserName: "Alex"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	orders, err := repository.NewExternalOrderRepository().GetByCustomer(ctx, "", "Alex")
@@ -121,16 +121,16 @@ func TestXCRM19ScopedOrdersPage(t *testing.T) {
 	buyer := model.Customer{ID: "buyer", UnifiedID: "one", SourceChannel: "tiktok", SourceAccountID: "shop-a", Name: "Alex"}
 	for _, row := range []any{
 		&buyer,
-		&model.CustomerChannel{OneID: buyer.UnifiedID, Channel: "tiktok", AccountID: "shop-a", ChannelUserID: "user-1"},
-		&model.CustomerChannel{OneID: "other", Channel: "tiktok", AccountID: "shop-a", ChannelUserID: "user-2"},
-		&model.CustomerChannel{OneID: "another", Channel: "tiktok", AccountID: "shop-b", ChannelUserID: "user-1"},
+		&model.CustomerChannel{OneID: buyer.UnifiedID, GroupCode: "tiktok", AccountID: "shop-a", ChannelUserID: "user-1"},
+		&model.CustomerChannel{OneID: "other", GroupCode: "tiktok", AccountID: "shop-a", ChannelUserID: "user-2"},
+		&model.CustomerChannel{OneID: "another", GroupCode: "tiktok", AccountID: "shop-b", ChannelUserID: "user-1"},
 	} {
 		if err := database.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i := 0; i < 55; i++ {
-		order := model.ExternalOrder{OrderID: fmt.Sprintf("order-%02d", i), Platform: "tiktok", SourceAccountID: "shop-a", UserID: "user-1", UserName: "Alex", TotalAmount: 100}
+		order := model.ExternalOrder{OrderID: fmt.Sprintf("order-%02d", i), GroupCode: "tiktok", SourceAccountID: "shop-a", UserID: "user-1", UserName: "Alex", TotalAmount: 100}
 		switch i {
 		case 51:
 			order.UserID = ""
@@ -189,8 +189,8 @@ func TestXCRM18MergedCommerceRetainsSourceAccount(t *testing.T) {
 		for _, row := range []any{
 			&model.Opportunity{ID: origin.ID, Code: origin.ID, CustomerID: origin.ID, OneID: origin.UnifiedID},
 			&model.Opportunity{ID: "moved-" + origin.ID, Code: "moved-" + origin.ID, CustomerID: primary.ID, OneID: origin.UnifiedID},
-			&model.CustomerChannel{Channel: "tiktok", AccountID: origin.SourceAccountID, ChannelUserID: origin.ID, OneID: primary.UnifiedID},
-			&model.ExternalOrder{OrderID: origin.ID, Platform: "tiktok", SourceAccountID: origin.SourceAccountID, UserID: origin.ID},
+			&model.CustomerChannel{GroupCode: "tiktok", AccountID: origin.SourceAccountID, ChannelUserID: origin.ID, OneID: primary.UnifiedID},
+			&model.ExternalOrder{OrderID: origin.ID, GroupCode: "tiktok", SourceAccountID: origin.SourceAccountID, UserID: origin.ID},
 		} {
 			if err := database.Create(row).Error; err != nil {
 				t.Fatal(err)
@@ -289,7 +289,7 @@ func TestXCRM19VerifiedSessionOrdersAndEmptyState(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Customer{}, &model.CustomerChannel{}, &model.CustomerSession{}, &model.ExternalOrder{}, &model.Order{})
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	buyer := model.Customer{ID: "buyer", UnifiedID: "one", SourceChannel: "telegram", SourceAccountID: "shop"}
-	session := model.CustomerSession{SessionID: "session", AccountID: "shop", Platform: "telegram", UserID: "77", OneID: buyer.UnifiedID}
+	session := model.CustomerSession{SessionID: "session", AccountID: "shop", GroupCode: "telegram", UserID: "77", OneID: buyer.UnifiedID}
 	for _, row := range []any{&buyer, &session} {
 		if err := database.Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -319,7 +319,7 @@ func TestXCRM19VerifiedSessionOrdersAndEmptyState(t *testing.T) {
 	if count := orders.CountByUnifiedID(ctx, buyer.UnifiedID); count != 1 {
 		t.Errorf("同一买家汇总应只含本人订单，得到 %d", count)
 	}
-	if err := database.Create(&model.CustomerSession{SessionID: "ambiguous", AccountID: "shop", Platform: "telegram", UserID: "77", OneID: "other"}).Error; err != nil {
+	if err := database.Create(&model.CustomerSession{SessionID: "ambiguous", AccountID: "shop", GroupCode: "telegram", UserID: "77", OneID: "other"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	page, err = CustomerOrders(ctx, scope, buyer.ID, 1, 50)

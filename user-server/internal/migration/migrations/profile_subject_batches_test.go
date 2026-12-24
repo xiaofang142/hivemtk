@@ -14,7 +14,7 @@ import (
 func TestProfileSubjectBatchesMigrationReappliesAndKeepsData(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 7)
 	database := testutil.NewTestDB(t, &model.MessageHub{}).WithContext(ctx)
-	hub := model.MessageHub{TenantID: 7, Platform: "qq", AccountID: "41", MsgID: "profile-batch-migration", ConversationID: "room", Direction: "inbound", MsgType: model.MsgTypeText, Content: "hello", CreatedAt: time.Now()}
+	hub := model.MessageHub{TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: "profile-batch-migration", ConversationID: "room", Direction: "inbound", MsgType: model.MsgTypeText, Content: "hello", CreatedAt: time.Now()}
 	if err := database.Create(&hub).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -81,7 +81,7 @@ func (p *defaultAgentContextFactsProvider) Load(ctx context.Context, in *Incomin
 	facts := &AgentContextFacts{
 		SharedBusiness: []agentcontext.BusinessFact{},
 	}
-	platform := strings.TrimSpace(string(in.Platform))
+	platform := strings.TrimSpace(string(in.GroupCode))
 	subjectType, subjectID := contextFactSubject(in)
 
 	facts.Customer = p.loadCustomer(ctx, in, platform, tid, uint(accountID), subjectType, subjectID)
@@ -246,7 +246,7 @@ func (p *defaultAgentContextFactsProvider) loadConversationFacts(
 	if p.conversation == nil || platform == "" || accountID == 0 {
 		return facts, participants
 	}
-	scope := ConversationContextScope{Platform: platform, IsGroup: in.IsGroup, GroupID: in.GroupID}
+	scope := ConversationContextScope{GroupCode: platform, IsGroup: in.IsGroup, GroupID: in.GroupID}
 	externalID := in.ConversationID
 	if in.IsGroup {
 		externalID = in.GroupID

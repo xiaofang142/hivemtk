@@ -8,7 +8,7 @@ import (
 
 func TestReplyPolicy_AllGenerationPathsPreserveNecessaryFacts(t *testing.T) {
 	e := &SalesEngine{}
-	req := &SalesRequest{UserMessage: "部署需要什么配置、如何备份以及费用条件？", Platform: "douyin", Config: &SalesEngineConfig{Persona: "合成助手"}}
+	req := &SalesRequest{UserMessage: "部署需要什么配置、如何备份以及费用条件？", GroupCode: "douyin", Config: &SalesEngineConfig{Persona: "合成助手"}}
 	prompts := map[string]string{
 		"普通系统提示": e.plainDispatchSystemPrompt(context.Background(), req, "zh", nil),
 		"工具系统提示": buildAgentSystemPrompt("合成助手", nil, nil, nil, nil, nil, ""),

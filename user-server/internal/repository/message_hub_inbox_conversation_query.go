@@ -24,14 +24,14 @@ const inboxGroupConvPredicate = `(
 	EXISTS (
 		SELECT 1 FROM message_hub mh
 		WHERE mh.conversation_id = inbox_conversations.conversation_id
-		  AND mh.platform = inbox_conversations.platform
+		  AND mh.group_code = inbox_conversations.group_code
 		  AND mh.account_id = inbox_conversations.account_id
 		  AND mh.tenant_id = inbox_conversations.tenant_id
 		  AND (mh.is_group = true OR COALESCE(mh.group_id, '') <> '')
 	)
 	OR (
 		SELECT COUNT(DISTINCT c2.customer_id) FROM inbox_conversations c2
-		WHERE c2.platform = inbox_conversations.platform
+		WHERE c2.group_code = inbox_conversations.group_code
 		  AND c2.account_id = inbox_conversations.account_id
 		  AND c2.tenant_id = inbox_conversations.tenant_id
 		  AND c2.conversation_id = inbox_conversations.conversation_id
@@ -595,8 +595,8 @@ func (r *InboxConversationRepository) getStats(ctx context.Context, validStatuse
 	}
 	var pcs []pc
 	scope(r.db.WithContext(ctx).Model(&model.InboxConversation{})).
-		Select("platform AS platform, COUNT(*) AS c").
-		Group("platform").Scan(&pcs)
+		Select("group_code AS platform, COUNT(*) AS c").
+		Group("group_code").Scan(&pcs)
 	for _, p := range pcs {
 		stats.ByPlatform[p.Platform] = p.C
 	}

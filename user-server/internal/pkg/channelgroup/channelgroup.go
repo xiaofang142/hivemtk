@@ -222,6 +222,9 @@ func LegacyChannelGroupCode(channelCode string) string {
 	if mapped, ok := ResolveLegacyChannelGroupCode(channelCode); ok {
 		return mapped
 	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(channelCode)), "sagex") {
+		return CodeSageX
+	}
 	return CodeCustom
 }
 

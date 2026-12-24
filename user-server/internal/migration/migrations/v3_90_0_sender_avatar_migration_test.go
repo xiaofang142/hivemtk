@@ -73,7 +73,7 @@ func TestSenderAvatarMigration(t *testing.T) {
 		t.Fatalf("清空: %v", err)
 	}
 	if err := database.Create(&model.MessageHub{
-		Platform: "telegram", AccountID: "acc-av-mig-1", MsgID: "mh-av-mig-1",
+		GroupCode: "telegram", AccountID: "acc-av-mig-1", MsgID: "mh-av-mig-1",
 		ConversationID: "conv-av-mig-1", Direction: "inbound", Status: "received",
 		MsgType: "text", Content: "x",
 	}).Error; err != nil {

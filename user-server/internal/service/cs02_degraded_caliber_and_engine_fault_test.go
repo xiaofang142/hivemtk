@@ -78,7 +78,7 @@ func TestCS02_ModelEmptyReply_DegradedRowCaliber(t *testing.T) {
 		&ParsedPayload{EventID: evt, Sender: cs02CustEmpty, Content: c01Question},
 		c01InboundHub(evt, cs02ConvEmpty, cs02CustEmpty, c01AccountA1, c01Question),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cs02CustEmpty, Content: c01Question, MessageID: evt,
 		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 
@@ -133,7 +133,7 @@ func TestCS02_Douyin_EngineFault_L3FallbackTransferToHuman(t *testing.T) {
 		&ParsedPayload{EventID: evt, Sender: cs02CustFault, Content: c01Question},
 		c01InboundHub(evt, cs02ConvFault, cs02CustFault, c01AccountA1, c01Question),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cs02CustFault, Content: c01Question, MessageID: evt,
 		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 
@@ -144,7 +144,7 @@ func TestCS02_Douyin_EngineFault_L3FallbackTransferToHuman(t *testing.T) {
 
 	// L3 转人工落库：会话 waiting+human，原因可查。
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.Status != model.SessionStatusWaiting {
@@ -199,7 +199,7 @@ func TestCS02_Douyin_EngineFault_L1BackupHandleRecovers(t *testing.T) {
 		&ParsedPayload{EventID: evt, Sender: cs02CustFaultL1, Content: c01Question},
 		c01InboundHub(evt, cs02ConvFaultL1, cs02CustFaultL1, c01AccountA1, c01Question),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cs02CustFaultL1, Content: c01Question, MessageID: evt,
 		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 
@@ -218,7 +218,7 @@ func TestCS02_Douyin_EngineFault_L1BackupHandleRecovers(t *testing.T) {
 		t.Errorf("L1 兜回的模型回复不是降级轮，不得带 degraded 标记: %v", out[0].Extra["degraded"])
 	}
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.Status == model.SessionStatusWaiting || sess.HandlerType == model.HandlerTypeHuman {

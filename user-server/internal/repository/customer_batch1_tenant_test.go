@@ -168,7 +168,7 @@ func TestChannelOverviewUpsert_FirstBindKeepsPrimary(t *testing.T) {
 
 	first := &model.CustomerChannel{
 		OneID:         "one-batch1",
-		Channel:       "telegram",
+		GroupCode:     "telegram",
 		ChannelUserID: "tg-1",
 		IsPrimary:     true,
 	}
@@ -191,7 +191,7 @@ func TestChannelOverviewUpsert_FirstBindKeepsPrimary(t *testing.T) {
 	// 重复绑定：同一行被更新，不新增；is_primary 显式降级要生效
 	second := &model.CustomerChannel{
 		OneID:         "one-batch1",
-		Channel:       "telegram",
+		GroupCode:     "telegram",
 		ChannelUserID: "tg-2",
 		IsPrimary:     false,
 	}
@@ -214,7 +214,7 @@ func TestChannelOverviewUpsert_FirstBindKeepsPrimary(t *testing.T) {
 	}
 
 	// 另一租户绑同一个 one_id+channel：各存一份
-	other := &model.CustomerChannel{OneID: "one-batch1", Channel: "telegram", ChannelUserID: "tg-b"}
+	other := &model.CustomerChannel{OneID: "one-batch1", GroupCode: "telegram", ChannelUserID: "tg-b"}
 	if err := repo.UpsertCustomerChannel(b1Ctx(b1TenantB), other); err != nil {
 		t.Fatalf("别租户绑定失败: %v", err)
 	}

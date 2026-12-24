@@ -22,7 +22,7 @@ import (
 func seedOrphanHubRow(t *testing.T, database *gorm.DB, msgID, account, status string, age time.Duration) uint {
 	t.Helper()
 	row := &model.MessageHub{
-		Platform:       "tg",
+		GroupCode:      "telegram",
 		MsgID:          msgID,
 		Direction:      "outbound",
 		AccountID:      account,
@@ -69,12 +69,12 @@ func TestSettleOrphanOutboundDoesNotFlipDeliveredRow(t *testing.T) {
 		t.Fatalf("造 claimed_at 失败: %v", err)
 	}
 
-	groups, err := repo.ListOrphanOutboundGroups(ctx, []string{"tg"}, 30*time.Second)
+	groups, err := repo.ListOrphanOutboundGroups(ctx, []string{"telegram"}, 30*time.Second)
 	if err != nil {
 		t.Fatalf("ListOrphanOutboundGroups: %v", err)
 	}
-	if len(groups) != 1 || groups[0].Platform != "tg" || groups[0].AccountID != account || groups[0].Rows != 2 {
-		t.Fatalf("孤儿分组=%+v，want tg/%s 共 2 行", groups, account)
+	if len(groups) != 1 || groups[0].Platform != "telegram" || groups[0].AccountID != account || groups[0].Rows != 2 {
+		t.Fatalf("孤儿分组=%+v，want telegram/%s 共 2 行", groups, account)
 	}
 
 	// 精确插入竞态窗口：结算的 SELECT 已经取到 id，UPDATE 尚未发出时，

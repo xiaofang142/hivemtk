@@ -61,15 +61,15 @@ func (m *InboxOrderNormalizeMigration) Up(ctx context.Context) error {
 			    ELSE NULL
 			END
 			FROM (
-			    SELECT DISTINCT ON (tenant_id, platform, account_id, conversation_id)
-			           tenant_id, platform, account_id, conversation_id, client_seq, seq_derived
+			    SELECT DISTINCT ON (tenant_id, group_code, account_id, conversation_id)
+			           tenant_id, group_code, account_id, conversation_id, client_seq, seq_derived
 			    FROM message_hub
 			    WHERE deleted_at IS NULL
-			    ORDER BY tenant_id, platform, account_id, conversation_id,
+			    ORDER BY tenant_id, group_code, account_id, conversation_id,
 			             COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq, 0) DESC, id DESC
 			) AS mh
 			WHERE ic.tenant_id = mh.tenant_id
-			  AND ic.platform = mh.platform
+			  AND ic.group_code = mh.group_code
 			  AND ic.account_id = mh.account_id
 			  AND ic.conversation_id = mh.conversation_id
 		`).Error; err != nil {

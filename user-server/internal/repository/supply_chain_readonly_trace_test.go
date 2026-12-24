@@ -128,7 +128,7 @@ func newSupplyChainReadonlyTraceFixture(t *testing.T) supplyChainReadonlyTraceFi
 	createSupplyChainReadonlyTraceRows(t, database, ctx, &accounts[0], &accounts[1])
 
 	hub := model.MessageHub{
-		TenantID: tenantID, Platform: "feishu", MsgID: fixture.hubMessageID, AccountID: "acc-71",
+		TenantID: tenantID, GroupCode: "feishu", MsgID: fixture.hubMessageID, AccountID: "acc-71",
 		ConversationID: "conv-71", Direction: "inbound", Status: "received", MsgType: "text",
 		Content: "secret-hub-content-71", SenderID: "secret-sender-71", SenderName: "secret-sender-name-71",
 		TraceID: "trace-71", SentAt: now,
@@ -138,7 +138,7 @@ func newSupplyChainReadonlyTraceFixture(t *testing.T) supplyChainReadonlyTraceFi
 
 	decoyCtx := tenant.OnlyTenant(context.Background(), 72)
 	decoyHub := model.MessageHub{
-		TenantID: 72, Platform: "wecom", MsgID: fixture.hubMessageID, AccountID: "acc-92",
+		TenantID: 72, GroupCode: "wecom", MsgID: fixture.hubMessageID, AccountID: "acc-92",
 		ConversationID: "conv-92", Direction: "inbound", Status: "received", MsgType: "text",
 		Content: "secret-cross-tenant-content-72", SentAt: now,
 	}
@@ -278,7 +278,7 @@ func newSupplyChainReadonlyTraceFixture(t *testing.T) supplyChainReadonlyTraceFi
 	createSupplyChainReadonlyTraceRows(t, database, ctx, &operationLog)
 	messageTrace := model.MessageTrace{
 		TenantID: tenantID, TraceID: "trace-71", ConversationID: "conv-71", AccountID: "acc-71",
-		Channel: "feishu", Node: "dispatch", NodeOrder: 1, Direction: "inbound", MsgID: fixture.hubMessageID,
+		GroupCode: "feishu", Node: "dispatch", NodeOrder: 1, Direction: "inbound", MsgID: fixture.hubMessageID,
 		Input: "secret-trace-input-71", Output: "secret-trace-output-71", Expected: "secret-expected-71",
 		Status: "ok", Abnormal: "secret-abnormal-71", Error: "secret-error-71", DurationMs: 15, CreatedAt: now,
 	}
@@ -314,7 +314,7 @@ func newSupplyChainReadonlyTraceFixture(t *testing.T) supplyChainReadonlyTraceFi
 	}
 	decoyTrace := model.MessageTrace{
 		TenantID: 72, TraceID: "trace-72", ConversationID: "conv-92", AccountID: "acc-92",
-		Channel: "wecom", Node: "dispatch", MsgID: fixture.hubMessageID, Status: "ok", CreatedAt: now,
+		GroupCode: "wecom", Node: "dispatch", MsgID: fixture.hubMessageID, Status: "ok", CreatedAt: now,
 	}
 	createSupplyChainReadonlyTraceRows(t, database, decoyCtx, &decoyOperation, &decoyTrace)
 	return fixture

@@ -97,7 +97,7 @@ func (s *InboxIngressService) isOutboundFragmentOfRecent(ctx context.Context, ev
 	if utf8.RuneCountInString(norm) < leadNotifyFragmentMinRunes {
 		return false
 	}
-	rows, err := s.hubRepo.ListRecentOutboundInConv(ctx, event.Channel, resolveAccountID(event),
+	rows, err := s.hubRepo.ListRecentOutboundInConv(ctx, event.GroupCode, resolveAccountID(event),
 		event.ConversationID, time.Now().Add(-InboxOutboundEchoWindow), 20)
 	if err != nil || len(rows) == 0 {
 		return false
@@ -183,7 +183,7 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 		return &IngressDecision{}, nil
 	}
 	content := strings.TrimSpace(event.Content)
-	if content == "" || event.Channel == "" {
+	if content == "" || event.GroupCode == "" {
 
 		return &IngressDecision{}, nil
 	}
@@ -197,10 +197,10 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 		accID := resolveAccountID(event)
 		if event.ConversationID != "" && accID != "" {
 
-			if _, err := s.hubRepo.GetOutgoingByPlatformMsgIDInConv(ctx, event.Channel, accID, event.ConversationID, chanMsgID); err == nil {
+			if _, err := s.hubRepo.GetOutgoingByPlatformMsgIDInConv(ctx, event.GroupCode, accID, event.ConversationID, chanMsgID); err == nil {
 				return &IngressDecision{Blocked: true, IsSelfEcho: true, Reason: "self-echo(platform msg_id exact match)"}, nil
 			}
-		} else if _, err := s.hubRepo.GetOutgoingByPlatformMsgID(ctx, event.Channel, accID, chanMsgID); err == nil {
+		} else if _, err := s.hubRepo.GetOutgoingByPlatformMsgID(ctx, event.GroupCode, accID, chanMsgID); err == nil {
 			return &IngressDecision{Blocked: true, IsSelfEcho: true, Reason: "self-echo(platform msg_id exact match)"}, nil
 		}
 	}
@@ -211,7 +211,7 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 		baseID := stripOccurrenceSuffix(event.EventID)
 		rows, err := s.hubRepo.GetByMsgIDsInScopeWithConv(
 			ctx,
-			event.Channel,
+			event.GroupCode,
 			accountID,
 			event.ConversationID,
 			[]string{baseID},
@@ -221,16 +221,16 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 		}
 	}
 
-	if ob, oerr := s.hubRepo.GetOutboundByPlatformSenderContentConv(ctx, event.Channel, event.SenderName, content, event.ConversationID); oerr == nil && ob != nil && !s.senderDefinitelyDiffers(event, ob) {
+	if ob, oerr := s.hubRepo.GetOutboundByPlatformSenderContentConv(ctx, event.GroupCode, event.SenderName, content, event.ConversationID); oerr == nil && ob != nil && !s.senderDefinitelyDiffers(event, ob) {
 		return &IngressDecision{Blocked: true, IsSelfEcho: true, Reason: "self-echo(matched outbound by platform+sender_name+content)"}, nil
 	}
 
 	if event.ConversationID != "" && s.hubRepo != nil {
 		echoWindow := InboxOutboundEchoWindow
-		if _, isBridge := bridgeChannels[string(event.Channel)]; !isBridge {
+		if _, isBridge := bridgeChannels[string(event.GroupCode)]; !isBridge {
 			echoWindow = InboxOutboundEchoWindowShort
 		}
-		rows, rerr := s.hubRepo.ListRecentOutboundInConv(ctx, event.Channel, resolveAccountID(event), event.ConversationID, time.Now().Add(-echoWindow), 20)
+		rows, rerr := s.hubRepo.ListRecentOutboundInConv(ctx, event.GroupCode, resolveAccountID(event), event.ConversationID, time.Now().Add(-echoWindow), 20)
 		if rerr == nil && len(rows) > 0 {
 			norm := normalizeEchoText(content)
 			if norm != "" {
@@ -298,7 +298,7 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 
 	claimedKey := ""
 	if s.cache != nil && chanMsgID == "" && !eventAssertsDistinctMessage(event.EventID) {
-		dedupHash := ContentHashWithSender(event.Channel, s.senderKeyForDedup(event), MediaAwareDedupInput(event.MsgType, event.MediaURL, content))
+		dedupHash := ContentHashWithSender(event.GroupCode, s.senderKeyForDedup(event), MediaAwareDedupInput(event.MsgType, event.MediaURL, content))
 		dupKey := inboxConversationKey(ctx, InboxSenderContentDedupKey+dedupHash+":", event.ConversationID, inboxScopeForEvent(event))
 		ok, derr := s.cache.SetNX(ctx, dupKey, "1", s.contentDedupWindow())
 		if derr == nil {

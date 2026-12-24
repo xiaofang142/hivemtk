@@ -338,7 +338,7 @@ func (c *WechatController) handleIncomingMessage(base context.Context, accountID
 
 	if c.ingressSvc != nil {
 		event := &model.MessageEvent{
-			Channel:        "wechat",
+			GroupCode:      "wechat",
 			ConversationID: fmt.Sprintf("wechat:%d:%s", accountID, msg.FromUserName),
 			SessionID:      fmt.Sprintf("wechat:%d:%s", accountID, msg.FromUserName),
 			EventID:        msg.DedupKey(accountID),

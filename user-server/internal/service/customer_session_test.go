@@ -57,7 +57,7 @@ func TestCustomerSessionService_CreateSession_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:   model.PlatformDouyin,
+		GroupCode:  model.PlatformDouyin,
 		AccountID:  "account_123",
 		UserID:     "user_123",
 		UserName:   "Test User",
@@ -75,8 +75,8 @@ func TestCustomerSessionService_CreateSession_Success(t *testing.T) {
 		t.Error("Expected SessionID to be set")
 	}
 
-	if session.Platform != model.PlatformDouyin {
-		t.Errorf("Expected platform douyin, got %v", session.Platform)
+	if session.GroupCode != normalizeServiceGroupCode(string(model.PlatformDouyin)) {
+		t.Errorf("Expected platform sagex, got %v", session.GroupCode)
 	}
 	if session.Status != model.SessionStatusPending {
 		t.Errorf("Expected status pending, got %v", session.Status)
@@ -89,7 +89,7 @@ func TestCustomerSessionService_GetSessions_Success(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		req := &CreateSessionRequest{
-			Platform:  model.PlatformDouyin,
+			GroupCode: model.PlatformDouyin,
 			AccountID: "account_" + string(rune('0'+i)),
 			UserID:    "user_" + string(rune('0'+i)),
 		}
@@ -114,7 +114,7 @@ func TestCustomerSessionService_GetSessionByID_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -136,7 +136,7 @@ func TestCustomerSessionService_GetSessionByID_SingleTenant(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -168,7 +168,7 @@ func TestCustomerSessionService_AssignSession_Success(t *testing.T) {
 	service.agentRepo.Create(context.Background(), agent)
 
 	sessionReq := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -194,7 +194,7 @@ func TestCustomerSessionService_AssignSession_AgentNotFound(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -224,7 +224,7 @@ func TestCustomerSessionService_AssignSession_AgentOffline(t *testing.T) {
 	service.agentRepo.Create(context.Background(), agent)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -256,7 +256,7 @@ func TestCustomerSessionService_AutoAssign_Success(t *testing.T) {
 	service.agentRepo.Create(context.Background(), agent)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -278,7 +278,7 @@ func TestCustomerSessionService_AutoAssign_NoAgents(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -295,7 +295,7 @@ func TestCustomerSessionService_SendMessage_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -340,7 +340,7 @@ func TestCustomerSessionService_GetMessages_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	sessionReq := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -373,7 +373,7 @@ func TestCustomerSessionService_UpdateSessionStatus_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -405,7 +405,7 @@ func TestCustomerSessionService_RateSession_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -447,7 +447,7 @@ func TestCustomerSessionService_TransferSession_Success(t *testing.T) {
 	service.agentRepo.Create(context.Background(), agent2)
 
 	sessionReq := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -470,7 +470,7 @@ func TestCustomerSessionService_TagSession_Success(t *testing.T) {
 	service := setupCustomerSessionService(t)
 
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -654,7 +654,7 @@ func TestAISuggestionService_GetSuggestions_Success(t *testing.T) {
 	suggestionService := NewAISuggestionService()
 
 	sessionReq := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -689,7 +689,7 @@ func TestAISuggestionService_UseSuggestion_Success(t *testing.T) {
 	suggestionService := NewAISuggestionService()
 
 	sessionReq := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "account_123",
 		UserID:    "user_123",
 	}
@@ -1017,7 +1017,7 @@ func TestAutoCloseStaleSessions_OnlyStaleActiveClosed(t *testing.T) {
 	mk := func(id string, status model.SessionStatus, lastAt *time.Time) *model.CustomerSession {
 		s := &model.CustomerSession{
 			SessionID:     "sess_" + id,
-			Platform:      model.PlatformDouyin,
+			GroupCode:     model.PlatformDouyin,
 			AccountID:     "acc1",
 			UserID:        id,
 			Status:        status,
@@ -1080,7 +1080,7 @@ func TestGetActiveByUserID_RespectsTTL(t *testing.T) {
 
 	old := &model.CustomerSession{
 		SessionID:     "sess_old",
-		Platform:      model.PlatformDouyin,
+		GroupCode:     model.PlatformDouyin,
 		AccountID:     "tg_acc",
 		UserID:        "user_X",
 		Status:        model.SessionStatusAIHandling,
@@ -1091,7 +1091,7 @@ func TestGetActiveByUserID_RespectsTTL(t *testing.T) {
 	}
 	newer := &model.CustomerSession{
 		SessionID:     "sess_new",
-		Platform:      model.PlatformDouyin,
+		GroupCode:     model.PlatformDouyin,
 		AccountID:     "tg_acc",
 		UserID:        "user_X",
 		Status:        model.SessionStatusAIHandling,
@@ -1130,7 +1130,7 @@ func TestGetActiveByOneID_CrossPlatformMerge(t *testing.T) {
 	now := time.Now()
 	web := &model.CustomerSession{
 		SessionID:     "sess_web",
-		Platform:      model.PlatformWebEmbed,
+		GroupCode:     model.PlatformWebEmbed,
 		AccountID:     "web_acc",
 		UserID:        "web_user_42",
 		OneID:         "phone:13800001234",
@@ -1167,7 +1167,7 @@ func TestGetActiveByOneID_CrossPlatformMerge(t *testing.T) {
 func TestCreateSession_StoresOneID(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 	req := &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "acc_1",
 		UserID:    "user_1",
 		OneID:     "phone:13800001234",

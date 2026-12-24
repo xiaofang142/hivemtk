@@ -43,7 +43,7 @@ func (stub *profileTagSuggestionRepositoryStub) DecideSuggestion(_ context.Conte
 func TestProfileTagSuggestionDecisionRequiresAccountWriteScope(t *testing.T) {
 	ctx := tenant.OnlyTenant(t.Context(), 7)
 	repo := &profileTagSuggestionRepositoryStub{
-		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, GroupCode: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
 	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{
@@ -58,7 +58,7 @@ func TestProfileTagSuggestionDecisionRequiresAccountWriteScope(t *testing.T) {
 func TestProfileTagSuggestionDecisionRejectsAccountPathMismatch(t *testing.T) {
 	ctx := tenant.OnlyTenant(t.Context(), 7)
 	repo := &profileTagSuggestionRepositoryStub{
-		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, GroupCode: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
 	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{
@@ -73,7 +73,7 @@ func TestProfileTagSuggestionDecisionRejectsAccountPathMismatch(t *testing.T) {
 func TestProfileTagSuggestionDecisionAllowsAuthorizedAccount(t *testing.T) {
 	ctx := tenant.OnlyTenant(t.Context(), 7)
 	repo := &profileTagSuggestionRepositoryStub{
-		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, GroupCode: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
 	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{
@@ -88,7 +88,7 @@ func TestProfileTagSuggestionDecisionAllowsAuthorizedAccount(t *testing.T) {
 func TestProfileTagSuggestionDecisionRejectsWriteWithoutManageScope(t *testing.T) {
 	ctx := tenant.OnlyTenant(t.Context(), 7)
 	repo := &profileTagSuggestionRepositoryStub{
-		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, GroupCode: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
 	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{
@@ -103,7 +103,7 @@ func TestProfileTagSuggestionDecisionRejectsWriteWithoutManageScope(t *testing.T
 func TestProfileTagSuggestionDecisionAllowsAdminScope(t *testing.T) {
 	ctx := tenant.OnlyTenant(t.Context(), 7)
 	repo := &profileTagSuggestionRepositoryStub{
-		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, GroupCode: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
 	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{scope: BusinessAccountScope{Role: model.SystemUserRoleAdmin, AllAccounts: true}})
@@ -116,7 +116,7 @@ func TestProfileTagSuggestionDecisionAllowsAdminScope(t *testing.T) {
 func TestProfileTagSuggestionDecisionRejectsNonAdminAllDataScope(t *testing.T) {
 	ctx := tenant.OnlyTenant(t.Context(), 7)
 	repo := &profileTagSuggestionRepositoryStub{
-		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, GroupCode: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
 	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{

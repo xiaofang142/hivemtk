@@ -22,7 +22,7 @@ func seedBridgeGroupOnlyFixture(t *testing.T) *model.ChannelAccount {
 		t.Fatalf("seed channel group: %v", err)
 	}
 	account := &model.ChannelAccount{
-		TenantID: 1, ChannelID: 0, GroupCode: "sagex", Name: "sagex-source",
+		TenantID: 1, GroupCode: "sagex", Name: "sagex-source",
 		IdentifyCode: "account-fixture-sagex-group", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.WithContext(systemCtx).Create(account).Error; err != nil {
@@ -88,7 +88,7 @@ func TestBridgeRequestIdentityKeepsLegacyChannelGroupCode(t *testing.T) {
 		t.Fatalf("seed legacy channel: %v", err)
 	}
 	account := &model.ChannelAccount{
-		TenantID: 1, ChannelID: channel.ID, Name: "legacy-douyin", IdentifyCode: "account-fixture-legacy-douyin-group",
+		TenantID: 1, GroupCode: "sagex", Name: "legacy-douyin", IdentifyCode: "account-fixture-legacy-douyin-group",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.WithContext(systemCtx).Create(account).Error; err != nil {
@@ -98,7 +98,7 @@ func TestBridgeRequestIdentityKeepsLegacyChannelGroupCode(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/channelbus/outbox?channel=douyin&account_id="+accountID, nil)
 	request.Header.Set("X-Channel-Identify-Code", account.IdentifyCode)
 	_, bound, err := BridgeRequestIdentity(request, "douyin", accountID)
-	if err != nil || bound == nil || bound.Channel != "douyin" || bound.GroupCode != "sagex" || bound.TenantID != 1 {
+	if err != nil || bound == nil || bound.Channel != "sagex" || bound.GroupCode != "sagex" || bound.TenantID != 1 {
 		t.Fatalf("legacy bound=%+v err=%v", bound, err)
 	}
 	if !strings.EqualFold(bound.AccountID, accountID) {

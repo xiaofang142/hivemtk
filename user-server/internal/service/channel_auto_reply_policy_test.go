@@ -20,7 +20,7 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 		{
 			name:          "default marker denylist blocks sagex event",
 			deniedMarkers: autoReplyDefaultDeniedMarkers,
-			event:         &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
+			event:         &model.MessageEvent{GroupCode: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
 			wantAllowed:   false,
 			wantReason:    "sagex_notification",
 			wantSource:    "marker:sagex",
@@ -28,14 +28,14 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 		{
 			name:          "default marker denylist allows ctx sagex context metadata",
 			deniedMarkers: autoReplyDefaultDeniedMarkers,
-			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": true}},
+			event:         &model.MessageEvent{GroupCode: "douyin", Extra: model.JSONMap{"ctx.sagex": true}},
 			wantAllowed:   true,
 			wantSource:    "default",
 		},
 		{
 			name:          "default marker denylist blocks top-level sagex with ctx metadata",
 			deniedMarkers: autoReplyDefaultDeniedMarkers,
-			event:         &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{"sagex": true, "ctx.sagex": true}},
+			event:         &model.MessageEvent{GroupCode: "personal_wx", Extra: model.JSONMap{"sagex": true, "ctx.sagex": true}},
 			wantAllowed:   false,
 			wantReason:    "sagex_notification",
 			wantSource:    "marker:sagex",
@@ -43,25 +43,25 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 		{
 			name:          "false ctx sagex is not a trusted source marker",
 			deniedMarkers: autoReplyDefaultDeniedMarkers,
-			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": false}},
+			event:         &model.MessageEvent{GroupCode: "douyin", Extra: model.JSONMap{"ctx.sagex": false}},
 			wantAllowed:   true,
 		},
 		{
 			name:          "default marker denylist allows ordinary douyin event",
 			deniedMarkers: autoReplyDefaultDeniedMarkers,
-			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"account_namespace": "channel"}},
+			event:         &model.MessageEvent{GroupCode: "douyin", Extra: model.JSONMap{"account_namespace": "channel"}},
 			wantAllowed:   true,
 		},
 		{
 			name:          "empty marker denylist allows ctx sagex event",
 			deniedMarkers: "",
-			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": true}},
+			event:         &model.MessageEvent{GroupCode: "douyin", Extra: model.JSONMap{"ctx.sagex": true}},
 			wantAllowed:   true,
 		},
 		{
 			name:          "explicit ctx marker policy blocks its presence",
 			deniedMarkers: "ctx.sagex",
-			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": false}},
+			event:         &model.MessageEvent{GroupCode: "douyin", Extra: model.JSONMap{"ctx.sagex": false}},
 			wantAllowed:   false,
 			wantReason:    "ctx.sagex_notification",
 			wantSource:    "marker:ctx.sagex",
@@ -69,21 +69,21 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 		{
 			name:          "empty marker denylist allows sagex event",
 			deniedMarkers: "",
-			event:         &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
+			event:         &model.MessageEvent{GroupCode: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
 			wantAllowed:   true,
 		},
 		{
 			name:           "channel denylist blocks configured channel",
 			deniedMarkers:  "",
 			deniedChannels: "douyin",
-			event:          &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"account_id": "1"}},
+			event:          &model.MessageEvent{GroupCode: "douyin", Extra: model.JSONMap{"account_id": "1"}},
 			wantAllowed:    false,
 			wantReason:     autoReplyReasonChannelPolicy,
 		},
 		{
 			name:          "marker takes precedence over allowed channel",
 			deniedMarkers: "sagex",
-			event:         &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
+			event:         &model.MessageEvent{GroupCode: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
 			wantAllowed:   false,
 			wantReason:    "sagex_notification",
 		},
@@ -162,11 +162,11 @@ func TestChannelAutoReplyPolicy_RecoveryPreservesTopLevelNotificationSkip(t *tes
 func TestChannelAutoReplyPolicy_ResolveUsesConfiguredPolicy(t *testing.T) {
 	restore := SetChannelAutoReplyPolicyForTest("", "")
 	t.Cleanup(restore)
-	event := &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}}
+	event := &model.MessageEvent{GroupCode: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}}
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		t.Fatalf("空 denylist 应放行，实际 reason=%q source=%q", decision.Reason, decision.Source)
 	}
-	ctxSageXEvent := &model.MessageEvent{Channel: "xiaohongshu", Extra: model.JSONMap{autoReplySageXContextMarker: true}}
+	ctxSageXEvent := &model.MessageEvent{GroupCode: "xiaohongshu", Extra: model.JSONMap{autoReplySageXContextMarker: true}}
 	if decision := ResolveChannelAutoReplyPolicy(ctxSageXEvent); !decision.Allowed {
 		t.Fatalf("空 denylist 应放行 ctx.sagex，实际 reason=%q source=%q", decision.Reason, decision.Source)
 	}
@@ -178,11 +178,11 @@ func TestChannelAutoReplyPolicy_ResolveUsesConfiguredPolicy(t *testing.T) {
 	if decision := ResolveChannelAutoReplyPolicy(ctxSageXEvent); !decision.Allowed {
 		t.Fatalf("配置 sagex 不应拒绝仅含 ctx.sagex 的上下文标记，实际 reason=%q source=%q", decision.Reason, decision.Source)
 	}
-	notification := &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{autoReplySageXMarker: true, autoReplySageXContextMarker: true}}
+	notification := &model.MessageEvent{GroupCode: "personal_wx", Extra: model.JSONMap{autoReplySageXMarker: true, autoReplySageXContextMarker: true}}
 	if decision := ResolveChannelAutoReplyPolicy(notification); decision.Allowed || decision.Reason != "sagex_notification" || decision.Source != "marker:sagex" {
 		t.Fatalf("配置后应拒绝顶层 sagex，实际 allowed=%v reason=%q source=%q", decision.Allowed, decision.Reason, decision.Source)
 	}
-	douyin := &model.MessageEvent{Channel: "douyin"}
+	douyin := &model.MessageEvent{GroupCode: "douyin"}
 	if decision := ResolveChannelAutoReplyPolicy(douyin); decision.Allowed || decision.Reason != autoReplyReasonChannelPolicy {
 		t.Fatalf("配置后应拒绝 douyin，实际 allowed=%v reason=%q", decision.Allowed, decision.Reason)
 	}

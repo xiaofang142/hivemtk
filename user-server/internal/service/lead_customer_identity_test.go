@@ -48,7 +48,7 @@ func TestLeadIdentity_ResolveCustomerStableAndSourceAccount(t *testing.T) {
 	repo := repository.NewCustomerRepository()
 	svc := &Service{custRepo: repo}
 	ctx := tenant.WithTenantID(context.Background(), 6601)
-	hub := &model.MessageHub{TenantID: 6601, Platform: "sms", AccountID: "acct-1", SenderID: "+8613800000000", SenderName: "张三", ConversationID: "conv-1", MsgID: "msg-1"}
+	hub := &model.MessageHub{TenantID: 6601, GroupCode: "sms", AccountID: "acct-1", SenderID: "+8613800000000", SenderName: "张三", ConversationID: "conv-1", MsgID: "msg-1"}
 	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
 	c1, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
 	require.NoError(t, err)

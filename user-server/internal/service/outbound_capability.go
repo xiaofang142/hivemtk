@@ -102,7 +102,7 @@ func authorizeBridgeReplySubmit(ctx context.Context, channel WebhookChannel, acc
 }
 
 func authorizeAfterSaleSubmit(ctx context.Context, req *portcontract.AfterSaleRequest) error {
-	if req == nil || req.Platform == "" {
+	if req == nil || req.GroupCode == "" {
 		err := &capregistry.SubmissionDeniedError{ReasonCode: "capability_mapping_missing"}
 		logCapabilityDenial(ctx, "aftersale", "", err)
 		return err
@@ -115,16 +115,16 @@ func authorizeAfterSaleSubmit(ctx context.Context, req *portcontract.AfterSaleRe
 		action = "aftersale.write"
 	default:
 		err := &capregistry.SubmissionDeniedError{ReasonCode: "unknown_capability"}
-		logCapabilityDenial(ctx, "aftersale", req.Platform, err)
+		logCapabilityDenial(ctx, "aftersale", req.GroupCode, err)
 		return err
 	}
-	source := capregistry.CapabilitySource{Kind: capregistry.SubmissionSourceAfterSale, Product: req.Platform, ResourceID: req.OrderID}
+	source := capregistry.CapabilitySource{Kind: capregistry.SubmissionSourceAfterSale, Product: req.GroupCode, ResourceID: req.OrderID}
 	err := defaultCapabilityResolver().Authorize(ctx, source, action, capregistry.ModeAPIAdapter, "", "", time.Now().UTC())
 	if err == nil {
 		// The legacy HTTP client uses a global URL and key, with no connection revision binding.
 		err = &capregistry.SubmissionDeniedError{ReasonCode: "execution_target_unbound"}
 	}
-	logCapabilityDenial(ctx, "aftersale", req.Platform, err)
+	logCapabilityDenial(ctx, "aftersale", req.GroupCode, err)
 	return err
 }
 

@@ -127,7 +127,7 @@ func TestAggregationWatermarkRepository_LoadBatchSinceTenantScoped(t *testing.T)
 	} {
 		row := &model.MessageHub{
 			TenantID:       spec.tenantID,
-			Platform:       "whatsapp",
+			GroupCode:      "whatsapp",
 			MsgID:          spec.msgID,
 			AccountID:      "acc",
 			Direction:      "inbound",

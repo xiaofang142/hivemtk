@@ -31,10 +31,22 @@ func (r *channelAccountUpdateRecorder) Update(_ context.Context, _, _ uint, upda
 	return nil
 }
 
+type fixedAccountGroupService struct{ code string }
+
+func (f fixedAccountGroupService) List(context.Context, uint, string, *bool) ([]dto.ChannelGroupOption, error) {
+	return nil, nil
+}
+func (f fixedAccountGroupService) GetByCode(context.Context, string) (*dto.ChannelGroupOption, error) {
+	return &dto.ChannelGroupOption{GroupCode: f.code}, nil
+}
+func (f fixedAccountGroupService) ResolveAccountGroup(context.Context, uint, string, uint) (string, error) {
+	return f.code, nil
+}
+
 func TestChannelAccountUpdate_OmittedTypePreservesLegacyValue(t *testing.T) {
-	repo := &channelAccountUpdateRecorder{memAccountRepo: memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, ChannelID: 2, Name: "业务账号", Type: "group"}}}}
-	svc := NewChannelAccountServiceWithRepo(repo)
-	if err := svc.Update(context.Background(), 18, 1, &dto.ChannelAccountSave{ChannelID: 2, Name: "业务账号"}); err != nil {
+	repo := &channelAccountUpdateRecorder{memAccountRepo: memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, GroupCode: "custom", Name: "业务账号", Type: "group"}}}}
+	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupService{code: "custom"}}
+	if err := svc.Update(context.Background(), 18, 1, &dto.ChannelAccountSave{GroupCode: "custom", Name: "业务账号"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, changed := repo.updates["type"]; changed {

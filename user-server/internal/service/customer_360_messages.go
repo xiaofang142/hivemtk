@@ -69,7 +69,7 @@ func (s *Customer360Service) verifiedMessageOrigin(ctx context.Context, customer
 		return nil, errCustomer360TenantRequired
 	}
 	origin, err := s.hubRepo.GetByMessageIdentity(ctx, &model.MessageHub{
-		Platform: customer.SourceChannel, AccountID: customer.SourceAccountID, ConversationID: customer.SourceConversationID,
+		GroupCode: customer.SourceChannel, AccountID: customer.SourceAccountID, ConversationID: customer.SourceConversationID,
 		Direction: "inbound", MsgID: customer.SourceMessageID,
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -86,15 +86,16 @@ func (s *Customer360Service) verifiedMessageOrigin(ctx context.Context, customer
 		(origin.IsGroup && (strings.TrimSpace(origin.GroupID) == "" || sender == origin.GroupID || sender == origin.ConversationID || sender == strings.TrimSpace(origin.SenderName))) {
 		return nil, nil
 	}
-	if isPersonalWechatPlatform(origin.Platform) || isPersonalWechatPlatform(customer.SourceChannel) {
-		identity, err := newPersonalWechatIdentity(ctx, origin.TenantID, origin.Platform, origin.AccountID, origin.SenderID)
+	originPlatform := messageSourcePlatform(origin)
+	if isPersonalWechatPlatform(originPlatform) || isPersonalWechatPlatform(customer.SourceChannel) {
+		identity, err := newPersonalWechatIdentity(ctx, origin.TenantID, originPlatform, origin.AccountID, origin.SenderID)
 		if err != nil {
 			return nil, nil
 		}
 		if owns, err := identity.ownsHistory(ctx, s.customerRepo, customer); err != nil || !owns {
 			return nil, err
 		}
-	} else if leadMiningUnifiedIDFor(origin.Platform, origin.AccountID, sender) != customer.UnifiedID {
+	} else if !customerMessageOriginOwned(customer, origin, sender) {
 		return nil, nil
 	}
 	return origin, nil
@@ -136,7 +137,7 @@ func customerSourceSessions(customer *model.Customer, sessions []*model.Customer
 	for _, session := range sessions {
 		if session == nil || customer.UnifiedID == "" || session.OneID != "" && session.OneID != customer.UnifiedID ||
 			session.TenantID != 0 && session.TenantID != customer.TenantID ||
-			customer.SourceChannel != "" && string(session.Platform) != customer.SourceChannel ||
+			customer.SourceChannel != "" && normalizeServiceGroupCode(string(session.GroupCode)) != normalizeServiceGroupCode(customer.SourceChannel) ||
 			merged && (customer.SourceAccountID == "" || customer.SourceChannel == "" || session.UserID == "") ||
 			customer.SourceAccountID != "" && session.AccountID != customer.SourceAccountID && (session.AccountID != "" || merged) {
 			continue
@@ -503,13 +504,13 @@ func (s *Customer360Service) readCustomerMessagePage(ctx context.Context, sessio
 				item.IsTarget = true
 				page.LocatedMessageID = item.ID
 			}
-			item.Platform, item.AccountID, item.ConversationID = origin.Platform, origin.AccountID, origin.ConversationID
+			item.GroupCode, item.AccountID, item.ConversationID = origin.GroupCode, origin.AccountID, origin.ConversationID
 			item.MessageID, item.IsGroup, item.GroupID = row.MessageID, origin.IsGroup, origin.GroupID
 			if row.Direction == "outbound" && sessionMessageDirection(item.SenderType) == "inbound" {
 				item.SenderType = "agent"
 			}
 		} else if session := bySession[row.SessionID]; session != nil {
-			item.Platform, item.AccountID = string(session.Platform), session.AccountID
+			item.GroupCode, item.AccountID = string(session.GroupCode), session.AccountID
 		}
 		page.MessageHistory = append(page.MessageHistory, item)
 	}
@@ -566,7 +567,7 @@ func customerMessageHistory(sessions []*model.CustomerSession, messageMap map[st
 				continue
 			}
 			history = append(history, &MessageHistoryItem{
-				ID: fmt.Sprintf("session:%d", message.ID), SessionID: message.SessionID, Platform: string(session.Platform), AccountID: session.AccountID,
+				ID: fmt.Sprintf("session:%d", message.ID), SessionID: message.SessionID, GroupCode: string(session.GroupCode), AccountID: session.AccountID,
 				Content: message.Content, Direction: sessionMessageDirection(message.SenderType), SenderID: message.SenderID,
 				SenderType: message.SenderType, SenderName: message.SenderName, ContentType: string(message.ContentType),
 				CreatedAt: message.CreatedAt.Format(time.DateTime), AIConfidence: message.AIConfidence,
@@ -575,4 +576,20 @@ func customerMessageHistory(sessions []*model.CustomerSession, messageMap map[st
 	}
 	sort.SliceStable(history, func(i, j int) bool { return history[i].CreatedAt > history[j].CreatedAt })
 	return history
+}
+
+func customerMessageOriginOwned(customer *model.Customer, origin *model.MessageHub, sender string) bool {
+	if customer == nil || origin == nil {
+		return false
+	}
+	if leadMiningUnifiedIDFor(origin.GroupCode, origin.AccountID, sender) == customer.UnifiedID {
+		return true
+	}
+	if strings.TrimSpace(customer.SourceChannel) == "" {
+		return false
+	}
+	if normalizeServiceGroupCode(customer.SourceChannel) != normalizeServiceGroupCode(origin.GroupCode) {
+		return false
+	}
+	return leadMiningUnifiedIDFor(customer.SourceChannel, origin.AccountID, sender) == customer.UnifiedID
 }

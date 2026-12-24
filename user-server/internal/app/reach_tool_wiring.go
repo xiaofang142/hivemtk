@@ -210,7 +210,7 @@ func (b *reachChannelAdapterBridge) Send(ctx context.Context, req *service.Reach
 	if b.adapter == nil {
 		return "", service.ErrSendChannelNotConfig
 	}
-	switch req.Channel {
+	switch req.GroupCode {
 	case "sms":
 		return b.adapter.SendSMS(ctx, req.RecipientID, req.Content, req.TemplateID, req.Params)
 	case "email":
@@ -248,7 +248,7 @@ func (b *reachChannelAdapterBridge) Send(ctx context.Context, req *service.Reach
 		}
 		return b.adapter.SendCard(ctx, subchannel, req.AccountID, req.RecipientID, req.CardID)
 	default:
-		return "", fmt.Errorf("unknown channel: %s", req.Channel)
+		return "", fmt.Errorf("unknown channel: %s", req.GroupCode)
 	}
 }
 
@@ -257,7 +257,7 @@ func toServiceReachRequest(req *tooluse.ReachSendRequest) *service.ReachSendRequ
 		return nil
 	}
 	out := &service.ReachSendRequest{
-		Channel:     req.Channel,
+		GroupCode:   req.GroupCode,
 		AccountID:   req.AccountID,
 		RecipientID: req.RecipientID,
 		CustomerID:  req.CustomerID,
@@ -289,7 +289,7 @@ func fromServiceSendResponse(resp *service.SendResponse) *tooluse.ReachSendRespo
 	out := &tooluse.ReachSendResponse{
 		Success:        resp.Success,
 		MessageID:      resp.MessageID,
-		Channel:        resp.Channel,
+		GroupCode:      resp.GroupCode,
 		AccountID:      resp.AccountID,
 		FallbackUsed:   resp.FallbackUsed,
 		PrimaryChannel: resp.PrimaryChannel,

@@ -95,7 +95,7 @@ func (s *WebhookService) annotateBridgeDMOutreachEvent(ctx context.Context, chan
 	if err != nil || row == nil || row.ID == 0 {
 		// 入队行读不到时退回独立留痕行，status 必须显式 sent，否则又会进 outbox 被发第二遍。
 		fallback := &model.MessageHub{
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			MsgID:          bridgeDMKeyShort(channel) + "_dm_outreach_" + strconv.FormatInt(time.Now().UnixNano(), 10),
 			Direction:      "outbound",

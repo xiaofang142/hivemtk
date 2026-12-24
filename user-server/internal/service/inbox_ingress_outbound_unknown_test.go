@@ -29,7 +29,7 @@ func seedUnkRow(t *testing.T, db *gorm.DB, msgID, conv, status string, tenantID 
 	t.Helper()
 	row := &model.MessageHub{
 		TenantID:       tenantID,
-		Platform:       unkPlatform,
+		GroupCode:      unkPlatform,
 		AccountID:      "acc1",
 		ConversationID: conv,
 		MsgID:          msgID,
@@ -62,7 +62,7 @@ func readUnkRow(t *testing.T, db *gorm.DB, ctx context.Context, msgID string) un
 	var got unkRow
 	result := db.WithContext(ctx).Model(&model.MessageHub{}).
 		Select("id, status, push_error, push_attempts, sent_at, claimed_at").
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id = ?", tenantID, unkPlatform, "acc1", msgID).
+		Where("tenant_id = ? AND group_code = ? AND account_id = ? AND direction = 'outbound' AND msg_id = ?", tenantID, normalizeServiceGroupCode(unkPlatform), "acc1", msgID).
 		Scan(&got)
 	if result.Error != nil || result.RowsAffected != 1 || got.ID == 0 {
 		t.Fatalf("回读 %s 应命中一行，实际 %d，错误 %v", msgID, result.RowsAffected, result.Error)
@@ -135,7 +135,7 @@ func TestUnknownRow_InvisibleToAllResendPaths(t *testing.T) {
 	seedReply := func(identity, status string, attempts int) *model.MessageHub {
 		t.Helper()
 		reply := &model.MessageHub{
-			TenantID: 1, Platform: unkPlatform, AccountID: "acc1", ConversationID: "conv-1",
+			TenantID: 1, GroupCode: unkPlatform, AccountID: "acc1", ConversationID: "conv-1",
 			MsgID: identity, MsgType: "text", Direction: "outbound", Content: "c-" + identity,
 			Status: status, PushAttempts: attempts,
 		}
@@ -320,7 +320,7 @@ func TestReconcileUnknownOutbound_TwoTargets(t *testing.T) {
 
 	var before int64
 	if err := db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND status = ?", unkPlatform, model.BridgeAckStatusUnknown).
+		Where("group_code = ? AND status = ?", normalizeServiceGroupCode(unkPlatform), model.BridgeAckStatusUnknown).
 		Count(&before).Error; err != nil {
 		t.Fatalf("计数失败: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestReconcileUnknownOutbound_TwoTargets(t *testing.T) {
 
 	var after int64
 	if err := db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND status = ?", unkPlatform, model.BridgeAckStatusUnknown).
+		Where("group_code = ? AND status = ?", normalizeServiceGroupCode(unkPlatform), model.BridgeAckStatusUnknown).
 		Count(&after).Error; err != nil {
 		t.Fatalf("计数失败: %v", err)
 	}

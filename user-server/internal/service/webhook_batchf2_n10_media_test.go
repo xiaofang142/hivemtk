@@ -157,7 +157,7 @@ settle:
 	}
 	for _, msgID := range []string{"wamid-f2-2", "wamid-f2-4"} {
 		var other model.MessageHub
-		if err := db.Where("platform = ? AND account_id = ? AND msg_id = ?", "whatsapp", f2AccountID, msgID).
+		if err := db.Where("group_code = ? AND account_id = ? AND msg_id = ?", "whatsapp", f2AccountID, msgID).
 			First(&other).Error; err != nil {
 			t.Fatalf("load hub %s: %v", msgID, err)
 		}
@@ -186,7 +186,7 @@ func f2WaitHubMediaURL(t *testing.T, db *gorm.DB, msgID string) model.MessageHub
 	var hub model.MessageHub
 	for {
 		hub = model.MessageHub{}
-		if err := db.Where("platform = ? AND account_id = ? AND msg_id = ?", "whatsapp", f2AccountID, msgID).
+		if err := db.Where("group_code = ? AND account_id = ? AND msg_id = ?", "whatsapp", f2AccountID, msgID).
 			First(&hub).Error; err == nil && hub.MediaURL != "" {
 			return hub
 		}

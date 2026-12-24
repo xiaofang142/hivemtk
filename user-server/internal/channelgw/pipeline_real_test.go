@@ -34,7 +34,7 @@ func TestPipeline_IngestBatch_RealService(t *testing.T) {
 	evs := []*model.MessageEvent{{
 		EventID:        "p-ib-001",
 		SessionID:      "sess-p-001",
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "cust-1",
 		MsgType:        "text",
 		Content:        "hello pipeline",
@@ -61,7 +61,7 @@ func TestPipeline_PersistHistory_RealService(t *testing.T) {
 	ev := &model.MessageEvent{
 		EventID:        "p-hist-001",
 		SessionID:      "sess-p-hist",
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "cust-2",
 		MsgType:        "text",
 		Content:        "history msg",

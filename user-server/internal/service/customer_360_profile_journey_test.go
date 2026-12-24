@@ -245,7 +245,7 @@ func TestCustomer360ProfileJourney_ListKeepsRecordIdentityWithSessions(t *testin
 	}}
 	sessions := service.sessionRepo.(*customer360JourneySessions)
 	sessions.oneIDSessions = map[string][]*model.CustomerSession{
-		customer.UnifiedID: {{UserID: "platform-user", UserName: "会话昵称", MessageCount: 8, Platform: "douyin"}},
+		customer.UnifiedID: {{UserID: "platform-user", UserName: "会话昵称", MessageCount: 8, GroupCode: "douyin"}},
 	}
 	rows, total, err := service.GetCustomerListScoped(tenant.WithTenantID(context.Background(), 18), 1, 20, nil, 7)
 	if err != nil || total != 1 || rows[customer.ID] == nil {

@@ -50,7 +50,7 @@ func TestAcquireReplySemaphorePersistsRecoveryOnTimeout(t *testing.T) {
 		t.Fatalf("信号量超时必须落一条持久补偿，实际 %d", len(tasks))
 	}
 	task := tasks[0]
-	if task.ConversationID != "conv-sem" || task.Platform != string(ChannelWechat) || task.AccountID != "acc-1" {
+	if task.ConversationID != "conv-sem" || task.GroupCode != string(ChannelWechat) || task.AccountID != "acc-1" {
 		t.Fatalf("补偿任务必须带会话与账号范围：%+v", task)
 	}
 	if task.Reason != aiReplyRecoveryReasonSemaphore {
@@ -158,7 +158,7 @@ func (f *aiReplyRecoveryFixture) seedHumanLockedSession(t *testing.T, userID, se
 	f.svc.inboxSvc = &InboxService{sessionRepo: repository.NewCustomerSessionRepositoryWithDB(f.database)}
 	now := time.Now()
 	if err := f.database.WithContext(f.ctx).Create(&model.CustomerSession{
-		TenantID: tenant.DefaultTenantID, SessionID: sessionID, Platform: "douyin", AccountID: "acc-1",
+		TenantID: tenant.DefaultTenantID, SessionID: sessionID, GroupCode: "douyin", AccountID: "acc-1",
 		UserID: userID, OneID: "douyin:" + userID, Status: model.SessionStatusHumanHandling,
 		HandlerType: model.HandlerTypeHuman, LastMessageAt: &now,
 	}).Error; err != nil {
@@ -172,7 +172,7 @@ func (f *aiReplyRecoveryFixture) seedHumanLockedSession(t *testing.T, userID, se
 func (f *aiReplyRecoveryFixture) seedTask(t *testing.T, conv string) {
 	t.Helper()
 	if err := f.store.Enqueue(f.ctx, &model.AIReplyRecovery{
-		Platform: "douyin", AccountID: "acc-1", ConversationID: conv,
+		GroupCode: "douyin", AccountID: "acc-1", ConversationID: conv,
 		OriginKey: "origin", Reason: aiReplyRecoveryReasonSemaphore, NextAttemptAt: time.Now(),
 	}); err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func TestAIReplyRecovery_DeliversWhenAlreadyReplied(t *testing.T) {
 	now := time.Now()
 	f.seedInbound(t, "conv-recover-replied", now.Add(-time.Minute), nil)
 	if err := f.database.WithContext(f.ctx).Create(&model.MessageHub{
-		MsgID: "out-conv-recover-replied", Platform: "douyin", AccountID: "acc-1",
+		MsgID: "out-conv-recover-replied", GroupCode: "douyin", AccountID: "acc-1",
 		Direction: "outbound", MsgType: "text", SenderID: "acc-1", ReceiverID: "cust-1",
 		Content: "已回复", ConversationID: "conv-recover-replied", IsAIReply: true, SentAt: now,
 	}).Error; err != nil {
@@ -274,7 +274,7 @@ func TestAIReplyRecovery_DefersWhileGenerationInFlight(t *testing.T) {
 	f.seedInbound(t, "conv-recover-inflight", time.Now(), nil)
 	f.seedTask(t, "conv-recover-inflight")
 	key := inboxConversationKey(f.ctx, InboxAIProcessingKey, "conv-recover-inflight",
-		repository.MessageHubConversationScope{Platform: "douyin", AccountID: "acc-1"})
+		repository.MessageHubConversationScope{GroupCode: "douyin", AccountID: "acc-1"})
 	if ok, err := f.svc.cache.SetNX(f.ctx, key, "1", time.Minute); err != nil || !ok {
 		t.Fatalf("预置处理标记失败：%v %v", ok, err)
 	}
@@ -312,12 +312,12 @@ func TestAIReplyRecovery_SkipsTerminalInboundDisposition(t *testing.T) {
 	now := time.Now()
 	event := f.inbound("in-conv-recover-no-reply", "conv-recover-no-reply", "一点开始的", now)
 	f.registerInbound(t, event)
-	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.Channel, resolveAccountID(event), event.ConversationID, event.EventID)
+	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.GroupCode, resolveAccountID(event), event.ConversationID, event.EventID)
 	if err != nil || hub == nil {
 		t.Fatalf("查询入站消息失败：%v %v", hub, err)
 	}
 	if err := f.database.WithContext(f.ctx).Create(&model.ConversationMessageDisposition{
-		TenantID: tenant.DefaultTenantID, Platform: "douyin", ChannelAccountID: 1,
+		TenantID: tenant.DefaultTenantID, GroupCode: "douyin", ChannelAccountID: 1,
 		ConversationID: event.ConversationID, MessageID: event.EventID, MessageCursor: event.EventID,
 		BusLLMSessionIDBlind: strings.Repeat("a", 64), Status: model.ConversationDispositionSkipped,
 		Reason: "no_reply",

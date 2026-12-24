@@ -55,10 +55,10 @@ func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
 	if err := database.Create(feishuSender).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: wecomSender.ID}).Error; err != nil {
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: wecomSender.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelFeishu, PlatformAccountID: feishuSender.ID}).Error; err != nil {
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, GroupCode: model.LeadNotifyChannelFeishu, PlatformAccountID: feishuSender.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.TelegramGroupGate{TenantID: tenantID, AccountID: 1, ChatID: "-100888", ChatTitle: "通知群", Enabled: true}).Error; err != nil {
@@ -157,10 +157,10 @@ func TestGetSelfIdentityOptionsUsesEmployeeSenderOverride(t *testing.T) {
 	if err := database.Create(overrideFeishu).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: tenantWeCom.ID}).Error; err != nil {
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: tenantWeCom.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, Channel: model.LeadNotifyChannelFeishu, PlatformAccountID: tenantFeishu.ID}).Error; err != nil {
+	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, GroupCode: model.LeadNotifyChannelFeishu, PlatformAccountID: tenantFeishu.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	withOverride := &model.EmployeeNotifyPreference{TenantID: tenantID, UserID: 301, WeComSenderID: overrideWeCom.ID, FeishuSenderID: overrideFeishu.ID}

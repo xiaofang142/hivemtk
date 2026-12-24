@@ -34,7 +34,7 @@ func delayedOutboundDeliveryPredicate(table string) string {
 	return quietHoursDeliveryPredicate(table) + " AND NOT EXISTS (" +
 		"SELECT 1 FROM reach_delayed_outbound AS delayed " +
 		"WHERE delayed.tenant_id = " + prefix + "tenant_id " +
-		"AND delayed.platform = " + prefix + "platform " +
+		"AND delayed.group_code = " + prefix + "group_code " +
 		"AND delayed.account_id = " + prefix + "account_id " +
 		"AND delayed.conversation_id = " + prefix + "conversation_id " +
 		"AND delayed.is_group = " + prefix + "is_group " +
@@ -53,7 +53,7 @@ func delayedOutboundIntentPredicate(table string) string {
 	extra := "COALESCE(" + prefix + "hub_extra, '{}'::jsonb)"
 	quietHours := "FALSE"
 	sendRetry := "(" + prefix + "kind = 'send_retry' AND COALESCE(" + extra + "->'quiet_hours_hold', 'false'::jsonb) = 'false'::jsonb)"
-	return prefix + "tenant_id > 0 AND btrim(" + prefix + "platform) <> '' AND btrim(" + prefix + "account_id) <> '' " +
+	return prefix + "tenant_id > 0 AND btrim(" + prefix + "group_code) <> '' AND btrim(" + prefix + "account_id) <> '' " +
 		"AND btrim(" + prefix + "conversation_id) <> '' AND btrim(" + prefix + "sender_id) <> '' " +
 		"AND (NOT " + prefix + "is_group OR btrim(" + prefix + "group_id) <> '') " +
 		"AND btrim(" + prefix + "correlation_id) <> '' AND " + prefix + "sent_at IS NULL " +
@@ -74,7 +74,7 @@ func delayedOutboundReplayPredicate(table string) string {
 	return delayedOutboundIntentPredicate(table) + fmt.Sprintf(` AND EXISTS (
 		SELECT 1 FROM message_hub AS original
 		CROSS JOIN LATERAL (SELECT NULLIF(original.extra, '')::jsonb AS metadata) AS saved
-		WHERE original.tenant_id = %[1]s.tenant_id AND original.platform = %[1]s.platform
+		WHERE original.tenant_id = %[1]s.tenant_id AND original.group_code = %[1]s.group_code
 			AND original.account_id = %[1]s.account_id AND original.conversation_id = %[1]s.conversation_id
 			AND original.direction = 'outbound' AND original.receiver_id = %[1]s.sender_id
 			AND original.is_group = %[1]s.is_group AND (NOT original.is_group OR original.group_id = %[1]s.group_id)

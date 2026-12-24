@@ -33,7 +33,7 @@ func TestContactConsentMerge_ChannelPurposeAndOriginalIdentityRules(t *testing.T
 	for _, purpose := range []string{model.ConsentPurposeMarketing, model.ConsentPurposeSupport, model.ConsentPurposeTransactional} {
 		require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[0].UnifiedID, Purpose: purpose, Decision: model.ConsentDecisionGrant}))
 	}
-	require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[1].UnifiedID, Purpose: model.ConsentPurposeMarketing, ChannelScope: "wecom", Decision: model.ConsentDecisionRevoke, OccurredAt: time.Now().Add(-time.Hour)}))
+	require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[1].UnifiedID, Purpose: model.ConsentPurposeMarketing, GroupCode: "wecom", Decision: model.ConsentDecisionRevoke, OccurredAt: time.Now().Add(-time.Hour)}))
 	require.NoError(t, svc.SetPreference(ctx, customers[1].UnifiedID, model.ConsentPurposeMarketing, "sms", true, nil, ""))
 	require.NoError(t, NewCustomerService().MergeCustomers(ctx, customers[0].ID, customers[1].ID))
 	for _, oneID := range []string{customers[0].UnifiedID, customers[1].UnifiedID} {
@@ -52,7 +52,7 @@ func TestContactConsentMerge_ChannelPurposeAndOriginalIdentityRules(t *testing.T
 	require.NoError(t, svc.SetPreference(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "sms", false, nil, ""))
 	require.Equal(t, ConsentStatusRevoked, svc.CheckSendConsent(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "wecom").Status)
 	require.Equal(t, ConsentStatusPaused, svc.CheckSendConsent(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "sms").Status)
-	require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[1].UnifiedID, Purpose: model.ConsentPurposeMarketing, ChannelScope: "wecom", Decision: model.ConsentDecisionGrant}))
+	require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[1].UnifiedID, Purpose: model.ConsentPurposeMarketing, GroupCode: "wecom", Decision: model.ConsentDecisionGrant}))
 	require.Equal(t, ConsentStatusGranted, svc.CheckSendConsent(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "wecom").Status)
 	require.NoError(t, svc.SetPreference(ctx, customers[1].UnifiedID, model.ConsentPurposeMarketing, "", true, nil, ""))
 	require.NoError(t, svc.SetPreference(ctx, customers[1].UnifiedID, model.ConsentPurposeMarketing, "sms", false, nil, ""))

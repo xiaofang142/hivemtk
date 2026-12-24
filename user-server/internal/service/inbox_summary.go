@@ -114,18 +114,18 @@ func (s *InboxService) GenerateConversationSummary(ctx context.Context, request 
 func (s *InboxService) inboxSummaryThread(ctx context.Context, conversation *model.InboxConversation, scope InboxScope) ([]map[string]any, int64, error) {
 	if conversation.IsGroup {
 		tenantID, present := tenant.FromContext(ctx)
-		groupIdentity, valid := strings.CutPrefix(conversation.GroupKey, conversation.Platform+"|"+conversation.AccountID+"|")
+		groupIdentity, valid := strings.CutPrefix(conversation.GroupKey, conversation.GroupCode+"|"+conversation.AccountID+"|")
 		if !present || tenantID != conversation.TenantID || !valid || strings.TrimSpace(groupIdentity) == "" || scope.Role == "" {
 			return nil, 0, ErrInboxForbidden
 		}
 		if scope.restricted() {
-			visible, err := s.inboxRepo.HasVisibleConversationInGroup(ctx, tenantID, conversation.Platform, conversation.AccountID, groupIdentity, scope.Username)
+			visible, err := s.inboxRepo.HasVisibleConversationInGroup(ctx, tenantID, conversation.GroupCode, conversation.AccountID, groupIdentity, scope.Username)
 			if err != nil || !visible {
 				return nil, 0, ErrInboxForbidden
 			}
 		}
 		start := timeutil.StartOfBusinessDay(time.Now())
-		messages, total, err := s.hubRepo.ListGroupSummaryMessages(ctx, tenantID, conversation.Platform, conversation.AccountID, groupIdentity, start, start.AddDate(0, 0, 1), inboxSummaryMessageLimit)
+		messages, total, err := s.hubRepo.ListGroupSummaryMessages(ctx, tenantID, conversation.GroupCode, conversation.AccountID, groupIdentity, start, start.AddDate(0, 0, 1), inboxSummaryMessageLimit)
 		if err != nil {
 			return nil, 0, err
 		}

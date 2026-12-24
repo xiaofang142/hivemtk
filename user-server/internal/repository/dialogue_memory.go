@@ -149,11 +149,11 @@ func (r *dialogueMemoryRepository) ListDialogueSessionMessages(ctx context.Conte
 func (r *dialogueMemoryRepository) ListDialogueHubMessages(ctx context.Context, sessionID string, limit int) ([]model.MessageHub, error) {
 	session := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Select("1").
 		Where("customer_sessions.tenant_id = message_hub.tenant_id AND customer_sessions.session_id = message_hub.conversation_id").
-		Where("customer_sessions.platform = message_hub.platform AND customer_sessions.account_id = message_hub.account_id")
+		Where("customer_sessions.group_code = message_hub.group_code AND customer_sessions.account_id = message_hub.account_id")
 	var messages []model.MessageHub
 	err := r.db.WithContext(ctx).Select("direction, is_ai_reply, content, sent_at").
 		Where("tenant_id = ? AND conversation_id = ?", tenant.WriteTenantID(ctx), sessionID).
-		Where("platform <> '' AND account_id <> '' AND is_group = FALSE AND recalled_at IS NULL").
+		Where("group_code <> '' AND account_id <> '' AND is_group = FALSE AND recalled_at IS NULL").
 		Where("EXISTS (?)", session).
 		Order("sent_at DESC, id DESC").Limit(limit).Find(&messages).Error
 	return messages, err

@@ -23,7 +23,7 @@ func TestLeadAnalysisProcessArchivesCitedAuthorInsteadOfThresholdSender(t *testi
 	require.NoError(t, service.processCycle(ctx, second))
 	var customer model.Customer
 	require.NoError(t, database.WithContext(ctx).First(&customer).Error)
-	require.Equal(t, leadMiningUnifiedIDFor(first.Platform, "91", first.SenderID), customer.UnifiedID)
+	require.Equal(t, leadMiningUnifiedIDFor(first.GroupCode, "91", first.SenderID), customer.UnifiedID)
 	require.Equal(t, first.MsgID, customer.SourceMessageID)
 	var clue model.Clue
 	require.NoError(t, database.WithContext(ctx).First(&clue).Error)

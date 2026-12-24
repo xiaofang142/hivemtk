@@ -212,7 +212,7 @@ func TestReachGate_SubjectKeyUsesCustomerIdentityNotAccountID(t *testing.T) {
 	if got.Key != oneA {
 		t.Errorf("有 one_id 时判定键应是 one_id，实际 %q（期望 %q）", got.Key, oneA)
 	}
-	if got.Channel != "sms" || got.Recipient == "" {
+	if got.GroupCode != "sms" || got.Recipient == "" {
 		t.Errorf("判定入参要带上已选定的渠道与收件人，实际 %+v", got)
 	}
 	if gate.asks[1].Key != oneB {
@@ -387,7 +387,7 @@ func TestReachGate_AskedOncePerSendOnChannelPickedFromCustomer(t *testing.T) {
 	if gate.calls() != 1 {
 		t.Fatalf("一次外发只问一次闸门（别在选路和发送两侧各问一遍），实际 %d 次", gate.calls())
 	}
-	if got := gate.asks[0]; got.Channel != "telegram" {
+	if got := gate.asks[0]; got.GroupCode != "telegram" {
 		t.Errorf("闸门要看得见最终渠道，实际 %+v", got)
 	}
 }
@@ -436,7 +436,7 @@ func TestReachGate_EmptySubjectKeyFailsClosed(t *testing.T) {
 	svc.SetPreSendApprovalChecker(gate)
 	ctx := context.Background()
 
-	if err := svc.enforcePreSendApproval(ctx, ReachSubject{Channel: "sms", Recipient: "13800000000"}); !errors.Is(err, ErrReachApprovalDenied) {
+	if err := svc.enforcePreSendApproval(ctx, ReachSubject{GroupCode: "sms", Recipient: "13800000000"}); !errors.Is(err, ErrReachApprovalDenied) {
 		t.Fatalf("键为空必须拒发（fail-closed），实际 %v", err)
 	}
 	if gate.calls() != 0 {
@@ -448,7 +448,7 @@ func TestReachGate_EmptySubjectKeyFailsClosed(t *testing.T) {
 
 	// 对照组：同一个服务、同一把"放行"闸门，键非空即问门且不报错。
 	// 没有这一半，上面那句"拒了"可能只是因为闸门根本没接上。
-	if err := svc.enforcePreSendApproval(ctx, ReachSubject{Key: "uid-" + gateNonce, Channel: "sms", Recipient: "13800000000"}); err != nil {
+	if err := svc.enforcePreSendApproval(ctx, ReachSubject{Key: "uid-" + gateNonce, GroupCode: "sms", Recipient: "13800000000"}); err != nil {
 		t.Fatalf("键非空且闸门放行时应无错: %v", err)
 	}
 	if gate.calls() != 1 {

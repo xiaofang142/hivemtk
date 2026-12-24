@@ -174,7 +174,7 @@ func TestE2E_QQ_DispatchGroupIngest(t *testing.T) {
 	if hub == nil {
 		t.Fatal("expected hub message")
 	}
-	if hub.Platform != "qq" || !hub.IsGroup || hub.GroupID != "G9XYZ" || hub.SenderID != "M77" {
+	if hub.GroupCode != "qq" || !hub.IsGroup || hub.GroupID != "G9XYZ" || hub.SenderID != "M77" {
 		t.Errorf("hub fields mismatch: %+v", hub)
 	}
 	if !strings.Contains(hub.Content, "价格") {
@@ -188,7 +188,7 @@ func TestE2E_QQ_DispatchGroupIngest(t *testing.T) {
 	}
 	_ = hub2
 	var cnt int64
-	db.Model(&model.MessageHub{}).Where("platform = ?", "qq").Count(&cnt)
+	db.Model(&model.MessageHub{}).Where("group_code = ?", "sagex").Count(&cnt)
 	if cnt != 1 {
 		t.Errorf("expected 1 qq hub row (idempotent), got %d", cnt)
 	}
@@ -234,14 +234,14 @@ func TestQQ_Integration_SendMessage(t *testing.T) {
 
 	// 出站消息落库（SendMessage 内部 hub.Push 失败容忍，这里直接验证 hub 写入路径）
 	if err := db.Create(&model.MessageHub{
-		Platform: "qq", AccountID: "1", MsgID: "qq_out_x", Direction: "outbound",
+		GroupCode: "qq", AccountID: "1", MsgID: "qq_out_x", Direction: "outbound",
 		MsgType: "text", SenderID: "1", ReceiverID: "G1", Content: "hi",
 		ConversationID: "G1", SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatalf("hub write: %v", err)
 	}
 	var out model.MessageHub
-	if err := db.Where("platform = ? AND direction = ?", "qq", "outbound").First(&out).Error; err != nil {
+	if err := db.Where("group_code = ? AND direction = ?", "sagex", "outbound").First(&out).Error; err != nil {
 		t.Fatalf("query outbound: %v", err)
 	}
 	_ = integration

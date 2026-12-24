@@ -46,7 +46,7 @@ func TestInterceptInbound_PlatformNoticeBlocked(t *testing.T) {
 	svc := NewInboxIngressService()
 	svc.hubRepo = repository.NewMessageHubRepository()
 	ev := &model.MessageEvent{
-		EventID: "evt-notice-2", Channel: "xiaohongshu", SessionID: "xiaohongshu:cust",
+		EventID: "evt-notice-2", GroupCode: "xiaohongshu", SessionID: "xiaohongshu:cust",
 		ConversationID: "conv-notice", SenderID: "cust", Content: "已连续聊天3天，获得聊天状态去看看",
 	}
 	d, err := svc.interceptInbound(context.Background(), ev)

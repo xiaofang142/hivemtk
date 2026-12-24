@@ -8,7 +8,7 @@ type CustomerProfileRun struct {
 	ID               uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	ChannelAccountID uint       `gorm:"not null;default:0;uniqueIndex:uni_customer_profile_run_conversation" json:"channel_account_id"`
 	ConversationID   string     `gorm:"type:varchar(100);not null;default:'';uniqueIndex:uni_customer_profile_run_conversation" json:"conversation_id"`
-	Platform         string     `gorm:"type:varchar(30);default:''" json:"platform"`
+	GroupCode        string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	IsGroup          bool       `gorm:"default:false" json:"is_group"`
 	CustomerID       string     `gorm:"type:varchar(128);default:''" json:"customer_id"`
 	AgentID          uint       `gorm:"default:0" json:"agent_id"`

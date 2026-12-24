@@ -73,7 +73,7 @@ type SupplyChainReadonlyTraceTask struct {
 
 type SupplyChainReadonlyTraceHub struct {
 	ID             uint      `json:"id"`
-	Platform       string    `json:"platform"`
+	GroupCode      string    `json:"group_code"`
 	MsgID          string    `json:"msg_id"`
 	AccountID      string    `json:"account_id"`
 	ConversationID string    `json:"conversation_id"`
@@ -224,7 +224,7 @@ type SupplyChainReadonlyTraceMessageTrace struct {
 	TraceID        string     `json:"trace_id"`
 	ConversationID string     `json:"conversation_id"`
 	AccountID      string     `json:"account_id"`
-	Channel        string     `json:"channel"`
+	GroupCode      string     `json:"group_code"`
 	Node           string     `json:"node"`
 	NodeOrder      int        `json:"node_order"`
 	Direction      string     `json:"direction"`
@@ -392,7 +392,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 	if normalized.MsgID != "" {
 		var hubs []model.MessageHub
 		if err := database.Model(&model.MessageHub{}).
-			Select("id, tenant_id, platform, msg_id, account_id, conversation_id, direction, status, trace_id, created_at").
+			Select("id, tenant_id, group_code, msg_id, account_id, conversation_id, direction, status, trace_id, created_at").
 			Where("tenant_id = ? AND msg_id = ?", tenantID, normalized.MsgID).Find(&hubs).Error; err != nil {
 			return nil, supplyChainReadonlyTraceUnavailable(err)
 		}
@@ -570,7 +570,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 		sort.Slice(missingHubIDs, func(left, right int) bool { return missingHubIDs[left] < missingHubIDs[right] })
 		var hubs []model.MessageHub
 		if err := database.Model(&model.MessageHub{}).
-			Select("id, tenant_id, platform, msg_id, account_id, conversation_id, direction, status, trace_id, created_at").
+			Select("id, tenant_id, group_code, msg_id, account_id, conversation_id, direction, status, trace_id, created_at").
 			Where("tenant_id = ? AND id IN ?", tenantID, missingHubIDs).Find(&hubs).Error; err != nil {
 			return nil, supplyChainReadonlyTraceUnavailable(err)
 		}
@@ -794,7 +794,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 	if len(messageTracePredicates) > 0 {
 		var traces []model.MessageTrace
 		query := supplyChainReadonlyTraceWhereAny(database.Where("tenant_id = ?", tenantID), messageTracePredicates).
-			Select("id, trace_id, conversation_id, account_id, channel, node, node_order, direction, msg_id, duration_ms, status, started_at, completed_at, created_at").
+			Select("id, trace_id, conversation_id, account_id, group_code, node, node_order, direction, msg_id, duration_ms, status, started_at, completed_at, created_at").
 			Order("created_at ASC, id ASC").Limit(500)
 		if err := query.Find(&traces).Error; err != nil {
 			return nil, supplyChainReadonlyTraceUnavailable(err)
@@ -802,7 +802,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 		for _, trace := range traces {
 			messageTraces = append(messageTraces, SupplyChainReadonlyTraceMessageTrace{
 				ID: trace.ID, TraceID: trace.TraceID, ConversationID: trace.ConversationID,
-				AccountID: trace.AccountID, Channel: trace.Channel, Node: trace.Node,
+				AccountID: trace.AccountID, GroupCode: trace.GroupCode, Node: trace.Node,
 				NodeOrder: trace.NodeOrder, Direction: trace.Direction, MsgID: trace.MsgID,
 				DurationMs: trace.DurationMs, Status: trace.Status, StartedAt: trace.StartedAt,
 				CompletedAt: trace.CompletedAt, CreatedAt: trace.CreatedAt,
@@ -1022,7 +1022,7 @@ func (repository *supplyChainReadonlyTraceRepository) LoadSupplyChainReadonlyTra
 			continue
 		}
 		snapshot.MessageHubs = append(snapshot.MessageHubs, SupplyChainReadonlyTraceHub{
-			ID: hub.ID, Platform: hub.Platform, MsgID: hub.MsgID, AccountID: hub.AccountID,
+			ID: hub.ID, GroupCode: hub.GroupCode, MsgID: hub.MsgID, AccountID: hub.AccountID,
 			ConversationID: hub.ConversationID, Direction: hub.Direction, Status: hub.Status,
 			TraceID: hub.TraceID, CreatedAt: hub.CreatedAt,
 		})

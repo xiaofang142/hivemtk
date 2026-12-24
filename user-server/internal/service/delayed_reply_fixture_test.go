@@ -39,13 +39,13 @@ func persistReplyBatchSource(t *testing.T, database *gorm.DB, service *WebhookSe
 	if isGroup {
 		batchConversation = groupID
 	}
-	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: uint(account), Platform: string(channel), Namespace: AccountNamespaceChannel, AccountID: accountID, IsGroup: isGroup, ConversationID: batchConversation}
+	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: uint(account), GroupCode: string(channel), Namespace: AccountNamespaceChannel, AccountID: accountID, IsGroup: isGroup, ConversationID: batchConversation}
 	batches := repository.NewReplyMessageBatchRepositoryWithDB(database)
 	ingress := &InboxIngressService{hubRepo: service.messageHubRepo, cache: service.ingressSvc.cache}
 	persist := func(eventID, content string) *model.MessageHub {
 		t.Helper()
 		event := &model.MessageEvent{
-			Channel: identity.Platform, EventID: eventID, ConversationID: conversationID, GroupID: groupID, IsGroup: isGroup,
+			GroupCode: identity.GroupCode, EventID: eventID, ConversationID: conversationID, GroupID: groupID, IsGroup: isGroup,
 			SenderID: senderID, SenderType: "customer", MsgType: "text", Content: content, Timestamp: time.Now(),
 			Extra: model.JSONMap{"account_id": accountID, "account_namespace": identity.Namespace, "custom_extra": "preserve"},
 		}
@@ -56,7 +56,7 @@ func persistReplyBatchSource(t *testing.T, database *gorm.DB, service *WebhookSe
 		if err := database.WithContext(ctx).Where("account_id = ? AND msg_id = ? AND direction = 'inbound'", accountID, eventID).First(&source).Error; err != nil {
 			t.Fatal(err)
 		}
-		turn := tracing.BusinessTurnID(source.TenantID, source.Platform, accountID, event.ConversationID, eventID)
+		turn := tracing.BusinessTurnID(source.TenantID, source.GroupCode, accountID, event.ConversationID, eventID)
 		if source.Extra["turn_id"] != turn || source.Extra["account_namespace"] != identity.Namespace || source.Status != "received" {
 			t.Fatal("入站未形成可信的业务轮次和账号范围")
 		}
@@ -90,7 +90,7 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	correlationID := "reply-" + kind
 	ctx := OutboundCorrelationToContext(outboundParityContext(t, tenant.DefaultTenantID, channel, accountID), correlationID)
 	source, batch := persistReplyBatchSource(t, database, service, ctx, channel, accountID)
-	staging, err := service.accountReplyContext(ctx, messagePolicyScope(source.Platform, accountID, source.IsGroup, source.Extra))
+	staging, err := service.accountReplyContext(ctx, messagePolicyScope(source.GroupCode, accountID, source.IsGroup, source.Extra))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +99,7 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	releaseReplyClaimForTest(t, payload.EventID)
 	sender := &lifecycleSenderStub{}
 	service.senders[channel] = sender
+	service.senders[WebhookChannel(normalizeServiceGroupCode(string(channel)))] = sender
 	sender.err = retryableSendErr()
 	accepted, sendErr := service.sendOutbound(staging, channel, accountID, payload, "合成回复", source, nil)
 	if accepted || sendErr == nil || sender.calls != 1 || !batch.consumed.Load() {
@@ -116,7 +117,7 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	if err := database.WithContext(ctx).Model(task).Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := service.delayedRepo.ClaimForReplay(ctx, task.ID, task.Platform, accountID)
+	claimed, err := service.delayedRepo.ClaimForReplay(ctx, task.ID, task.GroupCode, accountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +127,7 @@ func claimDelayedReplyForTest(t *testing.T, channel WebhookChannel, kind string)
 	releaseReplyClaimForTest(t, fmt.Sprintf("delayed-%d-%s", claimed.ID, claimed.ClaimToken))
 	sender = &lifecycleSenderStub{result: &OutboundResult{Queued: true}}
 	service.senders[channel] = sender
+	service.senders[WebhookChannel(normalizeServiceGroupCode(string(channel)))] = sender
 	return claimedReplyFixture{database, service, ctx, sender, row, claimed}
 }
 

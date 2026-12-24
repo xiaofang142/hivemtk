@@ -25,7 +25,7 @@ func TestHandleIngress_CanonicalContentHash_AlreadyExists_Skipped(t *testing.T) 
 	algo2Hash := ContentHashMsgID(platform, conv, content)
 	now := time.Now()
 	if err := db.Create(&model.MessageHub{
-		MsgID: algo2Hash, Platform: platform, AccountID: account, Direction: "outbound", Status: "delivered",
+		MsgID: algo2Hash, GroupCode: platform, AccountID: account, Direction: "outbound", Status: "delivered",
 		MsgType: "text", ConversationID: conv, Content: content, SentAt: now,
 	}).Error; err != nil {
 		t.Fatalf("预置 outbound 失败: %v", err)
@@ -33,7 +33,7 @@ func TestHandleIngress_CanonicalContentHash_AlreadyExists_Skipped(t *testing.T) 
 
 	algo1Hash := "mh:0000aabb"
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-xhs-100",
 		SenderType:     "customer",
 		Content:        content,
@@ -54,7 +54,7 @@ func TestHandleIngress_CanonicalContentHash_AlreadyExists_Skipped(t *testing.T) 
 
 	var sameContentCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND md5(content)=md5(?)", platform, content).
+		Where("group_code=? AND md5(content)=md5(?)", normalizeServiceGroupCode(platform), content).
 		Count(&sameContentCount)
 	if sameContentCount != 1 {
 		t.Fatalf("同 content 应仅 1 条（algo2 outbound），实际=%d", sameContentCount)
@@ -74,7 +74,7 @@ func TestHandleIngress_CrossConv_SameInboundContent_NotSkipped(t *testing.T) {
 
 	convA := "conv-cross-A"
 	if err := db.Create(&model.MessageHub{
-		MsgID: "mh:preexistingA", Platform: platform, AccountID: account, Direction: "inbound", Status: "pending",
+		MsgID: "mh:preexistingA", GroupCode: platform, AccountID: account, Direction: "inbound", Status: "pending",
 		MsgType: "text", ConversationID: convA, Content: content, SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatalf("预置 A 会话 inbound 失败: %v", err)
@@ -82,7 +82,7 @@ func TestHandleIngress_CrossConv_SameInboundContent_NotSkipped(t *testing.T) {
 
 	convB := "conv-cross-B"
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-B",
 		SenderType:     "customer",
 		Content:        content,
@@ -127,7 +127,7 @@ func TestHandleIngress_CrossConv_SameAlgo2MsgID_NotSkipped(t *testing.T) {
 
 	convA := "conv-cross-algo2-A"
 	if err := db.Create(&model.MessageHub{
-		MsgID: algo2EventID, Platform: platform, AccountID: account, Direction: "inbound", Status: "pending",
+		MsgID: algo2EventID, GroupCode: platform, AccountID: account, Direction: "inbound", Status: "pending",
 		MsgType: "text", ConversationID: convA, Content: content, SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatalf("预置 A 会话 inbound 失败: %v", err)
@@ -135,7 +135,7 @@ func TestHandleIngress_CrossConv_SameAlgo2MsgID_NotSkipped(t *testing.T) {
 
 	convB := "conv-cross-algo2-B"
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-B",
 		SenderType:     "customer",
 		Content:        content,
@@ -177,7 +177,7 @@ func TestHandleIngress_NewContent_NotSkipped(t *testing.T) {
 		content  = "这是真实客户发的全新消息"
 	)
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-xhs-200",
 		SenderType:     "customer",
 		Content:        content,
@@ -217,7 +217,7 @@ func TestPersistBridgeHistory_NormalizedDedup_DOMWhitespaceVariance_Skipped(t *t
 	algo2Hash := ContentHashMsgID(platform, conv, dbContent)
 	now := time.Now()
 	if err := db.Create(&model.MessageHub{
-		MsgID: algo2Hash, Platform: platform, AccountID: account, Direction: "outbound", Status: "delivered",
+		MsgID: algo2Hash, GroupCode: platform, AccountID: account, Direction: "outbound", Status: "delivered",
 		MsgType: "text", ConversationID: conv, Content: dbContent, SentAt: now,
 	}).Error; err != nil {
 		t.Fatalf("预置 outbound 失败: %v", err)
@@ -225,7 +225,7 @@ func TestPersistBridgeHistory_NormalizedDedup_DOMWhitespaceVariance_Skipped(t *t
 
 	domMsgID := ContentHashMsgID(platform, conv, domContent)
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-persist-norm",
 		SenderType:     "customer",
 		Content:        domContent,
@@ -240,7 +240,7 @@ func TestPersistBridgeHistory_NormalizedDedup_DOMWhitespaceVariance_Skipped(t *t
 
 	var count int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND direction='inbound'", platform).
+		Where("group_code=? AND direction='inbound'", normalizeServiceGroupCode(platform)).
 		Count(&count)
 	if count != 0 {
 		t.Fatalf("PersistBridgeHistory 归一化去重应跳过，不得新增 inbound，实际 inbound=%d", count)
@@ -248,7 +248,7 @@ func TestPersistBridgeHistory_NormalizedDedup_DOMWhitespaceVariance_Skipped(t *t
 
 	var outCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND direction='outbound'", platform).
+		Where("group_code=? AND direction='outbound'", normalizeServiceGroupCode(platform)).
 		Count(&outCount)
 	if outCount != 1 {
 		t.Fatalf("原 outbound 应仅 1 条，实际=%d", outCount)
@@ -267,7 +267,7 @@ func TestPersistBridgeHistory_NewContent_Persisted(t *testing.T) {
 		content  = "这是 PersistBridgeHistory 路径的全新客户消息"
 	)
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-persist-new",
 		SenderType:     "customer",
 		Content:        content,

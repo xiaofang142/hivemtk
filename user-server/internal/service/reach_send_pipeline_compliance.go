@@ -77,7 +77,7 @@ func (l *ComplianceAuditLogger) record(ctx context.Context, channel, recipientID
 	l.mu.Lock()
 	l.buf = append(l.buf, &ReachComplianceLog{
 		TenantID:    tenant.WriteTenantID(ctx),
-		Channel:     channel,
+		GroupCode:   channel,
 		RecipientID: recipientID,
 	})
 	if len(l.buf) > complianceFlushBatchSize*10 {
@@ -211,7 +211,7 @@ func copyComplianceBatch(batch []*ReachComplianceLog) []*model.ReachComplianceLo
 	for _, b := range batch {
 		out = append(out, &model.ReachComplianceLog{
 			TenantID:    b.TenantID,
-			Channel:     b.Channel,
+			GroupCode:   b.GroupCode,
 			RecipientID: b.RecipientID,
 			CreatedAt:   b.CreatedAt,
 			// E1 判定语义列：漏拷贝会让审计表只剩 channel/recipient，
@@ -235,7 +235,7 @@ func recordComplianceDecision(ctx context.Context, req *ReachSendRequest, d Comp
 		return
 	}
 	recordComplianceDecisionEntry(ctx, &ReachComplianceLog{
-		Channel:     req.Channel,
+		GroupCode:   req.GroupCode,
 		RecipientID: req.RecipientID,
 		Decision:    d.Decision(),
 		Reason:      d.Reason,

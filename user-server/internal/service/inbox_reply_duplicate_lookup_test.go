@@ -17,7 +17,8 @@ func TestInboxReplyDuplicateWithoutDelayedTaskUsesPersistedState(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 71)
 	request := customerSessionBridgeReplyRequest()
 	request.RequestID = "same-request"
-	correlationID := newOutboundCorrelation(ChannelDouyin, request.AccountID, request.Hub.ConversationID, "human:"+request.SessionID+":"+request.RequestID)
+	canonicalChannel := WebhookChannel(normalizeServiceGroupCode(string(ChannelDouyin)))
+	correlationID := newOutboundCorrelation(canonicalChannel, request.AccountID, request.Hub.ConversationID, "human:"+request.SessionID+":"+request.RequestID)
 	original := model.SessionMessage{TenantID: 71, SessionID: request.SessionID, Content: request.Content, SenderType: "agent", CorrelationID: correlationID}
 	if err := database.WithContext(ctx).Create(&original).Error; err != nil {
 		t.Fatal(err)
@@ -34,8 +35,8 @@ func TestInboxReplyDuplicateWithoutDelayedTaskUsesPersistedState(t *testing.T) {
 	}
 	verify(InboxReplyUnknown)
 	hub := model.MessageHub{
-		TenantID: 71, Platform: string(ChannelDouyin), AccountID: request.AccountID, ConversationID: request.Hub.ConversationID,
-		Direction: "outbound", ReceiverID: request.Hub.SenderID, MsgID: outboundHubMsgID(ChannelDouyin, correlationID), Status: "pending",
+		TenantID: 71, GroupCode: string(canonicalChannel), AccountID: request.AccountID, ConversationID: request.Hub.ConversationID,
+		Direction: "outbound", ReceiverID: request.Hub.SenderID, MsgID: outboundHubMsgID(canonicalChannel, correlationID), Status: "pending",
 	}
 	if err := database.WithContext(ctx).Create(&hub).Error; err != nil {
 		t.Fatal(err)

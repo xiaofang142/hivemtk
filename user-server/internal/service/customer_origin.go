@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -69,7 +70,7 @@ func (snapshot CustomerOriginSnapshot) lacksEvidence() bool {
 type CustomerOriginMessageEvidence struct {
 	RowID          uint      `json:"row_id"`
 	MessageID      string    `json:"message_id"`
-	Platform       string    `json:"platform"`
+	GroupCode      string    `json:"group_code"`
 	AccountID      string    `json:"account_id"`
 	ConversationID string    `json:"conversation_id"`
 	SenderID       string    `json:"sender_id"`
@@ -594,8 +595,12 @@ func (s *CustomerOriginRepairService) planCustomer(ctx context.Context, customer
 	latest := evidenceRows[len(evidenceRows)-1].Evidence
 	firstTime := earliest.EventTime
 	lastTime := latest.EventTime
+	suggestedChannel := earliest.GroupCode
+	if original.SourceChannel != "" && customerOriginPlatformAllowed(earliest.GroupCode, []string{original.SourceChannel}) {
+		suggestedChannel = original.SourceChannel
+	}
 	suggested := CustomerOriginSnapshot{
-		SourceChannel:        earliest.Platform,
+		SourceChannel:        suggestedChannel,
 		SourceAccountID:      earliest.AccountID,
 		SourceConversationID: earliest.ConversationID,
 		SourceMessageID:      earliest.MessageID,
@@ -648,7 +653,7 @@ func (s *CustomerOriginRepairService) loadCustomerOriginEvidence(ctx context.Con
 			rows = append(rows, customerOriginEvidenceRow{
 				Row: message,
 				Evidence: CustomerOriginMessageEvidence{
-					RowID: message.ID, MessageID: message.MsgID, Platform: strings.ToLower(strings.TrimSpace(message.Platform)),
+					RowID: message.ID, MessageID: message.MsgID, GroupCode: strings.ToLower(strings.TrimSpace(message.GroupCode)),
 					AccountID: message.AccountID, ConversationID: message.ConversationID, SenderID: message.SenderID,
 					EventTime: eventTime, TimeBasis: basis,
 				},
@@ -681,7 +686,7 @@ func customerOriginCandidateValid(message *model.MessageHub, identity customerOr
 	if strings.TrimSpace(message.SenderID) != identity.SenderID {
 		return false
 	}
-	if !customerOriginPlatformAllowed(message.Platform, identity.Platforms) {
+	if !customerOriginPlatformAllowed(message.GroupCode, identity.Platforms) {
 		return false
 	}
 	if customerOriginMessageExcluded(message) {
@@ -748,8 +753,9 @@ func customerOriginEventTime(message *model.MessageHub) (time.Time, string, bool
 
 func customerOriginPlatformAllowed(platform string, platforms []string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(platform))
+	normalizedGroup := channelgroup.LegacyChannelGroupCode(normalized)
 	for _, candidate := range platforms {
-		if normalized == candidate {
+		if normalized == candidate || normalizedGroup == channelgroup.LegacyChannelGroupCode(candidate) {
 			return true
 		}
 	}

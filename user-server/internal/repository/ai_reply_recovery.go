@@ -75,7 +75,7 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 	wakeAfterConflict := false
 	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.AIReplyRecovery{}).
-			Scopes(groupCodeScope(task.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, task.AccountID, task.ConversationID).
+			Scopes(groupCodeScope(task.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, task.AccountID, task.ConversationID).
 			Where("status IN ?", []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry, model.AIReplyRecoveryRunning}).
 			Updates(map[string]any{
 				"next_attempt_at": gorm.Expr("LEAST(next_attempt_at, ?)", nextAttemptAt),
@@ -97,7 +97,7 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 		}
 		row := &model.AIReplyRecovery{
 			TenantID:       tenantID,
-			Platform:       task.Platform,
+			GroupCode:      task.GroupCode,
 			AccountID:      task.AccountID,
 			ConversationID: task.ConversationID,
 			OriginKey:      task.OriginKey,
@@ -108,7 +108,7 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 		}
 		inserted := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{
-				{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "conversation_id"},
+				{Name: "tenant_id"}, {Name: "group_code"}, {Name: "account_id"}, {Name: "conversation_id"},
 			},
 			DoUpdates: clause.Assignments(map[string]any{
 				"origin_key": task.OriginKey,
@@ -345,7 +345,7 @@ func (r *AIReplyRecoveryRepository) ScheduleRetry(ctx context.Context, row *mode
 }
 
 type staleReplyReceiptRow struct {
-	Platform       string
+	GroupCode      string
 	AccountID      string
 	ConversationID string
 	MsgID          string
@@ -377,11 +377,11 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 	if boundary != nil {
 		maximum, _ := strconv.ParseUint(boundary.MaxHubID, 10, 63)
 		latest := r.database.WithContext(ctx).Table("message_hub AS history_source").Select("history_source.id").
-			Where("history_source.tenant_id = s.tenant_id AND history_source.platform = s.platform AND history_source.account_id = s.account_id AND history_source.conversation_id = s.conversation_id").
+			Where("history_source.tenant_id = s.tenant_id AND history_source.group_code = s.group_code AND history_source.account_id = s.account_id AND history_source.conversation_id = s.conversation_id").
 			Where("history_source.direction = ? AND history_source.deleted_at IS NULL", "inbound").
 			Where(notSystemEventCond, notSystemEventArgs...).Order(hubNaturalOrder).Limit(1)
 		held := r.database.WithContext(ctx).Table("ai_reply_recovery AS recovery").Select("1").
-			Joins("JOIN reply_message_scopes s ON s.tenant_id = recovery.tenant_id AND s.platform = recovery.platform AND s.account_id = recovery.account_id AND s.conversation_id = recovery.conversation_id").
+			Joins("JOIN reply_message_scopes s ON s.tenant_id = recovery.tenant_id AND s.group_code = recovery.group_code AND s.account_id = recovery.account_id AND s.conversation_id = recovery.conversation_id").
 			Where("recovery.tenant_id = ? AND recovery.status = ? AND s.scope_id = reply_message_receipts.scope_id AND s.tenant_id = reply_message_receipts.tenant_id", tenantID, model.AIReplyRecoveryReview).
 			Where("(?) <= ?", latest, maximum)
 		query = query.Where("NOT EXISTS (?)", held)
@@ -407,10 +407,10 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 			continue
 		}
 		row := staleReplyReceiptRow{
-			Platform: scope.Platform, AccountID: scope.AccountID,
+			GroupCode: scope.GroupCode, AccountID: scope.AccountID,
 			ConversationID: hub.ConversationID, MsgID: hub.MsgID,
 		}
-		if strings.TrimSpace(row.ConversationID) == "" || strings.TrimSpace(row.Platform) == "" || strings.TrimSpace(row.AccountID) == "" {
+		if strings.TrimSpace(row.ConversationID) == "" || strings.TrimSpace(row.GroupCode) == "" || strings.TrimSpace(row.AccountID) == "" {
 			continue
 		}
 		terminal, err := r.closeStaleTerminalReceipt(ctx, &scope, &receipt, &hub)
@@ -420,7 +420,7 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 		if terminal {
 			continue
 		}
-		latest, err := latestReplyRecoverySource(r.database.WithContext(ctx), tenantID, row.Platform, row.AccountID, row.ConversationID)
+		latest, err := latestReplyRecoverySource(r.database.WithContext(ctx), tenantID, row.GroupCode, row.AccountID, row.ConversationID)
 		if err != nil {
 			return enqueued, err
 		}
@@ -443,7 +443,7 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 			continue
 		}
 		if err := r.Enqueue(ctx, &model.AIReplyRecovery{
-			Platform:       row.Platform,
+			GroupCode:      row.GroupCode,
 			AccountID:      row.AccountID,
 			ConversationID: row.ConversationID,
 			OriginKey:      row.MsgID,

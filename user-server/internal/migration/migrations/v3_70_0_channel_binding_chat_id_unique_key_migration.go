@@ -89,7 +89,7 @@ func (m *ChannelBindingChatIDUniqueKeyMigration) Up(ctx context.Context) error {
 		if err := tx.Exec(`
 DELETE FROM channel_agent_bindings a USING channel_agent_bindings b
 WHERE a.tenant_id = b.tenant_id
-  AND a.channel_type = b.channel_type
+  AND a.group_code = b.group_code
   AND a.account_id = b.account_id
   AND COALESCE(a.chat_id, '') = COALESCE(b.chat_id, '')
   AND a.id < b.id`).Error; err != nil {
@@ -97,7 +97,7 @@ WHERE a.tenant_id = b.tenant_id
 		}
 		// 重建：名字沿用开发库里那一个，避免同一张表上出现两个语义相同的唯一索引。
 		if err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_binding_unique
-ON channel_agent_bindings (tenant_id, channel_type, account_id, COALESCE(chat_id, ''))`).Error; err != nil {
+ON channel_agent_bindings (tenant_id, group_code, account_id, COALESCE(chat_id, ''))`).Error; err != nil {
 			return fmt.Errorf("创建含 chat_id 的唯一索引失败: %w", err)
 		}
 		return nil

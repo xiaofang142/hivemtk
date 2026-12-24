@@ -22,13 +22,13 @@ var (
 )
 
 type ConversationDispositionScope struct {
-	Platform         string
+	GroupCode        string
 	ChannelAccountID uint
 	ConversationID   string
 }
 
 type ConversationDispositionRef struct {
-	Platform         string
+	GroupCode        string
 	ChannelAccountID uint
 	ConversationID   string
 	MessageID        string
@@ -62,7 +62,7 @@ func (s *ConversationDispositionService) Ensure(ctx context.Context, item model.
 		return nil, err
 	}
 	ref := ConversationDispositionRef{
-		Platform: item.Platform, ChannelAccountID: item.ChannelAccountID,
+		GroupCode: item.GroupCode, ChannelAccountID: item.ChannelAccountID,
 		ConversationID: item.ConversationID, MessageID: item.MessageID,
 	}
 	if err := validateConversationDispositionRef(ref); err != nil {
@@ -74,7 +74,7 @@ func (s *ConversationDispositionService) Ensure(ctx context.Context, item model.
 	if s == nil || s.store == nil {
 		return nil, ErrConversationDispositionStoreUnavailable
 	}
-	existing, err := s.store.Get(ctx, tid, ref.Platform, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
+	existing, err := s.store.Get(ctx, tid, ref.GroupCode, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *ConversationDispositionService) Ensure(ctx context.Context, item model.
 		if !errors.Is(err, ErrConversationDispositionVersionConflict) {
 			return nil, err
 		}
-		existing, getErr := s.store.Get(ctx, tid, ref.Platform, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
+		existing, getErr := s.store.Get(ctx, tid, ref.GroupCode, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
 		if getErr != nil {
 			return nil, getErr
 		}
@@ -118,7 +118,7 @@ func (s *ConversationDispositionService) Transition(ctx context.Context, ref Con
 	if s == nil || s.store == nil {
 		return nil, ErrConversationDispositionStoreUnavailable
 	}
-	current, err := s.store.Get(ctx, tid, ref.Platform, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
+	current, err := s.store.Get(ctx, tid, ref.GroupCode, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (s *ConversationDispositionService) TransitionCurrent(
 	if s == nil || s.store == nil {
 		return nil, ErrConversationDispositionStoreUnavailable
 	}
-	current, err := s.store.Get(ctx, tid, ref.Platform, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
+	current, err := s.store.Get(ctx, tid, ref.GroupCode, ref.ChannelAccountID, ref.ConversationID, ref.MessageID)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (s *ConversationDispositionService) ReplyWatermark(ctx context.Context, sco
 	if s == nil || s.store == nil {
 		return "", ErrConversationDispositionStoreUnavailable
 	}
-	items, err := s.store.List(ctx, tid, scope.Platform, scope.ChannelAccountID, scope.ConversationID)
+	items, err := s.store.List(ctx, tid, scope.GroupCode, scope.ChannelAccountID, scope.ConversationID)
 	if err != nil {
 		return "", err
 	}
@@ -322,12 +322,12 @@ func validateConversationDispositionRef(ref ConversationDispositionRef) error {
 		return ErrConversationDispositionScope
 	}
 	return validateConversationDispositionScope(ConversationDispositionScope{
-		Platform: ref.Platform, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID,
+		GroupCode: ref.GroupCode, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID,
 	})
 }
 
 func validateConversationDispositionScope(scope ConversationDispositionScope) error {
-	if strings.TrimSpace(scope.Platform) == "" || scope.ChannelAccountID == 0 || strings.TrimSpace(scope.ConversationID) == "" {
+	if strings.TrimSpace(scope.GroupCode) == "" || scope.ChannelAccountID == 0 || strings.TrimSpace(scope.ConversationID) == "" {
 		return ErrConversationDispositionScope
 	}
 	return nil

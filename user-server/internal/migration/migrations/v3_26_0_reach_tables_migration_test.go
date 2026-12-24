@@ -97,8 +97,8 @@ func TestReachTablesMigration_UpBuildsModelReadableTables(t *testing.T) {
 
 	// 队列靠 status+send_at 扫到期消息，缺索引就是每轮全表扫
 	for _, idx := range []string{
-		"idx_reach_compliance_log_channel", "idx_reach_compliance_log_created",
-		"idx_reach_delayed_outbound_platform", "idx_reach_delayed_outbound_conversation",
+		"idx_reach_compliance_log_group_code", "idx_reach_compliance_log_created",
+		"idx_reach_delayed_outbound_group_code", "idx_reach_delayed_outbound_conversation",
 		"idx_reach_delayed_outbound_send_at", "idx_reach_delayed_outbound_status",
 	} {
 		if indexDefinition(t, db, idx) == "" {

@@ -270,8 +270,8 @@ func LogRoutingDecision(ctx context.Context, entry *LogEntry) {
 	if tenantID, ok := tenant.FromContext(ctx); ok && tenantID > 0 {
 		row["tenant_id"] = tenantID
 	}
-	if carrier := tracing.CarrierFromContext(ctx); carrier != nil && strings.TrimSpace(carrier.Channel) != "" {
-		row["channel"] = strings.TrimSpace(carrier.Channel)
+	if carrier := tracing.CarrierFromContext(ctx); carrier != nil && strings.TrimSpace(carrier.GroupCode) != "" {
+		row["channel"] = strings.TrimSpace(carrier.GroupCode)
 	}
 	if err := d.WithContext(ctx).Table("llm_routing_logs").Create(row).Error; err != nil {
 		logger.Warnf("[LLM] LogRoutingDecision write failed: %v (entry=%+v)", err, entry)

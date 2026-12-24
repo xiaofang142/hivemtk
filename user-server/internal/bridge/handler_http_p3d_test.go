@@ -31,7 +31,7 @@ func TestAckBridgeOutbox_DetailedItems_P3D(t *testing.T) {
 	claimed := time.Now().UTC().Truncate(time.Microsecond)
 	for _, c := range []string{"msg_a content", "msg_b content", "msg_c content"} {
 		hub := &model.MessageHub{
-			Platform:       platform,
+			GroupCode:      platform,
 			AccountID:      accountID,
 			ConversationID: conv,
 			MsgID:          "mh:" + c,
@@ -135,7 +135,7 @@ func TestAckOutboundDeliveredDetailed_CrossSession_P3D(t *testing.T) {
 	)
 	for _, c := range []string{"conv_1", "conv_2"} {
 		h := &model.MessageHub{
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			ConversationID: c,
 			MsgID:          "mh:cross",
@@ -183,7 +183,7 @@ func TestGetByMsgIDsInScope_OwnershipIsolation_P3D(t *testing.T) {
 		{"acc_B", "mh:msgB"},
 	} {
 		h := &model.MessageHub{
-			Platform:       "douyin_web",
+			GroupCode:      "douyin_web",
 			AccountID:      c.acc,
 			ConversationID: "conv",
 			MsgID:          c.msg,
@@ -222,7 +222,7 @@ func TestAckOutboundDeliveredDetailed_ConcurrentDoubleAck_P4(t *testing.T) {
 		msgID     = "mh:race_msg"
 	)
 	hub := &model.MessageHub{
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		ConversationID: "conv_race",
 		MsgID:          msgID,
@@ -280,7 +280,7 @@ func TestAckOutboundDeliveredDetailed_DuplicateMsgIDInput_P4(t *testing.T) {
 	svc := service.NewInboxIngressService()
 	ctx := context.Background()
 	hub := &model.MessageHub{
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      "acc_dup",
 		ConversationID: "c",
 		MsgID:          "mh:dup",
@@ -319,7 +319,7 @@ func TestGetByMsgIDsInScope_OnlyOutbound_P4(t *testing.T) {
 		{"outbound", "mh:shared", "c"},
 	} {
 		h := &model.MessageHub{
-			Platform:       "douyin",
+			GroupCode:      "douyin",
 			AccountID:      "acc_d",
 			ConversationID: c.conv,
 			MsgID:          c.msg,
@@ -364,7 +364,7 @@ func TestAckBridgeOutbox_UnknownStatus_RejectsWholeBatchBeforeWrite_P3D(t *testi
 	}
 	for _, s := range seed {
 		hub := &model.MessageHub{
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			ConversationID: s.conv,
 			MsgID:          s.msg,

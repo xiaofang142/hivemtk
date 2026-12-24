@@ -8,7 +8,6 @@ import (
 	"time"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
@@ -72,7 +71,7 @@ func NewLeadContextViewProvider(builder *ConversationContextBuilder, factProvide
 		}
 		seed := agentcontext.ConversationScope{
 			TenantID:         tid,
-			Platform:         strings.TrimSpace(platform),
+			GroupCode:        strings.TrimSpace(platform),
 			ChannelAccountID: uint(accountNum),
 			ConversationID:   strings.TrimSpace(conversationID),
 			GroupID:          strings.TrimSpace(groupID),
@@ -84,7 +83,7 @@ func NewLeadContextViewProvider(builder *ConversationContextBuilder, factProvide
 			return nil, nil, err
 		}
 		in := &IncomingContext{
-			Platform:        model.Platform(seed.Platform),
+			GroupCode:       seed.GroupCode,
 			AccountID:       accountText,
 			SenderID:        seed.StablePeerID,
 			MessageID:       strings.TrimSpace(messageID),

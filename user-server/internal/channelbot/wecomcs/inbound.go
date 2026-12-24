@@ -47,7 +47,7 @@ func (m SyncMsg) ToInbound(accountID string) *core.InboundMessage {
 		extra["media_id"] = m.Image.MediaID
 	}
 	return &core.InboundMessage{
-		Platform:       model.ChannelWeComCS,
+		GroupCode:      model.ChannelWeComCS,
 		AccountID:      accountID,
 		MessageID:      m.MsgID,
 		ConversationID: m.ExternalUserID,

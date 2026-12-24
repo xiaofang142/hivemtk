@@ -28,7 +28,7 @@ func TestReachWebSend_RealEndToEnd(t *testing.T) {
 	now := time.Now()
 	session := &model.CustomerSession{
 		SessionID:   sessionID,
-		Platform:    "web",
+		GroupCode:   "web",
 		AccountID:   "acc-1",
 		UserID:      visitorID,
 		UserName:    "真实访客",

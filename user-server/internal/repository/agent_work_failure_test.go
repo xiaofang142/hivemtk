@@ -19,7 +19,7 @@ func agentWorkRepositoryFixture(t *testing.T) (*gorm.DB, context.Context, LeadAn
 		&model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{}, &model.LeadMiningJudgement{},
 		&model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.CustomerProfileTask{}, &model.ProfileTagReceipt{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
+	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
 	return database, ctx, identity, NewLeadAnalysisCycleRepositoryWithDB(database), NewAgentWorkFailureRepositoryWithDB(database), NewAgentQualityReviewRepositoryWithDB(database)
 }
 
@@ -126,7 +126,7 @@ func TestAgentWorkFailure_RepositoryProfileReviewReleasesSameSessionSuccessor(t 
 	for _, hubID := range []uint{901, 902} {
 		require.NoError(t, tasks.Accept(ctx, hubID, "shared-session", t0))
 	}
-	receipt := model.ProfileTagReceipt{TenantID: 7, HubID: 901, Module: "profile", AccountID: 41, Platform: "qq",
+	receipt := model.ProfileTagReceipt{TenantID: 7, HubID: 901, Module: "profile", AccountID: 41, GroupCode: "qq",
 		AgentID: 9, Mode: "enforce", Eligibility: "eligible", Partition: "fresh", EffectStatus: "pending", CreatedAt: t0}
 	require.NoError(t, database.WithContext(ctx).Create(&receipt).Error)
 	due, err := tasks.ClaimDue(ctx, t0, time.Minute, 10)

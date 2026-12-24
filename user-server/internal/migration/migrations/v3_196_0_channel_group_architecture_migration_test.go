@@ -26,9 +26,9 @@ func TestChannelGroupArchitectureMigrationSeedsAndBackfillsIdempotently(t *testi
 		}
 	}
 	accounts := []model.ChannelAccount{
-		{TenantID: 913001, ChannelID: channels[0].ID, Name: "telegram-account", IdentifyCode: "cid-v3196-telegram", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 913001, ChannelID: channels[1].ID, Name: "douyin-account", IdentifyCode: "cid-v3196-douyin", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 913001, ChannelID: channels[2].ID, Name: "unknown-account", IdentifyCode: "cid-v3196-unknown", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 913001, GroupCode: "telegram", Name: "telegram-account", IdentifyCode: "cid-v3196-telegram", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 913001, GroupCode: "sagex", Name: "douyin-account", IdentifyCode: "cid-v3196-douyin", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 913001, Name: "unknown-account", IdentifyCode: "cid-v3196-unknown", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	for i := range accounts {
 		if err := db.Create(&accounts[i]).Error; err != nil {

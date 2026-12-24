@@ -38,11 +38,11 @@ func TestDispatchDouyin_TikTokMustNotBeLabelledDouyin(t *testing.T) {
 		t.Fatal("tiktok dispatch 应产出 hub 行")
 	}
 
-	if dyHub.Platform != "douyin" {
-		t.Errorf("抖音入站 Platform 应为 douyin，got %q", dyHub.Platform)
+	if dyHub.GroupCode != string(ChannelDouyin) {
+		t.Errorf("抖音入站 Platform 应为 douyin，got %q", dyHub.GroupCode)
 	}
-	if ttHub.Platform != "tiktok" {
-		t.Errorf("同一份报文经 tiktok 渠道入站，Platform 必须是 tiktok（D-01），got %q", ttHub.Platform)
+	if ttHub.GroupCode != string(ChannelTiktok) {
+		t.Errorf("同一份报文经 tiktok 渠道入站，Platform 必须是 tiktok（D-01），got %q", ttHub.GroupCode)
 	}
 	if dyHub.MsgID == ttHub.MsgID {
 		t.Errorf("两个平台的同一 message_id 不得共用幂等键（会互相吞消息）：%q", ttHub.MsgID)
@@ -80,8 +80,8 @@ func TestDispatchDouyinGeneric_TikTokKeyScopedByPlatform(t *testing.T) {
 		t.Errorf("内容哈希必须带上平台，否则两平台同内容会互相判重复：%q", tt.MsgID)
 	}
 	// 批G 起通用键也带账号段（N-16 同一结论：不带账号的键在第二家账号上撞唯一键后被吞掉）。
-	if tt.Platform != "tiktok" || !strings.HasPrefix(tt.MsgID, "tt_8_generic_") {
-		t.Errorf("tiktok 通用分支应为 tiktok + tt_<account>_generic_*，got platform=%q msgID=%q", tt.Platform, tt.MsgID)
+	if tt.GroupCode != string(ChannelTiktok) || !strings.HasPrefix(tt.MsgID, "tt_8_generic_") {
+		t.Errorf("tiktok 通用分支应为 tiktok + tt_<account>_generic_*，got platform=%q msgID=%q", tt.GroupCode, tt.MsgID)
 	}
 	if want := "tt_8_generic_" + ContentHashMsgID("tiktok", "u_9", "同一内容"); tt.MsgID != want {
 		t.Errorf("tiktok 幂等键 expected %s, got %s", want, tt.MsgID)
@@ -130,10 +130,13 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 
 	mining := &Service{queue: make(chan *model.MessageHub, 8)}
 	resolvedAccounts := make(map[WebhookChannel]*model.ChannelAccount)
+	accountsByID := make(map[string]*model.ChannelAccount)
 	discovery := NewLeadDiscoveryServiceWithCtx(mining, nil)
 	discovery.gate = &AccountMessageGate{resolve: func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
-		account := resolvedAccounts[WebhookChannel(scope.Platform)]
-		if scope.Namespace != AccountNamespaceChannel || account == nil || scope.AccountID != strconv.FormatUint(uint64(account.ID), 10) {
+		account := accountsByID[scope.AccountID]
+		if scope.Namespace != AccountNamespaceChannel || account == nil ||
+			scope.AccountID != strconv.FormatUint(uint64(account.ID), 10) ||
+			normalizeServiceGroupCode(scope.GroupCode) != normalizeServiceGroupCode(account.GroupCode) {
 			return nil, ErrChannelIdentityInvalid
 		}
 		return account, nil
@@ -147,7 +150,8 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		}
 		agentID := uint(19)
 		account := &model.ChannelAccount{
-			TenantID: 501, ChannelID: channel.ID, Name: "lead-" + string(platform), Type: "dm", Status: 1,
+			TenantID: 501, Name: "lead-" + string(platform), Type: "dm", Status: 1,
+			GroupCode:    normalizeServiceGroupCode(string(platform)),
 			IdentifyCode: "lead-platform-" + string(platform), LeadMiningAgentID: &agentID,
 			PrivateLeadEnabled: true, PrivateLeadMessageThreshold: 1, GroupLeadEnabled: false,
 			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
@@ -157,6 +161,7 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		}
 		accounts[platform] = strconv.FormatUint(uint64(account.ID), 10)
 		resolvedAccounts[platform] = account
+		accountsByID[accounts[platform]] = account
 	}
 	liveBody := func(body []byte) []byte {
 		return []byte(strings.Replace(string(body), `"create_time":1681303285997`,
@@ -183,10 +188,13 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 			if err := database.WithContext(ctx).First(&stored, hub.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			if stored.Extra["analysis_eligible"] != true || stored.Extra["analysis_account_id"] != accounts[WebhookChannel(stored.Platform)] {
+			sourceChannel, _ := stored.Extra["source_channel"].(string)
+			platform := WebhookChannel(sourceChannel)
+			if stored.GroupCode != normalizeServiceGroupCode(sourceChannel) ||
+				stored.Extra["analysis_eligible"] != true || stored.Extra["analysis_account_id"] != accounts[platform] {
 				t.Fatalf("来源平台必须绑定已核实账号的实时资格，实际 %+v", stored)
 			}
-			got[stored.Platform] = true
+			got[sourceChannel] = true
 		default:
 			t.Fatal("两平台入站各应触发一次发掘 Enqueue")
 		}
@@ -206,11 +214,11 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	for _, platform := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
 		hub, _, err := svc.dispatchDouyin(ctx, platform, accounts[platform], &ParsedPayload{},
 			liveBody(tikTokGroupBody("m_lead_group", "u_lead_group", "群客户", "这个产品多少钱")))
-		if err != nil || hub == nil || !hub.IsGroup || hub.Platform != string(platform) {
+		if err != nil || hub == nil || !hub.IsGroup || normalizeServiceGroupCode(hub.GroupCode) != normalizeServiceGroupCode(string(platform)) {
 			t.Fatalf("群消息必须按来源平台入库: platform=%s hub=%+v err=%v", platform, hub, err)
 		}
 		var stored model.MessageHub
-		if err := database.WithContext(ctx).Where("platform = ? AND account_id = ? AND msg_id = ?", string(platform), accounts[platform], hub.MsgID).First(&stored).Error; err != nil {
+		if err := database.WithContext(ctx).Where("group_code = ? AND account_id = ? AND msg_id = ?", normalizeServiceGroupCode(string(platform)), accounts[platform], hub.MsgID).First(&stored).Error; err != nil {
 			t.Fatal(err)
 		}
 		for _, key := range []string{"analysis_eligible", "analysis_account_id"} {
@@ -290,7 +298,7 @@ func TestDispatchToChannel_DouyinFamilyKeepsChannel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tiktok dispatchToChannel: %v", err)
 	}
-	if ttHub == nil || ttHub.Platform != "tiktok" {
+	if ttHub == nil || ttHub.GroupCode != string(ChannelTiktok) {
 		t.Fatalf("分发处丢失了 tiktok 渠道（D-01），got %+v", ttHub)
 	}
 
@@ -299,7 +307,7 @@ func TestDispatchToChannel_DouyinFamilyKeepsChannel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("douyin dispatchToChannel: %v", err)
 	}
-	if dyHub == nil || dyHub.Platform != "douyin" {
+	if dyHub == nil || dyHub.GroupCode != string(ChannelDouyin) {
 		t.Fatalf("抖音分发平台标记错误，got %+v", dyHub)
 	}
 
@@ -307,10 +315,10 @@ func TestDispatchToChannel_DouyinFamilyKeepsChannel(t *testing.T) {
 	// 本用例只验证「分发处保留渠道」——落库的 MessageHub.platform 必须分别是
 	// tiktok / douyin；线索入库由 lead_mining_channel_wiring_test.go 覆盖。
 	var ttHubRow, dyHubRow model.MessageHub
-	if err := db.Where("platform = ?", "tiktok").First(&ttHubRow).Error; err != nil {
+	if err := db.Where("group_code = ?", "sagex").First(&ttHubRow).Error; err != nil {
 		t.Fatalf("tiktok 消息未按原渠道落 hub: %v", err)
 	}
-	if err := db.Where("platform = ?", "douyin").First(&dyHubRow).Error; err != nil {
+	if err := db.Where("group_code = ?", "sagex").First(&dyHubRow).Error; err != nil {
 		t.Fatalf("douyin 消息未按原渠道落 hub: %v", err)
 	}
 }

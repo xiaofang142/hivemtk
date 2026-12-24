@@ -22,7 +22,7 @@ func g1g8View() *agentcontext.AgentConversationContext {
 	view := &agentcontext.AgentConversationContext{
 		SnapshotID: "snap-g1g8",
 		Scope: agentcontext.ConversationScope{
-			TenantID: 7, Platform: "telegram", ChannelAccountID: 11,
+			TenantID: 7, GroupCode: "telegram", ChannelAccountID: 11,
 			ConversationID: "conv-1", BusLLMSessionID: "llmsess_root",
 		},
 		Current: msg("hub:9", "buyer-1", "上次说的那个还有吗", agentcontext.VisibilityPublic),

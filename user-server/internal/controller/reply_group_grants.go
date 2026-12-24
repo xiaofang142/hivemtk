@@ -17,7 +17,8 @@ type ReplyGroupGrantController struct {
 }
 
 type replyGroupGrantInput struct {
-	Platform        string            `json:"platform" binding:"required"`
+	GroupCode       string            `json:"group_code"`
+	Platform        string            `json:"platform"`
 	GroupID         string            `json:"group_id" binding:"required"`
 	GroupName       string            `json:"group_name"`
 	AgentID         uint              `json:"agent_id" binding:"required"`
@@ -57,8 +58,12 @@ func (c *ReplyGroupGrantController) Create(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
+	grantGroup := input.GroupCode
+	if grantGroup == "" {
+		grantGroup = input.Platform
+	}
 	grant := &model.ReplyGroupGrant{
-		AccountID: accountID, Platform: input.Platform, GroupID: input.GroupID, GroupName: input.GroupName,
+		AccountID: accountID, GroupCode: grantGroup, GroupID: input.GroupID, GroupName: input.GroupName,
 		AgentID: input.AgentID, Topics: input.Topics, HelpExpressions: input.HelpExpressions, Exclusions: input.Exclusions,
 	}
 	if err := c.svc.SaveGroupGrant(ctx.Request.Context(), grant); err != nil {

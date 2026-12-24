@@ -320,7 +320,7 @@ func TestWebhookService_Receive_InvalidJSON(t *testing.T) {
 func TestWebhookService_Receive_DouyinOfficialSha1(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
 	db := setupWebhookTestDB(t)
-	db.Create(&model.IntegrationAccount{Platform: "douyin", APISecret: webhookTestSecret(), Status: 1})
+	db.Create(&model.IntegrationAccount{GroupCode: "douyin", APISecret: webhookTestSecret(), Status: 1})
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
 
@@ -337,7 +337,7 @@ func TestWebhookService_Receive_DouyinOfficialSha1(t *testing.T) {
 
 func TestWebhookService_Receive_ProviderSignatureIgnored(t *testing.T) {
 	db := setupWebhookTestDB(t)
-	db.Create(&model.IntegrationAccount{Platform: "douyin", APISecret: webhookTestSecret(), Status: 1})
+	db.Create(&model.IntegrationAccount{GroupCode: "douyin", APISecret: webhookTestSecret(), Status: 1})
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
 
@@ -379,7 +379,7 @@ func TestWebhookService_Receive_UnsupportedChannelRejected(t *testing.T) {
 		// 带上正确算法的签名：拒绝理由必须是"渠道不支持"，不能靠验签失败蒙对。
 		secret := "sec_" + string(tc.channel)
 		if err := db.Create(&model.IntegrationAccount{
-			Platform: string(tc.channel), APISecret: secret, Status: 1,
+			GroupCode: string(tc.channel), APISecret: secret, Status: 1,
 		}).Error; err != nil {
 			t.Fatalf("seed %s account: %v", tc.channel, err)
 		}
@@ -410,7 +410,7 @@ func TestWebhookService_Receive_UnsupportedChannelRejected(t *testing.T) {
 			t.Errorf("%s 拒绝理由要指出正确入口 %q，got %q", tc.channel, tc.wantReasonKey, r.Reason)
 		}
 		var n int64
-		if err := db.Model(&model.WebhookEvent{}).Where("platform = ? AND account_id = ?", string(tc.channel), "gw-1").Count(&n).Error; err != nil {
+		if err := db.Model(&model.WebhookEvent{}).Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(string(tc.channel)), "gw-1").Count(&n).Error; err != nil {
 			t.Fatalf("count events %s: %v", tc.channel, err)
 		}
 		if n != 0 {
@@ -427,7 +427,7 @@ func TestWebhookService_Verify_GenericProviderSignatureIgnored(t *testing.T) {
 
 	for _, ch := range []WebhookChannel{ChannelKuaishou, ChannelXiaohongshu, ChannelXianyu} {
 		secret := "sec_" + string(ch)
-		if err := db.Create(&model.IntegrationAccount{Platform: string(ch), APISecret: secret, Status: 1}).Error; err != nil {
+		if err := db.Create(&model.IntegrationAccount{GroupCode: string(ch), APISecret: secret, Status: 1}).Error; err != nil {
 			t.Fatalf("seed %s: %v", ch, err)
 		}
 		body := []byte(`{"event_id":"v-` + string(ch) + `"}`)
@@ -560,7 +560,7 @@ func TestWebhookService_HandleJob_DispatchFailureStaysUnprocessed(t *testing.T) 
 	db := setupWebhookTestDB(t)
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "h1", EventType: "message", RawData: "{}", Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "h1", EventType: "message", RawData: "{}", Processed: false}
 	db.Create(evt)
 	body := []byte(`{"event_id":"h1","content":"hi","sender":"u1","chat_id":"c1"}`)
 	job := &webhookJob{event: evt, raw: body, header: nil}
@@ -577,7 +577,7 @@ func TestWebhookService_HandleJob_BadJSON(t *testing.T) {
 	db := setupWebhookTestDB(t)
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "h2", EventType: "message"}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "h2", EventType: "message"}
 	db.Create(evt)
 	job := &webhookJob{event: evt, raw: []byte("bad"), header: nil}
 	s.handleJob(context.Background(), job)
@@ -602,8 +602,8 @@ func TestWebhookService_PendingCount(t *testing.T) {
 	db := setupWebhookTestDB(t)
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
-	db.Create(&model.WebhookEvent{Platform: "c", EventID: "p1", EventType: "e", Processed: false})
-	db.Create(&model.WebhookEvent{Platform: "c", EventID: "p2", EventType: "e", Processed: true})
+	db.Create(&model.WebhookEvent{GroupCode: "c", EventID: "p1", EventType: "e", Processed: false})
+	db.Create(&model.WebhookEvent{GroupCode: "c", EventID: "p2", EventType: "e", Processed: true})
 	if got := s.PendingCount(context.Background()); got != 1 {
 		t.Errorf("expected 1 pending, got %d", got)
 	}

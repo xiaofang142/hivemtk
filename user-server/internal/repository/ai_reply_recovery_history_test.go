@@ -28,14 +28,14 @@ func historyReplyRepositoryFixture(t *testing.T) (*gorm.DB, context.Context, *AI
 func historyReplySource(t *testing.T, database *gorm.DB, ctx context.Context, id uint, account, conversation string) model.MessageHub {
 	t.Helper()
 	tenantID, _ := tenant.FromContext(ctx)
-	source := model.MessageHub{ID: id, TenantID: tenantID, Platform: "douyin", AccountID: account, ConversationID: conversation,
+	source := model.MessageHub{ID: id, TenantID: tenantID, GroupCode: "douyin", AccountID: account, ConversationID: conversation,
 		MsgID: fmt.Sprintf("message-%d", id), SenderID: "customer", Direction: "inbound", MsgType: "text", Content: "question",
 		SentAt: time.Now().Add(time.Duration(id) * time.Millisecond), Extra: model.JSONMap{"account_namespace": "channel"}}
 	if err := database.WithContext(ctx).Create(&source).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := NewReplyMessageBatchRepositoryWithDB(database).Register(ctx, ReplyMessageBatchIdentity{CanonicalAccountID: 91,
-		Platform: source.Platform, Namespace: "channel", AccountID: account, ConversationID: conversation}, int64(id)); err != nil {
+		GroupCode: source.GroupCode, Namespace: "channel", AccountID: account, ConversationID: conversation}, int64(id)); err != nil {
 		t.Fatal(err)
 	}
 	return source
@@ -137,7 +137,7 @@ func TestAIReplyRecoveryHistoryScannerClosesLatestTerminalWithoutTouchingCountin
 	counted := historyReplySource(t, database, ctx, 701, "account-a", "latest-terminal")
 	latest := historyReplySource(t, database, ctx, 702, counted.AccountID, counted.ConversationID)
 	historyReplyBoundary(t, database, ctx, latest.ID)
-	if err := database.Create(&model.MessageTrace{TenantID: 7, Channel: latest.Platform, AccountID: latest.AccountID,
+	if err := database.Create(&model.MessageTrace{TenantID: 7, GroupCode: latest.GroupCode, AccountID: latest.AccountID,
 		ConversationID: latest.ConversationID, MsgID: latest.MsgID, Node: "ai_result", Status: "skipped",
 		Output: `{"outcome":"handoff","send_accepted":false,"enqueued":false}`}).Error; err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestAIReplyRecoveryHistoryIsolationRejectsChangedClaimOrSource(t *testing.T
 			source := historyReplySource(t, database, ctx, 701, "account-a", "stale-claim")
 			historyReplyBoundary(t, database, ctx, source.ID)
 			now := time.Now()
-			task := &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, OriginKey: "unrelated-origin", NextAttemptAt: now}
+			task := &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID, OriginKey: "unrelated-origin", NextAttemptAt: now}
 			if err := store.Enqueue(ctx, task); err != nil {
 				t.Fatal(err)
 			}
@@ -200,7 +200,7 @@ func TestAIReplyRecoveryHistoryIsolationRollsBackReviewAndClaimCASFailures(t *te
 			source := historyReplySource(t, database, ctx, 701, "account-a", "atomic-isolation")
 			historyReplyBoundary(t, database, ctx, source.ID)
 			now := time.Now()
-			if err := store.Enqueue(ctx, &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, NextAttemptAt: now}); err != nil {
+			if err := store.Enqueue(ctx, &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID, NextAttemptAt: now}); err != nil {
 				t.Fatal(err)
 			}
 			rows, err := store.ClaimDue(ctx, now, time.Minute, 1)
@@ -244,7 +244,7 @@ func TestAIReplyRecoveryHistoryDoesNotSplitActiveBatch(t *testing.T) {
 	source := historyReplySource(t, database, ctx, 701, "account-a", "active-history-batch")
 	historyReplyBoundary(t, database, ctx, source.ID)
 	batch, err := NewReplyMessageBatchRepositoryWithDB(database).Claim(ctx, ReplyMessageBatchIdentity{CanonicalAccountID: 91,
-		Platform: source.Platform, Namespace: "channel", AccountID: source.AccountID, ConversationID: source.ConversationID}, 1, time.Minute)
+		GroupCode: source.GroupCode, Namespace: "channel", AccountID: source.AccountID, ConversationID: source.ConversationID}, 1, time.Minute)
 	if err != nil || batch == nil {
 		t.Fatalf("批次认领失败：%+v %v", batch, err)
 	}
@@ -260,7 +260,7 @@ func TestAIReplyRecoveryHistoryScannerPreservesRunningClaim(t *testing.T) {
 	source := historyReplySource(t, database, ctx, 701, "account-a", "scanner-running")
 	historyReplyBoundary(t, database, ctx, source.ID)
 	now := time.Now()
-	if err := store.Enqueue(ctx, &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID,
+	if err := store.Enqueue(ctx, &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID,
 		ConversationID: source.ConversationID, NextAttemptAt: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestAIReplyRecoveryHistoryReviewWakesFromActualFutureSource(t *testing.T) {
 	if isolated, err := store.IsolateHistoryReplySource(ctx, nil, &source, time.Now()); err != nil || !isolated {
 		t.Fatalf("隔离失败：%v %v", isolated, err)
 	}
-	task := &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID,
+	task := &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID,
 		OriginKey: "new-origin-with-no-new-source", Reason: "reply_message_threshold_wait", NextAttemptAt: time.Now()}
 	if err := store.Enqueue(ctx, task); err != nil {
 		t.Fatal(err)
@@ -372,7 +372,7 @@ func TestAIReplyRecoveryHistoryArrivalDuringIsolationRollsBackOldHold(t *testing
 		t.Fatal("未执行到新来源并发插入点")
 	}
 	if err := NewReplyMessageBatchRepositoryWithDB(database).Register(ctx, ReplyMessageBatchIdentity{CanonicalAccountID: 91,
-		Platform: source.Platform, Namespace: "channel", AccountID: source.AccountID, ConversationID: source.ConversationID}, int64(arrival.ID)); err != nil {
+		GroupCode: source.GroupCode, Namespace: "channel", AccountID: source.AccountID, ConversationID: source.ConversationID}, int64(arrival.ID)); err != nil {
 		t.Fatal(err)
 	}
 	requireHistoryReceiptState(t, database, 7, source.ID, "pending")
@@ -392,7 +392,7 @@ func TestAIReplyRecoveryHistoryUsesNaturalLatestInsteadOfOriginOrMaximumID(t *te
 	if isolated, err := store.IsolateHistoryReplySource(ctx, nil, &source, time.Now()); err != nil || !isolated {
 		t.Fatalf("必须按自然顺序隔离实际来源：%v %v", isolated, err)
 	}
-	if err := store.Enqueue(ctx, &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID,
+	if err := store.Enqueue(ctx, &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID,
 		ConversationID: source.ConversationID, OriginKey: higherID.MsgID, NextAttemptAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestAIReplyRecoveryHistoryReviewWakeRollsBackWhenLatestChanges(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Callback().Update().Remove("test:history_wake_source_changed") })
-	if err := store.Enqueue(ctx, &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID,
+	if err := store.Enqueue(ctx, &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID,
 		ConversationID: source.ConversationID, OriginKey: future.MsgID, NextAttemptAt: time.Now()}); !errors.Is(err, ErrReplyRecoverySourceChanged) {
 		t.Fatalf("来源变化必须回滚唤醒：%v", err)
 	}

@@ -105,7 +105,7 @@ func (r *integrationTemplateRepo) List(ctx context.Context, platform, category s
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("platform ASC, code ASC").
+	if err := q.Order("group_code ASC, code ASC").
 		Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, 0, err
 	}
@@ -114,7 +114,7 @@ func (r *integrationTemplateRepo) List(ctx context.Context, platform, category s
 
 func (r *integrationTemplateRepo) ListBuiltIn(ctx context.Context) ([]*model.IntegrationTemplate, error) {
 	var items []*model.IntegrationTemplate
-	if err := r.db.WithContext(ctx).Where("is_built_in = ?", true).Order("platform ASC").Find(&items).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("is_built_in = ?", true).Order("group_code ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

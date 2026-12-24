@@ -19,10 +19,10 @@ func TestChannelAccountReplyThresholdDefaultsMigration(t *testing.T) {
 		ALTER COLUMN group_reply_message_threshold SET DEFAULT 1,
 		ALTER COLUMN private_reply_message_threshold SET DEFAULT 1`).Error)
 	require.NoError(t, db.WithContext(ctx).Table("channel_accounts").Create(map[string]any{
-		"id": 43, "tenant_id": 7, "channel_id": 3, "name": "legacy-default", "identify_code": "legacy-reply-defaults-43",
+		"id": 43, "tenant_id": 7, "group_code": "sagex", "name": "legacy-default", "identify_code": "legacy-reply-defaults-43",
 	}).Error)
 	require.NoError(t, db.WithContext(ctx).Table("channel_accounts").Create(map[string]any{
-		"id": 44, "tenant_id": 7, "channel_id": 3, "name": "custom", "identify_code": "custom-reply-defaults-44",
+		"id": 44, "tenant_id": 7, "group_code": "sagex", "name": "custom", "identify_code": "custom-reply-defaults-44",
 		"group_reply_message_threshold": 5, "private_reply_message_threshold": 7,
 	}).Error)
 
@@ -54,7 +54,7 @@ func TestChannelAccountReplyThresholdDefaultsMigration(t *testing.T) {
 	require.Equal(t, 7, readPrivate(44))
 
 	require.NoError(t, db.WithContext(ctx).Table("channel_accounts").Create(map[string]any{
-		"id": 45, "tenant_id": 7, "channel_id": 3, "name": "new", "identify_code": "new-reply-defaults-45",
+		"id": 45, "tenant_id": 7, "group_code": "sagex", "name": "new", "identify_code": "new-reply-defaults-45",
 	}).Error)
 	require.Equal(t, 20, readGroup(45))
 	require.Equal(t, 2, readPrivate(45))

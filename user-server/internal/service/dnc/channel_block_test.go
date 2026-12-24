@@ -36,7 +36,7 @@ func TestPhoneOptOutAppliesOnceAcrossResolvedChannels(t *testing.T) {
 		t.Fatalf("邮件未关联到退订客户 %q", contact)
 	}
 	blocks, err := service.ListBlocks(ctx, contact)
-	if err != nil || len(blocks) != 1 || blocks[0].Channel != model.DoNotContactChannelAll || blocks[0].Source != model.DNCSourceManual {
+	if err != nil || len(blocks) != 1 || blocks[0].GroupCode != model.DoNotContactChannelAll || blocks[0].Source != model.DNCSourceManual {
 		t.Fatalf("退订记录 %v，错误 %v", blocks, err)
 	}
 	blocked, err := service.IsBlockedStrict(ctx, contact, "email")

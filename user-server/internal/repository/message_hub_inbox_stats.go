@@ -72,8 +72,8 @@ func (r *MessageHubRepository) GetHubStats(ctx context.Context, start, end *time
 	}
 	var pCounts []pcount
 	hubWindow(r.db.WithContext(ctx).Model(&model.MessageHub{}), start, end).
-		Select("platform AS platform, COUNT(*) AS c").
-		Group("platform").Scan(&pCounts)
+		Select("group_code AS platform, COUNT(*) AS c").
+		Group("group_code").Scan(&pCounts)
 	for _, p := range pCounts {
 		stats.ByPlatform[p.Platform] = p.C
 	}

@@ -45,7 +45,7 @@ func TestPushTelegramSendFailureTrace(t *testing.T) {
 	conv := "8608488936"
 
 	if err := db.Create(&model.MessageHub{
-		MsgID: "tg_upd_trace_1", Platform: "telegram", AccountID: "5", Direction: "inbound",
+		MsgID: "tg_upd_trace_1", GroupCode: "telegram", AccountID: "5", Direction: "inbound",
 		ConversationID: conv, Content: "客户消息", SenderID: "8608488936", SentAt: time.Now().Add(-time.Minute),
 	}).Error; err != nil {
 		t.Fatalf("seed inbound: %v", err)

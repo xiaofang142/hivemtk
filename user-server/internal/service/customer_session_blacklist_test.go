@@ -31,7 +31,7 @@ func TestBlacklistUser_Success(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "u_1",
 		UserName:  "访客A",
@@ -106,7 +106,7 @@ func TestBlacklistUser_NoUserID(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "",
 	})
@@ -129,7 +129,7 @@ func TestBlacklistUser_Idempotent(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "u_idem",
 	})
@@ -173,7 +173,7 @@ func TestUnblacklistUser_Success(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "u_unban",
 	})
@@ -234,7 +234,7 @@ func TestListActiveBlacklist_Pagination(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		uid := "u_list_" + string(rune('A'+i))
 		sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-			Platform: model.PlatformWeb, AccountID: "acc", UserID: uid,
+			GroupCode: model.PlatformWeb, AccountID: "acc", UserID: uid,
 		})
 		_ = svc.BlacklistUser(context.Background(), &BlacklistRequest{SessionID: sess.ID, Reason: "r"})
 	}
@@ -280,7 +280,7 @@ func TestBlacklistUser_TTLExpiry(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc", UserID: "u_ttl",
+		GroupCode: model.PlatformWeb, AccountID: "acc", UserID: "u_ttl",
 	})
 	if err := svc.BlacklistUser(context.Background(), &BlacklistRequest{
 		SessionID: sess.ID, Reason: "ttl", TTLHours: 1,
@@ -302,7 +302,7 @@ func TestCreateSession_RejectedByBlacklist(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess1, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_x",
 		UserID:    "u_banned",
 	})
@@ -313,7 +313,7 @@ func TestCreateSession_RejectedByBlacklist(t *testing.T) {
 	}
 
 	_, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_x",
 		UserID:    "u_banned",
 	})
@@ -328,7 +328,7 @@ func TestCreateSession_RejectedByBlacklist(t *testing.T) {
 		t.Fatalf("UnblacklistUser: %v", err)
 	}
 	sess2, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_x",
 		UserID:    "u_banned",
 	})
@@ -349,14 +349,14 @@ func TestCreateSession_AllowDifferentPlatform(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_y",
 		UserID:    "u_platform",
 	})
 	_ = svc.BlacklistUser(context.Background(), &BlacklistRequest{SessionID: sess.ID, Reason: "x"})
 
 	if _, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_y",
 		UserID:    "u_platform",
 	}); err == nil {
@@ -364,15 +364,15 @@ func TestCreateSession_AllowDifferentPlatform(t *testing.T) {
 	}
 
 	sess2, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "acc_y",
 		UserID:    "u_platform",
 	})
 	if err != nil {
 		t.Fatalf("douyin CreateSession: %v", err)
 	}
-	if sess2.Platform != model.PlatformDouyin {
-		t.Errorf("platform = %v, want douyin", sess2.Platform)
+	if sess2.GroupCode != normalizeServiceGroupCode(string(model.PlatformDouyin)) {
+		t.Errorf("platform = %v, want sagex", sess2.GroupCode)
 	}
 }
 
@@ -382,7 +382,7 @@ func TestCreateSession_AnonymousUser(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_anon",
 		UserID:    "",
 	})
@@ -427,7 +427,7 @@ func TestPreCreateBlacklistGuard_Direct(t *testing.T) {
 	}
 
 	if err := svc.preCreateBlacklistGuard(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc",
 		UserID:    "",
 	}); err != nil {
@@ -435,12 +435,12 @@ func TestPreCreateBlacklistGuard_Direct(t *testing.T) {
 	}
 
 	bannedSess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc", UserID: "u_guard",
+		GroupCode: model.PlatformWeb, AccountID: "acc", UserID: "u_guard",
 	})
 	_ = svc.BlacklistUser(context.Background(), &BlacklistRequest{SessionID: bannedSess.ID})
 
 	if err := svc.preCreateBlacklistGuard(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc", UserID: "u_guard",
+		GroupCode: model.PlatformWeb, AccountID: "acc", UserID: "u_guard",
 	}); err == nil {
 		t.Error("expected guard to reject blacklisted user")
 	} else if !contains(err.Error(), "黑名单") {
@@ -472,7 +472,7 @@ func TestVisitorOpenSession_BlacklistRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	account := &model.ChannelAccount{
-		ChannelID: channel.ID, Name: "黑名单访客账号", Type: "dm", Status: 1,
+		Name: "黑名单访客账号", Type: "dm", Status: 1,
 		IdentifyCode: "blacklist-visitor-account",
 		OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 	}
@@ -489,7 +489,7 @@ func TestVisitorOpenSession_BlacklistRejected(t *testing.T) {
 	svc := NewCustomerSessionService()
 
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWebEmbed,
+		GroupCode: model.PlatformWebEmbed,
 		AccountID: strconv.FormatUint(uint64(account.ID), 10),
 		UserID:    "u_blocked_visitor",
 		UserName:  "待拉黑访客",

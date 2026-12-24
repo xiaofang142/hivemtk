@@ -64,7 +64,7 @@ func (s *Customer360Service) ListCustomerProfiles(ctx context.Context, page, pag
 			if item.Name == "" && strings.TrimSpace(sess.UserName) != "" {
 				item.Name = sess.UserName
 			}
-			if p := string(sess.Platform); p != "" {
+			if p := string(sess.GroupCode); p != "" {
 				if _, ok := platformSeen[p]; !ok {
 					platformSeen[p] = struct{}{}
 					item.Platforms = append(item.Platforms, p)

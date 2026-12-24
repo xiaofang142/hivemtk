@@ -32,7 +32,7 @@ type SessionBinding struct {
 }
 
 func DeriveScopeIdentity(scope ConversationScope) (ScopeIdentity, error) {
-	if scope.TenantID == 0 || strings.TrimSpace(scope.Platform) == "" || scope.ChannelAccountID == 0 {
+	if scope.TenantID == 0 || strings.TrimSpace(scope.GroupCode) == "" || scope.ChannelAccountID == 0 {
 		return ScopeIdentity{}, ErrInvalidScope
 	}
 
@@ -91,7 +91,7 @@ func scopeHash(scope ConversationScope, root string) string {
 	}
 	parts := []string{
 		strconv.FormatUint(uint64(scope.TenantID), 10),
-		strings.ToLower(strings.TrimSpace(scope.Platform)),
+		strings.ToLower(strings.TrimSpace(scope.GroupCode)),
 		strconv.FormatUint(uint64(scope.ChannelAccountID), 10),
 		kind,
 		root,

@@ -64,11 +64,11 @@ func gDySetup(t *testing.T) (*WebhookService, context.Context, string) {
 	t.Helper()
 	svc, ctx := newDouyinGenericTestService(t)
 	db := svc.eventRepo.GetDB().WithContext(ctx)
-	acc := &model.IntegrationAccount{TenantID: tenant.WriteTenantID(ctx), Platform: string(ChannelDouyin), APISecret: gDySecret, Status: 1}
+	acc := &model.IntegrationAccount{TenantID: tenant.WriteTenantID(ctx), GroupCode: string(ChannelDouyin), APISecret: gDySecret, Status: 1}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("seed douyin account: %v", err)
 	}
-	tiktokAcc := &model.IntegrationAccount{TenantID: tenant.WriteTenantID(ctx), Platform: string(ChannelTiktok), APISecret: gDySecret + "_tt", Status: 1}
+	tiktokAcc := &model.IntegrationAccount{TenantID: tenant.WriteTenantID(ctx), GroupCode: string(ChannelTiktok), APISecret: gDySecret + "_tt", Status: 1}
 	if err := db.Create(tiktokAcc).Error; err != nil {
 		t.Fatalf("seed tiktok account: %v", err)
 	}
@@ -150,8 +150,8 @@ func TestBatchG_DispatchDouyin_OfficialTextEventLandsHubRow(t *testing.T) {
 	if hub == nil {
 		t.Fatal("G-3 未达成：官方 im_receive_msg 报文解不出发送人，整条客户消息被丢弃（不落库/不进收件箱/不回 AI）")
 	}
-	if hub.Platform != "douyin" || hub.AccountID != "gdy-acc" {
-		t.Errorf("落库平台/账号错位 platform=%q account=%q", hub.Platform, hub.AccountID)
+	if hub.GroupCode != "douyin" || hub.AccountID != "gdy-acc" {
+		t.Errorf("落库平台/账号错位 platform=%q account=%q", hub.GroupCode, hub.AccountID)
 	}
 	if hub.Direction != "inbound" {
 		t.Errorf("im_receive_msg 必须是入站，got %q", hub.Direction)
@@ -260,7 +260,7 @@ func TestBatchG_DispatchDouyin_SendEventIsOutbound(t *testing.T) {
 		t.Errorf("官方 source 字段（区分发出应用）要留在 Extra 里，got %v", hub.Extra["source"])
 	}
 	var stored model.MessageHub
-	if err := database.Where("platform = ? AND account_id = ? AND msg_id = ?", "douyin", accountID, hub.MsgID).Take(&stored).Error; err != nil ||
+	if err := database.Where("group_code = ? AND account_id = ? AND msg_id = ?", "sagex", accountID, hub.MsgID).Take(&stored).Error; err != nil ||
 		stored.Direction != "outbound" || stored.SenderID != "seller-open-id" || stored.Extra["source"] != "myclientkey" {
 		t.Fatalf("真实持久来源必须保留官方出站方向与发送方，实际 %+v，错误 %v", stored, err)
 	}

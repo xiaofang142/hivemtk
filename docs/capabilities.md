@@ -35,6 +35,8 @@
 
 | 产品 | 地区 | 动作 | 载体 | 执行模式 | 必需 scope | 状态限制 | 接口版本 | 文档版本 | 默认实验性 |
 |---|---|---|---|---|---|---|---|---|---|
+| sagex | CN | `message.image.send` | bridge | bridge | message.image.send |  | bridge-v1 | design-cell-v1 | 是 |
+| sagex | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | tiktok | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 
 ## EC-01 提交边界与生产阻塞

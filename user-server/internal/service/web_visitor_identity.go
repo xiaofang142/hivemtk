@@ -32,7 +32,7 @@ func inboxVisitorAccountID(ctx context.Context, message *model.MessageHub) (uint
 	if tenantID == 0 || tenant.IsSystemScope(ctx) || (message.TenantID != 0 && message.TenantID != tenantID) {
 		return 0, ErrChannelTenantUnresolved
 	}
-	scope := messagePolicyScope(message.Platform, message.AccountID, message.IsGroup, message.Extra)
+	scope := messagePolicyScope(message.GroupCode, message.AccountID, message.IsGroup, message.Extra)
 	if scope.Namespace == "" {
 		return 0, nil
 	}

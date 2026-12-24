@@ -190,7 +190,7 @@ func (c *CustomerSessionController) Reply(ctx *gin.Context) {
 	}
 	outbound := service.NewInboxReplyOutboundService(c.webhookService)
 	delivery, msg, err := c.sessionService.ReplyAsAgent(ctx.Request.Context(), session, &service.InboxReplyRequest{
-		Platform:   session.Platform,
+		GroupCode:  session.GroupCode,
 		AccountID:  session.AccountID,
 		SessionID:  session.SessionID,
 		Content:    content,

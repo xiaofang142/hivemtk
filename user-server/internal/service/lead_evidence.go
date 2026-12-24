@@ -64,14 +64,14 @@ func leadEvidenceAccountAllowed(ctx context.Context, rec *model.LeadMiningJudgem
 	if containsCRMString(scope.AccountIDs, rec.AccountID) {
 		return true
 	}
-	resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, rec.Platform, rec.AccountID)
+	resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, rec.GroupCode, rec.AccountID)
 	return err == nil && resolved != nil && resolved.AccountID != 0 && containsCRMString(scope.AccountIDs, toCRMUintString(resolved.AccountID))
 }
 
 func frozenLeadEvidence(rec *model.LeadMiningJudgement) ([]model.LeadMiningHit, error) {
 	var snapshot struct {
 		JudgementID      string
-		Platform         string
+		GroupCode        string
 		AccountID        string
 		ChannelAccountID uint
 		Hits             []model.LeadMiningHit
@@ -82,7 +82,7 @@ func frozenLeadEvidence(rec *model.LeadMiningJudgement) ([]model.LeadMiningHit, 
 	if len(snapshot.Hits) == 0 {
 		return snapshot.Hits, nil
 	}
-	if snapshot.JudgementID != rec.JudgementID || snapshot.Platform != rec.Platform ||
+	if snapshot.JudgementID != rec.JudgementID || snapshot.GroupCode != rec.GroupCode ||
 		snapshot.AccountID != rec.AccountID || snapshot.ChannelAccountID != rec.ChannelAccountID {
 		return nil, ErrCRMCustomerForbidden
 	}

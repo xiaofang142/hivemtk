@@ -189,7 +189,7 @@ func messageVisibleToGroup(msg ContextMessage, groupID string) bool {
 }
 
 func validateAssemblerInput(input ContextAssemblerInput) error {
-	if input.Scope.TenantID == 0 || strings.TrimSpace(input.Scope.Platform) == "" || input.Scope.ChannelAccountID == 0 {
+	if input.Scope.TenantID == 0 || strings.TrimSpace(input.Scope.GroupCode) == "" || input.Scope.ChannelAccountID == 0 {
 		return errors.New("上下文 scope 缺租户/平台/账号")
 	}
 	if strings.TrimSpace(input.Current.MessageID) == "" {

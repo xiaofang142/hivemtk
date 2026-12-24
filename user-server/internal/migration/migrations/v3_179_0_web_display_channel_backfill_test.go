@@ -19,9 +19,9 @@ func TestWebDisplayChannelBackfillMigrationCreatesMissingBindings(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	webAccount := model.ChannelAccount{TenantID: 912175, ChannelID: web.ID, Name: "Web Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-web-912175"}
-	embedAccount := model.ChannelAccount{TenantID: 912175, ChannelID: embed.ID, Name: "Embed Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-embed-912175"}
-	otherAccount := model.ChannelAccount{TenantID: 912175, ChannelID: other.ID, Name: "Other Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-other-912175"}
+	webAccount := model.ChannelAccount{TenantID: 912175, GroupCode: "web", Name: "Web Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-web-912175"}
+	embedAccount := model.ChannelAccount{TenantID: 912175, GroupCode: "web", Name: "Embed Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-embed-912175"}
+	otherAccount := model.ChannelAccount{TenantID: 912175, GroupCode: "sagex", Name: "Other Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-other-912175"}
 	for _, account := range []*model.ChannelAccount{&webAccount, &embedAccount, &otherAccount} {
 		if err := database.Create(account).Error; err != nil {
 			t.Fatal(err)

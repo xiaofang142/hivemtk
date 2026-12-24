@@ -276,7 +276,7 @@ func TestSnapshot_AggregatesAllSections(t *testing.T) {
 		{Channel: "xhs", Accounts: 0, Online: 0},
 	}
 	repo.selectorRows = []model.BridgeSelectorHealth{
-		{Channel: "douyin", Field: "messageItem", Attempts: 500, Hits: 0}, // broken
+		{GroupCode: "douyin", Field: "messageItem", Attempts: 500, Hits: 0}, // broken
 	}
 	repo.domainBan = repository.ObsDashDomainBanSummaryRow{Blacklisted: 2, Total: 5}
 	repo.routeIntentRows = []repository.ObsDashRouteIntentRow{

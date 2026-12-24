@@ -34,7 +34,7 @@ const replyBatchRetryWindow = 5 * time.Minute
 
 type ReplyMessageBatchIdentity struct {
 	CanonicalAccountID uint
-	Platform           string
+	GroupCode          string
 	Namespace          string
 	AccountID          string
 	ConversationID     string
@@ -60,18 +60,19 @@ func NewReplyMessageBatchRepositoryWithDB(db *gorm.DB) ReplyMessageBatchReposito
 
 func replyMessageBatchScope(ctx context.Context, identity ReplyMessageBatchIdentity) (model.ReplyMessageScope, error) {
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || identity.CanonicalAccountID == 0 || identity.Platform == "" ||
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || identity.CanonicalAccountID == 0 || identity.GroupCode == "" ||
 		identity.AccountID == "" || identity.ConversationID == "" || (identity.Namespace != "channel" && identity.Namespace != "platform") {
 		return model.ReplyMessageScope{}, ErrReplyMessageBatchIdentity
 	}
-	encoded, err := json.Marshal([]any{tid, identity.Platform, identity.CanonicalAccountID, identity.Namespace, identity.AccountID, identity.IsGroup, identity.ConversationID})
+	normalizedGroupCode := resolvedGroupCode(identity.GroupCode)
+	encoded, err := json.Marshal([]any{tid, normalizedGroupCode, identity.CanonicalAccountID, identity.Namespace, identity.AccountID, identity.IsGroup, identity.ConversationID})
 	if err != nil {
 		return model.ReplyMessageScope{}, err
 	}
 	digest := sha256.Sum256(encoded)
 	return model.ReplyMessageScope{
 		ScopeID: hex.EncodeToString(digest[:]), TenantID: tid, CanonicalAccountID: identity.CanonicalAccountID,
-		Platform: identity.Platform, Namespace: identity.Namespace, AccountID: identity.AccountID,
+		GroupCode: normalizedGroupCode, Namespace: identity.Namespace, AccountID: identity.AccountID,
 		IsGroup: identity.IsGroup, ConversationID: identity.ConversationID,
 	}, nil
 }
@@ -85,7 +86,7 @@ func replyMessageBatchConversation(hub model.MessageHub) string {
 
 func validateReplyMessageBatchHub(hub model.MessageHub, identity ReplyMessageBatchIdentity) error {
 	namespace, _ := hub.Extra["account_namespace"].(string)
-	if hub.Platform != identity.Platform || hub.AccountID != identity.AccountID || hub.IsGroup != identity.IsGroup ||
+	if resolvedGroupCode(hub.GroupCode) != resolvedGroupCode(identity.GroupCode) || hub.AccountID != identity.AccountID || hub.IsGroup != identity.IsGroup ||
 		namespace != identity.Namespace || replyMessageBatchConversation(hub) != identity.ConversationID ||
 		hub.Direction != "inbound" || hub.IsAIReply {
 		return ErrReplyMessageBatchIdentity
@@ -103,7 +104,7 @@ func (r *replyMessageBatchRepo) Register(ctx context.Context, identity ReplyMess
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var hub model.MessageHub
-		if err := tx.Scopes(groupCodeScope(identity.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
+		if err := tx.Scopes(groupCodeScope(identity.GroupCode)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
 			return err
 		}
 		if err := validateReplyMessageBatchHub(hub, identity); err != nil {

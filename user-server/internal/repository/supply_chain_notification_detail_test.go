@@ -102,8 +102,8 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	}
 	channel := model.Channel{TenantID: tenantID, Name: "企业微信", Code: "wecom", Enabled: true}
 	mustCreate(&channel)
-	buyerAccount := model.ChannelAccount{TenantID: tenantID, ChannelID: channel.ID, Name: "买方渠道账号", IdentifyCode: "detail-buyer-account-93", DataScope: "{}", Status: 1}
-	sellerAccount := model.ChannelAccount{TenantID: tenantID, ChannelID: channel.ID, Name: "卖方渠道账号", IdentifyCode: "detail-seller-account-93", DataScope: "{}", Status: 1}
+	buyerAccount := model.ChannelAccount{TenantID: tenantID, GroupCode: "wecom", Name: "买方渠道账号", IdentifyCode: "detail-buyer-account-93", DataScope: "{}", Status: 1}
+	sellerAccount := model.ChannelAccount{TenantID: tenantID, GroupCode: "wecom", Name: "卖方渠道账号", IdentifyCode: "detail-seller-account-93", DataScope: "{}", Status: 1}
 	mustCreate(&buyerAccount)
 	mustCreate(&sellerAccount)
 	buyerAccountID := strconv.FormatUint(uint64(buyerAccount.ID), 10)
@@ -161,7 +161,7 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	hubNames := map[uint]string{501: "买方本人", 502: "买方本人", 503: "卖方本人"}
 	for hubID, hubName := range hubNames {
 		mustCreate(&model.MessageHub{
-			ID: hubID, TenantID: tenantID, Platform: "wecom", MsgID: fmt.Sprintf("detail-hub-%d-93", hubID),
+			ID: hubID, TenantID: tenantID, GroupCode: "wecom", MsgID: fmt.Sprintf("detail-hub-%d-93", hubID),
 			Direction: "inbound", AccountID: buyerAccountID, Status: "received", MsgType: "text",
 			ConversationID: fmt.Sprintf("detail-hub-conv-%d-93", hubID), SenderName: hubName, SentAt: occurred,
 		})
@@ -190,7 +190,7 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	buyerNotificationID := "detail-notification-buyer-93"
 	event := model.SupplyChainNotificationEvent{
 		ID: buyerNotificationID, TenantID: tenantID, PairID: pairID,
-		ChannelAccountID: buyerAccountID, Channel: "wecom", GroupVersion: buyerGroupVersion,
+		ChannelAccountID: buyerAccountID, GroupCode: "wecom", GroupVersion: buyerGroupVersion,
 		ViewLevel: "safe_task", TemplateVersion: 1, Status: "pending",
 	}
 	mustCreate(&event)

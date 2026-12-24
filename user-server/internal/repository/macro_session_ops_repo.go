@@ -110,7 +110,7 @@ func (r *SessionActionRepository) GetPlatformAccount(ctx context.Context, sessio
 		Account  string
 	}
 	err = r.db.WithContext(ctx).Table("customer_sessions").
-		Select("platform, COALESCE(account_id,'') AS account").
+		Select("group_code AS platform, COALESCE(account_id,'') AS account").
 		Where("session_id = ?", sessionID).Scan(&sess).Error
 	return sess.Platform, sess.Account, err
 }
@@ -126,7 +126,7 @@ func (r *SessionActionRepository) EnqueueOutbound(ctx context.Context, sessionID
 	}
 	now := time.Now()
 	rec := &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		MsgID:          fmt.Sprintf("macro_%s_%d", sessionID, now.UnixNano()),
 		AccountID:      accountID,
 		Direction:      "outbound",

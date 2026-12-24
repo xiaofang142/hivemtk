@@ -28,12 +28,12 @@ func TestTriggerInboundAI_ReleasesClaimedProcessingLockOnEarlyReturn(t *testing.
 			}
 			ctx := tenant.WithTenantID(context.Background(), 18)
 			conversationID := t.Name()
-			scope := repository.MessageHubConversationScope{Platform: "personal_wx", AccountID: "10"}
+			scope := repository.MessageHubConversationScope{GroupCode: "personal_wx", AccountID: "10"}
 			key := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scope)
 			otherKeys := []string{
 				inboxConversationKey(tenant.WithTenantID(context.Background(), 19), InboxAIProcessingKey, conversationID, scope),
-				inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, repository.MessageHubConversationScope{Platform: "qq", AccountID: "10"}),
-				inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, repository.MessageHubConversationScope{Platform: "personal_wx", AccountID: "11"}),
+				inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, repository.MessageHubConversationScope{GroupCode: "telegram", AccountID: "10"}),
+				inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, repository.MessageHubConversationScope{GroupCode: "personal_wx", AccountID: "11"}),
 			}
 			for _, seededKey := range append([]string{key}, otherKeys...) {
 				if err := memory.Set(ctx, seededKey, "1", time.Minute); err != nil {
@@ -65,13 +65,13 @@ func TestTriggerInboundAI_ReleasesProcessingLockClaimedThroughIngress(t *testing
 
 	ctx := tenant.WithTenantID(context.Background(), 18)
 	const conversationID = "lock-early"
-	scope := repository.MessageHubConversationScope{Platform: "personal_wx", AccountID: "10"}
+	scope := repository.MessageHubConversationScope{GroupCode: "personal_wx", AccountID: "10"}
 	key := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scope)
 	ing.SetAITrigger(svc)
 
 	ing.triggerAIForEvent(ctx, &model.MessageEvent{
 		EventID:        "evt-lock-early",
-		Channel:        scope.Platform,
+		GroupCode:      scope.GroupCode,
 		ConversationID: conversationID,
 		SenderID:       "cust",
 		Content:        "对方关注或回复你之前，最多只能发1条",
@@ -94,7 +94,7 @@ func TestTriggerInboundAI_PreservesUnclaimedProcessingLockOnEarlyReturn(t *testi
 	svc := &WebhookService{ingressSvc: ing}
 	ctx := tenant.WithTenantID(context.Background(), 18)
 	const conversationID = "lock-unclaimed-early"
-	scope := repository.MessageHubConversationScope{Platform: "personal_wx", AccountID: "10"}
+	scope := repository.MessageHubConversationScope{GroupCode: "personal_wx", AccountID: "10"}
 	key := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scope)
 	if err := memory.Set(ctx, key, "1", time.Minute); err != nil {
 		t.Fatalf("seed lock: %v", err)
@@ -124,7 +124,7 @@ func TestSendOutbound_ReleasesAccountScopedProcessingLock(t *testing.T) {
 	}
 	ctx := tenant.WithTenantID(context.Background(), 501)
 	const conversationID = "conversation-scoped-outbound"
-	scope := repository.MessageHubConversationScope{Platform: string(ChannelCustom), AccountID: "account-scoped-test"}
+	scope := repository.MessageHubConversationScope{GroupCode: string(ChannelCustom), AccountID: "account-scoped-test"}
 	scopedKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scope)
 	legacyKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID)
 	for _, key := range []string{scopedKey, legacyKey} {

@@ -51,7 +51,7 @@ func TestSupplyChainConfigRepository_SaveAccountBindingUsesOwnerGroupAndNoManual
 		t.Fatal(err)
 	}
 	account := model.ChannelAccount{
-		TenantID: 7, ChannelID: channel.ID, Name: "auto-owner-account", Type: "dm", Status: 1, DataScope: "{}",
+		TenantID: 7, Name: "auto-owner-account", Type: "dm", Status: 1, DataScope: "{}",
 		OwnerUserIDs: model.JSONStrings{strconv.FormatUint(uint64(owner.ID), 10)}, IdentifyCode: "auto-owner-account-7",
 	}
 	if err := database.Create(&account).Error; err != nil {

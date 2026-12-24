@@ -22,7 +22,7 @@ func TestOutboxOnlineWriteFailureDoesNotClaim(t *testing.T) {
 	RegisterBridgeAccountRepo(&heartbeatFailingRepo{newRecordingBridgeAccountRepo()})
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })
 	hub := model.MessageHub{
-		TenantID: fixture.TenantID, Platform: "personal_wx", AccountID: fixture.AccountID,
+		TenantID: fixture.TenantID, GroupCode: "personal_wx", AccountID: fixture.AccountID,
 		ConversationID: "outbox-online-failure", MsgID: "outbox-online-failure",
 		Direction: "outbound", Status: "pending", MsgType: "text", Content: "pending test reply",
 	}
@@ -70,7 +70,7 @@ func TestOutboxPersistsOnlineStateBeforeEmptyResponse(t *testing.T) {
 		t.Fatalf("verified poll returned %d: %s", w.Code, w.Body.String())
 	}
 	var account model.BridgeAccount
-	if err := database.Where("channel = ? AND account_id = ?", "personal_wx", fixture.AccountID).First(&account).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", "sagex", fixture.AccountID).First(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 	if account.Status != "online" || account.LastSyncAt == nil {

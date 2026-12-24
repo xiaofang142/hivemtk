@@ -22,7 +22,7 @@ func TestInboxConversation_UpsertFromMessage_Lifecycle(t *testing.T) {
 	upsert := func(from string, at time.Time) {
 		t.Helper()
 		if err := r.UpsertFromMessage(ctx, UpsertFromMessageInput{
-			Platform:           "wechat",
+			GroupCode:          "wechat",
 			AccountID:          "acc_life",
 			CustomerID:         "c_life",
 			ConversationID:     "conv:c_life",
@@ -104,7 +104,7 @@ func TestInboxConversation_UpsertFromMessage_AgentFirst(t *testing.T) {
 	at := time.Now().Truncate(time.Millisecond)
 
 	if err := r.UpsertFromMessage(ctx, UpsertFromMessageInput{
-		Platform: "telegram", AccountID: "acc_af", CustomerID: "c_af",
+		GroupCode: "telegram", AccountID: "acc_af", CustomerID: "c_af",
 		ConversationID: "conv:c_af", LastMessagePreview: "您好",
 		LastMessageAt: at, LastMessageFrom: "agent",
 	}); err != nil {

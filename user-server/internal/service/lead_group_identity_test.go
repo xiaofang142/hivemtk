@@ -15,7 +15,7 @@ func TestLeadGroupCustomerIdentity_FollowsSenderAcrossGroups(t *testing.T) {
 	svc := &Service{custRepo: newFakeCustRepo()}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
-	hub := &model.MessageHub{TenantID: 7, Platform: "qq", AccountID: "91", IsGroup: true,
+	hub := &model.MessageHub{TenantID: 7, GroupCode: "qq", AccountID: "91", IsGroup: true,
 		GroupID: "g-100", ConversationID: "g-100", SenderID: "buyer-1", SenderName: "张三"}
 
 	first, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)

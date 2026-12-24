@@ -31,7 +31,7 @@ func NewLeadNoticeEventRepositoryWithDB(db *gorm.DB) LeadNoticeEventRepository {
 func (r *leadNoticeEventRepo) Create(ctx context.Context, event *model.LeadNoticeEvent) (bool, error) {
 	tenantID := tenant.WriteTenantID(ctx)
 	if r == nil || r.db == nil || event == nil || tenantID == 0 || tenant.IsSystemScope(ctx) || event.TenantID != tenantID ||
-		event.DemandID == "" || event.EventID == "" || event.EventType == "" || event.Channel == "" || event.RecipientDigest == "" {
+		event.DemandID == "" || event.EventID == "" || event.EventType == "" || event.GroupCode == "" || event.RecipientDigest == "" {
 		return false, ErrLeadTenantRequired
 	}
 	if !r.db.Migrator().HasTable(&model.LeadNoticeEvent{}) {
@@ -49,7 +49,7 @@ func (r *leadNoticeEventRepo) ByDemand(ctx context.Context, tenantID uint, deman
 		return nil, nil
 	}
 	var event model.LeadNoticeEvent
-	err := dbFromCtx(ctx).WithContext(ctx).Scopes(groupCodeScope(channel)).Where("tenant_id = ? AND demand_id = ? AND event_type = ?", tenantID, demandID, eventType).Take(&event).Error
+	err := dbFromCtx(ctx).WithContext(ctx).Scopes(integrationGroupCodeScope(channel)).Where("tenant_id = ? AND demand_id = ? AND event_type = ?", tenantID, demandID, eventType).Take(&event).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

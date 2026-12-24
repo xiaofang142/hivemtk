@@ -27,7 +27,7 @@ func (s *InboxIngressService) handlePlatformEvent(ctx context.Context, event *mo
 			result.Reason = "edited_no_repo"
 			return result, nil
 		}
-		ok, err := s.hubRepo.UpdateContentByChannelMsgID(ctx, event.Channel, accountID, event.EventID, event.Content)
+		ok, err := s.hubRepo.UpdateContentByChannelMsgID(ctx, event.GroupCode, accountID, event.EventID, event.Content)
 		if err != nil {
 			return result, err
 		}
@@ -38,7 +38,7 @@ func (s *InboxIngressService) handlePlatformEvent(ctx context.Context, event *mo
 			result.Reason = "deleted_no_repo"
 			return result, nil
 		}
-		ok, err := s.hubRepo.MarkInboundRecalledByChannelMsgID(ctx, event.Channel, accountID, event.EventID, recallTime(event), extraString(event, "recall_reason"))
+		ok, err := s.hubRepo.MarkInboundRecalledByChannelMsgID(ctx, event.GroupCode, accountID, event.EventID, recallTime(event), extraString(event, "recall_reason"))
 		if err != nil {
 			return result, err
 		}
@@ -82,7 +82,7 @@ func (s *InboxIngressService) recordInteractionCallback(ctx context.Context, eve
 	}
 	// FA-CHANNEL-05：过期/越权的交互零业务副作用。出站时登记的交互行是权威，
 	// 已过期不再受理，操作者必须与登记时的 SenderID 一致；查询故障 fail-closed。
-	existing, err := s.interactionRepo.GetByInteractionID(ctx, event.Channel, interactionID)
+	existing, err := s.interactionRepo.GetByInteractionID(ctx, event.GroupCode, interactionID)
 	if err != nil {
 		result.Accepted = false
 		return "interaction.callback_lookup_failed", err
@@ -99,7 +99,7 @@ func (s *InboxIngressService) recordInteractionCallback(ctx context.Context, eve
 	}
 	row := &model.ChannelInteraction{
 		TenantID:       tenantEventKey(ctx, event),
-		GroupCode:      channelgroup.LegacyChannelGroupCode(event.Channel),
+		GroupCode:      channelgroup.LegacyChannelGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		InteractionID:  interactionID,
 		ConversationID: event.ConversationID,
@@ -117,7 +117,7 @@ func (s *InboxIngressService) recordInteractionCallback(ctx context.Context, eve
 	}
 	created, err := s.interactionRepo.RecordCallbackWithAudit(ctx, row, buildChannelEventAuditRow(ctx, event, accountID, result.RouteRuleID))
 	if err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.Channel).
+		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.GroupCode).
 			Str("interaction_id", interactionID).Msg("[Inbox] 交互回调登记失败")
 		result.Accepted = false
 		return "interaction.callback_persist_failed", err
@@ -149,7 +149,7 @@ func tenantEventKey(ctx context.Context, event *model.MessageEvent) uint {
 func buildChannelEventAuditRow(ctx context.Context, event *model.MessageEvent, accountID string, routeRuleID uint) *model.ChannelEventAudit {
 	return &model.ChannelEventAudit{
 		TenantID:       tenantEventKey(ctx, event),
-		GroupCode:      channelgroup.LegacyChannelGroupCode(event.Channel),
+		GroupCode:      channelgroup.LegacyChannelGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		ChannelMsgID:   event.EventID,
 		EventType:      event.EventType,
@@ -187,7 +187,7 @@ func (s *InboxIngressService) recordChannelEventAudit(ctx context.Context, event
 		row.Payload["peer_id"] = peerID
 	}
 	if _, err := s.auditRepo.Record(ctx, row); err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.Channel).
+		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.GroupCode).
 			Str("event_type", event.EventType).Str("channel_msg_id", event.EventID).
 			Msg("[Inbox] 平台事件审计写入失败")
 		return err
@@ -222,7 +222,7 @@ func publishPlatformEvent(ctx context.Context, ev *model.MessageEvent, accountID
 	}
 	payload := event.MessageLifecycleEvent{
 		EventID:    ev.EventID,
-		Channel:    ev.Channel,
+		GroupCode:  ev.GroupCode,
 		AccountID:  accountID,
 		MsgID:      ev.EventID,
 		EventType:  ev.EventType,

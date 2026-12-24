@@ -301,7 +301,7 @@ type SalesRequest struct {
 	CustomerID  string             `json:"customer_id"`
 	OneID       string             `json:"one_id"`
 	UserMessage string             `json:"user_message"`
-	Platform    string             `json:"platform"`
+	GroupCode   string             `json:"group_code"`
 	Config      *SalesEngineConfig `json:"config,omitempty"`
 
 	// 来源与发送者元数据：从消息总线入站一路保留到回复链，供意图/生成/拟人等

@@ -153,7 +153,7 @@ func lifecycleTestService(store OutboundLifecycleStore, sender channelSender) *W
 func lifecycleSourceHub() *model.MessageHub {
 	return &model.MessageHub{
 		TenantID:           71,
-		Platform:           "dingtalk",
+		GroupCode:          "dingtalk",
 		AccountID:          "107",
 		MsgID:              "in-lifecycle",
 		Direction:          "inbound",
@@ -237,7 +237,7 @@ func TestSendOutbound_ConsumesReplyBatchAfterCanonicalBeginAndBeforeTransport(t 
 	ctx := tenant.WithTenantID(context.Background(), 71)
 	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{
 		repository: replyBatches,
-		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
 		batch:      &model.ReplyMessageBatch{BatchID: "batch-lifecycle", LeaseToken: "lease-lifecycle"},
 	})
 	sender.onSend = func(*OutboundRequest) {
@@ -269,7 +269,7 @@ func TestSendOutbound_ReplyBatchConsumeFailureBlocksTransportAfterCanonicalBegin
 	ctx := tenant.WithTenantID(context.Background(), 71)
 	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{
 		repository: replyBatches,
-		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
 		batch:      &model.ReplyMessageBatch{BatchID: "batch-lifecycle", LeaseToken: "lease-lifecycle"},
 	})
 	ctx = OutboundCorrelationToContext(ctx, "corr-batch-consume-failure")
@@ -296,7 +296,7 @@ func TestSendOutbound_DoesNotConsumeReplyBatchWhenCanonicalBeginFails(t *testing
 	ctx := tenant.WithTenantID(context.Background(), 71)
 	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{
 		repository: replyBatches,
-		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
 		batch:      &model.ReplyMessageBatch{BatchID: "batch-lifecycle", LeaseToken: "lease-lifecycle"},
 	})
 

@@ -55,7 +55,7 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 	sessionSvc := service.NewCustomerSessionService()
 	var session *model.CustomerSession
 	var sessErr error
-	for _, sid := range service.InboxSessionIDCandidates(conv.Platform, conv.AccountID, conv.CustomerID, conv.ConversationID) {
+	for _, sid := range service.InboxSessionIDCandidates(conv.GroupCode, conv.AccountID, conv.CustomerID, conv.ConversationID) {
 		session, sessErr = sessionSvc.GetSessionByIDStringScoped(ctx.Request.Context(), sid, sessionScopeFromCtx(ctx))
 		if sessErr == nil && session != nil {
 			break
@@ -67,7 +67,7 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 	}
 	outboundSvc := service.NewInboxReplyOutboundService(c.webhook)
 	delivery, msg, err := sessionSvc.ReplyAsAgent(ctx.Request.Context(), session, &service.InboxReplyRequest{
-		Platform:               session.Platform,
+		GroupCode:              session.GroupCode,
 		AccountID:              session.AccountID,
 		SessionID:              session.SessionID,
 		Content:                content,

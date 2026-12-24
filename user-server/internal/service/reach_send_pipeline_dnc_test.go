@@ -27,7 +27,7 @@ func TestReachSendPipeline_Permission_DoNotContactBlocked(t *testing.T) {
 	})
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		CustomerID:  "one-dnc",
 		RecipientID: "13800138000",
 		Content:     "hello",
@@ -66,7 +66,7 @@ func TestReachSendPipeline_Permission_DoNotContactAllowed(t *testing.T) {
 	})
 
 	resp := pipeline.Send(ctx, &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		CustomerID:  "one-clean",
 		RecipientID: "13700004000",
 		Content:     "hello",
@@ -89,7 +89,7 @@ func TestCountedSendPipeline_DoNotContactSkipped(t *testing.T) {
 	})
 	counted := NewCountedSendPipeline(inner)
 
-	counted.Send(ctx, &ReachSendRequest{Channel: "email", CustomerID: "one-x", RecipientID: "a@b.c", Content: "x"})
+	counted.Send(ctx, &ReachSendRequest{GroupCode: "email", CustomerID: "one-x", RecipientID: "a@b.c", Content: "x"})
 	cp, ok := counted.(interface {
 		Stats(ctx context.Context) SendPipelineStats
 	})

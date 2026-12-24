@@ -281,7 +281,7 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 	if s == nil || s.inboxRepo == nil || s.hubRepo == nil || session == nil {
 		return nil, errors.New("外部渠道回复目标无法确认")
 	}
-	channel, supported := mapInboxPlatformToChannel(session.Platform)
+	channel, supported := mapInboxPlatformToChannel(session.GroupCode)
 	if !supported || session.AccountID == "" || session.SessionID == "" {
 		return nil, errors.New("外部渠道回复平台或账号无效")
 	}
@@ -298,18 +298,18 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 			continue
 		}
 		seen[customerID] = struct{}{}
-		conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, string(session.Platform), session.AccountID, customerID)
+		conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, string(session.GroupCode), session.AccountID, customerID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
 			}
 			return nil, err
 		}
-		if conv == nil || conv.Platform != string(session.Platform) || conv.AccountID != session.AccountID || conv.CustomerID == "" || conv.ConversationID == "" {
+		if conv == nil || conv.GroupCode != string(session.GroupCode) || conv.AccountID != session.AccountID || conv.CustomerID == "" || conv.ConversationID == "" {
 			continue
 		}
 		sessionMatchesConversation := false
-		for _, candidate := range InboxSessionIDCandidates(conv.Platform, conv.AccountID, conv.CustomerID, conv.ConversationID) {
+		for _, candidate := range InboxSessionIDCandidates(conv.GroupCode, conv.AccountID, conv.CustomerID, conv.ConversationID) {
 			if candidate == session.SessionID {
 				sessionMatchesConversation = true
 				break
@@ -325,7 +325,7 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 			}
 			return nil, err
 		}
-		if inbound == nil || inbound.TenantID != session.TenantID || inbound.Platform != string(channel) || inbound.AccountID != session.AccountID || inbound.ConversationID != conv.ConversationID || inbound.Direction != "inbound" || inbound.IsGroup || hubDirectionUnverified(inbound) || hubIsBridgeHistoryRow(inbound) || strings.TrimSpace(inbound.SenderID) == "" || inboxCustomerID(inbound) != conv.CustomerID {
+		if inbound == nil || inbound.TenantID != session.TenantID || inbound.GroupCode != string(channel) || inbound.AccountID != session.AccountID || inbound.ConversationID != conv.ConversationID || inbound.Direction != "inbound" || inbound.IsGroup || hubDirectionUnverified(inbound) || hubIsBridgeHistoryRow(inbound) || strings.TrimSpace(inbound.SenderID) == "" || inboxCustomerID(inbound) != conv.CustomerID {
 			continue
 		}
 		target := *inbound
@@ -407,7 +407,7 @@ func (s *InboxService) UpsertFromHubMessage(ctx context.Context, msg *model.Mess
 		return nil, err
 	}
 	cid := inboxCustomerID(msg)
-	conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, msg.Platform, msg.AccountID, cid)
+	conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, msg.GroupCode, msg.AccountID, cid)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +432,7 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 	if hubRepo == nil {
 		return s.UpsertFromHubMessage(ctx, msg)
 	}
-	if msg.Platform == "" || msg.AccountID == "" {
+	if msg.GroupCode == "" || msg.AccountID == "" {
 		return nil, ErrInboxEmptyMerchant
 	}
 	customerID := inboxCustomerID(msg)
@@ -456,7 +456,7 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 		}
 	}
 	input := repository.UpsertFromMessageInput{
-		Platform:           msg.Platform,
+		GroupCode:          msg.GroupCode,
 		AccountID:          msg.AccountID,
 		CustomerID:         customerID,
 		CustomerName:       inboxCustomerName(msg),
@@ -471,7 +471,7 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 	if err := hubRepo.CreateWithInboxTx(ctx, msg, s.inboxRepo, input); err != nil {
 		return nil, err
 	}
-	conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, msg.Platform, msg.AccountID, customerID)
+	conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, msg.GroupCode, msg.AccountID, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -516,7 +516,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	if s == nil || s.customerRepo == nil || msg == nil {
 		return
 	}
-	if msg.Direction != "inbound" || msg.SenderID == "" || msg.Platform == "" {
+	if msg.Direction != "inbound" || msg.SenderID == "" || msg.GroupCode == "" {
 		return
 	}
 	if msg.Extra != nil {
@@ -525,7 +525,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		}
 	}
 	senderName := sanitizeInboundCustomerName(msg.SenderName)
-	platform := strings.ToLower(strings.TrimSpace(msg.Platform))
+	platform := messageSourcePlatform(msg)
 	now := inboundTouchTime(msg)
 	groupContext := inboundGroupContext(msg)
 	cust := &model.Customer{
@@ -601,7 +601,7 @@ func (s *InboxService) upsertInternal(ctx context.Context, msg *model.MessageHub
 	if s.inboxRepo == nil || msg == nil {
 		return nil
 	}
-	if msg.Platform == "" || msg.AccountID == "" {
+	if msg.GroupCode == "" || msg.AccountID == "" {
 		return ErrInboxEmptyMerchant
 	}
 	customerID := inboxCustomerID(msg)
@@ -627,7 +627,7 @@ func (s *InboxService) upsertInternal(ctx context.Context, msg *model.MessageHub
 	}
 
 	return s.inboxRepo.UpsertFromMessage(ctx, repository.UpsertFromMessageInput{
-		Platform:           msg.Platform,
+		GroupCode:          msg.GroupCode,
 		AccountID:          msg.AccountID,
 		CustomerID:         customerID,
 		CustomerName:       inboxCustomerName(msg),
@@ -1029,7 +1029,7 @@ func deriveBackfillConversationID(m *model.MessageHub) string {
 	if accountID == "" {
 		accountID = "unknown"
 	}
-	return m.Platform + ":" + accountID
+	return m.GroupCode + ":" + accountID
 }
 
 func (s *InboxService) reconcileBackfill(ctx context.Context) (*ReconcileResult, error) {
@@ -1115,7 +1115,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 	latest, err := s.hubRepo.FindLatestByConversation(ctx, conversationID)
 	if err != nil || latest == nil {
 		uerr := s.inboxRepo.UpsertFromMessage(ctx, repository.UpsertFromMessageInput{
-			Platform:       platform,
+			GroupCode:      platform,
 			AccountID:      accountID,
 			CustomerID:     customerID,
 			CustomerName:   humanConversationTitle(conversationID),
@@ -1153,7 +1153,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 		}
 	}
 	input := repository.UpsertFromMessageInput{
-		Platform:           platform,
+		GroupCode:          platform,
 		AccountID:          accountID,
 		CustomerID:         customerID,
 		CustomerName:       customerName,
@@ -1246,13 +1246,13 @@ func (s *InboxService) GetMessagesByConversation(ctx context.Context, conversati
 					if sess == nil {
 						continue
 					}
-					if sess.Platform == model.Platform(conv.Platform) && sess.AccountID == conv.AccountID {
+					if sess.GroupCode == conv.GroupCode && sess.AccountID == conv.AccountID {
 						sessionIDs = append(sessionIDs, sess.SessionID)
 					}
 				}
 			}
 		}
-		if aiSID := inboxAISessionID(conv.Platform, conv.AccountID, conv.CustomerID); aiSID != "" {
+		if aiSID := inboxAISessionID(conv.GroupCode, conv.AccountID, conv.CustomerID); aiSID != "" {
 			sessionIDs = append(sessionIDs, aiSID)
 		}
 		seenSID := make(map[string]struct{}, len(sessionIDs))
@@ -1548,7 +1548,7 @@ func hubBelongsToConversation(msg *model.MessageHub, conv *model.InboxConversati
 	if msg == nil || conv == nil {
 		return false
 	}
-	if msg.Platform != conv.Platform || msg.AccountID != conv.AccountID {
+	if msg.GroupCode != conv.GroupCode || msg.AccountID != conv.AccountID {
 		return false
 	}
 	if conv.ConversationID != "" {

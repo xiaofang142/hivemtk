@@ -6,7 +6,7 @@ import "context"
 // 客服系统里的订单是「外部电商同步进来的只读镜像」。EC-07 要求调用方区分镜像时间与实时结果：
 // 本视图字段均来自 mirror（external_orders），不代表平台实时权威；请结合 MirrorUpdatedAt 判断新鲜度。
 type OrderView struct {
-	Platform       string `json:"platform"`
+	GroupCode      string `json:"group_code"`
 	OrderID        string `json:"order_id"`
 	OrderNo        string `json:"order_no"`
 	UserName       string `json:"user_name"`

@@ -25,7 +25,7 @@ func TestAccountMessageGate_ModuleEntriesKeepScope(t *testing.T) {
 	}}
 	reply := &AutoReplyService{gate: gate}
 	lead := &LeadDiscoveryService{gate: gate}
-	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41", IsGroup: true}
+	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, GroupCode: "qq", AccountID: "41", IsGroup: true}
 	require.True(t, reply.Enabled(ctx, "qq", "41", scope))
 	require.False(t, lead.Enabled(ctx, "qq", "41", scope))
 	scope.IsGroup = false
@@ -48,7 +48,7 @@ func TestAccountMessageGate_IngressUsesConversationPolicy(t *testing.T) {
 	}}
 	trigger := &fakeAITrigger{}
 	svc := &InboxIngressService{aiTrigger: trigger, autoReplySvc: &AutoReplyService{gate: gate}}
-	event := &model.MessageEvent{Channel: "qq", EventID: "event", SenderID: "customer", Content: "hello", IsGroup: true,
+	event := &model.MessageEvent{GroupCode: "qq", EventID: "event", SenderID: "customer", Content: "hello", IsGroup: true,
 		Extra: map[string]any{"account_id": "41", "account_namespace": AccountNamespacePlatform}}
 	svc.triggerAIForEvent(ctx, event)
 	require.Equal(t, 1, trigger.called)
@@ -94,7 +94,7 @@ func TestAccountMessageGate_WebhookEntriesRejectDisabledPolicy(t *testing.T) {
 					GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 			}}}
 			p := &ParsedPayload{Content: "hello", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}}
-			hub := &model.MessageHub{Platform: "qq", AccountID: "41", IsGroup: true, Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform}}
+			hub := &model.MessageHub{GroupCode: "qq", AccountID: "41", IsGroup: true, Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform}}
 			switch entry {
 			case "direct":
 				svc.triggerSalesEngine(ctx, ChannelQQ, "41", p, hub)
@@ -125,7 +125,7 @@ func TestAccountMessageGate_BoundAgentUsesCanonicalDecision(t *testing.T) {
 				GroupReplyEnabled: true, GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 		},
 	}}
-	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41", IsGroup: true}
+	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, GroupCode: "qq", AccountID: "41", IsGroup: true}
 	verified, err := svc.accountReplyContext(ctx, scope)
 	require.NoError(t, err)
 	got, err := svc.loadAgentForChannel(verified, ChannelQQ, "41", "group")
@@ -143,7 +143,7 @@ func TestAccountMessageGate_ContextReuseRequiresCurrentTenant(t *testing.T) {
 		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9),
 			GroupReplyEnabled: true, GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 	}}}
-	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41", IsGroup: true}
+	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, GroupCode: "qq", AccountID: "41", IsGroup: true}
 	verified, err := svc.accountReplyContext(ctx, scope)
 	require.NoError(t, err)
 	require.Equal(t, 1, resolveCalls)
@@ -165,11 +165,11 @@ func TestAccountMessageGate_DirectAdapterEstablishesNamespace(t *testing.T) {
 		{ChannelTelegram, AccountNamespacePlatform}, {ChannelDouyin, AccountNamespaceChannel},
 	} {
 		p := &ParsedPayload{Content: "hello"}
-		hub := &model.MessageHub{Platform: string(tc.channel), AccountID: "41"}
+		hub := &model.MessageHub{GroupCode: string(tc.channel), AccountID: "41"}
 		svc := &WebhookService{dispatchChannelFn: func(context.Context, WebhookChannel, string, *ParsedPayload, []byte, map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
 			return hub, nil, nil
 		}}
-		event := &model.WebhookEvent{TenantID: 7, EventID: "event", Platform: string(tc.channel)}
+		event := &model.WebhookEvent{TenantID: 7, EventID: "event", GroupCode: string(tc.channel)}
 		svc.handleJob(tenant.WithTenantID(context.Background(), 7), &webhookJob{event: event, payload: p, channel: tc.channel, account: "41"})
 		require.True(t, event.Processed)
 		require.Equal(t, tc.namespace, p.Extra["account_namespace"])
@@ -179,7 +179,7 @@ func TestAccountMessageGate_DirectAdapterEstablishesNamespace(t *testing.T) {
 
 func TestAccountMessageGate_DirectAdapterRejectsConflictingNamespace(t *testing.T) {
 	p := &ParsedPayload{Extra: map[string]any{"account_namespace": AccountNamespaceChannel}}
-	hub := &model.MessageHub{Platform: "qq", AccountID: "41"}
+	hub := &model.MessageHub{GroupCode: "qq", AccountID: "41"}
 	require.False(t, establishWebhookAccountNamespace(ChannelQQ, p, hub))
 	p.Extra = nil
 	hub.Extra = model.JSONMap{"account_namespace": AccountNamespaceChannel}

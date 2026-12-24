@@ -34,9 +34,9 @@ func authorizeConversationContext(ctx context.Context, userID, accountID uint) e
 	if err != nil || account == nil || account.TenantID != tid {
 		return errors.Join(ErrConversationContextForbidden, err)
 	}
-	channel, err := resolver.channelRepo.GetByID(ctx, tid, account.ChannelID)
-	if err != nil || channel == nil || channel.TenantID != tid {
-		return errors.Join(ErrConversationContextForbidden, err)
+	groupCode := normalizeServiceGroupCode(account.GroupCode)
+	if groupCode == "" {
+		return ErrConversationContextForbidden
 	}
 	business, err := NewBusinessScopeService().Resolve(ctx, userID)
 	if err != nil {
@@ -59,10 +59,10 @@ func authorizeConversationContext(ctx context.Context, userID, accountID uint) e
 			(grant.Scope != "read" && grant.Scope != "write" && grant.Scope != "manage") {
 			continue
 		}
-		if grant.Channel != "" && !strings.EqualFold(strings.TrimSpace(grant.Channel), channel.Code) && !strings.EqualFold(strings.TrimSpace(grant.Channel), channel.Type) {
+		if grant.GroupCode != "" && normalizeServiceGroupCode(grant.GroupCode) != groupCode {
 			continue
 		}
-		if conversationGrantMatchesAccount(ctx, resolver, account, grant.Channel, grant.AccountID) {
+		if conversationGrantMatchesAccount(ctx, resolver, account, grant.GroupCode, grant.AccountID) {
 			return nil
 		}
 	}
@@ -78,8 +78,8 @@ func conversationGrantMatchesAccount(ctx context.Context, resolver *ChannelResol
 		return false
 	}
 	scope := &leadHistoryScope{tenantID: account.TenantID}
-	scope.Platform = strings.TrimSpace(grantChannel)
-	if scope.Platform == "" {
+	scope.GroupCode = strings.TrimSpace(grantChannel)
+	if scope.GroupCode == "" {
 		rows, err := listChannelAccounts(ctx, resolver.accountRepo, repository.ChannelAccountListOptions{TenantID: account.TenantID, Keyword: ref})
 		if err != nil {
 			return false

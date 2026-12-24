@@ -124,13 +124,13 @@ func TestCustomerChannel_IdentityIndexesShape(t *testing.T) {
 	}{
 		{
 			name:       "idx_channel_identity",
-			wantCols:   []string{"tenant_id", "channel", "account_id", "channel_user_id"},
+			wantCols:   []string{"tenant_id", "group_code", "account_id", "channel_user_id"},
 			wantFilter: "(deleted_at IS NULL) AND ((channel_user_id)::text <> ''::text)",
 		},
 		{
 			// 终名 = idx_oneid_channel（065 §4 将 v2 RENAME 而来；列含 account_id + 软删谓词）
 			name:       "idx_oneid_channel",
-			wantCols:   []string{"tenant_id", "one_id", "channel", "account_id"},
+			wantCols:   []string{"tenant_id", "one_id", "group_code", "account_id"},
 			wantFilter: "deleted_at IS NULL",
 		},
 	}

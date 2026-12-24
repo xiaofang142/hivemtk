@@ -33,7 +33,6 @@ type LeadNotifyOutbox struct {
 	PolicyVersion   uint       `gorm:"not null;default:0" json:"policy_version"`
 	Qualification   string     `gorm:"type:varchar(16);not null;default:''" json:"qualification"`
 	CustomerID      string     `gorm:"type:varchar(128);not null;default:''" json:"customer_id"`
-	Channel         string     `gorm:"type:varchar(16);not null;default:'in_app'" json:"channel"`
 	GroupCode       string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Recipient       string     `gorm:"type:varchar(255);not null;default:''" json:"recipient"`
 	RouteID         string     `gorm:"type:varchar(64);not null;default:''" json:"route_id"`

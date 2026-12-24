@@ -204,10 +204,10 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 		commitAndAck: func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error) {
 			t.Helper()
 			item := deliveredOutboundClaim(t, row)
-			if err := ingress.CommitOutboundClaim(ctx, row.Platform, row.AccountID, item.BridgeOutboundClaim); err != nil {
+			if err := ingress.CommitOutboundClaim(ctx, row.GroupCode, row.AccountID, item.BridgeOutboundClaim); err != nil {
 				return 0, err
 			}
-			result, err := ingress.AckOutboundClaims(ctx, row.Platform, row.AccountID, []dto.BridgeOutboundAckItem{item})
+			result, err := ingress.AckOutboundClaims(ctx, row.GroupCode, row.AccountID, []dto.BridgeOutboundAckItem{item})
 			if err != nil {
 				return 0, err
 			}
@@ -219,7 +219,7 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 				Extra:          map[string]any{"account_id": contractAccountID, "bridge": true},
 				EventID:        "contract-pre-" + t.Name(),
 				SessionID:      "sess-contract-pre",
-				Channel:        model.ChannelDouyin,
+				GroupCode:      model.ChannelDouyin,
 				SenderID:       "cust-contract",
 				SenderType:     "customer",
 				MsgType:        "text",
@@ -235,7 +235,7 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 				Extra:          map[string]any{"account_id": contractAccountID, "bridge": true},
 				EventID:        "contract-mix-" + t.Name(),
 				SessionID:      "sess-contract-mix",
-				Channel:        model.ChannelDouyin,
+				GroupCode:      model.ChannelDouyin,
 				SenderID:       "cust-contract",
 				SenderType:     "customer",
 				MsgType:        "text",
@@ -259,7 +259,7 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 		seedPendingEvent: func(t *testing.T, ctx context.Context) string {
 			t.Helper()
 			return seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
-				Platform: model.ChannelDouyin, AccountID: contractAccountID, ConversationID: conv,
+				GroupCode: model.ChannelDouyin, AccountID: contractAccountID, ConversationID: conv,
 				ReceiverID: "cust-contract", Content: "contract claim/ack replay",
 			})
 		},
@@ -276,7 +276,7 @@ func TestIngressPipeline_Contract_FakeAdapter(t *testing.T) {
 	runIngressPipelineContract(t, tenant.WithTenantID(context.Background(), 1), f, contractHooks{
 		commitAndAck: func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error) {
 			t.Helper()
-			return f.AckOutbound(ctx, row.Platform, row.AccountID, []string{row.MsgID})
+			return f.AckOutbound(ctx, row.GroupCode, row.AccountID, []string{row.MsgID})
 		},
 		seedMixedEvents: func(t *testing.T) []*model.MessageEvent {
 			t.Helper()

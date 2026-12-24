@@ -27,9 +27,9 @@ func TestClearSenderReferencesRemovesTenantSenderAndEmployeeOverride(t *testing.
 		}
 	}
 	senders := []model.TenantNotifySender{
-		{TenantID: tenantID, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: 4},
-		{TenantID: tenantID, Channel: model.LeadNotifyChannelFeishu, PlatformAccountID: 7},
-		{TenantID: 99, Channel: model.LeadNotifyChannelWeCom, PlatformAccountID: 4},
+		{TenantID: tenantID, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: 4},
+		{TenantID: tenantID, GroupCode: model.LeadNotifyChannelFeishu, PlatformAccountID: 7},
+		{TenantID: 99, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: 4},
 	}
 	for i := range senders {
 		if err := database.WithContext(systemCtx).Create(&senders[i]).Error; err != nil {
@@ -43,14 +43,14 @@ func TestClearSenderReferencesRemovesTenantSenderAndEmployeeOverride(t *testing.
 	}
 
 	var remainingSenders []model.TenantNotifySender
-	if err := database.WithContext(systemCtx).Order("tenant_id ASC, channel ASC").Find(&remainingSenders).Error; err != nil {
+	if err := database.WithContext(systemCtx).Order("tenant_id ASC, group_code ASC").Find(&remainingSenders).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(remainingSenders) != 2 {
 		t.Fatalf("expected tenant and feishu senders to remain, got %+v", remainingSenders)
 	}
 	for _, sender := range remainingSenders {
-		if sender.TenantID == tenantID && sender.Channel == model.LeadNotifyChannelWeCom {
+		if sender.TenantID == tenantID && sender.GroupCode == model.LeadNotifyChannelWeCom {
 			t.Fatalf("deleted sender reference remained: %+v", sender)
 		}
 	}

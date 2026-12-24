@@ -166,7 +166,7 @@ func dsGateSession(t *testing.T, database *gorm.DB, sessionID string, agentID ui
 	t.Helper()
 	sess := model.CustomerSession{
 		SessionID: sessionID,
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		Status:    model.SessionStatusPending,
 		AgentID:   agentID,
 	}

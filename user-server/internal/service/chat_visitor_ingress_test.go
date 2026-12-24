@@ -60,8 +60,8 @@ func TestVisitorReportToMessageBus(t *testing.T) {
 	if got == nil {
 		t.Fatal("ingress handler 未被调用：web_embed 入站仍绕开消息总线")
 	}
-	if got.Channel != string(model.PlatformWebEmbed) {
-		t.Errorf("channel=%q，期望 %q", got.Channel, model.PlatformWebEmbed)
+	if got.GroupCode != string(model.PlatformWebEmbed) {
+		t.Errorf("channel=%q，期望 %q", got.GroupCode, model.PlatformWebEmbed)
 	}
 	if got.EventID != "visitor:sess-1:42" || got.SessionID != "sess-1" || got.ConversationID != "sess-1" {
 		t.Errorf("身份字段不对: event=%q session=%q conv=%q", got.EventID, got.SessionID, got.ConversationID)

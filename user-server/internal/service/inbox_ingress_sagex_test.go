@@ -22,7 +22,7 @@ func TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl(t *
 				t.Fatal(err)
 			}
 			account := &model.ChannelAccount{
-				TenantID: 501, ChannelID: channel.ID, Name: "ordinary-" + platform, Type: "dm",
+				TenantID: 501, GroupCode: platform, Name: "ordinary-" + platform, Type: "dm",
 				IdentifyCode: "sagex-control-" + platform, Status: 1,
 				OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 			}
@@ -32,18 +32,18 @@ func TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl(t *
 			accountID := strconv.FormatUint(uint64(account.ID), 10)
 			seedCanonicalReplyPolicy(t, database, 501, accountID, true, false)
 			resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, platform, accountID)
-			if err != nil || resolved == nil || resolved.TenantID != 501 || resolved.AccountID != account.ID || resolved.ChannelID != channel.ID {
+			if err != nil || resolved == nil || resolved.TenantID != 501 || resolved.AccountID != account.ID || resolved.GroupCode != normalizeServiceGroupCode(platform) {
 				t.Fatalf("正对照必须解析到同一真实账号，不能靠未迁移兼容放行: resolved=%+v err=%v", resolved, err)
 			}
 			gate := NewAutoReplyServiceWithCtx(nil)
-			scope := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: platform, AccountID: accountID}
+			scope := AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: platform, AccountID: accountID}
 			if !gate.Enabled(ctx, platform, accountID, scope) {
 				t.Fatal("正对照必须为真实且启用自动回复的账号")
 			}
 			trigger := &fakeAITrigger{}
 			svc := &InboxIngressService{aiTrigger: trigger, autoReplySvc: gate}
 			event := &model.MessageEvent{
-				EventID: "ordinary-before", Channel: platform, ConversationID: "sagex-control-conv",
+				EventID: "ordinary-before", GroupCode: platform, ConversationID: "sagex-control-conv",
 				SenderID: "customer", SenderType: "customer", Content: "请介绍产品", Timestamp: time.Now(),
 				Extra: map[string]any{"account_id": accountID, "account_namespace": AccountNamespaceChannel},
 			}

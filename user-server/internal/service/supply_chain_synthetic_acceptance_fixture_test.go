@@ -418,8 +418,7 @@ func (fixture *scAcceptanceFixture) seedChannelsAccountsUsers() {
 		{"F", "wecom", "合成渠道账号F"},
 	} {
 		account := model.ChannelAccount{
-			TenantID: fixture.tenantID, ChannelID: fixture.channels[spec.channel].ID,
-			Name: spec.name, Type: "dm", Status: 1,
+			TenantID: fixture.tenantID, GroupCode: spec.channel, Name: spec.name, Type: "dm", Status: 1,
 			IdentifyCode: "scaccept-identify-" + spec.key,
 			DataScope:    "{}", OwnerUserIDs: model.JSONStrings{},
 		}
@@ -428,8 +427,7 @@ func (fixture *scAcceptanceFixture) seedChannelsAccountsUsers() {
 		fixture.accountIDs[spec.key] = strconv.FormatUint(uint64(account.ID), 10)
 	}
 	otherAccount := model.ChannelAccount{
-		TenantID: fixture.otherTenant, ChannelID: fixture.channels["wecom"].ID,
-		Name: "合成另一租户渠道账号", Type: "dm", Status: 1,
+		TenantID: fixture.otherTenant, GroupCode: "wecom", Name: "合成另一租户渠道账号", Type: "dm", Status: 1,
 		IdentifyCode: "scaccept-identify-T2",
 		DataScope:    "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -622,7 +620,7 @@ func (fixture *scAcceptanceFixture) createMessage(key, accountKey, conversationI
 	fixture.t.Helper()
 	occurred := fixture.now
 	hub := model.MessageHub{
-		TenantID: fixture.tenantID, Platform: "wechat", AccountID: fixture.accountIDs[accountKey],
+		TenantID: fixture.tenantID, GroupCode: "wechat", AccountID: fixture.accountIDs[accountKey],
 		ConversationID: conversationID, MsgID: "scaccept-msg-" + key,
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: senderID, SenderName: senderName, Content: content,
@@ -777,7 +775,7 @@ func (fixture *scAcceptanceFixture) seedFactsWithBudgetSource(budgetAccountKey s
 		"我可以提供短视频直播场地租赁，上海本地。")
 	t2Occurred := fixture.now
 	t2Hub := model.MessageHub{
-		TenantID: fixture.otherTenant, Platform: "wechat", AccountID: fixture.otherAccountID,
+		TenantID: fixture.otherTenant, GroupCode: "wechat", AccountID: fixture.otherAccountID,
 		ConversationID: "scaccept-conv-t2", MsgID: "scaccept-msg-t2",
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: fixture.customers["t2Jia"].ID, SenderName: fixture.customers["t2Jia"].Name,
@@ -1089,7 +1087,7 @@ func (fixture *scAcceptanceFixture) employeeActionService(authorizer *scAcceptan
 func (fixture *scAcceptanceFixture) accountChannelCode(accountKey string) string {
 	account := fixture.accounts[accountKey]
 	for code, channel := range fixture.channels {
-		if channel.ID == account.ChannelID {
+		if channel.Code == account.GroupCode {
 			return code
 		}
 	}
@@ -1242,7 +1240,7 @@ func (fixture *scAcceptanceFixture) publicationWriteFor(accountKey, notification
 			NotificationID: notificationID, ChannelAccountID: fixture.accountIDs[accountKey],
 			GroupID:         fixture.currentBinding(accountKey).AccountGroupID,
 			GroupVersion:    fixture.currentBinding(accountKey).AccountGroupVersion,
-			TemplateVersion: 1, Channel: fixture.accountChannelCode(accountKey),
+			TemplateVersion: 1, GroupCode: fixture.accountChannelCode(accountKey),
 			Recipients: recipients,
 		}},
 	}

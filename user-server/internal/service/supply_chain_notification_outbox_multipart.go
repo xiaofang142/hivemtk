@@ -53,7 +53,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) dispatchMultipartDelivery(
 	if len(parts) != len(rendered.Parts) {
 		return dispatcher.denyMultipartPreflight(ctx, delivery, "preflight_multipart_content_conflict", now, report)
 	}
-	channel := SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel)
+	channel := SupplyChainNotificationTemplateChannel(dispatchContext.Event.GroupCode)
 	attemptedAny := false
 	blockedAny := false
 	conflictAny := false

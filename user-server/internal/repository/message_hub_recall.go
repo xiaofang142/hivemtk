@@ -62,7 +62,7 @@ func (r *MessageHubRepository) GetByIDForRecall(ctx context.Context, id uint) (*
 	}
 	var row model.MessageHub
 	err := r.db.WithContext(ctx).
-		Select("id", "tenant_id", "platform", "msg_id", "direction", "account_id",
+		Select("id", "tenant_id", "group_code", "msg_id", "direction", "account_id",
 			"conversation_id", "platform_msg_id", "status", "sent_at",
 			"recalled_at", "recall_error").
 		Where("id = ?", id).

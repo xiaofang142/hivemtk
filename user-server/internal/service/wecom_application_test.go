@@ -75,7 +75,7 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	if err := f.database.Model(account).Update("ai_agent_enabled", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	decision, err := NewAccountMessageGate().Decide(f.ctx, AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: model.ChannelWeCom, AccountID: "41"}, AccountMessageReply)
+	decision, err := NewAccountMessageGate().Decide(f.ctx, AccountMessageScope{Namespace: AccountNamespacePlatform, GroupCode: model.ChannelWeCom, AccountID: "41"}, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil {
 		t.Fatalf("企微成员回复必须绑定真实账号，实际 %+v，错误 %v", decision, err)
 	}
@@ -83,7 +83,7 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	if err := f.database.WithContext(f.ctx).Create(&agent).Error; err != nil {
 		t.Fatal(err)
 	}
-	policy := model.AgentQualityPolicy{TenantID: account.TenantID, AccountID: decision.Account.ID, Platform: model.ChannelWeCom, Module: "reply", AgentID: agent.ID, Mode: "enforce", Version: 1, IsCurrent: true}
+	policy := model.AgentQualityPolicy{TenantID: account.TenantID, AccountID: decision.Account.ID, GroupCode: model.ChannelWeCom, Module: "reply", AgentID: agent.ID, Mode: "enforce", Version: 1, IsCurrent: true}
 	if err := f.database.WithContext(f.ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestWeComApplicationSessionsAreAccountScoped(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.CustomerSession{})
 	orchestrator := &SmartCSOrchestrator{sessionRepo: repository.NewCustomerSessionRepositoryWithDB(database)}
 	for _, account := range []string{"41", "42", "41"} {
-		in := &IncomingContext{Platform: model.ChannelWeCom, AccountID: account, SenderID: "staff", OneID: "staff", Content: "咨询"}
+		in := &IncomingContext{GroupCode: model.ChannelWeCom, AccountID: account, SenderID: "staff", OneID: "staff", Content: "咨询"}
 		session, err := orchestrator.findOrCreateSession(outboundTestContext(), in)
 		if err != nil || session.SessionID != "sess_wecom_"+account+"_staff" || session.AccountID != account {
 			t.Fatalf("应用 %s 复用了错误的成员会话 %+v，错误 %v", account, session, err)
@@ -236,7 +236,7 @@ func TestWeComApplicationRejectsUnconfirmedDelivery(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	ctx := outboundTestContext()
-	source := &model.MessageHub{TenantID: 1, Platform: "wecom", AccountID: "24", Direction: "inbound", SenderID: "staff", MsgID: "missing-receipt", ConversationID: "wecom-24-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
+	source := &model.MessageHub{TenantID: 1, GroupCode: "wecom", AccountID: "24", Direction: "inbound", SenderID: "staff", MsgID: "missing-receipt", ConversationID: "wecom-24-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
 	payload := &ParsedPayload{Sender: source.SenderID, EventID: source.MsgID, ChatID: source.ConversationID}
 	sent, err := svc.sendOutbound(ctx, ChannelWeCom, "24", payload, "测试", source, nil)
 	var rows []model.MessageHub
@@ -264,7 +264,7 @@ func TestWeComApplicationMissingCredentialsCannotSucceed(t *testing.T) {
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	for _, member := range []string{"staff", "@all", "staff|other"} {
 		var failure error
-		row := &model.MessageHub{ID: 1, TenantID: 1, Platform: "wecom", AccountID: "25", ReceiverID: member, ConversationID: "wecom-25-" + member, Direction: "outbound", Status: OutboundStatusPending, Content: "测试", Extra: model.JSONMap{"wecom_member_id": member}}
+		row := &model.MessageHub{ID: 1, TenantID: 1, GroupCode: "wecom", AccountID: "25", ReceiverID: member, ConversationID: "wecom-25-" + member, Direction: "outbound", Status: OutboundStatusPending, Content: "测试", Extra: model.JSONMap{"wecom_member_id": member}}
 		result := (&WeComOutboundSender{svc: svc}).Send(outboundTestContext(), &OutboundRequest{Channel: ChannelWeCom, AccountID: "25", Hub: row, Content: row.Content, Payload: &ParsedPayload{Sender: member}, Fail: func(err error) { failure = err }})
 		if result.Sent || failure == nil {
 			t.Errorf("缺少凭据或收件人错误时不应成功，收件人 %s", member)
@@ -293,7 +293,7 @@ func TestWeComApplicationTakeoverBeforeSend(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	svc.SetIngressSvc(ingress)
-	source := &model.MessageHub{TenantID: 7, Platform: "wecom", AccountID: "27", Direction: "inbound", SenderID: "staff", MsgID: "takeover", ConversationID: "wecom-27-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
+	source := &model.MessageHub{TenantID: 7, GroupCode: "wecom", AccountID: "27", Direction: "inbound", SenderID: "staff", MsgID: "takeover", ConversationID: "wecom-27-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
 	payload := &ParsedPayload{Sender: source.SenderID, EventID: source.MsgID, ChatID: source.ConversationID}
 	if err := ingress.LockSessionForHuman(ctx, "sess_wecom_27_staff", "人工回复"); err != nil {
 		t.Fatal(err)
@@ -335,7 +335,7 @@ func TestWeComApplicationSettlementSurvivesCancellation(t *testing.T) {
 			})
 			svc := NewWebhookService()
 			t.Cleanup(func() { svc.Stop(context.Background()) })
-			source := &model.MessageHub{TenantID: account.TenantID, Platform: "wecom", AccountID: "26", Direction: "inbound", SenderID: "staff", MsgID: receipt.name, ConversationID: "wecom-26-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
+			source := &model.MessageHub{TenantID: account.TenantID, GroupCode: "wecom", AccountID: "26", Direction: "inbound", SenderID: "staff", MsgID: receipt.name, ConversationID: "wecom-26-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
 			payload := &ParsedPayload{Sender: source.SenderID, EventID: source.MsgID, ChatID: source.ConversationID}
 			sent, err := svc.sendOutbound(ctx, ChannelWeCom, "26", payload, "测试", source, nil)
 			var row model.MessageHub
@@ -356,7 +356,7 @@ func TestWeComApplicationSettlementSurvivesCancellation(t *testing.T) {
 
 func TestWeComApplicationReplyEligible_SupportsMemberAndGroup(t *testing.T) {
 	private := &model.MessageEvent{
-		Channel: model.ChannelWeCom, SenderID: "member", ConversationID: "wecom-4-member",
+		GroupCode: model.ChannelWeCom, SenderID: "member", ConversationID: "wecom-4-member",
 		MsgType: model.MsgTypeText, Extra: model.JSONMap{
 			"account_id": "4", "account_namespace": AccountNamespacePlatform, "wecom_member_id": "member", "wecom_msg_type": "text",
 		},
@@ -365,7 +365,7 @@ func TestWeComApplicationReplyEligible_SupportsMemberAndGroup(t *testing.T) {
 		t.Fatal("合法企业微信私聊文本应可触发自动回复")
 	}
 	group := &model.MessageEvent{
-		Channel: model.ChannelWeCom, SenderID: "member", ConversationID: "wecom-group-4-chat-1", IsGroup: true, GroupID: "chat-1",
+		GroupCode: model.ChannelWeCom, SenderID: "member", ConversationID: "wecom-group-4-chat-1", IsGroup: true, GroupID: "chat-1",
 		MsgType: model.MsgTypeText, Extra: model.JSONMap{
 			"account_id": "4", "account_namespace": AccountNamespacePlatform, "wecom_member_id": "member", "wecom_msg_type": "text",
 		},

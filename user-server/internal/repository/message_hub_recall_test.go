@@ -116,8 +116,8 @@ func TestMessageHubRecallRepository(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetByIDForRecall: %v", err)
 		}
-		if got.Platform != "telegram" || got.MsgID != "mh-recall-select" || got.Direction != "outbound" {
-			t.Fatalf("⑥ 判定列缺失: platform=%q msg_id=%q direction=%q", got.Platform, got.MsgID, got.Direction)
+		if got.GroupCode != "telegram" || got.MsgID != "mh-recall-select" || got.Direction != "outbound" {
+			t.Fatalf("⑥ 判定列缺失: platform=%q msg_id=%q direction=%q", got.GroupCode, got.MsgID, got.Direction)
 		}
 		if got.SentAt.IsZero() {
 			t.Fatalf("⑥ sent_at 未取到：撤回窗口判不了")

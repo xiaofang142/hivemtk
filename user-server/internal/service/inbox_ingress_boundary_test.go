@@ -22,7 +22,7 @@ func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, co
 	h := &model.MessageHub{
 		TenantID:       tenant.DefaultTenantID,
 		MsgID:          ContentHashMsgID(channel, conv, content),
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "pending",
@@ -197,7 +197,7 @@ func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 		h := &model.MessageHub{
 			TenantID:       tenant.DefaultTenantID,
 			MsgID:          msgID,
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			Direction:      "outbound",
 			Status:         "pending",
@@ -216,7 +216,7 @@ func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 	oth := &model.MessageHub{
 		TenantID:       tenant.DefaultTenantID,
 		MsgID:          msgID,
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      "acc_xsess_OTHER",
 		Direction:      "outbound",
 		Status:         "pending",
@@ -434,8 +434,8 @@ func TestInboxIngress_ClaimPendingOutbound_GuardZeroNegative(t *testing.T) {
 func assertStatus(t *testing.T, db *gorm.DB, channel, accountID, conv, msgID, want string) {
 	t.Helper()
 	var h model.MessageHub
-	if err := db.Where("tenant_id = ? AND direction = 'outbound' AND platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
-		tenant.DefaultTenantID, channel, accountID, conv, msgID).First(&h).Error; err != nil {
+	if err := db.Where("tenant_id = ? AND direction = 'outbound' AND group_code = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
+		tenant.DefaultTenantID, normalizeServiceGroupCode(channel), accountID, conv, msgID).First(&h).Error; err != nil {
 		t.Fatalf("查行失败(channel=%s conv=%s msg=%s): %v", channel, conv, msgID, err)
 	}
 	if h.Status != want {

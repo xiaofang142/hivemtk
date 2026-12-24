@@ -260,7 +260,7 @@ func TestLeadReactDispatcherJudge_RawFallbackOutcomePersisted(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(cycle.PolicyJSON), &policy))
 	var snapshot model.LeadAnalysisSnapshot
 	require.NoError(t, json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot))
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: second.Platform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: second.GroupCode,
 		Namespace: AccountNamespacePlatform, AccountID: second.AccountID, ConversationID: second.ConversationID, Module: "lead"}
 	frozen, current, err := buildLeadAnalysisContext(ctx, cycle.CycleID, identity, policy, snapshot)
 	require.NoError(t, err)

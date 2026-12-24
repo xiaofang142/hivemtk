@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -20,17 +19,17 @@ func TestResolveConversationContextID_GlobalChannelCatalog(t *testing.T) {
 		t.Fatalf("置全局租户失败: %v", err)
 	}
 	if err := db.Create(&model.ChannelAccount{
-		ID: 1, TenantID: 1, ChannelID: 13, Name: "tiktok-acc", Status: 1, DataScope: "{}",
+		ID: 1, TenantID: 1, GroupCode: "tiktok", Name: "tiktok-acc", Status: 1, DataScope: "{}",
 	}).Error; err != nil {
 		t.Fatalf("种渠道账号失败: %v", err)
 	}
 
-	ctx := tenant.WithTenantID(context.Background(), 1)
-	got, err := resolveConversationContextID(ctx, 1, "conv-1", []ConversationContextScope{{Platform: "tiktok"}})
+	ctx := tenant.WithTenantID(customEditionTestCtx(), 1)
+	got, err := resolveConversationContextID(ctx, 1, "conv-1", []ConversationContextScope{{GroupCode: "tiktok"}})
 	if err != nil {
 		t.Fatalf("全局渠道目录应可解析，实际 err=%v", err)
 	}
-	want, _ := resolveConversationContextID(ctx, 1, "conv-1", []ConversationContextScope{{Platform: "tiktok"}})
+	want, _ := resolveConversationContextID(ctx, 1, "conv-1", []ConversationContextScope{{GroupCode: "tiktok"}})
 	if got == "" || got != want {
 		t.Fatalf("上下文键不稳定: got=%q want=%q", got, want)
 	}

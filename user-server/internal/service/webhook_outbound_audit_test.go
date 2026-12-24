@@ -20,10 +20,10 @@ func TestSendOutbound_Bridge_DuplicateAuditRemainsNonDeliverable(t *testing.T) {
 	hub.TenantID = 18
 	content := "这是一条已经送达的回复"
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
+	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.GroupCode, hub.AccountID, "text")
 	originalID := ContentHashMsgID("douyin", hub.ConversationID, content)
 	original := &model.MessageHub{
-		TenantID: 18, Platform: "douyin", AccountID: hub.AccountID,
+		TenantID: 18, GroupCode: "douyin", AccountID: hub.AccountID,
 		ConversationID: hub.ConversationID, MsgID: originalID, Direction: "outbound",
 		Status: "delivered", MsgType: "text", Content: content, SentAt: time.Now(),
 	}
@@ -63,7 +63,7 @@ func TestSendOutbound_Bridge_AuditSafetyKeepsRealDBFailureRetry(t *testing.T) {
 	hub.TenantID = 18
 	eventID := "evt-audit-real-db-error"
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
+	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.GroupCode, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, eventID)
 	p := &ParsedPayload{EventID: eventID, Sender: hub.SenderID, Content: "合法客户问题", ChatID: conv}
 	sent, err := svc.sendOutbound(ctx, ChannelDouyin, hub.AccountID, p, "正确但暂时未能入库的回复", hub, nil)

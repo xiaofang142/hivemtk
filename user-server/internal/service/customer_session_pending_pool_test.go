@@ -16,7 +16,7 @@ import (
 func poolCreateSession(t *testing.T, svc *CustomerSessionService, tag string) *model.CustomerSession {
 	t.Helper()
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "acct_pool_" + tag,
 		UserID:    "u_pool_" + tag,
 	})

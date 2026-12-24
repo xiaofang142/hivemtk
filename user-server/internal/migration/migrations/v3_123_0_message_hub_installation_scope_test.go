@@ -38,7 +38,7 @@ func TestMessageHubInstallationScopeMigration(t *testing.T) {
 	seq := int64(7)
 	seed := func(msgID, installationID string) error {
 		return db.WithContext(ctx).Create(&model.MessageHub{
-			TenantID: 31, Platform: model.ChannelQQ, MsgID: msgID, Direction: "inbound",
+			TenantID: 31, GroupCode: model.ChannelQQ, MsgID: msgID, Direction: "inbound",
 			AccountID: "account-31", MsgType: "text", ConversationID: "conversation-31",
 			ConversationKey: "stable-conversation-31", InstallationID: installationID,
 			ClientSeq: &seq,

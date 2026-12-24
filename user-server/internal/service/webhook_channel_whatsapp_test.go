@@ -47,7 +47,7 @@ func TestDispatchWhatsApp_MultiMessageBatch(t *testing.T) {
 	}
 
 	var hubs []model.MessageHub
-	if err := db.Where("platform = ? AND direction = ?", "whatsapp", "inbound").
+	if err := db.Where("group_code = ? AND direction = ?", "whatsapp", "inbound").
 		Order("id ASC").Find(&hubs).Error; err != nil {
 		t.Fatalf("query hubs: %v", err)
 	}

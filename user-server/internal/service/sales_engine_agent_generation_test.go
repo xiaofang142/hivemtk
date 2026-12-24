@@ -108,7 +108,7 @@ func TestSalesEngineAgentGeneration_HTTPModelAndPrompt(t *testing.T) {
 					}
 					original := *agent
 					ctx := tenant.WithTenantID(context.Background(), 7)
-					response, err := engine.HandleWithAgent(ctx, &SalesRequest{UserMessage: "请回答本次问题", Platform: "web"}, agent)
+					response, err := engine.HandleWithAgent(ctx, &SalesRequest{UserMessage: "请回答本次问题", GroupCode: "web"}, agent)
 					if err != nil {
 						t.Fatalf("生成应成功：%v", err)
 					}

@@ -22,7 +22,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 	// （registry 有能力但出站不认 = 红；出站认但 registry 无能力 = 红）。
 	// 不在集合内的渠道（webhook 直发渠道各自有 case；未知渠道落这里）保持原
 	// 不支持分支不变：宁可明确拒绝，也不静默收下。
-	if !bridgeOutboxCapable(channel) {
+	if !isBridgeOutboundChannel(channel) {
 		logger.Ctx(ctx).Warn().Str("channel", string(channel)).Str("account_id", accountID).Msg("unsupported outbound channel, skipped")
 		failUntracked(preSendFailure(channel, CategoryBadRequest,
 			fmt.Sprintf("出站不支持该渠道(%s)：webhookInboundCapable 与 sendOutbound 分支表已漂移", channel)))
@@ -45,7 +45,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 	if hubMsg != nil {
 		outMsg := &model.MessageHub{
 			MsgID:          ContentHashMsgID(string(channel), hubMsg.ConversationID, content),
-			Platform:       string(channel),
+			GroupCode:      string(channel),
 			AccountID:      accountID,
 			Direction:      "outbound",
 			Status:         "pending",
@@ -116,7 +116,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 				// default:1 兜底落进 tenant 1，成为认领/管理台双盲的孤儿——即使
 				// CreateMessageHubIdempotent 已加 fail-closed，这里也要带上正确租户。
 				TenantID:       outMsg.TenantID,
-				Platform:       outMsg.Platform,
+				GroupCode:      outMsg.GroupCode,
 				AccountID:      outMsg.AccountID,
 				Direction:      "outbound",
 				Status:         outMsg.Status,
@@ -158,7 +158,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 			}
 			if customerID != "" {
 				if err := s.inboxConvRepo.UpsertFromMessage(ctx, repository.UpsertFromMessageInput{
-					Platform:           persisted.Platform,
+					GroupCode:          persisted.GroupCode,
 					AccountID:          persisted.AccountID,
 					CustomerID:         customerID,
 					ConversationID:     persisted.ConversationID,
@@ -211,7 +211,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 			dupRow := &model.MessageHub{
 				TenantID:  persisted.TenantID,
 				MsgID:     persisted.MsgID + ":dup",
-				Platform:  string(channel),
+				GroupCode: string(channel),
 				AccountID: accountID,
 				Direction: "outbound",
 				// 2026-11-19 口径修正：同会话同文案已 delivered/pending = 买家已收到过，

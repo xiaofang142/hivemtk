@@ -18,7 +18,7 @@ import (
 
 func r23Event(nonce, eventID, conv, content string) *model.MessageEvent {
 	return &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-" + nonce,
 		SenderType:     "customer",
 		Content:        content,
@@ -157,7 +157,7 @@ func TestIngress_PlatformIDEventsSkipContentDedup(t *testing.T) {
 func r23SeedOutbound(t *testing.T, db *gorm.DB, platform, account, conv, content, msgID string, sentAt time.Time) {
 	t.Helper()
 	if err := db.Create(&model.MessageHub{
-		MsgID: msgID, Platform: platform, AccountID: account, Direction: "outbound",
+		MsgID: msgID, GroupCode: platform, AccountID: account, Direction: "outbound",
 		Status: "delivered", MsgType: "text", ConversationID: conv, SenderID: account,
 		Content: content, SentAt: sentAt,
 	}).Error; err != nil {
@@ -186,8 +186,8 @@ func TestPersistBridgeHistory_ContentDedupExpiresAfterWindow(t *testing.T) {
 	}
 	var count int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND direction = 'inbound' AND md5(content) = md5(?)",
-			platform, conv, content).Count(&count).Error; err != nil {
+		Where("group_code = ? AND conversation_id = ? AND direction = 'inbound' AND md5(content) = md5(?)",
+			normalizeServiceGroupCode(platform), conv, content).Count(&count).Error; err != nil {
 		t.Fatalf("统计入库行数: %v", err)
 	}
 	if count != 1 {
@@ -217,7 +217,7 @@ func TestPersistBridgeHistory_ContentDedupStillHooksFreshEcho(t *testing.T) {
 	}
 	var count int64
 	db.Model(&model.MessageHub{}).
-		Where("platform = ? AND direction = 'inbound'", platform).Count(&count)
+		Where("group_code = ? AND direction = 'inbound'", normalizeServiceGroupCode(platform)).Count(&count)
 	if count != 0 {
 		t.Errorf("窗口内的归一化回显必须继续幂等跳过，实际新增 inbound=%d", count)
 	}
@@ -349,7 +349,7 @@ func TestHandleIngress_SelfEchoDecisionPersistsNothing(t *testing.T) {
 	}
 	var count int64
 	db.Model(&model.MessageHub{}).
-		Where("platform = ? AND direction = 'inbound'", platform).Count(&count)
+		Where("group_code = ? AND direction = 'inbound'", normalizeServiceGroupCode(platform)).Count(&count)
 	if count != 0 {
 		t.Errorf("回声落库会污染会话（§8.3-18 明确维持不落库），实际 inbound=%d", count)
 	}

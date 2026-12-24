@@ -29,7 +29,7 @@ func assignmentHistoryDB(t *testing.T) (*gorm.DB, context.Context, *model.InboxC
 	}
 	ctx := tenant.WithTenantID(context.Background(), 731)
 	conv := &model.InboxConversation{
-		Platform: "web", AccountID: "assignment-history", CustomerID: "customer",
+		GroupCode: "web", AccountID: "assignment-history", CustomerID: "customer",
 		Status: "assigned", AssignedTo: "owner-0",
 	}
 	if err := db.WithContext(ctx).Create(conv).Error; err != nil {

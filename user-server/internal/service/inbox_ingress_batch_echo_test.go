@@ -66,7 +66,7 @@ func TestHandleIngressBatch_SelfEchoPersistsNothingAndDupPersists(t *testing.T) 
 	}
 	var echoInbound int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND direction = 'inbound'", platform, echoConv).
+		Where("group_code = ? AND conversation_id = ? AND direction = 'inbound'", normalizeServiceGroupCode(platform), echoConv).
 		Count(&echoInbound).Error; err != nil {
 		t.Fatalf("统计回声会话 inbound 行数: %v", err)
 	}
@@ -93,8 +93,8 @@ func TestHandleIngressBatch_SelfEchoPersistsNothingAndDupPersists(t *testing.T) 
 	}
 	var dupRows int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND direction = 'inbound' AND msg_id = ?",
-			platform, dupConv, "evt-r23-batch-dup-2").
+		Where("group_code = ? AND conversation_id = ? AND direction = 'inbound' AND msg_id = ?",
+			normalizeServiceGroupCode(platform), dupConv, "evt-r23-batch-dup-2").
 		Count(&dupRows).Error; err != nil {
 		t.Fatalf("统计重复留痕行数: %v", err)
 	}

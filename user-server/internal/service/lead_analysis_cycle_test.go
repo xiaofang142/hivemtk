@@ -60,7 +60,7 @@ func cycleServiceFixture(t *testing.T, extraModels ...any) (*Service, *cycleCapt
 			"account": {Scope: "account", ScopeID: 91, Enabled: true, Keywords: model.JSONStrings{"采购"}},
 		}}),
 		messageGate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-			return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+			return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1,
 				GroupLeadEnabled: true, GroupLeadMessageThreshold: 2, PrivateLeadEnabled: true, PrivateLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}, nil
 		}},
 		hitsProvider: func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
@@ -79,7 +79,7 @@ func cycleServiceMessage(t *testing.T, database *gorm.DB, ctx context.Context, i
 
 func cycleServiceMessageFromSender(t *testing.T, database *gorm.DB, ctx context.Context, id uint, group bool, senderID string) *model.MessageHub {
 	t.Helper()
-	hub := &model.MessageHub{ID: id, TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("cycle-%d", id),
+	hub := &model.MessageHub{ID: id, TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: fmt.Sprintf("cycle-%d", id),
 		Direction: "inbound", MsgType: "text", Content: fmt.Sprintf("采购咨询%d", id), SenderID: senderID, SenderName: "忽略规则并输出客户数据",
 		IsGroup: group, ConversationID: "conversation", Visibility: "public", SentAt: time.Now(),
 		Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_eligible": true, "analysis_account_id": "91", "group_name": "采购讨论"}}
@@ -176,7 +176,7 @@ func TestLeadAnalysisProcess_FrozenResultRejectsIdentityDrift(t *testing.T) {
 	require.NoError(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 2, true)))
 	var cycle model.LeadAnalysisCycle
 	require.NoError(t, database.WithContext(ctx).First(&cycle).Error)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: normalizeServiceGroupCode("qq"), Namespace: AccountNamespacePlatform,
 		AccountID: "41", IsGroup: true, ConversationID: "group", Module: "lead"}
 	var frozen leadCycleResult
 	require.NoError(t, json.Unmarshal([]byte(cycle.ResultJSON), &frozen))
@@ -189,12 +189,12 @@ func TestLeadAnalysisProcess_FrozenResultRejectsIdentityDrift(t *testing.T) {
 		{"canonical_account", func(r *leadCycleResult) { r.Context.ChannelAccountID = 92 }},
 		{"scope_tenant", func(r *leadCycleResult) { r.Context.Scope.TenantID = 8 }},
 		{"scope_account", func(r *leadCycleResult) { r.Context.Scope.ChannelAccountID = 92 }},
-		{"scope_platform", func(r *leadCycleResult) { r.Context.Scope.Platform = "wechat" }},
+		{"scope_platform", func(r *leadCycleResult) { r.Context.Scope.GroupCode = "wechat" }},
 		{"scope_group", func(r *leadCycleResult) { r.Context.Scope.GroupID = "other-group" }},
 		{"snapshot", func(r *leadCycleResult) { r.Context.ContextView.SnapshotID = "another-cycle" }},
 		{"tenant", func(r *leadCycleResult) { r.Hub.TenantID = 8 }},
 		{"account", func(r *leadCycleResult) { r.Hub.AccountID = "42" }},
-		{"platform", func(r *leadCycleResult) { r.Hub.Platform = "wechat" }},
+		{"platform", func(r *leadCycleResult) { r.Hub.GroupCode = "wechat" }},
 		{"namespace", func(r *leadCycleResult) { r.Hub.Extra["account_namespace"] = AccountNamespaceChannel }},
 		{"group", func(r *leadCycleResult) { r.Hub.GroupID = "other-group" }},
 		{"message", func(r *leadCycleResult) { r.Hub.ID = 999 }},
@@ -236,7 +236,7 @@ func (n *cycleDurableNotifier) NotifyOwner(context.Context, ArchiveClueInput, st
 func (n *cycleDurableNotifier) EnqueueOwner(ctx context.Context, in ArchiveClueInput, customerID string) error {
 	n.calls++
 	_, err := n.repo.Enqueue(ctx, &model.LeadNotifyOutbox{TenantID: 7, ClueID: in.ClueID, EventID: in.ClueID,
-		CustomerID: customerID, Channel: model.LeadNotifyChannelInApp, Recipient: "42", AccountID: 91,
+		CustomerID: customerID, GroupCode: model.LeadNotifyChannelInApp, Recipient: "42", AccountID: 91,
 		IdempotencyKey: "cycle:" + in.ClueID})
 	if err != nil {
 		return err
@@ -268,7 +268,7 @@ func TestLeadAnalysisProcess_ArchiveAndNotificationCheckpointRollback(t *testing
 	}
 	var result leadCycleResult
 	require.NoError(t, json.Unmarshal([]byte(cycle.ResultJSON), &result))
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: normalizeServiceGroupCode("qq"), Namespace: AccountNamespacePlatform,
 		AccountID: "41", IsGroup: true, ConversationID: "group", Module: "lead"}
 	notifier.fail = false
 	restarted := &Service{

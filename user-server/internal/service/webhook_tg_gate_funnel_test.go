@@ -81,7 +81,7 @@ func TestRecheck_SystemEventRowDoesNotTriggerAI(t *testing.T) {
 	seedJoin := func(msgID, conversationID, senderID, content string) {
 		t.Helper()
 		hub := &model.MessageHub{
-			MsgID: msgID, Platform: f.scope.Platform, AccountID: f.scope.AccountID, Direction: "inbound",
+			MsgID: msgID, GroupCode: f.scope.GroupCode, AccountID: f.scope.AccountID, Direction: "inbound",
 			MsgType: "event", SenderID: senderID, ConversationID: conversationID, Content: content,
 			IsGroup: true, GroupID: conversationID, SentAt: now.Add(-2 * time.Second),
 		}
@@ -212,7 +212,7 @@ func TestRecheck_TGGroupChitchatDoesNotLeakThroughFunnel(t *testing.T) {
 	question := f.inboundGroup("r60-question", conv("question"), "88001", "群主在吗 作者在吗", sentAt)
 	f.registerInbound(t, question)
 	douyin := f.inboundGroup("r60-dy", conv("dy-group"), "88002", "Quinn", sentAt)
-	douyin.Channel = "douyin"
+	douyin.GroupCode = "douyin"
 	f.registerInbound(t, douyin)
 
 	svc, ctx, tr := f.svc, f.ctx, f.trigger

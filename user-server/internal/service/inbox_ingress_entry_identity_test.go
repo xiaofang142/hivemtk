@@ -13,7 +13,7 @@ func TestIngressEntryDoesNotAcceptOtherAccountAsDuplicate(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			svc, db, _ := companionPersistenceService(t, "direct")
 			existing := &model.MessageHub{
-				Platform: "personalwx", AccountID: "original", ConversationID: "identity-conv",
+				GroupCode: "custom", AccountID: "original", ConversationID: "identity-conv",
 				MsgID: "mh:deadbeef", Direction: "inbound", MsgType: "text",
 				Content: "shared text", SentAt: time.Now(), Status: "delivered",
 				Extra: model.JSONMap{"sender_type": "unknown"},
@@ -62,8 +62,8 @@ func TestIngressEntryDoesNotAcceptOtherAccountAsDuplicate(t *testing.T) {
 				t.Fatalf("persisted rows = %d, want two independent account events", count)
 			}
 			var incoming model.MessageHub
-			if err := db.Where("platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
-				event.Channel, "different", event.ConversationID, event.EventID).First(&incoming).Error; err != nil {
+			if err := db.Where("group_code = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
+				event.GroupCode, "different", event.ConversationID, event.EventID).First(&incoming).Error; err != nil {
 				t.Fatalf("different account event missing from its own scope: %v", err)
 			}
 			if incoming.Content != event.Content || incoming.Direction != "inbound" || incoming.ID == existing.ID {

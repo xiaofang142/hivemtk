@@ -14,7 +14,7 @@ func testLeadDetectionView() *agentcontext.AgentConversationContext {
 		SnapshotID: "snap-1",
 		Scope: agentcontext.ConversationScope{
 			TenantID:         7,
-			Platform:         "douyin",
+			GroupCode:        "douyin",
 			ChannelAccountID: 11,
 			BusSessionID:     "channel:douyin:11:conv-1",
 			BusLLMSessionID:  "llmsess-canonical",

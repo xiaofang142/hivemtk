@@ -104,7 +104,7 @@ func TestIntegrationController_GetAccountByID_Success(t *testing.T) {
 
 	account := &model.IntegrationAccount{
 		AccountName: "test-account",
-		Platform:    "test-platform",
+		GroupCode:   "test-platform",
 		Status:      1,
 	}
 	database.Create(account)
@@ -145,7 +145,7 @@ func TestIntegrationController_UpdateAccount_Success(t *testing.T) {
 
 	account := &model.IntegrationAccount{
 		AccountName: "test-account",
-		Platform:    "taobao",
+		GroupCode:   "taobao",
 		Status:      1,
 	}
 	database.Create(account)

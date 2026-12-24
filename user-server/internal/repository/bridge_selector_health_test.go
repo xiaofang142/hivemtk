@@ -34,12 +34,12 @@ func TestBridgeSelectorHealthUpsert_CreatesThenAccumulates(t *testing.T) {
 	now := time.Now()
 
 	if err := repo.Upsert(ctx, []SelectorHealthDelta{
-		{Channel: "douyin", Field: "messageItem", Attempts: 10, Hits: 4, ReportedAt: now},
+		{GroupCode: "douyin", Field: "messageItem", Attempts: 10, Hits: 4, ReportedAt: now},
 	}); err != nil {
 		t.Fatalf("首建失败：%v", err)
 	}
 	if err := repo.Upsert(ctx, []SelectorHealthDelta{
-		{Channel: "douyin", Field: "messageItem", Attempts: 5, Hits: 5, ReportedAt: now},
+		{GroupCode: "douyin", Field: "messageItem", Attempts: 5, Hits: 5, ReportedAt: now},
 	}); err != nil {
 		t.Fatalf("累加失败：%v", err)
 	}
@@ -67,9 +67,9 @@ func TestBridgeSelectorHealthUpsert_FieldsAndChannelsAreIndependent(t *testing.T
 	now := time.Now()
 
 	if err := repo.Upsert(ctx, []SelectorHealthDelta{
-		{Channel: "douyin", Field: "messageItem", Attempts: 3, Hits: 3, ReportedAt: now},
-		{Channel: "douyin", Field: "input", Attempts: 7, Hits: 0, ReportedAt: now},
-		{Channel: "telegram", Field: "messageItem", Attempts: 11, Hits: 1, ReportedAt: now},
+		{GroupCode: "douyin", Field: "messageItem", Attempts: 3, Hits: 3, ReportedAt: now},
+		{GroupCode: "douyin", Field: "input", Attempts: 7, Hits: 0, ReportedAt: now},
+		{GroupCode: "telegram", Field: "messageItem", Attempts: 11, Hits: 1, ReportedAt: now},
 	}); err != nil {
 		t.Fatalf("批量累加失败：%v", err)
 	}
@@ -81,11 +81,11 @@ func TestBridgeSelectorHealthUpsert_FieldsAndChannelsAreIndependent(t *testing.T
 		t.Fatalf("三个 (channel, field) 应各一行，实际 %d 行", len(rows))
 	}
 	// 排序：channel asc, field asc —— 运营面直接按行渲染，顺序不稳定等于每次刷新都变。
-	if rows[0].Channel != "douyin" || rows[0].Field != "input" {
-		t.Fatalf("首行应为 douyin/input，实际 %s/%s", rows[0].Channel, rows[0].Field)
+	if rows[0].GroupCode != "sagex" || rows[0].Field != "input" {
+		t.Fatalf("首行应为 sagex/input，实际 %s/%s", rows[0].GroupCode, rows[0].Field)
 	}
-	if rows[2].Channel != "telegram" {
-		t.Fatalf("末行应为 telegram，实际 %s", rows[2].Channel)
+	if rows[2].GroupCode != "telegram" {
+		t.Fatalf("末行应为 telegram，实际 %s", rows[2].GroupCode)
 	}
 }
 

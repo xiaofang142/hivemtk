@@ -19,8 +19,8 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatalf("创建企微渠道失败：%v", err)
 	}
-	readyAccount := model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "已关联应用", IdentifyCode: "cid_ready", Status: 1, DataScope: "{}"}
-	unmappedAccount := model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "未关联账号", IdentifyCode: "cid_unmapped", Status: 1, DataScope: "{}"}
+	readyAccount := model.ChannelAccount{TenantID: 1, GroupCode: "wecom", Name: "已关联应用", IdentifyCode: "cid_ready", Status: 1, DataScope: "{}"}
+	unmappedAccount := model.ChannelAccount{TenantID: 1, GroupCode: "wecom", Name: "未关联账号", IdentifyCode: "cid_unmapped", Status: 1, DataScope: "{}"}
 	if err := database.Create(&readyAccount).Error; err != nil {
 		t.Fatalf("创建已关联账号失败：%v", err)
 	}
@@ -32,7 +32,7 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 		t.Fatalf("创建企微应用失败：%v", err)
 	}
 	if err := database.Create(&model.PlatformChannelAccount{
-		TenantID: 1, Platform: "wecom", PlatformAccountID: application.ID, ChannelAccountID: readyAccount.ID,
+		TenantID: 1, GroupCode: "wecom", PlatformAccountID: application.ID, ChannelAccountID: readyAccount.ID,
 	}).Error; err != nil {
 		t.Fatalf("创建平台账号映射失败：%v", err)
 	}
@@ -60,7 +60,7 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 			t.Fatalf("创建 QQ 渠道失败：%v", createErr)
 		}
 	}
-	qqAccount := model.ChannelAccount{TenantID: 1, ChannelID: qqChannel.ID, Name: "蜜语-QQ", IdentifyCode: "cid_qq", Status: 1, DataScope: "{}"}
+	qqAccount := model.ChannelAccount{TenantID: 1, GroupCode: "qq", Name: "蜜语-QQ", IdentifyCode: "cid_qq", Status: 1, DataScope: "{}"}
 	if err := database.Create(&qqAccount).Error; err != nil {
 		t.Fatalf("创建 QQ 账号失败：%v", err)
 	}

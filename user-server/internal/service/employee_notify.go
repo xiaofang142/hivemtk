@@ -310,7 +310,7 @@ func (s *EmployeeNotifyService) GetTenantSettings(ctx context.Context) (*TenantN
 	}
 	selected := map[string]uint{}
 	for _, row := range senders {
-		selected[strings.ToLower(strings.TrimSpace(row.Channel))] = row.PlatformAccountID
+		selected[strings.ToLower(strings.TrimSpace(row.GroupCode))] = row.PlatformAccountID
 	}
 	options := make([]NotifySenderOption, 0)
 	for _, channel := range employeeNotifyExternalChannelOrder {
@@ -373,7 +373,7 @@ func (s *EmployeeNotifyService) UpdateTenantSettings(ctx context.Context, actorI
 			}
 			continue
 		}
-		if err := s.prefs.UpsertTenantSender(ctx, &model.TenantNotifySender{Channel: item.channel, PlatformAccountID: *item.id, UpdatedBy: actorID}); err != nil {
+		if err := s.prefs.UpsertTenantSender(ctx, &model.TenantNotifySender{GroupCode: item.channel, PlatformAccountID: *item.id, UpdatedBy: actorID}); err != nil {
 			return nil, err
 		}
 	}
@@ -409,7 +409,7 @@ func (s *EmployeeNotifyService) tenantSenderMap(ctx context.Context) (map[string
 	out := make(map[string]*model.TenantNotifySender, len(rows))
 	for i := range rows {
 		row := rows[i]
-		out[strings.ToLower(strings.TrimSpace(row.Channel))] = &row
+		out[strings.ToLower(strings.TrimSpace(row.GroupCode))] = &row
 	}
 	return out, nil
 }

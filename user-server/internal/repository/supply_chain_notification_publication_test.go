@@ -566,13 +566,13 @@ func newSupplyChainPublicationFixtureWithAccounts(t *testing.T, buyerAccountID, 
 	occurred := time.Now().UTC().Add(-time.Hour)
 	hubs := []model.MessageHub{
 		{
-			ID: uint(fixture.buyerMessageID), TenantID: tenantID, Platform: "wechat",
+			ID: uint(fixture.buyerMessageID), TenantID: tenantID, GroupCode: "wechat",
 			AccountID: fixture.buyerAccountID, ConversationID: fixture.buyerConversationID,
 			MsgID: "publication-buyer-msg-91", Direction: "inbound", MsgType: "text",
 			SenderID: fixture.buyerCustomerID, Content: "buyer source message", SentAt: occurred,
 		},
 		{
-			ID: uint(fixture.sellerMessageID), TenantID: tenantID, Platform: "wechat",
+			ID: uint(fixture.sellerMessageID), TenantID: tenantID, GroupCode: "wechat",
 			AccountID: fixture.sellerAccountID, ConversationID: fixture.sellerConversationID,
 			MsgID: "publication-seller-msg-91", Direction: "inbound", MsgType: "text",
 			SenderID: fixture.sellerCustomerID, Content: "seller source message", SentAt: occurred,
@@ -622,7 +622,7 @@ func (fixture supplyChainPublicationFixture) buyerWrite() repository.SupplyChain
 	write := fixture.baseWrite()
 	write.Notifications = []repository.SupplyChainNotificationEventWrite{{
 		NotificationID: fixture.buyerNotificationID, ChannelAccountID: fixture.buyerAccountID,
-		GroupID: fixture.groupID, GroupVersion: fixture.groupVersion, TemplateVersion: 2, Channel: "wecom",
+		GroupID: fixture.groupID, GroupVersion: fixture.groupVersion, TemplateVersion: 2, GroupCode: "wecom",
 		Recipients: []repository.SupplyChainNotificationRecipientWrite{
 			{
 				EmployeeUserID: fixture.bothEmployeeID, ChannelIdentity: "wecom-both-91", IdentityVersion: 1,
@@ -644,7 +644,7 @@ func (fixture supplyChainPublicationFixture) sellerWrite() repository.SupplyChai
 	write := fixture.baseWrite()
 	write.Notifications = []repository.SupplyChainNotificationEventWrite{{
 		NotificationID: fixture.sellerNotificationID, ChannelAccountID: fixture.sellerAccountID,
-		GroupID: fixture.groupID, GroupVersion: fixture.groupVersion, TemplateVersion: 2, Channel: "wecom",
+		GroupID: fixture.groupID, GroupVersion: fixture.groupVersion, TemplateVersion: 2, GroupCode: "wecom",
 		Recipients: []repository.SupplyChainNotificationRecipientWrite{
 			{
 				EmployeeUserID: fixture.bothEmployeeID, ChannelIdentity: "wecom-both-91", IdentityVersion: 1,
@@ -831,8 +831,8 @@ func newSupplyChainAutoPublicationFixture(t *testing.T) (*gorm.DB, context.Conte
 		strconv.FormatUint(uint64(fixture.sellerEmployeeID), 10),
 	}
 	accounts := []model.ChannelAccount{
-		{TenantID: fixture.tenantID, ID: 9301, ChannelID: 1, Name: "auto buyer account", IdentifyCode: "auto-buyer-account-91", Status: 1, DataScope: "{}", OwnerUserIDs: ownerIDs},
-		{TenantID: fixture.tenantID, ID: 9302, ChannelID: 1, Name: "auto seller account", IdentifyCode: "auto-seller-account-91", Status: 1, DataScope: "{}", OwnerUserIDs: ownerIDs},
+		{TenantID: fixture.tenantID, ID: 9301, Name: "auto buyer account", IdentifyCode: "auto-buyer-account-91", Status: 1, DataScope: "{}", OwnerUserIDs: ownerIDs},
+		{TenantID: fixture.tenantID, ID: 9302, Name: "auto seller account", IdentifyCode: "auto-seller-account-91", Status: 1, DataScope: "{}", OwnerUserIDs: ownerIDs},
 	}
 	if err := database.WithContext(ctx).Create(&accounts).Error; err != nil {
 		t.Fatal(err)

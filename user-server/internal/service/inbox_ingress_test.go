@@ -30,7 +30,7 @@ func newAuthorizedReplyIngressFixture(t *testing.T, platform, accountID string, 
 		}
 	}
 	decision, err := NewAccountMessageGate().Decide(fixture.ctx, AccountMessageScope{
-		Namespace: defaultAccountNamespace(platform), Platform: platform, AccountID: accountID,
+		Namespace: defaultAccountNamespace(platform), GroupCode: platform, AccountID: accountID,
 	}, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil {
 		t.Fatalf("回复夹具必须解析到启用的真实账号，实际 %+v，错误 %v", decision, err)
@@ -43,7 +43,7 @@ func newAuthorizedReplyIngressFixture(t *testing.T, platform, accountID string, 
 		t.Fatalf("创建真实回复智能体失败，错误 %v", err)
 	}
 	policy := model.AgentQualityPolicy{
-		TenantID: agent.TenantID, Platform: platform, AccountID: decision.Account.ID, Module: "reply",
+		TenantID: agent.TenantID, GroupCode: platform, AccountID: decision.Account.ID, Module: "reply",
 		AgentID: agent.ID, Version: 1, Mode: "enforce", IsCurrent: true,
 	}
 	if err := fixture.database.WithContext(fixture.ctx).Create(&policy).Error; err != nil {
@@ -59,9 +59,9 @@ func TestInboxIngress_NormalizeEvent_Defaults(t *testing.T) {
 	svc.cache = _mc1
 
 	event := &model.MessageEvent{
-		Channel:  model.ChannelWeb,
-		SenderID: "user-001",
-		Content:  "hi",
+		GroupCode: model.ChannelWeb,
+		SenderID:  "user-001",
+		Content:   "hi",
 	}
 	if err := svc.NormalizeEvent(context.Background(), event); err != nil {
 		t.Fatalf("normalize: %v", err)
@@ -96,7 +96,7 @@ func TestInboxIngress_NormalizeEvent_EmptySenderFallsBack(t *testing.T) {
 	defer _mc3.Close()
 	svc := NewInboxIngressService()
 	svc.cache = _mc3
-	ev := &model.MessageEvent{Channel: model.ChannelWeb}
+	ev := &model.MessageEvent{GroupCode: model.ChannelWeb}
 	if err := svc.NormalizeEvent(context.Background(), ev); err != nil {
 		t.Fatalf("空 sender_id 应走兜底而非报错，实际: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestInboxIngress_HandleIngressMessage_HumanLockedBypassesAI(t *testing.T) {
 
 	event := &model.MessageEvent{
 		SessionID: sessionID,
-		Channel:   model.ChannelTelegram,
+		GroupCode: model.ChannelTelegram,
 		SenderID:  "tg-user-1",
 		Content:   "我被锁住了",
 	}
@@ -240,7 +240,7 @@ func TestInboxIngress_HandleIngressMessage_TriggersAITrigger(t *testing.T) {
 	ctx, svc, trigger := fixture.ctx, fixture.svc, fixture.trigger
 
 	event := &model.MessageEvent{
-		Channel:    model.ChannelWhatsApp,
+		GroupCode:  model.ChannelWhatsApp,
 		SenderID:   "wa-1",
 		SenderType: "customer",
 		Content:    "hi",
@@ -307,7 +307,7 @@ func TestInboxIngress_HandleIngressMessage_QueuesWhileAIBusy(t *testing.T) {
 	svc.cache = c
 
 	first := &model.MessageEvent{
-		Channel:    model.ChannelWeb,
+		GroupCode:  model.ChannelWeb,
 		SenderID:   "user-x",
 		SenderType: "customer",
 		Content:    "first",
@@ -319,7 +319,7 @@ func TestInboxIngress_HandleIngressMessage_QueuesWhileAIBusy(t *testing.T) {
 	_ = r1.SessionID
 
 	second := &model.MessageEvent{
-		Channel:    model.ChannelWeb,
+		GroupCode:  model.ChannelWeb,
 		SenderID:   "user-x",
 		SenderType: "customer",
 		Content:    "second",
@@ -367,7 +367,7 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	svc.cache = c
 
 	r1, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:    model.ChannelTelegram,
+		GroupCode:  model.ChannelTelegram,
 		SenderID:   "tg-customer-1",
 		SenderType: "customer",
 		Content:    "你好",
@@ -380,7 +380,7 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	}
 
 	r2, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:    model.ChannelTelegram,
+		GroupCode:  model.ChannelTelegram,
 		SenderID:   "tg-customer-1",
 		SenderType: "customer",
 		Content:    "在线吗",
@@ -397,7 +397,7 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	}
 
 	r4, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:    model.ChannelTelegram,
+		GroupCode:  model.ChannelTelegram,
 		SenderID:   "tg-customer-1",
 		SenderType: "customer",
 		Content:    "我要找活人",
@@ -414,7 +414,7 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	}
 	svc.ReleaseAILock(ctx, r1.SessionID)
 	r5, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:    model.ChannelTelegram,
+		GroupCode:  model.ChannelTelegram,
 		SenderID:   "tg-customer-1",
 		SenderType: "customer",
 		Content:    "我又来了",

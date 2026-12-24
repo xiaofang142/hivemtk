@@ -362,7 +362,7 @@ func claimExistingProfileBatchTx(tx *gorm.DB, tenantID, batchID uint, now time.T
 		return nil, nil
 	}
 	if batch.IsGroup {
-		activeGroup, err := countActiveProfileGroupBatches(tx, tenantID, batch.Platform, batch.AccountRef, batch.GroupID, now)
+		activeGroup, err := countActiveProfileGroupBatches(tx, tenantID, batch.GroupCode, batch.AccountRef, batch.GroupID, now)
 		if err != nil {
 			return nil, err
 		}
@@ -427,7 +427,7 @@ func claimNewProfileBatchTx(tx *gorm.DB, tenantID uint, subjectKey string, now t
 	selected := []model.CustomerProfileTask{first}
 	if first.IsGroup {
 		var members []model.CustomerProfileTask
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(first.Platform)).
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(first.GroupCode)).
 			Where("tenant_id = ? AND "+condition+" AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ? AND partition = ? AND policy_version = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND conversation_id = ? AND sender_id = ? AND hub_id >= ? AND COALESCE(received_at, created_at) <= ?",
 				tenantID, subjectKey, subjectKey, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry}, now, first.Partition, first.PolicyVersion, first.AccountRef, first.IsGroup, first.GroupID, first.ConversationID, first.SenderID, first.HubID, windowEnd).
 			Order("hub_id ASC").Limit(profileBatchGroupMemberLimit).Find(&members).Error; err != nil {
@@ -474,7 +474,7 @@ func claimNewProfileBatchTx(tx *gorm.DB, tenantID uint, subjectKey string, now t
 		return nil, nil
 	}
 	if first.IsGroup {
-		activeGroup, err := countActiveProfileGroupBatches(tx, tenantID, first.Platform, first.AccountRef, first.GroupID, now)
+		activeGroup, err := countActiveProfileGroupBatches(tx, tenantID, first.GroupCode, first.AccountRef, first.GroupID, now)
 		if err != nil {
 			return nil, err
 		}
@@ -487,7 +487,7 @@ func claimNewProfileBatchTx(tx *gorm.DB, tenantID uint, subjectKey string, now t
 	batch := model.ProfileBatch{
 		TenantID: tenantID, Status: model.ProfileBatchStatusProcessing, ClaimToken: token,
 		Generation: 1, LeaseUntil: &leaseUntil, NextAttemptAt: now, SubjectKey: subjectKey,
-		Platform: first.Platform, AccountRef: first.AccountRef, IsGroup: first.IsGroup,
+		GroupCode: first.GroupCode, AccountRef: first.AccountRef, IsGroup: first.IsGroup,
 		GroupID: first.GroupID, ConversationID: first.ConversationID, SenderID: first.SenderID,
 		Partition: first.Partition, PolicyVersion: first.PolicyVersion, FirstHubID: first.HubID,
 		WindowStart: firstReceived, WindowEnd: windowEnd, MemberCount: len(selected),
@@ -731,7 +731,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 		if input.EnforcePolicy && input.AccountID != 0 {
 			var policy model.ProfileEvidencePolicy
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Scopes(groupCodeScope(input.Batch.Platform)).Where("tenant_id = ? AND account_id = ? AND module = ? AND is_current = ?", tenantID, input.AccountID, "profile", true).
+				Scopes(groupCodeScope(input.Batch.GroupCode)).Where("tenant_id = ? AND account_id = ? AND module = ? AND is_current = ?", tenantID, input.AccountID, "profile", true).
 				First(&policy).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				policyInvalidCode = "policy_unavailable"
@@ -907,9 +907,9 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 				continue
 			}
 			version := entry.result.VocabularyVersion
-			platform := input.Batch.Platform
+			platform := input.Batch.GroupCode
 			if entry.hub != nil {
-				platform = entry.hub.Platform
+				platform = entry.hub.GroupCode
 			}
 			key := fmt.Sprintf("%s:%d:%d", platform, input.AccountID, version)
 			if _, loaded := wordsByVersion[key]; loaded {
@@ -976,7 +976,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			if entry.result.Outcome == "no_evidence" {
 				continue
 			}
-			platform := entry.hub.Platform
+			platform := entry.hub.GroupCode
 			words := wordsByVersion[fmt.Sprintf("%s:%d:%d", platform, input.AccountID, entry.result.VocabularyVersion)]
 			entry.words = words
 			entry.canonical, entry.suggestions = resolveProfileBatchVocabulary(entry.result.Items, words)
@@ -1002,7 +1002,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			if entry.reviewed || !entry.hasResult {
 				row := &model.ProfileTagReceipt{
 					TenantID: tenantID, HubID: hubID, Module: "profile", AccountID: input.AccountID,
-					Platform: entry.hub.Platform, IsGroup: entry.hub.IsGroup, AgentID: input.AgentID,
+					GroupCode: entry.hub.GroupCode, IsGroup: entry.hub.IsGroup, AgentID: input.AgentID,
 					PolicyVersion: batch.PolicyVersion, Mode: "enforce", Eligibility: "eligible",
 					InitialPartition: batch.Partition, Partition: batch.Partition, ReceivedAt: entry.hub.CreatedAt,
 					ResultCode: entry.resultCode, BatchID: &batch.ID, EffectStatus: entry.effect, CreatedAt: now,
@@ -1024,7 +1024,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			if entry.result.Outcome == "no_evidence" {
 				row := &model.ProfileTagReceipt{
 					TenantID: tenantID, HubID: hubID, Module: "profile", AccountID: input.AccountID,
-					Platform: entry.hub.Platform, IsGroup: entry.hub.IsGroup, AgentID: input.AgentID,
+					GroupCode: entry.hub.GroupCode, IsGroup: entry.hub.IsGroup, AgentID: input.AgentID,
 					PolicyVersion: batch.PolicyVersion, Mode: "enforce", Eligibility: "eligible",
 					InitialPartition: batch.Partition, Partition: batch.Partition, ReceivedAt: entry.hub.CreatedAt,
 					ResultCode: "no_evidence", BatchID: &batch.ID, EffectStatus: "none", CreatedAt: now,
@@ -1072,7 +1072,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 					}
 					checksum := sha256.Sum256([]byte(source.Content))
 					evidence = append(evidence, &model.ProfileTagEvidence{
-						TenantID: tenantID, CustomerID: customer.ID, Tag: tag.Name, Platform: entry.hub.Platform,
+						TenantID: tenantID, CustomerID: customer.ID, Tag: tag.Name, GroupCode: entry.hub.GroupCode,
 						AccountID: input.AccountID, AgentID: input.AgentID,
 						ConversationID: profileEvidenceConversation(entry.hub), TriggerHubID: entry.hub.ID,
 						EvidenceHubID: evidenceHubID, PolicyVersion: batch.PolicyVersion,
@@ -1119,7 +1119,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			}
 			receipt := &model.ProfileTagReceipt{
 				TenantID: tenantID, HubID: hubID, Module: "profile", AccountID: input.AccountID,
-				Platform: entry.hub.Platform, IsGroup: entry.hub.IsGroup, AgentID: input.AgentID,
+				GroupCode: entry.hub.GroupCode, IsGroup: entry.hub.IsGroup, AgentID: input.AgentID,
 				PolicyVersion: batch.PolicyVersion, Mode: "enforce", Eligibility: "eligible",
 				InitialPartition: batch.Partition, Partition: batch.Partition, ReceivedAt: entry.hub.CreatedAt,
 				ResultCode: resultCode, BatchID: &batch.ID, EffectStatus: "none", CreatedAt: now,
@@ -1172,13 +1172,13 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 func settleProfileBatchReviewMember(tx *gorm.DB, tenantID uint, input ProfileBatchCommitInput, batch *model.ProfileBatch, entry *profileBatchCommitMember, hubID uint, hub *model.MessageHub, now time.Time) error {
 	row := &model.ProfileTagReceipt{
 		TenantID: tenantID, HubID: hubID, Module: "profile", AccountID: input.AccountID,
-		Platform: batch.Platform, IsGroup: batch.IsGroup, AgentID: input.AgentID,
+		GroupCode: batch.GroupCode, IsGroup: batch.IsGroup, AgentID: input.AgentID,
 		PolicyVersion: batch.PolicyVersion, Mode: "enforce", Eligibility: "eligible",
 		InitialPartition: batch.Partition, Partition: batch.Partition,
 		ResultCode: entry.resultCode, BatchID: &batch.ID, EffectStatus: entry.effect, CreatedAt: now,
 	}
 	if hub != nil {
-		row.Platform, row.IsGroup, row.ReceivedAt = hub.Platform, hub.IsGroup, hub.CreatedAt
+		row.GroupCode, row.IsGroup, row.ReceivedAt = hub.GroupCode, hub.IsGroup, hub.CreatedAt
 	}
 	if err := upsertProfileBatchReceiptTx(tx, tenantID, row, now, false); err != nil {
 		return err
@@ -1477,7 +1477,7 @@ func profileBatchSuggestion(hub *model.MessageHub, accountID, agentID, policyVer
 		}
 	}
 	return &model.ProfileTagSuggestion{
-		RequestID: fmt.Sprintf("%x", hash[:]), Platform: hub.Platform, AccountID: accountID,
+		RequestID: fmt.Sprintf("%x", hash[:]), GroupCode: hub.GroupCode, AccountID: accountID,
 		AgentID: agentID, ConversationID: profileEvidenceConversation(hub), TriggerHubID: hub.ID,
 		Name: item.Name, Category: item.Category, Confidence: item.Confidence,
 		EvidenceHubIDs: model.JSONInts(item.EvidenceHubIDs), EvidenceHashes: evidenceHashes,

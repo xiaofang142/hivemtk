@@ -18,7 +18,7 @@ func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 	for _, row := range []any{
 		&model.Channel{ID: 3, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
 		&model.Channel{ID: 4, TenantID: 7, Code: "feishu", Name: "Feishu", Enabled: true},
-		&model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 3, Name: "same", IdentifyCode: "cid_existing", Status: 1, DataScope: "{}"},
+		&model.ChannelAccount{ID: 41, TenantID: 7, Name: "same", IdentifyCode: "cid_existing", Status: 1, DataScope: "{}"},
 		&model.QQAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1},
 		&model.FeishuAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "feishu", AppSecret: "test", Status: 1},
 	} {
@@ -74,7 +74,7 @@ func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {
 	if err := database.WithContext(ctx).Create(&model.QQAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 7, Platform: "qq", PlatformAccountID: 41, ChannelAccountID: 999}).Error; err != nil {
+	if err := database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 999}).Error; err != nil {
 		t.Fatal(err)
 	}
 	repo := NewPlatformChannelAccountRepositoryWithDB(database)
@@ -82,14 +82,14 @@ func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mapping model.PlatformChannelAccount
-	if err := database.WithContext(ctx).Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", 7, "qq", 41).Take(&mapping).Error; err != nil {
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", 7, "sagex", 41).Take(&mapping).Error; err != nil {
 		t.Fatal(err)
 	}
 	if mapping.ChannelAccountID == 999 || mapping.ChannelAccountID == 0 {
 		t.Fatalf("悬空映射未自愈: %+v", mapping)
 	}
 	var account model.ChannelAccount
-	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ? AND channel_id = ?", 7, mapping.ChannelAccountID, 3).Take(&account).Error; err != nil {
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ? AND group_code = ?", 7, mapping.ChannelAccountID, "sagex").Take(&account).Error; err != nil {
 		t.Fatal(err)
 	}
 }

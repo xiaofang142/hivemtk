@@ -69,13 +69,13 @@ func (r *TraceObservationRepository) NodeMeasurements(ctx context.Context, since
 		LastAbnormal  *time.Time
 	}
 	rows := []aggregate{}
-	err = q.Select("channel, node, count(*) AS total, "+
+	err = q.Select("group_code AS channel, node, count(*) AS total, "+
 		"count(*) FILTER (WHERE status = 'abnormal') AS abnormal, "+
 		"count(*) FILTER (WHERE "+measured+") AS measured_count, "+
 		"AVG(duration_ms) FILTER (WHERE "+measured+") AS avg_ms, "+
 		"percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE "+measured+") AS p95_ms, "+
 		"MAX(created_at) FILTER (WHERE status = 'abnormal') AS last_abnormal").
-		Where("created_at >= ?", since).Group("channel, node").Scan(&rows).Error
+		Where("created_at >= ?", since).Group("group_code, node").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func TraceObservationGroupKey(row model.MessageTrace) string {
 	if identity == "" {
 		identity = "legacy:" + row.TraceID
 	}
-	data, _ := json.Marshal([]any{row.TenantID, row.Channel, row.AccountID, row.ConversationID, identity})
+	data, _ := json.Marshal([]any{row.TenantID, row.GroupCode, row.AccountID, row.ConversationID, identity})
 	return string(data)
 }
 
@@ -127,7 +127,7 @@ func TraceMeasuredEndToEnd(rows []model.MessageTrace) *int64 {
 	var group string
 	var started, completed *time.Time
 	for _, row := range rows {
-		if row.TurnID == "" || row.TenantID == 0 || row.Channel == "" || row.AccountID == "" || row.ConversationID == "" {
+		if row.TurnID == "" || row.TenantID == 0 || row.GroupCode == "" || row.AccountID == "" || row.ConversationID == "" {
 			return nil
 		}
 		key := TraceObservationGroupKey(row)
@@ -167,7 +167,7 @@ func (r *TraceObservationRepository) LifecycleMeasurements(ctx context.Context, 
 	}
 	rows := []model.MessageTrace{}
 	// 只载入配对需要的元数据，不读输入正文/回复全文，不做会话trace的多对多JOIN。
-	err = q.Select("tenant_id, trace_id, channel, account_id, conversation_id, turn_id, node, direction, status, msg_id, started_at, completed_at, duration_ms, duration_measured, timing_version, output").
+	err = q.Select("tenant_id, trace_id, group_code, account_id, conversation_id, turn_id, node, direction, status, msg_id, started_at, completed_at, duration_ms, duration_measured, timing_version, output").
 		Where("created_at >= ? AND node IN ?", since, []string{tracing.NodeIngest, tracing.NodeDeliveredAck}).Find(&rows).Error
 	if err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func (r *TraceObservationRepository) LifecycleMeasurements(ctx context.Context, 
 		if !hasIngest {
 			continue
 		}
-		channel := group[0].Channel
+		channel := group[0].GroupCode
 		if channels[channel] == nil {
 			channels[channel] = &TraceLifecycleMeasurement{Channel: channel, Samples: []int64{}}
 		}
@@ -277,7 +277,7 @@ func (r *TraceObservationRepository) TraceTreeRows(ctx context.Context, traceID,
 	if err != nil {
 		return nil, err
 	}
-	q = q.Scopes(groupCodeScope(anchor.Channel)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", anchor.TenantID, anchor.AccountID, anchor.ConversationID)
+	q = q.Scopes(groupCodeScope(anchor.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", anchor.TenantID, anchor.AccountID, anchor.ConversationID)
 	if anchor.TurnID != "" {
 		q = q.Where("turn_id = ?", anchor.TurnID)
 	} else {
@@ -311,11 +311,11 @@ func (r *TraceObservationRepository) Summaries(ctx context.Context, limit int) (
 	}
 	rows := []TraceObservationSummary{}
 	const operation = "duration_measured AND timing_version > 0 AND duration_ms >= 0 AND started_at IS NOT NULL AND completed_at >= started_at"
-	err = q.Select("MIN(trace_id) AS trace_id, turn_id, conversation_id, account_id, channel, count(*) AS node_count, " +
+	err = q.Select("MIN(trace_id) AS trace_id, turn_id, conversation_id, account_id, group_code AS channel, count(*) AS node_count, " +
 		"count(*) FILTER (WHERE status = 'abnormal') AS abnormal_count, " +
 		"MIN(started_at) FILTER (WHERE " + operation + ") AS first_at, " +
 		"MAX(completed_at) FILTER (WHERE " + operation + ") AS last_at").
-		Group("tenant_id, channel, account_id, conversation_id, turn_id, CASE WHEN turn_id = '' THEN trace_id ELSE '' END").
+		Group("tenant_id, group_code, account_id, conversation_id, turn_id, CASE WHEN turn_id = '' THEN trace_id ELSE '' END").
 		Order("MAX(id) DESC").Limit(limit).Scan(&rows).Error
 	return rows, err
 }

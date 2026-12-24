@@ -22,8 +22,14 @@ func TestLegacyBrandSchemaDropMigrationDropsLegacySchemaAndIsIdempotent(t *testi
 		_ = database.Exec(`ALTER TABLE channel_interactions DROP COLUMN IF EXISTS channel`).Error
 		_ = database.Exec(`DELETE FROM integration_accounts WHERE tenant_id = 77 AND platform = 'crm_xiaoshouyi'`).Error
 	}
+	if err := database.Exec(`ALTER TABLE integration_accounts ADD COLUMN IF NOT EXISTS platform varchar(64) NOT NULL DEFAULT ''`).Error; err != nil {
+		t.Fatalf("add legacy platform column: %v", err)
+	}
 	reset()
-	t.Cleanup(reset)
+	t.Cleanup(func() {
+		reset()
+		_ = database.Exec(`ALTER TABLE integration_accounts DROP COLUMN IF EXISTS platform`).Error
+	})
 
 	if err := database.Exec(`ALTER TABLE channel_event_audits ADD COLUMN IF NOT EXISTS channel varchar(32) NOT NULL DEFAULT ''`).Error; err != nil {
 		t.Fatalf("add legacy channel column to channel_event_audits: %v", err)

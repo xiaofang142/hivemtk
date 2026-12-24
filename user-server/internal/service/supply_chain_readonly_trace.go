@@ -76,7 +76,7 @@ type SupplyChainReadonlyTraceTask struct {
 
 type SupplyChainReadonlyTraceHub struct {
 	ID             uint      `json:"id"`
-	Platform       string    `json:"platform"`
+	GroupCode      string    `json:"group_code"`
 	MsgID          string    `json:"msg_id"`
 	AccountID      string    `json:"account_id"`
 	ConversationID string    `json:"conversation_id"`
@@ -227,7 +227,7 @@ type SupplyChainReadonlyTraceMessageTrace struct {
 	TraceID        string     `json:"trace_id"`
 	ConversationID string     `json:"conversation_id"`
 	AccountID      string     `json:"account_id"`
-	Channel        string     `json:"channel"`
+	GroupCode      string     `json:"group_code"`
 	Node           string     `json:"node"`
 	NodeOrder      int        `json:"node_order"`
 	Direction      string     `json:"direction"`
@@ -356,7 +356,7 @@ func mapSupplyChainReadonlyTraceResult(tenantID uint, snapshot *repository.Suppl
 	}
 	for _, hub := range snapshot.MessageHubs {
 		result.MessageHubs = append(result.MessageHubs, SupplyChainReadonlyTraceHub{
-			ID: hub.ID, Platform: hub.Platform, MsgID: hub.MsgID, AccountID: hub.AccountID,
+			ID: hub.ID, GroupCode: hub.GroupCode, MsgID: hub.MsgID, AccountID: hub.AccountID,
 			ConversationID: hub.ConversationID, Direction: hub.Direction, Status: hub.Status,
 			TraceID: hub.TraceID, CreatedAt: hub.CreatedAt,
 		})
@@ -455,7 +455,7 @@ func mapSupplyChainReadonlyTraceResult(tenantID uint, snapshot *repository.Suppl
 	for _, trace := range snapshot.MessageTraces {
 		result.MessageTraces = append(result.MessageTraces, SupplyChainReadonlyTraceMessageTrace{
 			ID: trace.ID, TraceID: trace.TraceID, ConversationID: trace.ConversationID,
-			AccountID: trace.AccountID, Channel: trace.Channel, Node: trace.Node,
+			AccountID: trace.AccountID, GroupCode: trace.GroupCode, Node: trace.Node,
 			NodeOrder: trace.NodeOrder, Direction: trace.Direction, MsgID: trace.MsgID,
 			DurationMs: trace.DurationMs, Status: trace.Status, StartedAt: trace.StartedAt,
 			CompletedAt: trace.CompletedAt, CreatedAt: trace.CreatedAt,

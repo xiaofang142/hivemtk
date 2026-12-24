@@ -69,6 +69,41 @@ var platformAccountSources = map[string]platformAccountSource{
 	"custom":   {"custom_accounts", "account_name"},
 }
 
+func resolvePlatformAccountSource(platform string) (string, string, platformAccountSource, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(platform))
+	if source, ok := platformAccountSources[normalized]; ok {
+		return normalized, channelgroup.LegacyChannelGroupCode(normalized), source, true
+	}
+	for sourceCode, source := range platformAccountSources {
+		if channelgroup.LegacyChannelGroupCode(sourceCode) == normalized {
+			return sourceCode, normalized, source, true
+		}
+	}
+	return "", "", platformAccountSource{}, false
+}
+
+func platformAccountGroupCode(platform string) string {
+	normalized := strings.ToLower(strings.TrimSpace(platform))
+	if _, ok := platformAccountSources[normalized]; ok {
+		return channelgroup.LegacyChannelGroupCode(normalized)
+	}
+	return normalized
+}
+
+func platformAccountGroupEnabled(ctx context.Context, tx *gorm.DB, groupCode string) (bool, error) {
+	if !tx.WithContext(tenant.WithSystemScope(ctx)).Migrator().HasTable(&model.ChannelGroup{}) {
+		return channelgroup.KnownGroupCode(groupCode), nil
+	}
+	var group model.ChannelGroup
+	if err := tx.WithContext(tenant.WithSystemScope(ctx)).Where("code = ?", groupCode).Limit(1).Find(&group).Error; err != nil {
+		return false, err
+	}
+	if group.ID == 0 {
+		return channelgroup.KnownGroupCode(groupCode), nil
+	}
+	return group.Enabled, nil
+}
+
 func NewPlatformChannelAccountRepository() PlatformChannelAccountRepository {
 	return NewPlatformChannelAccountRepositoryWithDB(_db.GetDB())
 }
@@ -91,7 +126,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		return nil, err
 	}
 	platform = strings.ToLower(strings.TrimSpace(platform))
-	source, ok := platformAccountSources[platform]
+	sourceCode, groupCode, source, ok := resolvePlatformAccountSource(platform)
 	id, parseErr := strconv.ParseUint(strings.TrimSpace(accountRef), 10, 64)
 	if !ok || parseErr != nil || id == 0 || uint64(uint(id)) != id {
 		return nil, ErrPlatformAccountIdentity
@@ -99,7 +134,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 	if r == nil || r.db == nil {
 		return nil, ErrChannelStoreUnavailable
 	}
-	if edition.IsDomesticChannel(platform) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
+	if edition.IsDomesticChannel(sourceCode) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return nil, ErrChannelAccountChannelUnavailable
 	}
 	var account model.ChannelAccount
@@ -118,21 +153,20 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		if external.ID != uint(id) || external.TenantID != tid {
 			return ErrPlatformAccountIdentity
 		}
-		var ch model.Channel
-		system := tenant.WithSystemScope(ctx)
-		if err := tx.WithContext(system).Where("code = ? AND tenant_id IN ?", platform, []uint{0, tid}).Take(&ch).Error; err != nil {
+		enabled, err := platformAccountGroupEnabled(ctx, tx, groupCode)
+		if err != nil {
 			return err
 		}
-		if !ch.Enabled {
+		if !enabled {
 			return ErrChannelAccountChannelUnavailable
 		}
 		var mapping model.PlatformChannelAccount
-		mappingErr := tx.Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tid, platform, id).Take(&mapping).Error
+		mappingErr := tx.Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", tid, groupCode, id).Take(&mapping).Error
 		if mappingErr != nil && !errors.Is(mappingErr, gorm.ErrRecordNotFound) {
 			return mappingErr
 		}
 		if mappingErr == nil {
-			accountErr := tx.Where("tenant_id = ? AND id = ? AND channel_id = ?", tid, mapping.ChannelAccountID, ch.ID).Take(&account).Error
+			accountErr := tx.Where("tenant_id = ? AND id = ? AND group_code = ?", tid, mapping.ChannelAccountID, groupCode).Take(&account).Error
 			if accountErr == nil {
 				if external.Status != "1" && external.Status != "active" {
 					account.Status = 0
@@ -148,7 +182,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 			name = platform + " " + strconv.FormatUint(id, 10)
 		}
 		account = model.ChannelAccount{
-			TenantID: tid, ChannelID: ch.ID, GroupCode: channelgroup.LegacyChannelGroupCode(platform), Name: name, Status: 1, Type: "dm",
+			TenantID: tid, GroupCode: groupCode, Name: name, Status: 1, Type: "dm",
 			IdentifyCode: "cid_" + strings.ReplaceAll(uuid.NewString(), "-", ""), DataScope: "{}",
 			GroupReplyMessageThreshold: 20, PrivateReplyMessageThreshold: 2,
 			GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2,
@@ -156,9 +190,9 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		if err := tx.Create(&account).Error; err != nil {
 			return err
 		}
-		mapping = model.PlatformChannelAccount{TenantID: tid, Platform: platform, PlatformAccountID: uint(id), ChannelAccountID: account.ID}
+		mapping = model.PlatformChannelAccount{TenantID: tid, GroupCode: groupCode, PlatformAccountID: uint(id), ChannelAccountID: account.ID}
 		if err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "platform_account_id"}},
+			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "platform_account_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"channel_account_id"}),
 		}).Create(&mapping).Error; err != nil {
 			return err
@@ -189,23 +223,17 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		if !r.db.WithContext(ctx).Migrator().HasTable(source.table) {
 			continue
 		}
-		var channelCount int64
-		if err := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.Channel{}).
-			Where("code = ? AND tenant_id IN ? AND enabled = ?", platform, []uint{0, tid}, true).Count(&channelCount).Error; err != nil {
+		groupCode := channelgroup.LegacyChannelGroupCode(platform)
+		enabled, err := platformAccountGroupEnabled(ctx, r.db, groupCode)
+		if err != nil {
 			return err
 		}
-		if channelCount != 1 {
+		if !enabled {
 			continue
 		}
-		var enabledChannel model.Channel
-		if err := r.db.WithContext(tenant.WithSystemScope(ctx)).
-			Where("code = ? AND tenant_id IN ? AND enabled = ?", platform, []uint{0, tid}, true).
-			Take(&enabledChannel).Error; err != nil {
-			return err
-		}
 		if err := r.db.WithContext(ctx).
-			Where("tenant_id = ? AND platform = ?", tid, platform).
-			Where("NOT EXISTS (SELECT 1 FROM channel_accounts ca WHERE ca.tenant_id = platform_channel_accounts.tenant_id AND ca.id = platform_channel_accounts.channel_account_id AND ca.channel_id = ?)", enabledChannel.ID).
+			Where("tenant_id = ? AND group_code = ?", tid, groupCode).
+			Where("NOT EXISTS (SELECT 1 FROM channel_accounts ca WHERE ca.tenant_id = platform_channel_accounts.tenant_id AND ca.id = platform_channel_accounts.channel_account_id AND ca.group_code = ?)", groupCode).
 			Delete(&model.PlatformChannelAccount{}).Error; err != nil {
 			return err
 		}
@@ -213,7 +241,7 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		for {
 			var ids []uint
 			mapped := r.db.WithContext(ctx).Model(&model.PlatformChannelAccount{}).
-				Select("platform_account_id").Where("tenant_id = ? AND platform = ?", tid, platform)
+				Select("platform_account_id").Where("tenant_id = ? AND group_code = ?", tid, groupCode)
 			if err := r.db.WithContext(ctx).Table(source.table).Where("tenant_id = ? AND id > ?", tid, after).
 				Where("id NOT IN (?)", mapped).Order("id ASC").Limit(100).Pluck("id", &ids).Error; err != nil {
 				return err
@@ -242,7 +270,7 @@ func (r *platformChannelAccountRepo) PlatformAccountIDFor(ctx context.Context, p
 	if r == nil || r.db == nil {
 		return 0, ErrChannelStoreUnavailable
 	}
-	platform = strings.ToLower(strings.TrimSpace(platform))
+	platform = platformAccountGroupCode(platform)
 	if platform == "" || channelAccountID == 0 {
 		return 0, ErrPlatformAccountUnmapped
 	}
@@ -255,7 +283,7 @@ func (r *platformChannelAccountRepo) PlatformAccountIDFor(ctx context.Context, p
 	}
 	var mapping model.PlatformChannelAccount
 	if err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND channel_account_id = ?", tid, platform, channelAccountID).
+		Where("tenant_id = ? AND group_code = ? AND channel_account_id = ?", tid, platform, channelAccountID).
 		Take(&mapping).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, ErrPlatformAccountUnmapped
@@ -276,7 +304,7 @@ func (r *platformChannelAccountRepo) ChannelAccountIDFor(ctx context.Context, pl
 	if r == nil || r.db == nil {
 		return 0, ErrChannelStoreUnavailable
 	}
-	platform = strings.ToLower(strings.TrimSpace(platform))
+	platform = platformAccountGroupCode(platform)
 	if platform == "" || platformAccountID == 0 {
 		return 0, ErrPlatformAccountUnmapped
 	}
@@ -289,7 +317,7 @@ func (r *platformChannelAccountRepo) ChannelAccountIDFor(ctx context.Context, pl
 	}
 	var mapping model.PlatformChannelAccount
 	if err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tid, platform, platformAccountID).
+		Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", tid, platform, platformAccountID).
 		Take(&mapping).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, ErrPlatformAccountUnmapped
@@ -308,16 +336,16 @@ func (r *platformChannelAccountRepo) EnsureMapping(ctx context.Context, tenantID
 	if r == nil || r.db == nil {
 		return ErrChannelStoreUnavailable
 	}
-	platform = strings.ToLower(strings.TrimSpace(platform))
+	platform = platformAccountGroupCode(platform)
 	if tenantID == 0 || platform == "" || platformAccountID == 0 || channelAccountID == 0 {
 		return ErrPlatformAccountIdentity
 	}
 	row := model.PlatformChannelAccount{
-		TenantID: tenantID, Platform: platform,
+		TenantID: tenantID, GroupCode: platform,
 		PlatformAccountID: platformAccountID, ChannelAccountID: channelAccountID,
 	}
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "platform_account_id"}},
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "platform_account_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"channel_account_id"}),
 	}).Create(&row).Error
 }
@@ -328,12 +356,12 @@ func (r *platformChannelAccountRepo) DeleteMapping(ctx context.Context, tenantID
 	if r == nil || r.db == nil {
 		return ErrChannelStoreUnavailable
 	}
-	platform = strings.ToLower(strings.TrimSpace(platform))
+	platform = platformAccountGroupCode(platform)
 	if tenantID == 0 || platform == "" || platformAccountID == 0 {
 		return ErrPlatformAccountIdentity
 	}
 	return r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tenantID, platform, platformAccountID).
+		Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", tenantID, platform, platformAccountID).
 		Delete(&model.PlatformChannelAccount{}).Error
 }
 
@@ -341,7 +369,7 @@ func (r *platformChannelAccountRepo) ListMappings(ctx context.Context, platform 
 	if r == nil || r.db == nil {
 		return nil, ErrChannelStoreUnavailable
 	}
-	platform = strings.ToLower(strings.TrimSpace(platform))
+	platform = platformAccountGroupCode(platform)
 	if platform == "" {
 		return nil, ErrPlatformAccountIdentity
 	}
@@ -353,7 +381,7 @@ func (r *platformChannelAccountRepo) ListMappings(ctx context.Context, platform 
 		return nil, nil
 	}
 	var mappings []model.PlatformChannelAccount
-	err = r.db.WithContext(ctx).Where("tenant_id = ? AND platform = ?", tid, platform).Find(&mappings).Error
+	err = r.db.WithContext(ctx).Where("tenant_id = ? AND group_code = ?", tid, platform).Find(&mappings).Error
 	return mappings, err
 }
 

@@ -45,7 +45,7 @@ func seedDeliveryRows(t *testing.T, db *gorm.DB, ctx context.Context, account, m
 	for i := range rows {
 		row := &rows[i]
 		row.TenantID = tenantID
-		row.Platform = "douyin_shop"
+		row.GroupCode = "douyin_shop"
 		row.AccountID = account
 		row.Direction = "outbound"
 		row.MsgType = msgType
@@ -211,7 +211,7 @@ func TestOutboundDelivery_PageWriteErrorRollsBack(t *testing.T) {
 			if mode == "owed" {
 				fetch = delivery.FetchOutboundUndelivered
 			}
-			rows, err := fetch(ctx, row.Platform, row.AccountID, InboxOutboundClaimTimeout, 1)
+			rows, err := fetch(ctx, row.GroupCode, row.AccountID, InboxOutboundClaimTimeout, 1)
 			if !errors.Is(err, writeErr) || len(rows) != 0 {
 				t.Errorf("expected the page write error and no rows, got rows=%v err=%v", rows, err)
 			}
@@ -251,12 +251,12 @@ func TestOutboundDelivery_PollAndSSEHaveSingleClaimWinner(t *testing.T) {
 	results := make(chan result, 2)
 	utils.SafeGo(ctx, "test poll claim", func(ctx context.Context) {
 		<-ready
-		rows, err := svc.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1)
+		rows, err := svc.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1)
 		results <- result{len(rows), err}
 	})
 	utils.SafeGo(ctx, "test SSE claim", func(ctx context.Context) {
 		<-ready
-		claimed, err := NewOutboundDeliveryService(repo, capregistry.AuthorizeBridgeSubmission).ClaimOutboundForPush(ctx, uint64(row.ID), row.Platform, row.AccountID, row.MsgType, InboxOutboundClaimTimeout)
+		claimed, err := NewOutboundDeliveryService(repo, capregistry.AuthorizeBridgeSubmission).ClaimOutboundForPush(ctx, uint64(row.ID), row.GroupCode, row.AccountID, row.MsgType, InboxOutboundClaimTimeout)
 		n := 0
 		if claimed {
 			n++

@@ -29,7 +29,7 @@ import (
 // cs02In 会话矩阵的入站上下文（平台/账号/发送者/内容冻结）。
 func cs02In(accountID, senderID, senderName, content string) *IncomingContext {
 	return &IncomingContext{
-		Platform:   model.PlatformDouyin,
+		GroupCode:  model.PlatformDouyin,
 		AccountID:  accountID,
 		SenderID:   senderID,
 		SenderName: senderName,

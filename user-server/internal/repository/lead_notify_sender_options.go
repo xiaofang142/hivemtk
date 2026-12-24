@@ -90,7 +90,7 @@ func (r *leadNotifySenderOptionsRepository) ListMappings(ctx context.Context, pl
 		return nil, nil
 	}
 	var mappings []model.PlatformChannelAccount
-	err = database.Where("platform = ?", platform).Find(&mappings).Error
+	err = database.Where("group_code = ?", platformAccountGroupCode(platform)).Find(&mappings).Error
 	return mappings, err
 }
 

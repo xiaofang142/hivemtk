@@ -31,7 +31,7 @@ func CarrierForHub(ctx context.Context, hub *model.MessageHub) *Carrier {
 		return &Carrier{}
 	}
 	// 继承的turn只有同一业务范围才可继续使用，不能从另一个会话借关联。
-	if parent == nil || (parent.TenantID != 0 && parent.TenantID != hubTenant) || parent.Channel != hub.Platform || parent.AccountID != hub.AccountID || parent.ConversationID != hub.ConversationID {
+	if parent == nil || (parent.TenantID != 0 && parent.TenantID != hubTenant) || parent.GroupCode != hub.GroupCode || parent.AccountID != hub.AccountID || parent.ConversationID != hub.ConversationID {
 		c.TurnID, c.AnswerAttempt, c.DeliveryAttempt = "", 0, 0
 	}
 	c.TenantID = hubTenant
@@ -39,20 +39,20 @@ func CarrierForHub(ctx context.Context, hub *model.MessageHub) *Carrier {
 	// 临时入站对象可能尚无持久追踪；只能保留同一权威入站身份的父追踪。
 	// 缺范围或另一条消息不能借用同会话的关联，更不能跨租户继承。
 	sameTenant := contextTenant > 0 && hubTenant == contextTenant && parent != nil && parent.TenantID == hubTenant
-	completeScope := hub.Platform != "" && hub.AccountID != "" && hub.ConversationID != "" && hub.MsgID != ""
-	sameScope := parent != nil && parent.Channel == hub.Platform && parent.AccountID == hub.AccountID && parent.ConversationID == hub.ConversationID
+	completeScope := hub.GroupCode != "" && hub.AccountID != "" && hub.ConversationID != "" && hub.MsgID != ""
+	sameScope := parent != nil && parent.GroupCode == hub.GroupCode && parent.AccountID == hub.AccountID && parent.ConversationID == hub.ConversationID
 	sameInbound := parent != nil && parent.MsgID == hub.MsgID && parent.Direction == "inbound" && hub.Direction == "inbound"
 	if c.TraceID == "" && sameTenant && completeScope && sameScope && sameInbound {
 		c.TraceID = parent.TraceID
 	}
-	c.Channel, c.AccountID, c.ConversationID = hub.Platform, hub.AccountID, hub.ConversationID
+	c.GroupCode, c.AccountID, c.ConversationID = hub.GroupCode, hub.AccountID, hub.ConversationID
 	c.MsgID, c.Direction = hub.MsgID, hub.Direction
 	if hub.Direction == "inbound" {
 		tenantID := hub.TenantID
 		if tenantID == 0 {
 			tenantID, _ = tenant.FromContext(ctx)
 		}
-		c.TurnID = BusinessTurnID(tenantID, hub.Platform, hub.AccountID, hub.ConversationID, hub.MsgID)
+		c.TurnID = BusinessTurnID(tenantID, hub.GroupCode, hub.AccountID, hub.ConversationID, hub.MsgID)
 	} else if hub.Extra != nil {
 		if id, ok := hub.Extra["turn_id"].(string); ok && len(id) == 64 {
 			if _, err := hex.DecodeString(id); err == nil {
@@ -62,7 +62,7 @@ func CarrierForHub(ctx context.Context, hub *model.MessageHub) *Carrier {
 		c.AnswerAttempt = observationInt(hub.Extra["answer_attempt"])
 	}
 	c.DeliveryAttempt = hub.PushAttempts
-	if hubTenant == 0 || hub.Platform == "" || hub.AccountID == "" || hub.ConversationID == "" {
+	if hubTenant == 0 || hub.GroupCode == "" || hub.AccountID == "" || hub.ConversationID == "" {
 		c.TurnID, c.AnswerAttempt, c.DeliveryAttempt = "", 0, 0
 	}
 	return c
@@ -85,15 +85,15 @@ func observationInt(value any) int {
 // BusinessTurnID 只使用完整权威作用域派生同轮身份，不以正文或昵称猜测缺失身份。
 func BusinessTurnID(
 	tenantID uint,
-	channel string,
+	groupCode string,
 	accountID string,
 	conversationID string,
 	inboundID string,
 ) string {
-	if tenantID == 0 || channel == "" || accountID == "" || conversationID == "" || inboundID == "" {
+	if tenantID == 0 || groupCode == "" || accountID == "" || conversationID == "" || inboundID == "" {
 		return ""
 	}
-	data, _ := json.Marshal([]any{tenantID, channel, accountID, conversationID, inboundID})
+	data, _ := json.Marshal([]any{tenantID, groupCode, accountID, conversationID, inboundID})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

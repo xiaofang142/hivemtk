@@ -26,7 +26,7 @@ func quietHoursOffForTest(t *testing.T) {
 func seedInboundHub(t *testing.T, db *gorm.DB, platform, accountID, conv, eventID string) *model.MessageHub {
 	t.Helper()
 	hub := &model.MessageHub{
-		MsgID: "mh:in-" + eventID, Platform: platform, AccountID: accountID,
+		MsgID: "mh:in-" + eventID, GroupCode: platform, AccountID: accountID,
 		Direction: "inbound", MsgType: "text", SenderID: conv,
 		Content: "在吗", ConversationID: conv, SentAt: time.Now(),
 	}

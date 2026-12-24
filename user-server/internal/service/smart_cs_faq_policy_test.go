@@ -19,7 +19,7 @@ func TestFAQPolicy_OrchestratorHandlesHandoffBeforeFastAnswer(t *testing.T) {
 	orch.engine.SetFAQService(newFAQServiceForFastPath([]model.FAQEntry{{ID: 99, AgentID: &agentID, Enabled: &enabled,
 		Question: question, Answer: "不应发出的产品介绍", Keywords: []string{"介绍", "项目", "人工", "客服"}, Confidence: 0.99}}))
 	result, err := orch.HandleIncomingWithAgent(tenant.WithTenantID(context.Background(), c01TenantA), &IncomingContext{
-		Platform: "douyin", AccountID: "faq-handoff-account", SenderID: "faq-handoff-customer", Content: question, MessageID: "faq-handoff-message",
+		GroupCode: normalizeServiceGroupCode("douyin"), AccountID: "faq-handoff-account", SenderID: "faq-handoff-customer", Content: question, MessageID: "faq-handoff-message",
 	}, &AgentContext{AgentID: agentID})
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestFAQPolicy_OrchestratorDoesNotReplayAlreadyGeneratedStandardAnswer(t *te
 	}}
 	_, orch, database := c01SetupAI(t, newC01RAGHit(), intent)
 	ctx := tenant.WithTenantID(context.Background(), c01TenantA)
-	in := &IncomingContext{Platform: "douyin", AccountID: "faq-followup-account", SenderID: "faq-followup-customer", Content: "介绍下项目", MessageID: "faq-followup-message"}
+	in := &IncomingContext{GroupCode: normalizeServiceGroupCode("douyin"), AccountID: "faq-followup-account", SenderID: "faq-followup-customer", Content: "介绍下项目", MessageID: "faq-followup-message"}
 	session, err := orch.findOrCreateSession(ctx, in)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestFAQPolicy_VectorCacheHonorsGenerationContext(t *testing.T) {
 			embedder := &faqPolicyCountingEmbedder{}
 			fixture.orch.faqEmbedder = embedder
 			ctx := context.Background()
-			in := &IncomingContext{Platform: model.PlatformDouyin, AccountID: cs03AccA,
+			in := &IncomingContext{GroupCode: normalizeServiceGroupCode(model.PlatformDouyin), AccountID: cs03AccA,
 				SenderID: cs03CustA, Content: cs03Question, MessageID: "faq-vector-context", NoFastpath: tc.noFast}
 			if !faqFastQuestionSafe(in.Content) {
 				t.Fatal("正常缓存对照必须是无人工/安全诉求的完整问题")
@@ -101,7 +101,7 @@ func TestFAQPolicy_VectorCacheHonorsGenerationContext(t *testing.T) {
 				t.Fatal(err)
 			}
 			if fixture.orch.faqHasPriorAnswer(ctx, in, session) {
-				t.Fatalf("新会话不应已有答复或缺范围：tenant=%d platform=%s account=%s", session.TenantID, session.Platform, session.AccountID)
+				t.Fatalf("新会话不应已有答复或缺范围：tenant=%d platform=%s account=%s", session.TenantID, session.GroupCode, session.AccountID)
 			}
 			in.SessionID = session.SessionID
 			cacheNamespace := fixture.orch.answerCacheNamespace(ctx, in, session, agent, KBAnswerVersionFor(&fixture.kb, in.OneID))

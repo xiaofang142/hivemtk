@@ -98,7 +98,7 @@ func TestSupplyChainSchemaRepairMigrationRepairsLegacyDatabase(t *testing.T) {
 			t.Fatalf("index %s definition %q missing %q", indexName, indexDefinition, expectedFragment)
 		}
 	}
-	assertSupplyChainSchemaIndex("uq_supply_chain_notification_event", "(tenant_id, pair_id, channel_account_id, channel)")
+	assertSupplyChainSchemaIndex("uq_supply_chain_notification_event", "(tenant_id, pair_id, channel_account_id, group_code)")
 	assertSupplyChainSchemaIndex("idx_supply_chain_match_task_state_due", "(tenant_id, status, next_retry_at)")
 	assertSupplyChainSchemaIndex("idx_supply_chain_group_snapshot_current", "(tenant_id, channel_account_id, group_version, identity_source)")
 	assertSupplyChainSchemaIndex("idx_supply_chain_task_item_item", "(tenant_id, item_id)")

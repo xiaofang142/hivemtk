@@ -126,7 +126,7 @@ func TestMessageHubRepository_ClientSeqIndependentPerConversation(t *testing.T) 
 func seqTestHub(msgID, conversationID string, sentAt time.Time, seq int64) *model.MessageHub {
 	occurred := sentAt
 	hub := &model.MessageHub{
-		Platform:        "qq",
+		GroupCode:       "qq",
 		AccountID:       "acc_seq_collision",
 		MsgID:           msgID,
 		ConversationID:  conversationID,

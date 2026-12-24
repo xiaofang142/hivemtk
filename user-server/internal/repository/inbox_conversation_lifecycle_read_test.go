@@ -16,7 +16,7 @@ func TestInboxConversation_SnoozeSetsUntil(t *testing.T) {
 	ctx := context.Background()
 
 	conv := &model.InboxConversation{
-		TenantID: 1, Platform: "wechat", AccountID: "acc-sn", CustomerID: "c-sn",
+		TenantID: 1, GroupCode: "wechat", AccountID: "acc-sn", CustomerID: "c-sn",
 		ConversationID: "conv-sn", Status: model.InboxStatusOpen,
 	}
 	if err := db.Create(conv).Error; err != nil {
@@ -56,8 +56,8 @@ func TestInboxQuery_SnoozedNotInUnreadCount(t *testing.T) {
 	ctx := context.Background()
 
 	rows := []*model.InboxConversation{
-		{TenantID: 1, Platform: "wechat", AccountID: "a", CustomerID: "c1", Status: model.InboxStatusUnread, UnreadCount: 2},
-		{TenantID: 1, Platform: "wechat", AccountID: "a", CustomerID: "c2", Status: model.InboxStatusSnoozed, SnoozedUntil: ptrTime(time.Now().Add(time.Hour))},
+		{TenantID: 1, GroupCode: "wechat", AccountID: "a", CustomerID: "c1", Status: model.InboxStatusUnread, UnreadCount: 2},
+		{TenantID: 1, GroupCode: "wechat", AccountID: "a", CustomerID: "c2", Status: model.InboxStatusSnoozed, SnoozedUntil: ptrTime(time.Now().Add(time.Hour))},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {
@@ -92,7 +92,7 @@ func TestSnoozeExpiry_ReopensOnce(t *testing.T) {
 
 	past := time.Now().Add(-time.Minute)
 	conv := &model.InboxConversation{
-		TenantID: 1, Platform: "wechat", AccountID: "a-exp", CustomerID: "c-exp",
+		TenantID: 1, GroupCode: "wechat", AccountID: "a-exp", CustomerID: "c-exp",
 		Status: model.InboxStatusSnoozed, SnoozedUntil: &past,
 	}
 	if err := db.Create(conv).Error; err != nil {
@@ -140,7 +140,7 @@ func TestInboxConversation_ReopenIncrementsCount(t *testing.T) {
 	upsert := func(from string, at time.Time) {
 		t.Helper()
 		if err := r.UpsertFromMessage(ctx, UpsertFromMessageInput{
-			Platform: "wechat", AccountID: "acc-reopen", CustomerID: "c-reopen",
+			GroupCode: "wechat", AccountID: "acc-reopen", CustomerID: "c-reopen",
 			ConversationID: "conv-reopen", LastMessagePreview: from,
 			LastMessageAt: at, LastMessageFrom: from,
 		}); err != nil {
@@ -153,7 +153,7 @@ func TestInboxConversation_ReopenIncrementsCount(t *testing.T) {
 
 	// 人工关闭（模拟工作台操作）。
 	if err := db.Model(&model.InboxConversation{}).
-		Where("platform = ? AND customer_id = ?", "wechat", "c-reopen").
+		Where("group_code = ? AND customer_id = ?", "wechat_official", "c-reopen").
 		Updates(map[string]any{"status": model.InboxStatusClosed, "closed_at": now.Add(2 * time.Minute)}).Error; err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestInboxConversation_ReopenIncrementsCount(t *testing.T) {
 	upsert("customer", now.Add(3*time.Minute))
 
 	var conv model.InboxConversation
-	if err := db.Where("platform = ? AND customer_id = ?", "wechat", "c-reopen").First(&conv).Error; err != nil {
+	if err := db.Where("group_code = ? AND customer_id = ?", "wechat_official", "c-reopen").First(&conv).Error; err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if conv.Status != model.InboxStatusUnread {
@@ -185,7 +185,7 @@ func TestInboxQuery_AwaitingFirstReply(t *testing.T) {
 	mk := func(customer string, waiting *time.Time, firstReply, closedAt *time.Time, status string) {
 		t.Helper()
 		row := &model.InboxConversation{
-			TenantID: 1, Platform: "wechat", AccountID: "acc-wait", CustomerID: customer,
+			TenantID: 1, GroupCode: "wechat", AccountID: "acc-wait", CustomerID: customer,
 			Status: status, WaitingSince: waiting, FirstReplyAt: firstReply, ClosedAt: closedAt,
 		}
 		if err := db.Create(row).Error; err != nil {
@@ -226,7 +226,7 @@ func TestFirstReplyMetrics_ExcludesUnanswered(t *testing.T) {
 	mk := func(customer string, waiting, firstReply *time.Time) {
 		t.Helper()
 		row := &model.InboxConversation{
-			TenantID: 1, Platform: "feishu", AccountID: "acc-metrics", CustomerID: customer,
+			TenantID: 1, GroupCode: "feishu", AccountID: "acc-metrics", CustomerID: customer,
 			Status: model.InboxStatusOpen, WaitingSince: waiting, FirstReplyAt: firstReply,
 		}
 		if err := db.Create(row).Error; err != nil {

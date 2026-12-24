@@ -41,7 +41,7 @@ func TestSecureEqual(t *testing.T) {
 func TestInboundMessage_ToMessageEvent(t *testing.T) {
 	ts := int64(1700000000)
 	m := InboundMessage{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		MessageID:      "msg-1",
 		ConversationID: "chat-9",
 		SenderID:       "u-1",
@@ -58,8 +58,8 @@ func TestInboundMessage_ToMessageEvent(t *testing.T) {
 	if ev.EventID != "msg-1" {
 		t.Errorf("EventID = %q, want msg-1", ev.EventID)
 	}
-	if ev.Channel != "telegram" {
-		t.Errorf("Channel = %q, want telegram", ev.Channel)
+	if ev.GroupCode != "telegram" {
+		t.Errorf("Channel = %q, want telegram", ev.GroupCode)
 	}
 	if ev.SenderID != "u-1" || ev.SenderName != "张三" {
 		t.Errorf("Sender 映射错误: %q/%q", ev.SenderID, ev.SenderName)
@@ -79,7 +79,7 @@ func TestInboundMessage_ToMessageEvent(t *testing.T) {
 }
 
 func TestInboundMessage_ToMessageEvent_EmptyOptional(t *testing.T) {
-	m := InboundMessage{Platform: "qq", MessageID: "m2", SenderID: "u2", Content: "hi", MsgType: "text"}
+	m := InboundMessage{GroupCode: "qq", MessageID: "m2", SenderID: "u2", Content: "hi", MsgType: "text"}
 	ev := m.ToMessageEvent("acc")
 
 	if ev.SessionID != "" {

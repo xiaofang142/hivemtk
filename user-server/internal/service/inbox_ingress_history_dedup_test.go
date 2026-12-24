@@ -26,7 +26,7 @@ func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
 	oldTime := time.Now().Add(-1 * time.Hour)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          hashID,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -39,7 +39,7 @@ func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
 	}
 
 	histEvent := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-xhs-001",
 		SenderType:     "customer",
 		Content:        content,
@@ -53,7 +53,7 @@ func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
 
 	var inboundDupCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound' AND msg_id=?", platform, conv, hashID).
+		Where("group_code=? AND conversation_id=? AND direction='inbound' AND msg_id=?", normalizeServiceGroupCode(platform), conv, hashID).
 		Count(&inboundDupCount)
 	if inboundDupCount != 0 {
 		t.Fatalf("history 中的 AI 回复不得重入库为 inbound（应幂等跳过），实际 inbound 条数=%d", inboundDupCount)
@@ -69,7 +69,7 @@ func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
 
 	var totalInboundForConv int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound'", platform, conv).
+		Where("group_code=? AND conversation_id=? AND direction='inbound'", normalizeServiceGroupCode(platform), conv).
 		Count(&totalInboundForConv)
 	if totalInboundForConv != 0 {
 		t.Fatalf("history 命中幂等跳过后，该会话不应产生任何 inbound，实际=%d", totalInboundForConv)
@@ -90,7 +90,7 @@ func TestPersistBridgeHistory_NewHistoryMessage_NotSkipped(t *testing.T) {
 	)
 
 	histEvent := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-xhs-002",
 		SenderType:     "customer",
 		Content:        content,
@@ -126,7 +126,7 @@ func TestPersistBridgeHistory_HistoryEcho_NoNewOutboundAppended(t *testing.T) {
 
 	if err := db.Create(&model.MessageHub{
 		MsgID:          hashID,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -139,7 +139,7 @@ func TestPersistBridgeHistory_HistoryEcho_NoNewOutboundAppended(t *testing.T) {
 	}
 
 	if err := svc.PersistBridgeHistory(ctx, &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-xhs-003",
 		SenderType:     "customer",
 		Content:        content,
@@ -152,7 +152,7 @@ func TestPersistBridgeHistory_HistoryEcho_NoNewOutboundAppended(t *testing.T) {
 
 	var outboundCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='outbound'", platform, conv).
+		Where("group_code=? AND conversation_id=? AND direction='outbound'", normalizeServiceGroupCode(platform), conv).
 		Count(&outboundCount)
 	if outboundCount != 1 {
 		t.Fatalf("history 命中幂等后该会话 outbound 应仍为 1 条，实际=%d", outboundCount)

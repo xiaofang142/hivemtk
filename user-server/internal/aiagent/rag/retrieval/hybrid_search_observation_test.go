@@ -64,7 +64,7 @@ func TestRetrievalObservation_BlockedTraceDoesNotBlockSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := tracing.WithCarrier(tenant.OnlyTenant(context.Background(), 1), &tracing.Carrier{
-		TenantID: 1, TraceID: "blocked-trace", Channel: "douyin", AccountID: "account", ConversationID: "conversation",
+		TenantID: 1, TraceID: "blocked-trace", GroupCode: "douyin", AccountID: "account", ConversationID: "conversation",
 	})
 	searcher := NewHybridSearcher(database, &mockEmbeddingService{}, nil, nil, nil, nil)
 	searcher.vectorSearcher = observationVectorSearch{}
@@ -110,7 +110,7 @@ func TestRetrievalObservation_DatabaseDeadlineEndsBackgroundWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := tracing.WithCarrier(tenant.OnlyTenant(context.Background(), 18), &tracing.Carrier{
-		TenantID: 18, TraceID: "retrieval-deadline", Channel: "xiaohongshu",
+		TenantID: 18, TraceID: "retrieval-deadline", GroupCode: "xiaohongshu",
 		AccountID: "deadline-account", ConversationID: "deadline-conversation",
 	})
 	searcher := NewHybridSearcher(database, &mockEmbeddingService{}, nil, nil, nil, nil)
@@ -290,7 +290,7 @@ func TestRetrievalObservation_UUIDAndMeasuredPhases(t *testing.T) {
 			ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 			carrier := &tracing.Carrier{
 				TenantID: tenant.DefaultTenantID, TraceID: "retrieval-test", TurnID: tracing.BusinessTurnID(1, "xiaohongshu", "account", "conversation", "inbound"),
-				Channel: "xiaohongshu", AccountID: "account", ConversationID: "conversation", AnswerAttempt: 2,
+				GroupCode: "xiaohongshu", AccountID: "account", ConversationID: "conversation", AnswerAttempt: 2,
 			}
 			ctx = tracing.WithCarrier(ctx, carrier)
 			searcher := NewHybridSearcher(database, &mockEmbeddingService{err: tc.embedErr}, nil, nil, nil, nil)

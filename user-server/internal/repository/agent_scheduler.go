@@ -478,7 +478,7 @@ func (r *leadAnalysisCycleRepo) claimScheduledLeadRequest(ctx context.Context, r
 				return err
 			}
 			namespace, _ := frozenHub.Extra["account_namespace"].(string)
-			identity := LeadAnalysisIdentity{CanonicalAccountID: scope.CanonicalAccountID, Platform: scope.Platform,
+			identity := LeadAnalysisIdentity{CanonicalAccountID: scope.CanonicalAccountID, GroupCode: scope.GroupCode,
 				Namespace: namespace, AccountID: frozenHub.AccountID, IsGroup: scope.IsGroup, ConversationID: scope.ConversationID,
 				Module: scope.Module, SubjectStream: true, SenderID: scope.SenderID, Partition: scope.Partition,
 				PolicyVersion: retry.PolicyVersion}
@@ -502,7 +502,7 @@ func (r *leadAnalysisCycleRepo) claimScheduledLeadRequest(ctx context.Context, r
 			return err
 		}
 		namespace, _ := firstHub.Extra["account_namespace"].(string)
-		identity := LeadAnalysisIdentity{CanonicalAccountID: scope.CanonicalAccountID, Platform: scope.Platform,
+		identity := LeadAnalysisIdentity{CanonicalAccountID: scope.CanonicalAccountID, GroupCode: scope.GroupCode,
 			Namespace: namespace, AccountID: firstHub.AccountID, IsGroup: scope.IsGroup, ConversationID: scope.ConversationID,
 			Module: scope.Module, SubjectStream: true, SenderID: scope.SenderID, Partition: scope.Partition,
 			PolicyVersion: candidates[0].PolicyVersion, BatchThreshold: candidates[0].BatchThreshold}

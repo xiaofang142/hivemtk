@@ -111,7 +111,7 @@ func seatSessionIDs(t *testing.T, database *gorm.DB) (aID uint, aSID string) {
 	t.Helper()
 	mk := func(sid string, agent uint) *model.CustomerSession {
 		s := &model.CustomerSession{
-			SessionID: sid, Platform: model.PlatformWeb,
+			SessionID: sid, GroupCode: model.PlatformWeb,
 			Status: model.SessionStatusPending, AgentID: agent,
 		}
 		if err := database.Create(s).Error; err != nil {
@@ -134,7 +134,7 @@ func seatConvIDs(t *testing.T, database *gorm.DB) uint {
 	t.Helper()
 	mk := func(cust, assignTo string) *model.InboxConversation {
 		c := &model.InboxConversation{
-			Platform: "web", AccountID: "seat-acct", CustomerID: cust,
+			GroupCode: "web", AccountID: "seat-acct", CustomerID: cust,
 			CustomerName: cust, Status: "assigned", AssignedTo: assignTo,
 		}
 		if err := database.Create(c).Error; err != nil {
@@ -174,7 +174,7 @@ func seatReseedA(t *testing.T, database *gorm.DB) (aID uint, aSID string) {
 		t.Fatalf("清理旧客服测试会话失败: %v", err)
 	}
 	s := &model.CustomerSession{
-		SessionID: "seat-e2e-owned-by-a", Platform: model.PlatformWeb,
+		SessionID: "seat-e2e-owned-by-a", GroupCode: model.PlatformWeb,
 		Status: model.SessionStatusPending, AgentID: 7101,
 	}
 	if err := database.Create(s).Error; err != nil {
@@ -426,7 +426,7 @@ func seatReseedConvA(t *testing.T, database *gorm.DB) uint {
 		t.Fatalf("清理旧收件箱测试会话失败: %v", err)
 	}
 	c := &model.InboxConversation{
-		Platform: "web", AccountID: "seat-acct", CustomerID: "seat-conv-body-a",
+		GroupCode: "web", AccountID: "seat-acct", CustomerID: "seat-conv-body-a",
 		CustomerName: "seat-conv-body-a", Status: "assigned", AssignedTo: "seat-a",
 	}
 	if err := database.Create(c).Error; err != nil {

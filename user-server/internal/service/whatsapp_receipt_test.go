@@ -44,7 +44,7 @@ func TestWhatsAppMissingReceiptSettlesUnknown(t *testing.T) {
 	const eventID = "mock-missing-wa-receipt"
 	releaseReplyClaimForTest(t, eventID)
 	const phone = "15550001001"
-	hub := &model.MessageHub{Platform: "whatsapp", AccountID: accountID, MsgID: eventID, Direction: "inbound", MsgType: "text", SenderID: phone, Content: "mock", ConversationID: phone, SentAt: time.Now()}
+	hub := &model.MessageHub{GroupCode: "whatsapp", AccountID: accountID, MsgID: eventID, Direction: "inbound", MsgType: "text", SenderID: phone, Content: "mock", ConversationID: phone, SentAt: time.Now()}
 	if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestWhatsAppMissingReceiptSettlesUnknown(t *testing.T) {
 		t.Errorf("calls=%d sent=%v err=%v classification=%+v", *calls, sent, err, AsChannelError(err))
 	}
 	var rows []model.MessageHub
-	if err := database.WithContext(ctx).Where("platform = ? AND direction = ?", "whatsapp", "outbound").Find(&rows).Error; err != nil {
+	if err := database.WithContext(ctx).Where("group_code = ? AND direction = ?", "whatsapp", "outbound").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 || rows[0].Status != OutboundStatusUnknown || rows[0].Extra["retryable"] != false {
@@ -86,7 +86,7 @@ func TestWhatsAppMissingReceiptStopsDelayedReplay(t *testing.T) {
 		t.Fatalf("缺回执必须隔离原任务及原出站，调用 %d，任务 %s，出站 %s", *calls, updated.Status, original.Status)
 	}
 	fixture.service.replayDelayedOutbound(ctx, reply)
-	claim, err := fixture.service.delayedRepo.ClaimForReplay(ctx, reply.ID, reply.Platform, reply.AccountID)
+	claim, err := fixture.service.delayedRepo.ClaimForReplay(ctx, reply.ID, reply.GroupCode, reply.AccountID)
 	if err != nil || claim != nil || *calls != 1 {
 		t.Fatalf("缺回执后不得再发送或认领，调用 %d，租约 %+v，错误 %v", *calls, claim, err)
 	}
@@ -106,7 +106,7 @@ func TestWhatsAppDeferredReachHoldsUnconfirmedDelivery(t *testing.T) {
 	queue, repo, _ := setupDeferredQueue(t)
 	ctx := outboundTestContext()
 	request := deferredTestReq()
-	request.Channel = "whatsapp"
+	request.GroupCode = "whatsapp"
 	if err := queue.Defer(ctx, request, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}

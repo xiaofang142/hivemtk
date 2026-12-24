@@ -14,7 +14,7 @@ func TestAccountMessageGate_LegacyHelpersFailClosed(t *testing.T) {
 	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
 		return nil, ErrChannelIdentityLegacyUnmatched
 	}}
-	decision, err := gate.Decide(tenant.WithTenantID(context.Background(), 7), AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "missing"}, AccountMessageReply)
+	decision, err := gate.Decide(tenant.WithTenantID(context.Background(), 7), AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "missing"}, AccountMessageReply)
 	if !errors.Is(err, ErrChannelIdentityLegacyUnmatched) || decision.Enabled {
 		t.Fatalf("unmapped account must fail closed: %+v %v", decision, err)
 	}
@@ -52,7 +52,7 @@ func TestAccountMessageGate_UsesIndependentReplyThresholds(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			decision, err := gate.Decide(ctx, AccountMessageScope{
-				Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41", IsGroup: testCase.isGroup,
+				Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41", IsGroup: testCase.isGroup,
 			}, AccountMessageReply)
 			if err != nil || !decision.Enabled || decision.Threshold != testCase.threshold {
 				t.Fatalf("decision=%+v err=%v want enabled threshold=%d", decision, err, testCase.threshold)
@@ -65,7 +65,7 @@ func TestAccountMessageGate_IndependentConversationPolicies(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	for mask := 0; mask < 16; mask++ {
 		account := &model.ChannelAccount{
-			ID: 41, TenantID: 7, ChannelID: 3, Status: 1,
+			ID: 41, TenantID: 7, Status: 1,
 			AutoReplyAgentID: uintPtr(9), LeadMiningAgentID: uintPtr(8),
 			GroupReplyEnabled: mask&1 != 0, GroupLeadEnabled: mask&2 != 0,
 			PrivateReplyEnabled: mask&4 != 0, PrivateLeadEnabled: mask&8 != 0,
@@ -75,7 +75,7 @@ func TestAccountMessageGate_IndependentConversationPolicies(t *testing.T) {
 		gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) { return account, nil }}
 		for _, group := range []bool{false, true} {
 			for _, module := range []AccountMessageModule{AccountMessageReply, AccountMessageLead} {
-				scope := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41", IsGroup: group}
+				scope := AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41", IsGroup: group}
 				got, err := gate.Decide(ctx, scope, module)
 				if err != nil {
 					t.Fatal(err)
@@ -100,7 +100,7 @@ func TestAccountMessageGate_IndependentConversationPolicies(t *testing.T) {
 
 func TestAccountMessageGate_RequiresExplicitVerifiedIdentity(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	base := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"}
+	base := AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41"}
 	account := &model.ChannelAccount{ID: 41, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: true,
 		GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}
 	for _, tc := range []struct {
@@ -109,10 +109,10 @@ func TestAccountMessageGate_RequiresExplicitVerifiedIdentity(t *testing.T) {
 		account *model.ChannelAccount
 		err     error
 	}{
-		{"missing_namespace", AccountMessageScope{Platform: "qq", AccountID: "41"}, account, nil},
+		{"missing_namespace", AccountMessageScope{GroupCode: "qq", AccountID: "41"}, account, nil},
 		{"missing_platform", AccountMessageScope{Namespace: AccountNamespaceChannel, AccountID: "41"}, account, nil},
 		{"foreign_tenant", base, &model.ChannelAccount{ID: 41, TenantID: 8, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: true}, nil},
-		{"canonical_conflict", AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41", CanonicalAccountID: 42}, account, nil},
+		{"canonical_conflict", AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41", CanonicalAccountID: 42}, account, nil},
 		{"lookup_error", base, nil, errors.New("offline")},
 		{"unmapped", base, nil, nil},
 	} {
@@ -149,16 +149,16 @@ func TestAccountMessageGate_PreservesNamespaceAndPlatform(t *testing.T) {
 		if scope.Namespace == AccountNamespacePlatform {
 			id = 91
 		}
-		if scope.Platform == "feishu" {
+		if scope.GroupCode == "feishu" {
 			id = 92
 		}
 		return &model.ChannelAccount{ID: id, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: id == 41,
 			GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 	}}
 	for _, scope := range []AccountMessageScope{
-		{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"},
-		{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41"},
-		{Namespace: AccountNamespacePlatform, Platform: "feishu", AccountID: "41"},
+		{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41"},
+		{Namespace: AccountNamespacePlatform, GroupCode: "qq", AccountID: "41"},
+		{Namespace: AccountNamespacePlatform, GroupCode: "feishu", AccountID: "41"},
 	} {
 		got, err := gate.Decide(ctx, scope, AccountMessageReply)
 		if err != nil {
@@ -168,7 +168,7 @@ func TestAccountMessageGate_PreservesNamespaceAndPlatform(t *testing.T) {
 			t.Fatalf("identity collision: %+v", got)
 		}
 	}
-	if len(seen) != 3 || seen[1].Namespace != AccountNamespacePlatform || seen[2].Platform != "feishu" {
+	if len(seen) != 3 || seen[1].Namespace != AccountNamespacePlatform || seen[2].GroupCode != "feishu" {
 		t.Fatalf("identity lost: %+v", seen)
 	}
 }

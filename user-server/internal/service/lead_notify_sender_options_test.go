@@ -35,7 +35,7 @@ func (r *leadNotifySenderOptionsRepositoryStub) ListTelegram(context.Context) ([
 func (r *leadNotifySenderOptionsRepositoryStub) ListMappings(_ context.Context, platform string) ([]model.PlatformChannelAccount, error) {
 	result := make([]model.PlatformChannelAccount, 0)
 	for i := range r.mappings {
-		if r.mappings[i].Platform == platform {
+		if r.mappings[i].GroupCode == platform {
 			result = append(result, r.mappings[i])
 		}
 	}
@@ -47,7 +47,7 @@ func TestLeadNotifySenderOptionsService_ListReturnsChannelOptionsWithMapping(t *
 		wecom:    []model.WeComAccount{{ID: 52, CorpID: "corp-hidden", AgentID: 9, CorpSecret: "secret-hidden"}},
 		feishu:   []model.FeishuAccount{{ID: 65, AccountName: "线索飞书应用", AppSecret: "secret-hidden"}},
 		telegram: []model.TelegramAccount{{ID: 72, AccountName: "线索 Telegram 应用", BotToken: "token-hidden"}},
-		mappings: []model.PlatformChannelAccount{{TenantID: 1, Platform: model.LeadNotifyChannelWeCom, PlatformAccountID: 52, ChannelAccountID: 91}},
+		mappings: []model.PlatformChannelAccount{{TenantID: 1, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: 52, ChannelAccountID: 91}},
 	}
 	service := NewLeadNotifySenderOptionsServiceWithRepository(repository)
 

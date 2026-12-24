@@ -23,9 +23,9 @@ func seedQuietHoursReplySource(t *testing.T, database *gorm.DB, task *model.Dela
 	ctx := tenant.OnlyTenant(context.Background(), task.TenantID)
 	sourceID := "in-" + task.CorrelationID
 	sentAt := time.Now().Add(-age).Truncate(time.Microsecond)
-	turnID := tracing.BusinessTurnID(task.TenantID, task.Platform, task.AccountID, task.ConversationID, sourceID)
+	turnID := tracing.BusinessTurnID(task.TenantID, task.GroupCode, task.AccountID, task.ConversationID, sourceID)
 	source := model.MessageHub{
-		TenantID: task.TenantID, Platform: task.Platform, AccountID: task.AccountID, ConversationID: task.ConversationID,
+		TenantID: task.TenantID, GroupCode: task.GroupCode, AccountID: task.AccountID, ConversationID: task.ConversationID,
 		MsgID: sourceID, Direction: "inbound", Status: "received", MsgType: "text", SenderID: task.SenderID,
 		SentAt: sentAt, CreatedAt: sentAt, IsGroup: task.IsGroup, GroupID: task.GroupID,
 		Extra: model.JSONMap{"account_namespace": "channel", "turn_id": turnID},
@@ -44,8 +44,8 @@ func seedQuietHoursReplySource(t *testing.T, database *gorm.DB, task *model.Dela
 		task.HubExtra[key] = value
 	}
 	row := model.MessageHub{
-		TenantID: task.TenantID, Platform: task.Platform, AccountID: task.AccountID, ConversationID: task.ConversationID,
-		MsgID: task.Platform + "-out-" + task.CorrelationID, Direction: "outbound", Status: "pending", MsgType: "text",
+		TenantID: task.TenantID, GroupCode: task.GroupCode, AccountID: task.AccountID, ConversationID: task.ConversationID,
+		MsgID: task.GroupCode + "-out-" + task.CorrelationID, Direction: "outbound", Status: "pending", MsgType: "text",
 		SenderID: task.AccountID, ReceiverID: task.SenderID, Content: task.Content, IsGroup: task.IsGroup, GroupID: task.GroupID,
 		SentAt: time.Now(), Extra: task.HubExtra,
 	}

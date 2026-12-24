@@ -25,7 +25,7 @@ func TestDelayedOutboundMessageHub_AccountScopedWrites(t *testing.T) {
 			ctx := tenant.WithTenantID(context.Background(), 18)
 			message := func(account, content string) *model.MessageHub {
 				return &model.MessageHub{
-					TenantID: 18, Platform: "douyin", AccountID: account,
+					TenantID: 18, GroupCode: "douyin", AccountID: account,
 					MsgID: "shared-event", ConversationID: "shared-conversation",
 					Direction: "outbound", Status: "pending", MsgType: "text",
 					Content: content, SenderID: account, ReceiverID: "customer",

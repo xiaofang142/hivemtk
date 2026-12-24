@@ -37,7 +37,7 @@ func TestS019CreateWithInboxTx_DedupScopedToConversation(t *testing.T) {
 		hub := newHub("telegram", "acc_s019", "42", "inbound", "text", preview, "pending")
 		hub.ConversationID = convID
 		return hub, UpsertFromMessageInput{
-			Platform:           "telegram",
+			GroupCode:          "telegram",
 			AccountID:          "acc_s019",
 			CustomerID:         customerID,
 			ConversationID:     convID,
@@ -59,7 +59,7 @@ func TestS019CreateWithInboxTx_DedupScopedToConversation(t *testing.T) {
 
 	var hubCount int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND msg_id = ?", "telegram", "42").Count(&hubCount).Error; err != nil {
+		Where("group_code = ? AND msg_id = ?", "telegram", "42").Count(&hubCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if hubCount != 2 {
@@ -68,7 +68,7 @@ func TestS019CreateWithInboxTx_DedupScopedToConversation(t *testing.T) {
 
 	// 第二条也必须触发会话 upsert（旧实现直接 return nil，会话 B 的预览/未读不刷新）。
 	var convB model.InboxConversation
-	if err := db.Where("platform = ? AND account_id = ? AND customer_id = ?",
+	if err := db.Where("group_code = ? AND account_id = ? AND customer_id = ?",
 		"telegram", "acc_s019", "cust_B").First(&convB).Error; err != nil {
 		t.Fatalf("会话 B 未建（UpsertFromMessageTx 被跳过）: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestS019CreateWithInboxTx_DedupScopedToConversation(t *testing.T) {
 	}
 	var after int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND msg_id = ?", "telegram", "42").Count(&after).Error; err != nil {
+		Where("group_code = ? AND msg_id = ?", "telegram", "42").Count(&after).Error; err != nil {
 		t.Fatal(err)
 	}
 	if after != 2 {
@@ -114,7 +114,7 @@ func TestS019UpsertFromMessageTx_ConcurrentIncrements(t *testing.T) {
 	base := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
 	in := func(id uint, preview string, at time.Time) UpsertFromMessageInput {
 		return UpsertFromMessageInput{
-			Platform:           "s019",
+			GroupCode:          "s019",
 			AccountID:          "acc",
 			CustomerID:         "cust",
 			ConversationID:     "conv_s019",
@@ -163,8 +163,8 @@ func TestS019UpsertFromMessageTx_ConcurrentIncrements(t *testing.T) {
 	}
 
 	var conv model.InboxConversation
-	if err := db.Where("platform = ? AND account_id = ? AND customer_id = ?",
-		"s019", "acc", "cust").First(&conv).Error; err != nil {
+	if err := db.Where("group_code = ? AND account_id = ? AND customer_id = ?",
+		"custom", "acc", "cust").First(&conv).Error; err != nil {
 		t.Fatal(err)
 	}
 	if conv.TotalCount != 3 {
@@ -197,7 +197,7 @@ func TestS019UpsertFromMessageTx_TailDoesNotRegress(t *testing.T) {
 	base := time.Now().Truncate(time.Millisecond)
 	in := func(id uint, preview string, at time.Time) UpsertFromMessageInput {
 		return UpsertFromMessageInput{
-			Platform:           "s019",
+			GroupCode:          "s019",
 			AccountID:          "acc",
 			CustomerID:         "cust",
 			ConversationID:     "conv_s019",
@@ -290,7 +290,7 @@ func TestS019UpdateLastMessage_CJKPreviewStaysValid(t *testing.T) {
 	repo := &InboxConversationRepository{db: db}
 	ctx := context.Background()
 	conv := &model.InboxConversation{
-		Platform: "s019", AccountID: "acc", CustomerID: "cust", Status: "open",
+		GroupCode: "s019", AccountID: "acc", CustomerID: "cust", Status: "open",
 	}
 	if err := db.Create(conv).Error; err != nil {
 		t.Fatal(err)

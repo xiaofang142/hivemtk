@@ -17,7 +17,7 @@ import (
 func frozenResolverFixture(t *testing.T, group bool) (context.Context, LeadReactTask, *LeadJudgeContext) {
 	t.Helper()
 	ctx, identity, policy, snapshot := leadAnalysisContextFixture(4, group)
-	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: identity.Platform,
+	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{GroupCode: identity.GroupCode,
 		AccountIDs: []string{identity.AccountID}, IsGroup: group}, tenantID: 7, accountID: 91, channelID: 3, sourceRef: identity.AccountID}
 	ctx = context.WithValue(ctx, leadHistoryScopeKey{}, scope)
 	jctx, current, err := buildLeadAnalysisContext(ctx, "resolver-frozen", identity, policy, snapshot)
@@ -58,7 +58,7 @@ func frozenHistoryRecord(t *testing.T, id string, group bool, mutate func(*repos
 	tid, _ := tenant.FromContext(ctx)
 	for i := range snapshot.Messages {
 		row := &snapshot.Messages[i]
-		row.TenantID, row.Platform, row.AccountID, row.IsGroup = tid, identity.Platform, identity.AccountID, identity.IsGroup
+		row.TenantID, row.GroupCode, row.AccountID, row.IsGroup = tid, identity.GroupCode, identity.AccountID, identity.IsGroup
 		row.Extra["account_namespace"] = identity.Namespace
 		row.Extra["analysis_account_id"] = fmt.Sprint(identity.CanonicalAccountID)
 		if identity.IsGroup {
@@ -75,7 +75,7 @@ func frozenHistoryRecord(t *testing.T, id string, group bool, mutate func(*repos
 	if err != nil {
 		t.Fatal(err)
 	}
-	return model.LeadMiningJudgement{TenantID: tid, JudgementID: id, Platform: identity.Platform, AccountID: identity.AccountID,
+	return model.LeadMiningJudgement{TenantID: tid, JudgementID: id, GroupCode: identity.GroupCode, AccountID: identity.AccountID,
 		ChannelAccountID: identity.CanonicalAccountID, ConversationID: current.ConversationID, IsGroup: identity.IsGroup,
 		GroupID: current.GroupID, SenderID: current.SenderID, Summary: id, Reason: id, ContextJSON: string(encoded), EvidenceComplete: true}
 }
@@ -107,7 +107,7 @@ func TestFrozenReactResolver_HistoricalScopeUsesNamespaceCanonicalAndConversatio
 					i.CanonicalAccountID, i.AccountID = 92, "91"
 				}},
 				{"foreign-platform", func(i *repository.LeadAnalysisIdentity, _ *model.LeadAnalysisSnapshot, _ *context.Context) {
-					i.Platform = "telegram"
+					i.GroupCode = "telegram"
 				}},
 				{"foreign-conversation", func(i *repository.LeadAnalysisIdentity, _ *model.LeadAnalysisSnapshot, _ *context.Context) {
 					i.ConversationID = "other-conversation"
@@ -164,7 +164,7 @@ func TestFrozenReactResolver_HistoricalScopeUsesNamespaceCanonicalAndConversatio
 				}
 				rows = append(rows, row)
 			}
-			rows = append(rows, model.LeadMiningJudgement{TenantID: 7, JudgementID: "unproven-legacy", Platform: task.Platform,
+			rows = append(rows, model.LeadMiningJudgement{TenantID: 7, JudgementID: "unproven-legacy", GroupCode: task.GroupCode,
 				AccountID: task.SourceRef, ChannelAccountID: task.CanonicalAccountID, ConversationID: task.ConversationID,
 				IsGroup: group, GroupID: task.GroupID, SenderID: task.SenderID, Summary: "unproven-legacy"})
 			if err := database.WithContext(tenant.WithSystemScope(ctx)).Create(&rows).Error; err != nil {
@@ -219,7 +219,7 @@ func TestFrozenReactResolver_RejectsMissingBindingAndAlteredTask(t *testing.T) {
 			case "tenant":
 				task.TenantID = 8
 			case "platform":
-				task.Platform = "telegram"
+				task.GroupCode = "telegram"
 			case "conversation":
 				task.GroupID = "other"
 			case "kind":
@@ -314,7 +314,7 @@ func TestFrozenReactResolver_CustomerSessionsRequireUnambiguousMessageProof(t *t
 			ctx, task, jctx := frozenResolverFixture(t, group)
 			system := database.WithContext(tenant.WithSystemScope(ctx))
 			for _, name := range []string{"allowed", "namespace", "canonical", "numeric", "conversation", "kind", "platform", "tenant", "unlinked", "ambiguous", "mixed"} {
-				tid, account, channel := uint(7), "41", task.Platform
+				tid, account, channel := uint(7), "41", task.GroupCode
 				if name == "tenant" {
 					tid = 8
 				}
@@ -330,13 +330,13 @@ func TestFrozenReactResolver_CustomerSessionsRequireUnambiguousMessageProof(t *t
 				}
 				for n := 0; n < count; n++ {
 					id := fmt.Sprintf("%s-%d", name, n)
-					session := model.CustomerSession{TenantID: tid, SessionID: id, Platform: model.Platform(channel), AccountID: account,
+					session := model.CustomerSession{TenantID: tid, SessionID: id, GroupCode: string(channel), AccountID: account,
 						UserID: task.SenderID, UserName: name, Status: model.SessionStatusWaiting, MessageCount: 1}
 					if name == "allowed" {
 						session.Status = model.SessionStatusResolved
 					}
 					message := model.SessionMessage{TenantID: tid, SessionID: id, CorrelationID: id, SenderID: task.SenderID, SenderType: "user"}
-					hub := model.MessageHub{TenantID: tid, Platform: channel, AccountID: account, MsgID: id, Direction: "inbound", MsgType: "text",
+					hub := model.MessageHub{TenantID: tid, GroupCode: channel, AccountID: account, MsgID: id, Direction: "inbound", MsgType: "text",
 						SenderID: task.SenderID, ConversationID: task.ConversationID, IsGroup: group, GroupID: task.GroupID, Visibility: "public",
 						Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_account_id": "91", "correlation_id": id}}
 					switch name {

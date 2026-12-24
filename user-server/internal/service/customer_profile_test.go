@@ -255,7 +255,7 @@ func TestAccountMessageGate_ProfilePolicy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			decision, err := gate.Decide(ctx, AccountMessageScope{
-				Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41", IsGroup: tc.isGroup,
+				Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41", IsGroup: tc.isGroup,
 			}, AccountMessageProfile)
 			if err != nil || !decision.Enabled || decision.Threshold != tc.threshold || decision.AgentID != 6 {
 				t.Fatalf("decision=%+v err=%v want enabled threshold=%d agent=6", decision, err, tc.threshold)
@@ -263,7 +263,7 @@ func TestAccountMessageGate_ProfilePolicy(t *testing.T) {
 		})
 	}
 	account.CustomerProfileAgentID = nil
-	if decision, _ := gate.Decide(ctx, AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"}, AccountMessageProfile); decision.Enabled {
+	if decision, _ := gate.Decide(ctx, AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "41"}, AccountMessageProfile); decision.Enabled {
 		t.Fatal("profile module must stay disabled without an agent binding")
 	}
 }

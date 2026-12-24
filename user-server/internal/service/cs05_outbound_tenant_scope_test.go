@@ -20,7 +20,7 @@ func cs05SeedOutbound(t *testing.T, db *gorm.DB, msgID, conv, status string, ten
 	t.Helper()
 	row := &model.MessageHub{
 		TenantID:       tenantID,
-		Platform:       cs05Platform,
+		GroupCode:      cs05Platform,
 		AccountID:      "acc-shared",
 		ConversationID: conv,
 		MsgID:          msgID,
@@ -109,7 +109,7 @@ func cs05AssertStatus(t *testing.T, db *gorm.DB, msgID, want string) {
 	t.Helper()
 	var got string
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.MessageHub{}).
-		Select("status").Where("platform = ? AND msg_id = ?", cs05Platform, msgID).
+		Select("status").Where("group_code = ? AND msg_id = ?", normalizeServiceGroupCode(cs05Platform), msgID).
 		Scan(&got).Error; err != nil {
 		t.Fatalf("回读 %s 失败: %v", msgID, err)
 	}

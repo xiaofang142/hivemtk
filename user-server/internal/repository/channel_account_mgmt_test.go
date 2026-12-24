@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -29,13 +30,13 @@ func TestChannelAccountManageRepositoryExcludesPlatformChannels(t *testing.T) {
 	}
 
 	accounts := []model.ChannelAccount{
-		{TenantID: 1, ChannelID: channels[0].ID, Name: "平台-TG", IdentifyCode: "acct-tg", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[1].ID, Name: "平台-飞书", IdentifyCode: "acct-feishu", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[2].ID, Name: "平台-企微", IdentifyCode: "acct-wecom", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[3].ID, Name: "平台-微信客服", IdentifyCode: "acct-wecomcs", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[4].ID, Name: "渠道-个人微信", IdentifyCode: "acct-personal", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[5].ID, Name: "渠道-抖音", IdentifyCode: "acct-douyin", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 2, ChannelID: channels[5].ID, Name: "其他租户-抖音", IdentifyCode: "acct-other", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "telegram", Name: "平台-TG", IdentifyCode: "acct-tg", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "feishu", Name: "平台-飞书", IdentifyCode: "acct-feishu", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "wecom", Name: "平台-企微", IdentifyCode: "acct-wecom", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "wecomcs", Name: "平台-微信客服", IdentifyCode: "acct-wecomcs", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "sagex", Name: "渠道-个人微信", IdentifyCode: "acct-personal", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "sagex", Name: "渠道-抖音", IdentifyCode: "acct-douyin", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 2, GroupCode: "sagex", Name: "其他租户-抖音", IdentifyCode: "acct-other", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	for i := range accounts {
 		if err := database.WithContext(ctx).Create(&accounts[i]).Error; err != nil {
@@ -120,7 +121,7 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 	for i := range channels {
 		accounts = append(accounts, model.ChannelAccount{
 			TenantID:     tenantID,
-			ChannelID:    channels[i].ID,
+			GroupCode:    channelGroupCodeTest(channels[i].Code),
 			Name:         "account-" + channels[i].Code,
 			IdentifyCode: "code-" + channels[i].Code,
 			Status:       1,
@@ -139,7 +140,7 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 	if err != nil {
 		t.Fatalf("ListManaged: %v", err)
 	}
-	if len(rows) != 2 || rows[0].ChannelID != channels[3].ID || rows[1].ChannelID != channels[4].ID {
+	if len(rows) != 2 || rows[0].ID != accounts[3].ID || rows[1].ID != accounts[4].ID {
 		t.Fatalf("管理列表只应包含渠道账号，rows=%+v", rows)
 	}
 	total, err := manageRepo.CountManaged(ctx, ChannelAccountListOptions{TenantID: tenantID})
@@ -153,7 +154,16 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(visible) != 3 || visible[0].ChannelID != channels[0].ID || visible[1].ChannelID != channels[1].ID || visible[2].ChannelID != channels[2].ID {
+	if len(visible) != 3 || visible[0].ID != accounts[0].ID || visible[1].ID != accounts[1].ID || visible[2].ID != accounts[2].ID {
 		t.Fatalf("开源版应隐藏国内渠道并保留全局国外渠道，rows=%+v", visible)
+	}
+}
+
+func channelGroupCodeTest(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "personal_wx", "qq", "wechat", "weixin":
+		return "sagex"
+	default:
+		return strings.ToLower(strings.TrimSpace(code))
 	}
 }

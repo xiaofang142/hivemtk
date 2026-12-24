@@ -62,7 +62,7 @@ func (s *CustomerSessionService) BlacklistUser(ctx context.Context, req *Blackli
 
 	blacklistRecord := &model.UserBlacklist{
 		UserID:       session.UserID,
-		Platform:     session.Platform,
+		GroupCode:    session.GroupCode,
 		Reason:       req.Reason,
 		Source:       string(BlacklistSourceManual),
 		OperatorID:   req.OperatorID,
@@ -93,7 +93,7 @@ func (s *CustomerSessionService) UnblacklistUser(ctx context.Context, userID str
 	if userID == "" {
 		return errors.New("user_id 必填")
 	}
-	if err := s.blacklistRepo.Remove(ctx, userID, platform); err != nil {
+	if err := s.blacklistRepo.Remove(ctx, userID, string(platform)); err != nil {
 		return fmt.Errorf("解除拉黑失败: %w", err)
 	}
 	return nil
@@ -101,7 +101,7 @@ func (s *CustomerSessionService) UnblacklistUser(ctx context.Context, userID str
 
 // IsUserBlacklisted 判断访客是否在黑名单
 func (s *CustomerSessionService) IsUserBlacklisted(ctx context.Context, userID string, platform model.Platform) (bool, error) {
-	return s.blacklistRepo.IsBlacklisted(ctx, userID, platform)
+	return s.blacklistRepo.IsBlacklisted(ctx, userID, string(platform))
 }
 
 // ListActiveBlacklist 分页查询生效中的黑名单
@@ -132,7 +132,7 @@ func (s *CustomerSessionService) preCreateBlacklistGuard(ctx context.Context, re
 	if req.UserID == "" {
 		return nil
 	}
-	banned, err := s.blacklistRepo.IsBlacklisted(ctx, req.UserID, req.Platform)
+	banned, err := s.blacklistRepo.IsBlacklisted(ctx, req.UserID, req.GroupCode)
 	if err != nil {
 		return fmt.Errorf("黑名单校验失败: %w", err)
 	}

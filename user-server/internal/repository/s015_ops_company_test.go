@@ -27,7 +27,7 @@ func seedS015FailedMessages(t *testing.T, database *gorm.DB, ctx context.Context
 	rows := make([]*model.MessageHub, 0, n)
 	for i := 0; i < n; i++ {
 		rows = append(rows, &model.MessageHub{
-			TenantID: 1, Platform: "telegram", MsgID: fmt.Sprintf("s015-m-%05d", i),
+			TenantID: 1, GroupCode: "telegram", MsgID: fmt.Sprintf("s015-m-%05d", i),
 			Direction: "outbound", AccountID: "acc-1",
 			ConversationID: fmt.Sprintf("s015-conv-%05d", i),
 			MsgType:        "text", Status: "failed", SentAt: base,
@@ -77,11 +77,11 @@ func TestS015BatchRetryFailedCapsBatch(t *testing.T) {
 func TestS015ListFailedMessagesSentinelsAndOrder(t *testing.T) {
 	repo, database, ctx := newS015MessageHubRepo(t)
 	now := time.Now()
-	oldest := &model.MessageHub{TenantID: 1, Platform: "telegram", MsgID: "s015-oldest", Direction: "outbound",
+	oldest := &model.MessageHub{TenantID: 1, GroupCode: "telegram", MsgID: "s015-oldest", Direction: "outbound",
 		AccountID: "acc-1", ConversationID: "c-oldest", MsgType: "text", Status: "failed", SentAt: now.Add(-time.Hour)}
-	newest := &model.MessageHub{TenantID: 1, Platform: "telegram", MsgID: "s015-newest", Direction: "outbound",
+	newest := &model.MessageHub{TenantID: 1, GroupCode: "telegram", MsgID: "s015-newest", Direction: "outbound",
 		AccountID: "acc-1", ConversationID: "c-newest", MsgType: "text", Status: "failed", SentAt: now.Add(-time.Minute)}
-	middle := &model.MessageHub{TenantID: 1, Platform: "telegram", MsgID: "s015-middle", Direction: "outbound",
+	middle := &model.MessageHub{TenantID: 1, GroupCode: "telegram", MsgID: "s015-middle", Direction: "outbound",
 		AccountID: "acc-1", ConversationID: "c-middle", MsgType: "text", Status: "failed", SentAt: now.Add(-10 * time.Minute)}
 	for _, row := range []*model.MessageHub{oldest, middle, newest} {
 		if err := database.WithContext(ctx).Create(row).Error; err != nil {

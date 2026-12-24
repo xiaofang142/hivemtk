@@ -28,7 +28,7 @@ func TestDoNotContact_Create_Idempotent(t *testing.T) {
 	env := setupDoNotContactTestDB(t)
 	ctx := context.Background()
 
-	rec := &model.CustomerDoNotContact{OneID: "one-1", Channel: "", Source: model.DNCSourceManual}
+	rec := &model.CustomerDoNotContact{OneID: "one-1", GroupCode: "", Source: model.DNCSourceManual}
 	created, err := env.DNCRepo.Create(ctx, rec)
 	if err != nil {
 		t.Fatalf("首次 Create 失败: %v", err)
@@ -37,7 +37,7 @@ func TestDoNotContact_Create_Idempotent(t *testing.T) {
 		t.Fatal("Expected created=true on first insert")
 	}
 
-	created, err = env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-1", Channel: "", Source: model.DNCSourceSMSKeyword})
+	created, err = env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-1", GroupCode: "", Source: model.DNCSourceSMSKeyword})
 	if err != nil {
 		t.Fatalf("重复 Create 不应报错: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestDoNotContact_ExistsByOneIDAndChannels(t *testing.T) {
 		t.Error("Expected not blocked before any block")
 	}
 
-	if _, err := env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-2", Channel: "", Source: model.DNCSourceImport}); err != nil {
+	if _, err := env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-2", GroupCode: "", Source: model.DNCSourceImport}); err != nil {
 		t.Fatalf("Create 全局行失败: %v", err)
 	}
 	exists, _ = env.DNCRepo.ExistsByOneIDAndChannels(ctx, "one-2", []string{"sms", ""})
@@ -73,7 +73,7 @@ func TestDoNotContact_ExistsByOneIDAndChannels(t *testing.T) {
 		t.Error("Expected blocked via global row (channel='')")
 	}
 
-	if _, err := env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-3", Channel: "email", Source: model.DNCSourceWebhook}); err != nil {
+	if _, err := env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-3", GroupCode: "email", Source: model.DNCSourceWebhook}); err != nil {
 		t.Fatalf("Create 渠道行失败: %v", err)
 	}
 	exists, _ = env.DNCRepo.ExistsByOneIDAndChannels(ctx, "one-3", []string{"email", ""})
@@ -92,7 +92,7 @@ func TestDoNotContact_Delete_List(t *testing.T) {
 	ctx := context.Background()
 
 	for _, ch := range []string{"", "sms"} {
-		if _, err := env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-4", Channel: ch}); err != nil {
+		if _, err := env.DNCRepo.Create(ctx, &model.CustomerDoNotContact{OneID: "one-4", GroupCode: ch}); err != nil {
 			t.Fatalf("Create(%q) 失败: %v", ch, err)
 		}
 	}
@@ -109,7 +109,7 @@ func TestDoNotContact_Delete_List(t *testing.T) {
 		t.Fatalf("DeleteByOneIDAndChannel 失败: %v", err)
 	}
 	rows, _ = env.DNCRepo.ListByOneID(ctx, "one-4")
-	if len(rows) != 1 || rows[0].Channel != "" {
+	if len(rows) != 1 || rows[0].GroupCode != "" {
 		t.Errorf("Expected only global row left, got %+v", rows)
 	}
 

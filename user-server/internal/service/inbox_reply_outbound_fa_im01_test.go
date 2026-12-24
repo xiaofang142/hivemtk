@@ -46,9 +46,9 @@ func newFAIM01Svc(d *faIM01Dispatch, l *faIM01Local) *InboxReplyOutboundService 
 	return &InboxReplyOutboundService{dispatch: d.fn, localSend: l.fn}
 }
 
-func faIM01Req(platform model.Platform) *InboxReplyRequest {
+func faIM01Req(platform string) *InboxReplyRequest {
 	return &InboxReplyRequest{
-		Platform:   platform,
+		GroupCode:  platform,
 		AccountID:  "acc-1",
 		SessionID:  "sess-1",
 		Content:    "您好",
@@ -79,7 +79,7 @@ func TestFAIM01_ExternalDeliveredWithReceipt(t *testing.T) {
 	if err != nil || del.Status != InboxReplyDelivered || del.PlatformMsgID != "pm-123" {
 		t.Fatalf("外部应送达: %+v %v", del, err)
 	}
-	if d.calls != 1 || l.calls != 1 || d.channel != ChannelDouyin || d.account != request.AccountID || d.content != request.Content {
+	if d.calls != 1 || l.calls != 1 || d.channel != WebhookChannel(normalizeServiceGroupCode(string(ChannelDouyin))) || d.account != request.AccountID || d.content != request.Content {
 		t.Fatalf("发送器应收到一次: %+v local=%d", d, l.calls)
 	}
 	if len(d.eventID) < len("human_reply:") || d.eventID[:len("human_reply:")] != "human_reply:" {
@@ -88,15 +88,17 @@ func TestFAIM01_ExternalDeliveredWithReceipt(t *testing.T) {
 }
 
 func TestFAIM01_AcceptedWithoutReceipt(t *testing.T) {
-	for _, testCase := range []struct{ bridge, wantStatus string }{
-		{"douyin", InboxReplyQueued},
-		{"xiaohongshu", InboxReplyPlatformConfirmed},
+	for _, testCase := range []struct{ bridge, requestGroup, wantStatus string }{
+		{"douyin", "douyin", InboxReplyQueued},
+		{"douyin", "telegram", InboxReplyPlatformConfirmed},
 	} {
 		t.Run(testCase.wantStatus, func(t *testing.T) {
 			setupBridgeOutboxForTest(t, testCase.bridge)
 			dispatch := &faIM01Dispatch{sent: true}
 			local := &faIM01Local{}
-			delivery, message, err := newFAIM01Svc(dispatch, local).Reply(tenant.WithTenantID(context.Background(), 71), customerSessionBridgeReplyRequest())
+			request := customerSessionBridgeReplyRequest()
+			request.GroupCode, request.Hub.GroupCode = testCase.requestGroup, testCase.requestGroup
+			delivery, message, err := newFAIM01Svc(dispatch, local).Reply(tenant.WithTenantID(context.Background(), 71), request)
 			if err != nil || message == nil || delivery.Status != testCase.wantStatus || delivery.PlatformMsgID != "" || dispatch.calls != 1 || local.calls != 1 {
 				t.Fatalf("无回执受理状态错误 delivery=%+v local=%d dispatch=%d err=%v", delivery, local.calls, dispatch.calls, err)
 			}
@@ -108,7 +110,7 @@ func TestFAIM01_NoRoute(t *testing.T) {
 	d := &faIM01Dispatch{}
 	l := &faIM01Local{}
 	svc := newFAIM01Svc(d, l)
-	del, message, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), faIM01Req(model.Platform("unknown_platform")))
+	del, message, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), faIM01Req("unknown_platform"))
 	if err != nil || del.Status != InboxReplyNoRoute {
 		t.Fatalf("无路由应明确返回: %+v %v", del, err)
 	}
@@ -158,21 +160,21 @@ func TestFAIM01_LocalWriteFailure(t *testing.T) {
 
 func TestFAIM01_PlatformChannelMapping(t *testing.T) {
 	cases := []struct {
-		p    model.Platform
+		p    string
 		want WebhookChannel
 		ok   bool
 	}{
-		{model.PlatformDouyin, ChannelDouyin, true},
-		{model.PlatformKuaishou, ChannelKuaishou, true},
-		{model.PlatformXiaohongshu, ChannelXiaohongshu, true},
-		{model.PlatformXianyu, ChannelXianyu, true},
-		{model.PlatformTiktok, ChannelTiktok, true},
-		{model.PlatformWeChat, ChannelWechat, true},
+		{model.PlatformDouyin, WebhookChannel(normalizeServiceGroupCode(string(model.PlatformDouyin))), true},
+		{model.PlatformKuaishou, WebhookChannel(normalizeServiceGroupCode(string(model.PlatformDouyin))), true},
+		{model.PlatformXiaohongshu, WebhookChannel(normalizeServiceGroupCode(string(model.PlatformDouyin))), true},
+		{model.PlatformXianyu, WebhookChannel(normalizeServiceGroupCode(string(model.PlatformDouyin))), true},
+		{model.PlatformTiktok, WebhookChannel(normalizeServiceGroupCode(string(model.PlatformDouyin))), true},
+		{model.PlatformWeChat, WebhookChannel(normalizeServiceGroupCode(string(model.PlatformWeChat))), true},
 		{model.PlatformWeb, "", false},
 		{model.PlatformWebEmbed, "", false},
 	}
 	for _, c := range cases {
-		got, ok := mapInboxPlatformToChannel(c.p)
+		got, ok := mapInboxPlatformToChannel(string(c.p))
 		if got != c.want || ok != c.ok {
 			t.Fatalf("映射 %s: got %s/%v want %s/%v", c.p, got, ok, c.want, c.ok)
 		}

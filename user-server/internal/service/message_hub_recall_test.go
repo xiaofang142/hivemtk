@@ -41,7 +41,7 @@ func setupRecallTestDB(t *testing.T) *gorm.DB {
 func seedRecallRow(t *testing.T, db *gorm.DB, platform, msgID, direction string) *model.MessageHub {
 	t.Helper()
 	row := &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      "acc1",
 		MsgID:          msgID,
 		ConversationID: "conv-" + msgID,

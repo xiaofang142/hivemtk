@@ -23,7 +23,7 @@ func TestSupplyChainTaskRepository_AcceptsPersistedLegacyScopeAfterBindingMovesT
 	)
 	ctx := tenant.OnlyTenant(context.Background(), 41)
 	now := time.Date(2026, time.December, 18, 12, 0, 0, 0, time.UTC)
-	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, ChannelID: 1, Name: "legacy-account", Type: "dm", Status: 1, IdentifyCode: "legacy-account-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 41, TenantID: 41, Name: "legacy-account", Type: "dm", Status: 1, IdentifyCode: "legacy-account-41", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "legacy-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {

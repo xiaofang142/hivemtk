@@ -206,7 +206,7 @@ func TestCustomerSessionRepository_Create(t *testing.T) {
 			name: "create session success",
 			session: &model.CustomerSession{
 				SessionID:   "session-001",
-				Platform:    model.PlatformWeChat,
+				GroupCode:   model.PlatformWeChat,
 				AccountID:   "account-123",
 				UserID:      "user-123",
 				UserName:    "Test User",
@@ -220,7 +220,7 @@ func TestCustomerSessionRepository_Create(t *testing.T) {
 			name: "create session with agent assignment",
 			session: &model.CustomerSession{
 				SessionID:   "session-002",
-				Platform:    model.PlatformWeb,
+				GroupCode:   model.PlatformWeb,
 				AccountID:   "account-456",
 				UserID:      "user-456",
 				AgentID:     1,
@@ -255,7 +255,7 @@ func TestCustomerSessionRepository_Update(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID: "session-update",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-123",
 		Status:    model.SessionStatusPending,
 	}
@@ -311,7 +311,7 @@ func TestCustomerSessionRepository_GetByID(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID: "session-getbyid",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-123",
 		UserName:  "Test User",
 		Status:    model.SessionStatusPending,
@@ -362,7 +362,7 @@ func TestCustomerSessionRepository_GetBySessionID(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID: "unique-session-id",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-123",
 		Status:    model.SessionStatusPending,
 	}
@@ -409,21 +409,21 @@ func TestCustomerSessionRepository_GetPendingSessions(t *testing.T) {
 
 	sessionRepo.Create(ctx, &model.CustomerSession{
 		SessionID: "pending-1",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-1",
 		Status:    model.SessionStatusPending,
 		Priority:  1,
 	})
 	sessionRepo.Create(ctx, &model.CustomerSession{
 		SessionID: "ai-handling-1",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-2",
 		Status:    model.SessionStatusAIHandling,
 		Priority:  2,
 	})
 	sessionRepo.Create(ctx, &model.CustomerSession{
 		SessionID: "human-handling-1",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-3",
 		Status:    model.SessionStatusHumanHandling,
 		Priority:  0,
@@ -452,14 +452,14 @@ func TestCustomerSessionRepository_GetAgentSessions(t *testing.T) {
 
 	sessionRepo.Create(ctx, &model.CustomerSession{
 		SessionID: "agent-active-1",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-1",
 		AgentID:   agentID,
 		Status:    model.SessionStatusHumanHandling,
 	})
 	sessionRepo.Create(ctx, &model.CustomerSession{
 		SessionID: "agent-waiting-1",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-2",
 		AgentID:   agentID,
 		Status:    model.SessionStatusWaiting,
@@ -467,7 +467,7 @@ func TestCustomerSessionRepository_GetAgentSessions(t *testing.T) {
 
 	sessionRepo.Create(ctx, &model.CustomerSession{
 		SessionID: "agent-resolved-1",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-3",
 		AgentID:   agentID,
 		Status:    model.SessionStatusResolved,
@@ -490,7 +490,7 @@ func TestCustomerSessionRepository_UpdateStatus(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID: "status-update-test",
-		Platform:  model.PlatformWeChat,
+		GroupCode: model.PlatformWeChat,
 		UserID:    "user-123",
 		Status:    model.SessionStatusPending,
 	}
@@ -548,7 +548,7 @@ func TestCustomerSessionRepository_AssignAgent(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID:   "agent-assign-test",
-		Platform:    model.PlatformWeChat,
+		GroupCode:   model.PlatformWeChat,
 		UserID:      "user-123",
 		Status:      model.SessionStatusPending,
 		HandlerType: model.HandlerTypeAI,
@@ -582,7 +582,7 @@ func TestCustomerSessionRepository_UpdateLastMessage(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID:    "message-update-test",
-		Platform:     model.PlatformWeChat,
+		GroupCode:    model.PlatformWeChat,
 		UserID:       "user-123",
 		Status:       model.SessionStatusPending,
 		MessageCount: 0,
@@ -616,7 +616,7 @@ func TestCustomerSessionRepository_IncrementAIReplyCount(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID:    "ai-reply-test",
-		Platform:     model.PlatformWeChat,
+		GroupCode:    model.PlatformWeChat,
 		UserID:       "user-123",
 		Status:       model.SessionStatusAIHandling,
 		AIReplyCount: 0,
@@ -643,7 +643,7 @@ func TestCustomerSessionRepository_IncrementHumanReplyCount(t *testing.T) {
 
 	session := &model.CustomerSession{
 		SessionID:       "human-reply-test",
-		Platform:        model.PlatformWeChat,
+		GroupCode:       model.PlatformWeChat,
 		UserID:          "user-123",
 		Status:          model.SessionStatusHumanHandling,
 		HumanReplyCount: 0,

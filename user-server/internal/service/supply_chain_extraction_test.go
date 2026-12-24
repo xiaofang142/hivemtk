@@ -270,7 +270,7 @@ func TestNormalizeSupplyChainDraftRejectsInvalidInput(t *testing.T) {
 			value.Evidence[2].Quote = "不存在的原话"
 			return value
 		}(), role: model.SupplyChainRoleBuyer, source: syntheticSupplyChainMessageHub()},
-		{name: "zero message id", fields: validFields, role: model.SupplyChainRoleBuyer, source: model.MessageHub{TenantID: 9, Platform: "wechat", AccountID: "synthetic-account", ConversationID: "synthetic-conversation", SenderID: "synthetic-sender", Direction: "inbound", Content: "合成服务 咨询 提供项目咨询"}},
+		{name: "zero message id", fields: validFields, role: model.SupplyChainRoleBuyer, source: model.MessageHub{TenantID: 9, GroupCode: "wechat", AccountID: "synthetic-account", ConversationID: "synthetic-conversation", SenderID: "synthetic-sender", Direction: "inbound", Content: "合成服务 咨询 提供项目咨询"}},
 		{name: "outbound message", fields: validFields, role: model.SupplyChainRoleBuyer, source: func() model.MessageHub {
 			value := syntheticSupplyChainMessageHub()
 			value.Direction = "outbound"
@@ -318,7 +318,7 @@ func syntheticSupplyChainMessageHub() model.MessageHub {
 	return model.MessageHub{
 		ID:             41,
 		TenantID:       9,
-		Platform:       "wechat",
+		GroupCode:      "wechat",
 		AccountID:      "synthetic-account",
 		ConversationID: "synthetic-conversation",
 		SenderID:       "synthetic-sender",

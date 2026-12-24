@@ -14,9 +14,9 @@ import (
 func TestPlatformMessageID_WeCom(t *testing.T) {
 	t.Run("Extra 有 msgid 时正确返回", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "wecom",
-			MsgID:    "wecom-out-abc123",
-			Extra:    model.JSONMap{"msgid": "wecom-msg-xyz"},
+			GroupCode: "wecom",
+			MsgID:     "wecom-out-abc123",
+			Extra:     model.JSONMap{"msgid": "wecom-msg-xyz"},
 		}
 		got, err := platformMessageID(hub)
 		if err != nil {
@@ -29,9 +29,9 @@ func TestPlatformMessageID_WeCom(t *testing.T) {
 
 	t.Run("Extra 为 nil 时返回 missing msgid 错误", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "wecom",
-			MsgID:    "wecom-out-abc123",
-			Extra:    nil,
+			GroupCode: "wecom",
+			MsgID:     "wecom-out-abc123",
+			Extra:     nil,
 		}
 		_, err := platformMessageID(hub)
 		if err == nil {
@@ -44,9 +44,9 @@ func TestPlatformMessageID_WeCom(t *testing.T) {
 
 	t.Run("Extra 有 msgid 但为空字符串时返回 missing msgid 错误", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "wecom",
-			MsgID:    "wecom-out-abc123",
-			Extra:    model.JSONMap{"msgid": ""},
+			GroupCode: "wecom",
+			MsgID:     "wecom-out-abc123",
+			Extra:     model.JSONMap{"msgid": ""},
 		}
 		_, err := platformMessageID(hub)
 		if err == nil {
@@ -56,9 +56,9 @@ func TestPlatformMessageID_WeCom(t *testing.T) {
 
 	t.Run("Extra 有 msgid 但类型不是字符串时返回 missing msgid 错误", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "wecom",
-			MsgID:    "wecom-out-abc123",
-			Extra:    model.JSONMap{"msgid": 12345},
+			GroupCode: "wecom",
+			MsgID:     "wecom-out-abc123",
+			Extra:     model.JSONMap{"msgid": 12345},
 		}
 		_, err := platformMessageID(hub)
 		if err == nil {

@@ -236,7 +236,7 @@ func TestBuildUserProfile_Enrichment(t *testing.T) {
 	sess := &model.CustomerSession{
 		SessionID: "sess-p4-001",
 		UserID:    "user-p4-001",
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		Status:    model.SessionStatusResolved,
 	}
 	if err := database.Create(sess).Error; err != nil {

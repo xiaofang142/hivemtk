@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const unk4Platform = "douyin"
+const unk4Platform = "sagex"
 const unk4Channel = "douyin_web" // HTTP 入参走别名，platform 是规范名（与 p3d 测试同款双名夹具）
 const unk4Account = "1"
 const unk4Conv = "conv_unk4"
@@ -26,7 +26,7 @@ func newUnknownAckHandler(t *testing.T) (*gorm.DB, *BridgeIngestHandler, string)
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	database, h, fixture := newCanonicalAckHandler(t, unk4Channel, "unknown-ack")
-	if err := database.Exec("DELETE FROM message_hub WHERE platform = ?", unk4Platform).Error; err != nil {
+	if err := database.Exec("DELETE FROM message_hub WHERE group_code = ?", unk4Platform).Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
 	h.ingress = service.NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
@@ -48,7 +48,7 @@ func doAckRequest(t *testing.T, h *BridgeIngestHandler, identifyCode, body strin
 func seedAckPendingRow(t *testing.T, h *BridgeIngestHandler, msgID string) {
 	t.Helper()
 	hub := &model.MessageHub{
-		Platform:       unk4Platform,
+		GroupCode:      unk4Platform,
 		AccountID:      unk4Account,
 		ConversationID: unk4Conv,
 		MsgID:          msgID,
@@ -70,7 +70,7 @@ func readAckRow(t *testing.T, db *gorm.DB, msgID string) (status, pushError stri
 	}
 	if err := db.Model(&model.MessageHub{}).
 		Select("status, push_error").
-		Where("platform = ? AND msg_id = ?", unk4Platform, msgID).
+		Where("group_code = ? AND msg_id = ?", unk4Platform, msgID).
 		Scan(&row).Error; err != nil {
 		t.Fatalf("回读 %s 失败: %v", msgID, err)
 	}

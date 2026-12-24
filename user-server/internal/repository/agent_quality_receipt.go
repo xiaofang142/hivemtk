@@ -28,7 +28,7 @@ func (r *AgentQualityReceiptRepository) RecordTx(ctx context.Context, tx *gorm.D
 	}
 	for index := range receipts {
 		receipt := &receipts[index]
-		if receipt.TenantID != tenantID || (receipt.HubID != 0 && receipt.HubID != hub.ID) || receipt.Platform != hub.Platform ||
+		if receipt.TenantID != tenantID || (receipt.HubID != 0 && receipt.HubID != hub.ID) || receipt.GroupCode != hub.GroupCode ||
 			(receipt.Module != "lead" && receipt.Module != "reply" && receipt.Module != "profile") ||
 			(receipt.Eligibility != "eligible" && receipt.Eligibility != "excluded" && receipt.Eligibility != "unknown") {
 			return ErrAgentQualityReceiptInvalid

@@ -96,14 +96,14 @@ func (e *SessionNotSendableError) Unwrap() error { return ErrSessionMessageRejec
 
 // CreateSessionRequest 创建会话请求
 type CreateSessionRequest struct {
-	Platform   model.Platform `json:"platform" binding:"required"`
-	AccountID  string         `json:"account_id" binding:"required"`
-	UserID     string         `json:"user_id" binding:"required"`
-	OneID      string         `json:"one_id"`
-	UserName   string         `json:"user_name"`
-	UserAvatar string         `json:"user_avatar"`
-	UserPhone  string         `json:"user_phone"`
-	UserEmail  string         `json:"user_email"`
+	GroupCode  string `json:"group_code" binding:"required"`
+	AccountID  string `json:"account_id" binding:"required"`
+	UserID     string `json:"user_id" binding:"required"`
+	OneID      string `json:"one_id"`
+	UserName   string `json:"user_name"`
+	UserAvatar string `json:"user_avatar"`
+	UserPhone  string `json:"user_phone"`
+	UserEmail  string `json:"user_email"`
 }
 
 // CreateSession 创建会话
@@ -121,7 +121,7 @@ func (s *CustomerSessionService) CreateSession(ctx context.Context, req *CreateS
 
 	session := &model.CustomerSession{
 		SessionID:  sessionID,
-		Platform:   req.Platform,
+		GroupCode:  req.GroupCode,
 		AccountID:  req.AccountID,
 		UserID:     req.UserID,
 		OneID:      req.OneID,
@@ -137,7 +137,7 @@ func (s *CustomerSessionService) CreateSession(ctx context.Context, req *CreateS
 		return nil, err
 	}
 
-	MaybeSendAwayReply(ctx, session.SessionID, session.SessionID, string(session.Platform), session.AccountID)
+	MaybeSendAwayReply(ctx, session.SessionID, session.SessionID, string(session.GroupCode), session.AccountID)
 
 	DispatchSessionEventAsync(ctx, RuleEventConversationCreated, session.SessionID, session)
 
@@ -319,7 +319,7 @@ func (s *CustomerSessionService) syncInboxPreview(ctx context.Context, session *
 		return
 	}
 	conv, err := s.inboxConvRepo.FindByPlatformAccountCustomer(
-		ctx, string(session.Platform), session.AccountID, session.UserID)
+		ctx, string(session.GroupCode), session.AccountID, session.UserID)
 	if err != nil || conv == nil {
 		return
 	}

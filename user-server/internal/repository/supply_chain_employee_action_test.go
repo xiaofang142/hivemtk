@@ -52,7 +52,7 @@ func TestSupplyChainEmployeeActionRepository_VisibleRevisionPairBinding(t *testi
 	if err := database.WithContext(ctx).Create(&model.SupplyChainAgent{ID: 74, TenantID: 73, Name: "employee-visible-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.WithContext(ctx).Create(&model.ChannelAccount{ID: 74, TenantID: 73, ChannelID: 1, Name: "employee-visible-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.WithContext(ctx).Create(&model.ChannelAccount{ID: 74, TenantID: 73, Name: "employee-visible-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.WithContext(ctx).Create(&model.SupplyChainAccountBinding{
@@ -149,7 +149,7 @@ func TestSupplyChainEmployeeActionRepository_RecordsDistinctImmutableEvents(t *t
 	if err := database.WithContext(ctx).Create(&model.SupplyChainAgent{ID: 73, TenantID: 73, Name: "employee-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.WithContext(ctx).Create(&model.ChannelAccount{ID: 73, TenantID: 73, ChannelID: 1, Name: "employee-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.WithContext(ctx).Create(&model.ChannelAccount{ID: 73, TenantID: 73, Name: "employee-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.WithContext(ctx).Create(&model.SupplyChainAccountBinding{

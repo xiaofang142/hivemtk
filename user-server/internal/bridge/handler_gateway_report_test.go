@@ -73,7 +73,7 @@ func TestGatewaySageXReport_DuplicateEventsUsePersistedInboxIdentity(t *testing.
 	}
 	ctx := tenant.WithTenantID(context.Background(), fixture.TenantID)
 	var persisted []model.MessageHub
-	if err := database.WithContext(ctx).Where("platform = ? AND account_id = ? AND msg_id = ?", "qq", fixture.AccountID, "same-notification").Find(&persisted).Error; err != nil {
+	if err := database.WithContext(ctx).Where("group_code = ? AND account_id = ? AND msg_id = ?", "sagex", fixture.AccountID, "same-notification").Find(&persisted).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(persisted) != 1 || persisted[0].Content != "hello" || persisted[0].Extra["sagex"] != true {
@@ -104,7 +104,7 @@ func TestGatewaySageXReport_ContentUsesCurrentInboxPolicy(t *testing.T) {
 			}
 			ctx := tenant.WithTenantID(context.Background(), fixture.TenantID)
 			var persisted []model.MessageHub
-			if err := database.WithContext(ctx).Where("platform = ? AND account_id = ? AND msg_id = ?", "personal_wx", fixture.AccountID, "content-policy").Find(&persisted).Error; err != nil {
+			if err := database.WithContext(ctx).Where("group_code = ? AND account_id = ? AND msg_id = ?", "sagex", fixture.AccountID, "content-policy").Find(&persisted).Error; err != nil {
 				t.Fatal(err)
 			}
 			if len(persisted) != contentCase.persistedRows {

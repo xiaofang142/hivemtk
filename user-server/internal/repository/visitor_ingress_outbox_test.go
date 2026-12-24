@@ -17,7 +17,7 @@ func visitorIngressOutboxTestEvent(eventID string) *model.MessageEvent {
 	return &model.MessageEvent{
 		EventID:        eventID,
 		SessionID:      "sess-outbox-1",
-		Channel:        string(model.PlatformWebEmbed),
+		GroupCode:      string(model.PlatformWebEmbed),
 		SenderID:       "visitor-1",
 		SenderName:     "访客",
 		SenderType:     "user",

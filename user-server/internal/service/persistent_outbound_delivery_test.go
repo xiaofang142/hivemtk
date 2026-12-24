@@ -34,14 +34,14 @@ func TestPersistentOutboundDelivery_UnavailableStoragePreservesQueue(t *testing.
 	row := seedDeliveryPage(t, db, ctx, "local-account", 1, "text")[0]
 	delivery := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db))
 
-	rows, err := delivery.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, time.Minute, 1)
+	rows, err := delivery.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, time.Minute, 1)
 	if len(rows) != 0 {
 		t.Fatalf("能力存储不可用时不得认领，实际 %v", rows)
 	}
 	requireSubmitDenial(t, err, "capability_storage_unavailable")
 	assertDeliveryRowUnchanged(t, db, ctx, row)
 
-	claimed, err := delivery.ClaimOutboundForPush(ctx, uint64(row.ID), row.Platform, row.AccountID, row.MsgType, time.Minute)
+	claimed, err := delivery.ClaimOutboundForPush(ctx, uint64(row.ID), row.GroupCode, row.AccountID, row.MsgType, time.Minute)
 	if claimed {
 		t.Fatal("能力存储不可用时不得认领推送")
 	}

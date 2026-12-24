@@ -74,10 +74,10 @@ func (s *InboxIngressService) authorizeNewOutboundRow(ctx context.Context, row *
 	tenantID, _ := tenant.FromContext(ctx)
 	if row.TenantID != 0 && row.TenantID != tenantID {
 		err := &capregistry.SubmissionDeniedError{ReasonCode: "tenant_binding_mismatch"}
-		logCapabilityDenial(ctx, "bridge_delivery", row.Platform, err)
+		logCapabilityDenial(ctx, "bridge_delivery", row.GroupCode, err)
 		return err
 	}
-	return authorizeBridgeForIngress(ctx, s, row.Platform, row.AccountID, row.MsgType)
+	return authorizeBridgeForIngress(ctx, s, row.GroupCode, row.AccountID, row.MsgType)
 }
 
 // The transaction reader reuses the page connection and locks the current authorization rows.
@@ -87,9 +87,9 @@ func (s *OutboundDeliveryService) authorizeRow(ctx context.Context, resolver cap
 		return &capregistry.SubmissionDeniedError{ReasonCode: "tenant_binding_mismatch"}
 	}
 	if s.authorizer != nil {
-		return s.authorizer(ctx, row.Platform, row.AccountID, row.MsgType, time.Now().UTC())
+		return s.authorizer(ctx, row.GroupCode, row.AccountID, row.MsgType, time.Now().UTC())
 	}
-	return authorizePersistentBridge(ctx, resolver, row.Platform, row.AccountID, row.MsgType)
+	return authorizePersistentBridge(ctx, resolver, row.GroupCode, row.AccountID, row.MsgType)
 }
 
 func isCapabilityStorageUnavailable(err error) bool {
@@ -141,11 +141,11 @@ func (s *OutboundDeliveryService) walkPages(ctx context.Context, page repository
 				if err := s.authorizeRow(ctx, resolver, &rows[i]); err != nil {
 					// A failed SQL read can abort the page transaction. Return before applying any claims.
 					if isCapabilityStorageUnavailable(err) {
-						firstDenial, deniedPlatform = err, rows[i].Platform
+						firstDenial, deniedPlatform = err, rows[i].GroupCode
 						return nil, err
 					}
 					if firstDenial == nil {
-						firstDenial, deniedPlatform = err, rows[i].Platform
+						firstDenial, deniedPlatform = err, rows[i].GroupCode
 					}
 					if cursorOnly {
 						break
@@ -190,7 +190,7 @@ func (s *OutboundDeliveryService) ClaimOutboundForPush(ctx context.Context, id u
 	var denial error
 	_, err := s.withCapabilityPage(ctx, repository.OutboundDeliveryPage{ID: id}, func(rows []model.MessageHub, reader repository.CapabilityEvidenceRepository) ([]uint, error) {
 		row := &rows[0]
-		if row.Platform != channel || row.AccountID != accountID || row.MsgType != msgType {
+		if normalizeServiceGroupCode(row.GroupCode) != normalizeServiceGroupCode(channel) || row.AccountID != accountID || row.MsgType != msgType {
 			denial = &capregistry.SubmissionDeniedError{ReasonCode: "delivery_binding_mismatch"}
 			return nil, nil
 		}

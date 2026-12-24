@@ -26,7 +26,7 @@ func (r *heartbeatFailingRepo) MarkVerifiedAccountOnline(context.Context, string
 }
 
 func TestHeartbeatRejectsUnresolvedIdentity(t *testing.T) {
-	w := runHeartbeatRequest(t, &BridgeIngestHandler{}, "", "personalwx", "unverified")
+	w := runHeartbeatRequest(t, &BridgeIngestHandler{}, "", "sagex", "unverified")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("unverified heartbeat returned %d: %s", w.Code, w.Body.String())
 	}
@@ -44,27 +44,27 @@ func TestHeartbeatProbeDoesNotClaimOnline(t *testing.T) {
 }
 
 func TestHeartbeatPropagatesOnlineWriteFailure(t *testing.T) {
-	_, handler, fixture := newCanonicalAckHandler(t, "personalwx", "heartbeat-failure")
+	_, handler, fixture := newCanonicalAckHandler(t, "sagex", "heartbeat-failure")
 	previous := GlobalBridgeAccountRepo
 	RegisterBridgeAccountRepo(&heartbeatFailingRepo{newRecordingBridgeAccountRepo()})
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })
-	w := runHeartbeatRequest(t, handler, fixture.Code, "personalwx", fixture.AccountID)
+	w := runHeartbeatRequest(t, handler, fixture.Code, "sagex", fixture.AccountID)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed online write returned %d: %s", w.Code, w.Body.String())
 	}
 }
 
 func TestHeartbeatRegistersVerifiedAccount(t *testing.T) {
-	db, handler, fixture := newCanonicalAckHandler(t, "personalwx", "heartbeat-first")
+	db, handler, fixture := newCanonicalAckHandler(t, "sagex", "heartbeat-first")
 	previous := GlobalBridgeAccountRepo
 	RegisterBridgeAccountRepo(NewBridgeAccountRepository(db))
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })
-	w := runHeartbeatRequest(t, handler, fixture.Code, "personalwx", fixture.AccountID)
+	w := runHeartbeatRequest(t, handler, fixture.Code, "sagex", fixture.AccountID)
 	if w.Code != http.StatusOK {
 		t.Fatalf("verified heartbeat returned %d: %s", w.Code, w.Body.String())
 	}
 	var account model.BridgeAccount
-	if err := db.Where("channel = ? AND account_id = ?", "personalwx", fixture.AccountID).First(&account).Error; err != nil {
+	if err := db.Where("group_code = ? AND account_id = ?", "sagex", fixture.AccountID).First(&account).Error; err != nil {
 		t.Fatalf("heartbeat acknowledged without account row: %v", err)
 	}
 	if account.Status != "online" || account.LastSyncAt == nil {
@@ -73,8 +73,8 @@ func TestHeartbeatRegistersVerifiedAccount(t *testing.T) {
 }
 
 func TestHeartbeatRejectsOtherAccount(t *testing.T) {
-	_, handler, fixture := newCanonicalAckHandler(t, "personalwx", "heartbeat-mismatch")
-	w := runHeartbeatRequest(t, handler, fixture.Code, "personalwx", "9999999")
+	_, handler, fixture := newCanonicalAckHandler(t, "sagex", "heartbeat-mismatch")
+	w := runHeartbeatRequest(t, handler, fixture.Code, "sagex", "9999999")
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("mismatched account returned %d: %s", w.Code, w.Body.String())
 	}
@@ -88,7 +88,7 @@ func TestHeartbeatRefreshesOnlyTheVerifiedTenantAccount(t *testing.T) {
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })
 	for _, tenantID := range []uint{baTenantA, baTenantB} {
 		account := model.BridgeAccount{
-			TenantID: tenantID, Channel: "douyin", AccountID: "shared", Status: "offline",
+			TenantID: tenantID, GroupCode: "douyin", AccountID: "shared", Status: "offline",
 			UserID: 17, AgentID: 23, AccountName: "already registered",
 		}
 		if err := database.WithContext(baCtx(tenantID)).Create(&account).Error; err != nil {
@@ -120,10 +120,10 @@ func TestHeartbeatRefreshesOnlyTheVerifiedTenantAccount(t *testing.T) {
 
 func TestTouchLastSyncRespectsDeadline(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.BridgeAccount{})
-	seedBridgeAccountRow(t, db, "personalwx", "deadline", "offline", nil)
+	seedBridgeAccountRow(t, db, "sagex", "deadline", "offline", nil)
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
-	if err := NewBridgeAccountRepository(db).TouchLastSync(ctx, "personalwx", "deadline"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := NewBridgeAccountRepository(db).TouchLastSync(ctx, "sagex", "deadline"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expired write context returned %v", err)
 	}
 }

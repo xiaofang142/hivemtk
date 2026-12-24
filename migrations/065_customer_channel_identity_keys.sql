@@ -28,7 +28,7 @@ UPDATE customer_channels SET channel_user_id = '' WHERE channel_user_id IS NULL;
 WITH ranked AS (
     SELECT id,
            row_number() OVER (
-               PARTITION BY tenant_id, channel, account_id, channel_user_id
+               PARTITION BY tenant_id, group_code, account_id, channel_user_id
                ORDER BY last_seen_at DESC NULLS LAST, id DESC
            ) AS rn
     FROM customer_channels
@@ -48,7 +48,7 @@ WHERE cc.id = r.id
 WITH ranked AS (
     SELECT id,
            row_number() OVER (
-               PARTITION BY tenant_id, one_id, channel, account_id
+               PARTITION BY tenant_id, one_id, group_code, account_id
                ORDER BY last_seen_at DESC NULLS LAST, id DESC
            ) AS rn
     FROM customer_channels
@@ -64,11 +64,11 @@ WHERE cc.id = r.id
 -- 3) 建索引（CONCURRENTLY：不锁写入）。两条都 IF NOT EXISTS，可重跑。
 -- ---------------------------------------------------------------------------
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_channel_identity
-    ON customer_channels (tenant_id, channel, account_id, channel_user_id)
+    ON customer_channels (tenant_id, group_code, account_id, channel_user_id)
     WHERE deleted_at IS NULL AND channel_user_id <> '';
 
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_oneid_channel_v2
-    ON customer_channels (tenant_id, one_id, channel, account_id)
+    ON customer_channels (tenant_id, one_id, group_code, account_id)
     WHERE deleted_at IS NULL;
 
 -- 4) 用新键替换旧键（旧 idx_oneid_channel 只有 (one_id, channel) —— 应用层 tenancyidx
@@ -85,7 +85,7 @@ SELECT count(*) FILTER (WHERE deleted_at IS NOT NULL) AS soft_deleted_total,
        count(*) FILTER (WHERE deleted_at IS NULL)     AS alive_total
 FROM customer_channels;
 
-SELECT tenant_id, channel, account_id, channel_user_id, count(*) AS dup_rows
+SELECT tenant_id, group_code, account_id, channel_user_id, count(*) AS dup_rows
 FROM customer_channels
 WHERE deleted_at IS NULL AND channel_user_id <> ''
 GROUP BY 1, 2, 3, 4
@@ -93,7 +93,7 @@ HAVING count(*) > 1
 ORDER BY dup_rows DESC
 LIMIT 10;
 
-SELECT tenant_id, one_id, channel, account_id, count(*) AS dup_rows
+SELECT tenant_id, one_id, group_code, account_id, count(*) AS dup_rows
 FROM customer_channels
 WHERE deleted_at IS NULL
 GROUP BY 1, 2, 3, 4

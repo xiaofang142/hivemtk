@@ -13,7 +13,7 @@ import (
 func TestReplyAuthorization_GatewayMentionWithoutGrantSkipsBusinessData(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
-	policy := model.AgentQualityPolicy{TenantID: 7519, AccountID: 1, Platform: "douyin", Module: "reply", AgentID: 8, Mode: "enforce", Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
+	policy := model.AgentQualityPolicy{TenantID: 7519, AccountID: 1, GroupCode: "douyin", Module: "reply", AgentID: 8, Mode: "enforce", Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestReplyAuthorization_GatewayMentionWithoutGrantSkipsBusinessData(t *testi
 		hubRepo: repository.NewMessageHubRepositoryWithDB(database), aiTrigger: trigger, replyAuthorization: authorization,
 		sharedBusinessForEvent: func(context.Context, *model.MessageEvent) SharedBusinessInput { reads++; return SharedBusinessInput{} },
 	}
-	event := &model.MessageEvent{Channel: "douyin", ConversationID: "conversation", EventID: "first", IsGroup: true, GroupID: "ungranted", SenderID: "member", Content: "@客服 部署报错怎么查", Extra: model.JSONMap{"ingress_entry": "gateway", "account_namespace": "channel", "account_id": "1", "ctx.mentioned": true}}
+	event := &model.MessageEvent{GroupCode: "douyin", ConversationID: "conversation", EventID: "first", IsGroup: true, GroupID: "ungranted", SenderID: "member", Content: "@客服 部署报错怎么查", Extra: model.JSONMap{"ingress_entry": "gateway", "account_namespace": "channel", "account_id": "1", "ctx.mentioned": true}}
 	got := ingress.attemptAITrigger(ctx, event, event.EventID)
 	if got != aiTriggerPolicyDenied || reads != 0 || trigger.called != 0 {
 		t.Fatalf("未授权点名必须在加载资料前沉默，实际决策 %v 资料 %d 模型 %d", got, reads, trigger.called)

@@ -41,7 +41,7 @@ func lockProfileSubjectProgress(tx *gorm.DB, tenantID uint, batch *model.Profile
 	err := tx.Where("tenant_id = ? AND stream_key = ?", tenantID, batch.SubjectKey).First(&progress).Error
 	if err == gorm.ErrRecordNotFound {
 		progress = model.ProfileSubjectProgress{
-			TenantID: tenantID, StreamKey: batch.SubjectKey, Platform: batch.Platform,
+			TenantID: tenantID, StreamKey: batch.SubjectKey, GroupCode: batch.GroupCode,
 			AccountRef: batch.AccountRef, IsGroup: batch.IsGroup, GroupID: batch.GroupID,
 			ConversationID: batch.ConversationID, SenderID: batch.SenderID,
 			CreatedAt: now, UpdatedAt: now,

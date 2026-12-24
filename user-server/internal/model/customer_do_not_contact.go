@@ -38,10 +38,8 @@ type CustomerDoNotContact struct {
 
 	ID uint `gorm:"primarykey" json:"id"`
 	// OneID 客户聚合键（customer.unified_id）
-	OneID string `gorm:"type:varchar(128);uniqueIndex:idx_dnc_one_channel,priority:1;not null" json:"one_id"`
-	// Channel 渠道；空串表示全渠道退订（全局标志位）
-	Channel   string `gorm:"type:varchar(32);uniqueIndex:idx_dnc_one_channel,priority:2;not null;default:''" json:"channel"`
-	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	OneID     string `gorm:"type:varchar(128);uniqueIndex:idx_dnc_one_channel,priority:1;not null" json:"one_id"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:idx_dnc_one_channel,priority:2" json:"group_code"`
 	// Source 退订来源：sms_keyword / webhook / import / manual
 	Source string `gorm:"type:varchar(32);not null;default:'manual'" json:"source"`
 	// CreatedAt 标志位写入时间（审计留痕）

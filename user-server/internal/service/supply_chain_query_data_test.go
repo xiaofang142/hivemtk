@@ -172,7 +172,7 @@ func createSupplyChainQueryFixture(t *testing.T, database *gorm.DB) {
 			hubCtx = ctx72
 		}
 		mustCreate(hubCtx, &model.MessageHub{
-			ID: hubID, TenantID: hubTenantID, Platform: "wecom", MsgID: fmt.Sprintf("query-hub-%d", hubID),
+			ID: hubID, TenantID: hubTenantID, GroupCode: "wecom", MsgID: fmt.Sprintf("query-hub-%d", hubID),
 			Direction: "inbound", AccountID: "account-a", Status: "received", MsgType: "text",
 			ConversationID: fmt.Sprintf("query-hub-conv-%d", hubID), SenderName: hubName, SentAt: occurred,
 		})
@@ -186,7 +186,7 @@ func createSupplyChainQueryFixture(t *testing.T, database *gorm.DB) {
 		Status: model.SupplyChainStatusActive, EffectiveAt: &scopeEffective,
 	})
 	mustCreate(ctx71, &model.SupplyChainAgent{ID: 71, TenantID: 71, Name: "query-agent", Status: model.SupplyChainStatusActive, Version: 1})
-	mustCreate(ctx71, &model.ChannelAccount{ID: 10, TenantID: 71, ChannelID: 1, Name: "query-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(ctx71, &model.ChannelAccount{ID: 10, TenantID: 71, Name: "query-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
 	mustCreate(ctx71, &model.SupplyChainAccountBinding{
 		TenantID: 71, ChannelAccountID: "10", AgentID: 71,
 		AccountGroupID: "query-group", AccountGroupVersion: 1, Enabled: true, Version: 1,
@@ -584,8 +584,8 @@ func TestSupplyChainQueryDataProviderRoleFilterAndAccountNames(t *testing.T) {
 			t.Fatalf("seed account-name fixture: %v", err)
 		}
 	}
-	mustCreate(&model.ChannelAccount{ID: 47, TenantID: tenantID, ChannelID: 1, Name: "家教-家长-林", Type: "dm", Status: 1, IdentifyCode: "alias-test-47", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
-	mustCreate(&model.ChannelAccount{ID: 49, TenantID: tenantID, ChannelID: 1, Name: "家教-机构-吴", Type: "dm", Status: 1, IdentifyCode: "alias-test-49", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(&model.ChannelAccount{ID: 47, TenantID: tenantID, Name: "家教-家长-林", Type: "dm", Status: 1, IdentifyCode: "alias-test-47", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
+	mustCreate(&model.ChannelAccount{ID: 49, TenantID: tenantID, Name: "家教-机构-吴", Type: "dm", Status: 1, IdentifyCode: "alias-test-49", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}})
 	mustCreate(&model.Customer{TenantID: tenantID, ID: "alias-buyer", UnifiedID: "alias:buyer", Name: "家长客户", SourceAccountID: "47"})
 	mustCreate(&model.Customer{TenantID: tenantID, ID: "alias-seller", UnifiedID: "alias:seller", Name: "机构客户", SourceAccountID: "49"})
 	mustCreate(&model.SupplyChainItem{ID: "alias-buyer-item", TenantID: tenantID, CustomerID: "alias-buyer", Role: model.SupplyChainRoleBuyer, SourceAccountID: "47", Status: model.SupplyChainStatusActive, CurrentRevision: 1, SubstantiveRevision: 1})

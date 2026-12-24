@@ -18,7 +18,7 @@ func TestEnsureCustomerFromHub_CreatesBridgeCustomer(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 1)
 	msg := &model.MessageHub{
 		TenantID:       1,
-		Platform:       "tiktok",
+		GroupCode:      "tiktok",
 		AccountID:      "1",
 		ConversationID: "conv-1",
 		MsgID:          "msg-1",
@@ -50,8 +50,8 @@ func TestEnsureCustomerFromHub_SkipsNonInboundAndGroups(t *testing.T) {
 
 	// 出站与系统事件仍然不建档：它们不是客户发言。
 	for _, msg := range []*model.MessageHub{
-		{Platform: "tiktok", AccountID: "1", Direction: "outbound", SenderID: "u1"},
-		{Platform: "tiktok", AccountID: "1", Direction: "inbound", SenderID: "u3", Extra: model.JSONMap{"sender_type": "system"}},
+		{GroupCode: "tiktok", AccountID: "1", Direction: "outbound", SenderID: "u1"},
+		{GroupCode: "tiktok", AccountID: "1", Direction: "inbound", SenderID: "u3", Extra: model.JSONMap{"sender_type": "system"}},
 	} {
 		svc.ensureCustomerFromHub(ctx, msg)
 	}
@@ -64,7 +64,7 @@ func TestEnsureCustomerFromHub_SkipsNonInboundAndGroups(t *testing.T) {
 	}
 
 	// 群聊发言人是独立客户：群本身不是自然人，发言成员才是。
-	groupMsg := &model.MessageHub{TenantID: 1, Platform: "tiktok", AccountID: "1", Direction: "inbound",
+	groupMsg := &model.MessageHub{TenantID: 1, GroupCode: "tiktok", AccountID: "1", Direction: "inbound",
 		SenderID: "u2", SenderName: "群成员甲", IsGroup: true, GroupID: "g-1",
 		Extra: model.JSONMap{"group_name": "成都钓鱼交流群"}}
 	svc.ensureCustomerFromHub(ctx, groupMsg)
@@ -86,7 +86,7 @@ func TestEnsureCustomerFromHub_WebEmbedUsesVisitorKey(t *testing.T) {
 	svc := &InboxService{customerRepo: repository.NewCustomerRepository()}
 	ctx := tenant.OnlyTenant(context.Background(), 1)
 	svc.ensureCustomerFromHub(ctx, &model.MessageHub{
-		TenantID: 1, Platform: "web_embed", AccountID: "channel-1", Direction: "inbound",
+		TenantID: 1, GroupCode: "web_embed", AccountID: "channel-1", Direction: "inbound",
 		SenderID: "visitor-1", SenderName: "访客", ConversationID: "sess-1",
 	})
 	var got model.Customer
@@ -99,7 +99,7 @@ func TestInboxRecordOutbound(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.InboxConversation{})
 	repo := repository.NewInboxConversationRepositoryWithDB(database)
 	conv := &model.InboxConversation{
-		Platform: "web_embed", AccountID: "ch1", CustomerID: "u1", ConversationID: "s1",
+		GroupCode: "web_embed", AccountID: "ch1", CustomerID: "u1", ConversationID: "s1",
 		LastMessagePreview: "客户提问", LastMessageFrom: "customer", TotalCount: 1, UnreadCount: 1,
 	}
 	if err := repo.Create(context.Background(), conv); err != nil {
