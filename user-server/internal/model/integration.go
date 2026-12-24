@@ -234,6 +234,7 @@ type WebhookEvent struct {
 
 	ID          uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform    string     `gorm:"type:varchar(50);index" json:"platform"`
+	GroupCode   string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	EventID     string     `gorm:"type:varchar(100);unique" json:"event_id"`
 	EventType   string     `gorm:"type:varchar(50)" json:"event_type"`
 	AccountID   string     `gorm:"type:varchar(100);default:''" json:"account_id"`

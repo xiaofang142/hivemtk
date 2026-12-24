@@ -45,6 +45,7 @@ type ChannelAgentBinding struct {
 
 	ID          uint   `gorm:"primaryKey;autoIncrement" json:"id"`
 	ChannelType string `gorm:"type:varchar(32);not null;index" json:"channel_type"`
+	GroupCode   string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID   string `gorm:"type:varchar(64);not null;index" json:"account_id"`
 	ChatID      string `gorm:"type:varchar(64);index" json:"chat_id,omitempty"` // 群组/会话 ID（Telegram chat_id / Slack channel_id），NULL=account 级默认
 	ChatType    string `gorm:"type:varchar(16)" json:"chat_type,omitempty"`     // group | dm | thread

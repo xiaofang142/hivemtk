@@ -11,6 +11,7 @@ type DelayedOutboundReply struct {
 
 	ID             uint   `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform       string `gorm:"type:varchar(30);index" json:"platform"`
+	GroupCode      string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID      string `gorm:"type:varchar(64)" json:"account_id"`
 	ConversationID string `gorm:"type:varchar(128);index" json:"conversation_id"`
 	SenderID       string `gorm:"type:varchar(128)" json:"sender_id"`
