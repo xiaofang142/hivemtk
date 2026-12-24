@@ -48,7 +48,7 @@ func (r *bridgeAccountTenantRepo) ResolveTenantID(ctx context.Context, channel, 
 	if err := r.db.WithContext(tenant.WithSystemScope(ctx)).
 		Model(&model.BridgeAccount{}).
 		Distinct("tenant_id").
-		Where("channel = ? AND account_id = ?", channel, accountID).
+		Scopes(legacyColumnGroupScope("channel", channel)).Where("account_id = ?", accountID).
 		Limit(2).
 		Find(&rows).Error; err != nil {
 		return 0, err

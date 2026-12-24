@@ -92,11 +92,7 @@ func (r *BridgeOfflineReplayRepository) ListPendingDelayedOutbound(ctx context.C
 		return nil, err
 	}
 	tenantID := tenant.WriteTenantID(ctx)
-	q := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.DelayedOutboundReply{}).
-		Where("tenant_id = ?", tenantID).
-		Where("platform = ? AND account_id = ? AND status = ? AND send_at <= ?",
-			platform, accountID, model.DelayedStatusPending, time.Now()).
-		Order("send_at ASC")
+	q := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.DelayedOutboundReply{}).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND status = ? AND send_at <= ?", tenantID, accountID, model.DelayedStatusPending, time.Now()).Order("send_at ASC")
 	q = q.Limit(clampBatchLimit(limit))
 	var msgs []DelayedOutboundRow
 	err := q.Find(&msgs).Error
@@ -188,16 +184,18 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 	if limit <= 0 || limit > 5000 {
 		limit = 1000
 	}
-	pairs := make([]string, 0, len(groups))
-	pairArgs := make([]any, 0, len(groups)*2)
+	pairConds := make([]string, 0, len(groups))
+	pairArgs := make([]any, 0, len(groups)*3)
 	for _, g := range groups {
 		if g.Platform == "" || g.AccountID == "" {
 			continue
 		}
-		pairs = append(pairs, "(?, ?)")
-		pairArgs = append(pairArgs, g.Platform, g.AccountID)
+		scopeSQL, scopeArgs := messageHubGroupScopeSQL("m", g.Platform)
+		pairConds = append(pairConds, "("+scopeSQL+" AND m.account_id = ?)")
+		pairArgs = append(pairArgs, scopeArgs...)
+		pairArgs = append(pairArgs, g.AccountID)
 	}
-	if len(pairs) == 0 {
+	if len(pairConds) == 0 {
 		return 0, nil
 	}
 	secs := int64(ttl.Seconds())
@@ -205,10 +203,6 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 	// 依赖 (platform, account_id) 成对匹配：不能拆成两个 IN 列表，那样 A 渠道 + B 账号的
 	// 组合也会被选中，等于跨渠道误烧。
 	// 事务内同谓词取号再按 id 更新：外连接可空侧不接受 FOR UPDATE，互斥由 UPDATE 行锁承担。
-	pairConds := make([]string, 0, len(pairs))
-	for range pairs {
-		pairConds = append(pairConds, "(m.platform = ? AND m.account_id = ?)")
-	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ids []uint
 		if err := tx.Table("message_hub m").
