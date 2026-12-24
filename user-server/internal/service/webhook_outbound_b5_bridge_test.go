@@ -45,8 +45,25 @@ func init() {
 func setupBridgeOutboxForTest(t *testing.T, names ...string) {
 	t.Helper()
 	prev := BridgeOutboxChannels()
+	prevGroups := BridgeOutboxGroups()
 	SetBridgeOutboxChannels(names)
-	t.Cleanup(func() { SetBridgeOutboxChannels(prev) })
+	replaceBridgeOutboxGroupsForTest(nil)
+	t.Cleanup(func() {
+		SetBridgeOutboxChannels(prev)
+		replaceBridgeOutboxGroupsForTest(prevGroups)
+	})
+}
+
+func replaceBridgeOutboxGroupsForTest(codes []string) {
+	groups := make(map[string]struct{}, len(codes))
+	for _, code := range codes {
+		if code != "" {
+			groups[code] = struct{}{}
+		}
+	}
+	bridgeOutboxMu.Lock()
+	bridgeOutboxGroups = groups
+	bridgeOutboxMu.Unlock()
 }
 
 // TestBridgeOutboxCapability_QueryDrivenSeam 出站识别必须纯查询驱动：

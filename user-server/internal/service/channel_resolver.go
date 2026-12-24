@@ -653,8 +653,8 @@ func ResolvedAccountMatchesWebhookChannel(resolved *ResolvedChannelAccount, chan
 		return false
 	}
 	target := strings.TrimSpace(string(channel))
-	if strings.TrimSpace(resolved.ChannelCode) != "" && strings.EqualFold(strings.TrimSpace(resolved.ChannelCode), target) {
-		return true
+	if code := strings.TrimSpace(resolved.ChannelCode); code != "" {
+		return strings.EqualFold(code, target)
 	}
 	groupCode := strings.ToLower(strings.TrimSpace(resolved.GroupCode))
 	if groupCode == "" {
