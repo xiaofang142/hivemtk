@@ -6,6 +6,7 @@ import i18n from '@/i18n'
 import ChannelManage from '@/views/channels/channel-manage.vue'
 import IdentifyCodeManage from '@/views/channels/identify-code-manage.vue'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode'
+import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
 import { settle } from './settle-helper'
 
@@ -13,6 +14,7 @@ const groupApi = vi.hoisted(() => ({ listChannelGroups: vi.fn() }))
 
 vi.mock('@/api/channelGroup', () => ({ listChannelGroups: groupApi.listChannelGroups, listChannelGroupOptions: vi.fn() }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { list: vi.fn() } }))
+vi.mock('@/api/channelAccount', () => ({ default: { listChannels: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: vi.fn(), getEdition: vi.fn() } }))
 vi.mock('@/stores/permission', () => ({ usePermissionStore: () => ({ isAdmin: true }) }))
 
@@ -31,6 +33,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   i18n.global.locale.value = 'zh'
   groupApi.listChannelGroups.mockResolvedValue({ list: groups })
+  channelAccountApi.listChannels.mockResolvedValue([])
   channelCatalogApi.catalog.mockResolvedValue({ channels, accounts })
   channelCatalogApi.getEdition.mockResolvedValue({ effective: 'opensource', source: 'default' })
 })

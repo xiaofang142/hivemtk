@@ -422,9 +422,8 @@ async function dropOne(row) {
   await load()
 }
 
-onMounted(() => {
-  catalog.ensure()
-  channelGroups.ensure()
+onMounted(async () => {
+  await Promise.all([catalog.ensure(), channelGroups.ensure()])
   load()
   timer = setInterval(load, REFRESH_MS)
 })
