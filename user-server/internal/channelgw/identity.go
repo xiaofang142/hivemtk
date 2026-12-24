@@ -11,7 +11,8 @@ package channelgw
 type BoundIdentity struct {
 	TenantID uint
 	// Channel 是 NormalizeChannel 之后的规范渠道名。
-	Channel string
+	Channel   string
+	GroupCode string
 	// AccountID 是内部账号行 ID 的十进制串（唯一认领键）。
 	AccountID string
 	// AccountRef 是自报、并经绑定器验证指向同一账号行的原文。

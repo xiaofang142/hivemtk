@@ -152,7 +152,7 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "account_id required (or provide X-Channel-Identify-Code)"})
 		return
 	}
-	if channel != "" && !IsBridgeChannel(channel) {
+	if channel != "" && !IsBridgeOutboundChannel(channel) {
 		bridgeOutboxError("unsupported_channel")
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "unsupported bridge channel"})
 		return

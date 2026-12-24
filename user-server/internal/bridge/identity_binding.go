@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/channelgw"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
@@ -135,8 +136,11 @@ func BridgeRequestIdentity(r *http.Request, channel, accountID string) (context.
 	if canonicalChannel == "" {
 		return rctx, nil, ErrBridgeIdentityUnavailable
 	}
-	// 识别码只在它自己的渠道内授权；渠道不一致不再当作"客户端提示"。
-	if normChannel != "" && canonicalChannel != normChannel {
+	groupCode := strings.ToLower(strings.TrimSpace(identity.GroupCode))
+	legacyGroup, legacyMatched := channelgroup.ResolveLegacyChannelGroupCode(normChannel)
+	channelMatches := normChannel == "" || canonicalChannel == normChannel ||
+		(groupCode != "" && (normChannel == NormalizeBridgeChannel(groupCode) || legacyMatched && legacyGroup == groupCode))
+	if !channelMatches {
 		return rctx, nil, ErrBridgeIdentityMismatch
 	}
 	// 规范键必须是内部账号行 ID 的十进制串：识别码解析不出账号行时宁可不放行，
@@ -147,6 +151,7 @@ func BridgeRequestIdentity(r *http.Request, channel, accountID string) (context.
 	return ctx2, &channelgw.BoundIdentity{
 		TenantID:   identity.TenantID,
 		Channel:    canonicalChannel,
+		GroupCode:  groupCode,
 		AccountID:  identity.AccountID,
 		AccountRef: assertedAccount,
 	}, nil
@@ -175,6 +180,7 @@ func BindBridgeRequestIdentity(c *gin.Context, channel, accountID string) (strin
 	setBridgeIdentity(c, &BridgeResolvedIdentity{
 		TenantID:     identity.TenantID,
 		Channel:      identity.Channel,
+		GroupCode:    identity.GroupCode,
 		AccountID:    identity.AccountID,
 		IdentifyCode: strings.TrimSpace(bridgeIdentifyHintFromRequest(c.Request)),
 	})

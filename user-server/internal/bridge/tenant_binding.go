@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -55,6 +56,7 @@ type BridgeResolvedIdentity struct {
 	TenantID     uint
 	Channel      string
 	AccountID    string
+	GroupCode    string
 	IdentifyCode string
 	// ClientSource 仅由已验证账号所属渠道派生，不接受请求中的来源声明。
 	ClientSource string
@@ -161,6 +163,11 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		}
 	}
 
+	resolvedGroup := strings.ToLower(strings.TrimSpace(resolved.GroupCode))
+	if resolvedGroup == "" && resolved.ChannelCode != "" {
+		resolvedGroup = channelgroup.LegacyChannelGroupCode(resolved.ChannelCode)
+	}
+	groupOnly := resolved.ChannelCode == "" && resolved.ChannelID == 0 && resolvedGroup != ""
 	resolvedChannel := NormalizeBridgeChannel(resolved.ChannelCode)
 	resolvedAccountID := ""
 	if resolved.AccountID > 0 {
@@ -169,8 +176,11 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 	if resolvedChannel == "" && resolved.ChannelID > 0 {
 		resolvedChannel = NormalizeBridgeChannel(fmt.Sprintf("channel-%d", resolved.ChannelID))
 	}
+	if groupOnly {
+		resolvedChannel = NormalizeBridgeChannel(resolvedGroup)
+	}
 	clientSource := ""
-	if resolvedChannel == "sagex" || resolvedChannel == fmt.Sprintf("sagex-t%d", resolved.TenantID) {
+	if !groupOnly && (resolvedChannel == "sagex" || resolvedChannel == fmt.Sprintf("sagex-t%d", resolved.TenantID)) {
 		clientSource = "sagex"
 		// 历史 SageX 绑定只证明租户和账号；同一服务会上报 QQ、个人微信。
 		// 必须使用每条消息的真实平台，不能把服务编码写成渠道。
@@ -182,7 +192,7 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		default:
 			return rctx, false, nil, ErrBridgeTenantUnresolved
 		}
-	} else if channel != "" {
+	} else if channel != "" && !groupOnly {
 		normReq := NormalizeBridgeChannel(channel)
 		if normReq != resolvedChannel && channel != strconv.FormatUint(uint64(resolved.ChannelID), 10) {
 			// identify_code is authoritative; request channel may be a client hint (e.g. wechat/qq).
@@ -214,7 +224,7 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 			}
 		}
 	}
-	id := &BridgeResolvedIdentity{TenantID: resolved.TenantID, Channel: resolvedChannel, AccountID: resolvedAccountID, IdentifyCode: resolved.IdentifyCode, ClientSource: clientSource}
+	id := &BridgeResolvedIdentity{TenantID: resolved.TenantID, Channel: resolvedChannel, AccountID: resolvedAccountID, GroupCode: resolvedGroup, IdentifyCode: resolved.IdentifyCode, ClientSource: clientSource}
 	if !tenant.IsMultiTenant() {
 		return rctx, false, id, nil
 	}
@@ -295,6 +305,7 @@ func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context
 	return ctx2, &channelgw.BoundIdentity{
 		TenantID:   identity.TenantID,
 		Channel:    identity.Channel,
+		GroupCode:  identity.GroupCode,
 		AccountID:  identity.AccountID,
 		AccountRef: accountRef,
 	}, nil

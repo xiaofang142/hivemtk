@@ -37,3 +37,12 @@ func NormalizeBridgeChannel(ch string) string {
 func IsBridgeChannel(ch string) bool {
 	return gw.Default.IsChannel(gw.NormalizeChannel(ch))
 }
+
+func IsBridgeOutboundChannel(ch string) bool {
+	normalized := gw.NormalizeChannel(ch)
+	if gw.Default.IsChannel(normalized) {
+		return true
+	}
+	group, ok := gw.Default.GroupSpec(normalized)
+	return ok && group.OutboundPath == gw.OutboundPathBridgeOutbox
+}
