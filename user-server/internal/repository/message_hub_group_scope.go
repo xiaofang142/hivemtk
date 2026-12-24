@@ -58,3 +58,18 @@ func legacyColumnGroupScope(column, channel string) func(*gorm.DB) *gorm.DB {
 		return applyLegacyColumnGroupScope(q, column, channel)
 	}
 }
+
+func messageHubGroupScopeSQL(alias, channel string) (string, []any) {
+	column := func(name string) string {
+		if alias == "" {
+			return name
+		}
+		return alias + "." + name
+	}
+	normalized := strings.ToLower(strings.TrimSpace(channel))
+	groupCode := channelgroup.LegacyChannelGroupCode(normalized)
+	if normalized == groupCode {
+		return "(" + column("group_code") + " = ? OR (" + column("group_code") + " = '' AND " + column("platform") + " = ?))", []any{groupCode, normalized}
+	}
+	return "((" + column("group_code") + " = ? AND " + column("platform") + " = ?) OR (" + column("group_code") + " = '' AND " + column("platform") + " = ?))", []any{groupCode, normalized, normalized}
+}
