@@ -209,10 +209,25 @@ var legacyChannelGroupCodes = map[string]string{
 	"card":            CodeCard,
 }
 
-func LegacyChannelGroupCode(channelCode string) string {
+func ResolveLegacyChannelGroupCode(channelCode string) (string, bool) {
 	code := strings.ToLower(strings.TrimSpace(channelCode))
-	if mapped, ok := legacyChannelGroupCodes[code]; ok {
+	mapped, ok := legacyChannelGroupCodes[code]
+	return mapped, ok
+}
+
+func LegacyChannelGroupCode(channelCode string) string {
+	if mapped, ok := ResolveLegacyChannelGroupCode(channelCode); ok {
 		return mapped
 	}
 	return CodeCustom
+}
+
+func KnownGroupCode(code string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	for _, seed := range InitialSeeds() {
+		if seed.Code == normalized {
+			return true
+		}
+	}
+	return false
 }

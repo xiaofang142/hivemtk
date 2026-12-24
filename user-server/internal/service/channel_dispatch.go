@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
@@ -23,6 +24,7 @@ type ChannelDispatchService struct {
 	channelRepo repository.ChannelRepository
 	convRepo    ChannelDispatchConversationReader
 	accRepo     repository.ChannelAccountRepository
+	groupRepo   repository.ChannelGroupRepository
 	// gate CH-05/CH-10：真实运行入口的启停闸门。
 	// 默认生产构造注入「行状态闸门」（渠道主表 + 账号状态）；需要租户 KV 启停
 	// 的入口用 WithGate 显式注入完整 RequireRunnable 口径（见 channelRowStatusGate 注释）。
@@ -86,12 +88,14 @@ type ChannelDispatchConversationReader interface {
 func NewChannelDispatchService() *ChannelDispatchService {
 	chRepo := repository.NewChannelRepository()
 	accRepo := repository.NewChannelAccountRepository()
-	return NewChannelDispatchServiceWithGate(
+	svc := NewChannelDispatchServiceWithGate(
 		chRepo,
 		repository.NewInboxConversationRepository(),
 		accRepo,
 		&channelRowStatusGate{reader: NewChannelStatusReader(chRepo, accRepo)},
 	)
+	svc.groupRepo = repository.NewChannelGroupRepository()
+	return svc
 }
 
 // NewChannelDispatchServiceWithRepos 用显式仓储构造（装配点/测试用）。
@@ -115,6 +119,7 @@ func NewChannelDispatchServiceWithGate(
 		channelRepo: channelRepo,
 		convRepo:    convRepo,
 		accRepo:     accRepo,
+		groupRepo:   repository.NewChannelGroupRepository(),
 		gate:        gate,
 	}
 }
@@ -259,9 +264,42 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 
 // ResolveExplicitOutboundAccount 解析出站账号：只有空账号允许自动分派；bridge 显式账号
 // 必须精确命中租户内启用账号与渠道，任何无效或仓储错误都原样返回，绝不退化为其他账号。
+func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Context, acc *model.ChannelAccount, channel string) (string, error) {
+	if acc == nil || acc.Status != 1 {
+		return "", fmt.Errorf("explicit outbound account is disabled")
+	}
+	groupCode := strings.ToLower(strings.TrimSpace(acc.GroupCode))
+	if groupCode == "" || !channelgroup.KnownGroupCode(groupCode) {
+		return "", fmt.Errorf("explicit outbound account %d has no valid group", acc.ID)
+	}
+	requested := strings.ToLower(strings.TrimSpace(channel))
+	mapped, legacy := channelgroup.ResolveLegacyChannelGroupCode(requested)
+	if requested != groupCode && (!legacy || mapped != groupCode) {
+		return "", fmt.Errorf("explicit outbound account %d group mismatch: account=%s requested=%s", acc.ID, groupCode, channel)
+	}
+	if s.groupRepo != nil && s.groupRepo.Available() {
+		group, err := s.groupRepo.GetByCode(ctx, groupCode)
+		if err != nil {
+			return "", fmt.Errorf("query explicit outbound group: %w", err)
+		}
+		if group == nil || !group.Enabled {
+			return "", fmt.Errorf("explicit outbound account %d group %s not found or disabled", acc.ID, groupCode)
+		}
+	}
+	return strconv.FormatUint(uint64(acc.ID), 10), nil
+}
+
 func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Context, tenantID uint, channel, accountID string) (string, error) {
 	accountID = strings.TrimSpace(accountID)
 	if !isBridgeOutboundChannel(WebhookChannel(channel)) {
+		requested := strings.ToLower(strings.TrimSpace(channel))
+		if channelgroup.KnownGroupCode(requested) && s != nil && s.accRepo != nil && s.accRepo.Available() && accountID != "" {
+			if id, err := strconv.ParseUint(accountID, 10, 32); err == nil && id > 0 {
+				if acc, err := s.accRepo.GetByID(ctx, tenantID, uint(id)); err == nil && acc != nil && acc.ChannelID == 0 && strings.TrimSpace(acc.GroupCode) != "" {
+					return s.resolveGroupOnlyOutboundAccount(ctx, acc, channel)
+				}
+			}
+		}
 		return accountID, nil
 	}
 	if s == nil || s.accRepo == nil || s.channelRepo == nil {
@@ -307,6 +345,9 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 	if acc.Status != 1 {
 		return "", fmt.Errorf("explicit outbound account %s is disabled", accountID)
 	}
+	if acc.ChannelID == 0 {
+		return s.resolveGroupOnlyOutboundAccount(ctx, acc, channel)
+	}
 	ch, err := s.channelRepo.GetByID(ctx, tenantID, acc.ChannelID)
 	if err != nil {
 		return "", fmt.Errorf("query explicit outbound channel: %w", err)
@@ -325,7 +366,18 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 		return "", fmt.Errorf("explicit outbound channel %d not found or disabled by edition", acc.ChannelID)
 	}
 	requested := strings.TrimSpace(channel)
-	if !strings.EqualFold(strings.TrimSpace(ch.Code), requested) && strconv.FormatUint(uint64(ch.ID), 10) != requested {
+	matchesRequested := strings.EqualFold(strings.TrimSpace(ch.Code), requested) || strconv.FormatUint(uint64(ch.ID), 10) == requested
+	if !matchesRequested {
+		requestedCode := strings.ToLower(strings.TrimSpace(requested))
+		channelGroup := channelgroup.LegacyChannelGroupCode(ch.Code)
+		mapped, legacy := channelgroup.ResolveLegacyChannelGroupCode(requestedCode)
+		if channelgroup.KnownGroupCode(requestedCode) && requestedCode == channelGroup {
+			matchesRequested = true
+		} else if legacy && mapped == channelGroup {
+			matchesRequested = true
+		}
+	}
+	if !matchesRequested {
 		return "", fmt.Errorf("explicit outbound account %s channel mismatch: account=%s requested=%s", accountID, ch.Code, requested)
 	}
 	// CH-05/CH-10：显式账号也要过运行闸门（默认渠道主表 + 账号状态；显式

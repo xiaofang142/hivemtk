@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 // OutboundRequest 是一条出站投递的全部输入。
@@ -65,6 +66,7 @@ type OutboundSenderFactory func(svc *WebhookService) channelSender
 var (
 	outboundSenderFactoriesMu sync.RWMutex
 	outboundSenderFactories   = map[WebhookChannel]OutboundSenderFactory{}
+	groupSenderFactories      = map[string]OutboundSenderFactory{}
 )
 
 // RegisterChannelSender 登记一个渠道 sender 工厂。空渠道或重复登记直接 panic——
@@ -82,6 +84,11 @@ func RegisterChannelSender(ch WebhookChannel, f OutboundSenderFactory) {
 		panic("service: duplicate outbound sender registration for channel " + string(ch))
 	}
 	outboundSenderFactories[ch] = f
+	if groupCode, ok := channelgroup.ResolveLegacyChannelGroupCode(string(ch)); ok {
+		if _, exists := groupSenderFactories[groupCode]; !exists {
+			groupSenderFactories[groupCode] = f
+		}
+	}
 }
 
 // RegisteredSenderChannels 返回已登记 sender 的渠道（升序），供文档与 parity 测试使用。
@@ -103,8 +110,39 @@ func outboundSenderFactoryOf(ch WebhookChannel) (OutboundSenderFactory, bool) {
 	return f, ok
 }
 
-// isBridgeOutboundChannel 是出站链路判断 bridge 能力的唯一 registry-owned 入口。
+func groupSenderFactoryOf(groupCode string) (OutboundSenderFactory, bool) {
+	outboundSenderFactoriesMu.RLock()
+	defer outboundSenderFactoriesMu.RUnlock()
+	f, ok := groupSenderFactories[groupCode]
+	return f, ok
+}
+
+func RegisteredGroupSenderCodes() []string {
+	outboundSenderFactoriesMu.RLock()
+	defer outboundSenderFactoriesMu.RUnlock()
+	codes := make([]string, 0, len(groupSenderFactories))
+	for code := range groupSenderFactories {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	return codes
+}
+
+func outboundGroupCodeOf(channel WebhookChannel) string {
+	raw := string(channel)
+	if channelgroup.KnownGroupCode(raw) {
+		return raw
+	}
+	if code, ok := channelgroup.ResolveLegacyChannelGroupCode(raw); ok {
+		return code
+	}
+	return ""
+}
+
 func isBridgeOutboundChannel(ch WebhookChannel) bool {
+	if groupCode := outboundGroupCodeOf(ch); groupCode != "" && groupBridgeOutboxCapable(groupCode) {
+		return true
+	}
 	return bridgeOutboxCapable(ch)
 }
 
@@ -132,7 +170,17 @@ func (s *WebhookService) outboundSenderFor(ch WebhookChannel) (channelSender, bo
 	if snd, ok := s.senders[ch]; ok {
 		return snd, true
 	}
+	groupCode := outboundGroupCodeOf(ch)
+	if groupCode != "" && groupBridgeOutboxCapable(groupCode) {
+		snd := &bridgeOutboxSender{svc: s}
+		s.ensureSendersLocked()
+		s.senders[ch] = snd
+		return snd, true
+	}
 	f, ok := outboundSenderFactoryOf(ch)
+	if !ok && groupCode != "" {
+		f, ok = groupSenderFactoryOf(groupCode)
+	}
 	if !ok {
 		if !isBridgeOutboundChannel(ch) {
 			return nil, false

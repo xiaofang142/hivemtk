@@ -92,6 +92,7 @@ func init() { _db.RegisterExtraModels(&DelayedOutboundReply{}) }
 var (
 	bridgeOutboxMu       sync.RWMutex
 	bridgeOutboxChannels = map[string]struct{}{}
+	bridgeOutboxGroups   = map[string]struct{}{}
 )
 
 // SetBridgeOutboxChannels 用 registry OutboundPath=bridge_outbox 的渠道名集合重建
@@ -129,6 +130,43 @@ func BridgeOutboxChannels() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+func SetBridgeOutboxGroups(codes []string) {
+	if len(codes) == 0 {
+		logger.Errorf("[B-5] SetBridgeOutboxGroups called with empty names; keep previous set")
+		return
+	}
+	groups := make(map[string]struct{}, len(codes))
+	for _, code := range codes {
+		if code != "" {
+			groups[code] = struct{}{}
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	bridgeOutboxMu.Lock()
+	defer bridgeOutboxMu.Unlock()
+	bridgeOutboxGroups = groups
+}
+
+func BridgeOutboxGroups() []string {
+	bridgeOutboxMu.RLock()
+	defer bridgeOutboxMu.RUnlock()
+	codes := make([]string, 0, len(bridgeOutboxGroups))
+	for code := range bridgeOutboxGroups {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	return codes
+}
+
+func groupBridgeOutboxCapable(groupCode string) bool {
+	bridgeOutboxMu.RLock()
+	defer bridgeOutboxMu.RUnlock()
+	_, ok := bridgeOutboxGroups[groupCode]
+	return ok
 }
 
 // bridgeOutboxCapable 该渠道的 AI 出站是否走桥接出库队列（registry 能力查询）。

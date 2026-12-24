@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/service"
 )
 
@@ -52,18 +53,32 @@ type ChannelSpec struct {
 	OutboundPath string
 	// MineMode 线索发掘能力位（P0-c）：none/bridge/direct。空串语义同 none。
 	// 本注册表是发掘渠道准入的唯一真值源；init() 投影给 service。
-	MineMode string
+	MineMode  string
+	GroupCode string
+}
+
+type GroupSpec struct {
+	Code         string
+	Name         string
+	Direction    string
+	Transports   []Transport
+	OutboundPath string
+	MineMode     string
+	Capabilities map[string]any
+	Experimental bool
+	Enabled      bool
 }
 
 // Registry 渠道注册表（并发安全，支持运行时追加注册）。
 type Registry struct {
-	mu    sync.RWMutex
-	specs map[string]ChannelSpec
+	mu     sync.RWMutex
+	specs  map[string]ChannelSpec
+	groups map[string]GroupSpec
 }
 
 // NewRegistry 创建空注册表。
 func NewRegistry() *Registry {
-	return &Registry{specs: make(map[string]ChannelSpec)}
+	return &Registry{specs: make(map[string]ChannelSpec), groups: make(map[string]GroupSpec)}
 }
 
 // Register 注册渠道（同名覆盖）。
@@ -195,6 +210,103 @@ func (r *Registry) Names() []string {
 	return names
 }
 
+func (r *Registry) RegisterGroup(spec GroupSpec) {
+	if spec.Code == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.groups == nil {
+		r.groups = make(map[string]GroupSpec)
+	}
+	r.groups[spec.Code] = spec
+}
+
+func (r *Registry) GroupSpec(code string) (GroupSpec, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	spec, ok := r.groups[code]
+	return spec, ok
+}
+
+func (r *Registry) IsGroup(code string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.groups[code]
+	return ok
+}
+
+func (r *Registry) SupportsGroup(code string, transport Transport) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	spec, ok := r.groups[code]
+	if !ok {
+		return false
+	}
+	for _, item := range spec.Transports {
+		if item == transport {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Registry) OutboundGroups(path string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	codes := make([]string, 0, len(r.groups))
+	for code, spec := range r.groups {
+		if spec.OutboundPath == path {
+			codes = append(codes, code)
+		}
+	}
+	sort.Strings(codes)
+	return codes
+}
+
+func (r *Registry) MineModeOfGroup(code string) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	mode := r.groups[code].MineMode
+	if mode == "" {
+		return MineModeNone
+	}
+	return mode
+}
+
+func (r *Registry) GroupNames() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	names := make([]string, 0, len(r.groups))
+	for code := range r.groups {
+		names = append(names, code)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (r *Registry) GroupCodeOf(channel string) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if spec, ok := r.specs[channel]; ok && spec.GroupCode != "" {
+		return spec.GroupCode
+	}
+	return channelgroup.LegacyChannelGroupCode(channel)
+}
+
+func (r *Registry) ChannelsInGroup(groupCode string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	names := make([]string, 0)
+	for name, spec := range r.specs {
+		if spec.GroupCode == groupCode {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // Default 全局默认注册表：桥接渠道。
 // 成熟度两级以 ChannelSpec.Experimental 为准（CS-07 支持等级口径）：
 //   - 正式（未标实验）：douyin/xiaohongshu/xianyu/tiktok——2026-07~08 真机校准与风控实测记录在案；
@@ -244,7 +356,24 @@ func init() {
 		{Name: model.ChannelShopee, Transports: []Transport{TransportHTTP}, Label: "Shopee", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 		{Name: model.ChannelWalmartUS, Transports: []Transport{TransportHTTP}, Label: "Walmart", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 	} {
+		spec.GroupCode = channelgroup.LegacyChannelGroupCode(spec.Name)
 		Default.Register(spec)
+	}
+	for _, seed := range channelgroup.InitialSeeds() {
+		transports := make([]Transport, 0, len(seed.Transports))
+		for _, transport := range seed.Transports {
+			switch transport {
+			case "http":
+				transports = append(transports, TransportHTTP)
+			case "websocket":
+				transports = append(transports, TransportWebSocket)
+			}
+		}
+		Default.RegisterGroup(GroupSpec{
+			Code: seed.Code, Name: seed.Name, Direction: seed.Direction, Transports: transports,
+			OutboundPath: seed.OutboundPath, MineMode: seed.MineMode, Capabilities: seed.Capabilities,
+			Experimental: seed.Experimental, Enabled: seed.Enabled,
+		})
 	}
 
 	// B5 运行时单源装配：AI 出站桥接分支（service/webhook_outbound.go sendOutbound）
@@ -253,6 +382,7 @@ func init() {
 	// 与 bridge/channel.go 对人工/触达白名单的 SetBridgeChannels 同一装配模式；
 	// 恒等由 TestBridgeOutboxParityWithWebhookOutbound 双向钉住。
 	service.SetBridgeOutboxChannels(Default.OutboundChannels(OutboundPathBridgeOutbox))
+	service.SetBridgeOutboxGroups(Default.OutboundGroups(OutboundPathBridgeOutbox))
 
 	// P0-c 运行时单源装配：线索发掘渠道资格（MineMode != none + 直连渠道）在此
 	// 一次性投影给 service，channelEnabled 默认全纳入这份集合，租户配置只表达显式关闭。
