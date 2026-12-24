@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -204,7 +206,7 @@ func (r *MessageHubRepository) FindInboundReplySource(ctx context.Context, outbo
 	}
 	var source model.MessageHub
 	err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND deleted_at IS NULL AND recalled_at IS NULL", outbound.TenantID, outbound.Platform, outbound.AccountID, outbound.ConversationID, outbound.Extra["source_message_id"]).
+		Scopes(messageHubGroupScope(outbound.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND deleted_at IS NULL AND recalled_at IS NULL", outbound.TenantID, outbound.AccountID, outbound.ConversationID, outbound.Extra["source_message_id"]).
 		First(&source).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -225,7 +227,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
 	var source model.MessageHub
-	if err := tx.Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND status = 'received' AND NOT is_ai_reply AND is_group = ? AND (NOT is_group OR group_id = ?) AND sender_id = ? AND deleted_at IS NULL AND recalled_at IS NULL", tenantID, outbound.Platform, outbound.AccountID, outbound.ConversationID, sourceMessageID, outbound.IsGroup, outbound.GroupID, outbound.ReceiverID).First(&source).Error; err != nil {
+	if err := tx.Scopes(messageHubGroupScope(outbound.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'inbound' AND status = 'received' AND NOT is_ai_reply AND is_group = ? AND (NOT is_group OR group_id = ?) AND sender_id = ? AND deleted_at IS NULL AND recalled_at IS NULL", tenantID, outbound.AccountID, outbound.ConversationID, sourceMessageID, outbound.IsGroup, outbound.GroupID, outbound.ReceiverID).First(&source).Error; err != nil {
 		return nil, 0, 0, 0, 0, 0, err
 	}
 	if replyMetadataString(source.Extra, "account_namespace") != replyMetadataString(outbound.Extra, "account_namespace") {
@@ -241,12 +243,21 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 	if outbound.IsGroup && !account.GroupReplyEnabled || !outbound.IsGroup && !account.PrivateReplyEnabled {
 		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
-	var channel model.Channel
-	if err := tx.Where("id = ? AND (tenant_id = ? OR tenant_id = 0)", account.ChannelID, tenantID).Order("tenant_id DESC").First(&channel).Error; err != nil {
-		return nil, 0, 0, 0, 0, 0, err
-	}
-	if !channel.Enabled || channel.Code != outbound.Platform {
-		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
+	if account.ChannelID != 0 {
+		var channel model.Channel
+		if err := tx.Where("id = ? AND (tenant_id = ? OR tenant_id = 0)", account.ChannelID, tenantID).Order("tenant_id DESC").First(&channel).Error; err != nil {
+			return nil, 0, 0, 0, 0, 0, err
+		}
+		if !channel.Enabled || channel.Code != outbound.Platform {
+			return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
+		}
+	} else {
+		groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
+		normalizedPlatform := strings.ToLower(strings.TrimSpace(outbound.Platform))
+		legacyGroup, legacyMatched := channelgroup.ResolveLegacyChannelGroupCode(normalizedPlatform)
+		if groupCode == "" || (normalizedPlatform != groupCode && !(legacyMatched && legacyGroup == groupCode)) {
+			return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
+		}
 	}
 	var policy model.AgentQualityPolicy
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND account_id = ? AND platform = ? AND agent_id = ? AND module = 'reply' AND mode = 'enforce' AND is_current AND version = ?", tenantID, accountID, outbound.Platform, agentID, policyVersion).First(&policy).Error; err != nil {
