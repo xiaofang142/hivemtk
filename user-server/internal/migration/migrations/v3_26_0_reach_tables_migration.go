@@ -109,6 +109,8 @@ func (m *ReachTablesMigration) Up(ctx context.Context) error {
 		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS audience_json JSONB`,
 		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS visibility_evidence JSONB`,
 		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS hub_extra JSONB`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS group_code VARCHAR(64) NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_group_code ON reach_delayed_outbound(group_code)`,
 		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_platform ON reach_delayed_outbound(platform)`,
 		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_conversation ON reach_delayed_outbound(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_send_at ON reach_delayed_outbound(send_at)`,

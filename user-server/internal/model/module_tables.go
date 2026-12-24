@@ -39,7 +39,7 @@ var coreOwnedTables = []string{
 	"session_messages", "message_trace", "msg_hourly_summary",
 	"notifications", "notification_reads", "web_vital_records", "help_center_test_records",
 	"cron_job_leases", "account", "user", "order",
-	"channels", "channel_accounts", "platform_channel_accounts", "channel_account_authorizations",
+	"channels", "channel_groups", "channel_accounts", "platform_channel_accounts", "channel_account_authorizations",
 	"sagex_installations", "sagex_event_receipts",
 	"conversation_contexts", "conversation_memberships", "conversation_message_dispositions",
 	"message_tombstones", "llm_session_states", "scenario_transcripts", "tool_invocations",
