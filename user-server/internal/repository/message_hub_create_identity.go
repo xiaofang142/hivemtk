@@ -22,7 +22,8 @@ func setMessageCreationTime(database *gorm.DB, createdAt *time.Time) error {
 func (r *MessageHubRepository) inMessageAccount(ctx context.Context, platform, accountID string) *MessageHubRepository {
 	scoped := *r
 	scoped.db = r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ?", tenant.WriteTenantID(ctx), platform, accountID).
+		Where("tenant_id = ? AND account_id = ?", tenant.WriteTenantID(ctx), accountID).
+		Scopes(messageHubGroupScope(platform)).
 		Session(&gorm.Session{})
 	return &scoped
 }
@@ -55,8 +56,9 @@ func (r *MessageHubRepository) GetByMessageIdentity(ctx context.Context, message
 	}
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND msg_id = ?",
-			tenant.WriteTenantID(ctx), message.Platform, message.AccountID, message.ConversationID, message.Direction, message.MsgID).
+		Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND msg_id = ?",
+			tenant.WriteTenantID(ctx), message.AccountID, message.ConversationID, message.Direction, message.MsgID).
+		Scopes(messageHubGroupScope(message.Platform)).
 		First(&existing).Error
 	if err != nil {
 		return nil, err
@@ -95,13 +97,12 @@ func (r *MessageHubRepository) resolveFreeClientSeq(ctx context.Context, tx *gor
 	for attempt := 0; attempt < 1000; attempt++ {
 		var occupied int
 		err := tx.WithContext(ctx).
-			Table("message_hub").
-			Where(`tenant_id = ? AND platform = ? AND account_id = ?
+			Table("message_hub").Scopes(messageHubGroupScope(hub.Platform)).Where(`tenant_id = ? AND account_id = ?
 			       AND COALESCE(NULLIF(conversation_key, ''), conversation_id) = ?
 			       AND COALESCE(NULLIF(installation_id, ''), '') = ?
 			       AND client_seq = ? AND deleted_at IS NULL`,
-				tenant.WriteTenantID(ctx), hub.Platform, hub.AccountID, hubConversationScopeKey(hub),
-				hub.InstallationID, seq).
+			tenant.WriteTenantID(ctx), hub.AccountID, hubConversationScopeKey(hub),
+			hub.InstallationID, seq).
 			Select("count(*)").Scan(&occupied).Error
 		if err != nil {
 			return err

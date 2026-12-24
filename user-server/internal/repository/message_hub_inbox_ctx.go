@@ -18,7 +18,7 @@ func (r *MessageHubRepository) GetLastByPlatformAccount(ctx context.Context, pla
 	}
 	var msg model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("platform = ? AND account_id = ?", platform, accountID).
+		Scopes(messageHubGroupScope(platform)).Where("account_id = ?", accountID).
 		Order(hubNaturalOrder).First(&msg).Error
 	if err != nil {
 		return nil, err
@@ -35,8 +35,7 @@ func (r *MessageHubRepository) CountPriorInboundExcluding(ctx context.Context, c
 		return 0, nil
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND direction = ?",
-			channel, conversationID, "inbound")
+		Scopes(messageHubGroupScope(channel)).Where("conversation_id = ? AND direction = ?", conversationID, "inbound")
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
 	}
@@ -175,8 +174,7 @@ func (r *DelayedOutboundRepository) HasPendingInConversation(ctx context.Context
 	}
 	var count int64
 	err := r.db.WithContext(ctx).Model(&model.DelayedOutboundReply{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND status = ?",
-			tenant.WriteTenantID(ctx), platform, accountID, conversationID, model.DelayedStatusPending).
+		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND status = ?", tenant.WriteTenantID(ctx), accountID, conversationID, model.DelayedStatusPending).
 		Count(&count).Error
 	return count > 0, err
 }
@@ -189,8 +187,7 @@ func (r *MessageHubRepository) ListByConversationContext(ctx context.Context, pl
 	}
 	var hubs []*model.MessageHub
 	if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND (sender_id = ? OR receiver_id = ?)",
-			platform, accountID, customerID, customerID).
+		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND (sender_id = ? OR receiver_id = ?)", accountID, customerID, customerID).
 		Where(undeliveredOutboundCond, undeliveredOutboundArgs...).
 		Order("sent_at DESC, id DESC").
 		Limit(conversationContextLimit).
