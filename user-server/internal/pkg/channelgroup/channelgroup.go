@@ -211,6 +211,9 @@ var legacyChannelGroupCodes = map[string]string{
 
 func ResolveLegacyChannelGroupCode(channelCode string) (string, bool) {
 	code := strings.ToLower(strings.TrimSpace(channelCode))
+	if KnownGroupCode(code) {
+		return code, true
+	}
 	mapped, ok := legacyChannelGroupCodes[code]
 	return mapped, ok
 }
