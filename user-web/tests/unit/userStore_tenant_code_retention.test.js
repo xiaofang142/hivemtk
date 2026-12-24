@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('@/composables/useEntityOptions', () => ({ resetEntityOptions: vi.fn() }))
 vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => ({ reset: vi.fn() }) }))
+vi.mock('@/stores/channelGroup', () => ({ useChannelGroupStore: () => ({ reset: vi.fn() }) }))
 
 vi.mock('@/utils/request', () => {
   throw new Error('租户字段契约禁止加载真实请求层')

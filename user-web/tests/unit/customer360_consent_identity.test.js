@@ -11,6 +11,9 @@ vi.mock('@/api/contactConsent', () => ({ contactConsentApi: consent }))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({ ensure: vi.fn(), channels: [{ code: 'sms', label: '短信' }], channelLabel: code => code })
 }))
+vi.mock('@/stores/channelGroup', () => ({
+  useChannelGroupStore: () => ({ ensure: vi.fn(), ensureAll: vi.fn(), groups: [{ group_code: 'sms', name: '短信', enabled: true }], allGroups: [] })
+}))
 
 const preference = id => ({ one_id: id, purpose: 'support', channel: 'sms', timezone: 'Asia/Shanghai', paused: true })
 let route

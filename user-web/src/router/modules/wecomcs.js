@@ -1,14 +1,14 @@
 export default [
   {
     path: '/wecomcs',
-    name: 'WeComCS',
-    redirect: '/wecomcs/account',
-    meta: { title: '企业微信客服', group: 'reach', icon: 'ChatDotRound', requiresAuth: true, requiresAdmin: true }
+    name: 'WeComCSLegacy',
+    redirect: '/channels/accounts',
+    meta: { title: '渠道账号', group: 'channel', icon: 'ChatDotRound', requiresAuth: true, requiresAdmin: true }
   },
   {
     path: '/wecomcs/account',
-    name: 'WeComCSAccount',
-    component: () => import('@/views/channels/WeComCSAccounts.vue'),
-    meta: { title: '企业微信客服', group: 'reach', icon: 'ChatDotRound', requiresAuth: true, requiresAdmin: true }
+    name: 'WeComCSAccountLegacy',
+    redirect: '/channels/accounts',
+    meta: { title: '渠道账号', group: 'channel', icon: 'ChatDotRound', requiresAuth: true, requiresAdmin: true }
   }
 ]

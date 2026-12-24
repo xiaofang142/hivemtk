@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { resetEntityOptions } from '@/composables/useEntityOptions'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { useChannelGroupStore } from '@/stores/channelGroup'
 
 export const useUserStore = defineStore('user', () => {
   const userInfo = ref({
@@ -112,6 +113,7 @@ export const useUserStore = defineStore('user', () => {
     // 渠道/账号目录同样是租户维度：登出不清 ⇒ 下一位登录用户（可能不同租户）
     // 的下拉仍拿到上一租户的渠道与账号（ready=true 还挡住重新拉取）。
     useChannelCatalogStore().reset()
+    useChannelGroupStore().reset()
   }
   
   const initAuth = () => {

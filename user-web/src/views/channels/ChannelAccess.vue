@@ -11,47 +11,65 @@
       :title="t('channelAccess.separationTitle')"
       :description="t('channelAccess.separationDescription')"
     />
+    <el-alert
+      v-if="failed"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="t('channelAccess.loadFailed')"
+      class="access-alert"
+    />
     <div class="access-grid">
       <el-card
-        v-for="provider in providers"
-        :key="provider.key"
+        v-for="group in groups.groups"
+        :key="group.group_code"
         shadow="never"
         class="access-card"
-        :data-testid="`channel-access-${provider.key}`"
+        :data-testid="`channel-access-${group.group_code}`"
       >
         <template #header>
           <div class="access-card-head">
-            <span>{{ t(`channelAccess.${provider.key}.title`) }}</span>
+            <span>{{ group.name || group.group_code }}</span>
             <el-tag
-              v-if="!states[provider.key].loading && !states[provider.key].failed"
               size="small"
-              :type="states[provider.key].enabled > 0 ? 'success' : 'info'"
+              :type="group.enabled ? 'success' : 'info'"
             >
-              {{ t('channelAccess.summary', { total: states[provider.key].total, enabled: states[provider.key].enabled }) }}
+              {{ group.enabled ? t('channelAccess.enabled') : t('channelAccess.disabled') }}
             </el-tag>
           </div>
         </template>
         <p class="access-description">
-          {{ t(`channelAccess.${provider.key}.description`) }}
+          {{ group.remark || t('channelAccess.groupDescription') }}
         </p>
-        <el-alert
-          v-if="states[provider.key].failed"
-          type="error"
-          :closable="false"
-          :title="t('channelAccess.loadFailed')"
-          class="access-alert"
-        />
+        <dl class="access-capabilities">
+          <dt>{{ t('channelAccess.groupCode') }}</dt>
+          <dd>{{ group.group_code }}</dd>
+          <dt>{{ t('channelAccess.direction') }}</dt>
+          <dd>{{ directionLabel(group.direction) }}</dd>
+          <dt>{{ t('channelAccess.outboundPath') }}</dt>
+          <dd>{{ group.outbound_path || '-' }}</dd>
+          <dt>{{ t('channelAccess.mineMode') }}</dt>
+          <dd>{{ group.mine_mode || '-' }}</dd>
+          <dt>{{ t('channelAccess.transports') }}</dt>
+          <dd>{{ group.transports.length ? group.transports.join(' / ') : '-' }}</dd>
+          <dt>{{ t('channelAccess.capabilities') }}</dt>
+          <dd>
+            <el-tag
+              v-for="capability in channelGroupCapabilityKeys(group)"
+              :key="capability"
+              size="small"
+              type="info"
+              class="capability-tag"
+            >
+              {{ capability }}
+            </el-tag>
+            <span v-if="!channelGroupCapabilityKeys(group).length">-</span>
+          </dd>
+        </dl>
         <div class="access-actions">
           <el-button
             type="primary"
-            :data-testid="`channel-access-configure-${provider.key}`"
-            @click="configure(provider)"
-          >
-            {{ t(`channelAccess.${provider.key}.action`) }}
-          </el-button>
-          <el-button
-            link
-            type="primary"
+            :data-testid="`channel-access-configure-${group.group_code}`"
             @click="openChannelAccounts"
           >
             {{ t('channelAccess.openAccounts') }}
@@ -76,56 +94,23 @@
 </template>
 
 <script setup>
-import { onMounted, reactive } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listAccounts as listTelegramAccounts } from '@/api/telegram'
-import { listAccounts as listFeishuAccounts } from '@/api/feishu'
-import { wecomAccountApi } from '@/api/wecomAccount'
-import { wecomcsAccountApi } from '@/api/wecomcsAccount'
+import { useChannelGroupStore } from '@/stores/channelGroup'
+import { channelGroupCapabilityKeys } from '@/constants/channel'
 
 const { t } = useI18n()
 const router = useRouter()
-const providers = [
-  { key: 'telegram', load: listTelegramAccounts, target: '/telegram/account' },
-  { key: 'feishu', load: listFeishuAccounts, target: '/feishu/account' },
-  { key: 'wecom', load: () => wecomAccountApi.listApplications(), target: '/wecom/application' },
-  { key: 'wecomcs', load: () => wecomcsAccountApi.list(), target: '/wecomcs/account' }
-]
-const states = reactive(Object.fromEntries(providers.map(provider => [provider.key, {
-  loading: false, failed: false, total: 0, enabled: 0
-}])))
+const groups = useChannelGroupStore()
+const failed = computed(() => groups.failed)
 
-function listFromResponse(response) {
-  if (Array.isArray(response)) return response
-  if (Array.isArray(response?.list)) return response.list
-  if (Array.isArray(response?.data)) return response.data
-  return []
-}
-
-async function loadProvider(provider) {
-  const state = states[provider.key]
-  state.loading = true
-  state.failed = false
-  try {
-    const accounts = listFromResponse(await provider.load())
-    state.total = accounts.length
-    state.enabled = accounts.filter(account => Number(account.status) === 1).length
-  } catch {
-    state.failed = true
-    state.total = 0
-    state.enabled = 0
-  } finally {
-    state.loading = false
-  }
-}
-
-function loadAll() {
-  providers.forEach(loadProvider)
-}
-
-function configure(provider) {
-  router.push(provider.target)
+function directionLabel(direction) {
+  const value = String(direction || '').toLowerCase()
+  if (value === 'inbound') return t('channelAccess.directions.inbound')
+  if (value === 'outbound') return t('channelAccess.directions.outbound')
+  if (value === 'both') return t('channelAccess.directions.both')
+  return direction || '-'
 }
 
 function openChannelAccounts() {
@@ -136,17 +121,21 @@ function openEmployeeNotify() {
   router.push('/system/users')
 }
 
-onMounted(loadAll)
+onMounted(() => groups.ensure())
 </script>
 
 <style scoped>
 .channel-access { min-width: 0; }
 .access-separation { margin-bottom: 16px; }
+.access-alert { margin-bottom: 16px; }
 .access-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .access-card { min-width: 0; }
 .access-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .access-description { margin: 0 0 12px; color: var(--el-text-color-regular); line-height: 1.6; }
-.access-alert { margin-bottom: 12px; }
+.access-capabilities { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 0 0 12px; font-size: 13px; }
+.access-capabilities dt { color: var(--el-text-color-secondary); }
+.access-capabilities dd { margin: 0; word-break: break-word; }
+.capability-tag { margin: 0 6px 6px 0; }
 .access-actions { display: flex; align-items: center; gap: 12px; }
 .access-next { margin-top: 16px; }
 @media (max-width: 1100px) {

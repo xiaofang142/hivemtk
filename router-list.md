@@ -378,49 +378,49 @@ UTC 03:16:06 再次核对源码、产物与证据的 26 个哈希绑定全部一
 | 11 | [~] | `/chat/embed/` | - |  | - | `-` | `src/router/index.js` | - |
 | 12 | [~] | `/telegram/group` | - |  | - | `-` | `src/router/index.js` | - |
 | 13 | [~] | `/oneid` | - |  | - | `-` | `src/router/index.js` | - |
-| 14 | [x] | `/abExperiment/list` | AbExperimentList | A/B 实验 | 是 | `views/abExperiment/List.vue` | `src/router/modules/abExperiment.js` | - |
-| 15 | [x] | `/aiAgent` | AIAgent | 智能体 | - | `(loader:loadList)` | `src/router/modules/aiAgent.js` | - |
-| 16 | [x] | `/aiAgent/list` | AIAgentList | 智能体列表 | - | `(loader:loadList)` | `src/router/modules/aiAgent.js` | - |
-| 17 | [x] | `/aiAgent/create` | AIAgentCreate | 创建智能体 | - | `(named-components)` | `src/router/modules/aiAgent.js` | - |
-| 18 | [x] | `/aiAgent/edit/:id` | AIAgentEdit | 编辑智能体 | - | `(named-components)` | `src/router/modules/aiAgent.js` | - |
-| 19 | [x] | `/aiAgent/integrations` | AICustomIntegration | 工具接入 | - | `views/aiAgent/CustomIntegration.vue` | `src/router/modules/aiAgent.js` | - |
-| 20 | [x] | `/aiAgent/tools` | AIToolManagement | AI 工具管理 | - | `views/aiAgent/ToolManagement/ToolList.vue` | `src/router/modules/aiAgent.js` | - |
-| 21 | [x] | `/aiInsightDraft/list` | AiInsightDraftList | AI洞察草稿 | 是 | `views/aiInsightDraft/List.vue` | `src/router/modules/aiInsightDraft.js` | - |
-| 22 | [x] | `/aiProductivity/list` | AiProductivityList | AI产能分析 | 是 | `views/aiProductivity/List.vue` | `src/router/modules/aiProductivity.js` | - |
-| 23 | [x] | `/analytics/cohort-path` | CohortPath | 留存与路径 | 是 | `views/analytics/CohortPath.vue` | `src/router/modules/analytics.js` | - |
-| 24 | [x] | `/approvalTask/list` | ApprovalTaskList | 待办中心 | - | `views/approvalTask/List.vue` | `src/router/modules/approvalTask.js` | - |
-| 25 | [x] | `/asset-bundle/list` | AssetBundleList | 资产包管理 | 是 | `(loader:loadList)` | `src/router/modules/assetBundle.js` | - |
-| 26 | [x] | `/asset-bundle/playground` | AssetBundlePlayground | 开发者 Playground | 是 | `views/assetBundle/Playground.vue` | `src/router/modules/assetBundle.js` | - |
-| 27 | [x] | `/asset-bundle/playground/:aid` | AssetBundlePlaygroundEdit | 开发者 Playground | 是 | `views/assetBundle/Playground.vue` | `src/router/modules/assetBundle.js` | - |
-| 28 | [x] | `/asset-bundle/merchant-new` | AssetBundleMerchantNew | 商户新建话术包 | 是 | `(named-components)` | `src/router/modules/assetBundle.js` | - |
-| 29 | [x] | `/asset-bundle/merchant/:aid` | AssetBundleMerchantEdit | 商户配置话术包 | 是 | `(named-components)` | `src/router/modules/assetBundle.js` | - |
-| 30 | [x] | `/asset-market` | AssetMarket | 资产市场 | 是 | `views/assetMarket/Market.vue` | `src/router/modules/assetMarket.js` | - |
-| 31 | [x] | `/asset-market/detail/:id` | AssetMarketDetail | 资产详情 | 是 | `views/assetMarket/Detail.vue` | `src/router/modules/assetMarket.js` | - |
-| 32 | [~] | `/asset-market/my-assets` | AssetMyAssets | 我的资产 | 是 | `views/assetMarket/MyAssets.vue` | `src/router/modules/assetMarket.js` | - |
-| 33 | [x] | `/asset-market/sync-log` | AssetSyncLog | 同步日志 | 是 | `views/assetMarket/SyncLog.vue` | `src/router/modules/assetMarket.js` | - |
-| 34 | [x] | `/backup/list` | BackupList | 备份恢复 | 是 | `views/backup/List.vue` | `src/router/modules/backup.js` | - |
-| 35 | [x] | `/badCase/list` | BadCaseList | Bad Case 队列 | - | `views/badCase/List.vue` | `src/router/modules/badCase.js` | - |
-| 36 | [x] | `/batchOperation/list` | BatchOperationList | 批量操作 | 是 | `views/batchOperation/List.vue` | `src/router/modules/batchOperation.js` | - |
-| 37 | [~] | `/bridge/extension` | BridgeExtensionPackage | 扩展安装包 | 是 | `views/bridge/ExtensionPackage.vue` | `src/router/modules/bridgeToken.js` | - |
-| 38 | [~] | `/bridge` | BridgeRoot | 渠道接入 | - | `-` | `src/router/modules/bridgeToken.js` | - |
-| 39 | [~] | `/bridge/token` | BridgeTokenManagement | 桥接凭证 | - | `-` | `src/router/modules/bridgeToken.js` | - |
-| 40 | [~] | `/token` | - |  | - | `-` | `src/router/modules/bridgeToken.js` | - |
-| 41 | [~] | `/browser-automation` | BrowserAutomation | 浏览器自动化 | 是 | `-` | `src/router/modules/browserAutomation.js` | - |
-| 42 | [x] | `/browser-automation/tasks` | BrowserAutomationList | 任务列表 | 是 | `(loader:loadList)` | `src/router/modules/browserAutomation.js` | - |
-| 43 | [x] | `/browser-automation/tasks/create` | BrowserAutomationCreate | 新建任务 | 是 | `(named-components)` | `src/router/modules/browserAutomation.js` | - |
-| 44 | [x] | `/browser-automation/tasks/:id/edit` | BrowserAutomationEditor | 编辑任务 | 是 | `(named-components)` | `src/router/modules/browserAutomation.js` | - |
-| 45 | [x] | `/browser-automation/tasks/:id` | BrowserAutomationDetail | 任务详情 | 是 | `views/browserAutomation/Detail.vue` | `src/router/modules/browserAutomation.js` | - |
-| 46 | [x] | `/browser-automation/sessions/:id` | BrowserAutomationMonitor | 执行监控 | 是 | `views/browserAutomation/Monitor.vue` | `src/router/modules/browserAutomation.js` | - |
-| 47 | [x] | `/browser-automation/cron` | BrowserAutomationCron | 定时触发器 | 是 | `views/browserAutomation/Cron.vue` | `src/router/modules/browserAutomation.js` | - |
-| 48 | [x] | `/browser-automation/status` | BrowserAutomationStatus | Host 状态 | 是 | `views/browserAutomation/Status.vue` | `src/router/modules/browserAutomation.js` | - |
-| 49 | [x] | `/browser-automation/ego/flows` | EgoFlows | 我的流程 | 是 | `views/browserAutomation/ego/Flows.vue` | `src/router/modules/browserAutomation.js` | - |
-| 50 | [x] | `/browser-automation/ego/sessions` | EgoSessions | 通用会话 | 是 | `views/browserAutomation/ego/Sessions.vue` | `src/router/modules/browserAutomation.js` | - |
-| 51 | [x] | `/browser-automation/ego/executions` | EgoExecutions | 执行监控 | 是 | `views/browserAutomation/ego/Executions.vue` | `src/router/modules/browserAutomation.js` | - |
-| 52 | [x] | `/browser-automation/ego/runner` | EgoRunner | Runner 状态 | 是 | `views/browserAutomation/ego/Runner.vue` | `src/router/modules/browserAutomation.js` | - |
-| 53 | [x] | `/browser-automation/ego/assets` | EgoAssets | 资产中心 | 是 | `views/browserAutomation/ego/Assets.vue` | `src/router/modules/browserAutomation.js` | - |
-| 54 | [x] | `/browser-automation/ego/assets/admin` | EgoAssetAdmin | 资产发布台 | 是 | `views/browserAutomation/ego/AssetAdmin.vue` | `src/router/modules/browserAutomation.js` | - |
-| 55 | [x] | `/browser-automation/ego/telemetry` | EgoTelemetry | 遥测看板 | 是 | `views/browserAutomation/ego/Telemetry.vue` | `src/router/modules/browserAutomation.js` | - |
-| 56 | [x] | `/businessAccountAuth/list` | BusinessAccountAuthList | 业务账号授权 | 是 | `views/businessAccountAuth/List.vue` | `src/router/modules/businessAccountAuth.js` | - |
+| 14 | [x] | `/system/permissions` | - |  | - | `-` | `src/router/index.js` | - |
+| 15 | [x] | `/businessAccountAuth/list` | - |  | - | `-` | `src/router/index.js` | - |
+| 16 | [x] | `/abExperiment/list` | AbExperimentList | A/B 实验 | 是 | `views/abExperiment/List.vue` | `src/router/modules/abExperiment.js` | - |
+| 17 | [x] | `/aiAgent` | AIAgent | 智能体 | - | `(loader:loadList)` | `src/router/modules/aiAgent.js` | - |
+| 18 | [x] | `/aiAgent/list` | AIAgentList | 智能体列表 | - | `(loader:loadList)` | `src/router/modules/aiAgent.js` | - |
+| 19 | [x] | `/aiAgent/create` | AIAgentCreate | 创建智能体 | - | `(named-components)` | `src/router/modules/aiAgent.js` | - |
+| 20 | [x] | `/aiAgent/edit/:id` | AIAgentEdit | 编辑智能体 | - | `(named-components)` | `src/router/modules/aiAgent.js` | - |
+| 21 | [x] | `/aiAgent/integrations` | AICustomIntegration | 工具接入 | - | `views/aiAgent/CustomIntegration.vue` | `src/router/modules/aiAgent.js` | - |
+| 22 | [x] | `/aiAgent/tools` | AIToolManagement | AI 工具管理 | - | `views/aiAgent/ToolManagement/ToolList.vue` | `src/router/modules/aiAgent.js` | - |
+| 23 | [x] | `/aiInsightDraft/list` | AiInsightDraftList | AI洞察草稿 | 是 | `views/aiInsightDraft/List.vue` | `src/router/modules/aiInsightDraft.js` | - |
+| 24 | [x] | `/aiProductivity/list` | AiProductivityList | AI产能分析 | 是 | `views/aiProductivity/List.vue` | `src/router/modules/aiProductivity.js` | - |
+| 25 | [x] | `/analytics/cohort-path` | CohortPath | 留存与路径 | 是 | `views/analytics/CohortPath.vue` | `src/router/modules/analytics.js` | - |
+| 26 | [x] | `/approvalTask/list` | ApprovalTaskList | 待办中心 | - | `views/approvalTask/List.vue` | `src/router/modules/approvalTask.js` | - |
+| 27 | [x] | `/asset-bundle/list` | AssetBundleList | 资产包管理 | 是 | `(loader:loadList)` | `src/router/modules/assetBundle.js` | - |
+| 28 | [x] | `/asset-bundle/playground` | AssetBundlePlayground | 开发者 Playground | 是 | `views/assetBundle/Playground.vue` | `src/router/modules/assetBundle.js` | - |
+| 29 | [x] | `/asset-bundle/playground/:aid` | AssetBundlePlaygroundEdit | 开发者 Playground | 是 | `views/assetBundle/Playground.vue` | `src/router/modules/assetBundle.js` | - |
+| 30 | [x] | `/asset-bundle/merchant-new` | AssetBundleMerchantNew | 商户新建话术包 | 是 | `(named-components)` | `src/router/modules/assetBundle.js` | - |
+| 31 | [x] | `/asset-bundle/merchant/:aid` | AssetBundleMerchantEdit | 商户配置话术包 | 是 | `(named-components)` | `src/router/modules/assetBundle.js` | - |
+| 32 | [x] | `/asset-market` | AssetMarket | 资产市场 | 是 | `views/assetMarket/Market.vue` | `src/router/modules/assetMarket.js` | - |
+| 33 | [x] | `/asset-market/detail/:id` | AssetMarketDetail | 资产详情 | 是 | `views/assetMarket/Detail.vue` | `src/router/modules/assetMarket.js` | - |
+| 34 | [~] | `/asset-market/my-assets` | AssetMyAssets | 我的资产 | 是 | `views/assetMarket/MyAssets.vue` | `src/router/modules/assetMarket.js` | - |
+| 35 | [x] | `/asset-market/sync-log` | AssetSyncLog | 同步日志 | 是 | `views/assetMarket/SyncLog.vue` | `src/router/modules/assetMarket.js` | - |
+| 36 | [x] | `/backup/list` | BackupList | 备份恢复 | 是 | `views/backup/List.vue` | `src/router/modules/backup.js` | - |
+| 37 | [x] | `/badCase/list` | BadCaseList | Bad Case 队列 | - | `views/badCase/List.vue` | `src/router/modules/badCase.js` | - |
+| 38 | [x] | `/batchOperation/list` | BatchOperationList | 批量操作 | 是 | `views/batchOperation/List.vue` | `src/router/modules/batchOperation.js` | - |
+| 39 | [~] | `/bridge/extension` | BridgeExtensionPackage | 扩展安装包 | 是 | `views/bridge/ExtensionPackage.vue` | `src/router/modules/bridgeToken.js` | - |
+| 40 | [~] | `/bridge` | BridgeRoot | 渠道接入 | - | `-` | `src/router/modules/bridgeToken.js` | - |
+| 41 | [~] | `/bridge/token` | BridgeTokenManagement | 桥接凭证 | - | `-` | `src/router/modules/bridgeToken.js` | - |
+| 42 | [~] | `/token` | - |  | - | `-` | `src/router/modules/bridgeToken.js` | - |
+| 43 | [~] | `/browser-automation` | BrowserAutomation | 浏览器自动化 | 是 | `-` | `src/router/modules/browserAutomation.js` | - |
+| 44 | [x] | `/browser-automation/tasks` | BrowserAutomationList | 任务列表 | 是 | `(loader:loadList)` | `src/router/modules/browserAutomation.js` | - |
+| 45 | [x] | `/browser-automation/tasks/create` | BrowserAutomationCreate | 新建任务 | 是 | `(named-components)` | `src/router/modules/browserAutomation.js` | - |
+| 46 | [x] | `/browser-automation/tasks/:id/edit` | BrowserAutomationEditor | 编辑任务 | 是 | `(named-components)` | `src/router/modules/browserAutomation.js` | - |
+| 47 | [x] | `/browser-automation/tasks/:id` | BrowserAutomationDetail | 任务详情 | 是 | `views/browserAutomation/Detail.vue` | `src/router/modules/browserAutomation.js` | - |
+| 48 | [x] | `/browser-automation/sessions/:id` | BrowserAutomationMonitor | 执行监控 | 是 | `views/browserAutomation/Monitor.vue` | `src/router/modules/browserAutomation.js` | - |
+| 49 | [x] | `/browser-automation/cron` | BrowserAutomationCron | 定时触发器 | 是 | `views/browserAutomation/Cron.vue` | `src/router/modules/browserAutomation.js` | - |
+| 50 | [x] | `/browser-automation/status` | BrowserAutomationStatus | Host 状态 | 是 | `views/browserAutomation/Status.vue` | `src/router/modules/browserAutomation.js` | - |
+| 51 | [x] | `/browser-automation/ego/flows` | EgoFlows | 我的流程 | 是 | `views/browserAutomation/ego/Flows.vue` | `src/router/modules/browserAutomation.js` | - |
+| 52 | [x] | `/browser-automation/ego/sessions` | EgoSessions | 通用会话 | 是 | `views/browserAutomation/ego/Sessions.vue` | `src/router/modules/browserAutomation.js` | - |
+| 53 | [x] | `/browser-automation/ego/executions` | EgoExecutions | 执行监控 | 是 | `views/browserAutomation/ego/Executions.vue` | `src/router/modules/browserAutomation.js` | - |
+| 54 | [x] | `/browser-automation/ego/runner` | EgoRunner | Runner 状态 | 是 | `views/browserAutomation/ego/Runner.vue` | `src/router/modules/browserAutomation.js` | - |
+| 55 | [x] | `/browser-automation/ego/assets` | EgoAssets | 资产中心 | 是 | `views/browserAutomation/ego/Assets.vue` | `src/router/modules/browserAutomation.js` | - |
+| 56 | [x] | `/browser-automation/ego/telemetry` | EgoTelemetry | 遥测看板 | 是 | `views/browserAutomation/ego/Telemetry.vue` | `src/router/modules/browserAutomation.js` | - |
 | 57 | [ ] | `/channels/access` | ChannelAccess | 渠道接入配置 | 是 | `views/channels/index.vue` | `src/router/modules/channels.js` | - |
 | 58 | [x] | `/channels/accounts` | ChannelAccountManage | 渠道账号管理 | 是 | `views/channels/index.vue` | `src/router/modules/channels.js` | - |
 | 59 | [x] | `/channels/manage` | ChannelManage | 渠道管理 | 是 | `views/channels/index.vue` | `src/router/modules/channels.js` | - |
@@ -457,14 +457,14 @@ UTC 03:16:06 再次核对源码、产物与证据的 26 个哈希绑定全部一
 | 90 | [x] | `/customerService/aiSuggestion` | AISuggestion | AI 建议 | 是 | `views/customerService/AISuggestion.vue` | `src/router/modules/customerService.js` | - |
 | 91 | [x] | `/customerService/csat` | CsatDashboard | CSAT 看板 | 是 | `views/customerService/CsatDashboard.vue` | `src/router/modules/customerService.js` | - |
 | 92 | [x] | `/customerSession/list` | CustomerSessionList | 客服会话 | 是 | `views/customerSession/List.vue` | `src/router/modules/customerSession.js` | - |
-| 93 | [x] | `/dashboardScreen/list` | DashboardScreenList | 数据大屏 | 是 | `views/dashboardScreen/List.vue` | `src/router/modules/dashboardScreen.js` | - |
-| 94 | [x] | `/dashboardScreen/builder` | DashboardScreenBuilder | 大屏构建 | 是 | `views/dashboardScreen/Builder.vue` | `src/router/modules/dashboardScreen.js` | - |
+| 93 | [x] | `/dashboardScreen/list` | DashboardScreenList | 数据大屏 | 是 | `(loader:loadList)` | `src/router/modules/dashboardScreen.js` | - |
+| 94 | [x] | `/dashboardScreen/builder` | DashboardScreenBuilder | 大屏构建 | 是 | `(named-components)` | `src/router/modules/dashboardScreen.js` | - |
 | 95 | [x] | `/dialogueMemory/list` | DialogueMemoryList | 对话记忆 | 是 | `views/dialogueMemory/List.vue` | `src/router/modules/dialogueMemory.js` | - |
 | 96 | [x] | `/dingtalk-app` | DingtalkApp | 钉钉应用 | - | `views/dingtalkApp/DingtalkAppAccount.vue` | `src/router/modules/dingtalkApp.js` | - |
 | 97 | [x] | `/domainPool` | DomainPool | 域名池管理 | 是 | `views/domainPool/List.vue` | `src/router/modules/domainPool.js` | - |
-| 98 | [x] | `/douyinCard` | DouyinCard | 抖音卡片 | - | `views/douyinCard/List.vue` | `src/router/modules/douyinCard.js` | - |
-| 99 | [x] | `/douyin/stats` | DouyinStats | 抖音卡片统计 | - | `views/douyinCard/Stats.vue` | `src/router/modules/douyinCard.js` | - |
-| 100 | [x] | `/douyin-card-stats/:id` | DouyinCardStats | 抖音卡片详情统计 | - | `views/douyinCard/CardStats.vue` | `src/router/modules/douyinCard.js` | - |
+| 98 | [x] | `/douyinCard` | DouyinCardLegacy | 统一收件箱 | - | `-` | `src/router/modules/douyinCard.js` | - |
+| 99 | [x] | `/douyin/stats` | DouyinStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/douyinCard.js` | - |
+| 100 | [x] | `/douyin-card-stats/:id` | DouyinCardStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/douyinCard.js` | - |
 | 101 | [x] | `/email` | Email | 邮件列表 | - | `views/email/EmailList.vue` | `src/router/modules/email.js` | - |
 | 102 | [x] | `/email/drafts` | EmailDrafts | 我的草稿 | - | `views/email/Drafts.vue` | `src/router/modules/email.js` | - |
 | 103 | [x] | `/email/jobs` | EmailJobs | 我的任务 | - | `views/email/Jobs.vue` | `src/router/modules/email.js` | - |
@@ -477,8 +477,8 @@ UTC 03:16:06 再次核对源码、产物与证据的 26 个哈希绑定全部一
 | 110 | [x] | `/faq/list` | FAQList |  | - | `views/faq/List.vue` | `src/router/modules/faq.js` | - |
 | 111 | [x] | `/faq/editor` | FAQEditor | FAQ 编辑 | - | `views/faq/Editor.vue` | `src/router/modules/faq.js` | - |
 | 112 | [x] | `/faq/editor/:id` | FAQEditorEdit | FAQ 编辑 | - | `views/faq/Editor.vue` | `src/router/modules/faq.js` | - |
-| 113 | [x] | `/feishu/account` | FeishuAccount | 飞书账号 | - | `views/feishu/FeishuAccount.vue` | `src/router/modules/feishu.js` | - |
-| 114 | [x] | `/feishu` | Feishu | 飞书 | - | `-` | `src/router/modules/feishu.js` | - |
+| 113 | [x] | `/feishu` | FeishuLegacy | 渠道账号 | - | `-` | `src/router/modules/feishu.js` | - |
+| 114 | [x] | `/feishu/account` | FeishuAccountLegacy | 渠道账号 | - | `-` | `src/router/modules/feishu.js` | - |
 | 115 | [~] | `/followups/today` | FollowUpToday | 今日跟进 | 是 | `views/followups/Today.vue` | `src/router/modules/followups.js` | - |
 | 116 | [x] | `/followups/:id` | FollowUpDetail | 跟进详情 | 是 | `views/followups/Today.vue` | `src/router/modules/followups.js` | - |
 | 117 | [x] | `/geo-tools/audit-center` | GeoAuditCenter | 审计中心 | 是 | `views/geo/AuditCenter.vue` | `src/router/modules/geoTools.js` | - |
@@ -535,9 +535,9 @@ UTC 03:16:06 再次核对源码、产物与证据的 26 个哈希绑定全部一
 | 168 | [x] | `/knowledgeBase/list` | KnowledgeBaseList | 知识库列表 | - | `views/knowledgeBase/List.vue` | `src/router/modules/knowledgeBase.js` | - |
 | 169 | [x] | `/knowledgeBase/create` | KnowledgeBaseCreate | 新建知识库 | - | `views/knowledgeBase/List.vue` | `src/router/modules/knowledgeBase.js` | - |
 | 170 | [x] | `/knowledgeBase/edit/:id` | KnowledgeBaseEdit | 编辑知识库 | - | `views/knowledgeBase/List.vue` | `src/router/modules/knowledgeBase.js` | - |
-| 171 | [x] | `/kuaishouCard` | KuaishouCard | 快手卡片 | - | `views/kuaishouCard/List.vue` | `src/router/modules/kuaishouCard.js` | - |
-| 172 | [x] | `/kuaishou/stats` | KuaishouStats | 快手卡片统计 | - | `views/kuaishouCard/Stats.vue` | `src/router/modules/kuaishouCard.js` | - |
-| 173 | [x] | `/kuaishou-card-stats/:id` | KuaishouCardStats | 快手卡片详情统计 | - | `views/kuaishouCard/CardStats.vue` | `src/router/modules/kuaishouCard.js` | - |
+| 171 | [x] | `/kuaishouCard` | KuaishouCardLegacy | 统一收件箱 | - | `-` | `src/router/modules/kuaishouCard.js` | - |
+| 172 | [x] | `/kuaishou/stats` | KuaishouStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/kuaishouCard.js` | - |
+| 173 | [x] | `/kuaishou-card-stats/:id` | KuaishouCardStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/kuaishouCard.js` | - |
 | 174 | [x] | `/leads/evidence` | LeadEvidence | 判定证据回放 | 是 | `views/leads/Evidence.vue` | `src/router/modules/leads.js` | - |
 | 175 | [x] | `/leads/archive` | LeadArchive | 线索归档 | 是 | `views/leads/Archive.vue` | `src/router/modules/leads.js` | - |
 | 176 | [x] | `/leads/scoped-list` | LeadScopedList | 权限内客户与消息 | 是 | `views/leads/ScopedList.vue` | `src/router/modules/leads.js` | - |
@@ -570,93 +570,94 @@ UTC 03:16:06 再次核对源码、产物与证据的 26 个哈希绑定全部一
 | 203 | [x] | `/sales-cockpit` | SalesCockpitIndex | AI 销冠驾驶舱 | - | `views/SalesCockpit/Index.vue` | `src/router/modules/ops.js` | - |
 | 204 | [x] | `/dashboard/drafts` | OrderDraftList | 订单草稿 | 是 | `views/orderDraft/List.vue` | `src/router/modules/orderDraft.js` | - |
 | 205 | [x] | `/dashboard/drafts/:id` | OrderDraftDetail | 草稿详情 | 是 | `views/orderDraft/Detail.vue` | `src/router/modules/orderDraft.js` | - |
-| 206 | [x] | `/system/permissions` | PermissionPanel | permission.title | 是 | `views/system/PermissionPanel.vue` | `src/router/modules/permission.js` | - |
-| 207 | [x] | `/persona/list` | PersonaList | 销冠画像 | 是 | `views/persona/List.vue` | `src/router/modules/persona.js` | - |
-| 208 | [~] | `/platformAccount/list` | PlatformAccountList | 渠道账号 | 是 | `-` | `src/router/modules/platformAccount.js` | - |
-| 209 | [x] | `/qq/account` | QQAccount | 机器人账号 | - | `views/qq/account.vue` | `src/router/modules/qq.js` | - |
-| 210 | [x] | `/qq` | QQBot | QQ 机器人 | - | `-` | `src/router/modules/qq.js` | - |
-| 211 | [x] | `/system/rag-account` | RagProductAccountConfig | RAG 账号配置 | 是 | `views/RagProductConfig/AccountConfig.vue` | `src/router/modules/ragProductConfig.js` | - |
-| 212 | [x] | `/system/rag-product` | RagProductManagement | RAG 产品管理 | 是 | `views/RagProductConfig/RagProductManagement.vue` | `src/router/modules/ragProductConfig.js` | - |
-| 213 | [x] | `/reachPipeline/list` | ReachPipelineList | 触达Pipeline | - | `views/reachPipeline/List.vue` | `src/router/modules/reachPipeline.js` | - |
-| 214 | [x] | `/reachPipeline/editor/:id?` | ReachPipelineEditor | Pipeline 编辑 | 是 | `views/reachPipeline/Editor.vue` | `src/router/modules/reachPipeline.js` | - |
-| 215 | [x] | `/reachPipeline/deferred-outbound` | ReachDeferredOutbound | 延迟出站管理 | 是 | `views/reachPipeline/DeferredOutbound.vue` | `src/router/modules/reachPipeline.js` | - |
-| 216 | [x] | `/system/roles` | RoleList | role.title | 是 | `views/system/RoleList.vue` | `src/router/modules/role.js` | - |
-| 217 | [x] | `/sales-workbench` | SalesWorkbenchIndex | 销售工作台 | 是 | `views/salesWorkbench/Index.vue` | `src/router/modules/salesWorkbench.js` | - |
-| 218 | [x] | `/scriptTemplate/list` | ScriptTemplateList | 话术库 | 是 | `views/scriptTemplate/List.vue` | `src/router/modules/scriptTemplate.js` | - |
-| 219 | [x] | `/scriptTemplate/ab-stats` | ScriptTemplateAbStats | 话术AB测试 | 是 | `views/scriptTemplate/AbStats.vue` | `src/router/modules/scriptTemplate.js` | - |
-| 220 | [x] | `/securityAudit/list` | SecurityAuditList | 安全审计 | 是 | `views/securityAudit/List.vue` | `src/router/modules/securityAudit.js` | - |
-| 221 | [x] | `/shortLink` | ShortLink | 短链管理 | - | `views/shortLink/List.vue` | `src/router/modules/shortLink.js` | - |
-| 222 | [x] | `/shortLink/stats` | ShortLinkStats | 短链统计 | - | `views/shortLink/Stats.vue` | `src/router/modules/shortLink.js` | - |
-| 223 | [x] | `/sms/list` | SmsList | 短信列表 | - | `views/sms/List.vue` | `src/router/modules/sms.js` | - |
-| 224 | [x] | `/sms/drafts` | SmsDrafts | 短信草稿 | - | `views/sms/Drafts.vue` | `src/router/modules/sms.js` | - |
-| 225 | [x] | `/sms/jobs` | SmsJobs | 短信任务 | - | `views/sms/Jobs.vue` | `src/router/modules/sms.js` | - |
-| 226 | [x] | `/sms/config` | SmsConfig | 短信配置 | - | `views/sms/Config.vue` | `src/router/modules/sms.js` | - |
-| 227 | [x] | `/sopAgent/list` | SopAgentList | 销冠 SOP 智能体 | 是 | `views/sopAgent/List.vue` | `src/router/modules/sopAgent.js` | - |
-| 228 | [x] | `/sop-template` | SOPTemplate | SOP 模板库 | - | `views/sopTemplate/Index.vue` | `src/router/modules/sopTemplateKb.js` | - |
-| 229 | [x] | `/sop-template/list` | SOPTemplateList | SOP 模板列表 | - | `views/sopTemplate/List.vue` | `src/router/modules/sopTemplateKb.js` | - |
-| 230 | [x] | `/sop-template/market` | SOPTemplateMarket | SOP 模板市场 | - | `views/sopTemplate/Market.vue` | `src/router/modules/sopTemplateKb.js` | - |
-| 231 | [x] | `/sop-template/editor` | SOPTemplateEditor | SOP 模板编辑 | - | `views/sopTemplate/Editor.vue` | `src/router/modules/sopTemplateKb.js` | - |
-| 232 | [x] | `/sop-template/editor/:id` | SOPTemplateEditorEdit | SOP 模板编辑 | - | `views/sopTemplate/Editor.vue` | `src/router/modules/sopTemplateKb.js` | - |
-| 233 | [ ] | `/supplyChain/config` | SupplyChainConfig | 供应链智能体 | 是 | `views/supplyChain/SupplyChainConfig.vue` | `src/router/modules/supplyChain.js` | - |
-| 234 | [x] | `/system/config` | SystemConfig | 站点设置 | 是 | `views/system/Config.vue` | `src/router/modules/system.js` | - |
-| 235 | [~] | `/system/obs-config` | SystemObsConfig | 存储配置 | 是 | `views/system/ObsConfig.vue` | `src/router/modules/system.js` | - |
-| 236 | [x] | `/system/material-library` | SystemMaterialLibrary | 素材库 | 是 | `views/system/MaterialLibrary.vue` | `src/router/modules/system.js` | - |
-| 237 | [x] | `/system/monitor` | SystemMonitor | 监控 | 是 | `views/system/Monitor.vue` | `src/router/modules/system.js` | - |
-| 238 | [x] | `/system/trace` | TraceMonitor | 链路追踪 | 是 | `views/system/TraceMonitor.vue` | `src/router/modules/system.js` | - |
-| 239 | [x] | `/system/guide` | SystemGuide | 使用引导 | 是 | `views/system/Guide.vue` | `src/router/modules/system.js` | - |
-| 240 | [x] | `/system/rag-overview` | RagOverview | RAG概览 | 是 | `views/system/RagOverview.vue` | `src/router/modules/system.js` | - |
-| 241 | [x] | `/system/automation-hub` | AutomationHub | 自动化中心 | 是 | `views/system/AutomationHub.vue` | `src/router/modules/system.js` | - |
-| 242 | [x] | `/system/config-params` | ConfigParams | 动态阈值参数 | 是 | `views/system/ConfigParams.vue` | `src/router/modules/system.js` | - |
-| 243 | [x] | `/system/dictionaries` | SystemDictionaries | 业务字典 | 是 | `views/system/DictionaryManager.vue` | `src/router/modules/system.js` | - |
-| 244 | [x] | `/system/feature-flags` | SystemFeatureFlags | 功能开关 | 是 | `views/system/FeatureFlags.vue` | `src/router/modules/system.js` | - |
-| 245 | [x] | `/system/ltc-config` | LTCConfig | LTC 运营开关 | 是 | `views/system/LTCConfig.vue` | `src/router/modules/system.js` | - |
-| 246 | [x] | `/system/users` | SystemUserList | systemUser.title | 是 | `views/system/UserList.vue` | `src/router/modules/systemUser.js` | - |
-| 247 | [x] | `/tagSegmentation/list` | TagSegmentationList | 标签分层 | 是 | `views/tagSegmentation/List.vue` | `src/router/modules/tagSegmentation.js` | - |
-| 248 | [x] | `/telegram/account` | TelegramAccount | 机器人账号 | - | `views/telegram/account.vue` | `src/router/modules/telegram.js` | - |
-| 249 | [x] | `/telegram/gate` | TelegramGate | 入群管控 | - | `views/telegram/gate.vue` | `src/router/modules/telegram.js` | - |
-| 250 | [x] | `/telegram` | Telegram | TG 机器人 | - | `-` | `src/router/modules/telegram.js` | - |
-| 251 | [x] | `/template-market` | TemplateMarket | 模板/技能市场 | 否 | `views/templateMarket/Market.vue` | `src/router/modules/templateMarket.js` | - |
-| 252 | [x] | `/template-market/my` | TemplateMarketMy | 我的发布/订单 | 是 | `views/templateMarket/MyWorkspace.vue` | `src/router/modules/templateMarket.js` | - |
-| 253 | [x] | `/template-market/review` | TemplateMarketReview | 发布审核 | 是 | `views/templateMarket/ReviewConsole.vue` | `src/router/modules/templateMarket.js` | - |
-| 254 | [x] | `/tiktok/list` | TikTokList | TikTok卡片 | 是 | `views/tiktokCard/List.vue` | `src/router/modules/tiktok.js` | - |
-| 255 | [x] | `/tiktok/stats` | TikTokStats | TikTok统计 | 是 | `views/tiktokCard/Stats.vue` | `src/router/modules/tiktok.js` | - |
-| 256 | [x] | `/tiktok-card-stats/:id` | TikTokCardStats | TikTok卡片统计 | 是 | `views/tiktokCard/CardStats.vue` | `src/router/modules/tiktok.js` | - |
-| 257 | [x] | `/tiktok` | TikTok | TikTok | - | `-` | `src/router/modules/tiktok.js` | - |
-| 258 | [x] | `/confidence/panel` | ConfidencePanel | 置信度运营 | 是 | `views/confidence/Panel.vue` | `src/router/modules/tuning.js` | - |
-| 259 | [x] | `/humanize/panel` | HumanizePanel | 拟人度评估 | 是 | `views/humanize/Panel.vue` | `src/router/modules/tuning.js` | - |
-| 260 | [x] | `/feedbackLoop/panel` | FeedbackLoopPanel | 反馈学习闭环 | 是 | `views/feedbackLoop/Panel.vue` | `src/router/modules/tuning.js` | - |
-| 261 | [x] | `/unknown-questions` | UnknownQuestionList | 未知问题运营 | 是 | `views/unknownQuestion/List.vue` | `src/router/modules/unknownQuestion.js` | - |
-| 262 | [x] | `/userSegment/list` | UserSegmentList | 用户分层 RFM | 是 | `views/userSegment/List.vue` | `src/router/modules/userSegment.js` | - |
-| 263 | [x] | `/userSegment/rfm-matrix` | RfmMatrix | RFM 矩阵 | 是 | `views/userSegment/RfmMatrix.vue` | `src/router/modules/userSegment.js` | - |
-| 264 | [x] | `/userSegment/builder` | UserSegmentBuilder | 分层规则构建 | 是 | `views/userSegment/Builder.vue` | `src/router/modules/userSegment.js` | - |
-| 265 | [ ] | `/wecom/application` | WeComApplication | 企业微信自建应用 | 是 | `views/channels/WeComApplications.vue` | `src/router/modules/wecom.js` | - |
-| 266 | [ ] | `/wecom` | WeCom | 企业微信自建应用 | 是 | `-` | `src/router/modules/wecom.js` | - |
-| 267 | [x] | `/wecomAccount/list` | WecomAccountListLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecomAccount.js` | - |
-| 268 | [x] | `/wecomAccount/data` | WecomAccountDataLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecomAccount.js` | - |
-| 269 | [ ] | `/wecomcs/account` | WeComCSAccount | 企业微信客服 | 是 | `views/channels/WeComCSAccounts.vue` | `src/router/modules/wecomcs.js` | - |
-| 270 | [ ] | `/wecomcs` | WeComCS | 企业微信客服 | 是 | `-` | `src/router/modules/wecomcs.js` | - |
-| 271 | [x] | `/whatsapp/account` | WhatsappAccount | 账号管理 | - | `views/whatsapp/WhatsappAccount.vue` | `src/router/modules/whatsapp.js` | - |
-| 272 | [x] | `/whatsapp/drafts` | WhatsappDrafts | 草稿箱 | - | `views/whatsapp/WhatsappDrafts.vue` | `src/router/modules/whatsapp.js` | - |
-| 273 | [x] | `/whatsapp/jobs` | WhatsappJobs | 群发 | - | `views/whatsapp/WhatsappJobs.vue` | `src/router/modules/whatsapp.js` | - |
-| 274 | [x] | `/whatsapp/lead-group-selection` | LeadGroupSelection | 从线索库选择群体 | 是 | `views/whatsappBot/LeadGroupSelection.vue` | `src/router/modules/whatsapp.js` | - |
-| 275 | [x] | `/whatsapp/group-messaging` | BulkMessaging | 批量消息发送 | 是 | `views/whatsappBot/BulkMessaging.vue` | `src/router/modules/whatsapp.js` | - |
-| 276 | [~] | `/whatsapp/bulk-matrix` | WhatsappBulkMatrix | 群发矩阵 | 是 | `views/whatsapp/BulkMatrix.vue` | `src/router/modules/whatsapp.js` | - |
-| 277 | [x] | `/whatsapp` | Whatsapp | WhatsApp 社群 | - | `-` | `src/router/modules/whatsapp.js` | - |
-| 278 | [x] | `/whatsapp-cloud` | WhatsappCloud | WhatsApp Cloud | - | `views/whatsappCloud/WhatsappCloudAccount.vue` | `src/router/modules/whatsappCloud.js` | - |
-| 279 | [x] | `/workflow-orchestrator/list` | WorkflowOrchestratorList | 工作流编排 | 是 | `views/workflowOrchestrator/List.vue` | `src/router/modules/workflowOrchestrator.js` | - |
-| 280 | [x] | `/workflow-orchestrator/editor/:workflow_id` | WorkflowOrchestratorEditor | 工作流编辑 | 是 | `views/workflowOrchestrator/Editor.vue` | `src/router/modules/workflowOrchestrator.js` | - |
-| 281 | [x] | `/workflow-orchestrator/execution/:id` | WorkflowOrchestratorExecution | 执行详情 | 是 | `views/workflowOrchestrator/Execution.vue` | `src/router/modules/workflowOrchestrator.js` | - |
-| 282 | [~] | `/xianyuCard` | XianyuCard | 闲鱼卡片 | - | `views/xianyuCard/List.vue` | `src/router/modules/xianyuCard.js` | - |
-| 283 | [x] | `/xianyu/stats` | XianyuStats | 闲鱼卡片统计 | - | `views/xianyuCard/Stats.vue` | `src/router/modules/xianyuCard.js` | - |
-| 284 | [x] | `/xianyu-card-stats/:id` | XianyuCardStats | 闲鱼卡片详情统计 | - | `views/xianyuCard/CardStats.vue` | `src/router/modules/xianyuCard.js` | - |
-| 285 | [x] | `/xiaohongshuCard` | XiaohongshuCard | 小红书卡片 | - | `views/xiaohongshuCard/List.vue` | `src/router/modules/xiaohongshuCard.js` | - |
-| 286 | [x] | `/xiaohongshu/stats` | XiaohongshuStats | 小红书卡片统计 | - | `views/xiaohongshuCard/Stats.vue` | `src/router/modules/xiaohongshuCard.js` | - |
-| 287 | [x] | `/xiaohongshu-card-stats/:id` | XiaohongshuCardStats | 小红书卡片详情统计 | - | `views/xiaohongshuCard/CardStats.vue` | `src/router/modules/xiaohongshuCard.js` | - |
+| 206 | [x] | `/persona/list` | PersonaList | 销冠画像 | 是 | `views/persona/List.vue` | `src/router/modules/persona.js` | - |
+| 207 | [~] | `/platformAccount/list` | PlatformAccountList | 渠道账号 | 是 | `-` | `src/router/modules/platformAccount.js` | - |
+| 208 | [x] | `/qq` | QQLegacy | 渠道账号 | - | `-` | `src/router/modules/qq.js` | - |
+| 209 | [x] | `/qq/account` | QQAccountLegacy | 渠道账号 | - | `-` | `src/router/modules/qq.js` | - |
+| 210 | [x] | `/system/rag-account` | RagProductAccountConfig | RAG 账号配置 | 是 | `views/RagProductConfig/AccountConfig.vue` | `src/router/modules/ragProductConfig.js` | - |
+| 211 | [x] | `/system/rag-product` | RagProductManagement | RAG 产品管理 | 是 | `views/RagProductConfig/RagProductManagement.vue` | `src/router/modules/ragProductConfig.js` | - |
+| 212 | [x] | `/reachPipeline/list` | ReachPipelineList | 触达Pipeline | - | `views/reachPipeline/List.vue` | `src/router/modules/reachPipeline.js` | - |
+| 213 | [x] | `/reachPipeline/editor/:id?` | ReachPipelineEditor | Pipeline 编辑 | 是 | `views/reachPipeline/Editor.vue` | `src/router/modules/reachPipeline.js` | - |
+| 214 | [x] | `/reachPipeline/deferred-outbound` | ReachDeferredOutbound | 延迟出站管理 | 是 | `views/reachPipeline/DeferredOutbound.vue` | `src/router/modules/reachPipeline.js` | - |
+| 215 | [x] | `/system/roles` | RoleList | role.title | 是 | `views/system/RoleList.vue` | `src/router/modules/role.js` | - |
+| 216 | [x] | `/sales-workbench` | SalesWorkbenchIndex | 销售工作台 | 是 | `views/salesWorkbench/Index.vue` | `src/router/modules/salesWorkbench.js` | - |
+| 217 | [x] | `/scriptTemplate/list` | ScriptTemplateList | 话术库 | 是 | `views/scriptTemplate/List.vue` | `src/router/modules/scriptTemplate.js` | - |
+| 218 | [x] | `/scriptTemplate/ab-stats` | ScriptTemplateAbStats | 话术AB测试 | 是 | `views/scriptTemplate/AbStats.vue` | `src/router/modules/scriptTemplate.js` | - |
+| 219 | [x] | `/securityAudit/list` | SecurityAuditList | 安全审计 | 是 | `views/securityAudit/List.vue` | `src/router/modules/securityAudit.js` | - |
+| 220 | [x] | `/shortLink` | ShortLink | 短链管理 | - | `views/shortLink/List.vue` | `src/router/modules/shortLink.js` | - |
+| 221 | [x] | `/shortLink/stats` | ShortLinkStats | 短链统计 | - | `views/shortLink/Stats.vue` | `src/router/modules/shortLink.js` | - |
+| 222 | [x] | `/sms/list` | SmsList | 短信列表 | - | `views/sms/List.vue` | `src/router/modules/sms.js` | - |
+| 223 | [x] | `/sms/drafts` | SmsDrafts | 短信草稿 | - | `views/sms/Drafts.vue` | `src/router/modules/sms.js` | - |
+| 224 | [x] | `/sms/jobs` | SmsJobs | 短信任务 | - | `views/sms/Jobs.vue` | `src/router/modules/sms.js` | - |
+| 225 | [x] | `/sms/config` | SmsConfig | 短信配置 | - | `views/sms/Config.vue` | `src/router/modules/sms.js` | - |
+| 226 | [x] | `/sopAgent/list` | SopAgentList | 销冠 SOP 智能体 | 是 | `views/sopAgent/List.vue` | `src/router/modules/sopAgent.js` | - |
+| 227 | [x] | `/sop-template` | SOPTemplate | SOP 模板库 | - | `views/sopTemplate/Index.vue` | `src/router/modules/sopTemplateKb.js` | - |
+| 228 | [x] | `/sop-template/list` | SOPTemplateList | SOP 模板列表 | - | `views/sopTemplate/List.vue` | `src/router/modules/sopTemplateKb.js` | - |
+| 229 | [x] | `/sop-template/market` | SOPTemplateMarket | SOP 模板市场 | - | `views/sopTemplate/Market.vue` | `src/router/modules/sopTemplateKb.js` | - |
+| 230 | [x] | `/sop-template/editor` | SOPTemplateEditor | SOP 模板编辑 | - | `views/sopTemplate/Editor.vue` | `src/router/modules/sopTemplateKb.js` | - |
+| 231 | [x] | `/sop-template/editor/:id` | SOPTemplateEditorEdit | SOP 模板编辑 | - | `views/sopTemplate/Editor.vue` | `src/router/modules/sopTemplateKb.js` | - |
+| 232 | [ ] | `/supplyChain/config` | SupplyChainConfig | 供应链智能体 | 是 | `views/supplyChain/SupplyChainConfig.vue` | `src/router/modules/supplyChain.js` | - |
+| 233 | [ ] | `/supplyChain/workspace` | SupplyChainWorkspace | 供应链智能体工作台 | 是 | `views/supplyChain/SupplyChainWorkspace.vue` | `src/router/modules/supplyChain.js` | - |
+| 234 | [ ] | `/supply-chain/notifications/:notificationId/recipients/:recipientId` | SupplyChainNotificationDetail |  | - | `views/supplyChain/SupplyChainWorkspace.vue` | `src/router/modules/supplyChain.js` | - |
+| 235 | [x] | `/system/config` | SystemConfig | 站点设置 | 是 | `views/system/Config.vue` | `src/router/modules/system.js` | - |
+| 236 | [~] | `/system/obs-config` | SystemObsConfig | 存储配置 | 是 | `views/system/ObsConfig.vue` | `src/router/modules/system.js` | - |
+| 237 | [x] | `/system/material-library` | SystemMaterialLibrary | 素材库 | 是 | `views/system/MaterialLibrary.vue` | `src/router/modules/system.js` | - |
+| 238 | [x] | `/system/monitor` | SystemMonitor | 监控 | 是 | `views/system/Monitor.vue` | `src/router/modules/system.js` | - |
+| 239 | [x] | `/system/trace` | TraceMonitor | 链路追踪 | 是 | `views/system/TraceMonitor.vue` | `src/router/modules/system.js` | - |
+| 240 | [x] | `/system/guide` | SystemGuide | 使用引导 | 是 | `views/system/Guide.vue` | `src/router/modules/system.js` | - |
+| 241 | [x] | `/system/rag-overview` | RagOverview | RAG概览 | 是 | `views/system/RagOverview.vue` | `src/router/modules/system.js` | - |
+| 242 | [x] | `/system/automation-hub` | AutomationHub | 自动化中心 | 是 | `views/system/AutomationHub.vue` | `src/router/modules/system.js` | - |
+| 243 | [x] | `/system/config-params` | ConfigParams | 动态阈值参数 | 是 | `views/system/ConfigParams.vue` | `src/router/modules/system.js` | - |
+| 244 | [x] | `/system/dictionaries` | SystemDictionaries | 业务字典 | 是 | `views/system/DictionaryManager.vue` | `src/router/modules/system.js` | - |
+| 245 | [x] | `/system/feature-flags` | SystemFeatureFlags | 功能开关 | 是 | `views/system/FeatureFlags.vue` | `src/router/modules/system.js` | - |
+| 246 | [x] | `/system/ltc-config` | LTCConfig | LTC 运营开关 | 是 | `views/system/LTCConfig.vue` | `src/router/modules/system.js` | - |
+| 247 | [x] | `/system/users` | SystemUserList | systemUser.title | 是 | `views/system/UserList.vue` | `src/router/modules/systemUser.js` | - |
+| 248 | [x] | `/tagSegmentation/list` | TagSegmentationList | 标签分层 | 是 | `views/tagSegmentation/List.vue` | `src/router/modules/tagSegmentation.js` | - |
+| 249 | [x] | `/telegram` | TelegramLegacy | 渠道账号 | - | `-` | `src/router/modules/telegram.js` | - |
+| 250 | [x] | `/telegram/account` | TelegramAccountLegacy | 渠道账号 | - | `-` | `src/router/modules/telegram.js` | - |
+| 251 | [x] | `/telegram/gate` | TelegramGateLegacy | 渠道账号 | - | `-` | `src/router/modules/telegram.js` | - |
+| 252 | [x] | `/template-market` | TemplateMarket | 模板/技能市场 | 否 | `views/templateMarket/Market.vue` | `src/router/modules/templateMarket.js` | - |
+| 253 | [x] | `/template-market/my` | TemplateMarketMy | 我的发布/订单 | 是 | `views/templateMarket/MyWorkspace.vue` | `src/router/modules/templateMarket.js` | - |
+| 254 | [x] | `/template-market/review` | TemplateMarketReview | 发布审核 | 是 | `views/templateMarket/ReviewConsole.vue` | `src/router/modules/templateMarket.js` | - |
+| 255 | [x] | `/tiktok` | TikTokLegacy | 统一收件箱 | - | `-` | `src/router/modules/tiktok.js` | - |
+| 256 | [x] | `/tiktok/list` | TikTokListLegacy | 统一收件箱 | 是 | `-` | `src/router/modules/tiktok.js` | - |
+| 257 | [x] | `/tiktok/stats` | TikTokStatsLegacy | 统一收件箱 | 是 | `-` | `src/router/modules/tiktok.js` | - |
+| 258 | [x] | `/tiktok-card-stats/:id` | TikTokCardStatsLegacy | 统一收件箱 | 是 | `-` | `src/router/modules/tiktok.js` | - |
+| 259 | [x] | `/confidence/panel` | ConfidencePanel | 置信度运营 | 是 | `views/confidence/Panel.vue` | `src/router/modules/tuning.js` | - |
+| 260 | [x] | `/humanize/panel` | HumanizePanel | 拟人度评估 | 是 | `views/humanize/Panel.vue` | `src/router/modules/tuning.js` | - |
+| 261 | [x] | `/feedbackLoop/panel` | FeedbackLoopPanel | 反馈学习闭环 | 是 | `views/feedbackLoop/Panel.vue` | `src/router/modules/tuning.js` | - |
+| 262 | [x] | `/unknown-questions` | UnknownQuestionList | 未知问题运营 | 是 | `views/unknownQuestion/List.vue` | `src/router/modules/unknownQuestion.js` | - |
+| 263 | [x] | `/userSegment/list` | UserSegmentList | 用户分层 RFM | 是 | `views/userSegment/List.vue` | `src/router/modules/userSegment.js` | - |
+| 264 | [x] | `/userSegment/rfm-matrix` | RfmMatrix | RFM 矩阵 | 是 | `views/userSegment/RfmMatrix.vue` | `src/router/modules/userSegment.js` | - |
+| 265 | [x] | `/userSegment/builder` | UserSegmentBuilder | 分层规则构建 | 是 | `views/userSegment/Builder.vue` | `src/router/modules/userSegment.js` | - |
+| 266 | [ ] | `/wecom` | WeComLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecom.js` | - |
+| 267 | [ ] | `/wecom/application` | WeComApplicationLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecom.js` | - |
+| 268 | [x] | `/wecomAccount/list` | WecomAccountListLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecomAccount.js` | - |
+| 269 | [x] | `/wecomAccount/data` | WecomAccountDataLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecomAccount.js` | - |
+| 270 | [ ] | `/wecomcs` | WeComCSLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecomcs.js` | - |
+| 271 | [ ] | `/wecomcs/account` | WeComCSAccountLegacy | 渠道账号 | 是 | `-` | `src/router/modules/wecomcs.js` | - |
+| 272 | [x] | `/whatsapp` | WhatsappLegacy | 渠道账号 | - | `-` | `src/router/modules/whatsapp.js` | - |
+| 273 | [x] | `/whatsapp/account` | WhatsappAccountLegacy | 渠道账号 | - | `-` | `src/router/modules/whatsapp.js` | - |
+| 274 | [x] | `/whatsapp/drafts` | WhatsappDraftsLegacy | 消息中心 | - | `-` | `src/router/modules/whatsapp.js` | - |
+| 275 | [x] | `/whatsapp/jobs` | WhatsappJobsLegacy | 消息中心 | - | `-` | `src/router/modules/whatsapp.js` | - |
+| 276 | [x] | `/whatsapp/lead-group-selection` | LeadGroupSelectionLegacy | 统一收件箱 | 是 | `-` | `src/router/modules/whatsapp.js` | - |
+| 277 | [x] | `/whatsapp/group-messaging` | BulkMessagingLegacy | 消息中心 | 是 | `-` | `src/router/modules/whatsapp.js` | - |
+| 278 | [~] | `/whatsapp/bulk-matrix` | WhatsappBulkMatrixLegacy | 消息中心 | 是 | `-` | `src/router/modules/whatsapp.js` | - |
+| 279 | [x] | `/whatsapp-cloud` | WhatsappCloudLegacy | 渠道账号 | - | `-` | `src/router/modules/whatsappCloud.js` | - |
+| 280 | [x] | `/workflow-orchestrator/list` | WorkflowOrchestratorList | 工作流编排 | 是 | `views/workflowOrchestrator/List.vue` | `src/router/modules/workflowOrchestrator.js` | - |
+| 281 | [x] | `/workflow-orchestrator/editor/:workflow_id` | WorkflowOrchestratorEditor | 工作流编辑 | 是 | `views/workflowOrchestrator/Editor.vue` | `src/router/modules/workflowOrchestrator.js` | - |
+| 282 | [x] | `/workflow-orchestrator/execution/:id` | WorkflowOrchestratorExecution | 执行详情 | 是 | `views/workflowOrchestrator/Execution.vue` | `src/router/modules/workflowOrchestrator.js` | - |
+| 283 | [~] | `/xianyuCard` | XianyuCardLegacy | 统一收件箱 | - | `-` | `src/router/modules/xianyuCard.js` | - |
+| 284 | [x] | `/xianyu/stats` | XianyuStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/xianyuCard.js` | - |
+| 285 | [x] | `/xianyu-card-stats/:id` | XianyuCardStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/xianyuCard.js` | - |
+| 286 | [x] | `/xiaohongshuCard` | XiaohongshuCardLegacy | 统一收件箱 | - | `-` | `src/router/modules/xiaohongshuCard.js` | - |
+| 287 | [x] | `/xiaohongshu/stats` | XiaohongshuStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/xiaohongshuCard.js` | - |
+| 288 | [x] | `/xiaohongshu-card-stats/:id` | XiaohongshuCardStatsLegacy | 统一收件箱 | - | `-` | `src/router/modules/xiaohongshuCard.js` | - |
 
 ## 进度
 
-- 已验证无错误 `[x]`：**256** 条
+- 已验证无错误 `[x]`：**255** 条
 - 已验证·设计内拒绝 `[~]`：**22** 条
-- 待点验 `[ ]`：**9** 条
+- 待点验 `[ ]`：**11** 条
 - 已点出缺陷 `[!]`：**0** 条
 - 任务六已写页面导览 `G`：**0** 条

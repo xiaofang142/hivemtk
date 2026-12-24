@@ -1,20 +1,20 @@
 export default [
   {
     path: '/kuaishouCard',
-    name: 'KuaishouCard',
-    component: () => import('@/views/kuaishouCard/List.vue'),
-    meta: { title: '快手卡片', group: 'community', icon: 'ChatDotRound' }
+    name: 'KuaishouCardLegacy',
+    redirect: '/inbox/list',
+    meta: { title: '统一收件箱', group: 'workspace', icon: 'ChatDotRound' }
   },
   {
     path: '/kuaishou/stats',
-    name: 'KuaishouStats',
-    component: () => import('@/views/kuaishouCard/Stats.vue'),
-    meta: { title: '快手卡片统计', group: 'community', icon: 'DataAnalysis' }
+    name: 'KuaishouStatsLegacy',
+    redirect: '/inbox/list',
+    meta: { title: '统一收件箱', group: 'workspace', icon: 'DataAnalysis' }
   },
   {
     path: '/kuaishou-card-stats/:id',
-    name: 'KuaishouCardStats',
-    component: () => import('@/views/kuaishouCard/CardStats.vue'),
-    meta: { title: '快手卡片详情统计', group: 'community', icon: 'DataAnalysis' }
+    name: 'KuaishouCardStatsLegacy',
+    redirect: '/inbox/list',
+    meta: { title: '统一收件箱', group: 'workspace', icon: 'DataAnalysis' }
   }
 ]

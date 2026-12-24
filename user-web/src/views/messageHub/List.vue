@@ -836,7 +836,6 @@ import { Plus, Search, RefreshRight, DataAnalysis, User } from '@element-plus/ic
 import { messageHubApi } from '@/api/messageHub'
 import { getMyAgent } from '@/api/customerService'
 import AgentSocket from '@/utils/agentSocket'
-import { getChannelTagType, PLATFORM_GROUP_MEMBERS_REVERSE } from '@/constants/channel';
 import { getDirectionLabel, getDirectionTagType } from '@/constants/direction';
 import { getMsgTypeLabel, getMsgTypeTagType } from '@/constants/msgType'
 import ChannelSelect from '@/components/ChannelSelect.vue'
@@ -909,12 +908,7 @@ const pagination = reactive({ page: 1, pageSize: 20, total: 0 })
 const mergedByPlatform = computed(() => {
   const src = stats.value.by_platform
   if (!src) return {}
-  const out = {}
-  for (const [platform, count] of Object.entries(src)) {
-    const canonical = PLATFORM_GROUP_MEMBERS_REVERSE[platform] || platform
-    out[canonical] = (out[canonical] || 0) + count
-  }
-  return out
+  return { ...src }
 });
 
 const platformCount = computed(() => {
@@ -931,7 +925,7 @@ const barWidth = (count) => {
   return Math.round((count / maxPlatformCount.value) * 100)
 }
 
-const platformTagType = (p) => getChannelTagType(p)
+const platformTagType = (p) => catalog.tagType?.(p) || 'info'
 
 const formatTime = (t) => {
   if (!t) return '-'

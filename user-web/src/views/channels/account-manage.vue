@@ -794,7 +794,7 @@ const defaultMessagePolicy = {
   private_profile_enabled: false
 }
 const messagePolicyHint = computed(() => t('channels.messagePolicyHint', defaultMessagePolicy))
-const replyGrantPlatform = computed(() => catalog.channelById[Number(form.channel_id)]?.code || '')
+const replyGrantPlatform = computed(() => form.group_code || '')
 const form = reactive({
   ...defaultMessagePolicy,
   group_code: '',
@@ -825,9 +825,9 @@ const disabledAccountWithActiveFeatures = computed(() => {
 })
 
 const replyStateLabels = computed(() => ({
-  enabled: t('wecomcs.enabled'),
-  disabled: t('wecomcs.disabled'),
-  unknown: t('wecomcs.unknown')
+  enabled: t('channels.replyEnabled'),
+  disabled: t('channels.replyDisabled'),
+  unknown: t('channels.unknown')
 }))
 
 function replyState(row) {
@@ -935,7 +935,7 @@ async function openEdit(row) {
     await loadSupplyChainBindings()
     const detail = await channelAccountApi.getAccount(row.id)
     if (revision !== editRevision || !dialogVisible.value) return
-    if (!detail || (detail.id != null && detail.id !== row.id)) throw new Error(t('wecomcs.missingLink'))
+    if (!detail || (detail.id != null && detail.id !== row.id)) throw new Error(t('channels.accountDetailMismatch'))
     fillAccountForm({ ...row, ...detail })
     detailReady.value = true
   } catch (e) {
@@ -956,7 +956,7 @@ async function openEditByID(rawID) {
     await loadSupplyChainBindings()
     const detail = await channelAccountApi.getAccount(id)
     if (revision !== editRevision || !dialogVisible.value) return
-    if (!detail || (detail.id != null && Number(detail.id) !== id)) throw new Error(t('wecomcs.missingLink'))
+    if (!detail || (detail.id != null && Number(detail.id) !== id)) throw new Error(t('channels.accountDetailMismatch'))
     fillAccountForm(detail)
     detailReady.value = true
   } catch (e) {
@@ -1149,18 +1149,15 @@ async function onToggleStatus(row) {
 async function onRotateCode(row) {
   if (rotatingId.value != null) return
   rotatingId.value = row.id
-  const legacyChannelCode = catalog.channelById[row.channel_id]?.code
-  const wecomApplication = legacyChannelCode ? legacyChannelCode === 'wecom' : row.group_code === 'wecom'
   try {
     await ElMessageBox.confirm(
-      wecomApplication ? t('wecomApplication.confirmRotation', { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
+      `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效，请同步更新上报端。`,
       '提示',
       { type: 'warning' }
     )
     const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id || 0, row.id)
     const code = res?.code || res?.data?.code || ''
-    const message = code ? `已重置，新识别码：${code}` : '已重置识别码'
-    ElMessage.success(wecomApplication ? t('wecomApplication.rotated') : message)
+    ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
     await refreshAccounts()
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error('重置失败：' + (e.message || '未知错误'))

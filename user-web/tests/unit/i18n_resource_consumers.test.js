@@ -81,67 +81,60 @@ afterEach(() => {
   i18n.global.locale.value = previousLocale
 })
 
-describe('现存账号操作消费翻译资源', () => {
-  it.each(['zh', 'en', 'fr'])('账号页在 %s 下重置企微应用前后提醒更新回调地址', async locale => {
+const GENERIC_ROTATE_CONFIRM = '确认重置账号「Team assistant」的识别码？旧码仅在短暂在途窗口内有效，请同步更新上报端。'
+
+describe('现存账号操作消费分组翻译资源', () => {
+  it.each(['zh', 'en', 'fr'])('账号页在 %s 下使用同一套通用分组重置确认', async locale => {
     i18n.global.locale.value = locale
     await mountPage(AccountManage)
     await wrapper.get('[data-testid="rotate-81"]').trigger('click')
     await settle(wrapper)
-    const english = locale === 'en'
     expect(ElMessageBox.confirm).toHaveBeenCalledWith(
-      english
-        ? 'Reset the code for Team assistant? Update the callback URL in the WeCom app immediately to keep receiving messages.'
-        : '确认重置「Team assistant」的识别码？请立即在企业微信自建应用中更新回调地址，以免中断接收。',
+      GENERIC_ROTATE_CONFIRM,
       expect.any(String), expect.any(Object)
     )
     expect(api.rotate).toHaveBeenCalledExactlyOnceWith(4, 81)
-    expect(ElMessage.success).toHaveBeenCalledWith(english
-      ? 'Code reset. Update the callback URL in your WeCom app.'
-      : '识别码已重置，请将新的回调地址同步到企业微信自建应用。')
+    expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
-  it.each(['zh', 'en', 'fr'])('识别码页在 %s 下重置企微应用前后提醒更新回调地址', async locale => {
+  it.each(['zh', 'en', 'fr'])('识别码页在 %s 下使用同一套通用分组重置确认', async locale => {
     i18n.global.locale.value = locale
     await mountPage(IdentifyCodeManage)
     await wrapper.get('button.el-button--warning').trigger('click')
     await settle(wrapper)
-    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(locale === 'en'
-      ? 'Reset the code for Team assistant? Update the callback URL in the WeCom app immediately to keep receiving messages.'
-      : '确认重置「Team assistant」的识别码？请立即在企业微信自建应用中更新回调地址，以免中断接收。')
+    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
     expect(api.rotate).toHaveBeenCalledExactlyOnceWith(4, 81)
-    expect(ElMessage.success).toHaveBeenCalledWith(locale === 'en'
-      ? 'Code reset. Update the callback URL in your WeCom app.'
-      : '识别码已重置，请将新的回调地址同步到企业微信自建应用。')
+    expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
-  it('账号页的其他渠道仍显示原通用确认和新码', async () => {
+  it('账号页对任意分组使用同一通用确认和新码，不按品牌分支', async () => {
     i18n.global.locale.value = 'en'
     await mountPage(AccountManage, 'qq')
     await wrapper.get('[data-testid="rotate-81"]').trigger('click')
     await settle(wrapper)
-    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe('确认重置账号「Team assistant」的识别码？旧码仅在短暂在途窗口内有效。')
+    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
     expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
-  it('识别码页的其他渠道仍显示原通用确认和新码', async () => {
+  it('识别码页对任意分组使用同一通用确认和新码', async () => {
     i18n.global.locale.value = 'en'
     await mountPage(IdentifyCodeManage, 'qq')
     await wrapper.get('button.el-button--warning').trigger('click')
     await settle(wrapper)
-    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe('确认重置账号「Team assistant」的识别码？旧码仅在短暂在途窗口内有效。')
+    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
     expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
-  it('识别码页保留微信客服的英文回调提醒', async () => {
+  it('识别码页不再为特定品牌保留专属回调提醒', async () => {
     i18n.global.locale.value = 'en'
     await mountPage(IdentifyCodeManage, 'wecomcs')
     await wrapper.get('button.el-button--warning').trigger('click')
     await settle(wrapper)
-    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe('Reset the identification code for Team assistant? Update the callback URL in WeCom immediately afterwards to keep receiving messages.')
-    expect(ElMessage.success).toHaveBeenCalledWith('Code rotated. Update WeCom with the new callback URL from your service account settings.')
+    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
+    expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
-  it('取消企微重置不写入也不报告成功', async () => {
+  it('取消重置不写入也不报告成功', async () => {
     ElMessageBox.confirm.mockRejectedValueOnce('cancel')
     await mountPage(AccountManage)
     await wrapper.get('[data-testid="rotate-81"]').trigger('click')

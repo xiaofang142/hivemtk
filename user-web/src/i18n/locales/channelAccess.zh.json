@@ -1,29 +1,23 @@
 {
   "separationTitle": "接入配置与员工通知分开管理",
-  "separationDescription": "本页仅维护面向客户的渠道接入凭据与平台账号，保存后系统会自动创建或关联统一的渠道账号与识别码。员工线索通知方式与收件人在「人员管理」统一配置，员工也可在「个人资料」自行修改。",
+  "separationDescription": "本页按统一配置表展示消息接入分组与能力。渠道凭据、账号与员工通知分别维护；员工通知方式与收件人在「人员管理」配置，员工也可在「个人资料」自行修改。",
   "summary": "已配置 {total} 个，启用 {enabled} 个",
-  "loadFailed": "加载账号列表失败，请刷新重试。",
+  "loadFailed": "加载渠道分组失败，请刷新重试。",
   "openAccounts": "管理渠道账号",
-  "nextStep": "渠道接入配置与员工通知配置属于两个场景。如需配置员工如何接收线索通知，请前往人员管理（管理员）或个人资料（员工本人）。",
+  "nextStep": "接入配置与员工通知配置属于两个场景。如需配置员工如何接收线索通知，请前往人员管理（管理员）或个人资料（员工本人）。",
   "openEmployeeNotify": "前往人员管理配置员工通知",
-  "telegram": {
-    "title": "Telegram 机器人",
-    "description": "填写 Bot Token 后自动校验并生成回调地址与运营账号，支持群聊和私聊接入。",
-    "action": "配置 Telegram 机器人"
-  },
-  "feishu": {
-    "title": "飞书应用",
-    "description": "填写飞书应用的 App ID 与 App Secret，自动关联渠道账号并生成回调识别码。",
-    "action": "配置飞书应用"
-  },
-  "wecom": {
-    "title": "企业微信自建应用",
-    "description": "填写企业 ID、AgentID 与应用 Secret 或企业 Secret，用于成员会话接入；是否作为员工通知发送应用由员工通知设置单独选择。",
-    "action": "配置企业微信应用"
-  },
-  "wecomcs": {
-    "title": "企业微信客服",
-    "description": "填写企业 ID、客服账号与 Secret，用于企业微信客服私聊接入；仅作为消息来源，不用于线索外部通知。",
-    "action": "配置企业微信客服"
+  "groupDescription": "该分组负责一类消息接入与发送实现，能力由配置声明决定。",
+  "groupCode": "分组编码",
+  "direction": "方向",
+  "outboundPath": "出站方式",
+  "mineMode": "采集模式",
+  "transports": "传输方式",
+  "capabilities": "能力",
+  "enabled": "启用",
+  "disabled": "停用",
+  "directions": {
+    "inbound": "入站",
+    "outbound": "出站",
+    "both": "双向"
   }
 }
