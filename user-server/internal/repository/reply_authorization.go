@@ -260,7 +260,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 		}
 	}
 	var policy model.AgentQualityPolicy
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND account_id = ? AND platform = ? AND agent_id = ? AND module = 'reply' AND mode = 'enforce' AND is_current AND version = ?", tenantID, accountID, outbound.Platform, agentID, policyVersion).First(&policy).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(messageHubGroupScope(outbound.Platform)).Where("tenant_id = ? AND account_id = ? AND agent_id = ? AND module = 'reply' AND mode = 'enforce' AND is_current AND version = ?", tenantID, accountID, agentID, policyVersion).First(&policy).Error; err != nil {
 		return nil, 0, 0, 0, 0, 0, err
 	}
 	var grantID, grantVersion uint

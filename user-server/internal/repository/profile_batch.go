@@ -103,9 +103,7 @@ func countActiveProfileBatches(tx *gorm.DB, tenantID uint, now time.Time) (int64
 
 func countActiveProfileGroupBatches(tx *gorm.DB, tenantID uint, platform, accountRef, groupID string, now time.Time) (int64, error) {
 	var count int64
-	err := tx.Model(&model.ProfileBatch{}).
-		Where("tenant_id = ? AND platform = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND status = ? AND claim_token <> '' AND lease_until > ?",
-			tenantID, platform, accountRef, true, groupID, model.ProfileBatchStatusProcessing, now).
+	err := tx.Model(&model.ProfileBatch{}).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND status = ? AND claim_token <> '' AND lease_until > ?", tenantID, accountRef, true, groupID, model.ProfileBatchStatusProcessing, now).
 		Count(&count).Error
 	return count, err
 }
@@ -733,8 +731,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 		if input.EnforcePolicy && input.AccountID != 0 {
 			var policy model.ProfileEvidencePolicy
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("tenant_id = ? AND platform = ? AND account_id = ? AND module = ? AND is_current = ?",
-					tenantID, input.Batch.Platform, input.AccountID, "profile", true).
+				Scopes(messageHubGroupScope(input.Batch.Platform)).Where("tenant_id = ? AND account_id = ? AND module = ? AND is_current = ?", tenantID, input.AccountID, "profile", true).
 				First(&policy).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				policyInvalidCode = "policy_unavailable"
@@ -920,7 +917,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			}
 			var words []model.ProfileTagVocabulary
 			query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("tenant_id = ? AND platform = ? AND account_id = ? AND version = ?", tenantID, platform, input.AccountID, version)
+				Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND version = ?", tenantID, input.AccountID, version)
 			if version > 0 {
 				if err := query.Order("name ASC").Find(&words).Error; err != nil {
 					return err

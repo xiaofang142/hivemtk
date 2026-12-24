@@ -80,7 +80,7 @@ func (r *profileTagEvidenceRepository) CurrentPolicy(ctx context.Context, platfo
 		return nil, err
 	}
 	var policy model.ProfileEvidencePolicy
-	err = db.Where("tenant_id = ? AND platform = ? AND account_id = ? AND module = ? AND agent_id = ? AND is_current = ?", tenantID, platform, accountID, "profile", agentID, true).
+	err = db.Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND module = ? AND agent_id = ? AND is_current = ?", tenantID, accountID, "profile", agentID, true).
 		Order("version DESC").First(&policy).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -210,8 +210,7 @@ func (r *profileTagEvidenceRepository) VocabularyVersionAt(ctx context.Context, 
 		return 0, nil
 	}
 	var version uint
-	err = db.Model(&model.ProfileTagVocabulary{}).
-		Where("tenant_id = ? AND account_id = ? AND platform = ? AND created_at <= ?", tenantID, accountID, platform, receivedAt).
+	err = db.Model(&model.ProfileTagVocabulary{}).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND created_at <= ?", tenantID, accountID, receivedAt).
 		Select("COALESCE(MAX(version), 0)").Scan(&version).Error
 	return version, err
 }
@@ -348,8 +347,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 			return ErrProfileTagSuggestionConflict
 		}
 		var currentVersion uint
-		if err := tx.Model(&model.ProfileTagVocabulary{}).
-			Where("tenant_id = ? AND platform = ? AND account_id = ?", tenantID, suggestion.Platform, suggestion.AccountID).
+		if err := tx.Model(&model.ProfileTagVocabulary{}).Scopes(messageHubGroupScope(suggestion.Platform)).Where("tenant_id = ? AND account_id = ?", tenantID, suggestion.AccountID).
 			Select("COALESCE(MAX(version), 0)").Scan(&currentVersion).Error; err != nil {
 			return err
 		}
@@ -360,7 +358,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 		if decision == "map" || decision == "create" {
 			var currentWords []model.ProfileTagVocabulary
 			if currentVersion > 0 {
-				if err := tx.Where("tenant_id = ? AND platform = ? AND account_id = ? AND version = ?", tenantID, suggestion.Platform, suggestion.AccountID, currentVersion).Order("name ASC").Find(&currentWords).Error; err != nil {
+				if err := tx.Scopes(messageHubGroupScope(suggestion.Platform)).Where("tenant_id = ? AND account_id = ? AND version = ?", tenantID, suggestion.AccountID, currentVersion).Order("name ASC").Find(&currentWords).Error; err != nil {
 					return err
 				}
 			}
@@ -532,10 +530,8 @@ func (r *profileTagEvidenceRepository) ListMessagesForBatchEvidence(ctx context.
 }
 
 func profileEvidenceSourceQuery(db *gorm.DB, tenantID uint, trigger *model.MessageHub) *gorm.DB {
-	query := db.Model(&model.MessageHub{}).Where(
-		"tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
-		tenantID, trigger.Platform, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID,
-		profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
+	query := db.Model(&model.MessageHub{}).Scopes(messageHubGroupScope(trigger.Platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
+		tenantID, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID, profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
 	)
 	if trigger.IsGroup {
 		return query.Where("group_id = ? AND visibility = ?", trigger.GroupID, model.VisibilityPublic)
@@ -570,9 +566,8 @@ func (r *profileTagEvidenceRepository) ValidateMessageEvidence(ctx context.Conte
 	if !trigger.IsGroup && strings.TrimSpace(trigger.ConversationID) == "" {
 		return nil, errors.New("私聊画像证据缺少稳定会话 ID")
 	}
-	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where(
-		"tenant_id = ? AND id IN ? AND platform = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
-		tenantID, evidenceIDs, trigger.Platform, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID,
+	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(messageHubGroupScope(trigger.Platform)).Where("tenant_id = ? AND id IN ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
+		tenantID, evidenceIDs, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID,
 		profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
 	)
 	if trigger.IsGroup {

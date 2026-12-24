@@ -78,8 +78,7 @@ func (r *leadMiningJudgementRepo) ListRecentFrozenForReAct(ctx context.Context, 
 	invalidSources := r.db.WithContext(ctx).
 		Table("jsonb_array_elements(CASE WHEN jsonb_typeof(context_json #> '{Evidence,Messages}') = 'array' THEN context_json #> '{Evidence,Messages}' ELSE '[]'::jsonb END) AS evidence(message)").
 		Select("1").Where("NOT (message @> ?::jsonb) OR (message #> '{extra,analysis_account_id}' IS NOT NULL AND message #> '{extra,analysis_account_id}' <> to_jsonb(?::text))", string(sourceProof), canonical)
-	q := r.db.WithContext(ctx).Model(&model.LeadMiningJudgement{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND channel_account_id = ? AND is_group = ?", tid, identity.Platform, identity.AccountID, identity.CanonicalAccountID, identity.IsGroup).
+	q := r.db.WithContext(ctx).Model(&model.LeadMiningJudgement{}).Scopes(messageHubGroupScope(identity.Platform)).Where("tenant_id = ? AND account_id = ? AND channel_account_id = ? AND is_group = ?", tid, identity.AccountID, identity.CanonicalAccountID, identity.IsGroup).
 		Where("context_json @> ?::jsonb", string(proof)).
 		Where("jsonb_typeof(context_json #> '{Evidence,Messages}') = 'array' AND context_json #> '{Evidence,Messages}' <> '[]'::jsonb").
 		Where("NOT EXISTS (?)", invalidSources)
@@ -120,7 +119,7 @@ func leadReactFrozenSessionQuery(ctx context.Context, db *gorm.DB, scope LeadRea
 		return db.WithContext(ctx).Unscoped().Model(&model.MessageHub{}).
 			Where("message_hub.tenant_id = ? AND message_hub.tenant_id = session_messages.tenant_id AND message_hub.extra::jsonb ->> 'correlation_id' = session_messages.correlation_id", tid)
 	}
-	owned := hubs().Select("1").Where("message_hub.deleted_at IS NULL AND message_hub.platform = ? AND message_hub.account_id = ? AND message_hub.is_group = ?", identity.Platform, identity.AccountID, identity.IsGroup).
+	owned := hubs().Select("1").Scopes(messageHubGroupScopeWithAlias("message_hub", identity.Platform)).Where("message_hub.deleted_at IS NULL AND message_hub.account_id = ? AND message_hub.is_group = ?", identity.AccountID, identity.IsGroup).
 		Where("message_hub.extra::jsonb @> ?::jsonb AND message_hub.sender_id = session_messages.sender_id", string(metadata)).
 		Where("message_hub.visibility = ?", model.VisibilityPublic)
 	if identity.IsGroup {
@@ -130,8 +129,7 @@ func leadReactFrozenSessionQuery(ctx context.Context, db *gorm.DB, scope LeadRea
 	}
 	invalid := messages().Select("1").
 		Where("session_messages.correlation_id IS NULL OR session_messages.correlation_id = '' OR (?) <> 1 OR NOT EXISTS (?)", hubs().Select("COUNT(*)"), owned)
-	return db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("customer_sessions.tenant_id = ? AND customer_sessions.platform = ? AND customer_sessions.account_id = ? AND customer_sessions.user_id = ?", tid, identity.Platform, identity.AccountID, scope.SenderID).
+	return db.WithContext(ctx).Model(&model.CustomerSession{}).Scopes(messageHubGroupScopeWithAlias("customer_sessions", identity.Platform)).Where("customer_sessions.tenant_id = ? AND customer_sessions.account_id = ? AND customer_sessions.user_id = ?", tid, identity.AccountID, scope.SenderID).
 		Where("EXISTS (?)", messages().Select("1").Where("session_messages.sender_type = ? AND session_messages.sender_id = ? AND session_messages.is_internal = ?", "user", scope.SenderID, false)).
 		Where("NOT EXISTS (?)", invalid), nil
 }

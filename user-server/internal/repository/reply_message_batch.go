@@ -103,8 +103,7 @@ func (r *replyMessageBatchRepo) Register(ctx context.Context, identity ReplyMess
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var hub model.MessageHub
-		if err := tx.Where("tenant_id = ? AND id = ? AND platform = ? AND account_id = ? AND is_group = ?",
-			scope.TenantID, hubID, identity.Platform, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
+		if err := tx.Scopes(messageHubGroupScope(identity.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
 			return err
 		}
 		if err := validateReplyMessageBatchHub(hub, identity); err != nil {

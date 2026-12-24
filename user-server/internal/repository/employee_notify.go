@@ -116,7 +116,7 @@ func (r *EmployeeNotifyRepository) GetTenantSender(ctx context.Context, channel 
 		return nil, err
 	}
 	var row model.TenantNotifySender
-	err = db.Where("tenant_id = ? AND channel = ?", tid, strings.ToLower(strings.TrimSpace(channel))).First(&row).Error
+	err = db.Scopes(legacyColumnGroupScope("channel", strings.ToLower(strings.TrimSpace(channel)))).Where("tenant_id = ?", tid).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -156,7 +156,7 @@ func (r *EmployeeNotifyRepository) DeleteTenantSender(ctx context.Context, chann
 	if err != nil {
 		return err
 	}
-	return db.Where("tenant_id = ? AND channel = ?", tid, strings.ToLower(strings.TrimSpace(channel))).Delete(&model.TenantNotifySender{}).Error
+	return db.Scopes(legacyColumnGroupScope("channel", strings.ToLower(strings.TrimSpace(channel)))).Where("tenant_id = ?", tid).Delete(&model.TenantNotifySender{}).Error
 }
 
 var employeeNotifySenderColumns = map[string]string{
@@ -180,7 +180,7 @@ func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, ch
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("tenant_id = ? AND channel = ? AND platform_account_id = ?", tid, normalized, accountID).Delete(&model.TenantNotifySender{}).Error; err != nil {
+		if err := tx.Scopes(legacyColumnGroupScope("channel", normalized)).Where("tenant_id = ? AND platform_account_id = ?", tid, accountID).Delete(&model.TenantNotifySender{}).Error; err != nil {
 			return err
 		}
 		return tx.Model(&model.EmployeeNotifyPreference{}).
