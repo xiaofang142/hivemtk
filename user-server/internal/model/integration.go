@@ -11,6 +11,7 @@ type IntegrationAccount struct {
 
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform     string     `gorm:"type:varchar(50);index;not null" json:"platform"`
+	GroupCode    string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountName  string     `gorm:"type:varchar(100)" json:"account_name"`
 	APIKey       string     `gorm:"type:varchar(200)" json:"api_key"`
 	APISecret    string     `gorm:"type:varchar(200)" json:"api_secret"`
@@ -36,6 +37,7 @@ type SyncLog struct {
 
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform     string     `gorm:"type:varchar(50);index" json:"platform"`
+	GroupCode    string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	SyncType     string     `gorm:"type:varchar(50)" json:"sync_type"`
 	Status       int        `gorm:"default:0" json:"status"`
 	RecordCount  int        `gorm:"default:0" json:"record_count"`
@@ -56,6 +58,7 @@ type ExternalCustomer struct {
 
 	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform      string     `gorm:"type:varchar(50);index:idx_extcust_platform_external,priority:1" json:"platform"`
+	GroupCode     string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ExternalID    string     `gorm:"type:varchar(100);index:idx_extcust_platform_external,priority:2" json:"external_id"`
 	Name          string     `gorm:"type:varchar(100)" json:"name"`
 	Phone         string     `gorm:"type:varchar(50);index" json:"phone"`
@@ -106,7 +109,8 @@ type ExternalOrder struct {
 
 	ID uint `gorm:"primaryKey;autoIncrement" json:"id"`
 	// priority:1 显式写：复合键哪一列打头决定的是"按平台捞列表"能不能用上这把索引。
-	Platform string `gorm:"type:varchar(50);uniqueIndex:uq_external_orders_platform_order_id,priority:1;index" json:"platform"`
+	Platform  string `gorm:"type:varchar(50);uniqueIndex:uq_external_orders_platform_order_id,priority:1;index" json:"platform"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	// OrderID 上**不再带** unique（见上面那段），只保留 not null 与复合键的第二列。
 	OrderID         string `gorm:"type:varchar(100);uniqueIndex:uq_external_orders_platform_order_id,priority:2;not null" json:"order_id"`
 	OrderNo         string `gorm:"type:varchar(100);index" json:"order_no"`
@@ -209,6 +213,7 @@ type ExternalProduct struct {
 
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform      string    `gorm:"type:varchar(50);index" json:"platform"`
+	GroupCode     string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ProductID     string    `gorm:"type:varchar(100);index" json:"product_id"`
 	Name          string    `gorm:"type:varchar(200)" json:"name"`
 	CategoryID    string    `gorm:"type:varchar(100)" json:"category_id"`

@@ -10,6 +10,7 @@ type LeadMiningJudgement struct {
 	MessageID      string     `gorm:"type:varchar(128);not null;default:'';index" json:"message_id"`
 	ConversationID string     `gorm:"type:varchar(128);not null;default:'';index" json:"conversation_id"`
 	Platform       string     `gorm:"type:varchar(32);not null;default:''" json:"platform"`
+	GroupCode      string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID      string     `gorm:"type:varchar(128);not null;default:''" json:"account_id"`
 	IsGroup        bool       `gorm:"not null;default:false" json:"is_group"`
 	GroupID        string     `gorm:"type:varchar(128);not null;default:''" json:"group_id"`
@@ -58,6 +59,7 @@ type LeadMiningNotifyRoute struct {
 	ID            int64      `gorm:"primaryKey;autoIncrement" json:"id"`
 	RouteID       string     `gorm:"type:varchar(32);not null;index" json:"route_id"`
 	Channel       string     `gorm:"type:varchar(32);not null;default:'';index" json:"channel"`
+	GroupCode     string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID     string     `gorm:"type:varchar(128);not null;default:'';index" json:"account_id"`
 	NotifyChannel string     `gorm:"type:varchar(16);not null;default:'in_app'" json:"notify_channel"` // in_app/telegram/feishu
 	Target        string     `gorm:"type:varchar(255);not null;default:''" json:"target"`

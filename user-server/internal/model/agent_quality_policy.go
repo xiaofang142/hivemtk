@@ -6,6 +6,7 @@ type AgentQualityPolicy struct {
 	ID                 uint       `gorm:"primaryKey" json:"-"`
 	TenantID           uint       `gorm:"not null;uniqueIndex:uq_quality_version;uniqueIndex:uq_quality_current,where:is_current" json:"-"`
 	Platform           string     `gorm:"not null" json:"platform"`
+	GroupCode          string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID          uint       `gorm:"not null;uniqueIndex:uq_quality_version;uniqueIndex:uq_quality_current,where:is_current" json:"account_id"`
 	Module             string     `gorm:"not null;uniqueIndex:uq_quality_version;uniqueIndex:uq_quality_current,where:is_current;check:quality_module,module IN ('reply','lead','profile')" json:"module"`
 	AgentID            uint       `gorm:"not null" json:"agent_id"`

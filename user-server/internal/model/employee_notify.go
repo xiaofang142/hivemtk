@@ -28,6 +28,7 @@ type TenantNotifySender struct {
 	TenantID          uint      `gorm:"not null;default:1;uniqueIndex:idx_tenant_notify_sender_tenant_channel" json:"tenant_id"`
 	ID                uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	Channel           string    `gorm:"type:varchar(16);not null;uniqueIndex:idx_tenant_notify_sender_tenant_channel" json:"channel"`
+	GroupCode         string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	PlatformAccountID uint      `gorm:"not null;default:0" json:"platform_account_id"`
 	UpdatedBy         uint      `gorm:"column:updated_by;not null;default:0" json:"updated_by"`
 	CreatedAt         time.Time `gorm:"autoCreateTime" json:"created_at"`

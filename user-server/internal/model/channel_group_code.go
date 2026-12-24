@@ -103,3 +103,129 @@ func (m *MessageTrace) BeforeSave(*gorm.DB) error {
 	}
 	return nil
 }
+
+func (r *ProfileBatch) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ChannelInteraction) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Channel)
+	}
+	return nil
+}
+
+func (r *IntegrationAccount) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *SyncLog) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ExternalCustomer) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ExternalOrder) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ExternalProduct) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ReachDeferredOutbound) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Channel)
+	}
+	return nil
+}
+
+func (r *TenantNotifySender) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Channel)
+	}
+	return nil
+}
+
+func (r *CustomerSession) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, string(r.Platform))
+	}
+	return nil
+}
+
+func (r *LeadMiningJudgement) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *LeadMiningNotifyRoute) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Channel)
+	}
+	return nil
+}
+
+func (r *ProfileEvidencePolicy) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ProfileTagReceipt) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ProfileTagEvidence) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ProfileTagSuggestion) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *ProfileTagVocabulary) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (r *AgentQualityPolicy) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}

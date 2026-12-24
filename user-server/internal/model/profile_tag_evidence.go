@@ -45,6 +45,7 @@ type ProfileEvidencePolicy struct {
 	ID                 uint       `gorm:"primaryKey"`
 	TenantID           uint       `gorm:"not null;uniqueIndex:uq_quality_version;uniqueIndex:uq_quality_current,where:is_current"`
 	Platform           string     `gorm:"not null"`
+	GroupCode          string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID          uint       `gorm:"not null;uniqueIndex:uq_quality_version;uniqueIndex:uq_quality_current,where:is_current"`
 	Module             string     `gorm:"not null;uniqueIndex:uq_quality_version;uniqueIndex:uq_quality_current,where:is_current"`
 	AgentID            uint       `gorm:"not null"`
@@ -70,6 +71,7 @@ type ProfileTagReceipt struct {
 	Module           string    `gorm:"not null;uniqueIndex:uq_quality_hub;index:idx_quality_account_received,priority:3"`
 	AccountID        uint      `gorm:"not null;index:idx_quality_account_received,priority:2"`
 	Platform         string    `gorm:"not null"`
+	GroupCode        string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	IsGroup          bool      `gorm:"not null"`
 	AgentID          uint      `gorm:"not null"`
 	PolicyVersion    uint      `gorm:"not null;default:0"`
@@ -95,6 +97,7 @@ type ProfileTagEvidence struct {
 	AssignmentID   string    `gorm:"type:varchar(36);index" json:"assignment_id"`
 	Tag            string    `gorm:"type:varchar(100);not null;uniqueIndex:idx_profile_tag_evidence_source,priority:3" json:"tag"`
 	Platform       string    `gorm:"type:varchar(30);not null" json:"platform"`
+	GroupCode      string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID      uint      `gorm:"not null" json:"account_id"`
 	AgentID        uint      `gorm:"not null" json:"agent_id"`
 	ConversationID string    `gorm:"type:varchar(100);not null" json:"conversation_id"`
@@ -113,6 +116,7 @@ type ProfileTagSuggestion struct {
 	RequestID           string     `gorm:"type:varchar(100);not null;uniqueIndex:idx_profile_tag_suggestion_request" json:"request_id"`
 	CustomerID          string     `gorm:"type:varchar(128);index" json:"customer_id"`
 	Platform            string     `gorm:"type:varchar(30);not null;index:idx_profile_tag_suggestion_scope,priority:2" json:"platform"`
+	GroupCode           string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID           uint       `gorm:"not null;index:idx_profile_tag_suggestion_scope,priority:3" json:"account_id"`
 	AgentID             uint       `gorm:"not null" json:"agent_id"`
 	ConversationID      string     `gorm:"type:varchar(100);not null" json:"conversation_id"`
@@ -140,6 +144,7 @@ type ProfileTagVocabulary struct {
 	TenantID  uint        `gorm:"not null;uniqueIndex:idx_profile_tag_vocabulary_word,priority:1" json:"tenant_id"`
 	ID        uint        `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform  string      `gorm:"type:varchar(30);not null;uniqueIndex:idx_profile_tag_vocabulary_word,priority:2" json:"platform"`
+	GroupCode string      `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID uint        `gorm:"not null;uniqueIndex:idx_profile_tag_vocabulary_word,priority:3" json:"account_id"`
 	Version   uint        `gorm:"not null;uniqueIndex:idx_profile_tag_vocabulary_word,priority:4" json:"version"`
 	Name      string      `gorm:"type:varchar(100);not null;uniqueIndex:idx_profile_tag_vocabulary_word,priority:5" json:"name"`
