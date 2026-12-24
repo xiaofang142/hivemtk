@@ -28,7 +28,7 @@ func (r *MessageHubRepository) HasDeliveredReplySince(ctx context.Context, platf
 	}
 	var count int64
 	err := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, accountID, conversationID).
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, accountID, conversationID).
 		Where("direction = ? AND status = ? AND sent_at >= ?", "outbound", "delivered", since).
 		Where("COALESCE(msg_type, '') <> ?", "event").
 		Where(outboundDeliveryPredicate("")).Count(&count).Error

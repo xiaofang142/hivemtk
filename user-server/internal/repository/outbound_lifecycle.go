@@ -45,7 +45,7 @@ func (r *MessageHubRepository) FindConflictingOutboundReply(ctx context.Context,
 	}
 	var found model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(probe.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND content = ? AND status IN ?", probe.TenantID, probe.AccountID, probe.ConversationID,
+		Scopes(groupCodeScope(probe.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND content = ? AND status IN ?", probe.TenantID, probe.AccountID, probe.ConversationID,
 		"outbound", probe.Content, []string{"pending", "inflight", "sent", "delivered"}).
 		Order("id DESC").
 		First(&found).Error
@@ -75,7 +75,7 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 	findCanonical := func() (*model.MessageHub, error) {
 		var existing model.MessageHub
 		if err := r.db.WithContext(ctx).
-			Scopes(messageHubGroupScope(msg.Platform)).Where("tenant_id = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?", msg.TenantID, msg.AccountID, msg.MsgID, msg.ConversationID, msg.Direction).
+			Scopes(groupCodeScope(msg.Platform)).Where("tenant_id = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?", msg.TenantID, msg.AccountID, msg.MsgID, msg.ConversationID, msg.Direction).
 			First(&existing).Error; err != nil {
 			return nil, err
 		}

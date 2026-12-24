@@ -23,7 +23,7 @@ func (r *MessageHubRepository) UpdateContentByChannelMsgID(ctx context.Context, 
 		return false, nil
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(channel)).Where("msg_id = ? AND direction = ? AND recalled_at IS NULL", msgID, "inbound")
+		Scopes(groupCodeScope(channel)).Where("msg_id = ? AND direction = ? AND recalled_at IS NULL", msgID, "inbound")
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
 	}
@@ -47,7 +47,7 @@ func (r *MessageHubRepository) MarkInboundRecalledByChannelMsgID(ctx context.Con
 	// 非法 UTF-8 让整条撤回标记写不进去。
 	reason = truncateUTF8Safe(reason, 200)
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(channel)).Where("msg_id = ? AND direction = ? AND recalled_at IS NULL", msgID, "inbound")
+		Scopes(groupCodeScope(channel)).Where("msg_id = ? AND direction = ? AND recalled_at IS NULL", msgID, "inbound")
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
 	}

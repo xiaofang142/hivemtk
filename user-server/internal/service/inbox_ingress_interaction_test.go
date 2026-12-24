@@ -81,7 +81,7 @@ func TestIngress_InteractionCallback_NoMessageRow(t *testing.T) {
 		t.Fatalf("交互回调不得产生 message_hub 行，实际 %d", hubCount)
 	}
 	var inter model.ChannelInteraction
-	if err := db.Where("channel=? AND interaction_id=?", model.ChannelTelegram, res.InteractionID).First(&inter).Error; err != nil {
+	if err := db.Where("group_code=? AND interaction_id=?", "telegram", res.InteractionID).First(&inter).Error; err != nil {
 		t.Fatalf("交互行未落库: %v", err)
 	}
 	if inter.Status != model.ChannelInteractionPending {
@@ -128,13 +128,13 @@ func TestIngress_InteractionCallback_DuplicateIsNoop(t *testing.T) {
 
 	var n int64
 	db.Model(&model.ChannelInteraction{}).
-		Where("channel=? AND interaction_id=?", model.ChannelTelegram, first.InteractionID).Count(&n)
+		Where("group_code=? AND interaction_id=?", "telegram", first.InteractionID).Count(&n)
 	if n != 1 {
 		t.Fatalf("同键两次应只有 1 行，实际 %d", n)
 	}
 	var audits int64
 	db.Model(&model.ChannelEventAudit{}).
-		Where("channel=? AND channel_msg_id=?", model.ChannelTelegram, evt.EventID).Count(&audits)
+		Where("group_code=? AND channel_msg_id=?", "telegram", evt.EventID).Count(&audits)
 	if audits != 1 {
 		t.Fatalf("重投不应重复审计，实际 %d 行", audits)
 	}

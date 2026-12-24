@@ -50,7 +50,7 @@ func (r *MessageHubRepository) outboundClaimQuery(ctx context.Context, claim mod
 		return nil, ErrOutboundClaimInvalid
 	}
 	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(claim.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'outbound'", tid, claim.AccountID, claim.ConversationID, claim.MsgID).
+		Scopes(groupCodeScope(claim.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND direction = 'outbound'", tid, claim.AccountID, claim.ConversationID, claim.MsgID).
 		Where("claimed_at = ? AND push_attempts = ?", claim.ClaimedAt, claim.PushAttempts).
 		Where(outboundDeliveryPredicate("")), nil
 }

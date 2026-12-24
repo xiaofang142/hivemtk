@@ -95,7 +95,7 @@ func (r *MessageHubRepository) GetOutgoingByPlatformMsgID(ctx context.Context, p
 	}
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND direction = ? AND platform_msg_id = ?", accountID, "outbound", msgID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND direction = ? AND platform_msg_id = ?", accountID, "outbound", msgID).
 		First(&existing).Error
 	if err == nil {
 		return &existing, nil
@@ -104,7 +104,7 @@ func (r *MessageHubRepository) GetOutgoingByPlatformMsgID(ctx context.Context, p
 		return nil, err
 	}
 	err = r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND direction = ? AND msg_id = ?", accountID, "outbound", msgID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND direction = ? AND msg_id = ?", accountID, "outbound", msgID).
 		First(&existing).Error
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func (r *MessageHubRepository) GetOutgoingByPlatformMsgIDInConv(ctx context.Cont
 	}
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND direction = ? AND conversation_id = ? AND platform_msg_id = ?", accountID, "outbound", conversationID, msgID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND direction = ? AND conversation_id = ? AND platform_msg_id = ?", accountID, "outbound", conversationID, msgID).
 		First(&existing).Error
 	if err == nil {
 		return &existing, nil
@@ -127,7 +127,7 @@ func (r *MessageHubRepository) GetOutgoingByPlatformMsgIDInConv(ctx context.Cont
 		return nil, err
 	}
 	err = r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND direction = ? AND conversation_id = ? AND msg_id = ?", accountID, "outbound", conversationID, msgID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND direction = ? AND conversation_id = ? AND msg_id = ?", accountID, "outbound", conversationID, msgID).
 		First(&existing).Error
 	if err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func (r *MessageHubRepository) UpdateMediaURLByMsgID(ctx context.Context, platfo
 		return nil
 	}
 	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(platform)).Where("msg_id = ?", msgID).
+		Scopes(groupCodeScope(platform)).Where("msg_id = ?", msgID).
 		Update("media_url", mediaURL).Error
 }
 
@@ -224,7 +224,7 @@ func (r *MessageHubRepository) BackfillMediaByRowKey(ctx context.Context, platfo
 	}
 	var hub model.MessageHub
 	if err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND msg_id = ?", accountID, rowKey).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND msg_id = ?", accountID, rowKey).
 		First(&hub).Error; err != nil {
 		return false, nil
 	}
@@ -251,7 +251,7 @@ func (r *MessageHubRepository) BackfillMediaByRowKeyExtra(ctx context.Context, p
 	}
 	var hub model.MessageHub
 	if err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND msg_id = ?", accountID, rowKey).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND msg_id = ?", accountID, rowKey).
 		First(&hub).Error; err != nil {
 		return false, nil
 	}

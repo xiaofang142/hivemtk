@@ -64,7 +64,7 @@ func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 		t.Fatalf("discard 不得落 message_hub，实际 %d 行", hubCount)
 	}
 	var audit model.ChannelEventAudit
-	if err := db.Where("channel=? AND channel_msg_id=?", model.ChannelTelegram, evt.EventID).First(&audit).Error; err != nil {
+	if err := db.Where("group_code=? AND channel_msg_id=?", "telegram", evt.EventID).First(&audit).Error; err != nil {
 		t.Fatalf("discard 必须留审计：%v", err)
 	}
 	if audit.RouteRuleID != rule.ID {

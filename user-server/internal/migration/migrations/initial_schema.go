@@ -485,4 +485,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewChannelExtendedGroupCodeMigration(db))
 	register(NewBusinessGroupCodeMigration(db))
 	register(NewChannelLegacyBrandCleanupMigration(db))
+	register(NewLegacyBrandSchemaDropMigration(db))
 }

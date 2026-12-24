@@ -25,7 +25,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatch(ctx context.Context, ch
 	}
 	res := r.db.WithContext(ctx).
 		Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')", accountID, msgIDs).
+		Scopes(groupCodeScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')", accountID, msgIDs).
 		Where(legacyOutboundAckPredicate).
 		Update("status", model.BridgeAckStatusDelivered)
 	return res.RowsAffected, res.Error
@@ -39,7 +39,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturning(ctx context.Co
 	// 事务内 FOR UPDATE 取号 + 条件更新，行锁保证取号与更新之间状态不被并发改写。
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if e := tx.Model(&model.MessageHub{}).
-			Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')", accountID, msgIDs).
+			Scopes(groupCodeScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')", accountID, msgIDs).
 			Where(legacyOutboundAckPredicate).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
 			Pluck("msg_id", &updatedIDs).Error; e != nil {
@@ -50,7 +50,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturning(ctx context.Co
 			return nil
 		}
 		res := tx.Model(&model.MessageHub{}).
-			Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND msg_id IN ? AND status IN ('pending','inflight')", accountID, updatedIDs).
+			Scopes(groupCodeScope(channel)).Where("account_id = ? AND msg_id IN ? AND status IN ('pending','inflight')", accountID, updatedIDs).
 			Where(legacyOutboundAckPredicate).
 			Updates(map[string]any{"status": model.BridgeAckStatusDelivered, "sent_at": time.Now()})
 		if res.Error != nil {
@@ -165,7 +165,7 @@ func (r *MessageHubRepository) CountRecentOutboundClaims(ctx context.Context, ch
 	}
 	var n int64
 	err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND direction = 'outbound' AND claimed_at IS NOT NULL AND claimed_at > ?",
+		Scopes(groupCodeScope(channel)).Where("account_id = ? AND direction = 'outbound' AND claimed_at IS NOT NULL AND claimed_at > ?",
 		accountID, since).
 		Count(&n).Error
 	return n, err
@@ -179,7 +179,7 @@ func (r *MessageHubRepository) ClaimPendingOutbound(ctx context.Context, channel
 	if err != nil {
 		return nil, err
 	}
-	query = query.Scopes(messageHubGroupScope(channel)).Where("account_id = ?", accountID).Session(&gorm.Session{})
+	query = query.Scopes(groupCodeScope(channel)).Where("account_id = ?", accountID).Session(&gorm.Session{})
 	cutoff := time.Now().Add(-claimTimeout)
 
 	if err := exhaustOutbound(query, cutoff).Error; err != nil {
@@ -247,7 +247,7 @@ func (r *MessageHubRepository) FetchOutboundUndelivered(ctx context.Context, cha
 	if err != nil {
 		return nil, err
 	}
-	query = query.Scopes(messageHubGroupScope(channel)).Where("account_id = ?", accountID).Session(&gorm.Session{})
+	query = query.Scopes(groupCodeScope(channel)).Where("account_id = ?", accountID).Session(&gorm.Session{})
 	if limit <= 0 || limit > 200 {
 		limit = 200
 	}
@@ -278,7 +278,7 @@ func (r *MessageHubRepository) PrevInboundCreatedAt(ctx context.Context, platfor
 	}
 	var row model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND conversation_id = ? AND direction = 'inbound' AND deleted_at IS NULL AND created_at < ?",
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND conversation_id = ? AND direction = 'inbound' AND deleted_at IS NULL AND created_at < ?",
 		accountID, conversationID, beforeTime).
 		Order("id DESC").First(&row).Error
 	if err != nil {
@@ -299,7 +299,7 @@ func (r *MessageHubRepository) ReviveSendFailedByConversation(ctx context.Contex
 		return 0, err
 	}
 	res := query.Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND conversation_id = ? AND status = 'send_failed' AND claimed_at IS NULL",
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND conversation_id = ? AND status = 'send_failed' AND claimed_at IS NULL",
 		accountID, conversationID).
 		Where("push_attempts < ?", MaxOutboundPushAttempts).
 		Where(outboundDeliveryEligibilityPredicate("message_hub")).
@@ -317,7 +317,7 @@ func (r *MessageHubRepository) GetByMsgIDsInScope(ctx context.Context, platform,
 	}
 	rows := make([]model.MessageHub, 0, len(msgIDs))
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ?", accountID, msgIDs).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ?", accountID, msgIDs).
 		Find(&rows).Error
 	if err != nil {
 		return nil, err
@@ -331,7 +331,7 @@ func (r *MessageHubRepository) GetByMsgIDsInScopeWithConv(ctx context.Context, p
 	}
 	rows := make([]model.MessageHub, 0, len(msgIDs))
 	q := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ?", accountID, msgIDs)
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ?", accountID, msgIDs)
 	if conversationID != "" {
 		q = q.Where("conversation_id = ?", conversationID)
 	}
@@ -352,7 +352,7 @@ func (r *MessageHubRepository) GetOutboundByPlatformSenderContentConv(ctx contex
 	}
 	var row model.MessageHub
 	q := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("direction = 'outbound' AND content = ?", content).
+		Scopes(groupCodeScope(platform)).Where("direction = 'outbound' AND content = ?", content).
 		Where("(CASE WHEN sent_at > '2000-01-01'::timestamptz THEN sent_at ELSE created_at END) > now() - interval '2 hours'").
 		Order("id DESC")
 	if conversationID != "" {
@@ -372,7 +372,7 @@ func (r *MessageHubRepository) GetOutboundByPlatformSenderContentConv(ctx contex
 	}
 	var rows []model.MessageHub
 	subQ := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("direction = 'outbound' AND conversation_id = ?", conversationID).
+		Scopes(groupCodeScope(platform)).Where("direction = 'outbound' AND conversation_id = ?", conversationID).
 		Where("(CASE WHEN sent_at > '2000-01-01'::timestamptz THEN sent_at ELSE created_at END) > now() - interval '2 hours'").
 		Where("length(content) >= 10").
 		Order("id DESC").
@@ -400,7 +400,7 @@ func (r *MessageHubRepository) ListRecentOutboundInConv(ctx context.Context, pla
 	}
 	var rows []model.MessageHub
 	q := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("direction = 'outbound' AND conversation_id = ?", conversationID).
+		Scopes(groupCodeScope(platform)).Where("direction = 'outbound' AND conversation_id = ?", conversationID).
 		Where("sent_at > ?", since).
 		Order("id DESC").
 		Limit(limit)
@@ -430,7 +430,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatus(
 	// 事务内 FOR UPDATE 取号 + 条件更新（与无状态版同构）
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		sel := tx.Model(&model.MessageHub{}).
-			Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')",
+			Scopes(groupCodeScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')",
 			accountID, msgIDs).
 			Where(legacyOutboundAckPredicate)
 		if conversationID != "" {
@@ -444,7 +444,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatus(
 			return nil
 		}
 		upd := tx.Model(&model.MessageHub{}).
-			Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND msg_id IN ? AND status IN ('pending','inflight')",
+			Scopes(groupCodeScope(channel)).Where("account_id = ? AND msg_id IN ? AND status IN ('pending','inflight')",
 			accountID, updatedIDs).
 			Where(legacyOutboundAckPredicate)
 		if conversationID != "" {
@@ -495,7 +495,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFence
 
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		sel := tx.Model(&model.MessageHub{}).
-			Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND direction = 'outbound' AND status = 'inflight'", accountID).
+			Scopes(groupCodeScope(channel)).Where("account_id = ? AND direction = 'outbound' AND status = 'inflight'", accountID).
 			Where(legacyOutboundAckPredicate).
 			Where(clause.Or(leasePairs...))
 		if conversationID != "" {
@@ -509,7 +509,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFence
 			return nil
 		}
 		upd := tx.Model(&model.MessageHub{}).
-			Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status = 'inflight'", accountID, updatedIDs).
+			Scopes(groupCodeScope(channel)).Where("account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status = 'inflight'", accountID, updatedIDs).
 			Where(legacyOutboundAckPredicate).
 			Where(clause.Or(leasePairs...))
 		if conversationID != "" {
@@ -558,7 +558,7 @@ func (r *MessageHubRepository) ReconcileUnknownOutbound(ctx context.Context, cha
 		return 0, err
 	}
 	res := query.Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(channel)).Where("account_id = ? AND id IN ? AND status = ?",
+		Scopes(groupCodeScope(channel)).Where("account_id = ? AND id IN ? AND status = ?",
 		accountID, ids, model.BridgeAckStatusUnknown).
 		Updates(map[string]any{"status": target, "push_error": trace})
 	return res.RowsAffected, res.Error
@@ -573,7 +573,7 @@ func (r *MessageHubRepository) CountOutboundUnknown(ctx context.Context, channel
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("direction = 'outbound' AND status = ?", model.BridgeAckStatusUnknown)
 	if channel != "" {
-		q = applyMessageHubGroupScope(q, channel)
+		q = applyGroupCodeScope(q, channel)
 	}
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
@@ -622,7 +622,7 @@ func (r *MessageHubRepository) ListOutboundUnknown(ctx context.Context, channel,
 		Order("id ASC").
 		Limit(limit).Offset(offset)
 	if channel != "" {
-		q = applyMessageHubGroupScope(q, channel)
+		q = applyGroupCodeScope(q, channel)
 	}
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
@@ -647,7 +647,7 @@ func (r *MessageHubRepository) AnyExistsByMsgIDs(ctx context.Context, channel st
 	err := r.db.WithContext(ctx).
 		Model(&model.MessageHub{}).
 		Select("DISTINCT msg_id").
-		Scopes(messageHubGroupScope(channel)).Where("msg_id IN ?", msgIDs).
+		Scopes(groupCodeScope(channel)).Where("msg_id IN ?", msgIDs).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -670,7 +670,7 @@ func (r *MessageHubRepository) FetchOutboundSince(ctx context.Context, channel, 
 		limit = 200
 	}
 	var rows []model.MessageHub
-	q := query.Scopes(messageHubGroupScope(channel)).Where("account_id = ?", accountID).
+	q := query.Scopes(groupCodeScope(channel)).Where("account_id = ?", accountID).
 		Where("status = 'pending' AND push_attempts < ?", MaxOutboundPushAttempts).
 		Where(outboundDeliveryEligibilityPredicate("message_hub"))
 	if sinceID > 0 {

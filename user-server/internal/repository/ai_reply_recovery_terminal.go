@@ -27,7 +27,7 @@ func (r *AIReplyRecoveryRepository) HasTerminalAIResult(ctx context.Context, pla
 	}
 	var trace model.MessageTrace
 	err = r.database.WithContext(ctx).Select("id", "status", "output", "error").
-		Scopes(legacyColumnGroupScope("channel", platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND node = ?", tenantID, accountID, conversationID, messageID, "ai_result").
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND node = ?", tenantID, accountID, conversationID, messageID, "ai_result").
 		Order("id DESC").Take(&trace).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
@@ -63,7 +63,7 @@ func (r *AIReplyRecoveryRepository) closeStaleTerminalReceipt(ctx context.Contex
 	}
 	var dispositions int64
 	err := r.database.WithContext(ctx).Model(&model.ConversationMessageDisposition{}).
-		Scopes(messageHubGroupScope(scope.Platform)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", scope.TenantID, scope.CanonicalAccountID, hub.ConversationID, hub.MsgID, []string{"skipped", "replied", "merged"}).
+		Scopes(groupCodeScope(scope.Platform)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", scope.TenantID, scope.CanonicalAccountID, hub.ConversationID, hub.MsgID, []string{"skipped", "replied", "merged"}).
 		Count(&dispositions).Error
 	if err != nil {
 		return false, err

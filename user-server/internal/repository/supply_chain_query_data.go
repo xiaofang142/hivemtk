@@ -386,7 +386,7 @@ func supplyChainQueryCustomerStoredAliases(ctx context.Context, database *gorm.D
 		}
 		var hub model.MessageHub
 		err := database.WithContext(ctx).
-			Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?", tenantID, accountID, conversationID, messageID).
+			Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?", tenantID, accountID, conversationID, messageID).
 			Take(&hub).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue

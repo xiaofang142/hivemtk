@@ -103,7 +103,7 @@ func countActiveProfileBatches(tx *gorm.DB, tenantID uint, now time.Time) (int64
 
 func countActiveProfileGroupBatches(tx *gorm.DB, tenantID uint, platform, accountRef, groupID string, now time.Time) (int64, error) {
 	var count int64
-	err := tx.Model(&model.ProfileBatch{}).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND status = ? AND claim_token <> '' AND lease_until > ?", tenantID, accountRef, true, groupID, model.ProfileBatchStatusProcessing, now).
+	err := tx.Model(&model.ProfileBatch{}).Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND status = ? AND claim_token <> '' AND lease_until > ?", tenantID, accountRef, true, groupID, model.ProfileBatchStatusProcessing, now).
 		Count(&count).Error
 	return count, err
 }
@@ -427,7 +427,7 @@ func claimNewProfileBatchTx(tx *gorm.DB, tenantID uint, subjectKey string, now t
 	selected := []model.CustomerProfileTask{first}
 	if first.IsGroup {
 		var members []model.CustomerProfileTask
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(messageHubGroupScope(first.Platform)).
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(first.Platform)).
 			Where("tenant_id = ? AND "+condition+" AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ? AND partition = ? AND policy_version = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND conversation_id = ? AND sender_id = ? AND hub_id >= ? AND COALESCE(received_at, created_at) <= ?",
 				tenantID, subjectKey, subjectKey, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry}, now, first.Partition, first.PolicyVersion, first.AccountRef, first.IsGroup, first.GroupID, first.ConversationID, first.SenderID, first.HubID, windowEnd).
 			Order("hub_id ASC").Limit(profileBatchGroupMemberLimit).Find(&members).Error; err != nil {
@@ -731,7 +731,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 		if input.EnforcePolicy && input.AccountID != 0 {
 			var policy model.ProfileEvidencePolicy
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Scopes(messageHubGroupScope(input.Batch.Platform)).Where("tenant_id = ? AND account_id = ? AND module = ? AND is_current = ?", tenantID, input.AccountID, "profile", true).
+				Scopes(groupCodeScope(input.Batch.Platform)).Where("tenant_id = ? AND account_id = ? AND module = ? AND is_current = ?", tenantID, input.AccountID, "profile", true).
 				First(&policy).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				policyInvalidCode = "policy_unavailable"
@@ -917,7 +917,7 @@ func (r *ProfileBatchRepository) CommitProfileBatch(ctx context.Context, input P
 			}
 			var words []model.ProfileTagVocabulary
 			query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND version = ?", tenantID, input.AccountID, version)
+				Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND version = ?", tenantID, input.AccountID, version)
 			if version > 0 {
 				if err := query.Order("name ASC").Find(&words).Error; err != nil {
 					return err

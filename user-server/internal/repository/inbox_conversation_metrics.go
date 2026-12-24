@@ -35,7 +35,7 @@ func (r *InboxConversationRepository) FirstReplyMetrics(ctx context.Context, pla
 		// 计入会得到负时长（拉低均值），直接排除。
 		Where("first_reply_at >= waiting_since")
 	if platform != "" {
-		tx = tx.Scopes(messageHubGroupScope(platform))
+		tx = tx.Scopes(groupCodeScope(platform))
 	}
 	if !from.IsZero() {
 		tx = tx.Where("first_reply_at >= ?", from)

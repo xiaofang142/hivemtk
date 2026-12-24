@@ -46,7 +46,7 @@ func TestAnyExistsByMsgIDs_AcrossAccount_P0_6(t *testing.T) {
 	}
 }
 
-func TestAnyExistsByMsgIDs_ChannelIsolation_P0_6(t *testing.T) {
+func TestAnyExistsByMsgIDs_GroupIsolation_P0_6(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清空失败: %v", err)
@@ -66,29 +66,35 @@ func TestAnyExistsByMsgIDs_ChannelIsolation_P0_6(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("seed xhs 失败: %v", err)
 	}
+	if err := db.Create(&model.MessageHub{
+		Platform: "telegram", AccountID: "acc_tg", ConversationID: "c1", MsgID: "m_tg_only",
+		MsgType: "text", Content: "tg", Direction: "outbound", Status: "pending",
+	}).Error; err != nil {
+		t.Fatalf("seed telegram 失败: %v", err)
+	}
 
-	out, err := repo.AnyExistsByMsgIDs(ctx, "douyin_web", []string{"m_shared"})
+	out, err := repo.AnyExistsByMsgIDs(ctx, "douyin_web", []string{"m_shared", "m_tg_only"})
 	if err != nil {
 		t.Fatalf("AnyExistsByMsgIDs 失败: %v", err)
 	}
-	if !out["m_shared"] {
-		t.Errorf("douyin_web 应存在 m_shared，实际不存在")
+	if !out["m_shared"] || out["m_tg_only"] {
+		t.Errorf("sagex 分组应命中 m_shared 且不命中 telegram 分组消息: %+v", out)
 	}
 
-	out2, err := repo.AnyExistsByMsgIDs(ctx, "xhs_web", []string{"m_shared"})
+	out2, err := repo.AnyExistsByMsgIDs(ctx, "xhs_web", []string{"m_shared", "m_tg_only"})
 	if err != nil {
 		t.Fatalf("AnyExistsByMsgIDs 失败: %v", err)
 	}
-	if !out2["m_shared"] {
-		t.Errorf("xhs_web 应存在 m_shared，实际不存在")
+	if !out2["m_shared"] || out2["m_tg_only"] {
+		t.Errorf("同分组 xhs_web 应命中 m_shared 且不命中 telegram 分组消息: %+v", out2)
 	}
 
-	out3, err := repo.AnyExistsByMsgIDs(ctx, "tiktok_web", []string{"m_shared"})
+	out3, err := repo.AnyExistsByMsgIDs(ctx, "telegram", []string{"m_shared", "m_tg_only"})
 	if err != nil {
 		t.Fatalf("AnyExistsByMsgIDs 失败: %v", err)
 	}
-	if out3["m_shared"] {
-		t.Errorf("tiktok_web 不应存在 m_shared，实际存在")
+	if out3["m_shared"] || !out3["m_tg_only"] {
+		t.Errorf("telegram 分组不应命中 sagex 分组消息: %+v", out3)
 	}
 }
 

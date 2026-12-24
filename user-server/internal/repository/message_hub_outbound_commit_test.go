@@ -53,7 +53,7 @@ func TestOutboundCommit_OneWinnerAndFullScopeFence(t *testing.T) {
 	claim := model.OutboundClaim{TenantID: 1, Platform: row.Platform, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
 	for _, mutate := range []func(*model.OutboundClaim){
 		func(c *model.OutboundClaim) { c.TenantID = 2 },
-		func(c *model.OutboundClaim) { c.Platform = "xiaohongshu" },
+		func(c *model.OutboundClaim) { c.Platform = "telegram" },
 		func(c *model.OutboundClaim) { c.AccountID = "43" },
 		func(c *model.OutboundClaim) { c.ConversationID = "other" },
 		func(c *model.OutboundClaim) { c.PushAttempts = 1 },
@@ -181,7 +181,7 @@ func TestOutboundClaim_ReclaimedLeaseRejectsDelayedPermitAndAck(t *testing.T) {
 	}
 	for _, mutate := range []func(*model.OutboundClaim){
 		func(c *model.OutboundClaim) { c.TenantID = 2 },
-		func(c *model.OutboundClaim) { c.Platform = "xiaohongshu" },
+		func(c *model.OutboundClaim) { c.Platform = "telegram" },
 		func(c *model.OutboundClaim) { c.AccountID = "43" },
 		func(c *model.OutboundClaim) { c.ConversationID = "other" },
 		func(c *model.OutboundClaim) { c.MsgID = "other" },

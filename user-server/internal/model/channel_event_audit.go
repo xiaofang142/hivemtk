@@ -9,10 +9,10 @@ import "time"
 // 为什么不是 operation_logs：那张表语义是「后台人操作」，而平台事件是系统事件；
 // tenant_id 口径与其余业务表一致（uint，bigint 列），混用会让查询口径变糊。
 //
-// 幂等：唯一键 (tenant_id, channel, channel_msg_id, event_type) —— 平台重投同一事件不产生第二行。
+// 幂等：唯一键 (tenant_id, group_code, account_id, channel_msg_id, event_type) —— 平台重投同一事件不产生第二行。
 type ChannelEventAudit struct {
-	TenantID uint   `gorm:"column:tenant_id;not null;default:1;uniqueIndex:idx_channel_event_audit,priority:1" json:"tenant_id"`
-	Channel  string `gorm:"column:channel;type:varchar(32);not null;uniqueIndex:idx_channel_event_audit,priority:2" json:"channel"`
+	TenantID  uint   `gorm:"column:tenant_id;not null;default:1;uniqueIndex:idx_channel_event_audit,priority:1" json:"tenant_id"`
+	GroupCode string `gorm:"column:group_code;type:varchar(64);not null;default:'';index;uniqueIndex:idx_channel_event_audit,priority:2" json:"group_code"`
 	// AccountID 入幂等键（specs/024 三审 T209 契约）：同一 msg_id 在不同账号下是
 	// 两份独立证据，跨账号去重会丢证据（2026-11-18 对抗复核 R2）。
 	AccountID      string `gorm:"column:account_id;type:varchar(64);not null;default:'';uniqueIndex:idx_channel_event_audit,priority:3" json:"account_id"`

@@ -7,8 +7,8 @@
 
 DROP INDEX IF EXISTS idx_channel_event_audit;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_event_audit
-    ON channel_event_audits (tenant_id, channel, account_id, channel_msg_id, event_type);
+    ON channel_event_audits (tenant_id, group_code, account_id, channel_msg_id, event_type);
 
 DROP INDEX IF EXISTS idx_interaction_identity;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_interaction_identity
-    ON channel_interactions (tenant_id, channel, account_id, interaction_id);
+    ON channel_interactions (tenant_id, group_code, account_id, interaction_id);

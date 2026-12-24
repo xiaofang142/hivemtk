@@ -109,7 +109,7 @@ func (r *ChannelOverviewRepository) CountBridge(ctx context.Context, channel str
 		return 0, gorm.ErrInvalidDB
 	}
 	var n int64
-	err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(legacyColumnGroupScope("channel", channel)).Count(&n).Error
+	err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(groupCodeScope(channel)).Count(&n).Error
 	return n, err
 }
 
@@ -118,7 +118,7 @@ func (r *ChannelOverviewRepository) CountBridgeOnline(ctx context.Context, chann
 		return 0, gorm.ErrInvalidDB
 	}
 	var n int64
-	err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(legacyColumnGroupScope("channel", channel)).
+	err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(groupCodeScope(channel)).
 		Where(bridgeOnlineSQLPredicate, bridgeStatusOffline, graceSeconds).Count(&n).Error
 	return n, err
 }
@@ -179,7 +179,7 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 
 	if cc.ChannelUserID != "" {
 		var prev model.CustomerChannel
-		err := r.db.WithContext(ctx).Unscoped().Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+		err := r.db.WithContext(ctx).Unscoped().Scopes(groupCodeScope(cc.Channel)).
 			Where("tenant_id = ? AND account_id = ? AND channel_user_id = ?",
 				cc.TenantID, cc.AccountID, cc.ChannelUserID).
 			Order("deleted_at IS NULL DESC, last_seen_at DESC, id DESC").
@@ -194,7 +194,7 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 	}
 
 	var prev model.CustomerChannel
-	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(cc.Channel)).
 		Where("tenant_id = ? AND one_id = ? AND account_id = ?",
 			cc.TenantID, cc.OneID, cc.AccountID).
 		First(&prev).Error
@@ -218,7 +218,7 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 func (r *ChannelOverviewRepository) upsertAfterConflict(ctx context.Context, cc *model.CustomerChannel) error {
 	if cc.ChannelUserID != "" {
 		var prev model.CustomerChannel
-		err := r.db.WithContext(ctx).Unscoped().Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+		err := r.db.WithContext(ctx).Unscoped().Scopes(groupCodeScope(cc.Channel)).
 			Where("tenant_id = ? AND account_id = ? AND channel_user_id = ?",
 				cc.TenantID, cc.AccountID, cc.ChannelUserID).
 			Order("deleted_at IS NULL DESC, last_seen_at DESC, id DESC").
@@ -231,7 +231,7 @@ func (r *ChannelOverviewRepository) upsertAfterConflict(ctx context.Context, cc 
 		}
 	}
 	var prev model.CustomerChannel
-	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(cc.Channel)).
 		Where("tenant_id = ? AND one_id = ? AND account_id = ?",
 			cc.TenantID, cc.OneID, cc.AccountID).
 		First(&prev).Error

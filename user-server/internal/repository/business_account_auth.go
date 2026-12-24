@@ -37,7 +37,7 @@ func (r *businessAccountAuthRepository) Upsert(ctx context.Context, a *model.Bus
 		return r.db(ctx).Create(a).Error
 	}
 	return db.EnsureAffected(r.db(ctx).Model(a).
-		Scopes(legacyColumnGroupScope("channel", a.Channel)).Where("tenant_id = ? AND user_id = ? AND account_id = ? AND deleted_at IS NULL", tid, a.UserID, a.AccountID).
+		Scopes(groupCodeScope(a.Channel)).Where("tenant_id = ? AND user_id = ? AND account_id = ? AND deleted_at IS NULL", tid, a.UserID, a.AccountID).
 		Select("scope", "granted_by", "updated_at").Updates(a))
 }
 
@@ -76,7 +76,7 @@ func (r *businessAccountAuthRepository) IsAuthorized(ctx context.Context, userID
 	}
 	var count int64
 	err = r.db(ctx).Model(&model.BusinessAccountAuthorization{}).
-		Scopes(legacyColumnGroupScope("channel", channel)).Where("tenant_id=? AND user_id=? AND account_id=? AND deleted_at IS NULL", tid, userID, accountID).
+		Scopes(groupCodeScope(channel)).Where("tenant_id=? AND user_id=? AND account_id=? AND deleted_at IS NULL", tid, userID, accountID).
 		Count(&count).Error
 	return count > 0, err
 }

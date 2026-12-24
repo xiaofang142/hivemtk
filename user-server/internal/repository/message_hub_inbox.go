@@ -191,7 +191,7 @@ func (r *MessageHubRepository) GetByPlatformContent(ctx context.Context, platfor
 	}
 	var hub model.MessageHub
 	q := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("direction = 'outbound' AND md5(content) = md5(?) AND sent_at > ?", content, since)
+		Scopes(groupCodeScope(platform)).Where("direction = 'outbound' AND md5(content) = md5(?) AND sent_at > ?", content, since)
 	if conversationID != "" {
 		q = q.Where("conversation_id = ?", conversationID)
 	}
@@ -206,7 +206,7 @@ func (r *MessageHubRepository) GetByPlatformContentNormalized(ctx context.Contex
 	}
 	var hub model.MessageHub
 	q := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("direction = 'outbound' AND md5(regexp_replace(content, '\\s+', '', 'g')) = md5(regexp_replace(?, '\\s+', '', 'g')) AND sent_at > ?", content, since)
+		Scopes(groupCodeScope(platform)).Where("direction = 'outbound' AND md5(regexp_replace(content, '\\s+', '', 'g')) = md5(regexp_replace(?, '\\s+', '', 'g')) AND sent_at > ?", content, since)
 	if conversationID != "" {
 		q = q.Where("conversation_id = ?", conversationID)
 	}
@@ -301,7 +301,7 @@ func (r *MessageHubRepository) GetByPlatformAccountMsgID(ctx context.Context, pl
 	}
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND msg_id = ?", accountID, msgID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND msg_id = ?", accountID, msgID).
 		First(&existing).Error
 	if err != nil {
 		return nil, err
@@ -315,7 +315,7 @@ func (r *MessageHubRepository) GetByDedupHash(ctx context.Context, platform, ded
 	}
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(platform)).Where("dedup_hash = ?", dedupHash).
+		Scopes(groupCodeScope(platform)).Where("dedup_hash = ?", dedupHash).
 		Order("id DESC").
 		First(&existing).Error
 	if err != nil {
@@ -356,7 +356,7 @@ func (r *MessageHubRepository) ListByHubQuery(ctx context.Context, q HubListQuer
 	tx := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if q.Platform != "" {
-		tx = tx.Scopes(messageHubGroupScope(q.Platform))
+		tx = tx.Scopes(groupCodeScope(q.Platform))
 	}
 	if q.Status != "" {
 		tx = tx.Where("status = ?", q.Status)
@@ -452,7 +452,7 @@ func (r *MessageHubRepository) ListHistoryConversationRefs(ctx context.Context, 
 	var rows []model.MessageHub
 	err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Select("platform, is_group, CASE WHEN is_group AND group_id <> '' THEN group_id ELSE conversation_id END AS conversation_id").Distinct().
-		Scopes(messageHubGroupScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ?", tid, scope.AccountIDs).
+		Scopes(groupCodeScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ?", tid, scope.AccountIDs).
 		Where("conversation_id = ? OR (is_group = ? AND group_id = ?)", conversationID, true, conversationID).
 		Limit(2).Find(&rows).Error
 	return rows, err
@@ -475,7 +475,7 @@ func (r *MessageHubRepository) historyQuery(ctx context.Context, scope MessageHu
 		limit = 20
 	}
 	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, scope.AccountIDs, scope.IsGroup).
+		Scopes(groupCodeScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, scope.AccountIDs, scope.IsGroup).
 		Order(hubNaturalOrder).Limit(limit), nil
 }
 
@@ -542,7 +542,7 @@ func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubH
 		return 0, gorm.ErrInvalidDB
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, scope.AccountIDs, scope.IsGroup).
+		Scopes(groupCodeScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, scope.AccountIDs, scope.IsGroup).
 		Where("id > ?", afterID).
 		Where("direction = ? AND COALESCE(is_ai_reply, false) = false AND recalled_at IS NULL", "inbound").
 		Where("TRIM(COALESCE(content, '')) <> ''").
@@ -576,7 +576,7 @@ func (r *MessageHubRepository) DistinctInboundSenders(ctx context.Context, platf
 	const maxGroupMembersPerRun = 500
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Select("sender_id").
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND is_group = true AND group_id = ?", tid, accountID, groupID).
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND is_group = true AND group_id = ?", tid, accountID, groupID).
 		Where("direction = ? AND sender_id <> ''", "inbound")
 	if sender := strings.TrimSpace(excludeSender); sender != "" {
 		q = q.Where("sender_id <> ?", sender)
@@ -604,7 +604,7 @@ func (r *MessageHubRepository) CountInboundSinceSender(ctx context.Context, scop
 		return 0, gorm.ErrInvalidDB
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, scope.AccountIDs, scope.IsGroup).
+		Scopes(groupCodeScope(scope.Platform)).Where("tenant_id = ? AND account_id IN ? AND is_group = ?", tid, scope.AccountIDs, scope.IsGroup).
 		Where("id > ?", afterID).
 		Where("direction = ? AND COALESCE(is_ai_reply, false) = false AND recalled_at IS NULL", "inbound").
 		Where("TRIM(COALESCE(content, '')) <> ''").

@@ -27,11 +27,11 @@ type InboxGroupMember struct {
 }
 
 func inboxGroupThreadScope(q *gorm.DB, tenantID uint, platform, accountID, groupIdentity string) *gorm.DB {
-	subqueryCondition, scopeArgs := messageHubGroupScopeSQL("", platform)
+	subqueryCondition, scopeArgs := groupCodeScopeSQLWithAlias("", platform)
 	args := []any{groupIdentity, tenantID, accountID}
 	args = append(args, scopeArgs...)
 	args = append(args, groupIdentity)
-	return q.Where("mh.tenant_id = ? AND mh.account_id = ?", tenantID, accountID).Scopes(messageHubGroupScopeWithAlias("mh", platform)).
+	return q.Where("mh.tenant_id = ? AND mh.account_id = ?", tenantID, accountID).Scopes(groupCodeScopeWithAlias("mh", platform)).
 		Where(`(COALESCE(NULLIF(mh.conversation_key, ''), NULLIF(mh.group_id, ''), mh.conversation_id) = ?
 			OR (COALESCE(mh.conversation_key, '') = '' AND mh.group_id <> '' AND mh.group_id IN (
 				SELECT group_id FROM message_hub WHERE tenant_id = ? AND account_id = ? AND `+subqueryCondition+` AND conversation_key <> '' AND group_id <> ''

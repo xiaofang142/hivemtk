@@ -54,7 +54,7 @@ func TestCustomer360GroupHistory_WithoutSessions(t *testing.T) {
 	}
 	for _, change := range []func(*model.MessageHub){
 		func(row *model.MessageHub) { row.AccountID = "62002" },
-		func(row *model.MessageHub) { row.Platform = "personal_wx" },
+		func(row *model.MessageHub) { row.Platform = "telegram" },
 		func(row *model.MessageHub) { row.ConversationID = "different" },
 		func(row *model.MessageHub) { row.GroupID = "different" },
 		func(row *model.MessageHub) { row.Direction = "outbound" },

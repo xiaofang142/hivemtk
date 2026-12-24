@@ -53,7 +53,7 @@ func customerConversation(ctx context.Context, database *gorm.DB, origin *model.
 		return nil, ErrMessageHubHistoryScope
 	}
 	query := database.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(origin.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND is_group = ?", tid, origin.AccountID, origin.ConversationID, origin.IsGroup)
+		Scopes(groupCodeScope(origin.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND is_group = ?", tid, origin.AccountID, origin.ConversationID, origin.IsGroup)
 	if origin.IsGroup {
 		return query.Where("group_id = ?", origin.GroupID), nil
 	}

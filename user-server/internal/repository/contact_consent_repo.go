@@ -119,7 +119,7 @@ func (r *ContactConsentRepository) LatestEvent(ctx context.Context, oneID, purpo
 		// 查询本身就是全渠道维度：只看全渠道行
 		q = q.Where("channel_scope = ?", "")
 	} else {
-		q = q.Scopes(legacyColumnGroupScopeWithEmpty("channel_scope", channel))
+		q = q.Scopes(groupCodeScopeWithEmpty(channel))
 	}
 	err = q.Order("occurred_at DESC, id DESC").First(&ev).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -183,7 +183,7 @@ func (r *ContactConsentRepository) GetPreference(ctx context.Context, oneID, pur
 	if channel == "" {
 		exactQuery = exactQuery.Where("channel = ?", "")
 	} else {
-		exactQuery = exactQuery.Scopes(legacyColumnGroupScope("channel", channel))
+		exactQuery = exactQuery.Scopes(groupCodeScope(channel))
 	}
 	err = exactQuery.First(&exact).Error
 	if err == nil {
@@ -237,7 +237,7 @@ func (r *ContactConsentRepository) LatestScopedEvent(ctx context.Context, oneID,
 	if channel == "" {
 		q = q.Where("channel_scope = ''")
 	} else {
-		q = q.Scopes(legacyColumnGroupScopeWithEmpty("channel_scope", channel))
+		q = q.Scopes(groupCodeScopeWithEmpty(channel))
 	}
 	err = q.Order("occurred_at DESC, id DESC").Take(&event).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

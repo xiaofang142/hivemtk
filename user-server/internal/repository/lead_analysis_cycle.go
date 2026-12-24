@@ -198,7 +198,7 @@ func (r *leadAnalysisCycleRepo) RegisterWithPolicy(ctx context.Context, identity
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var hub model.MessageHub
-		if err := tx.Scopes(messageHubGroupScope(identity.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
+		if err := tx.Scopes(groupCodeScope(identity.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
 			return err
 		}
 		namespace, _ := hub.Extra["account_namespace"].(string)
@@ -505,7 +505,7 @@ func (r *leadAnalysisCycleRepo) claimLegacyAt(ctx context.Context, identity Lead
 
 func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity LeadAnalysisIdentity, ids model.JSONStrings, backgroundLimit int) (*model.LeadAnalysisSnapshot, error) {
 	query := func() *gorm.DB {
-		q := tx.Model(&model.MessageHub{}).Scopes(messageHubGroupScope(identity.Platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ?", scope.TenantID, identity.AccountID, identity.IsGroup)
+		q := tx.Model(&model.MessageHub{}).Scopes(groupCodeScope(identity.Platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ?", scope.TenantID, identity.AccountID, identity.IsGroup)
 		if identity.IsGroup {
 			q = q.Where("group_id = ?", identity.ConversationID).
 				Where("(visibility = ? OR audience_json @> jsonb_build_array(group_id))", model.VisibilityPublic)

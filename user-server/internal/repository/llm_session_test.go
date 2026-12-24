@@ -53,7 +53,7 @@ func TestLLMSessionStateRepositoryLookupIsFullyScoped(t *testing.T) {
 	if item != nil {
 		t.Fatalf("DryRun 未命中应返回 nil，实际 %+v", item)
 	}
-	for _, fragment := range []string{"tenant_id =", "group_code =", "platform =", "channel_account_id =", "llm_conversation_id =", "scope_hash =", "bus_llm_session_id_blind IN", "execution_scenario_id =", "provider =", "model =", "protocol =", "region =", "ORDER BY generation DESC"} {
+	for _, fragment := range []string{"tenant_id =", "group_code =", "channel_account_id =", "llm_conversation_id =", "scope_hash =", "bus_llm_session_id_blind IN", "execution_scenario_id =", "provider =", "model =", "protocol =", "region =", "ORDER BY generation DESC"} {
 		if !strings.Contains(capturedSQL, fragment) {
 			t.Fatalf("lookup 缺少范围条件 %q：%s", fragment, capturedSQL)
 		}

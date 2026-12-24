@@ -10,11 +10,10 @@ import "time"
 //  2. 点的是哪个动作（Action，平台按钮 payload）；
 //  3. 答复过没有（Status），避免重复答复与「点了没反应」。
 //
-// 幂等键 (tenant_id, channel, interaction_id)：平台重投同一回调不建第二行。
+// 幂等键 (tenant_id, group_code, account_id, interaction_id)：平台重投同一回调不建第二行。
 type ChannelInteraction struct {
 	TenantID  uint   `gorm:"column:tenant_id;not null;default:1;uniqueIndex:idx_interaction_identity,priority:1" json:"tenant_id"`
-	Channel   string `gorm:"column:channel;type:varchar(32);not null;uniqueIndex:idx_interaction_identity,priority:2" json:"channel"`
-	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	GroupCode string `gorm:"column:group_code;type:varchar(64);not null;default:'';index;uniqueIndex:idx_interaction_identity,priority:2" json:"group_code"`
 	// AccountID 入幂等键（specs/024 三审 T209 契约）：交互不能跨账号去重。
 	AccountID      string  `gorm:"column:account_id;type:varchar(64);not null;default:'';uniqueIndex:idx_interaction_identity,priority:3" json:"account_id"`
 	InteractionID  string  `gorm:"column:interaction_id;type:varchar(128);not null;uniqueIndex:idx_interaction_identity,priority:4" json:"interaction_id"`

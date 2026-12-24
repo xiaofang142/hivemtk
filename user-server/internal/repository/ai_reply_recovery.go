@@ -75,7 +75,7 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 	wakeAfterConflict := false
 	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.AIReplyRecovery{}).
-			Scopes(messageHubGroupScope(task.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, task.AccountID, task.ConversationID).
+			Scopes(groupCodeScope(task.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, task.AccountID, task.ConversationID).
 			Where("status IN ?", []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry, model.AIReplyRecoveryRunning}).
 			Updates(map[string]any{
 				"next_attempt_at": gorm.Expr("LEAST(next_attempt_at, ?)", nextAttemptAt),
@@ -249,7 +249,7 @@ func (r *AIReplyRecoveryRepository) MarkOriginDelivered(ctx context.Context, pla
 		now = time.Now()
 	}
 	result := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND origin_key = ?", tenantID, accountID, conversationID, originKey).
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND origin_key = ?", tenantID, accountID, conversationID, originKey).
 		Where("status IN ?", []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry,
 			model.AIReplyRecoveryRunning, model.AIReplyRecoveryExhausted}).
 		Updates(map[string]any{
@@ -291,7 +291,7 @@ func (r *AIReplyRecoveryRepository) HasTerminalInboundDisposition(ctx context.Co
 		}
 	}
 	query := r.database.WithContext(ctx).Model(&model.ConversationMessageDisposition{}).
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND message_id = ?", tenantID, messageID).
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND message_id = ?", tenantID, messageID).
 		Where("status IN ?", []string{model.ConversationDispositionSkipped, model.ConversationDispositionReplied, model.ConversationDispositionMerged})
 	if len(candidates) > 0 {
 		query = query.Where("conversation_id IN ?", candidates)
@@ -470,7 +470,7 @@ func (r *AIReplyRecoveryRepository) SkipPendingReplyReceipts(ctx context.Context
 	}
 	var last model.MessageHub
 	if err := r.database.WithContext(ctx).Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND deleted_at IS NULL", tenantID, accountID, conversationID).
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND deleted_at IS NULL", tenantID, accountID, conversationID).
 		Order("COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq, 0) DESC, id DESC").Take(&last).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, nil
@@ -482,7 +482,7 @@ func (r *AIReplyRecoveryRepository) SkipPendingReplyReceipts(ctx context.Context
 	}
 	var scopes []model.ReplyMessageScope
 	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageScope{}).
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ?", tenantID, accountID).Find(&scopes).Error; err != nil {
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ?", tenantID, accountID).Find(&scopes).Error; err != nil {
 		return 0, err
 	}
 	scopeIDs := make([]string, 0, len(scopes))
@@ -522,7 +522,7 @@ func (r *AIReplyRecoveryRepository) SkipPendingReplyReceiptsForScope(ctx context
 	closed := int64(0)
 	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var scopes []model.ReplyMessageScope
-		if err := tx.Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ? AND conversation_id = ?", tenantID, accountID, isGroup, scopeKey).
+		if err := tx.Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ? AND conversation_id = ?", tenantID, accountID, isGroup, scopeKey).
 			Clauses(clause.Locking{Strength: "UPDATE"}).Find(&scopes).Error; err != nil {
 			return err
 		}

@@ -29,7 +29,7 @@ func TestInboxIngress_BaseHashEcho_RequiresMatchingScope(t *testing.T) {
 			conversation: "scope-conversation", eventID: "mh:1a2b3c4d#1", wantSelfEcho: true,
 		},
 		{
-			name: "跨渠道相同哈希不能判回声", channel: "xiaohongshu", account: "scope-account",
+			name: "跨分组相同哈希不能判回声", channel: "telegram", account: "scope-account",
 			conversation: "scope-conversation", eventID: "mh:1a2b3c4d",
 		},
 		{
