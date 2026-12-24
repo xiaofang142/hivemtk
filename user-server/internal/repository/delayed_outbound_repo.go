@@ -52,7 +52,7 @@ func NewDelayedOutboundRepositoryWithDB(db *gorm.DB) *DelayedOutboundRepository 
 func delayedReplyScope(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.DB {
 	namespace, _ := task.HubExtra["account_namespace"].(string)
 	return query.Model(&model.MessageHub{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?", task.TenantID, task.Platform, task.AccountID, task.ConversationID).
+		Scopes(messageHubGroupScope(task.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", task.TenantID, task.AccountID, task.ConversationID).
 		Where("direction = 'outbound' AND recalled_at IS NULL AND is_group = ? AND (NOT is_group OR group_id = ?)", task.IsGroup, task.GroupID).
 		Where("COALESCE(COALESCE(NULLIF(extra, ''), '{}')::jsonb->>'account_namespace', '') = ?", namespace).
 		Where(outboundDeliveryPredicate(""))
@@ -104,7 +104,7 @@ func activeDelayedReplay(query *gorm.DB, snapshot *model.DelayedOutboundReply, n
 		Where(activeDelayedLeasePredicate).Where("lease_until > ?", now).
 		Where("created_at = ? AND claimed_at = ? AND lease_until = ? AND send_at = ? AND attempts = ?", snapshot.CreatedAt, snapshot.ClaimedAt, snapshot.LeaseUntil, snapshot.SendAt, snapshot.Attempts).
 		Where("kind = ? AND is_group = ? AND (NOT is_group OR group_id = ?)", snapshot.Kind, snapshot.IsGroup, snapshot.GroupID).
-		Where("platform = ? AND account_id = ? AND conversation_id = ? AND sender_id = ?", snapshot.Platform, snapshot.AccountID, snapshot.ConversationID, snapshot.SenderID).
+		Scopes(messageHubGroupScope(snapshot.Platform)).Where("account_id = ? AND conversation_id = ? AND sender_id = ?", snapshot.AccountID, snapshot.ConversationID, snapshot.SenderID).
 		Where("content = ? AND COALESCE(origin, '') = ? AND COALESCE(session_id, '') = ?", snapshot.Content, snapshot.Origin, snapshot.SessionID).
 		Where("COALESCE(cards, '{}'::jsonb) = ?::jsonb AND COALESCE(hub_extra, '{}'::jsonb) = ?::jsonb", snapshot.Cards, snapshot.HubExtra).
 		Where(delayedOutboundIntentPredicate(""))
@@ -138,7 +138,7 @@ func (r *MessageHubRepository) FindOtherQuietHoursConflict(ctx context.Context, 
 	}
 	var conflict model.MessageHub
 	err := r.db.WithContext(tenant.OnlyTenant(ctx, held.TenantID)).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?", held.TenantID, held.Platform, held.AccountID, held.ConversationID).
+		Scopes(messageHubGroupScope(held.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", held.TenantID, held.AccountID, held.ConversationID).
 		Where("id <> ? AND content = ? AND direction = 'outbound' AND status IN ?", held.ID, held.Content, []string{"pending", "inflight", "committing", "sent", "delivered"}).
 		First(&conflict).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -165,8 +165,7 @@ func (r *MessageHubRepository) HoldOutboundForQuietHours(ctx context.Context, ro
 	return r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Transaction(func(tx *gorm.DB) error {
 		var current model.MessageHub
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tenant_id = ? AND id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ?",
-				tenantID, row.ID, row.Platform, row.AccountID, row.ConversationID, "outbound").
+			Scopes(messageHubGroupScope(row.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ? AND direction = ?", tenantID, row.ID, row.AccountID, row.ConversationID, "outbound").
 			First(&current).Error; err != nil {
 			return err
 		}
@@ -373,7 +372,7 @@ func (r *DelayedOutboundRepository) ClaimForReplay(ctx context.Context, id uint,
 	}
 	var current model.DelayedOutboundReply
 	err := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("tenant_id = ? AND id = ? AND platform = ? AND account_id = ?", tenantID, id, platform, accountID).
+		if err := tx.Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND id = ? AND account_id = ?", tenantID, id, accountID).
 			Where("kind = ?", model.DelayedKindSendRetry).
 			Where("status = ? AND send_at <= clock_timestamp()", model.DelayedStatusPending).
 			Where(delayedOutboundReplayPredicate("")).
@@ -406,8 +405,7 @@ func (r *DelayedOutboundRepository) MarkDueByConversation(ctx context.Context, p
 	}
 	res := r.db.WithContext(ctx).Model(&model.DelayedOutboundReply{}).
 		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
-		Where("platform = ? AND account_id = ? AND conversation_id = ? AND status = ? AND kind = ?",
-			platform, accountID, conversationID, model.DelayedStatusPending, model.DelayedKindSendRetry).
+		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND conversation_id = ? AND status = ? AND kind = ?", accountID, conversationID, model.DelayedStatusPending, model.DelayedKindSendRetry).
 		Where(delayedOutboundReplayPredicate("")).
 		Updates(map[string]any{"send_at": now})
 	return res.RowsAffected, res.Error
@@ -459,7 +457,7 @@ func (r *MessageHubRepository) WithQuietHoursTransaction(ctx context.Context, de
 func stagedQuietHoursReply(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.DB {
 	return query.Model(&model.DelayedOutboundReply{}).
 		Where("tenant_id = ? AND kind = ? AND correlation_id = ?", task.TenantID, model.DelayedKindQuietHours, task.CorrelationID).
-		Where("platform = ? AND account_id = ? AND conversation_id = ? AND sender_id = ?", task.Platform, task.AccountID, task.ConversationID, task.SenderID).
+		Scopes(messageHubGroupScope(task.Platform)).Where("account_id = ? AND conversation_id = ? AND sender_id = ?", task.AccountID, task.ConversationID, task.SenderID).
 		Where("is_group = ? AND (NOT is_group OR group_id = ?) AND content = ? AND origin = ?", task.IsGroup, task.GroupID, task.Content, task.Origin).
 		Where("(hub_extra->'account_namespace') IS NOT DISTINCT FROM (?::jsonb->'account_namespace')", task.HubExtra).
 		Where("(hub_extra->'source_message_id') IS NOT DISTINCT FROM (?::jsonb->'source_message_id')", task.HubExtra).
@@ -901,8 +899,7 @@ func (r *DelayedOutboundRepository) FindDeliveredReply(ctx context.Context, tena
 	}
 	var row model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ? AND status IN ?",
-			tenantID, platform, accountID, msgID, conversationID, "outbound", []string{"delivered", "sent"}).
+		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ? AND status IN ?", tenantID, accountID, msgID, conversationID, "outbound", []string{"delivered", "sent"}).
 		First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -919,10 +916,9 @@ func (r *DelayedOutboundRepository) FindDuplicateBridgeOutbound(ctx context.Cont
 	}
 	var row model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND content = ? AND direction = ? AND (status IN ? OR (status = ? AND created_at > ?)) AND id <> ?",
-			tenantID, platform, accountID, conversationID, content, "outbound",
-			[]string{"pending", "delivered", "sent"}, "send_failed",
-			time.Now().Add(-DuplicateBridgeOutboundFailureWindow), excludeID).
+		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND content = ? AND direction = ? AND (status IN ? OR (status = ? AND created_at > ?)) AND id <> ?", tenantID, accountID, conversationID, content, "outbound",
+		[]string{"pending", "delivered", "sent"}, "send_failed",
+		time.Now().Add(-DuplicateBridgeOutboundFailureWindow), excludeID).
 		First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
