@@ -44,18 +44,30 @@ func messageHubGroupScopeWithAlias(alias, channel string) func(*gorm.DB) *gorm.D
 	}
 }
 
-func applyLegacyColumnGroupScope(q *gorm.DB, column, channel string) *gorm.DB {
+func legacyColumnGroupScopeSQL(column, channel string) (string, []any) {
 	normalized := strings.ToLower(strings.TrimSpace(channel))
 	groupCode := channelgroup.LegacyChannelGroupCode(normalized)
 	if normalized == groupCode {
-		return q.Where("(group_code = ? OR (group_code = '' AND "+column+" = ?))", groupCode, normalized)
+		return "(group_code = ? OR (group_code = '' AND " + column + " = ?))", []any{groupCode, normalized}
 	}
-	return q.Where("((group_code = ? AND "+column+" = ?) OR (group_code = '' AND "+column+" = ?))", groupCode, normalized, normalized)
+	return "((group_code = ? AND " + column + " = ?) OR (group_code = '' AND " + column + " = ?))", []any{groupCode, normalized, normalized}
+}
+
+func applyLegacyColumnGroupScope(q *gorm.DB, column, channel string) *gorm.DB {
+	condition, args := legacyColumnGroupScopeSQL(column, channel)
+	return q.Where(condition, args...)
 }
 
 func legacyColumnGroupScope(column, channel string) func(*gorm.DB) *gorm.DB {
 	return func(q *gorm.DB) *gorm.DB {
 		return applyLegacyColumnGroupScope(q, column, channel)
+	}
+}
+
+func legacyColumnGroupScopeWithEmpty(column, channel string) func(*gorm.DB) *gorm.DB {
+	return func(q *gorm.DB) *gorm.DB {
+		condition, args := legacyColumnGroupScopeSQL(column, channel)
+		return q.Where("("+column+" = '' OR "+condition+")", args...)
 	}
 }
 

@@ -67,7 +67,7 @@ func (r *ReplyAuthorizationRepository) FindActiveGrant(ctx context.Context, plat
 		return nil, err
 	}
 	var grant model.ReplyGroupGrant
-	result := query.Where("tenant_id = ? AND account_id = ? AND platform = ? AND group_id = ? AND agent_id = ? AND revoked_at IS NULL", tid, accountID, platform, groupID, agentID).Order("version DESC").Limit(1).Find(&grant)
+	result := query.Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND group_id = ? AND agent_id = ? AND revoked_at IS NULL", tid, accountID, groupID, agentID).Order("version DESC").Limit(1).Find(&grant)
 	if result.Error != nil || result.RowsAffected == 0 {
 		return nil, result.Error
 	}
@@ -115,7 +115,7 @@ func (r *ReplyAuthorizationRepository) SaveGroupGrant(ctx context.Context, grant
 				return err
 			}
 		}
-		versions := tx.Model(&model.ReplyGroupGrant{}).Where("tenant_id = ? AND account_id = ? AND platform = ? AND group_id = ? AND agent_id = ?", tid, grant.AccountID, grant.Platform, grant.GroupID, grant.AgentID).Session(&gorm.Session{})
+		versions := tx.Model(&model.ReplyGroupGrant{}).Scopes(messageHubGroupScope(grant.Platform)).Where("tenant_id = ? AND account_id = ? AND group_id = ? AND agent_id = ?", tid, grant.AccountID, grant.GroupID, grant.AgentID).Session(&gorm.Session{})
 		var latest uint
 		if err := versions.Select("COALESCE(MAX(version), 0)").Scan(&latest).Error; err != nil {
 			return err
@@ -271,7 +271,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 			return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 		}
 		var grant model.ReplyGroupGrant
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ? AND account_id = ? AND platform = ? AND agent_id = ? AND group_id = ? AND version = ? AND revoked_at IS NULL", tenantID, grantID, accountID, outbound.Platform, agentID, outbound.GroupID, grantVersion).First(&grant).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(messageHubGroupScope(outbound.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND agent_id = ? AND group_id = ? AND version = ? AND revoked_at IS NULL", tenantID, grantID, accountID, agentID, outbound.GroupID, grantVersion).First(&grant).Error; err != nil {
 			return nil, 0, 0, 0, 0, 0, err
 		}
 	}

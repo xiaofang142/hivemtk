@@ -61,7 +61,7 @@ func (r *bridgeSelectorHealthRepo) Upsert(ctx context.Context, deltas []Selector
 		// 不是本文件能假设的东西）；把它写进 ON CONFLICT 的推断里，等于让这张表的写入
 		// 依赖「另一个包在迁移期做对了什么」。两条语句的代价可以忽略——健康上报是分钟级。
 		res := r.db.WithContext(ctx).Model(&model.BridgeSelectorHealth{}).
-			Where("channel = ? AND field = ?", d.Channel, d.Field).
+			Scopes(legacyColumnGroupScope("channel", d.Channel)).Where("field = ?", d.Field).
 			Updates(map[string]any{
 				"attempts":       gorm.Expr("attempts + ?", d.Attempts),
 				"hits":           gorm.Expr("hits + ?", d.Hits),
@@ -86,7 +86,7 @@ func (r *bridgeSelectorHealthRepo) Upsert(ctx context.Context, deltas []Selector
 			if isSelectorHealthUniqueViolation(err) {
 				// 并发首建：另一路已经插进去了，把增量补加在它那行上。
 				if uerr := r.db.WithContext(ctx).Model(&model.BridgeSelectorHealth{}).
-					Where("channel = ? AND field = ?", d.Channel, d.Field).
+					Scopes(legacyColumnGroupScope("channel", d.Channel)).Where("field = ?", d.Field).
 					Updates(map[string]any{
 						"attempts":       gorm.Expr("attempts + ?", d.Attempts),
 						"hits":           gorm.Expr("hits + ?", d.Hits),

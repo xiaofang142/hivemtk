@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 // ReachPipelineStats 触达统计聚合结果（一次性返回 Pipeline + Job 全量统计）
@@ -70,6 +72,7 @@ func (r *ReachPipelineRepository) SavePipeline(ctx context.Context, pipe *model.
 			"name":          pipe.Name,
 			"description":   pipe.Description,
 			"channel":       pipe.Channel,
+			"group_code":    reachChannelGroupCode(pipe.Channel, pipe.GroupCode),
 			"steps":         pipe.Steps,
 			"retry_policy":  pipe.RetryPolicy,
 			"rate_limit":    pipe.RateLimit,
@@ -94,7 +97,7 @@ func (r *ReachPipelineRepository) ListPipelines(ctx context.Context, channel, st
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachPipeline{})
 	if channel != "" {
-		q = q.Where("channel = ?", channel)
+		q = q.Scopes(legacyColumnGroupScope("channel", channel))
 	}
 	if status != "" {
 		q = q.Where("status = ?", status)
@@ -227,7 +230,7 @@ func (r *ReachPipelineRepository) ListJobs(ctx context.Context, channel, state s
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachJob{})
 	if channel != "" {
-		q = q.Where("channel = ?", channel)
+		q = q.Scopes(legacyColumnGroupScope("channel", channel))
 	}
 	if state != "" {
 		q = q.Where("state = ?", state)
@@ -288,6 +291,7 @@ func (r *ReachPipelineRepository) SaveJob(ctx context.Context, job *model.ReachJ
 		Updates(map[string]any{
 			"pipeline_id":   job.PipelineID,
 			"channel":       job.Channel,
+			"group_code":    reachChannelGroupCode(job.Channel, job.GroupCode),
 			"customer_id":   job.CustomerID,
 			"account_id":    job.AccountID,
 			"payload":       job.Payload,
@@ -385,4 +389,14 @@ func (r *ReachPipelineRepository) GetStats(ctx context.Context) (*ReachPipelineS
 		return nil, fmt.Errorf("count canceled jobs: %w", err)
 	}
 	return stats, nil
+}
+
+func reachChannelGroupCode(channel, groupCode string) string {
+	if code := strings.ToLower(strings.TrimSpace(groupCode)); code != "" {
+		return code
+	}
+	if strings.TrimSpace(channel) == "" {
+		return ""
+	}
+	return channelgroup.LegacyChannelGroupCode(channel)
 }

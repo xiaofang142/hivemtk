@@ -49,7 +49,7 @@ func (r *AfterSaleRepository) Update(ctx context.Context, as *model.AfterSale) e
 // ListByOrder 按 平台+订单号 列出售后单
 func (r *AfterSaleRepository) ListByOrder(ctx context.Context, platform, orderID string) ([]model.AfterSale, error) {
 	var list []model.AfterSale
-	err := r.db.WithContext(ctx).Where("platform = ? AND order_id = ?", platform, orderID).
+	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).Where("order_id = ?", orderID).
 		Order("id DESC").Limit(afterSaleListLimit).Find(&list).Error
 	return list, err
 }

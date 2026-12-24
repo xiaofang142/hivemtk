@@ -53,12 +53,23 @@ func TestLLMSessionStateRepositoryLookupIsFullyScoped(t *testing.T) {
 	if item != nil {
 		t.Fatalf("DryRun 未命中应返回 nil，实际 %+v", item)
 	}
-	for _, fragment := range []string{"tenant_id =", "platform =", "channel_account_id =", "llm_conversation_id =", "scope_hash =", "bus_llm_session_id_blind IN", "execution_scenario_id =", "provider =", "model =", "protocol =", "region =", "ORDER BY generation DESC"} {
+	for _, fragment := range []string{"tenant_id =", "group_code =", "platform =", "channel_account_id =", "llm_conversation_id =", "scope_hash =", "bus_llm_session_id_blind IN", "execution_scenario_id =", "provider =", "model =", "protocol =", "region =", "ORDER BY generation DESC"} {
 		if !strings.Contains(capturedSQL, fragment) {
 			t.Fatalf("lookup 缺少范围条件 %q：%s", fragment, capturedSQL)
 		}
 	}
-	if len(capturedVars) < 12 || capturedVars[0] != uint(7) || capturedVars[1] != "telegram" || capturedVars[2] != uint(3) {
+	hasTenant, hasPlatform, hasAccount := false, false, false
+	for _, value := range capturedVars {
+		switch value {
+		case uint(7):
+			hasTenant = true
+		case uint(3):
+			hasAccount = true
+		case "telegram":
+			hasPlatform = true
+		}
+	}
+	if len(capturedVars) < 12 || !hasTenant || !hasPlatform || !hasAccount {
 		t.Fatalf("lookup 租户/平台/账号参数错误：%#v", capturedVars)
 	}
 }

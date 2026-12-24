@@ -115,9 +115,11 @@ type TelegramBuyer struct {
 
 func telegramBuyers(database *gorm.DB, tenantID uint, accounts []string) *gorm.DB {
 	sessions := database.Model(&model.CustomerSession{}).Select("account_id, user_id, one_id").
-		Where("tenant_id = ? AND platform = 'telegram' AND account_id <> '' AND one_id <> '' AND user_id <> ''", tenantID)
+		Scopes(messageHubGroupScope("telegram")).
+		Where("tenant_id = ? AND account_id <> '' AND one_id <> '' AND user_id <> ''", tenantID)
 	channels := database.Model(&model.CustomerChannel{}).Select("account_id, channel_user_id AS user_id, one_id").
-		Where("tenant_id = ? AND channel = 'telegram' AND NOT is_group AND account_id <> '' AND one_id <> '' AND channel_user_id <> ''", tenantID)
+		Scopes(legacyColumnGroupScope("channel", "telegram")).
+		Where("tenant_id = ? AND NOT is_group AND account_id <> '' AND one_id <> '' AND channel_user_id <> ''", tenantID)
 	if len(accounts) != 0 {
 		sessions = sessions.Where("account_id IN ?", accounts)
 		channels = channels.Where("account_id IN ?", accounts)
@@ -173,11 +175,17 @@ func CRMExternalOrderPage(ctx context.Context, sources []CRMOrderSource, offset,
 	if err != nil || len(sources) == 0 {
 		return nil, 0, err
 	}
-	identities := make([][]any, 0, len(sources))
+	conditions := make([]clause.Expression, 0, len(sources))
 	for _, source := range sources {
-		identities = append(identities, []any{source.Platform, source.AccountID, source.UserID})
+		scopeSQL, scopeArgs := messageHubGroupScopeSQL("", source.Platform)
+		vars := append([]any{}, scopeArgs...)
+		vars = append(vars, source.AccountID, source.UserID)
+		conditions = append(conditions, clause.Expr{
+			SQL:  "(" + scopeSQL + " AND source_account_id = ? AND user_id = ?)",
+			Vars: vars,
+		})
 	}
-	query = query.Model(&model.ExternalOrder{}).Where("(platform, source_account_id, user_id) IN ?", identities)
+	query = query.Model(&model.ExternalOrder{}).Where(clause.Or(conditions...))
 	var total int64
 	if err := query.Count(&total).Error; err != nil || int64(offset) >= total {
 		return nil, total, err
@@ -195,9 +203,12 @@ func CRMUnverifiedOrderCount(ctx context.Context, sources []CRMOrderSource) (int
 	}
 	conditions := make([]clause.Expression, 0, len(sources))
 	for _, source := range sources {
+		scopeSQL, scopeArgs := messageHubGroupScopeSQL("", source.Platform)
+		vars := append([]any{}, scopeArgs...)
+		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name)
 		conditions = append(conditions, clause.Expr{
-			SQL:  "(platform = ? AND source_account_id = ? AND ((CAST(? AS text) <> '' AND user_phone = ?) OR (CAST(? AS text) <> '' AND user_name = ?)))",
-			Vars: []any{source.Platform, source.AccountID, source.Phone, source.Phone, source.Name, source.Name},
+			SQL:  "(" + scopeSQL + " AND source_account_id = ? AND ((CAST(? AS text) <> '' AND user_phone = ?) OR (CAST(? AS text) <> '' AND user_name = ?)))",
+			Vars: vars,
 		})
 	}
 	var total int64

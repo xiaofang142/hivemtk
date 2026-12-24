@@ -427,9 +427,9 @@ func claimNewProfileBatchTx(tx *gorm.DB, tenantID uint, subjectKey string, now t
 	selected := []model.CustomerProfileTask{first}
 	if first.IsGroup {
 		var members []model.CustomerProfileTask
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tenant_id = ? AND "+condition+" AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ? AND partition = ? AND policy_version = ? AND platform = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND conversation_id = ? AND sender_id = ? AND hub_id >= ? AND COALESCE(received_at, created_at) <= ?",
-				tenantID, subjectKey, subjectKey, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry}, now, first.Partition, first.PolicyVersion, first.Platform, first.AccountRef, first.IsGroup, first.GroupID, first.ConversationID, first.SenderID, first.HubID, windowEnd).
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(messageHubGroupScope(first.Platform)).
+			Where("tenant_id = ? AND "+condition+" AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ? AND partition = ? AND policy_version = ? AND account_ref = ? AND is_group = ? AND group_id = ? AND conversation_id = ? AND sender_id = ? AND hub_id >= ? AND COALESCE(received_at, created_at) <= ?",
+				tenantID, subjectKey, subjectKey, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry}, now, first.Partition, first.PolicyVersion, first.AccountRef, first.IsGroup, first.GroupID, first.ConversationID, first.SenderID, first.HubID, windowEnd).
 			Order("hub_id ASC").Limit(profileBatchGroupMemberLimit).Find(&members).Error; err != nil {
 			return nil, err
 		}

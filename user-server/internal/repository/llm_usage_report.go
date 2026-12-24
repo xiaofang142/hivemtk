@@ -447,7 +447,7 @@ func applyReportDims(q *gorm.DB, model_, scenario string) *gorm.DB {
 // applyReportChannelSource 渠道/计费来源过滤
 func applyReportChannelSource(q *gorm.DB, channel, source string) *gorm.DB {
 	if channel != "" {
-		q = q.Where("channel = ?", channel)
+		q = q.Scopes(legacyColumnGroupScope("channel", channel))
 	}
 	if source != "" {
 		q = q.Where("CASE WHEN source IN ('self', 'platform') THEN source WHEN provider LIKE 'platform-%' THEN 'platform' ELSE 'self' END = ?", source)

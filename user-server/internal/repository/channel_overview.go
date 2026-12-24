@@ -105,13 +105,22 @@ func (r *ChannelOverviewRepository) CountEmailActive(ctx context.Context) (int64
 }
 
 func (r *ChannelOverviewRepository) CountBridge(ctx context.Context, channel string) (int64, error) {
-	return r.countWhere(ctx, "bridge_accounts", "channel = ?", channel)
+	if r == nil || r.db == nil {
+		return 0, gorm.ErrInvalidDB
+	}
+	var n int64
+	err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(legacyColumnGroupScope("channel", channel)).Count(&n).Error
+	return n, err
 }
 
 func (r *ChannelOverviewRepository) CountBridgeOnline(ctx context.Context, channel string, graceSeconds int) (int64, error) {
-	return r.countWhere(ctx, "bridge_accounts",
-		"channel = ? AND "+bridgeOnlineSQLPredicate,
-		channel, bridgeStatusOffline, graceSeconds)
+	if r == nil || r.db == nil {
+		return 0, gorm.ErrInvalidDB
+	}
+	var n int64
+	err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(legacyColumnGroupScope("channel", channel)).
+		Where(bridgeOnlineSQLPredicate, bridgeStatusOffline, graceSeconds).Count(&n).Error
+	return n, err
 }
 
 func (r *ChannelOverviewRepository) CountWechat(ctx context.Context) (int64, error) {
@@ -170,9 +179,9 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 
 	if cc.ChannelUserID != "" {
 		var prev model.CustomerChannel
-		err := r.db.WithContext(ctx).Unscoped().
-			Where("tenant_id = ? AND channel = ? AND account_id = ? AND channel_user_id = ?",
-				cc.TenantID, cc.Channel, cc.AccountID, cc.ChannelUserID).
+		err := r.db.WithContext(ctx).Unscoped().Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+			Where("tenant_id = ? AND account_id = ? AND channel_user_id = ?",
+				cc.TenantID, cc.AccountID, cc.ChannelUserID).
 			Order("deleted_at IS NULL DESC, last_seen_at DESC, id DESC").
 			First(&prev).Error
 		switch {
@@ -185,9 +194,9 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 	}
 
 	var prev model.CustomerChannel
-	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND one_id = ? AND channel = ? AND account_id = ?",
-			cc.TenantID, cc.OneID, cc.Channel, cc.AccountID).
+	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+		Where("tenant_id = ? AND one_id = ? AND account_id = ?",
+			cc.TenantID, cc.OneID, cc.AccountID).
 		First(&prev).Error
 	switch {
 	case err == nil:
@@ -209,9 +218,9 @@ func (r *ChannelOverviewRepository) UpsertCustomerChannel(ctx context.Context, c
 func (r *ChannelOverviewRepository) upsertAfterConflict(ctx context.Context, cc *model.CustomerChannel) error {
 	if cc.ChannelUserID != "" {
 		var prev model.CustomerChannel
-		err := r.db.WithContext(ctx).Unscoped().
-			Where("tenant_id = ? AND channel = ? AND account_id = ? AND channel_user_id = ?",
-				cc.TenantID, cc.Channel, cc.AccountID, cc.ChannelUserID).
+		err := r.db.WithContext(ctx).Unscoped().Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+			Where("tenant_id = ? AND account_id = ? AND channel_user_id = ?",
+				cc.TenantID, cc.AccountID, cc.ChannelUserID).
 			Order("deleted_at IS NULL DESC, last_seen_at DESC, id DESC").
 			First(&prev).Error
 		if err == nil {
@@ -222,9 +231,9 @@ func (r *ChannelOverviewRepository) upsertAfterConflict(ctx context.Context, cc 
 		}
 	}
 	var prev model.CustomerChannel
-	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND one_id = ? AND channel = ? AND account_id = ?",
-			cc.TenantID, cc.OneID, cc.Channel, cc.AccountID).
+	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel", cc.Channel)).
+		Where("tenant_id = ? AND one_id = ? AND account_id = ?",
+			cc.TenantID, cc.OneID, cc.AccountID).
 		First(&prev).Error
 	if err == nil {
 		return r.updateCustomerChannel(ctx, prev.ID, cc, false)

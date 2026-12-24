@@ -448,7 +448,7 @@ func persistSupplyChainNotificationEvent(ctx context.Context, transaction *gorm.
 	}
 	if createdEvent.RowsAffected == 0 {
 		var existing model.SupplyChainNotificationEvent
-		if err := transaction.Where("tenant_id = ? AND pair_id = ? AND channel_account_id = ? AND channel = ?", write.TenantID, pairID, notificationWrite.ChannelAccountID, notificationWrite.Channel).First(&existing).Error; err != nil {
+		if err := transaction.Scopes(legacyColumnGroupScope("channel", notificationWrite.Channel)).Where("tenant_id = ? AND pair_id = ? AND channel_account_id = ?", write.TenantID, pairID, notificationWrite.ChannelAccountID).First(&existing).Error; err != nil {
 			return SupplyChainNotificationPublicationEventResult{}, err
 		}
 		if existing.GroupVersion != notificationWrite.GroupVersion || existing.TemplateVersion != notificationWrite.TemplateVersion ||

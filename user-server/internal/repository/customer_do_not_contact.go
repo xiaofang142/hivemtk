@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
@@ -46,9 +47,30 @@ func (r *customerDoNotContactRepo) Create(ctx context.Context, record *model.Cus
 }
 
 func (r *customerDoNotContactRepo) ExistsByOneIDAndChannels(ctx context.Context, oneID string, channels []string) (bool, error) {
+	conditions := make([]string, 0, len(channels))
+	args := make([]any, 0, len(channels)*3)
+	seen := make(map[string]bool, len(channels))
+	for _, channel := range channels {
+		normalized := strings.ToLower(strings.TrimSpace(channel))
+		if seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		if normalized == "" {
+			conditions = append(conditions, "channel = ''")
+			continue
+		}
+		condition, conditionArgs := legacyColumnGroupScopeSQL("channel", normalized)
+		conditions = append(conditions, condition)
+		args = append(args, conditionArgs...)
+	}
+	if len(conditions) == 0 {
+		return false, nil
+	}
 	var count int64
 	err := r.db.WithContext(ctx).Model(&model.CustomerDoNotContact{}).
-		Where("one_id = ? AND channel IN ?", oneID, channels).
+		Where("one_id = ?", oneID).
+		Where("("+strings.Join(conditions, " OR ")+")", args...).
 		Count(&count).Error
 	if err != nil {
 		return false, err
@@ -61,9 +83,13 @@ func (r *customerDoNotContactRepo) ExistsByOneIDAndChannels(ctx context.Context,
 // 幂等语义：目标行不存在也算成功。GORM 的 Delete 命中 0 行只体现在
 // RowsAffected 上、不会返回 ErrRecordNotFound，所以这里不需要错误分支。
 func (r *customerDoNotContactRepo) DeleteByOneIDAndChannel(ctx context.Context, oneID, channel string) error {
-	return r.db.WithContext(ctx).
-		Where("one_id = ? AND channel = ?", oneID, channel).
-		Delete(&model.CustomerDoNotContact{}).Error
+	q := r.db.WithContext(ctx).Where("one_id = ?", oneID)
+	if strings.TrimSpace(channel) == "" {
+		q = q.Where("channel = ''")
+	} else {
+		q = q.Scopes(legacyColumnGroupScope("channel", channel))
+	}
+	return q.Delete(&model.CustomerDoNotContact{}).Error
 }
 
 func (r *customerDoNotContactRepo) ListByOneID(ctx context.Context, oneID string) ([]*model.CustomerDoNotContact, error) {

@@ -114,13 +114,12 @@ func (r *ContactConsentRepository) LatestEvent(ctx context.Context, oneID, purpo
 		return nil, err
 	}
 	var ev model.ContactConsentEvent
-	q := database.
-		Where("one_id = ? AND purpose = ?", oneID, purpose).
-		Where("channel_scope IN ?", []string{channel, ""})
+	q := database.Where("one_id = ? AND purpose = ?", oneID, purpose)
 	if channel == "" {
 		// 查询本身就是全渠道维度：只看全渠道行
-		q = database.
-			Where("one_id = ? AND purpose = ? AND channel_scope = ?", oneID, purpose, "")
+		q = q.Where("channel_scope = ?", "")
+	} else {
+		q = q.Scopes(legacyColumnGroupScopeWithEmpty("channel_scope", channel))
 	}
 	err = q.Order("occurred_at DESC, id DESC").First(&ev).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -180,9 +179,13 @@ func (r *ContactConsentRepository) GetPreference(ctx context.Context, oneID, pur
 		return nil, err
 	}
 	var exact model.ContactPreference
-	err = database.
-		Where("one_id = ? AND purpose = ? AND channel = ?", oneID, purpose, channel).
-		First(&exact).Error
+	exactQuery := database.Where("one_id = ? AND purpose = ?", oneID, purpose)
+	if channel == "" {
+		exactQuery = exactQuery.Where("channel = ?", "")
+	} else {
+		exactQuery = exactQuery.Scopes(legacyColumnGroupScope("channel", channel))
+	}
+	err = exactQuery.First(&exact).Error
 	if err == nil {
 		return &exact, nil
 	}
@@ -230,7 +233,13 @@ func (r *ContactConsentRepository) LatestScopedEvent(ctx context.Context, oneID,
 		return nil, err
 	}
 	var event model.ContactConsentEvent
-	err = database.Where("one_id = ? AND purpose = ? AND channel_scope IN ? AND (brand = ? OR (brand = '' AND decision = ?))", oneID, purpose, []string{channel, ""}, brand, model.ConsentDecisionRevoke).Order("occurred_at DESC, id DESC").Take(&event).Error
+	q := database.Where("one_id = ? AND purpose = ? AND (brand = ? OR (brand = '' AND decision = ?))", oneID, purpose, brand, model.ConsentDecisionRevoke)
+	if channel == "" {
+		q = q.Where("channel_scope = ''")
+	} else {
+		q = q.Scopes(legacyColumnGroupScopeWithEmpty("channel_scope", channel))
+	}
+	err = q.Order("occurred_at DESC, id DESC").Take(&event).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

@@ -106,7 +106,7 @@ func normalizeLLMSessionQuery(query LLMSessionStateQuery) (LLMSessionStateQuery,
 
 func applyLLMSessionScope(query *gorm.DB, sessionQuery LLMSessionStateQuery, blinds []string) *gorm.DB {
 	return query.
-		Where("platform = ?", sessionQuery.Platform).
+		Scopes(messageHubGroupScope(sessionQuery.Platform)).
 		Where("channel_account_id = ?", sessionQuery.ChannelAccountID).
 		Where("llm_conversation_id = ?", sessionQuery.LLMConversationID).
 		Where("scope_hash = ?", sessionQuery.ScopeHash).
